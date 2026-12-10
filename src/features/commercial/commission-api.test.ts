@@ -5,6 +5,7 @@
 import { QueryClient } from "@tanstack/react-query";
 import { describe, expect, it, vi } from "vitest";
 import {
+  companyMonthlySpendingQuery,
   commissionReportJobQuery,
   commissionReportQuery,
   type CommissionRecord,
@@ -151,6 +152,34 @@ describe("commission previews and truthful original-currency reporting", () => {
 });
 
 describe("commission report request scope", () => {
+  it("passes cancellation of an obsolete company spending query to the RPC", async () => {
+    const abortSignal = vi.fn(
+      (signal: AbortSignal) =>
+        new Promise((resolve) => {
+          signal.addEventListener(
+            "abort",
+            () => resolve({ data: [], error: null }),
+            { once: true },
+          );
+        }),
+    );
+    rpc.mockReset().mockReturnValue({ abortSignal });
+    const client = new QueryClient();
+    const query = companyMonthlySpendingQuery("client", "fictional-company");
+    const cancelled = expect(client.fetchQuery(query)).rejects.toBeDefined();
+
+    expect(rpc).toHaveBeenCalledWith("company_monthly_accepted_spending", {
+      p_organisation_id: "fictional-company",
+    });
+    expect(abortSignal).toHaveBeenCalledTimes(1);
+    const [[signal]] = abortSignal.mock.calls;
+    expect(signal.aborted).toBe(false);
+    await client.cancelQueries({ queryKey: query.queryKey });
+    expect(signal.aborted).toBe(true);
+    await cancelled;
+    client.clear();
+  });
+
   it("totals authorized pages beyond the REST cap in an explicit stable order", async () => {
     const records = Array.from({ length: 1002 }, (_, index) =>
       record({

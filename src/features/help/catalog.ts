@@ -442,6 +442,54 @@ const guideModules: GuideModule[] = [
     ],
   },
   {
+    id: "course-json",
+    area: "courses",
+    path: "/courses",
+    title: {
+      de: "Kurse per JSON oder ZIP importieren",
+      en: "Import courses from JSON or ZIP",
+    },
+    summary: {
+      de: "Übernimm Kursvorlagen und Terminblöcke und prüfe Ziele, Zuweisungen und vorhandene Treffer.",
+      en: "Transfer course templates and teaching blocks, and review destinations, assignments and existing matches.",
+    },
+    steps: {
+      de: [
+        "Öffne in der Kursliste Planung und Import. Wähle die JSON-Dateien oder das ZIP aus und prüfe die Zeitzone und Termine in der Vorschau.",
+        "Unternehmenskonten wählen ihr eigenes Zielunternehmen und speichern Entwürfe oder reichen Aufträge zur Prüfung ein.",
+        "Als Verwaltung kannst du ein aktives Dozentenkonto für eine Dateigruppe oder in den Details einer einzelnen Datei auswählen. Prüfe getrennte Parallelgruppen vor der Bestätigung.",
+      ],
+      en: [
+        "Open Planning and import in the course list. Select the JSON files or ZIP and check the time zone and sessions in the preview.",
+        "Company accounts select their own destination company and save drafts or submit assignments for review.",
+        "Staff can choose an active lecturer account for a file group or in an individual file's details. Review separate parallel groups before confirming.",
+      ],
+    },
+    problem: {
+      de: "Ein Ziel, ein Dozentenkonto oder die Serverbestätigung fehlt.",
+      en: "A destination, lecturer account or server confirmation is missing.",
+    },
+    resolution: {
+      de: [
+        "Prüfe die Zielunternehmen pro Datei und bei internen Aufträgen die Dozierendenliste des Zielunternehmens. Öffne vorhandene Treffer aus der Vorschau.",
+        "Wiederhole unbestätigte Importe in derselben Vorschau. Nenne dem Support den betroffenen Bereich und die sichtbare Fehlermeldung. Bereinige Anhänge vor dem Senden.",
+      ],
+      en: [
+        "Check the destination company per file and the destination roster for internal assignments. Open existing matches from the preview.",
+        "Retry unconfirmed imports in the same preview. Give support the affected section and visible error message. Remove private data from attachments before sending.",
+      ],
+    },
+    keywords: [
+      "kursimport",
+      "json",
+      "zip",
+      "unternehmen",
+      "lecturer",
+      "duplicate",
+      "dozentenkonto",
+    ],
+  },
+  {
     id: "people",
     path: "/people",
     title: { de: "Dozierendenverzeichnis", en: "Lecturer directory" },
@@ -690,6 +738,52 @@ const guideModules: GuideModule[] = [
       "zahlung",
       "payment",
       "currency",
+    ],
+  },
+  {
+    id: "lecturer-finance",
+    area: "finance",
+    path: "/admin/finance/analytics?view=lecturer",
+    title: { de: "Dozierendenfinanzen", en: "Lecturer finances" },
+    summary: {
+      de: "Admin und Management mit Finanzberechtigung können Aufträge, Honorare, Rechnungen und Zahlungen eines Dozentenkontos auswerten.",
+      en: "Admins and managers with finance access can review assignments, fees, invoices and payments for one lecturer account.",
+    },
+    steps: {
+      de: [
+        "Öffne die Finanzanalyse der Verwaltung und wähle Dozierendenfinanzen. Suche das Konto und bestätige den Zeitraum.",
+        "Prüfe die Monatswerte in ihrer Originalwährung. Das Honorar zählt beim ersten aktiven Termin, Rechnungen beim Ausstellungsdatum und Zahlungen beim tatsächlichen Zahlungsdatum.",
+        "Lade CSV oder JSON mit dem ausgewählten Konto und Zeitraum herunter.",
+      ],
+      en: [
+        "Open staff finance analytics and choose Lecturer finances. Find the account and confirm the date range.",
+        "Review monthly figures in their original currency. Fees follow the first active session, invoices their issue date, and cash its actual payment date.",
+        "Download CSV or JSON for the chosen account and date range.",
+      ],
+    },
+    problem: {
+      de: "Honorare, Rechnungsbeträge und Zahlungen ergeben unterschiedliche Summen.",
+      en: "Fees, invoice totals and payments show different amounts.",
+    },
+    resolution: {
+      de: [
+        "Prüfe die jeweiligen Datumsgrundlagen und die Währung. Der offene Betrag bezieht sich auf die im gewählten Zeitraum ausgestellten Rechnungen.",
+        "Kundenbeträge und Plattformanteile werden mit der entsprechenden Finanzberechtigung angezeigt, wenn dafür ein Abrechnungsschnappschuss vorliegt.",
+      ],
+      en: [
+        "Check the date basis and currency for each figure. The outstanding balance applies to invoices issued in the selected date range.",
+        "Customer amounts and platform shares appear when the account has the corresponding finance access and a recorded financial snapshot is available.",
+      ],
+    },
+    keywords: [
+      "dozierende",
+      "lecturer",
+      "finanzanalyse",
+      "honorar",
+      "rechnungen",
+      "zahlungen",
+      "csv",
+      "json",
     ],
   },
   {

@@ -1,10 +1,20 @@
 /** Business rules for the replayed commercial RPCs in the internal API. */
 import { currencyCodes } from "../../lib/currencies.ts";
+import { z } from "zod";
+import {
+  staffLecturerFinanceAccountsSchema,
+  staffLecturerFinanceReportSchema,
+} from "../analytics/lecturer-finance-schema.ts";
 import nativeRpc from "../../../data/native-rpc.generated.json" with { type: "json" };
 
 const text = { type: "string" };
 const uuid = { ...text, format: "uuid" };
 const currency = { type: "string", enum: [...currencyCodes] };
+const reportDate = { ...text, format: "date" };
+const lecturerFinanceAccess =
+  "Requires an active Internal administrator or management account with finance.manage.";
+const lecturerFinanceForbidden =
+  "Current Internal admin or management access with finance.manage is required (SQLSTATE 42501).";
 const reviewReason = ["cancelled", "partial_delivery", "schedule_mismatch"];
 const reviewState = {
   type: ["string", "null"],
@@ -131,6 +141,51 @@ export const commercialOperationDocumentation = {
         "The allocation is inactive, eligible work has started, or finance review blocks the acceptance (SQLSTATE 22023).",
       "403":
         "A current client membership for the owning organisation and a permitted decision are required (SQLSTATE 42501).",
+    },
+  },
+  staff_lecturer_finance_accounts: {
+    summary: "Find lecturer accounts for financial analytics",
+    description:
+      lecturerFinanceAccess +
+      " Returns up to 50 account IDs and display names. Includes active lecturers and senior lecturers and accounts with a confirmed assignment or a submitted, approved or paid lecturer invoice. Search uses a trimmed, case-insensitive literal substring of the display name.",
+    requestBodyOnly:
+      "Lecturer name searches belong in the request body to keep names out of URLs and access logs.",
+    parameters: {
+      p_search: {
+        type: ["string", "null"],
+        maxLength: 100,
+        default: "",
+        description:
+          "Optional name filter. Omit or send null for an unfiltered list.",
+      },
+    },
+    result: z.toJSONSchema(staffLecturerFinanceAccountsSchema),
+    errors: {
+      "400": "The trimmed search exceeds 100 characters (SQLSTATE 22023).",
+      "403": lecturerFinanceForbidden,
+    },
+  },
+  staff_lecturer_finance_report: {
+    summary: "Read one lecturer's monthly finances and period totals",
+    description:
+      lecturerFinanceAccess +
+      " The inclusive range covers up to 731 calendar days in the viewer’s profile time zone. A confirmed assignment and its agreed fee are attributed to its first active session. Sessions count by start date and teaching minutes are clipped to each month. Invoiced and outstanding amounts are based on invoices issued in the range. Outstanding accounts for payments already recorded against those invoices. Paid is net cash by effective date, including repayments, up to report generation. Money uses decimal strings in each original currency. Recorded gross and platform figures require finance.gross.read. A null value means unavailable. Use the same date basis and currency to compare exported reports.",
+    requestBodyOnly:
+      "Lecturer IDs and finance report filters belong in the request body to keep them out of URLs and access logs.",
+    parameters: {
+      p_lecturer_id: {
+        ...uuid,
+        description:
+          "Lecturer account ID from the financial analytics account picker. Retained eligible records can be reported after deactivation.",
+      },
+      p_from: { ...reportDate, description: "Inclusive report start date." },
+      p_until: { ...reportDate, description: "Inclusive report end date." },
+    },
+    result: z.toJSONSchema(staffLecturerFinanceReportSchema),
+    errors: {
+      "400":
+        "The lecturer or requested reporting dates are invalid (SQLSTATE 22023).",
+      "403": lecturerFinanceForbidden,
     },
   },
   finance_earnings: {

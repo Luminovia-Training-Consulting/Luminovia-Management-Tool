@@ -7,6 +7,7 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import i18n from "../../lib/i18n";
 import {
@@ -48,12 +49,20 @@ const view = {
   sessions: [session],
 };
 
-function showExport() {
+/** Use the same routing context as the support recovery link in the portal. */
+function renderExport(target: Parameters<typeof CourseJsonViewButton>[0]) {
   render(
     <QueryClientProvider client={new QueryClient()}>
-      <CourseJsonViewButton run={run} />
+      <MemoryRouter>
+        <CourseJsonViewButton {...target} />
+      </MemoryRouter>
     </QueryClientProvider>,
   );
+}
+
+/** Start a shared view export without selecting the owned company projection. */
+function showExport() {
+  renderExport({ run });
   fireEvent.click(
     screen.getByRole("button", { name: "Download course view as JSON" }),
   );
@@ -114,20 +123,35 @@ it("does not write a file after the account changes before download", async () =
   expect(app.download).not.toHaveBeenCalled();
 });
 
-it("exports an owned company template in the portable format without its budget", async () => {
+it("keeps exam planning and portable topic labels in the owned template export", async () => {
+  const topic = {
+    kind: "topic",
+    label_de: "Fiktives Thema",
+    label_en: "Fictional topic",
+  };
   const template = {
     title: view.title,
     description: view.description,
     syllabus: view.syllabus,
     prerequisites: "None",
+    exam_required: true,
   };
   const query = {
     select: vi.fn().mockReturnThis(),
     eq: vi.fn().mockReturnThis(),
+    limit: vi.fn().mockReturnThis(),
     setHeader: vi.fn().mockReturnThis(),
     abortSignal: vi.fn().mockReturnThis(),
     single: vi.fn().mockResolvedValue({
-      data: { ...template, planning_budget: { total_amount: 950 } },
+      data: {
+        ...template,
+        course_template_topics: [
+          {
+            topics: { ...topic, id: "source-topic", aliases: ["source alias"] },
+          },
+        ],
+        planning_budget: { total_amount: 950 },
+      },
       error: null,
     }),
   };
@@ -140,11 +164,7 @@ it("exports an owned company template in the portable format without its budget"
     data: [{ id: companyId, name: "Fictional company" }],
     error: null,
   });
-  render(
-    <QueryClientProvider client={new QueryClient()}>
-      <CourseJsonViewButton templateId={run} organisationId={companyId} />
-    </QueryClientProvider>,
-  );
+  renderExport({ templateId: run, organisationId: companyId });
   fireEvent.click(
     screen.getByRole("button", { name: "Download course template as JSON" }),
   );
@@ -154,7 +174,7 @@ it("exports an owned company template in the portable format without its budget"
         format: "luminovia.course",
         version: 1,
         organisation_name: "Fictional company",
-        course: template,
+        course: { ...template, topics: [topic] },
       },
       `luminovia-course-${run}.json`,
     ),
@@ -164,14 +184,26 @@ it("exports an owned company template in the portable format without its budget"
     ["owner_organisation_id", companyId],
   ]);
   expect(app.rpc).toHaveBeenCalledWith("client_organisations");
+  expect(query.select).toHaveBeenCalledWith(
+    "title,description,syllabus,prerequisites,exam_required,course_template_topics(topics(kind,label_de,label_en))",
+  );
+  expect(query.limit).toHaveBeenCalledWith(51, {
+    referencedTable: "course_template_topics",
+  });
 });
 
 it("exports the owned schedule as a package the company import reader can reopen", async () => {
+  const topic = {
+    kind: "tool",
+    label_de: "Fiktives Werkzeug",
+    label_en: "Fictional tool",
+  };
   const course = {
     title: view.title,
     description: view.description,
     syllabus: view.syllabus,
     prerequisites: "None",
+    exam_required: true,
   };
   const query = {
     select: vi.fn().mockReturnThis(),
@@ -188,7 +220,13 @@ it("exports the owned schedule as a package the company import reader can reopen
         delivery_type: view.delivery_type,
         teaching_language: "de",
         venue: "https://example.invalid/private",
-        course_templates: { ...course, private_file_id: "private" },
+        course_templates: {
+          ...course,
+          course_template_topics: [
+            { topics: { ...topic, id: "source-topic" } },
+          ],
+          private_file_id: "private",
+        },
         course_sessions: [{ ...session, attendance: "present" }],
         customers: [{ other_company: true }],
       },
@@ -204,11 +242,7 @@ it("exports the owned schedule as a package the company import reader can reopen
     data: [{ id: companyId, name: "Fictional company" }],
     error: null,
   });
-  render(
-    <QueryClientProvider client={new QueryClient()}>
-      <CourseJsonViewButton run={run} organisationId={companyId} />
-    </QueryClientProvider>,
-  );
+  renderExport({ run, organisationId: companyId });
   fireEvent.click(
     screen.getByRole("button", { name: "Export course for import" }),
   );
@@ -222,7 +256,7 @@ it("exports the owned schedule as a package the company import reader can reopen
     format: "luminovia.course",
     version: 1,
     organisation_name: "Fictional company",
-    course,
+    course: { ...course, topics: [topic] },
     run: {
       time_zone: view.time_zone,
       delivery_type: view.delivery_type,
@@ -239,6 +273,9 @@ it("exports the owned schedule as a package the company import reader can reopen
   expect(query.limit).toHaveBeenCalledWith(61, {
     referencedTable: "course_sessions",
   });
+  expect(query.limit).toHaveBeenCalledWith(51, {
+    referencedTable: "course_templates.course_template_topics",
+  });
 });
 
 it("refuses a company package before reading the course when current membership is missing", async () => {
@@ -248,15 +285,14 @@ it("refuses a company package before reading the course when current membership 
     session: { access_token: "fictional-current-token" },
   });
   app.abortSignal.mockResolvedValue({ data: [], error: null });
-  render(
-    <QueryClientProvider client={new QueryClient()}>
-      <CourseJsonViewButton run={run} organisationId={companyId} />
-    </QueryClientProvider>,
-  );
+  renderExport({ run, organisationId: companyId });
   fireEvent.click(
     screen.getByRole("button", { name: "Export course for import" }),
   );
   await screen.findByRole("alert");
   expect(from).not.toHaveBeenCalled();
   expect(app.download).not.toHaveBeenCalled();
+  expect(
+    screen.getByRole("link", { name: "Report an export issue" }),
+  ).toHaveAttribute("href", "/support?new=1");
 });

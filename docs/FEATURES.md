@@ -101,6 +101,7 @@ In beiden Academy-Editionen besetzen lokale Lehrteams die Kurse direkt. Luminovi
 - Externe Unternehmensrechnungen samt gescanntem Beleg erfassen. Zahlungseingänge, Zahlungsumkehr, ausgegebene und angewandte Gutschriften, Kundenerstattungen und Rückzahlungen von Dozierenden im dafür vorgesehenen Journal erfassen.
 - Buchhaltungsansichten und Exporte als bestätigte CSV- oder JSON-Datensätze, Rechnungs-Snapshots mit unveränderlicher Exporthistorie sowie separates Abrechnungsjournal mit Detail- und Summenexport. Beträge bleiben in ihrer Originalwährung. Berechtigte Unternehmenskontakte sehen die eigenen Firmenbeträge und Exporte.
 - Rollenbezogene Analysen für Dozierende, Unternehmen, Verwaltung und Administration. Aufträge, Auslastung, Zeit, Vergütung, Zahlungen und berechtigte Umsatz- und Margendaten nach Zeitraum und Währung filtern. Die Finanzansicht unterscheidet vereinbarte, in Rechnung gestellte, bezahlte und offene Beträge. Der reguläre Ausblick beruht auf bestätigten Aufträgen. Berechtigte Mitarbeitende sehen im Leitstand vereinbarte Dozentenkosten und erfasste Zahlungen für den gewählten Zeitraum, getrennt nach Originalwährung.
+- Dozierendenfinanzen für Admin und Management mit Finanzberechtigung. Aktive Dozierendenkonten und frühere Konten mit vorhandenen Aufträgen oder Rechnungen nach Zeitraum auswerten. Monatswerte für bestätigte Honorare, ausgestellte Rechnungen, offene Beträge und tatsächliche Zahlungen stehen in ihrer Originalwährung für CSV und JSON bereit.
 
 ## Schnittstellen und Integrationen
 

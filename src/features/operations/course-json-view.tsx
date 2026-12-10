@@ -3,6 +3,7 @@ import { useEffect, useRef } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { Download } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import { Link } from "react-router-dom";
 import { z } from "zod";
 import { Notice } from "../../components/common";
 import { Button } from "../../components/ui/button";
@@ -23,9 +24,29 @@ const courseView = z.object({
   ended: z.boolean(),
   sessions: z.array(z.object({ starts_at: z.string(), ends_at: z.string() })),
 });
+// Give the company import the taxonomy's portable labels and the template's
+// planning setting. Keep topic IDs and private assessment data out of the file.
 const templateFields = courseView
   .pick({ title: true, description: true, syllabus: true })
-  .extend({ prerequisites: z.string() });
+  .extend({
+    prerequisites: z.string(),
+    exam_required: z.boolean(),
+    course_template_topics: z.array(
+      z.object({
+        topics: z.object({
+          kind: z.string(),
+          label_de: z.string(),
+          label_en: z.string(),
+        }),
+      }),
+    ),
+  })
+  .transform(({ course_template_topics, ...template }) => ({
+    ...template,
+    topics: course_template_topics.map(({ topics }) => topics),
+  }));
+const companyTemplateSelect =
+  "title,description,syllabus,prerequisites,exam_required,course_template_topics(topics(kind,label_de,label_en))";
 const companyRunFields = courseView
   .pick({ id: true, time_zone: true, delivery_type: true })
   .extend({
@@ -88,12 +109,15 @@ export function CourseJsonViewButton(target: Target) {
         const { data, error } = await client
           .from("course_runs")
           .select(
-            "id,organisation_id,time_zone,delivery_type,venue,teaching_language,course_templates(title,description,syllabus,prerequisites),course_sessions(starts_at,ends_at)",
+            `id,organisation_id,time_zone,delivery_type,venue,teaching_language,course_templates(${companyTemplateSelect}),course_sessions(starts_at,ends_at)`,
           )
           .eq("id", id)
           .eq("organisation_id", company.id)
           .order("starts_at", { referencedTable: "course_sessions" })
           .limit(61, { referencedTable: "course_sessions" })
+          .limit(51, {
+            referencedTable: "course_templates.course_template_topics",
+          })
           .setHeader("Authorization", authorization)
           .abortSignal(signal)
           .single();
@@ -139,19 +163,22 @@ export function CourseJsonViewButton(target: Target) {
         if (!company) throw new Error("course_json_export_source");
         const { data, error } = await client
           .from("course_templates")
-          .select("title,description,syllabus,prerequisites")
+          .select(companyTemplateSelect)
           .eq("id", id)
           .eq("owner_organisation_id", company.id)
+          .limit(51, { referencedTable: "course_template_topics" })
           .setHeader("Authorization", authorization)
           .abortSignal(signal)
           .single();
         if (error) throw error;
-        document = {
+        const { courseJsonPackageSchema } =
+          await import("./course-json-package");
+        document = courseJsonPackageSchema.parse({
           format: "luminovia.course",
           version: 1,
           organisation_name: company.name,
           course: templateFields.parse(data),
-        };
+        });
       }
       const { downloadCourseJson } = await import("./course-json-download");
       await checkedMutationSession(actor, initial);
@@ -178,7 +205,19 @@ export function CourseJsonViewButton(target: Target) {
         <Download size={16} aria-hidden="true" />
         {t(download.isPending ? "exporting" : exportLabel)}
       </Button>
-      {download.isError && <Notice kind="error">{t("exportError")}</Notice>}
+      {download.isError && (
+        <Notice kind="error">
+          {t("exportError")}
+          {companyId && (
+            <>
+              {" "}
+              <Link className="text-link" to="/support?new=1">
+                {t("exportSupport")}
+              </Link>
+            </>
+          )}
+        </Notice>
+      )}
     </>
   );
 }

@@ -14,6 +14,7 @@ import type { CompanyMonthlySpending } from "./commission-api";
 const exportFixture = vi.hoisted(() => ({
   read: vi.fn(),
   download: vi.fn(),
+  auth: vi.fn(),
 }));
 vi.mock("./commission-api", () => ({
   commissionAccessQuery: () => ({
@@ -30,10 +31,7 @@ vi.mock("../../lib/csv", () => ({ downloadCsv: exportFixture.download }));
 vi.mock("../../lib/supabase", () => ({
   db: () => ({
     auth: {
-      getSession: async () => ({
-        data: { session: { user: { id: "actor" } } },
-        error: null,
-      }),
+      getSession: exportFixture.auth,
     },
   }),
 }));
@@ -47,6 +45,10 @@ vi.mock("react-i18next", () => ({
 beforeEach(() => {
   exportFixture.read.mockReset();
   exportFixture.download.mockReset();
+  exportFixture.auth.mockReset().mockResolvedValue({
+    data: { session: { user: { id: "actor" } } },
+    error: null,
+  });
 });
 afterEach(cleanup);
 
@@ -153,7 +155,10 @@ it("exports fresh accepted fees with only scoped period and currency fields", as
     screen.getByRole("button", { name: "companySpendingExport" }),
   );
   await waitFor(() => expect(exportFixture.download).toHaveBeenCalledTimes(1));
-  expect(exportFixture.read).toHaveBeenCalledWith("own");
+  expect(exportFixture.read).toHaveBeenCalledWith(
+    "own",
+    expect.any(AbortSignal),
+  );
   expect(exportFixture.download).toHaveBeenCalledWith(
     "company-accepted-fees.csv",
     [
@@ -168,7 +173,7 @@ it("exports fresh accepted fees with only scoped period and currency fields", as
   );
 });
 
-it("discards a completed download after the selected company changes", async () => {
+it("cancels the obsolete export when the selected company changes", async () => {
   const user = userEvent.setup();
   let complete!: (rows: CompanyMonthlySpending[]) => void;
   exportFixture.read.mockImplementation(
@@ -188,7 +193,12 @@ it("discards a completed download after the selected company changes", async () 
   await user.click(
     screen.getByRole("button", { name: "companySpendingExport" }),
   );
-  expect(exportFixture.read).toHaveBeenCalledWith("previous");
+  expect(exportFixture.read).toHaveBeenCalledWith(
+    "previous",
+    expect.any(AbortSignal),
+  );
+  const [, signal] = exportFixture.read.mock.calls[0]!;
+  expect(signal.aborted).toBe(false);
   view.rerender(
     <CompanySpendingDownload
       key="current"
@@ -197,9 +207,11 @@ it("discards a completed download after the selected company changes", async () 
       boundary={null}
     />,
   );
+  expect(signal.aborted).toBe(true);
   await act(async () => {
     complete([]);
   });
   expect(exportFixture.download).not.toHaveBeenCalled();
+  expect(exportFixture.auth).not.toHaveBeenCalled();
   expect(screen.queryByText("noAcceptedSpending")).toBeNull();
 });

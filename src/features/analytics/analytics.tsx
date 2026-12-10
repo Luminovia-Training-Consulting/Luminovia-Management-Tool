@@ -1,5 +1,9 @@
-import { financeRoots, type FinanceScope } from "../../app/finance-access";
-import { useEffect, useRef, useState } from "react";
+import {
+  financeRoots,
+  type FinanceScope,
+  type FinanceWorkspaceOutlet,
+} from "../../app/finance-access";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import {
   Link,
   useLocation,
@@ -43,6 +47,11 @@ import {
 } from "./schema";
 import { PeriodForm, ReportingPeriodSelect } from "./report-ui";
 import "./i18n";
+import "./lecturer-finance-i18n";
+
+const LecturerFinance = lazy(() => import("./lecturer-finance"));
+const staffAnalyticsPath = `${financeRoots.staff}/analytics`;
+const lecturerFinancePath = `${staffAnalyticsPath}?view=lecturer`;
 
 function AnalyticsView({
   actor,
@@ -58,7 +67,7 @@ function AnalyticsView({
   const { t, i18n } = useTranslation("analytics");
   const [searchParams, setSearchParams] = useSearchParams();
   const { state } = useLocation();
-  const outlet = useOutletContext<{ financeExports: boolean } | null>();
+  const outlet = useOutletContext<FinanceWorkspaceOutlet | null>();
   const exportsOnly = exportBoundary !== undefined;
   const saved = financeReportSelectionSchema.safeParse(state?.financeAnalytics);
   const initial =
@@ -361,6 +370,8 @@ function AnalyticsView({
 /** A separate export family, using the same scope and period controls. */
 export function FinanceAnalyticsExports({ scope }: { scope: FinanceScope }) {
   const { t } = useTranslation("analytics");
+  const { t: lecturerText } = useTranslation("lecturerFinance");
+  const outlet = useOutletContext<FinanceWorkspaceOutlet | null>();
   const { hash } = useLocation();
   const panel = useRef<HTMLElement>(null);
   const { session } = useAuth();
@@ -399,6 +410,13 @@ export function FinanceAnalyticsExports({ scope }: { scope: FinanceScope }) {
         <h2 id="finance-analytics-export-title">{t("financeJsonTitle")}</h2>
         <p className="analytics-muted">{t("financeJsonDescription")}</p>
       </div>
+      {scope === "staff" && outlet?.lecturerFinance && (
+        <div>
+          <Button asChild variant="secondary">
+            <Link to={lecturerFinancePath}>{lecturerText("title")}</Link>
+          </Button>
+        </div>
+      )}
       <AnalyticsView
         key={`${actor}:${boundary}`}
         actor={actor}
@@ -412,11 +430,23 @@ export function FinanceAnalyticsExports({ scope }: { scope: FinanceScope }) {
 
 export function AnalyticsPage({ scope }: { scope?: FinanceScope } = {}) {
   const { t } = useTranslation();
+  const { t: lecturerText } = useTranslation("lecturerFinance");
+  const [params] = useSearchParams();
+  const outlet = useOutletContext<FinanceWorkspaceOutlet | null>();
   const { session } = useAuth();
   const actor = session?.user.id ?? "";
+  const boundary = sessionCacheBoundary(session?.access_token);
+  const online = useOnline();
+  const lecturerRequested =
+    scope === "staff" && params.get("view") === "lecturer";
+  const lecturerAccess =
+    actor && portalInternalEdition && scope === "staff"
+      ? outlet?.lecturerFinance
+      : null;
+  // The lecturer view reads only its own account list and selected report.
   const access = useQuery({
     ...analyticsAccessQuery(actor),
-    enabled: Boolean(actor && portalInternalEdition),
+    enabled: Boolean(actor && portalInternalEdition && !lecturerRequested),
   });
   return (
     <div className="portal-analytics">
@@ -424,7 +454,44 @@ export function AnalyticsPage({ scope }: { scope?: FinanceScope } = {}) {
         title={t("analytics")}
         description={t("analytics:description")}
       />
-      {actor && portalInternalEdition ? (
+      {lecturerAccess && (
+        <nav className="page-actions" aria-label={lecturerText("navigation")}>
+          <Button asChild variant={lecturerRequested ? "ghost" : "secondary"}>
+            <Link
+              to={staffAnalyticsPath}
+              aria-current={lecturerRequested ? undefined : "page"}
+            >
+              {lecturerText("overview")}
+            </Link>
+          </Button>
+          <Button asChild variant={lecturerRequested ? "secondary" : "ghost"}>
+            <Link
+              to={lecturerFinancePath}
+              aria-current={lecturerRequested ? "page" : undefined}
+            >
+              {lecturerText("title")}
+            </Link>
+          </Button>
+        </nav>
+      )}
+      {lecturerRequested ? (
+        lecturerAccess ? (
+          online ? (
+            <Suspense fallback={<Loading />}>
+              <LecturerFinance
+                key={`${actor}:${boundary}`}
+                actor={actor}
+                boundary={boundary}
+                allowGross={lecturerAccess.gross}
+              />
+            </Suspense>
+          ) : (
+            <Notice>{t("offline")}</Notice>
+          )
+        ) : (
+          <p className="panel">{t("analytics:unavailable")}</p>
+        )
+      ) : actor && portalInternalEdition ? (
         access.isPending ? (
           <Loading />
         ) : access.isError ? (

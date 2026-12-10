@@ -1267,6 +1267,8 @@ const courseJsonExportOptions = {
       "For a job export, include the exact display name of a single active lecturer confirmed for the whole assignment.",
   },
 };
+const courseJsonAccountSelection =
+  "For a reviewed company-audience offer, send the destination roster member’s UUID as offer.assignee.account_id and their current display_name. When the account ID is omitted, the display name must match exactly one active lecturer. Current roster, eligibility and schedule checks still apply.";
 const courseJsonExport = rpc(
   "native_course_json_export",
   "Courses",
@@ -2128,7 +2130,7 @@ const profilePaths = Object.fromEntries(
 );
 
 const companyLecturerRosterDescription =
-  "Requires organisation management or membership in the selected company. Only organisation management receives potential new lecturers.";
+  "Requires organisation management, current membership in the selected company, or internal admin or management access with both courses.manage and jobs.manage. The members list supplies the ID and current display name for each active lecturer on the destination roster. Organisation management can also list candidates and add roster members.";
 const companyLecturerList = {
   type: "array",
   items: object({ id: uuid, display_name: text }),
@@ -2425,7 +2427,7 @@ const nativePaths = {
     "native_company_import_course_json",
     "Courses",
     "Import into the signed-in company's course planning",
-    "Creates a template, an unpublished course or an eligible standalone teaching request only for an active company of the current authorised account. A submitted teaching request has a gross company budget and goes through the normal Finance and Management review. A unit-price package can omit total_amount and use the exact scheduled quantity. Proposed terms are retained for review. Restarting an interrupted request uses the same ID and package.",
+    "Creates a template, an unpublished course or an eligible standalone teaching request only for an active company of the current authorised account. A submitted teaching request has a gross company budget and goes through the normal Finance and Management review. A unit-price package can omit total_amount and use the exact scheduled quantity. Proposed terms are retained for review. Omit offer.assignee. Lecturer assignment follows the reviewed staff workflow. Restarting an interrupted request uses the same ID and package.",
     {
       ...idempotency,
       p_organisation_id: uuid,
@@ -2443,7 +2445,9 @@ const nativePaths = {
     "native_import_course_json",
     "Courses",
     "Create a course or job from reviewed JSON",
-    "Requires current internal admin or management access with courses.manage. Offers also require jobs.manage and a selected active destination company. Commercial fields follow current finance permissions. Marketplace offers require pricing and terms. For per-day, hourly or per-lesson pricing, an omitted total_amount is calculated from the reviewed schedule. Flat rates require the explicit total. Unbilled company staffing requires a linked course. Use offer.location for a distinct public venue of a linked on-site assignment. Gross offers can carry finance-authorised training_components with exact scheduled intervals. Prepare attachments through the authenticated file gateway and submit their exact validated destination version IDs and SHA-256 hashes under materials. Use the same reviewed material ordering on retries. Assignment imports require future sessions. Publication uses the current marketplace and assignment eligibility rules. An explicitly supplied offer.assignee.display_name must resolve to one active lecturer. Repeat the same destination, payload and publication choice with the original request ID to recover its receipt after an interrupted response.",
+    "Requires current internal admin or management access with courses.manage. Offers also require jobs.manage and a selected active destination company. Commercial fields follow current finance permissions. Marketplace offers require pricing and terms. For per-day, hourly or per-lesson pricing, an omitted total_amount is calculated from the reviewed schedule. Flat rates require the explicit total. Unbilled company staffing requires a linked course. Use offer.location for a distinct public venue of a linked on-site assignment. Gross offers can carry finance-authorised training_components with exact scheduled intervals. Prepare attachments through the authenticated file gateway and submit their exact validated destination version IDs and SHA-256 hashes under materials. Use the same reviewed material ordering on retries. Ordinary assignment imports require future sessions. Publication uses the current assignment eligibility rules. Use offer.publication=recorded with p_publish=true for reviewed, unbilled staffing of a linked company course that has already started. " +
+      courseJsonAccountSelection +
+      " Repeat the same destination, payload and publication choice with the original request ID to recover its receipt after an interrupted response.",
     {
       ...idempotency,
       p_organisation_id: {
@@ -2515,7 +2519,9 @@ const nativePaths = {
     "native_import_course_json_batch_item",
     "Courses",
     "Import one reviewed course or assignment from a batch",
-    "Uses current course, publishing and assignment authority. The server calculates an omitted total_amount on unit-priced offers. An exact existing match returns a conflict. Supply p_create_copy only when the operator explicitly wants a new copy. Retries reuse their original request UUID and reviewed package. Each successful item commits independently.",
+    "Uses current course, publishing and assignment authority. The server calculates an omitted total_amount on unit-priced offers. An exact existing match returns a conflict. Supply p_create_copy only when the operator explicitly wants a new copy. " +
+      courseJsonAccountSelection +
+      " Retries reuse their original request UUID and reviewed package. Each successful item commits independently.",
     {
       ...idempotency,
       p_organisation_id: nullableUuid,
@@ -2529,7 +2535,7 @@ const nativePaths = {
     "native_company_import_course_json_batch_item",
     "Courses",
     "Import one reviewed batch item for the current company",
-    "Creates a company course/template draft or a company request for management review. Current company membership applies throughout the write. Existing exact records produce a conflict unless the operator chooses an additional copy. Reuse the same request UUID and payload on retry.",
+    "Creates a company course/template draft or a company request for management review. Current company membership applies throughout the write. Omit offer.assignee. Lecturer assignment follows the reviewed staff workflow. Existing exact records produce a conflict unless the operator chooses an additional copy. Reuse the same request UUID and payload on retry.",
     {
       ...idempotency,
       p_organisation_id: uuid,

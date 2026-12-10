@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import { internalInstallationBrand } from "../../lib/installation-brand";
 import {
+  courseJsonExample,
   courseJsonExportResponseSchema,
   courseJsonImportPayloadSchema,
   courseJsonImportReceiptSchema,
@@ -985,6 +986,44 @@ describe("portable course and job JSON transfer", () => {
       ),
       responses: { "200": paths[exportPath].post.responses["200"] },
     });
+  });
+
+  it("keeps destination account IDs out of portable exports and accepts them in staff imports", () => {
+    const { course, run } = courseJsonExample("course");
+    const portable = {
+      format: "luminovia.course",
+      version: 1,
+      course,
+      run,
+      offer: {
+        linked_course: true,
+        audience: "company",
+        terms: "Fictional teaching assignment.",
+        assignee: { display_name: "Example Lecturer" },
+      },
+    };
+    const reviewed = {
+      ...portable,
+      offer: {
+        ...portable.offer,
+        assignee: {
+          ...portable.offer.assignee,
+          account_id: "90000000-0000-4000-8000-000000000001",
+        },
+      },
+    };
+    expect(courseJsonImportPayloadSchema.safeParse(reviewed).success).toBe(
+      true,
+    );
+    expect(courseJsonExportResponseSchema.safeParse(portable).success).toBe(
+      true,
+    );
+    expect(courseJsonExportResponseSchema.safeParse(reviewed).success).toBe(
+      false,
+    );
+    expect(
+      JSON.stringify(paths[exportPath].post.responses["200"]),
+    ).not.toContain('"account_id"');
   });
 
   it("documents the shared payload, explicit publication and retryable receipt internally", () => {

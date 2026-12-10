@@ -21,6 +21,7 @@ type RpcDocumentation = {
   description: string;
   parameters?: Record<string, Record<string, unknown>>;
   required?: readonly string[];
+  requestBodyOnly?: string;
   result?: Record<string, unknown>;
   errors?: Record<string, string>;
 };
@@ -140,6 +141,9 @@ function buildNativePaths(explorer: boolean) {
               description:
                 documentation?.description ??
                 "Native PostgREST operation used by the portal. Current database authority and resource membership apply. Omit defaulted parameters to use server defaults. JSON and JSONB values follow the owning feature's validation. Inspect returned business states before reporting success.",
+              ...(documentation?.requestBodyOnly && {
+                "x-portal-request-body-only": documentation.requestBodyOnly,
+              }),
               "x-luminovia-rest-gate": {
                 postgresRole: "authenticated",
                 operationalSession: true,

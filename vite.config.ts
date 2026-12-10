@@ -317,6 +317,8 @@ export default defineConfig(({ mode }) => {
             ...(internal ? ["icons/maskable-512.png"] : []),
             // The internal mail administration route always checks live settings.
             ...(internal ? ["**/mail-????????.{js,css}"] : []),
+            // Individual lecturer reports require current online finance access.
+            "**/lecturer-finance-????????.{js,css}",
             "**/explorer-*.{js,css}",
             "**/portal-explorer-*.{js,css}",
             "**/academy-explorer-*.{js,css}",

@@ -190,6 +190,11 @@ const portableTrainingComponents = z
     "Optional finance-authorised training components. Each per-session choice uses the exact start and end instead of installation-local IDs.",
   );
 
+/** An exported assignment identifies its lecturer by portable display name. */
+const portableAssignee = z.strictObject({
+  display_name: z.string().trim().min(1).max(200),
+});
+
 const offer = z
   .strictObject({
     linked_course: z
@@ -216,9 +221,8 @@ const offer = z
       .describe(
         "Source or requested state. The import review still explicitly authorizes publication.",
       ),
-    assignee: z
-      .strictObject({
-        display_name: z.string().trim().min(1).max(200),
+    assignee: portableAssignee
+      .extend({
         account_id: z
           .uuid()
           .optional()
@@ -688,6 +692,13 @@ export function courseJsonPortableSchema() {
 export const courseJsonExportResponseSchema = z
   .strictObject({
     ...portableFields,
+    offer: offer
+      .safeExtend({ assignee: portableAssignee.nullable().optional() })
+      .nullable()
+      .optional()
+      .describe(
+        "Portable job details with the assigned lecturer's display name.",
+      ),
     materials: z
       .array(
         z

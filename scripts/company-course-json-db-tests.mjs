@@ -8,6 +8,12 @@ await withTestDatabase("company_course_json", async ({ actor, sql }) => {
     { length: 6 },
     () => randomUUID(),
   );
+  const topicId = randomUUID();
+  const topic = {
+    kind: "topic",
+    label_de: "Fiktives Exportthema",
+    label_en: "Fictional export topic",
+  };
   await sql(`
     insert into auth.users(id) values (${q(customer)}),(${q(foreign)}),(${q(admin)}),(${q(learner)});
     insert into public.user_roles(user_id,role) values
@@ -15,6 +21,8 @@ await withTestDatabase("company_course_json", async ({ actor, sql }) => {
     insert into public.organisations(id,name) values (${q(company)},'Fictional JSON company'),(${q(otherCompany)},'Fictional second company');
     insert into public.client_organisation_memberships(user_id,organisation_id)
       values (${q(customer)},${q(company)}),(${q(foreign)},${q(otherCompany)});
+    insert into public.topics(id,kind,label_de,label_en)
+      values (${q(topicId)},${q(topic.kind)},${q(topic.label_de)},${q(topic.label_en)});
   `);
   const rpc = (who, name, args) =>
     actor(
@@ -58,6 +66,7 @@ await withTestDatabase("company_course_json", async ({ actor, sql }) => {
       title: "Fictional portable course",
       description: "Course teaching objectives",
       exam_required: true,
+      topics: [topic],
       planning_budget: {
         amount: 900,
         currency: "EUR",
@@ -129,7 +138,11 @@ await withTestDatabase("company_course_json", async ({ actor, sql }) => {
       `
     select jsonb_build_object('format','luminovia.course','version',1,
       'course',jsonb_build_object('title',template.title,'description',template.description,
-        'syllabus',template.syllabus,'prerequisites',template.prerequisites),
+        'syllabus',template.syllabus,'prerequisites',template.prerequisites,
+        'exam_required',template.exam_required,'topics',(
+          select jsonb_agg(jsonb_build_object('kind',topic.kind,'label_de',topic.label_de,'label_en',topic.label_en))
+          from public.course_template_topics links join public.topics topic on topic.id=links.topic_id
+          where links.template_id=template.id)),
       'run',jsonb_build_object('time_zone',run.time_zone,'delivery_type',run.delivery_type,
         'teaching_language',run.teaching_language,'sessions',(
           select jsonb_agg(jsonb_build_object('starts_at',slot.starts_at,'ends_at',slot.ends_at)
@@ -142,11 +155,27 @@ await withTestDatabase("company_course_json", async ({ actor, sql }) => {
   assert.equal(await exactRunPackage(foreign, company), "");
   assert.equal(await exactRunPackage(customer, otherCompany), "");
   const portableCopy = JSON.parse(await exactRunPackage(customer, company));
+  assert.equal(portableCopy.course.exam_required, true);
+  assert.deepEqual(portableCopy.course.topics, [topic]);
   const copied = await save(customer, company, portableCopy);
   assert.notEqual(copied.course_run_id, created.course_run_id);
   assert.notEqual(copied.template_id, created.template_id);
   assert.equal(copied.published, false);
   assert.equal(copied.job_id, null);
+  assert.equal(
+    await actor(
+      customer,
+      `select exam_required from public.course_templates where id=${q(copied.template_id)}`,
+    ),
+    "t",
+  );
+  assert.equal(
+    await actor(
+      customer,
+      `select count(*) from public.course_template_topics where template_id=${q(copied.template_id)} and topic_id=${q(topicId)}`,
+    ),
+    "1",
+  );
   const copiedDraft = await draftSnapshot(
     customer,
     company,
@@ -422,7 +451,10 @@ await withTestDatabase("company_course_json", async ({ actor, sql }) => {
     from private.client_course_requests cross join generate_series(1, 18)
     where id=${q(order.client_request_id)}`);
   await assert.rejects(() => save(customer, company, offerPackage), /54000/);
-  assert.deepEqual(await save(customer, company, offerPackage, orderRequest), order);
+  assert.deepEqual(
+    await save(customer, company, offerPackage, orderRequest),
+    order,
+  );
 
   // The permanent deletion path remains the reviewed native workflow. An
   // unrelated company cannot preview it, and publication excludes the run.

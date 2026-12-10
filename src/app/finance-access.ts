@@ -8,6 +8,12 @@ export const financeRoots = {
 
 export type FinanceScope = keyof typeof financeRoots;
 
+/** Capabilities carried by the active finance workspace to its pages. */
+export type FinanceWorkspaceOutlet = {
+  financeExports: boolean;
+  lecturerFinance: { gross: boolean } | null;
+};
+
 export function financeWorkspaceAccess(
   roles: readonly string[] | undefined,
   permissions: readonly string[] | undefined,
@@ -50,6 +56,7 @@ export function financeWorkspaceAccess(
       incoming,
       exports: overview,
       analytics,
+      lecturerFinance: management && can("finance.manage"),
       learning: management && (analytics || can("courses.manage")),
     },
   };

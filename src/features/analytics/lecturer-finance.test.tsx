@@ -1,0 +1,230 @@
+/** Regression fixtures for access, on-demand reads and the current authenticated export. */
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+  cleanup,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { MemoryRouter, Outlet, Route, Routes } from "react-router-dom";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import {
+  financeWorkspaceAccess,
+  type FinanceWorkspaceOutlet,
+} from "../../app/finance-access";
+import i18n from "../../lib/i18n";
+import { AnalyticsPage } from "./analytics";
+import type { StaffLecturerFinanceReport } from "./lecturer-finance-schema";
+
+const { rpc, getSession, saveBlob, setHeader } = vi.hoisted(() => ({
+  rpc: vi.fn(),
+  getSession: vi.fn(),
+  saveBlob: vi.fn(),
+  setHeader: vi.fn(),
+}));
+vi.mock("../../lib/supabase", () => ({
+  db: () => ({ rpc, auth: { getSession } }),
+}));
+vi.mock("../../lib/blob-download", () => ({ saveBlob }));
+vi.mock("../auth/auth-context", () => ({ useAuth: () => ({ session }) }));
+
+const session = {
+  user: { id: "fictional-finance-staff" },
+  access_token: `header.${btoa(JSON.stringify({ session_id: "8cfbe4b9-770f-41ed-b339-86bfb558451e", aal: "aal1" }))}.fixture`,
+};
+const lecturer = {
+  id: "fc81e80f-10ff-4a55-81ba-832903e495d2",
+  display_name: "=Example Lecturer",
+};
+const euro = {
+  currency: "EUR" as const,
+  confirmed_fee: "300.00",
+  invoiced: "150.00",
+  paid: "-45.50",
+  outstanding: "100.50",
+  invoice_count: 1,
+  gross: "750.00",
+  platform: "450.00",
+  missing_gross: 1,
+};
+const report: StaffLecturerFinanceReport = {
+  lecturer,
+  time_zone: "Europe/Berlin",
+  can_gross: true,
+  totals: {
+    assignments: 2,
+    sessions: 3,
+    teaching_minutes: 120,
+    currencies: [euro],
+  },
+  months: [
+    {
+      month: "2026-01-01",
+      assignments: 2,
+      sessions: 3,
+      teaching_minutes: 120,
+      currencies: [euro],
+    },
+  ],
+};
+
+function open(
+  lecturerFinance: FinanceWorkspaceOutlet["lecturerFinance"],
+  view = true,
+) {
+  const query = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  render(
+    <QueryClientProvider client={query}>
+      <MemoryRouter
+        initialEntries={[
+          `/admin/finance/analytics${view ? "?view=lecturer" : ""}`,
+        ]}
+      >
+        <Routes>
+          <Route
+            element={
+              <Outlet
+                context={
+                  {
+                    financeExports: true,
+                    lecturerFinance,
+                  } satisfies FinanceWorkspaceOutlet
+                }
+              />
+            }
+          >
+            <Route
+              path="/admin/finance/analytics"
+              element={<AnalyticsPage scope="staff" />}
+            />
+          </Route>
+        </Routes>
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+}
+
+function readBlob(blob: Blob) {
+  return new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result));
+    reader.onerror = reject;
+    reader.readAsText(blob);
+  });
+}
+
+beforeEach(async () => {
+  vi.resetAllMocks();
+  await i18n.changeLanguage("en");
+  getSession.mockResolvedValue({ data: { session }, error: null });
+  rpc.mockImplementation((name: string) => {
+    const data =
+      name === "staff_lecturer_finance_accounts" ? [lecturer] : report;
+    const result = { data, error: null };
+    setHeader.mockResolvedValue(result);
+    return { abortSignal: () => Promise.resolve(result), setHeader };
+  });
+  // Canvas drawing is covered by the browser run. Keep the report data and its accessible tables in this fixture.
+  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe() {}
+      disconnect() {}
+    },
+  );
+});
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+it("keeps the lecturer deep link behind the staff finance capability", () => {
+  expect(
+    financeWorkspaceAccess(["management"], ["jobs.manage"]).staff
+      .lecturerFinance,
+  ).toBe(false);
+  expect(
+    financeWorkspaceAccess(["client"], ["finance.manage"]).staff
+      .lecturerFinance,
+  ).toBe(false);
+  expect(
+    financeWorkspaceAccess(["admin"], ["finance.manage"]).staff.lecturerFinance,
+  ).toBe(true);
+  expect(
+    financeWorkspaceAccess(["management"], ["finance.manage"]).staff
+      .lecturerFinance,
+  ).toBe(true);
+  open(null);
+  expect(
+    screen.queryByRole("heading", { name: "Lecturer finances" }),
+  ).toBeNull();
+  expect(rpc).not.toHaveBeenCalled();
+});
+
+it("loads the chosen lecturer and inclusive date range, and exports only fresh authorised figures", async () => {
+  const user = userEvent.setup();
+  open({ gross: false });
+  const picker = await screen.findByRole("combobox", {
+    name: "Lecturer account",
+  });
+  await within(picker).findByRole("option", { name: lecturer.display_name });
+  expect(rpc.mock.calls).toEqual([
+    ["staff_lecturer_finance_accounts", { p_search: "" }],
+  ]);
+
+  await user.selectOptions(
+    screen.getByRole("combobox", { name: "Reporting period" }),
+    "custom",
+  );
+  await user.clear(screen.getByLabelText("From"));
+  await user.type(screen.getByLabelText("From"), "2026-01-01");
+  await user.clear(screen.getByLabelText("Through"));
+  await user.type(screen.getByLabelText("Through"), "2026-01-31");
+  await user.click(screen.getByRole("button", { name: "Apply dates" }));
+  expect(rpc).toHaveBeenCalledTimes(1);
+
+  await user.selectOptions(picker, lecturer.id);
+  await screen.findByRole("heading", { name: lecturer.display_name });
+  expect(rpc).toHaveBeenLastCalledWith("staff_lecturer_finance_report", {
+    p_lecturer_id: lecturer.id,
+    p_from: "2026-01-01",
+    p_until: "2026-01-31",
+  });
+  expect(
+    screen.getByRole("region", { name: "Amounts in EUR" }),
+  ).toHaveTextContent("300.00");
+  expect(screen.queryByText("Recorded customer prices")).toBeNull();
+
+  await user.click(screen.getByRole("button", { name: "Download CSV" }));
+  await waitFor(() => expect(saveBlob).toHaveBeenCalledTimes(1));
+  expect(getSession).toHaveBeenCalledTimes(2);
+  expect(rpc).toHaveBeenCalledTimes(3);
+  expect(setHeader).toHaveBeenCalledWith(
+    "Authorization",
+    `Bearer ${session.access_token}`,
+  );
+  const csv = await readBlob(saveBlob.mock.calls[0][0]);
+  expect(csv).toContain('"monthly_currency"');
+  expect(csv).toContain('"-45.50"');
+  expect(csv).toContain(`"'${lecturer.display_name}"`);
+  expect(csv).not.toContain('"gross"');
+
+  await user.click(screen.getByRole("button", { name: "Download JSON" }));
+  await waitFor(() => expect(saveBlob).toHaveBeenCalledTimes(2));
+  const json = JSON.parse(await readBlob(saveBlob.mock.calls[1][0]));
+  expect(json.period).toEqual({ from: "2026-01-01", through: "2026-01-31" });
+  expect(json.report.lecturer).toEqual(lecturer);
+  expect(json.report.totals.currencies[0]).toMatchObject({
+    paid: "-45.50",
+    gross: null,
+    platform: null,
+  });
+  expect(rpc).toHaveBeenCalledTimes(4);
+});

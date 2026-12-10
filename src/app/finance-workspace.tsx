@@ -19,6 +19,7 @@ import {
   financeRoots,
   financeWorkspaceAccess,
   type FinanceScope,
+  type FinanceWorkspaceOutlet,
 } from "./finance-access";
 import { permissionsQuery, userRolesQuery } from "../lib/queries";
 import { isDatabasePermissionDenied } from "../lib/database-errors";
@@ -240,7 +241,22 @@ export function FinanceWorkspace({ scope }: { scope: FinanceScope }) {
           )}
         </nav>
       )}
-      <Outlet context={{ financeExports: current.exports }} />
+      <Outlet
+        context={
+          {
+            financeExports: current.exports,
+            lecturerFinance:
+              scope === "staff" &&
+              portalInternalEdition &&
+              access.staff.lecturerFinance
+                ? {
+                    gross:
+                      permissions.data?.includes("finance.gross.read") ?? false,
+                  }
+                : null,
+          } satisfies FinanceWorkspaceOutlet
+        }
+      />
     </>
   );
 }

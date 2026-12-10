@@ -69,7 +69,7 @@ describe("internal operation documentation", () => {
     expect(new Set(definitions.map(([name]) => name)).size).toBe(
       definitions.length,
     );
-    expect(definitions).toHaveLength(84);
+    expect(definitions).toHaveLength(86);
     for (const includeNonInteractive of [true, false]) {
       const document = portalOpenApi(backend, includeNonInteractive);
       const generic = Object.entries(document.paths).filter(([, methods]) =>
@@ -120,6 +120,78 @@ describe("internal operation documentation", () => {
         );
         if (documentation.result)
           expect(current.responses["200"]?.content, name).toBeDefined();
+      }
+    }
+  });
+
+  it("publishes staff lecturer reporting with inclusive dates, original-currency decimals and protected amounts", () => {
+    const accounts = operation("staff_lecturer_finance_accounts");
+    const report = operation("staff_lecturer_finance_report");
+    expect(accounts.description).toMatch(
+      /Internal administrator or management account with finance.manage/,
+    );
+    expect(input("staff_lecturer_finance_accounts").safeParse({}).success).toBe(
+      true,
+    );
+    expect(
+      input("staff_lecturer_finance_accounts").safeParse({
+        p_search: "a".repeat(101),
+      }).success,
+    ).toBe(false);
+    expect(report.description).toMatch(
+      /inclusive range.*viewer’s profile time zone/,
+    );
+    expect(report.description).toContain(
+      "Recorded gross and platform figures require finance.gross.read",
+    );
+    expect(
+      input("staff_lecturer_finance_report").safeParse({
+        p_lecturer_id: id,
+        p_from: "2027-01-01",
+        p_until: "2027-01-01",
+      }).success,
+    ).toBe(true);
+    expect(report.responses["403"].description).toContain("SQLSTATE 42501");
+    expect(report.responses["200"].content).toMatchObject({
+      "application/json": {
+        schema: {
+          properties: {
+            totals: {
+              properties: {
+                currencies: {
+                  items: {
+                    properties: {
+                      confirmed_fee: { type: "string" },
+                      gross: {
+                        anyOf: expect.arrayContaining([{ type: "null" }]),
+                      },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+    });
+  });
+
+  it("keeps lecturer names and finance filters in POST bodies in both internal documents", () => {
+    for (const includeNonInteractive of [true, false]) {
+      const { paths } = portalOpenApi(backend, includeNonInteractive);
+      for (const name of [
+        "staff_lecturer_finance_accounts",
+        "staff_lecturer_finance_report",
+      ]) {
+        expect(paths[path(name)]).toMatchObject({
+          post: {
+            "x-portal-request-body-only": expect.stringContaining(
+              "out of URLs and access logs",
+            ),
+          },
+        });
+        expect(paths[path(name)]).not.toHaveProperty("get");
+        expect(paths[`/functions/v1/portal-api/v1/${name}`]).toBeUndefined();
       }
     }
   });

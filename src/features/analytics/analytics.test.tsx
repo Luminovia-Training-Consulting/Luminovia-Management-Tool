@@ -214,15 +214,27 @@ const staffExportAccess: AnalyticsAccess = {
 const exportPath = "/admin/finance/exports";
 const exportPeriod = { from: "2026-10-01", through: "2026-11-30" };
 
-function openFinanceExport(path: string, linkedOrganisation?: string) {
+function openFinanceExport(
+  path: string,
+  linkedOrganisation?: string,
+  scope: "staff" | "company" = "staff",
+) {
   const cache = new QueryClient();
   rpc.mockImplementation((name: string) => {
     const response = {
       data:
         name === "analytics_access"
-          ? staffExportAccess
+          ? {
+              ...staffExportAccess,
+              organisations: staffExportAccess.organisations.map(
+                (organisation) => ({
+                  ...organisation,
+                  company: scope === "company",
+                }),
+              ),
+            }
           : {
-              ...fakeReport("staff"),
+              ...fakeReport(scope),
               unrelated_private_field: "must not appear",
             },
       error: null,
@@ -239,7 +251,7 @@ function openFinanceExport(path: string, linkedOrganisation?: string) {
     ? {
         financeAnalytics: {
           actor: session.user.id,
-          scope: "staff",
+          scope,
           organisation: linkedOrganisation,
           period: exportPeriod,
         },
@@ -255,8 +267,10 @@ function openFinanceExport(path: string, linkedOrganisation?: string) {
               element={<AnalyticsPage scope="staff" />}
             />
             <Route
-              path={exportPath}
-              element={<FinanceAnalyticsExports scope="staff" />}
+              path={
+                scope === "company" ? "/client/finance/exports" : exportPath
+              }
+              element={<FinanceAnalyticsExports scope={scope} />}
             />
           </Route>
         </Routes>
@@ -339,6 +353,68 @@ it("carries the applied company and report dates into Exporte and downloads the 
     "Authorization",
     `Bearer ${session.access_token}`,
   );
+});
+
+it("exports company finance analytics as separate workload and original-currency CSV rows", async () => {
+  openFinanceExport("/client/finance/exports", company, "company");
+  const button = await screen.findByRole("button", {
+    name: "Finance analytics CSV",
+  });
+  expect(rpc).toHaveBeenCalledExactlyOnceWith("analytics_access");
+  await userEvent.click(button);
+  await waitFor(() => expect(saveBlob).toHaveBeenCalledOnce());
+  expect(rpc).toHaveBeenLastCalledWith("analytics_report", {
+    p_scope: "company",
+    p_organisation_id: company,
+    p_from: exportPeriod.from,
+    p_until: "2026-12-01",
+  });
+  expect(getSession).toHaveBeenCalledTimes(2);
+  expect(setHeader).toHaveBeenCalledExactlyOnceWith(
+    "Authorization",
+    `Bearer ${session.access_token}`,
+  );
+  const [blob, filename] = saveBlob.mock.calls[0];
+  expect(filename).toBe(
+    "luminovia-finance-analytics-company-2026-10-01-2026-11-30.csv",
+  );
+  const csv = await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result));
+    reader.onerror = reject;
+    reader.readAsText(blob);
+  });
+  expect(csv).not.toContain("unrelated_private_field");
+  const [columns, ...lines] = csv
+    .trim()
+    .split("\r\n")
+    .map((row) => row.slice(1, -1).split('","'));
+  const rows = lines.map((values) =>
+    Object.fromEntries(columns.map((name, i) => [name, values[i]])),
+  );
+  expect(rows).toHaveLength(5);
+  expect(rows.filter((row) => row.row_type === "workload")).toEqual([
+    expect.objectContaining({
+      month: "2026-11-01",
+      past_assignments: "2",
+      past_minutes: "120",
+      currency: "",
+      past_gross: "",
+    }),
+  ]);
+  expect(rows.find((row) => row.currency === "AUD")).toMatchObject({
+    scope: "company",
+    organisation_id: company,
+    past_assignments: "",
+    past_net: "",
+    past_gross: "450",
+    customer_cash: "-20",
+  });
+  expect(
+    rows
+      .filter((row) => row.row_type === "currency")
+      .map((row) => row.currency),
+  ).toEqual(["EUR", "AUD", "USD", "CHF"]);
 });
 
 it("uses the checked bearer for a separate file read even when the matching report query is pending", async () => {

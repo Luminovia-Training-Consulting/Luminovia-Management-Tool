@@ -66,14 +66,18 @@ await withTestDatabase("api_surface", async ({sql}) => {
         const {paths} = portalOpenApi("https://fixture.example.invalid", true, {
             ...internalInstallationBrand, edition,
         });
-        // A course batch carries private titles and a bounded collection of
-        // complete schedules. Its native read accepts a JSON request body.
+        // Private course schedules and lecturer finance filters belong in
+        // JSON request bodies to keep them out of URL histories and access logs.
         const bodyOnly = stable.filter((name) =>
             Boolean(paths[rpcPrefix + name]?.post?.["x-portal-request-body-only"]));
-        assert.deepEqual(bodyOnly.sort(), edition === "internal" ? ["course_json_batch_existing"] : []);
+        assert.deepEqual(bodyOnly.sort(), edition === "internal" ? [
+            "course_json_batch_existing",
+            "staff_lecturer_finance_accounts",
+            "staff_lecturer_finance_report",
+        ] : []);
         for (const name of bodyOnly) {
             assert.ok(!paths[rpcPrefix + name].get && !paths[aliasPrefix + name]?.get,
-                `${edition} POST-only ${name} must not add its batch data to a query string`);
+                `${edition} POST-only ${name} must keep its private filters out of the query string`);
         }
         const missing = stable.filter((name) => {
             const path = paths[rpcPrefix + name];

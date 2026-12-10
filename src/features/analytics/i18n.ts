@@ -44,6 +44,7 @@ const labels = {
   ],
   financeJsonOpen: ["Exporte für diese Auswertung", "Exports for this report"],
   financeJsonDownload: ["Finanzanalyse als JSON", "Finance analytics JSON"],
+  financeCsvDownload: ["Finanzanalyse als CSV", "Finance analytics CSV"],
   financeJsonPreparing: ["Auswertung wird vorbereitet …", "Preparing report…"],
   financeJsonError: [
     "Die aktuelle Finanzanalyse konnte nicht exportiert werden.",

@@ -234,11 +234,16 @@ export const clientSpendQuery = (actor: string) =>
     },
   });
 
-/** Accepted ledger snapshots only, filtered again by current company membership in PostgreSQL. */
-export async function readCompanyMonthlySpending(organisation: string | null) {
-  const { data, error } = await db().rpc("company_monthly_accepted_spending", {
-    p_organisation_id: organisation,
-  });
+/** Abort obsolete chart and export reads. PostgreSQL still checks current company membership. */
+export async function readCompanyMonthlySpending(
+  organisation: string | null,
+  signal: AbortSignal,
+) {
+  const { data, error } = await db()
+    .rpc("company_monthly_accepted_spending", {
+      p_organisation_id: organisation,
+    })
+    .abortSignal(signal);
   if (error) throw error;
   return (data ?? []) as CompanyMonthlySpending[];
 }
@@ -250,7 +255,7 @@ export const companyMonthlySpendingQuery = (
 ) =>
   queryOptions({
     queryKey: commissionKeys.monthlySpending(actor, organisation),
-    queryFn: () => readCompanyMonthlySpending(organisation),
+    queryFn: ({ signal }) => readCompanyMonthlySpending(organisation, signal),
     staleTime: 15000,
     refetchInterval: 15000,
   });

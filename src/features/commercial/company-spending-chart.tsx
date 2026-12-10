@@ -33,30 +33,36 @@ export function CompanySpendingDownload({
 }: SpendingScope) {
   const { t } = useTranslation("platform");
   const online = useOnline();
-  const mounted = useRef(false);
-  const pending = useRef(false);
+  const request = useRef<AbortController | null>(null);
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<"empty" | "error" | null>(null);
 
-  // The caller keys this action by account, session and selected company. An
-  // earlier response must not download once any part of that scope changes.
-  useLayoutEffect(() => {
-    mounted.current = true;
-    return () => {
-      mounted.current = false;
-    };
-  }, []);
+  // The caller keys this action by account, session and selected company.
+  // Cancel the scoped read when that action leaves the page or is replaced.
+  useLayoutEffect(
+    () => () => {
+      request.current?.abort();
+      request.current = null;
+    },
+    [],
+  );
 
   async function exportSpending() {
-    if (pending.current) return;
-    pending.current = true;
+    if (request.current) return;
+    const controller = new AbortController();
+    request.current = controller;
+    const isCurrent = () => request.current === controller;
     setBusy(true);
     setResult(null);
     try {
       requireOnline();
-      const fresh = await readCompanyMonthlySpending(organisation);
+      const fresh = await readCompanyMonthlySpending(
+        organisation,
+        controller.signal,
+      );
+      if (!isCurrent()) return;
       const { data, error } = await db().auth.getSession();
-      if (!mounted.current) return;
+      if (!isCurrent()) return;
       requireOnline();
       if (error) throw error;
       if (
@@ -93,10 +99,12 @@ export function CompanySpendingDownload({
         ]),
       ]);
     } catch {
-      if (mounted.current) setResult("error");
+      if (isCurrent()) setResult("error");
     } finally {
-      pending.current = false;
-      if (mounted.current) setBusy(false);
+      if (isCurrent()) {
+        request.current = null;
+        setBusy(false);
+      }
     }
   }
 

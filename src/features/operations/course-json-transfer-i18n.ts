@@ -551,6 +551,7 @@ const labels = {
     "Der Export konnte nicht abgeschlossen werden. Prüfe die Verbindung und deine Berechtigung und versuche es erneut.",
     "The export could not be completed. Check your connection and permissions and try again.",
   ],
+  exportSupport: ["Exportproblem melden", "Report an export issue"],
 } as const;
 
 for (const [index, locale] of ["de", "en"].entries())
