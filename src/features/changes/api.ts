@@ -40,13 +40,20 @@ export interface ChangeInput {
 }
 /** Fetch the current permission-checked request list or one detail. An error
  * propagates so callers remove previously allowed cached presentation. */
-export const changesQuery = (actor: string, id?: string) =>
+export const changesQuery = (actor: string, id?: string, history?: boolean) =>
   queryOptions({
-    queryKey: ["assignment-changes", actor, id ?? "all"],
+    queryKey: [
+      "assignment-changes",
+      actor,
+      id ?? (history === undefined ? "all" : history ? "history" : "open"),
+    ],
     queryFn: async ({ signal }) => {
-      const { data, error } = await db()
-        .rpc("assignment_changes", { p_id: id ?? null })
-        .abortSignal(signal);
+      const client = db();
+      const request =
+        !id && history !== undefined
+          ? client.rpc("assignment_changes_for_view", { p_history: history })
+          : client.rpc("assignment_changes", { p_id: id ?? null });
+      const { data, error } = await request.abortSignal(signal);
       if (error) throw error;
       return z.array(assignmentChangeSchema).parse(data);
     },
@@ -56,13 +63,35 @@ export const changesQuery = (actor: string, id?: string) =>
   });
 /** Candidate discovery is convenience only; eligibility is checked again at
  * draft creation and atomically at apply, including newly added conflicts. */
-export const changeCandidatesQuery = (actor: string) =>
+export const changeCandidatesQuery = (
+  actor: string,
+  scope?: { jobId: string | null; claimId?: string },
+) =>
   queryOptions({
-    queryKey: ["changeable-assignments", actor],
+    queryKey: scope
+      ? [
+          "changeable-assignments",
+          actor,
+          "exact",
+          scope.jobId,
+          scope.claimId ?? null,
+        ]
+      : ["changeable-assignments", actor],
     queryFn: async ({ signal }) => {
-      const { data, error } = await db()
-        .rpc("changeable_assignments")
-        .abortSignal(signal);
+      if (
+        scope &&
+        ((scope.jobId && !uuid.safeParse(scope.jobId).success) ||
+          (scope.claimId && !uuid.safeParse(scope.claimId).success))
+      )
+        return [];
+      const client = db();
+      const request = scope
+        ? client.rpc("changeable_assignments_for_link", {
+            p_job_id: scope.jobId,
+            p_claim_id: scope.claimId ?? null,
+          })
+        : client.rpc("changeable_assignments");
+      const { data, error } = await request.abortSignal(signal);
       if (error) throw error;
       return z.array(candidateSchema).parse(data);
     },

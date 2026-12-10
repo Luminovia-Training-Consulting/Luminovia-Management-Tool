@@ -1,8 +1,11 @@
 // @vitest-environment node
 /** Check the downloadable examples against the real file reader and transfer schema. */
 import { readFile } from "node:fs/promises";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { saveBlob } from "../../lib/blob-download";
+import { downloadCompanyCourseJsonExample } from "./course-json-download";
 import {
+  companyCourseJsonRejection,
   courseJsonExample,
   courseJsonExampleFilenames,
   courseJsonExampleKinds,
@@ -12,6 +15,8 @@ import {
   encodeCourseJsonBytes,
   readCourseJsonPackage,
 } from "./course-json-package";
+
+vi.mock("../../lib/blob-download", () => ({ saveBlob: vi.fn() }));
 
 /** Use the same JSON serialization as the download and a real File as input. */
 function jsonFile(payload: unknown) {
@@ -57,6 +62,21 @@ describe("portable course JSON", () => {
         );
         expect(encodeCourseJsonBytes(bytes)).toBe(file.content_base64);
       }
+    },
+  );
+
+  it.each(["course", "template", "marketplace"] as const)(
+    "accepts the actual company %s download in the company importer",
+    async (kind) => {
+      downloadCompanyCourseJsonExample(kind);
+      const lastDownload = vi.mocked(saveBlob).mock.lastCall;
+      expect(lastDownload).toBeDefined();
+      const [blob, filename] = lastDownload!;
+      const reopened = await readCourseJsonPackage(new File([blob], filename));
+      expect(companyCourseJsonRejection(reopened)).toBeUndefined();
+      expect(reopened.materials).toBeUndefined();
+      expect(reopened.run?.delivery).toBeUndefined();
+      expect(reopened.offer?.pricing?.platform_percent).toBeUndefined();
     },
   );
 

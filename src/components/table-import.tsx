@@ -64,6 +64,7 @@ type ImportReceipt = { created: number; skipped: number };
 export function TableImport<T>({
   label,
   filename,
+  description,
   inDialog = false,
   columns,
   example,
@@ -74,6 +75,7 @@ export function TableImport<T>({
 }: {
   label: string;
   filename: string;
+  description?: string;
   inDialog?: boolean;
   columns: readonly string[];
   example: readonly string[];
@@ -545,9 +547,10 @@ export function TableImport<T>({
           }}
           title={label}
           description={
-            de
+            description ??
+            (de
               ? "CSV- oder XLSX-Datei prüfen und importieren."
-              : "Review and import a CSV or XLSX file."
+              : "Review and import a CSV or XLSX file.")
           }
           returnFocusTo={trigger}
           closeDisabled={busy}

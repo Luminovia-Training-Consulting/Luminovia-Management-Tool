@@ -468,9 +468,10 @@ it("offers a manual retry after a temporary history error and stops automatic re
 });
 
 it("continues once when a refresh replaces an in-flight request for older history", async () => {
+  // Keep the seeded page fresh until this test explicitly invalidates it.
+  vi.spyOn(Date, "now").mockReturnValue(Date.now());
   const key = ["chat-messages", "actor", "room", ""];
   const { client } = populatedThread(undefined, 40);
-  const { scroll } = historyScroller();
   const current = client.getQueryData<{ pages: ChatMessage[][] }>(key)!;
   let finishFirst!: () => void;
   let olderRequests = 0;
@@ -486,8 +487,9 @@ it("continues once when a refresh replaces an in-flight request for older histor
         : { data: [olderMessage], error: null };
     },
   );
-  scroll(500);
-  scroll(0);
+  fireEvent.click(
+    screen.getByRole("button", { name: "Ältere Nachrichten laden" }),
+  );
   await waitFor(() => expect(olderRequests).toBe(1));
   await act(async () => {
     await client.invalidateQueries({ queryKey: key });

@@ -18,7 +18,7 @@ const instant = z.iso.datetime({ offset: true });
 const positiveMoney = z.number().min(0.01).max(9999999999.99).multipleOf(0.01);
 const title = z.string().trim().min(1).max(200);
 const description = z.string().max(12000);
-const portableLocation = z
+export const courseJsonLocationSchema = z
   .string()
   .max(500)
   .refine(
@@ -75,7 +75,7 @@ const run = z.strictObject({
     .refine(validZone)
     .describe("IANA zone such as Europe/Berlin."),
   delivery_type: z.enum(["online", "onsite"]),
-  venue: portableLocation.optional(),
+  venue: courseJsonLocationSchema.optional(),
   teaching_language: z.enum(["de", "en"]).nullable().optional(),
   exam_required: z.boolean().optional(),
   delivery: z
@@ -197,7 +197,7 @@ const offer = z
       ),
     title: title.optional(),
     description: description.optional(),
-    location: portableLocation
+    location: courseJsonLocationSchema
       .optional()
       .describe(
         "Optional distinct public venue of a linked on-site assignment.",

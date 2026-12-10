@@ -178,9 +178,9 @@ export default function ChatArchives({
     try {
       archive = importedArchive.parse(JSON.parse(await file.text()));
       if (
-        !archive.messages.length ||
-        (archive.format === "luminovia.chat.archive" &&
-          archive.room.id !== roomId)
+        archive.format === "luminovia.chat.archive"
+          ? archive.room.id !== roomId
+          : !archive.messages.length
       )
         throw new Error("invalid_archive_file");
     } catch {

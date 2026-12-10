@@ -68,7 +68,7 @@ export function administrationLinks(
       to: "/enquiries",
       label: "adminCourseEnquiries",
       description: "adminDestination_courseEnquiries",
-      visible: administrator || (management && has("organisations.manage")),
+      visible: management && has("organisations.manage"),
       area: "operations",
     },
     {

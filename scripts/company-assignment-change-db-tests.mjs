@@ -132,6 +132,26 @@ await withTestDatabase(
     assert.equal(staffCandidate.company_change_editable, false);
     assert.equal(staffCandidate.can_direct_fee_correct, true);
     assert.equal(staffCandidate.can_direct_schedule_correct, true);
+    assert.deepEqual(
+      await rpc(client, "changeable_assignments_for_link", job, null),
+      [loaded],
+    );
+    assert.deepEqual(
+      await rpc(admin, "changeable_assignments_for_link", null, claim),
+      [staffCandidate],
+    );
+    assert.deepEqual(
+      await rpc(client, "changeable_assignments_for_link", job, randomUUID()),
+      [],
+    );
+    assert.deepEqual(
+      await rpc(outsider, "changeable_assignments_for_link", job, null),
+      [],
+    );
+    assert.deepEqual(
+      await rpc(admin, "changeable_assignments_for_link", null, null),
+      [],
+    );
     assert.equal(
       (await rpc(outsider, "changeable_assignments")).some(
         (item) => item.claim_id === claim,
@@ -183,6 +203,11 @@ await withTestDatabase(
     assert.equal(submitted.can_review, false);
     assert.equal(submitted.can_withdraw, false);
     assert.equal((await change(id, admin)).can_approve, true);
+    assert.deepEqual(await rpc(client, "assignment_changes_for_view", false), [
+      submitted,
+    ]);
+    assert.deepEqual(await rpc(admin, "assignment_changes_for_view", true), []);
+    assert.deepEqual(await rpc(sibling, "assignment_changes_for_view", false), []);
     await assert.rejects(change(id, sibling), /42501/);
     await assert.rejects(change(id, lecturer), /42501/);
     await assert.rejects(
@@ -230,6 +255,11 @@ await withTestDatabase(
     );
     const approved = await change(id);
     assert.equal(approved.status, "applied");
+    assert.deepEqual(await rpc(client, "assignment_changes_for_view", false), []);
+    assert.deepEqual(await rpc(client, "assignment_changes_for_view", true), [
+      approved,
+    ]);
+    assert.deepEqual(await rpc(outsider, "assignment_changes_for_view", true), []);
     assert.equal(approved.lecturer_approved, false);
     assert.deepEqual(
       approved.events.map(({ action }) => action),
@@ -390,6 +420,22 @@ await withTestDatabase(
       ),
       "2",
     );
+
+    // Closed history above the page limit must never displace a visible open request.
+    await sql(`
+      insert into private.assignment_change_requests (
+        claim_id,requester_id,lecturer_id,reason,status,original,proposed,source_hash,created_at)
+      select claim_id,requester_id,lecturer_id,reason,'rejected',original,proposed,source_hash,
+        clock_timestamp() + entry * interval '1 second'
+      from private.assignment_change_requests, generate_series(1,251) entry
+      where id=${q(price)};
+    `);
+    const openDesk = await rpc(admin, "assignment_changes_for_view", false);
+    assert.ok(openDesk.some((item) => item.id === stale));
+    assert.ok(openDesk.every((item) => item.status === "submitted"));
+    const deskHistory = await rpc(admin, "assignment_changes_for_view", true);
+    assert.equal(deskHistory.length, 250);
+    assert.ok(deskHistory.every((item) => item.status === "rejected"));
 
     await sql(
       `update public.client_organisation_memberships set removed_at=now() where user_id=${q(client)} and organisation_id=${q(organisation)}`,

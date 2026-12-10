@@ -96,7 +96,7 @@ export function CompanyAssignmentChanges({ jobId }: { jobId: string }) {
   const { t: changeText } = useTranslation("changes");
   const { session } = useAuth();
   const actor = session!.user.id;
-  const candidates = useQuery(changeCandidatesQuery(actor));
+  const candidates = useQuery(changeCandidatesQuery(actor, { jobId }));
   const history = useQuery(changesQuery(actor));
   // Both projections are permission-checked by the server. A failing read
   // must not show any retained state or permit submission from a stale row.

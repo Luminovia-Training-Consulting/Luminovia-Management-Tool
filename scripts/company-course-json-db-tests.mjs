@@ -1,4 +1,4 @@
-/** Exercise company package intake and native draft boundaries on isolated PostgreSQL. */
+/** Exercise company JSON and spreadsheet intake and native draft boundaries on isolated PostgreSQL. */
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { quoteSql as q, withTestDatabase } from "./testing/database.mjs";
@@ -120,6 +120,46 @@ await withTestDatabase("company_course_json", async ({ actor, sql }) => {
     await draftAccess(customer, otherCompany, created.course_run_id),
     false,
   );
+
+  // The download composes a portable file from the exact published API
+  // relations. Verify their current RLS tenant boundary and native reimport.
+  const exactRunPackage = (who, org) =>
+    actor(
+      who,
+      `
+    select jsonb_build_object('format','luminovia.course','version',1,
+      'course',jsonb_build_object('title',template.title,'description',template.description,
+        'syllabus',template.syllabus,'prerequisites',template.prerequisites),
+      'run',jsonb_build_object('time_zone',run.time_zone,'delivery_type',run.delivery_type,
+        'teaching_language',run.teaching_language,'sessions',(
+          select jsonb_agg(jsonb_build_object('starts_at',slot.starts_at,'ends_at',slot.ends_at)
+            order by slot.starts_at)
+          from public.course_sessions slot where slot.course_run_id=run.id)))
+    from public.course_runs run join public.course_templates template on template.id=run.template_id
+    where run.id=${q(created.course_run_id)} and run.organisation_id=${q(org)}
+  `,
+    );
+  assert.equal(await exactRunPackage(foreign, company), "");
+  assert.equal(await exactRunPackage(customer, otherCompany), "");
+  const portableCopy = JSON.parse(await exactRunPackage(customer, company));
+  const copied = await save(customer, company, portableCopy);
+  assert.notEqual(copied.course_run_id, created.course_run_id);
+  assert.notEqual(copied.template_id, created.template_id);
+  assert.equal(copied.published, false);
+  assert.equal(copied.job_id, null);
+  const copiedDraft = await draftSnapshot(
+    customer,
+    company,
+    copied.course_run_id,
+  );
+  assert.deepEqual(
+    copiedDraft.run.course_sessions.map(({ starts_at, ends_at }) => ({
+      starts_at,
+      ends_at,
+    })),
+    portableCopy.run.sessions,
+  );
+
   const update = {
     template_id: created.template_id,
     organisation_id: company,
@@ -539,6 +579,99 @@ await withTestDatabase("company_course_json", async ({ actor, sql }) => {
     "0",
   );
 
+  // Spreadsheet imports use the same scoped native creation authority. The
+  // receipt confirms one creation without permitting edits or publication.
+  const importSpreadsheet = (who, kind, fields, rowKey = randomUUID()) =>
+    rpc(
+      who,
+      "import_table_row",
+      `${q(rowKey)},${q(kind)},null,${q(JSON.stringify(fields))}::jsonb`,
+    );
+  const spreadsheetTitle = "Fictional spreadsheet template";
+  const templateRow = {
+    title: spreadsheetTitle,
+    owner_organisation_id: company,
+  };
+  const templateKey = randomUUID();
+  assert.deepEqual(
+    await Promise.all([
+      importSpreadsheet(customer, "course-template", templateRow, templateKey),
+      importSpreadsheet(customer, "course-template", templateRow, templateKey),
+    ]),
+    [true, true],
+  );
+  await assert.rejects(
+    () =>
+      importSpreadsheet(
+        customer,
+        "course-template",
+        { ...templateRow, title: "Changed title" },
+        templateKey,
+      ),
+    /PT409/,
+  );
+  await assert.rejects(
+    () => importSpreadsheet(foreign, "course-template", templateRow),
+    /42501/,
+  );
+  const courseTemplateId = await sql(
+    `select id from public.course_templates where title=${q(spreadsheetTitle)} and owner_organisation_id=${q(company)}`,
+  );
+  assert.match(courseTemplateId, /^[0-9a-f-]{36}$/);
+  await importSpreadsheet(foreign, "course-template", {
+    ...templateRow,
+    owner_organisation_id: otherCompany,
+  });
+  const foreignTemplateId = await sql(
+    `select id from public.course_templates where title=${q(spreadsheetTitle)} and owner_organisation_id=${q(otherCompany)}`,
+  );
+  const draftRow = {
+    template_id: courseTemplateId,
+    organisation_id: company,
+    time_zone: "Europe/Berlin",
+    delivery_type: "onsite",
+    venue: "Fictional spreadsheet venue",
+    published: false,
+    archived: false,
+    sessions: [session],
+  };
+  await assert.rejects(
+    () =>
+      importSpreadsheet(customer, "course-draft", {
+        ...draftRow,
+        template_id: foreignTemplateId,
+      }),
+    /42501/,
+  );
+  await assert.rejects(
+    () => importSpreadsheet(foreign, "course-draft", draftRow),
+    /42501/,
+  );
+  await assert.rejects(
+    () =>
+      importSpreadsheet(customer, "course-draft", {
+        ...draftRow,
+        published: true,
+      }),
+    /42501/,
+  );
+  const draftKey = randomUUID();
+  assert.equal(
+    await importSpreadsheet(customer, "course-draft", draftRow, draftKey),
+    true,
+  );
+  assert.equal(
+    await importSpreadsheet(customer, "course-draft", draftRow, draftKey),
+    true,
+  );
+  assert.equal(
+    await sql(`select count(*) from public.course_runs run
+    where run.template_id=${q(courseTemplateId)} and run.organisation_id=${q(company)}
+      and not run.published and run.creation_origin='company' and run.archived_at is null
+      and not exists (select 1 from public.jobs job where job.course_run_id=run.id)`),
+    "1",
+  );
+
   const removableRequest = randomUUID();
   const revocable = await save(customer, company, template, removableRequest);
   const revocablePreview = await rpc(
@@ -560,6 +693,10 @@ await withTestDatabase("company_course_json", async ({ actor, sql }) => {
   );
   await assert.rejects(
     () => save(customer, company, template, removableRequest),
+    /42501/,
+  );
+  await assert.rejects(
+    () => importSpreadsheet(customer, "course-draft", draftRow),
     /42501/,
   );
   assert.equal(

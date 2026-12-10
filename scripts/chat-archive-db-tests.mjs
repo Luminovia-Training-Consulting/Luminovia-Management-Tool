@@ -85,7 +85,38 @@ await withTestDatabase(
     });
     assert.deepEqual(empty.messages, []);
     assert.match(empty.proof, /^chat-hmac-v\d+:[0-9a-f]{64}$/);
-    await assert.rejects(importArchive(empty), /22023/);
+    const emptyRequest = randomUUID();
+    const emptyPreview = await importArchive(empty, { request: emptyRequest });
+    assert.equal(emptyPreview.applied, false);
+    assert.equal(emptyPreview.archive_id, null);
+    assert.equal(emptyPreview.message_count, 0);
+    await assert.rejects(importArchive(empty, { who: lecturer }), /PT409/);
+    await assert.rejects(importArchive(empty, { to: alternate }), /PT409/);
+    const unsigned = { ...empty };
+    delete unsigned.proof;
+    await assert.rejects(importArchive(unsigned, { apply: true }), /PT409/);
+    await assert.rejects(
+      importArchive(await json(manager, `export_chat_history(${q(room)})`)),
+      /22023/,
+    );
+    const emptySaved = await importArchive(empty, {
+      request: emptyRequest,
+      apply: true,
+    });
+    assert.equal(emptySaved.applied, true);
+    assert.equal(emptySaved.message_count, 0);
+    assert.equal((await list()).items[0].id, emptySaved.archive_id);
+    assert.deepEqual((await read(emptySaved.archive_id)).messages, []);
+    assert.equal(
+      (await importArchive(empty, { request: emptyRequest, apply: true }))
+        .duplicate,
+      true,
+    );
+    assert.equal(await liveCount(), 0);
+    assert.deepEqual(await remove(emptySaved.archive_id), { deleted: true });
+    console.log(
+      "PASS authentic empty exports round-trip without creating live messages",
+    );
     await assert.rejects(exportArchive(outsider), /42501/);
     await assert.rejects(exportArchive(companyReader, course), /42501/);
     assert.deepEqual((await exportArchive(manager, course)).messages, []);

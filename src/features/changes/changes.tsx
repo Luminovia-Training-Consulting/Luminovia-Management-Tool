@@ -1146,7 +1146,7 @@ export function ChangeRequestsPage() {
   const [savingDraft, setSavingDraft] = useState(false);
   const [startingCancellation, setStartingCancellation] = useState(false);
   const [needCaseCandidates, setNeedCaseCandidates] = useState(false);
-  const changes = useQuery(changesQuery(actor, id));
+  const changes = useQuery(changesQuery(actor, id, history));
   const roles = useQuery({
     ...userRolesQuery(actor),
     enabled: !id && !history,
@@ -1161,7 +1161,10 @@ export function ChangeRequestsPage() {
   const hasCompanyRole = roles.isSuccess && roles.data.includes("client");
   const discoveringCompany = !id && !history && hasCompanyRole;
   const candidates = useQuery({
-    ...changeCandidatesQuery(actor),
+    ...changeCandidatesQuery(
+      actor,
+      requestedDraft ? { jobId: initialJob, claimId: initialClaim } : undefined,
+    ),
     enabled:
       online &&
       (edit === null ||
@@ -1227,11 +1230,10 @@ export function ChangeRequestsPage() {
     (canManage || canTeach || (hasCompanyRole && legacyOptions.length > 0)) &&
     (!discoveringCompany || candidates.isSuccess);
   const draftOpen =
-    changes.isSuccess &&
-    (edit !== undefined ||
-      (requestedDraft &&
-        !matchingCompany &&
-        (!candidates.isSuccess || matchingLegacy !== undefined)));
+    (changes.isSuccess && edit !== undefined) ||
+    (requestedDraft &&
+      !matchingCompany &&
+      (!candidates.isSuccess || matchingLegacy !== undefined));
   function closeDraft() {
     setEdit(undefined);
     setStartingCancellation(false);
@@ -1265,7 +1267,7 @@ export function ChangeRequestsPage() {
               <RefreshCw size={17} aria-hidden="true" />
               {t("refresh")}
             </Button>
-            {changes.isSuccess && !id && !history && (
+            {(changes.isSuccess || matchingCompany) && !id && !history && (
               <CompanyAssignmentChangeLauncher
                 candidates={companyDraftOptions}
                 initialClaim={matchingCompany ? initialClaim : undefined}

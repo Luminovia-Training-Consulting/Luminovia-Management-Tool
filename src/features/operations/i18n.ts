@@ -11,6 +11,22 @@ const pairs: Record<string, [string, string]> = {
   ],
   planningImport: ["Planung und Import", "Planning and import"],
   coursePlanning: ["Kursplanung", "Course planning"],
+  companyCoursePlanningOrganisation: [
+    "Unternehmen für die Kursplanung",
+    "Company for course planning",
+  ],
+  companyCourseSpreadsheetDescription: [
+    "Prüfe eine CSV- oder XLSX-Datei und importiere die neuen Einträge in {{company}}.",
+    "Review a CSV or XLSX file and import the new records into {{company}}.",
+  ],
+  courseDraftSpreadsheetImport: [
+    "Kursentwürfe mit einem Termin importieren",
+    "Import course drafts with one session",
+  ],
+  courseTemplateSpreadsheetImport: [
+    "Kursvorlagen importieren",
+    "Import course templates",
+  ],
   companyDraftReadError: [
     "Der Firmenentwurf konnte nicht geladen werden.",
     "The company draft could not be loaded.",

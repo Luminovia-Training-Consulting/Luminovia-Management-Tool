@@ -622,6 +622,31 @@ it("hides the Control Center without its current management permission", () => {
   ).not.toBeInTheDocument();
 });
 
+it("hides course enquiries when the account loses organisation management", () => {
+  access.roles = ["admin"];
+  access.permissions = [
+    "jobs.manage",
+    "courses.manage",
+    "organisations.manage",
+  ];
+  const { rerender } = setup("/admin/operations", false);
+  const courseOperations = within(
+    screen.getByRole("navigation", { name: "Kursbetrieb" }),
+  );
+  expect(
+    courseOperations.getByRole("link", { name: /^Kursanfragen/ }),
+  ).toHaveAttribute("href", "/enquiries");
+
+  access.permissions = ["jobs.manage", "courses.manage"];
+  rerender();
+  expect(
+    courseOperations.queryByRole("link", { name: /^Kursanfragen/ }),
+  ).not.toBeInTheDocument();
+  expect(
+    courseOperations.getByRole("link", { name: /^Kurse & Aufträge/ }),
+  ).toHaveAttribute("href", "/admin/assignments");
+});
+
 it("links course operations and protected administration tools from their regular sections", async () => {
   access.roles = ["admin"];
   access.permissions = [

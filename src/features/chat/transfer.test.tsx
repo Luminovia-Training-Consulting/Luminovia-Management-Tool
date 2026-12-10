@@ -514,6 +514,52 @@ it("does not preview a different room's archive or a sendable draft", async () =
   expect(rpc).not.toHaveBeenCalled();
 });
 
+it("previews and saves an empty signed archive, but rejects empty legacy history", async () => {
+  const user = userEvent.setup();
+  const empty = { ...archive, messages: [] };
+  rpc.mockImplementation(async (name, args) => {
+    if (name !== "import_chat_archive") throw new Error(name);
+    return {
+      data: {
+        archive_id: args.p_apply ? savedArchiveId : null,
+        applied: args.p_apply,
+        duplicate: false,
+        message_count: 0,
+        source: "portal",
+        source_exported_at: timestamp,
+      },
+      error: null,
+    };
+  });
+  await openArchiveTools(user);
+  const input = screen.getByLabelText("JSON-Datei für das Chat-Archiv");
+  await user.upload(input, archiveFile({ ...transcript(false), messages: [] }));
+  await screen.findByText(
+    "Die Datei ist leer, ungültig oder stammt aus einem anderen Chat.",
+  );
+  expect(rpc).not.toHaveBeenCalled();
+  await user.upload(input, archiveFile(empty));
+  await screen.findByText("0 archivierte Nachrichten");
+  await user.click(
+    screen.getByRole("button", { name: "Privat im Archiv speichern" }),
+  );
+  await screen.findByText("Privates Archiv gespeichert.");
+  const [preview, apply] = rpc.mock.calls;
+  expect(preview).toEqual([
+    "import_chat_archive",
+    {
+      p_room_id: archiveRoom,
+      p_archive: empty,
+      p_request_id: expect.any(String),
+      p_apply: false,
+    },
+  ]);
+  expect(apply).toEqual([
+    "import_chat_archive",
+    { ...preview[1], p_apply: true },
+  ]);
+});
+
 it("passes a legacy history page to the server for provenance review", async () => {
   const user = userEvent.setup();
   const legacy = {

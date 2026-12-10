@@ -323,6 +323,8 @@ The internal download also includes the customer accounting receiver contract an
 
 ## Assignment amendments, teaching evidence and settlement journal
 
+Use \`assignment_changes_for_view(p_history)\` for open cases (\`false\`) or completed history (\`true\`). Each view returns its latest 250 authorized requests. Use \`assignment_changes(p_id)\` to read one case. A direct course or claim link can use \`changeable_assignments_for_link(p_job_id,p_claim_id)\` with at least one exact ID. Both reads enforce current access and field permissions.
+
 Use \`save_assignment_change\` to save a versioned proposal. A company contact can submit eligible shared dates. A manager calls \`assignment_change_action\` with \`coordinate\` to request consent from each affected lecturer. Staff can include eligible lecturer-specific terms and compensation. Current versions and independent consent govern application. An obsolete version returns HTTP 409. Retry an uncertain result with the original request identifier and payload.
 
 Teaching evidence reads and transitions use the \`delivery_sessions\`, \`delivery_session\`, \`delivery_history\`, \`save_delivery_draft\`, \`submit_delivery\`, \`review_delivery\` and \`confirm_customer_delivery\` RPCs. Reopening preserves every earlier submission and leaves the agreed schedule intact. Clients with current company scope receive the confirmed projection. Private drafts and correction reasons remain within their authorised scopes.

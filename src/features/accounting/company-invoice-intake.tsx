@@ -608,7 +608,7 @@ function CompanyIntakeWorkspace({
       {companies.isSuccess && companies.data.length === 0 && (
         <p className="accounting-hint">{t("noCompanies")}</p>
       )}
-      {Boolean(companies.data && companies.data.length > 1) && (
+      {companies.isSuccess && companies.data.length > 1 && (
         <Field id={`${id}-company`} label={t("company")}>
           <select
             value={company?.id ?? ""}
@@ -618,7 +618,7 @@ function CompanyIntakeWorkspace({
             }}
           >
             <option value="">{t("chooseCompany")}</option>
-            {companies.data?.map((item) => (
+            {companies.data.map((item) => (
               <option key={item.id} value={item.id}>
                 {item.name}
               </option>
@@ -828,6 +828,15 @@ function InvoiceReviewWorkspace({
     enabled: online && allowed,
     retry: false,
   });
+  const selectionCurrent =
+    selected &&
+    rows.isSuccess &&
+    rows.data.some(
+      (row) =>
+        row.id === selected.id &&
+        row.version === selected.version &&
+        row.status === "pending",
+    );
   return (
     <>
       <PageHeading title={t("reviewTitle")} description={t("reviewBasis")} />
@@ -848,9 +857,10 @@ function InvoiceReviewWorkspace({
           <Field id={`${id}-status`} label={t("status")}>
             <select
               value={status ?? ""}
-              onChange={(event) =>
-                setStatus((event.target.value || null) as IntakeStatus | null)
-              }
+              onChange={(event) => {
+                setSelected(null);
+                setStatus((event.target.value || null) as IntakeStatus | null);
+              }}
             >
               <option value="">{t("all")}</option>
               {intakeStatuses.map((value) => (
@@ -874,9 +884,12 @@ function InvoiceReviewWorkspace({
               onReview={setSelected}
             />
           )}
-          {selected && rows.isSuccess && (
+          {selected && rows.isSuccess && !selectionCurrent && (
+            <Notice kind="error">{t("changed")}</Notice>
+          )}
+          {selected && selectionCurrent && (
             <ReviewDialog
-              key={selected.id}
+              key={`${selected.id}:${selected.version}`}
               session={session}
               row={selected}
               onClose={() => {

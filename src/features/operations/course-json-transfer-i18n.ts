@@ -1,4 +1,4 @@
-/** Labels for the manager's reviewed JSON transfer in both portal languages. */
+/** Labels for the portal's reviewed JSON transfer and scoped downloads in both languages. */
 import i18n from "../../lib/i18n";
 
 const labels = {
@@ -11,6 +11,10 @@ const labels = {
   exportView: [
     "Kursansicht als JSON herunterladen",
     "Download course view as JSON",
+  ],
+  exportCompanyCoursePackage: [
+    "Kurs für Import exportieren",
+    "Export course for import",
   ],
   exportTemplateView: [
     "Kursvorlage als JSON herunterladen",

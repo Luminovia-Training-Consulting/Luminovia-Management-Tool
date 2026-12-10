@@ -9,6 +9,10 @@ import {
 } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import i18n from "../../lib/i18n";
+import {
+  companyCourseJsonRejection,
+  readCourseJsonPackage,
+} from "./course-json-package";
 import { CourseJsonViewButton } from "./course-json-view";
 
 const app = vi.hoisted(() => ({
@@ -28,6 +32,7 @@ vi.mock("./course-json-download", () => ({ downloadCourseJson: app.download }));
 vi.mock("../../lib/online", () => ({ useOnline: () => true }));
 
 const run = "a0000000-0000-4000-8000-000000000001";
+const companyId = "a0000000-0000-4000-8000-000000000002";
 const session = {
   starts_at: "2042-04-04T08:30:00Z",
   ends_at: "2042-04-04T11:00:00Z",
@@ -110,7 +115,6 @@ it("does not write a file after the account changes before download", async () =
 });
 
 it("exports an owned company template in the portable format without its budget", async () => {
-  const companyId = "a0000000-0000-4000-8000-000000000002";
   const template = {
     title: view.title,
     description: view.description,
@@ -160,4 +164,99 @@ it("exports an owned company template in the portable format without its budget"
     ["owner_organisation_id", companyId],
   ]);
   expect(app.rpc).toHaveBeenCalledWith("client_organisations");
+});
+
+it("exports the owned schedule as a package the company import reader can reopen", async () => {
+  const course = {
+    title: view.title,
+    description: view.description,
+    syllabus: view.syllabus,
+    prerequisites: "None",
+  };
+  const query = {
+    select: vi.fn().mockReturnThis(),
+    eq: vi.fn().mockReturnThis(),
+    order: vi.fn().mockReturnThis(),
+    limit: vi.fn().mockReturnThis(),
+    setHeader: vi.fn().mockReturnThis(),
+    abortSignal: vi.fn().mockReturnThis(),
+    single: vi.fn().mockResolvedValue({
+      data: {
+        id: run,
+        organisation_id: companyId,
+        time_zone: view.time_zone,
+        delivery_type: view.delivery_type,
+        teaching_language: "de",
+        venue: "https://example.invalid/private",
+        course_templates: { ...course, private_file_id: "private" },
+        course_sessions: [{ ...session, attendance: "present" }],
+        customers: [{ other_company: true }],
+      },
+      error: null,
+    }),
+  };
+  const from = vi.fn().mockReturnValue(query);
+  app.checked.mockResolvedValue({
+    client: { rpc: app.rpc, from },
+    session: { access_token: "fictional-current-token" },
+  });
+  app.abortSignal.mockResolvedValue({
+    data: [{ id: companyId, name: "Fictional company" }],
+    error: null,
+  });
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <CourseJsonViewButton run={run} organisationId={companyId} />
+    </QueryClientProvider>,
+  );
+  fireEvent.click(
+    screen.getByRole("button", { name: "Export course for import" }),
+  );
+  await waitFor(() => expect(app.download).toHaveBeenCalledOnce());
+  const [[document, filename]] = app.download.mock.calls;
+  const serialized = JSON.stringify(document);
+  const file = new File([serialized], filename);
+  Object.defineProperty(file, "text", { value: async () => serialized });
+  const reopened = await readCourseJsonPackage(file);
+  expect(reopened).toEqual({
+    format: "luminovia.course",
+    version: 1,
+    organisation_name: "Fictional company",
+    course,
+    run: {
+      time_zone: view.time_zone,
+      delivery_type: view.delivery_type,
+      teaching_language: "de",
+      sessions: [session],
+    },
+  });
+  expect(companyCourseJsonRejection(reopened)).toBeUndefined();
+  expect(from).toHaveBeenCalledWith("course_runs");
+  expect(query.eq.mock.calls).toEqual([
+    ["id", run],
+    ["organisation_id", companyId],
+  ]);
+  expect(query.limit).toHaveBeenCalledWith(61, {
+    referencedTable: "course_sessions",
+  });
+});
+
+it("refuses a company package before reading the course when current membership is missing", async () => {
+  const from = vi.fn();
+  app.checked.mockResolvedValue({
+    client: { rpc: app.rpc, from },
+    session: { access_token: "fictional-current-token" },
+  });
+  app.abortSignal.mockResolvedValue({ data: [], error: null });
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <CourseJsonViewButton run={run} organisationId={companyId} />
+    </QueryClientProvider>,
+  );
+  fireEvent.click(
+    screen.getByRole("button", { name: "Export course for import" }),
+  );
+  await screen.findByRole("alert");
+  expect(from).not.toHaveBeenCalled();
+  expect(app.download).not.toHaveBeenCalled();
 });

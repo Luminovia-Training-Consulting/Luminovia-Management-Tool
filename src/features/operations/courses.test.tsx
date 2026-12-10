@@ -26,6 +26,7 @@ import {
 } from "react-router-dom";
 import i18n from "../../lib/i18n";
 import type { Topic } from "../../lib/types";
+import { spreadsheetXlsxTemplate } from "../learning/attendance-xlsx";
 import { CoursesPage } from "./courses";
 import type { ChangeCandidate } from "../changes/api";
 import type { JobLifecycle } from "../jobs/lifecycle-api";
@@ -40,6 +41,10 @@ import {
 
 // Each cache belongs to a fictional manager; no service or account is contacted.
 const actor = "fictional-course-manager";
+const currentSession = {
+  user: { id: actor },
+  access_token: "fictional-current-token",
+};
 const templateId = "c1000000-0000-4000-8000-000000000001";
 const runId = "c2000000-0000-4000-8000-000000000001";
 const jobId = "c2100000-0000-4000-8000-000000000001";
@@ -78,7 +83,7 @@ const state = vi.hoisted(() => ({
   >,
 }));
 vi.mock("../auth/auth-context", () => ({
-  useAuth: () => ({ session: { user: { id: "fictional-course-manager" } } }),
+  useAuth: () => ({ session: currentSession }),
 }));
 vi.mock("../auth/mutation-session", () => ({
   checkedMutationSession: async () => ({
@@ -91,7 +96,16 @@ vi.mock("../learning/platform-lms-access", () => ({
   useInternalLmsAvailability: () => state.internalLms,
 }));
 vi.mock("../../lib/supabase", () => ({
-  db: () => ({ rpc: state.rpc, from: state.from }),
+  db: () => ({
+    rpc: state.rpc,
+    from: state.from,
+    auth: {
+      getSession: async () => ({
+        data: { session: currentSession },
+        error: null,
+      }),
+    },
+  }),
 }));
 
 const template: Template = {
@@ -302,6 +316,8 @@ beforeEach(async () => {
   vi.spyOn(navigator, "onLine", "get").mockImplementation(() => state.online);
   state.rpc.mockReset();
   state.rpc.mockImplementation((name: string) => {
+    if (name === "import_table_row")
+      return { setHeader: async () => ({ data: true, error: null }) };
     if (name === "course_card_readiness")
       return { abortSignal: async () => ({ data: [], error: null }) };
     if (name === "course_template_planning_budget")
@@ -2319,6 +2335,12 @@ it.each([true, false])(
     expect(
       order.queryByRole("button", { name: "Kursvorlage bearbeiten" }),
     ).not.toBeInTheDocument();
+    await userEvent.click(
+      order.getByText("Kursdaten (JSON)", { selector: "summary" }),
+    );
+    expect(
+      order.getByRole("button", { name: "Kurs für Import exportieren" }),
+    ).toBeVisible();
     const action = order.queryByRole("link", {
       name: `Änderung für ${job.title} beantragen`,
     });
@@ -2355,6 +2377,9 @@ it("keeps company amendments scoped when a company contact teaches another compa
     order.queryByRole("link", { name: /Änderung.*beantragen/ }),
   ).toBeNull();
   expect(order.queryByRole("link", { name: "Auftrag ansehen" })).toBeNull();
+  expect(
+    order.queryByText("Kursdaten (JSON)", { selector: "summary" }),
+  ).toBeNull();
   expect(state.rpc).not.toHaveBeenCalledWith(
     "company_course_assignments",
     expect.anything(),
@@ -4293,6 +4318,151 @@ it("keeps planning and imports beside the catalogue and its empty draft library 
   importButton.focus();
   await user.keyboard("{Enter}");
   expect(await screen.findByRole("dialog", { name })).toBeVisible();
+});
+
+/** Use the real spreadsheet parser and provide JS DOM's missing File.arrayBuffer. */
+function uploadCourseSpreadsheet(
+  dialog: HTMLElement,
+  name: string,
+  value: string | Blob,
+) {
+  const file = new File([value], name);
+  Object.defineProperty(file, "arrayBuffer", {
+    value: () =>
+      new Promise<ArrayBuffer>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result as ArrayBuffer);
+        reader.onerror = () => reject(reader.error);
+        reader.readAsArrayBuffer(file);
+      }),
+  });
+  fireEvent.change(within(dialog).getByLabelText("CSV- oder XLSX-Datei"), {
+    target: { files: [file] },
+  });
+}
+
+it("imports a company CSV draft after selecting its company and correcting a template outside that scope", async () => {
+  const otherCompany = {
+    ...organisation,
+    id: "c4000000-0000-4000-8000-000000000002",
+    name: "Other company",
+  };
+  const otherTemplate = {
+    ...template,
+    id: "c1000000-0000-4000-8000-000000000002",
+    title: "Other company template",
+    owner_organisation_id: otherCompany.id,
+  };
+  renderCourses({
+    permissions: [],
+    roles: ["client"],
+    organisations: [organisation, otherCompany],
+    templates: [
+      { ...template, owner_organisation_id: companyId },
+      otherTemplate,
+    ],
+  });
+  const user = userEvent.setup();
+  const name = "Kursentwürfe mit einem Termin importieren";
+  await user.click(screen.getByRole("button", { name: "Kursplanung" }));
+  expect(screen.queryByRole("button", { name })).toBeNull();
+  await user.selectOptions(
+    screen.getByLabelText("Unternehmen für die Kursplanung"),
+    companyId,
+  );
+  await user.click(await screen.findByRole("button", { name }));
+  const dialog = screen.getByRole("dialog", { name });
+  expect(dialog).toHaveAccessibleDescription(/Fictional company/);
+  const headers =
+    "template_title,time_zone,delivery_type,venue,starts_at,ends_at";
+  uploadCourseSpreadsheet(
+    dialog,
+    "draft.csv",
+    `${headers}\n${otherTemplate.title},Europe/Berlin,online,,2030-04-01T09:00,2030-04-01T10:00`,
+  );
+  const confirm = await within(dialog).findByRole("button", {
+    name: "1 Einträge anlegen",
+  });
+  expect(confirm).toBeDisabled();
+  expect(state.rpc).not.toHaveBeenCalledWith(
+    "import_table_row",
+    expect.anything(),
+  );
+  fireEvent.change(within(dialog).getByLabelText("template_title"), {
+    target: { value: template.title },
+  });
+  await user.click(confirm);
+  await within(dialog).findByText("1 Einträge angelegt.");
+  expect(state.rpc).toHaveBeenCalledWith("import_table_row", {
+    p_row_key: expect.any(String),
+    p_kind: "course-draft",
+    p_scope: null,
+    p_payload: {
+      template_id: template.id,
+      organisation_id: companyId,
+      time_zone: "Europe/Berlin",
+      delivery_type: "online",
+      venue: "",
+      published: false,
+      archived: false,
+      sessions: [
+        {
+          starts_at: "2030-04-01T07:00:00.000Z",
+          ends_at: "2030-04-01T08:00:00.000Z",
+        },
+      ],
+    },
+  });
+});
+
+it("previews an XLSX template and imports it with the viewer's selected company as owner", async () => {
+  renderCourses({
+    permissions: [],
+    roles: ["client"],
+    organisations: [organisation],
+    templates: [],
+    path: "/courses?tab=templates",
+  });
+  const user = userEvent.setup();
+  const name = "Kursvorlagen importieren";
+  await user.click(screen.getByRole("button", { name: "Kursplanung" }));
+  await user.click(await screen.findByRole("button", { name }));
+  const dialog = screen.getByRole("dialog", { name });
+  const workbook = await spreadsheetXlsxTemplate(
+    ["title", "description", "syllabus", "prerequisites"],
+    [
+      [
+        "Fictional spreadsheet template",
+        "Course description",
+        "Course plan",
+        "",
+      ],
+    ],
+  );
+  uploadCourseSpreadsheet(dialog, "template.xlsx", workbook);
+  const confirm = await within(dialog).findByRole("button", {
+    name: "1 Einträge anlegen",
+  });
+  expect(state.rpc).not.toHaveBeenCalledWith(
+    "import_table_row",
+    expect.anything(),
+  );
+  await user.click(confirm);
+  await within(dialog).findByText("1 Einträge angelegt.");
+  expect(state.rpc).toHaveBeenCalledWith("import_table_row", {
+    p_row_key: expect.any(String),
+    p_kind: "course-template",
+    p_scope: null,
+    p_payload: {
+      title: "Fictional spreadsheet template",
+      description: "Course description",
+      syllabus: "Course plan",
+      prerequisites: "",
+      topic_ids: [],
+      owner_organisation_id: companyId,
+      archived: false,
+    },
+  });
 });
 
 it("clears a zero-result course search and the active company and status filters together", async () => {

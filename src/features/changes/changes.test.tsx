@@ -175,9 +175,24 @@ beforeEach(async () => {
     return result;
   });
   state.rpc.mockReset();
-  state.rpc.mockImplementation((name) =>
-    response(
-      name === "assignment_changes"
+  state.rpc.mockImplementation((name, args) => {
+    if (name === "changeable_assignments_for_link") {
+      const { p_job_id, p_claim_id } = args as {
+        p_job_id: string | null;
+        p_claim_id: string | null;
+      };
+      return response(
+        structuredClone(
+          candidates.filter(
+            ({ claim_id, current }) =>
+              (!p_job_id || p_job_id === current.job_id) &&
+              (!p_claim_id || p_claim_id === claim_id),
+          ),
+        ),
+      );
+    }
+    return response(
+      name === "assignment_changes" || name === "assignment_changes_for_view"
         ? structuredClone(data)
         : name === "changeable_assignments"
           ? structuredClone(candidates)
@@ -186,8 +201,8 @@ beforeEach(async () => {
             : name === "get_my_permissions"
               ? ["jobs.manage"]
               : id,
-    ),
-  );
+    );
+  });
   await i18n.changeLanguage("de");
 });
 afterEach(() => {
@@ -248,7 +263,13 @@ it("opens a course schedule proposal for the exact allowed claim and can dismiss
   const path = `/changes?claim=${claim}&new=1`;
   mount(path);
   const dialog = await screen.findByRole("dialog");
-  expect(dialog.querySelector("#change-assignment")).toHaveValue(claim);
+  await waitFor(() =>
+    expect(dialog.querySelector("#change-assignment")).toHaveValue(claim),
+  );
+  expect(state.rpc).toHaveBeenCalledWith("changeable_assignments_for_link", {
+    p_job_id: null,
+    p_claim_id: claim,
+  });
   await userEvent.keyboard("{Escape}");
   await waitFor(() =>
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
@@ -259,11 +280,32 @@ it("opens a course schedule proposal for the exact allowed claim and can dismiss
   );
 });
 
+it("opens the exact correction while the amendments overview is still loading", async () => {
+  const normal = state.rpc.getMockImplementation()!;
+  const pending = new Promise(() => {});
+  state.rpc.mockImplementation((name, args) =>
+    name === "assignment_changes_for_view"
+      ? Object.assign(pending, { abortSignal: () => pending })
+      : normal(name, args),
+  );
+  candidates[0].can_direct_schedule_correct = true;
+  mount(`/changes?job=${job}&new=1`);
+  const dialog = within(await screen.findByRole("dialog"));
+  expect(await dialog.findByLabelText("Begründung")).toBeVisible();
+  expect(state.rpc).toHaveBeenCalledWith("changeable_assignments_for_link", {
+    p_job_id: job,
+    p_claim_id: null,
+  });
+  expect(
+    state.rpc.mock.calls.some(([name]) => name === "changeable_assignments"),
+  ).toBe(false);
+});
+
 it("keeps the active desk visible while its requests load", async () => {
   const normal = state.rpc.getMockImplementation()!;
   const pending = new Promise(() => {});
   state.rpc.mockImplementation((name, args) =>
-    name === "assignment_changes"
+    name === "assignment_changes_for_view"
       ? Object.assign(pending, { abortSignal: () => pending })
       : normal(name, args),
   );
@@ -275,6 +317,23 @@ it("keeps the active desk visible while its requests load", async () => {
   expect(
     screen.queryByRole("button", { name: "Änderungsantrag erstellen" }),
   ).toBeNull();
+});
+
+it("loads the open queue and completed history separately", async () => {
+  mount("/changes");
+  await screen.findByRole("link", { name: source().title });
+  expect(state.rpc).toHaveBeenCalledWith("assignment_changes_for_view", {
+    p_history: false,
+  });
+  expect(state.rpc).not.toHaveBeenCalledWith("assignment_changes_for_view", {
+    p_history: true,
+  });
+  await userEvent.click(screen.getByRole("button", { name: "Verlauf" }));
+  await waitFor(() =>
+    expect(state.rpc).toHaveBeenCalledWith("assignment_changes_for_view", {
+      p_history: true,
+    }),
+  );
 });
 
 it("edits an existing draft from its own snapshot without discovering assignments", async () => {
@@ -355,7 +414,9 @@ it("keeps an in-flight draft open and allows dismissal after a rejected write", 
   mount(`/changes?claim=${claim}&new=1`);
   const user = userEvent.setup();
   const dialog = await screen.findByRole("dialog");
-  const reason = within(dialog).getByRole("textbox", { name: "Begründung" });
+  const reason = await within(dialog).findByRole("textbox", {
+    name: "Begründung",
+  });
   await user.type(reason, "Fictional pending draft");
   await user.click(
     within(dialog).getByRole("button", { name: "Entwurf online speichern" }),
@@ -381,7 +442,9 @@ it("keeps an in-flight draft open and allows dismissal after a rejected write", 
 it("keeps a deep-linked draft and its text when the connection drops", async () => {
   const { update } = mount(`/changes?claim=${claim}&new=1`);
   const dialog = await screen.findByRole("dialog");
-  const reason = within(dialog).getByRole("textbox", { name: "Begründung" });
+  const reason = await within(dialog).findByRole("textbox", {
+    name: "Begründung",
+  });
   await userEvent.type(reason, "Fictional offline draft");
   state.online = false;
   update();
@@ -433,7 +496,8 @@ it("explicit consent binds the displayed request version and rejected responses 
     name === "assignment_change_action"
       ? response(null, { code: "40001", message: "stale" })
       : response(
-          name === "assignment_changes"
+          name === "assignment_changes" ||
+            name === "assignment_changes_for_view"
             ? structuredClone(data)
             : structuredClone(candidates),
         ),
@@ -890,7 +954,8 @@ it("retains the same request UUID when an unchanged draft submission has an unce
     name === "save_assignment_change"
       ? response(null, { message: "network uncertain" })
       : response(
-          name === "assignment_changes"
+          name === "assignment_changes" ||
+            name === "assignment_changes_for_view"
             ? structuredClone(data)
             : structuredClone(candidates),
         ),
@@ -1257,7 +1322,7 @@ it("keeps a job link scoped and saves only the chosen exact session with the ser
   ];
   mount(`/changes?job=${job}&new=1`);
   const dialog = within(await screen.findByRole("dialog"));
-  const assignment = dialog.getByRole("combobox", {
+  const assignment = await dialog.findByRole("combobox", {
     name: "Bestätigter Auftrag",
   });
   expect(within(assignment).getAllByRole("option")).toHaveLength(2);

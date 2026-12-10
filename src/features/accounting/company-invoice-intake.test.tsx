@@ -1,6 +1,7 @@
 /** Component regression for company selection, verified PDF and explicit review decisions. */
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -134,6 +135,7 @@ function renderWorkflow(page: "company" | "review") {
       )}
     </QueryClientProvider>,
   );
+  return client;
 }
 
 it("uses only current company membership and stages a JSON invoice before submitting exact evidence and claims", async () => {
@@ -234,6 +236,52 @@ it("uses only current company membership and stages a JSON invoice before submit
   ).toBe(false);
 });
 
+it("hides prior company names and rows when a membership refresh is denied", async () => {
+  fake.from.mockImplementation(() =>
+    binding([
+      { organisation_id: company },
+      { organisation_id: unrelatedCompany },
+    ]),
+  );
+  fake.rpc.mockImplementation((name: string) =>
+    name === "client_organisations"
+      ? binding([
+          { id: company, name: "Fictional employer" },
+          { id: unrelatedCompany, name: "Another fictional employer" },
+        ])
+      : binding([row]),
+  );
+  const client = renderWorkflow("company");
+  const user = userEvent.setup();
+  const selector = await screen.findByRole("combobox", { name: "Company" });
+  expect(
+    within(selector).getByRole("option", {
+      name: "Another fictional employer",
+    }),
+  ).toBeVisible();
+  await user.selectOptions(selector, company);
+  expect(await screen.findByText(row.number)).toBeVisible();
+
+  fake.from.mockImplementation(() => binding(null, { code: "42501" }));
+  await act(() =>
+    client.invalidateQueries({
+      predicate: (query) => query.queryKey.includes("memberships"),
+    }),
+  );
+  await waitFor(() =>
+    expect(
+      screen.queryByRole("combobox", { name: "Company" }),
+    ).not.toBeInTheDocument(),
+  );
+  expect(
+    screen.queryByText("Another fictional employer"),
+  ).not.toBeInTheDocument();
+  expect(screen.queryByText(row.number)).not.toBeInTheDocument();
+  expect(
+    screen.queryByRole("button", { name: "Submit an invoice for review" }),
+  ).not.toBeInTheDocument();
+});
+
 it("lets narrow management download the pinned PDF and approve the reviewed amount with a reason", async () => {
   const user = userEvent.setup();
   let pending = true;
@@ -316,6 +364,65 @@ it("does not fetch the queue when the server denies the narrower review capabili
   ).toBeVisible();
   expect(fake.rpc).toHaveBeenCalledTimes(1);
   expect(fake.rpc).toHaveBeenCalledWith("accounting_access", undefined);
+});
+
+it.each([
+  { update: "advances the revision", rows: [{ ...row, version: 4 }] },
+  { update: "removes the pending invoice", rows: [] },
+])("closes a captured review when a refresh $update", async ({ rows }) => {
+  let queue = [row];
+  fake.rpc.mockImplementation((name: string) =>
+    name === "accounting_access"
+      ? binding({ can_review_company_invoice_intakes: true })
+      : binding(queue),
+  );
+  const client = renderWorkflow("review");
+  const user = userEvent.setup();
+  await user.click(
+    await screen.findByRole("button", { name: "Review invoice INV-1" }),
+  );
+  const dialog = within(screen.getByRole("dialog"));
+  await user.click(
+    dialog.getByRole("checkbox", {
+      name: "I checked the PDF against the invoice details.",
+    }),
+  );
+  await user.type(
+    dialog.getByLabelText("Explanation"),
+    "The PDF matches the instructed amount.",
+  );
+  expect(dialog.getByRole("button", { name: "Approve invoice" })).toBeEnabled();
+
+  queue = rows;
+  await act(() =>
+    client.invalidateQueries({
+      predicate: (query) => query.queryKey.includes("review"),
+    }),
+  );
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "The submission has changed.",
+  );
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  expect(
+    fake.rpc.mock.calls.some(
+      ([name]) => name === "review_company_invoice_intake",
+    ),
+  ).toBe(false);
+
+  if (rows.length) {
+    await user.click(
+      screen.getByRole("button", { name: "Review invoice INV-1" }),
+    );
+    const refreshed = within(screen.getByRole("dialog"));
+    expect(refreshed.getByLabelText("Explanation")).toHaveValue("");
+    expect(
+      refreshed.getByRole("button", { name: "Approve invoice" }),
+    ).toBeDisabled();
+  } else {
+    expect(
+      screen.queryByRole("button", { name: "Review invoice INV-1" }),
+    ).not.toBeInTheDocument();
+  }
 });
 
 it("keeps native account switches from authorizing a decision from the still-mounted dialog", async () => {
