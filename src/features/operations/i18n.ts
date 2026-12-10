@@ -1032,6 +1032,16 @@ const pairs: Record<string, [string, string]> = {
     "Ausschreibung und Verlauf",
     "Offer details and history",
   ],
+  courseCompanyOrderDetails: ["Auftrag ansehen", "View assignment"],
+  courseCompanyNamedOrderDetails: [
+    "Auftrag ansehen · {{title}}",
+    "View assignment · {{title}}",
+  ],
+  courseCompanyOrdersUnavailable: [
+    "Die Aufträge zu diesem Kurs konnten nicht geladen werden.",
+    "The assignments for this course could not be loaded.",
+  ],
+  courseEditDetails: ["Kursdaten bearbeiten", "Edit course details"],
   courseEditLinkedTemplate: ["Kursvorlage bearbeiten", "Edit course template"],
   courseEditTeachingDates: [
     "Unterrichtstermine bearbeiten",

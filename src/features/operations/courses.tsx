@@ -6,6 +6,7 @@ import { BulkCourseDeleteAction } from "../deletions/bulk-course-deletion";
 import { useCourseBulkArchive } from "./use-course-bulk-archive";
 import { LoadMore } from "../../components/load-more";
 import { CourseTimeline } from "../../components/course-timeline";
+import { DescriptionText } from "../../components/description-text";
 import { PermanentDeleteAction } from "../deletions/deletions";
 import { ResultFilter } from "../../components/result-filter";
 /**
@@ -14,6 +15,7 @@ import { ResultFilter } from "../../components/result-filter";
  */
 import "../taxonomy/i18n";
 import {
+  Fragment,
   lazy,
   Suspense,
   useCallback,
@@ -99,6 +101,7 @@ import {
 } from "../../components/common";
 import {
   buildingBlockPlanningQuery,
+  companyCourseAssignmentsQuery,
   type CourseRun,
   orgQuery,
   runsQuery,
@@ -833,6 +836,10 @@ export function CoursesPage() {
     ownCompanies.isSuccess &&
     companyOrganisations.some(({ id }) => id === detail?.organisation_id),
   );
+  const companyAssignments = useQuery({
+    ...companyCourseAssignmentsQuery(actor, detail?.id ?? ""),
+    enabled: online && companyOwnsDetail,
+  });
   const companyDraftAccess = useQuery({
     queryKey: [
       "operations",
@@ -2730,7 +2737,13 @@ export function CoursesPage() {
           else closeRunEditor();
         }}
         closeDisabled={runSaving}
-        title={t(editedRun ? "edit" : "newCourse")}
+        title={t(
+          editedAssignment
+            ? "courseEditDetails"
+            : editedRun
+              ? "edit"
+              : "newCourse",
+        )}
         description={
           editedRun
             ? (editTemplate?.title ?? t("courseRecordUnavailable"))
@@ -3060,33 +3073,44 @@ export function CoursesPage() {
             </p>
             <div className="course-record-actions">
               <div className="course-record-primary">
+                {detailAssignment && assignmentCorrection(detailAssignment.id)}
                 {canEditDetail && (
                   <Button
+                    variant={detailAssignment ? "secondary" : "default"}
                     disabled={!online || readCompanyDraft.isPending}
                     onClick={() => editRun(detail)}
                   >
-                    {t("edit")}
+                    {t(detailAssignment ? "courseEditDetails" : "edit")}
                   </Button>
                 )}
-                {detailAssignment && assignmentCorrection(detailAssignment.id)}
-                {companyOwnsDetail &&
-                  online &&
-                  !detail.archived_at &&
-                  detail.jobs
-                    ?.filter(
-                      (job) =>
-                        job.status !== "archived" &&
-                        hasConfirmedAssignment(job),
-                    )
-                    .map((job) => (
-                      <Button key={job.id} asChild>
-                        <Link
-                          to={`/changes?job=${encodeURIComponent(job.id)}&new=1`}
-                        >
-                          {t("courseOrderRequestChange", { title: job.title })}
+                {online &&
+                  companyOwnsDetail &&
+                  companyAssignments.isSuccess &&
+                  companyAssignments.isFetchedAfterMount &&
+                  companyAssignments.data.map((job, _, jobs) => (
+                    <Fragment key={job.id}>
+                      {job.can_request_change && (
+                        <Button asChild>
+                          <Link
+                            to={`/changes?job=${encodeURIComponent(job.id)}&new=1`}
+                          >
+                            {t("courseOrderRequestChange", {
+                              title: job.title,
+                            })}
+                          </Link>
+                        </Button>
+                      )}
+                      <Button asChild variant="secondary">
+                        <Link to={`/jobs/${encodeURIComponent(job.id)}`}>
+                          {jobs.length === 1
+                            ? t("courseCompanyOrderDetails")
+                            : t("courseCompanyNamedOrderDetails", {
+                                title: job.title,
+                              })}
                         </Link>
                       </Button>
-                    ))}
+                    </Fragment>
+                  ))}
                 {canEditDetailSchedule && (
                   <Button
                     variant="secondary"
@@ -3183,7 +3207,62 @@ export function CoursesPage() {
               readCompanyDraft.variables?.id === detail.id && (
                 <Notice kind="error">{t("companyDraftReadError")}</Notice>
               )}
+            {online && companyOwnsDetail && companyAssignments.isError && (
+              <Notice kind="error">
+                {t("courseCompanyOrdersUnavailable")}{" "}
+                <Button
+                  variant="secondary"
+                  disabled={companyAssignments.isFetching}
+                  onClick={() => void companyAssignments.refetch()}
+                >
+                  {t("retry")}
+                </Button>
+              </Notice>
+            )}
             <div className="course-record-overview">
+              {(detailTemplate?.description?.trim() ||
+                detailTemplate?.syllabus?.trim() ||
+                detailTemplate?.prerequisites?.trim() ||
+                detail.teaching_language) && (
+                <section
+                  className="course-description-panel"
+                  aria-labelledby="course-description-title"
+                >
+                  <h3 id="course-description-title">
+                    {t("courseOrderCourseDetails")}
+                  </h3>
+                  {detailTemplate?.description?.trim() && (
+                    <DescriptionText
+                      key={detail.id}
+                      text={detailTemplate.description}
+                    />
+                  )}
+                  {detail.teaching_language && (
+                    <p>
+                      <strong>{t("teachingLanguage")}</strong>{" "}
+                      {t(
+                        detail.teaching_language === "de"
+                          ? "teachingLanguageGerman"
+                          : "teachingLanguageEnglish",
+                      )}
+                    </p>
+                  )}
+                  {detailTemplate?.syllabus?.trim() && (
+                    <details>
+                      <summary>{t("syllabus")}</summary>
+                      <p className="preserve-text">{detailTemplate.syllabus}</p>
+                    </details>
+                  )}
+                  {detailTemplate?.prerequisites?.trim() && (
+                    <details>
+                      <summary>{t("prerequisites")}</summary>
+                      <p className="preserve-text">
+                        {detailTemplate.prerequisites}
+                      </p>
+                    </details>
+                  )}
+                </section>
+              )}
               <div className="course-record-schedule">
                 <h3>{t("courseTimeline")}</h3>
                 {detail.course_sessions.length === 0 && (
@@ -3222,48 +3301,6 @@ export function CoursesPage() {
                   className="session-list"
                 />
               </div>
-              {(detailTemplate?.description?.trim() ||
-                detailTemplate?.syllabus?.trim() ||
-                detailTemplate?.prerequisites?.trim() ||
-                detail.teaching_language) && (
-                <section
-                  className="course-description-panel"
-                  aria-labelledby="course-description-title"
-                >
-                  <h3 id="course-description-title">
-                    {t("courseOrderCourseDetails")}
-                  </h3>
-                  {detailTemplate?.description?.trim() && (
-                    <p className="preserve-text">
-                      {detailTemplate.description}
-                    </p>
-                  )}
-                  {detail.teaching_language && (
-                    <p>
-                      <strong>{t("teachingLanguage")}</strong>{" "}
-                      {t(
-                        detail.teaching_language === "de"
-                          ? "teachingLanguageGerman"
-                          : "teachingLanguageEnglish",
-                      )}
-                    </p>
-                  )}
-                  {detailTemplate?.syllabus?.trim() && (
-                    <details>
-                      <summary>{t("syllabus")}</summary>
-                      <p className="preserve-text">{detailTemplate.syllabus}</p>
-                    </details>
-                  )}
-                  {detailTemplate?.prerequisites?.trim() && (
-                    <details>
-                      <summary>{t("prerequisites")}</summary>
-                      <p className="preserve-text">
-                        {detailTemplate.prerequisites}
-                      </p>
-                    </details>
-                  )}
-                </section>
-              )}
             </div>
             {trainingBlock && (
               <Suspense fallback={null}>

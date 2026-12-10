@@ -4,6 +4,7 @@ const pairs = {
   related: ["Verbundene Bereiche", "Related areas"],
   course: ["Kursarbeitsraum öffnen", "Open course workspace"],
   courseTools: ["Kurs & Chat", "Course & chat"],
+  assignmentChats: ["Auftragschat", "Assignment chat"],
   personalAssignment: ["Mein Auftrag", "My assignment"],
   lecturer_course: ["Dozierenden-Chat öffnen", "Open lecturer chat"],
   participant_course: ["Teilnehmenden-Chat öffnen", "Open participant chat"],

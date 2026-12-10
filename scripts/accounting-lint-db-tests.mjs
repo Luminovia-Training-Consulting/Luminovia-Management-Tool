@@ -3,15 +3,24 @@
 import assert from "node:assert/strict";
 import { readFile, readdir } from "node:fs/promises";
 import { withTestDatabase, quoteSql as q } from "./testing/database.mjs";
-// The pending feature is regenerated after the actual accepted parent during
-// delivery. Select its unique descriptor rather than pinning a stale version;
-// duplicates fail explicitly instead of silently linting the wrong SQL source.
+// Lint the current bodies, including the company intake implementation that
+// replaced the original invoice registration body with a SQL wrapper.
 const migrations = new URL("../supabase/migrations/", import.meta.url);
-const owned = (await readdir(migrations)).filter((name) =>
-  name.endsWith("_accounting_interoperability.sql"),
+const files = await readdir(migrations);
+const sources = await Promise.all(
+  ["_accounting_interoperability.sql", "_company_invoice_intake.sql"].map(
+    async (descriptor) => {
+      const owned = files.filter((name) => name.endsWith(descriptor));
+      assert.equal(
+        owned.length,
+        1,
+        `Exactly one ${descriptor} migration is required`,
+      );
+      return readFile(new URL(owned[0], migrations), "utf8");
+    },
+  ),
 );
-assert.equal(owned.length, 1, "Exactly one accounting migration is required");
-const source = await readFile(new URL(owned[0], migrations), "utf8");
+const source = sources.join("\n");
 const names = [
   ...new Set(
     [

@@ -9,6 +9,7 @@ import { db } from "../../lib/supabase";
 import { Button } from "../../components/ui/button";
 import { Notice } from "../../components/common";
 import { useDismissibleDisclosure } from "../../components/use-dismissible-disclosure";
+import { useInternalLmsAvailability } from "../learning/platform-lms-access";
 import "./related-navigation-i18n";
 
 const relatedSchema = z.object({
@@ -24,14 +25,15 @@ const relatedSchema = z.object({
 export function JobRelatedNavigation({
   actor,
   jobId,
-  afterWorkspace,
+  actions,
 }: {
   actor: string;
   jobId: string;
-  afterWorkspace?: ReactNode;
+  actions?: ReactNode;
 }) {
   const { t } = useTranslation("jobRelated");
   const { key } = useLocation();
+  const lmsAvailable = useInternalLmsAvailability() !== false;
   const disclosure = useDismissibleDisclosure(key);
   const query = useQuery({
     queryKey: ["job-related-navigation", actor, jobId],
@@ -46,15 +48,14 @@ export function JobRelatedNavigation({
     refetchInterval: 10000,
   });
   const related = query.isSuccess ? query.data : undefined;
-  if (
-    !query.isError &&
-    !afterWorkspace &&
-    !related?.course_id &&
-    !related?.rooms.length
-  )
-    return null;
+  const courseId = lmsAvailable ? related?.course_id : null;
+  const rooms = related?.rooms.filter(
+    ({ kind }) => lmsAvailable || kind === "lecturer_course",
+  );
+  if (!query.isError && !actions && !courseId && !rooms?.length) return null;
   return (
     <nav aria-label={t("related")} className="page-actions job-related-actions">
+      {actions}
       {query.isError && (
         <Notice kind="error">
           {t("unavailable")}{" "}
@@ -68,22 +69,19 @@ export function JobRelatedNavigation({
           </Button>
         </Notice>
       )}
-      {related?.course_id && (
-        <Button asChild>
-          <Link to={`/courses/${related.course_id}/workspace`}>
-            {t("course")}
-          </Link>
+      {courseId && (
+        <Button asChild variant="secondary">
+          <Link to={`/courses/${courseId}/workspace`}>{t("course")}</Link>
         </Button>
       )}
-      {afterWorkspace}
-      {Boolean(related?.rooms.length) && (
+      {Boolean(rooms?.length) && (
         <details {...disclosure.attributes} className="job-related-menu">
           <summary className="button button-secondary">
-            {t("courseTools")}
+            {t(lmsAvailable ? "courseTools" : "assignmentChats")}
             <ChevronDown size={16} aria-hidden="true" />
           </summary>
           <ul>
-            {related?.rooms.map((room) => (
+            {rooms?.map((room) => (
               <li key={room.id}>
                 <Link to={`/chats?room=${room.id}`}>{t(room.kind)}</Link>
               </li>

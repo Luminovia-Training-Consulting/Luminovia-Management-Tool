@@ -6,14 +6,18 @@ import { MemoryRouter } from "react-router-dom";
 import i18n from "../../lib/i18n";
 import { JobRelatedNavigation } from "./related-navigation";
 
-const { rpc } = vi.hoisted(() => ({ rpc: vi.fn() }));
+const { rpc, lms } = vi.hoisted(() => ({ rpc: vi.fn(), lms: { on: true } }));
 vi.mock("../../lib/supabase", () => ({ db: () => ({ rpc }) }));
+vi.mock("../learning/platform-lms-access", () => ({
+  useInternalLmsAvailability: () => lms.on,
+}));
 const job = "a1000000-0000-4000-8000-000000000001";
 const course = "a1000000-0000-4000-8000-000000000002";
 const room = "a1000000-0000-4000-8000-000000000003";
 afterEach(() => {
   cleanup();
   rpc.mockReset();
+  lms.on = true;
 });
 it("shows exact authorized destinations and removes retained links on revocation", async () => {
   await i18n.changeLanguage("de");
@@ -101,5 +105,49 @@ it("does not fabricate links for an unassigned actor and supports English", asyn
       screen.queryByRole("navigation", { name: "Related areas" }),
     ).not.toBeInTheDocument(),
   );
+  client.clear();
+});
+
+it("updates cached related actions when the platform LMS is switched off", async () => {
+  await i18n.changeLanguage("de");
+  rpc.mockImplementation(() => ({
+    abortSignal: async () => ({
+      data: {
+        course_id: course,
+        rooms: [
+          { id: room, kind: "lecturer_course" },
+          {
+            id: "a1000000-0000-4000-8000-000000000004",
+            kind: "participant_course",
+          },
+        ],
+      },
+      error: null,
+    }),
+  }));
+  const client = new QueryClient();
+  const view = () => (
+    <QueryClientProvider client={client}>
+      <MemoryRouter>
+        <JobRelatedNavigation actor="actor" jobId={job} />
+      </MemoryRouter>
+    </QueryClientProvider>
+  );
+  const { rerender } = render(view());
+  expect(
+    await screen.findByRole("link", { name: "Kursarbeitsraum öffnen" }),
+  ).toBeVisible();
+  lms.on = false;
+  rerender(view());
+  expect(
+    screen.queryByRole("link", { name: "Kursarbeitsraum öffnen" }),
+  ).toBeNull();
+  await userEvent.click(screen.getByText("Auftragschat"));
+  expect(
+    screen.getByRole("link", { name: "Dozierenden-Chat öffnen" }),
+  ).toBeVisible();
+  expect(
+    screen.queryByRole("link", { name: "Teilnehmenden-Chat öffnen" }),
+  ).toBeNull();
   client.clear();
 });

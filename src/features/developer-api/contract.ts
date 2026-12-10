@@ -2357,6 +2357,17 @@ const nativePaths = {
       },
     },
   },
+  "/rest/v1/rpc/company_course_assignments": planningReadRpc(
+    "native_company_course_assignments",
+    "Courses",
+    "List assignment links for one company course",
+    "Checks active membership of the company that owns the exact course and each assignment. Returns only assignment identities, titles, and current eligibility to request a change. The change needs a separate management decision.",
+    { p_course_run_id: uuid },
+    {
+      type: "array",
+      items: object({ id: uuid, title: text, can_request_change: boolean }),
+    },
+  ),
   "/rest/v1/rpc/company_course_draft_access": planningReadRpc(
     "native_company_course_draft_access",
     "Courses",

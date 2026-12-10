@@ -29,19 +29,21 @@ vi.mock("../../lib/online", () => ({ useOnline: () => true }));
 const id = "32561f3d-af00-4779-bbef-ba75504d263a";
 const session = { user: { id: "manager" }, access_token: "fixture" } as Session;
 
-function mount(showForm = false, lookup = false) {
+function mount(showForm = false, lookup = false, outerSubmit = vi.fn()) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
   return render(
     <QueryClientProvider client={client}>
       <MemoryRouter>
-        <RecordPlanningTool
-          session={session}
-          kind="job"
-          id={lookup ? undefined : id}
-          showForm={showForm}
-        />
+        <form onSubmit={outerSubmit}>
+          <RecordPlanningTool
+            session={session}
+            kind="job"
+            id={lookup ? undefined : id}
+            showForm={showForm}
+          />
+        </form>
       </MemoryRouter>
     </QueryClientProvider>,
   );
@@ -104,9 +106,11 @@ describe("JSON planning examples", () => {
 });
 
 it("submits a staff change from the normal editor with one save and no approval prompt", async () => {
-  mount(true);
+  const outerSubmit = vi.fn();
+  mount(true, false, outerSubmit);
   fireEvent.click(screen.getByRole("button", { name: "Auftrag bearbeiten" }));
   const title = await screen.findByLabelText("Titel");
+  expect(screen.queryByLabelText("JSON-Datei bearbeiten")).toBeNull();
   expect(screen.queryByLabelText("Unternehmenspreis je Einheit")).toBeNull();
   fireEvent.change(title, { target: { value: "Excel für Fortgeschrittene" } });
   fireEvent.click(
@@ -125,6 +129,7 @@ it("submits a staff change from the normal editor with one save and no approval 
   expect(
     await screen.findByText("Änderungen wurden übernommen."),
   ).toBeVisible();
+  expect(outerSubmit).not.toHaveBeenCalled();
 });
 
 it("refuses a JSON change targeting a different assignment", async () => {

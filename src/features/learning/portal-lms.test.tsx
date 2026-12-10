@@ -11,6 +11,8 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { afterEach, expect, it, vi } from "vitest";
 import i18n from "../../lib/i18n";
+import { permissionsQuery, userRolesQuery } from "../../lib/queries";
+import { courseDirectoryQuery } from "./api";
 import { PortalLms } from "./portal-lms";
 
 const roles = vi.hoisted(() => ({ value: ["client"] }));
@@ -136,10 +138,10 @@ function Destination() {
   return <h1>{pathname + hash}</h1>;
 }
 
-function mount(path = "/lms") {
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
+function mount(
+  path = "/lms",
+  client = new QueryClient({ defaultOptions: { queries: { retry: false } } }),
+) {
   render(
     <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={[path]}>
@@ -156,8 +158,14 @@ it("shows the fresh course page immediately when returning from another LMS sect
   await i18n.changeLanguage("en");
   directoryRead.mockImplementation(defaultDirectoryRead);
   const user = userEvent.setup();
-  mount();
-  await screen.findByRole("heading", { name: samples[0].title });
+  const client = new QueryClient();
+  await Promise.all([
+    client.fetchQuery(userRolesQuery("fixture")),
+    client.fetchQuery(permissionsQuery("fixture")),
+    client.fetchInfiniteQuery(courseDirectoryQuery("fixture", "")),
+  ]);
+  mount("/lms", client);
+  expect(screen.getByRole("heading", { name: samples[0].title })).toBeVisible();
   await user.click(screen.getByRole("link", { name: "Learning programmes" }));
   await screen.findByText(/Programme catalogue for fixture/);
   await user.click(screen.getByRole("link", { name: "Courses" }));

@@ -78,8 +78,6 @@ const labels = {
   area: ["Kalenderbereich", "Calendar scope"],
   from: ["Von", "From"],
   to: ["Bis einschließlich", "Through"],
-  form: ["Bearbeiten", "Edit"],
-  jsonTab: ["JSON und Downloads", "JSON and downloads"],
   reason: ["Grund für den Verlauf", "Reason for the timeline"],
   title: ["Titel", "Title"],
   description: ["Beschreibung", "Description"],

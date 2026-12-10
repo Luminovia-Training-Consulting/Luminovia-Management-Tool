@@ -273,6 +273,22 @@
   padding-block-end: 1rem;
 }
 
+.job-data-tools {
+  min-inline-size: 0;
+  padding: 0 clamp(0.875rem, 2vw, 1.25rem);
+}
+
+.job-data-tools > .page-actions {
+  margin: 0;
+  gap: 0.625rem;
+}
+
+.job-data-tools .button {
+  max-inline-size: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
 .job-disclosure-content > .platform-split:first-child {
   margin-block-start: 0.25rem;
 }

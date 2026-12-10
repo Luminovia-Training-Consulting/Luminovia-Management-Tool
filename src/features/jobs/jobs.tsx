@@ -1,4 +1,5 @@
 import { SessionScroll } from "../../components/session-scroll";
+import { DescriptionText } from "../../components/description-text";
 /**
  * Marketplace entry and exact actor-scoped job detail with immediate allocation.
  * Discovery owns bounded server paging and URL filters; only the atomic online
@@ -333,6 +334,7 @@ export function JobDetail() {
   // An accepted claim remains the source for agreed fees and conditions
   // even if the current offer is subsequently edited.
   const terms = ownClaim ?? job;
+  const description = trainingBlock?.description ?? job.description ?? "";
   const result = claim.data?.status;
   const resultKey =
     result &&
@@ -399,7 +401,7 @@ export function JobDetail() {
             <JobRelatedNavigation
               actor={session!.user.id}
               jobId={job.id}
-              afterWorkspace={
+              actions={
                 <>
                   <div className="job-detail-edit" ref={setEditButtonTarget} />
                   {online && job.status === "filled" && canEditStaffJob && (
@@ -482,10 +484,12 @@ export function JobDetail() {
                 deliveryFallback
               )}
             </div>
-            <h2>{t("description")}</h2>
-            <p className="preserve-text">
-              {trainingBlock?.description ?? job.description}
-            </p>
+            {description.trim() && (
+              <>
+                <h2>{t("description")}</h2>
+                <DescriptionText key={job.id} text={description} />
+              </>
+            )}
             {trainingBlock && (
               <Suspense fallback={<Loading />}>
                 <ImportedBlockSummary detail={trainingBlock} />
@@ -566,7 +570,10 @@ export function JobDetail() {
               </>
             )}
           </section>
-          <details className="job-detail-disclosure" id="assignment-data">
+          <details
+            className="panel job-detail-disclosure job-data-tools"
+            id="assignment-data"
+          >
             <summary>{t("assignmentData")}</summary>
             <div className="job-disclosure-content page-actions">
               <AssignmentViewExport session={session!} jobId={job.id} />

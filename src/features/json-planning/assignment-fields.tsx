@@ -94,6 +94,7 @@ export function AssignmentEditFields({
       className="json-planning"
       onSubmit={(event) => {
         event.preventDefault();
+        event.stopPropagation();
         const changed: Parameters<FormProps["onApply"]>[0] = {};
         for (const [key, value] of Object.entries(values)) {
           const next = money.some((name) => name === key)
@@ -127,29 +128,6 @@ export function AssignmentEditFields({
         if (Object.keys(changed).length) onApply(changed, reason);
       }}
     >
-      {textFields
-        .filter((name) => name in fields)
-        .map((name) => (
-          <Field key={name} id={`${prefix}-${name}`} label={t(name)}>
-            {name === "title" ? (
-              <input
-                required
-                value={display(name)}
-                maxLength={200}
-                disabled={disabled}
-                onChange={(event) => update(name, event.target.value)}
-              />
-            ) : (
-              <textarea
-                rows={name === "terms" ? 4 : 3}
-                value={display(name)}
-                maxLength={12000}
-                disabled={disabled}
-                onChange={(event) => update(name, event.target.value)}
-              />
-            )}
-          </Field>
-        ))}
       <div className="json-planning-fields">
         {money
           .filter((name) => name in fields)
@@ -284,6 +262,29 @@ export function AssignmentEditFields({
           {badSchedule && <Notice kind="error">{t("scheduleInvalid")}</Notice>}
         </fieldset>
       )}
+      {textFields
+        .filter((name) => name in fields)
+        .map((name) => (
+          <Field key={name} id={`${prefix}-${name}`} label={t(name)}>
+            {name === "title" ? (
+              <input
+                required
+                value={display(name)}
+                maxLength={200}
+                disabled={disabled}
+                onChange={(event) => update(name, event.target.value)}
+              />
+            ) : (
+              <textarea
+                rows={name === "terms" ? 4 : 3}
+                value={display(name)}
+                maxLength={12000}
+                disabled={disabled}
+                onChange={(event) => update(name, event.target.value)}
+              />
+            )}
+          </Field>
+        ))}
       <Field id={`${prefix}-reason`} label={t("reason")}>
         <input
           value={reason}

@@ -329,7 +329,10 @@ beforeEach(async () => {
           error: null,
         }),
       };
-    if (name === "changeable_assignments")
+    if (
+      name === "company_course_assignments" ||
+      name === "changeable_assignments"
+    )
       return { abortSignal: async () => ({ data: [], error: null }) };
     return Promise.resolve({ data: runId, error: null });
   });
@@ -2114,9 +2117,18 @@ it("corrects a linked confirmed order through its direct revision form without l
   const order = within(
     await screen.findByRole("dialog", { name: template.title }),
   );
-  await user.click(order.getByRole("button", { name: "Bearbeiten" }));
+  const correction = order.getByRole("button", {
+    name: "Termine oder Honorar korrigieren",
+  });
+  const courseEditorAction = order.getByRole("button", {
+    name: "Kursdaten bearbeiten",
+  });
+  expect(correction.compareDocumentPosition(courseEditorAction)).toBe(
+    Node.DOCUMENT_POSITION_FOLLOWING,
+  );
+  await user.click(courseEditorAction);
   let editing = within(
-    await screen.findByRole("dialog", { name: "Bearbeiten" }),
+    await screen.findByRole("dialog", { name: "Kursdaten bearbeiten" }),
   );
   await user.click(
     await editing.findByRole("button", {
@@ -2124,7 +2136,9 @@ it("corrects a linked confirmed order through its direct revision form without l
     }),
   );
   editing = within(
-    await screen.findByRole("dialog", { name: "Auftrag bearbeiten" }),
+    await screen.findByRole("dialog", {
+      name: "Termine oder Honorar korrigieren",
+    }),
   );
   const date = await editing.findByLabelText("Beginn 1");
   expect(editing.getByText(/600,00\s*€/)).toBeVisible();
@@ -2221,36 +2235,66 @@ it("routes editable draft prices and confirmed corrections to each individual jo
   ).not.toBeInTheDocument();
 });
 
-it("keeps the production correction links outside the company course scope", async () => {
-  renderCourses({
-    permissions: [],
-    roles: ["client"],
-    organisations: [organisation],
-    runs: [
-      {
-        ...run,
-        published: true,
-        organisation_id: companyId,
-        jobs: [{ ...job, status: "filled" }],
-      },
-    ],
-    path: `/courses?run=${runId}`,
-  });
-  const order = within(
-    await screen.findByRole("dialog", { name: template.title }),
-  );
-  expect(
-    order.queryByRole("link", { name: "Termine oder Honorar korrigieren" }),
-  ).not.toBeInTheDocument();
-  expect(
-    order.queryByRole("button", { name: "Kursvorlage bearbeiten" }),
-  ).not.toBeInTheDocument();
-  const action = order.getByRole("link", {
-    name: `Änderung für ${job.title} beantragen`,
-  });
-  expect(action).toHaveAttribute("href", `/changes?job=${job.id}&new=1`);
-  expect(action.closest(".course-record-primary")).not.toBeNull();
-});
+it.each([true, false])(
+  "reads company assignment links without embedded jobs (eligible for a change: %s)",
+  async (canRequestChange) => {
+    const original = state.rpc.getMockImplementation()!;
+    state.rpc.mockImplementation((name: string, ...args: unknown[]) =>
+      name === "company_course_assignments"
+        ? {
+            abortSignal: async () => ({
+              data: [
+                {
+                  id: job.id,
+                  title: job.title,
+                  can_request_change: canRequestChange,
+                },
+              ],
+              error: null,
+            }),
+          }
+        : original(name, ...args),
+    );
+    renderCourses({
+      permissions: [],
+      roles: ["client"],
+      organisations: [organisation],
+      runs: [
+        {
+          ...run,
+          published: true,
+          organisation_id: companyId,
+          jobs: [],
+        },
+      ],
+      path: `/courses?run=${runId}`,
+    });
+    const order = within(
+      await screen.findByRole("dialog", { name: template.title }),
+    );
+    expect(
+      await order.findByRole("link", { name: "Auftrag ansehen" }),
+    ).toHaveAttribute("href", `/jobs/${job.id}`);
+    expect(state.rpc).toHaveBeenCalledWith("company_course_assignments", {
+      p_course_run_id: runId,
+    });
+    expect(
+      order.queryByRole("button", { name: "Termine oder Honorar korrigieren" }),
+    ).not.toBeInTheDocument();
+    expect(
+      order.queryByRole("button", { name: "Kursvorlage bearbeiten" }),
+    ).not.toBeInTheDocument();
+    const action = order.queryByRole("link", {
+      name: `Änderung für ${job.title} beantragen`,
+    });
+    if (canRequestChange) {
+      expect(action).toHaveAttribute("href", `/changes?job=${job.id}&new=1`);
+      expect(action?.closest(".course-record-primary")).not.toBeNull();
+    } else {
+      expect(action).not.toBeInTheDocument();
+    }
+  },
+);
 
 it("keeps company amendments scoped when a company contact teaches another company's course", async () => {
   const outsideCompany = "c2300000-0000-4000-8000-000000000002";
@@ -2275,6 +2319,11 @@ it("keeps company amendments scoped when a company contact teaches another compa
   expect(
     order.queryByRole("link", { name: /Änderung.*beantragen/ }),
   ).toBeNull();
+  expect(order.queryByRole("link", { name: "Auftrag ansehen" })).toBeNull();
+  expect(state.rpc).not.toHaveBeenCalledWith(
+    "company_course_assignments",
+    expect.anything(),
+  );
   expect(state.rpc).not.toHaveBeenCalledWith(
     "company_course_draft_access",
     expect.anything(),
@@ -3192,7 +3241,10 @@ describe("course form failure and confirmation boundaries", () => {
               error: null,
             }),
           };
-        if (name === "changeable_assignments")
+        if (
+          name === "company_course_assignments" ||
+          name === "changeable_assignments"
+        )
           return { abortSignal: async () => ({ data: [], error: null }) };
         return Promise.resolve({ data: runId, error: null });
       });

@@ -3,6 +3,7 @@
  * runs. Relational references keep reusable content separate from scheduled teaching.
  */
 import { queryOptions } from "@tanstack/react-query";
+import { z } from "zod";
 import { db } from "../../lib/supabase";
 import { readDirectoryPages } from "../../lib/paged-read";
 import {
@@ -23,6 +24,29 @@ export interface Organisation {
   tags: string[];
   archived_at: string | null;
 }
+
+const companyCourseAssignmentsSchema = z.array(
+  z.object({
+    id: z.uuid(),
+    title: z.string(),
+    can_request_change: z.boolean(),
+  }),
+);
+
+export const companyCourseAssignmentsQuery = (actor: string, runId: string) =>
+  queryOptions({
+    queryKey: ["operations", actor, "company-course-assignments", runId],
+    queryFn: async ({ signal }) => {
+      const { data, error } = await db()
+        .rpc("company_course_assignments", { p_course_run_id: runId })
+        .abortSignal(signal);
+      if (error) throw error;
+      return companyCourseAssignmentsSchema.parse(data);
+    },
+    gcTime: 0,
+    refetchOnMount: "always",
+    retry: false,
+  });
 
 /** Read current company LMS flags for staff who may already manage the organization directory. */
 export const companyPremiumSettingsQuery = (actor: string) =>

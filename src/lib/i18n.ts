@@ -725,6 +725,8 @@ const pairs: Record<string, [string, string]> = {
     "Publish complete teaching blocks with clear sessions and terms.",
   ],
   description: ["Beschreibung", "Description"],
+  expandDescription: ["Gesamte Beschreibung anzeigen", "Show full description"],
+  collapseDescription: ["Beschreibung einklappen", "Collapse description"],
   currency: ["Währung", "Currency"],
   unit: ["Einheit", "Rate unit"],
   newSession: ["Termin ergänzen", "Add session"],

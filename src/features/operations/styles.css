@@ -728,12 +728,12 @@
 
 .course-marketplace-state {
   display: grid;
-  gap: 4px;
+  gap: 0.625rem;
   min-width: 0;
-  margin-block: 12px;
-  padding: 12px;
+  margin-block: var(--flow-gap);
+  padding: clamp(0.875rem, 2vw, 1.25rem);
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: 0.875rem;
   overflow-wrap: anywhere;
 }
 
@@ -973,6 +973,17 @@
   min-width: 0;
 }
 
+.course-record-detail {
+  container-type: inline-size;
+}
+
+@container (min-width: 52rem) {
+  .course-record-overview:has(> .course-description-panel) {
+    grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+    align-items: start;
+  }
+}
+
 .course-record-context {
   display: flex;
   flex-wrap: wrap;
@@ -988,7 +999,7 @@
 
 .course-record-actions {
   display: grid;
-  gap: 0.625rem;
+  gap: 0.75rem;
 }
 
 :is(.course-record-primary, .course-record-tools):empty,
@@ -998,8 +1009,12 @@
   display: none;
 }
 
-.course-record-tools > .course-card-more[open] {
-  flex-basis: 100%;
+.course-record-tools {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+}
+
+.course-record-tools > .course-card-more {
   min-inline-size: 0;
 }
 

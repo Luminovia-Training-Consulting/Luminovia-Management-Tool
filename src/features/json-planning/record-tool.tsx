@@ -140,7 +140,6 @@ function RecordDialog({
   const client = useQueryClient();
   const online = useOnline();
   const [open, setOpen] = useState(false);
-  const [mode, setMode] = useState<"form" | "json">(showForm ? "form" : "json");
   const [lookup, setLookup] = useState("");
   const [text, setText] = useState("");
   const [localError, setLocalError] = useState<unknown>();
@@ -203,7 +202,7 @@ function RecordDialog({
       <Button
         ref={setTrigger}
         type="button"
-        variant="secondary"
+        variant={showForm ? "default" : "secondary"}
         onClick={() => changeOpen(true)}
       >
         {showForm ? (
@@ -219,35 +218,30 @@ function RecordDialog({
         onOpenChange={changeOpen}
         returnFocusTo={trigger}
         closeDisabled={pending}
-        title={t(showForm ? "editJob" : "recordTitle")}
+        title={showForm ? (label ?? t("editJob")) : t("recordTitle")}
         description={t(showForm ? "jobHelp" : "recordHelp")}
         wide
       >
         <div className="json-planning">
-          {showForm && (
-            <div className="json-planning-actions">
-              <Button
-                type="button"
-                variant={mode === "form" ? "default" : "secondary"}
-                aria-pressed={mode === "form"}
-                onClick={() => setMode("form")}
-              >
-                {t("form")}
-              </Button>
-              <Button
-                type="button"
-                variant={mode === "json" ? "default" : "secondary"}
-                aria-pressed={mode === "json"}
-                onClick={() => setMode("json")}
-              >
-                {t("jsonTab")}
-              </Button>
-            </div>
-          )}
           {snapshot.isLoading && <p role="status">{t("loading")}</p>}
           <PlanningError
             error={localError ?? mutation.error ?? snapshot.error}
           />
+          {showForm &&
+            (snapshot.isError || planningError(mutation.error) === "stale") && (
+              <Button
+                type="button"
+                variant="secondary"
+                disabled={!online || pending || snapshot.isFetching}
+                onClick={() => {
+                  setLocalError(undefined);
+                  mutation.reset();
+                  void snapshot.refetch();
+                }}
+              >
+                {t("reload")}
+              </Button>
+            )}
           {mutation.isSuccess && (
             <Notice>
               {t("saved")}
@@ -261,16 +255,21 @@ function RecordDialog({
               )}
             </Notice>
           )}
-          {mode === "form" && snapshot.data?.kind === "job" && current && (
-            <AssignmentEditFields
-              key={snapshot.data.data.version}
-              snapshot={snapshot.data.data}
-              disabled={pending || !online}
-              onApply={(changes, reason) =>
-                apply({ ...current, changes, reason })
-              }
-            />
-          )}
+          {showForm &&
+            snapshot.data?.kind === "job" &&
+            current &&
+            (Object.keys(current.changes).length ? (
+              <AssignmentEditFields
+                key={snapshot.data.data.version}
+                snapshot={snapshot.data.data}
+                disabled={pending || !online}
+                onApply={(changes, reason) =>
+                  apply({ ...current, changes, reason })
+                }
+              />
+            ) : (
+              <Notice>{t("noFields")}</Notice>
+            ))}
           {snapshot.data?.kind === "job" &&
             snapshot.data.data.assignment_id && (
               <details
@@ -286,7 +285,7 @@ function RecordDialog({
                 )}
               </details>
             )}
-          {mode === "json" && (
+          {!showForm && (
             <>
               {!id && (
                 <Field

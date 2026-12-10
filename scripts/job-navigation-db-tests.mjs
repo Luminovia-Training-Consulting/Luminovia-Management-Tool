@@ -10,11 +10,12 @@ await withTestDatabase("job_navigation", async ({sql, actor}) => {
         peer = randomUUID(),
         admin = randomUUID(),
         participant = randomUUID(),
+        company = randomUUID(),
         template = randomUUID(),
         run = randomUUID(),
         job = randomUUID(),
         room = randomUUID(),
-        hiddenRoom = randomUUID();
+        participantRoom = randomUUID();
     await sql(`insert into auth.users(id,email) values ${[teacher, peer, admin, participant].map((id) => `(${q(id)},${q(id + "@example.invalid")})`).join(",")};
    insert into public.user_roles(user_id,role) values(${q(teacher)},'lecturer'),(${q(peer)},'lecturer'),(${q(admin)},'admin'),(${q(participant)},'participant');
    insert into public.course_templates(id,title) values(${q(template)},'Fictional course');
@@ -22,7 +23,7 @@ await withTestDatabase("job_navigation", async ({sql, actor}) => {
    insert into public.jobs(id,course_run_id,title,customer_name,delivery_type,status,amount,total_amount,currency,rate_unit,terms) values(${q(job)},${q(run)},'Fictional job','Fictional organisation','online','published',100,100,'EUR','fixed_total','Fictional terms');
    insert into public.job_claims(job_id,lecturer_id,idempotency_key,status,amount,total_amount,currency,rate_unit,terms,terms_version) values(${q(job)},${q(teacher)},${q(randomUUID())},'confirmed',100,100,'EUR','fixed_total','Fictional terms',1);
    insert into public.chat_rooms(id,job_id,kind,title) values(${q(room)},${q(job)},'lecturer_course','Fictional lecturer room');
-   insert into public.chat_rooms(id,course_run_id,kind,title) values(${q(hiddenRoom)},${q(run)},'participant_course','Fictional hidden room');
+   insert into public.chat_rooms(id,course_run_id,kind,title) values(${q(participantRoom)},${q(run)},'participant_course','Fictional participant room');
    insert into public.chat_members(room_id,user_id) values(${q(room)},${q(teacher)});`);
     const response = z.fromJSONSchema(
         portalOpenApi("https://portal.example.invalid").paths["/rest/v1/rpc/job_related_navigation"].post
@@ -44,6 +45,26 @@ await withTestDatabase("job_navigation", async ({sql, actor}) => {
     await assert.rejects(actor(peer, `select public.course_workspace(${q(run)})`), /42501/);
     assert.deepEqual(await get(admin, "aal2"), {course_id: run, rooms: []});
     await assert.rejects(get(participant), /42501/);
+    await sql(`insert into public.organisations(id,name) values(${q(company)},'Fictional Premium company');
+      insert into private.company_premium_settings(organisation_id,enabled) values(${q(company)},true);
+      update public.course_runs set organisation_id = ${q(company)} where id = ${q(run)};
+      insert into public.chat_members(room_id,user_id) values(${q(participantRoom)},${q(teacher)});`);
+    const premiumNavigation = {
+        course_id: run,
+        rooms: [
+            {id: room, kind: "lecturer_course"},
+            {id: participantRoom, kind: "participant_course"},
+        ],
+    };
+    assert.deepEqual(await get(teacher), premiumNavigation);
+    await actor(admin, "select public.set_platform_lms_enabled(false,0)", "aal2");
+    assert.deepEqual(await get(teacher), {
+        course_id: null,
+        rooms: [{id: room, kind: "lecturer_course"}],
+    });
+    assert.deepEqual(await get(admin, "aal2"), {course_id: null, rooms: []});
+    await actor(admin, "select public.set_platform_lms_enabled(true,1)", "aal2");
+    assert.deepEqual(await get(teacher), premiumNavigation);
     await sql(
         `update public.chat_members
          set removed_at=now()

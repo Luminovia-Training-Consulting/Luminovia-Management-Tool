@@ -16,6 +16,11 @@
 .changes-desk-actions {
   margin-block-end: 1.15rem;
 }
+.changes-desk-actions > .button {
+  max-inline-size: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
 .changes-cards {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr));

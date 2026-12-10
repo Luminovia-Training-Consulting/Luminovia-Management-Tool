@@ -400,7 +400,7 @@ When the selected company has active assigned lecturers, its course request offe
 
 Course and job managers can also choose **Auftrag erstellen / Create assignment** from the saved course run. Choose the company-only audience for an internal assignment, then save and open the publication review. The review reports billing and whether at least one currently eligible lecturer is available for the complete block. It does not reserve a lecturer or expose private calendar data. Saving an internal offer for one run does not restrict other independently billed offers on that run. The course list distinguishes internal publication, marketplace publication and filled positions.
 
-Open **Auftrag ansehen / View assignment** from the course run to see the current status, company and, where your account can view the allocations, all currently confirmed lecturers at the top of the assignment. Cancelled allocations do not appear there.
+Open **Auftrag ansehen / View assignment** from the course run to see the current status, company and, where your account can view the allocations, all currently confirmed lecturers at the top of the assignment. Cancelled allocations do not appear there. Company accounts can open the linked assignments for their own courses. When an assignment allows changes, **Änderung beantragen / Request a change** opens the request for that assignment. Management reviews the submitted request before it can change the confirmed order.
 
 When a complete course offer is first published, active lecturers who can see it and have enabled job updates receive a portal notice. A generic push is queued for each enabled device even if email is off. Lecturers with email enabled and a confirmed sign-in address also receive the existing email with the title, description, personal fee in the original currency where available, and a direct assignment link. Calendar availability and contract status do not narrow that audience. Company-only offers go only to the company's active lecturer roster. Drafts, existing publications and later edits do not trigger a new announcement. External delivery requires the corresponding enabled worker and transport. Quiet hours, preferences and current access are checked again before sending.
 
@@ -437,9 +437,12 @@ the current authorized price split and the lecturer's own accepted compensation.
 Open the same course overview from the course list or calendar. The upper action
 row shows the available editing options. On an eligible confirmed single-position
 assignment, **Termine oder Honorar korrigieren / Correct dates or compensation**
-opens the direct staff editor. Company contacts open **Änderung für … beantragen /
-Request a change to …** from their own company's course and submit it for review.
-**Ausschreibung und Verlauf / Offer details and history** opens the linked job.
+opens the direct staff editor. **Kursdaten bearbeiten / Edit course details**
+opens the course run settings. The full course and assignment descriptions expand
+in place while the action row stays together. Company contacts can open **Auftrag
+ansehen / View assignment** or submit **Änderung für … beantragen / Request a
+change to …** from their own company's course. Staff open the linked job through
+**Ausschreibung und Verlauf / Offer details and history**.
 The **Kursmaterial und Zusammenarbeit / Course materials and collaboration**
 shortcut appears when the platform and the selected course both have active LMS access.
 
