@@ -322,6 +322,7 @@ export function JobLifecyclePanel({
             editReturnTarget ?? editButtonTarget.querySelector("button")
           }
           closeDisabled={editorPending}
+          wide
         >
           <div className="page-actions job-editor-actions">
             <Button asChild variant="secondary">

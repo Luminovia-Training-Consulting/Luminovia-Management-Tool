@@ -7,11 +7,11 @@ import {
   useSearchParams,
 } from "react-router-dom";
 import { useTranslation } from "react-i18next";
-import { ErrorState, Loading } from "../components/common";
+import { ErrorState, Loading, Notice } from "../components/common";
 import { PageNotFound } from "../components/page-not-found";
 import { useAuth } from "../features/auth/auth-context";
 import { learningAnalyticsAccessQuery } from "../features/analytics/learning-api";
-import { useInternalLmsAvailability } from "../features/learning/platform-lms-access";
+import { useInternalLmsAvailabilityQuery } from "../features/learning/platform-lms-access";
 import "../features/analytics/learning-i18n";
 import { portalInternalEdition } from "../lib/installation-brand";
 import { useOnline } from "../lib/online";
@@ -52,7 +52,8 @@ export function FinanceWorkspace({ scope }: { scope: FinanceScope }) {
   const roles = useQuery(userRolesQuery(actor));
   const permissions = useQuery(permissionsQuery(actor));
   const online = useOnline();
-  const lmsAvailable = useInternalLmsAvailability() !== false;
+  const lmsCapability = useInternalLmsAvailabilityQuery();
+  const lmsAvailable = !portalInternalEdition || lmsCapability.data === true;
   const access = financeWorkspaceAccess(roles.data, permissions.data);
   const current = {
     ...access[scope],
@@ -138,6 +139,21 @@ export function FinanceWorkspace({ scope }: { scope: FinanceScope }) {
   }
   const visible = tabs.filter(({ key }) => current[key]);
   const isLearning = suffix === "/analytics/learning";
+  // A direct analytics link and an LMS-only finance landing both depend on
+  // installation availability. Let ordinary finance tabs render independently.
+  if (
+    portalInternalEdition &&
+    lmsCapability.data === undefined &&
+    access[scope].learning &&
+    (isLearning || (!suffix && !visible.length))
+  ) {
+    if (!online) return <Notice>{t("offline")}</Notice>;
+    return lmsCapability.isError ? (
+      <ErrorState retry={() => void lmsCapability.refetch()} />
+    ) : (
+      <Loading />
+    );
+  }
   if (scope !== "personal" && !visible.length && !current.learning)
     return <PageNotFound />;
   if (

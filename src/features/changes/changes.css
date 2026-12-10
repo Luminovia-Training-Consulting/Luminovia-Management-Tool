@@ -11,12 +11,19 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 0.75rem;
-  margin-block: 0.9rem 1rem;
+  margin-block: var(--flow-gap);
 }
-.changes-desk-actions {
-  margin-block-end: 1.15rem;
+.changes-overview {
+  display: grid;
+  gap: var(--flow-gap);
 }
-.changes-desk-actions > .button {
+.changes-unavailable {
+  display: grid;
+  justify-items: start;
+  gap: 0.75rem;
+  margin-block-end: var(--flow-gap);
+}
+.changes-desk-actions .button {
   max-inline-size: 100%;
   white-space: normal;
   overflow-wrap: anywhere;
@@ -39,6 +46,42 @@
 .changes-authored {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+.changes-summary > .changes-authored {
+  max-inline-size: 75ch;
+}
+.changes-editor {
+  display: grid;
+  gap: var(--flow-gap);
+  min-inline-size: 0;
+}
+.changes-editor > p {
+  margin: 0;
+}
+.changes-editor-intro {
+  max-inline-size: 76ch;
+}
+.changes-editor-selection {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr));
+  align-items: start;
+  gap: 1rem;
+}
+.changes-editor .field,
+.changes-editor > fieldset {
+  margin-block: 0;
+}
+.changes-editor :is(input, select, textarea) {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+}
+.changes-editor-scope {
+  min-block-size: 10rem;
+  resize: vertical;
+}
+.changes-editor-actions {
+  padding-block-start: 1rem;
+  border-block-start: 1px solid var(--line);
 }
 .changes-comparison {
   overflow-x: auto;
@@ -92,6 +135,7 @@
 }
 .changes-sessions,
 .changes-money {
+  min-inline-size: 0;
   border: 1px solid var(--line);
   padding: 1rem;
   border-radius: 0.8rem;
@@ -136,6 +180,10 @@
   gap: 0.75rem;
   margin-block: 0.75rem;
   justify-items: start;
+}
+
+.changes-case-picker select {
+  inline-size: min(100%, 30rem);
 }
 
 .changes-case-rows {

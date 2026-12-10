@@ -118,6 +118,14 @@ vi.mock("../lib/supabase", () => ({
     },
   }),
 }));
+vi.mock("../features/learning/platform-lms-access", () => ({
+  useInternalLmsAvailability: () => true,
+  useInternalLmsAvailabilityQuery: () => ({
+    data: true,
+    isPending: false,
+    isError: false,
+  }),
+}));
 vi.mock("../features/auth/password-api", () => ({
   saveNativePassword: async () => {
     state.initialPassword = false;

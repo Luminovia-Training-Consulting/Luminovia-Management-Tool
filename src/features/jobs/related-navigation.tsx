@@ -6,6 +6,7 @@ import { useTranslation } from "react-i18next";
 import { Link, useLocation } from "react-router-dom";
 import { z } from "zod";
 import { db } from "../../lib/supabase";
+import { portalInternalEdition } from "../../lib/installation-brand";
 import { Button } from "../../components/ui/button";
 import { Notice } from "../../components/common";
 import { useDismissibleDisclosure } from "../../components/use-dismissible-disclosure";
@@ -33,7 +34,8 @@ export function JobRelatedNavigation({
 }) {
   const { t } = useTranslation("jobRelated");
   const { key } = useLocation();
-  const lmsAvailable = useInternalLmsAvailability() !== false;
+  const lmsAvailability = useInternalLmsAvailability();
+  const lmsAvailable = !portalInternalEdition || lmsAvailability === true;
   const disclosure = useDismissibleDisclosure(key);
   const query = useQuery({
     queryKey: ["job-related-navigation", actor, jobId],

@@ -27,6 +27,8 @@ const fixture = vi.hoisted(() => ({
     organisation_name: string;
     version: number;
   }[],
+  capabilityReads: 0,
+  capabilityRead: undefined as Promise<boolean> | undefined,
   courseReads: 0,
   courseRead: undefined as Promise<void> | undefined,
   materials: [] as {
@@ -66,6 +68,16 @@ vi.mock("../../lib/supabase", () => ({
             })
           : {
               abortSignal: async () => {
+                if (name === "installation_capabilities") {
+                  fixture.capabilityReads++;
+                  return {
+                    data: {
+                      edition: "internal",
+                      lms_available: (await fixture.capabilityRead) ?? true,
+                    },
+                    error: null,
+                  };
+                }
                 if (name === "my_course_workspaces") fixture.courseReads++;
                 await fixture.courseRead;
                 if (name === "search_course_materials") {
@@ -124,6 +136,8 @@ function date(offset: number) {
 
 beforeEach(async () => {
   await i18n.changeLanguage("de");
+  fixture.capabilityReads = 0;
+  fixture.capabilityRead = undefined;
   fixture.courseReads = 0;
   fixture.courseRead = undefined;
   fixture.invitations = [];
@@ -181,6 +195,31 @@ afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
   onlineManager.setOnline(true);
+});
+
+it("waits for the installation before reading the catalogue on a cold LMS visit", async () => {
+  let complete!: (available: boolean) => void;
+  fixture.capabilityRead = new Promise((resolve) => {
+    complete = resolve;
+  });
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false, gcTime: 0 } },
+  });
+  render(
+    <QueryClientProvider client={queryClient}>
+      <MemoryRouter>
+        <LearningHubPage />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+  expect(screen.getByRole("status")).toBeVisible();
+  expect(fixture.capabilityReads).toBe(1);
+  expect(fixture.courseReads).toBe(0);
+  await act(async () => complete(false));
+  expect(
+    await screen.findByRole("heading", { name: i18n.t("notFound") }),
+  ).toBeVisible();
+  expect(fixture.courseReads).toBe(0);
 });
 
 it("groups current, next and past courses and preserves a direct scoped chat destination", async () => {

@@ -47,6 +47,7 @@ const {
   access: {
     failed: false,
     permissionsLoading: false,
+    lmsAvailable: true as boolean | undefined,
     actor: "actor",
     roles: [] as string[],
     permissions: [] as string[],
@@ -75,29 +76,34 @@ vi.mock("@tanstack/react-query", async (original) => {
       observeQuery(options.queryKey);
       return {
         data:
-          options.queryKey[0] === "profile"
-            ? {
-                active: true,
-                display_name: "Fictional User",
-                time_zone: "Europe/Berlin",
-              }
-            : options.queryKey[0] === "user-roles"
-              ? access.roles
-              : options.queryKey[0] === "permissions"
-                ? access.permissions
-                : options.queryKey[0] === "notifications" &&
-                    options.queryKey[2] === "preview"
-                  ? ({
-                      items: [],
-                      unread_count: 0,
-                      as_of: "2026-11-15T12:00:00Z",
-                    } satisfies InboxPage)
-                  : options.queryKey[0] === "deletions" &&
-                      options.queryKey[1] === "access"
-                    ? { can_admin: false, kinds: [] }
-                    : [],
+          options.queryKey[0] === "internal-lms-availability"
+            ? access.lmsAvailable
+            : options.queryKey[0] === "profile"
+              ? {
+                  active: true,
+                  display_name: "Fictional User",
+                  time_zone: "Europe/Berlin",
+                }
+              : options.queryKey[0] === "user-roles"
+                ? access.roles
+                : options.queryKey[0] === "permissions"
+                  ? access.permissions
+                  : options.queryKey[0] === "notifications" &&
+                      options.queryKey[2] === "preview"
+                    ? ({
+                        items: [],
+                        unread_count: 0,
+                        as_of: "2026-11-15T12:00:00Z",
+                      } satisfies InboxPage)
+                    : options.queryKey[0] === "deletions" &&
+                        options.queryKey[1] === "access"
+                      ? { can_admin: false, kinds: [] }
+                      : [],
         isPending:
-          options.queryKey[0] === "permissions" && access.permissionsLoading,
+          (options.queryKey[0] === "permissions" &&
+            access.permissionsLoading) ||
+          (options.queryKey[0] === "internal-lms-availability" &&
+            access.lmsAvailable === undefined),
         isSuccess:
           !access.failed &&
           !(options.queryKey[0] === "permissions" && access.permissionsLoading),
@@ -120,6 +126,7 @@ afterEach(() => {
   access.failed = false;
   access.actor = "actor";
   access.permissionsLoading = false;
+  access.lmsAvailable = true;
   access.roles = [];
   access.permissions = [];
   vi.clearAllMocks();
@@ -272,6 +279,10 @@ function setup(
               <Route path="jobs/:id" element={<p>Live job detail route</p>} />
               <Route path="finance" element={<p>Live finance route</p>} />
               <Route path="learning" element={<p>Live learning route</p>} />
+              <Route
+                path="notifications"
+                element={<p>Live notifications route</p>}
+              />
               <Route path="lms" element={<p>Live LMS route</p>} />
               <Route path="search" element={<SearchTarget />} />
             </Route>
@@ -948,6 +959,58 @@ it("lets participant-only accounts open their own profile without opening operat
   const account = document.querySelector<HTMLDetailsElement>(".account-menu")!;
   await user.click(account.querySelector("summary")!);
   expect(within(account).queryByRole("link", { name: /Dateien/ })).toBeNull();
+});
+
+it.each([
+  [true, "Live learning route"],
+  [false, "Live notifications route"],
+])(
+  "waits for the installation before choosing a participant landing when LMS is %s",
+  async (enabled, landing) => {
+    access.roles = ["participant"];
+    access.lmsAvailable = undefined;
+    const { rerender } = setup("/courses", false);
+    expect(screen.getByRole("status")).toBeVisible();
+    expect(screen.queryByText("Live courses route")).toBeNull();
+    expect(screen.queryByText("Live learning route")).toBeNull();
+    expect(screen.queryByText("Live notifications route")).toBeNull();
+
+    access.lmsAvailable = enabled;
+    rerender();
+    expect(await screen.findByText(landing)).toBeVisible();
+  },
+);
+
+it("keeps the LMS switch reachable while feature links wait for confirmation", async () => {
+  access.roles = ["admin"];
+  access.permissions = [
+    "jobs.manage",
+    "courses.manage",
+    "organisations.manage",
+  ];
+  access.lmsAvailable = undefined;
+  const { user, rerender } = setup("/admin/operations", false);
+
+  const sidebar = within(screen.getByRole("complementary", { name: "Menü" }));
+  expect(sidebar.queryByRole("link", { name: "LMS" })).toBeNull();
+  expect(
+    screen.queryByRole("link", { name: /^Kursabschluss-Nachbereitung/ }),
+  ).toBeNull();
+  await user.click(
+    within(screen.getByRole("navigation", { name: "Verwaltung" })).getByRole(
+      "link",
+      { name: /^Plattformbetrieb/ },
+    ),
+  );
+  expect(
+    screen.getByRole("link", { name: /^LMS-Verfügbarkeit/ }),
+  ).toHaveAttribute("href", "/admin/platform/lms");
+  access.lmsAvailable = true;
+  rerender();
+  expect(sidebar.getByRole("link", { name: "LMS" })).toHaveAttribute(
+    "href",
+    "/lms",
+  );
 });
 
 it("allows a participant's signed-in API explorer route", () => {

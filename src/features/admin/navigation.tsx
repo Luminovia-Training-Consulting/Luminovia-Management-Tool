@@ -15,6 +15,7 @@ import { ArrowRight, LayoutDashboard } from "lucide-react";
 import { ErrorState, Loading, PageHeading } from "../../components/common";
 import { PageNotFound } from "../../components/page-not-found";
 import { isDatabasePermissionDenied } from "../../lib/database-errors";
+import { portalInternalEdition } from "../../lib/installation-brand";
 import {
   administrationAreas,
   administrationLinks,
@@ -64,7 +65,7 @@ export function AdminNavigation() {
     roles.data,
     permissions.data,
     profile.data?.active === true && !failed,
-    lmsAvailable !== false,
+    !portalInternalEdition || lmsAvailable === true,
   );
   // Match the same decoded URL and path variants as the router that mounts the page.
   const matches = (path: string) => Boolean(matchRoutes([{ path }], pathname));

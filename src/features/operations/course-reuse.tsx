@@ -144,7 +144,7 @@ export function CourseReuseForm({
 }: {
   run: CourseRun;
   title: string;
-  onSaved: (courseRunId: string) => Promise<void>;
+  onSaved: (courseRunId: string) => void | Promise<void>;
 }) {
   const { t, i18n: locale } = useTranslation("courseReuse");
   const prefix = useId();

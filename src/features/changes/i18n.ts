@@ -75,6 +75,9 @@ const de = {
   sharedConflict:
     "Prüfe die Zustimmungen, die betroffenen Aufträge, vorhandene Nachweise und die Abmeldefrist.",
   new: "Änderungsantrag erstellen",
+  newCorrection: "Auftrag korrigieren",
+  correctionIntro:
+    "Korrigiere Termine oder Vergütung. Prüfe danach den bisherigen und den neuen Stand, bevor du die Korrektur direkt anwendest.",
   edit: "Entwurf bearbeiten",
   overview: "Alle Änderungsanträge",
   refresh: "Aktualisieren",
@@ -85,6 +88,7 @@ const de = {
   assignmentUnavailable:
     "Der ursprünglich ausgewählte Auftrag ist für Änderungen nicht verfügbar. Wähle einen verfügbaren Auftrag aus.",
   reason: "Begründung",
+  reasonLength: "Gib eine Begründung mit 5 bis 2.000 Zeichen ein.",
   location: "Ort oder Meeting-Link",
   locationHidden:
     "Ort und Meeting-Link werden bei der Freigabe der Unternehmensangaben sichtbar.",
@@ -137,6 +141,7 @@ const de = {
   dateHint:
     "Alle Eingaben gelten in {{zone}}. Mehrdeutige Sommerzeitangaben werden abgelehnt.",
   save: "Entwurf online speichern",
+  reviewCorrection: "Korrektur prüfen",
   savingDraft: "Entwurf wird gespeichert …",
   cancel: "Abbrechen",
   draft: "Entwurf",
@@ -265,6 +270,9 @@ const en = {
   sharedConflict:
     "Check the approvals, affected assignments, existing evidence and the enrolment withdrawal deadline.",
   new: "Create change request",
+  newCorrection: "Correct assignment",
+  correctionIntro:
+    "Correct dates or fees. Review the current and proposed details before applying the correction directly.",
   edit: "Edit draft",
   overview: "All change requests",
   refresh: "Refresh",
@@ -275,6 +283,7 @@ const en = {
   assignmentUnavailable:
     "The originally selected assignment is unavailable for changes. Select an available assignment.",
   reason: "Reason",
+  reasonLength: "Enter a reason of 5 to 2,000 characters.",
   location: "Location or meeting link",
   locationHidden:
     "The location and meeting link appear when the company details are disclosed.",
@@ -326,6 +335,7 @@ const en = {
   dateHint:
     "All entries use {{zone}}. Ambiguous daylight-saving times are rejected.",
   save: "Save draft online",
+  reviewCorrection: "Review correction",
   savingDraft: "Saving draft…",
   cancel: "Cancel",
   draft: "Draft",

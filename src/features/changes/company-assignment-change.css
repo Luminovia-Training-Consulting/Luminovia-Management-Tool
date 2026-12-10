@@ -4,6 +4,15 @@
   gap: var(--flow-gap);
 }
 
+.company-change-form .field {
+  margin-block-end: 0;
+}
+
+.company-change-scope {
+  min-block-size: 10rem;
+  resize: vertical;
+}
+
 .company-change-form fieldset,
 .company-change-review fieldset {
   min-inline-size: 0;

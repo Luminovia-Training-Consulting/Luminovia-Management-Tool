@@ -187,9 +187,11 @@ it("opens description and keeps a filled course schedule with its allocation", a
       data:
         name === "job_related_navigation"
           ? { course_id: courseId, rooms: [] }
-          : name === "comment_context"
-            ? { can_post: true, can_moderate: true }
-            : [],
+          : name === "installation_capabilities"
+            ? { edition: "internal", lms_available: true }
+            : name === "comment_context"
+              ? { can_post: true, can_moderate: true }
+              : [],
       error: null,
     }),
   }));
@@ -269,7 +271,7 @@ describe("job detail labels from the actor-scoped lifecycle", () => {
           error: null,
         }),
       }));
-      setup(
+      const client = setup(
         "/jobs/job-a",
         false,
         { status: "filled" },
@@ -279,15 +281,19 @@ describe("job detail labels from the actor-scoped lifecycle", () => {
       const toolbar = within(
         document.querySelector<HTMLElement>(".job-detail-toolbar")!,
       );
-      await userEvent.click(
-        await toolbar.findByRole("button", { name: "Auftrag bearbeiten" }),
-      );
-      expect(
-        await screen.findByRole("dialog", { name: "Auftrag bearbeiten" }),
-      ).toBeVisible();
-      expect(
-        screen.queryByRole("link", { name: "Termine und Honorar korrigieren" }),
-      ).not.toBeInTheDocument();
+      const name = "Termine und Honorar korrigieren";
+      expect(toolbar.queryByRole("button", { name })).not.toBeInTheDocument();
+      act(() => {
+        client.setQueryData(lifecycleKey, {
+          version: 2,
+          can_manage: true,
+          can_edit: false,
+          can_duplicate: false,
+          claims: [{ ...currentClaim, lecturer_id: "lecturer-b" }],
+        });
+      });
+      await userEvent.click(await toolbar.findByRole("button", { name }));
+      expect(await screen.findByRole("dialog", { name })).toBeVisible();
     },
   );
 
@@ -301,7 +307,7 @@ describe("job detail labels from the actor-scoped lifecycle", () => {
     );
     await screen.findByRole("heading", { name: job.title });
     expect(
-      screen.queryByRole("button", { name: "Auftrag bearbeiten" }),
+      screen.queryByRole("button", { name: "Termine und Honorar korrigieren" }),
     ).not.toBeInTheDocument();
   });
 
@@ -323,6 +329,40 @@ describe("job detail labels from the actor-scoped lifecycle", () => {
     lecturer_name: "Former Lecturer",
     status: "cancelled",
   };
+
+  it.each([
+    ["the current lecturer", 1, "lecturer-a"],
+    ["a legacy multi-position job", 2, "lecturer-b"],
+  ] as const)(
+    "omits direct corrections for %s",
+    async (_label, capacity, lecturerId) => {
+      const client = setup(
+        "/jobs/job-a",
+        false,
+        { status: "filled", capacity },
+        ["admin"],
+        ["jobs.manage"],
+      );
+      act(() => {
+        client.setQueryData(lifecycleKey, {
+          version: 2,
+          can_manage: true,
+          can_edit: false,
+          can_edit_metadata: true,
+          can_duplicate: false,
+          claims: [{ ...currentClaim, lecturer_id: lecturerId }],
+        });
+      });
+      expect(
+        await screen.findByRole("button", { name: "Auftrag bearbeiten" }),
+      ).toBeVisible();
+      expect(
+        screen.queryByRole("button", {
+          name: "Termine und Honorar korrigieren",
+        }),
+      ).not.toBeInTheDocument();
+    },
+  );
 
   it("shows only confirmed lecturers for a partially staffed offer, then removes the label when no claim remains confirmed", async () => {
     await i18n.changeLanguage("en");
@@ -394,6 +434,33 @@ describe("job detail labels from the actor-scoped lifecycle", () => {
 });
 
 describe("safe marketplace interactions", () => {
+  it("mounts export tools only when the assignment data disclosure is opened", async () => {
+    setup();
+    const name = "Auftragsansicht exportieren";
+    expect(screen.queryByText(name)).not.toBeInTheDocument();
+    await userEvent.click(
+      screen.getByText("Auftragsdaten", { selector: "summary" }),
+    );
+    expect(await screen.findByRole("button", { name })).toBeVisible();
+  });
+
+  it.each(["filled", "archived"] as const)(
+    "keeps the offer readable without prompting to claim when it is %s",
+    async (status) => {
+      setup("/jobs/job-a", false, { status });
+      expect(
+        await screen.findByRole("heading", { name: job.title }),
+      ).toBeVisible();
+      expect(screen.getByText(job.terms)).toBeVisible();
+      expect(
+        screen.queryByRole("checkbox", { name: "Konditionen akzeptieren" }),
+      ).not.toBeInTheDocument();
+      expect(
+        screen.queryByRole("button", { name: "Auftrag übernehmen" }),
+      ).not.toBeInTheDocument();
+    },
+  );
+
   it.each(["management", "client", "participant", "admin", "owner"])(
     "withholds personal teaching actions from %s, even with a retained claim",
     async (role) => {

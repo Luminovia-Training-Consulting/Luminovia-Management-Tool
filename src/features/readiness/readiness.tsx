@@ -23,7 +23,9 @@ import { DateTime } from "luxon";
 import {
   ArrowLeft,
   ArrowRight,
+  Braces,
   Check,
+  ChevronDown,
   CircleAlert,
   ClipboardCheck,
   RefreshCw,
@@ -48,6 +50,7 @@ import { ProgressRing } from "../../components/progress-ring";
 import { courseCardAccents } from "../../components/course-card-accent";
 import "../../components/course-card.css";
 import { ResultFilter } from "../../components/result-filter";
+import { useDismissibleDisclosure } from "../../components/use-dismissible-disclosure";
 import {
   ErrorState,
   Field,
@@ -173,6 +176,7 @@ function Action({
     <div className="readiness-action">
       {checked === undefined ? (
         <Button
+          type="button"
           variant="secondary"
           aria-label={label}
           disabled={disabled || !online || mutation.isPending}
@@ -192,8 +196,18 @@ function Action({
           {children}
         </label>
       )}
-      {mutation.isError && <WriteError error={mutation.error} />}{" "}
-      {mutation.isSuccess && <Notice>{t("saved")}</Notice>}
+      {mutation.isPending && (
+        <p className="muted readiness-action-status" role="status">
+          {t("saving")}
+        </p>
+      )}
+      {mutation.isError && <WriteError error={mutation.error} />}
+      {mutation.isSuccess && (
+        <p className="muted readiness-action-status" role="status">
+          <Check size={14} aria-hidden="true" />
+          {t("saved")}
+        </p>
+      )}
     </div>
   );
 }
@@ -554,27 +568,34 @@ function MaterialPreparation({
   const { t, i18n } = useTranslation("readiness");
   if (!course.prepared_days?.length) return null;
   return (
-    <ul className="readiness-preparation">
-      {course.prepared_days.map((day) => {
-        const date = DateTime.fromISO(day.day, { zone: course.time_zone })
-          .setLocale(i18n.language)
-          .toLocaleString(DateTime.DATE_FULL);
-        return (
-          <li key={day.lecturer_id + day.day + day.schedule_key}>
-            <div className="readiness-preparation-date">
-              <ProgressRing
-                className="readiness-day-ring"
-                label={t("materialProgress", { date })}
-                value={day.prepared ? 100 : 0}
-                valueText={t(day.prepared ? "prepared" : "missing")}
-              />
-              <span>
-                {date}
-                {course.can_manage && ` · ${day.display_name}`}
-              </span>
-            </div>
-            {day.lecturer_id === actor ? (
-              <div className="readiness-controls">
+    <div className="readiness-check-action readiness-materials">
+      {materialAccess && (
+        <TextLink to={`/courses/${course.id}/workspace#course-materials`}>
+          {t("openMaterials")}
+        </TextLink>
+      )}
+      <ul className="readiness-preparation" aria-label={t("preparedDays")}>
+        {course.prepared_days.map((day) => {
+          const date = DateTime.fromISO(day.day, { zone: course.time_zone })
+            .setLocale(i18n.language)
+            .toLocaleString(DateTime.DATE_FULL);
+          return (
+            <li key={day.lecturer_id + day.day + day.schedule_key}>
+              <div className="readiness-preparation-date">
+                <ProgressRing
+                  className="readiness-day-ring"
+                  label={t("materialProgress", { date })}
+                  value={day.prepared ? 100 : 0}
+                  valueText={t(day.prepared ? "prepared" : "missing")}
+                />
+                <div>
+                  <time dateTime={day.day}>{date}</time>
+                  {course.can_manage && (
+                    <small className="muted">{day.display_name}</small>
+                  )}
+                </div>
+              </div>
+              {day.lecturer_id === actor ? (
                 <Action
                   label={t("confirmPreparedDate", { date })}
                   checked={day.prepared}
@@ -585,21 +606,16 @@ function MaterialPreparation({
                 >
                   {t("confirmPrepared")}
                 </Action>
-                {materialAccess && (
-                  <TextLink
-                    to={`/courses/${course.id}/workspace#course-materials`}
-                  >
-                    {t("openMaterials")}
-                  </TextLink>
-                )}
-              </div>
-            ) : (
-              <span>{t(day.prepared ? "prepared" : "missing")}</span>
-            )}
-          </li>
-        );
-      })}
-    </ul>
+              ) : (
+                <span className="readiness-check-state">
+                  {t(day.prepared ? "prepared" : "missing")}
+                </span>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+    </div>
   );
 }
 
@@ -718,7 +734,8 @@ function CourseDetail({
 }) {
   const { t, i18n } = useTranslation(["readiness", "courseJsonTransfer"]);
   const online = useOnline();
-  const allowLms = useInternalLmsAvailability() !== false;
+  const lmsAvailability = useInternalLmsAvailability();
+  const allowLms = !portalInternalEdition || lmsAvailability === true;
   const ownMaterials = course.prepared_days?.some(
     (day) => day.lecturer_id === actor,
   );
@@ -745,7 +762,8 @@ function CourseDetail({
     useState<ChecklistFilter>("allChecks");
   const checklistId = useId();
   const checklistHeading = useRef<HTMLHeadingElement>(null);
-  const { hash } = useLocation();
+  const { hash, key } = useLocation();
+  const { attributes: dataDisclosure } = useDismissibleDisclosure(key);
   useEffect(() => {
     if (embedded && hash === "#course-preparation") {
       checklistHeading.current?.focus();
@@ -860,13 +878,22 @@ function CourseDetail({
             {canEditPlanning &&
               roles.isSuccess &&
               hasCourseJsonTransferRole(roles.data) && (
-                <Button asChild variant="secondary">
-                  <Link
-                    to={`/admin/platform/json?kind=course_readiness&id=${encodeURIComponent(course.id)}`}
-                  >
-                    {t("courseJsonTransfer:readinessSettingsJson")}
-                  </Link>
-                </Button>
+                <details className="readiness-data-tools" {...dataDisclosure}>
+                  <summary className="button button-secondary">
+                    <Braces size={16} aria-hidden="true" />
+                    {t("dataTools")}
+                    <ChevronDown size={16} aria-hidden="true" />
+                  </summary>
+                  <div className="readiness-data-actions">
+                    <Button asChild variant="secondary">
+                      <Link
+                        to={`/admin/platform/json?kind=course_readiness&id=${encodeURIComponent(course.id)}`}
+                      >
+                        {t("courseJsonTransfer:readinessSettingsJson")}
+                      </Link>
+                    </Button>
+                  </div>
+                </details>
               )}
           </div>
           {visibleChecks.length ? (
@@ -895,7 +922,7 @@ function CourseDetail({
                     </div>
                   </div>
                   <div className="readiness-check-result">
-                    <span>
+                    <span className="readiness-check-state">
                       {t(
                         check.complete
                           ? "complete"

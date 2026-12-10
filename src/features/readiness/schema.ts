@@ -196,6 +196,19 @@ export type TeachingOutline = NonNullable<
 export type ReadinessTask = z.infer<typeof readinessTaskSchema>;
 export type ReadinessSettings = z.infer<typeof readinessSettingsSchema>;
 export const readinessListSchema = z.array(readinessSchema).max(250);
+export const courseCardReadinessLimit = 24;
+const courseCardReadinessSchema = readinessSchema.pick({
+  id: true,
+  title: true,
+  percentage: true,
+  completed_count: true,
+  applicable_count: true,
+});
+export type CourseCardReadiness = z.infer<typeof courseCardReadinessSchema>;
+export const courseCardReadinessListSchema = z
+  .array(courseCardReadinessSchema)
+  .max(courseCardReadinessLimit);
+
 export type SettingsInput = z.infer<typeof readinessSettingsInputSchema>;
 export type TaskInput = z.infer<typeof readinessTaskInputSchema>;
 

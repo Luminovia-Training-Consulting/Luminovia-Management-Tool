@@ -404,7 +404,9 @@ function TemplateFormFields({
         companyOnly || !original?.owner_organisation_id ? owner : undefined,
         budgetEdited ? (enteredBudget?.data ?? null) : undefined,
       ),
-    onSuccess: () => client.invalidateQueries({ queryKey: ["operations"] }),
+    onSuccess: () => {
+      void client.invalidateQueries({ queryKey: ["operations"] });
+    },
   });
   if (topics.isPending) return <Loading />;
   if (topics.isError) return <ErrorState retry={() => void topics.refetch()} />;

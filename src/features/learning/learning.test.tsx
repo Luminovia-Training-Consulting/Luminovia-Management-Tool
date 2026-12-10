@@ -32,6 +32,9 @@ const fake = vi.hoisted(() => ({
   shareError: null as Error | null,
   learningReads: {} as Record<string, unknown>,
 }));
+vi.mock("./platform-lms-access", () => ({
+  useInternalLmsAvailabilityQuery: () => ({ data: true }),
+}));
 vi.mock("../auth/auth-context", () => ({
   useAuth: () => ({
     session: {

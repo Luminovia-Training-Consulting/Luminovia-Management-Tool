@@ -1,3 +1,28 @@
+.job-card {
+  display: flex;
+  flex-direction: column;
+  min-inline-size: 0;
+}
+
+.job-card h2,
+.job-card .job-customer,
+.job-card .job-card-bottom > div {
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+
+.job-card .job-card-top {
+  flex-wrap: wrap;
+}
+
+.job-card .job-meta {
+  flex: 1;
+}
+
+.job-card :is(h2 a, .job-meta) svg {
+  flex-shrink: 0;
+}
+
 /** One native title link covers the complete card; decorative arrows add no duplicate tab stops. */
 .job-card h2 a::after {
   content: "";

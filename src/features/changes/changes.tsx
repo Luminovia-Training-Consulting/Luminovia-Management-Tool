@@ -17,6 +17,7 @@ import { DateTime } from "luxon";
 import { ArrowLeft, GitCompareArrows, Plus, RefreshCw } from "lucide-react";
 import { useAuth } from "../auth/auth-context";
 import { useInternalLmsAvailability } from "../learning/platform-lms-access";
+import { portalInternalEdition } from "../../lib/installation-brand";
 import { hasTeachingRole } from "../auth/internal-capabilities";
 import { permissionsQuery, userRolesQuery } from "../../lib/queries";
 import { AssignmentCaseActions, AssignmentCaseLog } from "./assignment-cases";
@@ -157,6 +158,7 @@ function ChangeForm({
   candidates,
   original,
   initialClaim,
+  initialCorrection,
   initialCancel = false,
   canManageSchedule,
   onSavingChange,
@@ -165,6 +167,7 @@ function ChangeForm({
   candidates: ChangeCandidate[];
   original?: AssignmentChange;
   initialClaim?: string;
+  initialCorrection?: "schedule" | "fee";
   initialCancel?: boolean;
   canManageSchedule: boolean;
   onSavingChange: (saving: boolean) => void;
@@ -185,11 +188,12 @@ function ChangeForm({
         ? "fee"
         : original?.direct_schedule_correction
           ? "schedule"
-          : "general",
+          : (initialCorrection ?? "general"),
   );
   const retirementMode = changeMode === "retire";
   const feeMode = changeMode === "fee";
   const scheduleCorrectionMode = changeMode === "schedule";
+  const directMode = feeMode || scheduleCorrectionMode;
   const [retirementSession, setRetirementSession] = useState(
     original?.retire_session_id ?? "",
   );
@@ -439,96 +443,106 @@ function ChangeForm({
   );
   return (
     <form
+      className="changes-editor"
       noValidate
       onSubmit={handleSubmit((values) => {
         if (canSave) save.mutate(values);
       })}
     >
-      {changeMode === "general" && <p className="muted">{t("scopeHint")}</p>}
-      <Field
-        id="change-assignment"
-        label={t("assignment")}
-        error={Boolean(errors.claim)}
-      >
-        <select
+      {changeMode === "general" && !initialCancel && (
+        <p className="muted changes-editor-intro">{t("scopeHint")}</p>
+      )}
+      <div className="changes-editor-selection">
+        <Field
           id="change-assignment"
-          {...register("claim")}
-          aria-describedby={
-            unavailable ? "change-assignment-unavailable" : undefined
-          }
-          disabled={Boolean(original) || save.isPending}
-          onChange={(event) => {
-            const id = event.target.value;
-            setSelected(id);
-            const chosen = candidates.find((item) => item.claim_id === id);
-            const nextSource = chosen?.current;
-            setSource(nextSource);
-            reset({ ...defaults(nextSource), claim: id });
-            setInvalidTime(false);
-            setInvalidMoney(false);
-            setInvalidLocation(false);
-            setChangeMode("general");
-            setRetirementSession("");
-            save.reset();
-          }}
+          label={t("assignment")}
+          error={Boolean(errors.claim)}
         >
-          {unavailable && (
-            <option value={selected} disabled>
-              {t("selectAssignment")}
-            </option>
-          )}
-          {candidates.map((item) => (
-            <option key={item.claim_id} value={item.claim_id}>
-              {item.title} · {item.lecturer_name}
-            </option>
-          ))}
-          {original && !candidate && (
-            <option value={original.claim_id}>{original.original.title}</option>
-          )}
-        </select>
-        {unavailable && (
-          <p id="change-assignment-unavailable" className="muted">
-            {t("assignmentUnavailable")}
-          </p>
-        )}
-      </Field>
-      {(chooseRetirement ||
-        (chooseMode && (mayCorrectFee || mayCorrectSchedule))) && (
-        <Field id="change-type" label={t("changeType")}>
           <select
-            id="change-type"
-            value={changeMode}
-            disabled={save.isPending}
+            id="change-assignment"
+            {...register("claim")}
+            aria-describedby={
+              unavailable ? "change-assignment-unavailable" : undefined
+            }
+            disabled={Boolean(original) || save.isPending}
             onChange={(event) => {
-              setChangeMode(event.currentTarget.value);
+              const id = event.target.value;
+              setSelected(id);
+              const chosen = candidates.find((item) => item.claim_id === id);
+              const nextSource = chosen?.current;
+              setSource(nextSource);
+              reset({ ...defaults(nextSource), claim: id });
+              setInvalidTime(false);
+              setInvalidMoney(false);
+              setInvalidLocation(false);
+              setChangeMode("general");
               setRetirementSession("");
               save.reset();
             }}
           >
-            <option value="general">{t("generalChange")}</option>
-            {chooseRetirement && (
-              <option value="retire" disabled={!retirements.length}>
-                {t("retirement")}
+            {unavailable && (
+              <option value={selected} disabled>
+                {t("selectAssignment")}
               </option>
             )}
-            {mayCorrectFee && <option value="fee">{t("feeCorrection")}</option>}
-            {mayCorrectSchedule && (
-              <option value="schedule">{t("scheduleCorrection")}</option>
+            {candidates.map((item) => (
+              <option key={item.claim_id} value={item.claim_id}>
+                {item.title} · {item.lecturer_name}
+              </option>
+            ))}
+            {original && !candidate && (
+              <option value={original.claim_id}>
+                {original.original.title}
+              </option>
             )}
           </select>
-          {chooseRetirement && !retirements.length && (
-            <p className="muted">{t("retirementUnavailable")}</p>
+          {unavailable && (
+            <p id="change-assignment-unavailable" className="muted">
+              {t("assignmentUnavailable")}
+            </p>
           )}
         </Field>
-      )}
+        {(chooseRetirement ||
+          (chooseMode && (mayCorrectFee || mayCorrectSchedule))) && (
+          <Field id="change-type" label={t("changeType")}>
+            <select
+              id="change-type"
+              value={changeMode}
+              disabled={save.isPending}
+              onChange={(event) => {
+                setChangeMode(event.currentTarget.value);
+                setRetirementSession("");
+                save.reset();
+              }}
+            >
+              <option value="general">{t("generalChange")}</option>
+              {chooseRetirement && (
+                <option value="retire" disabled={!retirements.length}>
+                  {t("retirement")}
+                </option>
+              )}
+              {mayCorrectFee && (
+                <option value="fee">{t("feeCorrection")}</option>
+              )}
+              {mayCorrectSchedule && (
+                <option value="schedule">{t("scheduleCorrection")}</option>
+              )}
+            </select>
+            {chooseRetirement && !retirements.length && (
+              <p className="muted">{t("retirementUnavailable")}</p>
+            )}
+          </Field>
+        )}
+      </div>
       <Field
         id="change-reason"
         label={t("reason")}
-        error={Boolean(errors.reason)}
+        error={errors.reason && t("reasonLength")}
       >
         <textarea
           id="change-reason"
           rows={3}
+          maxLength={2000}
           disabled={save.isPending}
           {...register("reason")}
         />
@@ -656,8 +670,9 @@ function ChangeForm({
                 error={Boolean(errors.scope)}
               >
                 <textarea
+                  className="changes-editor-scope"
                   id="change-scope"
-                  rows={4}
+                  rows={6}
                   disabled={save.isPending}
                   {...register("scope")}
                 />
@@ -843,9 +858,16 @@ function ChangeForm({
           )}
         </>
       )}
-      <div className="changes-controls">
+      {save.isError && <MutationError error={save.error} />}
+      <div className="changes-controls changes-editor-actions">
         <Button disabled={!canSave}>
-          {t(save.isPending ? "savingDraft" : "save")}
+          {t(
+            save.isPending
+              ? "savingDraft"
+              : directMode
+                ? "reviewCorrection"
+                : "save",
+          )}
         </Button>
         <Button
           type="button"
@@ -856,7 +878,6 @@ function ChangeForm({
           {t("cancel")}
         </Button>
       </div>
-      {save.isError && <MutationError error={save.error} />}
     </form>
   );
 }
@@ -916,7 +937,12 @@ function DetailActions({ change }: { change: AssignmentChange }) {
     request = useRequest();
   const [note, setNote] = useState(""),
     [consent, setConsent] = useState(false);
-  const [correctionReason, setCorrectionReason] = useState("");
+  const directOnly = Boolean(
+    change.direct_fee_correction || change.direct_schedule_correction,
+  );
+  const [correctionReason, setCorrectionReason] = useState(
+    directOnly ? change.reason : "",
+  );
   const [correctionReviewed, setCorrectionReviewed] = useState(false);
   const mutation = useMutation({
     mutationFn: (action: AssignmentChangeAction) => {
@@ -935,10 +961,7 @@ function DetailActions({ change }: { change: AssignmentChange }) {
   const disabled = !online || mutation.isPending;
   const canAccept = change.can_respond && !change.awaits_location_disclosure;
   const canReject = change.can_respond || change.can_coordinate;
-  const canSubmit =
-    change.can_submit &&
-    !change.direct_fee_correction &&
-    !change.direct_schedule_correction;
+  const canSubmit = change.can_submit && !directOnly;
   const submitRetirement = canSubmit && Boolean(change.retire_session_id);
   const canCorrect =
     Boolean(change.can_apply_direct_correction) &&
@@ -959,7 +982,7 @@ function DetailActions({ change }: { change: AssignmentChange }) {
       )}
       {change.applied_as_correction ? (
         <p>{t("appliedAsCorrection")}</p>
-      ) : (
+      ) : directOnly ? null : (
         <p>
           {t("managerApproval")}:{" "}
           <strong>{t(change.manager_approved ? "yes" : "no")}</strong> ·{" "}
@@ -1110,7 +1133,8 @@ export function ChangeRequestsPage() {
     [params, setParams] = useSearchParams(),
     navigate = useNavigate(),
     online = useOnline();
-  const lmsAvailable = useInternalLmsAvailability() !== false;
+  const lmsAvailability = useInternalLmsAvailability();
+  const lmsAvailable = !portalInternalEdition || lmsAvailability === true;
   const companyText = useTranslation("companyAssignmentChanges").t;
   const actor = session!.user.id;
   const history = params.get("view") === "history";
@@ -1131,23 +1155,22 @@ export function ChangeRequestsPage() {
     ...permissionsQuery(actor),
     enabled: !id && !history,
   });
+  const canManage =
+    permissions.isSuccess && permissions.data.includes("jobs.manage");
+  const canTeach = roles.isSuccess && hasTeachingRole(roles.data);
+  const hasCompanyRole = roles.isSuccess && roles.data.includes("client");
+  const discoveringCompany = !id && !history && hasCompanyRole;
   const candidates = useQuery({
     ...changeCandidatesQuery(actor),
     enabled:
       online &&
-      (edit !== undefined ||
+      (edit === null ||
         requestedDraft ||
         needCaseCandidates ||
-        (changes.isSuccess &&
-          !id &&
-          !history &&
-          roles.data?.includes("client") === true)),
+        (changes.isSuccess && discoveringCompany)),
   });
-  if (changes.isError)
-    return <ErrorState retry={() => void changes.refetch()} />;
-  if (changes.isPending) return <Loading />;
-  const selected = id ? changes.data[0] : undefined;
-  if (id && !selected) return <ErrorState />;
+  const records = changes.isSuccess ? changes.data : [];
+  const selected = id ? records[0] : undefined;
   const options = candidates.isSuccess ? candidates.data : [];
   const companyOptions = options.filter(
     ({ company_change_editable }) => company_change_editable,
@@ -1165,7 +1188,7 @@ export function ChangeRequestsPage() {
   const selectedLecturer =
     selected &&
     (selected.lecturer_name ?? lecturerNames.get(selected.claim_id));
-  const visibleChanges = changes.data.filter(
+  const visibleChanges = records.filter(
     (change) => finishedChanges.has(change.status) === history,
   );
   function selectView(showHistory: boolean) {
@@ -1175,7 +1198,7 @@ export function ChangeRequestsPage() {
     requestedDraft && initialJob
       ? legacyOptions.filter(({ current }) => current.job_id === initialJob)
       : legacyOptions;
-  const matchingLegacy = draftOptions.some(
+  const matchingLegacy = draftOptions.find(
     ({ claim_id }) => !initialClaim || claim_id === initialClaim,
   );
   const companyDraftOptions = requestedDraft
@@ -1188,17 +1211,35 @@ export function ChangeRequestsPage() {
   const matchingCompany =
     requestedDraft && !matchingLegacy && companyDraftOptions.length > 0;
   const matchingCandidate = matchingLegacy || matchingCompany;
+  const initialCorrection =
+    requestedDraft &&
+    initialJob &&
+    !startingCancellation &&
+    !matchingLegacy?.customer_view
+      ? matchingLegacy?.can_direct_schedule_correct
+        ? "schedule"
+        : matchingLegacy?.can_direct_fee_correct
+          ? "fee"
+          : undefined
+      : undefined;
+  const canStartLegacy =
+    roles.isSuccess &&
+    (canManage || canTeach || (hasCompanyRole && legacyOptions.length > 0)) &&
+    (!discoveringCompany || candidates.isSuccess);
   const draftOpen =
-    edit !== undefined ||
-    (requestedDraft &&
-      !matchingCompany &&
-      (!candidates.isSuccess || matchingLegacy));
+    changes.isSuccess &&
+    (edit !== undefined ||
+      (requestedDraft &&
+        !matchingCompany &&
+        (!candidates.isSuccess || matchingLegacy !== undefined)));
   function closeDraft() {
     setEdit(undefined);
     setStartingCancellation(false);
-    if (params.has("new")) {
+    if (requestedDraft || initialClaim || initialJob) {
       const next = new URLSearchParams(params);
       next.delete("new");
+      next.delete("claim");
+      next.delete("job");
       setParams(next, { replace: true });
     }
   }
@@ -1224,7 +1265,7 @@ export function ChangeRequestsPage() {
               <RefreshCw size={17} aria-hidden="true" />
               {t("refresh")}
             </Button>
-            {!id && !history && (
+            {changes.isSuccess && !id && !history && (
               <CompanyAssignmentChangeLauncher
                 candidates={companyDraftOptions}
                 initialClaim={matchingCompany ? initialClaim : undefined}
@@ -1232,13 +1273,15 @@ export function ChangeRequestsPage() {
                 onRouteClose={closeDraft}
               />
             )}
-            {!id &&
+            {changes.isSuccess &&
+              !id &&
               !history &&
-              (!companyOptions.length || legacyOptions.length > 0) && (
+              canStartLegacy &&
+              (companyOptions.length === 0 || legacyOptions.length > 0) && (
                 <Button
                   disabled={
                     !online ||
-                    (candidates.isSuccess && !draftOptions.length) ||
+                    (candidates.isSuccess && !legacyOptions.length) ||
                     (requestedDraft && !matchingLegacy)
                   }
                   onClick={() => {
@@ -1309,9 +1352,18 @@ export function ChangeRequestsPage() {
         candidates.isSuccess &&
         !matchingCandidate &&
         !draftOpen && (
-          <Notice kind="error">{t("assignmentUnavailable")}</Notice>
+          <div className="changes-unavailable">
+            <Notice kind="error">{t("assignmentUnavailable")}</Notice>
+            <Button type="button" variant="secondary" onClick={closeDraft}>
+              {t("overview")}
+            </Button>
+          </div>
         )}
-      {selected ? (
+      {changes.isPending ? (
+        <Loading />
+      ) : changes.isError || (id && !selected) ? (
+        <ErrorState retry={() => void changes.refetch()} />
+      ) : selected ? (
         <div className="section-stack">
           <section className="panel changes-summary">
             <span className={`badge changes-status-${selected.status}`}>
@@ -1536,23 +1588,22 @@ export function ChangeRequestsPage() {
           </section>
         </div>
       ) : (
-        <>
+        <div className="changes-overview">
           {!history && (
             <div className="changes-desk-actions">
               <AssignmentCaseActions
                 actor={actor}
-                canTeach={roles.isSuccess && hasTeachingRole(roles.data)}
-                canManage={
-                  permissions.isSuccess &&
-                  permissions.data.includes("jobs.manage")
-                }
+                canTeach={canTeach}
+                canManage={canManage}
                 candidates={options}
                 onChooseCover={() => setNeedCaseCandidates(true)}
                 coverLoading={candidates.isPending}
                 coverFailed={candidates.isError}
                 retryCover={() => void candidates.refetch()}
                 startCancellation={
-                  online && (!candidates.isSuccess || cancellable.length)
+                  canManage &&
+                  online &&
+                  (!candidates.isSuccess || cancellable.length)
                     ? () => {
                         setStartingCancellation(true);
                         setEdit(null);
@@ -1624,12 +1675,15 @@ export function ChangeRequestsPage() {
               )}
             </section>
           )}
+          {discoveringCompany && candidates.isError && !requestedDraft && (
+            <ErrorState retry={() => void candidates.refetch()} />
+          )}
           <AssignmentCaseLog
             actor={actor}
             history={history}
-            changes={changes.data}
+            changes={records}
           />
-        </>
+        </div>
       )}
       <Dialog
         open={draftOpen}
@@ -1639,25 +1693,31 @@ export function ChangeRequestsPage() {
           if (!open) closeDraft();
         }}
         title={t(
-          edit ? "edit" : startingCancellation ? "startCancellation" : "new",
+          startingCancellation
+            ? "startCancellation"
+            : initialCorrection
+              ? "newCorrection"
+              : edit
+                ? "edit"
+                : "new",
         )}
-        description={t("intro")}
+        description={t(initialCorrection ? "correctionIntro" : "intro")}
       >
         {draftOpen &&
-          (candidates.isError ? (
+          (!edit && candidates.isError ? (
             <ErrorState retry={() => void candidates.refetch()} />
-          ) : candidates.isPending ? (
+          ) : !edit && candidates.isPending ? (
             <Loading />
           ) : (
             <ChangeForm
-              candidates={startingCancellation ? cancellable : draftOptions}
-              original={edit ?? undefined}
-              initialClaim={initialClaim}
-              initialCancel={startingCancellation}
-              canManageSchedule={
-                permissions.isSuccess &&
-                permissions.data.includes("jobs.manage")
+              candidates={
+                edit ? [] : startingCancellation ? cancellable : draftOptions
               }
+              original={edit ?? undefined}
+              initialClaim={startingCancellation ? undefined : initialClaim}
+              initialCorrection={initialCorrection}
+              initialCancel={startingCancellation}
+              canManageSchedule={canManage}
               onSavingChange={setSavingDraft}
               onDone={(change) => {
                 if (change) {

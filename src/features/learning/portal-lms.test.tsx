@@ -61,6 +61,9 @@ const samples = [
   },
 ];
 
+vi.mock("./platform-lms-access", () => ({
+  useInternalLmsAvailabilityQuery: () => ({ data: true }),
+}));
 vi.mock("../auth/auth-context", () => ({
   useAuth: () => ({ session: { user: { id: "fixture" } } }),
 }));

@@ -1,5 +1,12 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, screen, within } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { afterEach, expect, it, vi } from "vitest";
@@ -9,9 +16,24 @@ const state = vi.hoisted(() => ({
   roles: ["client"],
   permissions: [] as string[],
   learningStaff: false,
+  readCapability: vi.fn().mockResolvedValue(true),
+  readLearning: vi.fn(),
 }));
 vi.mock("../features/auth/auth-context", () => ({
   useAuth: () => ({ session: { user: { id: "fictional" } } }),
+}));
+vi.mock("../lib/supabase", () => ({
+  db: () => ({
+    rpc: () => ({
+      abortSignal: async () => ({
+        data: {
+          edition: "internal",
+          lms_available: await state.readCapability(),
+        },
+        error: null,
+      }),
+    }),
+  }),
 }));
 vi.mock("../lib/queries", () => ({
   userRolesQuery: () => ({
@@ -26,11 +48,14 @@ vi.mock("../lib/queries", () => ({
 vi.mock("../features/analytics/learning-api", () => ({
   learningAnalyticsAccessQuery: () => ({
     queryKey: ["lms-access"],
-    queryFn: async () => ({
-      staff: state.learningStaff,
-      personal: false,
-      organisations: [],
-    }),
+    queryFn: async () => {
+      state.readLearning();
+      return {
+        staff: state.learningStaff,
+        personal: false,
+        organisations: [],
+      };
+    },
   }),
 }));
 vi.mock("react-i18next", async (importOriginal) => ({
@@ -41,6 +66,8 @@ vi.mock("react-i18next", async (importOriginal) => ({
 afterEach(() => {
   cleanup();
   state.learningStaff = false;
+  state.readCapability.mockReset().mockResolvedValue(true);
+  state.readLearning.mockReset();
 });
 
 function AccountingFixture() {
@@ -144,6 +171,42 @@ it("opens company analytics for a client with an independent staff LMS grant", a
   expect(
     screen.queryByRole("heading", { name: "Platform analytics" }),
   ).toBeNull();
+});
+
+it("keeps an authorised deep link while analytics waits for confirmed LMS availability", async () => {
+  state.roles = ["management"];
+  state.permissions = ["courses.manage"];
+  state.learningStaff = true;
+  let confirm!: (enabled: boolean) => void;
+  state.readCapability.mockReturnValue(
+    new Promise<boolean>((resolve) => {
+      confirm = resolve;
+    }),
+  );
+  open("/admin/finance/analytics/learning");
+  await waitFor(() => expect(state.readCapability).toHaveBeenCalled());
+  expect(screen.getByRole("status")).toBeVisible();
+  expect(screen.queryByRole("heading", { name: "notFound" })).toBeNull();
+  expect(state.readLearning).not.toHaveBeenCalled();
+  await act(async () => confirm(true));
+  expect(
+    await screen.findByRole("heading", { name: "LMS reports" }),
+  ).toBeVisible();
+});
+
+it("keeps finance analytics usable without requesting LMS permissions when it is off", async () => {
+  state.roles = ["management"];
+  state.permissions = ["finance.manage"];
+  state.learningStaff = true;
+  state.readCapability.mockResolvedValue(false);
+  open("/admin/finance/analytics");
+  expect(
+    await screen.findByRole("heading", { name: "Platform analytics" }),
+  ).toBeVisible();
+  expect(
+    screen.queryByRole("link", { name: "learningAnalytics:title" }),
+  ).toBeNull();
+  expect(state.readLearning).not.toHaveBeenCalled();
 });
 
 it("shows LMS analytics in the same navigation with its own selected state", async () => {

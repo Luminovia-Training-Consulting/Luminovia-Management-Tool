@@ -207,17 +207,37 @@ beforeEach(async () => {
   });
   await i18n.changeLanguage("de");
 });
-it("links management to the JSON preparation record for the exact course", async () => {
+it("keeps the exact management JSON action in a keyboard disclosure outside the status filters", async () => {
   state.roles = ["management"];
   mount();
+  const user = userEvent.setup();
+  const filters = await screen.findByRole("group", {
+    name: "Anforderungen filtern",
+  });
+  const open = within(filters).getByRole("button", { name: "Offen" });
+  await user.click(open);
+  const tools = await screen.findByText("JSON-Werkzeuge", {
+    selector: "summary",
+  });
+  expect(within(filters).queryByText("JSON-Werkzeuge")).toBeNull();
   expect(
-    await screen.findByRole("link", {
-      name: "Vorbereitung per JSON bearbeiten",
-    }),
-  ).toHaveAttribute(
+    screen.getByText("Vorbereitung per JSON bearbeiten", { selector: "a" }),
+  ).not.toBeVisible();
+  tools.focus();
+  await user.keyboard("{Enter}");
+  const json = screen.getByRole("link", {
+    name: "Vorbereitung per JSON bearbeiten",
+  });
+  expect(json).toHaveAttribute(
     "href",
     `/admin/platform/json?kind=course_readiness&id=${run}`,
   );
+  await user.tab();
+  expect(json).toHaveFocus();
+  await user.keyboard("{Escape}");
+  expect(json).not.toBeVisible();
+  expect(tools.closest("details")).not.toHaveAttribute("open");
+  expect(open).toHaveAttribute("aria-pressed", "true");
 });
 
 it("keeps the preparation JSON editor out of the company checklist", async () => {
@@ -225,6 +245,9 @@ it("keeps the preparation JSON editor out of the company checklist", async () =>
   data[0].company_preparation = true;
   mount();
   await screen.findByRole("heading", { name: data[0].title });
+  expect(
+    screen.queryByText("JSON-Werkzeuge", { selector: "summary" }),
+  ).toBeNull();
   expect(
     screen.queryByRole("link", { name: "Vorbereitung per JSON bearbeiten" }),
   ).toBeNull();
@@ -455,31 +478,60 @@ it("explains an empty checklist filter in English", async () => {
   expect(checklist.queryByRole("listitem")).not.toBeInTheDocument();
 });
 
-it("confirms only the displayed teaching date and renders the saved result", async () => {
+it("keeps one material link and confirms only the selected teaching date after a receipt", async () => {
+  const [first] = data[0].prepared_days!;
+  data[0].prepared_days!.push({
+    ...first,
+    day: "2039-01-02",
+    schedule_key: "b".repeat(32),
+  });
   mount();
   const user = userEvent.setup();
-  const action = await screen.findByRole("checkbox", {
+  const [action, second] = await screen.findAllByRole("checkbox", {
     name: /Material ist bereit –/,
   });
+  const materials = await screen.findAllByRole("link", {
+    name: "Materialien öffnen",
+  });
+  expect(materials).toHaveLength(1);
+  expect(materials[0]).toHaveAttribute(
+    "href",
+    `/courses/${run}/workspace#course-materials`,
+  );
+  let confirm!: (value: { data: string; error: null }) => void;
+  const pending = new Promise<{ data: string; error: null }>((resolve) => {
+    confirm = resolve;
+  });
   state.rpc.mockImplementation((name) => {
-    if (name === "mark_course_day_prepared") {
-      data[0].prepared_days![0].prepared = true;
-      return response("2039-01-01");
-    }
+    if (name === "mark_course_day_prepared") return pending;
     if (name === "course_workspace_entitlement")
       return response({ lms_enabled: true });
     return response(structuredClone(data));
   });
   await user.click(action);
-  await waitFor(() => expect(action).toBeChecked());
-  expect(
-    await screen.findByRole("link", { name: "Materialien öffnen" }),
-  ).toHaveAttribute("href", `/courses/${run}/workspace#course-materials`);
-  expect(state.rpc).toHaveBeenCalledWith("mark_course_day_prepared", {
-    p_run_id: run,
-    p_day: "2039-01-01",
-    p_schedule_key: "a".repeat(32),
+  expect(await screen.findByText("Wird gespeichert …")).toBeVisible();
+  expect(action).not.toBeChecked();
+  expect(action).toBeDisabled();
+  await act(async () => {
+    first.prepared = true;
+    confirm({ data: first.day, error: null });
   });
+  await waitFor(() => expect(action).toBeChecked());
+  expect(second).not.toBeChecked();
+  expect(
+    state.rpc.mock.calls.filter(
+      ([name]) => name === "mark_course_day_prepared",
+    ),
+  ).toEqual([
+    [
+      "mark_course_day_prepared",
+      {
+        p_run_id: run,
+        p_day: "2039-01-01",
+        p_schedule_key: "a".repeat(32),
+      },
+    ],
+  ]);
 });
 it("keeps the teaching checklist while LMS links and empty versioned notes are hidden", async () => {
   state.internalLms = false;

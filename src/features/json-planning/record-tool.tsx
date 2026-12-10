@@ -1,7 +1,12 @@
 /** View and change a versioned record from its owning portal screen. */
 import type { Session } from "@supabase/supabase-js";
 import { useId, useRef, useState } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  type QueryKey,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router-dom";
 import { Braces, PencilLine } from "lucide-react";
@@ -166,10 +171,18 @@ function RecordDialog({
     gcTime: 0,
     onSuccess: async () => {
       setText("");
-      if (kind === "job") await refreshJobState(client);
-      await client.invalidateQueries({
-        predicate: ({ queryKey }) => queryKey.includes(actor),
-      });
+      const affectedActorQuery = (queryKey: QueryKey) =>
+        queryKey.includes(actor) &&
+        (queryKey.length !== key.length ||
+          key.some((part, index) => part !== queryKey[index]));
+      // Only the exact version needs to finish loading before another edit.
+      // Refresh connected lists once in the background.
+      if (kind === "job") void refreshJobState(client, affectedActorQuery);
+      else
+        void client.invalidateQueries({
+          predicate: ({ queryKey }) => affectedActorQuery(queryKey),
+        });
+      await client.invalidateQueries({ queryKey: key, exact: true });
     },
   });
   const pending = mutation.isPending;

@@ -296,6 +296,8 @@ import {
   courseCloseoutResponse,
 } from "../learning/course-closeout-schema.ts";
 import {
+  courseCardReadinessLimit,
+  courseCardReadinessListSchema,
   dashboardNextCoursePreparationSchema,
   readinessListSchema,
   readinessReceiptSchema,
@@ -4022,6 +4024,20 @@ const nativePaths = {
     "Internal portal only. Requires the caller's own confirmed course-linked teaching allocation, an ongoing or future unreleased session, and current access to the course and job. The result is null when that context is unavailable. An eligible course with all checks complete has a null step.",
     { p_job_id: uuid },
     z.toJSONSchema(dashboardNextCoursePreparationSchema),
+  ),
+  "/rest/v1/rpc/course_card_readiness": rpc(
+    "native_course_card_readiness",
+    "Course readiness",
+    "Read progress for the visible course cards",
+    "Send up to 24 exact course IDs. The response includes the title and checklist counts for the active courses the caller may prepare. Duplicate IDs are combined. Unavailable courses are omitted.",
+    {
+      p_course_run_ids: {
+        type: "array",
+        items: uuid,
+        maxItems: courseCardReadinessLimit,
+      },
+    },
+    z.toJSONSchema(courseCardReadinessListSchema),
   ),
   "/rest/v1/rpc/course_readiness": rpc(
     "courseReadiness",

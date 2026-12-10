@@ -259,6 +259,71 @@ it("opens a course schedule proposal for the exact allowed claim and can dismiss
   );
 });
 
+it("keeps the active desk visible while its requests load", async () => {
+  const normal = state.rpc.getMockImplementation()!;
+  const pending = new Promise(() => {});
+  state.rpc.mockImplementation((name, args) =>
+    name === "assignment_changes"
+      ? Object.assign(pending, { abortSignal: () => pending })
+      : normal(name, args),
+  );
+  mount("/changes");
+  expect(
+    screen.getByRole("heading", { name: "Änderungsanträge" }),
+  ).toBeVisible();
+  expect(screen.getByRole("button", { name: "Offene Vorgänge" })).toBeVisible();
+  expect(
+    screen.queryByRole("button", { name: "Änderungsantrag erstellen" }),
+  ).toBeNull();
+});
+
+it("edits an existing draft from its own snapshot without discovering assignments", async () => {
+  mount();
+  await userEvent.click(
+    await screen.findByRole("button", { name: "Entwurf bearbeiten" }),
+  );
+  const editor = within(
+    screen.getByRole("dialog", { name: "Entwurf bearbeiten" }),
+  );
+  expect(editor.getByLabelText("Leistungsumfang")).toHaveValue(source().scope);
+  expect(editor.getByLabelText("Begründung")).toHaveValue(request().reason);
+  expect(
+    state.rpc.mock.calls.some(([name]) => name === "changeable_assignments"),
+  ).toBe(false);
+});
+
+it("opens a scoped staff correction from the course and clears its context on dismissal", async () => {
+  candidates[0].can_direct_schedule_correct = true;
+  candidates[0].can_direct_fee_correct = true;
+  const firstClaim = crypto.randomUUID();
+  candidates.unshift({
+    ...candidates[0],
+    claim_id: firstClaim,
+    current: { ...source(), claim_id: firstClaim, job_id: crypto.randomUUID() },
+  });
+  mount(`/changes?job=${job}&new=1`);
+  const editor = within(
+    await screen.findByRole("dialog", { name: "Auftrag korrigieren" }),
+  );
+  expect(editor.getByLabelText("Bestätigter Auftrag")).toHaveValue(claim);
+  expect(editor.getByLabelText("Art der Änderung")).toHaveValue("schedule");
+  expect(
+    editor.getByRole("option", { name: "Vergütung direkt korrigieren" }),
+  ).toBeVisible();
+  expect(
+    editor.getByRole("button", { name: "Korrektur prüfen" }),
+  ).toBeVisible();
+  await userEvent.keyboard("{Escape}");
+  await userEvent.click(
+    await screen.findByRole("button", { name: "Änderungsantrag erstellen" }),
+  );
+  const general = within(
+    await screen.findByRole("dialog", { name: "Änderungsantrag erstellen" }),
+  );
+  expect(general.getByLabelText("Bestätigter Auftrag")).toHaveValue(firstClaim);
+  expect(general.getByLabelText("Art der Änderung")).toHaveValue("general");
+});
+
 it("opens the draft directly from the job's amendment action", async () => {
   mount("/jobs/fixture");
   await userEvent.click(
@@ -1374,9 +1439,7 @@ it.each([
       dialog.getByLabelText("Begründung"),
       "Fictional rate correction",
     );
-    await user.click(
-      dialog.getByRole("button", { name: "Entwurf online speichern" }),
-    );
+    await user.click(dialog.getByRole("button", { name: "Korrektur prüfen" }));
     await waitFor(() => {
       expect(state.rpc).toHaveBeenCalledWith(
         "save_assignment_change",
@@ -1404,6 +1467,10 @@ it("keeps a fee-only draft out of ordinary lecturer approval and labels direct a
   data = [fee];
   const editor = mount();
   expect(await screen.findByText("Direkte Verwaltungskorrektur")).toBeVisible();
+  expect(
+    screen.getByLabelText("Begründung für die direkte Korrektur"),
+  ).toHaveValue(fee.reason);
+  expect(screen.queryByText("Zustimmung Dozent:in:")).not.toBeInTheDocument();
   expect(
     screen.queryByRole("button", { name: "Zur Zustimmung einreichen" }),
   ).not.toBeInTheDocument();
@@ -1451,9 +1518,7 @@ it("saves a standalone date correction with exact intervals and their original c
     dialog.getByLabelText("Begründung"),
     "Fictional start time correction",
   );
-  await user.click(
-    dialog.getByRole("button", { name: "Entwurf online speichern" }),
-  );
+  await user.click(dialog.getByRole("button", { name: "Korrektur prüfen" }));
   await waitFor(() => {
     expect(state.rpc).toHaveBeenCalledWith(
       "save_assignment_change",

@@ -35,6 +35,11 @@
   gap: 0.5rem;
 }
 
+.management-course-identity > div {
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+
 .management-course-identity .checkbox-label {
   flex: none;
   margin: 0;
@@ -85,10 +90,6 @@
   margin-block-start: auto;
   padding-block-start: 0.75rem;
   border-block-start: 1px solid var(--line);
-}
-
-.management-course-actions .course-card-more {
-  margin-inline-start: auto;
 }
 
 @media (max-width: 650px) {

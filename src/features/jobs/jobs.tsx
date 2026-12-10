@@ -12,7 +12,11 @@ import { JobWithdrawalPanel } from "./withdrawal";
 import { JobSickDay } from "./sick-day";
 import { JobBriefing } from "./briefing";
 import { JobRelatedNavigation } from "./related-navigation";
-import { lifecycleQuery, refreshJobState } from "./lifecycle-api";
+import {
+  lifecycleQuery,
+  refreshJobState,
+  type LifecycleClaim,
+} from "./lifecycle-api";
 import { jobDetailQuery } from "./discovery-api";
 import { ResourceComments } from "../comments/comments";
 import { AssignmentAmendments } from "../changes/changes";
@@ -118,19 +122,18 @@ function BackLink({
 }
 
 /** Summarize the authorised offer and its current staffing beside the detail actions. */
-function JobDetailLabels({ actor, job }: { actor: string; job: Job }) {
+function JobDetailLabels({
+  job,
+  confirmed,
+}: {
+  job: Job;
+  confirmed: LifecycleClaim[];
+}) {
   const { t, i18n } = useTranslation();
   const lifeText = useTranslation("jobLifecycle").t;
-  // Share the lifecycle panel's actor/job query. Offer status describes the
-  // vacancy, not staffing; only visible confirmed claims supply names. A
-  // failed refresh can retain cached data, so don't use it after an error.
-  const lifecycle = useQuery(lifecycleQuery(actor, job.id));
-  const lecturers = lifecycle.isSuccess
-    ? lifecycle.data.claims
-        .filter(({ status }) => status === "confirmed")
-        .map(({ lecturer_name }) => lecturer_name.trim())
-        .filter(Boolean)
-    : [];
+  const lecturers = confirmed
+    .map(({ lecturer_name }) => lecturer_name.trim())
+    .filter(Boolean);
   const company = job.customer_name.trim();
   return (
     <div className="job-detail-labels">
@@ -176,6 +179,7 @@ export function JobDetail() {
   const client = useQueryClient();
   const [editButtonTarget, setEditButtonTarget] =
     useState<HTMLDivElement | null>(null);
+  const [openedAssignmentData, setOpenedAssignmentData] = useState(false);
   const [accepted, setAccepted] = useState<string | null>(null);
   // Network uncertainty preserves the same operation; only a confirmed claim
   // later receives a fresh identity for a genuine reopening.
@@ -191,14 +195,25 @@ export function JobDetail() {
       permissions.data.includes("jobs.manage"));
   if (!canClaim && accepted !== null) setAccepted(null);
   const jobs = useQuery(jobDetailQuery(session!.user.id, id ?? ""));
-  const topics = useQuery(topicsQuery);
-  const profile = useQuery(profileQuery(session!.user.id));
   const job = jobs.data;
-  const checkImportedBlock =
-    __PORTAL_INTERNAL_EDITION__ &&
-    jobs.isSuccess &&
-    Boolean(job) &&
-    !job?.dispatch_only;
+  const canReadFullJob = jobs.isSuccess && !!job && !job.dispatch_only;
+  const topics = useQuery({
+    ...topicsQuery,
+    enabled: canReadFullJob && !!job.job_requirements.length,
+  });
+  const profile = useQuery({
+    ...profileQuery(session!.user.id),
+    enabled: canReadFullJob,
+  });
+  const lifecycle = useQuery({
+    ...lifecycleQuery(session!.user.id, job?.id ?? ""),
+    enabled: canReadFullJob,
+  });
+  // Use only visible confirmed claims from a successful current projection.
+  const confirmedClaims = lifecycle.isSuccess
+    ? lifecycle.data.claims.filter(({ status }) => status === "confirmed")
+    : [];
+  const checkImportedBlock = __PORTAL_INTERNAL_EDITION__ && canReadFullJob;
   const importedBlock = useQuery({
     ...trainingBlockReviewQuery(session!.user.id, job?.id ?? ""),
     enabled: checkImportedBlock && online,
@@ -214,7 +229,7 @@ export function JobDetail() {
         !trainingBlock.provisional));
   const claimDetail = useQuery({
     ...ownJobClaimQuery(session!.user.id, job?.id ?? ""),
-    enabled: jobs.isSuccess && !!job && !job.dispatch_only,
+    enabled: canReadFullJob,
   });
   const ownClaim = claimDetail.isSuccess ? claimDetail.data : null;
   const offered = useMemo(
@@ -227,11 +242,11 @@ export function JobDetail() {
       offered?.window ?? { from: "", to: "" },
     ),
     enabled:
-      jobs.isSuccess &&
+      canReadFullJob &&
+      claimDetail.isSuccess &&
       allowsClaim &&
       !ownClaim &&
-      !job?.dispatch_only &&
-      job?.status === "published" &&
+      job.status === "published" &&
       !!offered,
   });
   // The atomic RPC still checks every interval, including concurrent claims.
@@ -266,6 +281,7 @@ export function JobDetail() {
       requireOnline();
       if (
         !job ||
+        job.status !== "published" ||
         !allowsClaim ||
         accepted !== consent ||
         assignmentConflict ||
@@ -314,12 +330,20 @@ export function JobDetail() {
     );
   const companyDispatchOnly = job.dispatch_only === true;
   const canManageStaffJob =
+    canReadFullJob &&
     __PORTAL_INTERNAL_EDITION__ &&
     roles.isSuccess &&
     hasCourseJsonTransferRole(roles.data) &&
     permissions.isSuccess &&
     permissions.data.includes("jobs.manage");
   const canEditStaffJob = ordinaryJob && canManageStaffJob;
+  const canCorrectAssignment =
+    canEditStaffJob &&
+    job.status === "filled" &&
+    job.capacity === 1 &&
+    confirmedClaims.length === 1 &&
+    Boolean(confirmedClaims[0].lecturer_id) &&
+    confirmedClaims[0].lecturer_id !== session!.user.id;
   // Portable export independently checks the native file and finance rules.
   // Training-block eligibility only governs normal assignment editing.
   const canExportJson =
@@ -328,9 +352,10 @@ export function JobDetail() {
     !companyDispatchOnly && teaching && ownClaim?.status === "confirmed"
       ? ownClaim
       : null;
-  const zone = trainingBlock
-    ? job.time_zone
-    : (profile.data?.time_zone ?? job.time_zone);
+  const zone =
+    trainingBlock || companyDispatchOnly
+      ? job.time_zone
+      : (profile.data?.time_zone ?? job.time_zone);
   // An accepted claim remains the source for agreed fees and conditions
   // even if the current offer is subsequently edited.
   const terms = ownClaim ?? job;
@@ -394,7 +419,7 @@ export function JobDetail() {
           <div className="page-heading job-detail-heading">
             <div>
               <h1>{job.title}</h1>
-              <JobDetailLabels actor={session!.user.id} job={job} />
+              <JobDetailLabels job={job} confirmed={confirmedClaims} />
             </div>
           </div>
           {!companyDispatchOnly && (
@@ -404,12 +429,13 @@ export function JobDetail() {
               actions={
                 <>
                   <div className="job-detail-edit" ref={setEditButtonTarget} />
-                  {online && job.status === "filled" && canEditStaffJob && (
+                  {online && canCorrectAssignment && (
                     <Suspense fallback={null}>
                       <RecordPlanningTool
                         session={session!}
                         kind="job"
                         id={job.id}
+                        label={lifeText("correctAssignment")}
                         showForm
                       />
                     </Suspense>
@@ -573,30 +599,35 @@ export function JobDetail() {
           <details
             className="panel job-detail-disclosure job-data-tools"
             id="assignment-data"
+            onToggle={({ currentTarget }) => {
+              if (currentTarget.open) setOpenedAssignmentData(true);
+            }}
           >
             <summary>{t("assignmentData")}</summary>
-            <div className="job-disclosure-content page-actions">
-              <AssignmentViewExport session={session!} jobId={job.id} />
-              {online && (canEditStaffJob || canExportJson) && (
-                <Suspense fallback={null}>
-                  {canEditStaffJob && (
-                    <RecordPlanningTool
-                      session={session!}
-                      kind="job"
-                      id={job.id}
-                      showNewAssignmentLink={canExportJson}
-                    />
-                  )}
-                  {canExportJson && (
-                    <CourseJsonExport
-                      session={session!}
-                      title={job.title}
-                      jobId={job.id}
-                    />
-                  )}
-                </Suspense>
-              )}
-            </div>
+            {openedAssignmentData && (
+              <div className="job-disclosure-content page-actions">
+                <AssignmentViewExport session={session!} jobId={job.id} />
+                {online && (canEditStaffJob || canExportJson) && (
+                  <Suspense fallback={<Loading />}>
+                    {canEditStaffJob && (
+                      <RecordPlanningTool
+                        session={session!}
+                        kind="job"
+                        id={job.id}
+                        showNewAssignmentLink={canExportJson}
+                      />
+                    )}
+                    {canExportJson && (
+                      <CourseJsonExport
+                        session={session!}
+                        title={job.title}
+                        jobId={job.id}
+                      />
+                    )}
+                  </Suspense>
+                )}
+              </div>
+            )}
           </details>
           {ordinaryJob && (
             <JobLifecyclePanel
@@ -702,13 +733,13 @@ export function JobDetail() {
                 <CheckCircle2 size={20} />
                 {t("confirmed")}
               </Notice>
-            ) : allowsClaim ? (
+            ) : allowsClaim && job.status === "published" ? (
               <>
                 <p>{t("claimHelp")}</p>
                 {assignmentConflict && (
                   <Notice kind="error">{t("claim_conflict")}</Notice>
                 )}
-                {job.status === "published" && availabilityCheckFailed && (
+                {availabilityCheckFailed && (
                   <Notice kind="error">
                     <p>{t("claimAvailabilityUnavailable")}</p>
                     <Button
@@ -749,7 +780,6 @@ export function JobDetail() {
                     !canCheckOverlap ||
                     !online ||
                     claim.isPending ||
-                    job.status !== "published" ||
                     (!job.company_internal &&
                       (job.amount === null || job.total_amount === null))
                   }

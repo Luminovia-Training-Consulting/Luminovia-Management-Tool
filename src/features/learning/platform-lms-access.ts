@@ -8,12 +8,12 @@ export const internalLmsAvailabilityKey = [
   "internal-lms-availability",
 ] as const;
 
-/** The native entitlement gates every request, including requests from older tabs. */
-export function useInternalLmsAvailability(): boolean | undefined {
+/** Share one public capability read between navigation and feature routes. */
+export function useInternalLmsAvailabilityQuery(enabled = true) {
   const online = useOnline();
-  const availability = useQuery({
+  return useQuery({
     queryKey: internalLmsAvailabilityKey,
-    enabled: portalInternalEdition && online,
+    enabled: enabled && portalInternalEdition && online,
     staleTime: 15_000,
     refetchInterval: 30_000,
     retry: false,
@@ -30,5 +30,10 @@ export function useInternalLmsAvailability(): boolean | undefined {
       return data.lms_available;
     },
   });
+}
+
+/** The native entitlement gates every request, including requests from older tabs. */
+export function useInternalLmsAvailability(): boolean | undefined {
+  const availability = useInternalLmsAvailabilityQuery();
   return portalInternalEdition ? availability.data : undefined;
 }

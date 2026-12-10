@@ -33,7 +33,7 @@ vi.mock("../../lib/supabase", () => ({
 }));
 vi.mock("../../lib/blob-download", () => ({ saveBlob }));
 vi.mock("../learning/platform-lms-access", () => ({
-  useInternalLmsAvailability: lmsAvailability,
+  useInternalLmsAvailabilityQuery: () => ({ data: lmsAvailability() }),
 }));
 vi.mock("../auth/auth-context", () => ({
   useAuth: () => ({ session: { user: { id: "fictional-course-admin" } } }),

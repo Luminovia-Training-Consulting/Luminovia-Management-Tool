@@ -59,7 +59,7 @@ import {
   isParticipantOnly,
 } from "../features/auth/guest-navigation";
 import { hasJobStaffRole } from "../features/auth/internal-capabilities";
-import { useInternalLmsAvailability } from "../features/learning/platform-lms-access";
+import { useInternalLmsAvailabilityQuery } from "../features/learning/platform-lms-access";
 import { portalLmsAccess } from "../features/learning/portal-audience";
 import { administrationLinks } from "../features/admin/navigation-links";
 import { useAuth } from "../features/auth/auth-context";
@@ -245,7 +245,8 @@ export function Shell() {
   }, [profileDenied, session]);
   const staff = roles.isSuccess && hasJobStaffRole(roles.data);
   const clientPortalAccess = roles.data?.includes("client") ?? false;
-  const lmsAvailable = useInternalLmsAvailability() !== false;
+  const lmsCapability = useInternalLmsAvailabilityQuery();
+  const lmsAvailable = !portalInternalEdition || lmsCapability.data === true;
   const lms = portalLmsAccess(roles.data, permissions.data);
   const lmsNavItem = {
     to: "/lms",
@@ -261,6 +262,7 @@ export function Shell() {
     roles.data,
     permissions.data,
     profile.data?.active === true && !roles.isError && !permissions.isError,
+    lmsAvailable,
   );
   const inAdministrationSection = administration.some(({ to, end }) =>
     matchPath({ path: to, end: end ?? false }, location.pathname),
@@ -349,10 +351,20 @@ export function Shell() {
     !/^\/(?:lms|learning|my-reviews|notifications|profile|api(?:\/docs)?|auth\/password|courses\/[^/]+\/workspace)\/?$/.test(
       location.pathname,
     )
-  )
+  ) {
+    // Defer the landing route until the installation decides which link is available.
+    if (portalInternalEdition && lmsCapability.data === undefined) {
+      if (!online) return <Notice>{t("offline")}</Notice>;
+      return lmsCapability.isError ? (
+        <ErrorState retry={() => void lmsCapability.refetch()} />
+      ) : (
+        <Loading />
+      );
+    }
     return (
       <Navigate to={lmsAvailable ? "/learning" : "/notifications"} replace />
     );
+  }
   if (online && !profileDenied && !profile.isError && !limitedAccount) {
     const companyJobDetail =
       clientPortalAccess &&

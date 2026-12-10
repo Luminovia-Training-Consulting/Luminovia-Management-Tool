@@ -602,8 +602,9 @@ function CompanyAssignmentChangeForm({
       {include("scope") && (
         <Field id={`${id}-scope`} label={t("scope")}>
           <textarea
+            className="company-change-scope"
             value={scope}
-            rows={3}
+            rows={6}
             maxLength={12000}
             disabled={mutation.isPending}
             onChange={(event) => setScope(event.target.value)}

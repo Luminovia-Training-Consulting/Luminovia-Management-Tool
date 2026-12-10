@@ -8,7 +8,7 @@ import { CourseCloseoutFollowupRoute } from "./course-closeout-followup";
 
 const state = vi.hoisted(() => ({ rpc: vi.fn() }));
 vi.mock("./platform-lms-access", () => ({
-  useInternalLmsAvailability: () => false,
+  useInternalLmsAvailabilityQuery: () => ({ data: false }),
 }));
 vi.mock("../../lib/supabase", () => ({ db: () => ({ rpc: state.rpc }) }));
 vi.mock("../auth/auth-context", () => ({

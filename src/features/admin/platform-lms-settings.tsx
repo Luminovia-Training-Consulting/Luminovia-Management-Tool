@@ -66,12 +66,14 @@ export function PlatformLmsSettings() {
       return settingsSchema.parse(data);
     },
     onSuccess: async (saved) => {
-      select(undefined);
+      // The confirmed flag is public to this installation. Update the routes
+      // before waiting for a private account-session refresh.
+      await client.cancelQueries({ queryKey: internalLmsAvailabilityKey });
+      client.setQueryData(internalLmsAvailabilityKey, saved.enabled);
       const { data: current, error } = await db().auth.getSession();
       if (!error && session && matchesNativeSession(session, current.session))
         client.setQueryData(key, saved);
-      await client.cancelQueries({ queryKey: internalLmsAvailabilityKey });
-      client.setQueryData(internalLmsAvailabilityKey, saved.enabled);
+      select(undefined);
       void client.invalidateQueries({
         predicate: ({ queryKey }) =>
           queryKey[0] !== "platform-lms-settings" &&

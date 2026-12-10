@@ -63,6 +63,10 @@ export function AssignmentEditFields({
     jobPatchSchema.shape.time_zone.safeParse(snapshot.fields.time_zone).data ??
     "UTC";
   const compensationCap = snapshot.compensation_cap;
+  const confirmedFlatRate =
+    Boolean(snapshot.assignment_id) &&
+    fields.rate_unit === "fixed_total" &&
+    "total_amount" in fields;
   const original = jobPatchSchema.shape.sessions.safeParse(fields.sessions);
   const existing = original.success ? (original.data ?? []) : [];
   const [values, setValues] = useState<Record<string, string>>({});
@@ -130,7 +134,10 @@ export function AssignmentEditFields({
     >
       <div className="json-planning-fields">
         {money
-          .filter((name) => name in fields)
+          .filter(
+            (name) =>
+              name in fields && !(confirmedFlatRate && name === "amount"),
+          )
           .map((name) => (
             <Field key={name} id={`${prefix}-${name}`} label={t(name)}>
               <input

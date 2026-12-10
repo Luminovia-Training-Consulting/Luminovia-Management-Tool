@@ -5,6 +5,7 @@ import { db } from "../../lib/supabase";
 import { requireOnline } from "../../lib/online";
 
 import {
+  courseCardReadinessListSchema,
   readinessListSchema,
   readinessReceiptSchema,
   type SettingsInput,
@@ -28,6 +29,20 @@ export const readinessQuery = (actor: string, run?: string) =>
     },
     staleTime: 10000,
     refetchInterval: 30000,
+    retry: false,
+  });
+
+export const courseCardReadinessQuery = (actor: string, ids: string[]) =>
+  queryOptions({
+    queryKey: ["readiness", actor, "card-summary", ids],
+    queryFn: async ({ signal }) => {
+      const { data, error } = await db()
+        .rpc("course_card_readiness", { p_course_run_ids: ids })
+        .abortSignal(signal);
+      if (error) throw error;
+      return courseCardReadinessListSchema.parse(data);
+    },
+    staleTime: 15000,
     retry: false,
   });
 

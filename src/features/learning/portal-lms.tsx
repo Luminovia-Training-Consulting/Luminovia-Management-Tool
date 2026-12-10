@@ -49,7 +49,7 @@ import {
   type CourseOverview,
 } from "./api";
 import type { CourseWorkspaceNavigation } from "./course-workspace-navigation-schema";
-import { useInternalLmsAvailability } from "./platform-lms-access";
+import { InternalLmsRoute } from "./internal-lms-route";
 import { canOpenPortalMaterials, portalLmsAccess } from "./portal-audience";
 import "./portal-lms-i18n";
 import "./portal-lms.css";
@@ -626,7 +626,17 @@ function LmsNavigation({
 }
 
 /** Keep historical direct links in their original route and enforce their earlier role boundaries. */
-export function PortalLms({ legacy }: { legacy?: "classLog" | "reviews" }) {
+type PortalLmsProps = { legacy?: "classLog" | "reviews" };
+
+export function PortalLms(props: PortalLmsProps) {
+  return (
+    <InternalLmsRoute>
+      <ConnectedPortalLms {...props} />
+    </InternalLmsRoute>
+  );
+}
+
+function ConnectedPortalLms({ legacy }: PortalLmsProps) {
   const { t } = useTranslation("portalLms");
   const actor = useAuth().session!.user.id;
   const online = useOnline();
@@ -634,11 +644,9 @@ export function PortalLms({ legacy }: { legacy?: "classLog" | "reviews" }) {
   const roles = useQuery(userRolesQuery(actor));
   const permissions = useQuery(permissionsQuery(actor));
   const access = portalLmsAccess(roles.data, permissions.data);
-  const lmsAvailable = useInternalLmsAvailability() !== false;
   const archive =
     legacy === "classLog" &&
     (params.has("session") || params.get("view") === "evidence");
-  if (!lmsAvailable) return <PageNotFound />;
   if (roles.isPending || permissions.isPending) return <Loading />;
   if (roles.isError)
     return isDatabasePermissionDenied(roles.error) ? (

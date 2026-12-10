@@ -46,6 +46,7 @@ import {
 import {
   useIsMutating,
   useMutation,
+  useQueries,
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
@@ -111,7 +112,8 @@ import {
 import { BuildingBlockReference, CourseRunOfferLink } from "./building-blocks";
 import { courseOfferSaveKey } from "./building-blocks-api";
 import { CourseCardProgress } from "../readiness/course-card-progress";
-import { readinessQuery } from "../readiness/api";
+import { courseCardReadinessQuery } from "../readiness/api";
+import { courseCardReadinessLimit } from "../readiness/schema";
 import { CourseOfferTable } from "./course-offer-table";
 import {
   classifyCourseOffer,
@@ -313,11 +315,9 @@ function CompanyCourseSource({
 
 function CourseActionDisclosure({
   children,
-  compact = false,
   label,
 }: {
   children: ReactNode;
-  compact?: boolean;
   label?: string;
 }) {
   const { t } = useTranslation("operations");
@@ -340,12 +340,7 @@ function CourseActionDisclosure({
         disclosure.querySelector("summary")?.focus();
       }}
     >
-      <summary
-        className={
-          compact ? "button button-ghost button-icon" : "button button-ghost"
-        }
-        title={compact ? actionLabel : undefined}
-      >
+      <summary className="button button-ghost">
         {actionLabel}
         <ChevronDown size={16} aria-hidden="true" />
       </summary>
@@ -429,7 +424,8 @@ export function CoursesPage() {
     );
   const client = useQueryClient();
   const online = useOnline();
-  const allowLms = useInternalLmsAvailability() !== false;
+  const lmsAvailability = useInternalLmsAvailability();
+  const allowLms = !portalInternalEdition || lmsAvailability === true;
   const canOpenMaterials =
     allowLms && canOpenPortalMaterials(roles.data, permissions.data);
   const [search, setSearch] = useState("");
@@ -550,7 +546,7 @@ export function CoursesPage() {
   // cards and is loaded separately by editors when their fields are opened.
   const needsOrganisationDirectory =
     manage || (tab === "runs" && !companyOnlyCatalogue);
-  const needsTopics = tab === "runs";
+  const needsTopics = tab === "runs" && !canPrepareOffer;
   const orgs = useQuery({
     ...orgQuery(actor),
     enabled: scopeReady && needsOrganisationDirectory,
@@ -613,8 +609,6 @@ export function CoursesPage() {
     // Choose the projection once permissions resolve. Otherwise staff first
     // download the basic catalogue and then request it again with assignments.
     enabled: scopeReady && needsRuns,
-    refetchInterval: manage ? false : 10000,
-    refetchOnMount: manage ? true : "always",
   });
   const linkedRunRoute = requestedRun ?? (requestsRunEdit ? editId : null);
   const linkedRunId = courseRunIdSchema.safeParse(linkedRunRoute).data;
@@ -644,44 +638,6 @@ export function CoursesPage() {
     readLinkedRun &&
     linkedRun.isError &&
     !isDatabasePermissionDenied(linkedRun.error);
-  const preparationList = useQuery({
-    ...readinessQuery(actor),
-    enabled:
-      scopeReady &&
-      tab === "runs" &&
-      Boolean(runs.data?.length) &&
-      online &&
-      (manage || teachingCourseList),
-  });
-  const preparationByRun = useMemo(
-    () =>
-      new Map(
-        preparationList.isSuccess
-          ? preparationList.data.map((course) => [course.id, course])
-          : [],
-      ),
-    [preparationList.isSuccess, preparationList.data],
-  );
-  function coursePreparation(run: CourseRun) {
-    if (run.archived_at || !(manage || teachingCourseList)) return null;
-    const course = preparationByRun.get(run.id);
-    if (course) return <CourseCardProgress course={course} />;
-    // The overview is capped and excludes older runs. Open their exact
-    // projection on demand after the catalogue confirms this actor's access.
-    if (
-      manage ||
-      run.jobs?.some((job) =>
-        job.own_claim?.some(({ lecturer_id }) => lecturer_id === actor),
-      )
-    ) {
-      return (
-        <Link className="text-link" to={`/readiness/${run.id}`}>
-          {t("detail", { ns: "readiness" })}
-        </Link>
-      );
-    }
-    return null;
-  }
   const blockPlanning = useQuery({
     ...buildingBlockPlanningQuery(actor),
     enabled: manage && tab === "templates",
@@ -999,6 +955,8 @@ export function CoursesPage() {
       mutationKey: courseOfferSaveKey(actor, offerRunId),
       exact: true,
     }) > 0;
+  // The scoped overview lookup also authorizes the core course export for
+  // non-staff accounts while the LMS is paused.
   const workspaceEntitlement = useQuery({
     ...courseWorkspaceEntitlementQuery(actor, detail?.id ?? ""),
     enabled:
@@ -1292,6 +1250,117 @@ export function CoursesPage() {
         : visibleTemplates,
     [tab, needle, visibleTemplates, blockCodes],
   );
+  // Give every nonempty group a share of the initial rows. A long published
+  // list must not hide the unpublished runs that need action, or vice versa.
+  const offerTables = useMemo(
+    () =>
+      canPrepareOffer && tab === "runs"
+        ? [
+            {
+              label: "courseOfferDrafts",
+              section: "courseOffersUnpublished",
+              groups: unpublishedGroups,
+            },
+            {
+              label: "coursePublishedAssignments",
+              section: "coursePublishedAssignments",
+              groups: publishedGroups,
+            },
+            {
+              label: "courseArchivedRuns",
+              section: "courseArchivedRuns",
+              groups: ["archivedRun"],
+            },
+          ]
+            .map(({ label, section, groups }) => ({
+              label,
+              section,
+              entries: filteredRuns.filter(({ offerGroup }) =>
+                groups.includes(offerGroup),
+              ),
+            }))
+            .filter(({ entries }) => entries.length)
+        : [],
+    [canPrepareOffer, tab, filteredRuns],
+  );
+  const total = tab === "runs" ? filteredRuns.length : filteredTemplates.length;
+  const offerTableLimit =
+    total <= batchSize
+      ? total
+      : Math.ceil(visibleList.count / Math.max(1, offerTables.length));
+  const shownCount = offerTables.length
+    ? offerTables.reduce(
+        (count, { entries }) =>
+          count + Math.min(offerTableLimit, entries.length),
+        0,
+      )
+    : Math.min(visibleList.count, total);
+  const readinessBatches = useMemo(() => {
+    if (
+      !scopeReady ||
+      !online ||
+      tab !== "runs" ||
+      (!manage && !teachingCourseList)
+    )
+      return [];
+    const visible = offerTables.length
+      ? offerTables.flatMap(({ entries }) => entries.slice(0, offerTableLimit))
+      : filteredRuns.slice(0, shownCount);
+    const ids = visible.flatMap(({ run }) =>
+      !run.archived_at &&
+      (manage ||
+        run.jobs?.some((job) =>
+          job.own_claim?.some(({ lecturer_id }) => lecturer_id === actor),
+        ))
+        ? [run.id]
+        : [],
+    );
+    const batches: string[][] = [];
+    for (let index = 0; index < ids.length; index += courseCardReadinessLimit)
+      batches.push(ids.slice(index, index + courseCardReadinessLimit));
+    return batches;
+  }, [
+    scopeReady,
+    online,
+    tab,
+    manage,
+    teachingCourseList,
+    offerTables,
+    offerTableLimit,
+    filteredRuns,
+    shownCount,
+    actor,
+  ]);
+  const preparationSummaries = useQueries({
+    queries: readinessBatches.map((ids) =>
+      courseCardReadinessQuery(actor, ids),
+    ),
+    combine: (results) =>
+      results.flatMap((result) => (result.isSuccess ? result.data : [])),
+  });
+  const preparationByRun = useMemo(
+    () => new Map(preparationSummaries.map((course) => [course.id, course])),
+    [preparationSummaries],
+  );
+  function coursePreparation(run: CourseRun) {
+    if (run.archived_at || !(manage || teachingCourseList)) return null;
+    const course = preparationByRun.get(run.id);
+    if (course) return <CourseCardProgress course={course} />;
+    // The checklist link is available while the card summary is loading.
+    if (
+      manage ||
+      run.jobs?.some((job) =>
+        job.own_claim?.some(({ lecturer_id }) => lecturer_id === actor),
+      )
+    ) {
+      return (
+        <Link className="text-link" to={`/readiness/${run.id}`}>
+          {t("detail", { ns: "readiness" })}
+        </Link>
+      );
+    }
+    return null;
+  }
   const feedback = message && (
     <Notice>
       {message}
@@ -1316,7 +1385,6 @@ export function CoursesPage() {
     companyViewer && ownCompanies,
     needsRuns && runs,
     !optionalRunDirectories && needsOrganisationDirectory && orgs,
-    !optionalRunDirectories && needsTopics && topics,
   ];
   const catalogueError = catalogueQueries.some(
     (query) => query && query.isError,
@@ -1562,55 +1630,13 @@ export function CoursesPage() {
           >
             {t("viewCourseRun")}
           </Button>
-          <CourseActionDisclosure compact>
+          <CourseActionDisclosure>
             {manageRunActions(run, findTemplate(run))}
           </CourseActionDisclosure>
         </div>
       ),
     };
   };
-  // Give every nonempty group a share of the initial rows. A long published
-  // list must not hide the unpublished runs that need action, or vice versa.
-  const offerTables =
-    canPrepareOffer && tab === "runs"
-      ? [
-          {
-            label: "courseOfferDrafts",
-            section: "courseOffersUnpublished",
-            groups: unpublishedGroups,
-          },
-          {
-            label: "coursePublishedAssignments",
-            section: "coursePublishedAssignments",
-            groups: publishedGroups,
-          },
-          {
-            label: "courseArchivedRuns",
-            section: "courseArchivedRuns",
-            groups: ["archivedRun"],
-          },
-        ]
-          .map(({ label, section, groups }) => ({
-            label,
-            section,
-            entries: filteredRuns.filter(({ offerGroup }) =>
-              groups.includes(offerGroup),
-            ),
-          }))
-          .filter(({ entries }) => entries.length)
-      : [];
-  const total = tab === "runs" ? filteredRuns.length : filteredTemplates.length;
-  const offerTableLimit =
-    total <= batchSize
-      ? total
-      : Math.ceil(visibleList.count / Math.max(1, offerTables.length));
-  const shownCount = offerTables.length
-    ? offerTables.reduce(
-        (count, { entries }) =>
-          count + Math.min(offerTableLimit, entries.length),
-        0,
-      )
-    : Math.min(visibleList.count, total);
   const canPlanSeries =
     canCreateTemplate &&
     visibleTemplates.some((template) => !template.archived_at);
@@ -2935,11 +2961,11 @@ export function CoursesPage() {
               key={copy.id}
               title={copy.title}
               run={copy.run}
-              onSaved={async (runId) => {
-                await client.invalidateQueries({ queryKey: ["operations"] });
+              onSaved={(runId) => {
                 setCopy(undefined);
                 setMessage(t("copied"));
                 setCourseView({ editRun: runId });
+                void client.invalidateQueries({ queryKey: ["operations"] });
               }}
             />
           </Suspense>

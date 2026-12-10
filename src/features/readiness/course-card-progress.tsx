@@ -2,12 +2,16 @@ import { Link } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { ArrowUpRight } from "lucide-react";
 import { ProgressRing } from "../../components/progress-ring";
-import type { CourseReadiness } from "./schema";
+import type { CourseCardReadiness } from "./schema";
 import "./i18n";
 import "./course-card-progress.css";
 
 /** Link an authorised course card to the actions that account for its server score. */
-export function CourseCardProgress({ course }: { course: CourseReadiness }) {
+export function CourseCardProgress({
+  course,
+}: {
+  course: CourseCardReadiness;
+}) {
   const { t } = useTranslation("readiness");
   const progress = t("progress", {
     complete: course.completed_count,

@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, expect, it, vi } from "vitest";
@@ -47,12 +47,19 @@ afterEach(() => {
 
 it("applies the new LMS state to mounted consumers after administrator confirmation", async () => {
   await i18n.changeLanguage("en");
-  fake.getSession.mockResolvedValue({
+  const currentSession = {
     data: {
       session: { user: { id: "fixture-admin" }, access_token: "fixture" },
     },
     error: null,
+  };
+  let resumeSessionRead!: (value: typeof currentSession) => void;
+  const privateRefresh = new Promise<typeof currentSession>((resolve) => {
+    resumeSessionRead = resolve;
   });
+  fake.getSession
+    .mockResolvedValueOnce(currentSession)
+    .mockReturnValueOnce(privateRefresh);
   fake.rpc.mockImplementation((name: string) => {
     if (name === "platform_lms_settings")
       return {
@@ -85,6 +92,9 @@ it("applies the new LMS state to mounted consumers after administrator confirmat
   expect(visibility).toHaveTextContent("true");
 
   await user.click(screen.getByRole("button", { name: "Disable LMS" }));
+  await waitFor(() => expect(visibility).toHaveTextContent("false"));
+  expect(screen.queryByText("The setting was saved.")).toBeNull();
+  await act(async () => resumeSessionRead(currentSession));
   expect(await screen.findByText("The setting was saved.")).toBeVisible();
   expect(fake.rpc).toHaveBeenCalledWith("set_platform_lms_enabled", {
     p_enabled: false,

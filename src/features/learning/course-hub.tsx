@@ -27,8 +27,7 @@ import {
   Notice,
   PageHeading,
 } from "../../components/common";
-import { PageNotFound } from "../../components/page-not-found";
-import { useInternalLmsAvailability } from "./platform-lms-access";
+import { InternalLmsRoute } from "./internal-lms-route";
 import { dateTime } from "../../lib/dates";
 import { useDeadlineClock } from "../../lib/deadline-clock";
 import { useOnline } from "../../lib/online";
@@ -138,10 +137,8 @@ function CourseCard({
 export function LearningHubPage({ academy }: { academy?: "active" | "grace" }) {
   const { t } = useTranslation("learning");
   const online = useOnline();
-  const lmsAvailable = useInternalLmsAvailability() !== false;
-  if (!academy && !lmsAvailable) return <PageNotFound />;
   return (
-    <>
+    <InternalLmsRoute academy={Boolean(academy)}>
       <PageHeading
         title={t("hub")}
         description={t("hubHelp")}
@@ -164,7 +161,7 @@ export function LearningHubPage({ academy }: { academy?: "active" | "grace" }) {
       ) : (
         <Notice>{t("workspaceOffline")}</Notice>
       )}
-    </>
+    </InternalLmsRoute>
   );
 }
 

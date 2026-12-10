@@ -8,7 +8,11 @@ import {
   waitFor,
 } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+  QueryClient,
+  QueryClientProvider,
+  QueryObserver,
+} from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import i18n from "../../lib/i18n";
 import { RecordPlanningTool } from "./record-tool";
@@ -33,7 +37,7 @@ function mount(showForm = false, lookup = false, outerSubmit = vi.fn()) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
-  return render(
+  render(
     <QueryClientProvider client={client}>
       <MemoryRouter>
         <form onSubmit={outerSubmit}>
@@ -47,6 +51,7 @@ function mount(showForm = false, lookup = false, outerSubmit = vi.fn()) {
       </MemoryRouter>
     </QueryClientProvider>,
   );
+  return client;
 }
 
 beforeEach(async () => {
@@ -130,6 +135,53 @@ it("submits a staff change from the normal editor with one save and no approval 
     await screen.findByText("Änderungen wurden übernommen."),
   ).toBeVisible();
   expect(outerSubmit).not.toHaveBeenCalled();
+});
+
+it("keeps a confirmed flat fee simple and closes while the course catalogue reloads once", async () => {
+  const client = mount(true);
+  let finishCatalogue: (value: string[]) => void = () => {};
+  const readCatalogue = vi
+    .fn()
+    .mockResolvedValueOnce(["Current course"])
+    .mockImplementationOnce(
+      () =>
+        new Promise<string[]>((resolve) => {
+          finishCatalogue = resolve;
+        }),
+    );
+  const catalogue = new QueryObserver(client, {
+    queryKey: ["operations", "runs", session.user.id],
+    queryFn: readCatalogue,
+  });
+  const stop = catalogue.subscribe(() => {});
+  try {
+    await waitFor(() =>
+      expect(catalogue.getCurrentResult().isSuccess).toBe(true),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Auftrag bearbeiten" }));
+    const fee = await screen.findByLabelText("Honorar gesamt");
+    expect(screen.queryByLabelText("Honorar je Einheit")).toBeNull();
+    fireEvent.change(fee, { target: { value: "120" } });
+    fireEvent.click(
+      screen.getByRole("button", { name: "Änderungen übernehmen" }),
+    );
+    expect(
+      await screen.findByText("Änderungen wurden übernommen."),
+    ).toBeVisible();
+    expect(api.applyPlanningRecord).toHaveBeenCalledWith(
+      session,
+      expect.objectContaining({ changes: { total_amount: 120 } }),
+      expect.any(String),
+    );
+    expect(catalogue.getCurrentResult().isFetching).toBe(true);
+    expect(readCatalogue).toHaveBeenCalledTimes(2);
+    fireEvent.click(screen.getByRole("button", { name: "Schließen" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+  } finally {
+    finishCatalogue(["Current course"]);
+    stop();
+    client.clear();
+  }
 });
 
 it("refuses a JSON change targeting a different assignment", async () => {

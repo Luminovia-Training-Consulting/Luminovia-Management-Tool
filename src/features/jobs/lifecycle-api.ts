@@ -2,7 +2,11 @@
  * Versioned lifecycle/capacity actions and related query revalidation. Request IDs support
  * retries; PostgreSQL owns state, slots, cancellation and immutable claim history.
  */
-import { type QueryClient, queryOptions } from "@tanstack/react-query";
+import {
+  type QueryClient,
+  type QueryKey,
+  queryOptions,
+} from "@tanstack/react-query";
 import { z } from "zod";
 import { db } from "../../lib/supabase";
 import { requireOnline } from "../../lib/online";
@@ -198,8 +202,13 @@ const allocationQueryPrefixes = new Set<unknown>([
 ]);
 
 /** Refresh connected projections in one batch rather than scanning the cache for each prefix. */
-export async function refreshJobState(client: QueryClient) {
+export async function refreshJobState(
+  client: QueryClient,
+  alsoMatches?: (key: QueryKey) => boolean,
+) {
   await client.invalidateQueries({
-    predicate: ({ queryKey }) => allocationQueryPrefixes.has(queryKey[0]),
+    predicate: ({ queryKey }) =>
+      allocationQueryPrefixes.has(queryKey[0]) ||
+      alsoMatches?.(queryKey) === true,
   });
 }

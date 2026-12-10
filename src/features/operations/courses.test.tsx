@@ -302,7 +302,7 @@ beforeEach(async () => {
   vi.spyOn(navigator, "onLine", "get").mockImplementation(() => state.online);
   state.rpc.mockReset();
   state.rpc.mockImplementation((name: string) => {
-    if (name === "course_readiness")
+    if (name === "course_card_readiness")
       return { abortSignal: async () => ({ data: [], error: null }) };
     if (name === "course_template_planning_budget")
       return Promise.resolve({ data: null, error: null });
@@ -1924,25 +1924,35 @@ it.each([
 ])(
   "opens the authorised readiness snapshot directly from a course card for $roles",
   async ({ roles, permissions }) => {
-    const client = renderCourses({ runs: [run], roles, permissions });
-    await waitFor(() =>
-      expect(
-        client.getQueryState(["readiness", actor, "overview"])?.status,
-      ).toBe("success"),
+    let revoked = false;
+    const previous = state.rpc.getMockImplementation()!;
+    state.rpc.mockImplementation((name: string, ...args: unknown[]) =>
+      name === "course_card_readiness"
+        ? {
+            abortSignal: async () =>
+              revoked
+                ? { data: null, error: { code: "42501" } }
+                : {
+                    data: [
+                      {
+                        id: runId,
+                        title: template.title,
+                        percentage: 75,
+                        completed_count: 3,
+                        applicable_count: 4,
+                      },
+                    ],
+                    error: null,
+                  },
+          }
+        : previous(name, ...args),
     );
-    act(() => {
-      client.setQueryData(
-        ["readiness", actor, "overview"],
-        [
-          {
-            id: runId,
-            title: template.title,
-            percentage: 75,
-            completed_count: 3,
-            applicable_count: 4,
-          },
-        ],
-      );
+    const client = renderCourses({
+      runs: [
+        { ...run, jobs: [{ ...job, own_claim: [{ lecturer_id: actor }] }] },
+      ],
+      roles,
+      permissions,
     });
     const link = await screen.findByRole("link", {
       name: `75% Kursbereitschaft 3 von 4 Schritten erledigt – ${template.title}`,
@@ -1953,6 +1963,20 @@ it.each([
       "75",
     );
     expect(within(link).getByText("3 von 4 Schritten erledigt")).toBeVisible();
+    expect(state.rpc).toHaveBeenCalledWith("course_card_readiness", {
+      p_course_run_ids: [runId],
+    });
+    expect(state.rpc).not.toHaveBeenCalledWith(
+      "course_readiness",
+      expect.anything(),
+    );
+    revoked = true;
+    await act(() =>
+      client.invalidateQueries({
+        queryKey: ["readiness", actor, "card-summary"],
+      }),
+    );
+    await waitFor(() => expect(link).not.toBeInTheDocument());
   },
 );
 it("keeps an exact preparation link for an older own course omitted from the overview", async () => {

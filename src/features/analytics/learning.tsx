@@ -14,8 +14,7 @@ import {
   Notice,
   PageHeading,
 } from "../../components/common";
-import { useInternalLmsAvailability } from "../learning/platform-lms-access";
-import { PageNotFound } from "../../components/page-not-found";
+import { InternalLmsRoute } from "../learning/internal-lms-route";
 import { useOnline } from "../../lib/online";
 import { useAuth } from "../auth/auth-context";
 import { companyLmsMemberContextQuery } from "../operations/company-lms-member-context";
@@ -673,19 +672,23 @@ function LearningAnalyticsView({
   );
 }
 
-export function LearningAnalyticsPage({
-  scope,
-}: { scope?: FinanceScope } = {}) {
+export function LearningAnalyticsPage(props: { scope?: FinanceScope } = {}) {
+  return (
+    <InternalLmsRoute>
+      <ConnectedLearningAnalytics {...props} />
+    </InternalLmsRoute>
+  );
+}
+
+function ConnectedLearningAnalytics({ scope }: { scope?: FinanceScope }) {
   const { t } = useTranslation("learningAnalytics");
   const actor = useAuth().session?.user.id ?? "";
   const online = useOnline();
-  const lmsAvailable = useInternalLmsAvailability() !== false;
   const access = useQuery({
     ...learningAnalyticsAccessQuery(actor),
-    enabled: Boolean(actor && online && lmsAvailable),
+    enabled: Boolean(actor && online),
     refetchOnMount: "always",
   });
-  if (!lmsAvailable) return <PageNotFound />;
   return (
     <div className="portal-analytics">
       <PageHeading title={t("title")} description={t("description")} />
