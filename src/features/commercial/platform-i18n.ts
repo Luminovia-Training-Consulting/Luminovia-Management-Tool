@@ -30,6 +30,11 @@ const pairs: Record<string, [string, string]> = {
   companyOpenJob: ["Auftrag öffnen", "Open assignment"],
   companyOtherJobs: ["Weitere Aufträge", "Other assignments"],
   companyDecisionHeading: ["Dozierende bestätigen", "Confirm lecturers"],
+  companyReviewStaffing: ["Besetzung prüfen", "Review staffing"],
+  companyDecisionEmpty: [
+    "Für diesen Auftrag ist keine aktuelle Entscheidung zur Besetzung hinterlegt.",
+    "There is no current staffing decision for this assignment.",
+  ],
   companyDecisionLoading: [
     "Entscheidungen werden geladen …",
     "Loading decisions …",

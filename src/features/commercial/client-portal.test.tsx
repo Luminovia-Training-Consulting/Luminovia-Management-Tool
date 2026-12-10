@@ -55,7 +55,7 @@ vi.mock("../deletions/deletions", () => ({
   CompanyJobDeletions: () => null,
 }));
 vi.mock("./company-decisions", () => ({
-  CompanyDecisions: () => null,
+  CompanyDecisionDisclosure: () => null,
   AdditionalCompanyDecisions: () => null,
 }));
 

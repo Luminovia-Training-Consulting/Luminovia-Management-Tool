@@ -7,31 +7,16 @@ import { Link } from "react-router-dom";
 import { ErrorState, TextLink } from "../../components/common";
 import { dateTime, money } from "../../lib/dates";
 import { useDeadlineClock } from "../../lib/deadline-clock";
-import { ownJobClaimQuery } from "../../lib/queries";
 import { jobDashboardQuery } from "../jobs/discovery-api";
 import type { jobDashboardSchema } from "../jobs/discovery-schema";
-import { dashboardNextCoursePreparationQuery } from "./personal-api";
+import {
+  dashboardAssignmentFeesQuery,
+  dashboardNextCoursePreparationQuery,
+} from "./personal-api";
 import "../readiness/i18n";
 import type { z } from "zod";
 
 type Assignments = z.infer<typeof jobDashboardSchema>["next_assignments"];
-
-/** Display the agreed fee for the entire accepted assignment in its original currency. */
-function AssignmentFee({ actor, job }: { actor: string; job: string }) {
-  const { t, i18n } = useTranslation("dashboard");
-  const claim = useQuery(ownJobClaimQuery(actor, job));
-  if (claim.isPending) return null;
-  const fee =
-    claim.isSuccess && claim.data
-      ? money(claim.data.total_amount, claim.data.currency, i18n.language)
-      : "–";
-  return (
-    <dl className="dashboard-assignment-fee">
-      <dt>{t("assignmentFee")}</dt>
-      <dd>{fee === "–" ? t("assignmentFeeUnavailable") : fee}</dd>
-    </dl>
-  );
-}
 
 /** Join only an already-confirmed assignment to the actor's current course projection. */
 function NextPreparation({ actor, job }: { actor: string; job: string }) {
@@ -101,6 +86,11 @@ export function NextAssignments({
         upcoming.findIndex(({ job }) => job.id === entry.job.id) === index,
     )
     .slice(0, 3);
+  const feeJobs = assignments
+    .filter(({ job }) => !job.company_internal)
+    .map(({ job }) => job.id)
+    .sort();
+  const fees = useQuery(dashboardAssignmentFeesQuery(actor, feeJobs));
   return (
     <section
       className="panel dashboard-assignments"
@@ -113,21 +103,34 @@ export function NextAssignments({
       {assignments.length ? (
         <>
           <ol className="dashboard-preview-list">
-            {assignments.map(({ id, job, starts_at }) => (
-              <li key={id}>
-                <div>
-                  <Link to={`/jobs/${job.id}`}>{job.title}</Link>
-                  <small>{dateTime(starts_at, i18n.language, zone)}</small>
-                </div>
-                {job.company_internal ? (
-                  <p className="dashboard-assignment-fee muted">
-                    {t("internalAssignmentBilling")}
-                  </p>
-                ) : (
-                  <AssignmentFee actor={actor} job={job.id} />
-                )}
-              </li>
-            ))}
+            {assignments.map(({ id, job, starts_at }) => {
+              const claim = fees.isSuccess
+                ? fees.data.find(({ job_id }) => job_id === job.id)
+                : undefined;
+              const fee = claim
+                ? money(claim.total_amount, claim.currency, i18n.language)
+                : "–";
+              return (
+                <li key={id}>
+                  <div>
+                    <Link to={`/jobs/${job.id}`}>{job.title}</Link>
+                    <small>{dateTime(starts_at, i18n.language, zone)}</small>
+                  </div>
+                  {job.company_internal ? (
+                    <p className="dashboard-assignment-fee muted">
+                      {t("internalAssignmentBilling")}
+                    </p>
+                  ) : !fees.isPending ? (
+                    <dl className="dashboard-assignment-fee">
+                      <dt>{t("assignmentFee")}</dt>
+                      <dd>
+                        {fee === "–" ? t("assignmentFeeUnavailable") : fee}
+                      </dd>
+                    </dl>
+                  ) : null}
+                </li>
+              );
+            })}
           </ol>
           <NextPreparation
             key={assignments[0].job.id}

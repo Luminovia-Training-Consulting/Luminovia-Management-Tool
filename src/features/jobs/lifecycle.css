@@ -312,6 +312,14 @@
   margin-block-start: 0.25rem;
 }
 
+.job-disclosure-content > .changes-linked {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
 .job-personal-assignment > .form-actions {
   margin: 0;
 }

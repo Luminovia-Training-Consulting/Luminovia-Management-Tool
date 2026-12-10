@@ -5,23 +5,28 @@ import {
   fireEvent,
   render,
   screen,
+  waitFor,
   within,
 } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import i18n from "../../lib/i18n";
 import {
+  CompanyAssignmentChanges,
   CompanyAssignmentChangeLauncher,
   CompanyAssignmentChangeReview,
 } from "./company-assignment-change";
 import type { AssignmentChange, ChangeCandidate } from "./schema";
 
 const rpc = vi.hoisted(() => ({
+  query: vi.fn(),
   submitCompanyAssignmentChange: vi.fn(),
   decideCompanyAssignmentChange: vi.fn(),
 }));
 vi.mock("./company-assignment-change-api", () => rpc);
+vi.mock("../../lib/supabase", () => ({ db: () => ({ rpc: rpc.query }) }));
 const { saveJson } = vi.hoisted(() => ({ saveJson: vi.fn() }));
 vi.mock("../../lib/blob-download", () => ({ saveJson }));
 const session = { user: { id: "company-manager" }, access_token: "fixture" };
@@ -95,11 +100,13 @@ const change: AssignmentChange = {
 };
 
 function mount(children: ReactNode) {
-  return render(
-    <QueryClientProvider client={new QueryClient()}>
+  const queryClient = new QueryClient();
+  render(
+    <QueryClientProvider client={queryClient}>
       <MemoryRouter>{children}</MemoryRouter>
     </QueryClientProvider>,
   );
+  return queryClient;
 }
 
 beforeEach(async () => {
@@ -178,11 +185,105 @@ it("submits only the checked changes with a reason and retries the same request"
 });
 
 const claimId = "10000000-0000-4000-8000-000000000001";
+const jobId = "10000000-0000-4000-8000-000000000002";
+const lecturerId = "10000000-0000-4000-8000-000000000003";
+const requestId = "10000000-0000-4000-8000-000000000004";
+const otherJobId = "10000000-0000-4000-8000-000000000005";
+const otherRequestId = "10000000-0000-4000-8000-000000000006";
 const jsonCandidate = {
   ...candidate,
   claim_id: claimId,
   current: { ...candidate.current, claim_id: claimId },
 };
+const exactCandidate = {
+  ...jsonCandidate,
+  current: {
+    ...jsonCandidate.current,
+    job_id: jobId,
+    course_run_id: null,
+    lecturer_id: lecturerId,
+  },
+};
+const historicalRequest = {
+  ...change,
+  id: requestId,
+  claim_id: claimId,
+  requester_id: "10000000-0000-4000-8000-000000000007",
+  lecturer_id: lecturerId,
+  original: exactCandidate.current,
+  proposed: { ...exactCandidate.current, location: "Room 2" },
+};
+const otherRequest = {
+  ...historicalRequest,
+  id: otherRequestId,
+  original: { ...exactCandidate.current, job_id: otherJobId },
+};
+
+function queryResponse(data: unknown, error: unknown = null) {
+  const request = Object.assign(Promise.resolve({ data, error }), {
+    abortSignal: () => request,
+  });
+  return request;
+}
+
+it("keeps the exact proposal available when optional order history needs a retry", async () => {
+  rpc.query
+    .mockImplementationOnce(() => queryResponse([exactCandidate]))
+    .mockImplementationOnce(() => queryResponse(null, { code: "57014" }))
+    .mockImplementationOnce(() =>
+      queryResponse([otherRequest, historicalRequest]),
+    );
+  const user = userEvent.setup();
+  mount(<CompanyAssignmentChanges jobId={jobId} ownedDispatch />);
+
+  const propose = await screen.findByRole("button", {
+    name: "Request an assignment change",
+  });
+  expect(rpc.query.mock.calls).toEqual([
+    ["changeable_assignments_for_link", { p_job_id: jobId, p_claim_id: null }],
+  ]);
+  const historyHeading = screen.getByText("Change request history");
+  await user.click(historyHeading);
+  expect(historyHeading).toHaveFocus();
+
+  const error = await screen.findByRole("alert");
+  expect(propose).toBeVisible();
+  await user.click(within(error).getByRole("button", { name: "Try again" }));
+  const submitted = await screen.findByRole("link", { name: /^Submitted/ });
+  expect(submitted).toHaveAttribute("href", `/changes/${requestId}`);
+  expect(screen.getAllByRole("link", { name: /^Submitted/ })).toHaveLength(1);
+  expect(rpc.query.mock.calls.slice(1)).toEqual([
+    ["assignment_changes", { p_id: null }],
+    ["assignment_changes", { p_id: null }],
+  ]);
+});
+
+it("does not show company actions on an order opened through another role", async () => {
+  rpc.query.mockImplementation((name: string) =>
+    queryResponse(name === "assignment_changes" ? [otherRequest] : []),
+  );
+  const queryClient = mount(<CompanyAssignmentChanges jobId={jobId} />);
+  await waitFor(() => {
+    expect(
+      queryClient.getQueryState(["assignment-changes", session.user.id, "all"])
+        ?.status,
+    ).toBe("success");
+    expect(
+      queryClient.getQueryState([
+        "changeable-assignments",
+        session.user.id,
+        "exact",
+        jobId,
+        null,
+      ])?.status,
+    ).toBe("success");
+  });
+  expect(
+    screen.queryByRole("heading", { name: "Assignment changes" }),
+  ).not.toBeInTheDocument();
+  expect(screen.queryByText("Change request history")).not.toBeInTheDocument();
+});
+
 const jsonExample = {
   format: "luminovia.assignment.change",
   version: 1,

@@ -30,6 +30,35 @@ const copy = {
     "Angenommene Vereinbarungen auswählen",
     "Select accepted agreements",
   ],
+  findAgreement: ["Vereinbarungen suchen", "Find agreements"],
+  noMatchingAgreements: [
+    "Keine Vereinbarung passt zur Suche.",
+    "No agreements match the search.",
+  ],
+  staleAgreements: [
+    "Einige der ausgewählten Vereinbarungen sind inzwischen nicht mehr verfügbar. Entferne sie und prüfe den Rechnungsbetrag erneut.",
+    "Some selected agreements are no longer available. Remove them and check the invoice amount again.",
+  ],
+  removeStaleAgreements: [
+    "Nicht mehr verfügbare Vereinbarungen entfernen",
+    "Remove unavailable agreements",
+  ],
+  amountHint: [
+    "Gib den Betrag in der Währung der Vereinbarungen ein, zum Beispiel 100,01.",
+    "Enter the amount in the agreed currency, for example 100.01.",
+  ],
+  amountError: [
+    "Gib einen positiven Betrag mit bis zu zwei Nachkommastellen ein.",
+    "Enter a positive amount with up to two decimal places.",
+  ],
+  dateOrderError: [
+    "Die Rechnung darf frühestens am Ausstellungsdatum fällig sein.",
+    "The invoice cannot be due before its issue date.",
+  ],
+  differenceRequired: [
+    "Erkläre die Abweichung vom vereinbarten Betrag mit mindestens fünf Zeichen.",
+    "Explain the difference from the agreed amount in at least five characters.",
+  ],
   noCandidates: [
     "Für dieses Unternehmen gibt es derzeit keine freien abrechenbaren Vereinbarungen.",
     "There are no available billable agreements for this company.",
@@ -57,6 +86,7 @@ const copy = {
   rejected: ["Abgelehnt", "Rejected"],
   all: ["Alle Status", "All statuses"],
   status: ["Prüfstatus", "Review status"],
+  refreshSubmissions: ["Einreichungen aktualisieren", "Refresh submissions"],
   empty: [
     "Für diese Auswahl gibt es keine Einreichungen.",
     "No submissions match this selection.",

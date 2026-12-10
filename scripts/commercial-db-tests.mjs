@@ -81,7 +81,7 @@ const rows = (id, fn, args = [], aal) =>
         aal,
     ).then((raw) => {
         const result = JSON.parse(raw);
-        if (["contract_records", "invoice_records", "invoice_payments"].includes(fn))
+        if (["contract_records", "invoice_records", "invoice_record", "invoice_payments"].includes(fn))
             assertRpcResponse(fn, result);
         return result;
     });
@@ -607,6 +607,15 @@ try {
                 cursor = batch.at(-1);
             }
             assert.deepEqual(received, legacy);
+            const lastReceipt = legacy.at(-1);
+            assert.deepEqual(await rows(b, "invoice_record", [lastReceipt.id]), [lastReceipt]);
+            assert.deepEqual(await rows(a, "invoice_record", [lastReceipt.id]), []);
+            assert.deepEqual(await rows(admin, "invoice_record", [lastReceipt.id]), []);
+            assert.deepEqual(await rows(admin, "invoice_record", [lastReceipt.id, true]), [lastReceipt]);
+            await assert.rejects(rows(a, "invoice_record", [lastReceipt.id, true]), /finance management/);
+            assert.deepEqual(await rows(b, "invoice_record", [randomUUID()]), []);
+            assert.deepEqual(await rows(b, "invoice_record", [null]), []);
+            assert.equal(await sql("select has_function_privilege('anon','public.invoice_record(uuid,boolean)','execute')"), "f");
             assert.deepEqual(
                 await rows(b, "invoice_records", [false, 250, cursor.created_at, cursor.id]),
                 [],

@@ -180,6 +180,28 @@ const pairs: Record<string, [string, string]> = {
   invoices: ["Rechnungen", "Invoices"],
   submitCourseInvoice: ["Für diesen Kurs abrechnen", "Invoice this course"],
   createInvoice: ["Rechnung einreichen", "Submit invoice"],
+  resubmitInvoice: [
+    "Korrigierte Rechnung einreichen",
+    "Submit corrected invoice",
+  ],
+  resubmitInvoiceHint: [
+    "Prüfe die Aufträge aus Rechnung {{number}}. Verwende eine neue Rechnungsnummer und lade das korrigierte PDF hoch.",
+    "Review the assignments from invoice {{number}}. Use a new invoice number and upload the corrected PDF.",
+  ],
+  invoiceNumberConflict: [
+    "Diese Rechnungsnummer ist bereits vergeben. Verwende eine neue Nummer.",
+    "This invoice number is already in use. Enter a new number.",
+  ],
+  invoiceClaimAlreadyInvoiced: [
+    "Mindestens einer der ausgewählten Aufträge ist bereits abgerechnet. Prüfe deine Rechnungsliste.",
+    "At least one selected assignment has already been invoiced. Check your invoice list.",
+  ],
+  invoiceSubmitting: ["Rechnung wird eingereicht …", "Submitting invoice…"],
+  invoiceSubmittedReceipt: [
+    "Rechnung {{number}} wurde eingereicht.",
+    "Invoice {{number}} was submitted.",
+  ],
+  viewSubmittedInvoice: ["Rechnung ansehen", "View invoice"],
   invoiceHint: [
     "Wähle deine Aufträge und das zugehörige Rechnungs-PDF. Der Gesamtbetrag wird aus den bestätigten Auftragskonditionen übernommen.",
     "Select your assignments and the matching invoice PDF. The total comes from the accepted assignment terms.",

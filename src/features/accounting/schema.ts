@@ -216,6 +216,8 @@ export const customerSettlementSchema = z
     ]),
     credit_applications: z.array(creditApplicationSchema).nullable(),
     refunds: z.array(customerRefundSchema).nullable(),
+    // Older servers omit this addition. A company response always omits it.
+    payments: z.array(paymentSchema).optional(),
   })
   .superRefine((value, context) => {
     if (
@@ -244,7 +246,8 @@ export const customerSettlementSchema = z
       accountingCents(value.outstanding_total) !== outstanding ||
       accountingCents(value.refund_due_total) !== refundable ||
       (value.credit_applications !== null) !== value.can_manage ||
-      (value.refunds !== null) !== value.can_manage
+      (value.refunds !== null) !== value.can_manage ||
+      (value.payments !== undefined && !value.can_manage)
     ) {
       context.addIssue({
         code: "custom",

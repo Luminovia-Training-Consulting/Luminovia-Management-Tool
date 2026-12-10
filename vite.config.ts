@@ -359,6 +359,9 @@ export default defineConfig(({ mode }) => {
             "**/matching-preferences-*.js",
             // Appeals and retention controls require a live actor and revision.
             "**/removal-appeals-*.js",
+            // The assignment board uses a current staff session and an online
+            // projection. Its drag-and-drop runtime loads on board entry.
+            ...(internal ? ["**/board-????????.{js,css}"] : []),
             "**/retention-*.js",
             "**/person-rating-dialog-*.{js,css}",
             "**/job-publication-window-*.js",

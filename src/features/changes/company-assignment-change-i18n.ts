@@ -4,6 +4,11 @@ import i18n from "../../lib/i18n";
 const labels = {
   title: ["Änderung für Auftrag beantragen", "Request an assignment change"],
   panel: ["Auftragsänderungen", "Assignment changes"],
+  requestHistory: ["Verlauf der Änderungsanträge", "Change request history"],
+  noRequestHistory: [
+    "Für diesen Auftrag sind keine Änderungsanträge vorhanden.",
+    "No change requests are recorded for this assignment.",
+  ],
   companyRequest: ["Unternehmensantrag", "Company request"],
   description: [
     "Wähle die Änderungen aus und begründe den Antrag. Das Management prüft ihn; bis zur Entscheidung gilt der bestehende Auftrag.",

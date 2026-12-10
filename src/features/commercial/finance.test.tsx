@@ -206,6 +206,15 @@ beforeEach(async () => {
         }),
       };
     }
+    if (name === "invoice_record") {
+      const { p_invoice_id } = payload as { p_invoice_id: string };
+      return {
+        abortSignal: async () => ({
+          data: invoices.filter(({ id }) => id === p_invoice_id),
+          error: null,
+        }),
+      };
+    }
     if (name === "invoice_series_records")
       return Promise.resolve({ data: seriesEntries, error: null });
     if (name === "invoice_series_corrections")
@@ -287,15 +296,19 @@ it("opens the exact staff invoice beyond the first page for a manager who also t
   ).toBeVisible();
   expect(screen.queryByText("UNRELATED-0")).not.toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Rechnung prüfen" })).toBeEnabled();
-  expect(state.rpc).toHaveBeenCalledWith("invoice_records", {
-    p_all: true,
-    p_before_at: invoice().created_at,
-    p_before_id: "other-249",
-    p_page_limit: 250,
-  });
+  expect(calls("invoice_record")).toEqual([
+    [
+      "invoice_record",
+      {
+        p_all: true,
+        p_invoice_id: target,
+      },
+    ],
+  ]);
+  expect(calls("invoice_records")).toHaveLength(0);
 });
 
-it("opens a paid personal invoice beyond the first page for a lecturer who also manages finance", async () => {
+it("opens a paid personal invoice directly for a lecturer who also manages finance", async () => {
   const target = "a7e71db2-c502-4bc8-ac9b-1d97c2b9bb1a";
   invoices = [
     ...Array.from({ length: 250 }, (_, index) => ({
@@ -315,12 +328,11 @@ it("opens a paid personal invoice beyond the first page for a lecturer who also 
     "href",
     "/finance",
   );
-  expect(state.rpc).toHaveBeenCalledWith("invoice_records", {
-    p_all: false,
-    p_before_at: invoice().created_at,
-    p_before_id: "open-249",
-    p_page_limit: 250,
-  });
+  expect(calls("invoice_record")).toEqual([
+    ["invoice_record", { p_invoice_id: target, p_all: false }],
+  ]);
+  expect(calls("invoice_records")).toHaveLength(0);
+  expect(calls("finance_earnings")).toHaveLength(0);
 });
 
 it("keeps another lecturer’s invoice out of a personal receipt link even for finance staff", async () => {
@@ -331,6 +343,87 @@ it("keeps another lecturer’s invoice out of a personal receipt link even for f
     await screen.findByText("Die verlinkte Rechnung ist nicht verfügbar."),
   ).toBeVisible();
   expect(screen.queryByText("FICTIONAL-001")).not.toBeInTheDocument();
+});
+
+it("starts a correction from a rejected personal receipt using only assignments that still qualify", async () => {
+  const source = "a7e71db2-c502-4bc8-ac9b-1d97c2b9bb1a";
+  const submitted = "a7e71db2-c502-4bc8-ac9b-1d97c2b9bb1b";
+  invoices = [
+    {
+      ...invoice(),
+      id: source,
+      status: "rejected",
+      claim_ids: ["eur-a", "no-longer-eligible"],
+      note: "Fictional PDF issue",
+    },
+  ];
+  state.mutate.mockResolvedValue({ data: submitted, error: null });
+  view([`/finance?invoice=${source}`], ["lecturer"], "personal");
+  const user = userEvent.setup();
+  await user.click(
+    await screen.findByRole("button", {
+      name: "Korrigierte Rechnung einreichen",
+    }),
+  );
+  const editor = within(
+    await screen.findByRole("dialog", {
+      name: "Korrigierte Rechnung einreichen",
+    }),
+  );
+  expect(
+    editor.getByText(/Prüfe die Aufträge aus Rechnung FICTIONAL-001/),
+  ).toBeVisible();
+  expect(
+    await editor.findByRole("checkbox", { name: /Fictional course eur-a/ }),
+  ).toBeChecked();
+  expect(
+    editor.getByRole("checkbox", { name: /Fictional course aud-a/ }),
+  ).toBeDisabled();
+  const submit = editor.getByRole("button", { name: "Rechnung einreichen" });
+  await user.type(editor.getByLabelText("Rechnungsnummer"), invoice().number);
+  fireEvent.change(
+    editor.getByLabelText("Rechnung als PDF", { selector: "input" }),
+    {
+      target: {
+        files: [
+          new File(["fictional"], "corrected.pdf", { type: "application/pdf" }),
+        ],
+      },
+    },
+  );
+  await editor.findByText(/PDF geprüft und bereit/);
+  expect(submit).toBeDisabled();
+  await user.click(
+    editor.getByRole("button", { name: "Nicht verfügbare Aufträge abwählen" }),
+  );
+  await user.click(submit);
+  expect(await editor.findByRole("alert")).toHaveTextContent(
+    "Diese Rechnungsnummer ist bereits vergeben",
+  );
+  expect(calls("submit_invoice")).toHaveLength(0);
+  await user.clear(editor.getByLabelText("Rechnungsnummer"));
+  await user.type(
+    editor.getByLabelText("Rechnungsnummer"),
+    "FICTIONAL-CORRECTED",
+  );
+  await user.click(submit);
+  expect(
+    await screen.findByText("Rechnung FICTIONAL-CORRECTED wurde eingereicht."),
+  ).toBeVisible();
+  expect(
+    screen.getByRole("link", { name: "Rechnung ansehen" }),
+  ).toHaveAttribute("href", `/finance?invoice=${submitted}`);
+  expect(screen.getByRole("heading", { name: "FICTIONAL-001" })).toBeVisible();
+  expect(calls("submit_invoice")).toEqual([
+    [
+      "submit_invoice",
+      expect.objectContaining({
+        p_number: "FICTIONAL-CORRECTED",
+        p_claim_ids: ["eur-a"],
+        p_document_version_id: "uploaded-immutable-version",
+      }),
+    ],
+  ]);
 });
 
 it("opens only the linked pending request in staff finance without loading the invoice list", async () => {
@@ -965,6 +1058,38 @@ describe("invoice confirmation and safe retry", () => {
       p_due_on: "2030-06-06",
       p_client_id: expect.any(String),
     });
+  });
+
+  it("keeps a pending invoice open and confirms it before the invoice history refresh completes", async () => {
+    const confirmed = "a7e71db2-c502-4bc8-ac9b-1d97c2b9bb1a";
+    let finish!: (value: { data: string; error: null }) => void;
+    state.mutate.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    );
+    const client = view();
+    const { dialog, fields, submit } = await invoiceForm();
+    const refresh = vi
+      .spyOn(client, "invalidateQueries")
+      .mockImplementation(() => new Promise(() => {}));
+    await userEvent.click(submit);
+    expect(
+      await fields.findByText("Rechnung wird eingereicht …"),
+    ).toBeVisible();
+    expect(fields.getByRole("button", { name: "Schließen" })).toBeDisabled();
+    await userEvent.keyboard("{Escape}");
+    expect(dialog).toBeVisible();
+    await act(async () => finish({ data: confirmed, error: null }));
+    expect(
+      await screen.findByText("Rechnung FICT-NEW wurde eingereicht."),
+    ).toBeVisible();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(refresh).toHaveBeenCalled();
+    expect(
+      screen.getByRole("link", { name: "Rechnung ansehen" }),
+    ).toHaveAttribute("href", `/finance?invoice=${confirmed}`);
   });
 
   it("uses a new operation identity after changing a rejected invoice payload", async () => {

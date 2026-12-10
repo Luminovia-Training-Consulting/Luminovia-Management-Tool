@@ -2843,6 +2843,15 @@ const nativePaths = {
     { p_invoice_id: uuid },
     z.toJSONSchema(invoicePaymentsSchema),
   ),
+  "/rest/v1/rpc/invoice_record": rpc(
+    "readLecturerInvoiceRecord",
+    "Finance",
+    "Read one lecturer invoice receipt",
+    "Active callers receive at most one invoice selected by exact ID. The default scope is the caller's own invoices. Set p_all to true to use the current finance.manage authority. An ID unavailable in the requested scope produces an empty array. The invoice, linked assignments, exact PDF version and non-voided payment totals use the same projection as the invoice history.",
+    { p_invoice_id: uuid, p_all: { type: "boolean", default: false } },
+    z.toJSONSchema(invoiceRecordsSchema.max(1)),
+    ["p_all"],
+  ),
   "/rest/v1/rpc/record_invoice_payment": rpc(
     "recordLecturerInvoicePayment",
     "Finance",

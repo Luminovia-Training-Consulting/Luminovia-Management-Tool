@@ -18,6 +18,8 @@ const de = {
   feeHelp:
     "Preisfilter und Sortierung verwenden dein aktuell berechtigtes Honorar. Geschützte Honorare bleiben leer und werden bei Preissortierung zuletzt angezeigt.",
   text: "Suchtext",
+  search: "Suchen",
+  searchPlaceholder: "Titel, Themen oder Unternehmen",
   customer: "Unternehmen enthält",
   topics:
     "Fachgebiete (ODER innerhalb der Themen; weitere Filter gelten zusätzlich)",
@@ -56,7 +58,8 @@ const de = {
   apply: "Filter anwenden",
   reset: "Filter zurücksetzen",
   more: "Weitere Aufträge laden",
-  loaded: "{{count}} Aufträge geladen",
+  loaded_one: "{{count}} Auftrag geladen",
+  loaded_other: "{{count}} Aufträge geladen",
   complete: "Alle passenden freigegebenen Aufträge sind geladen.",
   currencyRequired:
     "Wähle für Preisgrenzen oder Preissortierung eine Originalwährung.",
@@ -99,6 +102,8 @@ const en: Record<keyof typeof de, string> = {
   feeHelp:
     "Price filters and sorting use your currently authorized compensation. Restricted fees remain empty and sort last by price.",
   text: "Search text",
+  search: "Search",
+  searchPlaceholder: "Titles, subjects or companies",
   customer: "Company contains",
   topics: "Expertise (OR within topics; other filters still apply)",
   includeHistory: "Include past, expired and filled offers",
@@ -134,7 +139,8 @@ const en: Record<keyof typeof de, string> = {
   apply: "Apply filters",
   reset: "Reset filters",
   more: "Load more offers",
-  loaded: "{{count}} offers loaded",
+  loaded_one: "{{count}} offer loaded",
+  loaded_other: "{{count}} offers loaded",
   complete: "All matching permitted offers are loaded.",
   currencyRequired: "Choose one original currency for price bounds or sorting.",
   unitRequired: "Choose one fee unit for unit-price bounds or sorting.",

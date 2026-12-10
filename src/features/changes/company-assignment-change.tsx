@@ -5,11 +5,18 @@ import type { Session } from "@supabase/supabase-js";
 import { GitCompareArrows, Plus } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router-dom";
-import { Field, Notice, TextLink } from "../../components/common";
+import {
+  ErrorState,
+  Field,
+  Loading,
+  Notice,
+  TextLink,
+} from "../../components/common";
 import { SessionScroll } from "../../components/session-scroll";
 import { Button } from "../../components/ui/button";
 import { Dialog } from "../../components/ui/dialog";
 import { saveJson } from "../../lib/blob-download";
+import { isDatabasePermissionDenied } from "../../lib/database-errors";
 import { compareScheduleInstants, dateTime, money } from "../../lib/dates";
 import { useOnline } from "../../lib/online";
 import { useAuth } from "../auth/auth-context";
@@ -91,41 +98,93 @@ function CompanyChangeError({ error }: { error: unknown }) {
   return <Notice kind="error">{t(message)}</Notice>;
 }
 
-export function CompanyAssignmentChanges({ jobId }: { jobId: string }) {
+/** Keep the exact assignment's proposal available independently of optional history. */
+export function CompanyAssignmentChanges({
+  jobId,
+  ownedDispatch = false,
+}: {
+  jobId: string;
+  ownedDispatch?: boolean;
+}) {
   const { t, i18n } = useTranslation("companyAssignmentChanges");
   const { t: changeText } = useTranslation("changes");
+  const common = useTranslation().t;
   const { session } = useAuth();
   const actor = session!.user.id;
-  const candidates = useQuery(changeCandidatesQuery(actor, { jobId }));
-  const history = useQuery(changesQuery(actor));
-  // Both projections are permission-checked by the server. A failing read
-  // must not show any retained state or permit submission from a stale row.
-  if (!candidates.isSuccess || !history.isSuccess) return null;
-  const matching = candidates.data.filter(
-    (candidate) =>
-      candidate.company_change_editable && candidate.current.job_id === jobId,
-  );
-  const prior = history.data.filter(
-    ({ review_mode, original }) =>
-      review_mode === "management" && original.job_id === jobId,
-  );
-  if (!matching.length && !prior.length) return null;
+  const online = useOnline();
+  const [showHistory, setShowHistory] = useState(false);
+  const candidates = useQuery({
+    ...changeCandidatesQuery(actor, { jobId }),
+    enabled: online,
+  });
+  const historyOptions = changesQuery(actor);
+  const history = useQuery({
+    ...historyOptions,
+    enabled: online && (showHistory || !ownedDispatch),
+    refetchInterval: showHistory && historyOptions.refetchInterval,
+  });
+  const matching = candidates.isSuccess
+    ? candidates.data.filter(
+        (candidate) =>
+          candidate.company_change_editable &&
+          candidate.current.job_id === jobId,
+      )
+    : [];
+  const prior = history.isSuccess
+    ? history.data.filter(
+        ({ review_mode, original }) =>
+          review_mode === "management" && original.job_id === jobId,
+      )
+    : [];
+  if (!ownedDispatch && !matching.length && !prior.length) return null;
   return (
     <section className="panel changes-linked company-change-requests">
       <h2>{t("panel")}</h2>
-      {prior.map((request) => (
-        <p key={request.id}>
-          <TextLink to={`/changes/${request.id}`}>
-            {changeText(request.status)} ·{" "}
-            {dateTime(
-              request.created_at,
-              i18n.language,
-              request.original.time_zone,
-            )}
-          </TextLink>
-        </p>
-      ))}
+      {online && candidates.isPending && <Loading />}
+      {online && candidates.isError && (
+        <ErrorState
+          retry={
+            isDatabasePermissionDenied(candidates.error)
+              ? undefined
+              : () => void candidates.refetch()
+          }
+        />
+      )}
       <CompanyAssignmentChangeLauncher candidates={matching} />
+      <details onToggle={(event) => setShowHistory(event.currentTarget.open)}>
+        <summary>{t("requestHistory")}</summary>
+        {showHistory &&
+          (!online ? (
+            <Notice>{common("offline")}</Notice>
+          ) : history.isPending ? (
+            <Loading />
+          ) : history.isError ? (
+            <ErrorState
+              retry={
+                isDatabasePermissionDenied(history.error)
+                  ? undefined
+                  : () => void history.refetch()
+              }
+            />
+          ) : prior.length ? (
+            <ul className="session-list">
+              {prior.map((request) => (
+                <li key={request.id}>
+                  <TextLink to={`/changes/${request.id}`}>
+                    {changeText(request.status)} ·{" "}
+                    {dateTime(
+                      request.created_at,
+                      i18n.language,
+                      request.original.time_zone,
+                    )}
+                  </TextLink>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="muted">{t("noRequestHistory")}</p>
+          ))}
+      </details>
     </section>
   );
 }

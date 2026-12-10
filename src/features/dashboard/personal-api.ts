@@ -2,6 +2,7 @@
 import { queryOptions } from "@tanstack/react-query";
 import { db } from "../../lib/supabase";
 import { requireOnline } from "../../lib/online";
+import type { Claim } from "../../lib/types";
 import { dashboardNextCoursePreparationSchema } from "../readiness/schema";
 import {
   dashboardPreferencesSchema,
@@ -62,6 +63,31 @@ export const teachingDayQuery = (actor: string) =>
       return teachingDaySchema.parse(data);
     },
     staleTime: 15000,
+    retry: false,
+  });
+
+/** Read the displayed assignments' accepted fees in one own-claim request. */
+export const dashboardAssignmentFeesQuery = (
+  actor: string,
+  jobIds: readonly string[],
+) =>
+  queryOptions({
+    queryKey: ["claims", actor, "dashboard-fees", jobIds],
+    enabled: jobIds.length > 0,
+    queryFn: async ({ signal }) => {
+      const { data, error } = await db()
+        .from("job_claims")
+        .select("job_id,total_amount,currency")
+        .eq("lecturer_id", actor)
+        .eq("status", "confirmed")
+        .in("job_id", jobIds)
+        .abortSignal(signal);
+      if (error) throw error;
+      return (data ?? []) as Pick<
+        Claim,
+        "job_id" | "total_amount" | "currency"
+      >[];
+    },
     retry: false,
   });
 

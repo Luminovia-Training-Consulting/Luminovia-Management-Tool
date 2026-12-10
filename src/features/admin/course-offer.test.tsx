@@ -24,6 +24,7 @@ import type { CourseTemplatePlanningBudget } from "../operations/course-building
 const mock = vi.hoisted(() => ({
   rpc: vi.fn(),
   draftRpc: vi.fn(),
+  readTopics: vi.fn(),
   source: {} as CourseRunJobDefaults,
   gross: true,
   policyConfigured: true,
@@ -77,7 +78,9 @@ vi.mock("../../lib/supabase", () => ({
                   }),
                 }),
               }
-            : Promise.resolve({ data: [], error: null }),
+            : table === "topics"
+              ? mock.readTopics()
+              : Promise.resolve({ data: [], error: null }),
         eq: () => ({
           maybeSingle: async () => ({
             data: mock.accountZone ? { time_zone: mock.accountZone } : null,
@@ -135,6 +138,10 @@ beforeEach(async () => {
   mock.companyZone = null;
   mock.accountZone = null;
   mock.companies = [];
+  mock.readTopics.mockReset().mockResolvedValue({
+    data: [{ id: "topic", label_de: "Fiktives Fach", archived_at: null }],
+    error: null,
+  });
   mock.preview = {
     version: 3,
     audience: "marketplace",
@@ -311,6 +318,24 @@ it("denies teaching block import without course management", async () => {
   ).not.toBeInTheDocument();
 });
 
+it("keeps standalone offer entry available before the optional topic catalogue responds", async () => {
+  mock.readTopics.mockResolvedValueOnce({ data: null, error: new Error() });
+  setup("/admin/assignments?create=job");
+  const topicPicker = await screen.findByText("Benötigte Themen (0)");
+  expect(mock.readTopics).not.toHaveBeenCalled();
+  await userEvent.click(topicPicker);
+  await userEvent.click(
+    await screen.findByRole("button", { name: i18n.t("retry") }),
+  );
+  const checkbox = await screen.findByRole("checkbox", {
+    name: "Fiktives Fach",
+  });
+  await userEvent.click(checkbox);
+  expect(checkbox).toBeChecked();
+  expect(screen.getByText("Benötigte Themen (1)")).toBeVisible();
+  expect(mock.readTopics).toHaveBeenCalledTimes(2);
+});
+
 /** Render the subject with local provider/router fixtures and an isolated QueryClient. */
 function setup(url = `/admin?courseRun=${source.course_run_id}`) {
   const router = createMemoryRouter(
@@ -358,6 +383,7 @@ it("keeps an edited template budget through the assignment steps and saves only 
   const steps = within(
     await screen.findByRole("navigation", { name: "Auftrag erstellen" }),
   );
+  expect(mock.readTopics).not.toHaveBeenCalled();
   expect(steps.getByRole("button", { name: "Auftragsdaten" })).toHaveAttribute(
     "aria-current",
     "step",

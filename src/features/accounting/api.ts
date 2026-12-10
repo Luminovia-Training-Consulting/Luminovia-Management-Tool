@@ -31,6 +31,10 @@ export {
 /** Actor identity prevents one signed-in account reusing another's projections. */
 export const accountingKeys = {
   all: (actor: string) => ["accounting", actor] as const,
+  invoices: (actor: string, source: AccountingRequestSource) =>
+    ["accounting", actor, "invoices", source] as const,
+  customerClaims: (actor: string) =>
+    ["accounting", actor, "customer-claims"] as const,
   customerCreditNotes: (actor: string, invoice: string) =>
     ["accounting", actor, "customer-credit-notes", invoice] as const,
   customerSettlement: (actor: string, invoice: string, company = false) =>
@@ -55,9 +59,11 @@ export const accountingAccessQuery = (actor: string) =>
 /** Only current gross-finance users request uninvoiced immutable agreements. */
 export const customerClaimsQuery = (actor: string, enabled: boolean) =>
   queryOptions({
-    queryKey: [...accountingKeys.all(actor), "customer-claims"],
-    queryFn: async () => {
-      const { data, error } = await db().rpc("accounting_customer_claims");
+    queryKey: accountingKeys.customerClaims(actor),
+    queryFn: async ({ signal }) => {
+      const { data, error } = await db()
+        .rpc("accounting_customer_claims")
+        .abortSignal(signal);
       if (error) throw error;
       return accountingClaimsSchema.parse(data);
     },
@@ -82,7 +88,7 @@ export const accountingInvoicesQuery = (
   source: AccountingRequestSource,
 ) =>
   infiniteQueryOptions({
-    queryKey: [...accountingKeys.all(actor), "invoices", source],
+    queryKey: accountingKeys.invoices(actor, source),
     initialPageParam: null as Cursor | null,
     queryFn: async ({ pageParam, signal }) => {
       const { data, error, status } = await db()

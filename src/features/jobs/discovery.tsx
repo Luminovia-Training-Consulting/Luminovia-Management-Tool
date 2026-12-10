@@ -6,7 +6,7 @@ import { currencyCodes } from "../../lib/currencies.ts";
 import { isDatabasePermissionDenied } from "../../lib/database-errors";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useSearchParams } from "react-router-dom";
-import { useForm, useWatch } from "react-hook-form";
+import { useForm, useWatch, type UseFormReturn } from "react-hook-form";
 import type { z } from "zod";
 import { zodResolver } from "@hookform/resolvers/zod";
 import {
@@ -101,42 +101,34 @@ function activeFilterGroups(filters: JobFilters) {
   );
 }
 
-function FilterForm({
-  initial,
-  revision,
-  apply,
+type JobFilterForm = UseFormReturn<
+  z.input<typeof jobFiltersSchema>,
+  unknown,
+  JobFilters
+>;
+
+/** Load the optional subject catalogue only after opening the filter controls. */
+function FilterFields({
+  form,
+  zone,
+  clear,
 }: {
-  initial: JobFilters;
-  revision: number;
-  apply: (values: JobFilters) => void;
+  form: JobFilterForm;
+  zone: string;
+  clear: () => void;
 }) {
   const { t, i18n } = useTranslation("jobDiscovery"),
     common = useTranslation().t;
   const topics = useQuery(topicsQuery);
   const {
     register,
-    handleSubmit,
-    reset,
     control,
     formState: { errors },
-  } = useForm<z.input<typeof jobFiltersSchema>, unknown, JobFilters>({
-    resolver: zodResolver(jobFiltersSchema),
-    defaultValues: initial,
-  });
+  } = form;
   const selected = useWatch({ control, name: "topic_ids" });
-  // Replace the draft on navigation or saved-view selection without replacing
-  // the focused control in the DOM.
-  useEffect(() => reset(initial), [initial, reset, revision]);
   return (
-    <form
-      className="panel discovery-filters"
-      onSubmit={handleSubmit(apply)}
-      noValidate
-    >
+    <div className="discovery-filters">
       <div className="discovery-filter-grid">
-        <Field id="discovery-q" label={t("text")}>
-          <input type="search" {...register("q")} maxLength={160} />
-        </Field>
         <Field id="discovery-customer" label={t("customer")}>
           <input {...register("customer")} maxLength={120} />
         </Field>
@@ -209,7 +201,7 @@ function FilterForm({
           error={Boolean(errors.zone)}
         >
           <select {...register("zone")}>
-            <TimeZoneOptions current={initial.zone} />
+            <TimeZoneOptions current={zone} />
           </select>
         </Field>
         <Field
@@ -312,18 +304,11 @@ function FilterForm({
       )}
       <div className="discovery-actions">
         <Button type="submit">{t("apply")}</Button>
-        <Button
-          type="button"
-          variant="secondary"
-          onClick={() => {
-            reset(defaultJobFilters);
-            apply(defaultJobFilters);
-          }}
-        >
+        <Button type="button" variant="secondary" onClick={clear}>
           {t("reset")}
         </Button>
       </div>
-    </form>
+    </div>
   );
 }
 
@@ -479,6 +464,7 @@ function SavedViewEditor({
         </Field>
         <div className="discovery-actions">
           <Button
+            type="button"
             variant="secondary"
             disabled={!online || !filters || views.length >= 20}
             onClick={() => open("create")}
@@ -488,6 +474,7 @@ function SavedViewEditor({
           {selectedView && (
             <>
               <Button
+                type="button"
                 variant="ghost"
                 disabled={!online}
                 onClick={() => open("rename")}
@@ -495,6 +482,7 @@ function SavedViewEditor({
                 {t("rename")}
               </Button>
               <Button
+                type="button"
                 variant="ghost"
                 disabled={!online}
                 onClick={() => open("remove")}
@@ -504,6 +492,7 @@ function SavedViewEditor({
             </>
           )}
           <Button
+            type="button"
             variant="ghost"
             disabled={!online || refreshing}
             onClick={() => void refresh()}
@@ -590,6 +579,13 @@ export function JobDiscovery() {
     () => filters ?? filterDraftFromParams(params),
     [filters, params],
   );
+  // The text field and advanced controls edit a single URL-backed draft.
+  const form = useForm<z.input<typeof jobFiltersSchema>, unknown, JobFilters>({
+    resolver: zodResolver(jobFiltersSchema),
+    defaultValues: initial,
+  });
+  const { reset } = form;
+  useEffect(() => reset(initial), [initial, reset, draftRevision]);
   const searchOptions = jobDiscoveryQuery(
     actor,
     filters ?? defaultJobFilters,
@@ -617,6 +613,10 @@ export function JobDiscovery() {
     if (nextParams.toString() === search)
       resetDraft((revision) => revision + 1);
     else setParams(nextParams, { preventScrollReset: true });
+  };
+  const clearFilters = () => {
+    reset(defaultJobFilters);
+    applyFilters(defaultJobFilters);
   };
   const retryNextPage = canRetryNextPage(query);
   const loadNextPage = () => {
@@ -660,14 +660,36 @@ export function JobDiscovery() {
     <>
       <PageHeading title={t("title")} description={t("help")} />
       {sickDayReleased && <Notice>{common("sickDay:released")}</Notice>}
-      <div className="result-tools">
+      <form
+        className="result-tools discovery-result-tools"
+        role="search"
+        aria-label={t("title")}
+        noValidate
+        onSubmit={(event) => {
+          // A saved-view dialog has its own form in a portal.
+          if (event.currentTarget === event.target)
+            void form.handleSubmit(applyFilters)(event);
+        }}
+      >
+        <div className="discovery-search">
+          <Field id="discovery-q" label={t("text")}>
+            <input
+              type="search"
+              {...form.register("q")}
+              maxLength={160}
+              placeholder={t("searchPlaceholder")}
+              aria-invalid={Boolean(form.formState.errors.q)}
+            />
+          </Field>
+          <Button type="submit">{t("search")}</Button>
+        </div>
         <p className="result-filter-context" role="status">
           {filters && pages ? t("loaded", { count: items.length }) : ""}
         </p>
         <ResultFilter
           label={t("filterOptions")}
           open={filters ? undefined : true}
-          activeCount={active.length}
+          activeCount={active.filter(({ label }) => label !== "text").length}
           onExpand={() => setOpenedFilters(true)}
         >
           {(openedFilters || !filters) && (
@@ -680,16 +702,16 @@ export function JobDiscovery() {
                 search={search}
                 select={selectView}
               />
-              <FilterForm
-                initial={initial}
-                revision={draftRevision}
-                apply={applyFilters}
+              <FilterFields
+                form={form}
+                zone={initial.zone}
+                clear={clearFilters}
               />
               <p className="muted">{t("feeHelp")}</p>
             </div>
           )}
         </ResultFilter>
-      </div>
+      </form>
       {filters && active.length > 0 && (
         <ul
           className="discovery-active-filters"
@@ -754,7 +776,7 @@ export function JobDiscovery() {
                 <Button
                   type="button"
                   variant="secondary"
-                  onClick={() => applyFilters(defaultJobFilters)}
+                  onClick={clearFilters}
                 >
                   {t("reset")}
                 </Button>

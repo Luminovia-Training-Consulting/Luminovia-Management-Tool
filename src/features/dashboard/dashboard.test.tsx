@@ -220,6 +220,7 @@ beforeEach(async () => {
     for (const method of [
       "select",
       "eq",
+      "in",
       "is",
       "gt",
       "lt",
@@ -697,7 +698,9 @@ describe("role-aware dashboard previews", () => {
       (
         fake.rpcData.job_dashboard as { next_assignments: unknown[] }
       ).next_assignments = [assignment];
-      fake.tables.job_claims = { total_amount: amount, currency: "CHF" };
+      fake.tables.job_claims = [
+        { job_id: jobId, total_amount: amount, currency: "CHF" },
+      ];
       setup();
       const next = within(
         await screen.findByRole("region", { name: "Meine nächsten Einsätze" }),
@@ -712,11 +715,62 @@ describe("role-aware dashboard previews", () => {
           .map(({ args }) => args),
       ).toEqual([
         ["lecturer_id", fake.actor],
-        ["job_id", jobId],
         ["status", "confirmed"],
       ]);
+      expect(
+        fake.calls.find(
+          ({ method, table }) => method === "in" && table === "job_claims",
+        )?.args,
+      ).toEqual(["job_id", [jobId]]);
     },
   );
+  it("uses one minimal fee query for multiple billable jobs and skips internal jobs", async () => {
+    const jobs = [
+      { id: crypto.randomUUID(), title: "Fictional first class" },
+      {
+        id: crypto.randomUUID(),
+        title: "Fictional internal class",
+        company_internal: true,
+      },
+      { id: crypto.randomUUID(), title: "Fictional final class" },
+    ];
+    (
+      fake.rpcData.job_dashboard as { next_assignments: unknown[] }
+    ).next_assignments = jobs.map((job, index) => ({
+      id: crypto.randomUUID(),
+      starts_at: ahead(index + 1),
+      ends_at: ahead(index + 1.1),
+      job,
+    }));
+    fake.tables.job_claims = [
+      { job_id: jobs[0].id, total_amount: 290, currency: "EUR" },
+      { job_id: jobs[2].id, total_amount: 321, currency: "CHF" },
+    ];
+    setup();
+    const next = within(
+      await screen.findByRole("region", { name: "Meine nächsten Einsätze" }),
+    );
+    expect(await next.findByText(/290,00/)).toBeVisible();
+    expect(next.getByText(/321,00.*CHF/)).toBeVisible();
+    expect(next.getByText("Keine Abrechnung im Portal")).toBeVisible();
+    expect(
+      fake.calls.filter(
+        ({ table, method }) => table === "job_claims" && method === "from",
+      ),
+    ).toHaveLength(1);
+    expect(
+      fake.calls
+        .filter(
+          ({ table, method }) => table === "job_claims" && method === "select",
+        )
+        .map(({ args }) => args),
+    ).toEqual([["job_id,total_amount,currency"]]);
+    expect(
+      fake.calls.find(
+        ({ table, method }) => table === "job_claims" && method === "in",
+      )?.args,
+    ).toEqual(["job_id", [jobs[0].id, jobs[2].id].sort()]);
+  });
   it("displays four quick links with a direct personal finance shortcut for a lecturer", async () => {
     setup();
     const quickLinks = within(

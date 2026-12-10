@@ -8,7 +8,6 @@ import type { CourseTemplatePlanningBudget } from "../operations/course-building
 import { currencyCodes } from "../../lib/currencies.ts";
 import { useRequestKey } from "../../lib/request-key";
 import { PublishOfferDraft } from "../jobs/publish-draft";
-import { OfferBoard } from "../jobs/board";
 import { checkJobSessions, resolveJobSessions } from "../jobs/session-schedule";
 import {
   lazy,
@@ -102,6 +101,11 @@ const TrainingCoursePreset = lazy(() =>
 const RemovalAppealsPanel = lazy(async () => {
   const { RemovalAppealsPanel } = await import("../jobs/removal-appeals");
   return { default: RemovalAppealsPanel };
+});
+// The publishing board and its drag-and-drop runtime only belong to the board route.
+const OfferBoard = lazy(async () => {
+  const { OfferBoard } = await import("../jobs/board");
+  return { default: OfferBoard };
 });
 const OfferCreatorDrafts = lazy(() => import("./offer-creator-drafts"));
 const TrainingBlockImportPanel = lazy(async () => {
@@ -273,7 +277,16 @@ function JobForm({
   );
   const retry = useRequestKey();
   const online = useOnline();
-  const topics = useQuery(topicsQuery);
+  const [openedTopics, setOpenedTopics] = useState(false);
+  // Course-backed offers inherit requirements. Standalone offers can start
+  // without the directory, while a restored selection still resolves its labels.
+  const restoringTopics = Boolean(
+    !courseRun && restoredValues?.topic_ids.length,
+  );
+  const topics = useQuery({
+    ...topicsQuery,
+    enabled: !courseRun && (openedTopics || restoringTopics),
+  });
   const client = useQueryClient();
   const [invalidTime, setInvalidTime] = useState(false);
   const [done, setDone] = useState(false);
@@ -617,21 +630,21 @@ function JobForm({
     ((courseCompanyZone.isFetching && !courseCompanyZone.isFetchedAfterMount) ||
       (!companyZone && profile.isFetching && !profile.isFetchedAfterMount));
   if (
-    topics.isPending ||
+    (restoringTopics && topics.isPending) ||
     pricing.isPending ||
     waitingForDeadlineZone ||
     (!courseRun && organisations.isPending)
   )
     return <Loading />;
   if (
-    topics.isError ||
+    (restoringTopics && topics.isError) ||
     pricing.isError ||
     (!courseRun && organisations.isError)
   )
     return (
       <ErrorState
         retry={() => {
-          void topics.refetch();
+          if (restoringTopics && topics.isError) void topics.refetch();
           void pricing.refetch();
           if (!courseRun) void organisations.refetch();
         }}
@@ -1197,10 +1210,19 @@ function JobForm({
               <textarea id="job-terms" rows={4} {...register("terms")} />
             </Field>
             {!courseRun && (
-              <details className="offer-topic-picker">
+              <details
+                className="offer-topic-picker"
+                onToggle={(event) => {
+                  if (event.currentTarget.open) setOpenedTopics(true);
+                }}
+              >
                 <summary>
                   {t("requirements")} ({selectedTopicIds.length})
                 </summary>
+                {openedTopics && topics.isPending && <Loading />}
+                {openedTopics && topics.isError && (
+                  <ErrorState retry={() => void topics.refetch()} />
+                )}
                 <div className="offer-topic-options">
                   {selectableTopics(topics.data ?? [], selectedTopicIds).map(
                     (topic) => (
@@ -1701,7 +1723,9 @@ export function AdminPage() {
               </Link>
             </Button>
           </div>
-          <OfferBoard />
+          <Suspense fallback={<Loading />}>
+            <OfferBoard />
+          </Suspense>
         </div>
       ) : (
         <div className="section-stack">

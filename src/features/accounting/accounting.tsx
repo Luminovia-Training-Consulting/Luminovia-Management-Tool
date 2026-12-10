@@ -31,7 +31,7 @@ import {
   type PortalDocument,
 } from "../files/api";
 import { requireOnline, useOnline } from "../../lib/online";
-import { zonedInstant } from "../../lib/dates";
+import { dateTime, zonedInstant } from "../../lib/dates";
 import { Button } from "../../components/ui/button";
 import { Dialog } from "../../components/ui/dialog";
 import {
@@ -56,6 +56,7 @@ import {
   type AccountingInvoice,
   type AccountingSource,
 } from "./api";
+import { accountingDecimal } from "./schema";
 import { CustomerCreditNotes } from "./credit-notes";
 import { CustomerInvoiceMetadata } from "./customer-invoice-metadata";
 import { CustomerSettlementPanel } from "./customer-settlement";
@@ -87,16 +88,19 @@ function CustomerInvoiceForm({
   actor,
   onDone,
   onDenied,
+  onPending,
 }: {
   actor: string;
   onDone: () => void;
   onDenied: () => void;
+  onPending: (pending: boolean) => void;
 }) {
   const { t } = useTranslation("accounting");
   const online = useOnline();
   const client = useQueryClient();
   const claims = useQuery(customerClaimsQuery(actor, true));
   const [selected, setSelected] = useState<string[]>([]);
+  const [claimSearch, setClaimSearch] = useState("");
   const [document, setDocument] = useState<PortalDocument | null>(null);
   const [form, setForm] = useState({
     number: "",
@@ -109,25 +113,47 @@ function CustomerInvoiceForm({
   const [importingMetadata, setImportingMetadata] = useState(false);
   const key = useRequestKey(),
     uploadKey = useRequestKey();
-  const chosen =
-    claims.data?.filter((c) => selected.includes(c.claim_id)) ?? [];
+  const selectedIds = useMemo(() => new Set(selected), [selected]);
+  const chosen = claims.data?.filter((c) => selectedIds.has(c.claim_id)) ?? [];
+  const search = claimSearch.trim().toLocaleLowerCase();
+  const visibleClaims = claims.data?.filter(
+    (claim) =>
+      selectedIds.has(claim.claim_id) ||
+      `${claim.title} ${claim.organisation_name}`
+        .toLocaleLowerCase()
+        .includes(search),
+  );
   const first = chosen[0];
   const accepted = chosen.reduce(
     (sum, c) => sum + accountingCents(c.accepted_charge),
     0n,
   );
+  const exactTotal = accountingDecimal.safeParse(
+    form.total.trim().replace(",", "."),
+  ).data;
+  const totalCents = exactTotal ? accountingCents(exactTotal) : 0n;
+  const requiresDifference = totalCents > 0n && totalCents !== accepted;
+  const validInvoiceData =
+    Boolean(form.number.trim()) &&
+    DateTime.fromISO(form.issued).isValid &&
+    DateTime.fromISO(form.due).isValid &&
+    form.due >= form.issued &&
+    totalCents > 0n &&
+    (!requiresDifference || form.difference.trim().length >= 5);
   // The declaration applies only to these displayed invoice values, selected
   // immutable charge references and this exact clean PDF version. It excludes
   // locale/session tokens, preserving unchanged drafts through their refresh.
   const review =
     document?.status === "clean" &&
+    validInvoiceData &&
     selected.length > 0 &&
+    selected.length <= 50 &&
     chosen.length === selected.length
       ? JSON.stringify({
           number: form.number.trim(),
           issued_on: form.issued,
           due_on: form.due,
-          total_amount: form.total,
+          total_amount: exactTotal,
           difference_reason: form.difference.trim(),
           document_id: document.id,
           document_version_id: document.current_version_id,
@@ -144,6 +170,7 @@ function CustomerInvoiceForm({
       : null;
   const checked = review !== null && reviewed === review;
   const upload = useMutation({
+    networkMode: "always",
     mutationFn: async (file: File) => {
       requireOnline();
       setReviewed(null);
@@ -169,22 +196,11 @@ function CustomerInvoiceForm({
     onSuccess: setDocument,
   });
   const save = useMutation({
+    networkMode: "always",
+    onMutate: () => onPending(true),
+    onSettled: () => onPending(false),
     mutationFn: async () => {
-      if (
-        !document ||
-        !checked ||
-        !chosen.length ||
-        chosen.length !== selected.length ||
-        selected.length > 50 ||
-        !first ||
-        document.status !== "clean" ||
-        !DateTime.fromISO(form.issued).isValid ||
-        !DateTime.fromISO(form.due).isValid ||
-        form.due < form.issued ||
-        accountingCents(form.total) <= 0n ||
-        (accountingCents(form.total) !== accepted &&
-          form.difference.trim().length < 5)
-      )
+      if (!document || !checked || !first || !exactTotal)
         throw new Error("accounting_invalid");
       const payload = {
         claim_ids: selected,
@@ -192,7 +208,7 @@ function CustomerInvoiceForm({
         issued_on: form.issued,
         due_on: form.due,
         currency: first.currency,
-        total_amount: form.total,
+        total_amount: exactTotal,
         document_version_id: document.current_version_id,
         difference_reason: form.difference.trim(),
       };
@@ -203,9 +219,18 @@ function CustomerInvoiceForm({
         p_request_id: keyId,
       });
     },
-    onSuccess: async () => {
-      await client.invalidateQueries({ queryKey: accountingKeys.all(actor) });
+    onSuccess: () => {
       onDone();
+      void client.invalidateQueries({
+        queryKey: accountingKeys.invoices(actor, "customer"),
+      });
+      void client.invalidateQueries({
+        queryKey: accountingKeys.invoices(actor, "company"),
+      });
+      void client.invalidateQueries({
+        queryKey: accountingKeys.customerClaims(actor),
+        refetchType: "none",
+      });
     },
     onError: (error) => {
       if (isDatabasePermissionDenied(error)) onDenied();
@@ -228,7 +253,6 @@ function CustomerInvoiceForm({
         save.mutate();
       }}
     >
-      <p>{t("registerHint")}</p>
       <p className="accounting-hint">{t("noTaxClaim")}</p>
       <CustomerInvoiceMetadata
         disabled={busy}
@@ -247,19 +271,31 @@ function CustomerInvoiceForm({
           });
         }}
       />
+      {claims.data.length > 0 && (
+        <Field id="customer-invoice-agreement-search" label={t("claimSearch")}>
+          <input
+            id="customer-invoice-agreement-search"
+            type="search"
+            value={claimSearch}
+            onChange={(event) => setClaimSearch(event.target.value)}
+          />
+        </Field>
+      )}
       <fieldset className="accounting-claims">
         <legend>{t("claims")}</legend>
         {!claims.data.length ? (
           <p>{t("noClaims")}</p>
+        ) : !visibleClaims?.length ? (
+          <p>{t("noClaimsMatch")}</p>
         ) : (
-          claims.data.map((c) => (
+          visibleClaims.map((c) => (
             <label className="accounting-pick" key={c.claim_id}>
               <input
                 type="checkbox"
-                checked={selected.includes(c.claim_id)}
+                checked={selectedIds.has(c.claim_id)}
                 disabled={
                   busy ||
-                  (!selected.includes(c.claim_id) &&
+                  (!selectedIds.has(c.claim_id) &&
                     Boolean(first) &&
                     (c.currency !== first.currency ||
                       c.organisation_id !== first.organisation_id ||
@@ -286,7 +322,7 @@ function CustomerInvoiceForm({
       </fieldset>
       {first && (
         <p>
-          {t("accepted")}:{" "}
+          {t("claimsChosen", { count: selected.length })} · {t("accepted")}{" "}
           <strong>
             {accountingAmount(accepted)} {first.currency}
           </strong>
@@ -328,7 +364,7 @@ function CustomerInvoiceForm({
         <input
           id="customer-invoice-total"
           inputMode="decimal"
-          pattern="(0|[1-9][0-9]{0,9})\.[0-9]{2}"
+          pattern="(0|[1-9][0-9]{0,9})[.,][0-9]{2}"
           value={form.total}
           required
           disabled={busy}
@@ -344,6 +380,8 @@ function CustomerInvoiceForm({
           id="customer-invoice-difference"
           value={form.difference}
           maxLength={1000}
+          required={requiresDifference}
+          minLength={requiresDifference ? 5 : undefined}
           disabled={busy}
           onChange={(e) => set("difference", e.target.value)}
         />
@@ -402,59 +440,88 @@ function CustomerPaymentForm({
   actor,
   onDone,
   onDenied,
+  onPending,
 }: {
   invoice: AccountingInvoice;
   actor: string;
   onDone: () => void;
   onDenied: () => void;
+  onPending: (pending: boolean) => void;
 }) {
-  const { t } = useTranslation("accounting");
+  const { t, i18n } = useTranslation("accounting");
   const online = useOnline();
   const client = useQueryClient();
   const settlement = useQuery(customerSettlementQuery(actor, invoice.id));
-  const settlementData = settlement.data;
-  const remainingReceipt = settlementData
-    ? accountingCents(settlementData.original_total) -
-      accountingCents(settlementData.received_total)
+  const result = settlement.data;
+  const remainingReceipt = result
+    ? accountingCents(result.original_total) -
+      accountingCents(result.received_total)
     : 0n;
+  // During a rolling upgrade the older projection can lack the payment journal.
+  const payments = result?.payments ?? invoice.payments;
+  const reversedIds = new Set(payments.map(({ reverses_id }) => reverses_id));
   const [amount, setAmount] = useState("");
   const [at, setAt] = useState("");
   const [reference, setReference] = useState("");
+  const [reversing, setReversing] = useState<string | null>(null);
   const [reason, setReason] = useState("");
   const key = useRequestKey();
   const write = useMutation({
+    networkMode: "always",
+    onMutate: () => onPending(true),
+    onSettled: () => onPending(false),
     mutationFn: async (paymentId: string | null) => {
       const payload: Record<string, unknown> = { p_invoice_id: invoice.id };
       const name = paymentId
         ? "reverse_customer_invoice_payment"
         : "record_customer_invoice_payment";
       if (paymentId) {
-        if (reason.trim().length < 5) throw new Error("accounting_invalid");
+        const explanation = reason.trim();
+        if (explanation.length < 5 || reversedIds.has(paymentId))
+          throw new Error("accounting_invalid");
         payload.p_payment_id = paymentId;
-        payload.p_reason = reason;
+        payload.p_reason = explanation;
       } else {
         const instant = zonedInstant(at, "UTC");
+        const decimal = accountingDecimal.safeParse(
+          amount.trim().replace(",", "."),
+        ).data;
+        const cents = decimal ? accountingCents(decimal) : 0n;
         if (
           !instant ||
-          accountingCents(amount) <= 0n ||
-          accountingCents(amount) > remainingReceipt ||
+          Date.parse(instant) > Date.now() ||
+          cents <= 0n ||
+          cents > remainingReceipt ||
           !reference.trim()
         )
           throw new Error("accounting_invalid");
-        payload.p_amount = amount;
+        payload.p_amount = decimal;
         payload.p_paid_at = instant;
-        payload.p_reference = reference;
+        payload.p_reference = reference.trim();
       }
       const signature = JSON.stringify({ name, payload });
-      const keyId = key.forInput(signature);
       return accountingWrite(name, {
         ...payload,
-        p_request_id: keyId,
+        p_request_id: key.forInput(signature),
       });
     },
-    onSuccess: async () => {
-      await client.invalidateQueries({ queryKey: accountingKeys.all(actor) });
+    onSuccess: () => {
       onDone();
+      // Keep other financial projections and already loaded invoice pages
+      // available while the affected customer views refresh in the background.
+      for (const source of ["customer", "company"] as const) {
+        void client.invalidateQueries({
+          queryKey: accountingKeys.invoices(actor, source),
+        });
+        void client.invalidateQueries({
+          queryKey: accountingKeys.customerSettlement(
+            actor,
+            invoice.id,
+            source === "company",
+          ),
+          refetchType: "none",
+        });
+      }
     },
     onError: (error) => {
       if (isDatabasePermissionDenied(error)) onDenied();
@@ -466,93 +533,169 @@ function CustomerPaymentForm({
     (!settlement.isFetchedAfterMount && settlement.isFetching)
   )
     return <Loading />;
-  if (settlement.isError || !settlementData?.can_manage)
+  if (settlement.isError || !result?.can_manage)
     return <ErrorState retry={() => void settlement.refetch()} />;
   return (
     <div>
-      <p>
-        {invoice.number} ·{" "}
-        {t("netDueAmount", {
-          amount: settlementData.outstanding_total,
-          currency: invoice.currency,
-        })}
+      <p className="accounting-payment-summary">
+        <strong>{invoice.number}</strong>
+        <span>
+          {t("netDueAmount", {
+            amount: result.outstanding_total,
+            currency: result.currency,
+          })}
+        </span>
       </p>
-      <p className="accounting-hint">
-        {t("maximumActualReceipt", {
-          amount: accountingAmount(remainingReceipt),
-          currency: invoice.currency,
-        })}
-      </p>
-      <p className="accounting-hint">{t("paymentHint")}</p>
-      <form
-        onSubmit={(e) => {
-          e.preventDefault();
-          write.mutate(null);
-        }}
-      >
-        <Field id="customer-payment-amount" label={t("amount")}>
-          <input
-            id="customer-payment-amount"
-            value={amount}
-            inputMode="decimal"
-            pattern="(0|[1-9][0-9]{0,9})\.[0-9]{2}"
-            required
-            disabled={busy}
-            onChange={(e) => setAmount(e.target.value)}
-          />
-        </Field>
-        <Field id="customer-payment-at" label={t("paymentAt")}>
-          <input
-            id="customer-payment-at"
-            type="datetime-local"
-            value={at}
-            required
-            disabled={busy}
-            onChange={(e) => setAt(e.target.value)}
-          />
-        </Field>
-        <Field id="customer-payment-ref" label={t("reference")}>
-          <input
-            id="customer-payment-ref"
-            value={reference}
-            maxLength={200}
-            required
-            disabled={busy}
-            onChange={(e) => setReference(e.target.value)}
-          />
-        </Field>
-        <Button type="submit" disabled={busy || remainingReceipt <= 0n}>
-          {t("savePayment")}
-        </Button>
-      </form>
-      <h3>{t("paymentHistory")}</h3>
-      <ol className="accounting-history">
-        {invoice.payments.map((p) => (
-          <li key={p.id}>
-            {p.amount} {p.currency} · {p.reference}
-            {p.reverses_id && <> · {t("reversed")}</>}
-            {!p.reverses_id &&
-              !invoice.payments.some((other) => other.reverses_id === p.id) && (
-                <Button
-                  variant="secondary"
-                  disabled={busy || reason.trim().length < 5}
-                  onClick={() => write.mutate(p.id)}
-                >
-                  {t("reverseButton")}
+      <div className="accounting-payment-layout">
+        <section>
+          <h3>{t("savePayment")}</h3>
+          {remainingReceipt <= 0n ? (
+            <p>{t("noRemainingReceipt")}</p>
+          ) : (
+            <>
+              <p className="accounting-hint">
+                {t("maximumActualReceipt", {
+                  amount: accountingAmount(remainingReceipt),
+                  currency: result.currency,
+                })}
+              </p>
+              <form
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  write.mutate(null);
+                }}
+              >
+                <div className="form-row">
+                  <Field id="customer-payment-amount" label={t("amount")}>
+                    <input
+                      id="customer-payment-amount"
+                      value={amount}
+                      inputMode="decimal"
+                      pattern="(0|[1-9][0-9]{0,9})[.,][0-9]{2}"
+                      required
+                      disabled={busy}
+                      onChange={(event) => setAmount(event.target.value)}
+                    />
+                  </Field>
+                  <Field id="customer-payment-at" label={t("paymentAt")}>
+                    <input
+                      id="customer-payment-at"
+                      type="datetime-local"
+                      value={at}
+                      required
+                      disabled={busy}
+                      onChange={(event) => setAt(event.target.value)}
+                    />
+                  </Field>
+                </div>
+                <Field id="customer-payment-ref" label={t("reference")}>
+                  <input
+                    id="customer-payment-ref"
+                    value={reference}
+                    maxLength={200}
+                    required
+                    disabled={busy}
+                    onChange={(event) => setReference(event.target.value)}
+                  />
+                </Field>
+                <Button type="submit" disabled={busy}>
+                  {t("savePayment")}
                 </Button>
-              )}
-          </li>
-        ))}
-      </ol>
-      <Field id="customer-payment-reason" label={t("reverseReason")}>
-        <textarea
-          id="customer-payment-reason"
-          value={reason}
-          maxLength={1000}
-          disabled={busy}
-          onChange={(e) => setReason(e.target.value)}
-        />
-      </Field>
+              </form>
+            </>
+          )}
+        </section>
+        <section>
+          <h3>{t("paymentHistory")}</h3>
+          {!payments.length ? (
+            <p>{t("emptyPayments")}</p>
+          ) : (
+            <ol className="accounting-history accounting-payment-history">
+              {[...payments].reverse().map((payment) => {
+                const reversed = reversedIds.has(payment.id);
+                const isReversal = payment.reverses_id !== null;
+                const correcting = reversing === payment.id;
+                return (
+                  <li key={payment.id}>
+                    <strong>
+                      {isReversal && "−"}
+                      {payment.amount} {payment.currency} · {payment.reference}
+                    </strong>
+                    <small>
+                      <time dateTime={payment.paid_at}>
+                        {dateTime(payment.paid_at, i18n.language, "UTC")} UTC
+                      </time>
+                      {isReversal && <> · {t("reversed")}</>}
+                      {reversed && <> · {t("reversedPayment")}</>}
+                    </small>
+                    {!isReversal &&
+                      !reversed &&
+                      (correcting ? (
+                        <form
+                          onSubmit={(event) => {
+                            event.preventDefault();
+                            write.mutate(payment.id);
+                          }}
+                        >
+                          <Field
+                            id="customer-payment-reason"
+                            label={t("reverseReason")}
+                          >
+                            <textarea
+                              id="customer-payment-reason"
+                              value={reason}
+                              autoFocus
+                              minLength={5}
+                              maxLength={1000}
+                              required
+                              disabled={busy}
+                              onChange={(event) =>
+                                setReason(event.target.value)
+                              }
+                            />
+                          </Field>
+                          <div className="form-actions">
+                            <Button
+                              type="button"
+                              variant="secondary"
+                              disabled={busy}
+                              onClick={() => {
+                                setReversing(null);
+                                setReason("");
+                                write.reset();
+                              }}
+                            >
+                              {t("cancelPaymentCorrection")}
+                            </Button>
+                            <Button
+                              type="submit"
+                              disabled={busy || reason.trim().length < 5}
+                            >
+                              {t("reverseButton")}
+                            </Button>
+                          </div>
+                        </form>
+                      ) : (
+                        <Button
+                          type="button"
+                          variant="secondary"
+                          disabled={busy}
+                          onClick={() => {
+                            setReversing(payment.id);
+                            setReason("");
+                            write.reset();
+                          }}
+                        >
+                          {t("reverse")}
+                        </Button>
+                      ))}
+                  </li>
+                );
+              })}
+            </ol>
+          )}
+        </section>
+      </div>
       {write.isError && (
         <Notice kind="error">
           {t(
@@ -600,16 +743,21 @@ export function AccountingPage({
   const requestedInvoice = canManageCustomer
     ? z.uuid().safeParse(params.get("customerInvoice")).data
     : undefined;
+  const defaultSource =
+    !exportsOnly && scope === "staff" && sources.includes("customer")
+      ? "customer"
+      : (sources[0] ?? "customer");
   const source =
     scope === "personal"
       ? "own"
-      : (selectedSource ??
-        (requestedInvoice ? "customer" : (sources[0] ?? "customer")));
+      : (selectedSource ?? (requestedInvoice ? "customer" : defaultSource));
   // The company route uses membership and the customer projection even when
   // the same account has fetched platform finance data in another route.
   const requestSource = scope === "company" ? "company" : source;
   const [selected, setSelected] = useState<string[]>([]);
   const [register, setRegister] = useState(false);
+  const [registerPending, setRegisterPending] = useState(false);
+  const [paymentPending, setPaymentPending] = useState(false);
   const [payment, setPayment] = useState<AccountingInvoice | null>(null);
   const [creditInvoice, setCreditInvoice] = useState<AccountingInvoice | null>(
     null,
@@ -1002,16 +1150,18 @@ export function AccountingPage({
                 </div>
               )}
               <small>{i.assignments.map((a) => a.title).join(" · ")}</small>
-              {i.kind === "customer_invoice" && i.payments.length > 0 && (
-                <p className="accounting-hint">
-                  {i.payments
-                    .map(
-                      (p) =>
-                        `${p.amount} ${p.currency} · ${p.reference}${p.reverses_id ? ` · ${t("reversed")}` : ""}`,
-                    )
-                    .join("\n")}
-                </p>
-              )}
+              {i.kind === "customer_invoice" &&
+                (!canManageCustomer || exportsOnly) &&
+                i.payments.length > 0 && (
+                  <p className="accounting-hint">
+                    {i.payments
+                      .map(
+                        (p) =>
+                          `${p.amount} ${p.currency} · ${p.reference}${p.reverses_id ? ` · ${t("reversed")}` : ""}`,
+                      )
+                      .join("\n")}
+                  </p>
+                )}
             </article>
           ))
         )}
@@ -1037,18 +1187,25 @@ export function AccountingPage({
       <Dialog
         open={register && canManageCustomer}
         onOpenChange={setRegister}
+        closeDisabled={registerPending}
+        wide
         title={t("register")}
         description={t("registerHint")}
       >
         {canManageCustomer && (
           <CustomerInvoiceForm
             actor={actor}
-            onDone={complete}
+            onDone={() => {
+              setSource("customer");
+              complete();
+            }}
             onDenied={() => setDenied(true)}
+            onPending={setRegisterPending}
           />
         )}
       </Dialog>
       <Dialog
+        wide
         open={
           Boolean(activeSettlement) && sourceAllowed && source === "customer"
         }
@@ -1081,6 +1238,7 @@ export function AccountingPage({
       </Dialog>
       <Dialog
         open={Boolean(creditInvoice) && canManageCustomer}
+        wide
         onOpenChange={(open) => {
           if (!open) setCreditInvoice(null);
         }}
@@ -1098,6 +1256,8 @@ export function AccountingPage({
       </Dialog>
       <Dialog
         open={Boolean(payment) && canManageCustomer}
+        closeDisabled={paymentPending}
+        wide
         onOpenChange={(open) => {
           if (!open) setPayment(null);
         }}
@@ -1110,6 +1270,7 @@ export function AccountingPage({
             actor={actor}
             onDone={complete}
             onDenied={() => setDenied(true)}
+            onPending={setPaymentPending}
           />
         )}
       </Dialog>

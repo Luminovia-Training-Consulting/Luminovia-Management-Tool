@@ -311,6 +311,15 @@ const formDefaults = {
   difference: "",
 };
 const issueDateSchema = z.iso.date();
+// Accept the decimal keys available on local keyboards, then use exact wire cents.
+const invoiceAmountInput = z
+  .string()
+  .trim()
+  .transform((value) =>
+    value.replace(",", ".").replace(/^\d+$/, "$&.00").replace(/\.\d$/, "$&0"),
+  )
+  .pipe(accountingDecimal)
+  .refine((value) => value !== "0.00");
 
 function SubmissionDialog({
   company,
@@ -332,6 +341,7 @@ function SubmissionDialog({
   const key = useRequestKey();
   const [form, setForm] = useState(formDefaults);
   const [chosenIds, setChosen] = useState<string[]>([]);
+  const [agreementSearch, setAgreementSearch] = useState("");
   const [reviewed, setReviewed] = useState<string | null>(null);
   const [loadingMetadata, setLoadingMetadata] = useState(false);
   const agreements = useQuery({
@@ -372,29 +382,40 @@ function SubmissionDialog({
     },
   });
   const document = upload.isSuccess ? upload.data : undefined;
-  const chosen = agreements.isSuccess
-    ? agreements.data.filter(({ claim_id }) => chosenIds.includes(claim_id))
-    : [];
+  const available = agreements.isSuccess ? agreements.data : [];
+  const chosenKeys = new Set(chosenIds);
+  const chosen = available.filter(({ claim_id }) => chosenKeys.has(claim_id));
+  const staleSelection =
+    agreements.isSuccess && chosen.length !== chosenIds.length;
+  const search = agreementSearch.trim().toLocaleLowerCase();
+  const visibleAgreements = available.filter(
+    ({ claim_id, title }) =>
+      chosenKeys.has(claim_id) || title.toLocaleLowerCase().includes(search),
+  );
   const first = chosen[0];
   const accepted = chosen.reduce(
     (sum, item) => sum + accountingCents(item.accepted_charge),
     0n,
   );
-  const total = accountingDecimal.safeParse(form.total);
+  const total = invoiceAmountInput.safeParse(form.total);
+  const issuedValid = issueDateSchema.safeParse(form.issued).success;
+  const dueValid = issueDateSchema.safeParse(form.due).success;
+  const dueTooEarly = issuedValid && dueValid && form.issued > form.due;
+  const differenceRequired = Boolean(
+    first && total.success && accountingCents(total.data) !== accepted,
+  );
   const valid =
     first &&
-    chosen.length === chosenIds.length &&
+    !staleSelection &&
     chosen.length <= 50 &&
     chosen.every(({ currency }) => currency === first.currency) &&
     form.number.trim().length > 0 &&
     !/\p{Cc}/u.test(form.number.trim()) &&
-    issueDateSchema.safeParse(form.issued).success &&
-    issueDateSchema.safeParse(form.due).success &&
-    form.issued <= form.due &&
+    issuedValid &&
+    dueValid &&
+    !dueTooEarly &&
     total.success &&
-    accountingCents(total.data) > 0n &&
-    (accountingCents(total.data) === accepted ||
-      form.difference.trim().length >= 5);
+    (!differenceRequired || form.difference.trim().length >= 5);
   const payload =
     valid && document?.status === "clean" && document.current_version_id
       ? {
@@ -403,14 +424,19 @@ function SubmissionDialog({
           issued_on: form.issued,
           due_on: form.due,
           currency: first.currency,
-          total_amount: form.total,
+          total_amount: total.data,
           document_version_id: document.current_version_id,
           difference_reason: form.difference.trim(),
         }
       : null;
-  // Refreshes to accepted charge evidence invalidate the user's confirmation.
+  // Bind confirmation to each charge, even if a refresh leaves the sum unchanged.
   const signature = payload
-    ? JSON.stringify({ payload, accepted: accountingAmount(accepted) })
+    ? JSON.stringify({
+        payload,
+        charges: chosen
+          .map(({ claim_id, accepted_charge }) => [claim_id, accepted_charge])
+          .sort(),
+      })
     : null;
   const submission = useMutation({
     gcTime: 0,
@@ -449,7 +475,8 @@ function SubmissionDialog({
         className="stack"
         onSubmit={(event) => {
           event.preventDefault();
-          submission.mutate();
+          if (online && !saving && signature && reviewed === signature)
+            submission.mutate();
         }}
       >
         <CustomerInvoiceMetadata
@@ -487,10 +514,15 @@ function SubmissionDialog({
               disabled={saving}
             />
           </Field>
-          <Field id={`${id}-due`} label={t("accounting:due")}>
+          <Field
+            id={`${id}-due`}
+            label={t("accounting:due")}
+            error={dueTooEarly ? t("dateOrderError") : undefined}
+          >
             <input
               type="date"
               value={form.due}
+              min={issuedValid ? form.issued : undefined}
               onChange={(event) => set("due", event.target.value)}
               required
               disabled={saving}
@@ -500,7 +532,10 @@ function SubmissionDialog({
         <Field
           id={`${id}-total`}
           label={t("accounting:total")}
-          hint={t("accounting:amount")}
+          hint={t("amountHint")}
+          error={
+            form.total.trim() && !total.success ? t("amountError") : undefined
+          }
         >
           <input
             inputMode="decimal"
@@ -510,6 +545,16 @@ function SubmissionDialog({
             disabled={saving}
           />
         </Field>
+        {available.length > 1 && (
+          <Field id={`${id}-agreement-search`} label={t("findAgreement")}>
+            <input
+              type="search"
+              value={agreementSearch}
+              onChange={(event) => setAgreementSearch(event.target.value)}
+              disabled={saving}
+            />
+          </Field>
+        )}
         <fieldset className="accounting-claims" disabled={saving}>
           <legend>{t("agreements")}</legend>
           {agreements.isPending && online && <Loading />}
@@ -517,11 +562,13 @@ function SubmissionDialog({
             <ErrorState retry={() => void agreements.refetch()} />
           )}
           {agreements.isSuccess &&
-            (!agreements.data.length ? (
+            (!available.length ? (
               <p>{t("noCandidates")}</p>
+            ) : !visibleAgreements.length ? (
+              <p>{t("noMatchingAgreements")}</p>
             ) : (
-              agreements.data.map((item) => {
-                const selected = chosenIds.includes(item.claim_id);
+              visibleAgreements.map((item) => {
+                const selected = chosenKeys.has(item.claim_id);
                 return (
                   <label className="accounting-pick" key={item.claim_id}>
                     <input
@@ -556,10 +603,28 @@ function SubmissionDialog({
                 );
               })
             ))}
-          {agreements.data?.length === 200 && (
+          {available.length === 200 && (
             <p className="accounting-hint">{t("candidateLimit")}</p>
           )}
         </fieldset>
+        {staleSelection && (
+          <div className="stack">
+            <Notice kind="error">{t("staleAgreements")}</Notice>
+            <div className="page-actions">
+              <Button
+                type="button"
+                variant="secondary"
+                disabled={saving}
+                onClick={() => {
+                  setReviewed(null);
+                  setChosen(chosen.map(({ claim_id }) => claim_id));
+                }}
+              >
+                {t("removeStaleAgreements")}
+              </Button>
+            </div>
+          </div>
+        )}
         {first && (
           <p>
             {t("accounting:accepted")}{" "}
@@ -574,7 +639,11 @@ function SubmissionDialog({
         <Field
           id={`${id}-difference`}
           label={t("accounting:difference")}
-          hint={t("accounting:differenceHint")}
+          hint={t(
+            differenceRequired
+              ? "differenceRequired"
+              : "accounting:differenceHint",
+          )}
         >
           <textarea
             value={form.difference}
@@ -755,11 +824,13 @@ function ReviewDialog({
   row,
   session,
   onClose,
+  onRefresh,
   onDecision,
 }: {
   row: IntakeRow;
   session: Session;
   onClose: () => void;
+  onRefresh: () => void;
   onDecision: (status: IntakeStatus) => void;
 }) {
   const { t } = useTranslation(["companyInvoiceIntake", "accounting"]);
@@ -853,6 +924,16 @@ function ReviewDialog({
           <Notice kind="error">{t(stale ? "changed" : "reviewError")}</Notice>
         )}
         <div className="page-actions">
+          {stale && (
+            <Button
+              type="button"
+              variant="secondary"
+              disabled={blocked}
+              onClick={onRefresh}
+            >
+              {t("refreshSubmissions")}
+            </Button>
+          )}
           <Button
             type="button"
             disabled={
@@ -918,6 +999,11 @@ function InvoiceReviewWorkspace({
         row.version === selected.version &&
         row.status === "pending",
     );
+  // Ordinary dismissal preserves the loaded cursor pages without replaying them.
+  const refresh = () => {
+    setSelected(null);
+    void history.query.refetch({ cancelRefetch: false });
+  };
   return (
     <>
       <PageHeading title={t("reviewTitle")} description={t("reviewBasis")} />
@@ -935,8 +1021,12 @@ function InvoiceReviewWorkspace({
           className="accounting-panel stack"
           aria-label={t("submissions")}
         >
-          <Field id={`${id}-status`} label={t("status")}>
+          <div className="accounting-toolbar">
+            <label htmlFor={`${id}-status`} className="accounting-source-label">
+              {t("status")}
+            </label>
             <select
+              id={`${id}-status`}
               value={status ?? ""}
               onChange={(event) => {
                 setSelected(null);
@@ -950,7 +1040,17 @@ function InvoiceReviewWorkspace({
                 </option>
               ))}
             </select>
-          </Field>
+            <div className="accounting-toolbar-actions">
+              <Button
+                type="button"
+                variant="secondary"
+                disabled={history.query.isFetching}
+                onClick={refresh}
+              >
+                {t("refreshSubmissions")}
+              </Button>
+            </div>
+          </div>
           {decision && (
             <Notice>
               {t(decision === "approved" ? "approvedNotice" : "rejectedNotice")}
@@ -970,10 +1070,8 @@ function InvoiceReviewWorkspace({
               key={`${selected.id}:${selected.version}`}
               session={session}
               row={selected}
-              onClose={() => {
-                setSelected(null);
-                void history.query.refetch();
-              }}
+              onClose={() => setSelected(null)}
+              onRefresh={refresh}
               onDecision={(value) => {
                 setDecision(value);
                 setSelected(null);

@@ -231,7 +231,7 @@ it("starts at the first page when the same filters are submitted again", async (
 });
 
 it("keeps the filter search focused when Enter changes the URL", async () => {
-  setup();
+  setup({ expandFilters: false, initialEntry: "/?delivery=online" });
   const user = userEvent.setup();
   const search = await screen.findByRole("searchbox", { name: "Suchtext" });
   await user.type(search, "Remote{Enter}");
@@ -239,6 +239,44 @@ it("keeps the filter search focused when Enter changes the URL", async () => {
     expect(screen.getByLabelText("route")).toHaveTextContent("q=Remote"),
   );
   expect(search).toHaveFocus();
+  expect(document.querySelector(".result-filter")).not.toHaveAttribute("open");
+  expect(
+    state.rpc.mock.calls
+      .filter(([name]) => name === "job_discovery")
+      .at(-1)?.[1].p_filters,
+  ).toMatchObject({ q: "Remote", delivery: "online" });
+});
+
+it("keeps the first page live but avoids polling every expanded page", async () => {
+  vi.useFakeTimers();
+  try {
+    const client = setup({ expandFilters: false });
+    const cursors = () =>
+      state.rpc.mock.calls
+        .filter(([name]) => name === "job_discovery")
+        .map(([, args]) => args.p_cursor);
+    await act(() => vi.advanceTimersByTimeAsync(20));
+    expect(cursors()).toEqual([null]);
+    await act(() => vi.advanceTimersByTimeAsync(30000));
+    expect(cursors()).toEqual([null, null]);
+    fireEvent.click(
+      screen.getByRole("button", { name: "Weitere Aufträge laden" }),
+    );
+    await act(() => vi.advanceTimersByTimeAsync(20));
+    const cursor = expect.objectContaining({ id: job().id });
+    expect(cursors()).toEqual([null, null, cursor]);
+    await act(() => vi.advanceTimersByTimeAsync(60000));
+    expect(cursors()).toEqual([null, null, cursor]);
+    expect(
+      screen.getByRole("link", { name: "Fictional discovery 2" }),
+    ).toBeVisible();
+    // Focus still revalidates the complete expanded result with fresh server cursors.
+    client.getQueryCache().onFocus();
+    await act(() => vi.advanceTimersByTimeAsync(20));
+    expect(cursors()).toEqual([null, null, cursor, null, cursor]);
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 it("loads a saved view over unapplied edits even when its filters are already active", async () => {
@@ -927,22 +965,27 @@ it.each([
 it("starts with optional filters and saved views collapsed while offers remain visible", async () => {
   setup({ expandFilters: false });
   expect(await screen.findByText("Fictional discovery 1")).toBeVisible();
+  expect(screen.getByText("1 Auftrag geladen")).toBeVisible();
   const disclosure = document.querySelector(".result-filter")!;
   expect(disclosure).not.toHaveAttribute("open");
   expect(screen.queryByLabelText("Ansicht auswählen")).not.toBeInTheDocument();
   expect(
     state.rpc.mock.calls.some(([name]) => name === "saved_job_views"),
   ).toBe(false);
+  const search = screen.getByRole("searchbox", { name: "Suchtext" });
+  expect(search).toBeVisible();
+  await userEvent.type(search, "Unapplied search");
   await userEvent.click(screen.getByText("Filter & Ansichten"));
   expect(await findSavedViews()).toBeVisible();
-  const search = screen.getByRole("searchbox", { name: "Suchtext" });
-  await userEvent.type(search, "Unapplied filter");
+  const company = screen.getByLabelText("Unternehmen enthält");
+  await userEvent.type(company, "Unapplied filter");
   const trigger = screen.getByText("Filter & Ansichten");
   await userEvent.keyboard("{Escape}");
   expect(trigger).toHaveFocus();
   await userEvent.click(trigger);
   expect(search).toBeVisible();
-  expect(search).toHaveValue("Unapplied filter");
+  expect(search).toHaveValue("Unapplied search");
+  expect(company).toHaveValue("Unapplied filter");
   const save = await screen.findByRole("button", {
     name: "Angewendete Filter speichern",
   });

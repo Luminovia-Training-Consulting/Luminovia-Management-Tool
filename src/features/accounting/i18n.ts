@@ -94,6 +94,10 @@ const de = {
   claims: "Angenommene Vereinbarungen mit Unternehmen",
   noClaims:
     "Keine noch nicht zugeordneten Vereinbarungen mit Unternehmen vorhanden.",
+  claimSearch: "Vereinbarungen nach Auftrag oder Unternehmen suchen",
+  noClaimsMatch: "Keine passenden Vereinbarungen gefunden.",
+  claimsChosen_one: "Eine Vereinbarung ausgewählt",
+  claimsChosen_other: "{{count}} Vereinbarungen ausgewählt",
   pdf: "PDF der an das Unternehmen ausgestellten Rechnung hochladen",
   difference: "Begründung einer Abweichung",
   differenceHint:
@@ -134,6 +138,11 @@ const de = {
   original:
     "Werte bleiben in der ursprünglichen Währung; es findet keine Umrechnung statt.",
   paymentHistory: "Zahlungsverlauf",
+  emptyPayments: "Zu dieser Rechnung wurden noch keine Zahlungen erfasst.",
+  noRemainingReceipt:
+    "Der volle Rechnungsbetrag ist bereits als Zahlungseingang erfasst.",
+  cancelPaymentCorrection: "Berichtigung abbrechen",
+  reversedPayment: "Berichtigt",
   reversed: "Gegenbuchung",
   creditNotes: "Gutschriften für Unternehmen",
   creditHint:
@@ -292,6 +301,10 @@ const en: typeof de = {
     "Record an already issued invoice with a dedicated format-validated PDF and its actual values. Malware scanning also applies if enabled for this installation. Associated accepted agreements with companies remain unchanged.",
   claims: "Accepted agreements with companies",
   noClaims: "No uninvoiced accepted agreements with companies are available.",
+  claimSearch: "Search agreements by assignment or company",
+  noClaimsMatch: "No matching agreements found.",
+  claimsChosen_one: "One agreement selected",
+  claimsChosen_other: "{{count}} agreements selected",
   pdf: "Upload the PDF of the invoice issued to the company",
   difference: "Explanation of a difference",
   differenceHint:
@@ -331,6 +344,11 @@ const en: typeof de = {
     "An agreed full contract charge does not establish a tax gross amount.",
   original: "Values retain their original currency; no conversion is applied.",
   paymentHistory: "Payment history",
+  emptyPayments: "No payments have been recorded for this invoice.",
+  noRemainingReceipt:
+    "The full invoice total has already been recorded as received.",
+  cancelPaymentCorrection: "Cancel correction",
+  reversedPayment: "Reversed",
   reversed: "Reversal",
   creditNotes: "Credit notes for companies",
   creditHint:

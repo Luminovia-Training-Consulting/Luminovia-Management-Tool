@@ -500,16 +500,50 @@ await withTestDatabase("accounting", async ({ sql, actor }) => {
       const platform = await exportFor("customer", [own, foreign]);
       assert.ok(platform.invoices.some(({ id }) => id === foreign));
 
+      // Compare the narrow company view and the staff journal after two native
+      // writes. The exact history must agree with the balance in the same read.
+      const payment = await read("record_customer_invoice_payment", [
+        q(own), q("33.34"), q("2001-02-04T12:00Z"),
+        q("Fictional bank receipt"), q(randomUUID()),
+      ]);
+      const booked = await read("accounting_customer_settlement", [q(own)]);
+      assert.equal(booked.received_total, "33.34");
+      assert.deepEqual(booked.payments.map(({ id }) => id), [payment.id]);
+      const reversal = await read("reverse_customer_invoice_payment", [
+        q(own), q(payment.id), q("Fictional correction reason"), q(randomUUID()),
+      ]);
       const scopedSettlement = await read("accounting_company_settlement", [q(own)]);
       assert.equal(scopedSettlement.original_total, "200.04");
       assert.equal(scopedSettlement.can_manage, false);
       assert.equal(scopedSettlement.credit_applications, null);
       assert.equal(scopedSettlement.refunds, null);
+      assert.equal(Object.hasOwn(scopedSettlement, "payments"), false);
+      await assert.rejects(
+        rpc(client, "accounting_customer_settlement", [q(own)]),
+        /42501/,
+      );
+      const activeCompanyContact = await rpc(
+        outsider, "accounting_customer_settlement", [q(foreign)],
+      );
+      assert.equal(activeCompanyContact.can_manage, false);
+      assert.equal(Object.hasOwn(activeCompanyContact, "payments"), false);
       const staffSettlement = await read("accounting_customer_settlement", [q(own)]);
       assert.equal(staffSettlement.original_total, scopedSettlement.original_total);
       assert.equal(staffSettlement.can_manage, true);
       assert.deepEqual(staffSettlement.credit_applications, []);
       assert.deepEqual(staffSettlement.refunds, []);
+      assert.equal(staffSettlement.received_total, "0.00");
+      assert.equal(scopedSettlement.received_total, "0.00");
+      assert.deepEqual(
+        staffSettlement.payments.map(({ id, amount, reference, reverses_id }) => ({
+          id, amount, reference, reverses_id,
+        })),
+        [
+          { id: payment.id, amount: "33.34", reference: "Fictional bank receipt", reverses_id: null },
+          { id: reversal.id, amount: "33.34", reference: "Fictional correction reason", reverses_id: payment.id },
+        ],
+      );
+      assert.deepEqual((await read("accounting_customer_settlement", [q(foreign)])).payments, []);
       await assert.rejects(read("accounting_company_settlement", [q(foreign)]), /42501/);
 
       await sql(`update public.client_organisation_memberships set removed_at=now() where user_id=${q(dualRole)} and organisation_id=${q(org)}`);

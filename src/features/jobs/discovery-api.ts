@@ -102,7 +102,10 @@ export const jobDiscoveryQuery = (
       page.has_more ? (page.next_cursor ?? undefined) : undefined,
     staleTime: 15000,
     refetchOnWindowFocus: "always",
-    refetchInterval: 30000,
+    // Infinite-query polling replays every loaded cursor page. Keep the
+    // first view live and recheck expanded results on focus or submission.
+    refetchInterval: (query) =>
+      (query.state.data?.pages.length ?? 1) === 1 ? 30000 : false,
   });
 /** Validate the complete exact detail DTO, including a possibly restricted quote. */
 export const jobDetailQuery = (actor: string, id: string) =>

@@ -15,7 +15,7 @@ import { CompanyLecturerBlocks } from "../operations/company-lecturer-blocks";
 import { CompanyIntegrationPicker } from "../operations/company-integrations";
 import {
   AdditionalCompanyDecisions,
-  CompanyDecisions,
+  CompanyDecisionDisclosure,
 } from "./company-decisions";
 import { CompanyContracts } from "../operations/company-contract-trigger";
 import { parseClientRequestId } from "./client-request-link";
@@ -754,7 +754,7 @@ function RequestCard({
         </Button>
       )}
       {!manager && request.job_id && (
-        <CompanyDecisions
+        <CompanyDecisionDisclosure
           actor={actor}
           job={request.job_id}
           zone={request.time_zone}

@@ -8,6 +8,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import {
@@ -725,4 +726,198 @@ it("preserves reviewed drafts and the same request key across language/token ref
   await user.click(retry);
   await waitFor(() => expect(rpc).toHaveBeenCalledTimes(2));
   expect(rpc.mock.calls[1][1]).toEqual(original);
+});
+
+it("keeps selected agreements available while searching the customer invoice form", async () => {
+  await i18n.changeLanguage("en");
+  const user = userEvent.setup();
+  const { client } = show(true);
+  client.setQueryData(accountingKeys.customerClaims("teacher"), reviewClaims);
+  await user.click(
+    screen.getByRole("button", {
+      name: "Record an external invoice to a company",
+    }),
+  );
+  const first = screen.getByRole("checkbox", {
+    name: /Fictional reviewed agreement A/,
+  });
+  const second = screen.getByRole("checkbox", {
+    name: /Fictional reviewed agreement B/,
+  });
+  const search = screen.getByRole("searchbox", {
+    name: "Search agreements by assignment or company",
+  });
+  await user.click(first);
+  await user.type(search, "different company");
+  expect(first).toBeChecked();
+  expect(second).not.toBeInTheDocument();
+  expect(screen.getByText(/One agreement selected/)).toBeVisible();
+  await user.click(first);
+  expect(screen.getByText("No matching agreements found.")).toBeVisible();
+  await user.clear(search);
+  expect(
+    screen.getByRole("checkbox", {
+      name: /Fictional reviewed agreement B/,
+    }),
+  ).toBeVisible();
+});
+
+it("corrects a payment from the fresh invoice history and closes on the confirmed receipt", async () => {
+  await i18n.changeLanguage("en");
+  const user = userEvent.setup();
+  const { client } = show(true);
+  const payment = {
+    id: "c1726d7f-2828-45b0-aadc-d7b034bbb757",
+    amount: "20.00",
+    currency: "EUR",
+    paid_at: "2001-02-04T12:00:00Z",
+    reference: "Fictional payment from the live journal",
+    voided_at: null,
+    void_reason: null,
+    reverses_id: null,
+  };
+  const reversed = {
+    ...payment,
+    id: "c1726d7f-2828-45b0-aadc-d7b034bbb758",
+    reference: "Fictional previously corrected payment",
+  };
+  const reversal = {
+    ...payment,
+    id: "c1726d7f-2828-45b0-aadc-d7b034bbb759",
+    reference: "Fictional older correction",
+    reverses_id: reversed.id,
+  };
+  const invoice = {
+    ...pagedInvoice,
+    kind: "customer_invoice",
+    status: "partially_paid",
+    paid_total: "20.00",
+    outstanding_total: "80.00",
+    payments: [{ ...payment, reference: "Fictional stale list reference" }],
+  };
+  client.setQueryData(accountingKeys.invoices("teacher", "customer"), {
+    pages: [{ items: [invoice], has_more: false }],
+    pageParams: [null],
+  });
+  client.setQueryData([...accountingKeys.all("teacher"), "access"], {
+    can_export_all_lecturers: true,
+    can_manage_customer_invoices: true,
+    can_export_customer: true,
+  });
+  let confirmWrite!: () => void;
+  let finishRefresh!: () => void;
+  rpc.mockImplementation((name: string) => {
+    if (name === "accounting_customer_settlement") {
+      return {
+        abortSignal: () =>
+          Promise.resolve({
+            error: null,
+            data: {
+              invoice_id: invoice.id,
+              currency: "EUR",
+              can_manage: true,
+              original_total: "100.00",
+              credit_total: "0.00",
+              net_total: "100.00",
+              received_total: "20.00",
+              refunded_total: "0.00",
+              retained_total: "20.00",
+              outstanding_total: "80.00",
+              refund_due_total: "0.00",
+              status: "partially_paid",
+              credit_applications: [],
+              refunds: [],
+              payments: [reversed, reversal, payment],
+            },
+          }),
+      };
+    }
+    if (name === "reverse_customer_invoice_payment") {
+      return new Promise((resolve) => {
+        confirmWrite = () =>
+          resolve({ data: { id: reversal.id }, error: null });
+      });
+    }
+    if (name === "accounting_invoices") {
+      return {
+        abortSignal: () =>
+          new Promise((resolve) => {
+            finishRefresh = () =>
+              resolve({
+                data: { items: [invoice], has_more: false },
+                error: null,
+              });
+          }),
+      };
+    }
+    throw new Error(`Unexpected fixture RPC ${name}`);
+  });
+  await screen.findByRole("option", { name: "All lecturer invoices" });
+  expect(screen.getByLabelText("Invoice source")).toHaveValue("customer");
+  await user.click(
+    await screen.findByRole("button", { name: "Record payment" }),
+  );
+  const dialog = screen.getByRole("dialog", { name: "Record payment" });
+  expect(await within(dialog).findByText(/live journal/)).toBeVisible();
+  expect(
+    within(dialog).queryByText(/stale list reference/),
+  ).not.toBeInTheDocument();
+  expect(
+    within(dialog).getByText(/previously corrected payment/),
+  ).toBeVisible();
+  await user.click(
+    within(dialog).getByRole("button", { name: "Correct a payment entry" }),
+  );
+  expect(
+    within(dialog).getByLabelText("Payment correction explanation"),
+  ).toHaveFocus();
+  const confirmation = within(dialog).getByRole("button", {
+    name: "Record reversal",
+  });
+  expect(confirmation).toBeDisabled();
+  await user.type(
+    within(dialog).getByLabelText("Payment correction explanation"),
+    "Fictional recorded twice in error",
+  );
+  await user.click(confirmation);
+  await waitFor(() => {
+    expect(rpc).toHaveBeenCalledWith(
+      "reverse_customer_invoice_payment",
+      expect.objectContaining({
+        p_invoice_id: invoice.id,
+        p_payment_id: payment.id,
+        p_reason: "Fictional recorded twice in error",
+      }),
+    );
+  });
+  expect(within(dialog).getByRole("button", { name: "Close" })).toBeDisabled();
+  await act(async () => confirmWrite());
+  await waitFor(() => expect(dialog).not.toBeInTheDocument());
+  expect(screen.getByText("Operation confirmed by the server.")).toBeVisible();
+  expect(rpc).toHaveBeenCalledWith(
+    "accounting_invoices",
+    expect.objectContaining({ p_source: "customer" }),
+  );
+  expect(rpc).not.toHaveBeenCalledWith("accounting_access");
+  expect(rpc).not.toHaveBeenCalledWith("accounting_customer_claims");
+  await act(async () => finishRefresh());
+  rpc.mockReset();
+});
+
+it("accepts a decimal comma while sending canonical exact invoice amounts", async () => {
+  const { user, declaration } = await reviewedForm();
+  const amount = screen.getByLabelText("Recorded invoice total");
+  await user.clear(amount);
+  await user.type(amount, "200,03");
+  expect(declaration).not.toBeChecked();
+  await user.click(declaration);
+  await user.click(screen.getByRole("button", { name: "Record invoice" }));
+  await waitFor(() => {
+    expect(rpc).toHaveBeenCalledWith(
+      "register_customer_invoice",
+      expect.objectContaining({
+        p_payload: expect.objectContaining({ total_amount: "200.03" }),
+      }),
+    );
+  });
 });

@@ -265,12 +265,22 @@ describe("job detail labels from the actor-scoped lifecycle", () => {
   it.each(["admin", "management"])(
     "opens corrections scoped to the confirmed job for %s",
     async (role) => {
-      rpc.mockImplementation((name: string) => ({
-        abortSignal: async () => ({
-          data: name === "training_block_review" ? null : [],
-          error: null,
-        }),
-      }));
+      // Exercise the real deferred dialog without depending on cold module
+      // transformation time inside the DOM query's timeout.
+      await import("../json-planning/record-tool");
+      const responses: Record<string, unknown> = {
+        commission_access: {
+          can_manage_gross: false,
+          can_manage_own_course_pricing: false,
+        },
+        job_related_navigation: { course_id: null, rooms: [] },
+        training_block_review: null,
+      };
+      rpc.mockImplementation((name: string) => {
+        const data = Object.hasOwn(responses, name) ? responses[name] : [];
+        const result = Promise.resolve({ data, error: null });
+        return Object.assign(result, { abortSignal: () => result });
+      });
       const client = setup(
         "/jobs/job-a",
         false,
@@ -434,6 +444,72 @@ describe("job detail labels from the actor-scoped lifecycle", () => {
 });
 
 describe("safe marketplace interactions", () => {
+  it.each([false, true])(
+    "shows own calendar directly and offers billing only for billable job (internal=%s)",
+    async (companyInternal) => {
+      rpc.mockImplementation((name: string) => ({
+        abortSignal: async () => ({
+          data:
+            name === "job_related_navigation"
+              ? { course_id: null, rooms: [] }
+              : [],
+          error: null,
+        }),
+      }));
+      const client = setup("/jobs/job-a", false, {
+        status: "filled",
+        company_internal: companyInternal,
+      });
+      const claim: Claim = {
+        id: "my-accepted-claim",
+        job_id: job.id,
+        lecturer_id: "lecturer-a",
+        status: "confirmed",
+        amount: 400,
+        currency: "EUR",
+        rate_unit: "fixed_total",
+        total_amount: 2_000,
+        terms: job.terms,
+        terms_version: 1,
+        created_at: job.created_at,
+        assignment_sessions: job.job_sessions.map((session) => ({
+          ...session,
+          claim_id: "my-accepted-claim",
+        })),
+      };
+      act(() =>
+        client.setQueryData(
+          ownJobClaimQuery("lecturer-a", job.id).queryKey,
+          claim,
+        ),
+      );
+      expect(
+        await screen.findByRole("link", { name: "Zum Kalender" }),
+      ).toHaveAttribute("href", "/calendar?assignment=job-a");
+      const billing = screen.queryByRole("link", { name: "Abrechnung öffnen" });
+      if (companyInternal) expect(billing).not.toBeInTheDocument();
+      else
+        expect(billing).toHaveAttribute(
+          "href",
+          "/finance?claim=my-accepted-claim",
+        );
+      expect(
+        screen.queryByText("Für einen Unterrichtstag krankmelden"),
+      ).not.toBeInTheDocument();
+      expect(rpc).not.toHaveBeenCalledWith(
+        "assignment_changes",
+        expect.anything(),
+      );
+      await userEvent.click(
+        screen.getByText("Auftragsänderungen", { selector: "summary" }),
+      );
+      expect(
+        await screen.findByRole("heading", { name: "Änderungsanträge" }),
+      ).toBeVisible();
+      expect(rpc).toHaveBeenCalledWith("assignment_changes", { p_id: null });
+    },
+  );
+
   it("mounts export tools only when the assignment data disclosure is opened", async () => {
     setup();
     const name = "Auftragsansicht exportieren";
@@ -495,7 +571,7 @@ describe("safe marketplace interactions", () => {
         ),
       );
       expect(
-        screen.queryByRole("link", { name: "Rechnung einreichen" }),
+        screen.queryByRole("link", { name: "Abrechnung öffnen" }),
       ).not.toBeInTheDocument();
     },
   );
@@ -530,7 +606,7 @@ describe("safe marketplace interactions", () => {
     await act(async () => client.setQueryData(assignmentsKey, []));
     await waitFor(() => expect(accept).toBeEnabled());
     expect(
-      screen.queryByRole("link", { name: "Rechnung einreichen" }),
+      screen.queryByRole("link", { name: "Abrechnung öffnen" }),
     ).not.toBeInTheDocument();
   });
 

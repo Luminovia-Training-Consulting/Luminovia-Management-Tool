@@ -165,7 +165,7 @@ export const financePendingInvoiceExceptionsQuery = (actor: string) =>
     },
     retry: false,
   });
-/** Read all scoped invoices in stable pages before exposing them to search or export. */
+/** Read an exact invoice or load the authorised listing in stable pages. */
 export const invoicesQuery = (
   actor: string,
   all: boolean,
@@ -179,6 +179,13 @@ export const invoicesQuery = (
       ...(invoiceId ? [invoiceId] : []),
     ],
     queryFn: async ({ signal }) => {
+      if (invoiceId) {
+        const { data, error } = await db()
+          .rpc("invoice_record", { p_invoice_id: invoiceId, p_all: all })
+          .abortSignal(signal);
+        if (error) throw error;
+        return (data ?? []) as InvoiceRecord[];
+      }
       const size = 250;
       const invoices: InvoiceRecord[] = [];
       let cursor: InvoiceRecord | undefined;
@@ -193,12 +200,7 @@ export const invoicesQuery = (
           .abortSignal(signal);
         if (error) throw error;
         const page = (data ?? []) as InvoiceRecord[];
-        if (invoiceId) {
-          const target = page.find(({ id }) => id === invoiceId);
-          if (target) return [target];
-        } else {
-          invoices.push(...page);
-        }
+        invoices.push(...page);
         if (page.length < size) return invoices;
         cursor = page.at(-1);
       }

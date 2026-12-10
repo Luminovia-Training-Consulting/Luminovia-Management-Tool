@@ -187,6 +187,23 @@ it("uses only current company membership and stages a JSON invoice before submit
   await waitFor(() =>
     expect(dialog.getByLabelText("Invoice number")).toHaveValue("INV-1"),
   );
+  fireEvent.change(dialog.getByLabelText("Due on"), {
+    target: { value: "2027-01-04" },
+  });
+  expect(
+    dialog.getByText("The invoice cannot be due before its issue date."),
+  ).toBeVisible();
+  fireEvent.change(dialog.getByLabelText("Due on"), {
+    target: { value: "2027-02-05" },
+  });
+  const amount = dialog.getByLabelText("Recorded invoice total");
+  await user.clear(amount);
+  await user.type(amount, "1.000,00");
+  expect(
+    dialog.getByText("Enter a positive amount with up to two decimal places."),
+  ).toBeVisible();
+  await user.clear(amount);
+  await user.type(amount, "100,0");
   await user.click(
     await dialog.findByRole("checkbox", { name: /Confirmed course/ }),
   );
@@ -236,6 +253,94 @@ it("uses only current company membership and stages a JSON invoice before submit
   expect(
     fake.rpc.mock.calls.some(([name]) => name === "register_customer_invoice"),
   ).toBe(false);
+});
+
+it("keeps metadata and the verified PDF while replacing unavailable agreements after a refresh", async () => {
+  const first = {
+    claim_id: claim,
+    job_id: job,
+    currency: "EUR",
+    title: "Confirmed course",
+    accepted_charge: "100.00",
+  };
+  const second = { ...first, claim_id: request, title: "Second course" };
+  let candidates = [first, second];
+  fake.rpc.mockImplementation((name: string) => {
+    if (name === "client_organisations")
+      return binding([{ id: company, name: row.organisation_name }]);
+    if (name === "company_invoice_intake_candidates")
+      return binding(candidates);
+    if (name === "submit_company_invoice_intake") return binding(row);
+    return intakePage([]);
+  });
+  const client = renderWorkflow("company");
+  const user = userEvent.setup();
+  await user.click(
+    await screen.findByRole("button", { name: "Submit an invoice for review" }),
+  );
+  const dialog = within(screen.getByRole("dialog"));
+  await user.type(dialog.getByLabelText("Invoice number"), "INV-1");
+  fireEvent.change(dialog.getByLabelText("Invoice date"), {
+    target: { value: "2027-01-05" },
+  });
+  fireEvent.change(dialog.getByLabelText("Due on"), {
+    target: { value: "2027-02-05" },
+  });
+  await user.type(dialog.getByLabelText("Recorded invoice total"), "100");
+
+  const search = dialog.getByRole("searchbox", { name: "Find agreements" });
+  await user.type(search, "non-existent course");
+  expect(dialog.getByText("No agreements match the search.")).toBeVisible();
+  await user.clear(search);
+  await user.click(dialog.getByRole("checkbox", { name: /Confirmed course/ }));
+  await user.type(search, "second");
+  expect(
+    dialog.getByRole("checkbox", { name: /Confirmed course/ }),
+  ).toBeChecked();
+  await user.click(dialog.getByRole("checkbox", { name: /Second course/ }));
+  expect(
+    dialog.getByText(/Explain the difference from the agreed amount/),
+  ).toBeVisible();
+  await user.upload(
+    dialog.getByLabelText("Invoice PDF"),
+    new File(["%PDF-1.6 fictional"], "original.pdf", {
+      type: "application/pdf",
+    }),
+  );
+  expect(await dialog.findByText("original.pdf")).toBeVisible();
+
+  candidates = [first];
+  await act(() =>
+    client.invalidateQueries({
+      predicate: (query) => query.queryKey.includes("agreements"),
+    }),
+  );
+  const remove = await dialog.findByRole("button", {
+    name: "Remove unavailable agreements",
+  });
+  expect(dialog.getByRole("button", { name: "Submit invoice" })).toBeDisabled();
+  await user.click(remove);
+  expect(dialog.getByLabelText("Invoice number")).toHaveValue("INV-1");
+  expect(dialog.getByLabelText("Recorded invoice total")).toHaveValue("100");
+  expect(dialog.getByText("original.pdf")).toBeVisible();
+  const confirmation = dialog.getByRole("checkbox", { name: /I checked.*PDF/ });
+  expect(confirmation).not.toBeChecked();
+  await user.click(confirmation);
+  await user.click(dialog.getByRole("button", { name: "Submit invoice" }));
+  expect(
+    await screen.findByText("The invoice was submitted for review."),
+  ).toBeVisible();
+  expect(fake.rpc).toHaveBeenCalledWith(
+    "submit_company_invoice_intake",
+    expect.objectContaining({
+      p_payload: expect.objectContaining({
+        claim_ids: [claim],
+        document_version_id: versionId,
+        total_amount: "100.00",
+      }),
+    }),
+  );
+  expect(fake.uploadDocument).toHaveBeenCalledTimes(1);
 });
 
 it("hides prior company names and rows when a membership refresh is denied", async () => {
@@ -438,6 +543,67 @@ it("hides prior invoice rows when reading a further page loses current authority
   expect(
     screen.queryByRole("button", { name: "Retry loading more submissions" }),
   ).toBeNull();
+});
+
+it("keeps loaded pages on ordinary close and refreshes the queue explicitly after a decision conflict", async () => {
+  const older = { ...row, id: invoice, number: "INV-OLDER" };
+  let firstPageReads = 0;
+  let secondPageReads = 0;
+  let conflict = false;
+  fake.rpc.mockImplementation(
+    (name: string, args?: { p_before_id?: string | null }) => {
+      if (name === "accounting_access")
+        return binding({ can_review_company_invoice_intakes: true });
+      if (name === "review_company_invoice_intake") {
+        conflict = true;
+        return binding(null, { code: "PT409" }, 409);
+      }
+      if (args?.p_before_id) {
+        secondPageReads += 1;
+        return intakePage([older]);
+      }
+      firstPageReads += 1;
+      return conflict
+        ? intakePage([older])
+        : binding({
+            items: [row],
+            next_cursor: { submitted_at: row.submitted_at, id: row.id },
+          });
+    },
+  );
+  const user = userEvent.setup();
+  renderWorkflow("review");
+  await user.click(
+    await screen.findByRole("button", { name: "Load more submissions" }),
+  );
+  expect(
+    await screen.findByRole("heading", { name: "INV-OLDER" }),
+  ).toBeVisible();
+  const open = screen.getByRole("button", { name: "Review invoice INV-1" });
+  await user.click(open);
+  await user.click(
+    within(screen.getByRole("dialog")).getByRole("button", { name: "Close" }),
+  );
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  expect(firstPageReads).toBe(1);
+  expect(secondPageReads).toBe(1);
+
+  await user.click(open);
+  const dialog = within(screen.getByRole("dialog"));
+  await user.type(
+    dialog.getByLabelText("Explanation"),
+    "Wrong invoice attachment.",
+  );
+  await user.click(dialog.getByRole("button", { name: "Reject submission" }));
+  const refresh = await dialog.findByRole("button", {
+    name: "Refresh submissions",
+  });
+  expect(firstPageReads).toBe(1);
+  await user.click(refresh);
+  await waitFor(() => expect(open).not.toBeInTheDocument());
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  expect(firstPageReads).toBe(2);
+  expect(secondPageReads).toBe(1);
 });
 
 it.each([

@@ -7,7 +7,7 @@ import { requireOnline, useOnline } from "../../lib/online";
 import { dateTime } from "../../lib/dates";
 import { Button } from "../../components/ui/button";
 import { Dialog } from "../../components/ui/dialog";
-import { Notice } from "../../components/common";
+import { ErrorState, Notice } from "../../components/common";
 import { commissionKeys } from "./commission-api";
 import { CompanyRejectedLecturers } from "./company-rejected";
 
@@ -19,16 +19,31 @@ interface CompanyDecision {
   can_reject: boolean;
 }
 
+type CompanyDecisionScope = {
+  actor: string;
+  job: string;
+  zone: string;
+};
+
+/** A company list loads staffing decisions only for the selected order. */
+export function CompanyDecisionDisclosure(props: CompanyDecisionScope) {
+  const { t } = useTranslation("platform");
+  const [open, setOpen] = useState(false);
+  return (
+    <details onToggle={(event) => setOpen(event.currentTarget.open)}>
+      <summary>{t("companyReviewStaffing")}</summary>
+      {open && <CompanyDecisions {...props} showEmpty />}
+    </details>
+  );
+}
+
 /** Company decisions are separate from the lecturer's committed claim. */
 export function CompanyDecisions({
   actor,
   job,
   zone,
-}: {
-  actor: string;
-  job: string;
-  zone: string;
-}) {
+  showEmpty = false,
+}: CompanyDecisionScope & { showEmpty?: boolean }) {
   const { t, i18n } = useTranslation("platform");
   const common = useTranslation().t;
   const online = useOnline();
@@ -37,10 +52,10 @@ export function CompanyDecisions({
   const queryKey = ["company-decisions", actor, job] as const;
   const decisions = useQuery({
     queryKey,
-    queryFn: async () => {
-      const { data, error } = await db().rpc("company_lecturer_decisions", {
-        p_job_id: job,
-      });
+    queryFn: async ({ signal }) => {
+      const { data, error } = await db()
+        .rpc("company_lecturer_decisions", { p_job_id: job })
+        .abortSignal(signal);
       if (error) throw error;
       return data as CompanyDecision[];
     },
@@ -72,9 +87,14 @@ export function CompanyDecisions({
   });
   if (decisions.isPending) return <p>{t("companyDecisionLoading")}</p>;
   if (decisions.isError)
-    return <Notice kind="error">{t("companyDecisionFailed")}</Notice>;
+    return <ErrorState retry={() => void decisions.refetch()} />;
   if (!decisions.data.length)
-    return <CompanyRejectedLecturers actor={actor} job={job} />;
+    return (
+      <>
+        {showEmpty && <p className="muted">{t("companyDecisionEmpty")}</p>}
+        <CompanyRejectedLecturers actor={actor} job={job} />
+      </>
+    );
   return (
     <section aria-label={t("companyDecisionHeading")}>
       <h3>{t("companyDecisionHeading")}</h3>
@@ -194,7 +214,8 @@ export function AdditionalCompanyDecisions({
   if (jobs.isPending) return null;
   if (jobs.isError)
     return <Notice kind="error">{t("companyDecisionFailed")}</Notice>;
-  const additional = jobs.data.filter((job) => !excludedJobs.includes(job.id));
+  const excluded = new Set(excludedJobs);
+  const additional = jobs.data.filter((job) => !excluded.has(job.id));
   if (!additional.length) return null;
   return (
     <section>
@@ -206,7 +227,7 @@ export function AdditionalCompanyDecisions({
           <Button asChild variant="secondary">
             <Link to={`/jobs/${job.id}`}>{t("companyOpenJob")}</Link>
           </Button>
-          <CompanyDecisions actor={actor} job={job.id} zone={zone} />
+          <CompanyDecisionDisclosure actor={actor} job={job.id} zone={zone} />
         </article>
       ))}
     </section>

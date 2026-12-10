@@ -219,13 +219,13 @@ export const accountingPaths = {
   ),
   "/rest/v1/rpc/accounting_customer_settlement": accountingOperation(
     "accounting_customer_settlement",
-    "Reads a separate net balance for the original customer invoice, including applied credits, actual cash receipts and recorded refunds. Current customer members can read only their own invoice totals. Gross-finance staff can also read the append-only application and refund histories.",
+    "Reads a separate net balance for the original customer invoice, including applied credits, actual cash receipts and recorded refunds. Gross-finance staff can also read its append-only payment, application and refund histories. Company access is limited to the invoice totals in its current organisation.",
     z.strictObject({ p_invoice_id: id }),
     customerSettlementSchema,
   ),
   "/rest/v1/rpc/accounting_company_settlement": accountingOperation(
     "accounting_company_settlement",
-    "Reads original invoice settlement totals for a current company membership. The result always omits the private application and refund journals.",
+    "Reads original invoice settlement totals for a current company membership. The result excludes private payment, credit-application and refund journals.",
     z.strictObject({ p_invoice_id: id }),
     customerSettlementSchema,
   ),

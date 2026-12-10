@@ -10,6 +10,7 @@ import {
   lazy,
   memo,
   Suspense,
+  useCallback,
   useDeferredValue,
   useMemo,
   useRef,
@@ -128,27 +129,37 @@ function invoiceReady(row: EarningRecord, now: number) {
   );
 }
 
+type InvoiceCorrectionSource = Pick<
+  InvoiceRecord,
+  "id" | "number" | "claim_ids"
+>;
+type InvoiceSubmissionReceipt = Pick<InvoiceRecord, "id" | "number">;
+
 /** Link a clean invoice PDF version to selected accepted assignments checked by the server. */
 function SubmitInvoice({
   actor,
   zone,
   initialClaimId,
+  correction,
   exception,
   seriesClaims,
   invoiceNow,
   seriesStatus,
   retrySeries,
+  onPending,
   onDone,
 }: {
   actor: string;
   zone: string;
   initialClaimId?: string;
+  correction?: InvoiceCorrectionSource;
   exception?: InvoiceException | InvoiceSeriesRecord;
   seriesClaims: ReadonlySet<string>;
   invoiceNow: number;
   seriesStatus: "pending" | "error" | "success";
   retrySeries: () => void;
-  onDone: () => void;
+  onPending: (pending: boolean) => void;
+  onDone: (receipt: InvoiceSubmissionReceipt) => void;
 }) {
   const { t, i18n } = useTranslation("commercial");
   const online = useOnline();
@@ -190,9 +201,11 @@ function SubmitInvoice({
     else if (invoiceReady(row, invoiceNow)) eligible.push(row);
     else notReady.push(row);
   }
-  // A deep link is a suggestion. Only preselect it once it is an eligible option.
+  // Keep the earlier invoice's claims visible in the review even if some
+  // became unavailable. A general claim link remains only a suggestion.
   const selected =
     selection ??
+    correction?.claim_ids ??
     (initialClaimId && eligible.some((row) => row.claim_id === initialClaimId)
       ? [initialClaimId]
       : []);
@@ -207,6 +220,8 @@ function SubmitInvoice({
       0,
     ) / 100;
   const submit = useMutation({
+    networkMode: "always",
+    retry: false,
     mutationFn: async (values: z.infer<typeof invoiceSchema>) => {
       requireOnline();
       setInvalidDate(false);
@@ -216,6 +231,8 @@ function SubmitInvoice({
         setInvalidDate(true);
         throw new Error("invalid_date");
       }
+      if (correction?.number === values.number)
+        throw new Error("invoice_correction_same_number");
       if (
         !seriesReady ||
         !document ||
@@ -247,12 +264,15 @@ function SubmitInvoice({
             : "submit_invoice",
         { ...payload, ...routing, p_client_id: retryId },
       );
-      if (error || !data) throw error ?? new Error("unconfirmed");
+      if (error || typeof data !== "string" || !data)
+        throw error ?? new Error("unconfirmed");
+      return { id: data, number: values.number };
     },
-    onSuccess: async () => {
-      await refreshInvoiceViews(client, actor);
-      onDone();
+    onSuccess: (receipt) => {
+      onDone(receipt);
+      void refreshInvoiceViews(client, actor);
     },
+    onSettled: () => onPending(false),
     onError: (error) => {
       // PostgREST returns plain error objects as well as transport exceptions.
       const message =
@@ -267,11 +287,17 @@ function SubmitInvoice({
           ? series
             ? "invoiceSeriesStale"
             : "invoiceExceptionConflict"
-          : message.includes("invoice_review_required")
-            ? "invoiceReviewRequired"
-            : message.includes("invoice_not_ready")
-              ? "invoiceNotReady"
-              : "failed",
+          : message === "invoice_correction_same_number" ||
+              message.includes("invoices_user_id_number_key")
+            ? "invoiceNumberConflict"
+            : message.includes("active invoice") ||
+                message.includes("one_active_invoice_per_claim")
+              ? "invoiceClaimAlreadyInvoiced"
+              : message.includes("invoice_review_required")
+                ? "invoiceReviewRequired"
+                : message.includes("invoice_not_ready")
+                  ? "invoiceNotReady"
+                  : "failed",
       );
     },
   });
@@ -284,6 +310,7 @@ function SubmitInvoice({
       onSubmit={form.handleSubmit((values) => {
         if (!seriesReady || submit.isPending) return;
         setSubmissionError(null);
+        onPending(true);
         submit.mutate(values);
       })}
     >
@@ -449,6 +476,7 @@ function SubmitInvoice({
       <CommercialPdfUpload
         kind="invoice"
         ownerId={actor}
+        expectedActor={actor}
         label={t("invoicePdf")}
         onDocument={setDocument}
         disabled={submit.isPending || !seriesReady}
@@ -466,6 +494,11 @@ function SubmitInvoice({
           {t("invoiceSave")}
         </Button>
       </div>
+      {submit.isPending && (
+        <p role="status" className="muted">
+          {t("invoiceSubmitting")}
+        </p>
+      )}
       {submit.isError && (
         <Notice kind="error">
           {t(
@@ -844,6 +877,7 @@ const InvoiceCard = memo(function InvoiceCard({
   zone,
   today,
   series,
+  onResubmit,
 }: {
   actor: string;
   invoice: InvoiceRecord;
@@ -851,6 +885,7 @@ const InvoiceCard = memo(function InvoiceCard({
   zone: string;
   today: string;
   series?: InvoiceSeriesRecord;
+  onResubmit?: (invoice: InvoiceRecord) => void;
 }) {
   const { t, i18n } = useTranslation("commercial");
   const online = useOnline();
@@ -944,6 +979,15 @@ const InvoiceCard = memo(function InvoiceCard({
         canEdit={manager || invoice.user_id === actor}
       />
       <div className="form-actions">
+        {onResubmit &&
+          !series &&
+          invoice.user_id === actor &&
+          (invoice.status === "rejected" || invoice.status === "cancelled") &&
+          invoice.claim_ids.length > 0 && (
+            <Button disabled={!online} onClick={() => onResubmit(invoice)}>
+              {t("resubmitInvoice")}
+            </Button>
+          )}
         <Button
           variant="secondary"
           disabled={!online || busy}
@@ -1196,9 +1240,23 @@ export function FinancePage({
     enabled: mayRead && !linkedReviewRequest,
   });
   const [openedInvoiceForm, setSubmitting] = useState(false);
+  const [invoiceBusy, setInvoiceBusy] = useState(false);
+  const [invoiceCorrection, setInvoiceCorrection] =
+    useState<InvoiceCorrectionSource | null>(null);
+  const [invoiceReceipt, setInvoiceReceipt] =
+    useState<InvoiceSubmissionReceipt | null>(null);
   const [selectedException, setSelectedException] = useState<
     InvoiceException | InvoiceSeriesRecord | null
   >(null);
+  const prepareCorrection = useCallback((invoice: InvoiceRecord) => {
+    setSelectedException(null);
+    setInvoiceCorrection({
+      id: invoice.id,
+      number: invoice.number,
+      claim_ids: invoice.claim_ids,
+    });
+    setSubmitting(true);
+  }, []);
   const [manageSeries, setManageSeries] = useState<EarningRecord | null>(null);
   const seriesDialog =
     manager &&
@@ -1583,6 +1641,82 @@ export function FinancePage({
       </section>
     );
   }
+  function closeInvoiceForm() {
+    setSubmitting(false);
+    setSelectedException(null);
+    setInvoiceCorrection(null);
+    clearInvoiceLink();
+  }
+  const invoiceDialog = (
+    <Dialog
+      open={submitting}
+      closeDisabled={invoiceBusy}
+      onOpenChange={(open) => {
+        if (!open) closeInvoiceForm();
+      }}
+      title={t(
+        selectedSeries
+          ? selectedSeries.kind === "interim"
+            ? "invoiceSeriesSubmitInterim"
+            : "invoiceSeriesSubmitFinal"
+          : selectedException
+            ? "submitInvoiceException"
+            : invoiceCorrection
+              ? "resubmitInvoice"
+              : "createInvoice",
+      )}
+      description={
+        invoiceCorrection
+          ? t("resubmitInvoiceHint", { number: invoiceCorrection.number })
+          : t(
+              selectedSeries
+                ? "invoiceSeriesPdfHelp"
+                : selectedException
+                  ? "invoiceExceptionPdfHelp"
+                  : "invoiceHint",
+            )
+      }
+    >
+      {submitting && (
+        <SubmitInvoice
+          key={
+            selectedException?.id ??
+            invoiceCorrection?.id ??
+            requestedClaimId ??
+            "manual"
+          }
+          actor={actor}
+          zone={zone}
+          initialClaimId={requestedClaimId}
+          correction={invoiceCorrection ?? undefined}
+          exception={selectedException ?? undefined}
+          seriesClaims={seriesClaims}
+          invoiceNow={invoiceNow}
+          seriesStatus={seriesRecords.status}
+          retrySeries={() => void seriesRecords.refetch()}
+          onPending={setInvoiceBusy}
+          onDone={(receipt) => {
+            setInvoiceReceipt(receipt);
+            closeInvoiceForm();
+          }}
+        />
+      )}
+    </Dialog>
+  );
+  const invoiceConfirmation = invoiceReceipt && (
+    <Notice kind="success">
+      {t("invoiceSubmittedReceipt", { number: invoiceReceipt.number })}{" "}
+      {z.uuid().safeParse(invoiceReceipt.id).success && (
+        <Button asChild size="sm" variant="secondary">
+          <Link
+            to={`/finance?invoice=${encodeURIComponent(invoiceReceipt.id)}`}
+          >
+            {t("viewSubmittedInvoice")}
+          </Link>
+        </Button>
+      )}
+    </Notice>
+  );
   if (linkedRecord) {
     const invoice = invoices.isSuccess
       ? invoices.data.find(
@@ -1605,6 +1739,7 @@ export function FinancePage({
             </Button>
           }
         />
+        {invoiceConfirmation}
         {!online ? (
           <Notice>{t("offline", { ns: "translation" })}</Notice>
         ) : linkedReviewRequest ? (
@@ -1626,6 +1761,11 @@ export function FinancePage({
             zone={zone}
             today={today}
             series={seriesByInvoice.get(invoice.id)}
+            onResubmit={
+              canSubmit && seriesRecords.isSuccess
+                ? prepareCorrection
+                : undefined
+            }
           />
         ) : (
           <Notice>
@@ -1636,6 +1776,7 @@ export function FinancePage({
             )}
           </Notice>
         )}
+        {invoiceDialog}
       </>
     );
   }
@@ -1664,6 +1805,7 @@ export function FinancePage({
           }
         />
       </header>
+      {invoiceConfirmation}
       <div className="section-stack finance-overview">
         {mayRead &&
           earnings.isSuccess &&
@@ -1875,6 +2017,11 @@ export function FinancePage({
                         zone={zone}
                         today={today}
                         series={seriesByInvoice.get(invoice.id)}
+                        onResubmit={
+                          canSubmit && seriesRecords.isSuccess
+                            ? prepareCorrection
+                            : undefined
+                        }
                       />
                     ))}
                   </div>
@@ -1901,49 +2048,7 @@ export function FinancePage({
           close={closeSeries}
         />
       )}
-      <Dialog
-        open={submitting}
-        onOpenChange={(open) => {
-          setSubmitting(open);
-          if (!open) setSelectedException(null);
-          if (!open) clearInvoiceLink();
-        }}
-        title={t(
-          selectedSeries
-            ? selectedSeries.kind === "interim"
-              ? "invoiceSeriesSubmitInterim"
-              : "invoiceSeriesSubmitFinal"
-            : selectedException
-              ? "submitInvoiceException"
-              : "createInvoice",
-        )}
-        description={t(
-          selectedSeries
-            ? "invoiceSeriesPdfHelp"
-            : selectedException
-              ? "invoiceExceptionPdfHelp"
-              : "invoiceHint",
-        )}
-      >
-        {submitting && (
-          <SubmitInvoice
-            key={selectedException?.id ?? requestedClaimId ?? "manual"}
-            actor={actor}
-            zone={zone}
-            initialClaimId={requestedClaimId}
-            exception={selectedException ?? undefined}
-            seriesClaims={seriesClaims}
-            invoiceNow={invoiceNow}
-            seriesStatus={seriesRecords.status}
-            retrySeries={() => void seriesRecords.refetch()}
-            onDone={() => {
-              setSubmitting(false);
-              setSelectedException(null);
-              clearInvoiceLink();
-            }}
-          />
-        )}
-      </Dialog>
+      {invoiceDialog}
     </>
   );
 }
