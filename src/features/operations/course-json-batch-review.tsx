@@ -31,9 +31,10 @@ import {
 import {
   previewExistingCourseJsonItems,
   type CourseJsonExistingCandidate as MatchCandidate,
-  type CourseJsonExistingMatch as ExistingMatch,
 } from "./course-json-batch-existing";
 import {
+  courseJsonExistingMatchHref,
+  courseJsonMatchCandidates,
   getCourseJsonRejection,
   getCourseJsonTimingIssue,
   invalidateCourseJsonImports,
@@ -54,60 +55,6 @@ type PreviewProps = { name: string; packageData: CourseJsonPackage };
 type ExistingMatches = Awaited<
   ReturnType<typeof previewExistingCourseJsonItems>
 >;
-
-/** A linked package can match either an existing course run or its related offer. */
-function matchCandidates(
-  entry: CourseJsonBatchReadyEntry,
-  destination: string,
-): MatchCandidate[] {
-  const { course, run, offer } = entry.packageData;
-  const organisation_id = destination === withoutCompany ? null : destination;
-  const sessions =
-    run?.sessions.map(({ starts_at, ends_at }) => ({ starts_at, ends_at })) ??
-    [];
-  if (!run)
-    return [
-      {
-        key: `${entry.key}:course_template`,
-        organisation_id,
-        kind: "course_template",
-        title: course.title,
-        sessions,
-      },
-    ];
-  const candidates: MatchCandidate[] = [];
-  if (!offer || offer.linked_course)
-    candidates.push({
-      key: `${entry.key}:course_run`,
-      organisation_id,
-      kind: "course_run",
-      title: course.title,
-      sessions,
-    });
-  if (offer)
-    candidates.push({
-      key: `${entry.key}:job`,
-      organisation_id,
-      kind: "job",
-      title: offer.title ?? course.title,
-      sessions,
-    });
-  return candidates;
-}
-
-/** Open a current, actor-visible record returned by matching. */
-function existingMatchHref({ kind, id }: ExistingMatch) {
-  switch (kind) {
-    case "course_template":
-      return `/courses?tab=templates&template=${id}`;
-    case "course_run":
-      return `/courses?run=${id}`;
-    case "job":
-      return `/jobs/${id}`;
-    case "client_request":
-      return `/client?request=${id}`;
-  }
-}
 
 /** Resolve only current, authorized companies. An ambiguous named source needs a human choice. */
 function reviewDestination(
@@ -158,21 +105,7 @@ function reviewDestination(
 
 /** An unconfirmed response is retryable with the original request identity. */
 function isRetryable(outcome: Outcome | undefined) {
-  return outcome?.status === "failed" && !getBatchRejection(outcome.error);
-}
-
-/** A record may be created after the preview; the transactional import will decline that copy. */
-function getBatchRejection(error: unknown) {
-  if (
-    typeof error === "object" &&
-    error &&
-    "code" in error &&
-    "message" in error &&
-    error.code === "PT409" &&
-    error.message === "course_json_existing_match"
-  )
-    return "batchExistingConflict";
-  return getCourseJsonRejection(error);
+  return outcome?.status === "failed" && !getCourseJsonRejection(outcome.error);
 }
 
 /** Receipt links mirror the single-file dialog and close the import before navigating. */
@@ -357,7 +290,13 @@ export function CourseJsonBatchReview({
               {
                 entry,
                 review,
-                candidates: matchCandidates(entry, review.destination),
+                candidates: courseJsonMatchCandidates(
+                  entry.key,
+                  entry.packageData,
+                  review.destination === withoutCompany
+                    ? null
+                    : review.destination,
+                ),
               },
             ]
           : [],
@@ -430,6 +369,14 @@ export function CourseJsonBatchReview({
   const assignCount = withPublish.filter(
     ({ entry }) => entry.packageData.offer?.assignee,
   ).length;
+  const internalAssignmentsOnly =
+    publishCount > 0 &&
+    assignCount === publishCount &&
+    withPublish.every(
+      ({ entry }) =>
+        !entry.packageData.offer ||
+        entry.packageData.offer.audience === "company",
+    );
   const importedCount = Object.values(outcomes).filter(
     (entry) => entry.status === "imported",
   ).length;
@@ -619,11 +566,16 @@ export function CourseJsonBatchReview({
         )}
         {publishCount > 0 && mayPublish && (
           <p>
-            {t("batchPublishingImpact", {
-              published: publishCount,
-              assigned: assignCount,
-              drafts: withPublish.length - publishCount,
-            })}
+            {t(
+              internalAssignmentsOnly
+                ? "batchStaffingImpact"
+                : "batchPublishingImpact",
+              {
+                published: publishCount,
+                assigned: assignCount,
+                drafts: withPublish.length - publishCount,
+              },
+            )}
           </p>
         )}
         {matching && online && (
@@ -654,7 +606,7 @@ export function CourseJsonBatchReview({
               disabled={!online || running}
               onClick={() => importAvailable(true)}
             >
-              {t("batchPublish")}
+              {t(internalAssignmentsOnly ? "batchAssign" : "batchPublish")}
             </Button>
           )}
           {available.length > 0 && (
@@ -702,7 +654,7 @@ export function CourseJsonBatchReview({
           const outcome = outcomes[key];
           const rejection =
             outcome?.status === "failed"
-              ? getBatchRejection(outcome.error)
+              ? getCourseJsonRejection(outcome.error)
               : undefined;
           const mayOmitLecturer =
             mayPublish &&
@@ -834,7 +786,7 @@ export function CourseJsonBatchReview({
                                   <Link
                                     className="text-link"
                                     onClick={onNavigate}
-                                    to={existingMatchHref(match)}
+                                    to={courseJsonExistingMatchHref(match)}
                                   >
                                     {match.label}
                                   </Link>

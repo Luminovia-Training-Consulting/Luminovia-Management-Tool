@@ -12,6 +12,8 @@ import { dateTime, dateTimeRange, money } from "../../lib/dates";
 import { requireOnline, useOnline } from "../../lib/online";
 import { sessionCacheBoundary } from "../auth/session-cache-boundary";
 import {
+  courseJsonExistingMatchHref,
+  courseJsonMatchCandidates,
   getCourseJsonRejection,
   getCourseJsonTimingIssue,
   invalidateCourseJsonImports,
@@ -30,6 +32,10 @@ import {
   type CourseJsonExampleKind,
   type CourseJsonPackage,
 } from "./course-json-package";
+import type {
+  CourseJsonExistingCandidate,
+  CourseJsonExistingMatch,
+} from "./course-json-batch-existing";
 import "./course-json-transfer-i18n";
 import "./course-json-transfer.css";
 
@@ -66,6 +72,7 @@ type ImportAttempt = {
   organisationId: string | null;
   publish: boolean;
   assign: boolean;
+  createCopy: boolean;
   requestId: string;
 };
 
@@ -119,6 +126,12 @@ function CourseJsonImportDialog({
   const [publish, setPublish] = useState(false);
   const [assign, setAssign] = useState(false);
   const [attempt, setAttempt] = useState<ImportAttempt>();
+  const [existing, setExisting] = useState<{
+    fingerprint: string;
+    matches: CourseJsonExistingMatch[] | null;
+  }>();
+  const [matchRetry, setMatchRetry] = useState(0);
+  const [copyChoice, setCopyChoice] = useState<string>();
   const [trigger, setTrigger] = useState<HTMLButtonElement | null>(null);
   const [batch, setBatch] = useState<BatchSelection>();
   const [batchBusy, setBatchBusy] = useState(false);
@@ -217,6 +230,65 @@ function CourseJsonImportDialog({
     selectedCompany === withoutCompany
       ? !companyRequired
       : activeCompanies.some(({ id }) => id === selectedCompany);
+  const fingerprint =
+    (open || routeOpen) &&
+    online &&
+    source &&
+    destinationValid &&
+    canImportOffer &&
+    !companyRejection &&
+    !reviewIssue &&
+    !attempt
+      ? JSON.stringify(
+          courseJsonMatchCandidates(
+            "single",
+            source.packageData,
+            selectedCompany === withoutCompany ? null : selectedCompany,
+          ),
+        )
+      : "";
+  const matches =
+    fingerprint && existing?.fingerprint === fingerprint
+      ? existing.matches
+      : undefined;
+  const copyConfirmation = matches?.length
+    ? JSON.stringify([fingerprint, matches.map(({ kind, id }) => [kind, id])])
+    : undefined;
+  const createCopy = Boolean(
+    copyConfirmation && copyChoice === copyConfirmation,
+  );
+
+  // Ignore responses for a superseded destination or a closed dialog. The import
+  // transaction also checks matches, including records that appear after review.
+  useEffect(() => {
+    if (!fingerprint) return;
+    const request = new AbortController();
+    async function checkExisting() {
+      try {
+        const { previewExistingCourseJsonItems } =
+          await import("./course-json-batch-existing");
+        const candidates = JSON.parse(
+          fingerprint,
+        ) as CourseJsonExistingCandidate[];
+        const result = await previewExistingCourseJsonItems(
+          candidates,
+          session,
+          request.signal,
+        );
+        if (!request.signal.aborted)
+          setExisting({
+            fingerprint,
+            matches: candidates.flatMap(({ key }) => result[key] ?? []),
+          });
+      } catch {
+        if (!request.signal.aborted)
+          setExisting({ fingerprint, matches: null });
+      }
+    }
+    void checkExisting();
+    return () => request.abort();
+  }, [fingerprint, matchRetry, session]);
+
   const confirmed = confirmedCompany === selectedCompany;
   const canApply =
     online &&
@@ -225,7 +297,11 @@ function CourseJsonImportDialog({
     !companyRejection &&
     !knownRejection &&
     !reviewIssue &&
-    (Boolean(attempt) || (destinationValid && (!publish || offerReady)));
+    (Boolean(attempt) ||
+      (destinationValid &&
+        Boolean(matches) &&
+        (!matches?.length || createCopy) &&
+        (!publish || offerReady)));
   const submitLabel =
     companyOnly && offer
       ? t("submitCompanyOffer")
@@ -256,6 +332,8 @@ function CourseJsonImportDialog({
     setPublish(false);
     setAssign(false);
     setAttempt(undefined);
+    setExisting(undefined);
+    setCopyChoice(undefined);
     setBatch(undefined);
     setBatchBusy(false);
     setBatchStarted(false);
@@ -281,7 +359,15 @@ function CourseJsonImportDialog({
     }
   }
 
+  /** A retry of the lookup or a confirmed conflict clears the previous copy choice. */
+  function recheckExisting() {
+    setExisting(undefined);
+    setCopyChoice(undefined);
+    setMatchRetry((revision) => revision + 1);
+  }
+
   function returnToReview() {
+    recheckExisting();
     applyPackage.reset();
     setConfirmedCompany(undefined);
     setAttempt(undefined);
@@ -295,6 +381,7 @@ function CourseJsonImportDialog({
         selectedCompany === withoutCompany ? null : selectedCompany,
       publish,
       assign: publish && assign,
+      createCopy,
       requestId: crypto.randomUUID(),
     };
     setAttempt(input);
@@ -545,6 +632,7 @@ function CourseJsonImportDialog({
                     onChange={(event) => {
                       setDestination(event.target.value);
                       setConfirmedCompany(undefined);
+                      setCopyChoice(undefined);
                     }}
                     disabled={busy || Boolean(attempt)}
                   >
@@ -573,6 +661,51 @@ function CourseJsonImportDialog({
                 )}
                 {!canImportOffer && (
                   <Notice kind="error">{t("needsOfferPermission")}</Notice>
+                )}
+                {fingerprint && matches === undefined && (
+                  <p role="status">{t("batchCheckingExisting")}</p>
+                )}
+                {matches === null && (
+                  <Notice kind="error">
+                    {t("batchExistingCheckFailed")}
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      onClick={recheckExisting}
+                    >
+                      {t("retry")}
+                    </Button>
+                  </Notice>
+                )}
+                {copyConfirmation && (
+                  <div className="course-json-batch-matches">
+                    <p>{t("batchExistingFound")}</p>
+                    <ul className="course-json-list">
+                      {matches?.map((match) => (
+                        <li key={`${match.kind}:${match.id}`}>
+                          <Link
+                            className="text-link"
+                            onClick={() => changeOpen(false)}
+                            to={courseJsonExistingMatchHref(match)}
+                          >
+                            {match.label}
+                          </Link>
+                        </li>
+                      ))}
+                    </ul>
+                    <label className="course-json-check">
+                      <input
+                        type="checkbox"
+                        checked={createCopy}
+                        onChange={(event) =>
+                          setCopyChoice(
+                            event.target.checked ? copyConfirmation : undefined,
+                          )
+                        }
+                      />
+                      <span>{t("batchCreateCopy")}</span>
+                    </label>
+                  </div>
                 )}
                 {offer && canManageOffers && (
                   <label className="course-json-check">

@@ -101,6 +101,14 @@ const labels = {
     "Importieren und Aufträge veröffentlichen",
     "Import and publish assignments",
   ],
+  batchAssign: [
+    "Importieren und Dozierende zuweisen",
+    "Import and assign lecturers",
+  ],
+  batchStaffingImpact: [
+    "{{assigned}} interne Aufträge werden den genannten Dozierenden zugewiesen. {{drafts}} weitere Dateien bleiben im Entwurf oder in den Vorlagen.",
+    "{{assigned}} internal assignments go to the specified lecturers. {{drafts}} other files are saved as drafts or templates.",
+  ],
   batchSaveDrafts: ["Alles als Entwurf importieren", "Import all as drafts"],
   batchImport: ["Fertige Dateien importieren", "Import ready files"],
   batchSubmitCompany: [

@@ -1,4 +1,8 @@
 /** Shared review and cache handling for single-file and batch course JSON imports. */
+import type {
+  CourseJsonExistingCandidate,
+  CourseJsonExistingMatch,
+} from "./course-json-batch-existing";
 import type { QueryClient } from "@tanstack/react-query";
 import { commissionKeys } from "../commercial/commission-api";
 import type {
@@ -9,6 +13,62 @@ import type {
 export type CourseJsonImportResult = CourseJsonImportReceipt & {
   client_request_id?: string | null;
 };
+
+/** A linked package can match either an existing course run or its related offer. */
+export function courseJsonMatchCandidates(
+  key: string,
+  { course, run, offer }: CourseJsonPackage,
+  organisation_id: string | null,
+): CourseJsonExistingCandidate[] {
+  const sessions =
+    run?.sessions.map(({ starts_at, ends_at }) => ({ starts_at, ends_at })) ??
+    [];
+  if (!run)
+    return [
+      {
+        key: `${key}:course_template`,
+        organisation_id,
+        kind: "course_template",
+        title: course.title,
+        sessions,
+      },
+    ];
+  const candidates: CourseJsonExistingCandidate[] = [];
+  if (!offer || offer.linked_course)
+    candidates.push({
+      key: `${key}:course_run`,
+      organisation_id,
+      kind: "course_run",
+      title: course.title,
+      sessions,
+    });
+  if (offer)
+    candidates.push({
+      key: `${key}:job`,
+      organisation_id,
+      kind: "job",
+      title: offer.title ?? course.title,
+      sessions,
+    });
+  return candidates;
+}
+
+/** Open a current, actor-visible record returned by matching. */
+export function courseJsonExistingMatchHref({
+  kind,
+  id,
+}: CourseJsonExistingMatch) {
+  switch (kind) {
+    case "course_template":
+      return `/courses?tab=templates&template=${id}`;
+    case "course_run":
+      return `/courses?run=${id}`;
+    case "job":
+      return `/jobs/${id}`;
+    case "client_request":
+      return `/client?request=${id}`;
+  }
+}
 
 /** Invalidate each affected workspace once per completed import action. */
 export function invalidateCourseJsonImports(
@@ -47,10 +107,12 @@ export function getCourseJsonRejection(error: unknown) {
     typeof error !== "object" ||
     !error ||
     !("code" in error) ||
-    error.code !== "22023" ||
     !("message" in error)
   )
     return undefined;
+  if (error.code === "PT409" && error.message === "course_json_existing_match")
+    return "batchExistingConflict";
+  if (error.code !== "22023") return undefined;
   switch (error.message) {
     case "course_json_assignee_unresolved":
       return "assigneeNotFound";

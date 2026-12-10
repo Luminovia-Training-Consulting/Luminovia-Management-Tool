@@ -147,6 +147,46 @@ it("submits a company's standalone gross request through its own review workflow
   expect(api.importCourseJsonPackage).not.toHaveBeenCalled();
 });
 
+it("checks a single file against existing records and copies it only after an explicit choice", async () => {
+  const existingId = "00000000-0000-4000-8000-000000000033";
+  read.mockResolvedValue({ ...packageData, offer: null });
+  matching.mockImplementation(async (candidates) => ({
+    [candidates[0].key]: [
+      { kind: "course_run", id: existingId, label: "Existing course" },
+    ],
+  }));
+  api.importCourseJsonPackage.mockResolvedValue({
+    template_id: null,
+    course_run_id: "new-course",
+    job_id: null,
+    published: false,
+  });
+  mount(
+    <CourseJsonImportTool
+      session={session}
+      organisations={[company]}
+      canManageOffers
+    />,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Import JSON" }));
+  selectJson();
+  expect(
+    await screen.findByRole("link", { name: "Existing course" }),
+  ).toHaveAttribute("href", `/courses?run=${existingId}`);
+  fireEvent.click(screen.getByRole("checkbox", { name: /I reviewed/i }));
+  const submit = screen.getByRole("button", { name: "Import as draft" });
+  expect(submit).toBeDisabled();
+  fireEvent.click(
+    screen.getByRole("checkbox", { name: "Import another copy" }),
+  );
+  fireEvent.click(submit);
+  await waitFor(() =>
+    expect(api.importCourseJsonPackage).toHaveBeenCalledWith(
+      expect.objectContaining({ createCopy: true, organisationId: company.id }),
+    ),
+  );
+});
+
 it("refuses a company upload that contains lecturer assignment or linked work", async () => {
   mount(
     <CourseJsonImportTool
@@ -345,7 +385,9 @@ it("lets management return to review after a rejected assignment before submitti
   expect(review).not.toBeChecked();
   fireEvent.click(publish);
   fireEvent.click(review);
-  fireEvent.click(screen.getByRole("button", { name: "Import as draft" }));
+  const submit = screen.getByRole("button", { name: "Import as draft" });
+  await waitFor(() => expect(submit).toBeEnabled());
+  fireEvent.click(submit);
   expect(await screen.findByText("JSON import completed.")).toBeVisible();
   expect(screen.getByRole("link", { name: "Open template" })).toHaveAttribute(
     "href",
@@ -512,7 +554,7 @@ it("runs publication once for valid files and retains each retry identity and kn
     "invalid.json",
   );
   const publish = await screen.findByRole("button", {
-    name: "Import and publish assignments",
+    name: "Import and assign lecturers",
   });
   expect(
     await screen.findByText(/This file is not a valid Luminovia package/),
@@ -586,7 +628,7 @@ it("skips a matching target until the operator explicitly opts into another copy
     await screen.findByRole("link", { name: "Existing fictional course" }),
   ).toHaveAttribute("href", "/courses?run=existing-run");
   fireEvent.click(
-    screen.getByRole("button", { name: "Import and publish assignments" }),
+    screen.getByRole("button", { name: "Import and assign lecturers" }),
   );
   await waitFor(() =>
     expect(api.importCourseJsonPackage).toHaveBeenCalledTimes(1),
@@ -598,7 +640,7 @@ it("skips a matching target until the operator explicitly opts into another copy
   await waitFor(() => expect(copy).toBeEnabled());
   fireEvent.click(copy);
   fireEvent.click(
-    screen.getByRole("button", { name: "Import and publish assignments" }),
+    screen.getByRole("button", { name: "Import and assign lecturers" }),
   );
   await waitFor(() =>
     expect(api.importCourseJsonPackage).toHaveBeenCalledTimes(2),
@@ -635,12 +677,12 @@ it("checks the changed destination and rejects superseded match responses", asyn
   const row = await screen.findByRole("listitem", { name: "changed.json" });
   await waitFor(() => expect(matching).toHaveBeenCalledTimes(1));
   expect(
-    screen.queryByRole("button", { name: "Import and publish assignments" }),
+    screen.queryByRole("button", { name: "Import and assign lecturers" }),
   ).not.toBeInTheDocument();
   fireEvent.change(within(row).getByRole("combobox"), {
     target: { value: anotherBatchCompany.id },
   });
-  await screen.findByRole("button", { name: "Import and publish assignments" });
+  await screen.findByRole("button", { name: "Import and assign lecturers" });
   expect(matching.mock.calls[1][0]).toEqual(
     expect.arrayContaining([
       expect.objectContaining({
@@ -683,7 +725,7 @@ it("keeps multi-file company intake in its own draft and request workflow", asyn
     name: "Import courses and submit assignments",
   });
   expect(
-    screen.queryByRole("button", { name: "Import and publish assignments" }),
+    screen.queryByRole("button", { name: "Import and assign lecturers" }),
   ).not.toBeInTheDocument();
   fireEvent.click(submit);
   expect(
@@ -730,7 +772,7 @@ it("returns a concurrent existing match to review without retrying a confirmed r
   selectBatch("concurrent.json", "valid.json");
   fireEvent.click(
     await screen.findByRole("button", {
-      name: "Import and publish assignments",
+      name: "Import and assign lecturers",
     }),
   );
   const review = await screen.findByRole("button", {
@@ -784,7 +826,9 @@ it("shows the calculated single-file amount and lets the server derive it on imp
   ).toBeVisible();
   expect(screen.getByText("€250.02")).toBeVisible();
   fireEvent.click(screen.getByRole("checkbox", { name: /I reviewed/i }));
-  fireEvent.click(screen.getByRole("button", { name: "Import as draft" }));
+  const submit = screen.getByRole("button", { name: "Import as draft" });
+  await waitFor(() => expect(submit).toBeEnabled());
+  fireEvent.click(submit);
   await waitFor(() =>
     expect(api.importCourseJsonPackage).toHaveBeenCalledTimes(1),
   );

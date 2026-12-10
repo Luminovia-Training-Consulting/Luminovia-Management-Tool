@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { quoteSql as q, withTestDatabase } from "./testing/database.mjs";
-import { takeoverLecturerFixtures } from "./testing/takeover-fixtures.mjs";
+import { takeoverCompanyFixture, takeoverLecturerFixtures } from "./testing/takeover-fixtures.mjs";
 
 await withTestDatabase("course_json_offers", async ({ sql, actor }) => {
   const [admin, manager, lecturer, duplicate, company, customTopic] = Array.from(
@@ -243,6 +243,26 @@ await withTestDatabase("course_json_offers", async ({ sql, actor }) => {
   assert.equal(
     await sql(`select count(*) from private.job_commission_offers where job_id=${q(internal.job_id)}`),
     "0",
+  );
+  // Named internal packages confirm staffing without publishing a priced marketplace offer.
+  await sql(`update public.profiles set display_name = 'Fictional second teacher' where id = ${q(duplicate)}`);
+  const internalStaffingPackage = coursePackage("08", {
+    linked_course: true,
+    audience: "company",
+    pricing: null,
+    assignee: { display_name: instructor },
+  });
+  const beforeStaffing = await sql("select count(*) from public.jobs");
+  await assert.rejects(load(internalStaffingPackage, { publish: true }), /course_json_assignee_ineligible/);
+  assert.equal(await sql("select count(*) from public.jobs"), beforeStaffing);
+  await takeoverCompanyFixture(sql, admin, company);
+  const internalStaffed = await load(internalStaffingPackage, { publish: true });
+  assert.equal(await state(internalStaffed.job_id), "filled");
+  assert.equal(
+    await sql(`select count(*) from public.job_claims claim join public.jobs job on job.id=claim.job_id
+      where claim.job_id=${q(internalStaffed.job_id)} and claim.lecturer_id=${q(lecturer)}
+      and claim.status='confirmed' and job.company_internal`),
+    "1",
   );
   console.log("Portable offers, private pricing, native publication and optional assignment verified.");
 });
