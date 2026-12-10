@@ -227,11 +227,14 @@ await withTestDatabase("staff_lecturer_finance", async ({ sql, actor }) => {
   // An accepted amendment governs the current fee. The original amount and
   // platform share still come from the separate immutable revenue snapshot.
   const amendment = randomUUID();
-  await sql(`insert into private.assignment_change_requests(id,claim_id,requester_id,lecturer_id,reason,status,original,proposed,source_hash)
+  const original = q('{"amount":100.25,"total_amount":100.25,"currency":"EUR","rate_unit":"fixed_total"}');
+  const accepted = q('{"amount":124.50,"total_amount":124.50,"currency":"EUR","rate_unit":"fixed_total"}');
+  await sql(`set request.jwt.claims=${q(JSON.stringify({ sub: admin, role: "authenticated", aal: "aal1" }))};
+    insert into private.assignment_change_requests(id,claim_id,requester_id,lecturer_id,reason,status,original,proposed,source_hash)
     values (${q(amendment)},${q(claim)},${q(admin)},${q(lecturer)},'Fictional consented amendment','applied',
-      '{"total_amount":100.25}','{"total_amount":124.50}','fixture');
+      ${original},${accepted},'fixture');
     insert into private.assignment_amendments(claim_id,change_id,version,original,accepted,manager_id,lecturer_id)
-    values (${q(claim)},${q(amendment)},1,'{"total_amount":100.25}','{"total_amount":124.50}',${q(admin)},${q(lecturer)});`);
+    values (${q(claim)},${q(amendment)},1,${original},${accepted},${q(admin)},${q(lecturer)});`);
   const amended = (await courses(admin,"2026-04-02","2026-04-02")).items.find(({ claim_id }) => claim_id === claim);
   assert.deepEqual([amended.confirmed_fee,amended.gross,amended.platform],["124.50","170.25","70.00"]);
   assert.equal(await sql(`select total_amount from public.job_claims where id=${q(claim)}`),"100.25");
