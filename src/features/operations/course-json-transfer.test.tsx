@@ -25,6 +25,14 @@ const api = vi.hoisted(() => ({
 const read = vi.hoisted(() => vi.fn());
 const downloadExample = vi.hoisted(() => vi.fn());
 const matching = vi.hoisted(() => vi.fn());
+const roster = vi.hoisted(() => vi.fn());
+vi.mock("./data", async (original) => ({
+  ...(await original<typeof import("./data")>()),
+  companyLecturersQuery: (actor: string, organisation: string) => ({
+    queryKey: ["company-lecturers", actor, organisation],
+    queryFn: () => roster(organisation),
+  }),
+}));
 vi.mock("./course-json-batch-existing", () => ({
   previewExistingCourseJsonItems: matching,
 }));
@@ -87,6 +95,7 @@ beforeEach(async () => {
   vi.resetAllMocks();
   read.mockResolvedValue(packageData);
   matching.mockResolvedValue({});
+  roster.mockResolvedValue({ members: [], candidates: [], can_add: false });
 });
 afterEach(cleanup);
 
@@ -509,7 +518,22 @@ const batchSuccess = {
   published: true,
 };
 
-it("applies a destination to unresolved files and a named lecturer to the internal batch", async () => {
+const selectedLecturer = {
+  id: "00000000-0000-4000-8000-000000000044",
+  display_name: "Selected Lecturer",
+};
+const detailLecturer = {
+  id: "00000000-0000-4000-8000-000000000055",
+  display_name: "Detail Lecturer",
+};
+
+it("applies a destination to unresolved files and selects an account common to the group", async () => {
+  roster.mockImplementation(async (organisation: string) => ({
+    members:
+      organisation === batchCompany.id
+        ? [selectedLecturer, detailLecturer]
+        : [selectedLecturer],
+  }));
   read.mockImplementation(async (file: File) => ({
     ...packageData,
     organisation_name:
@@ -537,12 +561,18 @@ it("applies a destination to unresolved files and a named lecturer to the intern
       name: "Apply to files without a destination",
     }),
   );
-  fireEvent.change(
-    screen.getByLabelText("Lecturer account for internal assignments"),
-    { target: { value: "Selected Lecturer" } },
+  const picker = screen.getByLabelText(
+    "Destination lecturer account for multiple files",
   );
+  await within(picker).findByRole("option", {
+    name: selectedLecturer.display_name,
+  });
+  expect(
+    within(picker).queryByRole("option", { name: detailLecturer.display_name }),
+  ).toBeNull();
+  fireEvent.change(picker, { target: { value: selectedLecturer.id } });
   fireEvent.click(
-    screen.getByRole("button", { name: "Apply name to internal assignments" }),
+    screen.getByRole("button", { name: "Apply account to selected files (2)" }),
   );
   const assign = await screen.findByRole("button", {
     name: "Import and assign lecturers",
@@ -562,9 +592,159 @@ it("applies a destination to unresolved files and a named lecturer to the intern
     requests.every(
       (input) =>
         input.assign &&
-        input.packageData.offer.assignee.display_name === "Selected Lecturer",
+        input.packageData.offer.assignee.display_name ===
+          selectedLecturer.display_name &&
+        input.packageData.offer.assignee.account_id === selectedLecturer.id,
     ),
   ).toBe(true);
+});
+
+it("keeps independent lecturer groups and applies a different account in one file's details", async () => {
+  roster.mockResolvedValue({ members: [selectedLecturer, detailLecturer] });
+  read.mockImplementation(async (file: File) => ({
+    ...packageData,
+    course: { title: file.name },
+    offer: {
+      ...packageData.offer,
+      assignee: {
+        display_name:
+          file.name === "person-b.json" ? "Other Lecturer" : "Example Lecturer",
+      },
+    },
+  }));
+  api.importCourseJsonPackage.mockResolvedValue(batchSuccess);
+  mount(
+    <CourseJsonImportTool
+      session={session}
+      organisations={[batchCompany]}
+      canManageOffers
+    />,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Import JSON" }));
+  selectBatch("person-a-first.json", "person-a-second.json", "person-b.json");
+  const groups = await screen.findByLabelText("Files for lecturer assignment");
+  expect(roster).not.toHaveBeenCalled();
+  fireEvent.change(groups, { target: { value: "file:Example Lecturer" } });
+  const groupAccount = screen.getByLabelText(
+    "Destination lecturer account for multiple files",
+  );
+  await within(groupAccount).findByRole("option", {
+    name: selectedLecturer.display_name,
+  });
+  fireEvent.change(groupAccount, { target: { value: selectedLecturer.id } });
+  fireEvent.click(
+    screen.getByRole("button", { name: "Apply account to selected files (2)" }),
+  );
+
+  const secondFile = within(
+    screen.getByRole("listitem", { name: "person-a-second.json" }),
+  );
+  fireEvent.click(
+    secondFile.getByRole("button", { name: "Review file details" }),
+  );
+  const rowAccount = secondFile.getByLabelText("Destination lecturer account");
+  await within(rowAccount).findByRole("option", {
+    name: detailLecturer.display_name,
+  });
+  expect(rowAccount).toHaveValue(selectedLecturer.id);
+  fireEvent.change(rowAccount, { target: { value: detailLecturer.id } });
+  expect(
+    secondFile.getByText(
+      `Selected lecturer account · ${detailLecturer.display_name}`,
+    ),
+  ).toBeVisible();
+
+  fireEvent.click(
+    screen.getByRole("button", { name: "Import and assign lecturers" }),
+  );
+  await waitFor(() =>
+    expect(api.importCourseJsonPackage).toHaveBeenCalledTimes(3),
+  );
+  expect(
+    api.importCourseJsonPackage.mock.calls.map(
+      ([input]) => input.packageData.offer.assignee,
+    ),
+  ).toEqual([
+    {
+      display_name: selectedLecturer.display_name,
+      account_id: selectedLecturer.id,
+    },
+    {
+      display_name: detailLecturer.display_name,
+      account_id: detailLecturer.id,
+    },
+    { display_name: "Other Lecturer" },
+  ]);
+});
+
+it("reopens a rolled-back assignment for an explicit account without replaying successful rows", async () => {
+  roster.mockResolvedValue({ members: [selectedLecturer] });
+  read.mockImplementation(async (file: File) => ({
+    ...packageData,
+    course: { title: file.name },
+    offer: {
+      ...packageData.offer,
+      assignee: {
+        display_name:
+          file.name === "unresolved.json"
+            ? "Unresolved Lecturer"
+            : "Example Lecturer",
+      },
+    },
+  }));
+  api.importCourseJsonPackage.mockImplementation(async (input) => {
+    if (
+      input.packageData.course.title === "unresolved.json" &&
+      !input.packageData.offer.assignee.account_id
+    )
+      throw { code: "22023", message: "course_json_assignee_unresolved" };
+    return batchSuccess;
+  });
+  mount(
+    <CourseJsonImportTool
+      session={session}
+      organisations={[batchCompany]}
+      canManageOffers
+    />,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Import JSON" }));
+  selectBatch("assigned.json", "unresolved.json");
+  const button = await screen.findByRole("button", {
+    name: "Import and assign lecturers",
+  });
+  fireEvent.click(button);
+  const file = within(
+    screen.getByRole("listitem", { name: "unresolved.json" }),
+  );
+  await file.findByText(
+    /The name does not match exactly one active lecturer account/,
+  );
+  fireEvent.click(file.getByRole("button", { name: "Review file details" }));
+  const picker = file.getByLabelText("Destination lecturer account");
+  await within(picker).findByRole("option", {
+    name: selectedLecturer.display_name,
+  });
+  fireEvent.change(picker, { target: { value: selectedLecturer.id } });
+  const retry = await screen.findByRole("button", {
+    name: "Import and assign lecturers",
+  });
+  fireEvent.click(retry);
+  await waitFor(() =>
+    expect(api.importCourseJsonPackage).toHaveBeenCalledTimes(3),
+  );
+  const submitted = api.importCourseJsonPackage.mock.calls.map(
+    ([input]) => input,
+  );
+  expect(submitted.map((input) => input.packageData.course.title)).toEqual([
+    "assigned.json",
+    "unresolved.json",
+    "unresolved.json",
+  ]);
+  expect(submitted[2].requestId).not.toBe(submitted[1].requestId);
+  expect(submitted[2].packageData.offer.assignee).toEqual({
+    display_name: selectedLecturer.display_name,
+    account_id: selectedLecturer.id,
+  });
 });
 
 it("imports a started internal block as recorded staffing with a named lecturer", async () => {

@@ -144,12 +144,52 @@ const labels = {
     "Apply to all remaining files",
   ],
   batchLecturerName: [
-    "Dozentenkonto für interne Aufträge",
-    "Lecturer account for internal assignments",
+    "Zieldozentenkonto für mehrere Dateien",
+    "Destination lecturer account for multiple files",
+  ],
+  batchLecturerGroup: [
+    "Dateien für Dozentenzuweisung",
+    "Files for lecturer assignment",
+  ],
+  batchLecturerGroupPrompt: ["Dateigruppe auswählen", "Choose a file group"],
+  batchLecturerGroupAll: [
+    "Alle internen Aufträge ({{count}})",
+    "All internal assignments ({{count}})",
+  ],
+  batchLecturerGroupUnassigned: [
+    "Ohne Dozentenzuordnung",
+    "Without an assigned lecturer",
   ],
   batchApplyLecturer: [
-    "Namen für interne Aufträge übernehmen",
-    "Apply name to internal assignments",
+    "Konto für Auswahl übernehmen ({{count}})",
+    "Apply account to selected files ({{count}})",
+  ],
+  batchRowLecturer: ["Zieldozentenkonto", "Destination lecturer account"],
+  batchChooseLecturer: ["Dozentenkonto auswählen", "Choose a lecturer account"],
+  batchLecturerFromFile: [
+    "Zuordnung aus der Datei",
+    "Use assignment from file",
+  ],
+  batchLecturerChooseCompany: [
+    "Wähle zuerst das Zielunternehmen für die ausgewählten Dateien.",
+    "Choose the destination company for the selected files first.",
+  ],
+  batchLecturerLoading: [
+    "Dozentenkonten werden geladen.",
+    "Loading lecturer accounts.",
+  ],
+  batchLecturerLoadError: [
+    "Die Dozentenkonten konnten nicht geladen werden.",
+    "Lecturer accounts could not be loaded.",
+  ],
+  batchRetryLecturerRoster: ["Konten erneut laden", "Reload accounts"],
+  batchLecturerEmpty: [
+    "Für diese Auswahl ist kein gemeinsames aktives Dozentenkonto hinterlegt. Prüfe die Zielunternehmen oder wähle ein Konto in den Dateidetails.",
+    "There is no shared active lecturer account for this selection. Check the destination companies or choose an account in the file details.",
+  ],
+  batchLecturerDuplicateName: [
+    "{{name}} · Konto {{id}}",
+    "{{name}} · Account {{id}}",
   ],
   batchAssign: [
     "Importieren und Dozierende zuweisen",
@@ -173,6 +213,14 @@ const labels = {
   batchDuplicate: [
     "Gleicher Inhalt wie {{filename}}. Diese Datei wird übersprungen.",
     "Same content as {{filename}}. This file will be skipped.",
+  ],
+  batchSelectedAssignee: [
+    "Gewähltes Dozentenkonto · {{name}}",
+    "Selected lecturer account · {{name}}",
+  ],
+  batchLecturerUnavailable: [
+    "{{name}} · Konto im Zielunternehmen nicht verfügbar",
+    "{{name}} · Account unavailable in the destination company",
   ],
   batchFileAssignee: [
     "Zuweisung aus der Datei an {{name}}",

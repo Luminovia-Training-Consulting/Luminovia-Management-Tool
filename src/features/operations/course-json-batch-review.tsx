@@ -48,7 +48,18 @@ import {
   type CourseJsonPackage,
 } from "./course-json-package";
 
+import {
+  CourseJsonLecturerPicker,
+  type CourseJsonLecturerAccount,
+} from "./course-json-lecturer-picker";
+
 const withoutCompany = "none";
+const allInternalRows = "all";
+
+/** Group by the original file assignment so a scoped override cannot move other rows. */
+function lecturerGroupKey(name: string | null) {
+  return name === null ? "unassigned" : `file:${name}`;
+}
 
 type Company = { id: string; name: string; archived_at?: string | null };
 type Outcome = CourseJsonBatchOutcome<CourseJsonImportResult>;
@@ -113,6 +124,13 @@ function isRetryable(outcome: Outcome | undefined) {
     rejection === "batchParallelBasePending" ||
     rejection === "batchRequestLimit"
   );
+}
+
+/** These assignment failures roll back the write and permit a newly reviewed selection. */
+function isAssignmentRejection(outcome: Outcome | undefined) {
+  if (outcome?.status !== "failed") return false;
+  const rejection = getCourseJsonRejection(outcome.error);
+  return rejection === "assigneeNotFound" || rejection === "assigneeIneligible";
 }
 
 /** Receipt links mirror the single-file dialog and close the import before navigating. */
@@ -201,9 +219,9 @@ export function CourseJsonBatchReview({
   const [batchCompany, setBatchCompany] = useState(
     preferredOrganisationId ?? "",
   );
-  const [batchLecturer, setBatchLecturer] = useState("");
+  const [lecturerGroup, setLecturerGroup] = useState("");
   const [lecturerOverrides, setLecturerOverrides] = useState<
-    Record<string, string>
+    Record<string, CourseJsonLecturerAccount>
   >({});
   const [expandedKey, setExpandedKey] = useState<string>();
   const [plan, setPlan] = useState<Record<string, CourseJsonBatchAttempt>>({});
@@ -256,7 +274,7 @@ export function CourseJsonBatchReview({
     () =>
       (entries ?? []).map((original) => {
         if (original.status !== "ready")
-          return { entry: original, review: undefined };
+          return { entry: original, review: undefined, sourceLecturer: null };
         const originalOffer = original.packageData.offer;
         const lecturer = lecturerOverrides[original.key];
         const entry =
@@ -267,7 +285,7 @@ export function CourseJsonBatchReview({
                   ...original.packageData,
                   offer: {
                     ...originalOffer,
-                    assignee: { display_name: lecturer },
+                    assignee: lecturer,
                   },
                 },
               }
@@ -290,6 +308,7 @@ export function CourseJsonBatchReview({
           (!offer.pricing || !offer.terms?.trim());
         return {
           entry,
+          sourceLecturer: originalOffer?.assignee?.display_name ?? null,
           review: {
             ...reviewDestination(
               entry,
@@ -387,7 +406,7 @@ export function CourseJsonBatchReview({
         return [
           key,
           matchedRows.get(key)?.confirmation,
-          row.entry.packageData.offer?.assignee?.display_name,
+          row.entry.packageData.offer?.assignee,
         ];
       }),
     ),
@@ -427,19 +446,45 @@ export function CourseJsonBatchReview({
   const openRows = reviewed.filter(
     ({ entry }) => entry.status === "ready" && !plan[entry.key],
   );
-  const internalRows = openRows.filter(
+  const internalRows = reviewed.filter(
     ({ entry }) =>
       entry.status === "ready" &&
-      entry.packageData.offer?.audience === "company",
+      entry.packageData.offer?.audience === "company" &&
+      (!plan[entry.key] || isAssignmentRejection(outcomes[entry.key])),
   );
-  const namesFromFiles = Array.from(
-    new Set(
-      internalRows.flatMap(({ entry }) =>
-        entry.status === "ready" && entry.packageData.offer?.assignee
-          ? [entry.packageData.offer.assignee.display_name]
-          : [],
+  const lecturerGroups = new Map<
+    string,
+    { name: string | null; count: number }
+  >();
+  for (const { sourceLecturer } of internalRows) {
+    const group = lecturerGroupKey(sourceLecturer);
+    lecturerGroups.set(group, {
+      name: sourceLecturer,
+      count: (lecturerGroups.get(group)?.count ?? 0) + 1,
+    });
+  }
+  const activeLecturerGroup =
+    lecturerGroup === allInternalRows || lecturerGroups.has(lecturerGroup)
+      ? lecturerGroup
+      : lecturerGroups.size === 1
+        ? allInternalRows
+        : "";
+  const lecturerRows =
+    activeLecturerGroup === allInternalRows
+      ? internalRows
+      : internalRows.filter(
+          ({ sourceLecturer }) =>
+            lecturerGroupKey(sourceLecturer) === activeLecturerGroup,
+        );
+  const lecturerCompanies = [
+    ...new Set(
+      lecturerRows.flatMap(({ review }) =>
+        review?.valid ? [review.destination] : [],
       ),
     ),
+  ].sort();
+  const missingLecturerCompany = lecturerRows.some(
+    ({ review }) => !review?.valid,
   );
 
   const withPublish = available.filter(
@@ -600,13 +645,24 @@ export function CourseJsonBatchReview({
     }));
   }
 
-  function applyInternalLecturerToBatch() {
-    const name = batchLecturer.trim();
-    if (!mayPublish || !name || name.length > 200) return;
-    setLecturerOverrides((previous) => ({
-      ...previous,
-      ...Object.fromEntries(internalRows.map(({ entry }) => [entry.key, name])),
-    }));
+  /** Apply only the reviewed account and group, retaining each row's original source assignment. */
+  function setInternalLecturer(
+    keys: readonly string[],
+    account: CourseJsonLecturerAccount | undefined,
+  ) {
+    if (!mayPublish || running) return;
+    setLecturerOverrides((previous) => {
+      const next = { ...previous };
+      for (const key of keys) {
+        if (account) next[key] = account;
+        else delete next[key];
+      }
+      return next;
+    });
+    const failedKeys = keys.filter(
+      (key) => plan[key] && isAssignmentRejection(outcomes[key]),
+    );
+    if (failedKeys.length) reviewCurrentMatch(failedKeys);
   }
 
   /** Change visibility only after an explicit action and a known rolled-back assignment error. */
@@ -632,18 +688,22 @@ export function CourseJsonBatchReview({
   }
 
   /** The server confirmed no write. Reopen this row's review and keep the other receipts. */
-  function reviewCurrentMatch(key: string) {
+  function reviewCurrentMatch(keys: readonly string[]) {
     setPlan((current) => {
       const next = { ...current };
-      delete next[key];
+      for (const key of keys) delete next[key];
       return next;
     });
     setOutcomes((current) => {
       const next = { ...current };
-      delete next[key];
+      for (const key of keys) delete next[key];
       return next;
     });
-    setAdditionalCopies((current) => ({ ...current, [key]: "" }));
+    setAdditionalCopies((current) => {
+      const next = { ...current };
+      for (const key of keys) delete next[key];
+      return next;
+    });
     setMatchLookup(undefined);
     setMatchRetry((retry) => retry + 1);
   }
@@ -764,36 +824,49 @@ export function CourseJsonBatchReview({
             </div>
           </div>
         )}
-        {mayPublish && internalRows.length > 1 && (
-          <div className="course-json-batch-matches">
+        {mayPublish && internalRows.length > 0 && (
+          <div className="course-json-batch-matches section-stack">
             <Field
-              id={`${prefix}-batch-lecturer`}
-              label={t("batchLecturerName")}
+              id={`${prefix}-lecturer-group`}
+              label={t("batchLecturerGroup")}
             >
-              <input
-                id={`${prefix}-batch-lecturer`}
-                list={`${prefix}-batch-names`}
-                value={batchLecturer}
-                maxLength={200}
+              <select
+                id={`${prefix}-lecturer-group`}
+                value={activeLecturerGroup}
                 disabled={running}
-                onChange={(event) => setBatchLecturer(event.target.value)}
-              />
-              <datalist id={`${prefix}-batch-names`}>
-                {namesFromFiles.map((name) => (
-                  <option key={name} value={name} />
-                ))}
-              </datalist>
-            </Field>
-            <div className="page-actions">
-              <Button
-                type="button"
-                variant="secondary"
-                disabled={running || !batchLecturer.trim()}
-                onClick={applyInternalLecturerToBatch}
+                onChange={(event) => setLecturerGroup(event.target.value)}
               >
-                {t("batchApplyLecturer")}
-              </Button>
-            </div>
+                <option value="">{t("batchLecturerGroupPrompt")}</option>
+                <option value={allInternalRows}>
+                  {t("batchLecturerGroupAll", { count: internalRows.length })}
+                </option>
+                {lecturerGroups.size > 1 &&
+                  Array.from(lecturerGroups, ([key, { name, count }]) => (
+                    <option key={key} value={key}>
+                      {name ?? t("batchLecturerGroupUnassigned")} ({count})
+                    </option>
+                  ))}
+              </select>
+            </Field>
+            {lecturerRows.length > 0 && (
+              <CourseJsonLecturerPicker
+                key={JSON.stringify([activeLecturerGroup, lecturerCompanies])}
+                id={`${prefix}-batch-lecturer`}
+                actor={session.user.id}
+                organisationIds={lecturerCompanies}
+                blocked={missingLecturerCompany}
+                disabled={!online || running}
+                applyLabel={t("batchApplyLecturer", {
+                  count: lecturerRows.length,
+                })}
+                onSelect={(account) =>
+                  setInternalLecturer(
+                    lecturerRows.map(({ entry }) => entry.key),
+                    account,
+                  )
+                }
+              />
+            )}
           </div>
         )}
         {parallelGroups.length > 0 && (
@@ -888,12 +961,12 @@ export function CourseJsonBatchReview({
             outcome?.status === "failed"
               ? getCourseJsonRejection(outcome.error)
               : undefined;
+          const assignmentRejected = isAssignmentRejection(outcome);
           const mayOmitLecturer =
             mayPublish &&
             attempt?.assign &&
             attempt.packageData.offer?.publication !== "recorded" &&
-            (rejection === "assigneeNotFound" ||
-              rejection === "assigneeIneligible");
+            assignmentRejected;
           const expanded = key === expandedKey;
           const rowId = `${prefix}-${key}`;
           const rowTitle = `${rowId}-title`;
@@ -943,9 +1016,14 @@ export function CourseJsonBatchReview({
                   )}
                   {entry.packageData.offer?.assignee && mayPublish && (
                     <p>
-                      {t("batchFileAssignee", {
-                        name: entry.packageData.offer.assignee.display_name,
-                      })}
+                      {t(
+                        lecturerOverrides[key]
+                          ? "batchSelectedAssignee"
+                          : "batchFileAssignee",
+                        {
+                          name: entry.packageData.offer.assignee.display_name,
+                        },
+                      )}
                     </p>
                   )}
                   {!attempt && (
@@ -1083,7 +1161,7 @@ export function CourseJsonBatchReview({
                       type="button"
                       variant="secondary"
                       disabled={!online || running}
-                      onClick={() => reviewCurrentMatch(key)}
+                      onClick={() => reviewCurrentMatch([key])}
                     >
                       {t("batchReviewExisting")}
                     </Button>
@@ -1114,7 +1192,25 @@ export function CourseJsonBatchReview({
                     {t(expanded ? "batchCloseDetails" : "batchShowDetails")}
                   </Button>
                   {expanded && (
-                    <div id={`${rowId}-preview`}>
+                    <div id={`${rowId}-preview`} className="section-stack">
+                      {mayPublish &&
+                        entry.packageData.offer?.audience === "company" &&
+                        (!attempt || assignmentRejected) && (
+                          <CourseJsonLecturerPicker
+                            key={`${key}:${review.destination}`}
+                            id={`${rowId}-lecturer`}
+                            actor={session.user.id}
+                            organisationIds={
+                              review.valid ? [review.destination] : []
+                            }
+                            blocked={!review.valid}
+                            selected={lecturerOverrides[key]}
+                            disabled={!online || running}
+                            onSelect={(account) =>
+                              setInternalLecturer([key], account)
+                            }
+                          />
+                        )}
                       <Preview name={name} packageData={entry.packageData} />
                     </div>
                   )}

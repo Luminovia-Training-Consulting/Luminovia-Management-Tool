@@ -299,6 +299,42 @@ await withTestDatabase("course_json_offers", async ({ sql, actor }) => {
   const inProgress = await load(ongoing, { publish: true });
   assert.equal(await state(inProgress.job_id), "filled");
   assert.equal(await sql(`select count(*) from public.job_sessions where job_id=${q(inProgress.job_id)}`), "2");
+
+  // An explicit account distinguishes two active lecturers with the same name.
+  await takeoverLecturerFixtures(sql, [duplicate]);
+  await sql(`update public.profiles set display_name=${q(instructor)} where id=${q(duplicate)}`);
+  const accountPackage = structuredClone(internalStaffingPackage);
+  accountPackage.run.sessions = [{ starts_at: "2064-12-10T09:00:00Z", ends_at: "2064-12-10T11:00:00Z" }];
+  const accountBatch = (value, { who = admin, request = randomUUID() } = {}) =>
+    rpc(who, `import_course_json_batch_item(${q(request)},${q(company)},${q(JSON.stringify(value))}::jsonb,true,false)`);
+  const withAccount = (pkg, account_id, display_name = instructor) => ({
+    ...pkg, offer: { ...pkg.offer, assignee: { display_name, account_id } },
+  });
+  const beforeAccountChoices = await sql("select count(*) from public.jobs");
+  await assert.rejects(() => accountBatch(accountPackage), /course_json_assignee_unresolved/);
+  await assert.rejects(() => accountBatch(withAccount(accountPackage, lecturer, "Fictional former display name")), /course_json_assignee_unresolved/);
+  await assert.rejects(() => accountBatch(withAccount(accountPackage, "invalid UUID")), /22023/);
+  await assert.rejects(() => accountBatch(withAccount(coursePackage("12"), lecturer)), /22023/);
+  await assert.rejects(() => accountBatch(withAccount(accountPackage, duplicate)), /course_json_assignee_ineligible/);
+  await assert.rejects(() => accountBatch(withAccount(accountPackage, lecturer), { who: lecturer }), /42501/);
+  assert.equal(await sql("select count(*) from public.jobs"), beforeAccountChoices);
+  const accountRequest = randomUUID();
+  const namedAccount = withAccount(accountPackage, lecturer);
+  const accountReceipt = await accountBatch(namedAccount, { request: accountRequest });
+  assert.deepEqual(await accountBatch(namedAccount, { request: accountRequest }), accountReceipt);
+  await assert.rejects(() => accountBatch(withAccount(accountPackage, duplicate), { request: accountRequest }), /PT409/);
+  assert.equal(await state(accountReceipt.job_id), "filled");
+  assert.equal(await sql(`select lecturer_id from public.job_claims where job_id=${q(accountReceipt.job_id)} and status='confirmed'`), lecturer);
+  assert.deepEqual((await dump(accountReceipt.job_id, { assignee: true })).offer.assignee, { display_name: instructor });
+
+  // Recorded blocks keep their original staffing-only behavior with an ID.
+  const historicalAccount = withAccount(recorded, lecturer);
+  historicalAccount.run.sessions = [{ starts_at: "2020-09-13T08:00:00Z", ends_at: "2020-09-13T10:00:00Z" }];
+  const historicalAccountReceipt = await accountBatch(historicalAccount);
+  assert.equal(await state(historicalAccountReceipt.job_id), "filled");
+  assert.equal(await sql(`select lecturer_id from public.job_claims where job_id=${q(historicalAccountReceipt.job_id)} and status='confirmed'`), lecturer);
+  assert.equal(await sql(`select count(*) from private.job_commission_offers where job_id=${q(historicalAccountReceipt.job_id)}`), "0");
+
   // Both administrative roles can complete a staff batch beyond the customer quota.
   await sql(`insert into private.client_course_requests(organisation_id, requested_by, client_id, payload)
     select ${q(company)}, actor_id, gen_random_uuid(), '{}'::jsonb
@@ -319,5 +355,15 @@ await withTestDatabase("course_json_offers", async ({ sql, actor }) => {
   await assert.rejects(() => publishBatchOffer(admin, "12", randomUUID()), /54000/);
   assert.deepEqual(await publishBatchOffer(admin, "10", batchRequest), batchOffer);
 
-  console.log("Portable offers, private pricing, native publication and recorded staffing verified.");
+  // The import's roster read does not grant discovery or permission to edit it.
+  await sql("delete from public.role_permissions where role='management' and permission='organisations.manage'");
+  const managerRoster = await rpc(manager, `company_lecturer_roster(${q(company)})`);
+  assert.deepEqual(managerRoster.members, [{ id: lecturer, display_name: instructor }]);
+  assert.deepEqual(managerRoster.candidates, []);
+  assert.equal(managerRoster.can_add, false);
+  await assert.rejects(() => rpc(manager, `set_company_lecturer(${q(company)},${q(duplicate)},false)`), /42501/);
+  await assert.rejects(() => rpc(lecturer, `company_lecturer_roster(${q(company)})`), /42501/);
+  assert.equal(await sql("select has_function_privilege('authenticated','private.course_json_assignee_id(jsonb,boolean)','EXECUTE')"), "f");
+
+  console.log("Portable offers, private pricing, native publication, company account selection and recorded staffing verified.");
 });

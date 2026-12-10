@@ -217,11 +217,19 @@ const offer = z
         "Source or requested state. The import review still explicitly authorizes publication.",
       ),
     assignee: z
-      .strictObject({ display_name: z.string().trim().min(1).max(200) })
+      .strictObject({
+        display_name: z.string().trim().min(1).max(200),
+        account_id: z
+          .uuid()
+          .optional()
+          .describe(
+            "Destination lecturer account ID for a reviewed internal assignment.",
+          ),
+      })
       .nullable()
       .optional()
       .describe(
-        "Optional exact display name. Assign only after review, publication and current eligibility checks.",
+        "Optional lecturer. Portable files can specify just the exact display name. An internal assignment can also identify the destination account.",
       ),
     pricing: z
       .strictObject({
@@ -254,6 +262,13 @@ const offer = z
       .optional(),
   })
   .superRefine((entry, context) => {
+    if (entry.assignee?.account_id && entry.audience !== "company")
+      context.addIssue({
+        code: "custom",
+        path: ["assignee", "account_id"],
+        message:
+          "A destination account ID is only supported for internal offers.",
+      });
     const pricing = entry.pricing;
     if (
       pricing &&
