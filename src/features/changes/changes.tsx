@@ -428,8 +428,8 @@ function ChangeForm({
       }
       return saveDraft(changes);
     },
-    onSuccess: async (id) => {
-      await refreshAssignmentChanges(client);
+    onSuccess: (id) => {
+      void refreshAssignmentChanges(client);
       onDone(id);
     },
   });

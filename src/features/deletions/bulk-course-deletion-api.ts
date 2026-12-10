@@ -133,7 +133,9 @@ export async function executeBulkCourseDeletion(
     }
     return { completed };
   } finally {
-    if (completed.length) await refreshAfterDeletion(client);
+    // The worker receipt establishes completion. Refresh dependent views in
+    // the background so a slow list read cannot hold the confirmation dialog.
+    if (completed.length) void refreshAfterDeletion(client);
   }
 }
 

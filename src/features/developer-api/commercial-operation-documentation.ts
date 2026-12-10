@@ -107,6 +107,25 @@ export const commercialOperationDocumentation = {
       "403": "Current gross finance permission is required (SQLSTATE 42501).",
     },
   },
+  job_commission_report: {
+    summary: "Read the price split for one assignment",
+    description:
+      "Requires finance.gross.read. Reads the selected job with the same original-currency offer, accepted amounts and effective amendments as commission_report. Internal company staffing and unknown job IDs return an empty array.",
+    parameters: {
+      p_job_id: { ...uuid, description: "The job whose price split to read." },
+    },
+    result: describeRows(
+      nativeRpc.job_commission_report.overloads[0].response,
+      {
+        currency,
+        pricing_model: { type: "string", enum: ["commission", "legacy_net"] },
+      },
+    ),
+    errors: {
+      "400": "A job ID is required (SQLSTATE 22023).",
+      "403": "Current gross finance permission is required (SQLSTATE 42501).",
+    },
+  },
   contract_registration_candidates: {
     summary: "List clean contract PDF versions for one account",
     description:
@@ -170,7 +189,7 @@ export const commercialOperationDocumentation = {
     summary: "Read one lecturer's monthly finances and period totals",
     description:
       lecturerFinanceAccess +
-      " The inclusive range covers up to 731 calendar days in the viewer’s profile time zone. A confirmed assignment and its agreed fee are attributed to its first active session. Sessions count by start date and teaching minutes are clipped to each month. Invoiced and outstanding amounts are based on invoices issued in the range. Outstanding accounts for payments already recorded against those invoices. Paid is net cash by effective date, including repayments, up to report generation. Money uses decimal strings in each original currency. Recorded gross and platform figures require finance.gross.read. A null value means unavailable. Use the same date basis and currency to compare exported reports.",
+      " The inclusive range covers up to 731 calendar days in the viewer’s profile time zone. A confirmed assignment and its agreed fee are attributed to its first active session. Sessions count by start date and teaching minutes are clipped to each month. Invoiced and outstanding amounts are based on invoices issued in the range. Outstanding accounts for payments already recorded against those invoices. Paid is net cash by effective date, including repayments, up to report generation. Money uses decimal strings in each original currency. Recorded gross and platform figures require finance.gross.read and use the original revenue ledger. A null value means unavailable. Use the same date basis and currency to compare exported reports.",
     requestBodyOnly:
       "Lecturer IDs and finance report filters belong in the request body to keep them out of URLs and access logs.",
     parameters: {
@@ -193,7 +212,7 @@ export const commercialOperationDocumentation = {
     summary: "List confirmed courses in one lecturer's finance period",
     description:
       lecturerFinanceAccess +
-      " Returns up to 60 named assignments with active sessions overlapping the inclusive range of up to 731 days in the viewer’s profile time zone. States reflect the assignment's active schedule at request time. Sessions count every active interval that overlaps the requested dates and teaching minutes are clipped to that range. The full confirmed fee is shown in its original currency for every listed assignment. fee_in_period identifies fees included in the monthly financial totals under the first active session rule. The first page carries complete counts and scheduled fees by currency for all matching assignments. Send the next cursor's timestamp and claim ID together to continue; the summary is null on later pages. Gross and platform amounts require finance.gross.read. The job ID is null when the viewer cannot read the linked order.",
+      " Returns up to 60 named assignments with active sessions overlapping the inclusive range of up to 731 days in the viewer’s profile time zone. States reflect the assignment's active schedule at request time. Sessions count every active interval that overlaps the requested dates and teaching minutes are clipped to that range. The full confirmed fee is shown in its original currency for every listed assignment. fee_in_period identifies fees included in the monthly financial totals under the first active session rule. The first page carries complete counts and scheduled fees by currency for all matching assignments. Send the next cursor's timestamp and claim ID together to continue. The summary is null on later pages. The can_gross flag on each page reflects the current finance.gross.read permission for customer prices and platform shares. The customer price comes from the original revenue ledger. The platform share uses the latest accepted financial amendment or the original ledger if no amendment exists. The job ID is null when the viewer cannot read the linked order.",
     requestBodyOnly:
       "Lecturer IDs, report filters and assignment cursors belong in the request body to keep them out of URLs and access logs.",
     parameters: {

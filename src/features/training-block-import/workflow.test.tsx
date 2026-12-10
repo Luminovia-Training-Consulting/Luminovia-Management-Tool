@@ -430,6 +430,18 @@ describe("reviewed training block workflow", () => {
 
   it("uses the current booking and native reviewed handover for a filled block", async () => {
     const user = userEvent.setup();
+    const readCandidates = vi.fn().mockResolvedValue({
+      error: null,
+      data: [
+        {
+          id: "lecturer-b",
+          name: "Neue Lehrkraft",
+          eligibility: "eligible",
+          terms_version: 3,
+          quote: null,
+        },
+      ],
+    });
     mocks.rpc.mockImplementation((name: string) => {
       if (name === "job_lifecycle") {
         return {
@@ -451,17 +463,7 @@ describe("reviewed training block workflow", () => {
         };
       }
       if (name === "job_replacement_candidates") {
-        return Promise.resolve({
-          error: null,
-          data: [
-            {
-              id: "lecturer-b",
-              name: "Neue Lehrkraft",
-              eligibility: "eligible",
-              terms_version: 3,
-            },
-          ],
-        });
+        return { abortSignal: readCandidates };
       }
       return Promise.resolve({
         error: null,
@@ -481,6 +483,11 @@ describe("reviewed training block workflow", () => {
       await screen.findByLabelText("Dozent:in", { exact: true }),
       "lecturer-b",
     );
+    expect(mocks.rpc).toHaveBeenCalledWith("job_replacement_candidates", {
+      p_claim_id: "claim-a",
+      p_search: "",
+    });
+    expect(readCandidates).toHaveBeenCalledWith(expect.any(AbortSignal));
     await user.type(
       screen.getByLabelText("Grund für den Wechsel"),
       "Wechsel abgestimmt",

@@ -142,6 +142,11 @@ async function setup(
   });
   fake.rpc.mockImplementation((name: string, args: Record<string, unknown>) => {
     const response = (data: unknown) => ({ data, error: null });
+    if (name === "installation_capabilities")
+      return {
+        abortSignal: async () =>
+          response({ edition: "internal", lms_available: true }),
+      };
     if (name === "client_organisations")
       return {
         in: (column: string, ids: string[]) => {

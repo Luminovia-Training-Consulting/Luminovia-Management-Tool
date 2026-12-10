@@ -223,23 +223,21 @@ describe("commission report request scope", () => {
     });
   });
 
-  it("filters a job on the server before applying the REST response cap", async () => {
+  it("calculates the price split for only the requested job in PostgreSQL", async () => {
     const selected = record({ job_id: "older-job" });
     const abortSignal = vi
       .fn()
       .mockResolvedValue({ data: [selected], error: null });
     const order = vi.fn(() => ({ abortSignal }));
-    const eq = vi.fn(() => ({ order }));
-    rpc.mockReset().mockReturnValue({ eq });
+    rpc.mockReset().mockReturnValue({ order });
 
     const client = new QueryClient();
     const query = commissionReportJobQuery("finance", selected.job_id);
     expect(await client.fetchQuery(query)).toEqual([selected]);
 
-    expect(rpc).toHaveBeenCalledExactlyOnceWith("commission_report", {
-      p_organisation_id: null,
+    expect(rpc).toHaveBeenCalledExactlyOnceWith("job_commission_report", {
+      p_job_id: selected.job_id,
     });
-    expect(eq).toHaveBeenCalledExactlyOnceWith("job_id", selected.job_id);
     expect(order).toHaveBeenCalledExactlyOnceWith("claim_id");
     expect(abortSignal).toHaveBeenCalledExactlyOnceWith(
       expect.any(AbortSignal),

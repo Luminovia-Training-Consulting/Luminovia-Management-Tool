@@ -40,6 +40,7 @@ vi.mock("../../lib/blob-download", () => ({ saveBlob }));
 vi.mock("../auth/auth-context", () => ({
   useAuth: () => auth,
 }));
+vi.mock("../accounts/api", () => ({ accountMemberships: async () => [] }));
 vi.mock("../commercial/finance", () => ({ FinancePage: () => null }));
 vi.mock("../analytics/analytics", () => ({
   FinanceAnalyticsExports: () => null,
@@ -372,7 +373,7 @@ const snapshot = {
 };
 
 /** Give the fictional accounting actor a native session and select its only invoice. */
-async function selectExportInvoice() {
+async function selectExportInvoice(source: "own" | "company" = "own") {
   const claims = {
     session_id: "c1726d7f-2828-45b0-aadc-d7b034bbb757",
     aal: "aal1",
@@ -382,9 +383,19 @@ async function selectExportInvoice() {
     data: { session: auth.session },
     error: null,
   });
-  const { client } = show(false, false, false, true);
-  client.setQueryData([...accountingKeys.all("teacher"), "invoices", "own"], {
-    pages: [{ items: [pagedInvoice], has_more: false }],
+  const company = source === "company";
+  const invoice = company
+    ? {
+        ...pagedInvoice,
+        kind: "customer_invoice",
+        status: "registered",
+        organisation_id: "a6000000-0000-4000-8000-000000000003",
+        organisation_name: "Fictional own company",
+      }
+    : pagedInvoice;
+  const { client } = show(company, company, false, true);
+  client.setQueryData([...accountingKeys.all("teacher"), "invoices", source], {
+    pages: [{ items: [invoice], has_more: false }],
     pageParams: [null],
   });
   await userEvent.click(
@@ -392,13 +403,26 @@ async function selectExportInvoice() {
       name: new RegExp(pagedInvoice.number),
     }),
   );
+  return invoice;
 }
 
-it.each(["CSV", "JSON"] as const)(
-  "downloads the original accounting %s snapshot for the active session",
-  async (format) => {
-    await selectExportInvoice();
-    rpc.mockResolvedValueOnce({ data: snapshot, error: null });
+it.each([
+  ["own", "CSV"],
+  ["own", "JSON"],
+  ["company", "CSV"],
+  ["company", "JSON"],
+] as const)(
+  "exports the %s invoice scope as %s for the active session",
+  async (source, format) => {
+    const invoice = await selectExportInvoice(source);
+    rpc.mockResolvedValueOnce({
+      data: {
+        ...snapshot,
+        source: source === "company" ? "customer" : "own",
+        invoices: [invoice],
+      },
+      error: null,
+    });
     await userEvent.click(
       screen.getByRole("button", { name: `${format}-Export erstellen` }),
     );
@@ -409,8 +433,8 @@ it.each(["CSV", "JSON"] as const)(
       );
     });
     expect(rpc).toHaveBeenCalledWith("create_accounting_export", {
-      p_source: "own",
-      p_invoice_ids: [pagedInvoice.id],
+      p_source: source,
+      p_invoice_ids: [invoice.id],
       p_request_id: expect.any(String),
     });
     expect(await screen.findByText(new RegExp(snapshot.id))).toBeVisible();

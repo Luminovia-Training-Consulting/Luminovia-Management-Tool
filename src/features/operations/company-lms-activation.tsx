@@ -7,6 +7,7 @@ import { companyLmsActivationSchema } from "./company-premium-schema";
 import { ErrorState, Loading, Notice } from "../../components/common";
 import { Button } from "../../components/ui/button";
 import { useInternalLmsAvailability } from "../learning/platform-lms-access";
+import { portalInternalEdition } from "../../lib/installation-brand";
 import { db } from "../../lib/supabase";
 import { useOnline, requireOnline } from "../../lib/online";
 import { isDatabasePermissionDenied } from "../../lib/database-errors";
@@ -32,7 +33,8 @@ export function CompanyLmsActivation({
   const { t } = useTranslation("operations");
   const heading = useId();
   const online = useOnline();
-  const lmsAvailable = useInternalLmsAvailability() !== false;
+  const lmsAvailability = useInternalLmsAvailability();
+  const lmsAvailable = !portalInternalEdition || lmsAvailability === true;
   const cache = useQueryClient();
   const queryKey = [
     "operations",

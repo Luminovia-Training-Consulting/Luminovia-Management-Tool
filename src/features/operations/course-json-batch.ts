@@ -309,7 +309,7 @@ export async function createCourseJsonBatchPlan(
 ): Promise<CourseJsonBatchAttempt[]> {
   if (!actor) throw new Error("course_json_batch_actor");
   const selectedKeys = new Set<string>();
-  const selectedPackages = new Set<string>();
+  const selectedRequests = new Set<string>();
   const attempts: CourseJsonBatchAttempt[] = [];
   const encoder = new TextEncoder();
   for (const selection of selections) {
@@ -327,21 +327,32 @@ export async function createCourseJsonBatchPlan(
       (!createCopy || !selectedKeys.has(parallelBaseKey))
     )
       throw new Error("course_json_parallel_plan_invalid");
+    if (selectedKeys.has(entry.key))
+      throw new Error("course_json_batch_duplicate_selection");
     const packageData = structuredClone(
       normalizedCourseJson(entry.packageData),
     );
     const hash = await courseJsonSha256(
       encoder.encode(JSON.stringify(packageData)),
     );
-    if (selectedKeys.has(entry.key) || selectedPackages.has(hash))
-      throw new Error("course_json_batch_duplicate_selection");
-    selectedKeys.add(entry.key);
-    selectedPackages.add(hash);
     const destination = {
       organisationId: organisationId?.toLowerCase() ?? null,
       publish,
       assign,
     };
+    // Applying an account may make two files identical. Duplicates are requests
+    // for the same destination and action. Explicit copies get their own identity.
+    const requestId = await batchRequestId(
+      actor,
+      scope,
+      destination,
+      hash,
+      createCopy,
+    );
+    if (selectedRequests.has(requestId))
+      throw new Error("course_json_batch_duplicate_selection");
+    selectedKeys.add(entry.key);
+    selectedRequests.add(requestId);
     attempts.push(
       Object.freeze({
         key: entry.key,
@@ -350,13 +361,7 @@ export async function createCourseJsonBatchPlan(
         ...destination,
         createCopy,
         ...(parallelBaseKey === undefined ? {} : { parallelBaseKey }),
-        requestId: await batchRequestId(
-          actor,
-          scope,
-          destination,
-          hash,
-          createCopy,
-        ),
+        requestId,
       }),
     );
   }

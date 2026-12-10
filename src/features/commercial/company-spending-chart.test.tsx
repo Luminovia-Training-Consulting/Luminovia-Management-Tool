@@ -15,15 +15,21 @@ const exportFixture = vi.hoisted(() => ({
   read: vi.fn(),
   download: vi.fn(),
   auth: vi.fn(),
+  access: vi.fn(),
+  memberships: vi.fn(),
+  directory: vi.fn(),
+}));
+vi.mock("../accounts/api", () => ({
+  accountMemberships: exportFixture.memberships,
 }));
 vi.mock("./commission-api", () => ({
   commissionAccessQuery: () => ({
     queryKey: ["commission-access"],
-    queryFn: async () => ({ can_request: true, can_manage_gross: false }),
+    queryFn: exportFixture.access,
   }),
-  clientOrganisationsQuery: () => ({
+  clientOrganisationsQuery: (actor: string, membershipIds?: string[]) => ({
     queryKey: ["client-organisations"],
-    queryFn: async () => [{ id: "own", name: "Fictional Academy" }],
+    queryFn: () => exportFixture.directory(actor, membershipIds),
   }),
   readCompanyMonthlySpending: exportFixture.read,
 }));
@@ -45,6 +51,17 @@ vi.mock("react-i18next", () => ({
 beforeEach(() => {
   exportFixture.read.mockReset();
   exportFixture.download.mockReset();
+  exportFixture.access.mockReset().mockResolvedValue({
+    can_request: true,
+    can_manage_gross: true,
+  });
+  exportFixture.memberships
+    .mockReset()
+    .mockResolvedValue([{ organisation_id: "own" }]);
+  exportFixture.directory.mockReset().mockResolvedValue([
+    { id: "own", name: "Fictional Academy" },
+    { id: "foreign", name: "Fictional staff-only company" },
+  ]);
   exportFixture.auth.mockReset().mockResolvedValue({
     data: { session: { user: { id: "actor" } } },
     error: null,
@@ -124,7 +141,55 @@ it("keeps a company export link scoped and rejects an unlisted company on the ex
   expect(
     screen.queryByRole("button", { name: "companySpendingExport" }),
   ).toBeNull();
+  expect(
+    screen.queryByRole("option", { name: "Fictional staff-only company" }),
+  ).toBeNull();
+  expect(exportFixture.directory).toHaveBeenCalledWith("actor", ["own"]);
   expect(exportFixture.read).not.toHaveBeenCalled();
+});
+
+it("keeps the active company CSV available with an additional platform finance role", async () => {
+  const month = DateTime.now().setZone("Europe/Berlin").startOf("month");
+  exportFixture.read.mockResolvedValue([
+    {
+      organisation_id: "own",
+      organisation_name: "Fictional Academy",
+      time_zone: "Europe/Berlin",
+      currency: "EUR",
+      month_start: month.toISODate()!,
+      gross_amount: 125.25,
+      claim_count: 2,
+    },
+  ]);
+  const client = new QueryClient();
+  client.setQueryData(["commission-access"], {
+    can_request: true,
+    can_manage_gross: true,
+  });
+  render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter initialEntries={["/client/finance/exports?company=own"]}>
+        <CompanySpendingExports actor="actor" boundary={null} />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+  await userEvent.click(
+    await screen.findByRole("button", { name: "companySpendingExport" }),
+  );
+  expect(exportFixture.memberships).toHaveBeenCalledWith("actor");
+  expect(exportFixture.directory).toHaveBeenCalledWith("actor", ["own"]);
+  expect(exportFixture.read).toHaveBeenCalledWith(
+    "own",
+    expect.any(AbortSignal),
+  );
+  await waitFor(() =>
+    expect(exportFixture.download).toHaveBeenCalledWith(
+      "company-accepted-fees.csv",
+      expect.arrayContaining([
+        ["Fictional Academy", month.toFormat("yyyy-MM"), "EUR", 125.25],
+      ]),
+    ),
+  );
 });
 
 it("exports fresh accepted fees with only scoped period and currency fields", async () => {

@@ -186,6 +186,13 @@ describe("private client directory capability boundary", () => {
       return { data: { items: [], has_more: false }, error: null };
     });
     rpc.mockImplementation((name, args) => {
+      if (name === "installation_capabilities")
+        return {
+          abortSignal: async () => ({
+            data: { edition: "internal", lms_available: true },
+            error: null,
+          }),
+        };
       if (name === "organisation_contracts")
         return { abortSignal: () => requestContracts(args) };
       return { abortSignal: async () => ({ data: null, error: null }) };
@@ -214,7 +221,10 @@ describe("private client directory capability boundary", () => {
     expect(select).toHaveBeenCalledWith("private_notes");
     expect(requestNotes.mock.calls).toEqual([[first]]);
     expect(requestContracts).not.toHaveBeenCalled();
-    expect(screen.getByRole("switch")).toHaveAttribute("aria-checked", "true");
+    expect(await screen.findByRole("switch")).toHaveAttribute(
+      "aria-checked",
+      "true",
+    );
     await user.click(
       screen.getByRole("button", { name: organisations[1].name }),
     );

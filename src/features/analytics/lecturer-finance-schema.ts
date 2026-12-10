@@ -46,6 +46,7 @@ const assignment = z.object({
 
 /** A bounded page carries the complete selection summary on its first request only. */
 export const staffLecturerFinanceAssignmentPageSchema = z.object({
+  can_gross: z.boolean().optional(),
   items: z.array(assignment).max(60),
   next_cursor: assignmentCursor.nullable(),
   summary: z

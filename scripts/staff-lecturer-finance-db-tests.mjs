@@ -123,6 +123,16 @@ await withTestDatabase("staff_lecturer_finance", async ({ sql, actor }) => {
   await assert.rejects(() => report(admin,undefined,undefined,admin), /22023/);
   assert.equal((await accounts(manager)).length,50);
   assert.deepEqual(await accounts(admin,"  100% INStru  "),[{ id: lecturer,display_name: lecturerName }]);
+  for (const expression of [
+    `staff_lecturer_finance_accounts(${q(lecturerName)})`,
+    `staff_lecturer_finance_report(${q(lecturer)},'2026-03-29','2026-04-02')`,
+  ]) {
+    for (const method of ["GET", "HEAD"]) {
+      await assert.rejects(() => actor(admin, `set local request.method=${q(method)};
+        select public.${expression}`), /PT405/);
+    }
+    await actor(admin, `set local request.method='POST'; select public.${expression}`);
+  }
 
   const readMoney = (bucket, currency) => bucket.currencies.find((row) => row.currency === currency);
   const amounts = (bucket, currency) => {
@@ -175,6 +185,7 @@ await withTestDatabase("staff_lecturer_finance", async ({ sql, actor }) => {
   assert.deepEqual([detail.sessions,detail.teaching_minutes,detail.fee_in_period],[1,45,false]);
   assert.deepEqual([detail.confirmed_fee,detail.gross,detail.platform],["100.25","170.25","70.00"]);
   const noCourses = await courses(admin,"2026-05-01","2026-05-01");
+  assert.equal(noCourses.can_gross,true);
   assert.deepEqual(noCourses.items,[]);
   assert.deepEqual(noCourses.summary,{ assignments: 0, upcoming: 0, in_progress: 0, completed: 0, currencies: [] });
   await assert.rejects(() => read(admin,`staff_lecturer_finance_assignments(${q(lecturer)},'2026-04-02','2026-04-02',now(),null)`),/22023/);
@@ -245,12 +256,19 @@ await withTestDatabase("staff_lecturer_finance", async ({ sql, actor }) => {
     gross_total_amount::text,platform_total_amount::text) from public.commission_report(null) where claim_id=${q(claim)};`).then(JSON.parse);
   assert.deepEqual(amendedDetails,["124.50","170.25","45.75"]);
   assert.deepEqual(amendedDetails,commissionAmounts);
+  const commissionByJob = (job) => actor(admin, `select coalesce(jsonb_agg(row order by claim_id),'[]') from public.job_commission_report(${q(job)}) row`).then(JSON.parse);
+  const [amendedPrice] = await commissionByJob(amended.job_id);
+  assert.deepEqual([amendedPrice.lecturer_net_total_amount, amendedPrice.gross_total_amount, amendedPrice.platform_total_amount], amendedDetails.map(Number));
+  const legacyJob = await sql(`select job_id from public.job_claims where id=${q(dst)}`);
+  const [legacyPrice] = await commissionByJob(legacyJob);
+  assert.deepEqual([legacyPrice.claim_id,legacyPrice.lecturer_net_total_amount,legacyPrice.gross_total_amount,legacyPrice.platform_total_amount,legacyPrice.pricing_model], [dst,75,null,null,"legacy_net"]);
   assert.equal(readMoney(amendedReport.summary,"EUR").platform,"45.75");
   assert.equal(readMoney((await report(admin)).totals,"EUR").platform,"70.00");
   assert.equal(await sql(`select total_amount from public.job_claims where id=${q(claim)}`),"100.25");
 
   await sql("delete from public.role_permissions where role='management' and permission='jobs.manage'");
   const managerCourses = await courses(manager);
+  assert.equal(managerCourses.can_gross,false);
   for (const item of managerCourses.items) {
     assert.deepEqual([item.job_id,item.gross,item.platform],[null,null,null]);
     assert.ok(item.title);

@@ -34,6 +34,10 @@ const labels = {
     "Assignment starts in this period",
   ],
   assignmentDetails: ["Aufträge im Zeitraum", "Assignments in this period"],
+  assignmentWorkload: [
+    "Im gewählten Zeitraum · {{sessions}} · {{hours}}",
+    "Selected period · {{sessions}} · {{hours}}",
+  ],
   assignmentBasis: [
     "Die Liste erfasst alle Aufträge mit Unterricht im Zeitraum. Die Honorare hier gelten jeweils für den gesamten Auftrag.",
     "This list includes every assignment with teaching in the selected period. Each fee covers the whole assignment.",

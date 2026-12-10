@@ -69,7 +69,7 @@ describe("internal operation documentation", () => {
     expect(new Set(definitions.map(([name]) => name)).size).toBe(
       definitions.length,
     );
-    expect(definitions).toHaveLength(87);
+    expect(definitions).toHaveLength(88);
     for (const includeNonInteractive of [true, false]) {
       const document = portalOpenApi(backend, includeNonInteractive);
       const generic = Object.entries(document.paths).filter(([, methods]) =>
@@ -124,6 +124,18 @@ describe("internal operation documentation", () => {
     }
   });
 
+  it("documents the exact job filter for the gross finance split", () => {
+    const report = operation("job_commission_report");
+    expect(report.description).toMatch(/Requires finance\.gross\.read/);
+    expect(report.responses["403"]).toBeDefined();
+    expect(
+      input("job_commission_report").safeParse({ p_job_id: id }).success,
+    ).toBe(true);
+    expect(
+      input("job_commission_report").safeParse({ p_job_id: null }).success,
+    ).toBe(false);
+  });
+
   it("publishes staff lecturer reporting with inclusive dates, original-currency decimals and protected amounts", () => {
     const accounts = operation("staff_lecturer_finance_accounts");
     const report = operation("staff_lecturer_finance_report");
@@ -142,7 +154,7 @@ describe("internal operation documentation", () => {
       /inclusive range.*viewer’s profile time zone/,
     );
     expect(report.description).toContain(
-      "Recorded gross and platform figures require finance.gross.read",
+      "Recorded gross and platform figures require finance.gross.read and use the original revenue ledger",
     );
     expect(
       input("staff_lecturer_finance_report").safeParse({
@@ -217,6 +229,9 @@ describe("internal operation documentation", () => {
     ).toBe(false);
     expect(assignments.description).toMatch(
       /finance.gross.read.*job ID is null/,
+    );
+    expect(assignments.description).toContain(
+      "The platform share uses the latest accepted financial amendment or the original ledger",
     );
     expect(assignments.responses["403"].description).toContain(
       "SQLSTATE 42501",

@@ -2,12 +2,23 @@
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { MemoryRouter } from "react-router-dom";
+import { internalLmsAvailabilityKey } from "../learning/platform-lms-access";
 import { CompanyLmsActivation } from "./company-lms-activation";
 
-const rpc = vi.hoisted(() => vi.fn());
-vi.mock("../../lib/supabase", () => ({ db: () => ({ rpc }) }));
+const { rpc, readAvailability } = vi.hoisted(() => ({
+  rpc: vi.fn(),
+  readAvailability: vi.fn(),
+}));
+vi.mock("../../lib/supabase", () => ({
+  db: () => ({
+    rpc: (name: string, ...args: unknown[]) =>
+      name === "installation_capabilities"
+        ? { abortSignal: readAvailability }
+        : rpc(name, ...args),
+  }),
+}));
 vi.mock("../../lib/online", () => ({
   useOnline: () => true,
   requireOnline: () => undefined,
@@ -24,7 +35,7 @@ function show() {
   const cache = new QueryClient({
     defaultOptions: { queries: { retry: false, gcTime: 0 } },
   });
-  return render(
+  render(
     <QueryClientProvider client={cache}>
       <MemoryRouter>
         <CompanyLmsActivation
@@ -36,10 +47,43 @@ function show() {
       </MemoryRouter>
     </QueryClientProvider>,
   );
+  return cache;
 }
+beforeEach(() => {
+  readAvailability.mockResolvedValue({
+    data: { edition: "internal", lms_available: true },
+    error: null,
+  });
+});
 afterEach(() => {
   cleanup();
   rpc.mockReset();
+  readAvailability.mockReset();
+});
+
+it("waits for platform LMS availability before showing controls or reading company status", async () => {
+  let resolveAvailability!: (available: boolean) => void;
+  const pendingAvailability = new Promise<boolean>((resolve) => {
+    resolveAvailability = resolve;
+  });
+  readAvailability.mockImplementation(async () => ({
+    data: { edition: "internal", lms_available: await pendingAvailability },
+    error: null,
+  }));
+  rpc.mockResolvedValue({ data: initial, error: null });
+  const cache = show();
+
+  expect(readAvailability).toHaveBeenCalledOnce();
+  expect(screen.queryByRole("heading", { name: /Example/ })).toBeNull();
+  expect(screen.queryByRole("link", { name: "Klassen verwalten" })).toBeNull();
+  expect(rpc).not.toHaveBeenCalled();
+
+  resolveAvailability(false);
+  await waitFor(() =>
+    expect(cache.getQueryData(internalLmsAvailabilityKey)).toBe(false),
+  );
+  expect(screen.queryByRole("heading", { name: /Example/ })).toBeNull();
+  expect(rpc).not.toHaveBeenCalled();
 });
 
 it("uses the selected company and current revision and does not expose delegation to a company member", async () => {

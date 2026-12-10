@@ -73,6 +73,30 @@ describe("public bilingual help", () => {
       screen.getByRole("link", { name: "Open section in the portal" }),
     ).toHaveAttribute("href", "/jobs");
   });
+  it("explains the complete named assignment export and the separate monthly calculation", async () => {
+    page("/help?topic=lecturer-finance");
+    expect(
+      screen.getByRole("heading", { level: 2, name: "Dozierendenfinanzen" }),
+    ).toBeVisible();
+    expect(screen.getByText(/Aufträge im Zeitraum/)).toBeVisible();
+    expect(
+      screen.getByText(/vollständige Auftragsliste und die Monatswerte/),
+    ).toBeVisible();
+    expect(
+      screen.getByText(/Monatswerte verwenden die ursprüngliche Aufteilung/),
+    ).toBeVisible();
+
+    await userEvent.selectOptions(screen.getByLabelText("Sprache"), "en");
+    expect(
+      screen.getByText(/complete assignment list and monthly figures/),
+    ).toBeVisible();
+    expect(
+      screen.getByText(/Monthly figures use the original split/),
+    ).toBeVisible();
+    expect(
+      screen.getByRole("link", { name: "Open section in the portal" }),
+    ).toHaveAttribute("href", "/admin/finance/analytics?view=lecturer");
+  });
   it("finds recovery text across languages and clears an empty result without backend data", async () => {
     page();
     const search = screen.getByRole("searchbox", {

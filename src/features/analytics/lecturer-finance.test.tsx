@@ -124,6 +124,7 @@ function respond(data: unknown, error: unknown = null, status = 200) {
 function open(
   lecturerFinance: FinanceWorkspaceOutlet["lecturerFinance"],
   view = true,
+  restoredNavigation?: unknown,
 ) {
   const query = new QueryClient({
     defaultOptions: { queries: { retry: false } },
@@ -132,7 +133,13 @@ function open(
     <QueryClientProvider client={query}>
       <MemoryRouter
         initialEntries={[
-          `/admin/finance/analytics${view ? "?view=lecturer" : ""}`,
+          {
+            pathname: "/admin/finance/analytics",
+            search: view ? "?view=lecturer" : "",
+            state: restoredNavigation
+              ? { lecturerFinance: restoredNavigation }
+              : null,
+          },
         ]}
       >
         <Routes>
@@ -189,6 +196,44 @@ beforeEach(async () => {
     },
   );
 });
+
+it.each([true, false])(
+  "restores the applied account search only for the matching session (%s)",
+  async (sameSession) => {
+    open({ gross: false }, true, {
+      actor: session.user.id,
+      boundary: sameSession
+        ? "8cfbe4b9-770f-41ed-b339-86bfb558451e:aal1"
+        : "previous-session:aal1",
+      lecturer: lecturer.id,
+      search: "Example",
+      from: "2026-01-01",
+      through: "2026-01-31",
+    });
+    const search = await screen.findByRole("searchbox", {
+      name: "Search lecturers",
+    });
+    expect(search).toHaveValue(sameSession ? "Example" : "");
+    expect(rpc).toHaveBeenCalledWith("staff_lecturer_finance_accounts", {
+      p_search: sameSession ? "Example" : "",
+    });
+    if (sameSession) {
+      expect(
+        await screen.findByRole("heading", { name: lecturer.display_name }),
+      ).toBeVisible();
+      expect(screen.getByLabelText("From")).toHaveValue("2026-01-01");
+      expect(screen.getByLabelText("Through")).toHaveValue("2026-01-31");
+    } else {
+      expect(
+        screen.getByRole("combobox", { name: "Lecturer account" }),
+      ).toHaveValue("");
+      expect(rpc).not.toHaveBeenCalledWith(
+        "staff_lecturer_finance_report",
+        expect.anything(),
+      );
+    }
+  },
+);
 
 afterEach(() => {
   cleanup();
@@ -313,6 +358,7 @@ it("keeps paged assignments named and linked only where authorized, and hides re
       "This fee is attributed to the first session, outside these dates.",
     ),
   ).toBeVisible();
+  expect(section.getByText(/^Selected period · 2 sessions ·/)).toBeVisible();
   expect(section.queryByText("Recorded customer price")).toBeNull();
   expect(section.queryByText("Agreed platform share")).toBeNull();
 
@@ -382,6 +428,111 @@ it("hides still-loaded assignment names after the monthly report denies access",
   expect(screen.queryByRole("button", { name: "Download CSV" })).toBeNull();
   expect(picker).toHaveValue(lecturer.id);
 });
+
+it.each(["monthly", "assignments", "next page"])(
+  "hides both gross projections when the %s request reports redaction",
+  async (source) => {
+    let redact = false;
+    const net = { ...euro, gross: null, platform: null, missing_gross: null };
+    rpc.mockImplementation(
+      (name: string, input: { p_after_claim_id?: string }) => {
+        if (name === "staff_lecturer_finance_accounts")
+          return respond([lecturer]);
+        if (name === "staff_lecturer_finance_assignments") {
+          if (source === "next page")
+            return respond(
+              input.p_after_claim_id
+                ? {
+                    can_gross: false,
+                    items: [internalAssignment],
+                    summary: null,
+                    next_cursor: null,
+                  }
+                : {
+                    ...assignmentPage,
+                    can_gross: true,
+                    items: [assignment],
+                    next_cursor: {
+                      at: assignment.starts_at,
+                      claim_id: assignment.claim_id,
+                    },
+                  },
+            );
+          return respond(
+            redact && source === "assignments"
+              ? {
+                  ...assignmentPage,
+                  items: [
+                    { ...assignment, gross: null, platform: null },
+                    internalAssignment,
+                  ],
+                  summary: { ...assignmentPage.summary, currencies: [net] },
+                }
+              : assignmentPage,
+          );
+        }
+        return respond(
+          redact && source === "monthly"
+            ? {
+                ...report,
+                can_gross: false,
+                totals: { ...report.totals, currencies: [net] },
+                months: report.months.map((month) => ({
+                  ...month,
+                  currencies: [net],
+                })),
+              }
+            : report,
+        );
+      },
+    );
+    const query = open({ gross: true });
+    const picker = await screen.findByRole("combobox", {
+      name: "Lecturer account",
+    });
+    await within(picker).findByRole("option", { name: lecturer.display_name });
+    await userEvent.selectOptions(picker, lecturer.id);
+    const assignments = within(
+      await screen.findByRole("region", { name: "Assignments in this period" }),
+    );
+    const monthly = within(
+      await screen.findByRole("region", { name: "Amounts in EUR" }),
+    );
+    expect(
+      await assignments.findAllByText("Recorded customer price"),
+    ).not.toHaveLength(0);
+    expect(monthly.getByText("Recorded customer prices")).toBeVisible();
+
+    redact = true;
+    if (source === "next page") {
+      await userEvent.click(
+        assignments.getByRole("button", { name: "Load more assignments" }),
+      );
+      expect(
+        await assignments.findByText(internalAssignment.title),
+      ).toBeVisible();
+    } else {
+      await act(async () =>
+        query.refetchQueries({
+          queryKey: ["lecturer-finance", session.user.id, lecturer.id],
+          predicate: ({ queryKey }) =>
+            queryKey.includes("assignments") === (source === "assignments"),
+        }),
+      );
+    }
+    await waitFor(() => {
+      expect(
+        assignments.queryAllByText("Recorded customer price"),
+      ).toHaveLength(0);
+      expect(monthly.queryByText("Recorded customer prices")).toBeNull();
+    });
+    expect(
+      assignments.getByRole("link", { name: assignment.title }),
+    ).toBeVisible();
+    expect(monthly.getByText("Amounts invoiced")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Download CSV" })).toBeEnabled();
+  },
+);
 
 it.each([true, false])(
   "marks missing billable prices only with a current gross projection (%s)",

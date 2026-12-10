@@ -85,6 +85,30 @@ describe("reviewed bulk course deletion", () => {
     expect(client.getQueryData(attemptsKey)).toEqual([]);
   });
 
+  it("returns the confirmed receipt without waiting for dependent views to refresh", async () => {
+    const client = new QueryClient();
+    const first = plan("first");
+    let finishRefresh = () => {};
+    const refresh = new Promise<void>((resolve) => {
+      finishRefresh = resolve;
+    });
+    const invalidation = vi.spyOn(client, "invalidateQueries");
+    invalidation.mockReturnValue(refresh);
+    state.request.mockResolvedValueOnce(operation(first, "completed"));
+
+    try {
+      await expect(
+        executeBulkCourseDeletion(client, actor, [first]),
+      ).resolves.toEqual({ completed: [first.id] });
+      await vi.waitFor(() => expect(invalidation).toHaveBeenCalledOnce());
+      expect(client.getQueryData(receiptsKey)).toEqual([
+        operation(first, "completed"),
+      ]);
+    } finally {
+      finishRefresh();
+    }
+  });
+
   it("does not start a batch when a selected course already has an unfinished receipt", async () => {
     const client = new QueryClient();
     const first = plan("first");

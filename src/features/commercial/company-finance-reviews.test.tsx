@@ -1,7 +1,12 @@
+/** Prove reviewed billing cases close on the committed receipt without waiting on other modules. */
 import { afterEach, expect, it, vi } from "vitest";
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+  QueryClient,
+  QueryClientProvider,
+  QueryObserver,
+} from "@tanstack/react-query";
 import { MemoryRouter } from "react-router-dom";
 import i18n from "../../lib/i18n";
 import "./platform-i18n";
@@ -69,8 +74,12 @@ it("reports an invalid response instead of crashing the finance page", async () 
 
 it("documents a reviewed rejection and waits for server confirmation", async () => {
   await i18n.changeLanguage("de");
+  let release!: () => void;
+  const pendingWrite = new Promise<void>((complete) => (release = complete));
+  let resolved = false;
   fake.rpc.mockImplementation(async (name: string) => {
-    if (name === "company_invoice_reviews")
+    if (name === "company_invoice_reviews") {
+      if (resolved) return new Promise(() => {});
       return {
         data: [
           {
@@ -84,13 +93,33 @@ it("documents a reviewed rejection and waits for server confirmation", async () 
         ],
         error: null,
       };
-    if (name === "resolve_company_invoice_rejection")
+    }
+    if (name === "resolve_company_invoice_rejection") {
+      await pendingWrite;
+      resolved = true;
       return { data: null, error: null };
+    }
     return { data: null, error: new Error("Unexpected RPC") };
   });
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
+  const profileKey = ["profile", "manager"] as const;
+  const decisionKey = ["company-decisions", "manager", "job"] as const;
+  const otherDecisionKey = [
+    "company-decisions",
+    "manager",
+    "other-job",
+  ] as const;
+  for (const key of [profileKey, decisionKey, otherDecisionKey])
+    client.setQueryData(key, { retained: true });
+  const readProfile = vi.fn(() => new Promise(() => {}));
+  const unrelated = new QueryObserver(client, {
+    queryKey: profileKey,
+    queryFn: readProfile,
+    staleTime: Infinity,
+  });
+  const unsubscribe = unrelated.subscribe(() => {});
   render(
     <QueryClientProvider client={client}>
       <MemoryRouter>
@@ -117,5 +146,23 @@ it("documents a reviewed rejection and waits for server confirmation", async () 
       p_note: "Rechnung wurde geprüft",
     }),
   );
-  client.clear();
+  expect(screen.getByRole("dialog")).toBeVisible();
+  await act(async () => release());
+  try {
+    expect(
+      await screen.findByText("Keine vorgemerkten Ablehnungen mit Rechnung."),
+    ).toBeVisible();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(readProfile).not.toHaveBeenCalled();
+    expect(client.getQueryState(decisionKey)?.isInvalidated).toBe(true);
+    expect(client.getQueryState(otherDecisionKey)?.isInvalidated).toBe(false);
+    expect(
+      fake.rpc.mock.calls.filter(
+        ([name]) => name === "company_invoice_reviews",
+      ),
+    ).toHaveLength(2);
+  } finally {
+    unsubscribe();
+    client.clear();
+  }
 });

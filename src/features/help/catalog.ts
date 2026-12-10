@@ -752,27 +752,29 @@ const guideModules: GuideModule[] = [
     steps: {
       de: [
         "Öffne die Finanzanalyse der Verwaltung und wähle Dozierendenfinanzen. Suche das Konto und bestätige den Zeitraum.",
+        "Unter Aufträge im Zeitraum siehst du die bestätigten Kurse mit Namen, Terminen und dem vereinbarten Honorar. Wähle bei Bedarf Weitere Aufträge laden.",
         "Prüfe die Monatswerte in ihrer Originalwährung. Das Honorar zählt beim ersten aktiven Termin, Rechnungen beim Ausstellungsdatum und Zahlungen beim tatsächlichen Zahlungsdatum.",
-        "Lade CSV oder JSON mit dem ausgewählten Konto und Zeitraum herunter.",
+        "Lade CSV oder JSON für das ausgewählte Konto und den Zeitraum herunter. Beide Formate enthalten die vollständige Auftragsliste und die Monatswerte. Lass die Ansicht geöffnet, bis der Download startet.",
       ],
       en: [
         "Open staff finance analytics and choose Lecturer finances. Find the account and confirm the date range.",
+        "Under Assignments in this period, review the confirmed courses by name, schedule and agreed fee. Choose Load more assignments when available.",
         "Review monthly figures in their original currency. Fees follow the first active session, invoices their issue date, and cash its actual payment date.",
-        "Download CSV or JSON for the chosen account and date range.",
+        "Download CSV or JSON for the chosen account and date range. Both formats include the complete assignment list and monthly figures. Keep the report open until the download starts.",
       ],
     },
     problem: {
-      de: "Honorare, Rechnungsbeträge und Zahlungen ergeben unterschiedliche Summen.",
-      en: "Fees, invoice totals and payments show different amounts.",
+      de: "Warum unterscheiden sich Auftragshonorare, Monatswerte und Zahlungen?",
+      en: "Why do assignment fees, monthly totals and payments differ?",
     },
     resolution: {
       de: [
-        "Prüfe die jeweiligen Datumsgrundlagen und die Währung. Der offene Betrag bezieht sich auf die im gewählten Zeitraum ausgestellten Rechnungen.",
-        "Kundenbeträge und Plattformanteile werden mit der entsprechenden Finanzberechtigung angezeigt, wenn dafür ein Abrechnungsschnappschuss vorliegt.",
+        "Die Auftragsliste zeigt das volle Honorar für jeden Kurs mit einem Termin im Zeitraum. In den Monatswerten zählt das Honorar zum ersten aktiven Termin. Der offene Betrag bezieht sich auf die im gewählten Zeitraum ausgestellten Rechnungen.",
+        "Mit der Berechtigung für Kundenpreise siehst du den aufgezeichneten Kundenpreis und im Auftrag den zuletzt vereinbarten Plattformanteil. Die Monatswerte verwenden die ursprüngliche Aufteilung. Beträge bleiben in ihrer Originalwährung.",
       ],
       en: [
-        "Check the date basis and currency for each figure. The outstanding balance applies to invoices issued in the selected date range.",
-        "Customer amounts and platform shares appear when the account has the corresponding finance access and a recorded financial snapshot is available.",
+        "The assignment list shows the whole fee for any course with a session in the period. Monthly figures count that fee at the first active session. Outstanding balances apply to invoices issued in the selected range.",
+        "With customer price access, you can see the recorded customer price and the latest agreed platform share for the assignment. Monthly figures use the original split. Amounts stay in their original currency.",
       ],
     },
     keywords: [

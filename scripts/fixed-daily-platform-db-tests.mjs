@@ -119,6 +119,17 @@ await withTestDatabase("fixed_daily_platform", async ({ sql, actor }) => {
   assert.equal(report.gross_total_amount, 1200);
   assert.equal(report.lecturer_net_total_amount, 829.65);
   assert.equal(report.platform_total_amount, 370.35);
+  const jobReport = (who, jobId) => rpc(who, `coalesce(jsonb_agg(row order by claim_id), '[]') from public.job_commission_report(${jobId === null ? "null" : q(jobId)}) row`).then(JSON.parse);
+  assert.deepEqual(await jobReport(admin, courseJob), [report]);
+  assert.deepEqual(await jobReport(admin, job), await rpc(admin, `jsonb_agg(row order by claim_id) from public.commission_report(null) row where job_id=${q(job)}`).then(JSON.parse));
+  assert.deepEqual(await jobReport(admin, randomUUID()), []);
+  await assert.rejects(() => jobReport(admin, null), /22023/);
+  for (const who of [manager, teacher, company]) await assert.rejects(() => jobReport(who, courseJob), /42501/);
+  for (const role of ["anon", "service_role"]) {
+    assert.equal(await sql(`select has_function_privilege(${q(role)}, 'public.job_commission_report(uuid)', 'EXECUTE')`), "f");
+  }
+  assert.equal(await sql("select has_table_privilege('authenticated', 'private.commission_report_rows', 'SELECT')"), "f");
+  console.log("PASS Exact job report agrees with the existing offer and accepted ledger and enforces the gross finance boundary");
   const forecast = await rpc(admin, "public.finance_forecast('2042-06-01','2042-07-01','full',1)").then(JSON.parse);
   assert.equal(forecast.months[0].pipeline_lecturer_cost_known, 829.65);
   assert.equal(forecast.months[0].pipeline_margin_known, 370.35);

@@ -209,14 +209,13 @@ export const commissionReportQuery = (
       ),
   });
 
-/** Transfer only commission rows for this job, before the REST row cap applies. */
+/** Price only this job in PostgreSQL before calculating any amendments. */
 export const commissionReportJobQuery = (actor: string, job: string) =>
   queryOptions({
     queryKey: [...commissionKeys.report(actor), "job", job],
     queryFn: async ({ signal }) => {
       const { data, error } = await db()
-        .rpc("commission_report", { p_organisation_id: null })
-        .eq("job_id", job)
+        .rpc("job_commission_report", { p_job_id: job })
         .order("claim_id")
         .abortSignal(signal);
       if (error) throw error;

@@ -1,3 +1,4 @@
+/** Review billing exceptions and refresh the released assignment after confirmation. */
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
@@ -8,6 +9,7 @@ import { Notice } from "../../components/common";
 import { Button } from "../../components/ui/button";
 import { Dialog } from "../../components/ui/dialog";
 import { requireOnline, useOnline } from "../../lib/online";
+import { refreshJobState } from "../jobs/lifecycle-api";
 
 type Review = {
   claim_id: string;
@@ -30,6 +32,7 @@ export function CompanyFinanceReviews({
   const invoiceText = useTranslation("commercial").t;
   const client = useQueryClient();
   const online = useOnline();
+  const reviewsKey = ["company-invoice-reviews", actor] as const;
   const [selected, setSelected] = useState<Review | null>(null);
   const [note, setNote] = useState("");
   const resolve = useMutation({
@@ -41,15 +44,28 @@ export function CompanyFinanceReviews({
         p_note: note.trim(),
       });
       if (error) throw error;
+      return selected;
     },
-    onSuccess: async () => {
-      await client.invalidateQueries();
+    onSuccess: (review) => {
+      // The confirmed resolution removes this case while related data refreshes.
+      client.setQueryData<Review[]>(reviewsKey, (current) =>
+        current?.filter(({ claim_id }) => claim_id !== review.claim_id),
+      );
       setSelected(null);
       setNote("");
+      void refreshJobState(
+        client,
+        ([family, account, job]) =>
+          account === actor &&
+          (family === reviewsKey[0] ||
+            (job === review.job_id &&
+              (family === "company-decisions" ||
+                family === "company-rejected-lecturers"))),
+      );
     },
   });
   const reviews = useQuery({
-    queryKey: ["company-invoice-reviews", actor],
+    queryKey: reviewsKey,
     queryFn: async () => {
       const { data, error } = await db().rpc("company_invoice_reviews");
       if (error) throw error;
@@ -106,6 +122,7 @@ export function CompanyFinanceReviews({
       )}
       <Dialog
         open={Boolean(selected)}
+        closeDisabled={resolve.isPending}
         onOpenChange={(open) => {
           if (!open && !resolve.isPending) setSelected(null);
         }}

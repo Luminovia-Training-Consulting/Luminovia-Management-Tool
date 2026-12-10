@@ -4,6 +4,7 @@ export type LecturerFinanceNavigation = {
   actor: string;
   boundary: string;
   lecturer: string;
+  search: string;
   from: string;
   through: string;
 };
@@ -31,6 +32,10 @@ export function lecturerFinanceNavigation(
     actor,
     boundary,
     lecturer: selection.lecturer,
+    search:
+      typeof selection.search === "string"
+        ? selection.search.slice(0, 100).trim()
+        : "",
     from: selection.from,
     through: selection.through,
   };

@@ -319,7 +319,7 @@ function LecturerFinanceAssignments({
       <h3 id="lecturer-assignment-title">{t("assignmentDetails")}</h3>
       {assignments.isPending && <Loading />}
       {unavailable && <ErrorState retry={() => void assignments.refetch()} />}
-      {summary && (
+      {summary && summary.assignments > 0 && (
         <>
           <p className="analytics-muted">{t("assignmentBasis")}</p>
           <div className="lecturer-finance-assignment-counts">
@@ -408,8 +408,12 @@ function LecturerFinanceAssignments({
               </div>
               <p>{dateTimeRange(item.starts_at, item.ends_at, locale, zone)}</p>
               <p className="analytics-muted">
-                {t("translation:sessionCount", { count: item.sessions })} ·{" "}
-                {hours.format(item.teaching_minutes / 60)}
+                {t("assignmentWorkload", {
+                  sessions: t("translation:sessionCount", {
+                    count: item.sessions,
+                  }),
+                  hours: hours.format(item.teaching_minutes / 60),
+                })}
               </p>
               {item.company_internal ? (
                 <p>{t("internalBilling")}</p>
@@ -497,7 +501,7 @@ export default function LecturerFinance({
   const online = useOnline();
   // The shell already owns the profile request. Subscribe here without a second network read.
   const profile = useQuery({ ...profileQuery(actor), enabled: false });
-  const [search, setSearch] = useState("");
+  const [search, setSearch] = useState(() => restored?.search ?? "");
   const [account, setAccount] = useState<
     StaffLecturerFinanceAccount | undefined
   >(() => (restored ? { id: restored.lecturer, display_name: "" } : undefined));
@@ -529,7 +533,6 @@ export default function LecturerFinance({
   const report = useQuery({
     ...reportOptions,
     enabled: online && reportOptions.enabled,
-    select: (data) => visibleLecturerFinance(data, allowGross),
   });
   const assignmentOptions = staffLecturerFinanceAssignmentsQuery(
     actor,
@@ -545,6 +548,19 @@ export default function LecturerFinance({
   const permissionDenied =
     isDatabasePermissionDenied(report.error) ||
     isDatabasePermissionDenied(assignmentPages.error);
+  // Either projection can redact gross while the other reads are still cached.
+  // Older assignment responses only indicated redaction in the first summary.
+  const grossVisible =
+    allowGross &&
+    report.data?.can_gross === true &&
+    !assignmentPages.data?.pages.some(({ can_gross }) => can_gross === false) &&
+    !assignmentPages.data?.pages[0]?.summary?.currencies.some(
+      ({ missing_gross }) => missing_gross === null,
+    );
+  const visibleReport = useMemo(
+    () => report.data && visibleLecturerFinance(report.data, grossVisible),
+    [report.data, grossVisible],
+  );
   const accountOptions = accounts.data ?? [];
   const namedAccount =
     !permissionDenied && report.isSuccess ? report.data.lecturer : account;
@@ -689,13 +705,13 @@ export default function LecturerFinance({
                   boundary,
                   report.data.lecturer.id,
                   period,
-                  allowGross,
+                  grossVisible,
                 ])}
                 actor={actor}
                 boundary={boundary}
                 lecturer={report.data.lecturer.id}
                 period={period}
-                allowGross={allowGross}
+                allowGross={grossVisible}
               />
             )}
           </div>
@@ -706,7 +722,7 @@ export default function LecturerFinance({
                 <p>{t("basisTeaching")}</p>
                 <p>{t("basisInvoices")}</p>
                 <p>{t("basisCash")}</p>
-                {report.data.can_gross && <p>{t("basisGross")}</p>}
+                {grossVisible && <p>{t("basisGross")}</p>}
               </div>
             </details>
           ) : (
@@ -718,18 +734,18 @@ export default function LecturerFinance({
         <LecturerFinanceAssignments
           assignments={assignmentPages}
           zone={report.data?.time_zone ?? profileZone}
-          allowGross={allowGross}
+          allowGross={grossVisible}
           navigation={
             boundary
-              ? { actor, boundary, lecturer: account.id, ...period }
+              ? { actor, boundary, lecturer: account.id, search, ...period }
               : null
           }
         />
       )}
-      {!permissionDenied && report.isSuccess && hasData && (
+      {!permissionDenied && report.isSuccess && visibleReport && hasData && (
         <LecturerFinanceData
-          key={report.data.lecturer.id}
-          report={report.data}
+          key={visibleReport.lecturer.id}
+          report={visibleReport}
         />
       )}
     </div>

@@ -11,7 +11,11 @@ import {
   within,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+  QueryClient,
+  QueryClientProvider,
+  QueryObserver,
+} from "@tanstack/react-query";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import i18n from "../../lib/i18n";
@@ -133,7 +137,7 @@ function mount(path = `/changes/${id}`) {
     </QueryClientProvider>
   );
   const view = render(tree());
-  return { ...view, update: () => view.rerender(tree()) };
+  return { ...view, client, update: () => view.rerender(tree()) };
 }
 beforeEach(async () => {
   data = [request()];
@@ -537,7 +541,15 @@ it("reject/withdraw require a meaningful explanation and use online server actio
 });
 it("creates a draft with named-zone instants and preserves its authored draft through DE/EN", async () => {
   candidates[0].customer_view = true;
-  mount("/changes");
+  const { client } = mount("/changes");
+  const workspaceKey = ["course-workspaces", teacher] as const;
+  client.setQueryData(workspaceKey, { retained: true });
+  const workspace = new QueryObserver(client, {
+    queryKey: workspaceKey,
+    queryFn: () => new Promise(() => {}),
+    staleTime: Infinity,
+  });
+  const unsubscribe = workspace.subscribe(() => {});
   const user = userEvent.setup();
   await user.click(
     await screen.findByRole("button", { name: "Änderungsantrag erstellen" }),
@@ -581,6 +593,14 @@ it("creates a draft with named-zone instants and preserves its authored draft th
       }),
     ),
   );
+  try {
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
+    );
+    expect(client.getQueryState(workspaceKey)?.fetchStatus).toBe("fetching");
+  } finally {
+    unsubscribe();
+  }
 });
 it("submits only the shared dates and explains the independent consent in both languages", async () => {
   const candidate = candidates[0];

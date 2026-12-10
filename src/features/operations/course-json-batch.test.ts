@@ -305,6 +305,44 @@ describe("batch native import requests", () => {
     expect(attempt.packageData.course.title).toBe("Fiktiver Kurs");
   });
 
+  it("keeps recorded destinations and explicit copies distinct after two rows select the same account", async () => {
+    const [otherRow, entry] = await offers();
+    const first = selection(entry);
+    const second = selection({ ...otherRow, packageData: entry.packageData });
+    await expect(
+      createCourseJsonBatchPlan([first, second], actor),
+    ).rejects.toThrow("course_json_batch_duplicate_selection");
+
+    const differentCompany = { ...second, organisationId: otherCompany };
+    const scoped = await createCourseJsonBatchPlan(
+      [first, differentCompany],
+      actor,
+    );
+    expect(scoped.map(({ organisationId }) => organisationId)).toEqual([
+      company,
+      otherCompany,
+    ]);
+    expect(scoped[0].requestId).not.toBe(scoped[1].requestId);
+    const repeat = await createCourseJsonBatchPlan(
+      [differentCompany, first],
+      actor,
+    );
+    expect(repeat.map(({ requestId }) => requestId)).toEqual(
+      scoped.map(({ requestId }) => requestId).reverse(),
+    );
+
+    const copy = { ...second, createCopy: true, parallelBaseKey: entry.key };
+    const [base, sibling] = await createCourseJsonBatchPlan(
+      [first, copy],
+      actor,
+    );
+    expect(sibling).toMatchObject({
+      createCopy: true,
+      parallelBaseKey: entry.key,
+    });
+    expect(sibling.requestId).not.toBe(base.requestId);
+  });
+
   it("keeps company and staff requests separate for the same dual-role account", async () => {
     const [draft, offer] = await offers();
     const [companyDraft] = await createCourseJsonBatchPlan(

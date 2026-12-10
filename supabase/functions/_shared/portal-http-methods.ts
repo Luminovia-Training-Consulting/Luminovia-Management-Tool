@@ -208,6 +208,7 @@ export const portalHttpMethods: Readonly<Record<string, PortalHttpMethod>> = {
   job_board: "GET",
   job_briefing: "GET",
   job_building_block_reference: "GET",
+  job_commission_report: "GET",
   job_dashboard: "GET",
   job_detail: "GET",
   job_discovery: "GET",

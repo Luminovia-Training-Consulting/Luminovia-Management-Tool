@@ -10,10 +10,10 @@ import { downloadCsv } from "../../lib/csv";
 import { money } from "../../lib/dates";
 import { requireOnline, useOnline } from "../../lib/online";
 import { db } from "../../lib/supabase";
+import { accountMemberships } from "../accounts/api";
 import { sessionCacheBoundary } from "../auth/session-cache-boundary";
 import {
   clientOrganisationsQuery,
-  commissionAccessQuery,
   type CompanyMonthlySpending,
   readCompanyMonthlySpending,
 } from "./commission-api";
@@ -241,20 +241,28 @@ export function CompanySpendingExports({
   const selection = useId();
   const [params, setParams] = useSearchParams();
   const requested = params.get("company");
-  const access = useQuery({ ...commissionAccessQuery(actor), enabled: online });
-  const allowed =
-    access.isSuccess &&
-    access.data.can_request &&
-    !access.data.can_manage_gross;
-  const options = useQuery({
-    ...clientOrganisationsQuery(actor),
-    enabled: online && allowed,
+  const memberships = useQuery({
+    queryKey: ["company-spending-memberships", actor, boundary],
+    queryFn: () => accountMemberships(actor),
+    enabled: online,
   });
-  const organisation = options.data?.find(({ id }) => id === requested);
+  // An additional platform finance role broadens the directory RPC, so ask for
+  // and display only the company IDs from this actor's current memberships.
+  const membershipIds =
+    memberships.data?.map(({ organisation_id }) => organisation_id) ?? [];
+  const hasMemberships = memberships.isSuccess && membershipIds.length > 0;
+  const options = useQuery({
+    ...clientOrganisationsQuery(actor, membershipIds),
+    enabled: online && hasMemberships,
+  });
+  const companies =
+    options.data?.filter(({ id }) => membershipIds.includes(id)) ?? [];
+  const organisation = companies.find(({ id }) => id === requested);
   if (!online) return null;
-  if (access.isPending) return <Loading />;
-  if (access.isError) return <ErrorState retry={() => void access.refetch()} />;
-  if (!allowed) return null;
+  if (memberships.isPending) return <Loading />;
+  if (memberships.isError)
+    return <ErrorState retry={() => void memberships.refetch()} />;
+  if (!hasMemberships) return null;
   return (
     <section id="company-spending" className="panel accounting-export-section">
       <h2>{t("monthlyAcceptedSpending")}</h2>
@@ -265,7 +273,7 @@ export function CompanySpendingExports({
         <Loading />
       ) : (
         <>
-          {(options.data.length > 1 || (requested && !organisation)) && (
+          {(companies.length > 1 || (requested && !organisation)) && (
             <Field id={selection} label={accounting("spendingCompany")}>
               <select
                 value={organisation?.id ?? ""}
@@ -283,7 +291,7 @@ export function CompanySpendingExports({
                 }}
               >
                 <option value="">{accounting("allSpendingCompanies")}</option>
-                {options.data.map(({ id, name }) => (
+                {companies.map(({ id, name }) => (
                   <option key={id} value={id}>
                     {name}
                   </option>
@@ -295,7 +303,7 @@ export function CompanySpendingExports({
             <Notice kind="error">
               {accounting("spendingCompanyUnavailable")}
             </Notice>
-          ) : options.data.length > 0 ? (
+          ) : companies.length > 0 ? (
             <CompanySpendingDownload
               key={JSON.stringify([actor, boundary, organisation?.id])}
               actor={actor}
