@@ -1,3 +1,5 @@
+begin;
+
 -- Preserve the filename already under the row lock when an older selection is archived.
 create or replace function private.rename_document(
   p_id uuid,
@@ -47,3 +49,5 @@ begin
   );
 end;
 $$;
+
+commit;

@@ -1,3 +1,5 @@
+begin;
+
 -- Keep sensitive name filters and finance selections in request bodies, as
 -- documented in OpenAPI. Direct SQL calls have no HTTP request method.
 create or replace function public.staff_lecturer_finance_accounts(p_search text default '')
@@ -37,3 +39,5 @@ begin
   return page || jsonb_build_object('can_gross', private.has_permission('finance.gross.read'));
 end;
 $$;
+
+commit;
