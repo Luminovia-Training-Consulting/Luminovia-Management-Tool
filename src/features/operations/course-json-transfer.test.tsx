@@ -748,6 +748,61 @@ it("applies a shared group account, lets a priced row pick an independent lectur
   });
 });
 
+it("offers company-specific batch assignments when the rosters have no common account", async () => {
+  roster.mockImplementation(async (organisation: string) => ({
+    members: [
+      organisation === batchCompany.id ? selectedLecturer : detailLecturer,
+    ],
+  }));
+  read.mockImplementation(async (file: File) => ({
+    ...packageData,
+    organisation_name:
+      file.name === "unmatched.json"
+        ? "Unknown company"
+        : file.name === "second.json"
+          ? anotherBatchCompany.name
+          : batchCompany.name,
+    course: { title: file.name },
+  }));
+  mount(
+    <CourseJsonImportTool
+      session={session}
+      organisations={[batchCompany, anotherBatchCompany]}
+      canManageOffers
+    />,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Import JSON" }));
+  selectBatch("first.json", "second.json", "unmatched.json");
+  expect(
+    await screen.findByText(/1 file still needs a destination company/),
+  ).toBeVisible();
+  expect(
+    await screen.findByText(/There is no shared active lecturer account/),
+  ).toBeVisible();
+  const groups = screen.getByLabelText("Files for lecturer assignment");
+  fireEvent.change(groups, { target: { value: `company:${batchCompany.id}` } });
+  const picker = screen.getByLabelText(
+    "Destination lecturer account for multiple files",
+  );
+  await within(picker).findByRole("option", {
+    name: selectedLecturer.display_name,
+  });
+  expect(picker).toBeEnabled();
+  fireEvent.change(picker, { target: { value: selectedLecturer.id } });
+  const apply = screen.getByRole("button", {
+    name: "Apply account to selected files (1)",
+  });
+  expect(apply).toBeEnabled();
+  fireEvent.click(apply);
+  const first = within(screen.getByRole("listitem", { name: "first.json" }));
+  fireEvent.click(first.getByRole("button", { name: "Review file details" }));
+  await waitFor(() =>
+    expect(first.getByLabelText("Destination lecturer account")).toHaveValue(
+      selectedLecturer.id,
+    ),
+  );
+});
+
 it("applies a destination to unresolved files and selects an account common to the group", async () => {
   roster.mockImplementation(async (organisation: string) => ({
     members:
@@ -774,6 +829,17 @@ it("applies a destination to unresolved files and selects an account common to t
   const companyTarget = await screen.findByLabelText(
     "Destination company for multiple files",
   );
+  const picker = screen.getByLabelText(
+    "Destination lecturer account for multiple files",
+  );
+  await within(picker).findByRole("option", {
+    name: selectedLecturer.display_name,
+  });
+  expect(picker).toBeEnabled();
+  fireEvent.change(picker, { target: { value: selectedLecturer.id } });
+  expect(
+    screen.getByRole("button", { name: "Apply account to selected files (1)" }),
+  ).toBeEnabled();
   fireEvent.change(companyTarget, {
     target: { value: anotherBatchCompany.id },
   });
@@ -782,16 +848,18 @@ it("applies a destination to unresolved files and selects an account common to t
       name: "Apply to files without a destination",
     }),
   );
-  const picker = screen.getByLabelText(
+  const updatedPicker = screen.getByLabelText(
     "Destination lecturer account for multiple files",
   );
-  await within(picker).findByRole("option", {
+  await within(updatedPicker).findByRole("option", {
     name: selectedLecturer.display_name,
   });
   expect(
-    within(picker).queryByRole("option", { name: detailLecturer.display_name }),
+    within(updatedPicker).queryByRole("option", {
+      name: detailLecturer.display_name,
+    }),
   ).toBeNull();
-  fireEvent.change(picker, { target: { value: selectedLecturer.id } });
+  fireEvent.change(updatedPicker, { target: { value: selectedLecturer.id } });
   fireEvent.click(
     screen.getByRole("button", { name: "Apply account to selected files (2)" }),
   );

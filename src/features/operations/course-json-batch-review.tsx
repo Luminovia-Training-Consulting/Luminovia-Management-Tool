@@ -468,15 +468,26 @@ export function CourseJsonBatchReview({
     string,
     { sourceAssignee: SourceAssignee | null; count: number }
   >();
-  for (const { sourceAssignee } of staffingRows) {
+  const companyGroups = new Map<string, number>();
+  for (const { sourceAssignee, review } of staffingRows) {
     const group = lecturerGroupKey(sourceAssignee);
     lecturerGroups.set(group, {
       sourceAssignee,
       count: (lecturerGroups.get(group)?.count ?? 0) + 1,
     });
+    if (review?.valid && review.destination !== withoutCompany)
+      companyGroups.set(
+        review.destination,
+        (companyGroups.get(review.destination) ?? 0) + 1,
+      );
   }
+  const companyScope = lecturerGroup.startsWith("company:")
+    ? lecturerGroup.slice("company:".length)
+    : "";
   const activeLecturerGroup =
-    lecturerGroup === allStaffingRows || lecturerGroups.has(lecturerGroup)
+    lecturerGroup === allStaffingRows ||
+    lecturerGroups.has(lecturerGroup) ||
+    companyGroups.has(companyScope)
       ? lecturerGroup
       : lecturerGroups.size === 1
         ? allStaffingRows
@@ -484,14 +495,25 @@ export function CourseJsonBatchReview({
   const lecturerRows =
     activeLecturerGroup === allStaffingRows
       ? staffingRows
-      : staffingRows.filter(
-          ({ sourceAssignee }) =>
-            lecturerGroupKey(sourceAssignee) === activeLecturerGroup,
+      : staffingRows.filter(({ sourceAssignee, review }) =>
+          companyGroups.has(companyScope)
+            ? review?.valid && review.destination === companyScope
+            : lecturerGroupKey(sourceAssignee) === activeLecturerGroup,
         );
+  const lecturerTargets = lecturerRows.flatMap(({ entry, review }) =>
+    review?.valid && review.destination !== withoutCompany
+      ? [{ key: entry.key, company: review.destination }]
+      : [],
+  );
   const rosterCompanies = new Set<string>();
   const marketplaceCompanies = new Set<string>();
   for (const { entry, review } of lecturerRows) {
-    if (entry.status !== "ready" || !review?.valid) continue;
+    if (
+      entry.status !== "ready" ||
+      !review?.valid ||
+      review.destination === withoutCompany
+    )
+      continue;
     const companies =
       entry.packageData.offer?.audience === "marketplace"
         ? marketplaceCompanies
@@ -505,9 +527,7 @@ export function CourseJsonBatchReview({
       entry.status === "ready" &&
       entry.packageData.offer?.audience === "marketplace",
   );
-  const missingLecturerCompany = lecturerRows.some(
-    ({ review }) => !review?.valid,
-  );
+  const unresolvedLecturerRows = lecturerRows.length - lecturerTargets.length;
 
   const withPublish = available.filter(
     ({ entry, review }) =>
@@ -853,6 +873,11 @@ export function CourseJsonBatchReview({
             <Field
               id={`${prefix}-lecturer-group`}
               label={t("batchLecturerGroup")}
+              hint={
+                companyGroups.size > 1
+                  ? t("batchLecturerCompanyGroupHint")
+                  : undefined
+              }
             >
               <select
                 id={`${prefix}-lecturer-group`}
@@ -885,8 +910,24 @@ export function CourseJsonBatchReview({
                       </option>
                     ),
                   )}
+                {companyGroups.size > 1 &&
+                  activeCompanies.map(({ id, name }) => {
+                    const count = companyGroups.get(id);
+                    return count ? (
+                      <option key={id} value={`company:${id}`}>
+                        {t("batchLecturerCompanyGroup", { name, count })}
+                      </option>
+                    ) : null;
+                  })}
               </select>
             </Field>
+            {unresolvedLecturerRows > 0 && lecturerTargets.length > 0 && (
+              <p>
+                {t("batchLecturerUnresolvedFiles", {
+                  count: unresolvedLecturerRows,
+                })}
+              </p>
+            )}
             <CourseJsonLecturerPicker
               key={JSON.stringify([
                 activeLecturerGroup,
@@ -900,25 +941,18 @@ export function CourseJsonBatchReview({
               blocked={
                 !activeLecturerGroup
                   ? "group"
-                  : missingLecturerCompany
+                  : !lecturerTargets.length
                     ? "company"
                     : undefined
               }
               disabled={!online || running}
               applyLabel={
-                lecturerRows.length
-                  ? t("batchApplyLecturer", { count: lecturerRows.length })
+                lecturerTargets.length
+                  ? t("batchApplyLecturer", { count: lecturerTargets.length })
                   : t("batchApplyLecturerAction")
               }
               onSelect={(account) =>
-                applyLecturerSelection(
-                  lecturerRows.flatMap(({ entry, review }) =>
-                    review?.valid
-                      ? [{ key: entry.key, company: review.destination }]
-                      : [],
-                  ),
-                  account,
-                )
+                applyLecturerSelection(lecturerTargets, account)
               }
             />
           </div>

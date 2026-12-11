@@ -152,6 +152,22 @@ const labels = {
     "Files for lecturer assignment",
   ],
   batchLecturerGroupPrompt: ["Dateigruppe auswählen", "Choose a file group"],
+  batchLecturerCompanyGroup: [
+    "Zielunternehmen {{name}} ({{count}})",
+    "Destination company {{name}} ({{count}})",
+  ],
+  batchLecturerCompanyGroupHint: [
+    "Wähle ein Zielunternehmen, wenn die Unternehmen kein gemeinsames Dozentenkonto haben.",
+    "Choose a destination company if the companies have no lecturer account in common.",
+  ],
+  batchLecturerUnresolvedFiles_one: [
+    "Für 1 Datei fehlt noch das Zielunternehmen. Sie bleibt bei dieser Zuweisung offen.",
+    "1 file still needs a destination company. It remains unassigned by this action.",
+  ],
+  batchLecturerUnresolvedFiles_other: [
+    "Für {{count}} Dateien fehlt noch das Zielunternehmen. Sie bleiben bei dieser Zuweisung offen.",
+    "{{count}} files still need a destination company. They remain unassigned by this action.",
+  ],
   batchLecturerGroupAll: [
     "Alle internen Aufträge ({{count}})",
     "All internal assignments ({{count}})",
