@@ -57,3 +57,36 @@ and block any dependent migration until they are resolved.
   and retained-data upgrade checks.
 
 See the [revamp roadmap](../../../REVAMP_ROADMAP.md) for all acceptance gates.
+
+## Verified Windows development increment
+
+The [source inventory tool](../../../scripts/revamp/source-inventory.mjs) scans
+a pinned Git tree and reports candidate RPC, Edge and Realtime call sites. It
+keeps dynamic arguments visible. Static matches still require reconciliation
+with the actual database catalogue and consumers.
+
+The [catalogue exporter](../../../scripts/revamp/catalogue.sql) emits ordered
+PostgreSQL metadata with a read-only transaction. Use it with the disposable
+replay database. A synthetic PostgreSQL fixture verified stable output, two
+function overloads, ACLs, RLS policy, trigger, sequence, and constraint metadata.
+A complete installer replay and effective actor authorization checks are separate
+acceptance requirements.
+
+The Rust 2024 crate ports invoice amount parsing and calendar due dates. The
+invoice functions and their existing TypeScript tests match the files at main
+revision `c6619fa4cd4d47b745456f8051f4d08f2c709c2e`. No application route calls
+the Rust crate yet. The code passed seven Rust unit tests, Clippy with warnings
+denied, and 23,822 differential cases against the existing TypeScript code.
+The 12 existing invoice tests, TypeScript typecheck, and lint also passed.
+
+Run the two repeatable local checks after `npm ci` and installing the pinned
+toolchain. On Windows append `.exe` to the probe executable path.
+
+```sh
+cargo test --locked --manifest-path backend/Cargo.toml
+cargo build --locked --manifest-path backend/Cargo.toml --example invoice_contract_probe
+node scripts/revamp/invoice-parity.mjs backend/target/debug/examples/invoice_contract_probe src/features/commercial/invoice-submission.ts
+```
+
+These checks cover the isolated invoice functions and the inventory tools.
+G0, G1, G2, and G3 still require their full [roadmap evidence](../../../REVAMP_ROADMAP.md).
