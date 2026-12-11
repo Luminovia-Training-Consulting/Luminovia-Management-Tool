@@ -199,3 +199,26 @@ synced `main` at `26ee25ffc225bed3f53742fd3c2fdaaa3d90bea9`. The current
 branch includes 772 SQL migrations. A second disposable clone accepted both additions and produced 9,420 catalogue objects and 3,139 grant entries. Its [two additional source hashes](main-26ee25ff-migration-additions.tsv)
 are recorded separately. The source scan now finds 748 syntactic call candidates
 and 12 Edge entry points.
+
+## Independent invoice contract fixtures
+
+Thirteen [language-neutral invoice cases](../../../scripts/revamp/invoice-contract-fixtures.json)
+assert independently specified values for both the TypeScript implementation
+and the Rust probe. The generated differential cases still run alongside them.
+Windows verification passed 23,835 invoice amount and date cases. Intentional
+mismatches in temporary fixture copies proved that either implementation can
+fail its independent check.
+
+The 772-migration catalogue has 2,732 application routines. The
+[reviewed cohort](reviewed-routine-cohort.json) covers ten invoice and access
+routines with identical active definitions on the 770- and 772-migration
+fixtures. Eight retain their authority in SQL and two have a proposed split
+between Rust request preparation and PostgreSQL transaction guarantees. The
+cohort is partial classification evidence. A complete classification still
+requires the rest of the catalogue and its consumer and authorization evidence.
+
+The Linux notification worker suite passed all 45 tests with the SMTP deadline
+fixtures giving message construction time before the deliberate DATA stall.
+Both alarm tests still interrupt real operations and the completion test retains
+its separately bounded RPC expectation. The tests use fictional mail and
+loopback or mocked transports.
