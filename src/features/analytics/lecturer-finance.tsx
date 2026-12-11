@@ -415,9 +415,8 @@ function LecturerFinanceAssignments({
                   hours: hours.format(item.teaching_minutes / 60),
                 })}
               </p>
-              {item.company_internal ? (
-                <p>{t("internalBilling")}</p>
-              ) : (
+              {item.company_internal && <p>{t("internalBilling")}</p>}
+              {(!item.company_internal || item.gross !== null) && (
                 <>
                   <dl className="lecturer-finance-assignment-amounts">
                     <div>

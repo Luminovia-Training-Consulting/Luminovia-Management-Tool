@@ -9,6 +9,7 @@ import { useTranslation } from "react-i18next";
 import { useAuth } from "../auth/auth-context";
 import type { Job } from "../../lib/types";
 import { db } from "../../lib/supabase";
+import { InternalCoursePrice } from "./internal-course-prices";
 import { lifecycleQuery } from "../jobs/lifecycle-api";
 import { money } from "../../lib/dates";
 import { portalInternalEdition } from "../../lib/installation-brand";
@@ -707,7 +708,11 @@ export function JobPricingPanel({
     enabled: canPrice && billable,
   });
   const [editing, setEditing] = useState(false);
-  if (!access.data || !canPrice || !billable) return null;
+  if (!billable)
+    return fullFinance && job.status === "filled" ? (
+      <InternalCoursePrice key={job.id} actor={actor} jobId={job.id} />
+    ) : null;
+  if (!access.data || !canPrice) return null;
   const rows = fullFinance ? (report.data ?? []) : [];
   const confirmed = rows.filter(({ claim_id }) => claim_id !== null);
   const offer = rows.find(({ claim_id }) => claim_id === null);

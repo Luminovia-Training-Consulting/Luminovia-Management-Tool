@@ -12,20 +12,27 @@ export type CourseOfferGroup =
   | "archivedRun";
 
 /** An internal draft can already have an assigned lecturer without being visible in discovery. */
-export function hasConfirmedAssignment({ status, job_claims }: CourseOffer) {
-  return (
-    status === "filled" ||
-    job_claims?.some((claim) => claim.status === "confirmed") === true
-  );
+export function hasConfirmedAssignment({
+  status,
+  job_claims,
+  own_claim,
+}: CourseOffer) {
+  if (job_claims)
+    return job_claims.some(({ status }) => status === "confirmed");
+  return Boolean(own_claim?.length) || status === "filled";
 }
 
 /** A published offer stops accepting claims at its deadline or first session. */
-export function isCourseOfferOpen(
-  { status, claim_deadline, first_session }: CourseOffer,
-  now: number,
-) {
+export function isCourseOfferOpen(offer: CourseOffer, now: number) {
+  const { status, claim_deadline, first_session, capacity, job_claims } = offer;
+  const filled = hasConfirmedAssignment(offer);
+  const remaining = filled
+    ? (capacity ?? 1) -
+      (job_claims?.filter(({ status }) => status === "confirmed").length ?? 1)
+    : (capacity ?? 1);
   return (
     status === "published" &&
+    remaining > 0 &&
     (!claim_deadline || Date.parse(claim_deadline) > now) &&
     // An omitted session projection carries no schedule information. An empty
     // projection confirms there is no session available for the offer.

@@ -19,6 +19,14 @@ export const forecastSchema = z.object({
       month: z.iso.date(),
       currency: z.enum(currencyCodes),
       accepted_lecturer_cost: z.number(),
+      confirmed_count: z.number().int().nonnegative().optional(),
+      internal_count: z.number().int().nonnegative().optional(),
+      unpriced_internal_count: z
+        .number()
+        .int()
+        .nonnegative()
+        .nullable()
+        .optional(),
       accepted_gross_known: z.number().nullable(),
       accepted_margin_known: z.number().nullable(),
       unknown_gross_claims: z.number().int().nullable(),

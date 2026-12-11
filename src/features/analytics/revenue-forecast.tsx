@@ -103,6 +103,18 @@ export default function RevenueForecast({
     (sum, row) => sum + (row.unknown_gross_claims ?? 0),
     0,
   );
+  const confirmed = months.reduce(
+    (sum, row) => sum + (row.confirmed_count ?? 0),
+    0,
+  );
+  const internal = months.reduce(
+    (sum, row) => sum + (row.internal_count ?? 0),
+    0,
+  );
+  const unpriced = months.reduce(
+    (sum, row) => sum + (row.unpriced_internal_count ?? 0),
+    0,
+  );
   const table = { labels, format, month: t("month"), title: t("data") };
   const totals = (items: ChartSeries[]) =>
     items.map(({ name, values }) => {
@@ -191,6 +203,14 @@ export default function RevenueForecast({
         (months.length > 0 ? (
           <>
             <Totals items={totals(series)} />
+            {months.some((row) => row.confirmed_count !== undefined) && (
+              <p>{t("confirmedFinanceCount", { confirmed, internal })}</p>
+            )}
+            {unpriced > 0 && (
+              <p className="analytics-muted">
+                {t("internalRevenueMissing", { count: unpriced })}
+              </p>
+            )}
             {unknownGross > 0 && (
               <p className="analytics-muted">
                 {t("unknownGross", { count: unknownGross })}

@@ -5,6 +5,58 @@
 import i18n from "../../lib/i18n";
 
 const pairs: Record<string, [string, string]> = {
+  openFinanceAssignment: ["Auftrag öffnen", "Open assignment"],
+  internalFinanceAssignments: [
+    "Bestätigte interne Durchführungen",
+    "Confirmed internal courses",
+  ],
+  internalFinanceAssignmentsHint: [
+    "Für diese Durchführungen ist kein abrechenbares Honorar hinterlegt.",
+    "These courses have no billable fee recorded.",
+  ],
+  financeCourseDates: ["Kurstermine", "Course dates"],
+  internalCoursePriceTitle: [
+    "Kundenpreis der internen Durchführung",
+    "Customer price for the internal assignment",
+  ],
+  internalCoursePriceMissing: ["Nicht hinterlegt", "Not recorded"],
+  internalCoursePriceSave: ["Kundenpreis speichern", "Save customer price"],
+  internalCoursePriceSaved: [
+    "Kundenpreis gespeichert.",
+    "Customer price saved.",
+  ],
+  internalCoursePriceImport: [
+    "Kundenpreise nach Zeitraum erfassen",
+    "Enter customer prices by date",
+  ],
+  internalCoursePriceImportHint: [
+    "Der erste Kurstermin bestimmt den Preis. Bereits eingetragene abweichende Preise bleiben geschützt.",
+    "The first course date determines the price. Existing prices with a different value are protected.",
+  ],
+  internalCoursePricePeriods: [
+    "Preiszeiträume als JSON",
+    "Price periods as JSON",
+  ],
+  internalCoursePriceInvalid: [
+    "Prüfe die Beträge und Datumsbereiche im JSON.",
+    "Check the amounts and date ranges in the JSON.",
+  ],
+  internalCoursePriceApply: [
+    "Kundenpreise für {{count}} Aufträge speichern",
+    "Save customer prices for {{count}} assignments",
+  ],
+  internalCoursePriceImportError: [
+    "Die Preise konnten nicht gespeichert werden. Prüfe, ob ein Auftrag bereits einen anderen Kundenpreis hat.",
+    "The prices could not be saved. Check whether an assignment already has a different customer price.",
+  ],
+  internalCoursePricesSaved: [
+    "{{count}} Kundenpreise gespeichert.",
+    "{{count}} customer prices saved.",
+  ],
+  internalCoursePriceBreakdown: [
+    "Kundenpreis {{price}} · Plattformanteil {{platform}} · persönliches Honorar {{fee}}",
+    "Customer price {{price}} · platform share {{platform}} · personal fee {{fee}}",
+  ],
   noDocument: [
     "Für diesen älteren Eintrag ist noch keine geprüfte PDF-Fassung hinterlegt.",
     "This older record has no checked PDF version yet.",

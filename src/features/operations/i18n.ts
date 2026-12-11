@@ -1042,6 +1042,11 @@ const pairs: Record<string, [string, string]> = {
     "Offer details and history",
   ],
   courseCompanyOrderDetails: ["Auftrag ansehen", "View assignment"],
+  courseOpenOrder: ["Auftrag öffnen", "Open assignment"],
+  courseOpenNamedOrder: [
+    "Auftrag öffnen · {{title}}",
+    "Open assignment · {{title}}",
+  ],
   courseCompanyNamedOrderDetails: [
     "Auftrag ansehen · {{title}}",
     "View assignment · {{title}}",

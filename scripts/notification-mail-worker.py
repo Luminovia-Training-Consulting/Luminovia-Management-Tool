@@ -30,6 +30,7 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
 from uuid import UUID, uuid4
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 
 class ConfigurationError(Exception):
@@ -59,11 +60,77 @@ DELIVERY_LOG_REASONS = frozenset({
 })
 
 SCOPED_NOTICE_SUBJECTS = {
+    "academy_course_enrolled": ("Du wurdest in einen Kurs eingeschrieben", "You were enrolled in a course"),
+    "assignment_change": ("Änderung zu deinem Auftrag", "Update to your assignment"),
+    "assignment_withdrawal_requested": ("Rücktritt vom Auftrag angefragt", "Assignment withdrawal requested"),
+    "assignment_withdrawal_approved": ("Rücktritt vom Auftrag genehmigt", "Assignment withdrawal approved"),
+    "assignment_withdrawal_rejected": ("Rücktritt vom Auftrag abgelehnt", "Assignment withdrawal refused"),
+    "assignment_withdrawal_withdrawn": ("Rücktrittsanfrage zurückgezogen", "Assignment withdrawal cancelled"),
     "calendar_invitation": ("Neue Kalendereinladung", "New calendar invitation"),
     "chat_message": ("Neue Chatnachricht", "New chat message"),
+    "claim_confirmed": ("Dein Kursauftrag ist bestätigt", "Your course assignment is confirmed"),
     "claim_cancelled": ("Ein Auftrag wurde abgesagt", "An assignment was cancelled"),
+    "contract_available": ("Ein Vertrag liegt vor", "A contract is available"),
+    "contract_expiring": ("Ein Vertrag läuft bald ab", "A contract is expiring"),
+    "course_schedule_changed": ("Kurstermine wurden geändert", "Course dates have changed"),
+    "course_resource_shared": ("Neue Kursunterlagen", "New course materials"),
+    "course_question": ("Neue Kursfrage", "New course question"),
+    "course_answer": ("Antwort auf eine Kursfrage", "Reply to a course question"),
+    "course_offer_published": ("Neuer Kursauftrag", "New course assignment"),
+    "course_quiz_published": ("Neuer Kurstest", "New course quiz"),
+    "course_assignment_published": ("Neue Kursaufgabe", "New course task"),
+    "course_assignment_feedback": ("Feedback zu einer Kursaufgabe", "Course task feedback"),
+    "course_assignment_removal_appeal": ("Einspruch zu einer Kurszuweisung", "Course assignment removal appeal"),
+    "course_weighted_grade_released": ("Kursnote freigegeben", "Course grade released"),
+    "course_text_exam_graded": ("Klausur bewertet", "Exam graded"),
+    "course_attendance_updated": ("Anwesenheit aktualisiert", "Attendance updated"),
+    "course_start_due": ("Ein Kurs startet bald", "A course starts soon"),
+    "course_start_escalated": ("Kursstart braucht Aufmerksamkeit", "Course start needs attention"),
+    "course_completion_issued": ("Kursabschluss bestätigt", "Course completion issued"),
+    "course_completion_revoked": ("Kursabschluss widerrufen", "Course completion revoked"),
+    "course_preparation_updated": ("Kursvorbereitung aktualisiert", "Course preparation updated"),
+    "delivery_submitted": ("Durchführung zur Prüfung eingereicht", "Course delivery submitted for review"),
+    "delivery_confirmed": ("Durchführung bestätigt", "Course delivery confirmed"),
+    "delivery_disputed": ("Einwand zur Durchführung", "Course delivery disputed"),
+    "delivery_correction_requested": ("Korrektur der Durchführung angefragt", "Course delivery correction requested"),
+    "delivery_customer_confirmed": ("Unternehmen hat die Durchführung bestätigt", "Company confirmed course delivery"),
+    "forum_reply": ("Neue Antwort im Forum", "New forum reply"),
+    "portal_announcement": ("Neue Ankündigung", "New announcement"),
     "invoice_received_for_review": ("Neue Rechnung zur Prüfung", "New invoice to review"),
     "invoice_review_requested": ("Rechnungsprüfung angefragt", "Invoice review requested"),
+    "invoice_submitted": ("Rechnung eingereicht", "Invoice submitted"),
+    "invoice_approved": ("Rechnung freigegeben", "Invoice approved"),
+    "invoice_paid": ("Rechnung bezahlt", "Invoice paid"),
+    "invoice_fully_credited": ("Rechnung vollständig gutgeschrieben", "Invoice fully credited"),
+    "invoice_rejected": ("Rechnung abgelehnt", "Invoice rejected"),
+    "invoice_cancelled": ("Rechnung storniert", "Invoice cancelled"),
+    "invoice_exception_available": ("Ausnahmerechnung freigegeben", "Exception invoice available"),
+    "invoice_exception_revoked": ("Freigabe der Ausnahmerechnung widerrufen", "Exception invoice approval revoked"),
+    "invoice_series_available": ("Rechnungsserie freigegeben", "Invoice series available"),
+    "invoice_series_revoked": ("Freigabe der Rechnungsserie widerrufen", "Invoice series approval revoked"),
+    "invoice_correction_proposed": ("Rechnungskorrektur vorgeschlagen", "Invoice correction proposed"),
+    "invoice_correction_acknowledged": ("Rechnungskorrektur bestätigt", "Invoice correction acknowledged"),
+    "invoice_correction_disputed": ("Einwand zur Rechnungskorrektur", "Invoice correction disputed"),
+    "invoice_correction_withdrawn": ("Rechnungskorrektur zurückgezogen", "Invoice correction withdrawn"),
+    "invoice_correction_repayment_recorded": ("Rückzahlung erfasst", "Repayment recorded"),
+    "invoice_correction_repayment_voided": ("Rückzahlung storniert", "Repayment voided"),
+    "job_matching": ("Ein Kursauftrag passt zu deinem Profil", "A course assignment matches your profile"),
+    "job_reopened": ("Kursauftrag wieder ausgeschrieben", "Course assignment reopened"),
+    "job_waitlist_available": ("Auftrag von der Warteliste verfügbar", "Waitlisted assignment available"),
+    "partial_teaching_replacement": ("Vertretung für Unterrichtstermine", "Substitute for teaching sessions"),
+    "payment_received": ("Zahlung eingegangen", "Payment received"),
+    "qualification_expiring": ("Eine Qualifikation läuft bald ab", "A qualification is expiring"),
+    "readiness_task": ("Aufgabe zur Kursvorbereitung", "Course readiness task"),
+    "replacement_available": ("Vertretungsauftrag verfügbar", "Substitute assignment available"),
+    "replacement_completed": ("Vertretungsauftrag abgeschlossen", "Substitute assignment completed"),
+    "session_reminder": ("Erinnerung an einen Kurstermin", "Course session reminder"),
+    "substitution_proposed": ("Neue Vertretung vorgeschlagen", "Substitute proposed"),
+    "substitution_closed": ("Vertretungsvorgang abgeschlossen", "Substitution closed"),
+    "support_update": ("Neue Meldung vom Support", "Support update"),
+    "task_assigned": ("Neue Aufgabe zugewiesen", "New task assigned"),
+    "task_due": ("Eine Aufgabe ist fällig", "A task is due"),
+    "timesheet_reviewed": ("Stundennachweis geprüft", "Timesheet reviewed"),
+    "website_enquiry": ("Neue Anfrage über die Website", "New website enquiry"),
 }
 
 CUSTOMER_ORDER_RECEIPT_COPY = {
@@ -267,6 +334,10 @@ def prepared_valid(value: Any, lease: dict[str, str]) -> bool:
             and isinstance(value.get("kind"), str)
             and value.get("message_id") == f"<luminovia-notification.{lease['id']}@luminovia.org>"
             and (value.get("kind") != "course_offer_published" or course_offer_valid(value.get("offer")))
+            and ("course_heading" not in value or (
+                isinstance(value["course_heading"], str) and len(value["course_heading"]) <= 200
+            ))
+            and ("course_job_id" not in value or canonical_uuid(value["course_job_id"]))
             and (
                 "customer_order_request_id" not in value
                 or (value["kind"] in CUSTOMER_ORDER_RECEIPT_COPY and canonical_uuid(value["customer_order_request_id"]))
@@ -293,8 +364,22 @@ def course_offer_content(offer: dict[str, Any], portal_url: str, german: bool) -
             fee = f"{label}: {amount} {quote['currency']}"
     action = "Auftrag im Portal ansehen und anmelden:" if german else "Sign in to view the assignment:"
     preferences = "Deine E-Mail-Einstellungen kannst du im Portal ändern." if german else "You can change your email preferences in the portal."
+    period = ""
+    try:
+        dates = offer.get("period", {})
+        zone = ZoneInfo(dates["time_zone"])
+        start = datetime.fromisoformat(dates["starts_at"])
+        end = datetime.fromisoformat(dates["ends_at"])
+        if start.tzinfo is not None and end.tzinfo is not None and start < end:
+            format_time = "%d.%m.%Y %H:%M" if german else "%Y-%m-%d %H:%M"
+            first = start.astimezone(zone).strftime(format_time)
+            last = end.astimezone(zone).strftime(format_time)
+            label = "Durchführungszeitraum" if german else "Course period"
+            period = f"{label}: {first} – {last} ({zone.key})"
+    except (AttributeError, KeyError, TypeError, ValueError, ZoneInfoNotFoundError):
+        pass
     body = "\n\n".join(filter(None, (
-        intro, title, offer["description"].strip(), fee,
+        intro, title, period, offer["description"].strip(), fee,
         f"{action}\n{portal_url}/jobs/{offer['id']}", preferences,
     )))
     return subject, f"{body}\n"
@@ -306,7 +391,7 @@ def make_message(config: Config, delivery: dict[str, Any]) -> EmailMessage:
         delivery.get("kind"), ("Neue Benachrichtigung", "New notification"),
     )
     subject = f"Luminovia: {localized_subjects[0 if german else 1]}"
-    intro = "In deinem Luminovia-Portal gibt es eine neue Meldung." if german else "There is a new update in your Luminovia portal."
+    intro = localized_subjects[0 if german else 1]
     closing = "Melde dich an, um die Meldung sicher zu öffnen. Deine E-Mail-Einstellungen kannst du im Portal ändern." if german else "Sign in to open the update securely. You can change your email preferences in the portal."
     message = EmailMessage(policy=SMTP)
     message["From"] = f"Luminovia <{config.smtp_username}>"
@@ -328,12 +413,19 @@ def make_message(config: Config, delivery: dict[str, Any]) -> EmailMessage:
         message.set_content(body, charset="utf-8", cte="quoted-printable")
         return message
     if config.academy:
-        subject = "Neue Akademie-Benachrichtigung" if german else "New academy notification"
-        intro = "In deiner Akademie gibt es eine neue Meldung." if german else "There is a new update in your academy."
+        if delivery.get("kind") not in SCOPED_NOTICE_SUBJECTS:
+            intro = "Neue Akademie-Benachrichtigung" if german else "New academy notification"
+        subject = intro
         message.replace_header("Subject", subject)
         message.replace_header("Message-ID", f"<academy-notification.{delivery['id']}@{urlsplit(config.portal_url).hostname}>")
         message["X-Luminovia-Notification-Lease"] = f"{delivery['id']} {delivery['lease_token']}"
-    message.set_content(f"{intro}\n\n{config.portal_url}/notifications\n\n{closing}\n", charset="utf-8")
+    heading = " ".join(delivery.get("course_heading", "").split())
+    job = delivery.get("course_job_id")
+    path = f"/jobs/{job}" if not config.academy and canonical_uuid(job) else "/notifications"
+    if heading:
+        message.replace_header("Subject", f"{message['Subject']} – {heading}")
+    parts = (intro, heading, f"{config.portal_url}{path}", closing)
+    message.set_content("\n\n".join(filter(None, parts)) + "\n", charset="utf-8")
     return message
 
 
