@@ -162,23 +162,30 @@ fn is_leap_year(year: u32) -> bool {
     year.is_multiple_of(4) && (!year.is_multiple_of(100) || year.is_multiple_of(400))
 }
 
+/// Adds calendar days to a strict `YYYY-MM-DD` Gregorian date.
+///
+/// Returns the canonical date for invoice and framework deadlines, or `None`
+/// when the input is invalid or the result exceeds year 9999.
+pub(crate) fn calendar_deadline(base: &str, days: u32) -> Option<String> {
+    let mut date = CalendarDate::parse(base)?;
+    for _ in 0..days {
+        date = date.next_day()?;
+    }
+    Some(date.format())
+}
+
 /// Resolves the invoice due date, using issue date plus 30 days when blank.
 ///
 /// A nonblank due date must be valid and on or after the issue date. Blankness
 /// follows the source contract's empty-string check: only `""` requests the
 /// fallback; whitespace is a nonblank invalid date.
 pub fn resolve_invoice_due_date(issue: &str, due: &str) -> Option<String> {
-    let issued = CalendarDate::parse(issue)?;
-    let resolved = if due.is_empty() {
-        let mut date = issued;
-        for _ in 0..30 {
-            date = date.next_day()?;
-        }
-        date
-    } else {
-        CalendarDate::parse(due)?
-    };
+    if due.is_empty() {
+        return calendar_deadline(issue, 30);
+    }
 
+    let issued = CalendarDate::parse(issue)?;
+    let resolved = CalendarDate::parse(due)?;
     (resolved >= issued).then(|| resolved.format())
 }
 
