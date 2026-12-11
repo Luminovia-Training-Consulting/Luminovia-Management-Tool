@@ -285,7 +285,7 @@ describe("bounded notification pagination", () => {
           40,
           count - 40,
         ]);
-        expect(result.hasNextPage).toBe(false);
+        expect(observer.getCurrentResult().hasNextPage).toBe(false);
         expect(rpc).toHaveBeenCalledTimes(1);
       } finally {
         observer.destroy();

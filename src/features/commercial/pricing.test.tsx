@@ -420,12 +420,21 @@ it("shows an owner's permitted offer quote without exposing accepted snapshots o
   expect(screen.queryByText("Fictional lecturer A")).not.toBeInTheDocument();
 });
 
-it("keeps internal staffing outside the fee display even when finance rows were cached", async () => {
+it("shows only the internal customer price and zero personal fee when billable rows were cached", async () => {
   await i18n.changeLanguage("en");
-  const { container } = renderPrice([fee()], {
+  rpc.mockResolvedValueOnce({
+    data: { amount: 5250, currency: "EUR" },
+    error: null,
+  });
+  renderPrice([fee()], {
     jobOptions: { company_internal: true },
   });
-  expect(container).toBeEmptyDOMElement();
+  expect(
+    await screen.findByText(
+      /Customer price €5,250.00 · platform share €5,250.00 · personal fee €0.00/,
+    ),
+  ).toBeVisible();
+  expect(screen.queryByText("Fictional lecturer A")).not.toBeInTheDocument();
 });
 
 it("edits an exact fixed daily split without repricing a saved offer", async () => {

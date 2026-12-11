@@ -50,6 +50,9 @@ import {
 import { useAuth } from "../auth/auth-context";
 import { sessionCacheBoundary } from "../auth/session-cache-boundary";
 import { hasTeachingRole } from "../auth/internal-capabilities";
+import { runsQuery } from "../operations/data";
+import { InternalCoursePriceImport } from "./internal-course-prices";
+import { commissionAccessQuery } from "./commission-api";
 import { type PortalDocument, saveDownload } from "../files/api";
 import { profileQuery, userRolesQuery } from "../../lib/queries";
 import { db } from "../../lib/supabase";
@@ -1131,6 +1134,11 @@ function EarningsTable({
                   <small>{row.customer_name}</small>
                   {invoiceAction?.(row)}
                   <div className="form-actions">
+                    <Button asChild size="sm" variant="secondary">
+                      <Link to={`/jobs/${encodeURIComponent(row.job_id)}`}>
+                        {t("openFinanceAssignment")}
+                      </Link>
+                    </Button>
                     <Suspense fallback={null}>
                       <AssignmentFinanceAction
                         actor={actor}
@@ -1183,6 +1191,69 @@ const financeInvoiceExportFilters = invoiceHistoryFiltersSchema.extend({
 });
 
 /** Combine permissions, fees, invoices, export and payment actions for the current actor. */
+/** Keep confirmed internal work visible alongside the invoiceable earnings. */
+function InternalFinanceAssignments({ actor }: { actor: string }) {
+  const { t, i18n } = useTranslation("commercial");
+  const courses = useQuery(
+    runsQuery(actor, false, false, true, undefined, undefined, true),
+  );
+  const prices = useQuery(commissionAccessQuery(actor));
+  const rows =
+    courses.data?.flatMap((run) =>
+      (run.jobs ?? [])
+        .filter(
+          (job) =>
+            job.company_internal &&
+            job.own_claim?.some(({ lecturer_id }) => lecturer_id === actor),
+        )
+        .map((job) => ({ job, run })),
+    ) ?? [];
+  if (courses.isPending) return null;
+  if (courses.isError)
+    return <ErrorState retry={() => void courses.refetch()} />;
+  if (!rows.length) return null;
+  return (
+    <section className="panel commercial-section">
+      <h2>{t("internalFinanceAssignments")}</h2>
+      <p className="muted">{t("internalFinanceAssignmentsHint")}</p>
+      {prices.data?.can_manage_gross && (
+        <InternalCoursePriceImport actor={actor} rows={rows} />
+      )}
+      <FinanceRows label={t("internalFinanceAssignments")} total={rows.length}>
+        {(shown) => (
+          <ul className="session-list">
+            {rows.slice(0, shown).map(({ job, run }) => (
+              <li key={job.id}>
+                <strong>{job.title}</strong>
+                <Button asChild size="sm" variant="secondary">
+                  <Link to={`/jobs/${encodeURIComponent(job.id)}`}>
+                    {t("openFinanceAssignment")}
+                  </Link>
+                </Button>
+                {run.course_sessions.length > 0 && (
+                  <details>
+                    <summary>
+                      {t("financeCourseDates")} · {run.time_zone}
+                    </summary>
+                    <ul>
+                      {run.course_sessions.map(({ id, starts_at, ends_at }) => (
+                        <li key={id}>
+                          {dateTime(starts_at, i18n.language, run.time_zone)} –{" "}
+                          {dateTime(ends_at, i18n.language, run.time_zone)}
+                        </li>
+                      ))}
+                    </ul>
+                  </details>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+      </FinanceRows>
+    </section>
+  );
+}
+
 export function FinancePage({
   scope = "personal",
   exportsOnly = false,
@@ -2016,6 +2087,7 @@ export function FinancePage({
         />
       ) : mayRead ? (
         <>
+          {teaching && <InternalFinanceAssignments actor={actor} />}
           <section className="panel commercial-section">
             <div className="commercial-section-heading">
               <h2>{t("earnings")}</h2>

@@ -180,6 +180,18 @@ const labels = {
     "Bei einem bestätigten Auftrag in dieser Währung fehlt der Auftragsbetrag. Die Anzeige summiert die bekannten Beträge.",
     "One confirmed assignment in this currency has no contract amount on record. The figures sum the known amounts.",
   ],
+  confirmedFinanceCount: [
+    "{{confirmed}} bestätigte Zuweisungen, davon {{internal}} intern",
+    "{{confirmed}} confirmed assignments, including {{internal}} internal",
+  ],
+  internalRevenueMissing_one: [
+    "Bei einer bestätigten internen Durchführung fehlt der Kundenpreis.",
+    "One confirmed internal course has no customer price on record.",
+  ],
+  internalRevenueMissing_other: [
+    "Bei {{count}} bestätigten internen Durchführungen fehlt der Kundenpreis.",
+    "{{count}} confirmed internal courses have no customer price on record.",
+  ],
   unknownGross_other: [
     "Bei {{count}} bestätigten Aufträgen in dieser Währung fehlt der Auftragsbetrag. Die Anzeige summiert die bekannten Beträge.",
     "{{count}} confirmed assignments in this currency have no contract amount on record. The figures sum the known amounts.",

@@ -315,6 +315,7 @@ export const runsQuery = (
   withOwnClaim = false,
   runId?: string | null,
   organisationId?: string,
+  internalOwnOnly = false,
 ) =>
   queryOptions({
     queryKey: [
@@ -326,6 +327,7 @@ export const runsQuery = (
       ...(withOwnClaim ? ["own-claim"] : []),
       ...(runId !== undefined ? ["exact", runId] : []),
       ...(organisationId ? ["organisation", organisationId] : []),
+      ...(internalOwnOnly ? ["internal-own"] : []),
     ],
     queryFn: async ({ signal }) => {
       if (organisationId && !z.uuid().safeParse(organisationId).success)
@@ -338,11 +340,11 @@ export const runsQuery = (
         const query = db()
           .from("course_runs")
           .select(
-            `id,template_id,organisation_id,time_zone,delivery_type,venue,published,teaching_language,creation_origin,own_lecturers_only,archived_at,created_at,course_sessions(id,starts_at,ends_at),jobs(id,title,status,company_internal,claim_deadline,first_session:job_sessions(starts_at)${
+            `id,template_id,organisation_id,time_zone,delivery_type,venue,published,teaching_language,creation_origin,own_lecturers_only,archived_at,created_at,course_sessions(id,starts_at,ends_at),jobs${internalOwnOnly ? "!inner" : ""}(id,title,status,company_internal,claim_deadline,first_session:job_sessions(starts_at)${
               withAssignments
                 ? ",capacity,job_claims(status,lecturer_id,profiles!job_claims_lecturer_id_fkey(display_name))"
                 : withOwnClaim
-                  ? ",own_claim:job_claims(lecturer_id)"
+                  ? `,own_claim:job_claims${internalOwnOnly ? "!inner" : ""}(lecturer_id)`
                   : ""
             })${
               withCatalogueMetadata
@@ -357,6 +359,7 @@ export const runsQuery = (
           .limit(1, { referencedTable: "jobs.first_session" });
         if (runId) query.eq("id", runId);
         if (organisationId) query.eq("organisation_id", organisationId);
+        if (internalOwnOnly) query.eq("jobs.company_internal", true);
         if (withAssignments) query.eq("jobs.job_claims.status", "confirmed");
         if (withOwnClaim)
           query

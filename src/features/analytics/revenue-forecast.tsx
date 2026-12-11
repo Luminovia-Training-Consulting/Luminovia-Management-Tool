@@ -45,7 +45,10 @@ export default function RevenueForecast({
   const today = now.toISODate() ?? "";
   const period = {
     ...windowPeriod,
-    from: windowPeriod.from < today ? today : windowPeriod.from,
+    from:
+      window !== "year" && windowPeriod.from < today
+        ? today
+        : windowPeriod.from,
   };
   // The RPC still supports explicit scenarios for operating tools. The finance
   // outlook always requests confirmed work and never displays pipeline values.
@@ -101,6 +104,18 @@ export default function RevenueForecast({
   const series = data?.gross_authorized ? [gross, costs] : [costs];
   const unknownGross = months.reduce(
     (sum, row) => sum + (row.unknown_gross_claims ?? 0),
+    0,
+  );
+  const confirmed = months.reduce(
+    (sum, row) => sum + (row.confirmed_count ?? 0),
+    0,
+  );
+  const internal = months.reduce(
+    (sum, row) => sum + (row.internal_count ?? 0),
+    0,
+  );
+  const unpriced = months.reduce(
+    (sum, row) => sum + (row.unpriced_internal_count ?? 0),
     0,
   );
   const table = { labels, format, month: t("month"), title: t("data") };
@@ -191,6 +206,14 @@ export default function RevenueForecast({
         (months.length > 0 ? (
           <>
             <Totals items={totals(series)} />
+            {months.some((row) => row.confirmed_count !== undefined) && (
+              <p>{t("confirmedFinanceCount", { confirmed, internal })}</p>
+            )}
+            {unpriced > 0 && (
+              <p className="analytics-muted">
+                {t("internalRevenueMissing", { count: unpriced })}
+              </p>
+            )}
             {unknownGross > 0 && (
               <p className="analytics-muted">
                 {t("unknownGross", { count: unknownGross })}

@@ -323,6 +323,22 @@ await withTestDatabase("course_json_offers", async ({ sql, actor }) => {
   assert.deepEqual([historicalFinanceCourse.state,historicalFinanceCourse.company_internal,historicalFinanceCourse.confirmed_fee],
     ["completed",true,"0.00"]);
   assert.equal(historicalFinance.summary.currencies[0].missing_gross,0);
+  const prices = (entries, who = admin) =>
+    rpc(who, `save_internal_course_prices(${q(JSON.stringify(entries))}::jsonb)`);
+  const customerPrice = { job_id: historical.job_id, amount: 5250, expected: null };
+  await assert.rejects(prices([customerPrice], lecturer), /42501/);
+  assert.equal(await prices([customerPrice]), 1);
+  assert.equal(await prices([customerPrice]), 0);
+  await assert.rejects(prices([{ ...customerPrice, amount: 5500 }]), /PT409/);
+  const pricedInternal = (await financeCourses("2020-09-11", "2020-09-11")).items[0];
+  assert.deepEqual([pricedInternal.confirmed_fee,pricedInternal.gross,pricedInternal.platform], ["0.00","5250.00","5250.00"]);
+  const period = await rpc(admin, "finance_forecast('2020-09-01','2020-10-01','confirmed'::text)");
+  assert.deepEqual(period.months.map((month) => [
+    month.accepted_lecturer_cost,month.accepted_gross_known,month.accepted_margin_known,
+    month.confirmed_count,month.internal_count,month.unpriced_internal_count,
+  ]), [[0,5250,5250,1,1,0]]);
+  assert.equal(await sql(`select count(*) from public.invoice_items item join public.job_claims claim on claim.id=item.claim_id
+    where claim.job_id=${q(historical.job_id)}`), "0");
   const historicalExport = (await dump(historical.job_id, { assignee: true })).offer;
   assert.equal(historicalExport.publication, "recorded");
   assert.equal(historicalExport.assignee.display_name, instructor);

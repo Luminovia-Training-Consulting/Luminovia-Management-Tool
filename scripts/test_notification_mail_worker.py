@@ -650,6 +650,15 @@ class DeliveryTests(unittest.TestCase):
             self.assertIn("/notifications", message.get_content())
             self.assertIn("Luminovia:", message["Subject"])
 
+    def test_schedule_notice_names_the_course_without_including_private_body(self):
+        message = worker.make_message(self.config, {
+            **DELIVERY, "locale": "de", "kind": "course_schedule_changed",
+            "course_heading": "Netzwerke\nGrundlagen", "body": "PRIVATE",
+        })
+        self.assertEqual(message["Subject"], "Luminovia: Kurstermine wurden geändert – Netzwerke Grundlagen")
+        self.assertIn("Netzwerke Grundlagen", message.get_content())
+        self.assertNotIn("PRIVATE", message.get_content())
+
 
 class OutboxTests(unittest.TestCase):
     def setUp(self):

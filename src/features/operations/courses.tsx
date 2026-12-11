@@ -3362,6 +3362,16 @@ export function CoursesPage() {
             </p>
             <div className="course-record-actions">
               <div className="course-record-primary">
+                {!companyViewer &&
+                  detail.jobs?.map((job, _, jobs) => (
+                    <Button key={job.id} asChild variant="secondary">
+                      <Link to={`/jobs/${encodeURIComponent(job.id)}`}>
+                        {jobs.length === 1
+                          ? t("courseOpenOrder")
+                          : t("courseOpenNamedOrder", { title: job.title })}
+                      </Link>
+                    </Button>
+                  ))}
                 {detailAssignment && assignmentCorrection(detailAssignment.id)}
                 {canEditDetail && (
                   <Button
