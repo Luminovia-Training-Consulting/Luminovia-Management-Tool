@@ -3,13 +3,20 @@
  * safe internal paths; only confirmed RPCs change read state or refresh reminders.
  */
 import { mergeCursorItems } from "../../lib/cursor-rows";
-import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
+import {
+  infiniteQueryOptions,
+  queryOptions,
+  type InfiniteData,
+} from "@tanstack/react-query";
 import { z } from "zod";
 import { throwPagedReadError } from "../../lib/paged-read";
 import { db } from "../../lib/supabase";
 
 import {
   inboxPageSchema,
+  inboxWindowSchema,
+  notificationInboxPageSize,
+  notificationInboxWindowPages,
   notificationPreferencesSchema,
   type InboxPage,
   type NotificationPreferences,
@@ -53,32 +60,114 @@ export const notificationPreviewQuery = (actor: string) =>
     staleTime: 15000,
     refetchInterval: 30000,
   });
-/** Read the notification_inbox server projection, propagate RPC errors and scope cached data to the actor and requested resource. */
-export const notificationInboxQuery = (actor: string, unreadOnly: boolean) =>
-  infiniteQueryOptions({
-    queryKey: [...notificationKeys.all(actor), "inbox", unreadOnly],
+/** Use the identical read filter and cursor for individual and grouped reads. */
+async function readInboxPage(
+  unreadOnly: boolean,
+  cursor: Cursor | null,
+  signal: AbortSignal,
+  windowPages?: number,
+) {
+  const { data, error, status } = await db()
+    .rpc("notification_inbox", {
+      p_unread_only: unreadOnly,
+      p_before_at: cursor?.at ?? null,
+      p_before_id: cursor?.id ?? null,
+      ...(windowPages
+        ? { p_window_pages: windowPages }
+        : { p_limit: notificationInboxPageSize }),
+    })
+    .abortSignal(signal);
+  if (error) throwPagedReadError(error, status);
+  return (windowPages ? inboxWindowSchema : inboxPageSchema).parse(data);
+}
+
+/** Revalidate all loaded history while keeping each load-more request bounded. */
+export function notificationInboxQuery(actor: string, unreadOnly: boolean) {
+  const queryKey = [
+    ...notificationKeys.all(actor),
+    "inbox",
+    unreadOnly,
+  ] as const;
+  // TanStack uses one AbortSignal for an entire refetch, including every cursor
+  // step. Keep only the authorised slices for that fetch under that signal.
+  const windows = new WeakMap<
+    AbortSignal,
+    { remaining: number; pages: InboxPage[] }
+  >();
+  return infiniteQueryOptions({
+    queryKey,
     initialPageParam: null as Cursor | null,
-    queryFn: async ({ pageParam, signal }) => {
-      const { data, error, status } = await db()
-        .rpc("notification_inbox", {
-          p_unread_only: unreadOnly,
-          p_before_at: pageParam?.at ?? null,
-          p_before_id: pageParam?.id ?? null,
-          p_limit: 40,
-        })
-        .abortSignal(signal);
-      if (error) throwPagedReadError(error, status);
-      return inboxPageSchema.parse(data);
+    queryFn: async ({ pageParam, signal, client }) => {
+      signal.throwIfAborted();
+      let window = windows.get(signal);
+      if (!window && pageParam === null) {
+        const cached =
+          client.getQueryData<InfiniteData<InboxPage, Cursor | null>>(queryKey);
+        const remaining = cached?.pages.length ?? 0;
+        if (remaining > 1) {
+          window = { remaining, pages: [] };
+          windows.set(signal, window);
+        }
+      }
+      if (!window) return readInboxPage(unreadOnly, pageParam, signal);
+
+      if (!window.pages.length && window.remaining > 1) {
+        const count = Math.min(window.remaining, notificationInboxWindowPages);
+        let current: InboxPage;
+        try {
+          current = await readInboxPage(unreadOnly, pageParam, signal, count);
+        } catch (error) {
+          // A pre-upgrade backend can still authorise the same cursor one page at a time.
+          // Permission failures and other errors must remain visible to the inbox.
+          if (
+            !error ||
+            typeof error !== "object" ||
+            !("code" in error) ||
+            error.code !== "PGRST202"
+          )
+            throw error;
+          windows.delete(signal);
+          return readInboxPage(unreadOnly, pageParam, signal);
+        }
+        const size = notificationInboxPageSize;
+        if (current.items.length > count * size)
+          throw new Error("notification_inbox_window_invalid");
+        for (let offset = 0; offset < current.items.length; offset += size) {
+          window.pages.push({
+            ...current,
+            items: current.items.slice(offset, offset + size),
+          });
+        }
+        // A short window ending on a full page already proves the next page is empty.
+        if (
+          current.items.length < count * size &&
+          current.items.length % size === 0
+        ) {
+          window.pages.push({ ...current, items: [] });
+        }
+      }
+      const page =
+        window.pages.shift() ??
+        (await readInboxPage(unreadOnly, pageParam, signal));
+      signal.throwIfAborted();
+      window.remaining--;
+      if (
+        window.remaining === 0 ||
+        page.items.length < notificationInboxPageSize
+      )
+        windows.delete(signal);
+      return page;
     },
     getNextPageParam: (page): Cursor | undefined => {
       const last = page.items.at(-1);
-      return last && page.items.length === 40
+      return last && page.items.length === notificationInboxPageSize
         ? { at: last.created_at, id: last.id }
         : undefined;
     },
-    // History is fetched on demand, not polled page after page in the background.
+    // The inbox chooses its required refresh cadence. Opening further history is explicit.
     staleTime: 15000,
   });
+}
 /** Read the notification_preferences server projection, propagate RPC errors and scope cached data to the actor and requested resource. */
 export const notificationPreferencesQuery = (actor: string) =>
   queryOptions({

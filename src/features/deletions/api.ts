@@ -1,5 +1,6 @@
 /** Caller-scoped permanent-deletion HTTP boundary; no privileged credentials or table names. */
 import { type QueryClient, queryOptions } from "@tanstack/react-query";
+import type { Session } from "@supabase/supabase-js";
 import { z } from "zod";
 import { accountRequest } from "../accounts/api";
 import { isDatabasePermissionDenied } from "../../lib/database-errors";
@@ -134,11 +135,21 @@ export async function fetchDeletionPreview(
   kind: string,
   id: string,
   signal: AbortSignal,
+  expectedSession?: Session,
 ) {
   requireOnline();
   signal.throwIfAborted();
+  const body = { kind, id };
   const result = deletionPreviewSchema.parse(
-    await accountRequest("deletions/preview", "POST", { kind, id }, signal),
+    expectedSession
+      ? await accountRequest(
+          "deletions/preview",
+          "POST",
+          body,
+          signal,
+          expectedSession,
+        )
+      : await accountRequest("deletions/preview", "POST", body, signal),
   );
   signal.throwIfAborted();
   if (result.kind !== kind || result.id !== id)
@@ -214,14 +225,27 @@ export async function reassignOrganisationContact(
 }
 
 /** A retry of an uncertain confirmation retains the exact plan and request identity. */
-export async function confirmDeletion(plan: DeletionPreview, request: string) {
+export async function confirmDeletion(
+  plan: DeletionPreview,
+  request: string,
+  expectedSession?: Session,
+) {
   requireOnline();
+  const body = {
+    plan_id: plan.plan_id,
+    request_id: request,
+    confirmation: "DELETE",
+  };
   const result = deletionOperationSchema.parse(
-    await accountRequest("deletions/confirm", "POST", {
-      plan_id: plan.plan_id,
-      request_id: request,
-      confirmation: "DELETE",
-    }),
+    expectedSession
+      ? await accountRequest(
+          "deletions/confirm",
+          "POST",
+          body,
+          undefined,
+          expectedSession,
+        )
+      : await accountRequest("deletions/confirm", "POST", body),
   );
   if (result.kind !== plan.kind || result.id !== plan.id)
     throw new Error("operation_target_mismatch");

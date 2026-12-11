@@ -6,6 +6,8 @@
 import { isDatabasePermissionDenied } from "../../lib/database-errors";
 import {
   type ReactNode,
+  lazy,
+  Suspense,
   memo,
   useEffect,
   useId,
@@ -36,6 +38,7 @@ import { ArchivedPersonalMaterials } from "./archived-personal";
 import { deletionAccessQuery } from "../deletions/api";
 import { PermanentDeleteAction } from "../deletions/deletions";
 import { useAuth } from "../auth/auth-context";
+import { sessionCacheBoundary } from "../auth/session-cache-boundary";
 import { hasTeachingRole } from "../auth/internal-capabilities";
 import { canOpenPortalMaterials } from "../learning/portal-audience";
 import { useInternalLmsAvailabilityQuery } from "../learning/platform-lms-access";
@@ -58,6 +61,7 @@ import {
   documentQuery,
   documentsQuery,
   downloadDocument,
+  downloadError,
   maximumFileSize,
   type PortalDocument,
   saveDownload,
@@ -67,7 +71,22 @@ import {
 import "./i18n";
 import "./files.css";
 import { DocumentExplorer, DocumentOrganiser } from "./discovery";
+import { readAllDocuments, type DocumentFilters } from "./discovery-api";
+import { FileSelectionCheckbox, FileSelectionToolbar } from "./file-selection";
 import { JobPicker } from "../jobs/picker";
+import { useFileSelection } from "./use-file-selection";
+import { previewFormat } from "./preview-formats";
+
+const DocumentBulkActions = lazy(() =>
+  import("./document-bulk-actions").then(({ DocumentBulkActions }) => ({
+    default: DocumentBulkActions,
+  })),
+);
+const FilePreviewDialog = lazy(() =>
+  import("./file-preview").then(({ FilePreviewDialog }) => ({
+    default: FilePreviewDialog,
+  })),
+);
 
 /** Map upload failures to the known translated UI keys. */
 function fileError(error: unknown) {
@@ -81,24 +100,6 @@ function fileError(error: unknown) {
   ].includes(code)
     ? code
     : "error";
-}
-
-/** Show actionable gateway failures without displaying provider messages. */
-function downloadError(error: unknown) {
-  const code = error instanceof Error ? error.message : "";
-  switch (code) {
-    case "file_not_found":
-    case "file_not_clean":
-    case "download_unavailable":
-      return code;
-    case "access_denied":
-      return "download_access_denied";
-    case "authentication_required":
-    case "account_changed":
-      return "download_sign_in";
-    default:
-      return "error";
-  }
 }
 
 /** Keep file selection and retry identity together; clear the draft only after successful upload and file validation. */
@@ -299,69 +300,6 @@ export function FileUpload({
         <Notice kind="error">{t(error || fileError(upload.error))}</Notice>
       )}
     </div>
-  );
-}
-
-/** Hold a Blob URL only while the exact access guard keeps this version mounted. */
-function Preview({ file }: { file: PortalDocument }) {
-  const { t } = useTranslation("files");
-  const objectUrl = useRef("");
-  const [url, setUrl] = useState("");
-  const [failure, setFailure] = useState("");
-  const [attempt, setAttempt] = useState(0);
-  useEffect(
-    () => () => {
-      if (objectUrl.current) URL.revokeObjectURL(objectUrl.current);
-      objectUrl.current = "";
-    },
-    [],
-  );
-  useEffect(() => {
-    if (objectUrl.current) return;
-    const controller = new AbortController();
-    // The captured name/MIME and bytes belong to the same version.
-    void downloadDocument(file.id, file.current_version_id, controller.signal)
-      .then((blob) => {
-        if (controller.signal.aborted) return;
-        objectUrl.current = URL.createObjectURL(blob);
-        setFailure("");
-        setUrl(objectUrl.current);
-      })
-      .catch((error: unknown) => {
-        if (!controller.signal.aborted) setFailure(downloadError(error));
-      });
-    return () => controller.abort();
-  }, [file.id, file.current_version_id, attempt]);
-  if (failure)
-    return (
-      <Notice kind="error">
-        {t(failure)}{" "}
-        {(failure === "error" || failure === "download_unavailable") && (
-          <Button
-            type="button"
-            variant="secondary"
-            onClick={() => {
-              setFailure("");
-              setAttempt((count) => count + 1);
-            }}
-          >
-            {t("translation:retry")}
-          </Button>
-        )}
-      </Notice>
-    );
-  if (!url) return <Loading />;
-  return file.mime_type.startsWith("image/") ? (
-    <img className="file-preview-image" src={url} alt={file.original_name} />
-  ) : file.mime_type === "application/pdf" ? (
-    <iframe
-      className="file-preview-pdf"
-      title={file.original_name}
-      sandbox="allow-same-origin"
-      src={url}
-    />
-  ) : (
-    <p>{t("noPreview")}</p>
   );
 }
 
@@ -580,6 +518,7 @@ const DocumentList = memo(function DocumentList({
   renewalEpoch,
   managedJobId,
   jobAttachments = false,
+  batch,
 }: {
   files: PortalDocument[];
   pending?: boolean;
@@ -588,6 +527,7 @@ const DocumentList = memo(function DocumentList({
   renewalEpoch?: string;
   managedJobId?: string;
   jobAttachments?: boolean;
+  batch?: { key: string; filters: DocumentFilters; allLoaded: boolean };
 }) {
   const { t, i18n } = useTranslation("files");
   const { session } = useAuth();
@@ -656,11 +596,31 @@ const DocumentList = memo(function DocumentList({
       ),
     [files, currentRevision, revokedAt],
   );
+  const sessionScope =
+    sessionCacheBoundary(session?.access_token) ?? session?.access_token;
+  const batchScope = JSON.stringify([
+    session?.user.id,
+    sessionScope,
+    batch?.key,
+  ]);
+  const selection = useFileSelection(
+    batchScope,
+    visibleFiles,
+    async (signal) => {
+      if (!session || !batch) return [];
+      const all = await readAllDocuments(batch.filters, session, signal);
+      return all.filter(
+        ({ id }) =>
+          !Object.hasOwn(revokedAt, id) || currentRevision > revokedAt[id],
+      );
+    },
+  );
   const fileSize = useMemo(
     () => new Intl.NumberFormat(i18n.language, { maximumFractionDigits: 1 }),
     [i18n.language],
   );
   const discardTarget = (id: string) => {
+    selection.remove([id]);
     setRevokedAt((previous) => ({ ...previous, [id]: epochs.revision }));
     setOpenMenuId((previous) => (previous === id ? null : previous));
     setSelected((previous) => (previous?.id === id ? null : previous));
@@ -731,6 +691,24 @@ const DocumentList = memo(function DocumentList({
   const archiving = mode === "archive" || removingJobFile;
   return (
     <>
+      {batch && session && (
+        <FileSelectionToolbar
+          selection={selection}
+          disabled={!online || pending || !visibleFiles.length}
+          total={batch.allLoaded ? visibleFiles.length : undefined}
+        >
+          {selection.opened && online && (
+            <Suspense fallback={<Loading />}>
+              <DocumentBulkActions
+                key={batchScope}
+                selection={selection}
+                session={session}
+                canDelete={canDelete}
+              />
+            </Suspense>
+          )}
+        </FileSelectionToolbar>
+      )}
       {/* Empty results do not cancel an already captured operation. The
           explorer owns the access-error boundary and unmounts us on denial. */}
       {!visibleFiles.length && !pending && (
@@ -739,15 +717,27 @@ const DocumentList = memo(function DocumentList({
           <p>{emptyMessage ?? t("empty")}</p>
         </div>
       )}
-      <ul className="document-list">
+      <ul
+        className="document-list"
+        data-selectable={Boolean(batch) || undefined}
+      >
         {visibleFiles.map((file) => (
           <li
             key={file.id}
+            data-selected={selection.selected.has(file.id) || undefined}
             tabIndex={verificationEpoch === undefined ? undefined : -1}
             data-document-row={
               verificationEpoch === undefined ? undefined : file.id
             }
           >
+            {batch && (
+              <FileSelectionCheckbox
+                checked={selection.selected.has(file.id)}
+                label={t("batchSelectFile", { name: file.original_name })}
+                onChange={() => selection.toggle(file)}
+                disabled={selection.busy}
+              />
+            )}
             <div className="file-icon">
               <FolderOpen size={23} />
             </div>
@@ -808,17 +798,16 @@ const DocumentList = memo(function DocumentList({
                   <FileDown size={18} />
                 </Button>
               )}
-              {[
-                "application/pdf",
-                "image/png",
-                "image/jpeg",
-                "image/webp",
-              ].includes(file.mime_type) && (
+              {previewFormat(file.mime_type) && (
                 <Button
                   variant="ghost"
                   size="icon"
                   aria-label={`${t("preview")}: ${file.original_name}`}
-                  disabled={!online || file.status !== "clean"}
+                  disabled={
+                    !online ||
+                    file.status !== "clean" ||
+                    !file.current_version_id
+                  }
                   onClick={() => select(file, "preview")}
                 >
                   <Image size={18} />
@@ -943,136 +932,154 @@ const DocumentList = memo(function DocumentList({
           epoch={currentEpoch}
           onRevoked={() => discardTarget(selected.id)}
         >
-          {(authorised, accessStatus, exact) => (
-            <Dialog
-              open
-              onOpenChange={(open) => {
-                if (!open)
-                  setSelected((current) =>
-                    current?.id === selected.id ? null : current,
-                  );
-              }}
-              title={
-                archiving
-                  ? t(removingJobFile ? "jobRemoveTitle" : "archiveTitle")
-                  : mode === "rename"
-                    ? t("rename")
-                    : mode === "replace"
-                      ? t("replace")
-                      : mode === "details"
-                        ? t("details")
-                        : mode === "versions"
-                          ? t("versions")
-                          : t("preview")
-              }
-              description={
-                archiving
-                  ? t(
-                      removingJobFile
-                        ? "jobRemoveDescription"
-                        : "archiveDescription",
-                      {
-                        name: selected.original_name,
-                      },
+          {(authorised, accessStatus, exact) =>
+            mode === "preview" ? (
+              <Suspense fallback={<Loading />}>
+                <FilePreviewDialog
+                  key={`${selected.id}:${selected.current_version_id}`}
+                  name={selected.original_name}
+                  mime={selected.mime_type}
+                  size={selected.size_bytes}
+                  allowed={authorised}
+                  status={accessStatus}
+                  onClose={() =>
+                    setSelected((current) =>
+                      current?.id === selected.id ? null : current,
                     )
-                  : mode === "details"
-                    ? ""
-                    : selected.original_name
-              }
-            >
-              {accessStatus}
-              <fieldset
-                disabled={
-                  !authorised ||
-                  (removingJobFile && !(exact && canRemoveJobFile(exact)))
+                  }
+                  read={(signal) =>
+                    downloadDocument(
+                      selected.id,
+                      selected.current_version_id,
+                      signal,
+                    )
+                  }
+                />
+              </Suspense>
+            ) : (
+              <Dialog
+                open
+                onOpenChange={(open) => {
+                  if (!open)
+                    setSelected((current) =>
+                      current?.id === selected.id ? null : current,
+                    );
+                }}
+                title={
+                  archiving
+                    ? t(removingJobFile ? "jobRemoveTitle" : "archiveTitle")
+                    : mode === "rename"
+                      ? t("rename")
+                      : mode === "replace"
+                        ? t("replace")
+                        : mode === "details"
+                          ? t("details")
+                          : t("versions")
                 }
-                style={{ border: 0, padding: 0, margin: 0 }}
-              >
-                {mode === "details" ? (
-                  exact && (
-                    <DocumentDetails file={exact} actor={session!.user.id} />
-                  )
-                ) : mode === "preview" ? (
-                  authorised && (
-                    <Preview
-                      key={`${selected.id}:${selected.current_version_id}`}
-                      file={selected}
-                    />
-                  )
-                ) : mode === "versions" ? (
-                  authorised && (
-                    <Versions file={selected} actor={session!.user.id} />
-                  )
-                ) : mode === "replace" ? (
-                  <FileUpload
-                    context={{
-                      scope: selected.scope,
-                      roomId: selected.room_id ?? undefined,
-                      jobId: selected.job_id ?? undefined,
-                      kind: selected.kind,
-                      replaceId: selected.id,
-                      ownerId: selected.owner_id,
-                    }}
-                    onDone={() =>
-                      setSelected((current) =>
-                        current?.id === selected.id ? null : current,
-                      )
-                    }
-                  />
-                ) : (
-                  <form
-                    onSubmit={(e) => {
-                      e.preventDefault();
-                      if (
-                        authorised &&
-                        !change.isPending &&
-                        (!removingJobFile || (exact && canRemoveJobFile(exact)))
-                      )
-                        change.mutate({
-                          id: selected.id,
-                          name: removingJobFile
-                            ? exact!.original_name
-                            : name.value,
-                          archive: archiving,
-                        });
-                    }}
-                  >
-                    {mode === "rename" && (
-                      <Field id="document-name" label={t("name")}>
-                        <input
-                          id="document-name"
-                          value={name.value}
-                          maxLength={200}
-                          onChange={(e) =>
-                            setName({
-                              id: selected.id,
-                              value: e.target.value,
-                            })
-                          }
-                          required
-                        />
-                      </Field>
-                    )}
-                    <Button
-                      disabled={!online || change.isPending}
-                      variant={archiving ? "danger" : "default"}
-                    >
-                      {t(
+                description={
+                  archiving
+                    ? t(
                         removingJobFile
-                          ? "jobRemove"
-                          : archiving
-                            ? "archive"
-                            : "rename",
+                          ? "jobRemoveDescription"
+                          : "archiveDescription",
+                        {
+                          name: selected.original_name,
+                        },
+                      )
+                    : mode === "details"
+                      ? ""
+                      : selected.original_name
+                }
+              >
+                {accessStatus}
+                <fieldset
+                  disabled={
+                    !authorised ||
+                    (removingJobFile && !(exact && canRemoveJobFile(exact)))
+                  }
+                  style={{ border: 0, padding: 0, margin: 0 }}
+                >
+                  {mode === "details" ? (
+                    exact && (
+                      <DocumentDetails file={exact} actor={session!.user.id} />
+                    )
+                  ) : mode === "versions" ? (
+                    authorised && (
+                      <Versions file={selected} actor={session!.user.id} />
+                    )
+                  ) : mode === "replace" ? (
+                    <FileUpload
+                      context={{
+                        scope: selected.scope,
+                        roomId: selected.room_id ?? undefined,
+                        jobId: selected.job_id ?? undefined,
+                        kind: selected.kind,
+                        replaceId: selected.id,
+                        ownerId: selected.owner_id,
+                      }}
+                      onDone={() =>
+                        setSelected((current) =>
+                          current?.id === selected.id ? null : current,
+                        )
+                      }
+                    />
+                  ) : (
+                    <form
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        if (
+                          authorised &&
+                          !change.isPending &&
+                          (!removingJobFile ||
+                            (exact && canRemoveJobFile(exact)))
+                        )
+                          change.mutate({
+                            id: selected.id,
+                            name: removingJobFile
+                              ? exact!.original_name
+                              : name.value,
+                            archive: archiving,
+                          });
+                      }}
+                    >
+                      {mode === "rename" && (
+                        <Field id="document-name" label={t("name")}>
+                          <input
+                            id="document-name"
+                            value={name.value}
+                            maxLength={200}
+                            onChange={(e) =>
+                              setName({
+                                id: selected.id,
+                                value: e.target.value,
+                              })
+                            }
+                            required
+                          />
+                        </Field>
                       )}
-                    </Button>
-                    {change.isError && change.variables?.id === selected.id && (
-                      <Notice kind="error">{t("error")}</Notice>
-                    )}
-                  </form>
-                )}
-              </fieldset>
-            </Dialog>
-          )}
+                      <Button
+                        disabled={!online || change.isPending}
+                        variant={archiving ? "danger" : "default"}
+                      >
+                        {t(
+                          removingJobFile
+                            ? "jobRemove"
+                            : archiving
+                              ? "archive"
+                              : "rename",
+                        )}
+                      </Button>
+                      {change.isError &&
+                        change.variables?.id === selected.id && (
+                          <Notice kind="error">{t("error")}</Notice>
+                        )}
+                    </form>
+                  )}
+                </fieldset>
+              </Dialog>
+            )
+          }
         </CapturedDocumentGuard>
       )}
     </>
@@ -1341,13 +1348,14 @@ export function FilesPage({
               <ArchivedPersonalMaterials actor={session!.user.id} />
             }
           >
-            {(rows, pending, epoch, renewalEpoch, emptyMessage) => (
+            {(rows, pending, epoch, renewalEpoch, emptyMessage, batch) => (
               <DocumentList
                 files={rows}
                 pending={pending}
                 emptyMessage={emptyMessage}
                 verificationEpoch={epoch}
                 renewalEpoch={renewalEpoch}
+                batch={batch}
               />
             )}
           </DocumentExplorer>

@@ -1,18 +1,20 @@
 /** Shared course files use the existing validated, versioned document pipeline. */
 import { Link } from "react-router-dom";
-import { useRef, useState } from "react";
+import { lazy, Suspense, useRef, useState } from "react";
 import type { Session } from "@supabase/supabase-js";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { permissionsQuery, userRolesQuery } from "../../lib/queries";
 import { canOpenPortalMaterials } from "./portal-audience";
 import { useTranslation } from "react-i18next";
-import { Download } from "lucide-react";
+import { Download, Eye } from "lucide-react";
 import { Button } from "../../components/ui/button";
 import { Dialog } from "../../components/ui/dialog";
 import { ErrorState, Field, Loading, Notice } from "../../components/common";
 import { useOnline } from "../../lib/online";
 import { useAuth } from "../auth/auth-context";
 import { checkedMutationSession } from "../auth/mutation-session";
+import { sessionCacheBoundary } from "../auth/session-cache-boundary";
+import { previewMimeFromName } from "../files/preview-formats";
 import {
   acceptedFiles,
   saveDownload,
@@ -20,16 +22,83 @@ import {
   uploadDocument,
 } from "../files/api";
 import {
+  FileSelectionCheckbox,
+  FileSelectionToolbar,
+} from "../files/file-selection";
+import type { CourseMaterialSelectionRow } from "./course-material-bulk-actions";
+import { useFileSelection } from "../files/use-file-selection";
+import {
   courseAction,
   courseShareOptionsQuery,
+  type CourseResource,
   type CourseWorkspace,
   courseWorkspaceKey,
   courseMaterialLibraryKey,
   downloadCourseDocument,
   publishCourseMaterial,
+  readPortalDocument,
   removeAcademyCourseMaterial,
 } from "./api";
 import "./i18n";
+
+const CourseMaterialBulkActions = lazy(() =>
+  import("./course-material-bulk-actions").then(
+    ({ CourseMaterialBulkActions }) => ({ default: CourseMaterialBulkActions }),
+  ),
+);
+const FilePreviewDialog = lazy(() =>
+  import("../files/file-preview").then(({ FilePreviewDialog }) => ({
+    default: FilePreviewDialog,
+  })),
+);
+
+/** A course resource ID identifies the immutable shared version checked by the gateway. */
+function CourseResourcePreview({
+  actor,
+  id,
+  name,
+  mime,
+  version,
+}: {
+  actor: string;
+  id: string;
+  name: string;
+  mime: string;
+  version?: number;
+}) {
+  const { t } = useTranslation("files");
+  const online = useOnline();
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <Button
+        type="button"
+        variant="secondary"
+        aria-label={`${t("preview")}: ${name}`}
+        disabled={!online}
+        onClick={() => setOpen(true)}
+      >
+        <Eye size={16} aria-hidden="true" />
+        {t("preview")}
+      </Button>
+      {open && (
+        <Suspense fallback={<Loading />}>
+          <FilePreviewDialog
+            name={name}
+            mime={mime}
+            version={version}
+            allowed={online}
+            status={!online && <Notice>{t("translation:offline")}</Notice>}
+            onClose={() => setOpen(false)}
+            read={(signal) =>
+              readPortalDocument({ kind: "resource", id }, signal, actor)
+            }
+          />
+        </Suspense>
+      )}
+    </>
+  );
+}
 
 /** Preserve the exact authorised byte gateway for resources and certificates. */
 export function DownloadButton({
@@ -37,11 +106,15 @@ export function DownloadButton({
   id,
   name,
   label,
+  actor,
+  version,
 }: {
   kind: "resource" | "attendance" | "completion" | "document";
   id: string;
   name: string;
   label?: string;
+  actor?: string;
+  version?: number;
 }) {
   const { t } = useTranslation("learning");
   const online = useOnline();
@@ -51,8 +124,20 @@ export function DownloadButton({
         ? saveDownload(id, name)
         : downloadCourseDocument(kind, id, name),
   });
+  const previewMime =
+    kind === "resource" ? previewMimeFromName(name) : undefined;
   return (
     <>
+      {actor && previewMime && (
+        <CourseResourcePreview
+          key={`${actor}:${id}:${version ?? ""}`}
+          actor={actor}
+          id={id}
+          name={name}
+          mime={previewMime}
+          version={version}
+        />
+      )}
       <Button
         variant="secondary"
         aria-label={label}
@@ -289,6 +374,39 @@ export function Resources({
     (!readOnly &&
       (course.access.manager || course.access.teacher || course.access.client));
   const canAcknowledge = (academy || (!readOnly && canUpload)) && !standard;
+  const canManageMaterials = !readOnly || academyCanUpload;
+  const selectionScope = JSON.stringify([
+    actor,
+    sessionCacheBoundary(signedInSession?.access_token) ??
+      signedInSession?.access_token,
+    course.id,
+    academy,
+    canManageMaterials,
+    course.access.staff,
+  ]);
+  function selectable(resource: CourseResource): CourseMaterialSelectionRow {
+    return {
+      id: resource.id,
+      name: resource.name,
+      courseId: course.id,
+      canDownload: resource.can_download !== false,
+      canRemove: canManageMaterials && resource.can_remove === true,
+    };
+  }
+  const selectionRows = course.resources.map(selectable);
+  const batch = useFileSelection(
+    selectionScope,
+    selectionRows,
+    async (signal) => {
+      const { readCourseShareRights } = await import("./material-library-api");
+      const shares = await readCourseShareRights(
+        course.id,
+        { actor, session: signedInSession },
+        signal,
+      );
+      return shares.map(selectable);
+    },
+  );
   return (
     <section className="panel learning-panel" aria-label={t("resources")}>
       <h2>{t("resources")}</h2>
@@ -296,10 +414,56 @@ export function Resources({
         <Link to="/learning?view=materials">{t("materialLibrary")}</Link>
       )}
       {!course.resources.length && <p>{t("noResources")}</p>}
+      {course.resources.length > 0 && (
+        <FileSelectionToolbar
+          selection={batch}
+          total={course.resources.length}
+          disabled={!online || !signedInSession}
+        />
+      )}
+      {batch.opened && online && (
+        <Suspense fallback={<Loading />}>
+          <CourseMaterialBulkActions
+            key={selectionScope}
+            actor={actor}
+            academy={academy}
+            selected={batch.selected}
+            selectionBusy={batch.busy}
+            loadMetadata={
+              canManageMaterials && course.access.staff
+                ? async (identity, signal) => {
+                    const { readAllCourseMaterials } =
+                      await import("./material-library-api");
+                    const catalogues = await Promise.all(
+                      ["", "archived"].map((category) =>
+                        readAllCourseMaterials(
+                          { courseId: course.id, search: "", category },
+                          identity,
+                          signal,
+                        ),
+                      ),
+                    );
+                    return catalogues.flat();
+                  }
+                : undefined
+            }
+            clearSucceeded={async (ids) => {
+              batch.remove(ids);
+              await refresh();
+            }}
+          />
+        </Suspense>
+      )}
       <ul className="learning-resources">
         {course.resources.map((resource) => (
           <li key={resource.id}>
             <div className="course-resource-heading">
+              <FileSelectionCheckbox
+                checked={batch.selected.has(resource.id)}
+                label={t("files:batchSelectFile", { name: resource.name })}
+                onChange={() => batch.toggle(selectable(resource))}
+                disabled={batch.busy || !online || !signedInSession}
+              />
               <strong>{resource.name}</strong>
               <span className="badge">{t(resource.audience)}</span>
             </div>
@@ -313,6 +477,8 @@ export function Resources({
                   kind="resource"
                   id={resource.id}
                   name={resource.name}
+                  actor={actor}
+                  version={resource.version}
                 />
               )}
               {canAcknowledge && resource.can_download !== false && (

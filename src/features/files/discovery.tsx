@@ -50,6 +50,7 @@ export function DocumentExplorer({
     epoch?: string,
     renewalEpoch?: string,
     emptyMessage?: string,
+    batch?: { key: string; filters: DocumentFilters; allLoaded: boolean },
   ) => ReactNode;
 }) {
   const { t } = useTranslation("files"),
@@ -255,6 +256,11 @@ export function DocumentExplorer({
               epoch,
               renewalEpoch,
               isFiltered ? t("noMatches") : undefined,
+              {
+                key,
+                filters,
+                allLoaded: query.isSuccess && !query.hasNextPage,
+              },
             )}
           </div>
           {query.isPending ? (

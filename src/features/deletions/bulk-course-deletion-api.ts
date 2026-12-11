@@ -1,5 +1,6 @@
-/** Execute reviewed course deletions through the existing per-resource worker. */
+/** Execute reviewed deletions through the existing per-resource worker. */
 import type { QueryClient } from "@tanstack/react-query";
+import type { Session } from "@supabase/supabase-js";
 import {
   confirmDeletion,
   deletionAccessQuery,
@@ -12,7 +13,9 @@ import {
   type DeletionPreview,
 } from "./api";
 
-export type BulkCourseDeletionResult = {
+const maximumBulkCourseDeletions = 50;
+
+export type BulkDeletionResult = {
   completed: string[];
   stopped?: {
     id: string;
@@ -21,24 +24,38 @@ export type BulkCourseDeletionResult = {
   };
 };
 
-export async function executeBulkCourseDeletion(
+/** Preserve course callers while sharing plan and receipt handling with files. */
+export function executeBulkCourseDeletion(
   client: QueryClient,
   actor: string,
   plans: readonly DeletionPreview[],
   signal?: AbortSignal,
-): Promise<BulkCourseDeletionResult> {
+) {
+  return executeBulkDeletion(client, actor, "course_run", plans, signal);
+}
+
+/** Validate every plan, then submit each exact target through its own worker. */
+export async function executeBulkDeletion(
+  client: QueryClient,
+  actor: string,
+  kind: "course_run" | "document",
+  plans: readonly DeletionPreview[],
+  signal?: AbortSignal,
+  expectedSession?: Session,
+): Promise<BulkDeletionResult> {
   const completed: string[] = [];
   const stop = (
     id: string,
-    reason: NonNullable<BulkCourseDeletionResult["stopped"]>["reason"],
+    reason: NonNullable<BulkDeletionResult["stopped"]>["reason"],
     error?: unknown,
-  ): BulkCourseDeletionResult => ({
+  ): BulkDeletionResult => ({
     completed,
     stopped: { id, reason, error },
   });
   const attemptsKey = deletionAttemptsQuery(actor).queryKey;
   const receiptsKey = deletionReceiptsQuery(actor).queryKey;
   const reviewed = new Set<string>();
+  let receivedWorkerReceipt = false;
   const getAttempt = (plan: DeletionPreview) =>
     client
       .getQueryData<DeletionAttempt[]>(attemptsKey)
@@ -57,8 +74,8 @@ export async function executeBulkCourseDeletion(
     const attempt = getAttempt(plan);
     const receipt = getReceipt(plan);
     if (
-      plans.length > 50 ||
-      plan.kind !== "course_run" ||
+      (kind === "course_run" && plans.length > maximumBulkCourseDeletions) ||
+      plan.kind !== kind ||
       !plan.can_confirm ||
       plan.blockers.length ||
       reviewed.has(plan.id)
@@ -103,12 +120,19 @@ export async function executeBulkCourseDeletion(
 
       let result;
       try {
-        result = await confirmDeletion(attempt.plan, attempt.request);
+        result = expectedSession
+          ? await confirmDeletion(
+              attempt.plan,
+              attempt.request,
+              expectedSession,
+            )
+          : await confirmDeletion(attempt.plan, attempt.request);
       } catch (error) {
         if (
           error instanceof Error &&
           (["invalid_request", "deletion_conflict"].includes(error.message) ||
-            (!existing && error.message === "offline"))
+            (!existing &&
+              ["offline", "account_changed"].includes(error.message)))
         )
           removeAttempt(attempt);
         if (deletionDenied(error))
@@ -119,6 +143,7 @@ export async function executeBulkCourseDeletion(
       }
 
       await client.cancelQueries({ queryKey: receiptsKey });
+      receivedWorkerReceipt = true;
       removeAttempt(attempt);
       client.setQueryData<DeletionOperation[]>(receiptsKey, (entries = []) => [
         ...entries.filter(
@@ -127,15 +152,16 @@ export async function executeBulkCourseDeletion(
         result,
       ]);
       // A confirmed operation can still need cleanup. Preserve its receipt and
-      // let the existing resume flow handle it before starting another course.
+      // let the existing resume flow handle it before starting another target.
       if (result.status !== "completed") return stop(plan.id, result.status);
       completed.push(plan.id);
     }
     return { completed };
   } finally {
-    // The worker receipt establishes completion. Refresh dependent views in
-    // the background so a slow list read cannot hold the confirmation dialog.
-    if (completed.length) void refreshAfterDeletion(client);
+    // A worker receipt may also fence a pending target. Refresh dependent
+    // views in the background so their reads cannot hold the confirmation dialog.
+    if (completed.length || receivedWorkerReceipt)
+      void refreshAfterDeletion(client);
   }
 }
 

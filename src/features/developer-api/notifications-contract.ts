@@ -10,6 +10,8 @@ import {
   deliveryPayloadSchema,
   deliveryWireSchema,
   inboxWireSchema,
+  inboxWindowWireSchema,
+  notificationInboxWindowPages,
   notificationPreferencesPayloadSchema,
   notificationPreferencesSchema,
   positiveVersion,
@@ -27,17 +29,25 @@ const id = z.uuid();
 const instant = z.iso.datetime({ offset: true });
 const count = z.number().int().nonnegative();
 const noBody = z.strictObject({});
-const filters = {
-  p_unread_only: z.boolean().optional().meta({ default: false }),
+const inboxFilter = z.boolean().optional().meta({ default: false });
+const inboxCursor = { p_before_at: instant, p_before_id: id };
+const initialInboxCursor = {
+  p_before_at: z.null().optional(),
+  p_before_id: z.null().optional(),
+};
+const pageOptions = {
+  p_unread_only: inboxFilter,
   p_limit: z.number().int().min(1).max(100).optional().meta({ default: 40 }),
 };
+const windowOptions = {
+  p_unread_only: inboxFilter,
+  p_window_pages: z.number().int().min(2).max(notificationInboxWindowPages),
+};
 const inboxRequest = z.union([
-  z.strictObject({
-    ...filters,
-    p_before_at: z.null().optional(),
-    p_before_id: z.null().optional(),
-  }),
-  z.strictObject({ ...filters, p_before_at: instant, p_before_id: id }),
+  z.strictObject({ ...pageOptions, ...initialInboxCursor }),
+  z.strictObject({ ...pageOptions, ...inboxCursor }),
+  z.strictObject({ ...windowOptions, ...initialInboxCursor }),
+  z.strictObject({ ...windowOptions, ...inboxCursor }),
 ]);
 const markState = z.boolean().optional().meta({ default: true });
 const markRequest = z.union([
@@ -131,15 +141,27 @@ const versioned = (p_payload: z.ZodType, initialZero = false) =>
     p_expected_version: initialZero ? zeroVersion : positiveVersion,
   });
 
+const inboxOperation = operation(
+  "readNotificationInbox",
+  "Read the current account's notification inbox",
+  "Returns currently visible notices, newest first by creation time and ID. Pass both cursor fields from the final row to page further. A JSON POST can use p_window_pages instead of p_limit to revalidate two to twenty 40-item pages at once. The limit applies to a single response and the same cursor continues through further history. Unread count covers the current visible inbox independently of page and filter. Quiet mode adds the visible high-priority unread count. Destinations are scoped internal paths or null.",
+  inboxRequest,
+  z.union([inboxWireSchema, inboxWindowWireSchema]),
+  { optionalBody: true },
+);
+
 export const notificationPaths = {
-  "/rest/v1/rpc/notification_inbox": operation(
-    "readNotificationInbox",
-    "Read the current account's notification inbox",
-    "Returns currently visible notices, newest first by creation time and ID. Pass both cursor fields from the final row to page further. Unread count covers the current visible inbox independently of page and filter. Quiet mode adds the visible high-priority unread count. Destinations are scoped internal paths or null.",
-    inboxRequest,
-    inboxWireSchema,
-    { optionalBody: true },
-  ),
+  "/rest/v1/rpc/notification_inbox": {
+    post: {
+      ...inboxOperation.post,
+      responses: {
+        ...inboxOperation.post.responses,
+        "405": error(
+          "Expanded inbox reads require POST with a JSON request body.",
+        ),
+      },
+    },
+  },
   "/rest/v1/rpc/mark_notifications": operation(
     "markOwnNotifications",
     "Change the read state of own notifications",

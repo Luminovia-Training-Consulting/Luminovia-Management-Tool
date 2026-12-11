@@ -796,6 +796,168 @@ describe("connected course workspace", () => {
     },
   );
 
+  it("reviews exact removable course files in a mixed selection and keeps the original files", async () => {
+    fake.workspace.access.client = true;
+    fake.workspace.access.staff = false;
+    fake.workspace.access.teacher = false;
+    fake.workspace.resources = [
+      {
+        id: "company-share",
+        version_id: null,
+        version: 1,
+        name: "Company notes.pdf",
+        sha256: null,
+        category: "material",
+        audience: "staff",
+        acknowledged: false,
+        ownership_kind: "company",
+        can_download: false,
+        can_remove: true,
+      },
+      {
+        id: "other-share",
+        version_id: "other-version",
+        version: 1,
+        name: "Other slides.pdf",
+        sha256: null,
+        category: "material",
+        audience: "all",
+        acknowledged: false,
+        ownership_kind: "staff",
+        can_remove: false,
+      },
+    ];
+    const user = userEvent.setup();
+    setup("#course-materials");
+    await user.click(
+      await screen.findByRole("checkbox", { name: "Alle Dateien auswählen" }),
+    );
+    expect(await screen.findByText("2 Dateien ausgewählt")).toBeVisible();
+    await user.click(
+      await screen.findByRole("button", { name: "Freigaben entfernen" }),
+    );
+    const review = within(
+      await screen.findByRole("dialog", { name: "Freigaben entfernen" }),
+    );
+    expect(await review.findByText("Company notes.pdf")).toBeVisible();
+    expect(review.queryByText("Other slides.pdf")).toBeNull();
+    expect(
+      review.getByText(/Die Originaldateien bleiben erhalten/),
+    ).toBeVisible();
+    expect(
+      fake.rpc.mock.calls.some(
+        ([, input]) => input?.p_action === "resource_remove",
+      ),
+    ).toBe(false);
+    fake.pending = Promise.resolve({ id: "company-share" });
+    await user.click(
+      review.getByRole("button", { name: "Für 1 Datei bestätigen" }),
+    );
+    await waitFor(() =>
+      expect(fake.rpc).toHaveBeenCalledWith("course_workspace_action", {
+        p_run_id: "course-a",
+        p_action: "resource_remove",
+        p_payload: { id: "company-share" },
+        p_expected_version: 0,
+      }),
+    );
+    expect(fake.rpcHeader).toHaveBeenCalledWith(
+      "course_workspace_action",
+      "Authorization",
+      `Bearer ${token(nativeSession, "initial")}`,
+    );
+    expect(
+      await screen.findByText("1 bearbeitet, 0 fehlgeschlagen."),
+    ).toBeVisible();
+    expect(
+      screen.getByRole("checkbox", {
+        name: "Datei auswählen: Other slides.pdf",
+      }),
+    ).toBeChecked();
+    expect(fake.rpc).not.toHaveBeenCalledWith(
+      "request_permanent_deletion",
+      expect.anything(),
+    );
+  });
+
+  it.each([
+    {
+      action: "In der Bibliothek archivieren",
+      metadata: { library_archived: true },
+    },
+    {
+      action: "Schlagwort hinzufügen",
+      metadata: { tags: ["existing", "seminar"] },
+    },
+  ])(
+    "uses the reviewed catalogue revision for $action in the course",
+    async ({ action, metadata }) => {
+      fake.workspace.resources = [
+        {
+          id: "shared-course-file",
+          version_id: "checked-file-version",
+          version: 1,
+          name: "Fictional material.pdf",
+          sha256: null,
+          category: "material",
+          audience: "all",
+          acknowledged: false,
+          ownership_kind: "staff",
+          can_remove: true,
+        },
+      ];
+      fake.learningReads.search_course_materials = [
+        {
+          id: "shared-course-file",
+          course_id: "course-a",
+          course_title: "Fictional course",
+          name: "Fictional material.pdf",
+          can_edit_metadata: true,
+          metadata_revision: 3,
+          metadata: {
+            title: "Existing title",
+            description: "",
+            subject: "",
+            licence: "",
+            language: "",
+            tags: ["existing"],
+          },
+        },
+      ];
+      const user = userEvent.setup();
+      setup("#course-materials");
+      await user.click(
+        await screen.findByRole("checkbox", {
+          name: "Datei auswählen: Fictional material.pdf",
+        }),
+      );
+      await user.click(screen.getByRole("button", { name: action }));
+      const dialog = within(
+        await screen.findByRole("dialog", { name: action }),
+      );
+      expect(await dialog.findByText("Fictional material.pdf")).toBeVisible();
+      if ("tags" in metadata)
+        await user.type(dialog.getByLabelText("Schlagwort"), "seminar");
+      fake.pending = Promise.resolve(4);
+      await user.click(
+        dialog.getByRole("button", { name: "Für 1 Datei bestätigen" }),
+      );
+      await waitFor(() =>
+        expect(fake.rpc).toHaveBeenCalledWith("set_course_material_metadata", {
+          p_resource_id: "shared-course-file",
+          p_expected_revision: 3,
+          p_metadata: expect.objectContaining({
+            title: "Existing title",
+            ...metadata,
+          }),
+        }),
+      );
+      expect(
+        await screen.findByText("1 bearbeitet, 0 fehlgeschlagen."),
+      ).toBeVisible();
+    },
+  );
+
   it("uploads assigned academy material once and retries only the exact scoped share", async () => {
     fake.academyUpload.mockResolvedValue({
       status: "clean",

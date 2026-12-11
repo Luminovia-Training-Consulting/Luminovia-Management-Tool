@@ -3,9 +3,10 @@
  * the Edge handler independently verifies the native JWT and current database permissions.
  */
 import { queryOptions } from "@tanstack/react-query";
-import { FunctionsHttpError } from "@supabase/supabase-js";
+import { FunctionsHttpError, type Session } from "@supabase/supabase-js";
 import { db } from "../../lib/supabase";
 import { readDirectoryPages } from "../../lib/paged-read";
+import { checkedMutationSession } from "../auth/mutation-session";
 
 /** Supported business roles for validated forms; this list grants no assignment authority. */
 export const accountRoles = [
@@ -91,12 +92,23 @@ export async function accountRequest<T>(
   method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE" = "GET",
   body?: Record<string, unknown>,
   signal?: AbortSignal,
+  expectedSession?: Session,
 ): Promise<T> {
-  const { data, error } = await db().functions.invoke(`accounts/v1/${path}`, {
-    method,
-    ...(body === undefined ? {} : { body }),
-    ...(signal && { signal }),
-  });
+  const checked = expectedSession
+    ? await checkedMutationSession(expectedSession.user.id, expectedSession)
+    : null;
+  signal?.throwIfAborted();
+  const { data, error } = await (checked?.client ?? db()).functions.invoke(
+    `accounts/v1/${path}`,
+    {
+      method,
+      ...(body === undefined ? {} : { body }),
+      ...(signal && { signal }),
+      ...(checked && {
+        headers: { Authorization: `Bearer ${checked.session.access_token}` },
+      }),
+    },
+  );
   if (error) {
     let code = "service_unavailable";
     if (error instanceof FunctionsHttpError) {

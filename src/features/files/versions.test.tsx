@@ -227,7 +227,9 @@ it("refreshes a file list whose first read predates a confirmed upload", async (
 });
 it("pins previews and current-row downloads to the exact selected metadata version", async () => {
   const user = userEvent.setup();
-  state.downloadDocument.mockResolvedValue(new Blob(["fictional image"]));
+  state.downloadDocument.mockResolvedValue(
+    new Blob(["fictional image"], { type: "image/png" }),
+  );
   const revoke = vi.fn();
 
   class PreviewURL extends URL {
@@ -264,7 +266,9 @@ it("retries a transient preview failure in the open dialog with the same file ve
   const user = userEvent.setup();
   state.downloadDocument
     .mockRejectedValueOnce(new Error("download_unavailable"))
-    .mockResolvedValueOnce(new Blob(["fictional image"]));
+    .mockResolvedValueOnce(
+      new Blob(["fictional image"], { type: "image/png" }),
+    );
   class PreviewURL extends URL {
     static createObjectURL = vi.fn(() => "blob:retried-preview");
     static revokeObjectURL = vi.fn();
@@ -340,7 +344,9 @@ it("disposes preview bytes during access revalidation and reopens the exact vers
         deny = resolve;
       }),
     );
-  state.downloadDocument.mockResolvedValue(new Blob(["fictional image"]));
+  state.downloadDocument.mockResolvedValue(
+    new Blob(["fictional image"], { type: "image/png" }),
+  );
 
   class PreviewURL extends URL {
     static createObjectURL = vi

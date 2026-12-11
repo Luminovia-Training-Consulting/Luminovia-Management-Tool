@@ -913,13 +913,13 @@ function CompanyIntakeWorkspace({
           </div>
           {savedCompany === company.id && <Notice>{t("submitted")}</Notice>}
           <InvoiceIntakeList
-            key={company.id}
+            key={`history:${company.id}`}
             history={history}
             session={session}
           />
           {formOpen && (
             <SubmissionDialog
-              key={company.id}
+              key={`submission:${company.id}`}
               company={company}
               session={session}
               sessionKey={sessionKey}

@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import { deliveryCategories } from "../notifications/channel-preferences-schema";
-import { inboxWireSchema } from "../notifications/schema";
+import {
+  inboxWireSchema,
+  inboxWindowWireSchema,
+} from "../notifications/schema";
 import { portalOpenApi } from "./contract";
 import { isDocumentedRequest } from "./test/internal-explorer";
 import { notificationPaths } from "./notifications-contract";
@@ -107,6 +110,15 @@ describe("notification and device API", () => {
     ).toBe(true);
     expect(accepts("notification_inbox", { p_before_at: instant })).toBe(false);
     expect(accepts("notification_inbox", { p_limit: 101 })).toBe(false);
+    expect(accepts("notification_inbox", { p_window_pages: 20 })).toBe(true);
+    expect(accepts("notification_inbox", { p_window_pages: 1 })).toBe(false);
+    expect(accepts("notification_inbox", { p_window_pages: 21 })).toBe(false);
+    expect(
+      accepts("notification_inbox", { p_window_pages: 2, p_limit: 40 }),
+    ).toBe(false);
+    expect(
+      accepts("notification_inbox", { p_window_pages: 2, p_before_id: uuid }),
+    ).toBe(false);
     expect(accepts("mark_notifications", { p_ids: [uuid], p_read: true })).toBe(
       true,
     );
@@ -135,6 +147,27 @@ describe("notification and device API", () => {
         attention_count: 0,
       }).success,
     ).toBe(true);
+    const item = {
+      id: uuid,
+      title: "Fictional notice",
+      kind: "chat_message",
+      href: null,
+      read_at: null,
+      created_at: instant,
+    };
+    const expanded = {
+      ...page,
+      quiet_active: false,
+      items: Array.from({ length: 800 }, () => item),
+    };
+    expect(inboxWindowWireSchema.safeParse(expanded).success).toBe(true);
+    expect(inboxWireSchema.safeParse(expanded).success).toBe(false);
+    expect(
+      inboxWindowWireSchema.safeParse({
+        ...expanded,
+        items: [...expanded.items, item],
+      }).success,
+    ).toBe(false);
     for (const name of ["notification_inbox", "mark_notifications"]) {
       expect(portalOpenApi(backend).paths[prefix + name].post).toMatchObject({
         "x-luminovia-rest-gate": {

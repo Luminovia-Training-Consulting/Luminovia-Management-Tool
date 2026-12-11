@@ -26,20 +26,27 @@ export function localQaTempRoot({
 
 /** Stop local QA before starting additional workers or Docker services under pressure. */
 export function assertLocalQaMemory(minimum, {
-    platform = process.platform, ci = process.env.CI, read = readFileSync,
+    platform = process.platform,
+    ci = process.env.CI,
+    read = readFileSync,
+    availableInContainer = () => process.constrainedMemory() ? process.availableMemory() : undefined,
 } = {}) {
     if (platform !== "linux" || ci === "true") return;
-    let info;
+    let hostAvailable;
     try {
-        info = read("/proc/meminfo", "utf8");
+        const info = read("/proc/meminfo", "utf8");
+        const match = /^MemAvailable:\s+(\d+) kB$/m.exec(info);
+        if (match) hostAvailable = Number(match[1]) * 1024;
     } catch {
-        return; // Containers may omit the optional Linux host memory view.
+        // If /proc is unavailable, an effective cgroup limit may still be visible.
     }
-    const available = Number(/^MemAvailable:\s+(\d+) kB$/m.exec(info)?.[1]) * 1024;
-    if (Number.isFinite(available) && available < minimum * GiB) {
+    const containerAvailable = availableInContainer();
+    const available = Math.min(hostAvailable ?? Infinity, containerAvailable ?? Infinity);
+    if (available < minimum * GiB) {
+        const report = containerAvailable === available ? "The container allows" : "Linux reports";
         throw new Error(
             `Local QA needs ${minimum} GiB of available memory at this stage. ` +
-            `Linux reports ${(available / GiB).toFixed(1)} GiB. ` +
+            `${report} ${(available / GiB).toFixed(1)} GiB. ` +
             "Wait for other heavy tasks to finish before running this check.",
         );
     }

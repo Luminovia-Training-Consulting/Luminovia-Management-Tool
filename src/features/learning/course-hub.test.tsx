@@ -24,6 +24,11 @@ import type { MaterialMetadata } from "./material-metadata-schema";
 const upcomingId = "44615db0-b02d-4774-94ae-03de3d5ab165";
 const previousId = "44615db0-b02d-4774-94ae-03de3d5ab166";
 
+const testSession = {
+  user: { id: "fictional-learner" },
+  access_token: `fixture.${btoa(JSON.stringify({ session_id: "fixture-session", aal: "aal1" }))}.token`,
+};
+
 const fixture = vi.hoisted(() => ({
   courses: [] as CourseOverview[],
   invitations: [] as {
@@ -63,10 +68,13 @@ const fixture = vi.hoisted(() => ({
   }[],
 }));
 vi.mock("../auth/auth-context", () => ({
-  useAuth: () => ({ session: { user: { id: "fictional-learner" } } }),
+  useAuth: () => ({ session: testSession }),
 }));
 vi.mock("../../lib/supabase", () => ({
   db: () => ({
+    auth: {
+      getSession: async () => ({ data: { session: testSession }, error: null }),
+    },
     rpc: (name: string, args: (typeof fixture.calls)[number] = {}) =>
       name === "set_course_material_metadata"
         ? fixture.revise(args)
@@ -76,89 +84,92 @@ vi.mock("../../lib/supabase", () => ({
               error: null,
             })
           : {
-              abortSignal: async () => {
-                if (name === "installation_capabilities") {
-                  fixture.capabilityReads++;
-                  return {
-                    data: {
-                      edition: "internal",
-                      lms_available: (await fixture.capabilityRead) ?? true,
-                    },
-                    error: null,
-                  };
-                }
-                if (
-                  name === "my_course_workspaces" &&
-                  args.p_after_id !== undefined
-                ) {
-                  fixture.courseOptionsCalls.push(args.p_after_id);
-                  await fixture.courseOptionsRead;
-                  if (fixture.courseOptionsForbidden)
-                    return { error: { code: "42501" }, status: 403 };
-                  return {
-                    data: {
-                      items: [
-                        {
-                          id: args.p_after_id ? previousId : upcomingId,
-                          title: args.p_after_id
-                            ? "Older course"
-                            : "Upcoming course",
-                          time_zone: "Europe/Berlin",
-                          lms_enabled: true,
-                          starts_at: null,
-                          ends_at: null,
-                          organisation_name: null,
-                          instructor_names: [],
-                          session_count: 0,
-                          elapsed_session_count: 0,
-                        },
-                      ],
-                      next_cursor:
-                        fixture.nextCourseOption && !args.p_after_id
-                          ? { id: upcomingId, at: null }
-                          : null,
-                    },
-                    error: null,
-                  };
-                }
-                if (name === "my_course_workspaces") fixture.courseReads++;
-                await fixture.courseRead;
-                if (name === "search_course_materials") {
-                  fixture.calls.push(args);
-                  const offset = args.p_offset ?? 0;
-                  if (offset && fixture.nextPageForbidden)
+              abortSignal: () => {
+                const response = (async () => {
+                  if (name === "installation_capabilities") {
+                    fixture.capabilityReads++;
                     return {
-                      data: null,
-                      error: { code: "42501" },
-                      status: 403,
+                      data: {
+                        edition: "internal",
+                        lms_available: (await fixture.capabilityRead) ?? true,
+                      },
+                      error: null,
                     };
-                  const matches = fixture.materials.filter(
-                    (file) =>
-                      (!args.p_course_id ||
-                        args.p_course_id === file.course_id) &&
-                      (args.p_category === "archived"
-                        ? file.metadata?.library_archived === true
-                        : !file.metadata?.library_archived &&
-                          (args.p_category === "master"
-                            ? file.metadata?.library_master === true
-                            : !args.p_category ||
-                              args.p_category === file.category)) &&
-                      file.name
-                        .toLowerCase()
-                        .includes((args.p_search ?? "").toLowerCase()),
-                  );
+                  }
+                  if (
+                    name === "my_course_workspaces" &&
+                    args.p_after_id !== undefined
+                  ) {
+                    fixture.courseOptionsCalls.push(args.p_after_id);
+                    await fixture.courseOptionsRead;
+                    if (fixture.courseOptionsForbidden)
+                      return { error: { code: "42501" }, status: 403 };
+                    return {
+                      data: {
+                        items: [
+                          {
+                            id: args.p_after_id ? previousId : upcomingId,
+                            title: args.p_after_id
+                              ? "Older course"
+                              : "Upcoming course",
+                            time_zone: "Europe/Berlin",
+                            lms_enabled: true,
+                            starts_at: null,
+                            ends_at: null,
+                            organisation_name: null,
+                            instructor_names: [],
+                            session_count: 0,
+                            elapsed_session_count: 0,
+                          },
+                        ],
+                        next_cursor:
+                          fixture.nextCourseOption && !args.p_after_id
+                            ? { id: upcomingId, at: null }
+                            : null,
+                      },
+                      error: null,
+                    };
+                  }
+                  if (name === "my_course_workspaces") fixture.courseReads++;
+                  await fixture.courseRead;
+                  if (name === "search_course_materials") {
+                    fixture.calls.push(args);
+                    const offset = args.p_offset ?? 0;
+                    if (offset && fixture.nextPageForbidden)
+                      return {
+                        data: null,
+                        error: { code: "42501" },
+                        status: 403,
+                      };
+                    const matches = fixture.materials.filter(
+                      (file) =>
+                        (!args.p_course_id ||
+                          args.p_course_id === file.course_id) &&
+                        (args.p_category === "archived"
+                          ? file.metadata?.library_archived === true
+                          : !file.metadata?.library_archived &&
+                            (args.p_category === "master"
+                              ? file.metadata?.library_master === true
+                              : !args.p_category ||
+                                args.p_category === file.category)) &&
+                        file.name
+                          .toLowerCase()
+                          .includes((args.p_search ?? "").toLowerCase()),
+                    );
+                    return {
+                      data: matches.slice(offset, offset + 25),
+                      error: null,
+                    };
+                  }
                   return {
-                    data: matches.slice(offset, offset + 25),
+                    data:
+                      name === "my_course_workspaces"
+                        ? fixture.courses
+                        : fixture.invitations,
                     error: null,
                   };
-                }
-                return {
-                  data:
-                    name === "my_course_workspaces"
-                      ? fixture.courses
-                      : fixture.invitations,
-                  error: null,
-                };
+                })();
+                return Object.assign(response, { setHeader: () => response });
               },
             },
     from: () => ({
@@ -551,6 +562,45 @@ it("shows materials during a slow course list read and can select an older cours
   ).toBeNull();
   expect(await screen.findByText("Fictional material.pdf")).toBeVisible();
   await waitFor(() => expect(fixture.calls.at(-1)?.p_course_id).toBeNull());
+});
+
+it("selects course material matches beyond the visible page and clears the scope on search", async () => {
+  fixture.materials = Array.from({ length: 26 }, (_, index) => ({
+    id: `file-${index}`,
+    course_id: upcomingId,
+    course_title: "Fictional materials",
+    name: `Slides ${index}.pdf`,
+    category: "material",
+    version: 1,
+    can_upload: false,
+  }));
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <MemoryRouter initialEntries={["/learning?view=materials"]}>
+        <LearningHubPage />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+  expect(await screen.findByText("Slides 0.pdf")).toBeVisible();
+  expect(screen.queryByText("Slides 25.pdf")).toBeNull();
+  const selectFirst = screen.getByRole("checkbox", {
+    name: "Datei auswählen: Slides 0.pdf",
+  });
+  fireEvent.click(selectFirst);
+  expect(selectFirst).toBeChecked();
+  fireEvent.click(
+    screen.getByRole("checkbox", { name: "Alle Dateien auswählen" }),
+  );
+  expect(await screen.findByText("26 Dateien ausgewählt")).toBeVisible();
+  expect(fixture.calls.some(({ p_offset }) => p_offset === 24)).toBe(true);
+  expect(screen.queryByText("Slides 25.pdf")).toBeNull();
+  fireEvent.change(screen.getByRole("searchbox"), {
+    target: { value: "Slides 25" },
+  });
+  expect(await screen.findByText("Slides 25.pdf")).toBeVisible();
+  expect(
+    screen.getByRole("checkbox", { name: "Datei auswählen: Slides 25.pdf" }),
+  ).not.toBeChecked();
 });
 
 it("gives a lecturer a direct return from course materials to the teaching catalogue", async () => {

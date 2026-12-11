@@ -354,19 +354,6 @@
   border-radius: 12px;
 }
 
-/* Bound previews of Blob bytes already loaded through authenticated requests. */
-.file-preview-image {
-  max-height: 70vh;
-  max-width: 100%;
-  object-fit: contain;
-}
-
-.file-preview-pdf {
-  width: 100%;
-  height: 65vh;
-  border: 1px solid var(--line);
-}
-
 /* Historical versions retain their own metadata and download actions. */
 .document-versions li {
   display: flex;
@@ -552,6 +539,16 @@
   padding: 12px;
 }
 
+.document-list[data-selectable] > li {
+  grid-template-columns: 2rem 50px minmax(0, 1fr) auto;
+  column-gap: 0.75rem;
+}
+
+.document-list > li[data-selected] {
+  background: var(--blue-soft);
+  border-radius: 0.625rem;
+}
+
 .document-list .file-actions {
   justify-content: flex-end;
   flex-wrap: wrap;
@@ -559,6 +556,15 @@
 }
 
 @media (max-width: 600px) {
+  .document-list[data-selectable] > li {
+    grid-template-columns: 2rem 42px minmax(0, 1fr);
+    column-gap: 0.5rem;
+  }
+
+  .document-list[data-selectable] .file-actions {
+    grid-column: 3;
+  }
+
   .document-list > li {
     grid-template-columns: 42px minmax(0, 1fr);
     gap: 12px;

@@ -85,6 +85,82 @@ const pairs: Record<string, [string, string]> = {
   scan_error: ["Prüfung ausstehend", "Check pending"],
   rejected: ["Gesperrt", "Rejected"],
   allFiles: ["Alle Dateien", "All files"],
+  batchSelectAll: ["Alle Dateien auswählen", "Select all files"],
+  batchClear: ["Alle Markierungen aufheben", "Clear all selections"],
+  batchSelecting: ["Dateien werden ausgewählt …", "Selecting files…"],
+  batchSelected_one: ["1 Datei ausgewählt", "1 file selected"],
+  batchSelected_other: [
+    "{{count}} Dateien ausgewählt",
+    "{{count}} files selected",
+  ],
+  batchSelectFile: ["Datei auswählen: {{name}}", "Select file: {{name}}"],
+  batchSelectionError: [
+    "Die vollständige Auswahl konnte nicht geladen werden. Versuche es erneut.",
+    "The full selection couldn't be loaded. Try again.",
+  ],
+  batchDownload: ["Als ZIP herunterladen", "Download as ZIP"],
+  batchArchive: ["Dateien archivieren", "Archive files"],
+  batchDelete: ["Dateien endgültig löschen", "Permanently delete files"],
+  batchDeleteStopped: [
+    "Die Löschung wurde angehalten. Prüfe den Löschvorgang in der Löschverwaltung, bevor du mit den übrigen Dateien fortfährst.",
+    "Deletion stopped. Check the deletion operation in the deletion centre before continuing with the remaining files.",
+  ],
+  batchDeleteHint: [
+    "Prüfe die Folgen für jede Datei vor der endgültigen Löschung.",
+    "Review the impact on each file before permanently deleting it.",
+  ],
+  batchReviewing: [
+    "Löschvorschauen werden geladen …",
+    "Loading deletion previews…",
+  ],
+  batchReviewFailed: [
+    "Die Löschung ist für einen Teil der Auswahl nicht freigegeben. Prüfe die betroffenen Dateien und starte mit einer neuen Auswahl.",
+    "Deletion is unavailable for part of the selection. Check the affected files and start with a new selection.",
+  ],
+  batchApplying: [
+    "Die ausgewählten Dateien werden verarbeitet …",
+    "Processing the selected files…",
+  ],
+  batchCancelDownload: ["ZIP-Download abbrechen", "Cancel ZIP download"],
+  batchTag: ["Tag hinzufügen", "Add tag"],
+  batchTagLabel: ["Neuer persönlicher Tag", "New personal tag"],
+  batchTagHint: [
+    "Bis zu 60 Zeichen. Vorhandene Tags und Ordner bleiben erhalten.",
+    "Up to 60 characters. Existing tags and folders are kept.",
+  ],
+  batchArchiveHint: [
+    "Die ausgewählten Dateien werden archiviert. Bestehende Versionen bleiben für die Aufbewahrung erhalten.",
+    "The selected files will be archived. Existing versions are retained for record keeping.",
+  ],
+  batchArchiveUnavailable: [
+    "Wähle Dateien aus, die dir gehören, um sie gemeinsam zu archivieren.",
+    "Select files you own to archive them together.",
+  ],
+  batchDownloadUnavailable: [
+    "Wähle geprüfte Dateien aus, um sie gemeinsam herunterzuladen.",
+    "Select validated files to download them together.",
+  ],
+  batchTagUnavailable: [
+    "Wähle Dateien aus, die du persönlich organisieren kannst.",
+    "Select files that you can organise personally.",
+  ],
+  batchDone_one: ["1 Datei verarbeitet.", "1 file processed."],
+  batchDone_other: [
+    "{{count}} Dateien verarbeitet.",
+    "{{count}} files processed.",
+  ],
+  batchFailed_one: [
+    "Bei einer Datei ist die Aktion fehlgeschlagen. Prüfe den aktuellen Zugriff, die Version oder die Verbindung und wähle sie erneut aus.",
+    "The action failed for one file. Check current access, the version or the connection and select it again.",
+  ],
+  batchFailed_other: [
+    "Bei {{count}} Dateien ist die Aktion fehlgeschlagen. Prüfe den aktuellen Zugriff, die Version oder die Verbindung und wähle sie erneut aus.",
+    "The action failed for {{count}} files. Check current access, versions or the connection and select them again.",
+  ],
+  batchDownloadFailed: [
+    "Das ZIP konnte nicht vollständig erstellt werden. Prüfe die ausgewählten Dateien oder versuche es mit einer kleineren Auswahl.",
+    "The ZIP couldn't be completed. Check the selected files or try a smaller selection.",
+  ],
   documentUnavailable: [
     "Diese Datei ist nicht verfügbar.",
     "This file is unavailable.",
@@ -190,6 +266,16 @@ const pairs: Record<string, [string, string]> = {
   ],
   replace: ["Neue Version hochladen", "Upload a new version"],
   uploaded: ["Hochgeladen", "Uploaded"],
+  previewVersion: ["Version {{version}}", "Version {{version}}"],
+  previewDownloading: ["Datei wird geladen …", "Downloading …"],
+  previewPdfUnavailable: [
+    "Dieser Browser unterstützt keine eingebettete PDF-Ansicht. Du kannst die Datei herunterladen und öffnen.",
+    "This browser does not support embedded PDFs. Download the file to open it.",
+  ],
+  previewTextTruncated: [
+    "Die Vorschau zeigt den Anfang der Datei. Der Download enthält den vollständigen Text.",
+    "This preview shows the beginning of the file. The download contains the full text.",
+  ],
   noPreview: [
     "Für diesen Dateityp steht der sichere Download zur Verfügung.",
     "Use the secure download for this file type.",

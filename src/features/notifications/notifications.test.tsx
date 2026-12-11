@@ -1161,6 +1161,72 @@ it("shows a participant's course inbox without offering operational preferences 
   ]);
 });
 
+it("hides every loaded participant notification when a window refresh is denied", async () => {
+  state.roles = ["participant"];
+  const rows = Array.from({ length: 41 }, (_, index) => ({
+    ...notice,
+    id: `fe82d6cc-91ef-4a98-8a59-${String(41 - index).padStart(12, "0")}`,
+    kind: "course_resource_shared",
+    title:
+      index === 40
+        ? "Older restricted material"
+        : `Fictional material ${index}`,
+    href: "/courses/course-a/workspace",
+  }));
+  let allowed = true;
+  state.rpc.mockImplementation(
+    (name: string, args: Record<string, unknown>) => {
+      if (name !== "notification_inbox")
+        throw new Error("unexpected participant RPC");
+      return {
+        abortSignal: async () =>
+          allowed
+            ? {
+                data: {
+                  items: args.p_window_pages
+                    ? rows
+                    : args.p_before_id
+                      ? rows.slice(40)
+                      : rows.slice(0, 40),
+                  unread_count: 41,
+                  as_of: "2026-11-15T11:00:00Z",
+                  quiet_active: false,
+                },
+                error: null,
+                status: 200,
+              }
+            : { data: null, error: { code: "42501" }, status: 403 },
+      };
+    },
+  );
+  view(<NotificationsPage />);
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Weitere Meldungen laden" }),
+  );
+  expect(await screen.findByText("Older restricted material")).toBeVisible();
+  state.rpc.mockClear();
+
+  allowed = false;
+  await act(async () => {
+    await clients.at(-1)!.refetchQueries({
+      queryKey: notificationInboxQuery(state.actor, false).queryKey,
+    });
+  });
+  expect(state.rpc).toHaveBeenCalledExactlyOnceWith("notification_inbox", {
+    p_unread_only: false,
+    p_before_at: null,
+    p_before_id: null,
+    p_window_pages: 2,
+  });
+  expect(await screen.findByRole("alert")).toBeVisible();
+  expect(
+    screen.queryByText("Older restricted material"),
+  ).not.toBeInTheDocument();
+  expect(
+    screen.queryByRole("link", { name: "Öffnen" }),
+  ).not.toBeInTheDocument();
+});
+
 it.each([
   [
     "de",

@@ -342,6 +342,12 @@ export default defineConfig(({ mode }) => {
             "**/platform-json-page-*.{js,css}",
             // Spreadsheet processing is loaded on demand during online imports.
             "**/attendance-xlsx-*.js",
+            // Protected previews and multi-file writes require current online access.
+            "**/file-preview-*.{js,css}",
+            "**/document-bulk-actions-*.{js,css}",
+            "**/course-material-bulk-actions-*.{js,css}",
+            "**/file-batch-download-*.js",
+            "**/bulk-course-deletion-*.js",
             // Private company contracts cannot be viewed or filed offline.
             "**/company-contracts-*.js",
             // Live training workflows fetch actor-scoped data on demand.

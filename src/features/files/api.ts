@@ -560,6 +560,24 @@ export async function saveJobSource(
   saveBlob(blob, name);
 }
 
+/** Show actionable gateway failures without displaying provider messages. */
+export function downloadError(error: unknown) {
+  const code = error instanceof Error ? error.message : "";
+  switch (code) {
+    case "file_not_found":
+    case "file_not_clean":
+    case "download_unavailable":
+      return code;
+    case "access_denied":
+      return "download_access_denied";
+    case "authentication_required":
+    case "account_changed":
+      return "download_sign_in";
+    default:
+      return "error";
+  }
+}
+
 /** Download the selected version so replacement cannot silently substitute newer bytes. */
 export async function downloadDocument(
   id: string,

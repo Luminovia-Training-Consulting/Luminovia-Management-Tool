@@ -33,6 +33,7 @@ const state = vi.hoisted(() => ({
   permissions: [] as string[],
 }));
 const actor = "47000000-0000-4000-8000-000000000001";
+const session = { access_token: "synthetic-session", user: { id: actor } };
 vi.mock("../learning/platform-lms-access", () => ({
   useInternalLmsAvailabilityQuery: () => ({ data: state.lmsAvailable }),
 }));
@@ -43,9 +44,7 @@ vi.mock("../../lib/installation-brand", async (load) => ({
   },
 }));
 vi.mock("../auth/auth-context", () => ({
-  useAuth: () => ({
-    session: { user: { id: "47000000-0000-4000-8000-000000000001" } },
-  }),
+  useAuth: () => ({ session }),
 }));
 vi.mock("../../lib/queries", () => ({
   permissionsQuery: () => ({
@@ -61,6 +60,7 @@ vi.mock("../../lib/queries", () => ({
 vi.mock("../../lib/supabase", () => ({
   db: () => ({
     rpc: state.rpc,
+    auth: { getSession: async () => ({ data: { session }, error: null }) },
     from: () => {
       let id = "";
       let size = 1000;
@@ -155,11 +155,122 @@ afterEach(() => {
 
 function response(data: unknown, error: unknown = null) {
   return Object.assign(Promise.resolve({ data, error }), {
+    setHeader() {
+      return this;
+    },
     abortSignal() {
       return this;
     },
   });
 }
+
+it("selects every cursor page without rendering every row and clears the selection when the search changes", async () => {
+  state.rpc.mockImplementation(
+    (name: string, args: { p_before_id?: string; p_search?: string }) => {
+      if (name !== "document_discovery") return response(null);
+      if (args.p_search)
+        return response({
+          items: [item(2)],
+          has_more: false,
+          next_cursor: null,
+        });
+      if (args.p_before_id)
+        return response({
+          items: [item(1)],
+          has_more: false,
+          next_cursor: null,
+        });
+      return response({
+        items: [item()],
+        has_more: true,
+        next_cursor: { at: item().created_at, id: item().id },
+      });
+    },
+  );
+  mount(<FilesPage />, "/files");
+  const first = await screen.findByRole("checkbox", {
+    name: `Datei auswählen: ${item().original_name}`,
+  });
+  await userEvent.click(first);
+  expect(screen.getByText("1 Datei ausgewählt")).toBeVisible();
+  expect(
+    screen.getByRole("checkbox", { name: "Alle Dateien auswählen" }),
+  ).toBePartiallyChecked();
+  state.online = false;
+  act(() => window.dispatchEvent(new Event("offline")));
+  expect(
+    screen.getByRole("button", { name: "Alle Dateien auswählen" }),
+  ).toBeDisabled();
+  await userEvent.click(
+    screen.getByRole("button", { name: "Alle Markierungen aufheben" }),
+  );
+  expect(first).not.toBeChecked();
+  state.online = true;
+  act(() => window.dispatchEvent(new Event("online")));
+  await userEvent.click(
+    screen.getByRole("button", { name: "Alle Dateien auswählen" }),
+  );
+  expect(await screen.findByText("2 Dateien ausgewählt")).toBeVisible();
+  expect(
+    screen.getByRole("checkbox", { name: "Alle Markierungen aufheben" }),
+  ).toBeChecked();
+  expect(screen.queryByText(item(1).original_name)).toBeNull();
+  await userEvent.type(screen.getByRole("searchbox"), "anderer Kurs");
+  expect(await screen.findByText(item(2).original_name)).toBeVisible();
+  expect(
+    screen.getByRole("checkbox", {
+      name: `Datei auswählen: ${item(2).original_name}`,
+    }),
+  ).not.toBeChecked();
+  expect(
+    screen.queryByRole("button", { name: "Dateien archivieren" }),
+  ).toBeNull();
+});
+
+it("adds a personal tag without replacing the selected files' folders and tags", async () => {
+  const first = {
+    ...item(),
+    personal_tags: ["Vorhanden"],
+    personal_folder: "Unterricht",
+    personal_version: 4,
+  };
+  state.rpc.mockImplementation((name: string) => {
+    if (name === "document_discovery")
+      return response({ items: [first], has_more: false, next_cursor: null });
+    if (name === "save_document_organisation")
+      return response({
+        tags: ["Vorhanden", "AWS"],
+        folder: "Unterricht",
+        version: 5,
+      });
+    return response(null);
+  });
+  mount(<FilesPage />, "/files");
+  await userEvent.click(
+    await screen.findByRole("checkbox", {
+      name: `Datei auswählen: ${first.original_name}`,
+    }),
+  );
+  await userEvent.click(
+    await screen.findByRole("button", { name: "Tag hinzufügen" }),
+  );
+  const dialog = screen.getByRole("dialog", { name: "Tag hinzufügen" });
+  await userEvent.type(
+    within(dialog).getByLabelText("Neuer persönlicher Tag"),
+    "AWS",
+  );
+  await userEvent.click(
+    within(dialog).getByRole("button", { name: "Tag hinzufügen" }),
+  );
+  await waitFor(() =>
+    expect(state.rpc).toHaveBeenCalledWith("save_document_organisation", {
+      p_document_id: first.id,
+      p_expected_version: 4,
+      p_payload: { tags: ["Vorhanden", "AWS"], folder: "Unterricht" },
+    }),
+  );
+  expect(await screen.findByText("1 Datei verarbeitet.")).toBeVisible();
+});
 
 function item(index = 0) {
   return {

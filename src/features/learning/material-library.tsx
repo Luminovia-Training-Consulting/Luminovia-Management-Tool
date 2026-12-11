@@ -1,5 +1,13 @@
 /** Permission-filtered course catalogue and the exact-share metadata editor. */
-import { useDeferredValue, useId, useMemo, useRef, useState } from "react";
+import {
+  lazy,
+  Suspense,
+  useDeferredValue,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import {
   useInfiniteQuery,
   useMutation,
@@ -25,13 +33,13 @@ import { canRetryNextPage, throwPagedReadError } from "../../lib/paged-read";
 import { db } from "../../lib/supabase";
 import { useAuth } from "../auth/auth-context";
 import { checkedMutationSession } from "../auth/mutation-session";
+import { sessionCacheBoundary } from "../auth/session-cache-boundary";
 import {
   courseDirectoryQuery,
   courseMaterialLibraryKey,
   courseWorkspaceKey,
   readPortalDocument,
   publishCourseMaterial,
-  type CourseResource,
 } from "./api";
 import {
   materialLanguage,
@@ -39,12 +47,31 @@ import {
   type MaterialMetadata,
   type MaterialCompetency,
 } from "./material-metadata-schema";
+import {
+  emptyMaterialMetadata,
+  materialPageSize,
+  readAllCourseMaterials,
+  readCourseMaterialPage,
+  saveMaterialMetadata,
+  type CourseMaterial as Material,
+} from "./material-library-api";
 import { DownloadButton } from "./resources";
 import { uploadAcademyCourseMaterial, uploadDocument } from "../files/api";
+import {
+  FileSelectionCheckbox,
+  FileSelectionToolbar,
+} from "../files/file-selection";
+import type { CourseMaterialSelectionRow } from "./course-material-bulk-actions";
+import { useFileSelection } from "../files/use-file-selection";
 import { courseCompetenciesSchema } from "./competency-schema";
 import { courseOptionLabel, type CourseOption } from "./course-option-label";
 
-const pageSize = 24;
+const CourseMaterialBulkActions = lazy(() =>
+  import("./course-material-bulk-actions").then(
+    ({ CourseMaterialBulkActions }) => ({ default: CourseMaterialBulkActions }),
+  ),
+);
+
 const categories = ["material", "report"] as const;
 const catalogueFilters = {
   archived: "materialLibraryArchive",
@@ -52,27 +79,6 @@ const catalogueFilters = {
 } as const;
 const courseAudiences = ["all", "staff", "client", "participants"];
 
-type Material = Pick<CourseResource, "id" | "name" | "version" | "category"> & {
-  audience: string;
-  course_id: string;
-  course_title: string;
-  organisation_name: string | null;
-  can_upload: boolean;
-  can_edit_metadata: boolean;
-  can_read_metadata_history?: boolean;
-  can_reuse?: boolean;
-  metadata: MaterialMetadata | null;
-  metadata_revision: number;
-};
-
-const emptyMetadata: MaterialMetadata = {
-  title: "",
-  description: "",
-  subject: "",
-  licence: "",
-  language: "",
-  tags: [],
-};
 const languageLabels = {
   "": "materialLanguageUnspecified",
   de: "materialLanguageGerman",
@@ -170,33 +176,6 @@ function MaterialCompetencies({
   );
 }
 
-async function saveMaterialMetadata(
-  material: Material,
-  metadata: MaterialMetadata,
-  revision = material.metadata_revision,
-  expectedSession?: Session,
-) {
-  requireOnline();
-  const checked = expectedSession
-    ? await checkedMutationSession(expectedSession.user.id, expectedSession)
-    : null;
-  const request = (checked?.client ?? db()).rpc(
-    "set_course_material_metadata",
-    {
-      p_resource_id: material.id,
-      p_expected_revision: revision,
-      p_metadata: metadata,
-    },
-  );
-  const { error } = await (checked
-    ? request.setHeader(
-        "Authorization",
-        `Bearer ${checked.session.access_token}`,
-      )
-    : request);
-  if (error) throw error;
-}
-
 /** Keep the revision that opened the form; background refreshes must not rebase unsaved text. */
 function MaterialMetadataEditor({
   actor,
@@ -212,7 +191,9 @@ function MaterialMetadataEditor({
   const online = useOnline();
   const queryClient = useQueryClient();
   const [revision] = useState(material.metadata_revision);
-  const [metadata, setMetadata] = useState(material.metadata ?? emptyMetadata);
+  const [metadata, setMetadata] = useState(
+    material.metadata ?? emptyMaterialMetadata,
+  );
   const [tags, setTags] = useState(metadata.tags.join(", "));
   const [invalid, setInvalid] = useState(false);
   const save = useMutation({
@@ -943,7 +924,7 @@ function MaterialStatusActions({
   const status = useMutation({
     mutationFn: (change: CatalogueChange) =>
       saveMaterialMetadata(material, {
-        ...emptyMetadata,
+        ...emptyMaterialMetadata,
         ...material.metadata,
         ...change,
       }),
@@ -995,12 +976,18 @@ function MaterialItem({
   actor,
   academy,
   material,
+  selected,
+  onSelect,
+  selectionDisabled,
   readOnly,
   onStatusChange,
 }: {
   actor: string;
   academy: boolean;
   material: Material;
+  selected: boolean;
+  onSelect: () => void;
+  selectionDisabled: boolean;
   readOnly: boolean;
   onStatusChange: (change: CatalogueChange) => void;
 }) {
@@ -1014,7 +1001,15 @@ function MaterialItem({
   return (
     <li>
       {metadata?.title && <h3>{metadata.title}</h3>}
-      <strong>{material.name}</strong>
+      <div className="flex items-center gap-2 [overflow-wrap:anywhere]">
+        <FileSelectionCheckbox
+          checked={selected}
+          label={t("files:batchSelectFile", { name: material.name })}
+          onChange={onSelect}
+          disabled={selectionDisabled}
+        />
+        <strong>{material.name}</strong>
+      </div>
       <small>
         {t(material.category)} · {t("version", { version: material.version })}
       </small>
@@ -1037,6 +1032,8 @@ function MaterialItem({
           kind="resource"
           id={material.id}
           name={material.name}
+          actor={actor}
+          version={material.version}
           label={t("materialDownload", { name: material.name })}
         />
         {!readOnly && active && material.can_reuse && (
@@ -1102,6 +1099,8 @@ export function MaterialLibrary({
   canBrowseCatalogue: boolean;
 }) {
   const { t, i18n } = useTranslation("learning");
+  const { session } = useAuth();
+  const online = useOnline();
   const id = useId();
   const cache = useQueryClient();
   const filter = useRef<HTMLSelectElement>(null);
@@ -1133,21 +1132,15 @@ export function MaterialLibrary({
       needle,
       activeCategory,
     ],
-    queryFn: async ({ pageParam, signal }) => {
-      const { data, error, status } = await db()
-        .rpc("search_course_materials", {
-          p_course_id: courseId || null,
-          p_search: needle,
-          p_category: activeCategory || null,
-          p_offset: pageParam,
-        })
-        .abortSignal(signal);
-      if (error) throwPagedReadError(error, status);
-      return data as Material[];
-    },
+    queryFn: ({ pageParam, signal }) =>
+      readCourseMaterialPage(
+        { courseId, search: needle, category: activeCategory },
+        pageParam,
+        signal,
+      ),
     initialPageParam: 0,
     getNextPageParam: (last, _pages, offset) =>
-      last.length > pageSize ? offset + pageSize : undefined,
+      last.length > materialPageSize ? offset + materialPageSize : undefined,
     retry: false,
     refetchOnMount: "always",
     refetchInterval: 30_000,
@@ -1158,7 +1151,7 @@ export function MaterialLibrary({
     const result = new Map<string, Material[]>();
     const seen = new Set<string>();
     for (const page of materialPages ?? []) {
-      for (const material of page.slice(0, pageSize)) {
+      for (const material of page.slice(0, materialPageSize)) {
         if (seen.has(material.id)) continue;
         seen.add(material.id);
         const group = result.get(material.course_id) ?? [];
@@ -1168,6 +1161,48 @@ export function MaterialLibrary({
     }
     return result;
   }, [materialPages]);
+
+  const selectionScope = JSON.stringify([
+    actor,
+    sessionCacheBoundary(session?.access_token) ?? session?.access_token,
+    courseId,
+    search.trim(),
+    activeCategory,
+    readOnly,
+  ]);
+  function selectable(material: Material): CourseMaterialSelectionRow {
+    return {
+      id: material.id,
+      name: material.name,
+      courseId: material.course_id,
+      courseTitle: material.course_title,
+      canDownload: true,
+      // Confirm removal against the course workspace, including company shares.
+      canRemove:
+        !readOnly && (material.can_edit_metadata || material.can_upload)
+          ? null
+          : false,
+      material: readOnly ? undefined : material,
+    };
+  }
+  const visibleRows = [...groups.values()].flat().map(selectable);
+  const batch = useFileSelection(selectionScope, visibleRows, async (signal) =>
+    (
+      await readAllCourseMaterials(
+        { courseId, search: needle, category: activeCategory },
+        { actor, session },
+        signal,
+      )
+    ).map(selectable),
+  );
+  const resultsVisible =
+    query.isFetchedAfterMount &&
+    (query.isSuccess || retryNext) &&
+    needle === search.trim();
+  const total =
+    resultsVisible && query.isSuccess && !query.hasNextPage
+      ? visibleRows.length
+      : undefined;
 
   function handleStatusChange(change: CatalogueChange) {
     const announcement =
@@ -1281,6 +1316,38 @@ export function MaterialLibrary({
         </Field>
       </div>
       {notice && <Notice>{notice}</Notice>}
+      {resultsVisible && visibleRows.length > 0 && (
+        <FileSelectionToolbar
+          selection={batch}
+          total={total}
+          disabled={!session || !online}
+        />
+      )}
+      {resultsVisible && batch.opened && online && (
+        <Suspense fallback={<Loading />}>
+          <CourseMaterialBulkActions
+            key={selectionScope}
+            actor={actor}
+            academy={academy}
+            selected={batch.selected}
+            selectionBusy={batch.busy}
+            restore={activeCategory === "archived"}
+            clearSucceeded={async (ids, courses) => {
+              batch.remove(ids);
+              await Promise.all([
+                cache.invalidateQueries({
+                  queryKey: courseMaterialLibraryKey(actor),
+                }),
+                ...courses.map((courseId) =>
+                  cache.invalidateQueries({
+                    queryKey: courseWorkspaceKey(actor, courseId),
+                  }),
+                ),
+              ]);
+            }}
+          />
+        </Suspense>
+      )}
       {query.isError && !retryNext ? (
         <ErrorState retry={() => void query.refetch()} />
       ) : query.isPending ||
@@ -1306,6 +1373,9 @@ export function MaterialLibrary({
                     actor={actor}
                     academy={academy}
                     material={resource}
+                    selected={batch.selected.has(resource.id)}
+                    onSelect={() => batch.toggle(selectable(resource))}
+                    selectionDisabled={batch.busy || !session}
                     readOnly={readOnly}
                     onStatusChange={handleStatusChange}
                   />

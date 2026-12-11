@@ -5,6 +5,8 @@ import { validZone } from "../../lib/dates.ts";
 const localTime = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
 export const zeroVersion = z.number().int().min(0).max(2147483647);
 export const positiveVersion = zeroVersion.min(1);
+export const notificationInboxPageSize = 40;
+export const notificationInboxWindowPages = 20;
 
 // eslint-disable-next-line no-control-regex
 const localPath = z.string().regex(/^\/(?!\/)[^\\\x00-\x20\x7f]*$/);
@@ -33,23 +35,31 @@ const notificationItemSchema = z.object({
  * Active quiet summaries require a count bounded by the complete unread total;
  * inactive/legacy pages omit that count. The server decides current visibility.
  */
-const inboxProjection = z.object({
-  items: z.array(notificationItemSchema).max(100),
-  unread_count: z.number().int().nonnegative(),
-  as_of: z.iso.datetime({ offset: true }),
-});
+const inboxProjection = (maximum: number) =>
+  z.object({
+    items: z.array(notificationItemSchema).max(maximum),
+    unread_count: z.number().int().nonnegative(),
+    as_of: z.iso.datetime({ offset: true }),
+  });
 
-export const inboxWireSchema = z.discriminatedUnion("quiet_active", [
-  inboxProjection.extend({ quiet_active: z.literal(false) }),
-  inboxProjection.extend({
-    quiet_active: z.literal(true),
-    attention_count: z.number().int().nonnegative(),
-  }),
-]);
+const inboxWire = (maximum: number) => {
+  const projection = inboxProjection(maximum);
+  return z.discriminatedUnion("quiet_active", [
+    projection.extend({ quiet_active: z.literal(false) }),
+    projection.extend({
+      quiet_active: z.literal(true),
+      attention_count: z.number().int().nonnegative(),
+    }),
+  ]);
+};
+export const inboxWireSchema = inboxWire(100);
+export const inboxWindowWireSchema = inboxWire(
+  notificationInboxPageSize * notificationInboxWindowPages,
+);
 
 // Accept legacy pages in the browser. The current deployed wire projection
 // always carries quiet_active, and only quiet mode includes attention_count.
-export const inboxPageSchema = inboxProjection
+export const inboxPageSchema = inboxProjection(100)
   .extend({
     quiet_active: z.boolean().optional(),
     attention_count: z.number().int().nonnegative().optional(),
@@ -60,6 +70,11 @@ export const inboxPageSchema = inboxProjection
         page.attention_count <= page.unread_count
       : page.attention_count === undefined,
   );
+
+/** Expanded reads have the same item and quiet-hour rules as ordinary pages. */
+export const inboxWindowSchema = inboxWindowWireSchema.refine((window) =>
+  window.quiet_active ? window.attention_count <= window.unread_count : true,
+);
 /** Category switches use a separate version from delivery and quiet-hour settings. */
 const categoryFields = {
   chat: z.boolean(),

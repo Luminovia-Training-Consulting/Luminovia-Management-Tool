@@ -3,7 +3,6 @@ import {
   CourseBulkArchiveSelection,
   CourseBulkSelectionActions,
 } from "./course-bulk-archive";
-import { BulkCourseDeleteAction } from "../deletions/bulk-course-deletion";
 import {
   refreshCourseArchiveViews,
   useCourseBulkArchive,
@@ -174,6 +173,12 @@ const CoursePreparationPanel = lazy(() =>
 );
 
 const CourseSeriesRevision = lazy(() => import("./course-series-revision"));
+
+const BulkCourseDeleteAction = lazy(() =>
+  import("../deletions/bulk-course-deletion").then(
+    ({ BulkCourseDeleteAction }) => ({ default: BulkCourseDeleteAction }),
+  ),
+);
 
 const TrainingBlockCourseDetails = lazy(() =>
   import("../training-block-import/course").then((module) => ({
@@ -2389,17 +2394,21 @@ export function CoursesPage() {
         <CourseBulkArchiveActions
           controls={bulkArchive}
           selectionAction={
-            <BulkCourseDeleteAction
-              selection={bulkArchive.nextBatch}
-              triggerLabel={
-                bulkArchive.nextBatch.length < bulkArchive.selection.length
-                  ? t("bulkDeleteBatchReview", {
-                      count: bulkArchive.nextBatch.length,
-                    })
-                  : undefined
-              }
-              onCompleted={bulkArchive.remove}
-            />
+            online && (
+              <Suspense fallback={<Loading />}>
+                <BulkCourseDeleteAction
+                  selection={bulkArchive.nextBatch}
+                  triggerLabel={
+                    bulkArchive.nextBatch.length < bulkArchive.selection.length
+                      ? t("bulkDeleteBatchReview", {
+                          count: bulkArchive.nextBatch.length,
+                        })
+                      : undefined
+                  }
+                  onCompleted={bulkArchive.remove}
+                />
+              </Suspense>
+            )
           }
         />
       )}

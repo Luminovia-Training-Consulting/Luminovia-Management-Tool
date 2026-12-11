@@ -136,14 +136,24 @@ export function checkBundleBudget(directory, limits = budgets) {
       throw new Error("The private workspace must load after startup.");
   }
 
-  const lecturerReport =
-    manifest["src/features/analytics/lecturer-finance.tsx"];
-  if (lecturerReport) {
-    for (const asset of [lecturerReport.file, ...(lecturerReport.css ?? [])]) {
+  for (const [source, label] of [
+    ["src/features/analytics/lecturer-finance.tsx", "Lecturer finance report"],
+    ["src/features/files/file-preview.tsx", "Protected file preview"],
+    [
+      "src/features/deletions/bulk-course-deletion.tsx",
+      "Course deletion review",
+    ],
+    ["src/features/files/document-bulk-actions.tsx", "File selection actions"],
+    [
+      "src/features/learning/course-material-bulk-actions.tsx",
+      "Course file selection actions",
+    ],
+  ]) {
+    const chunk = manifest[source];
+    if (!chunk) continue;
+    for (const asset of [chunk.file, ...(chunk.css ?? [])]) {
       if (startup.has(asset) || precache.has(asset)) {
-        throw new Error(
-          `Lecturer finance report asset must load online on demand: ${asset}`,
-        );
+        throw new Error(`${label} asset must load online on demand: ${asset}`);
       }
     }
   }

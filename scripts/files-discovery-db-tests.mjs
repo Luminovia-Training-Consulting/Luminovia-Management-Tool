@@ -286,9 +286,17 @@ await withTestDatabase("files_discovery", async ({sql, actor}) => {
             );
             await actor(
                 teacher,
+                `select public.rename_document(${q(oldest)},'Renamed-handout.txt',false)`,
+            );
+            await actor(
+                teacher,
                 `select public.rename_document(${q(oldest)},'Old-needle-%_handout.txt',true)`,
             );
-            assert.deepEqual((await read(teacher, "'Old-needle'")).items, []);
+            assert.deepEqual((await read(teacher, "'Renamed-handout'")).items, []);
+            assert.equal(
+                await sql(`select original_name from public.documents where id=${q(oldest)}`),
+                "Renamed-handout.txt",
+            );
             await assert.rejects(save(teacher, oldest, 3, [], "Archive"), /42501/);
             await sql(`update public.profiles set active=false where id=${q(peer)}`);
             await assert.rejects(read(peer), /42501/);

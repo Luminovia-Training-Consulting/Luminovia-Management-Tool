@@ -809,6 +809,42 @@ const pairs: Record<string, [string, string]> = {
   call: ["Anrufen", "Call"],
   resources: ["Kursdateien", "Course files"],
   materialLibrary: ["Kursmaterialien", "Course materials"],
+  materialBulkDownloadRestricted: [
+    "Der ZIP-Download enthält nur die {{count}} Dateien, die du herunterladen darfst.",
+    "The ZIP includes the {{count}} files you are allowed to download.",
+  ],
+  materialBulkRemove: ["Freigaben entfernen", "Remove shares"],
+  materialBulkRemoveHelp: [
+    "Die ausgewählten Freigaben werden aus ihren Kursen entfernt. Die Originaldateien bleiben erhalten.",
+    "The selected shares will be removed from their courses. The original files are kept.",
+  ],
+  materialBulkTag: ["Schlagwort hinzufügen", "Add tag"],
+  materialBulkTagName: ["Schlagwort", "Tag"],
+  materialBulkApply_one: ["Für 1 Datei bestätigen", "Confirm for 1 file"],
+  materialBulkApply_other: [
+    "Für {{count}} Dateien bestätigen",
+    "Confirm for {{count}} files",
+  ],
+  materialBulkFailed: [
+    "Die Aktion konnte nicht abgeschlossen werden.",
+    "The action could not be completed.",
+  ],
+  materialBulkSkipped_one: [
+    "Für {{count}} ausgewählte Datei steht diese Aktion nicht zur Verfügung.",
+    "This action is unavailable for {{count}} selected file.",
+  ],
+  materialBulkSkipped_other: [
+    "Für {{count}} ausgewählte Dateien steht diese Aktion nicht zur Verfügung.",
+    "This action is unavailable for {{count}} selected files.",
+  ],
+  materialBulkNoEligible: [
+    "Keine ausgewählte Datei kann so bearbeitet werden.",
+    "This action is unavailable for the selected files.",
+  ],
+  materialBulkResult: [
+    "{{success}} bearbeitet, {{failed}} fehlgeschlagen.",
+    "{{success}} files updated, {{failed}} failed.",
+  ],
   materialCourseFilter: ["Nach Kurs filtern", "Filter by course"],
   materialCourseFilterRetry: ["Kursliste erneut laden", "Retry course list"],
   materialMoreCourses: ["Weitere Kurse laden", "Load more courses"],

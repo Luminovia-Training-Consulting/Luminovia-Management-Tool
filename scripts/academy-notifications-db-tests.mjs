@@ -217,6 +217,57 @@ for (const edition of ["customer-managed", "customer-self-hosted"]) {
       /42501/,
     );
 
+    // Same-room synthetic history exercises both sides of the window bound.
+    // Equal timestamps keep the UUID tie-breaker observable at the window boundary.
+    const historyIds = Array.from({ length: 805 }, randomUUID);
+    const historyArray = `array[${historyIds.map(q).join(",")}]::uuid[]`;
+    await sql(`insert into public.messages(id,room_id,sender_id,client_id,request_hash,body)
+      select id,${q(room)},${q(teacher)},gen_random_uuid(),repeat('0',64),'Fictional older message'
+      from unnest(${historyArray}) ids(id);
+      insert into public.notifications(user_id,kind,resource_id,created_at)
+      select ${q(learner)},'chat_message',id,'2026-01-01T10:00:00Z'::timestamptz
+      from unnest(${historyArray}) ids(id);`);
+    const window = await load(learner, "p_window_pages => 20");
+    const legacy = await load(learner, "p_limit => 100");
+    assert.equal(window.items.length, 800);
+    assert.deepEqual(window.items.slice(0, 100), legacy.items);
+    assert.equal(window.unread_count, legacy.unread_count);
+    assert.equal(window.quiet_active, legacy.quiet_active);
+    const boundary = window.items.at(-1);
+    const after = await load(
+      learner,
+      `p_window_pages => 2,
+      p_before_at => ${q(boundary.created_at)}, p_before_id => ${q(boundary.id)}`,
+    );
+    assert.equal(after.items.length, 9);
+    assert.equal(
+      new Set([...window.items, ...after.items].map(({ id }) => id)).size,
+      809,
+    );
+    const unread = await load(
+      learner,
+      "p_window_pages => 2, p_unread_only => true",
+    );
+    assert.equal(unread.unread_count, window.unread_count);
+    assert.ok(unread.items.every(({ read_at }) => read_at === null));
+    assert.deepEqual((await load(peer, "p_window_pages => 20")).items, []);
+    await assert.rejects(load(learner, "p_window_pages => 21"), /22023/);
+    await assert.rejects(
+      load(learner, "p_window_pages => 2, p_before_id => " + q(boundary.id)),
+      /22023/,
+    );
+    await assert.rejects(
+      request(learner, "notification_inbox", "p_window_pages => 2", "GET"),
+      /PT405/,
+    );
+    await sql(`update public.messages set deleted_at=clock_timestamp(),body=''
+      where id=(select resource_id from public.notifications where id=${q(boundary.id)});`);
+    const revalidated = await load(learner, "p_window_pages => 20");
+    assert.ok(revalidated.items.every(({ id }) => id !== boundary.id));
+    assert.equal(revalidated.unread_count, window.unread_count - 1);
+    await sql(`delete from public.notifications where user_id=${q(learner)} and resource_id=any(${historyArray});
+      delete from public.messages where id=any(${historyArray});`);
+
     const acknowledgement = `${q(course)},'resource_acknowledge',${q(JSON.stringify({ id: published.id }))}`;
     await assert.rejects(
       request(peer, "academy_learning_action", acknowledgement),
@@ -251,6 +302,7 @@ for (const edition of ["customer-managed", "customer-self-hosted"]) {
     );
     await configure(false);
     await assert.rejects(load(learner), /42501/);
+    await assert.rejects(load(learner, "p_window_pages => 2"), /42501/);
     await configure(true);
     await sql(
       `select private.apply_verified_installation_licence(${q(JSON.stringify({ ...terms, issued_at: time(-5), starts_at: time(-4), expires_at: time(-1) }))})`,
@@ -266,6 +318,7 @@ for (const edition of ["customer-managed", "customer-self-hosted"]) {
       `${q(course)},${q(learner)},'removed'`,
     );
     assert.deepEqual((await load(learner)).items, []);
+    assert.deepEqual((await load(learner, "p_window_pages => 2")).items, []);
     assert.equal(
       await sql(
         `select count(*) from public.notifications where user_id=${q(learner)}`,
@@ -273,7 +326,7 @@ for (const edition of ["customer-managed", "customer-self-hosted"]) {
       "5",
     );
     console.log(
-      `PASS ${edition}: committed course inbox, paging/mark, current scope and no external queues`,
+      `PASS ${edition}: committed course inbox, 800-row window and older cursor, paging/mark, current scope and no external queues`,
     );
 
     const deliver = (name, args = "", method = "POST") =>
