@@ -67,6 +67,7 @@ function readJson(file, label) {
   } catch (error) {
     throw new Error(
       `${label} ${JSON.stringify(file)} contains invalid JSON: ${error.message}`,
+      { cause: error },
     );
   }
 }
