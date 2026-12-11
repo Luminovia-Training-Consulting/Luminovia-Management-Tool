@@ -39,7 +39,6 @@ const api = vi.hoisted(() => ({
 const read = vi.hoisted(() => vi.fn());
 const downloadExample = vi.hoisted(() => vi.fn());
 const matching = vi.hoisted(() => vi.fn());
-const roster = vi.hoisted(() => vi.fn());
 const marketplaceLecturers = vi.hoisted(() => vi.fn());
 vi.mock("./course-json-lecturer-candidates", () => ({
   courseJsonLecturerCandidateLimit: 30,
@@ -51,24 +50,7 @@ vi.mock("./course-json-lecturer-candidates", () => ({
   ) => ({
     queryKey: ["course-json-roster", actor, internal, marketplace, search],
     queryFn: async () => {
-      type Account = { id: string; display_name: string };
-      const rosters = await Promise.all(
-        internal.map(
-          async (organisation) =>
-            (await roster(organisation)).members as Account[],
-        ),
-      );
-      const shortlist: Account[] = marketplace.length
-        ? await marketplaceLecturers(marketplace, search)
-        : (rosters[0] ?? []);
-      return shortlist.filter(
-        ({ id, display_name }) =>
-          rosters.every((members) =>
-            members.some((member) => member.id === id),
-          ) &&
-          (marketplace.length > 0 ||
-            display_name.toLowerCase().includes(search.toLowerCase())),
-      );
+      return marketplaceLecturers([...internal, ...marketplace], search);
     },
   }),
 }));
@@ -134,8 +116,7 @@ beforeEach(async () => {
   vi.resetAllMocks();
   read.mockResolvedValue(packageData);
   matching.mockResolvedValue({});
-  roster.mockResolvedValue({ members: [], candidates: [], can_add: false });
-  marketplaceLecturers.mockResolvedValue([]);
+  marketplaceLecturers.mockResolvedValue([selectedLecturer, detailLecturer]);
 });
 afterEach(cleanup);
 
@@ -260,7 +241,6 @@ it("refuses a company upload that contains lecturer assignment or linked work", 
 
 it("preselects an exact company match but separately confirms publication and lecturer assignment", async () => {
   const onRouteClose = vi.fn();
-  roster.mockResolvedValue({ members: [selectedLecturer] });
   api.importCourseJsonPackage
     .mockRejectedValueOnce(new Error("response not delivered"))
     .mockResolvedValueOnce({
@@ -622,19 +602,15 @@ it("keeps pricing on a single marketplace file when staff explicitly assign an i
     name: selectedLecturer.display_name,
   });
   expect(account).toHaveValue("");
-  expect(roster).not.toHaveBeenCalled();
   fireEvent.change(screen.getByLabelText("Search lecturers"), {
     target: { value: "Detail" },
   });
   expect(account).toBeDisabled();
-  expect(marketplaceLecturers).toHaveBeenLastCalledWith([batchCompany.id], "");
+  expect(marketplaceLecturers).toHaveBeenLastCalledWith([], "");
   await within(account).findByRole("option", {
     name: detailLecturer.display_name,
   });
-  expect(marketplaceLecturers).toHaveBeenLastCalledWith(
-    [batchCompany.id],
-    "Detail",
-  );
+  expect(marketplaceLecturers).toHaveBeenLastCalledWith([], "Detail");
   fireEvent.change(account, { target: { value: detailLecturer.id } });
   fireEvent.click(
     screen.getByRole("checkbox", { name: /Publish assignment on import/ }),
@@ -669,7 +645,6 @@ it("keeps pricing on a single marketplace file when staff explicitly assign an i
 });
 
 it("applies a shared group account, lets a priced row pick an independent lecturer, and leaves open listings unassigned", async () => {
-  roster.mockResolvedValue({ members: [selectedLecturer] });
   marketplaceLecturers.mockResolvedValue([selectedLecturer, detailLecturer]);
   read.mockImplementation(async (file: File) => ({
     ...packageData,
@@ -699,9 +674,6 @@ it("applies a shared group account, lets a priced row pick an independent lectur
   await within(picker).findByRole("option", {
     name: selectedLecturer.display_name,
   });
-  expect(
-    within(picker).queryByRole("option", { name: detailLecturer.display_name }),
-  ).not.toBeInTheDocument();
   fireEvent.change(picker, { target: { value: selectedLecturer.id } });
   fireEvent.click(
     screen.getByRole("button", { name: "Apply account to selected files (2)" }),
@@ -748,12 +720,7 @@ it("applies a shared group account, lets a priced row pick an independent lectur
   });
 });
 
-it("offers company-specific batch assignments when the rosters have no common account", async () => {
-  roster.mockImplementation(async (organisation: string) => ({
-    members: [
-      organisation === batchCompany.id ? selectedLecturer : detailLecturer,
-    ],
-  }));
+it("offers the same platform accounts for a company-specific file group", async () => {
   read.mockImplementation(async (file: File) => ({
     ...packageData,
     organisation_name:
@@ -773,13 +740,7 @@ it("offers company-specific batch assignments when the rosters have no common ac
   );
   fireEvent.click(screen.getByRole("button", { name: "Import JSON" }));
   selectBatch("first.json", "second.json", "unmatched.json");
-  expect(
-    await screen.findByText(/1 file still needs a destination company/),
-  ).toBeVisible();
-  expect(
-    await screen.findByText(/There is no shared active lecturer account/),
-  ).toBeVisible();
-  const groups = screen.getByLabelText("Files for lecturer assignment");
+  const groups = await screen.findByLabelText("Files for lecturer assignment");
   fireEvent.change(groups, { target: { value: `company:${batchCompany.id}` } });
   const picker = screen.getByLabelText(
     "Destination lecturer account for multiple files",
@@ -804,12 +765,6 @@ it("offers company-specific batch assignments when the rosters have no common ac
 });
 
 it("applies a destination to unresolved files and selects an account common to the group", async () => {
-  roster.mockImplementation(async (organisation: string) => ({
-    members:
-      organisation === batchCompany.id
-        ? [selectedLecturer, detailLecturer]
-        : [selectedLecturer],
-  }));
   read.mockImplementation(async (file: File) => ({
     ...packageData,
     organisation_name:
@@ -837,9 +792,9 @@ it("applies a destination to unresolved files and selects an account common to t
   });
   expect(picker).toBeEnabled();
   fireEvent.change(picker, { target: { value: selectedLecturer.id } });
-  expect(
-    screen.getByRole("button", { name: "Apply account to selected files (1)" }),
-  ).toBeEnabled();
+  fireEvent.click(
+    screen.getByRole("button", { name: "Apply account to selected files (2)" }),
+  );
   fireEvent.change(companyTarget, {
     target: { value: anotherBatchCompany.id },
   });
@@ -847,21 +802,6 @@ it("applies a destination to unresolved files and selects an account common to t
     screen.getByRole("button", {
       name: "Apply to files without a destination",
     }),
-  );
-  const updatedPicker = screen.getByLabelText(
-    "Destination lecturer account for multiple files",
-  );
-  await within(updatedPicker).findByRole("option", {
-    name: selectedLecturer.display_name,
-  });
-  expect(
-    within(updatedPicker).queryByRole("option", {
-      name: detailLecturer.display_name,
-    }),
-  ).toBeNull();
-  fireEvent.change(updatedPicker, { target: { value: selectedLecturer.id } });
-  fireEvent.click(
-    screen.getByRole("button", { name: "Apply account to selected files (2)" }),
   );
   const assign = await screen.findByRole("button", {
     name: "Import and assign lecturers",
@@ -889,12 +829,7 @@ it("applies a destination to unresolved files and selects an account common to t
 });
 
 /** Review the moved file independently while preserving the original company assignment. */
-it("keeps an unchanged company ready when another file needs a new lecturer selection", async () => {
-  roster.mockImplementation(async (organisation: string) => ({
-    members: [
-      organisation === batchCompany.id ? selectedLecturer : detailLecturer,
-    ],
-  }));
+it("preserves the selected platform account when the destination company changes", async () => {
   read.mockImplementation(async (file: File) => ({
     ...packageData,
     course: { title: file.name },
@@ -924,48 +859,28 @@ it("keeps an unchanged company ready when another file needs a new lecturer sele
   fireEvent.change(moved.getByLabelText("Destination company"), {
     target: { value: anotherBatchCompany.id },
   });
-  expect(moved.getByText(/The destination company changed/)).toBeVisible();
-  fireEvent.click(
-    await screen.findByRole("button", { name: "Import and assign lecturers" }),
-  );
-  await waitFor(() =>
-    expect(api.importCourseJsonPackage).toHaveBeenCalledTimes(1),
-  );
-  expect(api.importCourseJsonPackage.mock.calls[0][0]).toMatchObject({
-    organisationId: batchCompany.id,
-    packageData: {
-      course: { title: "unchanged.json" },
-      offer: { assignee: { account_id: selectedLecturer.id } },
-    },
-  });
-
   fireEvent.click(moved.getByRole("button", { name: "Review file details" }));
   const rowAccount = moved.getByLabelText("Destination lecturer account");
   await within(rowAccount).findByRole("option", {
     name: detailLecturer.display_name,
   });
-  expect(rowAccount).toHaveValue("");
-  fireEvent.change(rowAccount, { target: { value: detailLecturer.id } });
-  expect(
-    moved.queryByText(/The destination company changed/),
-  ).not.toBeInTheDocument();
+  expect(rowAccount).toHaveValue(selectedLecturer.id);
   fireEvent.click(
     await screen.findByRole("button", { name: "Import and assign lecturers" }),
   );
   await waitFor(() =>
     expect(api.importCourseJsonPackage).toHaveBeenCalledTimes(2),
   );
-  expect(api.importCourseJsonPackage.mock.calls[1][0]).toMatchObject({
+  const movedRequest = api.importCourseJsonPackage.mock.calls
+    .map(([input]) => input)
+    .find((input) => input.packageData.course.title === "moved.json");
+  expect(movedRequest).toMatchObject({
     organisationId: anotherBatchCompany.id,
-    packageData: {
-      course: { title: "moved.json" },
-      offer: { assignee: { account_id: detailLecturer.id } },
-    },
+    packageData: { offer: { assignee: { account_id: selectedLecturer.id } } },
   });
 });
 
 it("keeps independent lecturer groups and applies a different account in one file's details", async () => {
-  roster.mockResolvedValue({ members: [selectedLecturer, detailLecturer] });
   read.mockImplementation(async (file: File) => ({
     ...packageData,
     course: { title: file.name },
@@ -999,7 +914,6 @@ it("keeps independent lecturer groups and applies a different account in one fil
   expect(
     screen.getByRole("button", { name: "Apply lecturer account" }),
   ).toBeDisabled();
-  expect(roster).not.toHaveBeenCalled();
   fireEvent.change(groups, { target: { value: "file:Example Lecturer" } });
   const groupAccount = screen.getByLabelText(
     "Destination lecturer account for multiple files",
@@ -1063,7 +977,6 @@ it("keeps original account groups distinct when lecturers share a display name",
     ["first-account-uppercase.json", firstAccount.toUpperCase()],
     ["second-account.json", secondAccount],
   ]);
-  roster.mockResolvedValue({ members: [selectedLecturer] });
   read.mockImplementation(async (file: File) => ({
     ...packageData,
     course: { title: file.name },
@@ -1136,7 +1049,6 @@ it("keeps original account groups distinct when lecturers share a display name",
 });
 
 it("reopens a rolled-back assignment for an explicit account without replaying successful rows", async () => {
-  roster.mockResolvedValue({ members: [selectedLecturer] });
   read.mockImplementation(async (file: File) => ({
     ...packageData,
     course: { title: file.name },

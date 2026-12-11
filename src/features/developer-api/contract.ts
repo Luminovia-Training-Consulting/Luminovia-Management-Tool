@@ -2499,8 +2499,8 @@ const nativePaths = {
       ...rpc(
         "native_course_json_lecturer_candidates",
         "Courses",
-        "Find lecturer accounts for reviewed course JSON destinations",
-        "Requires an active Internal administrator or manager with courses.manage and jobs.manage. Specify up to 120 distinct active companies across the roster and marketplace arrays. Use an empty array for an unused audience and include at least one company in total. A candidate must belong to every selected roster. A marketplace shortlist excludes lecturers blocked by any marketplace company before the roster intersection. Search names with literal case-insensitive text. Results contain only current display names and account IDs. The import separately checks agreements, dates, terms and current company eligibility.",
+        "Find active lecturer accounts for course JSON import",
+        "Requires an active Internal administrator or manager with courses.manage and jobs.manage. Specify up to 120 distinct active companies across the roster and marketplace arrays. Pass both company arrays empty to search active lecturer accounts across the platform. For a destination-scoped search, a candidate must belong to every selected roster. A marketplace shortlist excludes lecturers blocked by any marketplace company before the roster intersection. Search names with literal case-insensitive text. Results contain only current display names and account IDs. Direct assignment by account ID does not change company rosters. The import still checks agreements, dates, terms and explicit company restrictions.",
         {
           p_roster_organisation_ids: {
             type: "array",

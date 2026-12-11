@@ -130,10 +130,8 @@ function CourseJsonImportDialog({
   const [confirmedCompany, setConfirmedCompany] = useState<string>();
   const [publish, setPublish] = useState(false);
   const [assign, setAssign] = useState(false);
-  const [lecturerOverride, setLecturerOverride] = useState<{
-    company: string;
-    account: CourseJsonLecturerAccount;
-  }>();
+  const [lecturerOverride, setLecturerOverride] =
+    useState<CourseJsonLecturerAccount>();
   const [attempt, setAttempt] = useState<ImportAttempt>();
   const [existing, setExisting] = useState<{
     fingerprint: string;
@@ -217,11 +215,7 @@ function CourseJsonImportDialog({
     : destination || companyDestination?.id || suggestedCompany?.id || "";
   const canChooseLecturer =
     !companyOnly && canManageOffers && Boolean(sourceOffer);
-  const isMarketplace = sourceOffer?.audience === "marketplace";
-  const selectedLecturer =
-    canChooseLecturer && lecturerOverride?.company === selectedCompany
-      ? lecturerOverride.account
-      : undefined;
+  const selectedLecturer = canChooseLecturer ? lecturerOverride : undefined;
   const offer =
     attempt?.packageData.offer ??
     (selectedLecturer && sourceOffer
@@ -654,7 +648,6 @@ function CourseJsonImportDialog({
                       setDestination(event.target.value);
                       setConfirmedCompany(undefined);
                       setCopyChoice(undefined);
-                      setLecturerOverride(undefined);
                       setAssign(false);
                     }}
                     disabled={busy || Boolean(attempt)}
@@ -732,27 +725,13 @@ function CourseJsonImportDialog({
                 )}
                 {canChooseLecturer && (
                   <CourseJsonLecturerPicker
-                    key={selectedCompany}
                     id={`${prefix}-lecturer`}
                     actor={session.user.id}
-                    organisationIds={
-                      destinationValid && !isMarketplace
-                        ? [selectedCompany]
-                        : []
-                    }
-                    marketplaceOrganisationIds={
-                      destinationValid && isMarketplace ? [selectedCompany] : []
-                    }
                     selected={selectedLecturer}
                     hasSourceLecturer={Boolean(sourceOffer?.assignee)}
-                    blocked={destinationValid ? undefined : "company"}
                     disabled={!online || busy || Boolean(attempt)}
                     onSelect={(account) => {
-                      setLecturerOverride(
-                        account
-                          ? { company: selectedCompany, account }
-                          : undefined,
-                      );
+                      setLecturerOverride(account);
                       setConfirmedCompany(undefined);
                       setAssign(false);
                     }}

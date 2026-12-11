@@ -333,8 +333,8 @@ await withTestDatabase("course_json_offers", async ({ sql, actor }) => {
   await sql(`update public.profiles set display_name=${q(instructor)} where id=${q(duplicate)}`);
   const accountPackage = structuredClone(internalStaffingPackage);
   accountPackage.run.sessions = [{ starts_at: "2064-12-10T09:00:00Z", ends_at: "2064-12-10T11:00:00Z" }];
-  const accountBatch = (value, { who = admin, request = randomUUID() } = {}) =>
-    rpc(who, `import_course_json_batch_item(${q(request)},${q(company)},${q(JSON.stringify(value))}::jsonb,true,false)`);
+  const accountBatch = (value, { who = admin, request = randomUUID(), destination = company } = {}) =>
+    rpc(who, `import_course_json_batch_item(${q(request)},${q(destination)},${q(JSON.stringify(value))}::jsonb,true,false)`);
   const withAccount = (pkg, account_id, display_name = instructor) => ({
     ...pkg, offer: { ...pkg.offer, assignee: { display_name, account_id } },
   });
@@ -342,7 +342,6 @@ await withTestDatabase("course_json_offers", async ({ sql, actor }) => {
   await assert.rejects(() => accountBatch(accountPackage), /course_json_assignee_unresolved/);
   await assert.rejects(() => accountBatch(withAccount(accountPackage, lecturer, "Fictional former display name")), /course_json_assignee_unresolved/);
   await assert.rejects(() => accountBatch(withAccount(accountPackage, "invalid UUID")), /22023/);
-  await assert.rejects(() => accountBatch(withAccount(accountPackage, duplicate)), /course_json_assignee_ineligible/);
   await assert.rejects(() => accountBatch(withAccount(accountPackage, lecturer), { who: lecturer }), /42501/);
   assert.equal(await sql("select count(*) from public.jobs"), beforeAccountChoices);
   const accountRequest = randomUUID();
@@ -353,6 +352,25 @@ await withTestDatabase("course_json_offers", async ({ sql, actor }) => {
   assert.equal(await state(accountReceipt.job_id), "filled");
   assert.equal(await sql(`select lecturer_id from public.job_claims where job_id=${q(accountReceipt.job_id)} and status='confirmed'`), lecturer);
   assert.deepEqual((await dump(accountReceipt.job_id, { assignee: true })).offer.assignee, { display_name: instructor });
+  const directCompany = randomUUID();
+  await sql(`insert into public.organisations(id,name) values (${q(directCompany)},'Fictional direct staffing company')`);
+  const direct = await accountBatch(withAccount(accountPackage, duplicate), { destination: directCompany });
+  assert.equal(await state(direct.job_id), "filled");
+  assert.equal(await sql(`select lecturer_id from public.job_claims where job_id=${q(direct.job_id)} and status='confirmed'`), duplicate);
+  const pastDirect = structuredClone(recorded);
+  pastDirect.run.sessions = [{ starts_at: "2020-09-10T08:00:00Z", ends_at: "2020-09-10T10:00:00Z" }];
+  const directRecorded = await accountBatch(withAccount(pastDirect, duplicate), { destination: directCompany });
+  assert.equal(await sql(`select lecturer_id from public.job_claims where job_id=${q(directRecorded.job_id)} and status='confirmed'`), duplicate);
+  assert.equal(await sql(`select count(*) from private.company_lecturers where organisation_id=${q(directCompany)}`), "0");
+  assert.equal(await sql('select count(*) from private.course_json_staffing_context'), "0");
+  assert.equal(await sql(`select private.job_lecturer_blocked(${q(direct.job_id)},${q(lecturer)})`), "t");
+  await sql(`insert into private.company_lecturer_blocks(organisation_id,lecturer_id,blocked,version)
+    values (${q(directCompany)},${q(duplicate)},true,1)`);
+  const blockedDirect = structuredClone(accountPackage);
+  blockedDirect.run.sessions = [{ starts_at: "2064-12-11T09:00:00Z", ends_at: "2064-12-11T11:00:00Z" }];
+  await assert.rejects(() => accountBatch(withAccount(blockedDirect, duplicate), { destination: directCompany }), /course_json_assignee_ineligible/);
+  assert.equal(await sql('select count(*) from private.course_json_staffing_context'), "0");
+
 
   // An independent lecturer can be selected explicitly for a priced offer even
   // when another active teacher has the same name. The commercial allocation
@@ -495,7 +513,8 @@ await withTestDatabase("course_json_offers", async ({ sql, actor }) => {
   assert.deepEqual(await rosterPicker(manager, [emptyCompany, company], [otherCompany]), []);
   await assert.rejects(() => rosterPicker(contact, [company], []), /42501/);
   await assert.rejects(() => rosterPicker(lecturer, [company], []), /42501/);
-  await assert.rejects(() => rosterPicker(admin, [], []), /22023/);
+  assert.deepEqual(await rosterPicker(admin, [], [], instructor), bothAccounts);
+  await assert.rejects(() => rosterPicker(contact, [], []), /42501/);
   await assert.rejects(() => rosterPicker(admin, [archivedCompany], [otherCompany]), /22023/);
   await assert.rejects(() => rosterPicker(admin, [company], [randomUUID()]), /22023/);
   await assert.rejects(() => rosterPicker(admin, Array(121).fill(company), []), /22023/);
