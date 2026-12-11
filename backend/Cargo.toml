@@ -5,5 +5,24 @@ edition = "2024"
 rust-version = "1.100.1"
 publish = false
 
+# The default library build keeps its empty normal dependency graph.
+[features]
+default = []
+http-server = ["dep:axum", "dep:http-body-util", "dep:serde", "dep:tokio"]
+
+[[bin]]
+name = "luminovia-api"
+path = "src/bin/luminovia-api.rs"
+required-features = ["http-server"]
+
+[dependencies]
+# Axum provides the Tower-backed middleware interfaces used by this binary.
+axum = { version = "=0.8.9", default-features = false, features = ["http1", "json", "tokio"], optional = true }
+# Use the typed length-limit error to distinguish 413 from other body failures.
+http-body-util = { version = "0.1", optional = true }
+serde = { version = "1", features = ["derive"], optional = true }
+# io-util supplies the TCP test's async reads and writes.
+tokio = { version = "1", features = ["io-util", "macros", "net", "rt", "signal", "sync", "time"], optional = true }
+
 [lints.rust]
 unsafe_code = "forbid"
