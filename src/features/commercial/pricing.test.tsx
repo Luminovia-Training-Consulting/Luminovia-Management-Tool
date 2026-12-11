@@ -496,6 +496,7 @@ it("saves and reopens an exact fixed platform amount for the whole offer", async
     pricePolicy: {
       gross_amount: 900,
       gross_total_amount: 900,
+      platform_percent_override: null,
       platform_share_fixed_total: 199.99,
       platform_total_amount: 199.99,
     },
