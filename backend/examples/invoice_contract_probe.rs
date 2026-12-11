@@ -4,6 +4,7 @@
 //! fields let the check include whitespace and malformed date strings without
 //! losing record boundaries. This example does not serve production requests.
 
+use luminovia_backend::framework_payment::framework_payment_dates;
 use luminovia_backend::invoice_submission::{parse_invoice_amount_cents, resolve_invoice_due_date};
 use std::io::{self, BufRead, Write};
 
@@ -32,6 +33,23 @@ fn run(record: &str) -> Option<Option<String>> {
         "date" => {
             let due = decode(fields.next()?)?;
             resolve_invoice_due_date(&first, &due)
+        }
+        "framework" => {
+            let last_agreed = decode(fields.next()?)?;
+            let customer_receipt = decode(fields.next()?)?;
+            let correct_invoice = decode(fields.next()?)?;
+            let dates =
+                framework_payment_dates(&first, &last_agreed, &customer_receipt, &correct_invoice);
+            Some(
+                [
+                    if dates.valid_order { "true" } else { "false" },
+                    dates.final_date.as_deref().unwrap_or("-"),
+                    dates.interim.as_deref().unwrap_or("-"),
+                    dates.customer.as_deref().unwrap_or("-"),
+                    dates.short_notice.as_deref().unwrap_or("-"),
+                ]
+                .join("\t"),
+            )
         }
         _ => return None,
     };
