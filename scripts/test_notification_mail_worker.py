@@ -853,9 +853,10 @@ class OutboxTests(unittest.TestCase):
         rpc.call.side_effect = [0, [LEASE], DELIVERY, True]
         connection = Mock()
         connection.mail.return_value = connection.rcpt.return_value = (250, b"OK")
-        connection.data.side_effect = lambda *_args: time.sleep(0.1)
+        connection.data.side_effect = lambda *_args: time.sleep(5)
+        # Give message construction time to complete before the deliberate DATA stall.
         with patch.object(smtplib, "SMTP", return_value=connection):
-            result = worker.run(self.config, rpc, budget_seconds=0.02)
+            result = worker.run(self.config, rpc, budget_seconds=1)
         self.assertEqual(result["uncertain"], 1)
         self.assertEqual(rpc.call.call_args.args[1]["p_outcome"], "uncertain")
         connection.data.assert_called_once()
@@ -876,11 +877,12 @@ class OutboxTests(unittest.TestCase):
         rpc.call.side_effect = call
         connection = Mock()
         connection.mail.return_value = connection.rcpt.return_value = (250, b"OK")
-        connection.data.side_effect = lambda *_args: time.sleep(0.1)
+        connection.data.side_effect = lambda *_args: time.sleep(5)
         with patch.object(smtplib, "SMTP", return_value=connection):
-            result = worker.run(replace(self.config, timeout=0.02), rpc, budget_seconds=0.02)
+            result = worker.run(replace(self.config, timeout=0.02), rpc, budget_seconds=1)
         self.assertEqual(result["uncertain"], 1)
         self.assertEqual(result["rpc_errors"], 1)
+        connection.data.assert_called_once()
         self.assertEqual(rpc.call.call_count, 4)
 
     def test_overlong_or_existing_worker_deadline_fails_before_network(self):
