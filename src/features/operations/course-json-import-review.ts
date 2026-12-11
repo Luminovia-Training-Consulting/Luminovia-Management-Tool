@@ -133,6 +133,11 @@ export function getCourseJsonRejection(error: unknown) {
     case "course_json_assignee_unresolved":
       return "assigneeNotFound";
     case "course_json_assignee_ineligible":
+      if ("details" in error) {
+        if (error.details === "prerequisite_missing")
+          return "assigneePrerequisites";
+        if (error.details === "conflict") return "assigneeScheduleConflict";
+      }
       return "assigneeIneligible";
     case "course_json_offer_deadline_invalid":
       return "invalidDeadline";

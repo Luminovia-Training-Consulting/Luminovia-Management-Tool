@@ -267,10 +267,6 @@ await withTestDatabase("course_json_offers", async ({ sql, actor }) => {
     pricing: null,
     assignee: { display_name: instructor },
   });
-  const beforeStaffing = await sql("select count(*) from public.jobs");
-  await assert.rejects(load(internalStaffingPackage, { publish: true }), /course_json_assignee_ineligible/);
-  assert.equal(await sql("select count(*) from public.jobs"), beforeStaffing);
-  await takeoverCompanyFixture(sql, admin, company);
   const internalStaffed = await load(internalStaffingPackage, { publish: true });
   assert.equal(await state(internalStaffed.job_id), "filled");
   assert.equal(

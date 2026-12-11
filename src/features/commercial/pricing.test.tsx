@@ -70,6 +70,7 @@ function renderPrice(
       gross_total_amount: number;
       platform_percent_override: number | null;
       platform_share_per_teaching_day?: number;
+      platform_share_fixed_total?: number;
       platform_total_amount?: number;
     } | null;
     jobOptions?: Partial<Job>;
@@ -480,6 +481,40 @@ it("edits an exact fixed daily split without repricing a saved offer", async () 
       p_gross_amount: 77.17,
       p_gross_total_amount: 987.65,
       p_platform_share_per_teaching_day: 21.01,
+    }),
+  );
+});
+
+it("saves and reopens an exact fixed platform amount for the whole offer", async () => {
+  await i18n.changeLanguage("en");
+  rpc.mockResolvedValue({ error: null });
+  const user = userEvent.setup();
+  renderPrice([], {
+    canEdit: true,
+    fullFinance: false,
+    scopedPricing: true,
+    pricePolicy: {
+      gross_amount: 900,
+      gross_total_amount: 900,
+      platform_share_fixed_total: 199.99,
+      platform_total_amount: 199.99,
+    },
+    jobOptions: { status: "draft", rate_unit: "fixed_total" },
+  });
+  await user.click(screen.getByRole("button", { name: "Edit fee split" }));
+  const dialog = within(screen.getByRole("dialog"));
+  expect(dialog.getByLabelText("Platform share basis")).toHaveValue("fixed");
+  const platform = dialog.getByLabelText("Total platform share");
+  expect(platform).toHaveValue(199.99);
+  await user.clear(platform);
+  await user.type(platform, "300.01");
+  await user.click(dialog.getByRole("button", { name: "Save fee split" }));
+  await waitFor(() =>
+    expect(rpc).toHaveBeenCalledWith("set_job_commission_fixed_total", {
+      p_job_id: job.id,
+      p_gross_amount: 900,
+      p_gross_total_amount: 900,
+      p_platform_share_fixed_total: 300.01,
     }),
   );
 });

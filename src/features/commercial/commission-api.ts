@@ -136,6 +136,7 @@ export const offerPolicyQuery = (actor: string, job: string) =>
           > & {
             platform_percent_override?: number | null;
             platform_share_per_teaching_day?: number | null;
+            platform_share_fixed_total?: number | null;
             platform_total_amount?: number | null;
             gross_amount?: number;
             gross_total_amount?: number;

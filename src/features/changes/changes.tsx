@@ -17,6 +17,8 @@ import { useTranslation } from "react-i18next";
 import { DateTime } from "luxon";
 import { ArrowLeft, GitCompareArrows, Plus, RefreshCw } from "lucide-react";
 import { useAuth } from "../auth/auth-context";
+import { scheduledRateQuote } from "../commercial/scheduled-rate";
+import { templateTeachingUnitMinutes } from "../operations/course-building-block-schema";
 import { useInternalLmsAvailability } from "../learning/platform-lms-access";
 import { portalInternalEdition } from "../../lib/installation-brand";
 import { hasTeachingRole } from "../auth/internal-capabilities";
@@ -243,7 +245,6 @@ function ChangeForm({
       : chooseMode && candidate?.can_direct_schedule_correct),
   );
   const agreement = original?.original ?? candidate?.current ?? source;
-  const fixedFee = agreement?.rate_unit === "fixed_total";
   const retirements =
     !customerView && (chooseRetirement || original?.can_edit)
       ? (retirementChoices ?? [])
@@ -311,6 +312,7 @@ function ChangeForm({
     control,
     handleSubmit,
     reset,
+    setValue,
     formState: { errors },
   } = useForm<z.infer<typeof formSchema>>({
     resolver: zodResolver(commercialFields ? formSchema : customerFormSchema),
@@ -320,12 +322,23 @@ function ChangeForm({
     control,
     name: "sessions",
   });
-  const [feeRateInput, feeTotalInput] = useWatch({
+  const [feeRateInput, feeTotalInput, feeUnit] = useWatch({
     control,
-    name: ["amount", "total_amount"],
+    name: ["amount", "total_amount", "rate_unit"],
   });
+  const fixedFee = feeUnit === "fixed_total";
   const proposedFeeRate = chargeAmount(fixedFee ? feeTotalInput : feeRateInput);
   const proposedFeeTotal = chargeAmount(feeTotalInput);
+  const scheduledFee =
+    !fixedFee && agreement && proposedFeeRate !== null
+      ? scheduledRateQuote(
+          proposedFeeRate,
+          feeUnit,
+          agreement.sessions,
+          agreement.time_zone,
+          templateTeachingUnitMinutes,
+        )
+      : null;
   const save = useMutation({
     onMutate: () => onSavingChange(true),
     onSettled: () => onSavingChange(false),
@@ -359,6 +372,9 @@ function ChangeForm({
           direct_fee_correction: true,
           amount: rate,
           total_amount: total,
+          ...(values.rate_unit !== agreement?.rate_unit
+            ? { rate_unit: values.rate_unit }
+            : {}),
         });
       }
       if (
@@ -610,6 +626,16 @@ function ChangeForm({
           disabled={save.isPending || !online || !mayCorrectFee}
         >
           <legend>{t("feeCorrection")}</legend>
+          <Field id="change-corrected-unit" label={t("rate_unit")}>
+            <select id="change-corrected-unit" {...register("rate_unit")}>
+              <option value="fixed_total">{t("fixed_total")}</option>
+              <option value="per_teaching_unit">
+                {t("per_teaching_unit")}
+              </option>
+              <option value="per_hour">{t("per_hour")}</option>
+              <option value="per_day">{t("per_day")}</option>
+            </select>
+          </Field>
           {!fixedFee && (
             <Field
               id="change-corrected-rate"
@@ -634,6 +660,21 @@ function ChangeForm({
               {...register("total_amount")}
             />
           </Field>
+          {!fixedFee && (
+            <Button
+              type="button"
+              variant="secondary"
+              disabled={!scheduledFee}
+              onClick={() =>
+                scheduledFee &&
+                setValue("total_amount", String(scheduledFee.total), {
+                  shouldDirty: true,
+                })
+              }
+            >
+              {t("feeCalculateTotal")}
+            </Button>
+          )}
           {agreement && (
             <AgreementFeePreview
               snapshot={agreement}
@@ -1081,7 +1122,7 @@ function DetailActions({ change }: { change: AssignmentChange }) {
         )}
       </div>
       {canCorrect && (
-        <details>
+        <details open={directOnly || undefined}>
           <summary>{t("directCorrection")}</summary>
           <Field
             id="direct-correction-reason"

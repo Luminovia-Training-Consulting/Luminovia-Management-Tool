@@ -100,7 +100,7 @@ it("submits the exact lecturer and reviewed version; keeps dialog pending until 
   ).toBeDisabled();
   expect(
     screen.getByRole("option", {
-      name: "Teacher without agreement · Passender Vertrag fehlt",
+      name: "Teacher without agreement · Vertrag oder Lebenslauf fehlt",
     }),
   ).toBeDisabled();
   expect(
@@ -198,7 +198,7 @@ it("shows the replacement refusal immediately while availability is rechecked", 
   });
   await user.click(submit);
   expect(
-    await screen.findByText("Passender Vertrag fehlt", { exact: true }),
+    await screen.findByText("Vertrag oder Lebenslauf fehlt", { exact: true }),
   ).toBeVisible();
   expect(
     screen.getByRole("dialog", { name: "Previous teacher ersetzen" }),
@@ -221,7 +221,7 @@ it("shows the replacement refusal immediately while availability is rechecked", 
   );
   expect(
     await screen.findByRole("option", {
-      name: "Fictional Teacher · Passender Vertrag fehlt",
+      name: "Fictional Teacher · Vertrag oder Lebenslauf fehlt",
     }),
   ).toBeDisabled();
   client.clear();

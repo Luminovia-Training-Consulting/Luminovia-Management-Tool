@@ -432,10 +432,6 @@ const pairs: Record<string, [string, string]> = {
     "{{title}} ({{company}}) auswählen",
     "Select {{title}} ({{company}})",
   ],
-  bulkSelectVisible: [
-    "Alle {{count}} angezeigten Kurse auswählen",
-    "Select all {{count}} displayed courses",
-  ],
   bulkSelectMatching: [
     "Alle {{count}} Treffer auswählen",
     "Select all {{count}} matching courses",

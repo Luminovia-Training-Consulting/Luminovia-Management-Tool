@@ -126,7 +126,12 @@ function isRetryable(outcome: Outcome | undefined) {
 function isAssignmentRejection(outcome: Outcome | undefined) {
   if (outcome?.status !== "failed") return false;
   const rejection = getCourseJsonRejection(outcome.error);
-  return rejection === "assigneeNotFound" || rejection === "assigneeIneligible";
+  return (
+    rejection === "assigneeNotFound" ||
+    rejection === "assigneeIneligible" ||
+    rejection === "assigneePrerequisites" ||
+    rejection === "assigneeScheduleConflict"
+  );
 }
 
 /** Receipt links mirror the single-file dialog and close the import before navigating. */
@@ -524,11 +529,21 @@ export function CourseJsonBatchReview({
   const importedCount = Object.values(outcomes).filter(
     (entry) => entry.status === "imported",
   ).length;
-  const failedCount = Object.values(outcomes).filter(
+  const failedRows = Object.values(outcomes).filter(
     (entry) => entry.status === "failed",
+  );
+  const duplicates = failedRows.filter(
+    ({ error }) => getCourseJsonRejection(error) === "batchExistingConflict",
   ).length;
+  const prerequisites = failedRows.filter(
+    ({ error }) => getCourseJsonRejection(error) === "assigneePrerequisites",
+  ).length;
+  const failedCount = failedRows.length - duplicates;
   const skippedCount =
-    (entries?.length ?? 0) - available.length - Object.keys(plan).length;
+    (entries?.length ?? 0) -
+    available.length -
+    Object.keys(plan).length +
+    duplicates;
   const matching = matchFingerprint !== "[]" && observedMatches === undefined;
   const retryable = Object.values(plan).filter(
     ({ key }) => !outcomes[key] || isRetryable(outcomes[key]),
@@ -763,6 +778,11 @@ export function CourseJsonBatchReview({
               skipped: skippedCount,
             })}
           </p>
+        )}
+        {prerequisites > 0 && (
+          <Notice kind="error">
+            {t("batchMissingLecturerDocuments", { count: prerequisites })}
+          </Notice>
         )}
         {publishCount > 0 && mayPublish && (
           <p>

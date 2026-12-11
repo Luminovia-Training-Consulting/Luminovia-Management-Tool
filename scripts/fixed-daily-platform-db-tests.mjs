@@ -147,6 +147,31 @@ await withTestDatabase("fixed_daily_platform", async ({ sql, actor }) => {
   assert.equal(await sql(`select terms_version from public.jobs where id=${q(courseJob)}`), revised);
   for (const role of ["anon", "authenticated", "service_role"])
     assert.equal(await sql(`select has_function_privilege(${q(role)}, 'public.set_job_commission_daily(uuid,numeric,numeric,numeric)', 'EXECUTE')`), role === "authenticated" ? "t" : "f");
+  const exact = () => rpc(manager, `public.set_job_commission_fixed_total(${q(courseJob)},650,1300,333.32)`);
+  await assert.rejects(() => rpc(teacher, `public.set_job_commission_fixed_total(${q(courseJob)},650,1300,333.32)`), /42501/);
+  await exact();
+  assert.deepEqual(await split(courseJob), [1300, 966.68, 333.32, null]);
+  const exactQuote = await sql(`select private.lecturer_job_quote(${q(teacher)},${q(courseJob)})->>'total_amount'`);
+  assert.equal(exactQuote, "966.68");
+  const exactVersion = await sql(`select terms_version from public.jobs where id=${q(courseJob)}`);
+  await exact();
+  assert.equal(await sql(`select terms_version from public.jobs where id=${q(courseJob)}`), exactVersion);
+  await sql(`delete from public.job_sessions where job_id=${q(courseJob)} and course_session_id is null`);
+  const exactPortable = await rpc(manager, `public.course_json_export(null,null,${q(courseJob)},false,false,false)`).then(JSON.parse);
+  assert.equal(exactPortable.offer.pricing.platform_share_fixed_total, 333.32);
+  assert.equal(exactPortable.offer.pricing.platform_percent, undefined);
+  exactPortable.run.sessions = [
+    { starts_at: "2042-06-10T08:00:00+02:00", ends_at: "2042-06-10T09:00:00+02:00" },
+  ];
+  assert.deepEqual(await split((await readPortable(exactPortable)).job_id), [1300, 966.68, 333.32, null]);
+  await assert.rejects(readPortable({
+    ...exactPortable,
+    offer: { ...exactPortable.offer, pricing: { ...exactPortable.offer.pricing, platform_share_per_teaching_day: 150 } },
+  }), /22023/);
+  await sql(`insert into public.job_sessions(job_id,starts_at,ends_at) values
+    (${q(courseJob)},'2042-06-09T08:00:00+02:00','2042-06-09T09:00:00+02:00')`);
+  await setFixed();
+  assert.deepEqual(await split(courseJob), [1300, 966.67, 333.33, 111.11]);
   const noMargin = await standalone(admin, { ...base, platform_share_per_teaching_day: 0 });
   assert.deepEqual(await split(noMargin), [1234.56, 1234.56, 0, 0]);
   console.log("PASS Owned drafts persist the selected exact rule, support zero, retain it on gross repricing and permit an explicit percent change");

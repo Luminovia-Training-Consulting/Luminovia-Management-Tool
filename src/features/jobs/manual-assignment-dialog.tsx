@@ -217,8 +217,8 @@ export default function ManualAssignmentDialog({
         ? "Für diesen Auftrag nicht zuweisbar"
         : "Cannot be assigned to this job",
       prerequisite_missing: de
-        ? "Passender Vertrag fehlt"
-        : "Applicable agreement missing",
+        ? "Vertrag oder Lebenslauf fehlt"
+        : "Agreement or CV missing",
       exception_available: de
         ? "Vertragsausnahme möglich"
         : "Agreement exception available",

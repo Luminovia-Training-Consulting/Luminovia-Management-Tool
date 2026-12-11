@@ -533,6 +533,26 @@ export const commercialOperationDocumentation = {
       "403": "Current gross finance permission is required (SQLSTATE 42501).",
     },
   },
+  set_job_commission_fixed_total: {
+    summary: "Set the exact platform amount for an unaccepted offer",
+    description:
+      "The platform share is a fixed amount in the offer currency and the lecturer receives the remaining gross total. Requires current gross finance or scoped pricing authority. Confirmed assignments retain their accepted pricing.",
+    parameters: {
+      p_job_id: uuid,
+      p_gross_amount: grossAmount,
+      p_gross_total_amount: grossAmount,
+      p_platform_share_fixed_total: {
+        type: "number",
+        minimum: 0,
+        maximum: 9999999999.99,
+        multipleOf: 0.01,
+      },
+    },
+    errors: {
+      "400": "The reviewed amounts or offer state are invalid.",
+      "403": "Current pricing authority is required for this offer.",
+    },
+  },
   set_job_commission_daily: {
     summary:
       "Set the exact platform amount per teaching day on an unaccepted offer",

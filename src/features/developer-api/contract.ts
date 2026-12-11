@@ -4554,11 +4554,15 @@ const nativePaths = {
                   required: [],
                 },
                 object({ retire_session_id: uuid }),
-                object({
-                  direct_fee_correction: { ...boolean, const: true },
-                  amount: proposedAmount,
-                  total_amount: proposedAmount,
-                }),
+                {
+                  ...object({
+                    direct_fee_correction: { ...boolean, const: true },
+                    amount: proposedAmount,
+                    total_amount: proposedAmount,
+                    rate_unit: rateUnit,
+                  }),
+                  required: ["direct_fee_correction", "amount", "total_amount"],
+                },
                 object({
                   direct_schedule_correction: { ...boolean, const: true },
                   sessions: assignmentChangeSessions,

@@ -703,6 +703,12 @@
                       "minimum": 0,
                       "maximum": 9999999999.99,
                       "multipleOf": 0.01
+                    },
+                    "platform_share_fixed_total": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 9999999999.99,
+                      "multipleOf": 0.01
                     }
                   },
                   "required": [
@@ -830,6 +836,11 @@
                     "required": [
                       "platform_share_per_teaching_day"
                     ]
+                  },
+                  {
+                    "required": [
+                      "platform_share_fixed_total"
+                    ]
                   }
                 ]
               },
@@ -840,9 +851,25 @@
                   }
                 },
                 "not": {
-                  "required": [
-                    "platform_percent",
-                    "platform_share_per_teaching_day"
+                  "anyOf": [
+                    {
+                      "required": [
+                        "platform_percent",
+                        "platform_share_per_teaching_day"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "platform_percent",
+                        "platform_share_fixed_total"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "platform_share_per_teaching_day",
+                        "platform_share_fixed_total"
+                      ]
+                    }
                   ]
                 }
               }

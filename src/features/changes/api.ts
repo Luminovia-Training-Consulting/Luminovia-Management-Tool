@@ -12,6 +12,7 @@ import {
   candidateSchema,
   type AssignmentChangeAction,
   type AssignmentChangeCaseCursor,
+  type AssignmentSnapshot,
 } from "./schema";
 export type {
   AssignmentChange,
@@ -24,7 +25,12 @@ export interface ChangeInput {
   reason: string;
   changes:
     | { retire_session_id: string }
-    | { direct_fee_correction: true; amount: number; total_amount: number }
+    | {
+        direct_fee_correction: true;
+        amount: number;
+        total_amount: number;
+        rate_unit?: NonNullable<AssignmentSnapshot["rate_unit"]>;
+      }
     | { direct_schedule_correction: true; sessions: SessionInterval[] }
     | {
         retire_session_id?: never;
