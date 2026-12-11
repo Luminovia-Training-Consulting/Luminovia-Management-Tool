@@ -1550,16 +1550,10 @@ export function CoursesPage() {
   );
   const selectionScopes = useMemo(
     () =>
-      manage && visibleRuns.length > 1
-        ? {
-            visible: visibleRuns.map(({ run }) => bulkItem(run)),
-            matching:
-              filteredRuns.length > visibleRuns.length
-                ? filteredRuns.map(({ run }) => bulkItem(run))
-                : [],
-          }
+      manage && filteredRuns.length > 1
+        ? { matching: filteredRuns.map(({ run }) => bulkItem(run)) }
         : undefined,
-    [manage, visibleRuns, filteredRuns, bulkItem],
+    [manage, filteredRuns, bulkItem],
   );
   const readinessBatches = useMemo(() => {
     if (

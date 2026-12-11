@@ -228,9 +228,34 @@ const labels = {
   ],
   batchNextSelection: ["Nächste Dateien auswählen", "Select another batch"],
   batchRetry: [
-    "Unbestätigte Importe erneut versuchen",
-    "Retry unconfirmed imports",
+    "Offene Importe erneut versuchen ({{count}})",
+    "Retry unfinished imports ({{count}})",
   ],
+  batchImportAccess: [
+    "Der Server hat den Import wegen fehlender Berechtigung oder einer abgelaufenen Anmeldung abgelehnt.",
+    "The server refused the import due to missing permissions or an expired session.",
+  ],
+  batchImportUnavailable: [
+    "Die Importfunktion ist auf dem Server nicht verfügbar. Prüfe, ob die Datenbankmigration zum CMS-Release eingespielt wurde.",
+    "The import function is unavailable on the server. Check whether the database migration for this CMS release was applied.",
+  ],
+  batchReceiptUnavailable: [
+    "Der frühere Importbeleg passt nicht mehr zum Ziel. Prüfe, ob der Kurs noch vorhanden ist und dir angezeigt wird.",
+    "The earlier receipt no longer matches an accessible destination. Check whether the course still exists and is visible to you.",
+  ],
+  batchTargetsRemoved: [
+    "Der frühere Import war erfolgreich, aber das Ziel wurde gelöscht. Du kannst diese Datei neu importieren.",
+    "The earlier import succeeded, but its destination was deleted. You can import this file again.",
+  ],
+  batchTargetsPartial: [
+    "Ein Teil des früheren Imports ist noch vorhanden. Prüfe den vorhandenen Kurs oder Auftrag, bevor du weitere Änderungen vornimmst.",
+    "Part of the previous import still exists. Review the existing course or assignment before making more changes.",
+  ],
+  batchRestoreRemoved: [
+    "Gelöschte Ziele neu importieren ({{count}})",
+    "Import deleted destinations again ({{count}})",
+  ],
+  batchSupportCode: ["Fehlercode {{code}}.", "Error code {{code}}."],
   batchDuplicate: [
     "Gleicher Inhalt wie {{filename}}. Diese Datei wird übersprungen.",
     "Same content as {{filename}}. This file will be skipped.",
@@ -266,8 +291,8 @@ const labels = {
     "The batch review could not be opened.",
   ],
   batchExistingConflict: [
-    "Ein passender Eintrag wurde seit der Prüfung angelegt. Prüfe den aktuellen Treffer vor einem weiteren Import.",
-    "A matching record was created after review. Check the current match before importing again.",
+    "Doppelter Kurs oder Auftrag. Der vorhandene Eintrag wurde erkannt und diese Datei übersprungen.",
+    "Duplicate course or assignment. The existing record was detected and this file was skipped.",
   ],
   batchReviewExisting: ["Aktuellen Treffer prüfen", "Review current match"],
   batchExistingFound: [
@@ -388,8 +413,8 @@ const labels = {
   job_before: ["Vor verbindlicher Zuweisung", "Before confirmation"],
   job_after: ["Nach verbindlicher Zuweisung", "After confirmation"],
   noFiles: [
-    "Das Paket enthält keine Dateien.",
-    "The package contains no files.",
+    "Dieser Kurs enthält keine eingebetteten Anhänge.",
+    "This course has no embedded attachments.",
   ],
   company: ["Zielunternehmen", "Destination company"],
   sourceCompanyMatched: [
@@ -475,6 +500,18 @@ const labels = {
   assigneeNotFound: [
     "Der Name passt zu keinem eindeutigen, aktiven Dozierendenkonto. Du kannst den Auftrag ohne direkte Zuweisung importieren.",
     "The name does not match exactly one active lecturer account. You can import the assignment without assigning a lecturer immediately.",
+  ],
+  assigneePrerequisites: [
+    "Für die Unterrichtstermine fehlt ein gültiger persönlicher Vertrag oder ein freigegebener Lebenslauf. Prüfe die Unterlagen der ausgewählten Lehrkraft.",
+    "A personal contract covering the teaching dates or an approved CV is missing. Check the selected lecturer’s documents.",
+  ],
+  assigneeScheduleConflict: [
+    "Mindestens ein Termin überschneidet sich mit einem vorhandenen Termin der ausgewählten Lehrkraft.",
+    "At least one session overlaps an existing appointment for the selected lecturer.",
+  ],
+  batchMissingLecturerDocuments: [
+    "{{count}} Zuweisungen brauchen einen gültigen Vertrag für die Unterrichtstermine und einen freigegebenen Lebenslauf. Bereits importierte Kurse bleiben gespeichert.",
+    "{{count}} assignments require a valid contract for the teaching dates and an approved CV. Completed imports are saved.",
   ],
   assigneeIneligible: [
     "Die direkte Zuweisung ist für dieses Konto oder diese Termine nicht möglich. Prüfe Verfügbarkeit und Voraussetzungen oder importiere ohne direkte Zuweisung.",

@@ -579,8 +579,8 @@ const pairs: Record<string, [string, string]> = {
     "This offer is not available for your account to claim.",
   ],
   claim_prerequisite_missing: [
-    "Ein passender Vertrag fehlt. Für Lehrkräfte im Firmenteam gilt der Firmenvertrag.",
-    "An applicable agreement is missing. Company lecturers use their company's agreement.",
+    "Für diese Unterrichtstermine fehlt ein gültiger persönlicher Vertrag oder ein freigegebener Lebenslauf.",
+    "A personal agreement covering these sessions or an approved CV is missing.",
   ],
   claim_quote_unavailable: [
     "Für dein Konto konnte kein Honorar ermittelt werden.",
@@ -778,8 +778,8 @@ const pairs: Record<string, [string, string]> = {
     "Original currency; no conversion. The total is the binding offer for this block.",
   ],
   courseTakeoverRequirements: [
-    "Für die Übernahme braucht es einen passenden Vertrag und freie Kurstermine.",
-    "To claim, you need an applicable agreement and no schedule conflicts.",
+    "Für die Übernahme brauchst du einen gültigen persönlichen Vertrag, einen freigegebenen Lebenslauf und freie Kurstermine.",
+    "To claim, you need a valid personal agreement, an approved CV and no schedule conflicts.",
   ],
   safeLogin: ["Ein Konto. Dein Lehralltag.", "One account. Your teaching day."],
   loginStory: [

@@ -36,6 +36,7 @@ export function downloadCompanyCourseJsonExample(kind: CourseJsonExampleKind) {
     const pricing = { ...example.offer.pricing };
     delete pricing.platform_percent;
     delete pricing.platform_share_per_teaching_day;
+    delete pricing.platform_share_fixed_total;
     example.offer = { ...example.offer, pricing };
   }
   downloadCourseJson(example, courseJsonExampleFilenames[kind]);

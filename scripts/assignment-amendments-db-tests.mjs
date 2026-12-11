@@ -555,7 +555,7 @@ await withTestDatabase("linked_assignment_retirement", async ({ sql, actor }) =>
 
   const feeOnly = await seed(6, "fixed_total", 2000, 2000);
   const originalFeeSchedule = await liveSchedule(feeOnly.job);
-  const feeChanges = { direct_fee_correction: true, amount: 1900, total_amount: 1900 };
+  const feeChanges = { direct_fee_correction: true, amount: 950, total_amount: 1900, rate_unit: "per_day" };
   const feeCandidates = await rpc(admin, "changeable_assignments");
   assert.equal(feeCandidates.find(({ claim_id }) => claim_id === feeOnly.claim).can_direct_fee_correct, true);
   await assert.rejects(save(lecturer, feeOnly.claim, feeChanges), /42501/);
@@ -567,6 +567,7 @@ await withTestDatabase("linked_assignment_retirement", async ({ sql, actor }) =>
   await assert.rejects(action(admin, feeRequest, "submit", feeDraft.version), /22023/);
   await action(admin, feeRequest, "apply_direct_correction", feeDraft.version);
   assert.equal((await inspect(feeRequest)).proposed.total_amount, 1900);
+  assert.equal((await inspect(feeRequest)).proposed.rate_unit, "per_day");
   assert.deepEqual(await liveSchedule(feeOnly.job), originalFeeSchedule);
 
   const consented = await seed(7, "fixed_total", 2000, 2000);

@@ -111,22 +111,30 @@ function reviewDestination(
   };
 }
 
-/** An unconfirmed response is retryable with the original request identity. */
+/** These assignment failures roll back the write and permit a newly reviewed selection. */
+function isAssignmentRejection(outcome: Outcome | undefined) {
+  if (outcome?.status !== "failed") return false;
+  const rejection = getCourseJsonRejection(outcome.error);
+  return (
+    rejection === "assigneeNotFound" ||
+    rejection === "assigneeIneligible" ||
+    rejection === "assigneePrerequisites" ||
+    rejection === "assigneeScheduleConflict"
+  );
+}
+
+/** Replay the frozen request after a temporary error or a corrected account issue. */
 function isRetryable(outcome: Outcome | undefined) {
   if (outcome?.status !== "failed") return false;
   const rejection = getCourseJsonRejection(outcome.error);
   return (
     !rejection ||
     rejection === "batchParallelBasePending" ||
-    rejection === "batchRequestLimit"
+    rejection === "batchRequestLimit" ||
+    rejection === "batchImportAccess" ||
+    rejection === "batchImportUnavailable" ||
+    isAssignmentRejection(outcome)
   );
-}
-
-/** These assignment failures roll back the write and permit a newly reviewed selection. */
-function isAssignmentRejection(outcome: Outcome | undefined) {
-  if (outcome?.status !== "failed") return false;
-  const rejection = getCourseJsonRejection(outcome.error);
-  return rejection === "assigneeNotFound" || rejection === "assigneeIneligible";
 }
 
 /** Receipt links mirror the single-file dialog and close the import before navigating. */
@@ -524,15 +532,43 @@ export function CourseJsonBatchReview({
   const importedCount = Object.values(outcomes).filter(
     (entry) => entry.status === "imported",
   ).length;
-  const failedCount = Object.values(outcomes).filter(
+  const failedRows = Object.values(outcomes).filter(
     (entry) => entry.status === "failed",
+  );
+  const duplicates = failedRows.filter(
+    ({ error }) => getCourseJsonRejection(error) === "batchExistingConflict",
   ).length;
+  const prerequisites = failedRows.filter(
+    ({ error }) => getCourseJsonRejection(error) === "assigneePrerequisites",
+  ).length;
+  const failedCount = failedRows.length - duplicates;
   const skippedCount =
-    (entries?.length ?? 0) - available.length - Object.keys(plan).length;
+    (entries?.length ?? 0) -
+    available.length -
+    Object.keys(plan).length +
+    duplicates;
   const matching = matchFingerprint !== "[]" && observedMatches === undefined;
   const retryable = Object.values(plan).filter(
     ({ key }) => !outcomes[key] || isRetryable(outcomes[key]),
   );
+  const removedTargets = Object.values(plan).filter(({ key }) => {
+    const outcome = outcomes[key];
+    return (
+      outcome?.status === "failed" &&
+      getCourseJsonRejection(outcome.error) === "batchTargetsRemoved"
+    );
+  });
+
+  function restoreRemovedTargets() {
+    void run({
+      attempts: removedTargets.map((attempt) => ({
+        ...attempt,
+        requestId: crypto.randomUUID(),
+        createCopy: false,
+        parallelBaseKey: undefined,
+      })),
+    });
+  }
 
   /** Freeze each exact attempt before dispatch. Confirmed rows never participate in a retry. */
   async function run(
@@ -764,6 +800,11 @@ export function CourseJsonBatchReview({
             })}
           </p>
         )}
+        {prerequisites > 0 && (
+          <Notice kind="error">
+            {t("batchMissingLecturerDocuments", { count: prerequisites })}
+          </Notice>
+        )}
         {publishCount > 0 && mayPublish && (
           <p>
             {t(
@@ -978,7 +1019,16 @@ export function CourseJsonBatchReview({
               disabled={!online || running}
               onClick={() => void run({ attempts: retryable })}
             >
-              {t("batchRetry")}
+              {t("batchRetry", { count: retryable.length })}
+            </Button>
+          )}
+          {removedTargets.length > 0 && (
+            <Button
+              type="button"
+              disabled={!online || running}
+              onClick={restoreRemovedTargets}
+            >
+              {t("batchRestoreRemoved", { count: removedTargets.length })}
             </Button>
           )}
           {Object.keys(plan).length > 0 && (
@@ -1225,9 +1275,19 @@ export function CourseJsonBatchReview({
                   {outcome?.status === "failed" && (
                     <p className="course-json-batch-error">
                       {t(rejection ?? "importError")}
+                      {!rejection &&
+                        typeof outcome.error === "object" &&
+                        outcome.error !== null &&
+                        "code" in outcome.error &&
+                        typeof outcome.error.code === "string" &&
+                        /^(?:[A-Z0-9]{5}|PGRST\d{3})$/.test(
+                          outcome.error.code,
+                        ) &&
+                        ` ${t("batchSupportCode", { code: outcome.error.code })}`}
                     </p>
                   )}
                   {(rejection === "batchExistingConflict" ||
+                    rejection === "batchTargetsPartial" ||
                     rejection === "batchParallelBasePending") && (
                     <Button
                       type="button"

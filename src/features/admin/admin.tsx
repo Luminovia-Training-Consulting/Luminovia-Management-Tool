@@ -215,9 +215,13 @@ function JobForm({
   const [dailyShareInput, setDailyShareInput] = useState<string | null>(
     draft.restored?.values.platform_daily_amount ?? null,
   );
+  const [fixedShareInput, setFixedShareInput] = useState<string | null>(
+    draft.restored?.values.platform_fixed_amount ?? null,
+  );
   const legacyBlankShare =
     draft.restored?.commission === "" &&
     dailyShareInput === null &&
+    fixedShareInput === null &&
     draft.restored.values.platform_daily_amount === undefined &&
     draft.restored.values.total_amount != null;
   const defaultOfferShare = legacyBlankShare
@@ -277,13 +281,14 @@ function JobForm({
   const internalOfferBlocked = internalOnly && !hasCompanyRoster;
   const usesDailyShare =
     !internalOnly && canSetShare && dailyShareInput !== null;
+  const usesFixedShare =
+    !internalOnly && canSetShare && fixedShareInput !== null;
+  const usesFixedRule = usesDailyShare || usesFixedShare;
   const gross =
     !internalOnly &&
-    (fullFinance ||
-      (scopedPricing && authorisedShare !== "") ||
-      usesDailyShare);
+    (fullFinance || (scopedPricing && authorisedShare !== "") || usesFixedRule);
   const percent =
-    gross && !usesDailyShare ? parseCourseCommission(authorisedShare) : null;
+    gross && !usesFixedRule ? parseCourseCommission(authorisedShare) : null;
   const organisations = useQuery({ ...orgQuery(actor), enabled: !courseRun });
   const courseCompanyId = courseRun?.organisation_id;
   const courseCompanyZone = useQuery({
@@ -475,11 +480,22 @@ function JobForm({
     usesDailyShare && dailyShareAvailable
       ? fixedDailyPlatformSplit(watchedTotal, dailyShareAmount, teachingDays)
       : null;
+  const fixedAmount =
+    fixedShareInput !== null && /^\d+(?:\.\d{1,2})?$/.test(fixedShareInput)
+      ? Number(fixedShareInput)
+      : Number.NaN;
+  const fixedSplit =
+    usesFixedShare && dailyShareAvailable && watchedTotal > 0
+      ? fixedDailyPlatformSplit(watchedTotal, fixedAmount, 1)
+      : null;
+  const invalidFixedShare = usesFixedShare && !fixedSplit;
   const invalidDailyShare = usesDailyShare && !dailySplit;
   const [showDailyShareError, setShowDailyShareError] = useState(false);
-  const dailySharePayload = dailySplit
-    ? { platform_share_per_teaching_day: dailyShareAmount }
-    : {};
+  const sharePayload = fixedSplit
+    ? { platform_share_fixed_total: fixedAmount }
+    : dailySplit
+      ? { platform_share_per_teaching_day: dailyShareAmount }
+      : {};
   const companyZone = courseRun
     ? courseCompanyZone.data
     : organisations.data?.find(
@@ -540,8 +556,9 @@ function JobForm({
         total_amount: Number.isFinite(total) ? total : null,
         capacity: 1,
         platform_daily_amount: usesDailyShare ? dailyShareInput : undefined,
+        platform_fixed_amount: usesFixedShare ? fixedShareInput : undefined,
       },
-      commission: usesDailyShare ? "" : authorisedShare,
+      commission: usesFixedRule ? "" : authorisedShare,
       internal_only: internalOnly,
       preset: appliedPreset && {
         id: appliedPreset.id,
@@ -564,6 +581,7 @@ function JobForm({
         internalOfferBlocked ||
         Number.isNaN(percent) ||
         invalidDailyShare ||
+        invalidFixedShare ||
         (appliedPreset &&
           !internalOnly &&
           appliedPreset.currency !== values.currency)
@@ -627,7 +645,7 @@ function JobForm({
                   ? {
                       gross_amount: amount,
                       gross_total_amount: total_amount,
-                      ...dailySharePayload,
+                      ...sharePayload,
                     }
                   : { amount, total_amount }),
               }),
@@ -646,7 +664,7 @@ function JobForm({
             ...base,
             gross_amount: amount,
             gross_total_amount: total_amount,
-            ...dailySharePayload,
+            ...sharePayload,
           }
         : { ...base, amount, total_amount };
       const receipt = await draft.write(currentSnapshot(values), {
@@ -682,6 +700,7 @@ function JobForm({
     !internalOfferBlocked &&
     !Number.isNaN(percent) &&
     !invalidDailyShare &&
+    !invalidFixedShare &&
     !create.isPending &&
     !done;
   const draftConflict =
@@ -792,7 +811,8 @@ function JobForm({
         !valid ||
         internalOfferBlocked ||
         Number.isNaN(percent) ||
-        invalidDailyShare
+        invalidDailyShare ||
+        invalidFixedShare
       )
         return;
     }
@@ -819,6 +839,7 @@ function JobForm({
                 setAppliedPreset(selected);
                 if (!selected) return;
                 setDailyShareInput(null);
+                setFixedShareInput(null);
                 setValue("currency", selected.currency, {
                   shouldDirty: true,
                   shouldValidate: true,
@@ -923,16 +944,64 @@ function JobForm({
             />
           </Field>
         )}
-        {canSetShare && (dailyShareAvailable || usesDailyShare) && (
+        {canSetShare && (dailyShareAvailable || usesFixedRule) && (
           <CourseShareModeField
             id="job-course-share-mode"
             daily={usesDailyShare}
+            fixed={usesFixedShare}
+            onFixed={(fixed) => setFixedShareInput(fixed ? "" : null)}
             enableDaily={dailyShareAvailable}
             onChange={(daily) => {
               setDailyShareInput(daily ? "" : null);
               setShowDailyShareError(false);
             }}
           />
+        )}
+        {usesFixedShare && (
+          <Field
+            id="job-course-fixed-share"
+            label={priceText("courseShareFixedAmount", {
+              currency: watchedCurrency,
+            })}
+            error={invalidFixedShare && fixedShareInput !== ""}
+            hint={priceText("courseShareFixedHint")}
+          >
+            <input
+              id="job-course-fixed-share"
+              type="number"
+              min="0"
+              max={Number.isFinite(watchedTotal) ? watchedTotal : 1000000}
+              step="0.01"
+              value={fixedShareInput ?? ""}
+              onChange={(event) => setFixedShareInput(event.target.value)}
+            />
+          </Field>
+        )}
+        {usesFixedShare && (
+          <Field
+            id="job-course-fixed-lecturer"
+            label={priceText("courseShareFixedLecturer")}
+          >
+            <input
+              id="job-course-fixed-lecturer"
+              type="number"
+              min="0"
+              max={Number.isFinite(watchedTotal) ? watchedTotal : 1000000}
+              step="0.01"
+              value={fixedSplit?.lecturer ?? ""}
+              disabled={!dailyShareAvailable || !(watchedTotal > 0)}
+              onChange={(event) => {
+                const raw = event.currentTarget.value;
+                const cents = Math.round(
+                  event.currentTarget.valueAsNumber * 100,
+                );
+                const limit = Math.round(watchedTotal * 100);
+                if (!raw) setFixedShareInput("");
+                else if (cents >= 0 && cents <= limit)
+                  setFixedShareInput(((limit - cents) / 100).toFixed(2));
+              }}
+            />
+          </Field>
         )}
         {usesDailyShare && (
           <Field
@@ -969,7 +1038,7 @@ function JobForm({
             />
           </Field>
         )}
-        {canSetShare && !usesDailyShare && (
+        {canSetShare && !usesFixedRule && (
           <CourseCommissionField
             id="job-course-commission"
             value={commission}
@@ -1026,7 +1095,7 @@ function JobForm({
           })}
         </p>
       )}
-      {gross && (!usesDailyShare || dailySplit) && (
+      {gross && (!usesFixedRule || dailySplit || fixedSplit) && (
         <>
           <RoleFeePreview
             gross={Number(watchedTotal)}
@@ -1034,7 +1103,7 @@ function JobForm({
             access={pricing.data}
             currency={watchedCurrency}
             platformPercent={percent}
-            fixedSplit={dailySplit ?? undefined}
+            fixedSplit={fixedSplit ?? dailySplit ?? undefined}
           />
           <p className="muted commercial-small">
             {priceText("splitHint")} {priceText("feeBasis")}

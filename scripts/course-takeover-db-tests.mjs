@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { quoteSql as q, withTestDatabase } from "./testing/database.mjs";
-import { takeoverCompanyFixture } from "./testing/takeover-fixtures.mjs";
+import { takeoverCompanyFixture, takeoverLecturerFixtures } from "./testing/takeover-fixtures.mjs";
 
 await withTestDatabase("course_takeover", async ({ sql, actor }) => {
   const [
@@ -119,6 +119,8 @@ await withTestDatabase("course_takeover", async ({ sql, actor }) => {
 
   await sql(`insert into public.contracts(id,user_id,status,effective_from,expires_at,version)
     values (${q(contract)},${q(lecturer)},'active','2040-01-09Z','2040-02-01Z',2)`);
+  assert.equal((await claim(lecturer, direct)).status, "prerequisite_missing");
+  await takeoverLecturerFixtures(sql, [lecturer], { contract: false });
   const request = randomUUID();
   const accepted = await claim(lecturer, direct, request);
   assert.equal(accepted.status, "confirmed");
@@ -165,9 +167,8 @@ await withTestDatabase("course_takeover", async ({ sql, actor }) => {
     "2",
   );
 
-  // An unrelated company agreement and a personal contract cannot cover
-  // this company's work. Its own agreement suffices without the template
-  // topic, teaching-language match or CV.
+  // A company file cannot replace the lecturer's own agreement and CV.
+  // A cleared CV and a personal agreement are enough without topic matching.
   await takeoverCompanyFixture(sql, manager, unrelated);
   await sql(`insert into public.contracts(user_id,status,effective_from,version)
     values (${q(companyLecturer)},'active','2039-01-01Z',1)`);
@@ -198,6 +199,9 @@ await withTestDatabase("course_takeover", async ({ sql, actor }) => {
     ),
     "0",
   );
+  assert.equal((await claim(companyLecturer, companyJob)).status, "prerequisite_missing");
+  await takeoverLecturerFixtures(sql, [companyLecturer], { contract: false });
+  await sql(`update public.contracts set status='active' where user_id=${q(companyLecturer)}`);
   for (const companyAccepted of [
     await claim(companyLecturer, companyJob),
     await assign(companyLecturer, companyManualJob),
@@ -207,7 +211,7 @@ await withTestDatabase("course_takeover", async ({ sql, actor }) => {
       await sql(
         `select (contract_id is null)::text from public.job_claims where id=${q(companyAccepted.claim_id)}`,
       ),
-      "true",
+      "false",
     );
   }
   assert.equal(
@@ -375,7 +379,14 @@ await withTestDatabase("course_takeover", async ({ sql, actor }) => {
     "t",
   );
 
+  const additional = Array.from({ length: 12 }, randomUUID);
+  await sql(`insert into public.jobs(id,title,customer_name,delivery_type,status,amount,currency,rate_unit,total_amount,terms,requires_contract)
+    values ${additional.map((id) => `(${q(id)},'Fictional additional assignment','Fictional','online','published',100,'EUR','fixed_total',100,'Terms',true)`).join(",")};
+    insert into public.job_sessions(job_id,starts_at,ends_at) values ${additional.map((id,i) =>
+      `(${q(id)},'2040-01-${15+i} 09:00Z','2040-01-${15+i} 10:00Z')`).join(",")}`);
+  for (const id of additional) assert.equal((await claim(lecturer,id)).status, "confirmed");
+
   console.log(
-    "PASS contract-only claims and staff allocation, quote, exemptions, calendar conflicts and idempotency",
+    "PASS covering contracts, cleared CVs, 12 additional claims, staff allocation, calendar conflicts and idempotency",
   );
 });

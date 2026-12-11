@@ -124,6 +124,7 @@ const de = {
   correctionSessionCount:
     "Die Anzahl der Termine bleibt bei dieser Korrektur gleich.",
   feeCorrectedRate: "Vorgeschlagener Satz",
+  feeCalculateTotal: "Gesamtbetrag aus Terminen berechnen",
   feeCorrectedTotal: "Vorgeschlagene Gesamtvergütung",
   retirementManagerConsent:
     "Ich habe den Termin und die vorgeschlagene Vergütung geprüft.",
@@ -321,6 +322,7 @@ const en = {
   correctionSessionCount:
     "The number of sessions stays the same in this correction.",
   feeCorrectedRate: "Proposed rate",
+  feeCalculateTotal: "Calculate total from scheduled sessions",
   feeCorrectedTotal: "Proposed total compensation",
   retirementManagerConsent:
     "I have reviewed the session and proposed compensation.",

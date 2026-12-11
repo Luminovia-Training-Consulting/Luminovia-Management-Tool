@@ -672,6 +672,38 @@ it("keeps the fixed daily platform amount exact and counts each local teaching d
   ).not.toHaveProperty("p_platform_percent");
 });
 
+it("saves the exact remaining platform amount when the lecturer fee is entered at creation", async () => {
+  const user = userEvent.setup();
+  setup(`/courses?offer=${source.course_run_id}`);
+  await nextStep(user);
+  fireEvent.change(screen.getByLabelText("Voller Auftragspreis gesamt"), {
+    target: { value: "500.01" },
+  });
+  await user.selectOptions(
+    screen.getByLabelText("Berechnung des Plattformanteils"),
+    "fixed",
+  );
+  fireEvent.change(screen.getByLabelText("Dozierendenhonorar gesamt"), {
+    target: { value: "333.33" },
+  });
+  expect(screen.getByLabelText("Plattformanteil gesamt")).toHaveValue(166.68);
+  await nextStep(user);
+  await user.click(
+    screen.getByRole("button", { name: "Auftragsentwurf speichern" }),
+  );
+  await waitFor(() =>
+    expect(mock.rpc).toHaveBeenCalledWith(
+      "create_course_run_job",
+      expect.objectContaining({
+        p_payload: expect.objectContaining({
+          gross_total_amount: 500.01,
+          platform_share_fixed_total: 166.68,
+        }),
+      }),
+    ),
+  );
+});
+
 it("creates two per-position allocations sharing the trusted schedule and a single request identity", async () => {
   mock.planningBudget = { amount: 1250.45, currency: "AUD" };
   const user = userEvent.setup();

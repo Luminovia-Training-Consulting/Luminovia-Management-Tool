@@ -147,6 +147,31 @@ await withTestDatabase("fixed_daily_platform", async ({ sql, actor }) => {
   assert.equal(await sql(`select terms_version from public.jobs where id=${q(courseJob)}`), revised);
   for (const role of ["anon", "authenticated", "service_role"])
     assert.equal(await sql(`select has_function_privilege(${q(role)}, 'public.set_job_commission_daily(uuid,numeric,numeric,numeric)', 'EXECUTE')`), role === "authenticated" ? "t" : "f");
+  const exact = () => rpc(manager, `public.set_job_commission_fixed_total(${q(courseJob)},650,1300,333.32)`);
+  await assert.rejects(() => rpc(teacher, `public.set_job_commission_fixed_total(${q(courseJob)},650,1300,333.32)`), /42501/);
+  await exact();
+  assert.deepEqual(await split(courseJob), [1300, 966.68, 333.32, null]);
+  const exactQuote = await sql(`select private.lecturer_job_quote(${q(teacher)},${q(courseJob)})->>'total_amount'`);
+  assert.equal(exactQuote, "966.68");
+  const exactVersion = await sql(`select terms_version from public.jobs where id=${q(courseJob)}`);
+  await exact();
+  assert.equal(await sql(`select terms_version from public.jobs where id=${q(courseJob)}`), exactVersion);
+  await sql(`delete from public.job_sessions where job_id=${q(courseJob)} and course_session_id is null`);
+  const exactPortable = await rpc(manager, `public.course_json_export(null,null,${q(courseJob)},false,false,false)`).then(JSON.parse);
+  assert.equal(exactPortable.offer.pricing.platform_share_fixed_total, 333.32);
+  assert.equal(exactPortable.offer.pricing.platform_percent, undefined);
+  exactPortable.run.sessions = [
+    { starts_at: "2042-06-10T08:00:00+02:00", ends_at: "2042-06-10T09:00:00+02:00" },
+  ];
+  assert.deepEqual(await split((await readPortable(exactPortable)).job_id), [1300, 966.68, 333.32, null]);
+  await assert.rejects(readPortable({
+    ...exactPortable,
+    offer: { ...exactPortable.offer, pricing: { ...exactPortable.offer.pricing, platform_share_per_teaching_day: 150 } },
+  }), /22023/);
+  await sql(`insert into public.job_sessions(job_id,starts_at,ends_at) values
+    (${q(courseJob)},'2042-06-09T08:00:00+02:00','2042-06-09T09:00:00+02:00')`);
+  await setFixed();
+  assert.deepEqual(await split(courseJob), [1300, 966.67, 333.33, 111.11]);
   const noMargin = await standalone(admin, { ...base, platform_share_per_teaching_day: 0 });
   assert.deepEqual(await split(noMargin), [1234.56, 1234.56, 0, 0]);
   console.log("PASS Owned drafts persist the selected exact rule, support zero, retain it on gross repricing and permit an explicit percent change");
@@ -166,4 +191,33 @@ await withTestDatabase("fixed_daily_platform", async ({ sql, actor }) => {
       'private.dashboard_platform_financial_summary()','EXECUTE')`), "f");
   }
   console.log("PASS Dashboard keeps fixed daily, empty currency and private gross boundaries");
+
+  const { platform_share_per_teaching_day: daily, ...fixedBase } = base;
+  const fixedBody = { ...fixedBase, platform_share_fixed_total: 200.01 };
+  const fixedRequest = randomUUID();
+  const publishedFixed = await standalone(admin, fixedBody, fixedRequest);
+  assert.equal(await standalone(admin, fixedBody, fixedRequest), publishedFixed);
+  assert.deepEqual(await split(publishedFixed), [1234.56, 1034.55, 200.01, null]);
+  assert.equal((await detail(teacher, publishedFixed)).total_amount, 1034.55);
+  await assert.rejects(standalone(admin, { ...fixedBody, platform_share_fixed_total: 200.02 }, fixedRequest), /22023/);
+  await assert.rejects(standalone(admin, { ...fixedBody, platform_share_per_teaching_day: daily }), /22023/);
+  await assert.rejects(standalone(admin, fixedBody, randomUUID(), "25"), /22023/);
+
+  const anotherRun = randomUUID();
+  await sql(`insert into public.course_runs(id,template_id,organisation_id,time_zone,delivery_type)
+    values (${q(anotherRun)},${q(template)},${q(org)},'Europe/Berlin','online');
+    insert into public.course_sessions(course_run_id,starts_at,ends_at)
+    select ${q(anotherRun)},starts_at,ends_at from public.course_sessions where course_run_id=${q(run)}`);
+  const revision = (await rpc(manager, `public.course_run_job_defaults(${q(anotherRun)})`).then(JSON.parse)).source_revision;
+  const linkedRequest = randomUUID();
+  const createFixedLinked = (share) => rpc(manager, `public.create_course_run_job(${q(anotherRun)},${json({
+    status: "draft", gross_amount: 500, gross_total_amount: 1000, currency: "EUR", rate_unit: "per_day",
+    terms: "Fictional fixed linked offer", requires_contract: false, source_revision: revision,
+    platform_share_fixed_total: share,
+  })},null,${q(linkedRequest)})`);
+  const linkedFixed = await createFixedLinked(421.21);
+  assert.equal(await createFixedLinked(421.21), linkedFixed);
+  assert.deepEqual(await split(linkedFixed), [1000, 578.79, 421.21, null]);
+  await assert.rejects(createFixedLinked(421.22), /22023/);
+  console.log("PASS Linked and standalone creation persist the exact fixed split and replay the same receipt");
 });

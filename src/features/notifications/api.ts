@@ -146,9 +146,13 @@ export function notificationInboxQuery(actor: string, unreadOnly: boolean) {
           window.pages.push({ ...current, items: [] });
         }
       }
-      const page =
-        window.pages.shift() ??
-        (await readInboxPage(unreadOnly, pageParam, signal));
+      const page = window.pages.shift();
+      if (!page) {
+        windows.delete(signal);
+        const lastPage = await readInboxPage(unreadOnly, pageParam, signal);
+        signal.throwIfAborted();
+        return lastPage;
+      }
       signal.throwIfAborted();
       window.remaining--;
       if (

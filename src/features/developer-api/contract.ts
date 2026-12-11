@@ -1797,7 +1797,21 @@ const capacityInputRequired = [
 const { gross_amount, gross_total_amount, ...capacityNetFields } =
   capacityOfferFields;
 const capacityGrossOffer = {
-  ...object({ ...capacityNetFields, gross_amount, gross_total_amount }),
+  ...object({
+    ...capacityNetFields,
+    gross_amount,
+    gross_total_amount,
+    platform_share_per_teaching_day: {
+      ...gross_amount,
+      description:
+        "Exact platform amount per local teaching day. Omit the fixed total and percentage when using this rule.",
+    },
+    platform_share_fixed_total: {
+      ...gross_total_amount,
+      description:
+        "Exact platform amount for the whole offer. Omit the daily amount and percentage when using this rule.",
+    },
+  }),
   required: [...capacityInputRequired, "gross_amount", "gross_total_amount"],
 };
 const capacityNetOffer = {
@@ -4554,11 +4568,15 @@ const nativePaths = {
                   required: [],
                 },
                 object({ retire_session_id: uuid }),
-                object({
-                  direct_fee_correction: { ...boolean, const: true },
-                  amount: proposedAmount,
-                  total_amount: proposedAmount,
-                }),
+                {
+                  ...object({
+                    direct_fee_correction: { ...boolean, const: true },
+                    amount: proposedAmount,
+                    total_amount: proposedAmount,
+                    rate_unit: rateUnit,
+                  }),
+                  required: ["direct_fee_correction", "amount", "total_amount"],
+                },
                 object({
                   direct_schedule_correction: { ...boolean, const: true },
                   sessions: assignmentChangeSessions,
@@ -4806,7 +4824,7 @@ const nativePaths = {
         maximum: 100,
         multipleOf: 0.01,
         description:
-          "Optional platform share for a gross offer. Null uses applicable role or lecturer rates. Net offers cannot set a share.",
+          "Optional platform percentage for a gross offer. Leave null when sending a fixed platform amount. Without an explicit rule, applicable role or lecturer rates are used.",
       },
     },
     uuid,

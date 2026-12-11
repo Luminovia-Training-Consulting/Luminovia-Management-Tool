@@ -111,6 +111,7 @@ export type CourseJsonBatchAttempt = Readonly<
       requestId: string;
       createCopy?: boolean;
       parallelBaseKey?: string;
+      duplicateOf?: string;
     }
 >;
 
@@ -305,7 +306,7 @@ export async function createCourseJsonBatchPlan(
 ): Promise<CourseJsonBatchAttempt[]> {
   if (!actor) throw new Error("course_json_batch_actor");
   const selectedKeys = new Set<string>();
-  const selectedRequests = new Set<string>();
+  const selectedRequests = new Map<string, string>();
   const attempts: CourseJsonBatchAttempt[] = [];
   const encoder = new TextEncoder();
   for (const selection of selections) {
@@ -316,8 +317,10 @@ export async function createCourseJsonBatchPlan(
       publish,
       assign,
       createCopy = false,
-      parallelBaseKey,
+      parallelBaseKey: baseKey,
     } = selection;
+    const parallelBaseKey =
+      attempts.find(({ key }) => key === baseKey)?.duplicateOf ?? baseKey;
     if (
       parallelBaseKey !== undefined &&
       (!createCopy || !selectedKeys.has(parallelBaseKey))
@@ -345,10 +348,9 @@ export async function createCourseJsonBatchPlan(
       hash,
       createCopy,
     );
-    if (selectedRequests.has(requestId))
-      throw new Error("course_json_batch_duplicate_selection");
+    const duplicateOf = selectedRequests.get(requestId);
     selectedKeys.add(entry.key);
-    selectedRequests.add(requestId);
+    if (duplicateOf === undefined) selectedRequests.set(requestId, entry.key);
     attempts.push(
       Object.freeze({
         key: entry.key,
@@ -357,6 +359,7 @@ export async function createCourseJsonBatchPlan(
         ...destination,
         createCopy,
         ...(parallelBaseKey === undefined ? {} : { parallelBaseKey }),
+        ...(duplicateOf === undefined ? {} : { duplicateOf }),
         requestId,
       }),
     );
@@ -377,9 +380,10 @@ export async function applyCourseJsonBatch<T>(
     importedKeys?: readonly string[];
   },
 ): Promise<CourseJsonBatchOutcome<T>[]> {
-  if (
-    new Set(attempts.map(({ requestId }) => requestId)).size !== attempts.length
-  )
+  const active = attempts.filter(
+    ({ duplicateOf }) => duplicateOf === undefined,
+  );
+  if (new Set(active.map(({ requestId }) => requestId)).size !== active.length)
     throw new Error("course_json_batch_duplicate_attempt");
   const outcomes: CourseJsonBatchOutcome<T>[] = [];
   const importedKeys = new Set(options?.importedKeys);
@@ -388,12 +392,39 @@ export async function applyCourseJsonBatch<T>(
     const { key, name } = attempt;
     let outcome: CourseJsonBatchOutcome<T>;
     try {
+      if (attempt.duplicateOf !== undefined)
+        throw new Error("course_json_duplicate_reviewed_item");
       if (
         attempt.parallelBaseKey !== undefined &&
         !importedKeys.has(attempt.parallelBaseKey)
       )
         throw new Error("course_json_parallel_base_not_imported");
-      const receipt = await importer(attempt, options?.signal);
+      let receipt: T;
+      try {
+        receipt = await importer(attempt, options?.signal);
+      } catch (error) {
+        const code =
+          error && typeof error === "object" && "code" in error
+            ? error.code
+            : null;
+        const connectionLost =
+          (error instanceof TypeError &&
+            /fetch|network|load failed/i.test(error.message)) ||
+          (code === "" &&
+            Boolean(
+              error &&
+              typeof error === "object" &&
+              "message" in error &&
+              typeof error.message === "string" &&
+              /failed to fetch|networkerror|load failed/i.test(error.message),
+            ));
+        if (!connectionLost && code !== "40001" && code !== "40P01")
+          throw error;
+        options?.signal?.throwIfAborted();
+        await new Promise((resolve) => setTimeout(resolve, 350));
+        options?.signal?.throwIfAborted();
+        receipt = await importer(attempt, options?.signal);
+      }
       importedKeys.add(key);
       outcome = { key, name, status: "imported", receipt };
     } catch (error) {

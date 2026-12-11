@@ -1175,6 +1175,47 @@ function selectBatch(...names: string[]) {
   });
 }
 
+it("reimports only deleted destinations with new protected request IDs", async () => {
+  read.mockImplementation(async (file: File) => ({
+    ...packageData,
+    course: { title: file.name },
+  }));
+  api.importCourseJsonPackage
+    .mockRejectedValueOnce({
+      code: "PT410",
+      message: "course_json_targets_removed",
+    })
+    .mockResolvedValue(batchSuccess);
+  mount(
+    <CourseJsonImportTool
+      session={session}
+      organisations={[batchCompany]}
+      canManageOffers
+    />,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Import JSON" }));
+  selectBatch("deleted.json", "other.json");
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Import and assign lecturers" }),
+  );
+  const restore = await screen.findByRole("button", {
+    name: "Import deleted destinations again (1)",
+  });
+  await waitFor(() => expect(restore).toBeEnabled());
+  fireEvent.click(restore);
+  expect(await screen.findByText(/2 imported/)).toBeVisible();
+  const [original, other, restored] =
+    api.importCourseJsonPackage.mock.calls.map(([input]) => input);
+  expect(other.packageData.course.title).toBe("other.json");
+  expect(restored).toMatchObject({
+    packageData: original.packageData,
+    createCopy: false,
+    assign: true,
+    organisationId: original.organisationId,
+  });
+  expect(restored.requestId).not.toBe(original.requestId);
+});
+
 it("runs publication once for valid files and retains each retry identity and known staffing decision", async () => {
   read.mockImplementation(async (file: File) => {
     if (file.name === "invalid.json")
@@ -1215,7 +1256,7 @@ it("runs publication once for valid files and retains each retry identity and kn
   expect(api.importCourseJsonPackage).not.toHaveBeenCalled();
   fireEvent.click(publish);
   const retry = await screen.findByRole("button", {
-    name: "Retry unconfirmed imports",
+    name: /Retry unfinished imports/,
   });
   await waitFor(() => expect(retry).toBeEnabled());
   expect(api.importCourseJsonPackage).toHaveBeenCalledTimes(3);
@@ -1228,7 +1269,7 @@ it("runs publication once for valid files and retains each retry identity and kn
   );
   fireEvent.click(retry);
   await waitFor(() =>
-    expect(api.importCourseJsonPackage).toHaveBeenCalledTimes(4),
+    expect(api.importCourseJsonPackage).toHaveBeenCalledTimes(5),
   );
   const [first, repeated] = api.importCourseJsonPackage.mock.calls
     .map(([input]) => input)
@@ -1240,9 +1281,9 @@ it("runs publication once for valid files and retains each retry identity and kn
   await waitFor(() => expect(fallback).toBeEnabled());
   fireEvent.click(fallback);
   await waitFor(() =>
-    expect(api.importCourseJsonPackage).toHaveBeenCalledTimes(5),
+    expect(api.importCourseJsonPackage).toHaveBeenCalledTimes(6),
   );
-  const [assigned, published] = api.importCourseJsonPackage.mock.calls
+  const [assigned, , published] = api.importCourseJsonPackage.mock.calls
     .map(([input]) => input)
     .filter(
       (input) => input.packageData.course.title === "unknown-lecturer.json",
@@ -1478,7 +1519,7 @@ it("returns a concurrent existing match to review without retrying a confirmed r
   });
   await waitFor(() => expect(review).toBeEnabled());
   expect(
-    screen.queryByRole("button", { name: "Retry unconfirmed imports" }),
+    screen.queryByRole("button", { name: /Retry unfinished imports/ }),
   ).not.toBeInTheDocument();
   fireEvent.click(review);
   expect(

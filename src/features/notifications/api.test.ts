@@ -244,6 +244,74 @@ describe("bounded notification pagination", () => {
     }
   });
 
+  it("uses a single bounded page for the last page after a full twenty-page window", async () => {
+    const items = history(840);
+    const query = notificationInboxQuery("learner", false);
+    const cache = client();
+    cache.setQueryData(query.queryKey, openedPages(items));
+    rpc
+      .mockReturnValueOnce(
+        response({ ...page(items.slice(0, 800)), quiet_active: false }),
+      )
+      .mockReturnValueOnce(response(page(items.slice(800))));
+    const observer = new InfiniteQueryObserver(cache, query);
+    try {
+      const result = await observer.refetch();
+      expect(mergeNotificationPages(result.data?.pages)).toEqual(items);
+      expect(
+        rpc.mock.calls.map(
+          ([, options]) => options.p_window_pages ?? options.p_limit,
+        ),
+      ).toEqual([20, 40]);
+    } finally {
+      observer.destroy();
+    }
+  });
+
+  it.each([40, 41])(
+    "ends a short window of %i items without another request",
+    async (count) => {
+      const items = history(120);
+      const query = notificationInboxQuery("learner", false);
+      const cache = client();
+      cache.setQueryData(query.queryKey, openedPages(items));
+      rpc.mockReturnValue(
+        response({ ...page(items.slice(0, count)), quiet_active: false }),
+      );
+      const observer = new InfiniteQueryObserver(cache, query);
+      try {
+        const result = await observer.refetch();
+        expect(result.data?.pages.map(({ items }) => items.length)).toEqual([
+          40,
+          count - 40,
+        ]);
+        expect(result.hasNextPage).toBe(false);
+        expect(rpc).toHaveBeenCalledTimes(1);
+      } finally {
+        observer.destroy();
+      }
+    },
+  );
+
+  it("rejects a response that exceeds the number of requested inbox pages", async () => {
+    const query = notificationInboxQuery("learner", false);
+    const cache = client();
+    cache.setQueryData(query.queryKey, openedPages(history(80)));
+    rpc.mockReturnValue(
+      response({ ...page(history(81)), quiet_active: false }),
+    );
+    const observer = new InfiniteQueryObserver(cache, query);
+    try {
+      const result = await observer.refetch();
+      expect(result.error).toEqual(
+        new Error("notification_inbox_window_invalid"),
+      );
+      expect(rpc).toHaveBeenCalledTimes(1);
+    } finally {
+      observer.destroy();
+    }
+  });
+
   it("continues from the exact last timestamp and UUID and stops after a short page", async () => {
     const first = page(
       Array.from({ length: 40 }, (_, index) => ({

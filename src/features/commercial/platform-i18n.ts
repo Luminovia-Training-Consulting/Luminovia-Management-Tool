@@ -345,6 +345,20 @@ const pairs: Record<string, [string, string]> = {
     "Die aktuelle Preisaufteilung konnte nicht exportiert werden.",
     "Could not export the current fee split.",
   ],
+  courseShareFixedMode: [
+    "Fester Plattformanteil für den gesamten Auftrag",
+    "Fixed platform share for the entire assignment",
+  ],
+  courseShareFixedAmount: ["Plattformanteil gesamt", "Total platform share"],
+  courseShareFixedLecturer: ["Dozierendenhonorar gesamt", "Total lecturer fee"],
+  courseShareFixedHint: [
+    "Der Rest des Kundenpreises ist das Dozierendenhonorar.",
+    "The remainder of the customer price is the lecturer fee.",
+  ],
+  courseShareFixedRecorded: [
+    "Fester Plattformanteil gesamt {{amount}}",
+    "Fixed total platform share {{amount}}",
+  ],
   configurePrice: ["Preisaufteilung bearbeiten", "Edit fee split"],
   pricingTitle: ["Auftragspreis & Aufteilung", "Assignment price & split"],
   confirmedGrossTotal: [

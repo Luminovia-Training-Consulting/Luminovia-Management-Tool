@@ -74,6 +74,12 @@ export const commissionOfferPolicySchema = z
       .max(9999999999.99)
       .multipleOf(0.01)
       .optional(),
+    platform_share_fixed_total: z
+      .number()
+      .min(0)
+      .max(9999999999.99)
+      .multipleOf(0.01)
+      .optional(),
     platform_total_amount: z.number().nonnegative().nullable().optional(),
     gross_amount: z.number().nonnegative().optional(),
     gross_total_amount: z.number().nonnegative().optional(),

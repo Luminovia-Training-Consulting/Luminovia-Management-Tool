@@ -5428,7 +5428,7 @@ it("previews a keyboard-selected course batch before submitting the reviewed sta
   });
 });
 
-it("selects the displayed courses or all valid filter matches and replaces hidden prior selections", async () => {
+it("selects all valid filter matches and replaces hidden prior selections", async () => {
   const user = userEvent.setup();
   const otherTemplates = Array.from({ length: 30 }, (_, index) => ({
     ...template,
@@ -5458,14 +5458,11 @@ it("selects the displayed courses or all valid filter matches and replaces hidde
   const matching = await screen.findByRole("button", {
     name: "Alle 30 Treffer auswählen",
   });
-  const visible = screen.getByRole("button", {
-    name: "Alle 14 angezeigten Kurse auswählen",
-  });
-  visible.focus();
+  expect(
+    screen.queryByRole("button", { name: /angezeigten Kurse auswählen/ }),
+  ).toBeNull();
+  matching.focus();
   await user.keyboard("{Enter}");
-  expect(screen.getAllByRole("checkbox", { checked: true })).toHaveLength(14);
-  expect(screen.getByText("14 Kurse ausgewählt")).toBeVisible();
-  await user.click(matching);
   expect(screen.getByText("30 Kurse ausgewählt")).toBeVisible();
   await user.click(screen.getByRole("button", { name: "Archivierung prüfen" }));
   const preview = within(
@@ -5524,13 +5521,13 @@ it("selects all 51 courses and reviews only the exact next operation batch", asy
       screen.getByRole("button", { name: "Weitere Kurse laden" }),
     );
   expect(
-    screen.getByRole("button", { name: "Alle 51 angezeigten Kurse auswählen" }),
+    screen.getByRole("button", { name: "Alle 51 Treffer auswählen" }),
   ).toBeDisabled();
   expect(screen.getAllByRole("checkbox", { checked: true })).toHaveLength(51);
   await user.click(screen.getByRole("button", { name: "Auswahl aufheben" }));
   expect(screen.getAllByRole("checkbox", { checked: false })).toHaveLength(51);
   await user.click(
-    screen.getByRole("button", { name: "Alle 51 angezeigten Kurse auswählen" }),
+    screen.getByRole("button", { name: "Alle 51 Treffer auswählen" }),
   );
   expect(screen.getAllByRole("checkbox", { checked: true })).toHaveLength(51);
 

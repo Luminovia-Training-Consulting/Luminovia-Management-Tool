@@ -252,6 +252,12 @@ const offer = z
           .max(100)
           .multipleOf(0.01)
           .optional(),
+        platform_share_fixed_total: z
+          .number()
+          .min(0)
+          .max(9999999999.99)
+          .multipleOf(0.01)
+          .optional(),
         platform_share_per_teaching_day: z
           .number()
           .min(0)
@@ -267,19 +273,19 @@ const offer = z
   })
   .superRefine((entry, context) => {
     const pricing = entry.pricing;
-    if (
-      pricing &&
-      ((pricing.platform_percent !== undefined && pricing.basis !== "gross") ||
-        (pricing.platform_share_per_teaching_day !== undefined &&
-          (pricing.basis !== "gross" ||
-            pricing.platform_percent !== undefined)))
-    )
-      context.addIssue({
-        code: "custom",
-        path: ["pricing"],
-        message:
-          "Gross pricing can specify one platform share, either a percent or an exact daily amount.",
-      });
+    if (pricing) {
+      const shares = [
+        pricing.platform_percent,
+        pricing.platform_share_per_teaching_day,
+        pricing.platform_share_fixed_total,
+      ].filter((share) => share !== undefined);
+      if (shares.length > 1 || (shares.length && pricing.basis !== "gross"))
+        context.addIssue({
+          code: "custom",
+          path: ["pricing"],
+          message: "Gross pricing can specify one platform share.",
+        });
+    }
     if (entry.training_components && entry.pricing?.basis !== "gross")
       context.addIssue({
         code: "custom",
@@ -602,14 +608,31 @@ export function courseJsonPortableSchema() {
                   anyOf: [
                     { required: ["platform_percent"] },
                     { required: ["platform_share_per_teaching_day"] },
+                    { required: ["platform_share_fixed_total"] },
                   ],
                 },
                 then: {
                   properties: { basis: { const: "gross" } },
                   not: {
-                    required: [
-                      "platform_percent",
-                      "platform_share_per_teaching_day",
+                    anyOf: [
+                      {
+                        required: [
+                          "platform_percent",
+                          "platform_share_per_teaching_day",
+                        ],
+                      },
+                      {
+                        required: [
+                          "platform_percent",
+                          "platform_share_fixed_total",
+                        ],
+                      },
+                      {
+                        required: [
+                          "platform_share_per_teaching_day",
+                          "platform_share_fixed_total",
+                        ],
+                      },
                     ],
                   },
                 },
@@ -773,6 +796,7 @@ export function companyCourseJsonRejection({
     offer.pricing?.basis !== "gross" ||
     offer.pricing.platform_percent !== undefined ||
     offer.pricing.platform_share_per_teaching_day !== undefined ||
+    offer.pricing.platform_share_fixed_total !== undefined ||
     offer.assignee ||
     offer.training_components
   )

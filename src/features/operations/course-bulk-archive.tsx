@@ -53,40 +53,28 @@ export function CourseBulkArchiveSelection({
   );
 }
 
-/** Scope bulk selection to the displayed cards or the fully loaded filter. */
+/** Select the complete filtered result, including courses below the visible page. */
 export function CourseBulkSelectionActions({
   controls,
-  visible,
   matching,
 }: {
   controls: ArchiveControls;
-  visible: readonly CourseBulkArchiveItem[];
   matching: readonly CourseBulkArchiveItem[];
 }) {
   const { t } = useTranslation("operations");
-  const isExactSelection = (items: readonly CourseBulkArchiveItem[]) =>
-    controls.selected.size === items.length &&
-    items.every(({ id }) => controls.selected.has(id));
+  const allSelected =
+    controls.selected.size === matching.length &&
+    matching.every(({ id }) => controls.selected.has(id));
   return (
     <div className="page-actions">
       <Button
         type="button"
         variant="secondary"
-        disabled={isExactSelection(visible)}
-        onClick={() => controls.replaceSelection(visible)}
+        disabled={allSelected}
+        onClick={() => controls.replaceSelection(matching)}
       >
-        {t("bulkSelectVisible", { count: visible.length })}
+        {t("bulkSelectMatching", { count: matching.length })}
       </Button>
-      {matching.length > visible.length && (
-        <Button
-          type="button"
-          variant="secondary"
-          disabled={isExactSelection(matching)}
-          onClick={() => controls.replaceSelection(matching)}
-        >
-          {t("bulkSelectMatching", { count: matching.length })}
-        </Button>
-      )}
     </div>
   );
 }

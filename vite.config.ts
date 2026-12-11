@@ -382,6 +382,8 @@ export default defineConfig(({ mode }) => {
             "**/offer-delivery-summary-*.js",
             "**/expense-panel-*.{js,css}",
             "**/assignment-finance-*.{js,css}",
+            // Assignment corrections need a fresh server revision and current permissions.
+            "**/changes-????????.{js,css}",
             // These lazy admin screens need current finance or disclosure rights.
             "**/assignment-customer-settings-*.js",
             // Audit views and exports always require current server access.
