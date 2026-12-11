@@ -149,3 +149,24 @@ for GET, HEAD, 404, 405, 408, 413, and request IDs. An OSV query for the 46 crat
 versions in the lockfile returned no matching advisories at test time. Database
 readiness, credentials, proxy integration, and container acceptance remain
 work for the foundation gate.
+
+## Upstream sync and routine classification
+
+[PR #144](https://github.com/Luminovia-Training-Consulting/Luminovia-Management-Tool/pull/144)
+brought `main` revision `c83799efc079730e3b26e59c594eee818c5085b9` into the
+Rust branch. The current source tree has 770 SQL migrations. The original 766
+migration blobs are unchanged. The [four additions](main-c83799ef-migration-additions.tsv)
+record their Git blob IDs and SHA-256 separately from the historical reference.
+The refreshed source scan found 746 syntactic call candidates and 12 Edge entry
+points. The two financial parity probes still match all 39,669 cases.
+
+The [routine classification validator](../../../scripts/revamp/check-routine-classification.mjs)
+checks complete, unique classification coverage for the supplied `public` and
+`private` routine catalogue, including overloads and extension members. It
+binds the classifications to the exact catalogue SHA-256 and lists all
+`UNKNOWN` entries with an owner and question. It checks evidence references for
+presence. Classification and evidence accuracy still require review.
+
+```sh
+node scripts/revamp/check-routine-classification.mjs --catalogue catalogue.json --classifications classifications.json
+```
