@@ -220,6 +220,7 @@ export function CourseJsonBatchReview({
     Record<string, { account: CourseJsonLecturerAccount; company: string }>
   >({});
   const [expandedKey, setExpandedKey] = useState<string>();
+  const [lecturerRowKey, setLecturerRowKey] = useState<string>();
   const [plan, setPlan] = useState<Record<string, CourseJsonBatchAttempt>>({});
   const [outcomes, setOutcomes] = useState<Record<string, Outcome>>({});
   const [parallelApproval, setParallelApproval] = useState<string>();
@@ -1223,6 +1224,78 @@ export function CourseJsonBatchReview({
                       )}
                     </>
                   )}
+                  {mayPublish &&
+                    entry.packageData.offer &&
+                    (!attempt || assignmentRejected) && (
+                      <div className="section-stack">
+                        {expanded || lecturerRowKey === key ? (
+                          <CourseJsonLecturerPicker
+                            key={`${key}:${review.destination}`}
+                            id={`${rowId}-lecturer`}
+                            actor={session.user.id}
+                            organisationIds={
+                              review.valid &&
+                              review.destination !== withoutCompany &&
+                              entry.packageData.offer.audience === "company"
+                                ? [review.destination]
+                                : []
+                            }
+                            marketplaceOrganisationIds={
+                              review.valid &&
+                              review.destination !== withoutCompany &&
+                              entry.packageData.offer.audience === "marketplace"
+                                ? [review.destination]
+                                : []
+                            }
+                            blocked={
+                              review.valid &&
+                              review.destination !== withoutCompany
+                                ? undefined
+                                : "company"
+                            }
+                            selected={
+                              review.lecturerNeedsReview
+                                ? undefined
+                                : lecturerOverrides[key]?.account
+                            }
+                            hasSourceLecturer={Boolean(sourceAssignee)}
+                            disabled={!online || running}
+                            onSelect={(account) =>
+                              applyLecturerSelection(
+                                [{ key, company: review.destination }],
+                                account,
+                              )
+                            }
+                          />
+                        ) : (
+                          <div className="page-actions">
+                            <Button
+                              type="button"
+                              variant="secondary"
+                              disabled={!online || running}
+                              onClick={() => setLecturerRowKey(key)}
+                            >
+                              {t("batchChooseLecturer")}
+                            </Button>
+                          </div>
+                        )}
+                        {review.lecturerNeedsReview && (
+                          <Button
+                            type="button"
+                            variant="secondary"
+                            disabled={running}
+                            onClick={() =>
+                              applyLecturerSelection(
+                                [{ key, company: review.destination }],
+                                undefined,
+                              )
+                            }
+                          >
+                            {t("batchResetTargetLecturer")}
+                          </Button>
+                        )}
+                      </div>
+                    )}
                   {attempt && !outcome && <p>{t("batchAwaitingResult")}</p>}
                   {outcome?.status === "imported" && (
                     <div className="course-json-batch-result">
@@ -1288,56 +1361,6 @@ export function CourseJsonBatchReview({
                   </Button>
                   {expanded && (
                     <div id={`${rowId}-preview`} className="section-stack">
-                      {mayPublish &&
-                        entry.packageData.offer &&
-                        (!attempt || assignmentRejected) && (
-                          <CourseJsonLecturerPicker
-                            key={`${key}:${review.destination}`}
-                            id={`${rowId}-lecturer`}
-                            actor={session.user.id}
-                            organisationIds={
-                              review.valid &&
-                              entry.packageData.offer.audience === "company"
-                                ? [review.destination]
-                                : []
-                            }
-                            marketplaceOrganisationIds={
-                              review.valid &&
-                              entry.packageData.offer.audience === "marketplace"
-                                ? [review.destination]
-                                : []
-                            }
-                            blocked={review.valid ? undefined : "company"}
-                            selected={
-                              review.lecturerNeedsReview
-                                ? undefined
-                                : lecturerOverrides[key]?.account
-                            }
-                            hasSourceLecturer={Boolean(sourceAssignee)}
-                            disabled={!online || running}
-                            onSelect={(account) =>
-                              applyLecturerSelection(
-                                [{ key, company: review.destination }],
-                                account,
-                              )
-                            }
-                          />
-                        )}
-                      {review.lecturerNeedsReview && (
-                        <Button
-                          type="button"
-                          variant="secondary"
-                          disabled={running}
-                          onClick={() =>
-                            applyLecturerSelection(
-                              [{ key, company: review.destination }],
-                              undefined,
-                            )
-                          }
-                        >
-                          {t("batchResetTargetLecturer")}
-                        </Button>
-                      )}
                       <Preview name={name} packageData={entry.packageData} />
                     </div>
                   )}

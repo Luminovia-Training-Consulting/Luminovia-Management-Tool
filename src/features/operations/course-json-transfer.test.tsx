@@ -1177,7 +1177,10 @@ it("reopens a rolled-back assignment for an explicit account without replaying s
   await file.findByText(
     /The name does not match exactly one active lecturer account/,
   );
-  fireEvent.click(file.getByRole("button", { name: "Review file details" }));
+  expect(file.queryByLabelText("Destination lecturer account")).toBeNull();
+  fireEvent.click(
+    file.getByRole("button", { name: "Choose a lecturer account" }),
+  );
   const picker = file.getByLabelText("Destination lecturer account");
   await within(picker).findByRole("option", {
     name: selectedLecturer.display_name,
