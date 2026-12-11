@@ -4,4 +4,5 @@
 //! Rust functions can be compared to its contract before any routing changes.
 
 pub mod framework_payment;
+pub mod identifiers;
 pub mod invoice_submission;
