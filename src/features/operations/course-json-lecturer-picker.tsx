@@ -1,11 +1,15 @@
 /** Review an active instructor against every destination before building a direct import request. */
 import { useEffect, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import type { Session } from "@supabase/supabase-js";
 import { useTranslation } from "react-i18next";
 import { Field, Notice } from "../../components/common";
 import { Button } from "../../components/ui/button";
+import { permissionsQuery } from "../../lib/queries";
+import { checkedMutationSession } from "../auth/mutation-session";
 import {
   courseJsonLecturerCandidateLimit,
+  courseJsonLecturerCandidateScope,
   courseJsonLecturerCandidatesQuery,
 } from "./course-json-lecturer-candidates";
 
@@ -25,6 +29,7 @@ export function CourseJsonLecturerPicker({
   disabled,
   hasSourceLecturer = true,
   applyLabel,
+  rosterSession,
   onSelect,
 }: {
   id: string;
@@ -36,9 +41,12 @@ export function CourseJsonLecturerPicker({
   disabled: boolean;
   hasSourceLecturer?: boolean;
   applyLabel?: string;
+  rosterSession?: Session;
   onSelect: (account: CourseJsonLecturerAccount | undefined) => void;
 }) {
   const { t } = useTranslation("courseJsonTransfer");
+  const client = useQueryClient();
+  const [includeUnlinked, setIncludeUnlinked] = useState(false);
   const [picked, setPicked] = useState("");
   const [searchText, setSearchText] = useState("");
   const [settledSearch, setSettledSearch] = useState("");
@@ -47,6 +55,49 @@ export function CourseJsonLecturerPicker({
   const hasMarketplace = marketplaceOrganisationIds.length > 0;
   const hasRoster = organisationIds.length > 0;
   const hasDestinations = hasMarketplace || hasRoster;
+  const permissions = useQuery({
+    ...permissionsQuery(actor),
+    enabled: Boolean(rosterSession && hasRoster && !blocked),
+  });
+  const canLink = Boolean(
+    rosterSession &&
+    hasRoster &&
+    permissions.isSuccess &&
+    permissions.data.includes("organisations.manage"),
+  );
+  const linking = canLink && includeUnlinked;
+  const linkAccount = useMutation({
+    mutationFn: async (account: CourseJsonLecturerAccount) => {
+      if (!canLink || !rosterSession) throw new Error("account_changed");
+      for (const organisation of new Set(organisationIds)) {
+        const checked = await checkedMutationSession(actor, rosterSession);
+        const { error } = await checked.client
+          .rpc("set_company_lecturer", {
+            p_organisation_id: organisation,
+            p_lecturer_id: account.account_id,
+            p_remove: false,
+          })
+          .setHeader("Authorization", `Bearer ${checked.session.access_token}`);
+        if (error) throw error;
+      }
+      await checkedMutationSession(actor, rosterSession);
+      return account;
+    },
+    onSuccess: (account) => {
+      onSelect(account);
+      setIncludeUnlinked(false);
+    },
+    onSettled: async () => {
+      await Promise.all([
+        client.invalidateQueries({ queryKey: ["company-lecturers", actor] }),
+        ...organisationIds.map((id) =>
+          client.invalidateQueries(
+            courseJsonLecturerCandidateScope(actor, id, "roster"),
+          ),
+        ),
+      ]);
+    },
+  });
   // Change the observed key immediately, but wait before starting the new read.
   useEffect(() => {
     if (!typing) return;
@@ -56,8 +107,10 @@ export function CourseJsonLecturerPicker({
   const candidates = useQuery({
     ...courseJsonLecturerCandidatesQuery(
       actor,
-      organisationIds,
-      marketplaceOrganisationIds,
+      linking ? [] : organisationIds,
+      linking
+        ? [...organisationIds, ...marketplaceOrganisationIds]
+        : marketplaceOrganisationIds,
       search,
     ),
     enabled: hasDestinations && !blocked && !disabled && !typing,
@@ -75,17 +128,18 @@ export function CourseJsonLecturerPicker({
   const nameCounts = new Map<string, number>();
   for (const { display_name } of accounts)
     nameCounts.set(display_name, (nameCounts.get(display_name) ?? 0) + 1);
-  const value = applyLabel ? picked : (selected?.account_id ?? "");
+  const staged = Boolean(applyLabel || linking);
+  const value = staged ? picked : (selected?.account_id ?? "");
   const current = accounts.find(({ account_id }) => account_id === value);
-  const locked = disabled || unavailableSources;
-  const unavailable = !applyLabel && selected && !current;
+  const locked = disabled || unavailableSources || linkAccount.isPending;
+  const unavailable = !staged && selected && !current;
   const resultsMayBePartial =
     Boolean(search) ||
     accounts.length === courseJsonLecturerCandidateLimit ||
     (hasMarketplace && hasRoster);
 
   function choose(accountId: string) {
-    if (applyLabel) {
+    if (staged) {
       setPicked(accountId);
       return;
     }
@@ -95,6 +149,26 @@ export function CourseJsonLecturerPicker({
 
   return (
     <div className="section-stack">
+      {canLink && !blocked && (
+        <label className="course-json-check">
+          <input
+            type="checkbox"
+            checked={linking}
+            disabled={disabled || linkAccount.isPending}
+            onChange={(event) => {
+              setPicked("");
+              linkAccount.reset();
+              setIncludeUnlinked(event.target.checked);
+            }}
+          />
+          {t("batchLinkExistingAccount")}
+        </label>
+      )}
+      {linking && (
+        <p>
+          {t("batchLinkAccountHint", { count: new Set(organisationIds).size })}
+        </p>
+      )}
       <div className="page-actions">
         {hasDestinations && (
           <Field id={`${id}-search`} label={t("batchLecturerSearch")}>
@@ -129,7 +203,7 @@ export function CourseJsonLecturerPicker({
           >
             <option value="">
               {t(
-                !applyLabel && hasSourceLecturer
+                !staged && hasSourceLecturer
                   ? "batchLecturerFromFile"
                   : "batchChooseLecturer",
               )}
@@ -155,18 +229,25 @@ export function CourseJsonLecturerPicker({
             ))}
           </select>
         </Field>
-        {applyLabel && (
+        {staged && (
           <Button
             type="button"
             variant="secondary"
             disabled={locked || !current}
-            onClick={() => current && onSelect(current)}
+            onClick={() => {
+              if (!current) return;
+              if (linking) linkAccount.mutate(current);
+              else onSelect(current);
+            }}
           >
-            {applyLabel}
+            {linking ? t("batchLinkAndApply") : applyLabel}
           </Button>
         )}
       </div>
       {pending && !disabled && <p role="status">{t("batchLecturerLoading")}</p>}
+      {linkAccount.isError && (
+        <Notice kind="error">{t("batchLinkAccountError")}</Notice>
+      )}
       {failed && (
         <Notice kind="error">
           {t("batchLecturerLoadError")}{" "}

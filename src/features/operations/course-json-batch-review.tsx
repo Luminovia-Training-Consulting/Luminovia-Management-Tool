@@ -937,6 +937,7 @@ export function CourseJsonBatchReview({
               ])}
               id={`${prefix}-batch-lecturer`}
               actor={session.user.id}
+              rosterSession={session}
               organisationIds={lecturerCompanies}
               marketplaceOrganisationIds={marketplaceLecturerCompanies}
               blocked={
@@ -1233,6 +1234,7 @@ export function CourseJsonBatchReview({
                             key={`${key}:${review.destination}`}
                             id={`${rowId}-lecturer`}
                             actor={session.user.id}
+                            rosterSession={session}
                             organisationIds={
                               review.valid &&
                               review.destination !== withoutCompany &&

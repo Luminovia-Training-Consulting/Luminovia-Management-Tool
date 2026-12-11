@@ -190,6 +190,26 @@ const labels = {
   ],
   batchRowLecturer: ["Zieldozentenkonto", "Destination lecturer account"],
   batchChooseLecturer: ["Dozentenkonto auswählen", "Choose a lecturer account"],
+  batchLinkExistingAccount: [
+    "Auch Konten außerhalb der Unternehmensliste suchen",
+    "Also search for accounts outside the company roster",
+  ],
+  batchLinkAccountHint_one: [
+    "Beim Übernehmen wird das Konto zur Dozierendenliste des Zielunternehmens hinzugefügt.",
+    "Applying adds the account to the destination company's lecturer roster.",
+  ],
+  batchLinkAccountHint_other: [
+    "Beim Übernehmen wird das Konto zu den Dozierendenlisten von {{count}} Zielunternehmen hinzugefügt.",
+    "Applying adds the account to the lecturer rosters of {{count}} destination companies.",
+  ],
+  batchLinkAndApply: [
+    "Zum Unternehmen hinzufügen und Konto übernehmen",
+    "Add to company roster and apply account",
+  ],
+  batchLinkAccountError: [
+    "Das Konto konnte nicht allen Zielunternehmen hinzugefügt werden. Bereits bestätigte Verknüpfungen bleiben gespeichert. Du kannst es erneut versuchen.",
+    "The account could not be added to every destination company. Confirmed roster changes are saved. You can try again.",
+  ],
   batchLecturerSearch: ["Dozierende suchen", "Search lecturers"],
   batchLecturerFromFile: [
     "Zuordnung aus der Datei",
@@ -221,8 +241,8 @@ const labels = {
   ],
   batchRetryLecturerRoster: ["Konten erneut laden", "Reload accounts"],
   batchLecturerEmpty: [
-    "Für diese Auswahl ist kein gemeinsames aktives Dozentenkonto hinterlegt. Prüfe die Zielunternehmen oder wähle ein Konto in den Dateidetails.",
-    "There is no shared active lecturer account for this selection. Check the destination companies or choose an account in the file details.",
+    "Für diese Auswahl steht kein gemeinsames aktives Dozentenkonto in den Unternehmenslisten. Prüfe das Zielunternehmen oder suche mit entsprechender Berechtigung auch außerhalb der Liste.",
+    "There is no shared active lecturer account in the company rosters. Check the destination company or search outside the roster if you have permission.",
   ],
   batchMarketplaceLecturerEmpty: [
     "Für diese Auswahl gibt es keine passenden aktiven Konten. Suche nach einem anderen Namen oder prüfe die Dateigruppe.",
