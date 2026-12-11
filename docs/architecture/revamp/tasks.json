@@ -1,0 +1,305 @@
+{
+  "reference_commit": "9823c5aab6588d2a4e63e4ae0161b5288ab27e52",
+  "phase_gates": {
+    "G0": "open",
+    "G1": "open",
+    "G2": "waiting_for_G1"
+  },
+  "packages": [
+    {
+      "id": "P1-01",
+      "team": "A",
+      "scope": "Deno routes and shared utilities",
+      "depends_on": ["G0"],
+      "status": "planned",
+      "preparation": "reviewed",
+      "source_anchors": [
+        "supabase/functions/_shared/bounded-body.ts:17",
+        "supabase/functions/_shared/request-logging.ts:23",
+        "supabase/functions/portal-api/handler.ts:194"
+      ],
+      "proposed_test": "Überlanger Request-Stream liefert `413 request_too_large` ohne Upstream-Aufruf.",
+      "open_boundary": "Abbruchverhalten und installierte Limits"
+    },
+    {
+      "id": "P1-02",
+      "team": "A",
+      "scope": "HTTP aliases, OpenAPI and external clients",
+      "depends_on": ["G0"],
+      "status": "planned",
+      "preparation": "reviewed",
+      "source_anchors": [
+        "supabase/functions/portal-api/handler.ts:145,286",
+        "supabase/functions/accounts/openapi.ts:221"
+      ],
+      "proposed_test": "Unbekannter Alias liefert 404, unzulässige Methode 405 mit `Allow`.",
+      "open_boundary": "Installierte Aliasvarianten und externe Aufrufer"
+    },
+    {
+      "id": "P1-03",
+      "team": "A",
+      "scope": "Browser RPC, REST and Realtime consumers",
+      "depends_on": ["G0"],
+      "status": "planned",
+      "preparation": "reviewed",
+      "source_anchors": [
+        "src/lib/supabase.ts:1",
+        "src/features/auth/auth-context.tsx:65",
+        "src/features/chat/realtime.ts:143"
+      ],
+      "proposed_test": "Verspätetes `getSession()` nach Akteurwechsel überschreibt weder Sitzung noch Cache.",
+      "open_boundary": "Browser-Aufrufe, effektive Grants und Realtime-Publikation"
+    },
+    {
+      "id": "P1-04",
+      "team": "A",
+      "scope": "Course, job, lecturer and assignment lifecycle",
+      "depends_on": ["G0"],
+      "status": "planned",
+      "preparation": "reviewed",
+      "source_anchors": [
+        "src/features/jobs/jobs.tsx:322",
+        "src/features/jobs/lifecycle-api.ts:135",
+        "src/features/operations/courses.tsx:1021"
+      ],
+      "proposed_test": "Zwei berechtigte Bewerbungen auf den letzten Platz ergeben genau eine bestätigte Reservierung.",
+      "open_boundary": "Wirksame Claim-Transaktion unter Konkurrenz"
+    },
+    {
+      "id": "P1-05",
+      "team": "A",
+      "scope": "Finance, commission, contracts and invoices",
+      "depends_on": ["G0"],
+      "status": "planned",
+      "preparation": "reviewed",
+      "source_anchors": [
+        "src/features/commercial/commission-api.ts:302",
+        "src/features/commercial/invoice-settlement.ts:81",
+        "src/features/commercial/api.ts:83"
+      ],
+      "proposed_test": "Bei einem vereinbarten Cent und Zahlung von 1 auf 2 rundet der anteilige Cent auf 1.",
+      "open_boundary": "Rundungsgleichheit mit SQL und Währungsfälle"
+    },
+    {
+      "id": "P1-06",
+      "team": "A",
+      "scope": "LMS, Academy, editions and entitlements",
+      "depends_on": ["G0"],
+      "status": "planned",
+      "preparation": "reviewed",
+      "source_anchors": [
+        "src/features/learning/platform-lms-access.ts:15",
+        "src/features/accounts/academy-licence-api.ts:17",
+        "supabase/migrations/20261210100006_platform_lms_switch.sql:125"
+      ],
+      "proposed_test": "LMS-Schalter aus sperrt die nächste LMS-Mutation. Der Academy-Lizenzstatus bleibt unabhängig.",
+      "open_boundary": "Sperrverhalten, Grants und Editionsmatrix"
+    },
+    {
+      "id": "P1-07",
+      "team": "A",
+      "scope": "Calendar, collaboration, chat and notifications",
+      "depends_on": ["G0"],
+      "status": "planned",
+      "preparation": "reviewed",
+      "source_anchors": [
+        "src/features/calendar/calendar-window-api.ts:26",
+        "src/features/chat/realtime.ts:143",
+        "src/features/notifications/api.ts:55"
+      ],
+      "proposed_test": "Überlappender Termin erscheint. Ein Termin mit Ende exakt am Fensterbeginn fehlt.",
+      "open_boundary": "Realtime-Zustellung nach Mitgliedschaftsentzug und Inbox-Autorisierung"
+    },
+    {
+      "id": "P1-08",
+      "team": "A",
+      "scope": "Files, PDF, SCORM, H5P and external integrations",
+      "depends_on": ["G0"],
+      "status": "planned",
+      "preparation": "reviewed",
+      "source_anchors": [
+        "src/features/files/api.ts:195",
+        "supabase/functions/files/index.ts:653,827",
+        "src/features/learning/scorm-package.ts:269"
+      ],
+      "proposed_test": "Wiederholte Scanner-Ablehnung liefert 422. Die exakte Version bleibt in Quarantäne und ist nicht herunterladbar.",
+      "open_boundary": "Separater Nachweis für Wiederholung bei Scanner-Ausfall"
+    },
+    {
+      "id": "P1-09",
+      "team": "A",
+      "scope": "Application workers, timers, retries and delivery",
+      "depends_on": ["G0"],
+      "status": "planned",
+      "preparation": "reviewed",
+      "source_anchors": [
+        "scripts/notification-mail-worker.py:445",
+        "scripts/notification-push-worker.mjs:412",
+        "deploy/hostinger/selfhost/runtime/worker-dispatch.mjs:10"
+      ],
+      "proposed_test": "SMTP nimmt die Nachricht an, der Abschluss-RPC scheitert. Erwartet sind genau ein Versand, ein unbestätigter Abschluss und keine sofortige Wiederholung.",
+      "open_boundary": "Lease-Ablauf, Scheduler und Providerverhalten"
+    },
+    {
+      "id": "P1-10",
+      "team": "A",
+      "scope": "Domain dependencies and shared types",
+      "depends_on": ["G0"],
+      "status": "planned",
+      "preparation": "reviewed",
+      "source_anchors": [
+        "src/lib/types.ts:49",
+        "src/lib/supabase.ts:13",
+        "src/features/commercial/api.ts:1"
+      ],
+      "proposed_test": "Beim selben Datensatz mit fehlendem optionalem Job-Feld zeigt der Verbraucher für Alt- und Neuvertrag dasselbe Verhalten.",
+      "open_boundary": "Laufzeitverhalten bei fehlenden oder ungültigen Werten"
+    },
+    {
+      "id": "P1-11",
+      "team": "B",
+      "scope": "Migration chronology, checksums and runner",
+      "depends_on": ["G0"],
+      "status": "planned",
+      "preparation": "reviewed",
+      "source_anchors": [
+        "scripts/academy-migrations.mjs:126",
+        "scripts/migration-transaction.mjs:3",
+        "scripts/testing/database.mjs:103"
+      ],
+      "proposed_test": "Intakte Migrationsfolge passiert. Fehlende frühere Version oder veränderte Statements stoppen den Lauf.",
+      "open_boundary": "Tatsächlicher Ledger und isolierter Replay"
+    },
+    {
+      "id": "P1-12",
+      "team": "B",
+      "scope": "Schema, tables, types, sequences and reference data",
+      "depends_on": ["G0"],
+      "status": "planned",
+      "preparation": "reviewed",
+      "source_anchors": [
+        "supabase/migrations/20261115111133_portal_foundation.sql:36",
+        "supabase/migrations/20261115203718_taxonomy_catalogue_management.sql:20",
+        "supabase/migrations/20261123013000_shared_training_taxonomy.sql:178"
+      ],
+      "proposed_test": "Nach einem normalen Replay haben Linux/Python die erwarteten Referenz-IDs ohne Duplikate.",
+      "open_boundary": "Aktiver Katalog und Verhalten mit Bestandsdaten"
+    },
+    {
+      "id": "P1-13",
+      "team": "B",
+      "scope": "Functions, overloads, RPCs and dependency graph",
+      "depends_on": ["G0"],
+      "status": "planned",
+      "preparation": "reviewed",
+      "source_anchors": [
+        "supabase/migrations/20261211070220_scope_finance_earnings_snapshot.sql:107",
+        "src/features/commercial/api.ts:116"
+      ],
+      "proposed_test": "Der Finanz-Snapshot zeigt die eigene Buchung. Fremde Buchungen bleiben der Finanzrolle vorbehalten, anonyme Aufrufe und GET werden abgelehnt.",
+      "open_boundary": "Effektive RPC-Signatur, Grants und Laufzeitfilter"
+    },
+    {
+      "id": "P1-14",
+      "team": "B",
+      "scope": "RLS, grants, roles, SECURITY DEFINER and search_path",
+      "depends_on": ["G0"],
+      "status": "planned",
+      "preparation": "reviewed",
+      "source_anchors": [
+        "supabase/migrations/20261115111133_portal_foundation.sql:211,391",
+        "supabase/migrations/20261211083733_course_json_direct_platform_staffing.sql:1"
+      ],
+      "proposed_test": "Die Importausnahme endet mit der Transaktion. Der direkte Helper-Aufruf bleibt gesperrt.",
+      "open_boundary": "Effektive ACLs und Identität bei Pool-Wiederverwendung"
+    },
+    {
+      "id": "P1-15",
+      "team": "B",
+      "scope": "Triggers, constraints, locking and transactional invariants",
+      "depends_on": ["G0"],
+      "status": "planned",
+      "preparation": "reviewed",
+      "source_anchors": [
+        "supabase/migrations/20261115111133_portal_foundation.sql:298",
+        "supabase/migrations/20261122115202_fence_blocked_lecturer_quote_status.sql:5"
+      ],
+      "proposed_test": "Wiederholung mit demselben Schlüssel und Konkurrenz um den letzten Platz erzeugen jeweils höchstens eine dauerhafte Buchung ohne Teilwirkungen.",
+      "open_boundary": "Aktive Claim-Definition und tatsächliche Sperrfolge"
+    },
+    {
+      "id": "P1-16",
+      "team": "B",
+      "scope": "Indexes, query plans and reporting aggregation",
+      "depends_on": ["G0"],
+      "status": "planned",
+      "preparation": "reviewed",
+      "source_anchors": [
+        "supabase/migrations/20261210221003_company_monthly_spending_window.sql:39",
+        "supabase/migrations/20261210220011_page_company_invoice_intake_agreements.sql:4"
+      ],
+      "proposed_test": "Berliner Zeitumstellung und exklusive Monatsgrenze liefern die erwarteten Summen je Währung.",
+      "open_boundary": "Reale Query-Pläne und Datenverteilung"
+    },
+    {
+      "id": "P1-17",
+      "team": "B",
+      "scope": "Authentication, MFA, tenant isolation and token handling",
+      "depends_on": ["G0"],
+      "status": "planned",
+      "preparation": "reviewed",
+      "source_anchors": [
+        "src/features/auth/session-cache-boundary.ts:8",
+        "src/features/auth/auth-context.test.tsx:107",
+        "supabase/migrations/20261122013600_privileged_authenticator_policy.sql:23"
+      ],
+      "proposed_test": "AAL1→AAL2 leert den privaten Cache. Ein reiner Ablaufzeit-Refresh derselben AAL2-Sitzung erhält ihn.",
+      "open_boundary": "Tatsächliche MFA-Richtlinie und Pool-Isolation"
+    },
+    {
+      "id": "P1-18",
+      "team": "B",
+      "scope": "Tests, coverage and missing characterization",
+      "depends_on": ["G0"],
+      "status": "planned",
+      "preparation": "reviewed",
+      "source_anchors": [
+        "scripts/jobs-capacity-db-tests.mjs:68,137",
+        "src/features/jobs/jobs.tsx:328",
+        "vite.config.ts:470"
+      ],
+      "proposed_test": "Zwei parallele Anfragen desselben Akteurs mit demselben Schlüssel ergeben eine Buchung und konsistente Belege.",
+      "open_boundary": "Aktiver Vertrag und ausgeführte Charakterisierung"
+    },
+    {
+      "id": "P1-19",
+      "team": "B",
+      "scope": "Docker, Caddy, deployment, backup and recovery",
+      "depends_on": ["G0"],
+      "status": "planned",
+      "preparation": "reviewed",
+      "source_anchors": [
+        "deploy/hostinger/compose.yml:5",
+        "deploy/hostinger/Caddyfile:91",
+        "deploy/hostinger/backups/README.md:166"
+      ],
+      "proposed_test": "Digest-Abweichung stoppt die Übernahme. Geprüfte Replik und Nachweis bleiben erhalten.",
+      "open_boundary": "Installierter Stand, Restore-Nachweis und Alarmierung"
+    },
+    {
+      "id": "P1-20",
+      "team": "B",
+      "scope": "Installation variants, migration compatibility and performance harness",
+      "depends_on": ["G0"],
+      "status": "planned",
+      "preparation": "reviewed",
+      "source_anchors": [
+        "scripts/academy-migrations.mjs:11,88",
+        "deploy/hostinger/updates/updater.py:621",
+        "REVAMP_ROADMAP.md:150,188"
+      ],
+      "proposed_test": "Upgrade mit passender Migrationsfolge gelingt. Lücke oder Abweichung stoppt vor der ersten anstehenden Änderung.",
+      "open_boundary": "Unterstützte Editionsmatrix, Replay und Laufzeiten"
+    }
+  ]
+}
