@@ -75,7 +75,11 @@ function readDocument(path, kind) {
   try {
     bytes = readBytes(path, label);
   } catch (error) {
-    if (error.code) throw new Error(`${label} could not be read (${error.code})`);
+    if (error.code) {
+      throw new Error(`${label} could not be read (${error.code})`, {
+        cause: error,
+      });
+    }
     throw error;
   }
   let source;
