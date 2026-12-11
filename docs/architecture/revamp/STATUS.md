@@ -125,3 +125,27 @@ resolution, actor visibility, and external consumers require separate evidence.
 node scripts/revamp/reconcile-inventory.mjs --source source.json --catalogue catalogue.json
 ```
 
+## Opt-in Rust HTTP service
+
+Build the loopback-only Axum binary with the pinned Rust toolchain. The default
+library build has no normal dependencies. Existing portal routes continue to
+use the legacy backend. The Rust service answers its own liveness route and
+provides structured errors and server-generated request IDs.
+
+```powershell
+$env:LUMINOVIA_API_BIND = "127.0.0.1:8809"
+cargo run --locked --manifest-path backend/Cargo.toml --features http-server --bin luminovia-api
+```
+
+From another terminal, request `http://127.0.0.1:8809/health/live`. The process
+requires an explicit numeric loopback address and nonzero port. Requests that
+reach the router have a 16 KiB body limit and a five-second deadline for body
+collection and handler execution. The server allows up to eight seconds to
+drain after a shutdown signal.
+
+Windows verification passed twenty library tests, two HTTP unit and loopback
+tests, rustfmt, Clippy, opt-in feature enforcement, and executable-level checks
+for GET, HEAD, 404, 405, 408, 413, and request IDs. An OSV query for the 46 crate
+versions in the lockfile returned no matching advisories at test time. Database
+readiness, credentials, proxy integration, and container acceptance remain
+work for the foundation gate.
