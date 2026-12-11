@@ -7,11 +7,11 @@ retains the existing application stack and released migration history.
 
 ## Phase gates
 
-| Gate | State | Evidence still needed |
-| --- | --- | --- |
-| G0 — Reference and governance | Open | Isolated Linux verification, the representative fixture baseline and performance evidence. |
-| G1 — Inventory and classification | Open | A replayed Supabase/PostgreSQL catalogue, complete inventories and classifications, and an independently reconciled responsibility and dependency map. |
-| G2 — Behavioural contracts | Waiting for G1 | Begin characterization against the accepted inventory and security boundaries. |
+| Gate                              | State          | Evidence still needed                                                                                                                                  |
+| --------------------------------- | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| G0 — Reference and governance     | Open           | Isolated Linux verification, the representative fixture baseline and performance evidence.                                                             |
+| G1 — Inventory and classification | Open           | A replayed Supabase/PostgreSQL catalogue, complete inventories and classifications, and an independently reconciled responsibility and dependency map. |
+| G2 — Behavioural contracts        | Waiting for G1 | Begin characterization against the accepted inventory and security boundaries.                                                                         |
 
 ## Verified preparation
 
@@ -28,15 +28,15 @@ raw Git blobs so Windows line-ending conversion cannot change the baseline.
 
 ## Outstanding Phase 1 acceptance
 
-| Evidence | Status | Work packages |
-| --- | --- | --- |
-| Application surface, consumers and business responsibilities | Initial source anchors reviewed. Complete the operation and consumer inventory. | P1-01–10 |
-| Released migration chronology and integrity | Source bytes and version identifiers recorded. Verify installer order, ledger, data changes, dependencies and supersession. | P1-11, P1-20 |
-| Supported installer replay on disposable infrastructure | Pending. Record exact PostgreSQL and Supabase versions, image digests, extension versions and resulting ledger. | P1-11, P1-19, P1-20 |
-| Active schema, RPCs, triggers, reference data and indexes | Pending replay and catalogue extraction. | P1-12, P1-13, P1-15, P1-16 |
-| Effective roles, grants, RLS, authorization and identity | Pending catalogue inspection and verification with fictional actors. | P1-14, P1-17 |
-| Function classifications and responsibility matrix | Pending reconciliation of active signatures, callers, effects and reviewed classifications. | P1-01–18 |
-| Tests, editions, recovery and performance | Proposed tests recorded. Execute required checks using isolated fixtures and capture results. | P1-18–20 |
+| Evidence                                                     | Status                                                                                                                      | Work packages              |
+| ------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------- | -------------------------- |
+| Application surface, consumers and business responsibilities | Initial source anchors reviewed. Complete the operation and consumer inventory.                                             | P1-01–10                   |
+| Released migration chronology and integrity                  | Source bytes and version identifiers recorded. Verify installer order, ledger, data changes, dependencies and supersession. | P1-11, P1-20               |
+| Supported installer replay on disposable infrastructure      | Pending. Record exact PostgreSQL and Supabase versions, image digests, extension versions and resulting ledger.             | P1-11, P1-19, P1-20        |
+| Active schema, RPCs, triggers, reference data and indexes    | Pending replay and catalogue extraction.                                                                                    | P1-12, P1-13, P1-15, P1-16 |
+| Effective roles, grants, RLS, authorization and identity     | Pending catalogue inspection and verification with fictional actors.                                                        | P1-14, P1-17               |
+| Function classifications and responsibility matrix           | Pending reconciliation of active signatures, callers, effects and reviewed classifications.                                 | P1-01–18                   |
+| Tests, editions, recovery and performance                    | Proposed tests recorded. Execute required checks using isolated fixtures and capture results.                               | P1-18–20                   |
 
 The available Windows host ran the local launcher entry point with Node
 26.13.1. Both `check` and `test` exited with code 1 at the Linux prerequisite,
