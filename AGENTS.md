@@ -7,9 +7,9 @@ understanding its code, explaining its behavior and providing actual test eviden
 Agent assistance does not transfer that responsibility.
 [CONTRIBUTING.md](CONTRIBUTING.md) contains the full contribution guidelines.
 
-## Ground rules
+## Policy hierarchy and ground rules
 
-1. Read [README](README.md) and [PRODUCT.md](docs/PRODUCT.md).
+1. Read [README](README.md), [PRODUCT.md](docs/PRODUCT.md) and, for revamp work, [REVAMP_ROADMAP.md](REVAMP_ROADMAP.md) in full.
    Later explicit user decisions take precedence. Do not reduce the target to an MVP.
 2. Read the [user guide](docs/GUIDE.md) and the relevant deployment README.
 3. Inspect `git status --short --branch`, `git remote -v` and `git worktree list`.
@@ -20,6 +20,162 @@ Agent assistance does not transfer that responsibility.
    and unrelated changes. Update the affected feature/API/runbook
    documentation and record relevant actual validation in the PR. Keep remaining
    product requirements visible in the existing roadmap.
+
+## Revamp execution policy — mandatory for modernization work
+
+[REVAMP_ROADMAP.md](REVAMP_ROADMAP.md) defines the programme's phases, dependency
+graph, deliverables and acceptance gates. This handbook defines repository-wide
+operating rules. Follow both, alongside current explicit user instructions and
+repository protection. If requirements conflict, record the conflict and resolve
+it before the affected action; never silently weaken a gate. The roadmap is not
+proof of completed work, permission to deploy, or permission to bypass review.
+Ordinary feature work remains subject to this handbook without automatically
+starting the entire revamp.
+
+### Target architecture and migration boundaries
+
+- Retain the React/TypeScript/Vite PWA, existing UI and bilingual behavior,
+  PostgreSQL, Supabase Auth/Storage/Realtime, Caddy and Docker Compose.
+- Adopt a Rust 2024 modular monolith with a pinned stable toolchain, Axum,
+  Tokio, Tower, SQLx, Serde, reviewed validation, exact decimal money,
+  IANA-aware time handling, OpenAPI and generated TypeScript contracts.
+  Use separate API and worker executables sharing domain/application code.
+  Evaluate dependency versions, licenses, MSRV and security before adoption.
+- Rust owns application orchestration, pure domain rules, calculations,
+  integrations, application workers and HTTP contracts. PostgreSQL retains
+  relational queries, aggregation, RLS, grants, constraints, locks, isolation,
+  atomic invariants and durable queue/outbox state. Keep justified transactional
+  RPCs. Do not turn efficient set queries into application-side loops.
+- Preserve Supabase identity and current-resource authorization. Propagate
+  authenticated actor context safely per transaction; verify pooled connection
+  isolation. Never use database-owner or service-role credentials as the default
+  user-facing execution identity. Preserve MFA and edition/entitlement rules.
+- Keep one authoritative implementation per business operation. Database
+  integrity enforcement is not redundant business logic. Never run two live
+  writers or duplicate external side effects during comparison.
+- Retire first-party Deno/Node/Python application services only after verified
+  replacement. Node frontend builds, test tools, infrastructure utilities,
+  third-party services and browser SCORM/H5P JavaScript are not automatically
+  migration targets. Audit server-side SCORM/H5P separately.
+- Proposed paths under `backend/` are target paths, not evidence that they exist.
+  Start with the smallest useful crate structure; avoid unnecessary services
+  and dependencies. Keep first-party Rust free of unsafe code by default.
+  Validate all external input; use explicit errors and strong domain types.
+- Do not combine language migration, behavioral changes, destructive schema
+  changes and API redesign in a single slice. Preserve wire formats, errors,
+  permissions, rounding, side effects and supported installation behavior.
+  Track intentional bug/security corrections separately.
+
+### Agent hierarchy and capability verification
+
+The requested orchestration topology is one GPT-6.2 Sol chief manager
+(`gpt-6.2-sol`), two GPT-6.1 Terra leads (`gpt-6.1-terra`) and up to twenty
+GPT-6 Luna workers (`gpt-6-luna`), ten per lead. Maximum requested concurrency
+is 23 including the root, with two delegation levels below it.
+
+Verify actual model identifiers, availability, nesting, concurrency and
+worktree support in the execution environment before claiming this topology
+is active. A Markdown instruction does not spawn agents or enforce models.
+Do not silently substitute models. Report unsupported capabilities and obtain
+approval for a reduced or alternative topology. Do not invent agent results.
+
+| Role | Ownership |
+|---|---|
+| Sol | Global architecture, phase gates, task DAG, shared contracts, reservations, risk registry, integration order and final combined acceptance |
+| Terra A | Application/Rust workstream, task planning, worker coordination and independent implementation review |
+| Terra B | Data/security/QA workstream, SQL inventory, persistence, authorization, CI, recovery and independent review |
+| Luna 01–10 | Team A bounded analysis, implementation and tests |
+| Luna 11–20 | Team B bounded analysis, implementation and tests |
+
+Luna workers must not spawn additional agents. Terra leads delegate only
+within their allocated limits. Sol resolves cross-team dependencies. Sensitive
+financial, authorization, migration and recovery changes require cross-review
+by the other Terra lead; the author cannot be the sole reviewer. AI review
+does not replace required human or GitHub approvals.
+
+### Task assignment, isolation and integration
+
+Before dispatch, record task ID, phase, dependencies, base SHA, branch,
+worktree, allowed paths, reserved database objects, API contracts, exclusions,
+risk, assigned agent/model, acceptance criteria, required tests and rollback.
+Read-only analysis may share immutable source; writing workers require
+separate worktrees. Never share mutable QA databases, ports, credentials or
+volumes. Reserve migration IDs, manifests, lockfiles, generated contracts,
+CI and deployment files centrally; serialize conflicting changes.
+
+Sol owns the persistent registry, for example
+`docs/architecture/revamp/tasks.json`, and workers submit evidence rather than
+concurrently editing it. Record actual model/execution IDs where available.
+Use roadmap task states: `planned`, `ready`, `assigned`, `implementing`,
+`worker_verified`, `independent_review`, `integration_ready`, `integrated`,
+`accepted`; alternatives are `blocked`, `changes_requested`, `failed`,
+`rolled_back`. Only the coordinator records integrated acceptance after
+verification. Resume from recorded evidence, not from assumptions. Bound
+correction loops (default three attempts), then escalate unresolved failures.
+
+Twenty workers are a ceiling, not a utilization target. Schedule only ready,
+independent tasks. Start with at most two full integration environments and
+one full browser suite per host, subject to measured resources. Bound builds,
+Docker pulls, disk use, retries and usage. Never stop another agent's services.
+A focused PR may merge when its own gates and dependencies permit; phase
+acceptance still requires evidence on the integrated revision.
+
+### SQL audit and baseline
+
+Reconstruct the database from the released migration chain in isolation.
+Inventory active catalogue objects, effective privileges, RLS, triggers,
+functions (including overloads), indexes, constraints, extensions, reference
+data, scheduled jobs and dependencies. Classify active functions as retain
+in SQL, migrate to Rust, split responsibilities, proven obsolete or unresolved.
+Historical file counts are not active object counts. Static search alone is
+not proof that an object is unused.
+
+Design a baseline early; activate it only at the roadmap's approved late
+gate. Preserve byte-identical historical migrations and migration identities.
+Verify fresh historical replay, fresh baseline installation, retained-data
+upgrades, schema/catalogue and authorization equivalence, reference data,
+migration bookkeeping, backup/restore and all supported editions. Never
+delete released history, reset ordinary databases or rewrite applied migrations
+to make a new installation pass. Remove obsolete active objects only through
+reviewed forward migrations after dependency and rollback checks.
+
+### Per-slice verification and cutover
+
+1. Pin and inspect the legacy implementation and all consumers.
+2. Freeze the behavioral contract; add characterization and invariant tests.
+3. Implement a bounded Rust equivalent behind a compatible routing seam.
+4. Compare outputs, errors, database state, permissions and side effects on
+   equivalent isolated fixtures. Never shadow real mutations.
+5. Verify concurrency, transaction boundaries, tenant isolation, financial
+   precision, DST, failure recovery and API compatibility as applicable.
+6. Benchmark representative workloads against the pinned reference.
+7. Independently review and integrate in dependency order; rerun relevant
+   acceptance checks on the combined revision.
+8. Switch ownership only after the gate passes and rollback is demonstrated.
+   Retire the legacy implementation only after compatibility is established.
+
+Use expand–migrate–contract for schema changes. Keep rollback compatible
+with data written by the new implementation; if rollback is not safe, stop
+and design a recovery strategy before cutover. Durable jobs require leases,
+idempotency, bounded retries, crash recovery and transactional outbox where
+needed. Assume at-least-once delivery unless stronger guarantees are proven.
+
+### Rust quality gates and evidence
+
+Once introduced, require pinned/locked builds, rustfmt, Clippy, nextest,
+SQLx query metadata verification, generated API consistency, dependency
+audit/deny, coverage, property tests, real database integration tests and
+fuzzing of applicable untrusted parsers. Use the actual installed toolchain
+and repository scripts; do not claim proposed commands already exist.
+The roadmap's coverage targets and justified exclusions apply; coverage is
+not proof of correctness. Preserve existing Vitest, SQL, API, browser,
+security, migration and recovery gates until reviewed equivalents exist.
+
+Record exact SHA, commands, environment, fixtures, results, failed/skipped
+stages, independent findings, benchmark methodology, rollback evidence and
+PR links. Do not weaken assertions, hide failures or claim production
+readiness from compilation. A worker's report is not independent evidence.
+Do not mark a phase accepted until its roadmap gate is met.
 
 ## Where things are
 
@@ -51,6 +207,9 @@ Agent assistance does not transfer that responsibility.
 | `public/brand/`, `data/`                                                        | Official brand assets/provenance and versioned catalogue data.                                                  |
 | `.local/`                                                                       | Ignored private runtime/QA state and credentials. Never publish it.                                             |
 
+Target revamp paths (verify existence before use): `backend/` for the Rust workspace,
+`docs/architecture/revamp/` for programme records, and `REVAMP_ROADMAP.md` for phase gates.
+
 Public help lives in `src/features/help/`. Shared preferences live in `src/components/preferences.tsx`.
 
 Authenticated welcome and actor-owned server-persisted setup progress live in
@@ -64,9 +223,10 @@ source versions and preservation contract.
 
 - Keep public documentation, filenames, source explanations, UI examples and screenshots customer-neutral. Never name actual customers or publish their records. Use fictional organisations in tests; actual customer names and account memberships are private application configuration.
 - Keep React, TypeScript, Vite, Tailwind/shadcn primitives, Router, TanStack Query,
-  React Hook Form/Zod and Supabase. Do not add another application server without
-  a demonstrated requirement. The existing internal scanner and local controllers
-  are not an alternative business API.
+  React Hook Form/Zod and Supabase. The Rust application server is the approved target
+  architecture for explicitly requested revamp work; introduce it incrementally under
+  REVAMP_ROADMAP.md. Do not add unrelated application servers or rewrite infrastructure
+  merely for language uniformity.
 - PostgreSQL is authoritative. Current database roles and resource membership,
   precise grants and RLS decide access. Editable `user_metadata`, browser-submitted
   roles/user IDs and hidden navigation items never grant authority.
@@ -118,7 +278,9 @@ Carina requests comprehensive code comments. Maintain them with every change:
   third-party source only through a deliberate upstream maintenance change.
 - Released SQL migrations remain **byte-identical**, even during a comment pass.
   Their hashes participate in preview/update verification. Business
-  changes require a new additive migration created with the installed CLI.
+  changes require a new forward migration created with the installed CLI and a
+  coordinator-reserved migration identity. Baselining is a separate verified installation
+  path; archival must preserve released bytes, identities and supported upgrades.
 
 ## Build and check
 
@@ -133,8 +295,9 @@ request and the controls in the relevant workflow under `.github/workflows/`.
 
 Complete each agent's bounded feature in its own worktree, test it locally with
 the relevant unit, integration and actual functional checks, then sign, commit,
-push and prepare its own focused PR. Do not block development on a shared
-integration branch or a blanket source freeze. Merge finished PRs sequentially
+push and prepare its own focused PR. Do not block independent development on a shared
+integration branch or a blanket source freeze. Temporary isolated integration worktrees
+are permitted for combined acceptance; they do not replace focused PRs targeting main. Merge finished PRs sequentially
 after their current required CI succeeds; coordinate actual main-merge collisions
 while preserving independent feature development and all existing gates.
 
@@ -208,12 +371,13 @@ physical PWA installation, mail delivery or production readiness.
   blocker if delivery cannot be completed.
 - Check dependencies and compatible peer families together. Do not add blanket
   `audit fix --force` or version upgrades to an unrelated task.
-- Merging or pushing `main` does not publish a CMS release. An authorised manual
-  `Portal checks` run must select `publish_release=true` and the exact current
-  `main` commit through `expected_commit`, then pass all publication gates. PR
-  deployment metadata also requires a manual action. The existing development
-  updater can consume an explicitly published release; claim an installation
-  only after observing it. Production approval remains separate.
+- Do not assume merging or pushing `main` proves publication or installation.
+  Inspect the current automatic CMS release workflow, manual exact-SHA publication
+  controls and deployment runbook before delivery. Do not initiate additional releases
+  merely to test changes. If an automatic development release is enabled, account for
+  that consequence before merging. Manual publication requires the applicable explicit
+  authorization and exact-SHA gates. Claim installation only after observing it.
+  Production approval remains separate.
 - Report concrete changes, executed checks, remaining limits and commit/PR links.
   Preserve the complete open product scope in the specification and existing roadmap.
 
