@@ -1,0 +1,97 @@
+{
+  "format_version": 1,
+  "catalogue_sha256": "2da4f8ebaab89c60fec3e795c318c49951e3c56360c0f6d1f804c569bba6bad9",
+  "coverage": "reviewed_subset",
+  "records": [
+    {
+      "schema": "private",
+      "name": "can_read_accounting_customer_invoice",
+      "identity_args": "p_source text, p_invoice_id uuid",
+      "classification": "SQL_KEEP",
+      "evidence": [
+        "Native invoker predicate requires an active actor and current organisation membership for company access, delegates customer access to can_read_customer_invoice, and denies other sources. Native callers include accounting detail, search, and settlement. 20261208110013_company_scoped_accounting.sql:9–22; scripts/accounting-db-tests.mjs:507–603 covers cross-company denial and membership revocation. Object EXECUTE ACL: postgres."
+      ]
+    },
+    {
+      "schema": "private",
+      "name": "can_upload_lecturer_invoice",
+      "identity_args": "p_actor uuid, p_owner uuid",
+      "classification": "SQL_KEEP",
+      "evidence": [
+        "Native invoker predicate requires a lecturer owner and either the same actor or an active actor with finance.manage. Reservation, finalization, and scanner completion supply the actor and owner from their database paths. 20261122013700_explicit_lecturer_workflows.sql:26–34,51,74,106; scripts/lecturer-role-boundaries-db-tests.mjs:212–223 covers the finalization boundary. Object EXECUTE ACL: postgres."
+      ]
+    },
+    {
+      "schema": "private",
+      "name": "submit_invoice_before_session_eligibility",
+      "identity_args": "p_number text, p_claim_ids uuid[], p_document_version_id uuid, p_issued_on date, p_due_on date, p_client_id uuid",
+      "classification": "SPLIT",
+      "evidence": [
+        "Native definer helper is called by submit_invoice_with_session_eligibility. Request normalization can be shared with Rust; SQL must still validate the current lecturer, own confirmed claims, exact owned clean PDF under lock, retry identity, active-invoice exclusivity, and exact original-currency totals. Invoice, items, and audit writes stay atomic. 20261122003000_consented_assignment_amendments.sql:901 onward; 20261208110016_validate_lecturer_invoice_dates_and_evidence.sql:40 onward; scripts/invoice-session-db-tests.mjs:114–241 covers evidence locking, duplicate claims, and finite dates. Object EXECUTE ACL: postgres."
+      ]
+    },
+    {
+      "schema": "private",
+      "name": "submit_invoice_with_session_eligibility",
+      "identity_args": "p_number text, p_claim_ids uuid[], p_document_version_id uuid, p_issued_on date, p_due_on date, p_client_id uuid",
+      "classification": "SPLIT",
+      "evidence": [
+        "Native definer helper defaults the due date and checks eligibility before delegating. Rust can prepare dates and request inputs; SQL must preserve the outer actor lock, invoice and claim locks, exact retry handling, ownership before eligibility errors, and authoritative cancelled, partial, released, and future-session decisions. 20261121182000_invoice_eligibility_lock_order.sql:7–21; 20261122003000_consented_assignment_amendments.sql:800–893; 20261208110016_validate_lecturer_invoice_dates_and_evidence.sql:20 onward; scripts/invoice-session-db-tests.mjs:145–307. Object EXECUTE ACL: postgres."
+      ]
+    },
+    {
+      "schema": "private",
+      "name": "can_finalize_invoice_upload",
+      "identity_args": "p_document_id uuid, p_version_id uuid",
+      "classification": "SQL_KEEP",
+      "evidence": [
+        "Native definer predicate checks the active actor, uploader identity, exact current personal invoice PDF version, deletion fence, and current upload authority. 20261122013700_explicit_lecturer_workflows.sql:64–76; scripts/lecturer-role-boundaries-db-tests.mjs:212–223 exercises the public wrapper. Object EXECUTE ACL: authenticated, postgres."
+      ]
+    },
+    {
+      "schema": "private",
+      "name": "can_read_customer_invoice",
+      "identity_args": "p_id uuid",
+      "classification": "SQL_KEEP",
+      "evidence": [
+        "Native definer predicate requires an active actor and either finance.gross.read or current membership in the invoice organisation. The company branch of the accounting dispatcher separately requires membership. 20261122002000_accounting_interoperability.sql:54–56; 20261208110013_company_scoped_accounting.sql:9–22; scripts/accounting-db-tests.mjs:507–603 covers staff and company scopes. Object EXECUTE ACL: authenticated, postgres."
+      ]
+    },
+    {
+      "schema": "private",
+      "name": "can_read_invoice",
+      "identity_args": "p_id uuid",
+      "classification": "SQL_KEEP",
+      "evidence": [
+        "Native definer predicate requires an active actor and invoice ownership or finance.manage. The catalogue confirms that authenticated SELECT policies on invoices, invoice items, and payment records call it. 20261115125912_contracts_finance_tracking.sql:51–63; scripts/commercial-db-tests.mjs:680–681 covers inactive-actor denial. Object EXECUTE ACL: authenticated, postgres."
+      ]
+    },
+    {
+      "schema": "private",
+      "name": "has_role",
+      "identity_args": "p_roles text[]",
+      "classification": "SQL_KEEP",
+      "evidence": [
+        "Native definer predicate checks active actor and current user_roles for auth.uid(). Its admin expansion is limited to requests containing admin, management, or participant. The invoice eligibility helper requests lecturer or senior_lecturer. 20261210100100_retire_owner_account_role.sql:73–81; scripts/lecturer-role-boundaries-db-tests.mjs covers explicit lecturer workflows and revocation. Object EXECUTE ACL: authenticated, postgres."
+      ]
+    },
+    {
+      "schema": "private",
+      "name": "require_current_academy_personal_actor",
+      "identity_args": "",
+      "classification": "SQL_KEEP",
+      "evidence": [
+        "Native stable invoker guard requires active or grace access, a current learning actor, and a confirmed nonempty auth email. It raises 42501 on denial. Native settings reads and the separate write guard call it; the write guard owns the locks. 20261122012600_academy_personal_settings_read_guard.sql:5–42; scripts/academy-personal-settings-db-tests.mjs:121–159 covers denied actors and read-only grace. Object EXECUTE ACL: postgres."
+      ]
+    },
+    {
+      "schema": "public",
+      "name": "can_finalize_invoice_upload",
+      "identity_args": "p_document_id uuid, p_version_id uuid",
+      "classification": "SQL_KEEP",
+      "evidence": [
+        "Native invoker RPC delegates to the private predicate under the current actor context. The files gateway calls it before finalization. 20261122013700_explicit_lecturer_workflows.sql:78–81,137–143; supabase/functions/files/index.ts:839; scripts/lecturer-role-boundaries-db-tests.mjs:212–223. Object EXECUTE ACL: authenticated, postgres."
+      ]
+    }
+  ]
+}
