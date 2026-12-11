@@ -110,6 +110,11 @@ export function getCourseJsonTimingIssue({ run, offer }: CourseJsonPackage) {
 export function getCourseJsonRejection(error: unknown) {
   if (
     error instanceof Error &&
+    error.message === "course_json_duplicate_reviewed_item"
+  )
+    return "batchExistingConflict";
+  if (
+    error instanceof Error &&
     error.message === "course_json_parallel_base_not_imported"
   )
     return "batchParallelBasePending";
@@ -122,8 +127,18 @@ export function getCourseJsonRejection(error: unknown) {
     return undefined;
   if (error.code === "PT409" && error.message === "course_json_existing_match")
     return "batchExistingConflict";
+  if (
+    error.code === "PT409" &&
+    error.message ===
+      "Course exchange request changed or is no longer available"
+  )
+    return "batchReceiptUnavailable";
   if (error.code === "54000" && error.message === "Request rate limit reached")
     return "batchRequestLimit";
+  if (error.code === "42501" || error.code === "PGRST301")
+    return "batchImportAccess";
+  if (error.code === "PGRST202" || error.code === "42883")
+    return "batchImportUnavailable";
   if (error.code !== "22023") return undefined;
   switch (error.message) {
     case "course_json_recorded_terms_invalid":

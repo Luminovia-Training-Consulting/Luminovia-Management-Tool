@@ -161,6 +161,11 @@ const commissionOfferPayload = z.strictObject({
     .max(9999999999.99)
     .multipleOf(0.01)
     .optional(),
+  platform_share_fixed_total: z
+    .number()
+    .nonnegative()
+    .multipleOf(0.01)
+    .optional(),
 });
 const legacyNetOfferPayload = z.strictObject({
   ...offerFields,

@@ -350,6 +350,7 @@ const pairs: Record<string, [string, string]> = {
     "Fixed platform share for the entire assignment",
   ],
   courseShareFixedAmount: ["Plattformanteil gesamt", "Total platform share"],
+  courseShareFixedLecturer: ["Dozierendenhonorar gesamt", "Total lecturer fee"],
   courseShareFixedHint: [
     "Der Rest des Kundenpreises ist das Dozierendenhonorar.",
     "The remainder of the customer price is the lecturer fee.",

@@ -1215,7 +1215,7 @@ it("runs publication once for valid files and retains each retry identity and kn
   expect(api.importCourseJsonPackage).not.toHaveBeenCalled();
   fireEvent.click(publish);
   const retry = await screen.findByRole("button", {
-    name: "Retry unconfirmed imports",
+    name: /Retry unfinished imports/,
   });
   await waitFor(() => expect(retry).toBeEnabled());
   expect(api.importCourseJsonPackage).toHaveBeenCalledTimes(3);
@@ -1228,7 +1228,7 @@ it("runs publication once for valid files and retains each retry identity and kn
   );
   fireEvent.click(retry);
   await waitFor(() =>
-    expect(api.importCourseJsonPackage).toHaveBeenCalledTimes(4),
+    expect(api.importCourseJsonPackage).toHaveBeenCalledTimes(5),
   );
   const [first, repeated] = api.importCourseJsonPackage.mock.calls
     .map(([input]) => input)
@@ -1240,9 +1240,9 @@ it("runs publication once for valid files and retains each retry identity and kn
   await waitFor(() => expect(fallback).toBeEnabled());
   fireEvent.click(fallback);
   await waitFor(() =>
-    expect(api.importCourseJsonPackage).toHaveBeenCalledTimes(5),
+    expect(api.importCourseJsonPackage).toHaveBeenCalledTimes(6),
   );
-  const [assigned, published] = api.importCourseJsonPackage.mock.calls
+  const [assigned, , published] = api.importCourseJsonPackage.mock.calls
     .map(([input]) => input)
     .filter(
       (input) => input.packageData.course.title === "unknown-lecturer.json",
@@ -1478,7 +1478,7 @@ it("returns a concurrent existing match to review without retrying a confirmed r
   });
   await waitFor(() => expect(review).toBeEnabled());
   expect(
-    screen.queryByRole("button", { name: "Retry unconfirmed imports" }),
+    screen.queryByRole("button", { name: /Retry unfinished imports/ }),
   ).not.toBeInTheDocument();
   fireEvent.click(review);
   expect(

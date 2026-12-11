@@ -309,9 +309,21 @@ describe("batch native import requests", () => {
     const [otherRow, entry] = await offers();
     const first = selection(entry);
     const second = selection({ ...otherRow, packageData: entry.packageData });
-    await expect(
-      createCourseJsonBatchPlan([first, second], actor),
-    ).rejects.toThrow("course_json_batch_duplicate_selection");
+    const duplicatePlan = await createCourseJsonBatchPlan(
+      [first, second],
+      actor,
+    );
+    const importOne = vi.fn().mockResolvedValue("imported");
+    const outcomes = await applyCourseJsonBatch(duplicatePlan, importOne);
+    expect(outcomes.map(({ status }) => status)).toEqual([
+      "imported",
+      "failed",
+    ]);
+    expect(outcomes[1]).toHaveProperty(
+      "error.message",
+      "course_json_duplicate_reviewed_item",
+    );
+    expect(importOne).toHaveBeenCalledTimes(1);
 
     const differentCompany = { ...second, organisationId: otherCompany };
     const scoped = await createCourseJsonBatchPlan(
@@ -341,6 +353,33 @@ describe("batch native import requests", () => {
       parallelBaseKey: entry.key,
     });
     expect(sibling.requestId).not.toBe(base.requestId);
+  });
+
+  it("replays a transient failure once with the same request and never retries a refused assignment automatically", async () => {
+    const [draft, offer] = await offers();
+    const attempts = await createCourseJsonBatchPlan(
+      [selection(draft), selection(offer)],
+      actor,
+    );
+    const refused = {
+      code: "22023",
+      message: "course_json_assignee_ineligible",
+    };
+    const importer = vi
+      .fn()
+      .mockRejectedValueOnce(new TypeError("Failed to fetch"))
+      .mockResolvedValueOnce("committed")
+      .mockRejectedValueOnce(refused);
+    const outcomes = await applyCourseJsonBatch(attempts, importer);
+    expect(outcomes.map(({ status }) => status)).toEqual([
+      "imported",
+      "failed",
+    ]);
+    expect(importer.mock.calls.map(([attempt]) => attempt.requestId)).toEqual([
+      attempts[0].requestId,
+      attempts[0].requestId,
+      attempts[1].requestId,
+    ]);
   });
 
   it("keeps company and staff requests separate for the same dual-role account", async () => {

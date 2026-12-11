@@ -1797,7 +1797,22 @@ const capacityInputRequired = [
 const { gross_amount, gross_total_amount, ...capacityNetFields } =
   capacityOfferFields;
 const capacityGrossOffer = {
-  ...object({ ...capacityNetFields, gross_amount, gross_total_amount }),
+  ...object({
+    ...capacityNetFields,
+    gross_amount,
+    gross_total_amount,
+    platform_share_per_teaching_day: {
+      ...gross_amount,
+      description: "Exact platform amount per local teaching day.",
+    },
+    platform_share_fixed_total: {
+      ...gross_total_amount,
+      description: "Exact platform amount for the whole offer.",
+    },
+  }),
+  not: {
+    required: ["platform_share_per_teaching_day", "platform_share_fixed_total"],
+  },
   required: [...capacityInputRequired, "gross_amount", "gross_total_amount"],
 };
 const capacityNetOffer = {
@@ -4810,7 +4825,7 @@ const nativePaths = {
         maximum: 100,
         multipleOf: 0.01,
         description:
-          "Optional platform share for a gross offer. Null uses applicable role or lecturer rates. Net offers cannot set a share.",
+          "Optional platform percentage for a gross offer. Leave null when sending a fixed platform amount. Without an explicit rule, applicable role or lecturer rates are used.",
       },
     },
     uuid,

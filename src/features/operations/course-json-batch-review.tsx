@@ -111,17 +111,6 @@ function reviewDestination(
   };
 }
 
-/** An unconfirmed response is retryable with the original request identity. */
-function isRetryable(outcome: Outcome | undefined) {
-  if (outcome?.status !== "failed") return false;
-  const rejection = getCourseJsonRejection(outcome.error);
-  return (
-    !rejection ||
-    rejection === "batchParallelBasePending" ||
-    rejection === "batchRequestLimit"
-  );
-}
-
 /** These assignment failures roll back the write and permit a newly reviewed selection. */
 function isAssignmentRejection(outcome: Outcome | undefined) {
   if (outcome?.status !== "failed") return false;
@@ -131,6 +120,20 @@ function isAssignmentRejection(outcome: Outcome | undefined) {
     rejection === "assigneeIneligible" ||
     rejection === "assigneePrerequisites" ||
     rejection === "assigneeScheduleConflict"
+  );
+}
+
+/** Replay the frozen request after a temporary error or a corrected account issue. */
+function isRetryable(outcome: Outcome | undefined) {
+  if (outcome?.status !== "failed") return false;
+  const rejection = getCourseJsonRejection(outcome.error);
+  return (
+    !rejection ||
+    rejection === "batchParallelBasePending" ||
+    rejection === "batchRequestLimit" ||
+    rejection === "batchImportAccess" ||
+    rejection === "batchImportUnavailable" ||
+    isAssignmentRejection(outcome)
   );
 }
 
@@ -998,7 +1001,7 @@ export function CourseJsonBatchReview({
               disabled={!online || running}
               onClick={() => void run({ attempts: retryable })}
             >
-              {t("batchRetry")}
+              {t("batchRetry", { count: retryable.length })}
             </Button>
           )}
           {Object.keys(plan).length > 0 && (
@@ -1245,6 +1248,15 @@ export function CourseJsonBatchReview({
                   {outcome?.status === "failed" && (
                     <p className="course-json-batch-error">
                       {t(rejection ?? "importError")}
+                      {!rejection &&
+                        typeof outcome.error === "object" &&
+                        outcome.error !== null &&
+                        "code" in outcome.error &&
+                        typeof outcome.error.code === "string" &&
+                        /^(?:[A-Z0-9]{5}|PGRST\d{3})$/.test(
+                          outcome.error.code,
+                        ) &&
+                        ` ${t("batchSupportCode", { code: outcome.error.code })}`}
                     </p>
                   )}
                   {(rejection === "batchExistingConflict" ||

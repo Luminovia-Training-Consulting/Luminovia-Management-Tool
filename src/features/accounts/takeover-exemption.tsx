@@ -60,10 +60,21 @@ export function TakeoverExemption({
           disabled={!online || save.isPending || save.isError}
           onChange={(event) => save.mutate(event.currentTarget.checked)}
         />
-        {de
-          ? "Von Übernahmevoraussetzungen befreit"
-          : "Exempt from assignment prerequisites"}
+        {kind === "lecturer"
+          ? de
+            ? "Kursübernahme auch ohne Vertrag und Lebenslauf erlauben"
+            : "Allow taking courses without a contract and CV"
+          : de
+            ? "Von Übernahmevoraussetzungen befreit"
+            : "Exempt from assignment prerequisites"}
       </label>
+      {kind === "lecturer" && (
+        <p className="muted">
+          {de
+            ? "Gilt für dieses Konto bei der Kursannahme und Zuweisung. Termine und Zugriffsrechte werden weiterhin geprüft."
+            : "Applies to this account for course claims and assignment. Schedule and access checks still apply."}
+        </p>
+      )}
       {save.isError && (
         <Notice kind="error">
           {de
