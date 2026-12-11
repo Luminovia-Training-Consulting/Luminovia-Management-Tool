@@ -83,10 +83,25 @@ Run the two repeatable local checks after `npm ci` and installing the pinned
 toolchain. On Windows append `.exe` to the probe executable path.
 
 ```sh
-cargo test --locked --manifest-path backend/Cargo.toml
-cargo build --locked --manifest-path backend/Cargo.toml --example invoice_contract_probe
+cargo +1.100.1 test --locked --manifest-path backend/Cargo.toml
+cargo +1.100.1 build --locked --manifest-path backend/Cargo.toml --example invoice_contract_probe
 node scripts/revamp/invoice-parity.mjs backend/target/debug/examples/invoice_contract_probe src/features/commercial/invoice-submission.ts
 ```
 
 These checks cover the isolated invoice functions and the inventory tools.
 G0, G1, G2, and G3 still require their full [roadmap evidence](../../../REVAMP_ROADMAP.md).
+
+## Framework payment deadlines
+
+The Rust crate also calculates the framework payment deadlines for review. Both
+invoice paths share a single strict Gregorian calendar parser and calendar-day
+advance. Existing authorization and activation remain in the portal. The Windows
+build passed thirteen Rust unit tests, Clippy, 23,822 invoice parity cases and
+15,847 framework parity cases. The legacy framework suite passed five tests.
+
+Use the same compiled probe as above to re-run the framework comparison on
+Linux. On Windows append `.exe` to the probe executable path.
+
+```sh
+node scripts/revamp/framework-parity.mjs backend/target/debug/examples/invoice_contract_probe src/features/commercial/framework-payment-dates.ts
+```
