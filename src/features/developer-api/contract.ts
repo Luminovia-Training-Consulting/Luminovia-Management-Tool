@@ -1803,16 +1803,15 @@ const capacityGrossOffer = {
     gross_total_amount,
     platform_share_per_teaching_day: {
       ...gross_amount,
-      description: "Exact platform amount per local teaching day.",
+      description:
+        "Exact platform amount per local teaching day. Omit the fixed total and percentage when using this rule.",
     },
     platform_share_fixed_total: {
       ...gross_total_amount,
-      description: "Exact platform amount for the whole offer.",
+      description:
+        "Exact platform amount for the whole offer. Omit the daily amount and percentage when using this rule.",
     },
   }),
-  not: {
-    required: ["platform_share_per_teaching_day", "platform_share_fixed_total"],
-  },
   required: [...capacityInputRequired, "gross_amount", "gross_total_amount"],
 };
 const capacityNetOffer = {

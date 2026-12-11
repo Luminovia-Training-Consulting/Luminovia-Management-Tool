@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { quoteSql as q, withTestDatabase } from "./testing/database.mjs";
-import { takeoverCompanyFixture, takeoverLecturerFixtures } from "./testing/takeover-fixtures.mjs";
+import { takeoverLecturerFixtures } from "./testing/takeover-fixtures.mjs";
 
 await withTestDatabase("course_json_offers", async ({ sql, actor }) => {
   const [admin, manager, lecturer, duplicate, company, customTopic, contact, otherCompany, archivedCompany] = Array.from(
