@@ -127,6 +127,10 @@ export function getCourseJsonRejection(error: unknown) {
     return undefined;
   if (error.code === "PT409" && error.message === "course_json_existing_match")
     return "batchExistingConflict";
+  if (error.code === "PT410" && error.message === "course_json_targets_removed")
+    return "batchTargetsRemoved";
+  if (error.code === "PT409" && error.message === "course_json_targets_partial")
+    return "batchTargetsPartial";
   if (
     error.code === "PT409" &&
     error.message ===

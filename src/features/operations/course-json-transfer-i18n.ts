@@ -243,6 +243,18 @@ const labels = {
     "Der frühere Importbeleg passt nicht mehr zum Ziel. Prüfe, ob der Kurs noch vorhanden ist und dir angezeigt wird.",
     "The earlier receipt no longer matches an accessible destination. Check whether the course still exists and is visible to you.",
   ],
+  batchTargetsRemoved: [
+    "Der frühere Import war erfolgreich, aber das Ziel wurde gelöscht. Du kannst diese Datei neu importieren.",
+    "The earlier import succeeded, but its destination was deleted. You can import this file again.",
+  ],
+  batchTargetsPartial: [
+    "Ein Teil des früheren Imports ist noch vorhanden. Prüfe den vorhandenen Kurs oder Auftrag, bevor du weitere Änderungen vornimmst.",
+    "Part of the previous import still exists. Review the existing course or assignment before making more changes.",
+  ],
+  batchRestoreRemoved: [
+    "Gelöschte Ziele neu importieren ({{count}})",
+    "Import deleted destinations again ({{count}})",
+  ],
   batchSupportCode: ["Fehlercode {{code}}.", "Error code {{code}}."],
   batchDuplicate: [
     "Gleicher Inhalt wie {{filename}}. Diese Datei wird übersprungen.",
@@ -401,8 +413,8 @@ const labels = {
   job_before: ["Vor verbindlicher Zuweisung", "Before confirmation"],
   job_after: ["Nach verbindlicher Zuweisung", "After confirmation"],
   noFiles: [
-    "Das Paket enthält keine Dateien.",
-    "The package contains no files.",
+    "Dieser Kurs enthält keine eingebetteten Anhänge.",
+    "This course has no embedded attachments.",
   ],
   company: ["Zielunternehmen", "Destination company"],
   sourceCompanyMatched: [

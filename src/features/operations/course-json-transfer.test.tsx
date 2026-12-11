@@ -1175,6 +1175,47 @@ function selectBatch(...names: string[]) {
   });
 }
 
+it("reimports only deleted destinations with new protected request IDs", async () => {
+  read.mockImplementation(async (file: File) => ({
+    ...packageData,
+    course: { title: file.name },
+  }));
+  api.importCourseJsonPackage
+    .mockRejectedValueOnce({
+      code: "PT410",
+      message: "course_json_targets_removed",
+    })
+    .mockResolvedValue(batchSuccess);
+  mount(
+    <CourseJsonImportTool
+      session={session}
+      organisations={[batchCompany]}
+      canManageOffers
+    />,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Import JSON" }));
+  selectBatch("deleted.json", "other.json");
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Import and assign lecturers" }),
+  );
+  const restore = await screen.findByRole("button", {
+    name: "Import deleted destinations again (1)",
+  });
+  await waitFor(() => expect(restore).toBeEnabled());
+  fireEvent.click(restore);
+  expect(await screen.findByText(/2 imported/)).toBeVisible();
+  const [original, other, restored] =
+    api.importCourseJsonPackage.mock.calls.map(([input]) => input);
+  expect(other.packageData.course.title).toBe("other.json");
+  expect(restored).toMatchObject({
+    packageData: original.packageData,
+    createCopy: false,
+    assign: true,
+    organisationId: original.organisationId,
+  });
+  expect(restored.requestId).not.toBe(original.requestId);
+});
+
 it("runs publication once for valid files and retains each retry identity and known staffing decision", async () => {
   read.mockImplementation(async (file: File) => {
     if (file.name === "invalid.json")

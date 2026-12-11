@@ -80,6 +80,22 @@ await withTestDatabase("course_json_offers", async ({ sql, actor }) => {
     actor(who, `select to_jsonb(public.${query})`, "aal2").then(JSON.parse);
   const load = (value, { publish = false, who = admin, request = randomUUID() } = {}) =>
     rpc(who, `import_course_json(${q(request)},${q(company)},${q(JSON.stringify(value))}::jsonb,${publish})`);
+  const loadBatch = (value, request) =>
+    rpc(admin, `import_course_json_batch_item(${q(request)},${q(company)},${q(JSON.stringify(value))}::jsonb,false,false)`);
+  const previous = coursePackage("12");
+  previous.course.title = "Fictional removed import";
+  const previousRequest = randomUUID();
+  await sql(`insert into private.course_json_import_receipts(actor_id,request_id,request_digest,job_id,published)
+    values (${q(admin)},${q(previousRequest)},extensions.digest(convert_to(jsonb_build_array(
+      ${q(company)}::uuid,false,${q(JSON.stringify(previous))}::jsonb)::text,'UTF8'),'sha256'),${q(randomUUID())},false)`);
+  await assert.rejects(loadBatch(previous, previousRequest), /PT410: course_json_targets_removed/);
+  await assert.rejects(loadBatch({ ...previous, organisation_name: "Different source" }, previousRequest), /PT409/);
+  const recoveryRequest = randomUUID();
+  const recovered = await loadBatch(previous, recoveryRequest);
+  assert(recovered.job_id);
+  assert.deepEqual(await loadBatch(previous, recoveryRequest), recovered);
+  await assert.rejects(loadBatch(previous, randomUUID()), /PT409: course_json_existing_match/);
+
   const dump = (job, { assignee = false, who = admin } = {}) =>
     rpc(who, `course_json_export(null,null,${q(job)},false,false,${assignee})`);
   const state = (job) =>

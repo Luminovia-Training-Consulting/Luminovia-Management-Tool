@@ -551,6 +551,24 @@ export function CourseJsonBatchReview({
   const retryable = Object.values(plan).filter(
     ({ key }) => !outcomes[key] || isRetryable(outcomes[key]),
   );
+  const removedTargets = Object.values(plan).filter(({ key }) => {
+    const outcome = outcomes[key];
+    return (
+      outcome?.status === "failed" &&
+      getCourseJsonRejection(outcome.error) === "batchTargetsRemoved"
+    );
+  });
+
+  function restoreRemovedTargets() {
+    void run({
+      attempts: removedTargets.map((attempt) => ({
+        ...attempt,
+        requestId: crypto.randomUUID(),
+        createCopy: false,
+        parallelBaseKey: undefined,
+      })),
+    });
+  }
 
   /** Freeze each exact attempt before dispatch. Confirmed rows never participate in a retry. */
   async function run(
@@ -1004,6 +1022,15 @@ export function CourseJsonBatchReview({
               {t("batchRetry", { count: retryable.length })}
             </Button>
           )}
+          {removedTargets.length > 0 && (
+            <Button
+              type="button"
+              disabled={!online || running}
+              onClick={restoreRemovedTargets}
+            >
+              {t("batchRestoreRemoved", { count: removedTargets.length })}
+            </Button>
+          )}
           {Object.keys(plan).length > 0 && (
             <Button
               type="button"
@@ -1260,6 +1287,7 @@ export function CourseJsonBatchReview({
                     </p>
                   )}
                   {(rejection === "batchExistingConflict" ||
+                    rejection === "batchTargetsPartial" ||
                     rejection === "batchParallelBasePending") && (
                     <Button
                       type="button"
