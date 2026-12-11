@@ -2,6 +2,7 @@
 // Run with the compiled invoice_contract_probe and the invoice-submission.ts path.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
+import { readFile } from "node:fs/promises";
 import { pathToFileURL } from "node:url";
 
 const [binary, source] = process.argv.slice(2);
@@ -76,6 +77,45 @@ for (const [issue, due] of [
   ["2026-02-01", "2026-02-01\n"],
 ])
   date(issue, due);
+// Committed expectations provide an independent oracle for both implementations.
+const fixtures = JSON.parse(
+  await readFile(
+    new URL("./invoice-contract-fixtures.json", import.meta.url),
+    "utf8",
+  ),
+);
+assert.ok(
+  Array.isArray(fixtures.amounts) && fixtures.amounts.length > 0,
+  "invoice amount fixtures must be nonempty",
+);
+assert.ok(
+  Array.isArray(fixtures.dueDates) && fixtures.dueDates.length > 0,
+  "invoice due-date fixtures must be nonempty",
+);
+for (const { id, input, expectedCents } of fixtures.amounts) {
+  assert.equal(
+    legacy.parseInvoiceAmountCents(input),
+    expectedCents,
+    `${id}: legacy amount`,
+  );
+  cases.push({
+    record: "amount\t" + encode(input),
+    expected: expectedCents,
+    fixtureId: id,
+  });
+}
+for (const { id, issueDate, dueDate, expectedDueDate } of fixtures.dueDates) {
+  assert.equal(
+    legacy.resolveInvoiceDueDate(issueDate, dueDate),
+    expectedDueDate,
+    `${id}: legacy due date`,
+  );
+  cases.push({
+    record: ["date", encode(issueDate), encode(dueDate)].join("\t"),
+    expected: expectedDueDate,
+    fixtureId: id,
+  });
+}
 const records = cases.map((entry) => entry.record).join("\n") + "\n";
 const observed = execFileSync(binary, [], {
   input: records,
@@ -89,7 +129,9 @@ for (let i = 0; i < cases.length; i++) {
   assert.equal(
     observed[i],
     cases[i].expected === null ? "-" : String(cases[i].expected),
-    cases[i].record,
+    cases[i].fixtureId
+      ? `${cases[i].fixtureId}: Rust probe`
+      : cases[i].record,
   );
 }
 console.log(
