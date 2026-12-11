@@ -1,0 +1,6 @@
+//! Pure application rules staged alongside the existing portal.
+//!
+//! The browser and PostgreSQL continue to own the current invoice flow. The
+//! Rust functions can be compared to its contract before any routing changes.
+
+pub mod invoice_submission;
