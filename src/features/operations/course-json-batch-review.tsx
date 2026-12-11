@@ -45,6 +45,7 @@ import {
   CourseJsonValidationError,
   companyCourseJsonRejection,
   courseJsonOfferTotal,
+  courseJsonRequiresCompany,
   type CourseJsonPackage,
 } from "./course-json-package";
 
@@ -83,24 +84,12 @@ function reviewDestination(
   preferredOrganisationId: string | undefined,
   destinationOverride: string | undefined,
 ) {
-  const {
-    organisation_name: sourceName,
-    offer,
-    materials,
-    run,
-  } = entry.packageData;
+  const { organisation_name: sourceName } = entry.packageData;
   const namedMatches = sourceName
     ? organisations.filter(({ name }) => name === sourceName)
     : [];
-  const requiresCompany = Boolean(
-    companyOnly ||
-    offer ||
-    run?.delivery?.defaults.venue_name ||
-    run?.delivery?.overrides?.some(({ config }) => config.venue_name) ||
-    materials?.some(
-      ({ audience }) => !["job_before", "job_after"].includes(audience),
-    ),
-  );
+  const requiresCompany =
+    companyOnly || courseJsonRequiresCompany(entry.packageData);
   const ownCompany = companyOnly
     ? (organisations.find(({ id }) => id === preferredOrganisationId) ??
       (organisations.length === 1 ? organisations[0] : undefined))
@@ -370,6 +359,8 @@ export function CourseJsonBatchReview({
     () => JSON.stringify(candidateRows.flatMap(({ candidates }) => candidates)),
     [candidateRows],
   );
+  if (matchLookup && matchLookup.fingerprint !== matchFingerprint)
+    setMatchLookup(undefined);
   const observedMatches =
     matchLookup?.fingerprint === matchFingerprint
       ? matchLookup.matches
@@ -390,39 +381,46 @@ export function CourseJsonBatchReview({
       ),
     [candidateRows, observedMatches],
   );
-  const availableBeforeParallel = candidateRows.filter(({ entry }) => {
-    const existing = matchedRows.get(entry.key);
-    return (
-      observedMatches !== undefined &&
-      observedMatches !== null &&
-      !plan[entry.key] &&
-      (!existing?.matches.length ||
-        additionalCopies[entry.key] === existing.confirmation)
-    );
-  });
-
-  const availableByKey = new Map(
-    availableBeforeParallel.map((row) => [row.entry.key, row]),
-  );
-  const parallelGroups = courseJsonParallelGroups(
-    availableBeforeParallel.map(({ entry, candidates }) => ({
-      key: entry.key,
-      candidates,
-    })),
-  );
-  const parallelKeys = new Set(parallelGroups.flat());
-  const parallelFingerprint = JSON.stringify(
-    parallelGroups.map((group) =>
-      group.map((key) => {
-        const row = availableByKey.get(key)!;
-        return [
-          key,
-          matchedRows.get(key)?.confirmation,
-          row.entry.packageData.offer?.assignee,
-        ];
+  const availableBeforeParallel = useMemo(
+    () =>
+      candidateRows.filter(({ entry }) => {
+        const existing = matchedRows.get(entry.key);
+        return (
+          observedMatches !== undefined &&
+          observedMatches !== null &&
+          !plan[entry.key] &&
+          (!existing?.matches.length ||
+            additionalCopies[entry.key] === existing.confirmation)
+        );
       }),
-    ),
+    [candidateRows, matchedRows, observedMatches, plan, additionalCopies],
   );
+  const { availableByKey, parallelGroups, parallelKeys, parallelFingerprint } =
+    useMemo(() => {
+      const groups = courseJsonParallelGroups(
+        availableBeforeParallel.map(({ entry, candidates }) => ({
+          key: entry.key,
+          candidates,
+        })),
+      );
+      const rowsByKey = new Map(
+        availableBeforeParallel.map((row) => [row.entry.key, row]),
+      );
+      return {
+        availableByKey: rowsByKey,
+        parallelGroups: groups,
+        parallelKeys: new Set(groups.flat()),
+        parallelFingerprint: JSON.stringify(
+          groups.map((group) =>
+            group.map((key) => [
+              key,
+              matchedRows.get(key)?.confirmation,
+              rowsByKey.get(key)?.entry.packageData.offer?.assignee,
+            ]),
+          ),
+        ),
+      };
+    }, [availableBeforeParallel, matchedRows]);
   const parallelApproved = parallelApproval === parallelFingerprint;
   const available = parallelApproved
     ? availableBeforeParallel

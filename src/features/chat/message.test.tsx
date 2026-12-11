@@ -259,3 +259,38 @@ it("refreshes the authorised transcript after a reaction without refetching eith
     client.clear();
   }
 });
+
+it("retains a draft but disables sending edits after the message is no longer editable", async () => {
+  const client = new QueryClient();
+  const element = (editable: boolean) => (
+    <QueryClientProvider client={client}>
+      <MemoryRouter>
+        <MessageBubble
+          message={message}
+          actor={message.sender_id}
+          zone="UTC"
+          online
+          editable={editable}
+        />
+      </MemoryRouter>
+    </QueryClientProvider>
+  );
+  const { rerender } = render(element(true));
+  const user = userEvent.setup();
+  await user.click(
+    screen.getByRole("button", { name: "Nachricht bearbeiten" }),
+  );
+  const dialog = within(screen.getByRole("dialog"));
+  const body = dialog.getByLabelText("Deine Nachricht");
+  await user.type(body, " Mein altes Konzept.");
+  rerender(element(false));
+  expect(body).toHaveValue("Gemeinsam lernen. Mein altes Konzept.");
+  const save = dialog.getByRole("button", { name: "Speichern" });
+  expect(save).toBeDisabled();
+  await user.click(save);
+  expect(rpc).not.toHaveBeenCalledWith(
+    "edit_message_with_mentions",
+    expect.anything(),
+  );
+  client.clear();
+});

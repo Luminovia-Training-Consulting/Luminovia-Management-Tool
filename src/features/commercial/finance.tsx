@@ -394,7 +394,7 @@ function SubmitInvoice({
                   {row.title}
                   <small>
                     {row.customer_name} ·{" "}
-                    {dateTime(row.starts_at, i18n.language, zone)}
+                    {dateTime(row.starts_at ?? "", i18n.language, zone)}
                   </small>
                 </span>
                 <strong>
@@ -1153,8 +1153,10 @@ function EarningsTable({
                 </td>
                 {manager && <td>{row.lecturer_name}</td>}
                 <td>
-                  {dateTime(row.starts_at, i18n.language, zone)}
-                  <small>{dateTime(row.ends_at, i18n.language, zone)}</small>
+                  {dateTime(row.starts_at ?? "", i18n.language, zone)}
+                  <small>
+                    {dateTime(row.ends_at ?? "", i18n.language, zone)}
+                  </small>
                 </td>
                 <td>
                   {money(Number(row.total_amount), row.currency, i18n.language)}
@@ -1205,9 +1207,9 @@ export function FinancePage({
   const actor = session!.user.id;
   const online = useOnline();
   const access = useQuery(commercialAccessQuery(actor));
-  const roles = useQuery(userRolesQuery(actor));
-  const teaching =
-    scope === "personal" && roles.isSuccess && hasTeachingRole(roles.data);
+  const personal = scope === "personal";
+  const roles = useQuery({ ...userRolesQuery(actor), enabled: personal });
+  const teaching = personal && roles.isSuccess && hasTeachingRole(roles.data);
   const canSubmit =
     teaching && access.isSuccess && access.data.can_submit_invoice;
   const profile = useQuery(profileQuery(actor));
@@ -1235,15 +1237,19 @@ export function FinancePage({
   const linkedRecord = Boolean(linkedReviewRequest || linkedInvoice);
   const boundary = sessionCacheBoundary(session?.access_token);
   const mayRead = access.isSuccess && (manager || teaching);
-  const linkedClaim = z.uuid().safeParse(searchParams.get("series"));
   const linkedSeriesId =
-    access.isSuccess && manager && linkedClaim.success
-      ? linkedClaim.data
-      : null;
+    manager && !exportsOnly && !linkedRecord
+      ? z.uuid().safeParse(searchParams.get("series")).data?.toLowerCase()
+      : undefined;
+  const focused = linkedRecord || Boolean(linkedSeriesId);
   const effectiveAll = manager;
   const earnings = useQuery({
     ...earningsQuery(actor, effectiveAll),
-    enabled: mayRead && !linkedRecord && !exportsOnly,
+    enabled: mayRead && !focused && !exportsOnly,
+  });
+  const exactSeries = useQuery({
+    ...earningsQuery(actor, true, linkedSeriesId ?? ""),
+    enabled: online && Boolean(linkedSeriesId),
   });
   const exactInvoice = useQuery({
     ...invoiceRecordQuery(actor, effectiveAll, linkedInvoice ?? ""),
@@ -1268,11 +1274,7 @@ export function FinancePage({
     setSubmitting(true);
   }, []);
   const [manageSeries, setManageSeries] = useState<EarningRecord | null>(null);
-  const seriesDialog =
-    manager &&
-    (linkedSeriesId
-      ? earnings.data?.find((row) => row.claim_id === linkedSeriesId)
-      : manageSeries);
+  const seriesDialog = manager && manageSeries;
   const closeSeries = () => {
     setManageSeries(null);
     if (searchParams.has("series")) {
@@ -1283,7 +1285,11 @@ export function FinancePage({
   };
   const seriesRecords = useQuery({
     ...invoiceSeriesRecordsQuery(actor, effectiveAll),
-    enabled: online && !linkedReviewRequest && (effectiveAll || canSubmit),
+    enabled:
+      online &&
+      !linkedReviewRequest &&
+      !linkedSeriesId &&
+      (manager || canSubmit),
   });
   const seriesEntries = useMemo(
     () => seriesRecords.data ?? [],
@@ -1371,7 +1377,7 @@ export function FinancePage({
   };
   const history = useInfiniteQuery({
     ...invoiceHistoryQuery(actor, effectiveAll, today, filters),
-    enabled: mayRead && !linkedRecord,
+    enabled: mayRead && !focused,
     // Preserve open invoice dialogs while a new filter reads the same scope.
     // A previous account or role scope can never provide placeholder rows.
     placeholderData: (previous, query) =>
@@ -1383,7 +1389,7 @@ export function FinancePage({
   });
   const overview = useQuery({
     ...invoiceOverviewQuery(actor, effectiveAll),
-    enabled: mayRead && !linkedRecord,
+    enabled: mayRead && !focused,
   });
   const retryNext = canRetryNextPage(history);
   const historyFailed = history.isError && !retryNext;
@@ -1619,13 +1625,13 @@ export function FinancePage({
     </>
   );
   if (exportsOnly) {
-    if (access.isPending || roles.isPending) return <Loading />;
-    if (access.isError || roles.isError)
+    if (access.isPending || (personal && roles.isPending)) return <Loading />;
+    if (access.isError || (personal && roles.isError))
       return (
         <ErrorState
           retry={() => {
-            void access.refetch();
-            void roles.refetch();
+            if (access.isError) void access.refetch();
+            if (personal && roles.isError) void roles.refetch();
           }}
         />
       );
@@ -1766,6 +1772,41 @@ export function FinancePage({
       )}
     </Notice>
   );
+  if (linkedSeriesId) {
+    const series = exactSeries.isSuccess
+      ? exactSeries.data.find((row) => row.claim_id === linkedSeriesId)
+      : undefined;
+    return (
+      <>
+        <PageHeading
+          title={t("platformFinance", { ns: "translation" })}
+          action={
+            <Button type="button" variant="secondary" onClick={closeSeries}>
+              {t("financeOverview", { ns: "translation" })}
+            </Button>
+          }
+        />
+        {!online ? (
+          <Notice>{t("offline", { ns: "translation" })}</Notice>
+        ) : exactSeries.isPending ? (
+          <Loading />
+        ) : exactSeries.isError ? (
+          <ErrorState retry={() => void exactSeries.refetch()} />
+        ) : series ? (
+          <ManageInvoiceSeries
+            key={series.claim_id}
+            actor={actor}
+            claimId={series.claim_id}
+            title={series.title}
+            canManageCorrections={series.lecturer_id !== actor}
+            close={closeSeries}
+          />
+        ) : (
+          <Notice>{t("linkedSeriesUnavailable")}</Notice>
+        )}
+      </>
+    );
+  }
   if (linkedRecord) {
     const invoice = exactInvoice.isSuccess
       ? exactInvoice.data.find(
@@ -1913,7 +1954,12 @@ export function FinancePage({
         )}
         {online && (manager || canSubmit) && (
           <Suspense fallback={<Loading />}>
-            <ExpensesPanel actor={actor} zone={zone} manager={manager} />
+            <ExpensesPanel
+              actor={actor}
+              boundary={boundary}
+              zone={zone}
+              manager={manager}
+            />
           </Suspense>
         )}
         {scope === "staff" && <RevenuePanel />}
@@ -1926,9 +1972,7 @@ export function FinancePage({
           />
         )}
         {canSubmit && <MyInvoiceReviewRequests actor={actor} zone={zone} />}
-        {canSubmit && !effectiveAll && (
-          <MyInvoiceSeriesCorrections actor={actor} />
-        )}
+        {canSubmit && <MyInvoiceSeriesCorrections actor={actor} />}
         {canSubmit && (
           <MyInvoiceExceptions
             actor={actor}
@@ -1938,7 +1982,7 @@ export function FinancePage({
             }}
           />
         )}
-        {canSubmit && !effectiveAll && (
+        {canSubmit && (
           <MyInvoiceSeries
             entries={seriesEntries}
             onSubmit={(entry) => {
@@ -1961,13 +2005,13 @@ export function FinancePage({
           {t("originalCurrency")} {t("invoiceBasis")}
         </p>
       </div>
-      {access.isPending || (scope === "personal" && roles.isPending) ? (
+      {access.isPending || (personal && roles.isPending) ? (
         <Loading />
-      ) : access.isError || (scope === "personal" && roles.isError) ? (
+      ) : access.isError || (personal && roles.isError) ? (
         <ErrorState
           retry={() => {
             if (access.isError) void access.refetch();
-            if (roles.isError) void roles.refetch();
+            if (personal && roles.isError) void roles.refetch();
           }}
         />
       ) : mayRead ? (

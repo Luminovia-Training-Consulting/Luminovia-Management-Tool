@@ -76,8 +76,6 @@ it("keeps the authorised overview report idle until its disclosure is opened", a
     can_manage_gross: true,
   });
   const request = {
-    order: () => request,
-    range: () => request,
     abortSignal: async () => ({ data: [], error: null }),
   };
   rpc.mockReturnValueOnce(request);
@@ -96,7 +94,7 @@ it("keeps the authorised overview report idle until its disclosure is opened", a
   expect(
     await screen.findByRole("button", { name: "Aufteilung als CSV" }),
   ).toBeVisible();
-  expect(rpc).toHaveBeenCalledExactlyOnceWith("commission_report", {
+  expect(rpc).toHaveBeenCalledExactlyOnceWith("commission_report_snapshot", {
     p_organisation_id: null,
   });
   client.clear();
@@ -201,8 +199,6 @@ it("exports only fresh authorized figures even when the displayed report is cach
       error: null,
     });
   const request = {
-    order: () => request,
-    range: () => request,
     setHeader,
     abortSignal,
   };

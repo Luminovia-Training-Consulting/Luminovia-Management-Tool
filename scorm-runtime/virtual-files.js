@@ -36,7 +36,7 @@ self.addEventListener("fetch", (event) => {
           {
             path: url.pathname.slice(prefix.length),
             head,
-            acceptsBlob: range !== null,
+            acceptsBlob: true,
           },
           [transfer.port2],
         );

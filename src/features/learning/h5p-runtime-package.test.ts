@@ -2,7 +2,7 @@
 import { TextReader, Uint8ArrayWriter, ZipWriter } from "@zip.js/zip.js";
 import { createHash, webcrypto } from "node:crypto";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { readH5pPlayback } from "./h5p-runtime-package";
+import { readH5pPlayback, reviewH5pPackage } from "./h5p-runtime-package";
 
 const manifest = {
   title: " Fictional H5P activity ",
@@ -55,6 +55,15 @@ it("hashes the exact archive and hands off only vetted JSON and path-bounded med
     "content/images/figure.png",
   ]);
   expect(new TextDecoder().decode(result.assets[1].bytes)).toBe(content);
+  expect(await reviewH5pPackage(file)).toEqual({
+    title: result.title,
+    sha256: result.sha256,
+  });
+  const tampered = Buffer.from(await file.arrayBuffer());
+  const imageOffset = tampered.indexOf("fictional PNG bytes");
+  expect(imageOffset).toBeGreaterThan(0);
+  tampered[imageOffset] ^= 1;
+  await expect(reviewH5pPackage(new Blob([tampered]))).rejects.toThrow();
 });
 
 it("rejects uninstalled versions and repurposing a dependency as the activity type", async () => {

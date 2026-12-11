@@ -1,5 +1,9 @@
 import { useMemo, useState } from "react";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import {
+  type QueryClient,
+  useMutation,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { requireOnline } from "../../lib/online";
 import { db } from "../../lib/supabase";
 import {
@@ -7,13 +11,26 @@ import {
   type CourseBulkArchiveItem,
 } from "./course-bulk-archive-schema";
 
+/** Refresh the run, calendar and workspace views affected by a visibility write. */
+export function refreshCourseArchiveViews(client: QueryClient) {
+  for (const queryKey of [
+    ["operations", "runs"],
+    ["operations", "calendar-runs"],
+    ["course-workspaces"],
+    ["course-workspace"],
+    ["academy-course-archive"],
+  ]) {
+    void client.invalidateQueries({ queryKey });
+  }
+}
+
 export function useCourseBulkArchive(
   items: CourseBulkArchiveItem[],
   onSaved?: () => void,
 ) {
   const client = useQueryClient();
   const [selected, setSelected] = useState<Map<string, CourseBulkArchiveItem>>(
-    new Map(),
+    () => new Map(),
   );
   const [preview, setPreview] = useState<{
     archive: boolean;
@@ -24,8 +41,10 @@ export function useCourseBulkArchive(
     () => new Map(items.map((item) => [item.id, item])),
     [items],
   );
-  const selection = [...selected.values()].map(
-    (item) => displayed.get(item.id) ?? item,
+  const selection = useMemo(
+    () =>
+      Array.from(selected.values(), (item) => displayed.get(item.id) ?? item),
+    [selected, displayed],
   );
   const nextBatch = selection.slice(0, courseBulkBatchLimit);
   // The archive RPC requires at least two records. Leave a pair for the final
@@ -59,16 +78,11 @@ export function useCourseBulkArchive(
       if (data !== review.items.length)
         throw new Error("invalid_archive_receipt");
     },
-    onSuccess: async (_result, review) => {
+    onSuccess: (_result, review) => {
       setPreview(undefined);
       remove(review.items.map(({ id }) => id));
-      await Promise.all([
-        client.invalidateQueries({ queryKey: ["operations"] }),
-        client.invalidateQueries({ queryKey: ["course-workspaces"] }),
-        client.invalidateQueries({ queryKey: ["course-workspace"] }),
-        client.invalidateQueries({ queryKey: ["academy-course-archive"] }),
-      ]);
       onSaved?.();
+      refreshCourseArchiveViews(client);
     },
   });
   return {

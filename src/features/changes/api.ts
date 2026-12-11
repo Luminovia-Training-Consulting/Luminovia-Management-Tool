@@ -7,9 +7,11 @@ import { db } from "../../lib/supabase";
 import { requireOnline } from "../../lib/online";
 import { refreshJobState } from "../jobs/lifecycle-api";
 import {
+  assignmentChangeCasePageSchema,
   assignmentChangeSchema,
   candidateSchema,
   type AssignmentChangeAction,
+  type AssignmentChangeCaseCursor,
 } from "./schema";
 export type {
   AssignmentChange,
@@ -38,24 +40,62 @@ export interface ChangeInput {
         rate_unit?: string;
       };
 }
-/** Fetch the current permission-checked request list or one detail. An error
- * propagates so callers remove previously allowed cached presentation. */
-export const changesQuery = (actor: string, id?: string, history?: boolean) =>
+/** Fetch the current permission-checked detail and the exact action version. */
+export const changeDetailQuery = (actor: string, id: string | undefined) =>
+  queryOptions({
+    queryKey: ["assignment-changes", actor, "detail", id ?? null],
+    queryFn: async ({ signal }) => {
+      if (!id) throw new Error("Assignment change ID required");
+      const { data, error } = await db()
+        .rpc("assignment_changes", { p_id: id })
+        .abortSignal(signal);
+      if (error) throw error;
+      return z.array(assignmentChangeSchema).parse(data);
+    },
+    enabled: Boolean(id),
+    staleTime: 10000,
+    refetchInterval: 30000,
+    retry: false,
+  });
+
+type ChangeCasePageScope = {
+  history: boolean | null;
+  jobId?: string;
+  claimId?: string;
+  companyOnly?: boolean;
+  cursor?: AssignmentChangeCaseCursor;
+};
+
+/** Revalidate the displayed page. Previous cursor pages remain actor-scoped
+ * and are reread when opened after the normal stale interval. */
+export const changeCasePageQuery = (
+  actor: string,
+  { history, jobId, claimId, companyOnly, cursor }: ChangeCasePageScope,
+) =>
   queryOptions({
     queryKey: [
       "assignment-changes",
       actor,
-      id ?? (history === undefined ? "all" : history ? "history" : "open"),
+      "cases",
+      history,
+      jobId ?? null,
+      claimId ?? null,
+      companyOnly ?? false,
+      cursor?.at ?? null,
+      cursor?.id ?? null,
     ],
     queryFn: async ({ signal }) => {
-      const client = db();
-      const request =
-        !id && history !== undefined
-          ? client.rpc("assignment_changes_for_view", { p_history: history })
-          : client.rpc("assignment_changes", { p_id: id ?? null });
-      const { data, error } = await request.abortSignal(signal);
+      const { data, error } = await db()
+        .rpc("assignment_change_cases_page", {
+          p_history: history,
+          ...(jobId && { p_job_id: jobId }),
+          ...(claimId && { p_claim_id: claimId }),
+          ...(companyOnly && { p_company_only: companyOnly }),
+          ...(cursor && { p_after_at: cursor.at, p_after_id: cursor.id }),
+        })
+        .abortSignal(signal);
       if (error) throw error;
-      return z.array(assignmentChangeSchema).parse(data);
+      return assignmentChangeCasePageSchema.parse(data);
     },
     staleTime: 10000,
     refetchInterval: 30000,

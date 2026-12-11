@@ -926,6 +926,32 @@ describe("Royal workspace sidebar preference", () => {
     expect(localStorage.getItem("luminovia.sidebar-collapsed")).toBe("false");
   });
 
+  it("orders rapid sidebar preferences by the user's changes", async () => {
+    let finishFirst!: () => void;
+    saveUi.mockImplementationOnce(
+      () =>
+        new Promise<null>((resolve) => {
+          finishFirst = () => resolve(null);
+        }),
+    );
+    const { user } = setup();
+    await user.click(
+      screen.getByRole("button", { name: "Navigation ausklappen" }),
+    );
+    await user.click(
+      screen.getByRole("button", { name: "Navigation einklappen" }),
+    );
+    expect(localStorage.getItem("luminovia.sidebar-collapsed")).toBe("true");
+    expect(saveUi).toHaveBeenCalledTimes(1);
+    await act(async () => finishFirst());
+    await waitFor(() =>
+      expect(saveUi.mock.calls).toEqual([
+        [{ sidebar_collapsed: false }],
+        [{ sidebar_collapsed: true }],
+      ]),
+    );
+  });
+
   it("shows the collapsed rail toggle hint on keyboard focus", async () => {
     const { user } = setup();
     const toggle = screen.getByRole("button", {

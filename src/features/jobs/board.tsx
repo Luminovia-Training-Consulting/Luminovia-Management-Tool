@@ -230,14 +230,14 @@ export function OfferBoard() {
         version: input.offer.version,
         request: input.request,
       }),
-    onSuccess: async (_, input) => {
+    onSuccess: (_, input) => {
       setFailed(null);
-      await Promise.all([
-        client.invalidateQueries({ queryKey: ["job-board"] }),
-        client.invalidateQueries({ queryKey: ["jobs"] }),
-        client.invalidateQueries({ queryKey: ["job-lifecycle"] }),
-      ]);
       setReview(null);
+      // The confirmed receipt closes the review. The board remains locked
+      // while its current version is loading, independently of other views.
+      void client.invalidateQueries({ queryKey: ["job-board"] });
+      void client.invalidateQueries({ queryKey: ["jobs"] });
+      void client.invalidateQueries({ queryKey: ["job-lifecycle"] });
       setLastMoved(input.offer.id);
       setFocusAfterChange(input);
     },
@@ -280,6 +280,7 @@ export function OfferBoard() {
     if (
       !online ||
       mutation.isPending ||
+      offers.isFetching ||
       review !== null ||
       !offer.can_transition ||
       offer.status === status

@@ -21,7 +21,6 @@ const explorerEntries = [
 
 const privateShell = "src/app/shell.tsx";
 const knowledgeReaders = [
-  "src/features/knowledge/articles.tsx",
   "src/features/knowledge/forum.tsx",
   "src/features/learning/learning.tsx",
 ];

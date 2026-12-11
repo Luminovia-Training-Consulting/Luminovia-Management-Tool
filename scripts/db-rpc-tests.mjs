@@ -2,11 +2,10 @@
  * Uses real RLS roles and auth.uid()/jwt() compatible test stubs, not Auth HTTP token validation.
  * No production connection or database URL is accepted. No dependency beyond Node + Docker.
  */
-import {spawn} from "node:child_process";
-import {readdir, readFile} from "node:fs/promises";
 import {randomUUID} from "node:crypto";
 import { takeoverLecturerFixtures } from "./testing/takeover-fixtures.mjs";
 import assert from "node:assert/strict";
+import {testDatabase} from "./testing/database.mjs";
 
 const container =
     process.env.PORTAL_DB_CONTAINER ?? "supabase_db_luminovia-portal";
@@ -14,53 +13,11 @@ if (!/^supabase_db_luminovia-portal(?:-test-[a-f0-9]+|-test)?$/.test(container))
     throw new Error(
         "Only this project or its isolated test container is allowed.",
     );
-const database = `portal_test_${randomUUID().replaceAll("-", "")}`;
+const {sql, actor: as, run: runInDatabase} = testDatabase("portal_test", {verbose: false});
 
-/** Starts the test program with explicit arguments and preserves its failure status. */
-function command(args, input = "") {
-    return new Promise((resolve, reject) => {
-        const p = spawn("docker", args, {stdio: ["pipe", "pipe", "pipe"]});
-        let out = "",
-            err = "";
-        p.stdout.on("data", (d) => (out += d));
-        p.stderr.on("data", (d) => (err += d));
-        p.on("error", reject);
-        p.on("close", (code) =>
-            code === 0 ? resolve(out.trim()) : reject(new Error(err || out)),
-        );
-        p.stdin.end(input);
-    });
-}
-
-/** Sends SQL to the owned test database and makes every psql error fail the run. */
-const sql = (text, db = database) =>
-    command(
-        [
-            "exec",
-            "-i",
-            container,
-            "psql",
-            "-U",
-            "postgres",
-            "-d",
-            db,
-            "-X",
-            "-qAt",
-            "-v",
-            "ON_ERROR_STOP=1",
-        ],
-        text,
-    );
 /** Quotes controlled fixture SQL literals; identifiers have separate validation. */
 const quote = (s) => `'${String(s).replaceAll("'", "''")}'`;
 
-/** Sets the role and JWT claims inside the test transaction for one specific caller. */
-function actorSql(id, text, aal = "aal1") {
-    return `begin; set local role authenticated; set local request.jwt.claims=${quote(JSON.stringify({sub: id, aal, role: "authenticated"}))}; ${text}; commit;`;
-}
-
-/** Executes real SQL with the test transaction's controlled identity and password-session claims. */
-const as = (id, text, aal) => sql(actorSql(id, text, aal));
 /** Inspects private candidate scope as the disposable database owner with a controlled identity. */
 const inspectAs = (id, text, aal = "aal1") =>
     sql(
@@ -126,25 +83,7 @@ async function job(overrides = {}) {
     );
 }
 
-try {
-    await sql(`create database ${database}`, "postgres");
-    await sql(`create schema auth; create schema extensions;
- create table auth.users(id uuid primary key,email text,email_confirmed_at timestamptz,created_at timestamptz default clock_timestamp());
- create function auth.uid() returns uuid language sql stable as $$ select (nullif(current_setting('request.jwt.claims',true),'')::jsonb->>'sub')::uuid $$;`);
-    await sql(
-        `create function auth.jwt() returns jsonb language sql stable as $$ select coalesce(nullif(current_setting('request.jwt.claims',true),'')::jsonb,'{}'::jsonb) $$; grant usage on schema auth to authenticated,anon,service_role; grant execute on all functions in schema auth to authenticated,anon,service_role;`,
-    );
-    for (const file of (
-        await readdir(new URL("../supabase/migrations/", import.meta.url))
-    )
-        .filter((f) => f.endsWith(".sql"))
-        .sort())
-        await sql(
-            await readFile(
-                new URL("../supabase/migrations/" + file, import.meta.url),
-                "utf8",
-            ),
-        );
+await runInDatabase(async () => {
     await sql(`insert into auth.users(id)
                values ${[...users, admin, participant].map((x) => `('${x}')`).join(",")};
     insert into public.user_roles(user_id, role)
@@ -860,6 +799,4 @@ try {
     console.log(
         `\n${checks} PostgreSQL tests passed (including 50 genuinely parallel transactions).`,
     );
-} finally {
-    await sql(`drop database if exists ${database} with (force)`, "postgres");
-}
+});

@@ -5,7 +5,6 @@
 import i18n from "../../lib/i18n";
 
 const pairs: Record<string, [string, string]> = {
-  wiki: ["Fachartikel", "Articles"],
   forum: ["Forum", "Forum"],
   forumDiscussions: ["Diskussionen", "Discussions"],
   forumSubscribed: ["Abonniert", "Subscribed"],
@@ -35,14 +34,10 @@ const pairs: Record<string, [string, string]> = {
   ],
   searchForum: ["Forum durchsuchen", "Search the forum"],
   search: ["Suchen", "Search"],
-  categories: ["Kategorien", "Categories"],
   category: ["Kategorie", "Category"],
   all: ["Alle", "All"],
-  language: ["Inhaltssprache", "Content language"],
   archived: ["Archiviert", "Archived"],
   includeArchived: ["Archivierte Inhalte anzeigen", "Include archived content"],
-  draft: ["Entwurf", "Draft"],
-  published: ["Veröffentlicht", "Published"],
   newThread: ["Diskussion starten", "Start a discussion"],
   chooseThread: ["Ein Thema auswählen", "Choose a thread"],
   threadFull: [
@@ -51,32 +46,13 @@ const pairs: Record<string, [string, string]> = {
   ],
   title: ["Titel", "Title"],
   content: ["Inhalt", "Content"],
-  saveDraft: ["Entwurf speichern", "Save draft"],
-  publish: ["Veröffentlichen", "Publish"],
   archive: ["Archivieren", "Archive"],
-  edit: ["Bearbeiten", "Edit"],
   saved: ["Gespeichert.", "Saved."],
-  saving: ["Wird gespeichert …", "Saving …"],
   saveFailed: [
     "Die Änderung konnte nicht gespeichert werden. Dein Entwurf bleibt erhalten. Wenn jemand den Beitrag inzwischen bearbeitet hat, lade die aktuelle Version und übertrage deine Änderungen.",
     "The change could not be saved. Your draft is preserved. If someone else has edited this contribution, load the latest version and reapply your changes.",
   ],
-  version: ["Version {{version}}", "Version {{version}}"],
-  publishedVersion: [
-    "Veröffentlicht: Version {{version}}",
-    "Published: version {{version}}",
-  ],
   author: ["Von {{name}}", "By {{name}}"],
-  history: ["Versionsverlauf", "Version history"],
-  historyHint: [
-    "Vergleiche frühere Fassungen. Sichtbar sind nur die Versionen, für die du berechtigt bist.",
-    "Compare earlier revisions. Only versions you are authorised to see are shown.",
-  ],
-  latest: ["Aktuelle Fassung", "Latest version"],
-  noAccess: [
-    "Für diesen Wissensbereich fehlt dir die Berechtigung.",
-    "You do not have permission to access this knowledge area.",
-  ],
   unavailable: [
     "Dieser Inhalt ist nicht verfügbar oder nicht für dich freigegeben.",
     "This content is unavailable or has not been shared with you.",

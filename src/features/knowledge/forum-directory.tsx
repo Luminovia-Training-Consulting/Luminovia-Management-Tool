@@ -71,7 +71,7 @@ export function ForumDirectory({ actor }: { actor: string }) {
   const access = useQuery(knowledgeAccessQuery(actor));
   const enabled = access.isSuccess && access.data.can_author;
   const forumCategories = useQuery({
-    ...categoriesQuery(actor, "forum"),
+    ...categoriesQuery(actor),
     enabled,
   });
   const categories = forumCategories.isSuccess

@@ -35,6 +35,9 @@ const de = {
     "Krankmeldung erfasst · Unterrichtstag freigegeben",
   newerEvents: "Neuere Einträge",
   olderEvents: "Ältere Einträge",
+  casePages: "Änderungsanträge durchblättern",
+  newerRequests: "Neuere Änderungsanträge",
+  olderRequests: "Ältere Änderungsanträge",
   moreWithdrawals: "Weitere Rücktritte laden",
   classLog: "Klassenbuch",
   intro:
@@ -229,6 +232,9 @@ const en = {
   event_emergency_day_released: "Sickness reported · teaching day released",
   newerEvents: "Newer entries",
   olderEvents: "Older entries",
+  casePages: "Browse change requests",
+  newerRequests: "Newer change requests",
+  olderRequests: "Older change requests",
   moreWithdrawals: "Load more withdrawals",
   classLog: "Class log",
   intro:

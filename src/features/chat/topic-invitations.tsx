@@ -64,29 +64,30 @@ export function TopicInvitationInbox({
     <section aria-label={t("inbox")} className="panel chat-invitation-inbox">
       <strong>{t("inbox")}</strong>
       {inbox.isError && <ErrorState retry={() => void inbox.refetch()} />}
-      {inbox.data?.map((item) => (
-        <div key={item.id}>
-          <strong>{item.title}</strong>
-          <p>{t("from", { name: item.inviter_name })}</p>
-          <Button
-            type="button"
-            size="sm"
-            disabled={!online || response.isPending}
-            onClick={() => response.mutate({ id: item.id, accept: true })}
-          >
-            {t("accept")}
-          </Button>{" "}
-          <Button
-            type="button"
-            variant="secondary"
-            size="sm"
-            disabled={!online || response.isPending}
-            onClick={() => response.mutate({ id: item.id, accept: false })}
-          >
-            {t("reject")}
-          </Button>
-        </div>
-      ))}
+      {!inbox.isError &&
+        inbox.data?.map((item) => (
+          <div key={item.id}>
+            <strong>{item.title}</strong>
+            <p>{t("from", { name: item.inviter_name })}</p>
+            <Button
+              type="button"
+              size="sm"
+              disabled={!online || response.isPending}
+              onClick={() => response.mutate({ id: item.id, accept: true })}
+            >
+              {t("accept")}
+            </Button>{" "}
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              disabled={!online || response.isPending}
+              onClick={() => response.mutate({ id: item.id, accept: false })}
+            >
+              {t("reject")}
+            </Button>
+          </div>
+        ))}
       {response.isError && <Notice kind="error">{t("failed")}</Notice>}
     </section>
   );
@@ -131,6 +132,7 @@ export function TopicInvitationManager({
       await client.invalidateQueries({ queryKey: sentKey(actor, room) });
     },
   });
+  if (sent.isError) return <ErrorState retry={() => void sent.refetch()} />;
   return (
     <section aria-label={t("manage")}>
       <h3>{t("manage")}</h3>
@@ -152,7 +154,7 @@ export function TopicInvitationManager({
       </Field>
       <Button
         type="button"
-        disabled={!person || !online || mutation.isPending}
+        disabled={!sent.isSuccess || !person || !online || mutation.isPending}
         onClick={() => mutation.mutate({ id: person, revoke: false })}
       >
         {t("invite")}
@@ -172,7 +174,6 @@ export function TopicInvitationManager({
           </Button>
         </div>
       ))}
-      {sent.isError && <ErrorState retry={() => void sent.refetch()} />}
       {mutation.isError && <Notice kind="error">{t("failed")}</Notice>}
       {mutation.isSuccess && <Notice>{t("saved")}</Notice>}
     </section>

@@ -17,7 +17,7 @@ import {
   upcomingAssignmentCasesQuery,
   withdrawalCasesQuery,
 } from "./case-queries";
-import type { AssignmentChange, ChangeCandidate } from "./schema";
+import type { AssignmentChangeCasePage, ChangeCandidate } from "./schema";
 
 type CaseAction = "withdraw" | "sick" | "cover";
 
@@ -204,7 +204,7 @@ export function AssignmentCaseLog({
 }: {
   actor: string;
   history: boolean;
-  changes: AssignmentChange[];
+  changes: AssignmentChangeCasePage["items"];
 }) {
   const { t, i18n } = useTranslation(["changes", "withdrawal"]);
   const [page, setPage] = useState(0);

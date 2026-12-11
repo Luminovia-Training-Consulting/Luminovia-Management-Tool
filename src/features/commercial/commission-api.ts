@@ -72,7 +72,7 @@ export interface CommissionRecord {
 }
 
 /** Organization/currency summary of confirmed client projections. */
-export interface ClientSpend {
+interface ClientSpend {
   organisation_id: string;
   organisation_name: string;
   currency: CurrencyCode;
@@ -191,26 +191,22 @@ export const clientRequestsQuery = (
     },
     refetchInterval: 30_000,
   });
-/** Read every authorized report row in a stable order for totals, search and export. */
-export function readCommissionReport(
+/** Use one authorised snapshot for totals, search and export. */
+export async function readCommissionReport(
   organisation: string | null,
   { signal, accessToken }: { signal: AbortSignal; accessToken?: string },
 ) {
-  return readDirectoryPages<CommissionRecord>((from, to) => {
-    signal.throwIfAborted();
-    const request = db().rpc("commission_report", {
-      p_organisation_id: organisation,
-    });
-    return (
-      accessToken === undefined
-        ? request
-        : request.setHeader("Authorization", `Bearer ${accessToken}`)
-    )
-      .order("job_id")
-      .order("claim_id")
-      .range(from, to)
-      .abortSignal(signal);
+  signal.throwIfAborted();
+  const request = db().rpc("commission_report_snapshot", {
+    p_organisation_id: organisation,
   });
+  if (accessToken !== undefined)
+    request.setHeader("Authorization", `Bearer ${accessToken}`);
+  const { data, error } = await request.abortSignal(signal);
+  if (error) throw error;
+  if (!Array.isArray(data))
+    throw new Error("commission_report_response_invalid");
+  return data as CommissionRecord[];
 }
 
 export const commissionReportQuery = (
@@ -287,7 +283,7 @@ export const companyMonthlySpendingQuery = (
   });
 
 /** Initial platform share for a newly authored billable offer. */
-export const defaultNewOfferPlatformShare = 50;
+const defaultNewOfferPlatformShare = 50;
 
 /** Use the fallback for new offers without an explicitly configured private policy. */
 export function authoredPlatformShareDefault(access?: CommissionAccess) {

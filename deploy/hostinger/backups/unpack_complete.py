@@ -8,9 +8,11 @@ import os
 import shutil
 import subprocess
 import sys
+from contextlib import contextmanager
 from pathlib import Path, PurePosixPath
 
-from complete_backup import BackupError, FORMAT, digest, private_dir, private_file, verify_complete, write_json
+from complete_backup import (BackupError, FORMAT, digest, open_private_file, private_dir,
+                             private_file, read_backup_manifest, verify_ciphertext_part, write_json)
 
 
 # Accept only canonical relative archive paths without NUL or traversal.
@@ -22,11 +24,20 @@ def safe_name(name):
 
 
 # Authenticate the catalog/parts and check inventory during exclusive private extraction; failure removes only the new owned destination.
-def unpack(backup, identity, output, *, age="age"):
+def unpack(backup, identity, output, *, age="age", manifest_sha256=None):
     import tarfile
     backup, identity, output = Path(backup).absolute(), Path(identity).absolute(), Path(output).absolute()
     private_file(identity)
-    verify_complete(backup)
+    manifest = read_backup_manifest(backup, expected_manifest_sha256=manifest_sha256)
+    decrypt = [age, "--decrypt", "--identity", str(identity)]
+
+    @contextmanager
+    def verified_part(name):
+        # Verify the same descriptor that is passed to age, once per part.
+        with open_private_file(backup / name) as ciphertext:
+            verify_ciphertext_part(ciphertext, manifest["parts"][name])
+            yield ciphertext
+
     if any(parent.is_symlink() for parent in output.parents):
         raise BackupError("unsafe_private_directory")
     if shutil.disk_usage(output.parent).free < 1024 ** 3:
@@ -39,13 +50,13 @@ def unpack(backup, identity, output, *, age="age"):
         raise BackupError("recovery_output_must_be_new") from error
     try:
         output.chmod(0o700)
-        result = subprocess.run([age, "--decrypt", "--identity", str(identity), str(backup / "catalog.json.age")], stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=120)
+        with verified_part("catalog.json.age") as ciphertext:
+            result = subprocess.run(decrypt, stdin=ciphertext, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=120)
         if result.returncode or len(result.stdout) > 128 * 1024 ** 2:
             raise BackupError("catalog_authenticated_decryption_failed")
         catalog = json.loads(result.stdout)
         if catalog.get("format") != FORMAT:
             raise BackupError("unexpected_recovery_catalog")
-        manifest = verify_complete(backup)
         if set(catalog["parts"]) != set(manifest["parts"]) - {"catalog.json.age"}:
             raise BackupError("encrypted_catalog_parts_differ")
         for name, metadata in catalog["parts"].items():
@@ -60,8 +71,8 @@ def unpack(backup, identity, output, *, age="age"):
                 continue
             target = output / name.removesuffix(".age")
             fd = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-            with os.fdopen(fd, "wb") as out:
-                result = subprocess.run([age, "--decrypt", "--identity", str(identity), str(backup / name)], stdout=out, stderr=subprocess.PIPE, timeout=1800)
+            with os.fdopen(fd, "wb") as out, verified_part(name) as ciphertext:
+                result = subprocess.run(decrypt, stdin=ciphertext, stdout=out, stderr=subprocess.PIPE, timeout=1800)
             if result.returncode or target.stat().st_size != metadata["plaintextBytes"] or digest(target) != metadata["plaintextSha256"]:
                 raise BackupError("authenticated_part_recovery_failed")
         inventory = {}
@@ -70,7 +81,6 @@ def unpack(backup, identity, output, *, age="age"):
             if item["path"] in inventory:
                 raise BackupError("duplicate_recovery_inventory_path")
             inventory[item["path"]] = item
-        process = subprocess.Popen([age, "--decrypt", "--identity", str(identity), str(backup / "files.tar.gz.age")], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
         content_hash = hashlib.sha256()
         plaintext_bytes = 0
 
@@ -91,6 +101,8 @@ def unpack(backup, identity, output, *, age="age"):
         restored_files = 0
         restored_bytes = 0
         links = []
+        with verified_part("files.tar.gz.age") as ciphertext:
+            process = subprocess.Popen(decrypt, stdin=ciphertext, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
         try:
             with tarfile.open(fileobj=reader, mode="r|gz") as tar:
                 for member in tar:
@@ -148,6 +160,8 @@ def unpack(backup, identity, output, *, age="age"):
         expected = catalog["parts"]["files.tar.gz.age"]
         if seen != set(inventory) or plaintext_bytes != expected["plaintextBytes"] or content_hash.hexdigest() != expected["plaintextSha256"]:
             raise BackupError("recovered_archive_inventory_or_hash_differs")
+        if read_backup_manifest(backup, expected_manifest_sha256=manifest_sha256) != manifest:
+            raise BackupError("backup_manifest_changed_during_recovery")
         write_json(output / "filesystem-verification.json", {"status": "passed", "regularFiles": restored_files, "bytes": restored_bytes, "linksVerified": len(links), "archiveModesOwnersGroupsExact": True, "xattrsAndAclsCapturedInEncryptedCatalog": True, "desktopExtractionPermissions": "Private0700 directories/0600 regular files; original ownership/ACL/link metadata verified but privileged host permissions and absolute symlinks are not applied on this desktop."})
         return {"status": "decrypted_and_files_verified", "databases": len(catalog["databases"]), "regularFiles": restored_files, "restoredBytes": restored_bytes, "secretsPrinted": False}
     except Exception:
@@ -161,10 +175,11 @@ if __name__ == "__main__":
     parser.add_argument("--identity", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--age", default="age")
+    parser.add_argument("--manifest-sha256")
     args = parser.parse_args()
     os.umask(0o077)
     try:
-        print(json.dumps(unpack(args.backup, args.identity, args.output, age=args.age), sort_keys=True))
+        print(json.dumps(unpack(args.backup, args.identity, args.output, age=args.age, manifest_sha256=args.manifest_sha256), sort_keys=True))
     except Exception as error:
         print(json.dumps({"status": "failed", "errorCode": str(error) if isinstance(error, BackupError) else "private_recovery_details_withheld"}), file=sys.stderr)
         sys.exit(1)

@@ -221,7 +221,7 @@ export function JobDetail() {
   const [accepted, setAccepted] = useState<string | null>(null);
   // Network uncertainty preserves the same operation; only a confirmed claim
   // later receives a fresh identity for a genuine reopening.
-  const key = useRef(crypto.randomUUID());
+  const key = useRef<string | null>(null);
   const permissions = useQuery(permissionsQuery(session!.user.id));
   const roles = useQuery(userRolesQuery(session!.user.id));
   const teaching = roles.isSuccess && hasTeachingRole(roles.data);
@@ -337,19 +337,25 @@ export function JobDetail() {
       // the current actor, eligibility, every session and accepted terms.
       const { data, error } = await db().rpc("claim_job", {
         p_job_id: job.id,
-        p_idempotency_key: key.current,
+        p_idempotency_key: (key.current ??= crypto.randomUUID()),
         p_terms_version: job.terms_version,
       });
       if (error) throw error;
       return data as { status: string; claim_id?: string };
     },
     onSuccess: async (result) => {
-      await refreshJobState(client);
+      void refreshJobState(client);
       if (trainingBlock)
-        await client.invalidateQueries({ queryKey: ["training-blocks"] });
-      // A later, explicitly reopened assignment is a new operation. Failed
-      // requests retain their key; confirmed responses can safely retire it.
-      if (result.status === "confirmed") key.current = crypto.randomUUID();
+        void client.invalidateQueries({ queryKey: ["training-blocks"] });
+      if (result.status !== "confirmed") return;
+      // Retire the reviewed request once the receipt confirms it. Keep the
+      // accept control locked until the exact offer and own allocation settle.
+      key.current = null;
+      setAccepted(null);
+      await Promise.all([
+        jobs.refetch({ cancelRefetch: false }),
+        claimDetail.refetch({ cancelRefetch: false }),
+      ]);
     },
   });
   if (jobs.isPending) return <Loading />;

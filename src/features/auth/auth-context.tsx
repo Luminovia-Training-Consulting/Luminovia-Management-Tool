@@ -50,14 +50,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     let revision = 0;
     // Clear the previous actor's query cache before publishing the new session.
     // Otherwise new components could briefly observe another actor's retained private data.
-    const applySession = (session: Session | null, error = false) => {
+    const applySession = (
+      session: Session | null,
+      error = false,
+      signedOut = false,
+    ) => {
       const boundary = sessionCacheBoundary(session?.access_token);
       const nextIdentity = session
         ? `${session.user.id}:${boundary ?? ""}`
         : null;
       synchronizeOfflineActor(session?.user.id ?? null, boundary);
       void synchronizePushActor(session?.user.id ?? null);
-      if (identity.current !== nextIdentity) {
+      if (signedOut || identity.current !== nextIdentity) {
         client.clear();
         identity.current = nextIdentity;
       }
@@ -69,10 +73,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (!alive) return;
       // Every native Auth event supersedes the pending initial lookup.
       revision++;
-      applySession(session);
-      if (event === "SIGNED_OUT") {
-        client.clear();
-      }
+      applySession(session, false, event === "SIGNED_OUT");
       if (event === "TOKEN_REFRESHED")
         void client.invalidateQueries({ queryKey: ["permissions"] });
     });

@@ -69,7 +69,7 @@ describe("internal operation documentation", () => {
     expect(new Set(definitions.map(([name]) => name)).size).toBe(
       definitions.length,
     );
-    expect(definitions).toHaveLength(88);
+    expect(definitions).toHaveLength(90);
     for (const includeNonInteractive of [true, false]) {
       const document = portalOpenApi(backend, includeNonInteractive);
       const generic = Object.entries(document.paths).filter(([, methods]) =>
@@ -206,6 +206,80 @@ describe("internal operation documentation", () => {
         expect(paths[path(name)]).not.toHaveProperty("get");
         expect(paths[`/functions/v1/portal-api/v1/${name}`]).toBeUndefined();
       }
+    }
+  });
+
+  it("publishes assignment case paging as a private POST without full snapshots in the response", () => {
+    const { paths } = portalOpenApi(backend, true);
+    const route = path("assignment_change_cases_page");
+    expect(paths[route]).not.toHaveProperty("get");
+    expect(
+      paths["/functions/v1/portal-api/v1/assignment_change_cases_page"],
+    ).toBeUndefined();
+    expect(paths[route]).toMatchObject({
+      post: {
+        "x-portal-request-body-only": expect.stringContaining("out of URLs"),
+        requestBody: {
+          content: {
+            "application/json": {
+              schema: {
+                required: ["p_history"],
+                properties: {
+                  p_history: { type: ["boolean", "null"] },
+                  p_job_id: { format: "uuid" },
+                  p_claim_id: { format: "uuid" },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          "200": {
+            content: {
+              "application/json": {
+                schema: {
+                  properties: {
+                    items: {
+                      maxItems: 40,
+                      items: {
+                        properties: {
+                          original: {
+                            required: ["job_id", "title", "time_zone"],
+                          },
+                        },
+                      },
+                    },
+                    next_cursor: { anyOf: expect.any(Array) },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+    });
+  });
+
+  it("keeps finance snapshot selections in optional JSON bodies", () => {
+    const claim = "9f4b24cf-3eed-452b-ac2f-d5bfa2a0817a";
+    expect(input("finance_earnings_snapshot").safeParse({}).success).toBe(true);
+    expect(
+      input("finance_earnings_snapshot").safeParse({
+        p_all: true,
+        p_claim_id: claim,
+      }).success,
+    ).toBe(true);
+    expect(
+      input("commission_report_snapshot").safeParse({
+        p_organisation_id: claim,
+      }).success,
+    ).toBe(true);
+    for (const name of [
+      "finance_earnings_snapshot",
+      "commission_report_snapshot",
+    ]) {
+      expect(internal.paths[path(name)]).not.toHaveProperty("get");
+      expect(operation(name).responses).toHaveProperty("405");
     }
   });
 

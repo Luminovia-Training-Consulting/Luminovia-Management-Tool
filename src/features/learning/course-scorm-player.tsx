@@ -51,8 +51,10 @@ function StaticScormPlayer({
       summary.sha256,
     ],
     queryFn: async ({ signal }) => {
-      const loader = await import("./scorm-static-package");
-      const file = await downloadCourseScormPackage(course, summary.id, signal);
+      const [loader, file] = await Promise.all([
+        import("./scorm-static-package"),
+        downloadCourseScormPackage(course, summary.id, signal),
+      ]);
       const study = await loader.loadScormStaticPackage(
         await file.arrayBuffer(),
         signal,
@@ -151,6 +153,7 @@ export function CourseScormPlayer({
   const cache = useQueryClient();
   const [selected, setSelected] = useState("");
   const [opened, setOpened] = useState("");
+  const [runtimeSaving, setRuntimeSaving] = useState(false);
   const [withdrawing, setWithdrawing] = useState<CourseScormPackage>();
   const catalogue = useQuery({
     queryKey: courseScormKey(actor, course),
@@ -203,7 +206,9 @@ export function CourseScormPlayer({
           <Field id={id + "-package"} label={t("scormChoosePackage")}>
             <select
               value={chosen?.id ?? ""}
+              disabled={runtimeSaving}
               onChange={(event) => {
+                if (runtimeSaving) return;
                 setSelected(event.target.value);
                 setOpened("");
               }}
@@ -234,6 +239,7 @@ export function CourseScormPlayer({
                   <Button
                     type="button"
                     variant="secondary"
+                    disabled={runtimeSaving}
                     onClick={() => {
                       withdraw.reset();
                       setWithdrawing(chosen);
@@ -253,6 +259,7 @@ export function CourseScormPlayer({
                   actor={actor}
                   course={course}
                   summary={active}
+                  onSavingChange={setRuntimeSaving}
                 />
               </Suspense>
             ) : (

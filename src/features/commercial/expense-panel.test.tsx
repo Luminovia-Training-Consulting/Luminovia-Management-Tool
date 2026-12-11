@@ -11,14 +11,23 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import i18n from "../../lib/i18n";
 import ExpensesPanel from "./expense-panel";
 
-const rpc = vi.hoisted(() => vi.fn());
-vi.mock("../../lib/supabase", () => ({ db: () => ({ rpc }) }));
+const { rpc, getSession, downloadCsv } = vi.hoisted(() => ({
+  rpc: vi.fn(),
+  getSession: vi.fn(),
+  downloadCsv: vi.fn(),
+}));
+vi.mock("../../lib/supabase", () => ({
+  db: () => ({ rpc, auth: { getSession } }),
+}));
+vi.mock("../../lib/csv", () => ({ downloadCsv }));
 
 let client: QueryClient;
 afterEach(() => {
   cleanup();
   client?.clear();
   rpc.mockReset();
+  getSession.mockReset();
+  downloadCsv.mockReset();
 });
 
 it("keeps the current report when the entered range exceeds the server limit", async () => {
@@ -31,6 +40,7 @@ it("keeps the current report when the entered range exceeds the server limit", a
     <QueryClientProvider client={client}>
       <ExpensesPanel
         actor="fictional-lecturer"
+        boundary={null}
         zone="Australia/Brisbane"
         manager={false}
       />
@@ -75,6 +85,7 @@ it("queries only the applied personal expense filter after changing the period",
     <QueryClientProvider client={client}>
       <ExpensesPanel
         actor="fictional-lecturer"
+        boundary={null}
         zone="Australia/Brisbane"
         manager={false}
       />
@@ -117,4 +128,92 @@ it("queries only the applied personal expense filter after changing the period",
     }),
     { get: true },
   );
+});
+
+it("exports the currently authorised filtered expense rows and stops after permission loss", async () => {
+  await i18n.changeLanguage("de");
+  const id = "05a37b52-00f2-4c44-9001-000dec001234";
+  const actor = "fictional-finance-staff";
+  const token = `header.${btoa(JSON.stringify({ session_id: id, aal: "aal2" }))}.fixture`;
+  const item = {
+    id,
+    claim_id: id,
+    lecturer_id: id,
+    lecturer_name: "Fictional lecturer",
+    customer_id: null,
+    customer_name: null,
+    course_id: null,
+    session_id: null,
+    session_starts_at: null,
+    state: "submitted",
+    revision: 1,
+    category: "travel",
+    spent_on: "2026-04-04",
+    description: "Synthetic expense",
+    currency: "EUR",
+    requested_amount: "23.00",
+    approved_amount: null,
+    receipt_version_id: id,
+    receipt_name: "fixture.pdf",
+    review_note: "",
+    invoice_id: null,
+    invoice_number: null,
+    invoice_state: null,
+    paid_on: null,
+    payment_reference: null,
+    title: "Synthetic assignment",
+  };
+  let allowed = true;
+  const setHeader = vi.fn();
+  rpc.mockImplementation(() => ({
+    setHeader,
+    abortSignal: async () =>
+      allowed
+        ? { data: { items: [{ ...item }], totals: [] }, error: null }
+        : { data: null, error: { code: "42501" } },
+  }));
+  getSession.mockResolvedValue({
+    data: { session: { user: { id: actor }, access_token: token } },
+    error: null,
+  });
+  client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const user = userEvent.setup();
+  render(
+    <QueryClientProvider client={client}>
+      <ExpensesPanel
+        actor={actor}
+        boundary={`${id}:aal2`}
+        zone="Europe/Berlin"
+        manager
+      />
+    </QueryClientProvider>,
+  );
+  await user.click(
+    screen.getByText("Auslagen und Erstattungen", { selector: "summary" }),
+  );
+  await user.selectOptions(
+    await screen.findByRole("combobox", { name: "Status" }),
+    "submitted",
+  );
+  const report = await screen.findByRole("button", {
+    name: "Auslagen als CSV exportieren",
+  });
+  item.requested_amount = "42.00";
+  await user.click(report);
+  await waitFor(() => expect(downloadCsv).toHaveBeenCalledTimes(1));
+  expect(downloadCsv.mock.calls[0][1].flat()).toContain("42.00");
+  expect(downloadCsv.mock.calls[0][1].flat()).not.toContain("23.00");
+  expect(setHeader).toHaveBeenCalledWith("Authorization", `Bearer ${token}`);
+  expect(rpc).toHaveBeenLastCalledWith(
+    "lecturer_expense_report",
+    expect.objectContaining({ p_staff: true, p_state: "submitted" }),
+    { get: true },
+  );
+
+  allowed = false;
+  await user.click(report);
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "Der Auslagenexport konnte nicht abgeschlossen werden.",
+  );
+  expect(downloadCsv).toHaveBeenCalledTimes(1);
 });

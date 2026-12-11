@@ -1,5 +1,11 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, screen, within } from "@testing-library/react";
+import {
+  cleanup,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import i18n from "../../lib/i18n";
@@ -11,7 +17,16 @@ const mocks = vi.hoisted(() => ({
   download: vi.fn(),
   upload: vi.fn(),
 }));
-vi.mock("../../lib/supabase", () => ({ db: () => ({ rpc: mocks.rpc }) }));
+vi.mock("../../lib/supabase", () => ({
+  db: () => ({
+    rpc: (name: string, args: unknown) =>
+      name === "course_submissions"
+        ? {
+            abortSignal: (signal: AbortSignal) => mocks.rpc(name, args, signal),
+          }
+        : mocks.rpc(name, args),
+  }),
+}));
 vi.mock("./api", () => ({ downloadPortalDocument: mocks.download }));
 vi.mock("../files/api", () => ({
   acceptedFiles: ".txt",
@@ -133,4 +148,14 @@ it("retries the same file reservation and withdraws only the confirmed exact ver
     p_version_id: version,
   });
   expect(screen.queryByText(entry.name)).not.toBeInTheDocument();
+});
+
+it("cancels the private list read when the user leaves the tab", async () => {
+  mocks.rpc.mockImplementation(() => new Promise(() => {}));
+  show();
+  await waitFor(() => expect(mocks.rpc).toHaveBeenCalledOnce());
+  const signal = mocks.rpc.mock.calls[0][2] as AbortSignal;
+  expect(signal.aborted).toBe(false);
+  cleanup();
+  expect(signal.aborted).toBe(true);
 });

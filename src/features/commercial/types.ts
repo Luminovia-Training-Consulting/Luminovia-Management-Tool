@@ -4,6 +4,7 @@
  * old agreements.
  */
 import type { CurrencyCode } from "../../lib/currencies.ts";
+import type { FinanceEarning } from "../developer-api/commercial-records-contract.ts";
 /** Current commercial view/manage capabilities, not a UI role hierarchy. */
 export interface CommercialAccess {
   can_submit_invoice: boolean;
@@ -37,28 +38,7 @@ export interface ContractRecord {
 }
 
 /** Fee projection from accepted agreements, retaining original currency and confirmed billing stage. */
-export interface EarningRecord {
-  claim_id: string;
-  job_id: string;
-  lecturer_id: string;
-  lecturer_name: string;
-  title: string;
-  customer_name: string;
-  starts_at: string;
-  ends_at: string;
-  amount: number;
-  rate_unit: string;
-  total_amount: number;
-  currency: CurrencyCode;
-  stage: "expected" | "completed" | "invoiced" | "paid" | "review";
-  invoice_id: string | null;
-  invoice_eligible_at: string | null;
-  invoice_review_required: boolean;
-  invoice_review_reason:
-    "cancelled" | "partial_delivery" | "schedule_mismatch" | null;
-  invoice_review_status: "pending" | "resolved" | null;
-  invoice_review_note: string | null;
-}
+export type EarningRecord = FinanceEarning;
 
 /** Lecturer-owned cancelled/partial block that needs a separate finance review before any invoice. */
 export interface InvoiceReviewCandidate {

@@ -1,6 +1,8 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
+  act,
   cleanup,
+  fireEvent,
   render,
   screen,
   waitFor,
@@ -155,4 +157,35 @@ it("does not expose course names or archive actions when course authority is den
   );
   expect(screen.queryByText("Manage course archive")).toBeNull();
   expect(screen.queryByText(fixtures[0].title)).toBeNull();
+});
+
+it("polls open archives and rechecks them before showing a stale page", async () => {
+  vi.useFakeTimers();
+  try {
+    renderArchive();
+    await act(() => vi.advanceTimersByTimeAsync(60_100));
+    expect(
+      rpc.mock.calls.filter(([name]) => name === "academy_course_archive_runs"),
+    ).toHaveLength(1);
+    expect(screen.queryByText(fixtures[0].title)).toBeNull();
+
+    const details = screen
+      .getByText("Manage course archive")
+      .closest("details")!;
+    details.open = true;
+    fireEvent(details, new Event("toggle"));
+    await act(() => vi.advanceTimersByTimeAsync(50));
+    expect(
+      rpc.mock.calls.filter(([name]) => name === "academy_course_archive_runs"),
+    ).toHaveLength(2);
+    expect(screen.getByText(fixtures[0].title)).toBeVisible();
+
+    await act(() => vi.advanceTimersByTimeAsync(30_050));
+    expect(
+      rpc.mock.calls.filter(([name]) => name === "academy_course_archive_runs"),
+    ).toHaveLength(3);
+  } finally {
+    cleanup();
+    vi.useRealTimers();
+  }
 });

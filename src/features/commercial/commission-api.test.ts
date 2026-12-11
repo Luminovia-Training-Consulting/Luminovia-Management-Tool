@@ -182,7 +182,7 @@ describe("commission report request scope", () => {
     client.clear();
   });
 
-  it("totals authorized pages beyond the REST cap in an explicit stable order", async () => {
+  it("totals the authorised snapshot beyond the REST cap in one request", async () => {
     const records = Array.from({ length: 1002 }, (_, index) =>
       record({
         job_id: `fictional-job-${index}`,
@@ -191,32 +191,19 @@ describe("commission report request scope", () => {
         lecturer_net_total_amount: 5,
       }),
     );
-    const read = vi.fn((from: number, to: number) => ({
-      abortSignal: async () => ({
-        data: records.slice(from, to + 1),
-        error: null,
-      }),
-    }));
-    const claimOrder = vi.fn(() => ({ range: read }));
-    const jobOrder = vi.fn(() => ({ order: claimOrder }));
-    rpc.mockReset().mockReturnValue({ order: jobOrder });
+    const abortSignal = vi
+      .fn()
+      .mockResolvedValue({ data: records, error: null });
+    rpc.mockReset().mockReturnValue({ abortSignal });
 
     const rows = await new QueryClient().fetchQuery(
       commissionReportQuery("finance", "fictional-company"),
     );
 
-    expect(rpc).toHaveBeenNthCalledWith(1, "commission_report", {
+    expect(rpc).toHaveBeenCalledExactlyOnceWith("commission_report_snapshot", {
       p_organisation_id: "fictional-company",
     });
-    expect(jobOrder).toHaveBeenCalledWith("job_id");
-    expect(claimOrder).toHaveBeenCalledWith("claim_id");
-    expect(read.mock.calls).toEqual([
-      [0, 249],
-      [250, 499],
-      [500, 749],
-      [750, 999],
-      [1000, 1249],
-    ]);
+    expect(abortSignal).toHaveBeenCalledWith(expect.any(AbortSignal));
     expect(rows).toEqual(records);
     expect(revenueTotals(rows)[0]).toMatchObject({
       accepted: 10020,

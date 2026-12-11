@@ -3,10 +3,14 @@
  * per-run replayed migration template; historical-bound tests still replay.
  * Auth helpers are emulated for role tests, not native Auth/HTTP verification.
  */
+import {AsyncLocalStorage} from "node:async_hooks";
 import {spawn} from "node:child_process";
 import {readdir, readFile} from "node:fs/promises";
 import {randomUUID} from "node:crypto";
+import {createInterface} from "node:readline";
 import {collectUtf8} from "./utf8-stream.mjs";
+
+const migrationReplay = new AsyncLocalStorage();
 
 /** Quotes one SQL literal; database names and other identifiers have separate validation. */
 export const quoteSql = (value) => `'${String(value).replaceAll("'", "''")}'`;
@@ -53,6 +57,8 @@ export function containerSql(container, database, {verbose = false} = {}) {
         );
     return (text, target = database) =>
         new Promise((resolve, reject) => {
+            // Every SQL connection opened during this replay follows its lock.
+            migrationReplay.getStore()?.();
             const child = spawn(
                 "docker",
                 [
@@ -148,48 +154,62 @@ export async function withMigrationReplayLock(container, run) {
         ],
         {stdio: ["pipe", "pipe", "pipe"]},
     );
-    let output = "",
-        error = "",
-        acquired = false;
-    let acquire;
-    const ready = new Promise((resolve, reject) => {
-        acquire = {resolve, reject};
+    let acquired = false;
+    let releasing = false;
+    let released = false;
+    let inputError;
+    const stderr = collectUtf8(child.stderr);
+    const ready = Promise.withResolvers();
+    const closed = new Promise((resolve) => {
+        child.once("close", (code) => {
+            if (!acquired)
+                ready.reject(inputError ?? new Error(stderr() || "Migration lock closed early"));
+            resolve(code);
+        });
     });
-    const closed = new Promise((resolve, reject) => {
-        child.once("error", reject);
-        child.once("close", (code) =>
-            code === 0 ? resolve() : reject(Error(error || "Migration lock failed")),
-        );
+    child.once("error", ready.reject);
+    child.stdin.on("error", (error) => {
+        inputError = error;
+        if (!acquired) ready.reject(error);
     });
-    void closed.catch(() => {
-    });
-    child.stdout.on("data", (chunk) => {
-        output += chunk;
-        if (
-            !acquired &&
-            output.split(/\r?\n/).some((line) => line === "t" || line === "f")
-        ) {
+    const output = createInterface({input: child.stdout});
+    output.on("line", (line) => {
+        if (!acquired && (line === "t" || line === "f")) {
             acquired = true;
-            acquire.resolve();
+            ready.resolve();
+        } else if (releasing && line === "t") {
+            released = true;
         }
     });
-    child.stderr.on("data", (chunk) => (error += chunk));
-    child.once("close", () => {
-        if (!acquired)
-            acquire.reject(Error(error || "Migration lock closed early"));
-    });
+    const assertHeld = () => {
+        if (inputError || child.exitCode !== null || child.signalCode !== null)
+            throw new Error("Migration lock was lost during replay", {cause: inputError});
+    };
     child.stdin.write(
         "select pg_catalog.pg_advisory_lock(1129740097,2048) is null;\n",
     );
+    let failure;
+    let result;
     try {
-        await ready;
-        await run();
+        await ready.promise;
+        assertHeld();
+        result = await migrationReplay.run(assertHeld, run);
+        assertHeld();
+    } catch (error) {
+        failure = error;
     } finally {
-        child.stdin.end(
-            "select pg_catalog.pg_advisory_unlock(1129740097,2048);\n\\q\n",
-        );
-        await closed;
+        if (!child.stdin.destroyed) {
+            releasing = acquired && child.exitCode === null && child.signalCode === null;
+            child.stdin.end(releasing
+                ? "select pg_catalog.pg_advisory_unlock(1129740097,2048);\n\\q\n"
+                : undefined);
+        }
+        const code = await closed;
+        if (!failure && (code !== 0 || !released || inputError))
+            failure = new Error(stderr() || "Migration lock ended without confirming release", {cause: inputError});
     }
+    if (failure) throw failure;
+    return result;
 }
 
 /** Replay the exact checked-in migration set once in a uniquely owned disposable template. */
@@ -238,46 +258,12 @@ export async function dropTestDatabaseTemplate({
         throw new Error(
             "Only an owned isolated portal test database is permitted.",
         );
-    if (execute) {
-        await execute(`drop database if exists ${name} with (force)`);
-        return;
-    }
-    await new Promise((resolve, reject) => {
-        const child = spawn(
-            "docker",
-            [
-                "exec",
-                "-i",
-                container,
-                "psql",
-                "-U",
-                "postgres",
-                "-d",
-                "postgres",
-                "-X",
-                "-qAt",
-                "-v",
-                "ON_ERROR_STOP=1",
-            ],
-            {stdio: ["pipe", "ignore", "pipe"]},
-        );
-        const stderr = collectUtf8(child.stderr);
-        child.on("error", reject);
-        child.on("close", (code) => {
-            const err = stderr();
-            if (code === 0) resolve();
-            else reject(new Error(err || "Template cleanup failed."));
-        });
-        child.stdin.end(`drop database if exists ${name} with (force)`);
-    });
+    const sql = execute ?? containerSql(container, "postgres");
+    await sql(`drop database if exists ${name} with (force)`);
 }
 
-/** Creates a random database, migrates up to the permitted bound and drops it even when assertions fail. */
-export async function withTestDatabase(
-    prefix,
-    run,
-    {migrationsThrough} = {},
-) {
+/** Provides SQL and an isolated execution scope for a disposable database. */
+export function testDatabase(prefix, {migrationsThrough, verbose = true} = {}) {
     if (
         migrationsThrough !== undefined &&
         (typeof migrationsThrough !== "string" ||
@@ -294,30 +280,36 @@ export async function withTestDatabase(
         throw new Error("Only an owned local portal test database is permitted.");
     if (!/^[a-z_]+$/.test(prefix))
         throw new Error("Safe test database prefix required");
-    const database = `${prefix}_${randomUUID().replaceAll("-", "")}`;
-    const sql = containerSql(container, database, {verbose: true});
+    // PostgreSQL permits 63 identifier bytes. Keep all 32 random ASCII digits.
+    const database = `${prefix.slice(0, 30)}_${randomUUID().replaceAll("-", "")}`;
+    const sql = containerSql(container, database, {verbose});
     /** Executes the check as a specific identity so administrative fixture privileges cannot mask the tested access. */
     const actor = (id, text, aal = "aal1") =>
         sql(
             `begin;set local role authenticated;set local request.jwt.claims=${quoteSql(JSON.stringify({sub: id, aal, role: "authenticated"}))};${text};commit;`,
         );
-    try {
-        const template =
-            migrationsThrough === undefined && process.env.PORTAL_TEST_DB_TEMPLATE
-                ? ownedTemplate(process.env.PORTAL_TEST_DB_TEMPLATE)
-                : undefined;
-        if (template)
-            await sql(`create database ${database} template ${template}`, "postgres");
-        else
-            await initializeDatabase(
-                database,
-                sql,
-                migrationsThrough,
-                "template0",
-                container,
-            );
-        return await run({sql, actor, database, container});
-    } finally {
-        await sql(`drop database if exists ${database} with (force)`, "postgres");
-    }
+    const fixture = {sql, actor, database, container};
+    return {
+        ...fixture,
+        async run(check) {
+            try {
+                const template =
+                    migrationsThrough === undefined && process.env.PORTAL_TEST_DB_TEMPLATE
+                        ? ownedTemplate(process.env.PORTAL_TEST_DB_TEMPLATE)
+                        : undefined;
+                if (template)
+                    await sql(`create database ${database} template ${template}`, "postgres");
+                else
+                    await initializeDatabase(database, sql, migrationsThrough, "template0", container);
+                return await check(fixture);
+            } finally {
+                await sql(`drop database if exists ${database} with (force)`, "postgres");
+            }
+        },
+    };
+}
+
+/** Creates a random migrated database and drops it even when assertions fail. */
+export async function withTestDatabase(prefix, run, options) {
+    return testDatabase(prefix, options).run(run);
 }

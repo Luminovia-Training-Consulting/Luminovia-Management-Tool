@@ -8,6 +8,7 @@ i18n.addResourceBundle(
     unpinRoom: "{{title}} lösen",
     movePinUp: "{{title}} nach oben verschieben",
     movePinDown: "{{title}} nach unten verschieben",
+    pinLoadError: "Die angehefteten Chats konnten nicht geladen werden.",
     pinError:
       "Die Änderung konnte nicht bestätigt werden. Bitte versuche es erneut.",
   },
@@ -22,6 +23,7 @@ i18n.addResourceBundle(
     unpinRoom: "Unpin {{title}}",
     movePinUp: "Move {{title}} up",
     movePinDown: "Move {{title}} down",
+    pinLoadError: "Pinned conversations could not be loaded.",
     pinError: "The change could not be confirmed. Please try again.",
   },
   true,

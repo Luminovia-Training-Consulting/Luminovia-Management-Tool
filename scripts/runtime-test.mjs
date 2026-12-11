@@ -27,32 +27,18 @@ assertLocalQaMemory(3);
 const run = randomBytes(4).toString("hex");
 const project = `luminovia-portal-test-${run}`;
 const artifacts = join(runtimeDir, "tests", run);
-const lock = join(runtimeDir, "test.lock");
 const releaseSharedLock = acquireTestLock({checkout: root});
 let runDirectory;
-let localLockHeld = false;
 try {
     // Fail before creating a snapshot or starting even proxy fixtures. The
     // shared lock serialises updated checkouts; the port probe catches old ones.
     await assertTestPortsAvailable(randomServicePorts ? [5273, 4273] : undefined);
     privateDirectory();
-    try {
-        mkdirSync(lock, {mode: 0o700});
-        localLockHeld = true;
-    } catch (error) {
-        if (error.code !== "EEXIST") throw error;
-        throw new Error(
-            "An isolated test run is already active. Check .local/test.lock; development data is untouched.",
-            {cause: error},
-        );
-    }
-    privateWrite(join(lock, "pid"), String(process.pid));
     runDirectory = mkdtempSync(join(localQaTempRoot(), "luminovia-portal-test-"));
     privateDirectory(join(runDirectory, "tmp"));
     privateDirectory(artifacts);
 } catch (error) {
     if (runDirectory) rmSync(runDirectory, {recursive: true, force: true});
-    if (localLockHeld) rmSync(lock, {recursive: true, force: true});
     releaseSharedLock();
     throw error;
 }
@@ -92,7 +78,6 @@ const saveEvidence = () =>
         join(artifacts, "acceptance.json"),
         JSON.stringify(evidence, null, 2) + "\n",
     );
-saveEvidence();
 
 /** Cancels the current stage; the outer finally path remains responsible for cleanup. */
 const cancel = () => {
@@ -102,6 +87,7 @@ const cancel = () => {
 process.once("SIGINT", cancel);
 process.once("SIGTERM", cancel);
 try {
+    saveEvidence();
     env.DOCKER_HOST = await assertLocalDocker();
     delete env.DOCKER_CONTEXT;
     localDockerReady = true;
@@ -283,6 +269,9 @@ try {
         if (runtimeTests.length)
             await step("Runtime security checks", process.execPath, [
                 "--test",
+                // The exact source proof already ran via the CLI or its required
+                // external quality gate. Keep all synthetic analyser regressions.
+                "--test-skip-pattern=^delivered frontend source passes the static connection audit$",
                 ...runtimeTests,
             ]);
         if (!phase.externalGates.includes("coverage"))
@@ -674,7 +663,6 @@ try {
         failure ??= copyError;
     } finally {
         rmSync(runDirectory, {recursive: true, force: true});
-        rmSync(lock, {recursive: true, force: true});
         releaseSharedLock();
         process.removeListener("SIGINT", cancel);
         process.removeListener("SIGTERM", cancel);

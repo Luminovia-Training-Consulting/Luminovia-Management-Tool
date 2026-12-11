@@ -92,6 +92,7 @@ export async function restoreComplete({
                                           age = "age",
                                           report = resolve(backup, "desktop-restore-result.json"),
                                           image,
+                                          manifestSha256,
                                           credentialLedger,
                                           inspectRestored,
                                       }) {
@@ -117,6 +118,7 @@ export async function restoreComplete({
             temporary,
             "--age",
             age,
+            ...(manifestSha256 === undefined ? [] : ["--manifest-sha256", manifestSha256]),
         ]);
         const catalog = JSON.parse(
             await readFile(resolve(temporary, "catalog.json"), "utf8"),
@@ -404,8 +406,10 @@ if (
 ) {
     const options = {};
     for (let i = 2; i < process.argv.length; i += 2) {
-        assert(["--backup", "--identity", "--age", "--report"].includes(process.argv[i]));
-        options[process.argv[i].slice(2)] = process.argv[i + 1];
+        const argument = process.argv[i];
+        assert(["--backup", "--identity", "--age", "--report", "--manifest-sha256"].includes(argument));
+        assert.equal(typeof process.argv[i + 1], "string");
+        options[argument === "--manifest-sha256" ? "manifestSha256" : argument.slice(2)] = process.argv[i + 1];
     }
     try {
         assert(options.backup && options.identity);

@@ -22,7 +22,7 @@ In beiden Academy-Editionen besetzen lokale Lehrteams die Kurse direkt. Luminovi
 - Öffentliche durchsuchbare Hilfe mit Themenfiltern, Direktlinks und Fehlerbehebung. Direktlinks zu unterstützten Portalvorgängen bleiben bei Anmeldung und Erstvergabe des Passworts erhalten.
 - Persönliche Profile mit Name, Sprache, Zeitzone, Erfahrung, Expertise und zweisprachig pflegbarer Biografie. Im internen Portal gehören geprüftes Profilbild, private Kontakteinstellungen, eigene Anzeige-Bezeichnungen und freiwillig freigegebene Kontaktdaten dazu.
 - Dashboard im internen Portal mit heutigem Unterricht, nächsten bestätigten Einsätzen, offenen Vorbereitungsschritten, erfassten Einnahmen im aktuellen Monat und passenden Aufträgen. Berechtigte Mitarbeitende sehen offene Vorgänge. Der vollständige Kalender und die Benachrichtigungen sind über Kalender und Glocke erreichbar.
-- Berechtigungsgefilterte Suche im internen Portal über relevante Kurse, Aufträge, Personen, Unternehmen, Dateien, Wissensinhalte und Chatnachrichten. Suchbegriffe stehen nicht in der Webadresse und gehen beim Neuladen verloren. Suchergebnisse öffnen den passenden Kontext, bei Nachrichten auch den Treffer im Verlauf.
+- Berechtigungsgefilterte Suche im internen Portal über relevante Kurse, Aufträge, Personen, Unternehmen, Dateien, Forumsdiskussionen und Chatnachrichten. Suchbegriffe stehen nicht in der Webadresse und gehen beim Neuladen verloren. Suchergebnisse öffnen den passenden Kontext, bei Nachrichten auch den Treffer im Verlauf.
 
 ## Konten, Unternehmen und Berechtigungen
 

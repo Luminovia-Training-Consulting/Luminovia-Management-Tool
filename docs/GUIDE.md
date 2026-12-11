@@ -1996,7 +1996,7 @@ additional/changed sources. Updating an existing code to a different curriculum 
 The current sources are `scripts/course-catalogue.mjs`, `data/course-building-blocks.json` and the [customer-neutral forward migration](../supabase/migrations/20261116032005_customer_neutral_course_catalogue.sql). Historical migration `20261115155208` in [the migration directory](../supabase/migrations) remains byte-identical. The catalogue has no dependency on the user's absolute filesystem path at runtime. Its deterministic insert-only import is safe to reapply to missing initial rows and never
 replaces user-authored template text. Original files remain in the user's existing folder.
 
-Company-owned course templates are separate from the customer-neutral catalogue. Choose the company explicitly before editing a template or linking it from a wiki draft. The server checks current membership and template ownership, including for accounts with multiple company memberships. A draft or a course run cannot use a foreign company's template through a saved reference. Global editorial access remains a separate capability.
+Company-owned course templates are separate from the customer-neutral catalogue. Choose the company explicitly before editing a template. Use the authorised wiki API to link an existing article draft to that template. The server checks current membership and template ownership, including for accounts with multiple company memberships. A draft or a course run cannot use a foreign company's template through a saved reference. Global editorial access remains a separate capability.
 
 <a id="section-course-building-blocks-customer-neutral-correction-and-installation-boundary"></a>
 
@@ -3251,7 +3251,7 @@ Archiving, revoked room/job permissions or account suspension prevent the associ
 
 ## Stable dialogs and current resource access
 
-A temporary connection or gateway failure on the next page of archived personal materials keeps confirmed rows visible. Retry continues from the same last item. Other errors, including access denial or an expired session, hide the list until it loads successfully again.
+A temporary connection or gateway failure on the next page of archived personal materials keeps confirmed rows visible. Retry continues from the same last item. Other errors, including access denial or an expired session, hide the list and close any open restore confirmation. Select the material again after a successful reload.
 
 A pending filter fetch replaces result rows but preserves an already open archive/version/edit dialog and personal organisation drafts. New results use their own rows; data from other filters or accounts is not adopted. A legitimate empty filter result does not end a started operation.
 
@@ -3495,8 +3495,7 @@ The bell, dashboard and `/notifications` use the same account-bound source. The 
 
 The additive migration `20261115204354_notification_inbox_and_preferences.sql` extends the existing notification table. Public invoker RPCs delegate to private definer functions with an empty search path, explicit execution grants and checks of the current active account identity. Administrative permissions do not open another person's inbox. Mixed own/foreign ID batches are rejected in full. The preferences table is private and permits no direct browser writes.
 
-The API resolves resource links and titles against current resource permissions. After chat membership is revoked or a resource is removed, neither its old title nor a still-usable link is returned. The frontend validates the response structure; links must be internal paths. Authored text is rendered as text. A failed fetch does not continue displaying a previously cached private preview. Query keys contain account identity; requests support abort signals. Only the small preview polls every 30
-seconds; dashboard and inbox create no further background polling cycle.
+The API resolves resource links and titles against current resource permissions. After chat membership is revoked or a resource is removed, neither its old title nor a still-usable link is returned. The frontend validates the response structure; links must be internal paths. Authored text is rendered as text. A failed fetch does not continue displaying a previously cached private preview. Query keys contain account identity. Requests support abort signals. The internal header preview refreshes every 30 seconds. The Academy preview and the inboxes for Academy and participant-only portal accounts recheck current access every ten seconds while active. Other inboxes load history on demand.
 
 Optional new notifications respect preferences at insertion time. Turning a preference off does not delete existing notifications. Confirmation and cancellation of a binding allocation continue to be recorded independently of these switches. Before preparing an external assignment or contract notice, the internal worker checks that the recipient still has an operational portal role.
 
@@ -4146,6 +4145,8 @@ Both new browser journeys passed on96c3c5c with fictional data. The complete run
 | Mobile  | Saved optional details   | Contact hidden after cancellation |
 
 ## Assignment change requests
+
+The open queue and completed history each show the newest requests first. Use **Ältere Änderungsanträge / Older change requests** and **Neuere Änderungsanträge / Newer change requests** to browse the list. An assignment's history follows its own records, including earlier requests. Select a request to review the full proposal and its decision history.
 
 **Company requests.** From an eligible confirmed assignment or **Auftragsänderungen / Assignment changes** in the company portal, choose **Änderung für Auftrag beantragen / Request an assignment change**. Select the values to change and explain why. The company can propose schedule, title, venue and scope updates where available. An active customer price can be proposed in its existing currency and billing unit. Price changes require a separate finance review.
 

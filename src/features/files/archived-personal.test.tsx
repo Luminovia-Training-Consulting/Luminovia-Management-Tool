@@ -8,7 +8,17 @@ import { ArchivedPersonalMaterials } from "./archived-personal";
 
 const documentId = "a9bfdb1a-5094-41ee-80db-faf7161a184a";
 const fake = vi.hoisted(() => ({ rpc: vi.fn() }));
-vi.mock("../../lib/supabase", () => ({ db: () => ({ rpc: fake.rpc }) }));
+vi.mock("../../lib/supabase", () => ({
+  db: () => ({
+    rpc: (...args: unknown[]) => {
+      const result = fake.rpc(...args);
+      if (args[0] !== "archived_personal_materials" || result?.abortSignal)
+        return result;
+      const request = Promise.resolve(result);
+      return Object.assign(request, { abortSignal: () => request });
+    },
+  }),
+}));
 const client = new QueryClient({
   defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
 });
@@ -190,3 +200,69 @@ it.each([
     expect(fake.rpc.mock.calls[2]).toEqual(fake.rpc.mock.calls[1]);
   },
 );
+
+it("closes a material confirmation after the archive denies revalidation", async () => {
+  fake.rpc
+    .mockResolvedValueOnce({ data: firstPage.slice(0, 1), error: null })
+    .mockResolvedValue({ data: null, error: { code: "42501" }, status: 403 });
+  const user = userEvent.setup();
+  view();
+  await user.click(
+    screen.getByRole("button", { name: "Archivierte eigene Materialien" }),
+  );
+  await user.click(
+    await screen.findByRole("button", {
+      name: "Fictional archived 0.txt wiederherstellen",
+    }),
+  );
+  expect(
+    screen.getByRole("dialog", { name: "Material wiederherstellen?" }),
+  ).toBeVisible();
+
+  await client.invalidateQueries({
+    queryKey: ["archived-personal-materials", "fictional-actor"],
+    exact: true,
+  });
+  const receipt = await screen.findByText("Erneut versuchen");
+  expect(receipt).toBeVisible();
+  expect(
+    screen.queryByRole("dialog", { name: "Material wiederherstellen?" }),
+  ).toBeNull();
+  expect(screen.queryByText("Fictional archived 0.txt")).toBeNull();
+});
+
+it("aborts an in-flight archive read when its dialog closes", async () => {
+  let signal: AbortSignal | undefined;
+  let finish!: (value: unknown) => void;
+  const response = new Promise((resolve) => {
+    finish = resolve;
+  });
+  fake.rpc.mockReturnValue(
+    Object.assign(response, {
+      abortSignal(value: AbortSignal) {
+        signal = value;
+        return response;
+      },
+    }),
+  );
+  const user = userEvent.setup();
+  view();
+  await user.click(
+    screen.getByRole("button", { name: "Archivierte eigene Materialien" }),
+  );
+  try {
+    expect(fake.rpc).toHaveBeenCalledWith(
+      "archived_personal_materials",
+      expect.anything(),
+    );
+    await user.click(
+      within(screen.getByRole("dialog")).getByRole("button", {
+        name: "Schließen",
+      }),
+    );
+    expect(signal?.aborted).toBe(true);
+    expect(screen.queryByRole("dialog")).toBeNull();
+  } finally {
+    finish({ data: [], error: null });
+  }
+});

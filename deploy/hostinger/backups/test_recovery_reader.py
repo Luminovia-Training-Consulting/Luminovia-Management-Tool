@@ -146,12 +146,14 @@ class RecoveryReaderTests(unittest.TestCase):
             self.assertEqual(Path(args[3]), self.replicas / source.name)
             self.assertEqual(Path(args[5]), self.identity)
             self.assertEqual(args[6], "--report")
+            self.assertEqual(args[-2:], ["--manifest-sha256", verified["manifestSha256"]])
             self.assertEqual(kwargs["stdout"], subprocess.DEVNULL)
             self.assertEqual(kwargs["stderr"], subprocess.DEVNULL)
             write_json(Path(args[7]), {"status": "passed", "databases": 2})
             return subprocess.CompletedProcess(args, 0)
 
-        with patch.object(reader.subprocess, "run", side_effect=verify_native_runner):
+        with (patch.object(reader.subprocess, "run", side_effect=verify_native_runner),
+              patch.object(reader, "verify_replica", side_effect=AssertionError("native drill owns ciphertext verification"))):
             self.assertEqual(self.operation("drill")["manifestSha256"], verified["manifestSha256"])
         restored = self.replicas / "verified-restore.json"
         previous = restored.read_bytes()

@@ -4,7 +4,10 @@ import {
   CourseBulkSelectionActions,
 } from "./course-bulk-archive";
 import { BulkCourseDeleteAction } from "../deletions/bulk-course-deletion";
-import { useCourseBulkArchive } from "./use-course-bulk-archive";
+import {
+  refreshCourseArchiveViews,
+  useCourseBulkArchive,
+} from "./use-course-bulk-archive";
 import { LoadMore } from "../../components/load-more";
 import { CourseTimeline } from "../../components/course-timeline";
 import { DescriptionText } from "../../components/description-text";
@@ -101,7 +104,7 @@ import {
   PageHeading,
 } from "../../components/common";
 import {
-  buildingBlockPlanningQuery,
+  buildingBlockCodesQuery,
   companyCourseAssignmentsQuery,
   companyCourseDetailQuery,
   type CourseRun,
@@ -390,6 +393,47 @@ function CourseRecordMoreActions({
   );
 }
 
+/** Hydrate review links only when the native preview reports dependent runs. */
+function TemplateDeletionRuns({
+  actor,
+  templateId,
+  close,
+}: {
+  actor: string;
+  templateId: string;
+  close: () => void;
+}) {
+  const { t, i18n } = useTranslation(["operations", "deletions"]);
+  const runs = useQuery({
+    ...templateLinkedRunsQuery(actor, templateId),
+    refetchOnMount: "always",
+    retry: false,
+  });
+  if (runs.isPending || !runs.isFetchedAfterMount) return <Loading />;
+  if (runs.isError) return <ErrorState retry={() => void runs.refetch()} />;
+  if (!runs.data.length) return null;
+  return (
+    <section>
+      <h4>{t("deletions:linkedCourseRuns")}</h4>
+      <ul>
+        {runs.data.map(({ id, course_sessions, time_zone }) => (
+          <li key={id}>
+            <Link to={`/courses?run=${id}`} onClick={close}>
+              {course_sessions[0]
+                ? dateTime(
+                    course_sessions[0].starts_at,
+                    i18n.language,
+                    time_zone,
+                  )
+                : t("courseRunWithoutSessions")}
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 /** Let the native checkbox own keyboard and selection state while card text remains selectable. */
 function toggleCourseTileSelection(event: MouseEvent<HTMLElement>) {
   const { target, currentTarget } = event;
@@ -491,7 +535,17 @@ export function CoursesPage() {
     );
     return () => cancelAnimationFrame(frame);
   }, [publishedOffer]);
-  const [lecturer, setLecturer] = useState("");
+  const [lecturerSelection, setLecturerSelection] = useState<{
+    actor: string;
+    id: string;
+    name: string;
+  }>();
+  const selectedLecturer =
+    scopeReady && canPrepareOffer && lecturerSelection?.actor === actor
+      ? lecturerSelection
+      : undefined;
+  if (lecturerSelection && !selectedLecturer) setLecturerSelection(undefined);
+  const lecturer = selectedLecturer?.id ?? "";
   const [templateEdit, setTemplateEdit] = useState<Template | null>();
   const [seriesTemplate, setSeriesTemplate] = useState<Template | null>();
   const [seriesBusy, setSeriesBusy] = useState(false);
@@ -530,7 +584,8 @@ export function CoursesPage() {
   const creatorText = useTranslation("courseCreator").t;
   const creatorRoute = params.get("creator");
   const requestedCreatorId = courseCreatorDraftId.safeParse(creatorRoute).data;
-  const creatorId = manage || companyViewer ? requestedCreatorId : undefined;
+  const creatorId =
+    scopeReady && (manage || companyViewer) ? requestedCreatorId : undefined;
   const creatorRead = useQuery({
     ...courseCreatorDraftsQuery(actor, creatorId),
     enabled: Boolean(creatorId) && online,
@@ -562,8 +617,9 @@ export function CoursesPage() {
           params.get("planZone"),
         )
       : undefined;
-  const company = `${params.get("company") ?? ""}`;
-  const companyOrganisations = companyViewer ? (ownCompanies.data ?? []) : [];
+  const company = params.get("company")?.toLowerCase() ?? "";
+  const companyOrganisations =
+    companyViewer && ownCompanies.isSuccess ? ownCompanies.data : [];
   // Only infer a company when there is exactly one active membership and no explicit request.
   const templateCompany = company
     ? companyOrganisations.find(({ id }) => id === company)
@@ -597,12 +653,30 @@ export function CoursesPage() {
   const linkedRunRoute = requestedRun ?? (requestsRunEdit ? editId : null);
   const linkedRunId = courseRunIdSchema.safeParse(linkedRunRoute).data;
   const needsRuns = tab === "runs";
-  const catalogue = runsQuery(
+  const unfilteredCatalogue = runsQuery(
     actor,
     canPrepareOffer,
     companyOnlyCatalogue,
     teachingCourseList,
   );
+  const catalogueOrganisation = manage && company ? company : undefined;
+  const catalogue = catalogueOrganisation
+    ? runsQuery(
+        actor,
+        canPrepareOffer,
+        companyOnlyCatalogue,
+        teachingCourseList,
+        undefined,
+        catalogueOrganisation,
+      )
+    : unfilteredCatalogue;
+  const warmCatalogue = catalogueOrganisation
+    ? client.getQueryState(unfilteredCatalogue.queryKey)
+    : undefined;
+  const warmRuns =
+    warmCatalogue?.status === "success" && !warmCatalogue.isInvalidated
+      ? warmCatalogue.data
+      : undefined;
   // Company cards carry a summary. Read fresh exact details before opening
   // an editor or presenting content from any previously visible run.
   const listedRun =
@@ -634,13 +708,10 @@ export function CoursesPage() {
   const waitingForLinkedRun =
     readLinkedRun &&
     (linkedRun.isPending || (checkingCompanyRun && linkedRun.isFetching));
-  const linkedRunData = useMemo(
-    () =>
-      linkedRun.isSuccess && !checkingCompanyRun
-        ? linkedRun.data.find(({ id }) => id === linkedRunId)
-        : undefined,
-    [checkingCompanyRun, linkedRun.data, linkedRun.isSuccess, linkedRunId],
-  );
+  const linkedResult =
+    linkedRun.isSuccess && !checkingCompanyRun ? linkedRun.data[0] : undefined;
+  const linkedRunData =
+    linkedResult?.id === linkedRunId ? linkedResult : undefined;
   // A read-only bookmark owns its exact projection. Start the larger
   // directories when the reader returns to the list or opens a planning form.
   const viewingLinkedRun = Boolean(
@@ -677,6 +748,14 @@ export function CoursesPage() {
     !waitingForLinkedRun && !viewingLinkedRun && !openingCatalogueTool;
   const runs = useQuery({
     ...catalogue,
+    // Preserve instant local filtering when the same authorised list is warm.
+    initialData: warmRuns
+      ? () =>
+          warmRuns.filter(
+            ({ organisation_id }) => organisation_id === catalogueOrganisation,
+          )
+      : undefined,
+    initialDataUpdatedAt: warmCatalogue?.dataUpdatedAt,
     enabled: scopeReady && needsRuns && catalogueReadyToLoad,
   });
   // A company library already has its owner names. Taxonomy is needed by run
@@ -745,8 +824,8 @@ export function CoursesPage() {
     readLinkedRun &&
     linkedRun.isError &&
     !isDatabasePermissionDenied(linkedRun.error);
-  const blockPlanning = useQuery({
-    ...buildingBlockPlanningQuery(actor),
+  const buildingBlockCodes = useQuery({
+    ...buildingBlockCodesQuery(actor),
     enabled: manage && tab === "templates" && !openingCatalogueTool,
   });
   const batchSize = 24;
@@ -897,8 +976,6 @@ export function CoursesPage() {
   const detailTemplate = detail ? findFullTemplate(detail) : undefined;
   // A compound company/lecturer account can also open a course it only teaches.
   const companyOwnsDetail = Boolean(
-    companyViewer &&
-    ownCompanies.isSuccess &&
     companyOrganisations.some(({ id }) => id === detail?.organisation_id),
   );
   const canOpenPreparation =
@@ -952,7 +1029,7 @@ export function CoursesPage() {
     },
   });
   const canEditCompanyDraft = Boolean(
-    companyViewer &&
+    companyOwnsDetail &&
     online &&
     companyDraftAccess.isSuccess &&
     companyDraftAccess.isFetchedAfterMount &&
@@ -1047,7 +1124,7 @@ export function CoursesPage() {
     return () => cancelAnimationFrame(frame);
   }, [detail, staffingRequested]);
   const linkedRunForEdit =
-    runs.data?.find((run) => run.id === editId) ??
+    (runs.isSuccess ? runs.data.find((run) => run.id === editId) : undefined) ??
     (readLinkedRun && editId === linkedRunData?.id ? linkedRunData : undefined);
   const editedRun =
     runEdit !== undefined
@@ -1096,14 +1173,17 @@ export function CoursesPage() {
       Boolean(detail && !detail.archived_at),
   });
   const staffJsonSession = online && canTransferJson ? session : null;
-  const canExportCourseView =
-    !canTransferJson && workspaceEntitlement.isSuccess;
-  const showsCollaboration =
+  const reviewedWorkspace =
     online &&
-    allowLms &&
-    !detail?.archived_at &&
+    detail &&
+    !detail.archived_at &&
     workspaceEntitlement.isSuccess &&
-    workspaceEntitlement.data.lms_enabled === true;
+    workspaceEntitlement.isFetchedAfterMount
+      ? workspaceEntitlement.data
+      : undefined;
+  const canExportCourseView = !canTransferJson && Boolean(reviewedWorkspace);
+  const showsCollaboration =
+    allowLms && reviewedWorkspace?.lms_enabled === true;
   const templateId = params.get("template");
   const libraryDetail = companyLibrary.data?.find(
     (template) => template.id === templateId && canManageTemplate(template),
@@ -1141,17 +1221,6 @@ export function CoursesPage() {
         ? runTemplateDetail
         : undefined))
     : runTemplateDetail;
-  const templateRuns = useQuery({
-    ...templateLinkedRunsQuery(actor, templateDetail?.id ?? ""),
-    enabled: scopeReady && online && manage && Boolean(templateDetail),
-  });
-  const templateRunLinks = manage
-    ? templateRuns.isSuccess
-      ? templateRuns.data
-      : []
-    : templateDetail && runs.isSuccess
-      ? runs.data.filter(({ template_id }) => template_id === templateDetail.id)
-      : [];
   const editRun = (
     run: CourseRun | null,
     target?: "schedule" | "organisation" | "delivery",
@@ -1244,9 +1313,9 @@ export function CoursesPage() {
       });
       if (error) throw error;
     },
-    onSuccess: async () => {
-      await client.invalidateQueries({ queryKey: ["operations"] });
+    onSuccess: () => {
       setMessage(t("archiveSaved"));
+      refreshCourseArchiveViews(client);
     },
   });
   const duplicate = useMutation({
@@ -1259,10 +1328,10 @@ export function CoursesPage() {
       });
       if (error) throw error;
     },
-    onSuccess: async () => {
-      await client.invalidateQueries({ queryKey: ["operations"] });
+    onSuccess: () => {
       setCopy(undefined);
       setMessage(t("copied"));
+      void client.invalidateQueries({ queryKey: ["operations", "templates"] });
     },
   });
   const [courseClock, setCourseClock] = useState(Date.now);
@@ -1338,7 +1407,6 @@ export function CoursesPage() {
       const assignments = assignmentsByRun.get(run.id) ?? [];
       if (
         (!manage && run.archived_at) ||
-        (manage && company && run.organisation_id !== company) ||
         (onlyAssignedRuns && !assignments.length) ||
         (canPrepareOffer &&
           lecturer &&
@@ -1372,7 +1440,6 @@ export function CoursesPage() {
     indexedRuns,
     assignmentsByRun,
     manage,
-    company,
     onlyAssignedRuns,
     canPrepareOffer,
     lecturer,
@@ -1397,8 +1464,9 @@ export function CoursesPage() {
     ],
   );
   const blockCodes = useMemo(
-    () => new Map(blockPlanning.data?.map((block) => [block.id, block.code])),
-    [blockPlanning.data],
+    () =>
+      new Map(buildingBlockCodes.data?.map((block) => [block.id, block.code])),
+    [buildingBlockCodes.data],
   );
   const templateAccents = useMemo(
     () => courseCardAccents(visibleTemplates),
@@ -1474,6 +1542,19 @@ export function CoursesPage() {
           )
         : filteredRuns.slice(0, shownCount),
     [offerTables, offerTableLimit, filteredRuns, shownCount],
+  );
+  const selectionScopes = useMemo(
+    () =>
+      manage && visibleRuns.length > 1
+        ? {
+            visible: visibleRuns.map(({ run }) => bulkItem(run)),
+            matching:
+              filteredRuns.length > visibleRuns.length
+                ? filteredRuns.map(({ run }) => bulkItem(run))
+                : [],
+          }
+        : undefined,
+    [manage, visibleRuns, filteredRuns, bulkItem],
   );
   const readinessBatches = useMemo(() => {
     if (
@@ -1848,7 +1929,7 @@ export function CoursesPage() {
     setSearch("");
     if (tab === "runs") {
       setPhase("all");
-      setLecturer("");
+      setLecturerSelection(undefined);
       setRunStatus("all");
       if (manage && company) {
         const next = new URLSearchParams(params);
@@ -2184,10 +2265,28 @@ export function CoursesPage() {
                         id="course-lecturer-filter"
                         value={lecturer}
                         onChange={(event) => {
-                          setLecturer(event.target.value);
+                          const { value, selectedOptions } =
+                            event.currentTarget;
+                          setLecturerSelection(
+                            value
+                              ? {
+                                  actor,
+                                  id: value,
+                                  name: selectedOptions[0]?.label ?? value,
+                                }
+                              : undefined,
+                          );
                         }}
                       >
                         <option value="">{t("allCourseLecturers")}</option>
+                        {selectedLecturer &&
+                          !lecturerOptions.some(
+                            ([id]) => id === selectedLecturer.id,
+                          ) && (
+                            <option value={selectedLecturer.id}>
+                              {selectedLecturer.name}
+                            </option>
+                          )}
                         {lecturerOptions.map(([id, name]) => (
                           <option key={id} value={id}>
                             {name}
@@ -2265,8 +2364,8 @@ export function CoursesPage() {
           </Button>
         </Notice>
       )}
-      {manage && tab === "templates" && blockPlanning.isError && (
-        <ErrorState retry={() => void blockPlanning.refetch()} />
+      {manage && tab === "templates" && buildingBlockCodes.isError && (
+        <ErrorState retry={() => void buildingBlockCodes.refetch()} />
       )}
       {(!detail || savedRun !== detail.id) && feedback}
       {archiveRun.isError && (
@@ -2279,16 +2378,11 @@ export function CoursesPage() {
         runs.isSuccess &&
         !catalogueError &&
         !cataloguePending &&
-        visibleRuns.length > 1 &&
+        selectionScopes &&
         search === deferredSearch && (
           <CourseBulkSelectionActions
             controls={bulkArchive}
-            visible={visibleRuns.map(({ run }) => bulkItem(run))}
-            matching={
-              filteredRuns.length > visibleRuns.length
-                ? filteredRuns.map(({ run }) => bulkItem(run))
-                : []
-            }
+            {...selectionScopes}
           />
         )}
       {manage && tab === "runs" && (
@@ -3059,19 +3153,13 @@ export function CoursesPage() {
                       kind="course_template"
                       id={templateDetail.id}
                       label={templateDetail.title}
-                      linkedRuns={templateRunLinks.map((run) => {
-                        const first = run.course_sessions[0];
-                        return {
-                          id: run.id,
-                          title: first
-                            ? dateTime(
-                                first.starts_at,
-                                i18n.language,
-                                run.time_zone,
-                              )
-                            : t("courseRunWithoutSessions"),
-                        };
-                      })}
+                      linkedRuns={(close) => (
+                        <TemplateDeletionRuns
+                          actor={actor}
+                          templateId={templateDetail.id}
+                          close={close}
+                        />
+                      )}
                     />
                   )}
                 </CourseRecordMoreActions>
@@ -3591,7 +3679,7 @@ export function CoursesPage() {
                 <CoursePreparationPanel run={detail.id} actor={actor} />
               </Suspense>
             )}
-            {!detail.archived_at && (manage || companyViewer) && online && (
+            {!detail.archived_at && (manage || companyOwnsDetail) && online && (
               <Suspense fallback={null}>
                 <CourseSeriesRevision
                   key={actor + ":" + detail.id}

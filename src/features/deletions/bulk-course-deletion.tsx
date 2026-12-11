@@ -21,28 +21,31 @@ type Course = { id: string; title: string; organisation_name: string };
 type CourseReview = { course: Course; plan: DeletionPreview | null };
 
 async function reviewCourses(courses: readonly Course[], signal: AbortSignal) {
-  const reviews: CourseReview[] = [];
-  // Previewing creates short-lived server plans. Bound concurrent requests even
-  // when the toolbar selection spans several pages of courses.
-  for (let index = 0; index < courses.length; index += 4) {
-    signal.throwIfAborted();
-    const group = await Promise.all(
-      courses
-        .slice(index, index + 4)
-        .map(async (course): Promise<CourseReview> => {
-          try {
-            return {
-              course,
-              plan: await fetchDeletionPreview("course_run", course.id, signal),
-            };
-          } catch {
-            signal.throwIfAborted();
-            return { course, plan: null };
-          }
-        }),
-    );
-    reviews.push(...group);
+  const reviews = new Array<CourseReview>(courses.length);
+  let next = 0;
+  // Bound short-lived server plans to four concurrent previews. Fill each
+  // free slot immediately and retain the original review order.
+  async function reviewNext() {
+    while (next < courses.length) {
+      signal.throwIfAborted();
+      const index = next++;
+      const course = courses[index];
+      try {
+        const plan = await fetchDeletionPreview(
+          "course_run",
+          course.id,
+          signal,
+        );
+        reviews[index] = { course, plan };
+      } catch {
+        signal.throwIfAborted();
+        reviews[index] = { course, plan: null };
+      }
+    }
   }
+  await Promise.all(
+    Array.from({ length: Math.min(4, courses.length) }, reviewNext),
+  );
   return reviews;
 }
 

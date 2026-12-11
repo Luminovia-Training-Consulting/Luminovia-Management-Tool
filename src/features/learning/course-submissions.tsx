@@ -1,5 +1,5 @@
 /** Private learner files stay apart from material published to the whole course. */
-import { type MouseEvent, useId, useState } from "react";
+import { type MouseEvent, useId, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { Button } from "../../components/ui/button";
@@ -17,15 +17,17 @@ import {
 function SubmissionRow({
   entry,
   courseId,
+  dateFormat,
   withdraw,
   disabled,
 }: {
   entry: CourseSubmissionEntry;
   courseId: string;
+  dateFormat: Intl.DateTimeFormat;
   withdraw: (event: MouseEvent<HTMLButtonElement>) => void;
   disabled: boolean;
 }) {
-  const { t, i18n } = useTranslation("learning");
+  const { t } = useTranslation("learning");
   const download = useMutation({
     mutationFn: () =>
       downloadPortalDocument(
@@ -41,13 +43,7 @@ function SubmissionRow({
     <li className="min-w-0 space-y-2 py-3">
       <div className="font-medium [overflow-wrap:anywhere]">{entry.name}</div>
       <p className="text-sm text-muted-foreground [overflow-wrap:anywhere]">
-        {[
-          entry.participant,
-          new Intl.DateTimeFormat(i18n.language, {
-            dateStyle: "medium",
-            timeStyle: "short",
-          }).format(new Date(entry.submitted_at)),
-        ]
+        {[entry.participant, dateFormat.format(new Date(entry.submitted_at))]
           .filter(Boolean)
           .join(" · ")}
       </p>
@@ -85,7 +81,15 @@ export function CourseSubmissions({
   courseId: string;
   readOnly?: boolean;
 }) {
-  const { t } = useTranslation("learning");
+  const { t, i18n } = useTranslation("learning");
+  const dateFormat = useMemo(
+    () =>
+      new Intl.DateTimeFormat(i18n.language, {
+        dateStyle: "medium",
+        timeStyle: "short",
+      }),
+    [i18n.language],
+  );
   const online = useOnline();
   const cache = useQueryClient();
   const input = useId();
@@ -105,11 +109,10 @@ export function CourseSubmissions({
     enabled: online,
     gcTime: 0,
     retry: false,
-    queryFn: async () => {
-      const { data, error } = await db().rpc("course_submissions", {
-        p_run_id: courseId,
-        p_after: cursor,
-      });
+    queryFn: async ({ signal }) => {
+      const { data, error } = await db()
+        .rpc("course_submissions", { p_run_id: courseId, p_after: cursor })
+        .abortSignal(signal);
       if (error) throw error;
       return courseSubmissionPage.parse(data);
     },
@@ -274,6 +277,7 @@ export function CourseSubmissions({
                 <SubmissionRow
                   key={entry.version_id}
                   courseId={courseId}
+                  dateFormat={dateFormat}
                   entry={readOnly ? { ...entry, can_withdraw: false } : entry}
                   disabled={busy}
                   withdraw={(event) => {

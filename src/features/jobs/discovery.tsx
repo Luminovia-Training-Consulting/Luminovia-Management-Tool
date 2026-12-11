@@ -408,7 +408,7 @@ function SavedViewEditor({
     view?: SavedJobView;
   } | null>(null);
   const [name, setName] = useState("");
-  const newID = useRef(crypto.randomUUID());
+  const newID = useRef("");
   const mutation = useMutation({
     mutationFn: async () => {
       if (!editing) throw Error("invalid");
@@ -629,7 +629,10 @@ export function JobDiscovery() {
   );
   const trainingOffers = useQueries({
     queries:
-      __PORTAL_INTERNAL_EDITION__ && staff && online && !query.isError
+      __PORTAL_INTERNAL_EDITION__ &&
+      staff &&
+      online &&
+      (!query.isError || retryNextPage)
         ? (pages ?? []).map((page) =>
             trainingBlockOffersQuery(
               actor,

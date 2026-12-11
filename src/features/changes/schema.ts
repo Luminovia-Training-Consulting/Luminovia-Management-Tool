@@ -121,6 +121,42 @@ export const assignmentChangeSchema = z.object({
     }),
   ),
 });
+/** Compact case cards keep the full snapshots and decisions in the detail RPC. */
+export const assignmentChangeCaseCursorSchema = z.object({
+  at: instant,
+  id: uuid,
+});
+const assignmentChangeCaseSchema = assignmentChangeSchema
+  .pick({
+    id: true,
+    claim_id: true,
+    status: true,
+    reason: true,
+    created_at: true,
+    review_mode: true,
+  })
+  .extend({
+    original: snapshotSchema.pick({
+      job_id: true,
+      title: true,
+      time_zone: true,
+    }),
+    proposed: snapshotSchema.pick({ cancel: true }),
+    lecturer_name: z.string().nullable(),
+    shared_schedule_only: z.boolean(),
+    shared_schedule: sharedScheduleSchema.nullable(),
+    awaiting_coordination: z.boolean(),
+  });
+export const assignmentChangeCasePageSchema = z.object({
+  items: z.array(assignmentChangeCaseSchema).max(40),
+  next_cursor: assignmentChangeCaseCursorSchema.nullable(),
+});
+export type AssignmentChangeCaseCursor = z.infer<
+  typeof assignmentChangeCaseCursorSchema
+>;
+export type AssignmentChangeCasePage = z.infer<
+  typeof assignmentChangeCasePageSchema
+>;
 export const candidateSchema = z.object({
   claim_id: uuid,
   title: z.string(),

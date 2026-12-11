@@ -6,7 +6,7 @@
 import type { CurrencyCode } from "../../lib/currencies.ts";
 import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
 import { z } from "zod";
-import { throwPagedReadError } from "../../lib/paged-read";
+import { readDirectoryPages, throwPagedReadError } from "../../lib/paged-read";
 import {
   financeEarningsExportSchema,
   invoiceHistoryCursorSchema,
@@ -80,7 +80,7 @@ export const commercialPersonEligibleQuery = (
       return data?.id === personId;
     },
   });
-/** Read the contract_records server projection, propagate RPC errors and scope cached data to the actor and requested resource. */
+/** Read the complete contract register within the selected native scope. */
 export const contractsQuery = (
   actor: string,
   all: boolean,
@@ -88,28 +88,40 @@ export const contractsQuery = (
 ) =>
   queryOptions({
     queryKey: [...commercialKeys.contracts(actor), all, lecturer ?? null],
-    queryFn: async ({ signal }) => {
-      const request = db().rpc("contract_records", {
-        p_all: all,
-      });
-      // The RPC still verifies the requested access. The filter limits this view's response.
-      const { data, error } = await (lecturer
-        ? request.eq("user_id", lecturer).abortSignal(signal)
-        : request);
-      if (error) throw error;
-      return (data ?? []) as ContractRecord[];
-    },
+    queryFn: ({ signal }) =>
+      readDirectoryPages<ContractRecord>((from, to) => {
+        signal.throwIfAborted();
+        const request = db().rpc("contract_records", { p_all: all });
+        // Each page retains the same native authorisation and person filter.
+        const scoped = lecturer ? request.eq("user_id", lecturer) : request;
+        return scoped
+          .order("created_at", { ascending: false })
+          .order("version", { ascending: false })
+          .order("id")
+          .range(from, to)
+          .abortSignal(signal);
+      }),
   });
-/** Read the finance_earnings server projection, propagate RPC errors and scope cached data to the actor and requested resource. */
-export const earningsQuery = (actor: string, all: boolean) =>
+/** Read the complete authorised selection or a single claim without a table row cap. */
+export const earningsQuery = (actor: string, all: boolean, claimId?: string) =>
   queryOptions({
-    queryKey: [...commercialKeys.finance(actor), "earnings", all],
-    queryFn: async () => {
-      const { data, error } = await db().rpc("finance_earnings", {
-        p_all: all,
-      });
+    queryKey: [
+      ...commercialKeys.finance(actor),
+      "earnings",
+      all,
+      claimId ?? null,
+    ],
+    queryFn: async ({ signal }) => {
+      const { data, error } = await db()
+        .rpc("finance_earnings_snapshot", {
+          p_all: all,
+          ...(claimId ? { p_claim_id: claimId } : {}),
+        })
+        .abortSignal(signal);
       if (error) throw error;
-      return (data ?? []) as EarningRecord[];
+      if (!Array.isArray(data))
+        throw new Error("finance_earnings_response_invalid");
+      return data as EarningRecord[];
     },
   });
 /** Fetch the full authorised CSV projection only for an explicit export. */
@@ -358,7 +370,7 @@ export function groupedEarnings(rows: EarningRecord[]) {
   }));
 }
 
-export type InvoiceDueState =
+type InvoiceDueState =
   "early" | "half_term" | "due_soon" | "overdue" | "paid" | "inactive";
 
 /** Parse a stored calendar date without applying a browser locale or timezone offset. */
@@ -442,7 +454,7 @@ export function monthlyEarningsTrend(
   });
   const groups = new Map<string, MonthlyEarningsTrend>();
   for (const row of rows) {
-    const timestamp = Date.parse(row.ends_at || row.starts_at);
+    const timestamp = Date.parse(row.ends_at ?? row.starts_at ?? "");
     if (!Number.isFinite(timestamp)) continue;
     const parts = formatter.formatToParts(new Date(timestamp)),
       year = parts.find((part) => part.type === "year")?.value,

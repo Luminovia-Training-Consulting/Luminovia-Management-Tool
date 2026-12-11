@@ -71,12 +71,15 @@ await withTestDatabase("api_surface", async ({sql}) => {
         const bodyOnly = stable.filter((name) =>
             Boolean(paths[rpcPrefix + name]?.post?.["x-portal-request-body-only"]));
         assert.deepEqual(bodyOnly.sort(), edition === "internal" ? [
+            "assignment_change_cases_page",
             "assignment_withdrawal_cases",
+            "commission_report_snapshot",
             "company_invoice_intake_candidates_page",
             "company_monthly_spending_window",
             "course_json_batch_existing",
             "course_json_lecturer_candidates",
             "course_json_marketplace_lecturer_candidates",
+            "finance_earnings_snapshot",
             "staff_lecturer_finance_accounts",
             "staff_lecturer_finance_assignments",
             "staff_lecturer_finance_report",

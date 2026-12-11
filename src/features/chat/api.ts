@@ -37,25 +37,28 @@ async function readChatRooms() {
   return (data ?? []) as ChatRoom[];
 }
 
-/** Refresh personal preferences independently of room access checks and message traffic. */
-export const chatRoomPreferencesQuery = (actor: string) =>
+/** Observe each personal projection independently of the room catalogue and other preferences. */
+export const chatRoomPinsQuery = (actor: string) =>
   queryOptions({
-    queryKey: chatKeys.roomPreferences(actor),
+    queryKey: [...chatKeys.roomPreferences(actor), "pins"],
     refetchInterval: 30000,
     staleTime: 30000,
     queryFn: async () => {
-      const [pins, archives] = await Promise.all([
-        db().rpc("chat_pinned_rooms"),
-        db().rpc("chat_personal_archives"),
-      ]);
-      if (pins.error) throw pins.error;
-      if (archives.error) throw archives.error;
-      return {
-        pinOrder: new Map(
-          ((pins.data ?? []) as string[]).map((id, order) => [id, order]),
-        ),
-        archived: new Set((archives.data ?? []) as string[]),
-      };
+      const { data, error } = await db().rpc("chat_pinned_rooms");
+      if (error) throw error;
+      return (data ?? []) as string[];
+    },
+  });
+
+export const chatRoomArchivesQuery = (actor: string) =>
+  queryOptions({
+    queryKey: [...chatKeys.roomPreferences(actor), "archives"],
+    refetchInterval: 30000,
+    staleTime: 30000,
+    queryFn: async () => {
+      const { data, error } = await db().rpc("chat_personal_archives");
+      if (error) throw error;
+      return (data ?? []) as string[];
     },
   });
 
@@ -73,16 +76,17 @@ export const chatRoomsQuery = (actor: string) =>
 /** Apply preferences only to rooms the current directory response still authorizes. */
 export function decorateChatRooms(
   rooms: ChatRoom[],
-  preferences:
-    | { pinOrder: ReadonlyMap<string, number>; archived: ReadonlySet<string> }
-    | undefined,
+  pins: readonly string[] | undefined,
+  archives: readonly string[] | undefined,
 ) {
-  if (!preferences) return rooms;
+  if (!pins && !archives) return rooms;
+  const pinOrder = new Map((pins ?? []).map((id, index) => [id, index]));
+  const archived = new Set(archives);
   return rooms.map((room) => ({
     ...room,
-    personal_archived: preferences.archived.has(room.id),
-    pinned: preferences.pinOrder.has(room.id),
-    pinOrder: preferences.pinOrder.get(room.id) ?? -1,
+    personal_archived: archived.has(room.id),
+    pinned: pinOrder.has(room.id),
+    pinOrder: pinOrder.get(room.id) ?? -1,
   }));
 }
 

@@ -2,7 +2,8 @@
  * This checks ordering and child environments without starting a shared stack. */
 import test from "node:test";
 import assert from "node:assert/strict";
-import {readFileSync} from "node:fs";
+import {mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
+import {tmpdir} from "node:os";
 import {basename, join} from "node:path";
 import {createHash, randomBytes} from "node:crypto";
 import {cleanEnvironment} from "./runtime-lib.mjs";
@@ -38,6 +39,7 @@ async function runFixture({
                               failSeed = false,
                               args = [],
                               failBrowser = false,
+                              legacyRuntimeDir,
                           } = {}) {
     const calls = [],
         reports = [];
@@ -82,9 +84,11 @@ async function runFixture({
     const bindings = {
         cpSync() {
         },
-        mkdirSync() {
+        mkdirSync(path, options) {
+            if (legacyRuntimeDir && path === join(legacyRuntimeDir, "test.lock")) mkdirSync(path, options);
         },
-        rmSync() {
+        rmSync(path, options) {
+            if (legacyRuntimeDir && path === join(legacyRuntimeDir, "test.lock")) rmSync(path, options);
         },
         symlinkSync() {
         },
@@ -103,7 +107,7 @@ async function runFixture({
                         : "",
         readdirSync: (path) =>
             path.endsWith("scripts")
-                ? ["commission-api-check.mjs"]
+                ? ["commission-api-check.mjs", "runtime-code-integrity.test.mjs"]
                 : path.endsWith("tests/e2e")
                     ? ["workflow.spec.ts", "pwa.spec.ts"]
                     : [],
@@ -118,7 +122,7 @@ async function runFixture({
         browserFailure,
         browserProjectSelection,
         root: "/owned-qa/source",
-        runtimeDir: "/owned-qa/reports",
+        runtimeDir: legacyRuntimeDir ?? "/owned-qa/reports",
         runtimeSnapshotSource: () => true,
         prepareH5pBrowserRuntime: async (directory) => ({
             host: "launch.h5p-content.test:40001",
@@ -406,4 +410,33 @@ test("a browser deadline still fails acceptance, skips build/PWA and performs ow
     assert.equal(evidence.browsers.application.status, "failed");
     assert.equal("pwa" in evidence.browsers, false);
     assert.match(evidence.sourceSha256, /^[a-f0-9]{64}$/);
+});
+
+
+test("QA proceeds with an old checkout marker and leaves that unrelated file alone", async (t) => {
+    const directory = mkdtempSync(join(tmpdir(), "portal-legacy-qa-marker-"));
+    t.after(() => rmSync(directory, {force: true, recursive: true}));
+    const legacy = join(directory, "test.lock");
+    mkdirSync(legacy);
+    writeFileSync(join(legacy, "pid"), "12345678");
+    const result = await runFixture({legacyRuntimeDir: directory});
+    assert.equal(result.error, undefined);
+    assert.equal(readFileSync(join(legacy, "pid"), "utf8"), "12345678");
+});
+
+test("canonical QA runs the full source proof once while retaining runtime counterexamples", async () => {
+    for (const [args, standalone] of [
+        [[], 1],
+        [["--phase", "system", "--external-gates", "quality,coverage"], 0],
+    ]) {
+        const result = await runFixture({args});
+        assert.equal(result.error, undefined);
+        assert.equal(result.calls.filter(({args}) => args.includes("scripts/code-integrity.mjs")).length, standalone);
+        const runtime = result.calls.find(({args}) => args.includes("scripts/runtime-code-integrity.test.mjs"));
+        assert.deepEqual(runtime.args.slice(0, 3), [
+            "--test",
+            "--test-skip-pattern=^delivered frontend source passes the static connection audit$",
+            "scripts/runtime-code-integrity.test.mjs",
+        ]);
+    }
 });

@@ -114,7 +114,10 @@ it("opens scoped management and confirms blocking without optimistic success", a
 });
 it("keeps a pending confirmation tied to the action chosen before a status refresh", async () => {
   await i18n.changeLanguage("de");
-  fake.rpc.mockResolvedValue({ error: null });
+  fake.rpc.mockResolvedValue({
+    data: { can_manage_contracts: false },
+    error: null,
+  });
   mount();
   const user = userEvent.setup();
   await user.click(
@@ -209,9 +212,12 @@ function commercialEligibility(id: string | null) {
 
 it("opens lecturer contracts by keyboard and restores focus to the selected person's action", async () => {
   await i18n.changeLanguage("de");
-  const filter = vi.fn(() => ({
+  const page = {
+    order: () => page,
+    range: () => page,
     abortSignal: async () => ({ data: [], error: null }),
-  }));
+  };
+  const filter = vi.fn(() => page);
   const eligibility = commercialEligibility(lecturer);
   fake.rpc.mockImplementation((name: string) => {
     if (name === "contract_records") return { eq: filter };

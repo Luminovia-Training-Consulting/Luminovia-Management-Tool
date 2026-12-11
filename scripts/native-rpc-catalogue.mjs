@@ -145,7 +145,8 @@ export async function buildNativeRpcCatalogue(sql, references = scanFrontendRpcR
         ["jobs", legacyHandoverOperations],
         ["accounts", ["set_account_roles", "set_account_roles_with_organisation"]],
         ["accounting", ["company_invoice_intake_candidates"]],
-        ["commercial", ["company_monthly_accepted_spending"]],
+        ["changes", ["assignment_changes_for_view"]],
+        ["commercial", ["commission_report", "company_monthly_accepted_spending", "finance_earnings"]],
         ["operations", ["course_json_marketplace_lecturer_candidates"]],
         ["knowledge", [
             "manage_wiki_attachment",

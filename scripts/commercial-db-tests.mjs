@@ -1,25 +1,13 @@
 /** Commercial permission and snapshot tests on actual PostgreSQL, in a disposable DB.
  * Auth helpers are compatible stubs here; the separate chat-api-check uses real JWTs/realtime.
  */
-import {readdir, readFile} from "node:fs/promises";
-import {containerSql, withMigrationReplayLock} from "./testing/database.mjs";
+import {quoteSql as quote, testDatabase} from "./testing/database.mjs";
 import {randomUUID} from "node:crypto";
 import { takeoverLecturerFixtures } from "./testing/takeover-fixtures.mjs";
 import assert from "node:assert/strict";
 import {assertLmsResponse as assertRpcResponse} from "./testing/premium-lms-contract.mjs";
 
-const container =
-    process.env.PORTAL_DB_CONTAINER ?? "supabase_db_luminovia-portal";
-const database = `commercial_test_${randomUUID().replaceAll("-", "")}`;
-
-const sql = containerSql(container, database);
-/** Quotes controlled fixture SQL literals; identifiers have separate validation. */
-const quote = (value) => `'${String(value).replaceAll("'", "''")}'`;
-/** Executes the check as a specific identity so administrative fixture privileges cannot mask the tested access. */
-const actor = (id, statement, aal = "aal1") =>
-    sql(
-        `begin;set local role authenticated;set local request.jwt.claims=${quote(JSON.stringify({sub: id, aal, role: "authenticated"}))};${statement};commit;`,
-    );
+const {sql, actor, run: runInDatabase} = testDatabase("commercial_test", {verbose: false});
 /** Calls the public RPC as the test identity and returns its scalar database value. */
 const value = (id, fn, args = [], aal) =>
     actor(
@@ -129,26 +117,9 @@ let master,
     otherClaim,
     invoice,
     invoiceFile;
-try {
-    await sql(`create database ${database}`, "postgres");
+await runInDatabase(async () => {
     await sql(
-        `create schema auth;create schema extensions;create table auth.users(id uuid primary key,email text,email_confirmed_at timestamptz default now(),created_at timestamptz default clock_timestamp());create function auth.uid() returns uuid language sql stable as $$select (nullif(current_setting('request.jwt.claims',true),'')::jsonb->>'sub')::uuid$$;create function auth.jwt() returns jsonb language sql stable as $$select coalesce(nullif(current_setting('request.jwt.claims',true),'')::jsonb,'{}'::jsonb)$$;grant usage on schema auth to authenticated,anon,service_role;grant execute on all functions in schema auth to authenticated,anon,service_role;`,
-    );
-    await withMigrationReplayLock(container, async () => {
-        for (const name of (
-            await readdir(new URL("../supabase/migrations/", import.meta.url))
-        )
-            .filter((f) => f.endsWith(".sql"))
-            .sort())
-            await sql(
-                await readFile(
-                    new URL(`../supabase/migrations/${name}`, import.meta.url),
-                    "utf8",
-                ),
-            );
-    });
-    await sql(
-        `insert into auth.users(id) values('${a}'),('${b}'),('${admin}'),('${admin2}'),('${participant}');insert into public.user_roles(user_id,role) values('${a}','lecturer'),('${b}','senior_lecturer'),('${admin}','admin'),('${admin2}','admin'),('${participant}','participant');update public.profiles set display_name='Fictional commercial user'`,
+        `insert into auth.users(id,email_confirmed_at) values('${a}',now()),('${b}',now()),('${admin}',now()),('${admin2}',now()),('${participant}',now());insert into public.user_roles(user_id,role) values('${a}','lecturer'),('${b}','senior_lecturer'),('${admin}','admin'),('${admin2}','admin'),('${participant}','participant');update public.profiles set display_name='Fictional commercial user'`,
     );
     await takeoverLecturerFixtures(sql, [a], {contract: false});
     await check(
@@ -721,6 +692,4 @@ try {
     console.log(
         `\n${checks} commercial PostgreSQL checks passed (executed version receipts, invoice snapshots and payment races).`,
     );
-} finally {
-    await sql(`drop database if exists ${database} with(force)`, "postgres");
-}
+});

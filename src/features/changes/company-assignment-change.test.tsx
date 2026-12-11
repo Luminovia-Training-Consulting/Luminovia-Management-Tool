@@ -13,6 +13,7 @@ import type { ReactNode } from "react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import i18n from "../../lib/i18n";
+import { changeCasePageQuery } from "./api";
 import {
   CompanyAssignmentChanges,
   CompanyAssignmentChangeLauncher,
@@ -212,6 +213,10 @@ const historicalRequest = {
   lecturer_id: lecturerId,
   original: exactCandidate.current,
   proposed: { ...exactCandidate.current, location: "Room 2" },
+  lecturer_name: null,
+  shared_schedule_only: false,
+  shared_schedule: null,
+  awaiting_coordination: false,
 };
 const otherRequest = {
   ...historicalRequest,
@@ -231,7 +236,7 @@ it("keeps the exact proposal available when optional order history needs a retry
     .mockImplementationOnce(() => queryResponse([exactCandidate]))
     .mockImplementationOnce(() => queryResponse(null, { code: "57014" }))
     .mockImplementationOnce(() =>
-      queryResponse([otherRequest, historicalRequest]),
+      queryResponse({ items: [historicalRequest], next_cursor: null }),
     );
   const user = userEvent.setup();
   mount(<CompanyAssignmentChanges jobId={jobId} ownedDispatch />);
@@ -252,21 +257,38 @@ it("keeps the exact proposal available when optional order history needs a retry
   const submitted = await screen.findByRole("link", { name: /^Submitted/ });
   expect(submitted).toHaveAttribute("href", `/changes/${requestId}`);
   expect(screen.getAllByRole("link", { name: /^Submitted/ })).toHaveLength(1);
+  const exactHistory = {
+    p_history: null,
+    p_job_id: jobId,
+    p_company_only: true,
+  };
   expect(rpc.query.mock.calls.slice(1)).toEqual([
-    ["assignment_changes", { p_id: null }],
-    ["assignment_changes", { p_id: null }],
+    ["assignment_change_cases_page", exactHistory],
+    ["assignment_change_cases_page", exactHistory],
   ]);
 });
 
 it("does not show company actions on an order opened through another role", async () => {
-  rpc.query.mockImplementation((name: string) =>
-    queryResponse(name === "assignment_changes" ? [otherRequest] : []),
+  rpc.query.mockImplementation((name: string, args) =>
+    queryResponse(
+      name === "assignment_change_cases_page"
+        ? {
+            items: args?.p_job_id === otherJobId ? [otherRequest] : [],
+            next_cursor: null,
+          }
+        : [],
+    ),
   );
   const queryClient = mount(<CompanyAssignmentChanges jobId={jobId} />);
   await waitFor(() => {
     expect(
-      queryClient.getQueryState(["assignment-changes", session.user.id, "all"])
-        ?.status,
+      queryClient.getQueryState(
+        changeCasePageQuery(session.user.id, {
+          history: null,
+          jobId,
+          companyOnly: true,
+        }).queryKey,
+      )?.status,
     ).toBe("success");
     expect(
       queryClient.getQueryState([

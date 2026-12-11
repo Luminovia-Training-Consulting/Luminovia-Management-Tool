@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {access, readdir, readFile} from "node:fs/promises";
 import {dirname, resolve} from "node:path";
+import {readMigrationSourceInventory} from "./migration-source-inventory.mjs";
 import ts from "typescript";
 
 /** Removes fenced examples before collecting links or heading targets. */
@@ -219,6 +220,22 @@ test("documentation retains the approved project records and published materials
     assert.match(generator, /\.\.\/supabase\/migrations\//);
     assert.match(runner, /\.local\/screenshots/);
     assert.doesNotMatch(runner, /docs\/screenshots/);
+});
+
+/** Detect SQL amendments made after generating metadata, even if signatures stay the same. */
+test("the API inventory fingerprint matches the exact migration bytes", async () => {
+    const migrations = await readMigrationSourceInventory(
+        new URL("../supabase/migrations/", import.meta.url),
+    );
+    const reference = await readFile(new URL("../API_REFERENCE.md", import.meta.url), "utf8");
+    const [, count, version, fingerprint] = reference.match(
+        /disposable replay of \*\*(\d+) migration files\*\* through version \*\*(\d{14})\*\*[^\n]*: `([a-f0-9]{64})`\./,
+    ) ?? [];
+    assert.deepEqual(
+        {count: Number(count), latestVersion: version, fingerprint},
+        migrations,
+        "Regenerate the API reference against the final migration sources",
+    );
 });
 
 // The hand-written facade route list once omitted account creation despite a

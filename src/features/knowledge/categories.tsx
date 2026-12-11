@@ -65,7 +65,7 @@ function CategoryForm({
     onSuccess: async () => {
       await Promise.all([
         client.invalidateQueries({
-          queryKey: knowledgeKeys.categories(actor, "forum"),
+          queryKey: knowledgeKeys.categories(actor),
         }),
         category && refreshForumMetadata(client, actor),
       ]);
@@ -132,7 +132,7 @@ export function CategoryManager({
 }) {
   const { t, i18n } = useTranslation("knowledge");
   const categories = useQuery({
-    ...categoriesQuery(actor, "forum"),
+    ...categoriesQuery(actor),
     enabled: open,
   });
   const [selected, setSelected] = useState("");

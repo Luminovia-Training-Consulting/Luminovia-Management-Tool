@@ -2,7 +2,7 @@
  * Contact selection, group creation and visible membership controls. DMs, the general staff room
  * and course rooms retain their distinct management rules.
  */
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useForm, useWatch } from "react-hook-form";
 import { z } from "zod";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -413,17 +413,21 @@ export function MembersPanel({
       setSaved(true);
     },
   });
-  const available =
-    contacts.data?.filter(
-      (contact) =>
-        !members.data?.some((member) => member.user_id === contact.id) &&
-        (room.kind === "participant_course" ||
-          contact.roles.some((role) =>
-            ["admin", "management", "lecturer", "senior_lecturer"].includes(
-              role,
-            ),
-          )),
-    ) ?? [];
+  const available = useMemo(() => {
+    const currentMembers = new Set(members.data?.map(({ user_id }) => user_id));
+    return (
+      contacts.data?.filter(
+        (contact) =>
+          !currentMembers.has(contact.id) &&
+          (room.kind === "participant_course" ||
+            contact.roles.some((role) =>
+              ["admin", "management", "lecturer", "senior_lecturer"].includes(
+                role,
+              ),
+            )),
+      ) ?? []
+    );
+  }, [contacts.data, members.data, room.kind]);
   return (
     <>
       <Dialog

@@ -9,6 +9,7 @@ import { Button } from "../../components/ui/button";
 import { Dialog } from "../../components/ui/dialog";
 import { requireOnline, useOnline } from "../../lib/online";
 import { db } from "../../lib/supabase";
+import { withTransferDeadline } from "../../lib/transfer-timeout";
 import { useAuth } from "../auth/auth-context";
 import { checkedMutationSession } from "../auth/mutation-session";
 import { downloadCourseArchive, uploadCourseArchive } from "../files/api";
@@ -96,12 +97,17 @@ function RuntimeFrame({
         return;
       const data = event.data;
       if (data.type === "h5p-ready" && !transferred.current) {
-        transferred.current = true;
-        target.postMessage(
-          { type: "h5p-open", session: launch.session, files: launch.assets },
-          launch.url.origin,
-          launch.assets.map(({ bytes }) => bytes),
-        );
+        try {
+          target.postMessage(
+            { type: "h5p-open", session: launch.session, files: launch.assets },
+            launch.url.origin,
+            launch.assets.map(({ bytes }) => bytes),
+          );
+          transferred.current = true;
+        } catch {
+          clearTimeout(error);
+          setFailed(true);
+        }
       }
       if (data.type === "h5p-error" || data.type === "h5p-started") {
         clearTimeout(error);
@@ -116,7 +122,8 @@ function RuntimeFrame({
           (typeof data.score === "number" &&
             Number.isFinite(data.score) &&
             data.score >= 0 &&
-            data.score <= 1))
+            data.score <= 1)) &&
+        (data.completed || data.score !== null)
       )
         progressHandler.current?.({
           completed: data.completed,
@@ -167,10 +174,13 @@ export function CourseH5pPlayback({
   const key = ["course-h5p-packages", actor, course];
   const [reviewed, setReviewed] = useState<{
     file: File;
-    playback: H5pPlayback;
+    metadata: Pick<H5pPlayback, "title" | "sha256">;
     clientId: string;
   } | null>(null);
-  const [launch, setLaunch] = useState<Launch | null>(null);
+  const [opened, setOpened] = useState<{
+    id: string;
+    session: string;
+  } | null>(null);
   const [withdraw, setWithdraw] = useState<CourseH5pPackage | null>(null);
   const [fileKey, setFileKey] = useState(0);
   const [practice, setPractice] = useState(false);
@@ -190,9 +200,9 @@ export function CourseH5pPlayback({
   const review = useMutation({
     mutationFn: async (file: File) => ({
       file,
-      playback: await (
+      metadata: await (
         await import("./h5p-runtime-package")
-      ).readH5pPlayback(file),
+      ).reviewH5pPackage(file),
       clientId: crypto.randomUUID(),
     }),
     onSuccess: setReviewed,
@@ -206,8 +216,8 @@ export function CourseH5pPlayback({
         selection.clientId,
       );
       await courseH5pAction(course, version, "publish", {
-        title: selection.playback.title,
-        sha256: selection.playback.sha256,
+        title: selection.metadata.title,
+        sha256: selection.metadata.sha256,
         ...(practice || !allowAssessment ? { practice: true } : {}),
       });
     },
@@ -222,33 +232,43 @@ export function CourseH5pPlayback({
       courseH5pAction(course, item.id, "withdraw", {}),
     onSuccess: async () => {
       setWithdraw(null);
-      setLaunch(null);
+      setOpened(null);
       await cache.invalidateQueries({ queryKey: key });
     },
   });
-  const open = useMutation({
-    mutationFn: async (item: CourseH5pPackage) => {
-      if (!host) throw new Error("h5p_runtime_not_configured");
+  const item =
+    online && packages.isSuccess
+      ? packages.data.packages.find(({ id }) => id === opened?.id)
+      : undefined;
+  // A transferred buffer can only be used by its original frame.
+  if (opened && !item) setOpened(null);
+  const open = useQuery({
+    queryKey: ["course-h5p-launch", actor, course, opened?.session],
+    enabled: Boolean(host && item && opened),
+    retry: false,
+    gcTime: 0,
+    staleTime: Infinity,
+    queryFn: async ({ signal }): Promise<Launch> => {
+      if (!host || !item || !opened) throw new Error("h5p_runtime_unavailable");
       const { session: expected } = await checkedMutationSession(
         actor,
         initiatingSession,
       );
-      const blob = await downloadCourseArchive(
-        "h5p",
-        course,
-        item.id,
-        AbortSignal.timeout(30_000),
-      );
-      const prepared = await (
-        await import("./h5p-runtime-package")
-      ).readH5pPlayback(blob);
+      const [blob, parser] = await Promise.all([
+        withTransferDeadline(signal, 30_000, (downloadSignal) =>
+          downloadCourseArchive("h5p", course, item.id, downloadSignal),
+        ),
+        import("./h5p-runtime-package"),
+      ]);
+      const prepared = await parser.readH5pPlayback(blob, signal);
       if (item.sha256 !== prepared.sha256 || item.title !== prepared.title)
         throw new Error("h5p_version_changed");
       const { session: authSession } = await checkedMutationSession(
         actor,
         expected,
       );
-      const session = crypto.randomUUID();
+      signal.throwIfAborted();
+      const session = opened.session;
       const url = new URL(`https://${session}.${host}/h5p/`);
       url.searchParams.set("session", session);
       return {
@@ -261,8 +281,8 @@ export function CourseH5pPlayback({
         assets: prepared.assets,
       };
     },
-    onSuccess: setLaunch,
   });
+  const launch = item && open.data;
   const progress = useMutation({
     mutationFn: ({
       id,
@@ -312,7 +332,7 @@ export function CourseH5pPlayback({
               </Field>
               {reviewed && (
                 <>
-                  <p className="preserve-text">{reviewed.playback.title}</p>
+                  <p className="preserve-text">{reviewed.metadata.title}</p>
                   {allowAssessment && (
                     <label className="checkbox-label">
                       <input
@@ -354,11 +374,10 @@ export function CourseH5pPlayback({
                   <Button
                     type="button"
                     variant="secondary"
-                    disabled={!host || open.isPending}
-                    onClick={() => {
-                      setLaunch(null);
-                      open.mutate(item);
-                    }}
+                    disabled={!host || open.isLoading}
+                    onClick={() =>
+                      setOpened({ id: item.id, session: crypto.randomUUID() })
+                    }
                   >
                     {t("h5pRuntimeOpen")}
                   </Button>
@@ -375,12 +394,13 @@ export function CourseH5pPlayback({
               </li>
             ))}
           </ul>
+          {open.isLoading && <Loading />}
           {launch && (
             <>
               <Button
                 type="button"
                 variant="secondary"
-                onClick={() => setLaunch(null)}
+                onClick={() => setOpened(null)}
               >
                 {t("h5pRuntimeClose")}
               </Button>

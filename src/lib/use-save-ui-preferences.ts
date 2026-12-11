@@ -2,7 +2,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { profileQuery } from "./queries";
 import { saveUiPreferences } from "./ui-preferences-api";
 
-/** Use the same account record for the profile and the header language picker. */
+/** Save personal preferences in interaction order within the current account. */
 export function useSaveUiPreferences(actor: string) {
   const cache = useQueryClient();
   const profile = profileQuery(actor).queryKey;

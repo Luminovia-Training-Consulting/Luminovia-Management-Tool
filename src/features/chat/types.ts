@@ -35,7 +35,7 @@ export interface ChatMember {
 }
 
 /** Aggregated reaction with the current actor's participation flag. */
-export interface ChatReaction {
+interface ChatReaction {
   emoji: string;
   count: number;
   mine: boolean;

@@ -16,6 +16,7 @@ import i18n from "../../lib/i18n";
 import type { Topic } from "../../lib/types";
 import { JobDiscovery } from "./discovery";
 import { defaultJobFilters } from "./discovery-api";
+import { portalInternalEdition } from "../../lib/installation-brand";
 
 const state = vi.hoisted(() => ({
   rpc: vi.fn(),
@@ -463,6 +464,51 @@ it("keeps confirmed offers during a transient continuation failure and retries t
   );
   expect(requests[1][1].p_cursor).toEqual(requests[2][1].p_cursor);
 });
+
+it.runIf(portalInternalEdition)(
+  "retains authorized block details after a temporary continuation failure",
+  async () => {
+    setup({ role: "admin" });
+    const original = state.rpc.getMockImplementation()!;
+    state.rpc.mockImplementation(
+      (name: string, args: Record<string, unknown>) => {
+        const data =
+          name === "list_training_block_offers"
+            ? {
+                data: [
+                  {
+                    job_id: job().id,
+                    code: "B-101",
+                    session_count: 2,
+                    scheduled_minutes: 120,
+                    starts_at: "2040-01-03T08:00:00Z",
+                    ends_at: "2040-01-04T10:00:00Z",
+                    provisional: true,
+                  },
+                ],
+                error: null,
+              }
+            : name === "job_discovery" && args.p_cursor
+              ? {
+                  data: null,
+                  error: { message: "Temporary failure" },
+                  status: 503,
+                }
+              : null;
+        return data ? { abortSignal: async () => data } : original(name, args);
+      },
+    );
+    await screen.findByRole("link", { name: "B-101 · Fictional discovery 1" });
+    await userEvent.click(
+      screen.getByRole("button", { name: "Weitere Aufträge laden" }),
+    );
+    await screen.findByRole("alert");
+    expect(screen.getByText("Unter Vorbehalt")).toBeVisible();
+    expect(
+      screen.getByRole("link", { name: "B-101 · Fictional discovery 1" }),
+    ).toBeVisible();
+  },
+);
 
 it("hides old quote pages immediately after an observed role change and starts without their cursor", async () => {
   const client = setup();

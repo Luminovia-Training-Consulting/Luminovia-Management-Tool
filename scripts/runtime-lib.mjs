@@ -316,13 +316,6 @@ export async function ensureDependencies() {
         console.log("Installing locked dependencies …");
         await command("npm", ["ci"]);
     }
-    privateDirectory();
-    privateWrite(
-        join(runtimeDir, "dependencies.sha256"),
-        createHash("sha256")
-            .update(readFileSync(join(root, "package-lock.json")))
-            .digest("hex") + "\n",
-    );
 }
 
 /** Requires a local Docker endpoint before service mutations; remote daemons are not valid test targets. */

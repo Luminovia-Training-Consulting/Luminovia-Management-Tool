@@ -426,7 +426,7 @@ await withTestDatabase(
       insert into private.assignment_change_requests (
         claim_id,requester_id,lecturer_id,reason,status,original,proposed,source_hash,created_at)
       select claim_id,requester_id,lecturer_id,reason,'rejected',original,proposed,source_hash,
-        clock_timestamp() + entry * interval '1 second'
+        now() + (entry / 3) * interval '1 second'
       from private.assignment_change_requests, generate_series(1,251) entry
       where id=${q(price)};
     `);
@@ -436,6 +436,45 @@ await withTestDatabase(
     const deskHistory = await rpc(admin, "assignment_changes_for_view", true);
     assert.equal(deskHistory.length, 250);
     assert.ok(deskHistory.every((item) => item.status === "rejected"));
+
+    // The compact desk walks past the compatibility cap with equal timestamps
+    // and preserves the current customer and staff scopes independently.
+    const pageName = "assignment_change_cases_page";
+    const newOpen = await rpc(admin, pageName, false);
+    assert.ok(newOpen.items.some((item) => item.id === stale));
+    assert.ok(newOpen.items.every((item) => item.status === "submitted"));
+    let page = await rpc(admin, pageName, true);
+    const seen = new Set();
+    assert.equal(page.items.length, 40);
+    while (true) {
+      for (const item of page.items) {
+        assert.ok(!seen.has(item.id));
+        seen.add(item.id);
+        assert.ok(!("events" in item));
+        assert.ok(!("terms" in item.original));
+      }
+      if (!page.next_cursor) break;
+      assert.ok(seen.size <= 300);
+      page = await rpc(admin, pageName, true, page.next_cursor.at, page.next_cursor.id);
+    }
+    assert.ok(seen.size > deskHistory.length);
+    const companyHistory = await rpc(client, pageName, null, null, null, job, null, true);
+    assert.ok(companyHistory.items.some((item) => item.id === price));
+    assert.ok(companyHistory.items.every((item) =>
+      item.review_mode === "management" && item.original.job_id === job && item.lecturer_name === null));
+    assert.deepEqual(
+      (await rpc(outsider, pageName, null, null, null, job, null, true)).items,
+      [],
+    );
+    assert.deepEqual(
+      (await rpc(admin, pageName, null, null, null, job, randomUUID())).items,
+      [],
+    );
+    await assert.rejects(rpc(admin, pageName, true, new Date().toISOString()), /22023/);
+    await assert.rejects(
+      actor(admin, `set local request.method = 'GET'; select public.${pageName}(false)`),
+      /PT405/,
+    );
 
     await sql(
       `update public.client_organisation_memberships set removed_at=now() where user_id=${q(client)} and organisation_id=${q(organisation)}`,

@@ -25,7 +25,7 @@ async function loadReference(path) {
       new Uint8Array(file).buffer,
       undefined,
       undefined,
-      assets,
+      (path, bytes) => assets.set(path, bytes),
     );
     return {
       path: report.launches[0].path,
@@ -92,29 +92,38 @@ portal.on("request", (request, response) => {
     return;
   }
   const sample = request.url === "/reference" ? reference : null;
+  const useBlobs = request.url === "/blob";
   const script = `
     window.addEventListener("message", (event) => {
       const runner = document.querySelector("iframe");
       if (event.origin !== ${JSON.stringify(runnerOrigin)} || event.source !== runner.contentWindow || event.data?.launch !== ${JSON.stringify(launch)}) return;
       if (event.data.type === "scorm:ready") {
-        const encode = (value) => new TextEncoder().encode(value);
-        runner.contentWindow.postMessage({
-          type: "scorm:launch", launch: ${JSON.stringify(launch)}, title: "Active lesson", path: ${JSON.stringify(sample?.path ?? "course/lesson.html")},
-          files: ${
-            sample
-              ? JSON.stringify(sample.entries) +
-                ".map(([name, encoded]) => [name, Uint8Array.from(atob(encoded), (character) => character.charCodeAt(0))])"
-              : `[
+        if (${useBlobs} && event.data.assetFormat !== "blob")
+          throw new Error("Missing Blob support");
+        const encode = (value) => {
+          const bytes = new TextEncoder().encode(value);
+          return ${useBlobs} ? new Blob([bytes]) : bytes;
+        };
+        const files = ${
+          sample
+            ? JSON.stringify(sample.entries) +
+              ".map(([name, encoded]) => [name, Uint8Array.from(atob(encoded), (character) => character.charCodeAt(0))])"
+            : `[
             ["course/lesson.html", encode('<!doctype html><html><head><link rel="stylesheet" href="lesson.css"></head><body><output></output><a href="pages/notes.html#remark">Notes</a><iframe title="Nested lesson"></iframe><script>document.querySelector("iframe").src = "pages/intro.html";<' + '/script><button type="button">Complete lesson</button><script src="lesson.js"><' + '/script></body></html>')],
             ["course/pages/notes.html", encode('<!doctype html><html><body><h2 id="remark">Reviewed notes</h2><a href="../lesson.html">Return to lesson</a><img src="${portalOrigin}/remote.png" alt="Remote image"><iframe title="Remote page" src="${portalOrigin}/remote-frame"></iframe></body></html>')],
             ["course/pages/intro.html", encode('<!doctype html><html><body><h2>Nested introduction</h2></body></html>')],
             ["course/lesson.js", encode(${JSON.stringify(sci)})],
             ["course/lesson.css", encode("output{color:rgb(0, 80, 0)}")],
+            ["course/asset.mp4", encode("fictional media")],
+            ["course/asset.pdf", encode("unsupported document")],
           ]`
-          },
+        };
+        runner.contentWindow.postMessage({
+          type: "scorm:launch", launch: ${JSON.stringify(launch)}, title: "Active lesson", path: ${JSON.stringify(sample?.path ?? "course/lesson.html")},
+          files,
           cmi: ${JSON.stringify(committed ?? {})},
           adapter: { studentId: "pseudonym", studentName: "Learner", totalTime: "0000:00:00.00", launchData: "", masteryScore: null },
-        }, ${JSON.stringify(runnerOrigin)});
+        }, ${JSON.stringify(runnerOrigin)}, ${useBlobs} ? [] : files.map(([, bytes]) => bytes.buffer));
       }
       if (event.data.type === "scorm:commit") window.recordScormCommit(event.data.cmi);
     });
@@ -190,6 +199,61 @@ try {
   console.log(
     "PASS isolated Chromium SCORM scripts, local navigation, commit and bookmark resume.",
   );
+  const assetPage = await browser.newPage({ bypassCSP: true });
+  try {
+    await assetPage.goto(portalOrigin + "/blob");
+    const lesson = assetPage.frameLocator("iframe").frameLocator("iframe");
+    await lesson
+      .locator("output")
+      .getByText("Page 2", { exact: true })
+      .waitFor();
+    const browserLesson = assetPage
+      .frames()
+      .find((frame) =>
+        frame.url().endsWith("/scorm/session/course/lesson.html"),
+      );
+    assert.ok(browserLesson);
+    const media = await browserLesson.evaluate(async () => {
+      const file = "/scorm/session/course/asset.mp4";
+      const full = await globalThis.fetch(file);
+      const head = await globalThis.fetch(file, { method: "HEAD" });
+      const range = await globalThis.fetch(file, {
+        headers: { Range: "bytes=10-14" },
+      });
+      const unavailable = await globalThis.fetch(
+        "/scorm/session/course/asset.pdf",
+      );
+      return {
+        full: [
+          full.status,
+          full.headers.get("content-type"),
+          await full.text(),
+        ],
+        head: [
+          head.status,
+          head.headers.get("content-length"),
+          await head.text(),
+        ],
+        range: [
+          range.status,
+          range.headers.get("content-range"),
+          await range.text(),
+        ],
+        unavailable: unavailable.status,
+      };
+    });
+    assert.deepEqual(media, {
+      full: [200, "video/mp4", "fictional media"],
+      head: [200, "15", ""],
+      range: [206, "bytes 10-14/15", "media"],
+      unavailable: 404,
+    });
+    console.log(
+      "PASS isolated Chromium SCORM Blob transport, media, HEAD, byte ranges and the existing PDF exclusion.",
+    );
+  } finally {
+    await assetPage.close();
+  }
   if (reference) {
     committed = undefined;
     const samplePage = await browser.newPage();

@@ -13,6 +13,7 @@ import sys
 import tarfile
 import tempfile
 import unittest
+from collections import Counter
 from pathlib import Path
 from unittest.mock import patch
 
@@ -252,6 +253,37 @@ class BackupSafetyTests(unittest.TestCase):
                     b.write_json(manifest_path, manifest)
                 self.assertFalse(self.backup.fresh(max_age_hours=26))
 
+    def test_bad_latest_timestamp_does_not_hide_an_earlier_fresh_set(self):
+        previous = synthetic_set(self.destination, 1, hours=1)
+        newest = synthetic_set(self.destination, 2)
+        for timestamp in ("invalid-time", (dt.datetime.now(dt.timezone.utc) + dt.timedelta(hours=1)).isoformat()):
+            with self.subTest(timestamp=timestamp):
+                manifest = json.loads((newest / "manifest.json").read_text())
+                manifest["completedAt"] = timestamp
+                b.write_json(newest / "manifest.json", manifest)
+                with patch.object(b, "verify_complete", wraps=b.verify_complete) as verify:
+                    self.assertTrue(self.backup.fresh())
+                    self.assertEqual([call.args[0] for call in verify.call_args_list], [previous])
+
+    def test_ensure_fresh_reuses_a_capture_completed_while_waiting_for_real_lock(self):
+        descriptor = os.open(self.backup.global_lock, os.O_CREAT | os.O_WRONLY, 0o600)
+        try:
+            self.assertFalse(self.backup.fresh())
+            fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+            def finish_competing_capture(_interval):
+                synthetic_set(self.destination, 1)
+                fcntl.flock(descriptor, fcntl.LOCK_UN)
+
+            with patch.object(b.time, "sleep", side_effect=finish_competing_capture) as waited, patch.object(self.backup, "create") as create:
+                self.assertEqual(self.backup.execute(ensure_fresh_hours=26), b.freshness_receipt(26))
+                waited.assert_called_once()
+                create.assert_not_called()
+                self.backup.execute()
+                create.assert_called_once()
+        finally:
+            os.close(descriptor)
+
     # Verify a copied recovery set only against a manifest pin supplied independently of that copy.
     def run_replica_verification(self, directory, pin=None, *, max_age_hours=26):
         command = [
@@ -487,7 +519,12 @@ class BackupSafetyTests(unittest.TestCase):
                 return json.dumps([{"name": n} for n in ["postgres", "_supabase", "template1"]])
             return "0"
 
-        with patch.object(self.backup, "inspect", return_value=next(iter(b.LEGACY_IMAGES))), patch.object(self.backup, "paths", return_value=([], [], [])), patch.object(self.backup, "sql", fake_sql), patch.object(self.backup, "quiesce", side_effect=b.BackupError("controlled_failure")), patch.object(self.backup, "resume", side_effect=lambda: resumed.append(True)):
+        with (fixture_disk_headroom(self.destination),
+              patch.object(self.backup, "inspect", return_value=next(iter(b.LEGACY_IMAGES))),
+              patch.object(self.backup, "paths", return_value=([], [], [])),
+              patch.object(self.backup, "sql", fake_sql),
+              patch.object(self.backup, "quiesce", side_effect=b.BackupError("controlled_failure")),
+              patch.object(self.backup, "resume", side_effect=lambda: resumed.append(True))):
             with self.assertRaisesRegex(b.BackupError, "controlled_failure"):
                 self.backup.create()
         self.assertEqual(resumed, [True])
@@ -542,7 +579,16 @@ class NativeEncryptionTests(unittest.TestCase):
     def test_real_complete_extraction_keeps_secrets_private_and_hashes_exact(self):
         directory = self.recovery_set()
         output = self.root / "restored"
-        result = recovery.unpack(directory, self.identity, output, age=AGE)
+        verified = Counter()
+
+        def verify_consumed_part(stream, metadata):
+            verified[os.fstat(stream.fileno()).st_ino] += 1
+            b.verify_ciphertext_part(stream, metadata)
+
+        with patch.object(recovery, "verify_ciphertext_part", side_effect=verify_consumed_part):
+            result = recovery.unpack(directory, self.identity, output, age=AGE,
+                                     manifest_sha256=b.digest(directory / "manifest.json"))
+        self.assertEqual(verified, Counter(part.stat().st_ino for part in directory.glob("*.age")))
         self.assertEqual(result["status"], "decrypted_and_files_verified")
         catalog = json.loads((output / "catalog.json").read_text())
         secret = next(item for item in catalog["files"] if item["type"] == "file")
@@ -571,6 +617,20 @@ class NativeEncryptionTests(unittest.TestCase):
         file_entry, = [item for item in catalog["files"] if item["type"] == "file"]
         secret = output / "filesystem" / file_entry["path"]
         self.assertEqual(secret.read_bytes(), b"FICTIONAL_RECOVERY_SECRET=not-for-logs\n")
+
+    def test_restore_refuses_a_changed_pinned_manifest_before_decryption(self):
+        directory = self.recovery_set()
+        manifest_path = directory / "manifest.json"
+        pin = b.digest(manifest_path)
+        manifest = json.loads(manifest_path.read_text())
+        manifest["completedAt"] = "2026-01-01T04:00:00+00:00"
+        b.write_json(manifest_path, manifest)
+        output = self.root / "restored"
+        with patch.object(recovery.subprocess, "run") as decrypt:
+            with self.assertRaisesRegex(b.BackupError, "manifest_pin_mismatch"):
+                recovery.unpack(directory, self.identity, output, age=AGE, manifest_sha256=pin)
+            decrypt.assert_not_called()
+        self.assertFalse(output.exists())
 
     def test_authenticated_catalog_tamper_is_rejected_and_extraction_removed(self):
         directory = self.recovery_set()

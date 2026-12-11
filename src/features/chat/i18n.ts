@@ -131,6 +131,10 @@ const pairs: Record<string, [string, string]> = {
     "Als berechtigtes Gruppenmitglied kannst du diesen Beitrag entfernen. Der Vorgang wird protokolliert; der Löschhinweis bleibt sichtbar.",
     "As an authorized group member you may remove this message. The action is recorded and a deletion notice remains visible.",
   ],
+  editUnavailable: [
+    "Die Bearbeitung dieser Nachricht ist beendet. Du kannst deinen Entwurf hier kopieren.",
+    "Editing for this message has ended. You can still copy your draft.",
+  ],
   editConflict: [
     "Die Nachricht wurde inzwischen geändert. Schließe die Bearbeitung und öffne sie erneut, um den aktuellen Stand zu laden.",
     "The message changed. Close and reopen the editor to load the current version.",

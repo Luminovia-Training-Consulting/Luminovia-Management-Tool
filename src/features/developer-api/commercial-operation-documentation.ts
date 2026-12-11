@@ -7,6 +7,7 @@ import {
   staffLecturerFinanceReportSchema,
 } from "../analytics/lecturer-finance-schema.ts";
 import nativeRpc from "../../../data/native-rpc.generated.json" with { type: "json" };
+import { financeEarningsSnapshotSchema } from "./commercial-records-contract.ts";
 
 const text = { type: "string" };
 const uuid = { ...text, format: "uuid" };
@@ -46,6 +47,14 @@ function describeRows<Rows extends { items: { properties: object } }>(
     },
   };
 }
+
+const commissionReportResult = describeRows(
+  nativeRpc.commission_report.overloads[0].response,
+  {
+    currency,
+    pricing_model: { type: "string", enum: ["commission", "legacy_net"] },
+  },
+);
 
 /** These entries retain the generated request defaults and per-session REST grants. */
 export const commercialOperationDocumentation = {
@@ -91,7 +100,7 @@ export const commercialOperationDocumentation = {
   commission_report: {
     summary: "Read gross, platform and lecturer amounts for priced jobs",
     description:
-      "Requires finance.gross.read. Omit the organisation ID or pass null for all records in the report. Accepted rows use the confirmed claim's stored amounts and applicable accepted assignment amendments. Unallocated offers can have null claim, lecturer and acceptance fields. Legacy net-only rows carry null gross and platform values. Amounts retain their original currencies.",
+      "Requires finance.gross.read. Omit the organisation ID or pass null for all records in the report. Accepted rows use the confirmed claim's stored amounts and applicable accepted assignment amendments. Unallocated offers can have null claim, lecturer and acceptance fields. Legacy net-only rows carry null gross and platform values. Amounts retain their original currencies. Use commission_report_snapshot for one complete JSON array independent of the Data API table row cap.",
     parameters: {
       p_organisation_id: {
         default: null,
@@ -99,12 +108,28 @@ export const commercialOperationDocumentation = {
           "Filter to one organisation. Omit or send null for all report rows.",
       },
     },
-    result: describeRows(nativeRpc.commission_report.overloads[0].response, {
-      currency,
-      pricing_model: { type: "string", enum: ["commission", "legacy_net"] },
-    }),
+    result: commissionReportResult,
     errors: {
       "403": "Current gross finance permission is required (SQLSTATE 42501).",
+    },
+  },
+  commission_report_snapshot: {
+    summary: "Read the complete authorised gross finance report",
+    description:
+      "Requires finance.gross.read. Returns the same original-currency offer, accepted amounts and effective amendments as commission_report in one JSON array, ordered by job ID and claim ID. Legacy net-only rows preserve null gross and platform amounts.",
+    parameters: {
+      p_organisation_id: {
+        default: null,
+        description:
+          "Optional organisation filter. Supply it in the JSON body.",
+      },
+    },
+    requestBodyOnly:
+      "Commission report selections belong in the JSON request body.",
+    result: commissionReportResult,
+    errors: {
+      "403": "Current gross finance permission is required (SQLSTATE 42501).",
+      "405": "Use POST with a JSON request body.",
     },
   },
   job_commission_report: {
@@ -249,7 +274,7 @@ export const commercialOperationDocumentation = {
     summary:
       "Read own teaching earnings or the finance-wide earnings projection",
     description:
-      "A current lecturer can read their own rows. With finance.manage, p_all=true includes every lecturer. The default reads the caller's own rows. Confirmed and cancelled allocations carry original-currency compensation, current billing stage, optional invoice and review details. The total incorporates applicable accepted amendments and reviewed exception or closing series amounts. Incomplete blocks indicate review and can lack a billable end date. The invoice and review operations validate current eligibility separately.",
+      "A current lecturer can read their own rows. With finance.manage, p_all=true includes every lecturer. The default reads the caller's own rows. Confirmed and cancelled allocations carry original-currency compensation, current billing stage, optional invoice and review details. The total incorporates applicable accepted amendments and reviewed exception or closing series amounts. Incomplete blocks indicate review and can lack a billable end date. Use finance_earnings_snapshot for a complete JSON response independent of the Data API table row cap. The invoice and review operations validate current eligibility separately.",
     parameters: {
       p_all: {
         default: false,
@@ -273,6 +298,32 @@ export const commercialOperationDocumentation = {
     errors: {
       "403":
         "A current teaching or finance role is required. All-account reads require finance.manage (SQLSTATE 42501).",
+    },
+  },
+  finance_earnings_snapshot: {
+    summary:
+      "Read the complete authorised earnings selection or one exact claim",
+    description:
+      "Returns the same original-currency earnings, eligibility and review fields as finance_earnings in a single JSON array. Omit p_claim_id for the complete selection in the existing order. A claim outside the requested scope produces an empty array. A current lecturer can read their own records. Finance-wide access requires finance.manage.",
+    parameters: {
+      p_all: {
+        default: false,
+        description:
+          "True requires finance.manage. False, null or omission reads only the current account's earnings.",
+      },
+      p_claim_id: {
+        default: null,
+        description:
+          "Optional exact assignment claim ID. Supply it in the JSON body.",
+      },
+    },
+    requestBodyOnly:
+      "Earnings selection and claim identifiers belong in the JSON request body.",
+    result: z.toJSONSchema(financeEarningsSnapshotSchema),
+    errors: {
+      "403":
+        "Current teaching or finance authority is required (SQLSTATE 42501).",
+      "405": "Use POST with a JSON request body.",
     },
   },
   invoice_review_cases: {

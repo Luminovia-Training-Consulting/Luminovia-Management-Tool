@@ -12,7 +12,11 @@ import {
   within,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+  QueryClient,
+  QueryClientProvider,
+  QueryObserver,
+} from "@tanstack/react-query";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import i18n from "../../lib/i18n";
 import { portalInternalEdition } from "../../lib/installation-brand";
@@ -597,7 +601,9 @@ describe("safe marketplace interactions", () => {
           data:
             name === "job_related_navigation"
               ? { course_id: null, rooms: [] }
-              : [],
+              : name === "assignment_change_cases_page"
+                ? { items: [], next_cursor: null }
+                : [],
           error: null,
         }),
       }));
@@ -642,7 +648,7 @@ describe("safe marketplace interactions", () => {
         screen.queryByText("Für einen Unterrichtstag krankmelden"),
       ).not.toBeInTheDocument();
       expect(rpc).not.toHaveBeenCalledWith(
-        "assignment_changes",
+        "assignment_change_cases_page",
         expect.anything(),
       );
       await userEvent.click(
@@ -651,7 +657,10 @@ describe("safe marketplace interactions", () => {
       expect(
         await screen.findByRole("heading", { name: "Änderungsanträge" }),
       ).toBeVisible();
-      expect(rpc).toHaveBeenCalledWith("assignment_changes", { p_id: null });
+      expect(rpc).toHaveBeenCalledWith("assignment_change_cases_page", {
+        p_history: null,
+        p_claim_id: claim.id,
+      });
     },
   );
 
@@ -977,6 +986,212 @@ describe("safe marketplace interactions", () => {
     );
     client.clear();
   });
+  it("reports a declined claim while an unrelated projection are refreshing", async () => {
+    let release!: () => void;
+    const pending = new Promise<string[]>((resolve) => {
+      release = () => resolve([]);
+    });
+    const exact = {
+      select: () => exact,
+      is: () => exact,
+      eq: () => exact,
+      abortSignal: () => exact,
+      maybeSingle: async () => ({ data: null, error: null }),
+    };
+    from.mockImplementation((table: string) => {
+      if (table === "job_claims") return exact;
+    });
+    rpc.mockImplementation((name: string) =>
+      name === "claim_job"
+        ? Promise.resolve({ data: { status: "conflict" }, error: null })
+        : {
+            abortSignal: async () => ({
+              data: name === "job_detail" ? job : [],
+              error: null,
+            }),
+          },
+    );
+    const client = setup();
+    const cacheKey = ["operations", "synthetic-course-list"];
+    client.setQueryData(cacheKey, []);
+    // This fixture isolates an unrelated active query from the exact detail fixtures.
+    const invalidate = client.invalidateQueries.bind(client);
+    vi.spyOn(client, "invalidateQueries").mockImplementation(() =>
+      invalidate({ queryKey: cacheKey }),
+    );
+    const observer = new QueryObserver(client, {
+      queryKey: cacheKey,
+      queryFn: () => pending,
+    });
+    const unsubscribe = observer.subscribe(() => {});
+    const user = userEvent.setup();
+    const terms = within(
+      screen.getByRole("complementary", { name: "Konditionen" }),
+    );
+    try {
+      await user.click(
+        terms.getByRole("checkbox", { name: "Konditionen akzeptieren" }),
+      );
+      await user.click(
+        terms.getByRole("button", { name: "Auftrag übernehmen" }),
+      );
+      await waitFor(() =>
+        expect(observer.getCurrentResult().isFetching).toBe(true),
+      );
+      expect(await terms.findByText(i18n.t("claim_conflict"))).toBeVisible();
+      expect(observer.getCurrentResult().isFetching).toBe(true);
+    } finally {
+      await act(async () => release());
+      unsubscribe();
+      client.clear();
+    }
+  });
+  it("waits for the exact accepted assignment without waiting for an unrelated view", async () => {
+    const offerId = "fa610000-0000-4000-8000-000000000001";
+    const sessions = job.job_sessions.map((slot, index) => ({
+      ...slot,
+      id: `fa610000-0000-4000-8000-00000000000${index + 2}`,
+      job_id: offerId,
+    }));
+    const published = { ...job, id: offerId, job_sessions: sessions };
+    const acceptedClaim: Claim = {
+      id: "fa610000-0000-4000-8000-000000000004",
+      job_id: offerId,
+      lecturer_id: "lecturer-a",
+      status: "confirmed",
+      amount: 2700,
+      total_amount: 2700,
+      currency: "EUR",
+      rate_unit: "fixed_total",
+      terms: "Fictional accepted agreement",
+      terms_version: 1,
+      created_at: job.created_at,
+      assignment_sessions: sessions.map((slot) => ({
+        ...slot,
+        claim_id: "fa610000-0000-4000-8000-000000000004",
+        released_at: null,
+      })),
+    };
+    let resolveAllocation!: (value: { data: Claim; error: null }) => void;
+    let resolveUnrelated!: (value: string[]) => void;
+    const allocation = new Promise<{ data: Claim; error: null }>((resolve) => {
+      resolveAllocation = resolve;
+    });
+    const unrelated = new Promise<string[]>((resolve) => {
+      resolveUnrelated = resolve;
+    });
+    const lifecycleData = {
+      version: 1,
+      can_manage: false,
+      can_edit: false,
+      can_duplicate: false,
+      claims: [],
+    };
+    const claimed = {
+      ...published,
+      status: "filled",
+      confirmed_count: 1,
+      open_positions: 0,
+    };
+    rpc.mockImplementation((name: string) => {
+      if (name === "claim_job")
+        return Promise.resolve({
+          data: { status: "confirmed", claim_id: acceptedClaim.id },
+          error: null,
+        });
+      const responses: Record<string, unknown> = {
+        job_detail: claimed,
+        job_lifecycle: lifecycleData,
+        job_related_navigation: { course_id: null, rooms: [] },
+        assignment_withdrawals: { can_review: false, claims: [], items: [] },
+        comment_context: { can_post: false, can_moderate: false },
+        resource_comments: [],
+      };
+      return {
+        abortSignal: async () => ({
+          data: responses[name] ?? null,
+          error: null,
+        }),
+      };
+    });
+    const exact = {
+      select: () => exact,
+      is: () => exact,
+      eq: () => exact,
+      abortSignal: () => exact,
+      maybeSingle: vi.fn(() => allocation),
+    };
+    const intervals = {
+      select: () => intervals,
+      eq: () => intervals,
+      lt: () => intervals,
+      gt: () => intervals,
+      is: () => intervals,
+      order: () => intervals,
+      range: () => intervals,
+      abortSignal: async () => ({ data: [], error: null }),
+    };
+    from.mockImplementation((table: string) =>
+      table === "job_claims" ? exact : intervals,
+    );
+    const client = setup(
+      `/jobs/${offerId}`,
+      false,
+      {},
+      ["lecturer"],
+      [],
+      (cache) => {
+        cache.setQueryData(
+          jobDetailQuery("lecturer-a", offerId).queryKey,
+          published,
+        );
+        cache.setQueryData(
+          ownJobClaimQuery("lecturer-a", offerId).queryKey,
+          null,
+        );
+        cache.setQueryData(
+          lifecycleQuery("lecturer-a", offerId).queryKey,
+          lifecycleData,
+        );
+        cache.setQueryData(
+          ["training-blocks", "review", "lecturer-a", offerId],
+          null,
+        );
+      },
+    );
+    const otherKey = ["operations", "synthetic-other-course"];
+    client.setQueryData(otherKey, []);
+    const observer = new QueryObserver(client, {
+      queryKey: otherKey,
+      queryFn: () => unrelated,
+    });
+    const unsubscribe = observer.subscribe(() => {});
+    const user = userEvent.setup();
+    try {
+      await user.click(
+        screen.getByRole("checkbox", { name: "Konditionen akzeptieren" }),
+      );
+      await user.click(
+        screen.getByRole("button", { name: "Auftrag übernehmen" }),
+      );
+      await waitFor(() => expect(exact.maybeSingle).toHaveBeenCalledOnce());
+      expect(screen.queryByText(i18n.t("confirmed"))).toBeNull();
+      expect(screen.queryByText(acceptedClaim.terms)).toBeNull();
+
+      await act(async () =>
+        resolveAllocation({ data: acceptedClaim, error: null }),
+      );
+      expect(await screen.findByText(i18n.t("confirmed"))).toBeVisible();
+      expect(screen.getByText(acceptedClaim.terms)).toBeVisible();
+      expect(observer.getCurrentResult().isFetching).toBe(true);
+    } finally {
+      resolveAllocation({ data: acceptedClaim, error: null });
+      resolveUnrelated([]);
+      unsubscribe();
+      client.clear();
+    }
+  });
+
   it("requires new consent when an offer version changes during a refetch", async () => {
     const user = userEvent.setup();
     const client = setup();

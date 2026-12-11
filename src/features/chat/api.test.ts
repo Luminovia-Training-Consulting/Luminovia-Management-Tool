@@ -4,7 +4,8 @@ import { afterEach, expect, test, vi } from "vitest";
 import {
   chatKeys,
   chatMessagesQuery,
-  chatRoomPreferencesQuery,
+  chatRoomArchivesQuery,
+  chatRoomPinsQuery,
   chatRoomsQuery,
   decorateChatRooms,
 } from "./api";
@@ -24,7 +25,8 @@ test("room invalidations reuse personal preferences and omit a revoked room even
   const room = { id: "room" };
   const remaining = { id: "remaining" };
   const rooms = chatRoomsQuery(actor);
-  const preferences = chatRoomPreferencesQuery(actor);
+  const pins = chatRoomPinsQuery(actor);
+  const archives = chatRoomArchivesQuery(actor);
   let visible = [room, remaining];
   rpc.mockImplementation(async (name: string) => ({
     data:
@@ -36,8 +38,11 @@ test("room invalidations reuse personal preferences and omit a revoked room even
     error: null,
   }));
   const initialRooms = await client.fetchQuery(rooms);
-  const initial = await client.fetchQuery(preferences);
-  expect(decorateChatRooms(initialRooms, initial)).toMatchObject([
+  const initialPins = await client.fetchQuery(pins);
+  const initialArchives = await client.fetchQuery(archives);
+  expect(
+    decorateChatRooms(initialRooms, initialPins, initialArchives),
+  ).toMatchObject([
     { id: "room", pinned: true, pinOrder: 0, personal_archived: false },
     { id: "remaining", pinned: false, personal_archived: true },
   ]);
@@ -45,7 +50,8 @@ test("room invalidations reuse personal preferences and omit a revoked room even
   // A published directory update must not request either personal projection.
   visible = [remaining];
   await client.invalidateQueries({ queryKey: chatKeys.rooms(actor) });
-  expect(await client.fetchQuery(preferences)).toBe(initial);
+  expect(await client.fetchQuery(pins)).toBe(initialPins);
+  expect(await client.fetchQuery(archives)).toBe(initialArchives);
   const afterRevocation = await client.fetchQuery(rooms);
   expect(rpc.mock.calls.map(([name]) => name)).toEqual([
     "chat_rooms_with_manual_unread",
@@ -57,11 +63,13 @@ test("room invalidations reuse personal preferences and omit a revoked room even
   const error = { code: "503", message: "Preferences unavailable" };
   rpc.mockResolvedValue({ data: null, error });
   await client.invalidateQueries({ queryKey: chatKeys.roomPreferences(actor) });
-  await expect(client.fetchQuery(preferences)).rejects.toEqual(error);
+  await expect(client.fetchQuery(pins)).rejects.toEqual(error);
+  await expect(client.fetchQuery(archives)).rejects.toEqual(error);
   expect(
     decorateChatRooms(
       afterRevocation,
-      client.getQueryData(preferences.queryKey),
+      client.getQueryData(pins.queryKey),
+      client.getQueryData(archives.queryKey),
     ),
   ).toMatchObject([{ id: "remaining", personal_archived: true }]);
 });

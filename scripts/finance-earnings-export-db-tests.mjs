@@ -33,6 +33,11 @@ await withTestDatabase("finance_earnings_export", async ({ sql, actor }) => {
     actor(who, `select public.finance_earnings_export(${all})`).then(
       JSON.parse,
     );
+  const snapshot = (who, all = false, claim = null) =>
+    actor(
+      who,
+      `select public.finance_earnings_snapshot(${all}, ${claim ? q(claim) : "null"})`,
+    ).then(JSON.parse);
   const old = JSON.parse(
     await actor(
       owner,
@@ -42,6 +47,17 @@ await withTestDatabase("finance_earnings_export", async ({ sql, actor }) => {
     ),
   );
   const owned = await read(owner);
+  assert.deepEqual(await snapshot(owner), old);
+  assert.deepEqual(await snapshot(owner, false, old.at(-1).claim_id), [
+    old.at(-1),
+  ]);
+  assert.deepEqual(await snapshot(other, false, old.at(-1).claim_id), []);
+  assert.deepEqual(await snapshot(staff, true, old.at(-1).claim_id), [
+    { ...old.at(-1), customer_name: "Fictional export customer" },
+  ]);
+  assert.equal((await snapshot(staff, true)).length, 1202);
+  await assert.rejects(snapshot(owner, true, old.at(-1).claim_id), /42501/);
+  await assert.rejects(snapshot(company, false, old.at(-1).claim_id), /42501/);
   assert.equal(owned.length, 1201);
   assert.equal(owned[0].title, "Fictional export assignment 1201");
   assert.equal(owned.at(-1).title, "Fictional export assignment 1");
@@ -75,12 +91,33 @@ await withTestDatabase("finance_earnings_export", async ({ sql, actor }) => {
   );
   await assert.rejects(read(owner, true), /42501/);
   await assert.rejects(read(company), /42501/);
+  const commissionSnapshot = (who, organisation = null) =>
+    actor(
+      who,
+      `select public.commission_report_snapshot(${organisation ? q(organisation) : "null"})`,
+    ).then(JSON.parse);
+  const legacyCommission = JSON.parse(await actor(staff, `
+    select jsonb_agg(row order by row.job_id,row.claim_id)
+    from public.commission_report(null) row
+  `));
+  assert.equal(legacyCommission.length, 1202);
+  assert.deepEqual(await commissionSnapshot(staff), legacyCommission);
+  assert.deepEqual(await commissionSnapshot(staff, randomUUID()), []);
+  await assert.rejects(commissionSnapshot(owner), /42501/);
   await sql(`update public.profiles set active=false where id=${q(staff)}`);
   await assert.rejects(read(staff, true), /42501/);
+  await assert.rejects(snapshot(staff, true, old.at(-1).claim_id), /42501/);
+  await assert.rejects(commissionSnapshot(staff), /42501/);
   assert.equal(
     await sql(`select proretset or has_function_privilege(
     'anon','public.finance_earnings_export(boolean)','execute'
   ) from pg_proc where oid='public.finance_earnings_export(boolean)'::regprocedure`),
+    "f",
+  );
+  assert.equal(
+    await sql(`select proretset or has_function_privilege(
+    'anon','public.finance_earnings_snapshot(boolean,uuid)','execute'
+  ) from pg_proc where oid='public.finance_earnings_snapshot(boolean,uuid)'::regprocedure`),
     "f",
   );
 

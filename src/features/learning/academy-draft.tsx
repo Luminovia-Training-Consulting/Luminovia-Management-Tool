@@ -104,12 +104,14 @@ export function AcademyCourseDraft({ actor }: { actor: string }) {
   }
 
   async function openCourse(id: string) {
-    await cache.invalidateQueries({ queryKey: courseHubQuery(actor).queryKey });
+    await cache.invalidateQueries({
+      queryKey: courseHubQuery(actor).queryKey,
+      refetchType: "none",
+    });
     void navigate(`/courses/${id}/workspace`);
   }
 
-  // Once admitted to the editor, keep the form mounted across a network
-  // outage. A new visit still needs an authorized options response.
+  // The route restores pending edits only after it confirms access again.
   if (options.isError || options.data === null) return null;
   if (!online && !enabled) return null;
   if (!enabled || !options.data) return <Loading />;

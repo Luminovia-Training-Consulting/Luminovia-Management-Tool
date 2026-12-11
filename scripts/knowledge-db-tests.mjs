@@ -1,25 +1,13 @@
 /** Knowledge permission and revision tests on actual PostgreSQL, in a disposable DB.
  * Auth helpers are compatible stubs here; the separate chat-api-check uses real JWTs/realtime.
  */
-import {readdir, readFile} from "node:fs/promises";
 import {randomUUID} from "node:crypto";
 import assert from "node:assert/strict";
 import {z} from "zod";
 import {portalOpenApi} from "../src/features/developer-api/contract.ts";
-import {containerSql, withMigrationReplayLock} from "./testing/database.mjs";
+import {quoteSql as quote, testDatabase} from "./testing/database.mjs";
 
-const container =
-    process.env.PORTAL_DB_CONTAINER ?? "supabase_db_luminovia-portal";
-const database = `knowledge_test_${randomUUID().replaceAll("-", "")}`;
-
-const sql = containerSql(container, database);
-/** Quotes controlled fixture SQL literals; identifiers have separate validation. */
-const quote = (value) => `'${String(value).replaceAll("'", "''")}'`;
-/** Executes the check as a specific identity so administrative fixture privileges cannot mask the tested access. */
-const actor = (id, statement, aal = "aal1") =>
-    sql(
-        `begin;set local role authenticated;set local request.jwt.claims=${quote(JSON.stringify({sub: id, aal, role: "authenticated"}))};${statement};commit;`,
-    );
+const {sql, actor, run: runInDatabase} = testDatabase("knowledge_test", {verbose: false});
 const {paths, components} = portalOpenApi("https://portal.example.invalid");
 const operation = (name) => paths[`/rest/v1/rpc/${name}`].post;
 const compileSchema = (schema) => z.fromJSONSchema(JSON.parse(
@@ -123,27 +111,9 @@ const save = (who, id, title, content, state, expected = null, aal) =>
         aal,
     ).then((wire) => wikiReceipt.parse(JSON.parse(wire)));
 let wikiCategory, forumCategory, page, thread, reply;
-try {
-    await sql(`create database ${database}`, "postgres");
-    await sql(`create schema auth;create schema extensions;create table auth.users(id uuid primary key,email text,email_confirmed_at timestamptz default now(),created_at timestamptz default clock_timestamp());
- create function auth.uid() returns uuid language sql stable as $$select (nullif(current_setting('request.jwt.claims',true),'')::jsonb->>'sub')::uuid$$;
- create function auth.jwt() returns jsonb language sql stable as $$select coalesce(nullif(current_setting('request.jwt.claims',true),'')::jsonb,'{}'::jsonb)$$;
- grant usage on schema auth to authenticated,anon,service_role;grant execute on all functions in schema auth to authenticated,anon,service_role;`);
-    await withMigrationReplayLock(container, async () => {
-        for (const file of (
-            await readdir(new URL("../supabase/migrations/", import.meta.url))
-        )
-            .filter((f) => f.endsWith(".sql"))
-            .sort())
-            await sql(
-                await readFile(
-                    new URL(`../supabase/migrations/${file}`, import.meta.url),
-                    "utf8",
-                ),
-            );
-    });
+await runInDatabase(async () => {
     await sql(
-        `insert into auth.users(id) values('${a}'),('${b}'),('${admin}'),('${participant}');insert into public.user_roles(user_id,role) values('${a}','lecturer'),('${b}','senior_lecturer'),('${admin}','admin'),('${participant}','participant');update public.profiles set display_name='Fictional knowledge user'`,
+        `insert into auth.users(id,email_confirmed_at) values('${a}',now()),('${b}',now()),('${admin}',now()),('${participant}',now());insert into public.user_roles(user_id,role) values('${a}','lecturer'),('${b}','senior_lecturer'),('${admin}','admin'),('${participant}','participant');update public.profiles set display_name='Fictional knowledge user'`,
     );
     wikiCategory = (await rows(a, "knowledge_categories", ["wiki"]))[0].id;
     forumCategory = (await rows(a, "knowledge_categories", ["forum"]))[0].id;
@@ -650,6 +620,4 @@ try {
     console.log(
         `\n${checks} knowledge PostgreSQL checks passed (wiki publication/revision isolation and moderated forum workflows).`,
     );
-} finally {
-    await sql(`drop database if exists ${database} with(force)`, "postgres");
-}
+});

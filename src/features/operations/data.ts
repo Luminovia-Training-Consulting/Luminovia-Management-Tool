@@ -128,17 +128,15 @@ export interface BuildingBlock {
   building_block_sources: BuildingBlockSource[];
 }
 
-/** Lightweight course codes and durations for template search and schedule planning. */
-export const buildingBlockPlanningQuery = (actor: string) =>
+/** Read the course codes used for template search. */
+export const buildingBlockCodesQuery = (actor: string) =>
   queryOptions({
-    queryKey: ["operations", "building-block-planning", actor],
+    queryKey: ["operations", "building-block-codes", actor],
     queryFn: ({ signal }) =>
-      readDirectoryPages<
-        Pick<BuildingBlock, "id" | "code" | "duration_days" | "duration_hours">
-      >((from, to) =>
+      readDirectoryPages<Pick<BuildingBlock, "id" | "code">>((from, to) =>
         db()
           .from("building_blocks")
-          .select("id,code,duration_days,duration_hours")
+          .select("id,code")
           .order("code")
           .order("id")
           .range(from, to)
@@ -316,6 +314,7 @@ export const runsQuery = (
   withCatalogueMetadata = false,
   withOwnClaim = false,
   runId?: string | null,
+  organisationId?: string,
 ) =>
   queryOptions({
     queryKey: [
@@ -326,8 +325,11 @@ export const runsQuery = (
       ...(withCatalogueMetadata ? ["catalogue-metadata"] : []),
       ...(withOwnClaim ? ["own-claim"] : []),
       ...(runId !== undefined ? ["exact", runId] : []),
+      ...(organisationId ? ["organisation", organisationId] : []),
     ],
     queryFn: async ({ signal }) => {
+      if (organisationId && !z.uuid().safeParse(organisationId).success)
+        return [];
       const pageSize = runId ? 1 : 250;
       const runs: CourseRun[] = [];
       for (;;) {
@@ -354,6 +356,7 @@ export const runsQuery = (
           .order("starts_at", { referencedTable: "jobs.first_session" })
           .limit(1, { referencedTable: "jobs.first_session" });
         if (runId) query.eq("id", runId);
+        if (organisationId) query.eq("organisation_id", organisationId);
         if (withAssignments) query.eq("jobs.job_claims.status", "confirmed");
         if (withOwnClaim)
           query

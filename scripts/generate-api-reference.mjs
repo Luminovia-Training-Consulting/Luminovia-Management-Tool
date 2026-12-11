@@ -2,8 +2,8 @@
  * Generates API references from real replayed PostgreSQL migrations.
  * Documented signatures and grants come from the temporary database catalogue.
  */
-import {readdir, readFile, writeFile} from "node:fs/promises";
-import {createHash} from "node:crypto";
+import {readFile, writeFile} from "node:fs/promises";
+import {readMigrationSourceInventory} from "./migration-source-inventory.mjs";
 import {format} from "prettier";
 import ts from "typescript";
 import {withTestDatabase} from "./testing/database.mjs";
@@ -64,27 +64,9 @@ await withTestDatabase("api_reference", async ({sql}) => {
       and (has_table_privilege('authenticated',c.oid,'SELECT,INSERT,UPDATE,DELETE')
         or has_any_column_privilege('authenticated',c.oid,'SELECT,INSERT,UPDATE'))`),
     );
-    const migrations = (
-        await readdir(new URL("../supabase/migrations/", import.meta.url))
-    )
-        .filter((name) => name.endsWith(".sql"))
-        .sort();
-    // Bind the inventory to actual source bytes without republishing historical customer filenames.
-    const sources = await Promise.all(
-        migrations.map(async (name) => ({
-            version: name.slice(0, 14),
-            sha256: createHash("sha256")
-                .update(
-                    await readFile(
-                        new URL(`../supabase/migrations/${name}`, import.meta.url),
-                    ),
-                )
-                .digest("hex"),
-        })),
+    const migrations = await readMigrationSourceInventory(
+        new URL("../supabase/migrations/", import.meta.url),
     );
-    const fingerprint = createHash("sha256")
-        .update(JSON.stringify(sources))
-        .digest("hex");
     const accountRoutes = await accountOperations();
     // Defaults are PostgreSQL expressions; escape table delimiters rather than changing signatures.
     const cell = (value) =>
@@ -99,7 +81,7 @@ await withTestDatabase("api_reference", async ({sql}) => {
             .join(", ") || "No listed API role";
     const text = `# Platform API reference
 
-This reference describes the current repository API. It is generated from a disposable replay of **${migrations.length} migration files** through version **${sources.at(-1).version}**, containing **${rows.length} application public functions** and **${restRows.length} authenticated REST relations**. It excludes extension-owned functions and relations. Source fingerprint (SHA-256 of the ordered JSON version/source-hash list): \`${fingerprint}\`.
+This reference describes the current repository API. It is generated from a disposable replay of **${migrations.count} migration files** through version **${migrations.latestVersion}**, containing **${rows.length} application public functions** and **${restRows.length} authenticated REST relations**. It excludes extension-owned functions and relations. Source fingerprint (SHA-256 of the ordered JSON version/source-hash list): \`${migrations.fingerprint}\`.
 
 Regenerate with \`PORTAL_DB_CONTAINER=<owned-test-container> node scripts/generate-api-reference.mjs\`. The generator creates and drops a random database; it never inspects user records. Use an owned isolated test container, following [local setup](README.md#run-locally). Replay uses SQL Auth helpers, so this inventory alone does not verify native Auth, HTTP gateway availability, business eligibility or deployment. [Validation workflow](CONTRIBUTING.md#set-up-and-check) and current QA results define that evidence.
 
@@ -217,6 +199,9 @@ The same account JWT can call the listed public RPCs, the account facade, and RL
 - \`finance_forecast\` preserves the full monthly scenario and payment projection. Use \`p_projection: "confirmed"\` to return the currencies and totals for accepted work in the selected window. Both projections check current finance permission. Gross amounts and margin additionally require gross-finance permission.
 - \`invoice_record(p_invoice_id,p_all)\` returns an array with the matching invoice, or an empty array when it is unavailable in the requested scope. The scope defaults to the caller’s own invoices. Set \`p_all\` to true with current \`finance.manage\` authority. Its row uses the same contract as \`invoice_records\`. Gross-finance staff use \`accounting_customer_settlement(p_invoice_id)\` for one company invoice’s reference, authorised PDF identifiers, payment entries and reversals alongside its current net balance. The company-scoped settlement response exposes its current balances. The file download rechecks document access.
 - \`invoice_history\` reads filtered invoice pages with the same own or \`finance.manage\` scope. Pass a local date for due-priority sorting or null for a chronological export. Pass \`next_cursor\` unchanged with the same filter and date until the cursor is null. \`invoice_history_overview\` supplies complete currency totals and labels separately from the page, with up to twelve recent issue months for each currency.
+- \`finance_earnings_snapshot\` returns the complete earnings projection as one JSON array. Omit \`p_claim_id\` for the authorised list or provide the claim ID for one assignment. The signed-in lecturer's own scope is the default. \`p_all: true\` requires \`finance.manage\`. The table-valued \`finance_earnings\` remains available for existing integrations, and the snapshot accepts filters in a POST body.
+- \`assignment_change_cases_page\` returns up to 40 permitted case summaries and the next cursor. Use \`p_history\` to select open or resolved cases, or pass null with an exact \`p_job_id\` or \`p_claim_id\` to see both. Continue with the paired \`p_after_at\` and \`p_after_id\` and the same scope. \`p_company_only\` narrows the read to the current company path. Use \`assignment_changes(p_id)\` for a permitted case's complete detail.
+- \`commission_report_snapshot\` reads the full commission report within the existing gross-finance permission as one JSON array. Add an organisation ID in the POST body to restrict the report to that company. The original table-valued \`commission_report\` remains available for integrations.
 - \`finance_earnings_export\` returns the complete authorised earnings list with the seven CSV source fields. It uses the same personal or \`finance.manage\` scope as \`finance_earnings\`. Amounts are exact decimal strings in their original currency.
 - \`job_discovery\` with \`p_projection: "card"\` returns description excerpts and appointment counts with the same filters and cursor as the detailed page. Read \`job_detail(p_job_id)\` for the authorised exact offer and its terms. Omitting the projection retains the existing detailed page.
 - \`accounting_customer_claims_page\` searches eligible customer invoice agreements by assignment title or company name and requires \`finance.gross.read\`. The default size is 40. When \`has_more\` is true, continue with the last row’s \`accepted_at\` and \`claim_id\` as \`p_before_at\` and \`p_before_id\`. Restart the cursor when changing the search.

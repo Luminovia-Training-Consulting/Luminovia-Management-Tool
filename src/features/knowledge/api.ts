@@ -15,8 +15,8 @@ import type {
 /** Shared actor-scoped knowledge and forum cache prefixes for targeted revalidation. */
 export const knowledgeKeys = {
   access: (actor: string) => ["knowledge-access", actor] as const,
-  categories: (actor: string, kind: string) =>
-    ["knowledge-categories", actor, kind] as const,
+  categories: (actor: string) =>
+    ["knowledge-categories", actor, "forum"] as const,
   forum: (actor: string) => ["forum", actor] as const,
   forumList: (actor: string) => ["forum", actor, "list"] as const,
   forumThread: (actor: string) => ["forum", actor, "thread"] as const,
@@ -33,12 +33,12 @@ export const knowledgeAccessQuery = (actor: string) =>
     staleTime: 1000,
   });
 /** Read the knowledge_categories server projection, propagate RPC errors and scope cached data to the actor and requested resource. */
-export const categoriesQuery = (actor: string, kind: "wiki" | "forum") =>
+export const categoriesQuery = (actor: string) =>
   queryOptions({
-    queryKey: knowledgeKeys.categories(actor, kind),
+    queryKey: knowledgeKeys.categories(actor),
     queryFn: async () => {
       const { data, error } = await db().rpc("knowledge_categories", {
-        p_kind: kind,
+        p_kind: "forum",
       });
       if (error) throw error;
       return (data ?? []) as KnowledgeCategory[];
@@ -53,12 +53,14 @@ export const forumListQuery = (
 ) =>
   queryOptions({
     queryKey: [...knowledgeKeys.forumList(actor), search, category, archived],
-    queryFn: async () => {
-      const { data, error } = await db().rpc("forum_threads_list", {
-        p_search: search,
-        p_category_id: category || null,
-        p_include_archived: archived,
-      });
+    queryFn: async ({ signal }) => {
+      const { data, error } = await db()
+        .rpc("forum_threads_list", {
+          p_search: search,
+          p_category_id: category || null,
+          p_include_archived: archived,
+        })
+        .abortSignal(signal);
       if (error) throw error;
       return (data ?? []) as ForumThread[];
     },

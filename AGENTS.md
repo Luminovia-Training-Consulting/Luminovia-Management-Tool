@@ -34,7 +34,7 @@ Agent assistance does not transfer that responsibility.
 | `src/features/calendar/`, `src/features/availability/`                          | Private events, confirmed assignments, published events and explicitly shared availability.                     |
 | `src/features/chat/`, `src/features/comments/`                                  | Membership-scoped messages, realtime and resource discussions.                                                  |
 | `src/features/files/`                                                           | Upload, scan status, exact versions, preview/download and attachments.                                          |
-| `src/features/knowledge/`, `src/features/search/`                               | Wiki/forum, safe editor content and permission-filtered discovery.                                              |
+| `src/features/knowledge/`, `src/features/search/`                               | Forum, safe editor content and permission-filtered discovery.                                                   |
 | `src/features/commercial/`                                                      | Contracts, invoices, original currencies and client/platform/lecturer shares.                                   |
 | `src/features/dashboard/`, `src/features/notifications/`, `src/features/audit/` | Personal summaries, own inbox/preferences and reduced administrative audit projection.                          |
 | `src/lib/`                                                                      | Types, query keys, browser client, dates/time zones and localisation.                                           |

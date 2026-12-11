@@ -29,9 +29,11 @@ import {
 } from "../jobs/session-schedule";
 import {
   changeCandidatesQuery,
-  changesQuery,
+  changeCasePageQuery,
   refreshAssignmentChanges,
 } from "./api";
+import { CasePageNavigation } from "./case-page-navigation";
+import { useCasePageNavigation } from "./use-case-page-navigation";
 import {
   decideCompanyAssignmentChange,
   submitCompanyAssignmentChange,
@@ -113,11 +115,17 @@ export function CompanyAssignmentChanges({
   const actor = session!.user.id;
   const online = useOnline();
   const [showHistory, setShowHistory] = useState(false);
+  const navigation = useCasePageNavigation(`${actor}:${jobId}`);
   const candidates = useQuery({
     ...changeCandidatesQuery(actor, { jobId }),
     enabled: online,
   });
-  const historyOptions = changesQuery(actor);
+  const historyOptions = changeCasePageQuery(actor, {
+    history: null,
+    jobId,
+    companyOnly: true,
+    cursor: navigation.cursor,
+  });
   const history = useQuery({
     ...historyOptions,
     enabled: online && (showHistory || !ownedDispatch),
@@ -130,13 +138,9 @@ export function CompanyAssignmentChanges({
           candidate.current.job_id === jobId,
       )
     : [];
-  const prior = history.isSuccess
-    ? history.data.filter(
-        ({ review_mode, original }) =>
-          review_mode === "management" && original.job_id === jobId,
-      )
-    : [];
-  if (!ownedDispatch && !matching.length && !prior.length) return null;
+  const prior = history.isSuccess ? history.data.items : [];
+  if (!ownedDispatch && !matching.length && !prior.length && !showHistory)
+    return null;
   return (
     <section className="panel changes-linked company-change-requests">
       <h2>{t("panel")}</h2>
@@ -184,6 +188,12 @@ export function CompanyAssignmentChanges({
           ) : (
             <p className="muted">{t("noRequestHistory")}</p>
           ))}
+        {showHistory && online && (
+          <CasePageNavigation
+            navigation={navigation}
+            nextCursor={history.isSuccess ? history.data.next_cursor : null}
+          />
+        )}
       </details>
     </section>
   );

@@ -85,6 +85,14 @@ const labels = {
   ],
   applyFilters: ["Zeitraum anwenden", "Apply date range"],
   export: ["Auslagen als CSV exportieren", "Export expenses as CSV"],
+  exportLoading: [
+    "Auslagenexport wird vorbereitet",
+    "Preparing expense export",
+  ],
+  exportError: [
+    "Der Auslagenexport konnte nicht abgeschlossen werden.",
+    "The expense export could not be completed.",
+  ],
   lecturer: ["Dozent:in", "Lecturer"],
   customer: ["Unternehmen", "Company"],
   course: ["Kursdurchführung", "Course run"],

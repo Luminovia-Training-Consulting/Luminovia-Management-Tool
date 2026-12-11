@@ -24,10 +24,8 @@ it("renders the existing server message time using the cached preferred zone and
     defaultOptions: { queries: { staleTime: Infinity, retry: false } },
   });
   client.setQueryData(chatDirectoryFiltersQuery("actor").queryKey, []);
-  client.setQueryData(chatKeys.roomPreferences("actor"), {
-    pinOrder: new Map(),
-    archived: new Set(),
-  });
+  client.setQueryData([...chatKeys.roomPreferences("actor"), "pins"], []);
+  client.setQueryData([...chatKeys.roomPreferences("actor"), "archives"], []);
   client.setQueryData(["profile", "actor"], { time_zone: "Europe/Berlin" });
   client.setQueryData(["permissions", "actor"], []);
   client.setQueryData(["user-roles", "actor"], []);

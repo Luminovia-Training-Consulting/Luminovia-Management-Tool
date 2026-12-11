@@ -151,20 +151,22 @@ async function show(
                 ),
               ]
             : [record("personal", "actor", "Personal contract")];
-          return Object.assign(
-            Promise.resolve({ data: records, error: null }),
-            {
-              eq: (column: string, lecturer: string) => ({
-                abortSignal: async () => {
-                  fake.contractFilter(column, lecturer);
-                  return {
-                    data: records.filter(({ user_id }) => user_id === lecturer),
-                    error: null,
-                  };
-                },
-              }),
+          let matching = records;
+          let page = records;
+          const request = {
+            eq: (column: string, lecturer: string) => {
+              fake.contractFilter(column, lecturer);
+              matching = records.filter(({ user_id }) => user_id === lecturer);
+              return request;
             },
-          );
+            order: () => request,
+            range: (from: number, to: number) => {
+              page = matching.slice(from, to + 1);
+              return request;
+            },
+            abortSignal: async () => ({ data: page, error: null }),
+          };
+          return request;
         }
         case "contract_registration_candidates":
           data = [
@@ -503,6 +505,21 @@ it("downloads only the exact registered PDF that the file policy allows and does
   ).toBeNull();
 });
 
+it("finds authorised contracts past the Data API table cap", async () => {
+  await show(true, false, "/admin/contracts", [], 1205);
+  await screen.findByRole("heading", { name: "Delegated contract" });
+  await userEvent.type(
+    screen.getByRole("searchbox", { name: "Verträge" }),
+    "Historical contract 1205",
+  );
+  expect(
+    await screen.findByRole("heading", { name: "Historical contract 1205" }),
+  ).toBeVisible();
+  expect(
+    fake.rpc.mock.calls.filter(([name]) => name === "contract_records"),
+  ).toHaveLength(5);
+});
+
 it("bounds permission batches and rendered cards for a long contract history", async () => {
   await show(true, true, undefined, [], 49);
   const user = userEvent.setup();
@@ -592,20 +609,28 @@ it("shows the current main contract and switches to a newer effective version wi
       effective_from: new Date(Date.now() + 2_000).toISOString(),
       version: 3,
     };
-    fake.rpc.mockResolvedValue({
-      data: [
-        {
-          ...record("expired", "actor", "Fictional expired contract"),
-          version: 4,
-          status: "expired",
-        },
-        newer,
-        addendum,
-        current,
-        { ...record("other", target, "Fictional other contract"), version: 9 },
-      ],
-      error: null,
-    });
+    const request = {
+      order: () => request,
+      range: () => request,
+      abortSignal: async () => ({
+        data: [
+          {
+            ...record("expired", "actor", "Fictional expired contract"),
+            version: 4,
+            status: "expired",
+          },
+          newer,
+          addendum,
+          current,
+          {
+            ...record("other", target, "Fictional other contract"),
+            version: 9,
+          },
+        ],
+        error: null,
+      }),
+    };
+    fake.rpc.mockReturnValue(request);
     client = new QueryClient();
     render(
       <QueryClientProvider client={client}>

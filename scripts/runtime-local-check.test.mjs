@@ -4,6 +4,10 @@
  * without installing packages, starting Docker or contacting hosted services.
  */
 import assert from "node:assert/strict";
+import {copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync} from "node:fs";
+import {tmpdir} from "node:os";
+import {join} from "node:path";
+import {pathToFileURL} from "node:url";
 import test from "node:test";
 import {root} from "./runtime-lib.mjs";
 import {runLocalCheck} from "./runtime-local-check.mjs";
@@ -126,4 +130,21 @@ test("backend environment is removed and the build receives only fictional publi
             else process.env[key] = value;
         }
     }
+});
+
+
+test("valid installed dependency metadata does not write a legacy runtime checkpoint", async (t) => {
+    const checkout = mkdtempSync(join(tmpdir(), "portal-current-dependencies-"));
+    t.after(() => rmSync(checkout, {force: true, recursive: true}));
+    for (const path of ["scripts", "node_modules"])
+        mkdirSync(join(checkout, path));
+    const helper = join(checkout, "scripts", "runtime-lib.mjs");
+    copyFileSync(new URL("./runtime-lib.mjs", import.meta.url), helper);
+    const lock = '{"lockfileVersion":3,"packages":{}}';
+    writeFileSync(join(checkout, "package.json"), "{}");
+    writeFileSync(join(checkout, "package-lock.json"), lock);
+    writeFileSync(join(checkout, "node_modules", ".package-lock.json"), lock);
+    const {ensureDependencies} = await import(pathToFileURL(helper));
+    await ensureDependencies();
+    assert.equal(existsSync(join(checkout, ".local")), false);
 });

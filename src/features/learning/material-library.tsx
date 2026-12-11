@@ -1,5 +1,5 @@
 /** Permission-filtered course catalogue and the exact-share metadata editor. */
-import { useDeferredValue, useId, useRef, useState } from "react";
+import { useDeferredValue, useId, useMemo, useRef, useState } from "react";
 import {
   useInfiniteQuery,
   useMutation,
@@ -18,17 +18,19 @@ import {
 } from "../../components/common";
 import { Button } from "../../components/ui/button";
 import { Dialog } from "../../components/ui/dialog";
+import { mergeCursorItems } from "../../lib/cursor-rows";
+import { isDatabasePermissionDenied } from "../../lib/database-errors";
 import { requireOnline, useOnline } from "../../lib/online";
 import { canRetryNextPage, throwPagedReadError } from "../../lib/paged-read";
 import { db } from "../../lib/supabase";
 import { useAuth } from "../auth/auth-context";
 import { checkedMutationSession } from "../auth/mutation-session";
 import {
+  courseDirectoryQuery,
   courseMaterialLibraryKey,
   courseWorkspaceKey,
   readPortalDocument,
   publishCourseMaterial,
-  type CourseOverview,
   type CourseResource,
 } from "./api";
 import {
@@ -1090,13 +1092,11 @@ function MaterialItem({
 
 export function MaterialLibrary({
   actor,
-  courses,
   readOnly,
   academy,
   canBrowseCatalogue,
 }: {
   actor: string;
-  courses: CourseOverview[];
   readOnly: boolean;
   academy: boolean;
   canBrowseCatalogue: boolean;
@@ -1112,7 +1112,20 @@ export function MaterialLibrary({
   const activeCategory =
     !canBrowseCatalogue && category in catalogueFilters ? "" : category;
   const needle = useDeferredValue(search.trim());
-  const courseId = selection?.id ?? "";
+  const directory = useInfiniteQuery({
+    ...courseDirectoryQuery(actor, ""),
+    refetchOnMount: "always",
+  });
+  const directoryDenied =
+    directory.isError && isDatabasePermissionDenied(directory.error);
+  if (directoryDenied && selection) setSelection(undefined);
+  const courseId = directoryDenied ? "" : (selection?.id ?? "");
+  const retryCourses = canRetryNextPage(directory);
+  const coursePages =
+    directory.isFetchedAfterMount && (directory.isSuccess || retryCourses)
+      ? directory.data?.pages
+      : undefined;
+  const courses = useMemo(() => mergeCursorItems(coursePages), [coursePages]);
   const query = useInfiniteQuery({
     queryKey: [
       ...courseMaterialLibraryKey(actor),
@@ -1140,17 +1153,21 @@ export function MaterialLibrary({
     refetchInterval: 30_000,
   });
   const retryNext = canRetryNextPage(query);
-  const groups = new Map<string, Material[]>();
-  const seen = new Set<string>();
-  for (const page of query.data?.pages ?? []) {
-    for (const material of page.slice(0, pageSize)) {
-      if (seen.has(material.id)) continue;
-      seen.add(material.id);
-      const group = groups.get(material.course_id) ?? [];
-      group.push(material);
-      groups.set(material.course_id, group);
+  const materialPages = query.data?.pages;
+  const groups = useMemo(() => {
+    const result = new Map<string, Material[]>();
+    const seen = new Set<string>();
+    for (const page of materialPages ?? []) {
+      for (const material of page.slice(0, pageSize)) {
+        if (seen.has(material.id)) continue;
+        seen.add(material.id);
+        const group = result.get(material.course_id) ?? [];
+        group.push(material);
+        result.set(material.course_id, group);
+      }
     }
-  }
+    return result;
+  }, [materialPages]);
 
   function handleStatusChange(change: CatalogueChange) {
     const announcement =
@@ -1178,6 +1195,7 @@ export function MaterialLibrary({
           <select
             id={id + "-course"}
             value={courseId}
+            disabled={directoryDenied}
             onChange={(event) =>
               setSelection(
                 courses.find((course) => course.id === event.target.value),
@@ -1196,6 +1214,33 @@ export function MaterialLibrary({
               </option>
             ))}
           </select>
+          {directory.isError && !retryCourses ? (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              disabled={directory.isFetching}
+              onClick={() => void directory.refetch()}
+            >
+              {t("materialCourseFilterRetry")}
+            </Button>
+          ) : (directory.hasNextPage || retryCourses) && coursePages ? (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              disabled={directory.isFetching}
+              onClick={() =>
+                void directory.fetchNextPage({ cancelRefetch: false })
+              }
+            >
+              {t(
+                retryCourses
+                  ? "materialCourseFilterRetry"
+                  : "materialMoreCourses",
+              )}
+            </Button>
+          ) : null}
         </Field>
         <Field
           id={id + "-search"}
@@ -1276,7 +1321,7 @@ export function MaterialLibrary({
                     )}
                   </Link>
                 </Button>
-                {!courseId && (
+                {!courseId && !directoryDenied && (
                   <Button
                     type="button"
                     variant="secondary"

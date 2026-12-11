@@ -32,7 +32,6 @@ import { AcademyCourseAccess } from "../features/auth/installation-access";
 import { Login } from "../features/auth/login";
 import { PasswordRecovery } from "../features/auth/password";
 import { SignOutButton } from "../features/auth/sign-out-button";
-import { LearningHubPage } from "../features/learning/course-hub";
 import { ClearCourseDraftContext } from "../features/learning/course-draft-context";
 import { CourseDraftSession } from "../features/learning/course-draft-session";
 import { NotificationsMenu } from "../features/notifications/notifications-menu";
@@ -80,6 +79,11 @@ const LtiAuthorize = lazy(() =>
 const LtiDeepLinkReview = lazy(() =>
   import("../features/learning/lti-course").then((module) => ({
     default: module.LtiDeepLinkReview,
+  })),
+);
+const LearningHubPage = lazy(() =>
+  import("../features/learning/course-hub").then(({ LearningHubPage }) => ({
+    default: LearningHubPage,
   })),
 );
 const CourseWorkspacePage = lazy(() =>

@@ -9,7 +9,17 @@ import { ForumDirectory } from "./forum-directory";
 import type { KnowledgeCategory } from "./types";
 
 const rpc = vi.hoisted(() => vi.fn());
-vi.mock("../../lib/supabase", () => ({ db: () => ({ rpc }) }));
+vi.mock("../../lib/supabase", () => ({
+  db: () => ({
+    rpc: (...args: unknown[]) => {
+      const response = rpc(...args);
+      if (args[0] !== "forum_threads_list" || response?.abortSignal)
+        return response;
+      const request = Promise.resolve(response);
+      return Object.assign(request, { abortSignal: () => request });
+    },
+  }),
+}));
 
 const forumCategory: KnowledgeCategory = {
   id: "5b09e3ca-939f-4c9a-91b1-06316495899e",
@@ -261,4 +271,44 @@ it("restores the applied query and search field across browser history", async (
   await user.click(screen.getByRole("button", { name: "Browser forward" }));
   expect(await screen.findByText("Thread second")).toBeVisible();
   expect(search).toHaveValue("second");
+});
+
+it("aborts an obsolete forum search when a new filter is submitted", async () => {
+  const defaults = rpc.getMockImplementation()!;
+  let previousSignal: AbortSignal | undefined;
+  let finish!: (value: ReturnType<typeof reply>) => void;
+  const previous = new Promise<ReturnType<typeof reply>>((resolve) => {
+    finish = resolve;
+  });
+  rpc.mockImplementation((name: string, params) => {
+    if (name === "forum_threads_list" && params.p_search === "first")
+      return Object.assign(previous, {
+        abortSignal(signal: AbortSignal) {
+          previousSignal = signal;
+          return previous;
+        },
+      });
+    if (name === "forum_threads_list") {
+      const current = Promise.resolve(defaults(name, params));
+      return Object.assign(current, { abortSignal: () => current });
+    }
+    return defaults(name, params);
+  });
+  const user = userEvent.setup();
+  open("/chats/forum?q=first");
+  await waitFor(() =>
+    expect(rpc).toHaveBeenCalledWith(
+      "forum_threads_list",
+      expect.objectContaining({ p_search: "first" }),
+    ),
+  );
+  try {
+    const search = screen.getByRole("searchbox", { name: "Search the forum" });
+    await user.clear(search);
+    await user.type(search, "second{Enter}");
+    expect(await screen.findByText("Thread second")).toBeVisible();
+    expect(previousSignal?.aborted).toBe(true);
+  } finally {
+    await act(async () => finish(reply([])));
+  }
 });

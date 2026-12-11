@@ -426,7 +426,7 @@ export const MessageBubble = memo(function MessageBubble({
         <form
           noValidate
           onSubmit={form.handleSubmit((values) => {
-            if (online && !edit.isPending) edit.mutate(values);
+            if (online && canEdit && !edit.isPending) edit.mutate(values);
           })}
         >
           <Field
@@ -449,7 +449,10 @@ export const MessageBubble = memo(function MessageBubble({
             onChange={setMentions}
             disabled={edit.isPending}
           />
-          <Button disabled={!online || edit.isPending}>{common("save")}</Button>
+          {!canEdit && <Notice>{t("editUnavailable")}</Notice>}
+          <Button disabled={!online || !canEdit || edit.isPending}>
+            {common("save")}
+          </Button>
           {edit.isError && (
             <Notice kind="error">
               {t(

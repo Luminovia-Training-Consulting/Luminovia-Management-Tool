@@ -8,7 +8,11 @@ import {
   within,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+  QueryClient,
+  QueryClientProvider,
+  QueryObserver,
+} from "@tanstack/react-query";
 import i18n from "../../lib/i18n";
 import { JobWithdrawalPanel } from "./withdrawal";
 
@@ -146,6 +150,47 @@ it("requires a reason for short-notice requests and retains the assignment while
   expect(
     screen.queryByRole("button", { name: "Rücktritt beantragen" }),
   ).not.toBeInTheDocument();
+});
+
+it("shows the withdrawal receipt while an unrelated course view is refreshing", async () => {
+  const snapshot = baseline();
+  const client = setup(snapshot, () => {
+    snapshot.claims[0].can_withdraw = false;
+    snapshot.items.push({ ...pendingItem(), lecturer_id: actor });
+    return { data: { id, status: "pending" } };
+  });
+  let release!: () => void;
+  const slow = new Promise<string[]>((resolve) => {
+    release = () => resolve([]);
+  });
+  const otherKey = ["operations", "synthetic-other-course"];
+  client.setQueryData(otherKey, []);
+  const observer = new QueryObserver(client, {
+    queryKey: otherKey,
+    queryFn: () => slow,
+    staleTime: Infinity,
+  });
+  const unsubscribe = observer.subscribe(() => {});
+  const user = userEvent.setup();
+  try {
+    await user.click(
+      await screen.findByRole("button", { name: "Rücktritt beantragen" }),
+    );
+    const dialog = within(screen.getByRole("dialog"));
+    await user.type(dialog.getByLabelText("Begründung"), "Fictional reason");
+    await user.click(dialog.getByRole("button", { name: "Antrag absenden" }));
+    await waitFor(() =>
+      expect(observer.getCurrentResult().isFetching).toBe(true),
+    );
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(await screen.findByRole("status")).toHaveTextContent(
+      "In Prüfung — Zuweisung bleibt bestätigt",
+    );
+    expect(observer.getCurrentResult().isFetching).toBe(true);
+  } finally {
+    release();
+    unsubscribe();
+  }
 });
 
 it("allows a direct whole-block withdrawal with an optional reason and reports only the server receipt", async () => {

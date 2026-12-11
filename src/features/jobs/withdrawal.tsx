@@ -56,7 +56,9 @@ export function JobWithdrawalPanel({
     },
     onSuccess: async () => {
       setAction(null);
-      await refreshJobState(client);
+      void refreshJobState(client);
+      // The current case determines whether this action is still available.
+      await query.refetch({ cancelRefetch: false });
     },
     onError: (_error, values) =>
       values.action.kind === "request"

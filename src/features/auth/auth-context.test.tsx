@@ -79,6 +79,17 @@ describe("authoritative auth events and delayed initial sessions", () => {
     });
     expect(screen.getByText("signed out")).toBeInTheDocument();
   });
+  it("clears every private cache once for each native sign-out", async () => {
+    const { client, callback } = setup();
+    await act(async () => callback("SIGNED_IN", session("actor-a")));
+    const clear = vi.spyOn(client, "clear");
+    client.setQueryData(["private", "actor-a"], "fixture");
+    await act(async () => callback("SIGNED_OUT", null));
+    expect(client.getQueryData(["private", "actor-a"])).toBeUndefined();
+    expect(clear).toHaveBeenCalledTimes(1);
+    await act(async () => callback("SIGNED_OUT", null));
+    expect(clear).toHaveBeenCalledTimes(2);
+  });
   it("keeps the newest actor and clears the previous actor private queries before rendering", async () => {
     const state = setup();
     await act(async () => state.callback("SIGNED_IN", session("actor-a")));

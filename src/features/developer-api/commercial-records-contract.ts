@@ -42,7 +42,7 @@ export const invoiceRecordsSchema = z.array(
     issued_on: retainedDate,
     due_on: retainedDate,
     currency,
-    total_amount: z.number().positive(),
+    total_amount: z.number().nonnegative(),
     paid_amount: z.number().nonnegative(),
     status: z.enum(["submitted", "approved", "paid", "rejected", "cancelled"]),
     document_id: id,
@@ -88,7 +88,6 @@ export const invoiceHistoryPageSchema = z.strictObject({
   items: z
     .array(
       invoiceRecordsSchema.element.extend({
-        total_amount: z.number().nonnegative(),
         created_at: retainedInstant,
       }),
     )
@@ -114,15 +113,42 @@ export const invoiceHistoryOverviewSchema = z.strictObject({
     .max(currencyCodes.length * 12),
 });
 
+const earningsFields = z.strictObject({
+  title: z.string(),
+  lecturer_name: z.string(),
+  customer_name: z.string(),
+  starts_at: retainedInstant.nullable(),
+  currency,
+  stage: z.enum(["expected", "review", "completed", "invoiced", "paid"]),
+});
+
+/** Complete finance projection, including the claim and review context needed to act. */
+export const financeEarningsSnapshotSchema = z.array(
+  earningsFields.extend({
+    claim_id: id,
+    job_id: id,
+    lecturer_id: id,
+    ends_at: retainedInstant.nullable(),
+    amount: z.number(),
+    rate_unit: z.string(),
+    total_amount: z.number(),
+    invoice_id: id.nullable(),
+    invoice_eligible_at: retainedInstant.nullable(),
+    invoice_review_required: z.boolean(),
+    invoice_review_reason: z
+      .enum(["cancelled", "partial_delivery", "schedule_mismatch"])
+      .nullable(),
+    invoice_review_status: z.enum(["pending", "resolved"]).nullable(),
+    invoice_review_note: z.string().nullable(),
+  }),
+);
+export type FinanceEarning = z.infer<
+  typeof financeEarningsSnapshotSchema.element
+>;
+
 /** Only CSV source fields are returned. Keep the original amount as decimal text. */
 export const financeEarningsExportSchema = z.array(
-  z.strictObject({
-    title: z.string(),
-    lecturer_name: z.string(),
-    customer_name: z.string(),
-    starts_at: retainedInstant.nullable(),
+  earningsFields.extend({
     total_amount: z.string().regex(/^-?[0-9]+(\.[0-9]+)?$/),
-    currency,
-    stage: z.enum(["expected", "review", "completed", "invoiced", "paid"]),
   }),
 );

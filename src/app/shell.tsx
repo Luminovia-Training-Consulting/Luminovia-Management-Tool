@@ -2,13 +2,7 @@
  * Shared desktop/mobile shell for navigation, search, notifications and preferences.
  * Loaded capabilities shape visible actions and guidance; the backend authorizes access.
  */
-import {
-  Suspense,
-  useEffect,
-  useRef,
-  useState,
-  useSyncExternalStore,
-} from "react";
+import { Suspense, useEffect, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import {
   matchPath,
@@ -81,10 +75,7 @@ import { Preferences } from "../components/preferences";
 import { OfflineSchedule } from "../features/calendar/offline";
 import { clearOfflineSchedule } from "../features/calendar/offline-store";
 import { useOnline } from "../lib/online";
-import {
-  loadUiPreferences,
-  saveUiPreferences,
-} from "../lib/ui-preferences-api";
+import { loadUiPreferences } from "../lib/ui-preferences-api";
 import { useSaveUiPreferences } from "../lib/use-save-ui-preferences";
 import {
   reportUiPreferenceChange,
@@ -159,8 +150,7 @@ export function Shell() {
       return true;
     }
   });
-  const [uiSaveFailed, setUiSaveFailed] = useState(false);
-  const sidebarSaveSeq = useRef(0);
+  const sidebarPreference = useSaveUiPreferences(actor);
   // Hydrate for the active account once, independent of the translated render.
   // A new language must never trigger a read of the value still being saved.
   useEffect(() => {
@@ -224,11 +214,7 @@ export function Shell() {
     } catch {
       // Keep the current shell usable when browser storage is unavailable.
     }
-    const seq = ++sidebarSaveSeq.current;
-    setUiSaveFailed(false);
-    void saveUiPreferences({ sidebar_collapsed: collapsedNext }).catch(() => {
-      if (sidebarSaveSeq.current === seq) setUiSaveFailed(true);
-    });
+    sidebarPreference.mutate({ sidebar_collapsed: collapsedNext });
   }
 
   const profileDenied =
@@ -517,7 +503,7 @@ export function Shell() {
               <Notice kind="error">{t("signOutFailed")}</Notice>
             </div>
           )}
-          {uiSaveFailed && (
+          {sidebarPreference.isError && (
             <Notice kind="error">{t("uiPreferenceNotSaved")}</Notice>
           )}
           {profileDenied ? (

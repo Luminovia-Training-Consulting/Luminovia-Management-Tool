@@ -6,7 +6,7 @@ import { consumePackageEntry } from "../learning/course-package-archive";
 import {
   companyCourseJsonRejection,
   courseJsonSha256,
-  isCourseJsonJobFile,
+  courseJsonRequiresCompany,
   maximumCourseJsonPackageBytes,
   readArchivedCourseJsonPackage,
   readCourseJsonPackage,
@@ -235,7 +235,7 @@ function checkSelection(
   { entry, organisationId, publish, assign }: CourseJsonBatchSelection,
   scope: BatchScope,
 ) {
-  const { offer, run, materials } = entry.packageData;
+  const { offer } = entry.packageData;
   if (
     scope === "company" &&
     (!organisationId ||
@@ -246,11 +246,7 @@ function checkSelection(
     throw new Error("company_course_json_package");
   if (
     !organisation.safeParse(organisationId).success ||
-    (!organisationId &&
-      (offer ||
-        run?.delivery?.defaults.venue_name ||
-        run?.delivery?.overrides?.some(({ config }) => config.venue_name) ||
-        materials?.some(({ audience }) => !isCourseJsonJobFile(audience))))
+    (!organisationId && courseJsonRequiresCompany(entry.packageData))
   )
     throw new Error("course_json_batch_destination");
   if (publish && !offer) throw new Error("course_json_offer_required");

@@ -32,6 +32,7 @@ import {
   companyCourseJsonRejection,
   courseJsonExampleKinds,
   courseJsonOfferTotal,
+  courseJsonRequiresCompany,
   readCourseJsonPackage,
   type CourseJsonExampleKind,
   type CourseJsonPackage,
@@ -198,7 +199,6 @@ function CourseJsonImportDialog({
       ? companyCourseJsonRejection(source.packageData)
       : undefined;
   const run = source?.packageData.run;
-  const files = source?.packageData.materials ?? [];
   const activeCompanies = organisations.filter(
     ({ archived_at }) => !archived_at,
   );
@@ -227,12 +227,6 @@ function CourseJsonImportDialog({
     (selectedLecturer && sourceOffer
       ? { ...sourceOffer, assignee: selectedLecturer }
       : sourceOffer);
-  const courseFile = files.some(
-    ({ audience }) => !["job_before", "job_after"].includes(audience),
-  );
-  const destinationVenue =
-    run?.delivery?.defaults.venue_name ||
-    run?.delivery?.overrides?.some(({ config }) => config.venue_name);
   const knownRejection = getCourseJsonRejection(applyPackage.error);
   const total = source ? courseJsonOfferTotal(source.packageData) : undefined;
   const reviewIssue =
@@ -240,9 +234,9 @@ function CourseJsonImportDialog({
       ? (getCourseJsonTimingIssue(source.packageData) ??
         (total && "issue" in total ? total.issue : undefined))
       : undefined;
-  const companyRequired = Boolean(
-    companyOnly || offer || destinationVenue || courseFile,
-  );
+  const companyRequired =
+    companyOnly ||
+    Boolean(source && courseJsonRequiresCompany(source.packageData));
   const canImportOffer = !offer || canManageOffers || companyOnly;
   const offerReady = Boolean(
     offer?.audience === "company" || (offer?.pricing && offer.terms?.trim()),
@@ -268,6 +262,7 @@ function CourseJsonImportDialog({
           ),
         )
       : "";
+  if (existing && existing.fingerprint !== fingerprint) setExisting(undefined);
   const matches =
     fingerprint && existing?.fingerprint === fingerprint
       ? existing.matches

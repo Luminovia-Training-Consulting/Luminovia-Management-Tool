@@ -42,16 +42,15 @@ export function ArchivedPersonalMaterials({ actor }: { actor: string }) {
     enabled: open && online,
     staleTime: 0,
     refetchOnMount: "always",
-    queryFn: async ({ pageParam }) => {
+    queryFn: async ({ pageParam, signal }) => {
       requireOnline();
-      const { data, error, status } = await db().rpc(
-        "archived_personal_materials",
-        {
+      const { data, error, status } = await db()
+        .rpc("archived_personal_materials", {
           p_before_at: pageParam?.at ?? null,
           p_before_id: pageParam?.id ?? null,
           p_limit: 30,
-        },
-      );
+        })
+        .abortSignal(signal);
       if (error) throwPagedReadError(error, status);
       return archivedPersonalMaterialPageSchema.parse(data ?? []);
     },
@@ -61,6 +60,7 @@ export function ArchivedPersonalMaterials({ actor }: { actor: string }) {
         : undefined,
   });
   const nextPageFailed = canRetryNextPage(query);
+  const listFailed = query.isError && !nextPageFailed;
   const restore = useMutation({
     mutationFn: async (id: string) => {
       requireOnline();
@@ -82,6 +82,13 @@ export function ArchivedPersonalMaterials({ actor }: { actor: string }) {
       ]);
     },
   });
+  const confirmation =
+    selected &&
+    !listFailed &&
+    query.data?.pages.some((page) => page.some(({ id }) => id === selected.id))
+      ? selected
+      : null;
+  if (selected && !confirmation && !restore.isPending) setSelected(null);
   return (
     <>
       <Button
@@ -103,7 +110,7 @@ export function ArchivedPersonalMaterials({ actor }: { actor: string }) {
             setOpen(next);
             if (!next) {
               setSelected(null);
-              client.removeQueries({ queryKey: key });
+              client.removeQueries({ queryKey: key, exact: true });
             }
           }
         }}
@@ -113,7 +120,7 @@ export function ArchivedPersonalMaterials({ actor }: { actor: string }) {
         {done && <p role="status">{t("done")}</p>}
         {!online ? (
           <Notice>{t("offline")}</Notice>
-        ) : query.isError && !nextPageFailed ? (
+        ) : listFailed ? (
           <ErrorState retry={() => void query.refetch()} />
         ) : query.isPending ||
           (query.isFetching && !query.isFetchingNextPage) ? (
@@ -163,7 +170,7 @@ export function ArchivedPersonalMaterials({ actor }: { actor: string }) {
           </>
         )}
         <Dialog
-          open={selected !== null}
+          open={confirmation !== null}
           closeDisabled={restore.isPending}
           onOpenChange={(next) => {
             if (!next && !restore.isPending) setSelected(null);
@@ -171,7 +178,7 @@ export function ArchivedPersonalMaterials({ actor }: { actor: string }) {
           title={t("confirm")}
           description={t("confirmHint")}
         >
-          <p>{selected?.original_name}</p>
+          <p>{confirmation?.original_name}</p>
           <div className="form-actions">
             <Button
               type="button"
@@ -183,13 +190,13 @@ export function ArchivedPersonalMaterials({ actor }: { actor: string }) {
             </Button>
             <Button
               type="button"
-              disabled={!online || restore.isPending || !selected}
+              disabled={!online || restore.isPending || !confirmation}
               onClick={() => {
-                if (selected) restore.mutate(selected.id);
+                if (online && confirmation) restore.mutate(confirmation.id);
               }}
             >
-              {selected
-                ? t("restore", { name: selected.original_name })
+              {confirmation
+                ? t("restore", { name: confirmation.original_name })
                 : t("confirm")}
             </Button>
           </div>

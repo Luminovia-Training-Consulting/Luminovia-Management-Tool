@@ -22,6 +22,8 @@ import { portalInternalEdition } from "../../lib/installation-brand";
 import { hasTeachingRole } from "../auth/internal-capabilities";
 import { permissionsQuery, userRolesQuery } from "../../lib/queries";
 import { AssignmentCaseActions, AssignmentCaseLog } from "./assignment-cases";
+import { CasePageNavigation } from "./case-page-navigation";
+import { useCasePageNavigation } from "./use-case-page-navigation";
 import { dateTime, dateTimeRange, money, zonedInstant } from "../../lib/dates";
 import { useOnline } from "../../lib/online";
 import { Button } from "../../components/ui/button";
@@ -37,7 +39,8 @@ import {
 import {
   changeAssignmentAction,
   changeCandidatesQuery,
-  changesQuery,
+  changeCasePageQuery,
+  changeDetailQuery,
   refreshAssignmentChanges,
   saveAssignmentChange,
   type AssignmentChange,
@@ -1155,7 +1158,13 @@ export function ChangeRequestsPage() {
     companyDraftLocation !== locationKey
   )
     setCompanyDraftLocation(undefined);
-  const changes = useQuery(changesQuery(actor, id, history));
+  const navigation = useCasePageNavigation(`${actor}:${history}`);
+  const detail = useQuery(changeDetailQuery(actor, id));
+  const desk = useQuery({
+    ...changeCasePageQuery(actor, { history, cursor: navigation.cursor }),
+    enabled: !id,
+  });
+  const changes = id ? detail : desk;
   const roles = useQuery({
     ...userRolesQuery(actor),
     enabled: !id && !history,
@@ -1184,8 +1193,7 @@ export function ChangeRequestsPage() {
           !history &&
           (edit === null || needCaseCandidates || startingCompany))),
   });
-  const records = changes.isSuccess ? changes.data : [];
-  const selected = id ? records[0] : undefined;
+  const selected = id && detail.isSuccess ? detail.data[0] : undefined;
   const options = candidates.isSuccess ? candidates.data : [];
   const companyOptions = options.filter(
     ({ company_change_editable }) => company_change_editable,
@@ -1203,10 +1211,9 @@ export function ChangeRequestsPage() {
   const selectedLecturer =
     selected &&
     (selected.lecturer_name ?? lecturerNames.get(selected.claim_id));
-  const visibleChanges = records.filter(
-    (change) => finishedChanges.has(change.status) === history,
-  );
+  const visibleChanges = desk.isSuccess ? desk.data.items : [];
   function selectView(showHistory: boolean) {
+    navigation.reset();
     setCompanyDraftLocation(undefined);
     setEdit(undefined);
     setStartingCancellation(false);
@@ -1723,6 +1730,10 @@ export function ChangeRequestsPage() {
               )}
             </section>
           )}
+          <CasePageNavigation
+            navigation={navigation}
+            nextCursor={desk.isSuccess ? desk.data.next_cursor : null}
+          />
           {startingCompany && candidates.isPending && <Loading />}
           {startingCompany && candidates.isError && (
             <ErrorState retry={() => void candidates.refetch()} />
@@ -1730,10 +1741,11 @@ export function ChangeRequestsPage() {
           <AssignmentCaseLog
             actor={actor}
             history={history}
-            changes={records}
+            changes={visibleChanges}
           />
         </div>
       )}
+      {!id && desk.isError && <CasePageNavigation navigation={navigation} />}
       <Dialog
         open={draftOpen}
         closeDisabled={savingDraft}
@@ -1794,12 +1806,24 @@ export function AssignmentAmendments({
   hideCreate?: boolean;
 }) {
   const { t } = useTranslation("changes");
-  const changes = useQuery(changesQuery(actor));
+  const navigation = useCasePageNavigation(`${actor}:${claimId}`);
+  const changes = useQuery(
+    changeCasePageQuery(actor, {
+      history: null,
+      claimId,
+      cursor: navigation.cursor,
+    }),
+  );
   if (changes.isError)
-    return <ErrorState retry={() => void changes.refetch()} />;
+    return (
+      <>
+        <ErrorState retry={() => void changes.refetch()} />
+        <CasePageNavigation navigation={navigation} />
+      </>
+    );
   if (changes.isPending) return <Loading />;
-  const relevant = changes.data.filter((change) => change.claim_id === claimId);
-  if (hideCreate && !relevant.length) return null;
+  const relevant = changes.data.items;
+  if (hideCreate && !relevant.length && !navigation.hasPrevious) return null;
   return (
     <section className="panel changes-linked">
       <h2>{t("title")}</h2>
@@ -1815,6 +1839,10 @@ export function AssignmentAmendments({
           </Link>
         </p>
       ))}
+      <CasePageNavigation
+        navigation={navigation}
+        nextCursor={changes.data.next_cursor}
+      />
       {!hideCreate && (
         <TextLink to={`/changes?claim=${claimId}&new=1`}>{t("new")}</TextLink>
       )}

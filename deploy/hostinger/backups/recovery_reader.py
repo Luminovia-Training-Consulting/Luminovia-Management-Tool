@@ -185,7 +185,10 @@ def replicate(config):
 
 def drill(config):
     replicas = config["replicas"]
-    verified = checked_replica(config, previous_replica(replicas))
+    backup, pin = pin_fields(previous_replica(replicas))
+    source = replicas / backup
+    manifest = read_backup_manifest(source, expected_manifest_sha256=pin)
+    replica_freshness(manifest, max_age_hours=config["maxAgeHours"])
     identity = configured_path(config["identity"])
     age = str(configured_path(config["age"])) if config["age"] is not None else "age"
     if any(paths_overlap(identity, path) for path in (replicas, config["source"], config["pin"])):
@@ -194,17 +197,17 @@ def drill(config):
         pass  # The existing native restore CLI consumes the private identity directly.
     with tempfile.TemporaryDirectory(prefix=".drill-", dir=replicas) as temporary:
         report = Path(temporary) / "native-report.json"
-        result = subprocess.run(["node", str(RESTORE), "--backup", str(replicas / verified["backup"]),
+        result = subprocess.run(["node", str(RESTORE), "--backup", str(source),
                                  "--identity", str(identity), "--report", str(report),
-                                 "--age", age],
+                                 "--age", age, "--manifest-sha256", pin],
                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         if result.returncode:
             raise BackupError("isolated_native_restore_failed")
         native_report = read_private_json(report)
         if native_report.get("status") != "passed":
             raise BackupError("isolated_native_restore_evidence_missing")
-        receipt = {"status": "isolated_restore_verified", "backup": verified["backup"],
-                   "manifestSha256": verified["manifestSha256"], "checkedAt": utc(), "native": native_report}
+        receipt = {"status": "isolated_restore_verified", "backup": backup,
+                   "manifestSha256": pin, "checkedAt": utc(), "native": native_report}
         write_json(replicas / "verified-restore.json", receipt)
         return {key: receipt[key] for key in ("status", "backup", "manifestSha256", "checkedAt")}
 

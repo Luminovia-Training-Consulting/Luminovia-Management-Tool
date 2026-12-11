@@ -313,6 +313,7 @@ import {
 } from "../readiness/schema.ts";
 import {
   assignmentChangeActions,
+  assignmentChangeCasePageSchema,
   assignmentChangeSchema,
   candidateSchema,
 } from "../changes/schema.ts";
@@ -2994,7 +2995,7 @@ const nativePaths = {
         "listLecturerInvoiceRecords",
         "Finance",
         "Read invoice snapshots and their current tracked balance",
-        "Active callers receive their own invoices. Asking for all requires finance.manage. Original currency, PDF version, linked assignments and accepted totals come from the invoice. Paid amount sums only the non-voided ledger entries. Paid at is the latest recorded non-voided payment date, including partial payment. For a complete history, set a page size and use the previous page’s last created_at and id as the paired cursor. A short or empty page ends the listing.",
+        "Active callers receive their own invoices. Asking for all requires finance.manage. Original currency, PDF version, linked assignments and accepted totals come from the invoice. A fully credited closing invoice can have a zero total. Paid amount sums only the non-voided ledger entries. Paid at is the latest recorded non-voided payment date, including partial payment. For a complete history, set a page size and use the previous page’s last created_at and id as the paired cursor. A short or empty page ends the listing.",
         {},
         z.toJSONSchema(invoiceRecordsSchema),
       ).post,
@@ -3067,7 +3068,7 @@ const nativePaths = {
     "readLecturerInvoiceRecord",
     "Finance",
     "Read one lecturer invoice receipt",
-    "Active callers receive at most one invoice selected by exact ID. The default scope is the caller's own invoices. Set p_all to true to use the current finance.manage authority. An ID unavailable in the requested scope produces an empty array. The invoice, linked assignments, exact PDF version and non-voided payment totals use the same projection as the invoice history.",
+    "Active callers receive at most one invoice selected by exact ID. The default scope is the caller's own invoices. Set p_all to true to use the current finance.manage authority. An ID unavailable in the requested scope produces an empty array. The invoice, linked assignments, exact PDF version and non-voided payment totals use the same projection as the invoice history. A fully credited closing invoice can have a zero total.",
     { p_invoice_id: uuid, p_all: { type: "boolean", default: false } },
     z.toJSONSchema(invoiceRecordsSchema.max(1)),
     ["p_all"],
@@ -4421,6 +4422,34 @@ const nativePaths = {
     { p_history: boolean },
     assignmentChangeResult,
   ),
+  "/rest/v1/rpc/assignment_change_cases_page": {
+    post: {
+      ...rpc(
+        "native_assignment_change_cases_page",
+        "Assignments",
+        "Page assignment change cases",
+        "Returns up to 40 case summaries within the caller's current staff, teaching or company scope. Set p_history to false for open cases or true for resolved cases. Use null to list both only when selecting an exact job or claim. Set p_company_only to true to use the current company's access path. Continue with both values of next_cursor and the same scope. Use assignment_changes with the case ID to read its authorised snapshots and decisions.",
+        {
+          p_history: { type: ["boolean", "null"] },
+          p_after_at: { ...nullableDateTime, default: null },
+          p_after_id: { ...nullableUuid, default: null },
+          p_job_id: { ...nullableUuid, default: null },
+          p_claim_id: { ...nullableUuid, default: null },
+          p_company_only: { ...boolean, default: false },
+        },
+        z.toJSONSchema(assignmentChangeCasePageSchema, { io: "input" }),
+        [
+          "p_after_at",
+          "p_after_id",
+          "p_job_id",
+          "p_claim_id",
+          "p_company_only",
+        ],
+      ).post,
+      "x-portal-request-body-only":
+        "Keep private case IDs and cursor values out of URLs and access logs.",
+    },
+  },
   "/rest/v1/rpc/changeable_assignments": rpc(
     "changeableAssignments",
     "Assignments",

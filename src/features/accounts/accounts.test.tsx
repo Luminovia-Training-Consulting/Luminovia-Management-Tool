@@ -238,9 +238,12 @@ describe("Account administration", () => {
   it("opens the person-bound contracts dialog in the selected lecturer's account details", async () => {
     fake.capabilities = ["users.manage", "contracts.manage"];
     const previous = fake.rpc.getMockImplementation()!;
-    const filter = vi.fn(() => ({
+    const contractPage = {
+      order: () => contractPage,
+      range: () => contractPage,
       abortSignal: async () => ({ data: [], error: null }),
-    }));
+    };
+    const filter = vi.fn(() => contractPage);
     fake.rpc.mockImplementation((name: string) => {
       if (name === "commercial_access")
         return { data: { can_manage_contracts: true }, error: null };

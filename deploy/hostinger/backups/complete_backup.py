@@ -262,26 +262,30 @@ def read_backup_manifest(path, *, expected_manifest_sha256=None):
     return manifest
 
 
+# Verify an already opened private ciphertext part and rewind it for the caller.
+def verify_ciphertext_part(stream, item):
+    if stream.read(22) != b"age-encryption.org/v1\n":
+        raise BackupError("invalid_ciphertext_header")
+    if os.fstat(stream.fileno()).st_size != item["bytes"]:
+        raise BackupError("ciphertext_checksum_mismatch")
+    stream.seek(0)
+    hashed = hashlib.sha256()
+    for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+        hashed.update(chunk)
+    if hashed.hexdigest() != item["sha256"]:
+        raise BackupError("ciphertext_checksum_mismatch")
+    stream.seek(0)
+
+
 # Check every ciphertext file's bytes, length and permissions against the validated manifest.
 def verify_complete(path, *, expected_manifest_sha256=None):
     """Ciphertext integrity only. No private identity is present on the VPS."""
     path = Path(path)
     manifest = read_backup_manifest(path, expected_manifest_sha256=expected_manifest_sha256)
     for name, item in manifest["parts"].items():
-        file = path / name
-        with open_private_file(file) as stream:
-            if stream.read(22) != b"age-encryption.org/v1\n":
-                raise BackupError("invalid_ciphertext_header")
-            if os.fstat(stream.fileno()).st_size != item["bytes"]:
-                raise BackupError("ciphertext_checksum_mismatch")
-            stream.seek(0)
-            hashed = hashlib.sha256()
-            for chunk in iter(lambda: stream.read(1024 * 1024), b""):
-                hashed.update(chunk)
-            if hashed.hexdigest() != item["sha256"]:
-                raise BackupError("ciphertext_checksum_mismatch")
+        with open_private_file(path / name) as stream:
+            verify_ciphertext_part(stream, item)
     return manifest
-
 
 # Require zoned, ordered completion evidence; a replica is fresh only when its pinned set is recent now.
 def replica_freshness(manifest, *, max_age_hours=26, now=None):
@@ -722,25 +726,27 @@ class CompleteBackup:
         write_json(self.status, {"format": FORMAT, "status": "complete", "lastSuccessAt": utc(), "lastBackup": final.name, "ciphertextBytes": sum(p["bytes"] for p in parts.values()), "manualRecoveryRequired": False, "offSite": False, "desktopDecryptRestoreVerified": False})
         return {"status": "complete", "backup": final.name, "parts": len(parts), "offSite": False}
 
-    # Derive freshness from a verified ciphertext set, not only a status timestamp.
+    # A recent, hash-verified set passes even when a later candidate is unusable.
     def fresh(self, *, max_age_hours=26):
         if not self.destination.exists():
             return False
+        now = dt.datetime.now(dt.timezone.utc)
+
+        def recent(manifest):
+            stamp = dt.datetime.fromisoformat(manifest["completedAt"])
+            return 0 <= (now - stamp).total_seconds() <= max_age_hours * 3600
+
         for path in reversed(backup_set_candidates(self.destination)):
             try:
-                manifest = verify_complete(path)
-            except (BackupError, ValueError, OSError, KeyError):
+                # Avoid reading all ciphertext for a candidate that is already stale.
+                if recent(read_backup_manifest(path)) and recent(verify_complete(path)):
+                    return True
+            except (BackupError, ValueError, OSError, KeyError, TypeError):
                 continue
-            try:
-                stamp = dt.datetime.fromisoformat(manifest["completedAt"])
-                age = (dt.datetime.now(dt.timezone.utc) - stamp).total_seconds()
-                return 0 <= age <= max_age_hours * 3600
-            except (KeyError, ValueError, TypeError):
-                return False
         return False
 
     # Acquire the global lock before the updater lock; enforce reboot/space gates and resume services even after backup failure.
-    def execute(self, *, lock_wait=1800):
+    def execute(self, *, lock_wait=1800, ensure_fresh_hours=None):
         # Global host/Docker maintenance lock precedes the updater-specific lock,
         # exactly matching the app/system maintenance ordering. Never nest a global
         # flock wrapper around this command in its systemd unit.
@@ -766,12 +772,19 @@ class CompleteBackup:
                         if time.monotonic() >= deadline:
                             raise BackupError("coordinated_maintenance_lock_busy")
                         time.sleep(2)
+            # Another backup may have completed while this request waited for maintenance.
+            if ensure_fresh_hours is not None and self.fresh(max_age_hours=ensure_fresh_hours):
+                return freshness_receipt(ensure_fresh_hours)
             if self.reboot_pending.exists() or self.reboot_pending.is_symlink():
                 raise BackupError("reboot_pending")
             return self.create()
         finally:
             for descriptor in reversed(descriptors):
                 os.close(descriptor)
+
+
+def freshness_receipt(max_age_hours):
+    return {"status": "fresh_complete_backup", "maxAgeHours": max_age_hours, "decryptionPerformed": False}
 
 
 # Separate the documented operating modes and expose stable results/error codes without private process details.
@@ -805,7 +818,7 @@ def main():
     backup = CompleteBackup()
     if args.check_fresh or args.ensure_fresh:
         if backup.fresh(max_age_hours=args.max_age_hours):
-            return {"status": "fresh_complete_backup", "maxAgeHours": args.max_age_hours, "decryptionPerformed": False}
+            return freshness_receipt(args.max_age_hours)
         if args.check_fresh:
             raise BackupError("fresh_complete_backup_required")
     if os.geteuid() != 0:
@@ -818,7 +831,7 @@ def main():
 
     signal.signal(signal.SIGTERM, interrupt)
     signal.signal(signal.SIGINT, interrupt)
-    return backup.execute()
+    return backup.execute(ensure_fresh_hours=args.max_age_hours if args.ensure_fresh else None)
 
 
 if __name__ == "__main__":

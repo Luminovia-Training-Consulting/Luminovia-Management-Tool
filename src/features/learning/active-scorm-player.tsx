@@ -1,6 +1,6 @@
 /** Send an exact archived SCO to an isolated origin without transferring a portal credential. */
 import "./scorm-package-i18n";
-import { useEffect, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import type { z } from "zod";
@@ -36,10 +36,15 @@ function scormTotalTime(centiseconds: number) {
   );
 }
 
-type Props = { actor: string; course: string; summary: CourseScormPackage };
+type Props = {
+  actor: string;
+  course: string;
+  summary: CourseScormPackage;
+  onSavingChange?: (saving: boolean) => void;
+};
 
 type ReviewedPackage = {
-  files: Map<string, Uint8Array<ArrayBuffer>>;
+  files: Map<string, Blob>;
   launches: { id: string; path: string }[];
 };
 
@@ -52,10 +57,23 @@ function selectLaunch(lesson: CourseScormPackage["lessons"][number]) {
   };
 }
 
-export function ActiveScormPlayer({ actor, course, summary }: Props) {
+export function ActiveScormPlayer({
+  actor,
+  course,
+  summary,
+  onSavingChange,
+}: Props) {
   const { t } = useTranslation("learning");
   const activeActor = useAuth().session?.user.id;
   const id = useId();
+  const [saving, setSaving] = useState(false);
+  const reportSaving = useCallback(
+    (pending: boolean) => {
+      setSaving(pending);
+      onSavingChange?.(pending);
+    },
+    [onSavingChange],
+  );
   const [selection, setSelection] = useState(() =>
     selectLaunch(
       summary.lessons.find((item) => !summary.completed.includes(item.id)) ??
@@ -83,12 +101,12 @@ export function ActiveScormPlayer({ actor, course, summary }: Props) {
         downloadCourseScormPackage(course, summary.id, signal),
         import("./scorm-package"),
       ]);
-      const files = new Map<string, Uint8Array<ArrayBuffer>>();
+      const files = new Map<string, Blob>();
       const report = await parser.reviewScormPackage(
         await file.arrayBuffer(),
         signal,
         undefined,
-        files,
+        (path, bytes) => files.set(path, new Blob([bytes])),
       );
       if (
         report.sha256 !== summary.sha256 ||
@@ -111,7 +129,9 @@ export function ActiveScormPlayer({ actor, course, summary }: Props) {
       <Field id={id} label={t("scormChooseLesson")}>
         <select
           value={lesson.id}
+          disabled={saving}
           onChange={(event) => {
+            if (saving) return;
             const next = summary.lessons.find(
               ({ id }) => id === event.currentTarget.value,
             );
@@ -135,6 +155,7 @@ export function ActiveScormPlayer({ actor, course, summary }: Props) {
         selection={selection}
         archive={archive.data}
         archiveError={archive.isError}
+        onSavingChange={reportSaving}
       />
     </div>
   );
@@ -147,11 +168,13 @@ function ScormLaunch({
   selection: { lesson, launchId, runtime },
   archive,
   archiveError,
-}: Omit<Props, "summary"> & {
+  onSavingChange,
+}: Omit<Props, "summary" | "onSavingChange"> & {
   version: string;
   selection: ReturnType<typeof selectLaunch>;
   archive: ReviewedPackage | undefined;
   archiveError: boolean;
+  onSavingChange: (saving: boolean) => void;
 }) {
   const { t } = useTranslation("learning");
   const { session } = useAuth();
@@ -160,7 +183,7 @@ function ScormLaunch({
     "loading" | "playing" | "saving" | "saved" | "error"
   >("loading");
   const frame = useRef<HTMLIFrameElement>(null);
-  const [ready, setReady] = useState(false);
+  const [assetFormat, setAssetFormat] = useState<"blob" | "bytes">();
   const item = lesson.id;
   const context = { p_run_id: course, p_version_id: version, p_item_id: item };
   const launch = useQuery({
@@ -190,7 +213,10 @@ function ScormLaunch({
         event.data.type === "scorm:ready"
       ) {
         window.clearTimeout(timeout);
-        setReady(true);
+        setAssetFormat(
+          (current) =>
+            current ?? (event.data.assetFormat === "blob" ? "blob" : "bytes"),
+        );
       }
     };
     window.addEventListener("message", detect);
@@ -202,7 +228,7 @@ function ScormLaunch({
   }, [launchId, runtime]);
 
   useEffect(() => {
-    if (!runtime || !launch.data || !ready || !archive || !path) return;
+    if (!runtime || !launch.data || !assetFormat || !archive || !path) return;
     const receiver = frame.current?.contentWindow;
     if (!receiver) return;
     const state = launch.data;
@@ -215,6 +241,7 @@ function ScormLaunch({
     async function save() {
       if (saving || !state.can_write) return;
       saving = true;
+      onSavingChange(true);
       setStatus("saving");
       try {
         while (pending && !abort.signal.aborted) {
@@ -240,6 +267,7 @@ function ScormLaunch({
         if (!abort.signal.aborted) setStatus("error");
       } finally {
         saving = false;
+        if (!abort.signal.aborted) onSavingChange(false);
       }
     }
     const receive = (event: MessageEvent) => {
@@ -258,43 +286,63 @@ function ScormLaunch({
         }
       }
     };
-    window.addEventListener("message", receive);
-    receiver.postMessage(
-      {
-        type: "scorm:launch",
-        launch: launchId,
-        files: [...files],
-        path,
-        cmi: state.cmi,
-        title: lesson.title,
-        adapter: {
-          studentId: state.student_id,
-          studentName: "Learner",
-          preview: !state.can_write,
-          totalTime: scormTotalTime(state.total_elapsed_cs),
-          hasPreviousState: state.revision > 0,
-          launchData: "",
-          masteryScore: null,
+    const sendAssets = async () => {
+      const transferable: ArrayBuffer[] = [];
+      const assets =
+        assetFormat === "blob"
+          ? [...files]
+          : await Promise.all(
+              [...files].map(async ([name, blob]) => {
+                const buffer = await blob.arrayBuffer();
+                transferable.push(buffer);
+                return [name, new Uint8Array(buffer)] as const;
+              }),
+            );
+      if (abort.signal.aborted) return;
+      window.addEventListener("message", receive);
+      receiver.postMessage(
+        {
+          type: "scorm:launch",
+          launch: launchId,
+          files: assets,
+          path,
+          cmi: state.cmi,
+          title: lesson.title,
+          adapter: {
+            studentId: state.student_id,
+            studentName: "Learner",
+            preview: !state.can_write,
+            totalTime: scormTotalTime(state.total_elapsed_cs),
+            hasPreviousState: state.revision > 0,
+            launchData: "",
+            masteryScore: null,
+          },
         },
-      },
-      origin,
-    );
-    setStatus("playing");
+        origin,
+        transferable,
+      );
+      setStatus("playing");
+    };
+    void sendAssets().catch(() => {
+      if (!abort.signal.aborted) setStatus("error");
+    });
     return () => {
       window.removeEventListener("message", receive);
       abort.abort();
+      if (saving) onSavingChange(false);
     };
   }, [
     actor,
     archive,
+    assetFormat,
     course,
     item,
     launch.data,
     launchId,
     launchSession,
     lesson.title,
+    onSavingChange,
     path,
-    ready,
     runtime,
     version,
   ]);

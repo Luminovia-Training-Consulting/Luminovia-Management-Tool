@@ -1121,9 +1121,11 @@ export function RunForm({
       if (linked) void refreshJobState(client);
       else void client.invalidateQueries({ queryKey: ["operations"] });
     },
-    onError: async () => {
+    onError: () => {
       if (createdTemplate.current)
-        await client.invalidateQueries({ queryKey: ["operations"] });
+        void client.invalidateQueries({
+          queryKey: ["operations", "templates"],
+        });
     },
     onSettled: () => onBusy(false),
   });

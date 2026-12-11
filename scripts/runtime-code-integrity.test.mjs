@@ -12,14 +12,48 @@ import {auditFrontend, scanFrontendRpcReferences, scanRuntimeDeclarations, scanR
 import {assertRpcArgumentShapes} from "./native-rpc-catalogue.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-// The delivered-source checks inspect the checkout; temporary counterexamples
-// below isolate analyser behavior and always remove their own fixture directory.
-const report = auditFrontend(root);
-test("delivered callables and exports are reachable from executable source", () => {
-    assert.deepEqual(
-        scanRuntimeDeclarations(root).filter((item) => !item.reachable && (item.callable || item.exported)),
-        [],
-    );
+// Canonical QA already runs the equivalent full-source CLI. Standalone
+// runtime checks still execute this proof alongside the focused counterexamples.
+test("delivered frontend source passes the static connection audit", async (t) => {
+    const report = auditFrontend(root);
+    await t.test("callables and exports are reachable from executable source", () => {
+        assert.deepEqual(
+            scanRuntimeDeclarations(root).filter((item) => !item.reachable && (item.callable || item.exported)),
+            [],
+        );
+    });
+    await t.test("modules are reachable from the browser or the Vite build", () => {
+        assert.deepEqual(report.unreachable, []);
+    });
+    await t.test("relative imports and public assets resolve", () => {
+        assert.deepEqual(report.unresolved, []);
+        assert.deepEqual(report.missingAssets, []);
+    });
+    await t.test("literal navigation targets are registered routes", () => {
+        assert.deepEqual(report.invalidLinks, []);
+    });
+});
+
+test("deferred object methods do not root a declaration while computed method keys still execute", () => {
+    const fixture = mkdtempSync(join(tmpdir(), "luminovia-object-methods-"));
+    try {
+        mkdirSync(join(fixture, "src"));
+        writeFileSync(join(fixture, "src/main.ts"), `
+            function deferredDependency() {}
+            function computedKey(): string { return 'registered'; }
+            export const unused = {
+                get value() { return deferredDependency(); },
+                deferred(defaultValue = deferredDependency()) { return defaultValue; },
+            };
+            export const evaluated = { [computedKey()]() {} };
+        `);
+        const entries = new Map(scanRuntimeDeclarations(fixture).map(({name, reachable}) => [name, reachable]));
+        assert.deepEqual(entries, new Map([
+            ["computedKey", true], ["deferredDependency", false], ["evaluated", true], ["unused", false],
+        ]));
+    } finally {
+        rmSync(fixture, {recursive: true, force: true});
+    }
 });
 
 test("dead recursive groups do not count as used and live recursion still works", () => {
@@ -221,11 +255,6 @@ test("runtime class inheritance counts base values while erased inheritance and 
     }
 });
 
-// Both lazy and type imports participate in this static connectivity graph.
-test("delivered modules are reachable from the browser or the Vite build", () => {
-    assert.deepEqual(report.unreachable, []);
-});
-
 test("module worker URLs count as runtime imports", () => {
     const fixture = mkdtempSync(join(tmpdir(), "luminovia-worker-graph-"));
     try {
@@ -350,14 +379,7 @@ test("RPC argument binding accepts defaults and rejects incompatible named keys"
     }]), /p_body, p_typo/);
 });
 // Existence checks cover statically declared local paths, not remote resources.
-test("all relative frontend imports and literal public image assets resolve", () => {
-    assert.deepEqual(report.unresolved, []);
-    assert.deepEqual(report.missingAssets, []);
-});
 // Static internal links must fit the route patterns collected from delivered JSX.
-test("literal internal navigation targets are registered application routes", () => {
-    assert.deepEqual(report.invalidLinks, []);
-});
 // Prove the guard detects deliberate breakage rather than only accepting the
 // delivered tree. The orphan remains present for the independent export scan.
 test("integrity guard identifies an orphan, missing lazy import and disconnected link without deleting files", () => {

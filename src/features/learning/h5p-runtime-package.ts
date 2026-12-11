@@ -35,7 +35,7 @@ function validPath(path: string) {
   );
 }
 
-async function bytesFor(entry: FileEntry, limit: number, signal?: AbortSignal) {
+function checkedSize(entry: FileEntry, limit: number) {
   if (
     entry.encrypted ||
     ![0, 8].includes(entry.compressionMethod) ||
@@ -44,13 +44,12 @@ async function bytesFor(entry: FileEntry, limit: number, signal?: AbortSignal) {
     entry.uncompressedSize > limit
   )
     throw new Error("h5p_asset_size");
-  const bytes = new ArrayBuffer(entry.uncompressedSize);
-  await consumePackageEntry(entry, new Uint8Array(bytes), signal);
-  return bytes;
+  return entry.uncompressedSize;
 }
 
-export async function readH5pPlayback(
+async function inspectH5pPackage(
   blob: Blob,
+  retainAssets: boolean,
   signal?: AbortSignal,
 ): Promise<H5pPlayback> {
   if (blob.size < 4 || blob.size > maxArchive)
@@ -90,13 +89,14 @@ export async function readH5pPlayback(
     let title = "";
     for (const [path, entry] of entries) {
       const json = path === manifestPath || path === contentPath;
-      const bytes = await bytesFor(
+      const size = checkedSize(
         entry,
         Math.min(json ? maxJson : maxContent, maxContent - total),
-        signal,
       );
-      total += bytes.byteLength;
-      if (json) {
+      const bytes = json || retainAssets ? new ArrayBuffer(size) : null;
+      await consumePackageEntry(entry, bytes && new Uint8Array(bytes), signal);
+      total += size;
+      if (json && bytes) {
         const record: unknown = JSON.parse(decoder.decode(bytes));
         if (!record || typeof record !== "object" || Array.isArray(record))
           throw new Error("h5p_json");
@@ -134,10 +134,23 @@ export async function readH5pPlayback(
           title = manifest.title.trim();
         }
       }
-      assets.push({ path, bytes });
+      if (retainAssets && bytes) assets.push({ path, bytes });
     }
-    return { assets, title, sha256: await coursePackageDigest(archive) };
+    const sha256 = await coursePackageDigest(archive);
+    signal?.throwIfAborted();
+    return { assets, title, sha256 };
   } finally {
     await zip.close();
   }
+}
+
+/** Validate the archive and retain reviewed assets only for playback. */
+export function readH5pPlayback(blob: Blob, signal?: AbortSignal) {
+  return inspectH5pPackage(blob, true, signal);
+}
+
+/** Apply the same review to an upload without storing expanded media files. */
+export async function reviewH5pPackage(blob: Blob) {
+  const { title, sha256 } = await inspectH5pPackage(blob, false);
+  return { title, sha256 };
 }

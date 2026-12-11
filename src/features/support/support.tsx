@@ -631,7 +631,7 @@ function TicketActionForm({
   actor: string;
   ticket: SupportTicket;
   confirmed: SupportTicket;
-  context: SupportContext;
+  context: SupportContext | undefined;
   action: SupportAction;
   title: string;
   refreshing: boolean;
@@ -778,7 +778,7 @@ function TicketActionForm({
           />
         </Field>
       )}
-      {action === "assign" && (
+      {action === "assign" && context && (
         <>
           <Field id="support-assignee" label={t("assigned")}>
             <select
@@ -822,7 +822,7 @@ function TicketActionForm({
           </select>
         </Field>
       )}
-      {action === "links" && (
+      {action === "links" && context && (
         <RelatedFields
           context={context}
           values={links}
@@ -851,7 +851,7 @@ function TicketActionForm({
                   <dd>{t(confirmed.priority)}</dd>
                 </div>
               </dl>
-              {action === "links" && (
+              {action === "links" && context && (
                 <div role="group" aria-label={t("currentRelated")}>
                   <p>{t("currentRelated")}</p>
                   <dl className="support-facts">
@@ -1141,12 +1141,10 @@ function SupportUpload({
 function TicketDetail({
   actor,
   id,
-  context,
   staff,
 }: {
   actor: string;
   id: string;
-  context: SupportContext;
   staff: boolean;
 }) {
   const { t, i18n } = useTranslation("support");
@@ -1155,6 +1153,13 @@ function TicketDetail({
   const { search } = useLocation();
   const back = { pathname: staff ? supportInboxPath : ownTicketsPath, search };
   const ticket = useQuery(supportTicketQuery(actor, id));
+  // The ticket read already authorizes ordinary requester access. Only the
+  // staff projection requires the option directory and its capability check.
+  const requiresContext = staff || ticket.data?.can_manage === true;
+  const context = useQuery({
+    ...supportContextQuery(actor),
+    enabled: requiresContext,
+  });
   const [editing, setEditing] = useState<{
     action: SupportAction;
     ticket: SupportTicket;
@@ -1169,6 +1174,10 @@ function TicketDetail({
       cache.invalidateQueries({ queryKey: ["notifications", actor] }),
     ]);
   };
+  if (requiresContext && context.isError)
+    return <ErrorState retry={() => void context.refetch()} />;
+  if (staff && context.isSuccess && !context.data.can_manage)
+    return <Notice kind="error">{t("denied")}</Notice>;
   if (ticket.isError)
     return (
       <>
@@ -1182,11 +1191,12 @@ function TicketDetail({
         </Button>
       </>
     );
-  if (ticket.isPending) return <Loading />;
+  if (ticket.isPending || (requiresContext && context.isPending))
+    return <Loading />;
   const row = ticket.data;
   // A newly observed capability loss must immediately redact any retained
   // staff projection while the detailed query revalidates its own permission.
-  if (row.can_manage && !context.can_manage)
+  if (row.can_manage && !context.data?.can_manage)
     return <Notice kind="error">{t("denied")}</Notice>;
   // Notifications and older links still use /support/:id. Move a permitted
   // foreign ticket to the staff inbox while keeping the original URL valid.
@@ -1420,7 +1430,7 @@ function TicketDetail({
           actor={actor}
           ticket={editing.ticket}
           confirmed={row}
-          context={context}
+          context={context.data}
           action={editing.action}
           title={t(title(editing.action))}
           refreshing={ticket.isFetching}
@@ -1442,41 +1452,29 @@ export function SupportDeskPage({ staff = false }: { staff?: boolean }) {
   const { id } = useParams();
   const actor = session?.user.id ?? "";
   if (!actor) return null;
-  if (!id && !staff)
-    return <TicketList key={actor} actor={actor} staff={false} />;
-  return <ContextualSupportDesk actor={actor} id={id} staff={staff} />;
+  if (id)
+    return (
+      <TicketDetail
+        key={`${actor}:${id}`}
+        actor={actor}
+        id={id}
+        staff={staff}
+      />
+    );
+  return staff ? (
+    <StaffTicketList key={actor} actor={actor} />
+  ) : (
+    <TicketList key={actor} actor={actor} staff={false} />
+  );
 }
 
-function ContextualSupportDesk({
-  actor,
-  id,
-  staff,
-}: {
-  actor: string;
-  id: string | undefined;
-  staff: boolean;
-}) {
+function StaffTicketList({ actor }: { actor: string }) {
   const { t } = useTranslation("support");
   const context = useQuery(supportContextQuery(actor));
   if (context.isError)
     return <ErrorState retry={() => void context.refetch()} />;
   if (context.isPending) return <Loading />;
-  if (staff && !context.data.can_manage)
+  if (!context.data.can_manage)
     return <Notice kind="error">{t("denied")}</Notice>;
-  return id ? (
-    <TicketDetail
-      key={`${actor}:${id}`}
-      actor={actor}
-      id={id}
-      context={context.data}
-      staff={staff}
-    />
-  ) : (
-    <TicketList
-      key={`${actor}:${staff}`}
-      actor={actor}
-      context={context.data}
-      staff
-    />
-  );
+  return <TicketList actor={actor} context={context.data} staff />;
 }

@@ -69,9 +69,16 @@ vi.mock("./api", async (original) => ({
     queryKey: ["chat-contacts", actor],
     queryFn: async () => [],
   }),
-  chatRoomPreferencesQuery: (actor: string) => ({
-    queryKey: ["chat-room-preferences", actor],
-    queryFn: async () => null,
+  chatRoomPinsQuery: (actor: string) => ({
+    queryKey: ["chat-room-preferences", actor, "pins"],
+    queryFn: async () => [],
+  }),
+  chatRoomArchivesQuery: (actor: string) => ({
+    queryKey: ["chat-room-preferences", actor, "archives"],
+    queryFn: async () =>
+      state.rooms
+        .filter(({ personal_archived }) => personal_archived)
+        .map(({ id }) => id),
   }),
   chatRoomsQuery: (actor: string) => ({
     queryKey: ["chat-rooms", actor],

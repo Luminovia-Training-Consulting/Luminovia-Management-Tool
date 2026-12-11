@@ -11,10 +11,12 @@ import { downloadCsv } from "../../lib/csv";
 import { currencyCodes } from "../../lib/currencies";
 import { formatUtcDate, money } from "../../lib/dates";
 import { useOnline } from "../../lib/online";
+import { useFinanceReportExport } from "../analytics/use-finance-report-export";
 import { saveExpenseReceipt } from "../files/api";
 import {
   expenseReportQuery,
   expenseStates,
+  readExpenseReport,
   type Expense,
   type ExpenseReportFilters,
 } from "./expense-api";
@@ -23,7 +25,12 @@ import { FinanceRows } from "./finance-rows";
 import "./expense-i18n";
 import "./expenses.css";
 
-type Props = { actor: string; zone: string; manager: boolean };
+type Props = {
+  actor: string;
+  boundary: string | null;
+  zone: string;
+  manager: boolean;
+};
 type Period = Pick<ExpenseReportFilters, "p_from" | "p_through">;
 type FilterName =
   | "p_state"
@@ -86,7 +93,99 @@ export default function ExpensesPanel(props: Props) {
   );
 }
 
-function ExpenseWorkspace({ actor, zone, manager }: Props) {
+/** Keep the established CSV columns and original amounts. */
+function downloadExpenseReport(rows: Expense[]) {
+  downloadCsv("lecturer-expenses.csv", [
+    [
+      "expense_id",
+      "assignment_id",
+      "assignment",
+      "session_id",
+      "lecturer",
+      "customer",
+      "course_run_id",
+      "spent_on",
+      "category",
+      "state",
+      "currency",
+      "requested_amount",
+      "approved_amount",
+      "invoice_number",
+      "invoice_state",
+      "paid_on",
+      "payment_reference",
+    ],
+    ...rows.map((row) => [
+      row.id,
+      row.claim_id,
+      row.title,
+      row.session_id,
+      row.lecturer_name,
+      row.customer_name,
+      row.course_id,
+      row.spent_on,
+      row.category,
+      row.state,
+      row.currency,
+      row.requested_amount,
+      row.approved_amount,
+      row.invoice_number,
+      row.invoice_state,
+      row.paid_on,
+      row.payment_reference,
+    ]),
+  ]);
+}
+
+/** Bind each download to its selected filters and current finance session. */
+function ExpenseCsvExport({
+  actor,
+  boundary,
+  filters,
+}: {
+  actor: string;
+  boundary: string | null;
+  filters: ExpenseReportFilters;
+}) {
+  const { t } = useTranslation("expenses");
+  const [delivery, setDelivery] = useState<"empty" | "error" | null>(null);
+  const download = useFinanceReportExport(actor, boundary, (access) =>
+    readExpenseReport(true, filters, access),
+  );
+  function exportReport() {
+    setDelivery(null);
+    download.start("csv", ({ items }) => {
+      if (!items.length) {
+        setDelivery("empty");
+        return;
+      }
+      try {
+        downloadExpenseReport(items);
+      } catch {
+        setDelivery("error");
+      }
+    });
+  }
+  return (
+    <div>
+      <Button
+        type="button"
+        variant="secondary"
+        disabled={!boundary || download.isPending}
+        onClick={exportReport}
+      >
+        <Download size={16} aria-hidden="true" />
+        {t(download.isPending ? "exportLoading" : "export")}
+      </Button>
+      {delivery === "empty" && <Notice>{t("empty")}</Notice>}
+      {(download.isError || delivery === "error") && (
+        <Notice kind="error">{t("exportError")}</Notice>
+      )}
+    </div>
+  );
+}
+
+function ExpenseWorkspace({ actor, boundary, zone, manager }: Props) {
   const { t, i18n } = useTranslation("expenses");
   const id = useId();
   const online = useOnline();
@@ -98,12 +197,13 @@ function ExpenseWorkspace({ actor, zone, manager }: Props) {
   const [editor, setEditor] = useState<Expense | "new" | null>(null);
   const [saved, setSaved] = useState(false);
   const isFiltered = Object.values(filters).some(Boolean);
+  const reportFilters = { ...period, ...filters };
   const base = useQuery({
     ...expenseReportQuery(actor, manager, { ...period, ...noFilters }),
     enabled: online && (manager || !isFiltered),
   });
   const filtered = useQuery({
-    ...expenseReportQuery(actor, manager, { ...period, ...filters }),
+    ...expenseReportQuery(actor, manager, reportFilters),
     enabled: online && isFiltered,
   });
   const report = isFiltered ? filtered : base;
@@ -180,47 +280,6 @@ function ExpenseWorkspace({ actor, zone, manager }: Props) {
       },
     );
   }
-  const exportReport = () =>
-    downloadCsv("lecturer-expenses.csv", [
-      [
-        "expense_id",
-        "assignment_id",
-        "assignment",
-        "session_id",
-        "lecturer",
-        "customer",
-        "course_run_id",
-        "spent_on",
-        "category",
-        "state",
-        "currency",
-        "requested_amount",
-        "approved_amount",
-        "invoice_number",
-        "invoice_state",
-        "paid_on",
-        "payment_reference",
-      ],
-      ...rows.map((row) => [
-        row.id,
-        row.claim_id,
-        row.title,
-        row.session_id,
-        row.lecturer_name,
-        row.customer_name,
-        row.course_id,
-        row.spent_on,
-        row.category,
-        row.state,
-        row.currency,
-        row.requested_amount,
-        row.approved_amount,
-        row.invoice_number,
-        row.invoice_state,
-        row.paid_on,
-        row.payment_reference,
-      ]),
-    ]);
   return (
     <div className="expense-workspace">
       <div className="form-actions">
@@ -235,10 +294,12 @@ function ExpenseWorkspace({ actor, zone, manager }: Props) {
           </Button>
         )}
         {manager && rows.length > 0 && (
-          <Button type="button" variant="secondary" onClick={exportReport}>
-            <Download size={16} />
-            {t("export")}
-          </Button>
+          <ExpenseCsvExport
+            key={JSON.stringify([actor, boundary, reportFilters])}
+            actor={actor}
+            boundary={boundary}
+            filters={reportFilters}
+          />
         )}
       </div>
       <form className="expense-filter-form" onSubmit={submitDates}>

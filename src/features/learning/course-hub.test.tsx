@@ -10,6 +10,7 @@ import {
   fireEvent,
   render,
   screen,
+  waitFor,
   within,
 } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
@@ -19,6 +20,9 @@ import type { CourseOverview } from "./api";
 import { LearningHubPage } from "./course-hub";
 import * as phases from "./course-phase";
 import type { MaterialMetadata } from "./material-metadata-schema";
+
+const upcomingId = "44615db0-b02d-4774-94ae-03de3d5ab165";
+const previousId = "44615db0-b02d-4774-94ae-03de3d5ab166";
 
 const fixture = vi.hoisted(() => ({
   courses: [] as CourseOverview[],
@@ -31,6 +35,10 @@ const fixture = vi.hoisted(() => ({
   capabilityRead: undefined as Promise<boolean> | undefined,
   courseReads: 0,
   courseRead: undefined as Promise<void> | undefined,
+  courseOptionsRead: undefined as Promise<void> | undefined,
+  courseOptionsCalls: [] as (string | null)[],
+  nextCourseOption: false,
+  courseOptionsForbidden: false,
   materials: [] as {
     id: string;
     course_id: string;
@@ -51,6 +59,7 @@ const fixture = vi.hoisted(() => ({
     p_search?: string;
     p_category?: string;
     p_offset?: number;
+    p_after_id?: string | null;
   }[],
 }));
 vi.mock("../auth/auth-context", () => ({
@@ -74,6 +83,40 @@ vi.mock("../../lib/supabase", () => ({
                     data: {
                       edition: "internal",
                       lms_available: (await fixture.capabilityRead) ?? true,
+                    },
+                    error: null,
+                  };
+                }
+                if (
+                  name === "my_course_workspaces" &&
+                  args.p_after_id !== undefined
+                ) {
+                  fixture.courseOptionsCalls.push(args.p_after_id);
+                  await fixture.courseOptionsRead;
+                  if (fixture.courseOptionsForbidden)
+                    return { error: { code: "42501" }, status: 403 };
+                  return {
+                    data: {
+                      items: [
+                        {
+                          id: args.p_after_id ? previousId : upcomingId,
+                          title: args.p_after_id
+                            ? "Older course"
+                            : "Upcoming course",
+                          time_zone: "Europe/Berlin",
+                          lms_enabled: true,
+                          starts_at: null,
+                          ends_at: null,
+                          organisation_name: null,
+                          instructor_names: [],
+                          session_count: 0,
+                          elapsed_session_count: 0,
+                        },
+                      ],
+                      next_cursor:
+                        fixture.nextCourseOption && !args.p_after_id
+                          ? { id: upcomingId, at: null }
+                          : null,
                     },
                     error: null,
                   };
@@ -140,6 +183,10 @@ beforeEach(async () => {
   fixture.capabilityRead = undefined;
   fixture.courseReads = 0;
   fixture.courseRead = undefined;
+  fixture.courseOptionsRead = undefined;
+  fixture.courseOptionsCalls = [];
+  fixture.nextCourseOption = false;
+  fixture.courseOptionsForbidden = false;
   fixture.invitations = [];
   fixture.materials = [];
   fixture.calls = [];
@@ -288,6 +335,7 @@ it("groups current, next and past courses and preserves a direct scoped chat des
 });
 
 it("loads results without polling the course list, then fetches courses when opening their dashboard", async () => {
+  await import("./timed-exam");
   vi.useFakeTimers();
   try {
     const client = new QueryClient();
@@ -447,6 +495,64 @@ it("waits for current company courses and invitations after reconnecting with a 
   queryClient.clear();
 });
 
+it("shows materials during a slow course list read and can select an older course", async () => {
+  let complete!: () => void;
+  fixture.courseOptionsRead = new Promise((resolve) => {
+    complete = resolve;
+  });
+  fixture.nextCourseOption = true;
+  fixture.materials = [
+    {
+      id: "fictional-material",
+      course_id: previousId,
+      course_title: "Older course",
+      name: "Fictional material.pdf",
+      category: "material",
+      version: 1,
+      can_upload: false,
+    },
+  ];
+  const client = new QueryClient();
+  render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter initialEntries={["/learning?view=materials"]}>
+        <LearningHubPage />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+  expect(await screen.findByText("Fictional material.pdf")).toBeVisible();
+  expect(fixture.courseReads).toBe(0);
+  expect(fixture.courseOptionsCalls).toEqual([null]);
+  await act(async () => complete());
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Weitere Kurse laden" }),
+  );
+  const courseFilter = screen.getByRole("combobox", {
+    name: "Nach Kurs filtern",
+  });
+  expect(
+    await within(courseFilter).findByRole("option", { name: "Older course" }),
+  ).toBeVisible();
+  fireEvent.change(courseFilter, { target: { value: previousId } });
+  expect(await screen.findByText("Fictional material.pdf")).toBeVisible();
+  expect(fixture.courseOptionsCalls).toEqual([null, upcomingId]);
+  expect(fixture.calls.at(-1)?.p_course_id).toBe(previousId);
+
+  fixture.courseOptionsForbidden = true;
+  await act(() =>
+    client.invalidateQueries({
+      queryKey: ["course-workspaces", "fictional-learner", "directory"],
+    }),
+  );
+  await waitFor(() => expect(courseFilter).toBeDisabled());
+  expect(courseFilter).toHaveValue("");
+  expect(
+    within(courseFilter).queryByRole("option", { name: "Older course" }),
+  ).toBeNull();
+  expect(await screen.findByText("Fictional material.pdf")).toBeVisible();
+  await waitFor(() => expect(fixture.calls.at(-1)?.p_course_id).toBeNull());
+});
+
 it("gives a lecturer a direct return from course materials to the teaching catalogue", async () => {
   fixture.roles = ["lecturer"];
   render(
@@ -475,7 +581,7 @@ it("searches beyond the course overview, applies all three filters and preserves
     },
     {
       id: "b",
-      course_id: "soon",
+      course_id: upcomingId,
       course_title: "Upcoming course",
       name: "Workshop report.pdf",
       category: "report",
@@ -503,12 +609,15 @@ it("searches beyond the course overview, applies all three filters and preserves
   expect(await screen.findByText("Workshop report.pdf")).toBeVisible();
   expect(screen.queryByText("Workshop.pdf")).toBeNull();
 
-  fireEvent.change(course, { target: { value: "soon" } });
+  fireEvent.change(course, { target: { value: upcomingId } });
   expect(
     await screen.findByRole("link", { name: "Neue Kursdatei freigeben" }),
-  ).toHaveAttribute("href", "/courses/soon/workspace#course-materials");
+  ).toHaveAttribute(
+    "href",
+    `/courses/${upcomingId}/workspace#course-materials`,
+  );
   expect(fixture.calls.at(-1)).toEqual({
-    p_course_id: "soon",
+    p_course_id: upcomingId,
     p_search: "workshop",
     p_category: "report",
     p_offset: 0,

@@ -11,7 +11,11 @@ import {
   within,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+  QueryClient,
+  QueryClientProvider,
+  QueryObserver,
+} from "@tanstack/react-query";
 import { MemoryRouter } from "react-router-dom";
 import i18n from "../../lib/i18n";
 import { OfferBoard } from "./board";
@@ -104,6 +108,49 @@ function setup(
   );
   return client;
 }
+
+it("settles a publication while another offer view is refreshing", async () => {
+  const client = setup();
+  const key = ["jobs", "synthetic-other-offers"];
+  client.setQueryData(key, initial);
+  let release!: () => void;
+  const observer = new QueryObserver(client, {
+    queryKey: key,
+    queryFn: () =>
+      new Promise((resolve) => {
+        release = () => resolve(initial);
+      }),
+  });
+  const unsubscribe = observer.subscribe(() => {});
+  const user = userEvent.setup();
+  try {
+    await user.selectOptions(
+      await screen.findByRole("combobox", {
+        name: "Status: Fictional open course",
+      }),
+      "published",
+    );
+    const dialog = screen.getByRole("dialog", {
+      name: "Veröffentlichung prüfen",
+    });
+    await user.click(
+      within(dialog).getByRole("button", { name: "Veröffentlichen" }),
+    );
+    const destination = within(
+      screen.getByRole("region", { name: "Offen", hidden: true }),
+    );
+    await destination.findByRole("link", {
+      name: "Fictional open course",
+      hidden: true,
+    });
+    expect(observer.getCurrentResult().isFetching).toBe(true);
+    await waitFor(() => expect(dialog).not.toBeInTheDocument());
+    expect(observer.getCurrentResult().isFetching).toBe(true);
+  } finally {
+    release?.();
+    unsubscribe();
+  }
+});
 
 it("renders one batch per column and finds offers across the loaded board", async () => {
   const seed = Array.from({ length: 60 }, (_, index) => ({

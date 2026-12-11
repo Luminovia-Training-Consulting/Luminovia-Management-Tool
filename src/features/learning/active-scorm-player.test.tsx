@@ -14,6 +14,7 @@ const sequence = vi.hoisted(() => ({
   readLesson: vi.fn(),
   download: vi.fn(),
   review: vi.fn(),
+  save: vi.fn(),
 }));
 const actor = "active-learner";
 const origin = "https://content.example.invalid";
@@ -43,7 +44,7 @@ vi.mock("../../lib/supabase", () => ({
 vi.mock("../files/api", () => ({
   downloadCourseScormPackage: sequence.download,
 }));
-vi.mock("./api", () => ({ saveCourseScormRuntime: vi.fn() }));
+vi.mock("./api", () => ({ saveCourseScormRuntime: sequence.save }));
 vi.mock("./scorm-package", () => ({ reviewScormPackage: sequence.review }));
 vi.mock("./scorm-runtime-address", () => ({
   scormRuntimeAddress: (launch: string) => new URL("/launch#" + launch, origin),
@@ -55,7 +56,7 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
-function readyFrame(title: string) {
+function readyFrame(title: string, assetFormat?: "blob") {
   const frame = screen.getByTitle(title);
   if (!(frame instanceof HTMLIFrameElement) || !frame.contentWindow)
     throw new Error("Expected an isolated lesson frame");
@@ -67,11 +68,11 @@ function readyFrame(title: string) {
       new MessageEvent("message", {
         origin,
         source: target,
-        data: { type: "scorm:ready", launch: launchId },
+        data: { type: "scorm:ready", launch: launchId, assetFormat },
       }),
     );
   });
-  return { post, launchId };
+  return { post, launchId, target };
 }
 
 const permitted = {
@@ -97,8 +98,8 @@ it("reuses only the open archive and authorizes every new lesson before posting 
     parameters.p_item_id === "two" ? withdrawn : Promise.resolve(permitted),
   );
   sequence.download.mockResolvedValue(new Blob(["fictional archive bytes"]));
-  sequence.review.mockImplementation((_buffer, _signal, _mode, files) => {
-    for (const { path } of launches) files.set(path, new Uint8Array([42]));
+  sequence.review.mockImplementation((_buffer, _signal, _mode, retain) => {
+    for (const { path } of launches) retain(path, new Uint8Array([42]));
     return {
       sha256: summary.sha256,
       organisation: summary.title,
@@ -117,10 +118,22 @@ it("reuses only the open archive and authorizes every new lesson before posting 
     const first = readyFrame("First lesson");
     await waitFor(() =>
       expect(first.post).toHaveBeenCalledWith(
-        expect.objectContaining({ type: "scorm:launch", path: "one.html" }),
+        expect.objectContaining({
+          type: "scorm:launch",
+          path: "one.html",
+          files: expect.arrayContaining([["one.html", new Uint8Array([42])]]),
+        }),
         origin,
+        [expect.any(ArrayBuffer), expect.any(ArrayBuffer)],
       ),
     );
+    const [payload, , transfer] = first.post.mock.lastCall as unknown as [
+      { files: [string, Uint8Array][] },
+      string,
+      ArrayBuffer[],
+    ];
+    expect(structuredClone(payload, { transfer }).files[0][1][0]).toBe(42);
+    expect(transfer.map((buffer) => buffer.byteLength)).toEqual([0, 0]);
     const picker = screen.getByRole("combobox", {
       name: /Choose lesson|Lektion auswählen/,
     });
@@ -146,8 +159,13 @@ it("reuses only the open archive and authorizes every new lesson before posting 
     expect(reopened.launchId).not.toBe(first.launchId);
     await waitFor(() =>
       expect(reopened.post).toHaveBeenCalledWith(
-        expect.objectContaining({ type: "scorm:launch", path: "one.html" }),
+        expect.objectContaining({
+          type: "scorm:launch",
+          path: "one.html",
+          files: expect.arrayContaining([["one.html", new Uint8Array([42])]]),
+        }),
         origin,
+        [expect.any(ArrayBuffer), expect.any(ArrayBuffer)],
       ),
     );
     expect(sequence.readLesson).toHaveBeenCalledTimes(3);
@@ -162,4 +180,88 @@ it("reuses only the open archive and authorizes every new lesson before posting 
   } finally {
     client.clear();
   }
+});
+
+it("keeps the active lesson until its latest progress is saved", async () => {
+  sequence.readLesson.mockResolvedValue(permitted);
+  sequence.download.mockResolvedValue(new Blob(["fictional archive bytes"]));
+  sequence.review.mockImplementation((_buffer, _signal, _mode, retain) => {
+    for (const { path } of launches) retain(path, new Uint8Array([42]));
+    return {
+      sha256: summary.sha256,
+      organisation: summary.title,
+      launches,
+    };
+  });
+  let confirmFirst!: (revision: number) => void;
+  sequence.save
+    .mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          confirmFirst = resolve;
+        }),
+    )
+    .mockResolvedValueOnce(2);
+  const client = new QueryClient();
+  render(
+    <QueryClientProvider client={client}>
+      <ActiveScormPlayer actor={actor} course={course} summary={summary} />
+    </QueryClientProvider>,
+  );
+  const first = readyFrame("First lesson", "blob");
+  await waitFor(() =>
+    expect(first.post).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: "scorm:launch",
+        path: "one.html",
+        files: expect.arrayContaining([["one.html", expect.any(Blob)]]),
+      }),
+      origin,
+      [],
+    ),
+  );
+  const cmi = {
+    "cmi.core.lesson_status": "completed",
+    "cmi.core.lesson_location": "last page",
+    "cmi.suspend_data": "",
+    "cmi.core.score.raw": "",
+    "cmi.core.score.min": "",
+    "cmi.core.score.max": "",
+    "cmi.core.exit": "suspend",
+    "cmi.core.session_time": "00:20:00",
+  };
+  act(() => {
+    for (const data of [
+      { ...cmi, "cmi.core.lesson_status": "incomplete" },
+      cmi,
+    ])
+      window.dispatchEvent(
+        new MessageEvent("message", {
+          source: first.target,
+          origin,
+          data: { type: "scorm:commit", launch: first.launchId, cmi: data },
+        }),
+      );
+  });
+  expect(sequence.save).toHaveBeenCalledTimes(1);
+  expect(sequence.save.mock.calls[0][1].p_cmi["cmi.core.lesson_status"]).toBe(
+    "incomplete",
+  );
+  expect(screen.getByRole("status")).toHaveTextContent(
+    /Saving lesson progress|Lernfortschritt wird gespeichert/,
+  );
+  const picker = screen.getByRole("combobox");
+  expect(picker).toBeDisabled();
+  fireEvent.change(picker, { target: { value: "two" } });
+  expect(screen.queryByTitle("Second lesson")).toBeNull();
+  await act(async () => confirmFirst(1));
+  expect(sequence.save).toHaveBeenCalledTimes(2);
+  expect(sequence.save.mock.calls[1][1]).toMatchObject({
+    p_expected_revision: 1,
+    p_cmi: cmi,
+  });
+  expect(picker).toBeEnabled();
+  fireEvent.change(picker, { target: { value: "two" } });
+  expect(screen.getByTitle("Second lesson")).toBeTruthy();
+  client.clear();
 });

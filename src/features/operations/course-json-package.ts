@@ -544,6 +544,20 @@ export function isCourseJsonJobFile(audience: string) {
   return audience === "job_before" || audience === "job_after";
 }
 
+/** Destination ownership is required for offers, configured venues and course material. */
+export function courseJsonRequiresCompany({
+  offer,
+  run,
+  materials,
+}: CourseJsonPackage) {
+  return Boolean(
+    offer ||
+    run?.delivery?.defaults.venue_name ||
+    run?.delivery?.overrides?.some(({ config }) => config.venue_name) ||
+    materials?.some(({ audience }) => !isCourseJsonJobFile(audience)),
+  );
+}
+
 export const courseJsonPackageSchema = z
   .strictObject({
     ...portableFields,

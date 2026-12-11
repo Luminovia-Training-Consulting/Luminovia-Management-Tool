@@ -27,12 +27,13 @@ export function AcademyCourseArchive({
   const [offset, setOffset] = useState(0);
   const [saved, setSaved] = useState(false);
   const [open, setOpen] = useState(false);
+  const [checkingOpen, setCheckingOpen] = useState(false);
   const query = useQuery<ReturnType<
     typeof academyCourseArchivePage.parse
   > | null>({
     queryKey: ["academy-course-archive", actor, archived, offset],
     refetchOnMount: "always",
-    refetchInterval: 30_000,
+    refetchInterval: (active) => (open && active.state.data ? 30_000 : false),
     placeholderData: (previous, previousQuery) =>
       previousQuery?.queryKey[1] === actor ? previous : undefined,
     retry: false,
@@ -62,7 +63,16 @@ export function AcademyCourseArchive({
     <details
       className="panel academy-draft"
       open={open}
-      onToggle={(event) => setOpen(event.currentTarget.open)}
+      onToggle={(event) => {
+        const expanded = event.currentTarget.open;
+        setOpen(expanded);
+        if (expanded && !open && Date.now() - query.dataUpdatedAt >= 30_000) {
+          setCheckingOpen(true);
+          void query
+            .refetch({ cancelRefetch: false })
+            .finally(() => setCheckingOpen(false));
+        }
+      }}
     >
       <summary>{t("academyCourseArchive")}</summary>
       <Field id={filterId} label={t("academyCourseArchiveFilter")}>
@@ -80,9 +90,11 @@ export function AcademyCourseArchive({
           <option value="archived">{t("archive")}</option>
         </select>
       </Field>
-      {saved && <Notice>{t("archiveSaved")}</Notice>}
-      {!readOnly && <CourseBulkArchiveActions controls={controls} />}
-      {query.isPlaceholderData ? (
+      {open && saved && <Notice>{t("archiveSaved")}</Notice>}
+      {open && !readOnly && !checkingOpen && (
+        <CourseBulkArchiveActions controls={controls} />
+      )}
+      {!open ? null : query.isPlaceholderData || checkingOpen ? (
         <Loading />
       ) : query.isError ? (
         <ErrorState retry={() => void query.refetch()} />

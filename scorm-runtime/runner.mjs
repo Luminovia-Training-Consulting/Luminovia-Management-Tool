@@ -29,7 +29,7 @@ if (
     )
       return;
     if (payload.type === "scorm:hello") {
-      send("scorm:ready");
+      send("scorm:ready", { assetFormat: "blob" });
       return;
     }
     if (payload.type !== "scorm:launch") return;
@@ -37,7 +37,7 @@ if (
     void openLesson(payload, send).catch(() => send("scorm:error"));
   };
   window.addEventListener("message", activate);
-  send("scorm:ready");
+  send("scorm:ready", { assetFormat: "blob" });
 }
 
 const mime = new Map([
@@ -60,7 +60,7 @@ const mime = new Map([
   ["vtt", "text/vtt"],
 ]);
 
-function assetFor(files, blobs, request) {
+async function assetFor(files, blobs, request) {
   try {
     const parts = request.path.split("/").map(decodeURIComponent);
     if (
@@ -78,8 +78,12 @@ function assetFor(files, blobs, request) {
     const type = mime.get(path.split(".").pop().toLowerCase());
     if (!bytes || !type) return null;
     const asset = { type, policy: contentPolicy };
-    if (request.head === true) return { ...asset, size: bytes.byteLength };
-    if (request.acceptsBlob !== true) return { ...asset, bytes };
+    const isBlob = bytes instanceof globalThis.Blob;
+    if (request.head === true)
+      return { ...asset, size: isBlob ? bytes.size : bytes.byteLength };
+    if (request.acceptsBlob !== true)
+      return { ...asset, bytes: isBlob ? await bytes.arrayBuffer() : bytes };
+    if (isBlob) return { ...asset, bytes };
     let blob = blobs.get(path);
     if (!blob) {
       blob = new globalThis.Blob([bytes]);
@@ -109,10 +113,11 @@ async function openLesson(payload, send) {
     service.removeEventListener("message", onFile);
     void registration.unregister();
   };
-  const onFile = (event) => {
+  const onFile = async (event) => {
     if (event.source !== service.controller || event.ports.length !== 1) return;
     const port = event.ports[0];
-    port.postMessage(assetFor(files, blobs, event.data));
+    const asset = await assetFor(files, blobs, event.data);
+    port.postMessage(asset);
     port.close();
   };
   service.addEventListener("message", onFile);

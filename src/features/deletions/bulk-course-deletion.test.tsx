@@ -1,6 +1,7 @@
 /** Exercise the real batch confirmation flow with fictional deletion receipts. */
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import {
+  act,
   cleanup,
   render,
   screen,
@@ -155,6 +156,46 @@ async function confirm(
   await user.click(dialog.getByRole("checkbox"));
   await user.click(submit);
 }
+
+it("keeps all four preview slots available while one course is slow", async () => {
+  const selection = Array.from({ length: 10 }, (_, index) => ({
+    id: `run-${index}`,
+    title: `Fictional course ${index}`,
+    organisation_name: "Example Academy",
+  }));
+  const { user } = setup({ selection });
+  const original = accountRequest.getMockImplementation()!;
+  const started: string[] = [];
+  let active = 0;
+  let maximum = 0;
+  const releases = new Map<string, () => void>();
+  accountRequest.mockImplementation(async (path, method, payload) => {
+    if (path !== "deletions/preview") return original(path, method, payload);
+    started.push(payload.id);
+    maximum = Math.max(maximum, ++active);
+    await new Promise<void>((resolve) => releases.set(payload.id, resolve));
+    active--;
+    return original(path, method, payload);
+  });
+  const dialog = await review(user);
+  await waitFor(() =>
+    expect(started).toEqual(selection.slice(0, 4).map(({ id }) => id)),
+  );
+  await act(async () => releases.get("run-1")?.());
+  await waitFor(() => expect(started).toContain("run-4"));
+  expect(active).toBe(4);
+  expect(maximum).toBe(4);
+  expect(confirmations()).toHaveLength(0);
+  for (const { id } of selection) {
+    await waitFor(() => expect(started).toContain(id));
+    await act(async () => releases.get(id)?.());
+  }
+  expect(
+    (await dialog.findAllByText(/Fictional course/)).map(
+      (row) => row.textContent,
+    ),
+  ).toEqual(selection.map(({ title }) => title));
+});
 
 it("reviews both selected courses and uses one confirmation for their existing deletion plans", async () => {
   const { onCompleted, user } = setup();

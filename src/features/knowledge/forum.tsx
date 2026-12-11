@@ -981,7 +981,7 @@ export function ForumPage() {
   const actor = session!.user.id;
   const access = useQuery(knowledgeAccessQuery(actor));
   const categories = useQuery({
-    ...categoriesQuery(actor, "forum"),
+    ...categoriesQuery(actor),
     enabled: Boolean(access.data?.can_author),
   });
   const [params, setParams] = useSearchParams();
@@ -1092,18 +1092,20 @@ export function ForumPage() {
           )}
         </div>
       </div>
-      <CategoryManager
-        actor={actor}
-        open={managing}
-        onOpenChange={setManaging}
-      />
       {access.data.can_moderate_forum && (
-        <Reports
-          actor={actor}
-          open={reports}
-          onOpenChange={setReports}
-          onThread={select}
-        />
+        <>
+          <CategoryManager
+            actor={actor}
+            open={managing}
+            onOpenChange={setManaging}
+          />
+          <Reports
+            actor={actor}
+            open={reports}
+            onOpenChange={setReports}
+            onThread={select}
+          />
+        </>
       )}
     </>
   );

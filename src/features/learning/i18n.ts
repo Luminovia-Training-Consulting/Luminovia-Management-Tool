@@ -810,6 +810,8 @@ const pairs: Record<string, [string, string]> = {
   resources: ["Kursdateien", "Course files"],
   materialLibrary: ["Kursmaterialien", "Course materials"],
   materialCourseFilter: ["Nach Kurs filtern", "Filter by course"],
+  materialCourseFilterRetry: ["Kursliste erneut laden", "Retry course list"],
+  materialMoreCourses: ["Weitere Kurse laden", "Load more courses"],
   portfolio: ["Mein Portfolio", "My portfolio"],
   portfolioPrivate: [
     "Deine Einträge sind privat. Du kannst eine gewählte Fassung einer Lehrkraft aus deinem Kurs freigeben.",

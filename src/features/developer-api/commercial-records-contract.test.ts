@@ -25,10 +25,12 @@ const time = "2026-11-22T09:30:00+10:00";
 const response = (
   name:
     | "contract_records"
+    | "invoice_record"
     | "invoice_records"
     | "invoice_payments"
     | "invoice_history"
     | "invoice_history_overview"
+    | "finance_earnings_snapshot"
     | "finance_earnings_export",
 ) =>
   z.fromJSONSchema(
@@ -87,9 +89,22 @@ describe("restricted contract and finance record schemas", () => {
       labels: [],
     };
     expect(response("invoice_records").safeParse([record]).success).toBe(true);
+    const credited = {
+      ...record,
+      total_amount: 0,
+      paid_amount: 0,
+      status: "paid",
+    };
+    for (const endpoint of ["invoice_records", "invoice_record"] as const) {
+      expect(response(endpoint).safeParse([credited]).success).toBe(true);
+      expect(
+        response(endpoint).safeParse([{ ...credited, total_amount: -1 }])
+          .success,
+      ).toBe(false);
+    }
     expect(
       response("invoice_history").safeParse({
-        items: [{ ...record, total_amount: 0, status: "paid" }],
+        items: [credited],
         next_cursor: {
           rank: 4,
           due: record.due_on,
@@ -210,6 +225,39 @@ describe("restricted contract and finance record schemas", () => {
       schema.safeParse([{ ...row, invoice_review_note: "Private review" }])
         .success,
     ).toBe(false);
+  });
+
+  it("documents optional exact selection and retained review rows in the earnings snapshot", () => {
+    const row = {
+      title: "Fictional assignment",
+      lecturer_name: "Fictional lecturer",
+      customer_name: "Fictional customer",
+      starts_at: null,
+      ends_at: null,
+      amount: 120.09,
+      total_amount: 120.09,
+      rate_unit: "fixed_total",
+      currency: "CHF",
+      stage: "review",
+      claim_id: example,
+      job_id: example,
+      lecturer_id: example,
+      invoice_id: null,
+      invoice_eligible_at: null,
+      invoice_review_required: true,
+      invoice_review_reason: "cancelled",
+      invoice_review_status: null,
+      invoice_review_note: null,
+    };
+    const schema = response("finance_earnings_snapshot");
+    expect(
+      schema.safeParse(Array.from({ length: 1201 }, () => row)).success,
+    ).toBe(true);
+    expect(schema.safeParse([]).success).toBe(true);
+    expect(schema.safeParse([{ ...row, ordinality: 1 }]).success).toBe(false);
+    expect(
+      pub(true)["/rest/v1/rpc/finance_earnings_snapshot"],
+    ).not.toHaveProperty("get");
   });
 
   it("keeps voided payments in the history and documents a bodyless reversal", () => {

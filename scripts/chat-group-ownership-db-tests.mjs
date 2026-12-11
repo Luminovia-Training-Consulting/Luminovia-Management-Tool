@@ -1,23 +1,11 @@
 /** Chat permission and transaction tests on actual PostgreSQL, in a disposable DB.
  * Auth helpers are compatible stubs here; the separate chat-api-check uses real JWTs/realtime.
  */
-import {readdir, readFile} from "node:fs/promises";
 import {randomUUID} from "node:crypto";
 import assert from "node:assert/strict";
-import {containerSql, withMigrationReplayLock} from "./testing/database.mjs";
+import {quoteSql as quote, testDatabase} from "./testing/database.mjs";
 
-const container =
-    process.env.PORTAL_DB_CONTAINER ?? "supabase_db_luminovia-portal";
-const database = `chat_test_${randomUUID().replaceAll("-", "")}`;
-
-const sql = containerSql(container, database);
-/** Quotes controlled fixture SQL literals; identifiers have separate validation. */
-const quote = (value) => `'${String(value).replaceAll("'", "''")}'`;
-/** Executes the check as a specific identity so administrative fixture privileges cannot mask the tested access. */
-const actor = (id, statement, aal = "aal1") =>
-    sql(
-        `begin;set local role authenticated;set local request.jwt.claims=${quote(JSON.stringify({sub: id, aal, role: "authenticated"}))};${statement};commit;`,
-    );
+const {sql, actor, run: runInDatabase} = testDatabase("chat_test", {verbose: false});
 /** Calls the public RPC as the test identity and returns its scalar database value. */
 const value = (id, fn, args = [], aal) =>
     actor(
@@ -38,26 +26,8 @@ const check = async (name, fn) => {
     checks++;
     console.log(`PASS ${name}`);
 };
-try {
-    await sql(`create database ${database}`, "postgres");
-    await sql(`create schema auth;create schema extensions;create table auth.users(id uuid primary key,email text,email_confirmed_at timestamptz default now(),created_at timestamptz default clock_timestamp());
- create function auth.uid() returns uuid language sql stable as $$select (nullif(current_setting('request.jwt.claims',true),'')::jsonb->>'sub')::uuid$$;
- create function auth.jwt() returns jsonb language sql stable as $$select coalesce(nullif(current_setting('request.jwt.claims',true),'')::jsonb,'{}'::jsonb)$$;
- grant usage on schema auth to authenticated,anon,service_role;grant execute on all functions in schema auth to authenticated,anon,service_role;`);
-    await withMigrationReplayLock(container, async () => {
-        for (const file of (
-            await readdir(new URL("../supabase/migrations/", import.meta.url))
-        )
-            .filter((f) => f.endsWith(".sql"))
-            .sort())
-            await sql(
-                await readFile(
-                    new URL(`../supabase/migrations/${file}`, import.meta.url),
-                    "utf8",
-                ),
-            );
-    });
-    await sql(`insert into auth.users(id) values ${[a, b, c, admin, participant, outsider].map((id) => `('${id}')`).join(",")};
+await runInDatabase(async () => {
+    await sql(`insert into auth.users(id,email_confirmed_at) values ${[a, b, c, admin, participant, outsider].map((id) => `('${id}',now())`).join(",")};
  insert into public.user_roles(user_id,role) values('${a}','lecturer'),('${b}','lecturer'),('${c}','senior_lecturer'),('${admin}','admin'),('${participant}','participant'),('${outsider}','participant');
  update public.profiles set display_name=case id when '${a}' then 'Fictional Alpha' when '${b}' then 'Fictional Beta' else 'Fictional Other' end;`);
     const group = await actor(
@@ -155,6 +125,4 @@ try {
         },
     );
     console.log(`${checks} group ownership SQL checks passed`);
-} finally {
-    await sql(`drop database if exists ${database} with(force)`, "postgres");
-}
+});

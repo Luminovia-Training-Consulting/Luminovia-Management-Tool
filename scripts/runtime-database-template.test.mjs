@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
-import {readdirSync, readFileSync} from "node:fs";
+import {spawnSync} from "node:child_process";
+import {mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync} from "node:fs";
+import {tmpdir} from "node:os";
+import {join} from "node:path";
 import test from "node:test";
 import {containerSql, dropTestDatabaseTemplate, prepareTestDatabaseTemplate,} from "./testing/database.mjs";
 
@@ -74,4 +77,97 @@ test("drops exactly the current run's owned migration template", async () => {
     assert.deepEqual(commands, [
         `drop database if exists ${template} with (force)`,
     ]);
+});
+
+// Exercise the real child lifecycle with a small local psql stand-in.
+function runWithFakeDocker(t, mode, action) {
+    const directory = mkdtempSync(join(tmpdir(), "portal-migration-lock-"));
+    t.after(() => rmSync(directory, {force: true, recursive: true}));
+    const trace = join(directory, "trace");
+    writeFileSync(trace, "");
+    writeFileSync(join(directory, "docker"), `#!/bin/sh
+if [ "$PORTAL_FIXTURE_MODE" = clone ]; then
+    printf '%s|%s\n' "$8" "$(cat)" >> "$PORTAL_FIXTURE_TRACE"
+    exit 0
+fi
+if [ "$8" != postgres ]; then
+    printf '%s\n' "unexpected replay SQL" >> "$PORTAL_FIXTURE_TRACE"
+    exit 0
+fi
+IFS= read -r acquire
+case "$acquire" in *pg_advisory_lock*) ;; *) exit 1 ;; esac
+if [ "$PORTAL_FIXTURE_MODE" = broken_pipe ]; then exec 0<&-; fi
+printf 'f\n'
+case "$PORTAL_FIXTURE_MODE" in
+    lost) exit 0 ;;
+    broken_pipe) sleep 0.2; exit 0 ;;
+esac
+IFS= read -r release
+case "$release" in *pg_advisory_unlock*) ;; *) exit 1 ;; esac
+if [ "$PORTAL_FIXTURE_MODE" != no_release ]; then printf 't\n'; fi
+`, {mode: 0o700});
+    const module = new URL("./testing/database.mjs", import.meta.url).href;
+    const result = spawnSync(process.execPath, ["--input-type=module", "-e", `
+        import assert from 'node:assert/strict';
+        import {containerSql, withMigrationReplayLock, withTestDatabase} from ${JSON.stringify(module)};
+        const container = ${JSON.stringify(container)};
+        ${action}
+    `], {
+        env: {
+            ...process.env,
+            PATH: `${directory}:${process.env.PATH}`,
+            PORTAL_FIXTURE_MODE: mode,
+            PORTAL_FIXTURE_TRACE: trace,
+            PORTAL_DB_CONTAINER: container,
+            PORTAL_TEST_DB_TEMPLATE: template,
+        },
+        encoding: "utf8",
+        timeout: 5000,
+    });
+    assert.ifError(result.error);
+    assert.equal(result.status, 0, result.stderr);
+    return readFileSync(trace, "utf8");
+}
+
+test("losing the lock refuses the next SQL command and the replay result", (t) => {
+    const trace = runWithFakeDocker(t, "lost", `
+        const sql = containerSql(container, 'synthetic_database');
+        await assert.rejects(withMigrationReplayLock(container, async () => {
+            await new Promise(resolve => setTimeout(resolve, 100));
+            await sql('select 1');
+        }), /Migration lock was lost/);
+    `);
+    assert.equal(trace, "");
+});
+
+test("a broken lock pipe rejects without crashing the caller", (t) => {
+    runWithFakeDocker(t, "broken_pipe", `
+        await assert.rejects(withMigrationReplayLock(container, async () => {}), /Migration lock/);
+    `);
+});
+
+test("release must be acknowledged and cleanup preserves the original failing assertion", (t) => {
+    runWithFakeDocker(t, "no_release", `
+        await assert.rejects(withMigrationReplayLock(container, async () => {}), /without confirming release/);
+        const failure = new Error('Migration assertion failed');
+        await assert.rejects(withMigrationReplayLock(container, async () => { throw failure; }), (error) => error === failure);
+    `);
+    runWithFakeDocker(t, "success", `
+        assert.equal(await withMigrationReplayLock(container, async () => 'checked'), 'checked');
+    `);
+});
+
+test("a current fixture clones once and uses the same bounded database name for SQL and cleanup", (t) => {
+    const trace = runWithFakeDocker(t, "clone", `
+        await withTestDatabase('academy_course_participation_report', async ({sql, database}) => {
+            assert.equal(database.length, 63);
+            assert.match(database, /_[a-f0-9]{32}$/);
+            await sql('select true');
+        });
+    `);
+    const [create, check, drop] = trace.trimEnd().split("\n");
+    const [database, sql] = check.split("|");
+    assert.equal(sql, "select true");
+    assert.equal(create, `postgres|create database ${database} template ${template}`);
+    assert.equal(drop, `postgres|drop database if exists ${database} with (force)`);
 });

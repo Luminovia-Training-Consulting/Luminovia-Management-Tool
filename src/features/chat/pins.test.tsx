@@ -160,3 +160,59 @@ it("reorders only after confirmation and binds the reviewed order", async () => 
   ).toBeDisabled();
   client.clear();
 });
+
+it("shows authorized rooms without waiting for pins and refreshes only pins on confirmation", async () => {
+  await i18n.changeLanguage("de");
+  let pinIds: string[] = [];
+  let finishPins!: (value: unknown) => void;
+  const pendingPins = new Promise((resolve) => {
+    finishPins = resolve;
+  });
+  let pinsCalls = 0;
+  fake.rpc.mockImplementation(async (name: string) => {
+    if (name === "chat_rooms_with_manual_unread")
+      return { data: rooms, error: null };
+    if (name === "chat_personal_archives")
+      return { data: ["room-b"], error: null };
+    if (name === "chat_pinned_rooms")
+      return ++pinsCalls === 1 ? pendingPins : { data: pinIds, error: null };
+    if (name === "set_chat_pin") pinIds = ["room-a"];
+    return { data: [], error: null };
+  });
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter>
+        <ChatPage />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+  try {
+    expect(await screen.findByText("Alpha")).toBeVisible();
+    expect(screen.queryByText("Beta")).toBeNull();
+    expect(
+      screen.getByRole("button", { name: "Alpha anheften" }),
+    ).toBeDisabled();
+
+    finishPins({ data: [], error: null });
+    await vi.waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "Alpha anheften" }),
+      ).toBeEnabled(),
+    );
+    await userEvent.click(
+      screen.getByRole("button", { name: "Alpha anheften" }),
+    );
+    expect(
+      await screen.findByRole("button", { name: "Alpha lösen" }),
+    ).toBeVisible();
+    expect(
+      fake.rpc.mock.calls.filter(([name]) => name === "chat_personal_archives"),
+    ).toHaveLength(1);
+  } finally {
+    finishPins({ data: [], error: null });
+    client.clear();
+  }
+});

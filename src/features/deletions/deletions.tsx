@@ -48,7 +48,7 @@ type Target = {
   id: string;
   label: string;
   linkedJobs?: readonly { id: string; title: string }[];
-  linkedRuns?: readonly { id: string; title: string }[];
+  linkedRuns?: (close: () => void) => ReactNode;
   onReviewSessions?: () => void;
 };
 const DialogContext = createContext<((target: Target) => void) | null>(null);
@@ -1015,23 +1015,9 @@ function DeletionDialog({
                   </Button>
                 </section>
               )}
-            {Boolean(target.linkedRuns?.length) &&
-              preview.data.blockers.some(
-                ({ kind }) => kind.split(".").at(-1) === "course_runs",
-              ) && (
-                <section>
-                  <h4>{t("linkedCourseRuns")}</h4>
-                  <ul>
-                    {target.linkedRuns?.map((run) => (
-                      <li key={run.id}>
-                        <Link to={`/courses?run=${run.id}`} onClick={close}>
-                          {run.title}
-                        </Link>
-                      </li>
-                    ))}
-                  </ul>
-                </section>
-              )}
+            {preview.data.blockers.some(
+              ({ kind }) => kind.split(".").at(-1) === "course_runs",
+            ) && target.linkedRuns?.(close)}
             {preview.data.can_confirm && !preview.data.blockers.length && (
               <>
                 {target.kind === "course_run" &&

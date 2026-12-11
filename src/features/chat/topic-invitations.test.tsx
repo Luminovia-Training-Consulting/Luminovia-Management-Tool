@@ -109,3 +109,32 @@ it("sends and revokes only through server-confirmed owner actions", async () => 
   );
   client.clear();
 });
+
+it("hides sent invites when the room invitation projection denies a recheck", async () => {
+  await i18n.changeLanguage("en");
+  fake.rpc
+    .mockResolvedValueOnce({
+      data: [{ id: "pending", invitee_name: "Fictional former invitee" }],
+      error: null,
+    })
+    .mockResolvedValue({ data: null, error: { code: "42501" } });
+  const client = view(
+    <TopicInvitationManager actor="owner" room="room" candidates={[]} />,
+  );
+  expect(await screen.findByText("Fictional former invitee")).toBeVisible();
+  try {
+    await client.invalidateQueries({
+      queryKey: ["chat-topic-invitations-sent", "owner", "room"],
+      exact: true,
+    });
+    expect(await screen.findByRole("alert")).toBeVisible();
+    expect(screen.queryByText("Fictional former invitee")).toBeNull();
+    expect(
+      screen.queryByRole("button", {
+        name: "Revoke invitation for Fictional former invitee",
+      }),
+    ).toBeNull();
+  } finally {
+    client.clear();
+  }
+});

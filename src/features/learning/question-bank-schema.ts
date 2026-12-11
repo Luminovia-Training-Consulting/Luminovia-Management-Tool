@@ -9,7 +9,7 @@ export const questionDifficulties = [
 ] as const;
 export const questionBankPageSize = 20;
 
-export const objectiveQuestionSchema = z.strictObject({
+const objectiveQuestionSchema = z.strictObject({
   prompt: z.string().trim().min(1).max(500),
   options: z.array(z.string().trim().min(1).max(300)).min(2).max(6),
   correct: z.number().int().min(0).max(5),
@@ -19,10 +19,6 @@ export const objectiveQuestionInput = objectiveQuestionSchema.refine(
   { path: ["correct"], message: "Choose an existing answer option" },
 );
 
-export const bankReferenceSchema = z.strictObject({
-  question_id: z.uuid(),
-  revision: z.number().int().positive(),
-});
 export const bankQuestionContentSchema = z.strictObject({
   topic: z.string().trim().min(1).max(120),
   difficulty: z.enum(questionDifficulties),

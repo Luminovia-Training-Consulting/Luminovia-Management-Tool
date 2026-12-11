@@ -34,7 +34,7 @@ export function ForumMetadataEditor({
   const [category, setCategory] = useState("");
   const [invalid, setInvalid] = useState(false);
   const categories = useQuery({
-    ...categoriesQuery(actor, "forum"),
+    ...categoriesQuery(actor),
     enabled: editing !== null,
   });
   const save = useMutation({

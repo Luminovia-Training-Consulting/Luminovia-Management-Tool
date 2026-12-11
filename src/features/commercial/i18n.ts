@@ -266,6 +266,10 @@ const pairs: Record<string, [string, string]> = {
     "Diese Prüfanforderung ist derzeit nicht verfügbar.",
     "This review request is currently unavailable.",
   ],
+  linkedSeriesUnavailable: [
+    "Die verlinkte Rechnungsserie ist nicht verfügbar.",
+    "The linked invoice series is unavailable.",
+  ],
   exportEarnings: ["Honorare als CSV", "Export earnings CSV"],
   earningsExportLoading: [
     "Honorarexport wird vorbereitet",

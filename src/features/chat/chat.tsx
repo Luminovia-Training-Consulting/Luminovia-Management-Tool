@@ -38,7 +38,8 @@ import { ErrorState, Field, Loading, Notice } from "../../components/common";
 import {
   chatDirectoryFiltersQuery,
   chatKeys,
-  chatRoomPreferencesQuery,
+  chatRoomArchivesQuery,
+  chatRoomPinsQuery,
   chatRoomsQuery,
   decorateChatRooms,
   type ChatDirectoryFacet,
@@ -105,10 +106,13 @@ function ChatDirectory({ actor }: { actor: string }) {
   const selectedId = params.get("room");
   const messageId = params.get("message");
   const rooms = useQuery(chatRoomsQuery(actor));
-  const preferences = useQuery(chatRoomPreferencesQuery(actor));
+  const pinOptions = chatRoomPinsQuery(actor);
+  const archiveOptions = chatRoomArchivesQuery(actor);
+  const pins = useQuery(pinOptions);
+  const archives = useQuery(archiveOptions);
   const decoratedRooms = useMemo(
-    () => decorateChatRooms(rooms.data ?? [], preferences.data),
-    [rooms.data, preferences.data],
+    () => decorateChatRooms(rooms.data ?? [], pins.data, archives.data),
+    [rooms.data, pins.data, archives.data],
   );
   // The shell owns the profile request; observe its cached zone without initiating another request.
   const profile = useQuery({ ...profileQuery(actor), enabled: false });
@@ -278,8 +282,8 @@ function ChatDirectory({ actor }: { actor: string }) {
       },
     });
   }
-  const refreshPreferences = () =>
-    client.invalidateQueries({ queryKey: chatKeys.roomPreferences(actor) });
+  const refreshPins = () =>
+    client.invalidateQueries({ queryKey: pinOptions.queryKey, exact: true });
   const pin = useMutation({
     mutationFn: async ({ room, pinned }: { room: string; pinned: boolean }) => {
       requireOnline();
@@ -289,7 +293,7 @@ function ChatDirectory({ actor }: { actor: string }) {
       });
       if (error) throw error;
     },
-    onSuccess: refreshPreferences,
+    onSuccess: refreshPins,
   });
   const archive = useMutation({
     mutationFn: async ({
@@ -306,7 +310,11 @@ function ChatDirectory({ actor }: { actor: string }) {
       });
       if (error) throw error;
     },
-    onSuccess: refreshPreferences,
+    onSuccess: () =>
+      client.invalidateQueries({
+        queryKey: archiveOptions.queryKey,
+        exact: true,
+      }),
   });
   const clearRoom = useMutation({
     mutationFn: async (room: string) => {
@@ -323,7 +331,7 @@ function ChatDirectory({ actor }: { actor: string }) {
       client.removeQueries({ queryKey: history, type: "inactive" });
       await Promise.all([
         client.invalidateQueries({ queryKey: chatKeys.rooms(actor) }),
-        refreshPreferences(),
+        client.invalidateQueries({ queryKey: chatKeys.roomPreferences(actor) }),
         client.invalidateQueries({ queryKey: history }),
         client.invalidateQueries({ queryKey: ["course-chat-messages", actor] }),
         client.invalidateQueries({ queryKey: ["course-chat-rooms", actor] }),
@@ -352,7 +360,7 @@ function ChatDirectory({ actor }: { actor: string }) {
       });
       if (error) throw error;
     },
-    onSettled: refreshPreferences,
+    onSettled: refreshPins,
   });
   const directoryRooms = useMemo(
     () =>
@@ -657,13 +665,25 @@ function ChatDirectory({ actor }: { actor: string }) {
                 </Button>
               </div>
             )}
-            {rooms.isPending || preferences.isPending ? (
+            {pins.isError && (
+              <div className="chat-list-empty">
+                <Notice kind="error">{t("pinLoadError")}</Notice>
+                <Button
+                  variant="secondary"
+                  disabled={!online}
+                  onClick={() => void pins.refetch()}
+                >
+                  {common("retry")}
+                </Button>
+              </div>
+            )}
+            {rooms.isPending || archives.isPending ? (
               <Loading />
-            ) : rooms.isError || (preferences.isError && !preferences.data) ? (
+            ) : rooms.isError || (archives.isError && !archives.data) ? (
               <ErrorState
                 retry={() => {
                   if (rooms.isError) void rooms.refetch();
-                  if (preferences.isError) void preferences.refetch();
+                  if (archives.isError) void archives.refetch();
                 }}
               />
             ) : waitingForFacets ? (
@@ -794,7 +814,12 @@ function ChatDirectory({ actor }: { actor: string }) {
                         title: room.title || t(`kind_${room.kind}`),
                       })}
                       aria-pressed={Boolean(room.pinned)}
-                      disabled={!online || pin.isPending || movePin.isPending}
+                      disabled={
+                        !online ||
+                        !pins.isSuccess ||
+                        pin.isPending ||
+                        movePin.isPending
+                      }
                       onClick={() =>
                         pin.mutate({ room: room.id, pinned: !room.pinned })
                       }
@@ -831,6 +856,7 @@ function ChatDirectory({ actor }: { actor: string }) {
                             )}
                             disabled={
                               !online ||
+                              !pins.isSuccess ||
                               pin.isPending ||
                               movePin.isPending ||
                               !filtered.some(

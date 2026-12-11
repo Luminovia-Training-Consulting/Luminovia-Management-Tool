@@ -995,3 +995,21 @@ describe("connected private support desk", () => {
     expect(supportError({ code: "54000" })).toBe("rateLimit");
   });
 });
+
+it("opens a personal ticket without waiting for the support option directory", async () => {
+  const finish = holdWrite("support_context");
+  const pending = state.rpc.getMockImplementation()!;
+  state.rpc.mockImplementation((name, ...args) => {
+    const result = pending(name, ...args);
+    return name === "support_context"
+      ? Object.assign(result, { abortSignal: () => result })
+      : result;
+  });
+  mount();
+  try {
+    expect(await screen.findByText("Expected a fictional page")).toBeVisible();
+    expect(state.rpc).not.toHaveBeenCalledWith("support_context");
+  } finally {
+    await act(async () => finish({ data: context, error: null }));
+  }
+});

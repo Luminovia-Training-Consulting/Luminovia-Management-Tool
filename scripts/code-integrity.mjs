@@ -257,9 +257,10 @@ function sourceProgram(root, edition, useBuildEntry = false) {
         }),
     });
     const checker = program.getTypeChecker();
+    const included = new Set(files);
     const sources = program
         .getSourceFiles()
-        .filter((file) => files.includes(file.fileName));
+        .filter((file) => included.has(file.fileName));
     const buildSource = hasBuildEntry ? program.getSourceFile(buildEntry) : undefined;
     return {checker, sources, buildSource};
 }
@@ -301,6 +302,11 @@ function functionValue(node) {
 /** Module initializers execute even when nobody consumes their result. Function bodies are deferred. */
 function eagerInitializer(node) {
     if (!node || functionValue(node) || ts.isTypeNode(node)) return false;
+    if (ts.isMethodDeclaration(node) || ts.isGetAccessorDeclaration(node) || ts.isSetAccessorDeclaration(node)) {
+        // Constructing an object evaluates its computed keys. Method bodies and
+        // default parameters wait until a caller invokes the method.
+        return ts.isComputedPropertyName(node.name) && eagerInitializer(node.name.expression);
+    }
     if (ts.isCallExpression(node) || ts.isNewExpression(node) || ts.isTaggedTemplateExpression(node)
         || ts.isJsxElement(node) || ts.isJsxSelfClosingElement(node) || ts.isJsxFragment(node)
         || ts.isAwaitExpression(node)) return true;

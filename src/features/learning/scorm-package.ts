@@ -270,7 +270,7 @@ export async function reviewScormPackage(
   bytes: ArrayBuffer,
   signal?: AbortSignal,
   inspectLaunch?: (path: string, bytes: Uint8Array) => void,
-  runtimeFiles?: Map<string, Uint8Array<ArrayBuffer>>,
+  retainRuntimeFile?: (path: string, bytes: Uint8Array<ArrayBuffer>) => void,
 ): Promise<ScormPackageReview> {
   signal?.throwIfAborted();
   if (bytes.byteLength < 4 || bytes.byteLength > scormPackageMaxBytes)
@@ -363,7 +363,7 @@ export async function reviewScormPackage(
       // more tightly than general package resources and retained by the caller alone.
       const isLaunch = launchPaths.has(name);
       const retain =
-        runtimeFiles &&
+        retainRuntimeFile &&
         (isLaunch ||
           /\.(?:html?|m?js|css|png|gif|jpe?g|webp|mp3|mp4|ogg|wav|woff2?|vtt)$/i.test(
             name,
@@ -373,7 +373,7 @@ export async function reviewScormPackage(
           throw new ScormReviewError("archive_limits");
         const content = new Uint8Array(entry.uncompressedSize);
         await consumePackageEntry(entry, content, signal);
-        if (retain) runtimeFiles.set(name, content);
+        if (retain) retainRuntimeFile(name, content);
         if (isLaunch) inspectLaunch?.(name, content);
       } else await consumePackageEntry(entry, null, signal);
     }

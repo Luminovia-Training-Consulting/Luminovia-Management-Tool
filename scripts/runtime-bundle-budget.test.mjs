@@ -182,7 +182,7 @@ test("keep the private workspace out of startup and keep all of its static depen
 
 test("reject opening the writer with an ordinary read or a worker installation", (context) => {
   const editor = "src/features/knowledge/knowledge-editor.tsx";
-  const reader = "src/features/knowledge/articles.tsx";
+  const reader = "src/features/knowledge/forum.tsx";
   const entries = { [editor]: { file: "schema.js" } };
   assert.throws(
     () =>

@@ -1,20 +1,18 @@
 /**
  * DTOs for knowledge capabilities, categories and forum objects.
- * Draft/publication and moderation state stay explicit rather than being inferred from a route.
  */
 import type { JSONContent } from "@tiptap/react";
 
 /** Current read/author/moderator capabilities for knowledge areas. */
 export interface KnowledgeAccess {
   can_author: boolean;
-  can_publish_wiki: boolean;
   can_moderate_forum: boolean;
 }
 
 /** Freigegebene Kategorie mit bewusst getrennten DE/EN-Navigationslabels. */
 export interface KnowledgeCategory {
   id: string;
-  kind: "wiki" | "forum";
+  kind: "forum";
   slug: string;
   label_de: string;
   label_en: string;

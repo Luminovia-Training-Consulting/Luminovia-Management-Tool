@@ -50,7 +50,7 @@ export function CourseOrderOffer({
     !offer.company_internal;
   const detail = useQuery({
     ...jobDetailQuery(actor, offer.id),
-    enabled: canManage && ordinaryOffer,
+    enabled: canManage && ordinaryOffer && !offer.company_internal,
   });
   const lifecycle = useQuery({
     ...lifecycleQuery(actor, offer.id),
@@ -120,10 +120,10 @@ export function CourseOrderOffer({
         {assignment?.can_manage &&
           manageOffer &&
           ordinaryOffer &&
-          job &&
+          (offer.company_internal || job) &&
           canAssign &&
           !hasConfirmedLecturer && (
-            <ManualAssignment jobId={job.id} version={assignment.version} />
+            <ManualAssignment jobId={offer.id} version={assignment.version} />
           )}
         {manageOffer && ordinaryOffer && offer.status === "draft" && (
           <PublishOfferDraft

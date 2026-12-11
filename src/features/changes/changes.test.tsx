@@ -118,6 +118,22 @@ function response(value: unknown, error: unknown = null) {
     },
   });
 }
+/** Build the card payload independently of the mocked full detail response. */
+function casePage(
+  changes: AssignmentChange[],
+  nextCursor: { at: string; id: string } | null = null,
+) {
+  return {
+    items: changes.map((item) => ({
+      ...item,
+      lecturer_name: item.lecturer_name ?? null,
+      shared_schedule_only: item.shared_schedule_only ?? false,
+      shared_schedule: item.shared_schedule ?? null,
+      awaiting_coordination: item.awaiting_coordination ?? false,
+    })),
+    next_cursor: nextCursor,
+  };
+}
 function mount(path = `/changes/${id}`) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
@@ -182,6 +198,17 @@ beforeEach(async () => {
   });
   state.rpc.mockReset();
   state.rpc.mockImplementation((name, args) => {
+    if (name === "assignment_change_cases_page") {
+      return response(
+        casePage(
+          data.filter(
+            ({ status }) =>
+              ["rejected", "withdrawn", "applied"].includes(status) ===
+              Boolean(args?.p_history),
+          ),
+        ),
+      );
+    }
     if (name === "changeable_assignments_for_link") {
       const { p_job_id, p_claim_id } = args as {
         p_job_id: string | null;
@@ -198,7 +225,7 @@ beforeEach(async () => {
       );
     }
     return response(
-      name === "assignment_changes" || name === "assignment_changes_for_view"
+      name === "assignment_changes"
         ? structuredClone(data)
         : name === "changeable_assignments"
           ? structuredClone(candidates)
@@ -350,7 +377,7 @@ it("opens the exact correction while the amendments overview is still loading", 
   const normal = state.rpc.getMockImplementation()!;
   const pending = new Promise(() => {});
   state.rpc.mockImplementation((name, args) =>
-    name === "assignment_changes_for_view"
+    name === "assignment_change_cases_page"
       ? Object.assign(pending, { abortSignal: () => pending })
       : normal(name, args),
   );
@@ -371,7 +398,7 @@ it("keeps the active desk visible while its requests load", async () => {
   const normal = state.rpc.getMockImplementation()!;
   const pending = new Promise(() => {});
   state.rpc.mockImplementation((name, args) =>
-    name === "assignment_changes_for_view"
+    name === "assignment_change_cases_page"
       ? Object.assign(pending, { abortSignal: () => pending })
       : normal(name, args),
   );
@@ -388,16 +415,73 @@ it("keeps the active desk visible while its requests load", async () => {
 it("loads the open queue and completed history separately", async () => {
   mount("/changes");
   await screen.findByRole("link", { name: source().title });
-  expect(state.rpc).toHaveBeenCalledWith("assignment_changes_for_view", {
+  expect(state.rpc).toHaveBeenCalledWith("assignment_change_cases_page", {
     p_history: false,
   });
-  expect(state.rpc).not.toHaveBeenCalledWith("assignment_changes_for_view", {
+  expect(state.rpc).not.toHaveBeenCalledWith("assignment_change_cases_page", {
     p_history: true,
   });
   await userEvent.click(screen.getByRole("button", { name: "Verlauf" }));
   await waitFor(() =>
-    expect(state.rpc).toHaveBeenCalledWith("assignment_changes_for_view", {
+    expect(state.rpc).toHaveBeenCalledWith("assignment_change_cases_page", {
       p_history: true,
+    }),
+  );
+});
+
+it("follows a compact cursor page and reads its full request only when opened", async () => {
+  const normal = state.rpc.getMockImplementation()!;
+  const olderId = "ed000000-0000-4000-8000-000000000022";
+  const olderRequest = {
+    ...request(),
+    id: olderId,
+    original: { ...source(), title: "Fictional older request" },
+  };
+  const cursor = { at: request().created_at, id };
+  state.rpc.mockImplementation((name, args) => {
+    if (name === "assignment_change_cases_page")
+      return response(
+        args?.p_after_id === id
+          ? casePage([olderRequest])
+          : casePage([request()], cursor),
+      );
+    if (name === "assignment_changes" && args?.p_id === olderId)
+      return response([olderRequest]);
+    return normal(name, args);
+  });
+  const user = userEvent.setup();
+  mount("/changes");
+  await user.click(
+    await screen.findByRole("button", { name: "Ältere Änderungsanträge" }),
+  );
+  expect(state.rpc).toHaveBeenCalledWith("assignment_change_cases_page", {
+    p_history: false,
+    p_after_at: cursor.at,
+    p_after_id: cursor.id,
+  });
+  expect(screen.queryByRole("link", { name: source().title })).toBeNull();
+  expect(state.rpc).not.toHaveBeenCalledWith(
+    "assignment_changes",
+    expect.anything(),
+  );
+  expect(
+    screen.getByRole("button", { name: "Neuere Änderungsanträge" }),
+  ).toBeVisible();
+  await user.click(
+    screen.getByRole("button", { name: "Neuere Änderungsanträge" }),
+  );
+  expect(
+    await screen.findByRole("link", { name: source().title }),
+  ).toBeVisible();
+  await user.click(
+    screen.getByRole("button", { name: "Ältere Änderungsanträge" }),
+  );
+  await user.click(
+    await screen.findByRole("link", { name: olderRequest.original.title }),
+  );
+  await waitFor(() =>
+    expect(state.rpc).toHaveBeenCalledWith("assignment_changes", {
+      p_id: olderId,
     }),
   );
 });
@@ -562,10 +646,11 @@ it("explicit consent binds the displayed request version and rejected responses 
     name === "assignment_change_action"
       ? response(null, { code: "40001", message: "stale" })
       : response(
-          name === "assignment_changes" ||
-            name === "assignment_changes_for_view"
+          name === "assignment_changes"
             ? structuredClone(data)
-            : structuredClone(candidates),
+            : name === "assignment_change_cases_page"
+              ? casePage(data)
+              : structuredClone(candidates),
         ),
   );
   await user.click(accept);
@@ -1036,10 +1121,11 @@ it("retains the same request UUID when an unchanged draft submission has an unce
     name === "save_assignment_change"
       ? response(null, { message: "network uncertain" })
       : response(
-          name === "assignment_changes" ||
-            name === "assignment_changes_for_view"
+          name === "assignment_changes"
             ? structuredClone(data)
-            : structuredClone(candidates),
+            : name === "assignment_change_cases_page"
+              ? casePage(data)
+              : structuredClone(candidates),
         ),
   );
   await user.click(
@@ -1276,13 +1362,29 @@ it("shows pending withdrawals, then separates completed amendments and the exact
       job_title: "Fictional closed withdrawal",
     },
   ];
+  const cancelledClaim = crypto.randomUUID();
   data.push({
     ...request(),
     id: crypto.randomUUID(),
+    claim_id: cancelledClaim,
     status: "applied",
     original: { ...source(), title: "Fictional applied amendment" },
+    proposed: { ...source(), cancel: true },
   });
   caseEvents = [
+    {
+      id: crypto.randomUUID(),
+      claim_id: cancelledClaim,
+      event_type: "cancelled",
+      created_at: "2026-11-17T01:00:00Z",
+      job_claims: {
+        job_id: job,
+        jobs: {
+          title: "Fictional duplicate applied cancellation",
+          time_zone: "Europe/Berlin",
+        },
+      },
+    },
     {
       id: crypto.randomUUID(),
       claim_id: claim,
@@ -1328,6 +1430,9 @@ it("shows pending withdrawals, then separates completed amendments and the exact
   expect(
     screen.getByRole("link", { name: "Fictional applied amendment" }),
   ).toBeVisible();
+  expect(
+    screen.queryByText("Fictional duplicate applied cancellation"),
+  ).not.toBeInTheDocument();
   expect(
     screen.queryByText("Fictional duplicate cancellation"),
   ).not.toBeInTheDocument();

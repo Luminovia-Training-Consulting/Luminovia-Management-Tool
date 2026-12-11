@@ -543,3 +543,29 @@ it("refreshes the renamed category label in thread and list without reloading bo
   ).toBeVisible();
   client.clear();
 });
+
+it("closes category management when the current moderation capability is lost", async () => {
+  fake.canModerate = true;
+  const client = view(null);
+  const user = userEvent.setup();
+  await user.click(
+    await screen.findByRole("button", { name: "Kategorien verwalten" }),
+  );
+  expect(
+    screen.getByRole("dialog", { name: "Kategorien verwalten" }),
+  ).toBeVisible();
+
+  fake.canModerate = false;
+  await act(() =>
+    client.invalidateQueries({
+      queryKey: ["knowledge-access", "actor"],
+      exact: true,
+    }),
+  );
+  await waitFor(() =>
+    expect(
+      screen.queryByRole("dialog", { name: "Kategorien verwalten" }),
+    ).toBeNull(),
+  );
+  client.clear();
+});

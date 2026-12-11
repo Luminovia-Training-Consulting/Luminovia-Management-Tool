@@ -17,6 +17,20 @@ import {
   CourseJsonImportTool,
 } from "./course-json-transfer";
 
+const parallelGrouping = vi.hoisted(() => vi.fn());
+vi.mock("./course-json-batch", async (original) => {
+  const actual = await original<typeof import("./course-json-batch")>();
+  return {
+    ...actual,
+    courseJsonParallelGroups: (
+      ...args: Parameters<typeof actual.courseJsonParallelGroups>
+    ) => {
+      parallelGrouping(...args);
+      return actual.courseJsonParallelGroups(...args);
+    },
+  };
+});
+
 const api = vi.hoisted(() => ({
   importCompanyCourseJsonPackage: vi.fn(),
   importCourseJsonPackage: vi.fn(),
@@ -1559,4 +1573,88 @@ it("shows a derived total for each prepared file without expanding the batch row
   expect(
     within(row).getByRole("button", { name: "Review file details" }),
   ).toHaveAttribute("aria-expanded", "false");
+});
+
+it("keeps the existing parallel-group review while selecting a company to apply later", async () => {
+  const secondCompany = {
+    ...batchCompany,
+    id: "00000000-0000-4000-8000-000000000033",
+    name: "Synthetic other company",
+  };
+  read.mockImplementation(async (file: File) => ({
+    ...packageData,
+    course: { title: file.name },
+  }));
+  mount(
+    <CourseJsonImportTool
+      session={session}
+      organisations={[batchCompany, secondCompany]}
+      canManageOffers
+    />,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Import JSON" }));
+  selectBatch("synthetic-one.json", "synthetic-two.json");
+  expect(
+    await screen.findByRole("button", { name: "Import and assign lecturers" }),
+  ).toBeVisible();
+  expect(parallelGrouping.mock.lastCall?.[0]).toHaveLength(2);
+  const groupingCalls = parallelGrouping.mock.calls.length;
+  const checks = matching.mock.calls.length;
+  fireEvent.change(
+    screen.getByRole("combobox", {
+      name: "Destination company for multiple files",
+    }),
+    {
+      target: { value: secondCompany.id },
+    },
+  );
+  expect(parallelGrouping).toHaveBeenCalledTimes(groupingCalls);
+  expect(matching).toHaveBeenCalledTimes(checks);
+});
+it("requires a fresh match when returning to the previous destination", async () => {
+  const otherCompany = {
+    ...batchCompany,
+    id: "00000000-0000-4000-8000-000000000033",
+    name: "Synthetic other company",
+  };
+  read.mockImplementation(async (file: File) => ({
+    ...packageData,
+    course: { title: file.name },
+  }));
+  mount(
+    <CourseJsonImportTool
+      session={session}
+      organisations={[batchCompany, otherCompany]}
+      canManageOffers
+    />,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Import JSON" }));
+  selectBatch("synthetic-one.json", "synthetic-two.json");
+  const submit = { name: "Import and assign lecturers" };
+  expect(await screen.findByRole("button", submit)).toBeVisible();
+  expect(matching).toHaveBeenCalledTimes(1);
+  let finishMatch!: (data: Record<string, []>) => void;
+  const waiting = new Promise<Record<string, []>>((resolve) => {
+    finishMatch = resolve;
+  });
+  matching.mockImplementation(() => waiting);
+  const picker = screen.getByRole("combobox", {
+    name: "Destination company for multiple files",
+  });
+  const switchCompany = async (value: string, count: number) => {
+    fireEvent.change(picker, { target: { value } });
+    fireEvent.click(
+      screen.getByRole("button", { name: "Apply to all remaining files" }),
+    );
+    await waitFor(() => expect(matching).toHaveBeenCalledTimes(count));
+  };
+  try {
+    await switchCompany(otherCompany.id, 2);
+    expect(screen.queryByRole("button", submit)).not.toBeInTheDocument();
+    await switchCompany(batchCompany.id, 3);
+    expect(screen.queryByRole("button", submit)).not.toBeInTheDocument();
+  } finally {
+    finishMatch({});
+  }
+  expect(await screen.findByRole("button", submit)).toBeEnabled();
 });

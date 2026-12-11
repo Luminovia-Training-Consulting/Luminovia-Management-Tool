@@ -127,8 +127,14 @@ function RetentionDialog({
       return policySchema.parse(data);
     },
     onSuccess: async (result) => {
+      await client.cancelQueries({ queryKey: key, exact: true });
       client.setQueryData(key, result);
-      await client.invalidateQueries({ queryKey: ["chat-retention", actor] });
+      if (!roomId) {
+        void client.invalidateQueries({
+          queryKey: ["chat-retention", actor],
+          predicate: ({ queryKey }) => queryKey[2] !== null,
+        });
+      }
       close();
     },
   });

@@ -28,10 +28,11 @@ import i18n from "../../lib/i18n";
 import type { Topic } from "../../lib/types";
 import { spreadsheetXlsxTemplate } from "../learning/attendance-xlsx";
 import { CoursesPage } from "./courses";
+import { PermanentDeletionProvider } from "../deletions/deletions";
 import type { ChangeCandidate } from "../changes/api";
 import type { JobLifecycle } from "../jobs/lifecycle-api";
 import {
-  buildingBlockPlanningQuery,
+  buildingBlockCodesQuery,
   runsQuery,
   type BuildingBlock,
   type CourseRun,
@@ -200,6 +201,7 @@ function renderCourses({
   path = "/courses",
   coldStart = false,
   coldDirectories = false,
+  ownsDeleteDialog = false,
 } = {}) {
   const client = new QueryClient({
     defaultOptions: {
@@ -226,7 +228,7 @@ function renderCourses({
     client.setQueryData(["topics"], topics);
   }
   if (blocks.length)
-    client.setQueryData(buildingBlockPlanningQuery(actor).queryKey, blocks);
+    client.setQueryData(buildingBlockCodesQuery(actor).queryKey, blocks);
   if (!coldStart && !coldDirectories) {
     const withAssignments =
       permissions.includes("courses.manage") &&
@@ -264,7 +266,13 @@ function renderCourses({
         path: "*",
         element: (
           <>
-            <CoursesPage />
+            {ownsDeleteDialog ? (
+              <PermanentDeletionProvider>
+                <CoursesPage />
+              </PermanentDeletionProvider>
+            ) : (
+              <CoursesPage />
+            )}
             <LocationProbe />
           </>
         ),
@@ -399,6 +407,11 @@ beforeEach(async () => {
           exactRunId = value;
           rows = (rows as CourseRun[]).filter(({ id }) => id === exactRunId);
         }
+        if (table === "course_runs" && column === "organisation_id") {
+          rows = (rows as CourseRun[]).filter(
+            ({ organisation_id }) => organisation_id === value,
+          );
+        }
         if (table === "course_runs" && column === "template_id") {
           linkedTemplateId = value;
           rows = (rows as CourseRun[]).filter(
@@ -435,7 +448,7 @@ beforeEach(async () => {
           (exactRunId
             ? state.metadata.course_run_exact?.()
             : linkedTemplateId
-              ? undefined
+              ? state.metadata.template_linked_runs?.()
               : metadata?.()) ?? {
             data: structuredClone(rows.slice(from, to + 1)),
             error: null,
@@ -3332,11 +3345,11 @@ it.each(["run", "editRun"])(
   },
 );
 
-it("opens a wide template preview with readable sections and reads linked courses by template", async () => {
+it("opens a wide template preview with readable sections without fetching deletion links", async () => {
   const description =
     "Fiktive Beschreibung mit längeren Übungsabschnitten. ".repeat(12) +
     "Ende der Beschreibung.";
-  const client = renderCourses({
+  renderCourses({
     path: `/courses?tab=templates&template=${templateId}`,
     templates: [{ ...template, description }],
     runs: [run, { ...run, id: "foreign-run", template_id: "another-template" }],
@@ -3355,17 +3368,7 @@ it("opens a wide template preview with readable sections and reads linked course
     dialog.getByRole("button", { name: "Gesamte Beschreibung anzeigen" }),
   );
   expect(dialog.getByText(description)).toBeVisible();
-  await waitFor(() =>
-    expect(
-      client.getQueryData([
-        "operations",
-        "template-linked-runs",
-        actor,
-        templateId,
-      ]),
-    ).toEqual([expect.objectContaining({ id: runId })]),
-  );
-  expect(state.select).toHaveBeenCalledWith(
+  expect(state.select).not.toHaveBeenCalledWith(
     "course_runs",
     "id,time_zone,course_sessions(starts_at)",
   );
@@ -5619,4 +5622,431 @@ it("shows the course dates and staff milestones chronologically in German and En
     ),
   ).toBeVisible();
   expect(screen.getByText("Series pattern changed")).toBeVisible();
+});
+
+it("acknowledges a reviewed archive while its run directory refreshes", async () => {
+  const otherTemplate = {
+    ...template,
+    id: "archive-audit-template",
+    title: "Synthetic other course",
+  };
+  const other = {
+    ...run,
+    id: "c2000000-0000-4000-8000-000000000002",
+    template_id: otherTemplate.id,
+  };
+  const respond = state.rpc.getMockImplementation()!;
+  state.rpc.mockImplementation((name: string, ...args: unknown[]) =>
+    name === "archive_course_runs"
+      ? Promise.resolve({ data: 2, error: null })
+      : respond(name, ...args),
+  );
+  renderCourses({
+    permissions: ["courses.manage", "jobs.manage"],
+    organisations: [organisation],
+    templates: [template, otherTemplate],
+    runs: [run, other],
+  });
+  let resolveDirectory!: (data: { data: unknown[]; error: null }) => void;
+  const blocker = new Promise<{ data: unknown[]; error: null }>((resolve) => {
+    resolveDirectory = resolve;
+  });
+  const loadRuns = vi.fn(() => blocker);
+  const loadTemplates = vi.fn(async () => ({
+    data: [template, otherTemplate],
+    error: null,
+  }));
+  state.metadata.course_runs = loadRuns;
+  state.metadata.course_templates = loadTemplates;
+  try {
+    const user = userEvent.setup();
+    for (const title of [template.title, otherTemplate.title])
+      await user.click(
+        screen.getByRole("checkbox", { name: new RegExp(title) }),
+      );
+    await user.click(
+      screen.getByRole("button", { name: "Archivierung prüfen" }),
+    );
+    const preview = within(
+      await screen.findByRole("dialog", { name: "Archivierung prüfen" }),
+    );
+    await user.click(
+      preview.getByRole("button", { name: "Änderung bestätigen" }),
+    );
+    await waitFor(() => expect(loadRuns).toHaveBeenCalledTimes(1));
+    expect(state.rpc).toHaveBeenCalledWith(
+      "archive_course_runs",
+      expect.objectContaining({ p_archive: true }),
+    );
+    expect(await screen.findByText("Archivstatus gespeichert.")).toBeVisible();
+    expect(loadTemplates).not.toHaveBeenCalled();
+  } finally {
+    resolveDirectory({ data: [run, other], error: null });
+  }
+});
+
+it("withdraws draft editing when the current company membership disappears", async () => {
+  const prior = state.rpc.getMockImplementation()!;
+  state.rpc.mockImplementation((name: string, ...args: unknown[]) => {
+    if (name === "company_course_draft_access")
+      return Promise.resolve({ data: true, error: null });
+    return prior(name, ...args);
+  });
+  const client = renderCourses({
+    permissions: [],
+    roles: ["client"],
+    organisations: [organisation],
+    templates: [{ ...template, owner_organisation_id: companyId }],
+    runs: [{ ...run, organisation_id: companyId, creation_origin: "company" }],
+    path: `/courses?run=${runId}`,
+  });
+  const details = within(
+    await screen.findByRole("dialog", { name: template.title }),
+  );
+  expect(
+    await details.findByRole("button", { name: "Bearbeiten" }),
+  ).toBeVisible();
+  expect(details.getByText("Kursvorlage bearbeiten")).toBeVisible();
+  await act(async () => {
+    client.setQueryData(["client-organisations", actor], []);
+  });
+  await waitFor(() => {
+    expect(
+      details.queryByText("Kursvorlage bearbeiten"),
+    ).not.toBeInTheDocument();
+  });
+  expect(
+    details.queryByRole("button", { name: "Bearbeiten" }),
+  ).not.toBeInTheDocument();
+  expect(
+    state.rpc.mock.calls.filter(
+      ([name]) => name === "company_course_draft_access",
+    ),
+  ).toHaveLength(1);
+});
+it("waits for current company LMS access before showing collaboration", async () => {
+  const prior = state.rpc.getMockImplementation()!;
+  let resolveEntitlement!: (data: {
+    data: { lms_enabled: boolean };
+    error: null;
+  }) => void;
+  const gate = new Promise<{ data: { lms_enabled: boolean }; error: null }>(
+    (resolve) => {
+      resolveEntitlement = resolve;
+    },
+  );
+  state.rpc.mockImplementation((name: string, ...args: unknown[]) =>
+    name === "course_workspace_entitlement" ? gate : prior(name, ...args),
+  );
+  const client = renderCourses({
+    permissions: [],
+    roles: ["client"],
+    organisations: [organisation],
+    runs: [{ ...run, organisation_id: companyId }],
+  });
+  client.setQueryData(["course-workspace-entitlement", actor, runId], {
+    lms_enabled: true,
+  });
+  await userEvent.click(screen.getByRole("button", { name: "Kurs ansehen" }));
+  const detail = within(
+    await screen.findByRole("dialog", { name: template.title }),
+  );
+  try {
+    expect(
+      detail.queryByRole("link", { name: "Kursmaterial und Zusammenarbeit" }),
+    ).not.toBeInTheDocument();
+    expect(state.rpc).toHaveBeenCalledWith("course_workspace_entitlement", {
+      p_run_id: runId,
+    });
+  } finally {
+    await act(async () =>
+      resolveEntitlement({ data: { lms_enabled: false }, error: null }),
+    );
+  }
+  await waitFor(() => {
+    expect(
+      detail.queryByRole("link", { name: "Kursmaterial und Zusammenarbeit" }),
+    ).not.toBeInTheDocument();
+  });
+});
+it("reports a failed calendar draft immediately when its new template is retained", async () => {
+  const prior = state.rpc.getMockImplementation()!;
+  let resolveDirectory!: (data: { data: unknown[]; error: null }) => void;
+  const blocker = new Promise<{ data: unknown[]; error: null }>((resolve) => {
+    resolveDirectory = resolve;
+  });
+  const loadTemplates = vi.fn(() => blocker);
+  state.rpc.mockImplementation((name: string, ...args: unknown[]) => {
+    if (name === "save_course_template")
+      return Promise.resolve({ data: templateId, error: null });
+    if (name === "save_course_run")
+      return Promise.resolve({
+        data: null,
+        error: new Error("Synthetic run conflict"),
+      });
+    return prior(name, ...args);
+  });
+  renderCourses({ path: calendarPlanPath });
+  state.metadata.course_templates = loadTemplates;
+  const dialog = within(await screen.findByRole("dialog"));
+  await courseStep(dialog, "Kursdaten");
+  await userEvent.type(
+    dialog.getByLabelText("Titel", { exact: true }),
+    "Synthetic calendar course",
+  );
+  await courseStep(dialog, "Prüfen und speichern");
+  const submit = dialog.getByRole("button", { name: "Entwurf speichern" });
+  await userEvent.click(submit);
+  try {
+    await waitFor(() => expect(loadTemplates).toHaveBeenCalledTimes(1));
+    expect(state.rpc).toHaveBeenCalledWith(
+      "save_course_run",
+      expect.objectContaining({ p_id: null }),
+    );
+    expect(
+      await screen.findByText(/Die Kursinhalte wurden als Vorlage gespeichert/),
+    ).toBeVisible();
+    expect(submit).toBeEnabled();
+  } finally {
+    resolveDirectory({ data: [template], error: null });
+  }
+});
+it("assigns an internal lecturer without requesting unrelated offer pricing", async () => {
+  renderCourses({
+    permissions: ["courses.manage", "jobs.manage"],
+    runs: [{ ...run, jobs: [{ ...job, company_internal: true }] }],
+    lifecycle: { ...protectedLifecycle, confirmed_count: 0 },
+  });
+  await userEvent.click(screen.getByRole("button", { name: "Kurs ansehen" }));
+  const detail = within(
+    await screen.findByRole("dialog", { name: template.title }),
+  );
+  expect(
+    await detail.findByRole("button", { name: "Dozent:in zuweisen" }),
+  ).toBeEnabled();
+  expect(state.rpc).not.toHaveBeenCalledWith("job_detail", { p_job_id: jobId });
+});
+
+it("retains foreign teaching details without asking for the company's series", async () => {
+  // Load the lazy module before mounting to make the absence of a request observable.
+  await import("./course-series-revision");
+  renderCourses({
+    permissions: [],
+    roles: ["client", "lecturer"],
+    organisations: [organisation],
+    runs: [{ ...run, organisation_id: "c2300000-0000-4000-8000-000000000002" }],
+    path: `/courses?run=${runId}`,
+  });
+  const detail = within(
+    await screen.findByRole("dialog", { name: template.title }),
+  );
+  expect(
+    detail.getByRole("region", { name: "Kursbeschreibung" }),
+  ).toBeVisible();
+  expect(state.rpc).not.toHaveBeenCalledWith(
+    "course_series_for_run",
+    { p_course_id: runId },
+    { get: true },
+  );
+  expect(state.rpc).not.toHaveBeenCalledWith(
+    "company_course_draft_access",
+    expect.anything(),
+  );
+});
+it("closes a deep-linked editor after exact access is denied", async () => {
+  const client = renderCourses({
+    permissions: ["courses.manage", "jobs.manage"],
+    runs: [run],
+    path: `/courses?editRun=${runId}`,
+  });
+  const denied = Object.assign(new Error("Native synthetic access denied"), {
+    code: "42501",
+  });
+  state.metadata.course_runs = vi.fn(async () => ({
+    data: null,
+    error: denied,
+  }));
+  const exact = vi.fn(async () => ({ data: null, error: denied }));
+  state.metadata.course_run_exact = exact;
+  const before = await screen.findByRole("dialog", { name: "Bearbeiten" });
+  expect(before).toBeVisible();
+  await act(async () => {
+    await client.invalidateQueries({ queryKey: ["operations", "runs"] });
+  });
+  await waitFor(() => expect(exact).toHaveBeenCalled());
+  expect(
+    await screen.findByText("Dieser Kurslink ist nicht verfügbar."),
+  ).toBeVisible();
+  expect(
+    screen.queryByRole("dialog", { name: "Bearbeiten" }),
+  ).not.toBeInTheDocument();
+});
+it("loads template links only for the current deletion blocker", async () => {
+  const prior = state.accountRequest.getMockImplementation()!;
+  let resolveLinks!: (data: { data: unknown[]; error: null }) => void;
+  const peer = new Promise<{ data: unknown[]; error: null }>((resolve) => {
+    resolveLinks = resolve;
+  });
+  state.metadata.template_linked_runs = vi.fn(() => peer);
+  state.accountRequest.mockImplementation(
+    async (path: string, ...args: unknown[]) => {
+      if (path === "deletions/access")
+        return { can_admin: true, kinds: ["course_template"] };
+      if (path === "deletions/preview")
+        return {
+          plan_id: "synthetic-template-plan",
+          kind: "course_template",
+          id: templateId,
+          label: template.title,
+          counts: { "public.course_runs": 1 },
+          blockers: [
+            { code: "linked_resource", kind: "public.course_runs", count: 1 },
+          ],
+          can_confirm: false,
+          expires_at: "2099-01-01T00:00:00Z",
+        };
+      return prior(path, ...args);
+    },
+  );
+  renderCourses({
+    path: `/courses?tab=templates&template=${templateId}`,
+    runs: [run],
+    ownsDeleteDialog: true,
+  });
+  const course = within(
+    await screen.findByRole("dialog", { name: template.title }),
+  );
+  const projection = ["course_runs", "id,time_zone,course_sessions(starts_at)"];
+  expect(state.select).not.toHaveBeenCalledWith(...projection);
+  await userEvent.click(
+    course.getByText("Weitere Aktionen", { selector: "summary" }),
+  );
+  await userEvent.click(
+    await course.findByRole("button", { name: `Löschen: ${template.title}` }),
+  );
+  const deletion = within(
+    await screen.findByRole("dialog", { name: /endgültig löschen/i }),
+  );
+  expect(
+    await deletion.findByRole("heading", { name: template.title }),
+  ).toBeVisible();
+  expect(
+    deletion.queryByRole("heading", {
+      name: "Durchführungen mit dieser Vorlage",
+    }),
+  ).not.toBeInTheDocument();
+  await act(async () => resolveLinks({ data: [run], error: null }));
+  expect(
+    await deletion.findByRole("heading", {
+      name: "Durchführungen mit dieser Vorlage",
+    }),
+  ).toBeVisible();
+  expect(deletion.getByRole("link")).toHaveAttribute(
+    "href",
+    `/courses?run=${runId}`,
+  );
+  expect(state.select).toHaveBeenCalledWith(...projection);
+  await userEvent.click(deletion.getByRole("link"));
+  expect(screen.getByTestId("course-route")).toHaveTextContent(
+    `/courses?run=${runId}`,
+  );
+});
+
+it("reads only the selected company's full filter matches before bulk selection", async () => {
+  const otherCompany = {
+    ...organisation,
+    id: "c2300000-0000-4000-8000-000000000002",
+    name: "Other synthetic company",
+  };
+  const runs = Array.from({ length: 300 }, (_, index) => ({
+    ...run,
+    id: `c2000000-0000-4000-8000-${String(index + 1).padStart(12, "0")}`,
+    created_at: "2026-03-01T10:00:00Z",
+    organisation_id: index >= 249 ? companyId : otherCompany.id,
+    published: true,
+  }));
+  renderCourses({
+    permissions: ["courses.manage", "jobs.manage"],
+    organisations: [organisation, otherCompany],
+    runs,
+    path: `/courses?company=${companyId}`,
+    coldDirectories: true,
+  });
+  const allMatches = await screen.findByRole("button", {
+    name: "Alle 51 Treffer auswählen",
+  });
+  expect(
+    state.select.mock.calls.filter(([table]) => table === "course_runs"),
+  ).toHaveLength(1);
+  await userEvent.click(allMatches);
+  expect(screen.getByText("51 Kurse ausgewählt")).toBeVisible();
+  expect(allMatches).toBeDisabled();
+});
+
+it("resolves an exact run link independently of the company list filter", async () => {
+  const otherCompany = {
+    ...organisation,
+    id: "c2300000-0000-4000-8000-000000000002",
+    name: "Other synthetic company",
+  };
+  renderCourses({
+    permissions: ["courses.manage", "jobs.manage"],
+    organisations: [organisation, otherCompany],
+    runs: [{ ...run, organisation_id: otherCompany.id }],
+    path: `/courses?company=${companyId}&run=${runId}`,
+    coldDirectories: true,
+  });
+  const detail = within(
+    await screen.findByRole("dialog", { name: template.title }),
+  );
+  expect(detail.getByText(otherCompany.name)).toBeVisible();
+  expect(
+    state.select.mock.calls.filter(([table]) => table === "course_runs"),
+  ).toHaveLength(1);
+});
+
+it("discards the previous lecturer selection when course management is withdrawn", async () => {
+  const lecturer = "synthetic-lecturer";
+  const client = renderCourses({
+    permissions: ["courses.manage", "jobs.manage"],
+    runs: [
+      {
+        ...run,
+        jobs: [
+          {
+            ...job,
+            status: "filled",
+            job_claims: [
+              {
+                status: "confirmed",
+                lecturer_id: lecturer,
+                profiles: { display_name: "Synthetic assigned lecturer" },
+              },
+            ],
+          },
+        ],
+      },
+    ],
+  });
+  const user = userEvent.setup();
+  await user.click(screen.getByText("Filter", { selector: "summary" }));
+  const lecturerPicker = { name: "Dozent:in" };
+  const filter = screen.getByRole("combobox", lecturerPicker);
+  await user.selectOptions(filter, lecturer);
+  expect(filter).toHaveValue(lecturer);
+  await act(async () => {
+    client.setQueryData(["permissions", actor], ["jobs.manage"]);
+  });
+  await waitFor(() => {
+    expect(
+      screen.queryByRole("combobox", lecturerPicker),
+    ).not.toBeInTheDocument();
+  });
+  await act(async () => {
+    client.setQueryData(
+      ["permissions", actor],
+      ["courses.manage", "jobs.manage"],
+    );
+  });
+  expect(await screen.findByRole("combobox", lecturerPicker)).toHaveValue("");
 });

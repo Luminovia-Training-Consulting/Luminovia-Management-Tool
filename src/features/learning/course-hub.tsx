@@ -1,6 +1,6 @@
 import { hasTeachingRole } from "../auth/internal-capabilities";
 /** Lists current courses using only the signed-in actor's live access projection. */
-import { PublishedExamResults } from "./timed-exam";
+
 import {
   useContext,
   lazy,
@@ -48,6 +48,7 @@ import { CompanyInvitations } from "./company-invitations";
 import { AcademyCourseDraft } from "./academy-draft";
 import { LearningPrograms } from "./learning-programs";
 import "./i18n";
+import "./timed-exam-i18n";
 import "../../components/course-card.css";
 import { courseCardAccents } from "../../components/course-card-accent";
 import "./learning.css";
@@ -61,6 +62,12 @@ const AcademyCourseArchive = lazy(() =>
 const MaterialLibrary = lazy(() =>
   import("./material-library").then(({ MaterialLibrary }) => ({
     default: MaterialLibrary,
+  })),
+);
+
+const PublishedExamResults = lazy(() =>
+  import("./timed-exam").then(({ PublishedExamResults }) => ({
+    default: PublishedExamResults,
   })),
 );
 
@@ -191,8 +198,7 @@ function ConnectedLearningHub({ academy }: { academy?: "active" | "grace" }) {
   const [selection, setSelection] = useState<CoursePhaseSelection>("all");
   const query = useQuery({
     ...courseHubQuery(actor),
-    // Only the dashboard and material selector consume the scoped course list.
-    enabled: dashboard || materials,
+    enabled: dashboard,
     staleTime: 0,
     refetchOnMount: "always",
     refetchInterval: 10_000,
@@ -332,21 +338,22 @@ function ConnectedLearningHub({ academy }: { academy?: "active" | "grace" }) {
           <PersonalPortfolio actor={actor} readOnly={academy === "grace"} />
         </Suspense>
       ) : results ? (
-        <PublishedExamResults actor={actor} />
-      ) : query.isPending || !query.isFetchedAfterMount ? (
-        <Loading />
-      ) : query.isError ? (
-        <ErrorState retry={() => void query.refetch()} />
+        <Suspense fallback={<Loading />}>
+          <PublishedExamResults actor={actor} />
+        </Suspense>
       ) : materials ? (
         <Suspense fallback={<Loading />}>
           <MaterialLibrary
             actor={actor}
-            courses={query.data}
             readOnly={academy === "grace"}
             academy={academy === "active"}
             canBrowseCatalogue={canBrowseCatalogue}
           />
         </Suspense>
+      ) : query.isPending || !query.isFetchedAfterMount ? (
+        <Loading />
+      ) : query.isError ? (
+        <ErrorState retry={() => void query.refetch()} />
       ) : query.data.length === 0 ? (
         <div className="empty-state">{t("noCourses")}</div>
       ) : (

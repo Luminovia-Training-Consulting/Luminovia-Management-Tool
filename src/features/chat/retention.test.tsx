@@ -59,6 +59,9 @@ it("shows the inherited duration and saves an override only after confirmation",
   await waitFor(() =>
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
   );
+  expect(
+    rpc.mock.calls.filter(([name]) => name === "chat_retention_policy"),
+  ).toHaveLength(1);
 });
 
 it("shows read-only room policies and scopes global writes explicitly", async () => {

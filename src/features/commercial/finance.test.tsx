@@ -180,8 +180,17 @@ beforeEach(async () => {
         },
         error: null,
       });
-    if (name === "finance_earnings")
-      return Promise.resolve({ data: earnings, error: earningsReadError });
+    if (name === "finance_earnings_snapshot") {
+      const { p_claim_id } = payload as { p_claim_id?: string };
+      return {
+        abortSignal: async () => ({
+          data: p_claim_id
+            ? earnings.filter((row) => row.claim_id === p_claim_id)
+            : earnings,
+          error: earningsReadError,
+        }),
+      };
+    }
     if (name === "finance_earnings_export")
       return {
         abortSignal: async () => ({
@@ -406,7 +415,7 @@ it("keeps available earnings usable and retries only the failed invoice list", a
   expect(
     await list.findByRole("heading", { name: "FICTIONAL-001" }),
   ).toBeVisible();
-  expect(calls("finance_earnings")).toHaveLength(1);
+  expect(calls("finance_earnings_snapshot")).toHaveLength(1);
   expect(calls("invoice_history")).toHaveLength(2);
 });
 
@@ -486,7 +495,7 @@ it("opens a paid personal invoice directly for a lecturer who also manages finan
     ["invoice_record", { p_invoice_id: target, p_all: false }],
   ]);
   expect(calls("invoice_history")).toHaveLength(0);
-  expect(calls("finance_earnings")).toHaveLength(0);
+  expect(calls("finance_earnings_snapshot")).toHaveLength(0);
 });
 
 it("keeps another lecturer’s invoice out of a personal receipt link even for finance staff", async () => {
@@ -771,13 +780,13 @@ it("prepares the complete earnings CSV only when the user requests it", async ()
   }));
   view(["/finance/exports"]);
   await screen.findByRole("heading", { name: "Rechnungsliste" });
-  expect(calls("finance_earnings")).toHaveLength(0);
+  expect(calls("finance_earnings_snapshot")).toHaveLength(0);
   expect(calls("finance_earnings_export")).toHaveLength(0);
   await userEvent.click(
     screen.getByRole("button", { name: "Honorare als CSV" }),
   );
   await waitFor(() => expect(state.exportCsv).toHaveBeenCalledOnce());
-  expect(calls("finance_earnings")).toHaveLength(0);
+  expect(calls("finance_earnings_snapshot")).toHaveLength(0);
   expect(calls("finance_earnings_export")).toEqual([
     ["finance_earnings_export", { p_all: false }],
   ]);
@@ -946,8 +955,8 @@ it("hides cached monthly earnings when the server no longer permits the read", a
   expect(await screen.findByRole("heading", trend)).toBeVisible();
   const rpc = state.rpc.getMockImplementation()!;
   state.rpc.mockImplementation((name: string, args?: unknown) =>
-    name === "finance_earnings"
-      ? Promise.resolve({ data: null, error: { code: "42501" } })
+    name === "finance_earnings_snapshot"
+      ? { abortSignal: async () => ({ data: null, error: { code: "42501" } }) }
       : rpc(name, args),
   );
   await act(() =>
@@ -1000,13 +1009,13 @@ it("enables invoicing when a scheduled assignment becomes eligible on the open p
     const startInvoice = { name: "Für diesen Kurs abrechnen" };
     const claim = { name: /Fictional course becomes-ready/ };
     expect(dialog.queryByRole("checkbox", claim)).toBeNull();
-    const earningsReads = calls("finance_earnings").length;
+    const earningsReads = calls("finance_earnings_snapshot").length;
 
     await act(async () => {
       await vi.advanceTimersByTimeAsync(1_900);
     });
     expect(dialog.getByRole("checkbox", claim)).toBeChecked();
-    expect(calls("finance_earnings")).toHaveLength(earningsReads);
+    expect(calls("finance_earnings_snapshot")).toHaveLength(earningsReads);
     fireEvent.click(dialog.getByRole("button", { name: "Schließen" }));
     const row = within(
       screen.getByRole("row", {
@@ -1058,7 +1067,7 @@ it.each(["management", "client", "participant", "admin", "owner"])(
     view(["/finance?claim=eur-a"], [role], "personal");
     await screen.findByRole("heading", { name: "Meine Finanzen" });
     expect(screen.queryByRole("heading", { name: "FICTIONAL-001" })).toBeNull();
-    expect(calls("finance_earnings")).toHaveLength(0);
+    expect(calls("finance_earnings_snapshot")).toHaveLength(0);
     expect(
       screen.queryByRole("button", { name: "Rechnung einreichen" }),
     ).not.toBeInTheDocument();
@@ -1248,7 +1257,7 @@ describe("invoice confirmation and safe retry", () => {
     );
     await act(async () => {
       client.setQueryData(
-        [...commercialKeys.finance(actor), "earnings", false],
+        earningsQuery(actor, false).queryKey,
         earnings.filter((row) => row.claim_id !== "eur-a"),
       );
     });
@@ -1630,8 +1639,8 @@ describe("finance capability and connection boundaries", () => {
     expect(
       screen.queryByRole("button", { name: "Zahlung eintragen" }),
     ).toBeNull();
-    expect(calls("finance_earnings")).toEqual([
-      ["finance_earnings", { p_all: false }],
+    expect(calls("finance_earnings_snapshot")).toEqual([
+      ["finance_earnings_snapshot", { p_all: false }],
     ]);
     expect(calls("invoice_history")).toEqual([
       [
@@ -1658,8 +1667,8 @@ describe("finance capability and connection boundaries", () => {
     expect(
       screen.queryByRole("button", { name: "Rechnung prüfen" }),
     ).not.toBeInTheDocument();
-    expect(calls("finance_earnings")).toEqual([
-      ["finance_earnings", { p_all: false }],
+    expect(calls("finance_earnings_snapshot")).toEqual([
+      ["finance_earnings_snapshot", { p_all: false }],
     ]);
     expect(calls("invoice_history")).toEqual([
       [
@@ -1671,7 +1680,7 @@ describe("finance capability and connection boundaries", () => {
         }),
       ],
     ]);
-    expect(calls("commission_report")).toHaveLength(0);
+    expect(calls("commission_report_snapshot")).toHaveLength(0);
   });
 
   it("hides invoice creation when the current actor cannot submit invoices", async () => {
@@ -2113,10 +2122,13 @@ it("opens the matching management dialogue from an authorized finance notice", a
     await screen.findByRole("dialog", { name: "Rechnungsserie öffnen" }),
   );
   expect(await dialog.findByText("Beanstandet")).toBeVisible();
-  expect(calls("finance_earnings")).toContainEqual([
-    "finance_earnings",
-    { p_all: true },
+  expect(calls("finance_earnings_snapshot")).toEqual([
+    ["finance_earnings_snapshot", { p_all: true, p_claim_id: seriesClaim }],
   ]);
+  expect(calls("invoice_history")).toHaveLength(0);
+  expect(calls("invoice_history_overview")).toHaveLength(0);
+  expect(calls("invoice_series_records")).toHaveLength(0);
+  expect(calls("finance_forecast")).toHaveLength(0);
   expect(calls("invoice_series_corrections")).toContainEqual([
     "invoice_series_corrections",
     { p_claim_id: seriesClaim, p_all: true },
@@ -2126,8 +2138,8 @@ it("opens the matching management dialogue from an authorized finance notice", a
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
   );
   expect(screen.queryByLabelText("Alle Dozierenden anzeigen")).toBeNull();
-  expect(calls("finance_earnings")).not.toContainEqual([
-    "finance_earnings",
+  expect(calls("finance_earnings_snapshot")).not.toContainEqual([
+    "finance_earnings_snapshot",
     { p_all: false },
   ]);
 });
@@ -2137,8 +2149,8 @@ it("keeps a management link out of a lecturer's own finance scope", async () => 
   view(["/finance?series=" + seriesClaim]);
   await screen.findByRole("heading", { name: "FICTIONAL-001" });
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-  expect(calls("finance_earnings")).toEqual([
-    ["finance_earnings", { p_all: false }],
+  expect(calls("finance_earnings_snapshot")).toEqual([
+    ["finance_earnings_snapshot", { p_all: false }],
   ]);
   expect(calls("invoice_series_corrections")).toEqual([
     ["invoice_series_corrections", { p_claim_id: null, p_all: false }],
