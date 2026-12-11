@@ -170,3 +170,32 @@ presence. Classification and evidence accuracy still require review.
 ```sh
 node scripts/revamp/check-routine-classification.mjs --catalogue catalogue.json --classifications classifications.json
 ```
+
+## Isolated PostgreSQL replay
+
+The repository SQL fixture runner replayed the 766-migration reference on
+Supabase PostgreSQL 17.6 in an isolated Linux guest on Windows. The reference
+catalogue contains 9,400 objects and 3,128 grant entries. A disposable clone
+then accepted the four additions at `main` revision `c83799ef`, producing
+9,407 objects and 3,134 grant entries. These are SQL fixture results. The
+full installer, retained-data upgrade cases, and API acceptance still need
+separate verification.
+
+The [dependency exporter](../../../scripts/revamp/catalogue-dependencies.sql)
+recorded 12,796 scoped `pg_depend` edges on the 770-migration fixture. Its
+PGlite check compared equivalent fixture schemata created
+with different OID allocations. PostgreSQL does not track all dependencies
+inside routine bodies supplied as strings, so those remain part of source
+and runtime review. [PostgreSQL dependency tracking](https://www.postgresql.org/docs/17/ddl-depend.html)
+
+The [routine access exporter](../../../scripts/revamp/catalogue-routine-access.sql)
+recorded 8,184 routine checks and six schema usage checks for the three
+Supabase API roles on the same fixture. Routine `EXECUTE`, schema `USAGE`,
+PostgREST exposure, and row-level access each require their own evidence.
+The two exports repeated byte-for-byte on the disposable PostgreSQL fixture.
+
+[PR #145](https://github.com/Luminovia-Training-Consulting/Luminovia-Management-Tool/pull/145)
+synced `main` at `26ee25ffc225bed3f53742fd3c2fdaaa3d90bea9`. The current
+branch includes 772 SQL migrations. A second disposable clone accepted both additions and produced 9,420 catalogue objects and 3,139 grant entries. Its [two additional source hashes](main-26ee25ff-migration-additions.tsv)
+are recorded separately. The source scan now finds 748 syntactic call candidates
+and 12 Edge entry points.
