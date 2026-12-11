@@ -105,3 +105,23 @@ Linux. On Windows append `.exe` to the probe executable path.
 ```sh
 node scripts/revamp/framework-parity.mjs backend/target/debug/examples/invoice_contract_probe src/features/commercial/framework-payment-dates.ts
 ```
+
+## Typed UUIDs and RPC catalogue reconciliation
+
+The Rust crate includes separate types for user and organisation UUIDs. The
+parser accepts the hyphenated wire representation with either hexadecimal case
+and formats the same bytes in lowercase. The Windows build passed twenty Rust
+unit tests, rustfmt, and Clippy with warnings denied.
+
+The offline [reconciliation tool](../../../scripts/revamp/reconcile-inventory.mjs)
+joins static RPC call candidates to exact public routine names. It preserves
+unresolved names, dynamic calls, separate overloads, and other source records.
+Windows fixture checks covered deterministic output, duplicate routine identity
+rejection, and UTF-16LE input with a byte order mark. The two inputs must come
+from the same reference tree and intended fixture replay. Runtime argument
+resolution, actor visibility, and external consumers require separate evidence.
+
+```sh
+node scripts/revamp/reconcile-inventory.mjs --source source.json --catalogue catalogue.json
+```
+
