@@ -45,7 +45,10 @@ export default function RevenueForecast({
   const today = now.toISODate() ?? "";
   const period = {
     ...windowPeriod,
-    from: windowPeriod.from < today ? today : windowPeriod.from,
+    from:
+      window !== "year" && windowPeriod.from < today
+        ? today
+        : windowPeriod.from,
   };
   // The RPC still supports explicit scenarios for operating tools. The finance
   // outlook always requests confirmed work and never displays pipeline values.

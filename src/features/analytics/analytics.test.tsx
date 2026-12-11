@@ -882,6 +882,22 @@ it("keeps real zero margins and hides the margin disclosure for an empty forecas
   expect(
     screen.queryByText("Known platform margin", { selector: "summary" }),
   ).not.toBeInTheDocument();
+
+  const year = DateTime.now().setZone("Europe/Berlin").year;
+  await user.selectOptions(screen.getByLabelText("Forecast window"), "year");
+  await user.selectOptions(
+    screen.getByLabelText("Select calendar year"),
+    String(year),
+  );
+  await waitFor(() =>
+    expect(rpc).toHaveBeenCalledWith(
+      "finance_forecast",
+      expect.objectContaining({
+        p_from: `${year}-01-01`,
+        p_until: `${year + 1}-01-01`,
+      }),
+    ),
+  );
 });
 
 it("breaks out confirmed fees and recorded payments without counting the open pipeline", async () => {
