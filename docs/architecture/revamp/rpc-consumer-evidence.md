@@ -1,0 +1,235 @@
+# Edge accounts and files RPC consumer evidence
+
+## Scope and method
+
+This addendum resolves the two Edge callsite families previously left open in
+[`application-inventory.md`](application-inventory.md#rpc-name-and-overload-reconciliation-source-only):
+`supabase/functions/accounts/handler.ts`, `accounts/index.ts`, and
+`files/index.ts`. It is source evidence at base revision
+`23beda59c296b121d1611eeb2002452375e59844`; it does not establish a deployed
+route, active function, database catalogue object, effective grant, or
+non-repository consumer.
+
+The search used `rg -n 'call\\("|deletionCall\\("|deps\\.rpc\\('` for the
+accounts handler, `rg -n 'rpc\\('` for the files entry, then followed each
+dispatch variable to its assignments/branches. Consumer tracing searched
+literal `functions.invoke`, `fetch`/endpoint construction and account/file
+feature adapters across first-party `src/`, `tests/`, OpenAPI and developer API
+contract sources. This is a bounded syntax/call-graph review; it cannot find
+arbitrary downstream source, installed URL rewrites, computed names not
+represented in these paths, generated clients outside the checkout, or runtime
+traffic.
+
+## Accounts Edge façade
+
+`src/features/accounts/api.ts:89-111` is the identified browser adapter: it
+passes a relative path to `db().functions.invoke("accounts/v1/${path}")`.
+Its page/query/mutation callers live in `src/features/accounts/` (including
+`accounts.test.tsx`, `account-api-access.tsx`, and API contract tests). The
+separate company-participant and Academy account admin contracts are also
+represented in `src/features/developer-api/academy-administration-contract.ts`.
+`supabase/functions/accounts/openapi.ts:221` defines the account HTTP contract;
+its declared paths are useful contract evidence, not proof of deployed ingress
+or complete client population. The `/v1` handler routes are in
+`supabase/functions/accounts/handler.ts:536-657,659-970`.
+
+The route-to-RPC source dispatch is finite in this handler:
+
+| Route / operation | RPC names selected in source | Evidence |
+| --- | --- | --- |
+| Account profile, roles, users, organisation and status administration | `account_me`, `save_account_profile`, `account_role_catalog`, `account_users`, `manage_client_organisation`, `set_account_roles_checked`, `set_roles_with_participant_company`, `set_account_roles`, `set_account_roles_with_organisation`, `set_user_active` | `handler.ts:659-672,770-788,835-881` |
+| Deletion access, listing, preview and confirmation | `deletion_access`, `deletion_operations`, `deletion_resources`, `deletion_preview`, `deletion_confirm` | `handler.ts:509-617`; operation resume calls the separate `executeDeletion` dependency at `531-534,642-655` |
+| Account creation reservation | `reserve_participant_account_creation` or `reserve_account_creation` | `handler.ts:700-711`; subsequent completion/cleanup uses dependencies bound in `accounts/index.ts:185-205` |
+| Invitation reservation/retry | `academy_reserve_invitation_delivery_retry` or `reserve_academy_account` for Academy paths; `reserve_participant_account_creation` / `reserve_account_creation` for account creation; `reserve_class_participant_invitation` or `reserve_company_participant_invitation` for company participant invitation; `reserve_invitation_delivery_retry` or `reserve_account_invitation` for ordinary invitation paths | `handler.ts:385-391,700-711,895-906,945-958` |
+
+Some names in the final row overlap creation flow by design; the table records
+the exact branch-selected names rather than implying every route uses all
+operations. The helper `call(name, args)` at `handler.ts:486-507` and
+`deletionCall(name,args)` at `512-529` accept a string parameter, but every
+production invocation in this file is supplied from the literal selections
+above. This evidence does not establish the RPC's current signature,
+implementation, or authority checks.
+
+`accounts/index.ts:19-23,77-96` creates a request-scoped caller client and
+forwards names through `caller(token).rpc(name,args)`. The caller-token path is
+distinct from service-client helpers. Other explicit server-only RPCs at
+`index.ts:57,98-150,189-218` include installation capability lookup, deletion
+execution/permit/work/complete stages, account-creation completion, and
+invitation completion. These are service integration steps and are not
+browser-selected business RPC endpoints; `index.ts:98-150` still binds a
+caller JWT for the `deletion_execution` step. A service key's presence does
+not prove deployed configuration, and source comments are not database ACL
+evidence.
+
+Additional handler-selected privileged RPC names are `claim_company_participant_invitation`,
+`finish_company_participant_invitation`, `_record_account_access_mail`,
+`reserve_academy_company_invitation`, `finish_academy_account`,
+`academy_reject_invitation_delivery`, and the account/invitation completion
+helpers (see `handler.ts:197-218,277-285,374-459`). `accounts/index.ts:185-218`
+binds those lifecycle callbacks to service RPCs including
+`complete_account_creation`, `complete_invitation_delivery_failure`, and
+`complete_account_invitation`. They are finite internal integration calls,
+not operations exposed through the generic caller RPC path. The static source
+establishes their intended client selection only; the database bodies, grants,
+runtime secrets and deployments remain unverified.
+
+## Files Edge gateway
+
+The general repository browser adapter is `src/features/files/api.ts:58-69`;
+its transfer helpers call `functions/v1/files` with the native access token and
+publishable key. Upload variants and mode selection are in
+`src/features/files/api.ts:70-215` and later transfer/download helpers. Academy
+branding uses separate authenticated fetch adapters:
+`src/features/branding/academy-logo.ts:65-85` and
+`src/features/branding/academy-pwa-icon.ts:55-84`. File operation consumers
+include the files feature modules and generated/developer API surface; the
+latter is descriptive source, not a population census.
+
+The gateway has finite branch-selected caller RPC families and several
+service-key lifecycle calls. For uploads, the key dispatch is
+`supabase/functions/files/index.ts:402-510`: archive reservation selects
+`reserve_course_h5p_package` / `reserve_course_scorm_package`; portfolio or
+receipt upload selects `reserve_learning_portfolio_evidence` /
+`reserve_expense_receipt`; company contract selects
+`reserve_organisation_contract`; assignment/exam/ordinary submission selects
+`reserve_course_assignment_submission`, `reserve_course_exam_submission`, or
+`reserve_course_submission`; other branches select
+`reserve_academy_attendance_pdf`, `reserve_academy_course_chat_file`, a
+variable `examReservation`, `reserve_academy_course_material`,
+`reserve_course_chat_document`, `reserve_message_document`, or
+`reserve_document`. The `examReservation` value is selected at
+`files/index.ts:259-263` from the exact query constants
+`academyStudentExamQuery` and `academyAnswerKeyQuery`; the resulting names are
+`reserve_academy_student_exam_pdf` and `reserve_academy_answer_key_pdf`
+(`academy-material.ts:7-10`). Static call text alone would not expose these
+values.
+
+Upload status dispatch at `files/index.ts:535-610` selects
+`course_submission_status`, `academy_attendance_upload_status`,
+`academy_course_material_status`, `course_chat_upload_status`,
+`course_h5p_upload_status` / `course_scorm_upload_status`,
+`expense_receipt_upload_status` / `learning_portfolio_evidence_upload_status`,
+and `organisation_contract_upload_status`. Upload scan/status completion at
+`681-729,782-819,839-845,897-914` invokes
+`course_submission_scan`, `learning_upload_scan`, or
+`academy_course_material_scan`; generic document upload lifecycle RPCs are
+`deletion_upload_begin`, `deletion_upload_end`, `start_document_upload_scan`,
+`record_document_upload_scan_failure`, `complete_invoice_upload`, and
+`complete_document_upload`. The `action` passed to completion is bounded by
+the invoice-kind conditional at `897-900`.
+
+Download/access paths include `portal_access` (`288`),
+`learning_file_storage_path` (`933-939`), `job_building_block_reference` and
+`get_my_permissions` (`958-969`), `profile_avatar` (`1031`),
+`qualification_evidence_access` (`1075`), `organisation_contract_download`
+(`1122`), `course_peer_feedback_attachment` (`1165`),
+`expense_receipt_download` (`1217`), and the action-bounded
+`course_scorm_download` / `course_h5p_download` (`1272-1286`). Admin download
+auditing uses `record_admin_file_download` (`1348`). Public Academy PWA asset
+branches use service calls `academy_pwa_manifest`, `read_academy_pwa_icon`,
+`publish_academy_scanned_pwa_icon`, and `publish_academy_scanned_logo`
+(`115-125,193-231`). The pre-publication checks
+`check_academy_pwa_icon_write` and `check_academy_logo_write` are explicitly
+called through the request's `user` client (`193-195,214-230`), not the service
+client. This is source-level client selection, not proof of effective
+permissions or deployment. The handler also performs caller-scoped table
+reads; the RPC inventory does not cover those SQL consumers.
+
+Dynamic expressions are bounded by source conditions: `examReservation` at
+`471-477`, `endpoint` at `544-555`, upload `action` at `897-906`, and SCORM/H5P
+download action at `1272-1286`. They are not safe to treat as arbitrary RPC
+names, but their possible values should remain explicitly enumerated during
+future refactors.
+
+## Evidence limits and security questions
+
+The accounts and files source paths establish that code is written to call
+these names. The Supabase SDK clients in `accounts/index.ts` and `files/index.ts`
+show caller-JWT use for the listed authorization RPCs and service-client use
+for selected storage/scanning/completion operations. This is only source-level
+identity evidence. It does not show production secret configuration, deployed
+function versions, database ownership/role mapping, `SECURITY DEFINER` status,
+effective `EXECUTE` grants, RLS or function-body checks. Do not infer that a
+service-client operation is safe from its name or that a user-scoped call is
+authorized correctly without reviewing its SQL and effective privileges.
+
+Repository searches identify browser code and API contracts as consumers; they
+do not establish whether other first-party distributions, partner clients,
+scripts, or customer integrations call the account or files endpoints. No
+deployed gateway aliases, DNS/rewrite inventory, access logs, or external client
+source was available in this checkout. Therefore external consumer coverage,
+route availability, version compatibility and runtime operation frequency
+remain unresolved. Keep those claims separate from this source trace.
+
+## Internal course pricing and finance RPCs
+
+This bounded addendum examines the internal course price RPCs and the finance
+RPCs surfaced by the native catalogue and repository search. It records source
+contracts and first-party references; it does not prove which migrations are
+installed in a particular database, what HTTP methods its PostgREST instance
+accepts, deployed edge aliases, or external client population.
+
+### Route and contract evidence
+
+`src/features/developer-api/contract.ts:445-475` defines the generic RPC
+OpenAPI helper with a `post` operation and a JSON request body. The checked-in
+contract has explicit paths for `/rest/v1/rpc/finance_earnings_export`
+(`contract.ts:2997-3005`) and `/rest/v1/rpc/finance_forecast`
+(`contract.ts:3516-3533`), both generated from that POST-only helper. The
+literal `contract.ts` path table does not define paths for
+`internal_course_price`, `save_internal_course_prices`, `finance_statement`,
+`finance_earnings`, or `commission_report`. Native operation documentation is
+also generated from the RPC catalogue: for example,
+`src/features/developer-api/commercial-records-contract.test.ts:252-260`
+checks the published `finance_earnings_snapshot` path and asserts it has no
+GET operation. Thus the literal path table is not the whole docs surface.
+These are documentation contracts, not an installed route manifest.
+
+The shared application HTTP alias map in
+`supabase/functions/_shared/portal-http-methods.ts:182-184` maps
+`finance_earnings`, `finance_earnings_export`, and `finance_forecast` to GET.
+It contains no corresponding entries for the internal course price RPCs,
+`finance_statement`, or `finance_earnings_snapshot`; `commission_report` is
+explicitly mapped to GET at line 83.
+This demonstrates intended aliases in checked-in configuration source only;
+it does not establish that the edge function version is deployed or active.
+
+The OpenAPI helper's POST-only annotation describes that OpenAPI operation. It
+does not restrict raw PostgREST HTTP methods: PostgREST can expose GET for
+read-only RPCs according to its installed function volatility and server
+configuration. The absent alias-map entries likewise say nothing about raw
+`/rest/v1/rpc/...` ingress. No live HTTP endpoint or installed schema was
+queried for this evidence.
+
+### Repository-visible callers
+
+| RPC | First-party consumer evidence | Notes |
+| --- | --- | --- |
+| `internal_course_price` | `src/features/commercial/internal-course-prices.tsx:150-160` calls `db().rpc` with `p_job_id` | Query for an individual internal course price. |
+| `save_internal_course_prices` | `internal-course-prices.tsx:63-72,95-105,166-173` calls with `p_prices` | Mutation used for one-price edits and period imports; source limits import changes to 120 in UI. |
+| `finance_forecast` | `src/features/workbench/finance-api.ts:28-53` | Forecast read; supports an optional confirmed projection. |
+| `finance_earnings_export` | `src/features/commercial/api.ts:128-136` | Explicit CSV/export projection. |
+| `finance_earnings_snapshot` | `commercial/api.ts:110-125` | Complete earnings query without the table row cap. |
+| `finance_statement` | `supabase/functions/course-documents/handler.ts:205-219` selects it for an `earnings_statement` document and invokes `dependencies.rpc(token, name, args)` at line 221 | Request-scoped token is forwarded by source; this is an Edge function consumer, not a browser `src/` adapter. |
+| `finance_earnings` | No direct browser call found in the bounded `src/` search | The commercial browser uses snapshot/export variants; SQL calls and native API catalog entries are distinct evidence. |
+| `commission_report` | No browser call found in the bounded `src/` search | Listed in native API catalogue and explicitly mapped to GET at `portal-http-methods.ts:83`; absence of a local UI caller does not show external absence. |
+
+`src/features/commercial/internal-course-prices.tsx` is an application caller,
+not a generic external integration. `src/features/developer-api/contract.ts`
+and the native RPC catalogue are API documentation/metadata, not clients. `finance_statement` also has the Edge consumer described in the table.
+Searches cover checked-in first-party source and do not enumerate generated
+clients, scripts outside the searched paths, customer integrations or runtime
+traffic. Consequently external consumer coverage remains unknown.
+
+### Accepted cohort boundary
+
+The latest comparison worktree inspected for this addendum is
+`/dev/shm/luminovia-phase1-integration` at `9ad2685d29103f6f63d607445eb26ef034760b26`.
+Its reviewed runtime cohort is explicitly partial (`reviewed-runtime-cohort.json`);
+its reviewed claim cohort centers on `claim_job` and associated routines. The
+course price and finance RPC signatures above are not classified as accepted
+members by those cohort artifacts. The comparison worktree also deletes this
+preexisting evidence file relative to this branch, so it is not evidence that
+these findings were integrated or accepted there. Do not treat the findings
+here as database replay acceptance, production installation, or a complete
+routine classification.
