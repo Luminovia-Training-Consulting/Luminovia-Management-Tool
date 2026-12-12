@@ -124,7 +124,7 @@ installation.
 
 ## Routine review queue
 
-The [runtime review cohort](reviewed-runtime-cohort.json) binds its 24 entries
+The [runtime review cohort](reviewed-runtime-cohort.json) binds its 25 entries
 to this catalogue. Run the existing validator in discovery mode to list all
 unresolved signatures with an assigned owner.
 
@@ -135,6 +135,6 @@ node scripts/revamp/check-routine-classification.mjs \
   --unreviewed-owner 'P1-13 data and security review' > routine-review-queue.json
 ```
 
-This reports 9 `SQL_KEEP`, 2 `SPLIT` and 2,721 `UNKNOWN`. The last count
-includes 13 documented unknowns and 2,708 signatures without any reviewed
+This reports 10 `SQL_KEEP`, 2 `SPLIT` and 2,720 `UNKNOWN`. The last count
+includes 13 documented unknowns and 2,707 signatures without any reviewed
 record. The default strict command still rejects missing classifications.

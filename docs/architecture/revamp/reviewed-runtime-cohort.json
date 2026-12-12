@@ -302,6 +302,16 @@
       ],
       "owner": "Runtime cohort reviewer",
       "open_question": "What are the helper complete consumers, authorization/side-effect contract, and independent migration disposition?"
+    },
+    {
+      "schema": "private",
+      "name": "bind_learning_program_course_identity",
+      "identity_args": "",
+      "classification": "SQL_KEEP",
+      "evidence": [
+        "PostgreSQL BEFORE INSERT row trigger is bound to private.learning_program_courses. Its invoker trigger function only assigns NEW.curriculum_course_id := NEW.course_id and returns NEW; it has no reads, writes, validation, or cross-row effects. This is native row-local identity normalization. Replay catalogue.json records the active trigger binding and exact function definition; migration 20261126232100_lms_programme_curriculum.sql:103\u2013111 establishes the source definition and binding.",
+        "Replay catalogue SHA-256 601d265a3112921f8d72b0ced94f8f8437d395b74411d2677b88aeb8fb4dc7c1; function owner postgres; raw grants postgres:EXECUTE; effective named-role EXECUTE: none for anon/authenticated/service_role (catalogue.json and catalogue-routine-access.json)."
+      ]
     }
   ],
   "limits": [

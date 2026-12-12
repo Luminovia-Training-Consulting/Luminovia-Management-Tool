@@ -64,10 +64,10 @@ operational workstreams were reviewed independently before integration.
 - [Claim cohort](reviewed-claim-cohort.md) records the reviewed SQL transaction
   boundary and open helper classifications. The
   [machine-readable runtime cohort](reviewed-runtime-cohort.json) binds the
-  reviewed invoice, access and claim entries to the fresh catalogue. Nine
-  routines are `SQL_KEEP` and two are `SPLIT`. The remaining 2,721 routines
-  are unresolved, including 13 explicit `UNKNOWN` entries and 2,708 unreviewed
-  signatures queued with an owner.
+  reviewed invoice, access, claim and course identity entries to the fresh
+  catalogue. Ten routines are `SQL_KEEP` and two are `SPLIT`. The remaining
+  2,720 routines are unresolved, including 13 explicit `UNKNOWN` entries and
+  2,707 unreviewed signatures queued with an owner.
 
 The three source manifests reconcile exactly with all 772 migration paths in
 this Git tree. Each version is unique, and each Git blob ID and SHA-256 matches
