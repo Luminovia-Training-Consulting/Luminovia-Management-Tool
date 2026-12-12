@@ -13,7 +13,9 @@
       { "packages": "P1-13–15", "path": "reviewed-claim-cohort.md" },
       { "packages": "P1-13–17", "path": "reviewed-runtime-cohort.json" },
       { "packages": "P1-18–20", "path": "operational-evidence.md" },
-      { "packages": "P1-11–20", "path": "replay-evidence.json" }
+      { "packages": "P1-11–20", "path": "replay-evidence.json" },
+      { "packages": "P1-11–20", "path": "native-runtime-evidence.json" },
+      { "packages": "P1-01–03", "path": "rpc-consumer-evidence.md" }
     ],
     "acceptance": "Partial discovery and verification. Package states remain open until their full criteria are met."
   },

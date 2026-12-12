@@ -61,13 +61,16 @@ operational workstreams were reviewed independently before integration.
 - [Linux replay evidence](replay-evidence.md) records all 772 successful fixture
   migrations, exact export hashes, source-to-catalogue reconciliation and ten
   executed PostgreSQL suites.
-- [Claim cohort](reviewed-claim-cohort.md) records the reviewed SQL transaction
-  boundary and open helper classifications. The
-  [machine-readable runtime cohort](reviewed-runtime-cohort.json) binds the
-  reviewed invoice, access, claim and course identity entries to the fresh
-  catalogue. Ten routines are `SQL_KEEP` and two are `SPLIT`. The remaining
-  2,720 routines are unresolved, including 13 explicit `UNKNOWN` entries and
-  2,707 unreviewed signatures queued with an owner.
+- [Native Supabase evidence](installer-acceptance.md#native-supabase-replay)
+  records a second replay on the PostgreSQL 17.12 Compose pin, the exact
+  migration ledger and four isolated service probes. The API surface suite
+  passed on a restored copy of the native fixture.
+- [RPC consumer evidence](rpc-consumer-evidence.md) traces accounts, files
+  and internal pricing operations to their known callers.
+- The [machine-readable runtime cohort](reviewed-runtime-cohort.json) binds
+  reviewed routines to the earlier PostgreSQL 17.6 fixture. It records
+  23 `SQL_KEEP`, 2 `SPLIT` and 2,707 `UNKNOWN`. Of the unresolved
+  signatures, 2,695 lack an individual review.
 
 The three source manifests reconcile exactly with all 772 migration paths in
 this Git tree. Each version is unique, and each Git blob ID and SHA-256 matches

@@ -69,7 +69,7 @@ describe("internal operation documentation", () => {
     expect(new Set(definitions.map(([name]) => name)).size).toBe(
       definitions.length,
     );
-    expect(definitions).toHaveLength(91);
+    expect(definitions).toHaveLength(93);
     for (const includeNonInteractive of [true, false]) {
       const document = portalOpenApi(backend, includeNonInteractive);
       const generic = Object.entries(document.paths).filter(([, methods]) =>
@@ -134,6 +134,98 @@ describe("internal operation documentation", () => {
     expect(
       input("job_commission_report").safeParse({ p_job_id: null }).success,
     ).toBe(false);
+  });
+
+  it("documents bounded internal course price RPC payloads and private lookup transport", () => {
+    const read = operation("internal_course_price");
+    const save = operation("save_internal_course_prices");
+    const saveInput = input("save_internal_course_prices");
+    const valid = {
+      p_prices: [
+        { job_id: id, amount: 1250.5, expected: null },
+        {
+          job_id: "8b56bc49-8e74-49af-804a-8d6905b99c26",
+          amount: 1000000,
+          expected: 900,
+        },
+      ],
+    };
+
+    expect(read).toMatchObject({
+      summary: "Read the agreed price for an internal course",
+      requestBody: {
+        content: {
+          "application/json": {
+            schema: {
+              required: ["p_job_id"],
+              properties: { p_job_id: { type: "string", format: "uuid" } },
+            },
+          },
+        },
+      },
+      responses: {
+        "200": {
+          content: {
+            "application/json": {
+              schema: {
+                anyOf: [
+                  {
+                    type: "object",
+                    properties: {
+                      amount: { type: ["number", "null"], multipleOf: 0.01 },
+                      currency: { type: "string", enum: expect.any(Array) },
+                    },
+                  },
+                  { type: "null" },
+                ],
+              },
+            },
+          },
+        },
+      },
+    });
+    expect(save.description).toMatch(/1 to 120 entries with distinct job IDs/);
+    expect(save.responses["409"].description).toMatch(/SQLSTATE PT409/);
+    expect(save.responses["200"].content).toMatchObject({
+      "application/json": {
+        schema: { type: ["integer", "null"], minimum: 0, maximum: 120 },
+      },
+    });
+    expect(saveInput.safeParse(valid).success).toBe(true);
+    expect(saveInput.safeParse({ p_prices: [] }).success).toBe(false);
+    expect(
+      saveInput.safeParse({
+        p_prices: Array.from({ length: 121 }, (_, index) => ({
+          ...valid.p_prices[0],
+          job_id: `00000000-0000-4000-8000-${String(index).padStart(12, "0")}`,
+        })),
+      }).success,
+    ).toBe(false);
+    expect(
+      saveInput.safeParse({
+        p_prices: [{ ...valid.p_prices[0], amount: 1000000.01 }],
+      }).success,
+    ).toBe(false);
+    expect(
+      saveInput.safeParse({
+        p_prices: [{ ...valid.p_prices[0], unexpected: true }],
+      }).success,
+    ).toBe(false);
+
+    for (const includeNonInteractive of [true, false]) {
+      const { paths } = portalOpenApi(backend, includeNonInteractive);
+      expect(paths[path("internal_course_price")]).not.toHaveProperty("get");
+      expect(paths[path("internal_course_price")]).toMatchObject({
+        post: {
+          "x-portal-request-body-only": expect.stringContaining(
+            "job ID belongs in the POST body",
+          ),
+        },
+      });
+      expect(paths[path("save_internal_course_prices")]).not.toHaveProperty(
+        "get",
+      );
+    }
   });
 
   it("publishes staff lecturer reporting with inclusive dates, original-currency decimals and protected amounts", () => {
