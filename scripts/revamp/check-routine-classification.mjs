@@ -18,13 +18,15 @@ const ROUTINE_KINDS = new Set(["f", "p", "a", "w"]);
 const CLASSES = new Set([
   "SQL_KEEP", "RUST_MOVE", "SPLIT", "RETIRE_CANDIDATE", "UNKNOWN",
 ]);
-const OPTIONS = new Set(["--catalogue", "--classifications"]);
+const REQUIRED_OPTIONS = ["--catalogue", "--classifications"];
+const OWNER_OPTION = "--unreviewed-owner";
+const OPTIONS = new Set([...REQUIRED_OPTIONS, OWNER_OPTION]);
 const USAGE =
-  "Usage: node scripts/revamp/check-routine-classification.mjs --catalogue <catalogue.json> --classifications <classifications.json>";
+  "Usage: node scripts/revamp/check-routine-classification.mjs --catalogue <catalogue.json> --classifications <classifications.json> [--unreviewed-owner <review owner>]";
 
 // Parse pairs so path values are passed to the filesystem verbatim.
 function parseArgs(argv) {
-  if (argv.length !== 4) throw new Error(USAGE);
+  if (argv.length !== 4 && argv.length !== 6) throw new Error(USAGE);
   const paths = new Map();
   for (let index = 0; index < argv.length; index += 2) {
     const [option, path] = argv.slice(index, index + 2);
@@ -33,6 +35,9 @@ function parseArgs(argv) {
     }
     paths.set(option, path);
   }
+  if (!REQUIRED_OPTIONS.every((option) => paths.has(option))) throw new Error(USAGE);
+  const owner = paths.get(OWNER_OPTION);
+  if (owner !== undefined && !hasContent(owner)) throw new Error(USAGE);
   return paths;
 }
 
@@ -167,7 +172,7 @@ function compareText(left, right) {
 
 // Validate a bijection before returning a report. Evidence strings are checked
 // for presence here and are left for the reviewer to substantiate.
-function buildReport(document, digest, routineKeys) {
+function buildReport(document, digest, routineKeys, unreviewedOwner) {
   expect(isObject(document), "classifications", "an object");
   expect(document.format_version === FORMAT_VERSION, "classifications.format_version", "1");
   expect(
@@ -207,7 +212,23 @@ function buildReport(document, digest, routineKeys) {
   }
 
   const missingCount = routineKeys.size - seen.size;
-  if (missingCount > 0) throw new Error(`Missing classifications for ${missingCount} routine(s)`);
+  if (missingCount > 0 && unreviewedOwner === undefined) {
+    throw new Error(`Missing classifications for ${missingCount} routine(s)`);
+  }
+  if (unreviewedOwner !== undefined) {
+    for (const key of routineKeys) {
+      if (seen.has(key)) continue;
+      const [schema, name, identity_args] = JSON.parse(key);
+      unknowns.push({
+        schema,
+        name,
+        identity_args,
+        owner: unreviewedOwner,
+        open_question: "Which callers, authorization, data effects and tests establish a classification for this signature?",
+      });
+    }
+    counts.UNKNOWN += missingCount;
+  }
   unknowns.sort((left, right) =>
     compareText(left.schema, right.schema) || compareText(left.name, right.name) ||
     compareText(left.identity_args, right.identity_args),
@@ -217,6 +238,7 @@ function buildReport(document, digest, routineKeys) {
     catalogue_sha256: digest,
     routine_count: routineKeys.size,
     counts,
+    ...(unreviewedOwner === undefined ? {} : { unreviewed_count: missingCount }),
     outstanding_unknowns: unknowns,
     cutover_readiness: "not_assessed",
   };
@@ -234,7 +256,7 @@ function main(argv) {
   const digest = createHash("sha256").update(catalogue.bytes).digest("hex");
   const routineKeys = readRoutineKeys(catalogue.value);
   const { value } = readDocument(paths.get("--classifications"), "classifications");
-  const report = buildReport(value, digest, routineKeys);
+  const report = buildReport(value, digest, routineKeys, paths.get(OWNER_OPTION));
   process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
 }
 
