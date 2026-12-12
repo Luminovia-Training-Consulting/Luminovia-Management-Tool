@@ -7,11 +7,11 @@ retains the existing application stack and released migration history.
 
 ## Phase gates
 
-| Gate                              | State          | Evidence still needed                                                                                                                                  |
-| --------------------------------- | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| G0 — Reference and governance     | Open           | Isolated Linux verification, the representative fixture baseline and performance evidence.                                                             |
-| G1 — Inventory and classification | Open           | A replayed Supabase/PostgreSQL catalogue, complete inventories and classifications, and an independently reconciled responsibility and dependency map. |
-| G2 — Behavioural contracts        | Waiting for G1 | Begin characterization against the accepted inventory and security boundaries.                                                                         |
+| Gate                              | State          | Evidence still needed                                                                                                     |
+| --------------------------------- | -------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| G0 — Reference and governance     | Open           | Full Linux launcher baselines, representative cross-domain fixtures and performance evidence.                             |
+| G1 — Inventory and classification | Open           | Supported installer replay, complete inventories and classifications, and a reconciled responsibility and dependency map. |
+| G2 — Behavioural contracts        | Waiting for G1 | Begin characterization against the accepted inventory and security boundaries.                                            |
 
 ## Verified preparation
 
@@ -33,10 +33,10 @@ raw Git blobs so Windows line-ending conversion cannot change the baseline.
 | Application surface, consumers and business responsibilities | Initial source anchors reviewed. Complete the operation and consumer inventory.                                             | P1-01–10                   |
 | Released migration chronology and integrity                  | Source bytes and version identifiers recorded. Verify installer order, ledger, data changes, dependencies and supersession. | P1-11, P1-20               |
 | Supported installer replay on disposable infrastructure      | Pending. Record exact PostgreSQL and Supabase versions, image digests, extension versions and resulting ledger.             | P1-11, P1-19, P1-20        |
-| Active schema, RPCs, triggers, reference data and indexes    | Pending replay and catalogue extraction.                                                                                    | P1-12, P1-13, P1-15, P1-16 |
-| Effective roles, grants, RLS, authorization and identity     | Pending catalogue inspection and verification with fictional actors.                                                        | P1-14, P1-17               |
+| Active schema, RPCs, triggers, reference data and indexes    | Linux fixture catalogue extracted. Verify supported deployments, reference data and scheduler boundaries.                   | P1-12, P1-13, P1-15, P1-16 |
+| Effective roles, grants, RLS, authorization and identity     | Fixture privilege and fictional actor checks passed. Complete abuse cases, installed API and pool behavior.                 | P1-14, P1-17               |
 | Function classifications and responsibility matrix           | Pending reconciliation of active signatures, callers, effects and reviewed classifications.                                 | P1-01–18                   |
-| Tests, editions, recovery and performance                    | Proposed tests recorded. Execute required checks using isolated fixtures and capture results.                               | P1-18–20                   |
+| Tests, editions, recovery and performance                    | Ten PostgreSQL suites passed. Complete full installer, restoration and performance acceptance.                              | P1-18–20                   |
 
 The available Windows host ran the local launcher entry point with Node
 26.13.1. Both `check` and `test` exited with code 1 at the Linux prerequisite,
@@ -44,6 +44,40 @@ before any stage started. The supported isolated replay and baseline suites
 require a Linux environment with Docker and Compose. Use the repository-owned
 isolated runner with fictional data. Keep unresolved classifications visible
 and block any dependent migration until they are resolved.
+
+## Phase 1 inventory at `01a7b2f`
+
+The discovery baseline for this pass is Rust branch commit
+`01a7b2f512d329649772b5e13e0a2bd8f2a9e8e6`, which includes main at
+`26ee25ffc225bed3f53742fd3c2fdaaa3d90bea9`. The application, database and
+operational workstreams were reviewed independently before integration.
+
+- [Application inventory](application-inventory.md) records application
+  entry points, known consumers and business responsibilities for P1-01–10.
+- [SQL inventory](sql-inventory.md) records migration chronology, catalogue
+  scope, authorization boundaries and open classifications for P1-11–17.
+- [Operational evidence](operational-evidence.md) maps test, installation,
+  recovery and performance evidence to P1-18–20.
+- [Linux replay evidence](replay-evidence.md) records all 772 successful fixture
+  migrations, exact export hashes, source-to-catalogue reconciliation and ten
+  executed PostgreSQL suites.
+- [Claim cohort](reviewed-claim-cohort.md) records the reviewed SQL transaction
+  boundary and open helper classifications. The
+  [machine-readable runtime cohort](reviewed-runtime-cohort.json) binds the
+  reviewed invoice, access, claim and course identity entries to the fresh
+  catalogue. Ten routines are `SQL_KEEP` and two are `SPLIT`. The remaining
+  2,720 routines are unresolved, including 13 explicit `UNKNOWN` entries and
+  2,707 unreviewed signatures queued with an owner.
+
+The three source manifests reconcile exactly with all 772 migration paths in
+this Git tree. Each version is unique, and each Git blob ID and SHA-256 matches
+the file's bytes. This establishes source integrity. The supported installer
+ledger and each migration's effects require their own verification. A fresh
+source inventory reports 748 syntactic call sites and 12 Deno entry points.
+
+G1 remains open. See the linked inventories for the unverified consumers,
+effective authorization paths and unclassified SQL routines. Do not start a
+cutover based on discovery or successful tooling checks alone.
 
 ## Cross-team review
 

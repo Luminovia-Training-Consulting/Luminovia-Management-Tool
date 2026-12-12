@@ -1,0 +1,323 @@
+{
+  "format_version": 1,
+  "catalogue_sha256": "601d265a3112921f8d72b0ced94f8f8437d395b74411d2677b88aeb8fb4dc7c1",
+  "coverage": "reviewed_subset",
+  "scope": "claim_job runtime cohort plus previously reviewed invoice/access subset; not complete routine coverage",
+  "evidence_files": {
+    "catalogue_sha256": "601d265a3112921f8d72b0ced94f8f8437d395b74411d2677b88aeb8fb4dc7c1",
+    "catalogue_dependencies_sha256": "b32ba4608099b4140b84f14b4149f9239c6af504d3d200c0fdcf371cc2feaf34",
+    "catalogue_routine_access_sha256": "883561c547e5403daa2c46cd0e45a93e054ac2b598a4bbbc3ea064a0d24ab0d6",
+    "catalogue_repeat": "Byte-identical repeat captures are present for all three catalogue exports.",
+    "database_test_logs": [
+      "jobs-capacity-db-tests.log",
+      "jobs-lifecycle-db-tests.log",
+      "invoice-session-db-tests.log",
+      "accounting-db-tests.log",
+      "lecturer-role-boundaries-db-tests.log"
+    ]
+  },
+  "records": [
+    {
+      "schema": "private",
+      "name": "can_read_accounting_customer_invoice",
+      "identity_args": "p_source text, p_invoice_id uuid",
+      "classification": "SQL_KEEP",
+      "evidence": [
+        "Native invoker predicate requires an active actor and current organisation membership for company access, delegates customer access to can_read_customer_invoice, and denies other sources. Native callers include accounting detail, search, and settlement. 20261208110013_company_scoped_accounting.sql:9\u201322; scripts/accounting-db-tests.mjs:507\u2013603 covers cross-company denial and membership revocation. Object EXECUTE ACL: postgres.",
+        "Replay catalogue SHA-256 601d265a3112921f8d72b0ced94f8f8437d395b74411d2677b88aeb8fb4dc7c1; Raw catalogue grants: postgres:EXECUTE; effective named-role EXECUTE: none for anon/authenticated/service_role (catalogue-routine-access.json). Owner is separately recorded in the routine row."
+      ]
+    },
+    {
+      "schema": "private",
+      "name": "can_upload_lecturer_invoice",
+      "identity_args": "p_actor uuid, p_owner uuid",
+      "classification": "SQL_KEEP",
+      "evidence": [
+        "Native invoker predicate requires a lecturer owner and either the same actor or an active actor with finance.manage. Reservation, finalization, and scanner completion supply the actor and owner from their database paths. 20261122013700_explicit_lecturer_workflows.sql:26\u201334,51,74,106; scripts/lecturer-role-boundaries-db-tests.mjs:212\u2013223 covers the finalization boundary. Object EXECUTE ACL: postgres.",
+        "Replay catalogue SHA-256 601d265a3112921f8d72b0ced94f8f8437d395b74411d2677b88aeb8fb4dc7c1; Raw catalogue grants: postgres:EXECUTE; effective named-role EXECUTE: none for anon/authenticated/service_role (catalogue-routine-access.json). Owner is separately recorded in the routine row."
+      ]
+    },
+    {
+      "schema": "private",
+      "name": "submit_invoice_before_session_eligibility",
+      "identity_args": "p_number text, p_claim_ids uuid[], p_document_version_id uuid, p_issued_on date, p_due_on date, p_client_id uuid",
+      "classification": "SPLIT",
+      "evidence": [
+        "Native definer helper is called by submit_invoice_with_session_eligibility. Request normalization can be shared with Rust; SQL must still validate the current lecturer, own confirmed claims, exact owned clean PDF under lock, retry identity, active-invoice exclusivity, and exact original-currency totals. Invoice, items, and audit writes stay atomic. 20261122003000_consented_assignment_amendments.sql:901 onward; 20261208110016_validate_lecturer_invoice_dates_and_evidence.sql:40 onward; scripts/invoice-session-db-tests.mjs:114\u2013241 covers evidence locking, duplicate claims, and finite dates. Object EXECUTE ACL: postgres.",
+        "Replay catalogue SHA-256 601d265a3112921f8d72b0ced94f8f8437d395b74411d2677b88aeb8fb4dc7c1; Raw catalogue grants: postgres:EXECUTE; effective named-role EXECUTE: none for anon/authenticated/service_role (catalogue-routine-access.json). Owner is separately recorded in the routine row."
+      ]
+    },
+    {
+      "schema": "private",
+      "name": "submit_invoice_with_session_eligibility",
+      "identity_args": "p_number text, p_claim_ids uuid[], p_document_version_id uuid, p_issued_on date, p_due_on date, p_client_id uuid",
+      "classification": "SPLIT",
+      "evidence": [
+        "Native definer helper defaults the due date and checks eligibility before delegating. Rust can prepare dates and request inputs; SQL must preserve the outer actor lock, invoice and claim locks, exact retry handling, ownership before eligibility errors, and authoritative cancelled, partial, released, and future-session decisions. 20261121182000_invoice_eligibility_lock_order.sql:7\u201321; 20261122003000_consented_assignment_amendments.sql:800\u2013893; 20261208110016_validate_lecturer_invoice_dates_and_evidence.sql:20 onward; scripts/invoice-session-db-tests.mjs:145\u2013307. Object EXECUTE ACL: postgres.",
+        "Replay catalogue SHA-256 601d265a3112921f8d72b0ced94f8f8437d395b74411d2677b88aeb8fb4dc7c1; Raw catalogue grants: postgres:EXECUTE; effective named-role EXECUTE: none for anon/authenticated/service_role (catalogue-routine-access.json). Owner is separately recorded in the routine row."
+      ]
+    },
+    {
+      "schema": "private",
+      "name": "can_finalize_invoice_upload",
+      "identity_args": "p_document_id uuid, p_version_id uuid",
+      "classification": "SQL_KEEP",
+      "evidence": [
+        "Native definer predicate checks the active actor, uploader identity, exact current personal invoice PDF version, deletion fence, and current upload authority. 20261122013700_explicit_lecturer_workflows.sql:64\u201376; scripts/lecturer-role-boundaries-db-tests.mjs:212\u2013223 exercises the public wrapper. Object EXECUTE ACL: authenticated, postgres.",
+        "Replay catalogue SHA-256 601d265a3112921f8d72b0ced94f8f8437d395b74411d2677b88aeb8fb4dc7c1; Raw catalogue grants: authenticated:EXECUTE, postgres:EXECUTE; effective named-role EXECUTE: authenticated (catalogue-routine-access.json). Owner is separately recorded in the routine row."
+      ]
+    },
+    {
+      "schema": "private",
+      "name": "can_read_customer_invoice",
+      "identity_args": "p_id uuid",
+      "classification": "SQL_KEEP",
+      "evidence": [
+        "Native definer predicate requires an active actor and either finance.gross.read or current membership in the invoice organisation. The company branch of the accounting dispatcher separately requires membership. 20261122002000_accounting_interoperability.sql:54\u201356; 20261208110013_company_scoped_accounting.sql:9\u201322; scripts/accounting-db-tests.mjs:507\u2013603 covers staff and company scopes. Object EXECUTE ACL: authenticated, postgres.",
+        "Replay catalogue SHA-256 601d265a3112921f8d72b0ced94f8f8437d395b74411d2677b88aeb8fb4dc7c1; Raw catalogue grants: authenticated:EXECUTE, postgres:EXECUTE; effective named-role EXECUTE: authenticated (catalogue-routine-access.json). Owner is separately recorded in the routine row."
+      ]
+    },
+    {
+      "schema": "private",
+      "name": "can_read_invoice",
+      "identity_args": "p_id uuid",
+      "classification": "SQL_KEEP",
+      "evidence": [
+        "Native definer predicate requires an active actor and invoice ownership or finance.manage. The catalogue confirms that authenticated SELECT policies on invoices, invoice items, and payment records call it. 20261115125912_contracts_finance_tracking.sql:51\u201363; scripts/commercial-db-tests.mjs:680\u2013681 covers inactive-actor denial. Object EXECUTE ACL: authenticated, postgres.",
+        "Replay catalogue SHA-256 601d265a3112921f8d72b0ced94f8f8437d395b74411d2677b88aeb8fb4dc7c1; Raw catalogue grants: authenticated:EXECUTE, postgres:EXECUTE; effective named-role EXECUTE: authenticated (catalogue-routine-access.json). Owner is separately recorded in the routine row."
+      ]
+    },
+    {
+      "schema": "private",
+      "name": "has_role",
+      "identity_args": "p_roles text[]",
+      "classification": "SQL_KEEP",
+      "evidence": [
+        "Native definer predicate checks active actor and current user_roles for auth.uid(). Its admin expansion is limited to requests containing admin, management, or participant. The invoice eligibility helper requests lecturer or senior_lecturer. 20261210100100_retire_owner_account_role.sql:73\u201381; scripts/lecturer-role-boundaries-db-tests.mjs covers explicit lecturer workflows and revocation. Object EXECUTE ACL: authenticated, postgres.",
+        "Replay catalogue SHA-256 601d265a3112921f8d72b0ced94f8f8437d395b74411d2677b88aeb8fb4dc7c1; Raw catalogue grants: authenticated:EXECUTE, postgres:EXECUTE; effective named-role EXECUTE: authenticated (catalogue-routine-access.json). Owner is separately recorded in the routine row."
+      ]
+    },
+    {
+      "schema": "private",
+      "name": "require_current_academy_personal_actor",
+      "identity_args": "",
+      "classification": "SQL_KEEP",
+      "evidence": [
+        "Native stable invoker guard requires active or grace access, a current learning actor, and a confirmed nonempty auth email. It raises 42501 on denial. Native settings reads and the separate write guard call it; the write guard owns the locks. 20261122012600_academy_personal_settings_read_guard.sql:5\u201342; scripts/academy-personal-settings-db-tests.mjs:121\u2013159 covers denied actors and read-only grace. Object EXECUTE ACL: postgres.",
+        "Replay catalogue SHA-256 601d265a3112921f8d72b0ced94f8f8437d395b74411d2677b88aeb8fb4dc7c1; Raw catalogue grants: postgres:EXECUTE; effective named-role EXECUTE: none for anon/authenticated/service_role (catalogue-routine-access.json). Owner is separately recorded in the routine row."
+      ]
+    },
+    {
+      "schema": "public",
+      "name": "can_finalize_invoice_upload",
+      "identity_args": "p_document_id uuid, p_version_id uuid",
+      "classification": "SQL_KEEP",
+      "evidence": [
+        "Native invoker RPC delegates to the private predicate under the current actor context. The files gateway calls it before finalization. 20261122013700_explicit_lecturer_workflows.sql:78\u201381,137\u2013143; supabase/functions/files/index.ts:839; scripts/lecturer-role-boundaries-db-tests.mjs:212\u2013223. Object EXECUTE ACL: authenticated, postgres.",
+        "Replay catalogue SHA-256 601d265a3112921f8d72b0ced94f8f8437d395b74411d2677b88aeb8fb4dc7c1; Raw catalogue grants: authenticated:EXECUTE, postgres:EXECUTE; effective named-role EXECUTE: authenticated (catalogue-routine-access.json). Owner is separately recorded in the routine row."
+      ]
+    },
+    {
+      "schema": "public",
+      "name": "claim_job",
+      "identity_args": "p_job_id uuid, p_idempotency_key uuid, p_terms_version integer",
+      "classification": "SQL_KEEP",
+      "evidence": [
+        "Replay evidence: catalogue.json SHA-256 601d265a3112921f8d72b0ced94f8f8437d395b74411d2677b88aeb8fb4dc7c1; catalogue-dependencies.json SHA-256 b32ba4608099b4140b84f14b4149f9239c6af504d3d200c0fdcf371cc2feaf34; catalogue-routine-access.json SHA-256 883561c547e5403daa2c46cd0e45a93e054ac2b598a4bbbc3ea064a0d24ab0d6. Each dump has a byte-identical .repeat.json capture. Dependency exporter omits SQL object refs embedded in PL/pgSQL bodies; routine bodies are primary evidence for the direct call chain.",
+        "The final public SQL invoker wrapper delegates to private.claim_job with the three supplied parameters. Its current definition is in the captured catalogue; routine access rows grant EXECUTE to authenticated and deny anon/service_role. This is a replay fixture result, not production/PostgREST exposure proof. The public wrapper's SQL body establishes the named delegation; downstream call graph and transaction effects are evidenced by private definitions.",
+        "Caller: src/features/jobs/jobs.tsx:338-342 sends p_job_id, client-generated p_idempotency_key, and p_terms_version; actor identity is obtained server-side. UI unit tests use mocked RPCs and do not validate the database transaction.",
+        "Replay catalogue SHA-256 601d265a3112921f8d72b0ced94f8f8437d395b74411d2677b88aeb8fb4dc7c1; Raw catalogue grants: authenticated:EXECUTE, postgres:EXECUTE; effective named-role EXECUTE: authenticated (catalogue-routine-access.json). Owner is separately recorded in the routine row."
+      ]
+    },
+    {
+      "schema": "private",
+      "name": "claim_job",
+      "identity_args": "p_job_id uuid, p_idempotency_key uuid, p_terms_version integer",
+      "classification": "UNKNOWN",
+      "evidence": [
+        "Replay evidence: catalogue.json SHA-256 601d265a3112921f8d72b0ced94f8f8437d395b74411d2677b88aeb8fb4dc7c1; catalogue-dependencies.json SHA-256 b32ba4608099b4140b84f14b4149f9239c6af504d3d200c0fdcf371cc2feaf34; catalogue-routine-access.json SHA-256 883561c547e5403daa2c46cd0e45a93e054ac2b598a4bbbc3ea064a0d24ab0d6. Each dump has a byte-identical .repeat.json capture. Dependency exporter omits SQL object refs embedded in PL/pgSQL bodies; routine bodies are primary evidence for the direct call chain.",
+        "The current security-definer body derives actor from auth.uid(), requires active actor/profile, checks marketplace eligibility and quote availability for new attempts, and delegates to private.claim_job_before_personal_compensation. Direct body references include private.actor_active, marketplace_claim_actor, job_lecturer_blocked, emergency_source_lecturer, lecturer_job_quote, job_commission_offers and job_claims. Replay ACL evidence is included in the appended raw-grant and effective-role statement. Transaction authorization/capacity semantics remain bounded by this captured body and supplied DB logs.",
+        "Observed test evidence is limited to the supplied jobs-capacity-db-tests.log (9 groups) and jobs-lifecycle-db-tests.log (12 groups); these report PASS including concurrent capacity, calendar conflict, cancellation and invoice serialization scenarios. PASS logs are not exhaustive proofs of all runtime behavior.",
+        "Replay catalogue SHA-256 601d265a3112921f8d72b0ced94f8f8437d395b74411d2677b88aeb8fb4dc7c1; Raw catalogue grants: authenticated:EXECUTE, postgres:EXECUTE; effective named-role EXECUTE: authenticated (catalogue-routine-access.json). Owner is separately recorded in the routine row.",
+        "Internal transaction implementation. Its current body and direct call/effect chain are captured, but this cohort only assigns SQL_KEEP to the public RPC boundary; it does not decide the standalone migration disposition of private routines."
+      ],
+      "owner": "Runtime cohort reviewer",
+      "open_question": "For this internal routine, what is the intended independent migration disposition after accounting for its callers, authorization contract, locking, atomic writes, and side effects?"
+    },
+    {
+      "schema": "private",
+      "name": "claim_job_before_personal_compensation",
+      "identity_args": "p_job_id uuid, p_idempotency_key uuid, p_terms_version integer",
+      "classification": "UNKNOWN",
+      "evidence": [
+        "Replay evidence: catalogue.json SHA-256 601d265a3112921f8d72b0ced94f8f8437d395b74411d2677b88aeb8fb4dc7c1; catalogue-dependencies.json SHA-256 b32ba4608099b4140b84f14b4149f9239c6af504d3d200c0fdcf371cc2feaf34; catalogue-routine-access.json SHA-256 883561c547e5403daa2c46cd0e45a93e054ac2b598a4bbbc3ea064a0d24ab0d6. Each dump has a byte-identical .repeat.json capture. Dependency exporter omits SQL object refs embedded in PL/pgSQL bodies; routine bodies are primary evidence for the direct call chain.",
+        "Current definer body checks actor and profile, uses marketplace_claim_actor, actor advisory lock, existing claim idempotency, job row lock, job_lecturer_blocked and company_rejected_lecturer, then delegates to claim_job_before_company_rejection_guard. Raw catalogue grants contain postgres:EXECUTE only; effective named-role EXECUTE is false for anon, authenticated and service_role. This lock and transition step is part of the observed SQL transaction path.",
+        "Replay catalogue SHA-256 601d265a3112921f8d72b0ced94f8f8437d395b74411d2677b88aeb8fb4dc7c1; Raw catalogue grants: postgres:EXECUTE; effective named-role EXECUTE: none for anon/authenticated/service_role (catalogue-routine-access.json). Owner is separately recorded in the routine row.",
+        "Internal transaction implementation. Its current body and direct call/effect chain are captured, but this cohort only assigns SQL_KEEP to the public RPC boundary; it does not decide the standalone migration disposition of private routines."
+      ],
+      "owner": "Runtime cohort reviewer",
+      "open_question": "For this internal routine, what is the intended independent migration disposition after accounting for its callers, authorization contract, locking, atomic writes, and side effects?"
+    },
+    {
+      "schema": "private",
+      "name": "claim_job_base",
+      "identity_args": "p_job_id uuid, p_idempotency_key uuid, p_terms_version integer",
+      "classification": "UNKNOWN",
+      "evidence": [
+        "Replay evidence: catalogue.json SHA-256 601d265a3112921f8d72b0ced94f8f8437d395b74411d2677b88aeb8fb4dc7c1; catalogue-dependencies.json SHA-256 b32ba4608099b4140b84f14b4149f9239c6af504d3d200c0fdcf371cc2feaf34; catalogue-routine-access.json SHA-256 883561c547e5403daa2c46cd0e45a93e054ac2b598a4bbbc3ea064a0d24ab0d6. Each dump has a byte-identical .repeat.json capture. Dependency exporter omits SQL object refs embedded in PL/pgSQL bodies; routine bodies are primary evidence for the direct call chain.",
+        "Terminal definer transaction body derives auth.uid(), applies actor/profile and marketplace gates, serializes by actor advisory transaction lock before locking the job, then checks idempotency, capacity/status, duplicate assignment, deadline, terms version, future sessions, takeover eligibility and calendar conflicts. It writes job_claims, assignment_sessions, jobs, claim_events, notifications, chat_rooms and chat_members; may grant participant-course chat; catches exclusion_violation and returns conflict. Capacity/lifecycle fixture logs report PASS for concurrent winners/capacity/calendar conflicts and cancellation/invoice serialization. Replay ACL evidence is included in the appended raw-grant and effective-role statement. Keep as internal transaction implementation only; this does not assert direct RPC exposure.",
+        "Migration lineage in docs/architecture/revamp/reviewed-claim-cohort.md identifies 20261129030244_course_preparation_and_company_platform.sql:83, 20261203185000_administrator_marketplace_claims.sql:5-47, and 20261210180187_make_assignment_qualifications_advisory.sql:73-79. Later migrations rewrite bodies, so the captured final replay definition is authoritative for the observed result. PASS logs are scoped database-backed checks; not every branch, trigger, RLS interaction, concurrency schedule, external caller, or production state is proven.",
+        "Replay catalogue SHA-256 601d265a3112921f8d72b0ced94f8f8437d395b74411d2677b88aeb8fb4dc7c1; Raw catalogue grants: postgres:EXECUTE; effective named-role EXECUTE: none for anon/authenticated/service_role (catalogue-routine-access.json). Owner is separately recorded in the routine row.",
+        "Internal transaction implementation. Its current body and direct call/effect chain are captured, but this cohort only assigns SQL_KEEP to the public RPC boundary; it does not decide the standalone migration disposition of private routines."
+      ],
+      "owner": "Runtime cohort reviewer",
+      "open_question": "For this internal routine, what is the intended independent migration disposition after accounting for its callers, authorization contract, locking, atomic writes, and side effects?"
+    },
+    {
+      "schema": "private",
+      "name": "claim_job_before_company_rejection_guard",
+      "identity_args": "p_job_id uuid, p_idempotency_key uuid, p_terms_version integer",
+      "classification": "UNKNOWN",
+      "evidence": [
+        "Replay evidence: catalogue.json SHA-256 601d265a3112921f8d72b0ced94f8f8437d395b74411d2677b88aeb8fb4dc7c1; catalogue-dependencies.json SHA-256 b32ba4608099b4140b84f14b4149f9239c6af504d3d200c0fdcf371cc2feaf34; catalogue-routine-access.json SHA-256 883561c547e5403daa2c46cd0e45a93e054ac2b598a4bbbc3ea064a0d24ab0d6. Each dump has a byte-identical .repeat.json capture. Dependency exporter omits SQL object refs embedded in PL/pgSQL bodies; routine bodies are primary evidence for the direct call chain.",
+        "Current private.claim_job_before_personal_compensation body delegates here, and current body exists in the replay catalogue. Its independent consumers and behavior beyond this claim path were not reviewed. ",
+        "Replay catalogue SHA-256 601d265a3112921f8d72b0ced94f8f8437d395b74411d2677b88aeb8fb4dc7c1; Raw catalogue grants: postgres:EXECUTE; effective named-role EXECUTE: none for anon/authenticated/service_role (catalogue-routine-access.json). Owner is separately recorded in the routine row."
+      ],
+      "owner": "Runtime cohort reviewer",
+      "open_question": "What are the helper complete consumers, authorization/side-effect contract, and independent migration disposition?"
+    },
+    {
+      "schema": "private",
+      "name": "marketplace_claim_actor",
+      "identity_args": "",
+      "classification": "UNKNOWN",
+      "evidence": [
+        "Replay evidence: catalogue.json SHA-256 601d265a3112921f8d72b0ced94f8f8437d395b74411d2677b88aeb8fb4dc7c1; catalogue-dependencies.json SHA-256 b32ba4608099b4140b84f14b4149f9239c6af504d3d200c0fdcf371cc2feaf34; catalogue-routine-access.json SHA-256 883561c547e5403daa2c46cd0e45a93e054ac2b598a4bbbc3ea064a0d24ab0d6. Each dump has a byte-identical .repeat.json capture. Dependency exporter omits SQL object refs embedded in PL/pgSQL bodies; routine bodies are primary evidence for the direct call chain.",
+        "Directly referenced from claim_job and claim_job_base; current SQL definition checks lecturer actor or internal-edition admin/owner with jobs.manage. Broader consumers and complete authorization invariants were not reviewed. Access rows deny named app roles.",
+        "Replay catalogue SHA-256 601d265a3112921f8d72b0ced94f8f8437d395b74411d2677b88aeb8fb4dc7c1; Raw catalogue grants: postgres:EXECUTE; effective named-role EXECUTE: none for anon/authenticated/service_role (catalogue-routine-access.json). Owner is separately recorded in the routine row."
+      ],
+      "owner": "Runtime cohort reviewer",
+      "open_question": "What are the helper complete consumers, authorization/side-effect contract, and independent migration disposition?"
+    },
+    {
+      "schema": "private",
+      "name": "actor_active",
+      "identity_args": "",
+      "classification": "UNKNOWN",
+      "evidence": [
+        "Replay evidence: catalogue.json SHA-256 601d265a3112921f8d72b0ced94f8f8437d395b74411d2677b88aeb8fb4dc7c1; catalogue-dependencies.json SHA-256 b32ba4608099b4140b84f14b4149f9239c6af504d3d200c0fdcf371cc2feaf34; catalogue-routine-access.json SHA-256 883561c547e5403daa2c46cd0e45a93e054ac2b598a4bbbc3ea064a0d24ab0d6. Each dump has a byte-identical .repeat.json capture. Dependency exporter omits SQL object refs embedded in PL/pgSQL bodies; routine bodies are primary evidence for the direct call chain.",
+        "Directly referenced by the claim wrapper and terminal transaction; the helper full semantics and callers outside this path were not reviewed. ",
+        "Replay catalogue SHA-256 601d265a3112921f8d72b0ced94f8f8437d395b74411d2677b88aeb8fb4dc7c1; Raw catalogue grants: authenticated:EXECUTE, postgres:EXECUTE; effective named-role EXECUTE: authenticated (catalogue-routine-access.json). Owner is separately recorded in the routine row."
+      ],
+      "owner": "Runtime cohort reviewer",
+      "open_question": "What are the helper complete consumers, authorization/side-effect contract, and independent migration disposition?"
+    },
+    {
+      "schema": "private",
+      "name": "job_lecturer_blocked",
+      "identity_args": "p_job_id uuid, p_lecturer_id uuid",
+      "classification": "UNKNOWN",
+      "evidence": [
+        "Replay evidence: catalogue.json SHA-256 601d265a3112921f8d72b0ced94f8f8437d395b74411d2677b88aeb8fb4dc7c1; catalogue-dependencies.json SHA-256 b32ba4608099b4140b84f14b4149f9239c6af504d3d200c0fdcf371cc2feaf34; catalogue-routine-access.json SHA-256 883561c547e5403daa2c46cd0e45a93e054ac2b598a4bbbc3ea064a0d24ab0d6. Each dump has a byte-identical .repeat.json capture. Dependency exporter omits SQL object refs embedded in PL/pgSQL bodies; routine bodies are primary evidence for the direct call chain.",
+        "Directly referenced in claim wrapper and compensation step; definition and other consumers not fully reviewed for independent disposition.",
+        "Replay catalogue SHA-256 601d265a3112921f8d72b0ced94f8f8437d395b74411d2677b88aeb8fb4dc7c1; Raw catalogue grants: postgres:EXECUTE; effective named-role EXECUTE: none for anon/authenticated/service_role (catalogue-routine-access.json). Owner is separately recorded in the routine row."
+      ],
+      "owner": "Runtime cohort reviewer",
+      "open_question": "What are the helper complete consumers, authorization/side-effect contract, and independent migration disposition?"
+    },
+    {
+      "schema": "private",
+      "name": "emergency_source_lecturer",
+      "identity_args": "p_job uuid, p_user uuid",
+      "classification": "UNKNOWN",
+      "evidence": [
+        "Replay evidence: catalogue.json SHA-256 601d265a3112921f8d72b0ced94f8f8437d395b74411d2677b88aeb8fb4dc7c1; catalogue-dependencies.json SHA-256 b32ba4608099b4140b84f14b4149f9239c6af504d3d200c0fdcf371cc2feaf34; catalogue-routine-access.json SHA-256 883561c547e5403daa2c46cd0e45a93e054ac2b598a4bbbc3ea064a0d24ab0d6. Each dump has a byte-identical .repeat.json capture. Dependency exporter omits SQL object refs embedded in PL/pgSQL bodies; routine bodies are primary evidence for the direct call chain.",
+        "Directly referenced by claim wrapper; independent consumers and policy semantics not reviewed.",
+        "Replay catalogue SHA-256 601d265a3112921f8d72b0ced94f8f8437d395b74411d2677b88aeb8fb4dc7c1; Raw catalogue grants: postgres:EXECUTE; effective named-role EXECUTE: none for anon/authenticated/service_role (catalogue-routine-access.json). Owner is separately recorded in the routine row."
+      ],
+      "owner": "Runtime cohort reviewer",
+      "open_question": "What are the helper complete consumers, authorization/side-effect contract, and independent migration disposition?"
+    },
+    {
+      "schema": "private",
+      "name": "lecturer_job_quote",
+      "identity_args": "p_user_id uuid, p_job_id uuid",
+      "classification": "UNKNOWN",
+      "evidence": [
+        "Replay evidence: catalogue.json SHA-256 601d265a3112921f8d72b0ced94f8f8437d395b74411d2677b88aeb8fb4dc7c1; catalogue-dependencies.json SHA-256 b32ba4608099b4140b84f14b4149f9239c6af504d3d200c0fdcf371cc2feaf34; catalogue-routine-access.json SHA-256 883561c547e5403daa2c46cd0e45a93e054ac2b598a4bbbc3ea064a0d24ab0d6. Each dump has a byte-identical .repeat.json capture. Dependency exporter omits SQL object refs embedded in PL/pgSQL bodies; routine bodies are primary evidence for the direct call chain.",
+        "Directly referenced for role-split quote availability; full helper behavior and consumer set not reviewed.",
+        "Replay catalogue SHA-256 601d265a3112921f8d72b0ced94f8f8437d395b74411d2677b88aeb8fb4dc7c1; Raw catalogue grants: postgres:EXECUTE; effective named-role EXECUTE: none for anon/authenticated/service_role (catalogue-routine-access.json). Owner is separately recorded in the routine row."
+      ],
+      "owner": "Runtime cohort reviewer",
+      "open_question": "What are the helper complete consumers, authorization/side-effect contract, and independent migration disposition?"
+    },
+    {
+      "schema": "private",
+      "name": "takeover_admin_exempt",
+      "identity_args": "p_lecturer uuid",
+      "classification": "UNKNOWN",
+      "evidence": [
+        "Replay evidence: catalogue.json SHA-256 601d265a3112921f8d72b0ced94f8f8437d395b74411d2677b88aeb8fb4dc7c1; catalogue-dependencies.json SHA-256 b32ba4608099b4140b84f14b4149f9239c6af504d3d200c0fdcf371cc2feaf34; catalogue-routine-access.json SHA-256 883561c547e5403daa2c46cd0e45a93e054ac2b598a4bbbc3ea064a0d24ab0d6. Each dump has a byte-identical .repeat.json capture. Dependency exporter omits SQL object refs embedded in PL/pgSQL bodies; routine bodies are primary evidence for the direct call chain.",
+        "Directly referenced by terminal claim transaction; independent policy and consumer review not in this cohort.",
+        "Replay catalogue SHA-256 601d265a3112921f8d72b0ced94f8f8437d395b74411d2677b88aeb8fb4dc7c1; Raw catalogue grants: postgres:EXECUTE; effective named-role EXECUTE: none for anon/authenticated/service_role (catalogue-routine-access.json). Owner is separately recorded in the routine row."
+      ],
+      "owner": "Runtime cohort reviewer",
+      "open_question": "What are the helper complete consumers, authorization/side-effect contract, and independent migration disposition?"
+    },
+    {
+      "schema": "private",
+      "name": "takeover_requirements",
+      "identity_args": "p_job uuid, p_lecturer uuid, p_starts timestamp with time zone, p_ends timestamp with time zone",
+      "classification": "UNKNOWN",
+      "evidence": [
+        "Replay evidence: catalogue.json SHA-256 601d265a3112921f8d72b0ced94f8f8437d395b74411d2677b88aeb8fb4dc7c1; catalogue-dependencies.json SHA-256 b32ba4608099b4140b84f14b4149f9239c6af504d3d200c0fdcf371cc2feaf34; catalogue-routine-access.json SHA-256 883561c547e5403daa2c46cd0e45a93e054ac2b598a4bbbc3ea064a0d24ab0d6. Each dump has a byte-identical .repeat.json capture. Dependency exporter omits SQL object refs embedded in PL/pgSQL bodies; routine bodies are primary evidence for the direct call chain.",
+        "Directly referenced by terminal claim transaction; full semantics, locking, and consumers not reviewed.",
+        "Replay catalogue SHA-256 601d265a3112921f8d72b0ced94f8f8437d395b74411d2677b88aeb8fb4dc7c1; Raw catalogue grants: postgres:EXECUTE; effective named-role EXECUTE: none for anon/authenticated/service_role (catalogue-routine-access.json). Owner is separately recorded in the routine row."
+      ],
+      "owner": "Runtime cohort reviewer",
+      "open_question": "What are the helper complete consumers, authorization/side-effect contract, and independent migration disposition?"
+    },
+    {
+      "schema": "private",
+      "name": "company_rejected_lecturer",
+      "identity_args": "p_job uuid, p_user uuid",
+      "classification": "UNKNOWN",
+      "evidence": [
+        "Replay evidence: catalogue.json SHA-256 601d265a3112921f8d72b0ced94f8f8437d395b74411d2677b88aeb8fb4dc7c1; catalogue-dependencies.json SHA-256 b32ba4608099b4140b84f14b4149f9239c6af504d3d200c0fdcf371cc2feaf34; catalogue-routine-access.json SHA-256 883561c547e5403daa2c46cd0e45a93e054ac2b598a4bbbc3ea064a0d24ab0d6. Each dump has a byte-identical .repeat.json capture. Dependency exporter omits SQL object refs embedded in PL/pgSQL bodies; routine bodies are primary evidence for the direct call chain.",
+        "Directly referenced in compensation step; complete current behavior and independent consumers not reviewed.",
+        "Replay catalogue SHA-256 601d265a3112921f8d72b0ced94f8f8437d395b74411d2677b88aeb8fb4dc7c1; Raw catalogue grants: postgres:EXECUTE; effective named-role EXECUTE: none for anon/authenticated/service_role (catalogue-routine-access.json). Owner is separately recorded in the routine row."
+      ],
+      "owner": "Runtime cohort reviewer",
+      "open_question": "What are the helper complete consumers, authorization/side-effect contract, and independent migration disposition?"
+    },
+    {
+      "schema": "private",
+      "name": "participant_chat_assignment_grant",
+      "identity_args": "p_room uuid, p_user uuid",
+      "classification": "UNKNOWN",
+      "evidence": [
+        "Replay evidence: catalogue.json SHA-256 601d265a3112921f8d72b0ced94f8f8437d395b74411d2677b88aeb8fb4dc7c1; catalogue-dependencies.json SHA-256 b32ba4608099b4140b84f14b4149f9239c6af504d3d200c0fdcf371cc2feaf34; catalogue-routine-access.json SHA-256 883561c547e5403daa2c46cd0e45a93e054ac2b598a4bbbc3ea064a0d24ab0d6. Each dump has a byte-identical .repeat.json capture. Dependency exporter omits SQL object refs embedded in PL/pgSQL bodies; routine bodies are primary evidence for the direct call chain.",
+        "Directly referenced for associated live course participant chat; grant behavior, revocation coordination, and consumers not reviewed.",
+        "Replay catalogue SHA-256 601d265a3112921f8d72b0ced94f8f8437d395b74411d2677b88aeb8fb4dc7c1; Raw catalogue grants: postgres:EXECUTE; effective named-role EXECUTE: none for anon/authenticated/service_role (catalogue-routine-access.json). Owner is separately recorded in the routine row."
+      ],
+      "owner": "Runtime cohort reviewer",
+      "open_question": "What are the helper complete consumers, authorization/side-effect contract, and independent migration disposition?"
+    },
+    {
+      "schema": "private",
+      "name": "bind_learning_program_course_identity",
+      "identity_args": "",
+      "classification": "SQL_KEEP",
+      "evidence": [
+        "PostgreSQL BEFORE INSERT row trigger is bound to private.learning_program_courses. Its invoker trigger function only assigns NEW.curriculum_course_id := NEW.course_id and returns NEW; it has no reads, writes, validation, or cross-row effects. This is native row-local identity normalization. Replay catalogue.json records the active trigger binding and exact function definition; migration 20261126232100_lms_programme_curriculum.sql:103\u2013111 establishes the source definition and binding.",
+        "Replay catalogue SHA-256 601d265a3112921f8d72b0ced94f8f8437d395b74411d2677b88aeb8fb4dc7c1; function owner postgres; raw grants postgres:EXECUTE; effective named-role EXECUTE: none for anon/authenticated/service_role (catalogue.json and catalogue-routine-access.json)."
+      ]
+    }
+  ],
+  "limits": [
+    "Exact replay fixture and test-log evidence only; not production state, deployed grants, PostgREST routability, actual session identity, or an authorization penetration test.",
+    "Dependency catalogue does not expose SQL object references embedded in PL/pgSQL bodies; observed direct call edges were read from captured routine definitions.",
+    "Database tests establish only the named assertions that ran; trigger/RLS behavior, all races/errors, notification delivery, indirect helper semantics, external callers, and complete migration coverage remain unproven.",
+    "Coverage is a reviewed subset and does not classify the full catalogue."
+  ]
+}
