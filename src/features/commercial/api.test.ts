@@ -126,6 +126,16 @@ describe("scoped commercial exports and totals", () => {
       },
     ]);
   });
+  it("uses literal ISO years and rejects invalid stored dates", () => {
+    const row = invoice("old", {
+      issued_on: "0099-12-01",
+      due_on: "0100-01-01",
+    });
+    expect(invoiceDueState(row, "0099-12-20")).toBe("half_term");
+    expect(invoiceDueState(row, "0000-01-01")).toBe("inactive");
+    expect(invoiceDueState(row, "0100-02-29")).toBe("inactive");
+    expect(invoiceDueState(row, "0400-02-29")).toBe("overdue");
+  });
   it("classifies due boundaries, partial balances, reversals and inactive invoices", () => {
     const open = invoice("open");
     expect(invoiceDueState(open, "2026-11-10")).toBe("early");

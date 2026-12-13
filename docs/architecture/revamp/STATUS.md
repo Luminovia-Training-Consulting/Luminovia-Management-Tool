@@ -5,6 +5,13 @@ Reference revision: `9823c5aab6588d2a4e63e4ae0161b5288ab27e52` (2026-12-11).
 The Rust programme branch starts with a reviewed discovery handoff. The reference
 retains the existing application stack and released migration history.
 
+## Invoice history
+
+The browser ranks complete single-page refreshes using fresh authorised records.
+Initial and paged reads still require server ordering. Payment sums remain in
+the invoice RPC until a scoped ledger reader can return consistent payment
+inputs without truncation. No SQL routine is retired by this change.
+
 ## Phase gates
 
 | Gate                              | State          | Evidence still needed                                                                                                     |

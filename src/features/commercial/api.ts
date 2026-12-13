@@ -3,8 +3,19 @@
  * request a projection rather than granting access; keep original currencies separate and
  * protect CSV cells against formula execution.
  */
+import {
+  dateOrdinal,
+  canRankInvoice,
+  invoiceCents,
+  invoicesDueFirst,
+} from "./invoice-due";
+export { invoiceDueState, invoicesDueFirst } from "./invoice-due";
 import type { CurrencyCode } from "../../lib/currencies.ts";
-import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
+import {
+  infiniteQueryOptions,
+  queryOptions,
+  type InfiniteData,
+} from "@tanstack/react-query";
 import { z } from "zod";
 import { readDirectoryPages, throwPagedReadError } from "../../lib/paged-read";
 import {
@@ -263,8 +274,34 @@ export const invoiceHistoryQuery = (
       filters,
     ],
     initialPageParam: null as InvoiceHistoryCursor | null,
-    queryFn: ({ pageParam, signal }) =>
-      readInvoiceHistory(all, today, filters, pageParam, signal, 40),
+    queryFn: async ({ client, queryKey, pageParam, signal }) => {
+      // The exact same actor, scope, day and filters previously fit on one
+      // page. This is only a sizing hint. Always re-authorise and fetch anew.
+      const prior =
+        client.getQueryData<InfiniteData<InvoiceHistoryPage>>(queryKey);
+      if (
+        pageParam === null &&
+        prior?.pages.length === 1 &&
+        prior.pages[0].next_cursor === null &&
+        dateOrdinal(today) !== null
+      ) {
+        const fresh = await readInvoiceHistory(
+          all,
+          null,
+          filters,
+          null,
+          signal,
+          40,
+        );
+        signal.throwIfAborted();
+        // A creation-order cursor cannot be reused in a due-order query.
+        // On growth restart from the first ranked page, discarding the probe.
+        if (fresh.next_cursor === null && fresh.items.every(canRankInvoice)) {
+          return { ...fresh, items: invoicesDueFirst(fresh.items, today) };
+        }
+      }
+      return readInvoiceHistory(all, today, filters, pageParam, signal, 40);
+    },
     getNextPageParam: (page) => page.next_cursor ?? undefined,
     staleTime: 10000,
   });
@@ -281,13 +318,6 @@ const invoiceSummaryFields = invoiceRecordsSchema.element
     paid_amount: true,
   })
   .strip();
-
-function invoiceCents(amount: number) {
-  const cents = Math.round(amount * 100);
-  return Number.isSafeInteger(cents) && cents >= 0 && cents / 100 === amount
-    ? cents
-    : null;
-}
 
 /** Mirror invoice_history_overview only for a complete unfiltered, single
  * response. Multiple pages can come from different snapshots. Leave those,
@@ -489,73 +519,6 @@ export function groupedEarnings(rows: EarningRecord[]) {
     currency,
     ...earningAmountsFromCents(group),
   }));
-}
-
-type InvoiceDueState =
-  "early" | "half_term" | "due_soon" | "overdue" | "paid" | "inactive";
-
-/** Parse a stored calendar date without applying a browser locale or timezone offset. */
-function dateOrdinal(value: string): number | null {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return null;
-  const [year, month, day] = value.split("-").map(Number);
-  const ordinal = Date.UTC(year, month - 1, day);
-  return new Date(ordinal).toISOString().slice(0, 10) === value
-    ? ordinal / 86400000
-    : null;
-}
-
-/** Classify the due term at the supplied local calendar day; partial balances remain unpaid. */
-export function invoiceDueState(
-  invoice: Pick<
-    InvoiceRecord,
-    "issued_on" | "due_on" | "status" | "total_amount" | "paid_amount"
-  >,
-  today: string,
-): InvoiceDueState {
-  if (invoice.status === "cancelled" || invoice.status === "rejected")
-    return "inactive";
-  const totalCents = Math.max(
-    0,
-    Math.round(Number(invoice.total_amount) * 100),
-  );
-  const paidCents = Math.max(0, Math.round(Number(invoice.paid_amount) * 100));
-  if (invoice.status === "paid" || (totalCents > 0 && paidCents >= totalCents))
-    return "paid";
-  const issueOrdinal = dateOrdinal(invoice.issued_on),
-    dueOrdinal = dateOrdinal(invoice.due_on),
-    todayOrdinal = dateOrdinal(today);
-  if (issueOrdinal === null || dueOrdinal === null || todayOrdinal === null)
-    return "inactive";
-  if (todayOrdinal > dueOrdinal) return "overdue";
-  if (dueOrdinal - todayOrdinal <= 7) return "due_soon";
-  const termDays = dueOrdinal - issueOrdinal,
-    elapsedDays = todayOrdinal - issueOrdinal;
-  return termDays > 0 && elapsedDays * 2 >= termDays ? "half_term" : "early";
-}
-
-/** Order actionable overdue/due-soon invoices before later, paid or inactive records. */
-export function invoicesDueFirst(rows: InvoiceRecord[], today: string) {
-  const priority: Record<InvoiceDueState, number> = {
-    overdue: 0,
-    due_soon: 1,
-    half_term: 2,
-    early: 3,
-    paid: 4,
-    inactive: 5,
-  };
-  return rows
-    .map((invoice, index) => ({
-      invoice,
-      index,
-      state: invoiceDueState(invoice, today),
-    }))
-    .sort(
-      (left, right) =>
-        priority[left.state] - priority[right.state] ||
-        left.invoice.due_on.localeCompare(right.invoice.due_on) ||
-        left.index - right.index,
-    )
-    .map(({ invoice }) => invoice);
 }
 
 export type MonthlyEarningsTrend = EarningAmounts & {

@@ -72,6 +72,9 @@ try {
     verify(join(cwd, "supabase/migrations")),
   );
   for (const checkout of [stage, compact]) {
+    const ranker = "src/features/commercial/invoice-due.ts";
+    await mkdir(join(checkout, "src/features/commercial"), { recursive: true });
+    await copyFile(join(root, ranker), join(checkout, ranker));
     await mkdir(join(checkout, "scripts/testing"), { recursive: true });
     for (const file of [
       "testing/database.mjs",
