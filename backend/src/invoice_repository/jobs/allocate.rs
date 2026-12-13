@@ -36,6 +36,7 @@ struct Command {
     terms: i32,
     review: Option<i32>,
     override_missing: bool,
+    replacement: bool,
 }
 
 fn status(s: &str) -> Value {
@@ -53,6 +54,7 @@ pub(super) async fn claim(db: &mut PgConnection, p: Claim) -> Result<Value> {
         terms: p.p_terms_version,
         review: None,
         override_missing: false,
+        replacement: false,
     }
     .execute(db)
     .await
@@ -72,6 +74,7 @@ async fn staff(db: &mut PgConnection, p: Manual, override_missing: bool) -> Resu
         terms: p.p_terms_version,
         review: Some(p.p_expected_job_version),
         override_missing,
+        replacement: false,
     }
     .execute(db)
     .await
@@ -181,7 +184,11 @@ impl Command {
         if state == "filled" && self.review.is_none() {
             return Ok(status("filled"));
         }
-        let deadline = instant_field(&job, "claim_deadline")?;
+        let deadline = if self.replacement {
+            None
+        } else {
+            instant_field(&job, "claim_deadline")?
+        };
         if !draft && state != "published"
             || flag(&job, "archived")?
             || deadline.is_some_and(|t| t <= now)
@@ -274,4 +281,25 @@ impl Command {
         tx.commit().await?;
         Ok(json!({"status":"confirmed","claim_id":claim}))
     }
+}
+
+pub(super) async fn replace(
+    db: &mut PgConnection,
+    key: &str,
+    person: &str,
+    request: &str,
+    terms: i32,
+    version: i32,
+) -> Result<Value> {
+    Command {
+        key: key.into(),
+        person: person.into(),
+        request: request.into(),
+        terms,
+        review: Some(version),
+        override_missing: false,
+        replacement: true,
+    }
+    .execute(db)
+    .await
 }

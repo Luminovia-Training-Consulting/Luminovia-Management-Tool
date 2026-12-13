@@ -529,3 +529,11 @@ independent manager decision at shorter notice. Started work, invoices and
 emergency substitutions retain their separate review path. The ledger stays
 bound to the original claim. Only a previously public or filled assignment
 can reopen automatically. Unpublished drafts remain private.
+
+### Lecturer replacement
+
+Both the replacement list and the write path check the source claim, teaching
+block permissions, session equality, qualifications and invoice state. The
+writer locks both lecturers in UUID order and reuses the release and acceptance
+commands in a single transaction. An unsuccessful handover discards the
+cancellation, room changes, notifications and provisional assignment together.

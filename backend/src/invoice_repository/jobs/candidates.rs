@@ -155,6 +155,7 @@ enum Purpose {
     Manual,
     Invite,
     Reopen,
+    Replacement(String),
 }
 pub(super) async fn reopen(db: &mut PgConnection, key: &str) -> Result<Vec<String>> {
     let list = search(
@@ -173,6 +174,23 @@ pub(super) async fn reopen(db: &mut PgConnection, key: &str) -> Result<Vec<Strin
         .map(|v| v.as_str().map(str::to_owned).ok_or(INVALID))
         .collect()
 }
+pub(super) async fn replacements(
+    db: &mut PgConnection,
+    key: String,
+    person: String,
+    query: String,
+) -> Result<Value> {
+    search(
+        db,
+        Search {
+            p_job_id: key,
+            p_search: query,
+        },
+        Purpose::Replacement(person),
+        None,
+    )
+    .await
+}
 async fn search(
     db: &mut PgConnection,
     p: Search,
@@ -182,6 +200,11 @@ async fn search(
     let key = id(&p.p_job_id)?;
     let reopen = matches!(purpose, Purpose::Reopen);
     let invitation = matches!(purpose, Purpose::Invite);
+    let source = match &purpose {
+        Purpose::Replacement(id) => Some(id),
+        _ => None,
+    };
+    let replacement = source.is_some();
     if reopen {
         sqlx::query("select id from private.release_target where job_id=$1::text::uuid")
             .bind(&key)
@@ -225,18 +248,20 @@ async fn search(
     let internal = job.try_get::<bool, _>("company_internal")?;
     let company = internal || job.try_get::<Option<bool>, _>("own_lecturers_only")? == Some(true);
     let show_fee = !internal && job.try_get::<bool, _>("gross")?;
-    let open = (reopen
+    let open = (replacement
+        || reopen
         || !draft && field(&job, "status")? == Some("published")
         || draft && (invitation || field(&job, "course_run_id")?.is_some()))
         && !job.try_get::<bool, _>("archived")?
-        && staff.positions < job.try_get::<i32, _>("capacity")? as usize
+        && (replacement || staff.positions < job.try_get::<i32, _>("capacity")? as usize)
         && dates
             .as_ref()
             .is_some_and(|d| d.first > now.as_microsecond())
-        && field(&job, "claim_deadline")?
-            .map(stamp)
-            .transpose()?
-            .is_none_or(|t| t > now);
+        && (replacement
+            || field(&job, "claim_deadline")?
+                .map(stamp)
+                .transpose()?
+                .is_none_or(|t| t > now));
     if !open && (invitation || reopen) {
         return Ok(json!([]));
     }
@@ -261,6 +286,11 @@ async fn search(
         selected,
     )
     .await?;
+    let qualified = if replacement {
+        release::handover::allowed(db, &key, now).await?
+    } else {
+        None
+    };
     let mut results = Vec::new();
     for group in people.chunks(256) {
         let ids = group
@@ -273,6 +303,9 @@ async fn search(
             Default::default()
         };
         for (person, id) in group.iter().zip(ids) {
+            if source == Some(&id) {
+                continue;
+            }
             let quote = offer
                 .as_ref()
                 .map(|o| o.for_teacher(person))
@@ -280,7 +313,8 @@ async fn search(
                 .flatten();
             let eligibility = if !open || staff.confirmed.contains(&id) {
                 "unavailable"
-            } else if staff.excluded.contains(&id)
+            } else if qualified.as_ref().is_some_and(|q| !q.contains(&id))
+                || staff.excluded.contains(&id)
                 || company && !person.try_get::<bool, _>("member")?
                 || selection && (!priority || !person.try_get::<bool, _>("invited")?)
             {
@@ -292,7 +326,11 @@ async fn search(
             } else if !person.try_get::<bool, _>("exempt")?
                 && (!person.try_get::<bool, _>("cv")? || !contracts.contains_key(&id))
             {
-                "exception_available"
+                if replacement {
+                    "prerequisite_missing"
+                } else {
+                    "exception_available"
+                }
             } else {
                 "eligible"
             };
@@ -323,6 +361,10 @@ async fn search(
             } else {
                 Value::Null
             };
+            if replacement {
+                results.push(((false,false,Reverse(0)),json!({"id":id,"name":name,"eligibility":eligibility,"terms_version":terms(&job,person)?,"quote":fee})));
+                continue;
+            }
             results.push((
                 (!eligible, !tags.contains(&"subject"), Reverse(tags.len())),
                 json!({"id":id,"name":name,"eligibility":eligibility,

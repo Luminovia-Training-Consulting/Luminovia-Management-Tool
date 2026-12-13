@@ -48,8 +48,43 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  join public.profiles p on p.id=m.user_id and p.active
  where exists(select from public.user_roles u where u.user_id=p.id and u.role in ('admin','owner','management','senior_lecturer','lecturer'))"#,
     ),
+    Projection::new(
+        "handover_claims",
+        r#"select c.id,c.job_id,c.lecturer_id,c.status,c.invoiced,c.emergency,j.status job_status,
+ exists(select from private.accounting_customer_items x where x.claim_id=c.id) billed,
+ exists(select from public.job_claims other where other.job_id=c.job_id and other.status='confirmed' and other.id<>c.id) occupied,
+ exists(select from private.training_block_imports b where b.job_id=c.job_id) block,
+ exists(select from private.reader_grants where permission='courses.manage') as courses,
+ exists(select from private.reader_roles where role in ('admin','management')) as staff
+ from private.release_claims c join public.jobs j on j.id=c.job_id where (select manager from private.market_actor)"#,
+    ),
+    Projection::new(
+        "handover_sessions",
+        r#"select c.id,c.job_id,s.starts_at,s.ends_at,s.released_at
+ from private.handover_claims c join public.assignment_sessions s on s.claim_id=c.id"#,
+    ),
+    Projection::new(
+        "handover_blocks",
+        r#"select job_id,provisional,authorized_publication from private.training_block_imports
+ where (select manager from private.market_actor)"#,
+    ),
+    Projection::new(
+        "handover_qualifications",
+        r#"select b.job_id,q.lecturer_id,q.state,
+ exists(select from private.training_block_responses r where r.job_id=b.job_id and r.lecturer_id=q.lecturer_id and r.response='reserved') reserved,
+ (select s.ends_at from private.training_block_imports other join public.job_claims c on c.job_id=other.job_id and c.status='confirmed'
+ join public.assignment_sessions s on s.claim_id=c.id and s.released_at is null
+ where c.lecturer_id=q.lecturer_id and other.job_id<>b.job_id and other.organisation_id=b.organisation_id and other.module_key=b.module_key
+ order by s.ends_at desc limit 1) last_end
+ from private.training_block_imports b join private.training_module_qualifications q on q.organisation_id=b.organisation_id
+ and q.module_key=b.module_key where (select manager from private.market_actor)"#,
+    ),
 ];
 pub(super) fn commands(c: &mut Commands<'_, impl std::io::Write>) -> std::io::Result<()> {
+    c.install("handover_write_","(select manager from private.market_actor) and current_setting('request.path',true)='/rpc/replace_job_lecturer'",&[
+ ("blocks","job_id,authorized_publication","private.training_block_imports","job_id=(select job_id from private.release_target)","select,update(authorized_publication)"),
+ ("approvals","job_id,lecturer_id,request_id,approved_by,reason","private.training_block_assignment_approvals","job_id=(select job_id from private.release_target) and lecturer_id=(select teacher from private.allocation_scope) and approved_by=auth.uid()","insert")
+ ])?;
     c.install(
         "release_write_",
         "exists(select from private.market_actor where teacher or manager)",

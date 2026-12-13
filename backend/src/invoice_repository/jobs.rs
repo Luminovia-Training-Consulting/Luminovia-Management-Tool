@@ -26,6 +26,8 @@ struct Job {
 
 super::api_routes::api_routes! {
  JOB_ROUTES, JobRequest, jobs;
+ Replacements(release::handover::Search),"job_replacement_candidates",false,release::handover::list;
+ Replace(release::handover::Command),"replace_job_lecturer",true,release::handover::replace;
  Withdrawals(release::Page),"assignment_withdrawals",false,release::list;
  Cancel(release::Request),"cancel_job_assignment",true,release::cancel;
  Withdraw(release::Request),"request_assignment_withdrawal",true,release::withdraw;
