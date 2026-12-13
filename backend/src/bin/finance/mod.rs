@@ -180,6 +180,18 @@ async fn summary(
         let Ok(permit) = capacity.try_acquire_owned() else {
             return api_error(StatusCode::SERVICE_UNAVAILABLE, "finance_busy", id);
         };
+        #[cfg(feature = "finance-db")]
+        if let Some(Extension(reader)) = direct_reader.as_ref() {
+            return match repository
+                .direct_read(reader, authorization, direct::Query::Forecast(args))
+                .await
+            {
+                Ok(output) => {
+                    ([(header::CONTENT_TYPE, "application/json")], output).into_response()
+                }
+                Err(status) => api_error(status, "finance_unavailable", id),
+            };
+        }
         let input = match repository.forecast(authorization, args.arguments()).await {
             Ok(bytes) => bytes,
             Err(status) => return api_error(status, "finance_unavailable", id),

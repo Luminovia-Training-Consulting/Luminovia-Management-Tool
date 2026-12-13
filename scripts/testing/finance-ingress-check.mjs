@@ -81,6 +81,7 @@ try {
         "invoice_record",
         "invoice_records",
         "dashboard_financial_summary",
+        "finance_forecast",
         "commission_report_snapshot",
         "job_commission_report?order=claim_id.asc",
         "finance_earnings_snapshot",

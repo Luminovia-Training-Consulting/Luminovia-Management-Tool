@@ -154,7 +154,7 @@ fn session(zone: &TimeZone, start: &str, end: &str) -> Result<Session, ReadError
         last_day: local_day(zone, last)?,
     })
 }
-fn daily(row: &PgRow, slots: &[(String, String)]) -> Result<Option<Split>, ReadError> {
+pub(super) fn daily(row: &PgRow, slots: &[(String, String)]) -> Result<Option<Split>, ReadError> {
     if slots.is_empty() {
         return Ok(None);
     }

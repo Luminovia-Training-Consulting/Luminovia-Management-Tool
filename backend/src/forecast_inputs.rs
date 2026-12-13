@@ -1,11 +1,9 @@
 //! Finance date bounds and money columns of the workbench's confirmed and
 //! payment forecasts.
 //!
-//! The caller supplies one validated finance_forecast response, with exact
-//! signed cents and the database's gross_authorized decision for that actor.
-//! PostgreSQL owns MFA, access, date bucketing, payment selection and the
-//! zero-probability restriction on browser projections. The report envelope,
-//! counts, pipeline fields and full scenario/export remain with their owners.
+//! These helpers validate the API-only comparison responses and date bounds.
+//! The direct SQLx path reads scoped inputs and builds the monthly report
+//! in invoice_repository::forecast, including payments and open positions.
 
 use std::fmt;
 
