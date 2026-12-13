@@ -3,6 +3,7 @@
  * dialogs recheck exact resource access independently of filtered result pages;
  * transferred upload bytes alone do not confirm server-side validation.
  */
+import { DismissiblePanel } from "../../components/dismissible-panel";
 import { isDatabasePermissionDenied } from "../../lib/database-errors";
 import {
   type ReactNode,
@@ -845,7 +846,14 @@ const DocumentList = memo(function DocumentList({
                 </Button>
               )}
               {(file.owner_id === session!.user.id || canDelete) && (
-                <details open={openMenuId === file.id}>
+                <DismissiblePanel
+                  open={openMenuId === file.id}
+                  onDismiss={() =>
+                    setOpenMenuId((previous) =>
+                      previous === file.id ? null : previous,
+                    )
+                  }
+                >
                   <summary
                     aria-label={t("moreActionsForFile", {
                       name: file.original_name,
@@ -895,7 +903,7 @@ const DocumentList = memo(function DocumentList({
                       label={file.original_name}
                     />
                   </div>
-                </details>
+                </DismissiblePanel>
               )}
             </div>
           </li>

@@ -2,6 +2,7 @@
  * Room directory, direct-message creation and active conversation selection. Selection owns
  * thread lifetime; contacts and membership come from authorized server projections.
  */
+import { listenOutside } from "../../components/dismissible-panel";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -121,6 +122,15 @@ function ChatDirectory({ actor }: { actor: string }) {
   const [search, setSearch] = useState("");
   const [showFacets, setShowFacets] = useState(false);
   const facetTrigger = useRef<HTMLButtonElement>(null);
+  const facetPanel = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!showFacets || !facetPanel.current) return;
+    return listenOutside(
+      facetPanel.current,
+      () => setShowFacets(false),
+      facetTrigger.current,
+    );
+  }, [showFacets]);
   const [showIdleCourseRooms, setShowIdleCourseRooms] = useState(false);
   const [filter, setFilter] = useState(() => readDirectory(actor));
   const category = filter.category;
@@ -508,6 +518,7 @@ function ChatDirectory({ actor }: { actor: string }) {
               </Button>
             </div>
             <div
+              ref={facetPanel}
               id="chat-directory-filters"
               className="chat-directory-filters"
               hidden={!showFacets}

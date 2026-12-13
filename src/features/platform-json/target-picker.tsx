@@ -1,4 +1,5 @@
 /** A small, on-demand directory for choosing records without a copied UUID. */
+import { DismissiblePanel } from "../../components/dismissible-panel";
 import type { Session } from "@supabase/supabase-js";
 import { useId, useState } from "react";
 import { useInfiniteQuery } from "@tanstack/react-query";
@@ -41,7 +42,7 @@ export function PlatformTargetPicker({
     ? results.data.pages.flatMap(({ items }) => items)
     : [];
   return (
-    <details
+    <DismissiblePanel
       open={open}
       onToggle={(event) => setOpen(event.currentTarget.open)}
     >
@@ -99,6 +100,6 @@ export function PlatformTargetPicker({
           {t("moreTargets")}
         </Button>
       )}
-    </details>
+    </DismissiblePanel>
   );
 }

@@ -1,3 +1,4 @@
+import { DismissiblePanel } from "../../components/dismissible-panel";
 import { lazy, Suspense, useEffect, useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useSearchParams } from "react-router-dom";
@@ -310,7 +311,7 @@ function ProgramEditor({
               <div className="programme-step">
                 <strong>{module.title}</strong>
                 {!orderLocked && (
-                  <details
+                  <DismissiblePanel
                     className="programme-step-actions"
                     name={`programme-course-actions-${id}`}
                   >
@@ -350,7 +351,7 @@ function ProgramEditor({
                         {t("remove")}
                       </Button>
                     </div>
-                  </details>
+                  </DismissiblePanel>
                 )}
               </div>
             </li>

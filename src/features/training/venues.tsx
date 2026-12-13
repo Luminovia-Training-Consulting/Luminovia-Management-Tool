@@ -1,4 +1,5 @@
 /** Manage organisation-owned structured venues without leaving the course workspace. */
+import { DismissiblePanel } from "../../components/dismissible-panel";
 import { useId, useState, type FormEvent } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
@@ -140,7 +141,7 @@ export function VenueDirectory({
     ),
   );
   return (
-    <details className="training-venue-directory">
+    <DismissiblePanel className="training-venue-directory">
       <summary>{t("directory")}</summary>
       <div className="training-delivery-grid training-venue-search">
         <Field id={id} label={t("venueFilter")}>
@@ -197,6 +198,6 @@ export function VenueDirectory({
           onDone={() => setEditing(undefined)}
         />
       )}
-    </details>
+    </DismissiblePanel>
   );
 }

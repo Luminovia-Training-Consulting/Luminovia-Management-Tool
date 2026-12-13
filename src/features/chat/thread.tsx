@@ -2,6 +2,7 @@
  * Active conversation with search, history, read state, mute and member controls. Access loss
  * hides retained data; report messages read only online and in the visible tab.
  */
+import { DismissiblePanel } from "../../components/dismissible-panel";
 import { isDatabasePermissionDenied } from "../../lib/database-errors";
 import { canRetryNextPage } from "../../lib/paged-read";
 import { mergeCursorItems } from "../../lib/cursor-rows";
@@ -526,7 +527,7 @@ export function ChatThread({
           </Button>
         </div>
       </header>
-      <details
+      <DismissiblePanel
         className="chat-thread-tools"
         onToggle={(event) => {
           if (event.target === event.currentTarget && event.currentTarget.open)
@@ -615,7 +616,7 @@ export function ChatThread({
             </div>
           )}
         </div>
-      </details>
+      </DismissiblePanel>
       {topicPins.toggle.isError && (
         <Notice kind="error">{pinText("failed")}</Notice>
       )}

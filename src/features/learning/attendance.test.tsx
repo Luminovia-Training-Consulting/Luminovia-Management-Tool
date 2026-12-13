@@ -428,7 +428,9 @@ it("reviews and commits only the visible unmarked rows which have no existing at
       "attendanceexcused: 1",
     ),
   ).toBeVisible();
-  expect(filter).toHaveFocus();
+  expect(filter.closest("details")).not.toHaveAttribute("open");
+  expect(filter).toHaveValue("unmarked");
+  expect(screen.getByLabelText("attendanceSession")).toHaveFocus();
 });
 
 it("refreshes the register after a bulk version conflict without claiming success", async () => {
