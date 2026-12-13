@@ -834,8 +834,28 @@ export function AccountingPage({
   const requestSource = scope === "company" ? "company" : source;
   const sourceAllowed = access.isSuccess && sources.includes(source);
   const [invoiceSearch, setInvoiceSearch] = useState("");
-  const [appliedSearch, setAppliedSearch] = useState("");
+  const [delayedSearch, setAppliedSearch] = useState("");
   const searchInput = invoiceSearch.trim();
+  // Only a complete, single response belongs to one authorised snapshot.
+  // Keep the original query active for invalidation and access revocation.
+  const invoiceRegister = useInfiniteQuery({
+    ...accountingInvoicesQuery(actor, requestSource),
+    enabled: (query) =>
+      sourceAllowed &&
+      !requestedInvoice &&
+      (!searchInput ||
+        (query.state.data?.pages.length === 1 &&
+          !query.state.data.pages[0].has_more)),
+  });
+  const localSearch = Boolean(
+    searchInput &&
+    invoiceRegister.isSuccess &&
+    invoiceRegister.data.pages.length === 1 &&
+    !invoiceRegister.data.pages[0].has_more &&
+    !invoiceRegister.isStale,
+  );
+  const appliedSearch =
+    localSearch || !searchInput ? searchInput : delayedSearch;
   const searchPending = appliedSearch !== searchInput;
   const searchField = useRef<HTMLInputElement>(null);
   // Keep the search window and cursor bound to the committed term.
@@ -867,10 +887,13 @@ export function AccountingPage({
   } | null>(null);
   const [downloadFailed, setDownloadFailed] = useState(false);
   const [denied, setDenied] = useState(false);
-  const invoices = useInfiniteQuery({
+  const showRegister = !searchInput || localSearch;
+  const searchedInvoices = useInfiniteQuery({
     ...accountingInvoicesQuery(actor, requestSource, appliedSearch),
-    enabled: sourceAllowed && !requestedInvoice && !searchPending,
+    enabled:
+      sourceAllowed && !requestedInvoice && !searchPending && !showRegister,
   });
+  const invoices = showRegister ? invoiceRegister : searchedInvoices;
   const retryNext = canRetryNextPage(invoices);
   const invoicesFailed = invoices.isError && !retryNext;
   const invoicesDenied =
@@ -883,7 +906,17 @@ export function AccountingPage({
     sourceAllowed && !invoicesFailed && !searchPending
       ? invoices.data?.pages
       : undefined;
-  const rows = useMemo(() => mergeCursorItems(pages), [pages]);
+  const records = useMemo(() => mergeCursorItems(pages), [pages]);
+  const term = searchInput.toLowerCase();
+  const companyNames =
+    requestSource === "customer" || requestSource === "company";
+  const rows = localSearch
+    ? records.filter(
+        (row) =>
+          row.number.toLowerCase().includes(term) ||
+          (companyNames && row.organisation_name?.toLowerCase().includes(term)),
+      )
+    : records;
   const loadNextPage = () =>
     void invoices.fetchNextPage({ cancelRefetch: false });
   const retry = useRequestKey();
