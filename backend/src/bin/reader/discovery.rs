@@ -51,4 +51,54 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  union all select starts_at,ends_at from public.lecturer_availability where user_id=auth.uid() and kind='unavailable'
  union all select starts_at,ends_at from public.assignment_sessions where lecturer_id=auth.uid() and released_at is null"#,
     ),
+    Projection::new(
+        "discovery_match",
+        r#"select a.id,r.teaching_language,p.teaching_languages as languages,
+ m.teaching_languages as required,m.qualification_topics::text[] as qualifications,m.document_evidence_required as evidence,
+ exists(select from private.lecturer_takeover_exemptions x where x.lecturer_id=auth.uid()) as exempt
+ from private.dispatch_scope a left join public.course_runs r on r.id=a.course_run_id
+ left join private.lecturer_matching_preferences p on p.user_id=auth.uid()
+ left join private.job_matching_requirements m on m.job_id=a.id where a.visible"#,
+    ),
+    Projection::new(
+        "discovery_owned",
+        r#"select c.id,c.job_id,j.company_internal,j.title,c.total_amount,c.currency,
+ am.accepted->>'total_amount' revised,am.accepted->>'currency' revised_currency
+ from public.job_claims c join public.jobs j on j.id=c.job_id
+ left join lateral(select accepted from private.assignment_amendments where claim_id=c.id order by version desc limit 1) am on true
+ where c.lecturer_id=auth.uid() and c.status='confirmed' and exists(select from private.market_actor where teacher or manager)"#,
+    ),
+    Projection::new(
+        "discovery_owned_slots",
+        r#"select s.id,s.starts_at,s.ends_at,s.claim_id from public.assignment_sessions s
+ join private.discovery_owned a on a.id=s.claim_id where s.released_at is null"#,
+    ),
+    Projection::new(
+        "discovery_navigation",
+        r#"select a.id,s.id as run,i.enabled from private.dispatch_scope a cross join private.reader_installation i
+ left join private.delivery_scope s on s.id=a.course_run_id and i.enabled and (s.manager or s.teacher or s.client or s.learner)
+ where a.visible"#,
+    ),
+    Projection::new(
+        "discovery_rooms",
+        r#"select r.id,r.kind,r.job_id,r.course_run_id from public.chat_rooms r
+ join private.reader_task_rooms t on t.id=r.id where r.kind in ('lecturer_course','participant_course')"#,
+    ),
+    Projection::new(
+        "discovery_picker",
+        r#"select j.id,j.course_run_id,j.created_at,j.time_zone,j.title,j.customer_name
+ from public.jobs j where (select manager from private.market_actor)"#,
+    ),
+    Projection::new(
+        "discovery_courses",
+        r#"select j.id,r.id as course_run_id,r.created_at,r.time_zone,t.title,o.name as customer_name,j.created_at as job_created
+ from public.course_runs r join public.course_templates t on t.id=r.template_id join public.jobs j on j.course_run_id=r.id
+ left join public.organisations o on o.id=r.organisation_id
+ where exists(select from private.reader_grants where permission='courses.manage')"#,
+    ),
+    Projection::new(
+        "discovery_course_times",
+        r#"select s.course_run_id,s.starts_at from public.course_sessions s
+ where exists(select from private.reader_grants where permission='courses.manage')"#,
+    ),
 ];

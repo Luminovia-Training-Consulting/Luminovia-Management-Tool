@@ -16,7 +16,9 @@ use crate::platform_split::Budget;
 use jiff::{Timestamp, civil::Date, tz::TimeZone};
 use sqlx::postgres::PgRow;
 use std::collections::HashMap;
+mod dashboard;
 mod ranking;
+pub(super) use dashboard::dashboard;
 pub(super) use ranking::{Search, search};
 const LIMIT: i64 = super::super::MAX_PAYMENTS as i64 + 1;
 

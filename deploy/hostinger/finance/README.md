@@ -558,3 +558,9 @@ use the same transaction timestamp and release policy as the calendar.
 The sort cursor is bound to the filters, account, compensation and policy
 versions. Prices are resolved by the allocation quote engine. Delivery
 agreements and locations load together for just the selected page.
+
+job_dashboard resolves future assignments from accepted terms and the
+latest agreed amendment. Subject matching shares the inbox profile rules
+and ranks suggestions independently of acceptance. job_related_navigation
+only exposes authorized course and room references. job_picker checks the
+permission for its purpose and resolves the selected ID outside pagination.

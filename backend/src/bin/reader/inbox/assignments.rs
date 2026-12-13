@@ -101,7 +101,7 @@ pub(crate) const ASSIGNMENTS: &[Projection] = &[
     ),
     Projection::new(
         "notice_taxonomy",
-        r#"select id,parent_id,archived_at from public.topics where exists(select from private.notice_offers)"#,
+        r#"select id,parent_id,archived_at from public.topics where exists(select from private.notice_offers) or exists(select from private.reader_identity where operational)"#,
     ),
     Projection::new(
         "notice_credentials",

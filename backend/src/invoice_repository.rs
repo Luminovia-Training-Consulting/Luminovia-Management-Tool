@@ -5,6 +5,7 @@ pub use pricing::{PRICING_ROUTES, PricingRequest};
 mod access;
 mod api_routes;
 mod jobs;
+mod subject;
 pub use jobs::{JOB_ROUTES, JobRequest};
 mod canonical;
 mod contracts;

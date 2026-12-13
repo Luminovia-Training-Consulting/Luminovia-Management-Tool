@@ -3,102 +3,7 @@
 use super::*;
 use sqlx::postgres::PgRow;
 type Slots = BTreeSet<(String, Timestamp, Timestamp)>;
-type Topics = BTreeMap<String, Option<String>>;
-fn area(topics: &Topics, id: &str) -> u8 {
-    let mut value = 3;
-    let mut seen = BTreeSet::new();
-    let mut next = Some(id);
-    while let Some(key) = next {
-        if !seen.insert(key) {
-            break;
-        }
-        value = value.min(match key {
-            "fbb0c720-bcdf-4c96-aac4-16931325ba01" => 1,
-            "fbb0c720-bcdf-4c96-aac4-16931325ba02" => 2,
-            _ => 3,
-        });
-        next = topics.get(key).and_then(Option::as_deref);
-    }
-    value
-}
-struct Profile {
-    credentials: BTreeMap<String, PgRow>,
-    offers: BTreeMap<String, BTreeSet<u8>>,
-    areas: BTreeSet<u8>,
-}
-impl Profile {
-    async fn load(db: &mut PgConnection, keys: &[&str]) -> Result<Self> {
-        let mut credentials = BTreeMap::<String, PgRow>::new();
-        for r in sqlx::query("select topic_id::text,verified,valid_until::text,evidence from private.notice_credentials").fetch_all(&mut *db).await?{
- credentials.insert(r.try_get("topic_id")?,r);
- }
-        let selected=sqlx::query_as::<_,(String,String)>("select id::text,topic_id::text from private.notice_offer_requirements where id=any($1::text[]::uuid[])")
- .bind(keys).fetch_all(&mut *db).await?;
-        let mut areas = BTreeSet::new();
-        let mut offers = BTreeMap::<String, BTreeSet<u8>>::new();
-        if !selected.is_empty() {
-            let mut topics = Topics::new();
-            let mut active = vec![];
-            for (id,parent,archived) in sqlx::query_as::<_,(String,Option<String>,bool)>("select id::text,parent_id::text,archived_at is not null from private.notice_taxonomy").fetch_all(db).await?{
- if !archived&&credentials.contains_key(&id){active.push(id.clone())}
- topics.insert(id,parent);
- }
-            for k in active {
-                areas.insert(area(&topics, &k));
-            }
-            for (job, k) in selected {
-                offers.entry(job).or_default().insert(area(&topics, &k));
-            }
-        }
-        Ok(Self {
-            credentials,
-            areas,
-            offers,
-        })
-    }
-    fn matches(&self, id: &str, r: &PgRow, end: Timestamp) -> Result<bool> {
-        if r.try_get("exempt")? {
-            return Ok(true);
-        }
-        if self
-            .offers
-            .get(id)
-            .is_some_and(|required| self.areas.is_disjoint(required))
-        {
-            return Ok(false);
-        }
-        let values = |key: &str| -> Result<Vec<String>> {
-            Ok(r.try_get::<Option<Vec<String>>, _>(key)?
-                .unwrap_or_default())
-        };
-        let languages = values("languages")?;
-        if r.try_get::<Option<String>, _>("teaching_language")?
-            .is_some_and(|lang| !languages.contains(&lang))
-            || values("required")?
-                .iter()
-                .any(|lang| !languages.contains(lang))
-        {
-            return Ok(false);
-        }
-        for topic in values("qualifications")? {
-            let Some(c) = self.credentials.get(&topic) else {
-                return Ok(false);
-            };
-            if !c.try_get::<bool, _>("verified")?
-                || (r.try_get::<bool, _>("evidence")? && !c.try_get::<bool, _>("evidence")?)
-            {
-                return Ok(false);
-            }
-            if let Some(until) = c.try_get::<Option<&str>, _>("valid_until")?
-                && until != "infinity"
-                && (until == "-infinity" || stamp(until)? < end)
-            {
-                return Ok(false);
-            }
-        }
-        Ok(true)
-    }
-}
+use crate::invoice_repository::subject::Profile;
 pub(super) async fn resolve(
     db: &mut PgConnection,
     s: &Scope,
@@ -135,7 +40,7 @@ pub(super) async fn resolve(
  let group=if r.try_get("plan")?{&mut pair.1}else{&mut pair.0};
  if !group.insert((slot,start,end)){incomplete.insert(job);}
  }
-    let profile = Profile::load(db, &keys).await?;
+    let profile = Profile::for_notices(db, &keys).await?;
     for n in rows.iter().filter(|n| n.kind == "course_offer_published") {
         let Some(k) = &n.resource else { continue };
         let (Some((actual, plan)), Some(offer)) = (slots.get(k), offers.get(k)) else {

@@ -10,6 +10,7 @@ mod candidates;
 mod discovery;
 mod dispatch;
 mod matching;
+mod picker;
 mod publish;
 mod release;
 mod views;
@@ -29,6 +30,9 @@ struct Job {
 
 super::api_routes::api_routes! {
  JOB_ROUTES, JobRequest, jobs;
+ Picker(picker::Request),"job_picker",false,picker::list;
+ Navigation(Job),"job_related_navigation",false,picker::navigation;
+ Dashboard(Empty),"job_dashboard",false,discovery::dashboard;
  Board(Empty),"job_board",false,discovery::board;
  Detail(Job),"job_detail",false,discovery::detail;
  Search(discovery::Search),"job_discovery",false,discovery::search;
