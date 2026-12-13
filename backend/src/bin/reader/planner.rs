@@ -3,6 +3,32 @@
 use super::{Projection, commands::Commands};
 pub(super) const PROJECTIONS: &[Projection] = &[
     Projection::new(
+        "planner_metadata",
+        r#"select j.id,j.title,
+    case when exists(select from private.reader_customer_runs u where u.id=r.id)
+    and (exists(select from private.reader_grants where permission='courses.manage')
+        or exists(select from private.reader_lms_clients x where x.organisation_id=r.organisation_id)
+        or exists(select from private.delivery_scope v where v.id=r.id and v.teacher))
+    then r.id end as course_run_id,
+    case when access.id is not null then r.organisation_id end as organisation_id,
+    case when access.id is not null then coalesce(o.name,j.customer_name) end as organisation_name
+    from private.reader_unblocked_jobs visible join public.jobs j on j.id=visible.id
+    left join public.course_runs r on r.id=j.course_run_id left join public.organisations o on o.id=r.organisation_id
+    left join private.reader_customer_jobs access on access.id=j.id
+    where (exists(select from private.reader_roles where role in ('lecturer','senior_lecturer'))
+    or (exists(select from private.reader_roles where role='admin') and exists(select from private.reader_grants where permission='jobs.manage')
+    and exists(select from private.reader_installation where edition='internal')))
+    and exists(select from public.job_claims c where c.job_id=j.id and c.lecturer_id=auth.uid() and c.status='confirmed')"#,
+    ),
+    Projection::new(
+        "planner_topics",
+        r#"select m.id,t.id as topic_id,t.label_de,t.label_en
+    from private.planner_metadata m join public.jobs j on j.id=m.id left join public.course_runs r on r.id=j.course_run_id
+    cross join lateral(select topic_id from public.job_requirements where job_id=m.id
+    union select topic_id from public.course_template_topics where template_id=r.template_id) link
+    join public.topics t on t.id=link.topic_id"#,
+    ),
+    Projection::new(
         "planner_access",
         r#"select p.id,p.staff,exists(select from private.reader_grants where permission='courses.manage') as manager
  from private.personal_capabilities p cross join private.reader_installation i where i.edition='internal'"#,

@@ -416,15 +416,11 @@ export const calendarCourseRunsQuery = (
       let after: string | null = null;
       do {
         const { data, error } = await db()
-          .rpc(
-            "calendar_course_runs",
-            {
-              p_from: from,
-              p_to: to,
-              p_after_id: after ?? undefined,
-            },
-            { get: true },
-          )
+          .rpc("calendar_course_runs", {
+            p_from: from,
+            p_to: to,
+            p_after_id: after ?? undefined,
+          })
           .abortSignal(signal);
         signal.throwIfAborted();
         if (error) throw error;

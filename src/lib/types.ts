@@ -103,6 +103,7 @@ export interface Claim {
 
 /** Own private event with instants and intended display zone. */
 export interface PersonalEvent {
+  edit_version?: number;
   id: string;
   user_id: string;
   title: string;

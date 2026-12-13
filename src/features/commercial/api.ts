@@ -89,7 +89,7 @@ export const commercialPersonEligibleQuery = (
         .limit(1)
         .abortSignal(signal);
       if (error) throw error;
-      return data?.[0]?.id === personId;
+      return (Array.isArray(data) ? data[0] : data)?.id === personId;
     },
   });
 /** Read the complete contract register within the selected native scope. */

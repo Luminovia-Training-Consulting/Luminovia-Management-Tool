@@ -455,3 +455,14 @@ appointments. Existing SHA-256 token, series receipt and UID formats remain
 valid. Tokens never appear in list or save results. The iCalendar import
 accepts up to 500 input events and the series endpoint accepts 52 occurrences.
 Appointment writes keep the actor lock shared with the assignment writer.
+
+### Calendar pages and JSON editing
+
+The direct reader accepts POST for calendar_course_runs (250 courses per
+page), assignment_calendar_metadata (up to 1,000 job IDs), global_calendar_events
+and json_calendar_snapshot. Preserve row policies on the native course
+tables. Hidden templates, topics and organisations must retain null embeds.
+The writer processes manage_global_event and apply_json_calendar_commands.
+The personal editor now reads edit_version and sends one versioned command
+through the same API as the JSON editor. A stale revision rolls back the
+entire package. Reuse the same request ID only for the same package.

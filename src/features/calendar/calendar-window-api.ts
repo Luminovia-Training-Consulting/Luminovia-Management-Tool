@@ -20,7 +20,7 @@ export const privateCalendarEventsQuery = (
         db()
           .from("personal_events")
           .select(
-            "id,user_id,title,description,meeting_url,starts_at,ends_at,time_zone,recurrence_series_id",
+            "id,user_id,title,description,meeting_url,starts_at,ends_at,time_zone,recurrence_series_id,edit_version",
           )
           .eq("user_id", actor)
           .lt("starts_at", window.to)

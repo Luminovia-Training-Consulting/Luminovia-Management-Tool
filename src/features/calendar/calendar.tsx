@@ -67,8 +67,10 @@ import {
   hasCourseJsonTransferRole,
   hasJobStaffRole,
 } from "../auth/internal-capabilities";
-import type { JsonCalendarScope } from "../json-planning/contracts";
-import { db } from "../../lib/supabase";
+import type {
+  JsonCalendarScope,
+  JsonCalendarPackage,
+} from "../json-planning/contracts";
 import {
   calendarAssignmentsQuery,
   calendarAssignmentStartQuery,
@@ -171,6 +173,58 @@ function EventForm({
   );
   const [invalidSeries, setInvalidSeries] = useState(false);
   const request = useRequestKey();
+  const appointment = useRequestKey();
+  const { session } = useAuth();
+  const [initiator] = useState(session);
+  async function writeAppointment(
+    action: "create" | "update" | "delete",
+    values?: JsonCalendarPackage["operations"][number]["values"],
+  ) {
+    if (!initiator || initiator.user.id !== userId)
+      throw new Error("account_changed");
+    if (action !== "create" && !event?.edit_version)
+      throw new Error("event_changed");
+    const payload: JsonCalendarPackage = {
+      format: "luminovia.calendar.commands",
+      scope: "personal",
+      version: 1,
+      operations: [
+        {
+          action,
+          ...(event && { id: event.id, expected_version: event.edit_version }),
+          ...(values && { values }),
+        },
+      ],
+    };
+    const { applyPlanningCalendar } = await import("../json-planning/api");
+    try {
+      const result = await applyPlanningCalendar(
+        initiator,
+        payload,
+        appointment.forInput(JSON.stringify(payload)),
+      );
+      const [saved] = result.results;
+      if (
+        result.scope !== "personal" ||
+        result.results.length !== 1 ||
+        saved.action !== action ||
+        (event && saved.id !== event.id) ||
+        (action !== "delete" && !saved.version)
+      )
+        throw new Error("not_saved");
+    } catch (error) {
+      if (
+        error &&
+        typeof error === "object" &&
+        "code" in error &&
+        ["40001", "PT409", "42501", "revision_conflict"].includes(
+          String(error.code),
+        )
+      )
+        throw new Error("event_changed");
+      throw error;
+    }
+  }
   const client = useQueryClient();
   const online = useOnline();
   const [timeError, setTimeError] = useState(false);
@@ -216,7 +270,7 @@ function EventForm({
     mutationFn: async (values: z.infer<typeof schema>) => {
       requireOnline();
       setTimeError(false);
-      // Preserve untouched metadata and schedules from other tabs. The three
+      // Submit only changed fields against the original revision. The three
       // schedule fields are one unit, since the times are interpreted in the zone.
       const scheduleEdited =
         !event ||
@@ -240,30 +294,7 @@ function EventForm({
         }),
         ...(schedule && { ...schedule, time_zone: values.time_zone }),
       };
-      if (event) {
-        let update = db()
-          .from("personal_events")
-          .update(payload)
-          .eq("id", event.id)
-          .eq("user_id", userId);
-        // PostgreSQL checks the original interval and zone on the same UPDATE.
-        // A reschedule must not combine its endpoints with a newer revision.
-        if (schedule)
-          update = update
-            .eq("starts_at", event.starts_at)
-            .eq("ends_at", event.ends_at)
-            .eq("time_zone", event.time_zone);
-        const { data, error } = await update.select("id").maybeSingle();
-        if (error) throw error;
-        if (!data) throw new Error("event_changed");
-      } else {
-        const { data, error } = await db()
-          .from("personal_events")
-          .insert({ ...payload, user_id: userId })
-          .select("id")
-          .single();
-        if (error || !data) throw error ?? new Error("not_saved");
-      }
+      await writeAppointment(event ? "update" : "create", payload);
     },
     onError: async (error) => {
       if (error instanceof Error && error.message === "event_changed")
@@ -297,14 +328,11 @@ function EventForm({
       if (scope === "future" && event?.recurrence_series_id)
         return cancelFuturePersonalEvents(event.recurrence_series_id);
       if (!event) throw new Error("No event selected");
-      const { data, error } = await db()
-        .from("personal_events")
-        .delete()
-        .eq("id", event.id)
-        .eq("user_id", userId)
-        .select("id")
-        .single();
-      if (error || !data) throw error ?? new Error("not_deleted");
+      await writeAppointment("delete");
+    },
+    onError: async (error) => {
+      if (error instanceof Error && error.message === "event_changed")
+        await client.invalidateQueries({ queryKey: ["events", userId] });
     },
     onSuccess: async () => {
       await client.invalidateQueries({ queryKey: ["events", userId] });
@@ -530,9 +558,12 @@ function EventForm({
         <p>{event?.title}</p>
         {remove.isError && (
           <Notice kind="error">
-            {confirmation === "future"
-              ? seriesText("cancelFailed")
-              : confirmText("deleteFailed")}
+            {remove.error instanceof Error &&
+            remove.error.message === "event_changed"
+              ? detailText("changed")
+              : confirmation === "future"
+                ? seriesText("cancelFailed")
+                : confirmText("deleteFailed")}
           </Notice>
         )}
         <div className="form-actions">

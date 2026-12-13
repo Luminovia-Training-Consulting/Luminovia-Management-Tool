@@ -72,6 +72,8 @@ import "./i18n";
 import "./styles.css";
 import "./course-creator-drafts-i18n";
 
+declare const __PORTAL_INTERNAL_EDITION__: boolean;
+
 const CourseCreatorDraftSaveBar = lazy(() =>
   import("./course-creator-drafts").then(({ CourseCreatorDraftSaveBar }) => ({
     default: CourseCreatorDraftSaveBar,

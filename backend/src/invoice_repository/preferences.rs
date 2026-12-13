@@ -62,6 +62,12 @@ macro_rules! routes{
     }
 }
 routes! {
+    CalendarCourses(planner::schedule::Window),"calendar_course_runs",false,planner::schedule::courses;
+    CalendarAssignments(planner::schedule::Metadata),"assignment_calendar_metadata",false,planner::schedule::metadata;
+    CalendarSnapshot(planner::batch::Snapshot),"json_calendar_snapshot",false,planner::batch::snapshot;
+    CalendarCommands(planner::batch::Request),"apply_json_calendar_commands",true,planner::batch::apply;
+    GlobalEvents(planner::global::Page),"global_calendar_events",false,planner::global::list;
+    GlobalChange(planner::global::Command),"manage_global_event",true,planner::global::manage;
     CalendarSubscriptions(Empty),"my_calendar_subscriptions",false,planner::subscriptions::list;
     SaveSubscription(planner::subscriptions::Save),"save_calendar_subscription",true,planner::subscriptions::save;
     RevokeSubscription(planner::subscriptions::Revoke),"revoke_calendar_subscription",true,planner::subscriptions::revoke;

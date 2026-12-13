@@ -32,7 +32,8 @@ pub(super) async fn authorize(
     let learner = (academy_delivery
         || matches!(
             path,
-            "/rpc/notification_inbox"
+            "/rpc/calendar_course_runs"
+                | "/rpc/notification_inbox"
                 | "/rpc/mark_notifications"
                 | "/rpc/training_delivery_view"
                 | "/rpc/reviewable_courses"
@@ -54,7 +55,9 @@ pub(super) async fn authorize(
         && r.try_get::<bool, _>("teacher")?
         && matches!(
             path,
-            "/rpc/finance_earnings_snapshot"
+            "/rpc/assignment_calendar_metadata"
+                | "/rpc/calendar_course_runs"
+                | "/rpc/finance_earnings_snapshot"
                 | "/rpc/finance_earnings_export"
                 | "/rpc/learning_analytics_report"
                 | "/rpc/learning_analytics_access"
@@ -89,6 +92,8 @@ fn check_edition(r: &sqlx::postgres::PgRow, path: &str) -> Result<(), ReadError>
     // reads only, never venue or delivery access on these POST routes.
     let grace_allowed = match path {
         "/rpc/delivery_preferences"
+        | "/rpc/calendar_course_runs"
+        | "/rpc/assignment_calendar_metadata"
         | "/rpc/notification_inbox"
         | "/rpc/learning_analytics_report"
         | "/rpc/learning_analytics_access"

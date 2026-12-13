@@ -8,6 +8,9 @@ use super::{
 use jiff::{SignedDuration, tz::TimeZone};
 use sha2::{Digest, Sha256};
 use sqlx::postgres::PgRow;
+pub(super) mod batch;
+pub(super) mod global;
+pub(super) mod schedule;
 pub(super) mod subscriptions;
 
 const DENIED: ReadError = ReadError::Denied;
