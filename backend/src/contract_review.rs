@@ -66,13 +66,17 @@ pub struct Version {
     pub sha256: Option<String>,
 }
 
-/// A completed storage read. The adapter must stop at `max_bytes`, cancel an
-/// overlong stream, and return no partial bytes when transport fails. The
-/// orchestration independently checks exact length and hashes the returned
-/// slice locally.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct DownloadedObject {
-    pub bytes: Vec<u8>,
+/// A storage response stream. Adapters must honor `max_bytes` when producing
+/// each chunk; cancellation must promptly stop the underlying read.
+pub trait ContractObjectStream: Send {
+    type Error: Send;
+
+    fn next_chunk(
+        &mut self,
+        max_bytes: usize,
+    ) -> impl Future<Output = Result<Option<Vec<u8>>, Self::Error>> + Send;
+
+    fn cancel(&mut self);
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -94,6 +98,7 @@ pub enum DownloadError {
 /// adapter must not substitute a different actor/session.
 pub trait ContractReviewDependencies: Send + Sync {
     type Error: Send;
+    type ObjectStream: ContractObjectStream<Error = Self::Error> + Send;
 
     fn current_selection(
         &self,
@@ -111,8 +116,8 @@ pub trait ContractReviewDependencies: Send + Sync {
     fn read_clean_object(
         &self,
         object_path: String,
-        max_bytes: u64,
-    ) -> impl Future<Output = Result<Option<DownloadedObject>, Self::Error>> + Send;
+        exact_byte_cap: u64,
+    ) -> impl Future<Output = Result<Option<Self::ObjectStream>, Self::Error>> + Send;
 
     fn record_download(
         &self,
@@ -181,17 +186,14 @@ pub async fn download_contract<D: ContractReviewDependencies>(
         return Err(DownloadError::AccessDenied);
     }
 
-    let object = dependencies
-        .read_clean_object(version.object_path, request.max_bytes)
+    let mut stream = dependencies
+        .read_clean_object(version.object_path, version.size_bytes)
         .await
         .map_err(|_| DownloadError::AccessDenied)?
         .ok_or(DownloadError::AccessDenied)?;
-    let byte_length = u64::try_from(object.bytes.len()).map_err(|_| DownloadError::AccessDenied)?;
+    let bytes = read_exact_stream(&mut stream, version.size_bytes).await?;
     let selected_digest = parse_sha256_hex(&selected.sha256).ok_or(DownloadError::AccessDenied)?;
-    if byte_length != version.size_bytes
-        || byte_length > request.max_bytes
-        || <[u8; 32]>::from(Sha256::digest(&object.bytes)) != selected_digest
-    {
+    if <[u8; 32]>::from(Sha256::digest(&bytes)) != selected_digest {
         return Err(DownloadError::AccessDenied);
     }
 
@@ -207,8 +209,56 @@ pub async fn download_contract<D: ContractReviewDependencies>(
 
     Ok(ReleasedContract {
         name: selected.file_name,
-        bytes: object.bytes,
+        bytes,
     })
+}
+
+async fn read_exact_stream<S: ContractObjectStream>(
+    stream: &mut S,
+    exact_byte_cap: u64,
+) -> Result<Vec<u8>, DownloadError> {
+    let capacity = match usize::try_from(exact_byte_cap) {
+        Ok(capacity) => capacity,
+        Err(_) => {
+            stream.cancel();
+            return Err(DownloadError::AccessDenied);
+        }
+    };
+    let mut bytes = Vec::new();
+    if bytes.try_reserve_exact(capacity).is_err() {
+        stream.cancel();
+        return Err(DownloadError::AccessDenied);
+    }
+    let mut empty_chunks = 0_u8;
+    loop {
+        let remaining = capacity - bytes.len();
+        let chunk_limit = remaining.clamp(1, 64 * 1024);
+        let chunk = stream.next_chunk(chunk_limit).await.map_err(|_| {
+            stream.cancel();
+            DownloadError::AccessDenied
+        })?;
+        let Some(chunk) = chunk else {
+            if bytes.len() == capacity {
+                return Ok(bytes);
+            }
+            stream.cancel();
+            return Err(DownloadError::AccessDenied);
+        };
+        if chunk.len() > chunk_limit || chunk.len() > remaining {
+            stream.cancel();
+            return Err(DownloadError::AccessDenied);
+        }
+        if chunk.is_empty() {
+            empty_chunks = empty_chunks.saturating_add(1);
+            if empty_chunks >= 8 {
+                stream.cancel();
+                return Err(DownloadError::AccessDenied);
+            }
+            continue;
+        }
+        empty_chunks = 0;
+        bytes.extend_from_slice(&chunk);
+    }
 }
 
 async fn current_selection<D: ContractReviewDependencies>(
@@ -283,7 +333,10 @@ mod tests {
         collections::VecDeque,
         future::{Future, ready},
         pin::pin,
-        sync::Mutex,
+        sync::{
+            Arc, Mutex,
+            atomic::{AtomicBool, Ordering},
+        },
         task::{Context, Poll, Waker},
     };
 
@@ -346,10 +399,13 @@ mod tests {
         Audit(UserId, VersionId),
     }
 
+    type FakeChunks = VecDeque<Result<Option<Vec<u8>>, ()>>;
+
     struct Fake {
         selections: Mutex<VecDeque<Result<Option<Selection>, ()>>>,
         version: Mutex<Result<Option<Version>, ()>>,
-        object: Mutex<Result<Option<DownloadedObject>, ()>>,
+        object: Mutex<Result<Option<FakeChunks>, ()>>,
+        cancelled: Arc<AtomicBool>,
         audit: Mutex<Result<bool, ()>>,
         calls: Mutex<Vec<Call>>,
     }
@@ -361,9 +417,13 @@ mod tests {
                 Self {
                     selections: Mutex::new(VecDeque::new()),
                     version: Mutex::new(Ok(Some(version(sha256.clone(), content.len() as u64)))),
-                    object: Mutex::new(Ok(Some(DownloadedObject {
-                        bytes: content.to_vec(),
-                    }))),
+                    object: Mutex::new(Ok(Some(
+                        content
+                            .chunks(7)
+                            .map(|part| Ok(Some(part.to_vec())))
+                            .collect(),
+                    ))),
+                    cancelled: Arc::new(AtomicBool::new(false)),
                     audit: Mutex::new(Ok(true)),
                     calls: Mutex::new(Vec::new()),
                 },
@@ -383,8 +443,29 @@ mod tests {
         }
     }
 
+    struct FakeStream {
+        chunks: FakeChunks,
+        cancelled: Arc<AtomicBool>,
+    }
+
+    impl ContractObjectStream for FakeStream {
+        type Error = ();
+
+        fn next_chunk(
+            &mut self,
+            _max_bytes: usize,
+        ) -> impl Future<Output = Result<Option<Vec<u8>>, Self::Error>> + Send {
+            ready(self.chunks.pop_front().unwrap_or(Ok(None)))
+        }
+
+        fn cancel(&mut self) {
+            self.cancelled.store(true, Ordering::SeqCst);
+        }
+    }
+
     impl ContractReviewDependencies for Fake {
         type Error = ();
+        type ObjectStream = FakeStream;
 
         fn current_selection(
             &self,
@@ -418,13 +499,18 @@ mod tests {
         fn read_clean_object(
             &self,
             object_path: String,
-            max_bytes: u64,
-        ) -> impl Future<Output = Result<Option<DownloadedObject>, Self::Error>> + Send {
+            exact_byte_cap: u64,
+        ) -> impl Future<Output = Result<Option<Self::ObjectStream>, Self::Error>> + Send {
             self.calls
                 .lock()
                 .unwrap()
-                .push(Call::Download(object_path, max_bytes));
-            let value = self.object.lock().unwrap().clone();
+                .push(Call::Download(object_path, exact_byte_cap));
+            let value = self.object.lock().unwrap().clone().map(|chunks| {
+                chunks.map(|chunks| FakeStream {
+                    chunks,
+                    cancelled: self.cancelled.clone(),
+                })
+            });
             ready(value)
         }
 
@@ -472,7 +558,7 @@ mod tests {
                 Call::Selection(user(1), user(2), version_id(3), None),
                 Call::Selection(user(1), user(2), version_id(3), Some(document_id(4)),),
                 Call::Version(version_id(3)),
-                Call::Download("private/path".to_owned(), MAX_BYTES),
+                Call::Download("private/path".to_owned(), bytes.len() as u64),
                 Call::Selection(user(1), user(2), version_id(3), Some(document_id(4)),),
                 Call::Audit(user(1), version_id(3)),
                 Call::Selection(user(1), user(2), version_id(3), Some(document_id(4)),),
@@ -554,9 +640,12 @@ mod tests {
                 Ok(Some(selection(sha.clone()))),
                 Ok(Some(selection(sha.clone()))),
             ]);
-            *fake.object.lock().unwrap() = Ok(Some(DownloadedObject {
-                bytes: object_bytes,
-            }));
+            *fake.object.lock().unwrap() = Ok(Some(
+                object_bytes
+                    .chunks(2)
+                    .map(|part| Ok(Some(part.to_vec())))
+                    .collect(),
+            ));
             assert_eq!(
                 run(download_contract(&fake, request())),
                 Err(DownloadError::AccessDenied)
@@ -585,6 +674,70 @@ mod tests {
                     .any(|call| matches!(call, Call::Audit(..)))
             );
         }
+    }
+
+    #[test]
+    fn cancels_overrun_and_rejects_stream_error_or_premature_eof_without_audit() {
+        // The metadata declares three bytes; two chunks fit but the third
+        // pushes the stream beyond the exact cap and must trigger cancel.
+        let (fake, sha) = Fake::new(b"pdf");
+        fake.queue_selections([Ok(Some(selection(sha.clone()))), Ok(Some(selection(sha)))]);
+        *fake.object.lock().unwrap() = Ok(Some(VecDeque::from([
+            Ok(Some(b"pd".to_vec())),
+            Ok(Some(b"fx".to_vec())),
+        ])));
+        assert_eq!(
+            run(download_contract(&fake, request())),
+            Err(DownloadError::AccessDenied)
+        );
+        assert!(fake.cancelled.load(Ordering::SeqCst));
+        assert!(
+            !fake
+                .calls()
+                .iter()
+                .any(|call| matches!(call, Call::Audit(..)))
+        );
+
+        for (chunks, cancelled) in [
+            (VecDeque::from([Ok(Some(b"pd".to_vec())), Ok(None)]), true),
+            (VecDeque::from([Ok(Some(b"pd".to_vec())), Err(())]), true),
+            (
+                (0..8)
+                    .map(|_| Ok(Some(Vec::new())))
+                    .collect::<VecDeque<_>>(),
+                true,
+            ),
+        ] {
+            let (fake, sha) = Fake::new(b"pdf");
+            fake.queue_selections([Ok(Some(selection(sha.clone()))), Ok(Some(selection(sha)))]);
+            *fake.object.lock().unwrap() = Ok(Some(chunks));
+            assert_eq!(
+                run(download_contract(&fake, request())),
+                Err(DownloadError::AccessDenied)
+            );
+            assert!(
+                !fake
+                    .calls()
+                    .iter()
+                    .any(|call| matches!(call, Call::Audit(..)))
+            );
+            assert_eq!(fake.cancelled.load(Ordering::SeqCst), cancelled);
+        }
+
+        let (fake, sha) = Fake::new(b"pdf");
+        fake.queue_selections([Ok(Some(selection(sha.clone()))), Ok(Some(selection(sha)))]);
+        *fake.version.lock().unwrap() = Ok(Some(version(digest_hex(b"pdf"), u64::MAX)));
+        assert_eq!(
+            run(download_contract(
+                &fake,
+                DownloadRequest {
+                    max_bytes: u64::MAX,
+                    ..request()
+                }
+            )),
+            Err(DownloadError::AccessDenied)
+        );
+        assert!(fake.cancelled.load(Ordering::SeqCst));
     }
 
     #[test]

@@ -425,3 +425,48 @@ with budgets as (
 select rate,total,p,((s->>'amount')::numeric*100)::bigint,((s->>'total_amount')::numeric*100)::bigint,
 ((s->>'platform_total_amount')::numeric*100)::bigint,((s->>'platform_percent')::numeric*100)::integer from fixtures;
 ```
+
+## Rust integration and pending reference through main #192
+
+The signed Rust checkpoint `c8134fb545ab050a5b04e65be97b65236d621818`
+adds exact decimal course-price decisions and opt-in staff contract review.
+On Windows, `cargo test --locked --offline --all-features --all-targets`
+passed 165 tests. Formatting and strict all-target Clippy passed. Rust checks
+the returned bytes with SHA-256 and rechecks the grant around an audit
+receipt. Authenticated route wiring, actual Storage and audit adapters,
+transaction behavior and concurrent revocation still need integration tests.
+The existing endpoints remain authoritative.
+
+For a reproducible source check, run the following from the repository root
+with the pending reference commit available locally.
+
+```sh
+node scripts/revamp/source-inventory.mjs --revision 6dd22a5e8b3f2316c44099a0699915491d938b68
+cargo run --locked --manifest-path backend/Cargo.toml --example runtime_inventory -- 6dd22a5e8b3f2316c44099a0699915491d938b68
+cargo run --locked --manifest-path backend/Cargo.toml --features revamp-tools --example revamp_check -- docs/architecture/revamp/control
+```
+
+The syntax scan includes tests. It found 651 browser RPC, 91 Edge RPC,
+seven Edge invocation and two channel candidates, plus 12 Edge entry points.
+Compared with the 778-source inventory the additional literal call name was
+`review_organisation_contract`. The company contracts screen calls the public
+wrapper, which delegates to the private routine in migration 20261213161000.
+Preserve the permission and transaction boundary. Dynamic dispatch, external
+consumers and live grants remain open. The Rust inventory classified 65
+content signals and 4,309 candidates. Neither scan authorizes removal.
+
+Pending reference `01d211b360a8669d28a4d560835d4b5c42368a3b` includes
+main #192. Its own manifest checker verified 784 Git blobs in eight manifests.
+A fresh archive matched each Git blob. Type checking, 352 tests in the 13
+changed UI suites and three inventory checker tests passed on Windows.
+Five of six POSIX transport cases failed on Windows. The separate 780-source
+emulated Linux replay stopped at the 120-second limit for migration
+20261125150000. The cause remains unresolved. Full Compose, populated
+upgrade, restore, rollback and independent gate approval remain outstanding.
+Do not treat this reference or the portable ZIP as a verified fresh baseline.
+
+The follow-up Rust reader requests at most 64 KiB at a time and requires
+EOF at the recorded size. It cancels on overrun, premature EOF, read errors,
+allocation failure or eight consecutive empty chunks. The combined Windows
+suite passed 166 tests plus formatting and strict Clippy. The Storage adapter
+must still enforce request limits and propagate cancellation.
