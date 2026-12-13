@@ -57,7 +57,7 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  from private.release_target a join public.job_claims c on c.id=a.id join public.jobs j on j.id=c.job_id
  left join public.course_runs r on r.id=j.course_run_id left join private.job_commission_offers o on o.job_id=j.id
  left join private.claim_revenue_ledger l on l.claim_id=c.id
- where current_setting('request.path',true) in ('/rpc/substitution_candidates','/rpc/propose_job_substitution','/rpc/respond_job_substitution')"#,
+ where current_setting('request.path',true) in ('/rpc/request_replacement','/rpc/claim_replacement','/rpc/substitution_candidates','/rpc/propose_job_substitution','/rpc/respond_job_substitution')"#,
     ),
     Projection::new(
         "handoff_dates",
@@ -82,7 +82,7 @@ pub(super) fn commands(c: &mut Commands<'_, impl std::io::Write>) -> std::io::Re
  ("market","id,status,version","private.replacement_offers","original_claim_id=(select id from private.release_target) and current_setting('request.path',true)='/rpc/respond_job_substitution'","select,update(status,version)"),
  ("events","actor_id,action,resource_id,details","public.audit_events","actor_id=auth.uid() and action='replacement.superseded_by_directed_handover' and resource_id in (select id from private.handoff_close_market)","insert")
  ])?;
-    c.install("handoff_write_","exists(select from private.market_actor) and current_setting('request.path',true) in ('/rpc/propose_job_substitution','/rpc/respond_job_substitution')",&[
+    c.install("handoff_write_","exists(select from private.market_actor) and current_setting('request.path',true) in ('/rpc/request_replacement','/rpc/claim_replacement','/rpc/propose_job_substitution','/rpc/respond_job_substitution')",&[
  ("people","id,active","public.profiles","true","select,update(id)"),
  ("offers","id,job_id,original_claim_id,target_user_id,proposed_by,request_id,reason,quote,quote_hash,pricing_context,status,expires_at,accepted_claim_id,accept_request_id,resolved_at","private.job_substitutions","proposed_by=auth.uid() or target_user_id=auth.uid() or exists(select from private.release_claims c where c.id=job_substitutions.original_claim_id) or (select manager from private.market_actor)","select,update(status,resolved_at,accepted_claim_id,accept_request_id)"),
  ("new","id,job_id,original_claim_id,target_user_id,proposed_by,request_id,reason,quote,quote_hash,pricing_context,expires_at","private.job_substitutions","proposed_by=auth.uid() and original_claim_id=(select id from private.release_target) and job_id=(select job_id from private.release_target)","insert,select(id)"),

@@ -169,7 +169,7 @@ pub(in crate::invoice_repository::jobs) async fn respond(
         tx.rollback().await?;
         return Ok(status("expired"));
     }
-    release::transfer(&mut tx, claim).await?;
+    release::transfer(&mut tx, claim, true).await?;
     let new = match allocate::transfer(&mut tx, &source.row, req.clone(), target.to_owned(), &quote)
         .await
     {

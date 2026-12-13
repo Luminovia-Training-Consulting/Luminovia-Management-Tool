@@ -33,6 +33,11 @@ struct Job {
 
 super::api_routes::api_routes! {
  JOB_ROUTES, JobRequest, jobs;
+ SwapBoard(Empty),"replacement_marketplace",false,transfer::market::board;
+ SwapAssignments(Empty),"replacement_assignments",false,transfer::market::assignments;
+ SwapOpen(transfer::market::Open),"request_replacement",true,transfer::market::open;
+ SwapClaim(transfer::market::Take),"claim_replacement",true,transfer::market::take;
+ SwapCancel(transfer::market::Cancel),"cancel_replacement",true,transfer::market::cancel;
  SubCandidates(transfer::Search),"substitution_candidates",false,transfer::list;
  Propose(transfer::Proposal),"propose_job_substitution",true,transfer::propose;
  Respond(transfer::Response),"respond_job_substitution",true,transfer::respond;

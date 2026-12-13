@@ -176,12 +176,29 @@ async fn notify(
     Ok(())
 }
 
-pub(super) async fn transfer(db: &mut PgConnection, key: &str) -> Result<()> {
+pub(super) async fn transfer(db: &mut PgConnection, key: &str, directed: bool) -> Result<()> {
     let old = Locked::load(db, key.to_owned()).await?;
     close_assignment(db).await?;
+    // A replacement transfers ownership even when the previous instructor
+    // remains a room member through an independent enrolment.
+    sqlx::query("select id from private.release_write_runs for update")
+        .fetch_optional(&mut *db)
+        .await?;
+    sqlx::query("select id from private.release_write_rooms order by id for update")
+        .fetch_all(&mut *db)
+        .await?;
+    sqlx::query(
+        "update private.release_write_rooms set owner_id=auth.uid() where owner_id=$1::text::uuid",
+    )
+    .bind(&old.teacher)
+    .execute(&mut *db)
+    .await?;
     old.leave(db).await?;
-    sqlx::query("insert into private.release_write_events(claim_id,actor_id,event_type) values ($1::text::uuid,auth.uid(),'substituted_out')").bind(key).execute(&mut *db).await?;
-    notify(db, "claim_cancelled", key, &[old.teacher]).await
+    sqlx::query("insert into private.release_write_events(claim_id,actor_id,event_type) values ($1::text::uuid,auth.uid(),$2)").bind(key).bind(if directed{"substituted_out"}else{"cancelled"}).execute(&mut *db).await?;
+    if directed {
+        notify(db, "claim_cancelled", key, &[old.teacher]).await?
+    }
+    Ok(())
 }
 
 async fn close_assignment(db: &mut PgConnection) -> Result<()> {

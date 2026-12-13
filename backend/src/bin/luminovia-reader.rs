@@ -68,6 +68,8 @@ mod receipts;
 mod reconciliation;
 #[path = "reader/release.rs"]
 mod release;
+#[path = "reader/replacements.rs"]
+mod replacements;
 #[path = "reader/roster.rs"]
 mod roster;
 #[path = "reader/series.rs"]
@@ -242,6 +244,7 @@ fn main() -> io::Result<()> {
         .chain(dispatch::PROJECTIONS)
         .chain(discovery::PROJECTIONS)
         .chain(handoffs::PROJECTIONS)
+        .chain(replacements::PROJECTIONS)
     {
         if view.name == "reader_identity" {
             identity::factors(&mut out, &login)?;
@@ -304,6 +307,7 @@ fn main() -> io::Result<()> {
     dispatch::commands(&mut access)?;
     lifecycle::commands(&mut access)?;
     handoffs::commands(&mut access)?;
+    replacements::commands(&mut access)?;
     if let Some(writer) = writer.as_deref() {
         receipts::separate_writers(&mut out, writer)?;
         channels::separate_writers(&mut out, writer)?;

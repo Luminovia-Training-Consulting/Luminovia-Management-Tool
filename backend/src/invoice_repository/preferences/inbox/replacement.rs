@@ -17,10 +17,7 @@ pub(super) async fn resolve(
  from private.notice_replacements where id=any($1::text[]::uuid[])").bind(ids).fetch_all(&mut *db).await?{
  let id:String=r.try_get("id")?;
  if !r.try_get::<bool,_>("manager")?&&!r.try_get::<Option<bool>,_>("involved")?.unwrap_or_default(){
- if r.try_get::<&str,_>("status")?!="open"||r.try_get::<&str,_>("assignment")?!="confirmed"||
- r.try_get::<&str,_>("job_status")?=="archived"||r.try_get::<i32,_>("lifecycle_version")?!=r.try_get::<i32,_>("job_version")?||
- !r.try_get::<bool,_>("teacher")?||!r.try_get::<bool,_>("unblocked")?||r.try_get::<Option<bool>,_>("invited")?!=Some(true)||
- r.try_get::<bool,_>("invoiced")?||r.try_get::<bool,_>("assigned")?||r.try_get::<bool,_>("emergency")?||r.try_get::<bool,_>("rejected")?{continue}
+ if !candidate(&r)?{continue}
  pending.insert(id.clone());
  }
  titles.insert(id,r.try_get("title")?);
@@ -36,7 +33,20 @@ pub(super) async fn resolve(
     }
     Ok(())
 }
-async fn eligible(
+pub(in crate::invoice_repository) fn candidate(r: &sqlx::postgres::PgRow) -> Result<bool> {
+    Ok(!(r.try_get::<&str, _>("status")? != "open"
+        || r.try_get::<&str, _>("assignment")? != "confirmed"
+        || r.try_get::<&str, _>("job_status")? == "archived"
+        || r.try_get::<i32, _>("lifecycle_version")? != r.try_get::<i32, _>("job_version")?
+        || !r.try_get::<bool, _>("teacher")?
+        || !r.try_get::<bool, _>("unblocked")?
+        || r.try_get::<Option<bool>, _>("invited")? != Some(true)
+        || r.try_get::<bool, _>("invoiced")?
+        || r.try_get::<bool, _>("assigned")?
+        || r.try_get::<bool, _>("emergency")?
+        || r.try_get::<bool, _>("rejected")?))
+}
+pub(in crate::invoice_repository) async fn eligible(
     db: &mut PgConnection,
     now: Timestamp,
     ids: &BTreeSet<String>,

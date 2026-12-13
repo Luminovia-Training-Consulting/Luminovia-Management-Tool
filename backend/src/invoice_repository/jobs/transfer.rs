@@ -15,6 +15,7 @@ use jiff::{SignedDuration, Timestamp};
 use sha2::{Digest, Sha256};
 use sqlx::{Connection, postgres::PgRow};
 use std::collections::BTreeSet;
+pub(super) mod market;
 mod offer;
 mod response;
 pub(super) use offer::Quote;

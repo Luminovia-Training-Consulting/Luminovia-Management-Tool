@@ -256,7 +256,7 @@ pub(super) async fn mark(db: &mut PgConnection, p: Mark) -> Result<Value> {
 mod general;
 mod learning;
 mod offers;
-mod replacement;
+pub(in crate::invoice_repository) mod replacement;
 
 #[derive(Default)]
 struct Targets {

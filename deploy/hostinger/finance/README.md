@@ -599,3 +599,5 @@ pay and assignment-based chat rights in one transaction. Competing offers
 and pending withdrawals close in that transaction. The installer scopes
 three previous status triggers to the remaining legacy writers. A calendar
 conflict rolls back the transfer before returning the conflict receipt.
+
+The replacement marketplace and assignment picker use scoped schedule, contract and offer facts. The command login processes open, cancel and claim requests with compatible request receipts. Both handover flows transfer room ownership within the same transaction. Reinstall the reader and command projections before enabling these routes.

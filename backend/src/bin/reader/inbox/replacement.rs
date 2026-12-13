@@ -16,7 +16,10 @@ pub(crate) const REPLACEMENTS: &[Projection] = &[
  where orig.job_id=j.id and orig.lecturer_id=auth.uid() and d.decision='rejected' and d.rejection_released_at is null) as rejected
  from private.replacement_offers o join public.job_claims c on c.id=o.original_claim_id
  join public.jobs j on j.id=c.job_id left join public.job_claims repl on repl.id=o.replacement_claim_id
- where exists(select from private.notice_items n where n.resource_id=o.id and n.kind in ('replacement_available','replacement_completed'))"#,
+ where (current_setting('request.path',true) in ('/rpc/replacement_marketplace','/rpc/claim_replacement')
+ and (auth.uid() in (c.lecturer_id,repl.lecturer_id) or exists(select from private.reader_grants where permission='jobs.manage')
+ or (o.status='open' and (o.mode='open' or auth.uid()=any(o.invited_user_ids)) and exists(select from private.reader_teacher_jobs v where v.id=j.id))))
+ or exists(select from private.notice_items n where n.resource_id=o.id and n.kind in ('replacement_available','replacement_completed'))"#,
     ),
     Projection::new(
         "notice_replacement_slots",

@@ -181,7 +181,8 @@ impl Command {
         let draft = state == "draft"
             && self.review.is_some()
             && job.try_get::<Option<&str>, _>("course_run_id")?.is_some();
-        if state == "filled" && self.review.is_none() {
+        let market = self.replacement && self.review.is_none();
+        if state == "filled" && self.review.is_none() && !market {
             return Ok(status("filled"));
         }
         let deadline = if self.replacement {
@@ -189,7 +190,7 @@ impl Command {
         } else {
             instant_field(&job, "claim_deadline")?
         };
-        if !draft && state != "published"
+        if !draft && state != "published" && !(market && matches!(state, "draft" | "filled"))
             || flag(&job, "archived")?
             || deadline.is_some_and(|t| t <= now)
         {
@@ -241,7 +242,7 @@ impl Command {
         let Some((net, components)) = offer.resolved(&person)? else {
             return Ok(status("quote_unavailable"));
         };
-        let next = if draft {
+        let next = if draft || (market && state == "draft") {
             "draft"
         } else if existing.len() + 1 >= capacity {
             "filled"
@@ -345,4 +346,24 @@ pub(super) async fn transfer(
     )
     .await?;
     Ok(claim)
+}
+
+pub(super) async fn marketplace(
+    db: &mut PgConnection,
+    key: String,
+    person: String,
+    request: String,
+    terms: i32,
+) -> Result<Value> {
+    Command {
+        key,
+        person,
+        request,
+        terms,
+        review: None,
+        override_missing: false,
+        replacement: true,
+    }
+    .execute(db)
+    .await
 }

@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 mod attention;
 mod availability;
 mod channels;
-mod inbox;
+pub(super) mod inbox;
 mod invitations;
 mod planner;
 mod series;
