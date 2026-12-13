@@ -180,12 +180,43 @@ reach the router have a 16 KiB body limit and a five-second deadline for body
 collection and handler execution. The server allows up to eight seconds to
 drain after a shutdown signal.
 
-Windows verification passed twenty library tests, two HTTP unit and loopback
+Initial Windows verification passed twenty library tests, two HTTP unit and loopback
 tests, rustfmt, Clippy, opt-in feature enforcement, and executable-level checks
 for GET, HEAD, 404, 405, 408, 413, and request IDs. An OSV query for the 46 crate
-versions in the lockfile returned no matching advisories at test time. Database
+versions in that earlier lockfile returned no matching advisories at test time. Database
 readiness, credentials, proxy integration, and container acceptance remain
 work for the foundation gate.
+
+### Private calendar adapter
+
+Build with `cargo build --locked --manifest-path backend/Cargo.toml --features calendar-api --bin luminovia-api`.
+This optional feature includes the loopback HTTP server. The default library
+and the `http-server` build alone do not enable any Supabase connection.
+For a dedicated test instance supply both settings through the process
+environment before startup.
+
+- `LUMINOVIA_CALENDAR_SUPABASE_URL` is the trusted Supabase API origin.
+  Use HTTPS. Plain HTTP is limited to loopback IPs for local tests.
+- `LUMINOVIA_CALENDAR_SERVICE_ROLE_KEY` is the server-only legacy service
+  role JWT required by the existing snapshot RPC. Inject it through the
+  operator's secret store. Never ship it in the browser or a client bundle.
+
+With neither setting the route stays absent. Partial configuration fails
+startup. The public path is `GET /functions/v1/calendar-feed`. The client
+supplies a single private token in the query. Keep request targets and query
+strings out of logs, traces and diagnostics. Only its SHA-256 digest is
+sent in the parameter `p_token_hash` to the fixed Supabase PostgREST RPC
+`calendar_subscription_snapshot`. The adapter fetches the ordered facts
+again after rendering. Revocation, changed facts and upstream failures
+suppress the feed. A shared client reuses connections and rejects redirects.
+The ten-second lookup budget covers both calls. The transport budget for
+this path is eleven seconds. The 16 KiB inbound body limit still applies.
+
+The loopback tests use a fictional service and synthetic calendar facts.
+No gateway route has moved. Before any switch, verify native permissions,
+token revocation, actual proxy behavior, load and redaction against an
+isolated Supabase stack. Stop the test instance or remove both settings
+and restart to disable the route. No database or gateway rollback is needed.
 
 ## Upstream sync and routine classification
 
@@ -361,7 +392,7 @@ upload policy, confirmed deletion orchestration, lease handling, private
 download receipts, scanner settings, bilingual qualification passport
 lines and LTI AGS query and claim rules. Windows Rust 1.100.1 passed
 89 library tests, two HTTP tests, formatting and strict all-target,
-all-feature Clippy. The new rules have no live service adapters. The only Rust HTTP route remains `/health/live`.
+all-feature Clippy. The new rules have no live service adapters. At that revision the sole Rust route was `/health/live`.
 Retain the existing application handlers and all migration history until
 the full installer, retained-data upgrade, restore and compatibility gates
 pass. The later upstream teaching-time migration is outside this snapshot.
