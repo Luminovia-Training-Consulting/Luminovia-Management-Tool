@@ -1370,23 +1370,52 @@ export function FinancePage({
   const today = DateTime.now().setZone(zone).toISODate()!;
   const language = i18n.language;
   const normalizedSearch = invoiceSearch.trim();
-  const [needle, setNeedle] = useState(normalizedSearch);
-  // A new server filter gets its own cursor sequence and aborts stale reads.
+  // Keep the authorised snapshot subscribed while local filters are active.
+  // Never reuse another actor, management scope or calendar day's records.
+  const unfiltered = !(
+    normalizedSearch ||
+    invoiceStatus ||
+    invoiceCurrency ||
+    invoiceLabel
+  );
+  const fullHistory = useInfiniteQuery({
+    ...invoiceHistoryQuery(actor, effectiveAll, today, {}),
+    enabled: (query) =>
+      mayRead &&
+      !focused &&
+      (unfiltered ||
+        (query.state.data?.pages.length === 1 &&
+          query.state.data.pages[0].next_cursor === null)),
+  });
+  const completePages =
+    mayRead && !focused && fullHistory.isSuccess
+      ? fullHistory.data.pages
+      : undefined;
+  const localOverview = useMemo(
+    () => (completePages ? completeInvoiceOverview(completePages) : null),
+    [completePages],
+  );
+  const [delayedSearch, setDelayedSearch] = useState(normalizedSearch);
   useEffect(() => {
-    const timeout = window.setTimeout(() => setNeedle(normalizedSearch), 250);
+    if (localOverview) return;
+    const timeout = window.setTimeout(
+      () => setDelayedSearch(normalizedSearch),
+      250,
+    );
     return () => window.clearTimeout(timeout);
-  }, [normalizedSearch]);
+  }, [normalizedSearch, localOverview]);
+  const needle =
+    localOverview || !normalizedSearch ? normalizedSearch : delayedSearch;
   const filters = {
     search: needle,
     status: invoiceStatus,
     currency: invoiceCurrency,
     label: invoiceLabel,
   };
-  const history = useInfiniteQuery({
+  const remoteFilter = !unfiltered && !localOverview;
+  const filteredHistory = useInfiniteQuery({
     ...invoiceHistoryQuery(actor, effectiveAll, today, filters),
-    enabled: mayRead && !focused,
-    // Preserve open invoice dialogs while a new filter reads the same scope.
-    // A previous account or role scope can never provide placeholder rows.
+    enabled: mayRead && !focused && remoteFilter && normalizedSearch === needle,
     placeholderData: (previous, query) =>
       query?.queryKey[1] === actor &&
       query.queryKey[3] === effectiveAll &&
@@ -1394,38 +1423,21 @@ export function FinancePage({
         ? previous
         : undefined,
   });
-  const unfiltered = !(
-    needle ||
-    invoiceStatus ||
-    invoiceCurrency ||
-    invoiceLabel
-  );
-  const completePages =
-    mayRead &&
-    !focused &&
-    unfiltered &&
-    history.isSuccess &&
-    !history.isPlaceholderData
-      ? history.data.pages
-      : undefined;
-  const localOverview = useMemo(
-    () => (completePages ? completeInvoiceOverview(completePages) : null),
-    [completePages],
-  );
+  const history = remoteFilter ? filteredHistory : fullHistory;
   const serverOverview = useQuery({
     ...invoiceOverviewQuery(actor, effectiveAll),
     enabled:
       mayRead &&
       !focused &&
       !localOverview &&
-      (!unfiltered || history.isError || !!completePages),
+      (remoteFilter || fullHistory.isError || !!completePages),
   });
   const overview = localOverview
     ? {
         data: localOverview,
         isSuccess: true,
         isError: false,
-        refetch: history.refetch,
+        refetch: fullHistory.refetch,
       }
     : serverOverview;
   const retryNext = canRetryNextPage(history);
@@ -1435,10 +1447,30 @@ export function FinancePage({
     history.isPending ||
     history.isPlaceholderData;
   const invoicePages = historyFailed ? undefined : history.data?.pages;
-  const visibleInvoices = useMemo(
-    () => mergeCursorItems(invoicePages),
-    [invoicePages],
-  );
+  const visibleInvoices = useMemo(() => {
+    const rows = mergeCursorItems(invoicePages);
+    if (!localOverview || unfiltered) return rows;
+    const search = normalizedSearch.toLowerCase();
+    return rows.filter(
+      (row) =>
+        (!invoiceStatus || row.status === invoiceStatus) &&
+        (!invoiceCurrency || row.currency === invoiceCurrency) &&
+        (!invoiceLabel || row.labels.includes(invoiceLabel)) &&
+        (!search ||
+          [row.number, row.user_name, row.note ?? ""]
+            .join(" ")
+            .toLowerCase()
+            .includes(search)),
+    );
+  }, [
+    invoicePages,
+    localOverview,
+    unfiltered,
+    normalizedSearch,
+    invoiceStatus,
+    invoiceCurrency,
+    invoiceLabel,
+  ]);
   const loadNextInvoices = () =>
     void history.fetchNextPage({ cancelRefetch: false });
   const invoiceLabels = useMemo(
@@ -1553,7 +1585,7 @@ export function FinancePage({
   /** Return keyboard focus to the search when the now-redundant reset action disappears. */
   function resetInvoiceFilters() {
     setInvoiceSearch("");
-    setNeedle("");
+    setDelayedSearch("");
     setInvoiceStatus("");
     setInvoiceLabel("");
     setInvoiceCurrency("");
@@ -1571,7 +1603,7 @@ export function FinancePage({
             value={invoiceSearch}
             onChange={(event) => setInvoiceSearch(event.target.value)}
             onKeyDown={(event) => {
-              if (event.key === "Enter") setNeedle(normalizedSearch);
+              if (event.key === "Enter") setDelayedSearch(normalizedSearch);
             }}
           />
         </Field>

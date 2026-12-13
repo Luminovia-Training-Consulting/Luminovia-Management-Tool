@@ -297,11 +297,17 @@ export function completeInvoiceOverview(
   pages: InvoiceHistoryPage[],
 ): InvoiceOverview | null {
   if (pages.length !== 1 || pages[0].next_cursor !== null) return null;
+  return invoiceTotals(pages[0].items);
+}
+
+type InvoiceInput = z.infer<typeof invoiceSummaryFields> & { id: string };
+
+function invoiceTotals(rows: InvoiceInput[]): InvoiceOverview | null {
   type Amounts = { invoiced: number; paid: number; outstanding: number };
   const labels = new Set<string>();
   const byCurrency = new Map<CurrencyCode, Map<string, Amounts>>();
   const ids = new Set<string>();
-  for (const invoice of pages[0].items) {
+  for (const invoice of rows) {
     if (
       !invoiceSummaryFields.safeParse(invoice).success ||
       ids.has(invoice.id) ||
@@ -364,6 +370,29 @@ export const invoiceOverviewQuery = (actor: string, all: boolean) =>
   queryOptions({
     queryKey: [...commercialKeys.finance(actor), "invoice-overview", all],
     queryFn: async ({ signal }) => {
+      // A single authorised read avoids mixing invoices and payments from
+      // different snapshots. The last row is a sentinel for larger ledgers.
+      const limit = 250;
+      const snapshot = await db()
+        .rpc(
+          "invoice_records",
+          { p_all: all, p_page_limit: limit },
+          { count: "exact" },
+        )
+        .select("id,status,currency,issued_on,labels,total_amount,paid_amount")
+        .abortSignal(signal);
+      if (snapshot.error) throw snapshot.error;
+      signal.throwIfAborted();
+      if (
+        Array.isArray(snapshot.data) &&
+        snapshot.data.length === snapshot.count &&
+        snapshot.data.length < limit &&
+        snapshot.data.every((row) => typeof row?.id === "string")
+      ) {
+        const overview = invoiceTotals(snapshot.data);
+        if (overview) return overview;
+      }
+      // A capped response must never appear as an all-time total.
       const { data, error } = await db()
         .rpc("invoice_history_overview", {
           p_all: all,

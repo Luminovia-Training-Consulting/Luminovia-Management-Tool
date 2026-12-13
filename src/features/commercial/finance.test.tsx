@@ -84,6 +84,7 @@ let seriesEntries: InvoiceSeriesRecord[];
 let corrections: InvoiceSeriesCorrection[];
 let correctionOptions: InvoiceSeriesCorrectionOptions | null;
 let invoices: InvoiceRecord[];
+let snapshotLimit: number;
 let access: CommercialAccess;
 let invoiceReadError: Error | null;
 let earningsReadError: Error | null;
@@ -137,6 +138,7 @@ function invoice(): InvoiceRecord {
 }
 
 beforeEach(async () => {
+  snapshotLimit = 250;
   vi.spyOn(navigator, "onLine", "get").mockReturnValue(true);
   onlineManager.setOnline(true);
   await i18n.changeLanguage("de");
@@ -294,6 +296,24 @@ beforeEach(async () => {
           error: invoiceReadError,
           status: invoiceReadError ? 400 : 200,
         }),
+      };
+    }
+    if (name === "invoice_records") {
+      const limit = (payload as { p_page_limit: number }).p_page_limit;
+      const data = invoices.slice(0, limit);
+      return {
+        select: (columns: string) => {
+          expect(columns).toBe(
+            "id,status,currency,issued_on,labels,total_amount,paid_amount",
+          );
+          return {
+            abortSignal: async () => ({
+              data: data.slice(0, snapshotLimit),
+              count: data.length,
+              error: null,
+            }),
+          };
+        },
       };
     }
     if (name === "invoice_history_overview") {
@@ -817,6 +837,35 @@ it("formats only the latest twelve months per currency and reuses the history ca
   expect(grouped).toHaveBeenCalledOnce();
 });
 
+it.each([40, 250])(
+  "keeps all invoice labels when the projection is capped at %i rows",
+  async (cap) => {
+    snapshotLimit = cap;
+    const template = invoice();
+    invoices = Array.from({ length: 41 }, (_, index) => ({
+      ...template,
+      id: `76e94c94-b3fb-45b7-84c1-${String(index + 1).padStart(12, "0")}`,
+      number: `INV-${index + 1}`,
+      labels: index === 40 ? ["last-page"] : [],
+    }));
+    view();
+    await screen.findByRole("heading", { name: "INV-1" });
+    await waitFor(() => expect(calls("invoice_records")).toHaveLength(1));
+    expect(screen.queryByRole("heading", { name: "INV-41" })).toBeNull();
+    await userEvent.click(
+      screen.getByText("Rechnungen filtern", {
+        selector: "summary",
+        exact: true,
+      }),
+    );
+    expect(
+      await screen.findByRole("option", { name: "last-page" }),
+    ).toBeInTheDocument();
+    expect(calls("invoice_history_overview")).toHaveLength(cap === 40 ? 1 : 0);
+    expect(calls("invoice_records")[0][1]).toMatchObject({ p_page_limit: 250 });
+  },
+);
+
 it("limits mounted invoices while searches and exports span the REST response cap", async () => {
   const template = invoice();
   invoices = Array.from({ length: 1_001 }, (_, index) => ({
@@ -1021,7 +1070,8 @@ it("keeps invoice search and recovery visible when advanced filters are closed",
     screen.queryByRole("heading", { name: "FICTIONAL-002" }),
   ).not.toBeInTheDocument();
 
-  expect(calls("invoice_history_overview")).toHaveLength(1);
+  expect(calls("invoice_history_overview")).toHaveLength(0);
+  expect(calls("invoice_history")).toHaveLength(1);
   await user.click(filters);
   const status = screen.getByRole("combobox", { name: "Rechnungsstatus" });
   await user.selectOptions(status, "submitted");
