@@ -394,6 +394,44 @@ await withTestDatabase("course_takeover", async ({ sql, actor }) => {
     "t",
   );
 
+  // Senior-only accounts follow the same gates without a second lecturer
+  // role, matching profile, document acknowledgement or manual exception.
+  const [senior, seniorOffer, seniorManual] = Array.from(
+    { length: 3 },
+    randomUUID,
+  );
+  await sql(`
+    insert into auth.users(id,email,email_confirmed_at)
+      values (${q(senior)},${q(senior + "@example.invalid")},now());
+    insert into public.user_roles(user_id,role) values (${q(senior)},'senior_lecturer');
+    insert into public.jobs(id,title,customer_name,delivery_type,status,amount,currency,rate_unit,total_amount,terms,requires_contract)
+      values (${q(seniorOffer)},'Senior offer','Fictional','online','published',100,'EUR','fixed_total',100,'Terms',true),
+             (${q(seniorManual)},'Senior assignment','Fictional','online','published',100,'EUR','fixed_total',100,'Terms',true);
+    insert into public.job_sessions(job_id,starts_at,ends_at) values
+      (${q(seniorOffer)},'2040-04-10 09:00Z','2040-04-10 10:00Z'),
+      (${q(seniorManual)},'2040-04-10 10:00Z','2040-04-10 11:00Z');
+    insert into public.job_requirements(job_id,topic_id) values
+      (${q(seniorOffer)},${q(subject)}),(${q(seniorManual)},${q(subject)});
+  `);
+  await takeoverLecturerFixtures(sql, [senior], { contract: false });
+  assert.equal(
+    (await claim(senior, seniorOffer)).status,
+    "prerequisite_missing",
+  );
+  assert.equal(
+    (await assign(senior, seniorManual)).status,
+    "prerequisite_missing",
+  );
+  await sql(`insert into public.contracts(user_id,status,effective_from,version)
+    values (${q(senior)},'active','2039-01-01Z',1)`);
+  assert.equal((await claim(senior, seniorOffer)).status, "confirmed");
+  assert.equal(
+    (await candidateList(seniorManual)).find(({ id }) => id === senior)
+      ?.eligibility,
+    "eligible",
+  );
+  assert.equal((await assign(senior, seniorManual)).status, "confirmed");
+
   const additional = Array.from({ length: 12 }, randomUUID);
   await sql(`insert into public.jobs(id,title,customer_name,delivery_type,status,amount,currency,rate_unit,total_amount,terms,requires_contract)
     values ${additional.map((id) => `(${q(id)},'Fictional additional assignment','Fictional','online','published',100,'EUR','fixed_total',100,'Terms',true)`).join(",")};
@@ -402,6 +440,6 @@ await withTestDatabase("course_takeover", async ({ sql, actor }) => {
   for (const id of additional) assert.equal((await claim(lecturer,id)).status, "confirmed");
 
   console.log(
-    "PASS covering contracts, cleared CVs, 12 additional claims, staff allocation, calendar conflicts and idempotency",
+    "PASS lecturer and senior lecturer contracts, cleared CVs, 12 additional claims, staff allocation, calendar conflicts and idempotency",
   );
 });

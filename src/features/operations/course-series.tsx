@@ -1,4 +1,12 @@
-import { lazy, Suspense, useId, useRef, useState, type FormEvent } from "react";
+import {
+  lazy,
+  Suspense,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  type FormEvent,
+} from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { useInternalLmsAvailability } from "../learning/platform-lms-access";
@@ -264,32 +272,44 @@ export function CourseSeriesForm({
     setReviewed(payload);
     plan.mutate({ body: payload, save: false });
   }
-  const dateDisplay = new Intl.DateTimeFormat(i18n.language, {
-    weekday: "short",
-    timeZone: "UTC",
-  });
+  const { dateDisplay, hourFormat } = useMemo(
+    () => ({
+      dateDisplay: new Intl.DateTimeFormat(i18n.language, {
+        weekday: "short",
+        timeZone: "UTC",
+      }),
+      hourFormat: new Intl.NumberFormat(i18n.language, {
+        style: "unit",
+        unit: "hour",
+        maximumFractionDigits: 2,
+      }),
+    }),
+    [i18n.language],
+  );
   const id = (name: string) => `${instanceId}-${name}`;
   const results = savedRuns?.length ? savedRuns : plan.data?.run_ids;
-  // Index the receipt once so each rendered session can look up its conflicts
-  // directly, even for large series with fully booked venues.
-  const conflictsByRun = new Map<number, Map<number, Set<ConflictReason>>>();
-  for (const { run_no, session_no, reason } of plan.data?.conflicts ?? []) {
-    const bySession =
-      conflictsByRun.get(run_no) ?? new Map<number, Set<ConflictReason>>();
-    const reasons = bySession.get(session_no) ?? new Set<ConflictReason>();
-    reasons.add(reason);
-    bySession.set(session_no, reasons);
-    conflictsByRun.set(run_no, bySession);
-  }
-  const workload =
-    reviewed && plan.data?.conflicts.length === 0
-      ? courseSeriesWorkload(reviewed.p_runs)
-      : null;
-  const hourFormat = new Intl.NumberFormat(i18n.language, {
-    style: "unit",
-    unit: "hour",
-    maximumFractionDigits: 2,
-  });
+  // A review can contain 720 sessions. Index conflicts and calculate peak
+  // coverage only when the submitted schedule or its receipt changes.
+  const conflicts = plan.data?.conflicts;
+  const conflictsByRun = useMemo(() => {
+    const index = new Map<number, Map<number, Set<ConflictReason>>>();
+    for (const { run_no, session_no, reason } of conflicts ?? []) {
+      const bySession =
+        index.get(run_no) ?? new Map<number, Set<ConflictReason>>();
+      const reasons = bySession.get(session_no) ?? new Set<ConflictReason>();
+      reasons.add(reason);
+      bySession.set(session_no, reasons);
+      index.set(run_no, bySession);
+    }
+    return index;
+  }, [conflicts]);
+  const workload = useMemo(
+    () =>
+      reviewed && conflicts?.length === 0
+        ? courseSeriesWorkload(reviewed.p_runs)
+        : null,
+    [reviewed, conflicts],
+  );
   if (results?.length) {
     return (
       <>
@@ -656,7 +676,15 @@ export function CourseSeriesForm({
         </div>
       </fieldset>
       {invalid && <Notice kind="error">{t("invalid")}</Notice>}
-      {plan.isError && <Notice kind="error">{t("error")}</Notice>}
+      {plan.isError && (
+        <Notice kind="error">
+          {t(
+            plan.error.message === "Company framework contract required"
+              ? "operations:companyFrameworkRequired"
+              : "error",
+          )}
+        </Notice>
+      )}
       {reviewed && (
         <section aria-label={t("reviewed")}>
           <h3>{t("reviewed")}</h3>

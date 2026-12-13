@@ -1,3 +1,4 @@
+// @vitest-environment node
 /** Settle across multiple assignments without mixing currencies or spreadsheet formulas. */
 import { expect, it } from "vitest";
 import { assignmentFinanceCsv } from "./assignment-finance-export-file";

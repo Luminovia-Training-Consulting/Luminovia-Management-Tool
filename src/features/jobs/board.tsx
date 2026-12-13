@@ -20,7 +20,7 @@ import { useOnline } from "../../lib/online";
 import { useAuth } from "../auth/auth-context";
 import { Button } from "../../components/ui/button";
 import { ErrorState, Field, Loading, Notice } from "../../components/common";
-import { manageOffer } from "./lifecycle-api";
+import { manageOffer, refreshJobState } from "./lifecycle-api";
 import { PublicationReviewDialog } from "./publication-review-dialog";
 import "./lifecycle-i18n";
 import "./board.css";
@@ -50,10 +50,10 @@ function Column({
   status,
   children,
   disabled,
-  empty,
+  count,
 }: {
   status: Status;
-  empty: boolean;
+  count: number;
   children: React.ReactNode;
   disabled: boolean;
 }) {
@@ -68,9 +68,11 @@ function Column({
       className={`offer-column offer-column-${status}${isDropTarget ? " offer-column-target" : ""}`}
       aria-label={t(status)}
       data-board-column={status}
-      data-empty={empty || undefined}
+      data-empty={count === 0 || undefined}
     >
-      <h3>{t(status)}</h3>
+      <h3>
+        {t(status)} <span className="offer-column-count">{count}</span>
+      </h3>
       {children}
     </section>
   );
@@ -235,9 +237,9 @@ export function OfferBoard() {
       setReview(null);
       // The confirmed receipt closes the review. The board remains locked
       // while its current version is loading, independently of other views.
-      void client.invalidateQueries({ queryKey: ["job-board"] });
-      void client.invalidateQueries({ queryKey: ["jobs"] });
-      void client.invalidateQueries({ queryKey: ["job-lifecycle"] });
+      // Publishing from the board also changes the course's draft status,
+      // available positions and forecast, just like publishing in the editor.
+      void refreshJobState(client);
       setLastMoved(input.offer.id);
       setFocusAfterChange(input);
     },
@@ -263,15 +265,30 @@ export function OfferBoard() {
   }, [visibleCounts]);
   const needle = search.trim().toLocaleLowerCase(i18n.language);
   const records = offers.data;
-  const matches = useMemo(
+  // Normalize once per projection and language, not on every keystroke.
+  const searchable = useMemo(
     () =>
-      (records ?? []).filter(
-        ({ status, title }) =>
-          statuses.includes(status) &&
-          title.toLocaleLowerCase(i18n.language).includes(needle),
-      ),
-    [i18n.language, needle, records],
+      (records ?? []).map((offer) => ({
+        offer,
+        title: offer.title.toLocaleLowerCase(i18n.language),
+      })),
+    [i18n.language, records],
   );
+  const matches = useMemo(() => {
+    const columns: Record<Status, BoardOffer[]> = {
+      draft: [],
+      published: [],
+      filled: [],
+      archived: [],
+    };
+    let total = 0;
+    for (const { offer, title } of searchable) {
+      if (!statuses.includes(offer.status) || !title.includes(needle)) continue;
+      columns[offer.status].push(offer);
+      total++;
+    }
+    return { columns, total };
+  }, [needle, searchable]);
   const change = (
     offer: BoardOffer,
     status: Exclude<Status, "filled">,
@@ -346,7 +363,7 @@ export function OfferBoard() {
               />
             </Field>
             <p className="muted" role="status">
-              {lifecycle("boardMatches", { count: matches.length })}
+              {lifecycle("boardMatches", { count: matches.total })}
             </p>
           </div>
           {offers.data.length >= 500 && (
@@ -412,27 +429,31 @@ export function OfferBoard() {
           >
             <div className="offer-board-grid">
               {statuses.map((status) => {
-                const cards = matches.filter(
-                  (offer) => offer.status === status,
-                );
+                const cards = matches.columns[status];
                 const limit = visibleCounts[status] ?? boardColumnPageSize;
                 const shown = cards.slice(0, limit);
                 // Keep the just-moved card addressable even when its destination
                 // sorts it beyond the current batch.
-                const moved =
-                  lastMoved &&
-                  cards.find(
-                    ({ id }, index) => index >= limit && id === lastMoved,
-                  );
-                const firstMore = cards[limit];
+                const movedIndex = lastMoved
+                  ? cards.findIndex(({ id }) => id === lastMoved)
+                  : -1;
+                // The pinned card is already on screen. Exclude it from both
+                // the next count and keyboard focus when opening another batch.
+                const pinned = movedIndex >= limit;
+                if (pinned) shown.push(cards[movedIndex]);
+                const firstMore = cards[limit + (movedIndex === limit ? 1 : 0)];
+                const nextLimit =
+                  limit +
+                  boardColumnPageSize +
+                  (pinned && movedIndex < limit + boardColumnPageSize ? 1 : 0);
                 return (
                   <Column
                     key={status}
                     status={status}
                     disabled={disabled || review !== null}
-                    empty={!cards.length}
+                    count={cards.length}
                   >
-                    {(moved ? [...shown, moved] : shown).map((offer) => (
+                    {shown.map((offer) => (
                       <Card
                         key={offer.id}
                         offer={offer}
@@ -452,13 +473,13 @@ export function OfferBoard() {
                           revealAfterPaging.current = firstMore.id;
                           setVisibleCounts((previous) => ({
                             ...previous,
-                            [status]: limit + boardColumnPageSize,
+                            [status]: nextLimit,
                           }));
                         }}
                       >
                         {lifecycle("boardMore", {
                           count: Math.min(
-                            cards.length - limit,
+                            cards.length - shown.length,
                             boardColumnPageSize,
                           ),
                         })}

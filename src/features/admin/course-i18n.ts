@@ -87,7 +87,7 @@ const en = {
     "Check the audience, billing and current availability for the entire schedule.",
   reviewStandaloneHint:
     "Confirm that eligible lecturers should be able to see this assignment in the marketplace.",
-  reviewStandaloneReady: "This assignment is ready to publish.",
+  reviewReady: "This assignment is ready to publish.",
   reviewAudience: "Audience",
   reviewCompany: "Company lecturers",
   reviewMarketplace: "Eligible marketplace lecturers",
@@ -95,10 +95,10 @@ const en = {
   reviewBilling: "Billing",
   reviewPaid: "Billable teaching assignment",
   reviewNoBilling: "No fee or invoice in the portal",
-  reviewEligible:
-    "At least one eligible lecturer is available for the full schedule.",
+  reviewStaffing: "Availability",
+  reviewEligible: "At least one lecturer can currently take all sessions.",
   reviewNoEligible:
-    "No lecturer currently meets all conditions for the full schedule. You can publish the offer and fill it later.",
+    "The preview found no available match for all sessions. You can publish now and review individual lecturers when assigning the course.",
   reviewAlreadyStaffed:
     "All places have a confirmed lecturer. Publication keeps those assignments.",
   publishStaffedOffer: "Publish staffed assignment",
@@ -196,7 +196,7 @@ const de: typeof en = {
     "Prüfe Zielgruppe, Abrechnung und aktuelle Verfügbarkeit für den gesamten Terminblock.",
   reviewStandaloneHint:
     "Bestätige, dass berechtigte Dozierende den Auftrag in der Stellenbörse sehen sollen.",
-  reviewStandaloneReady: "Der Auftrag kann veröffentlicht werden.",
+  reviewReady: "Der Auftrag kann veröffentlicht werden.",
   reviewAudience: "Zielgruppe",
   reviewCompany: "Eigene Dozierende des Unternehmens",
   reviewMarketplace: "Berechtigte Dozierende der Stellenbörse",
@@ -204,10 +204,11 @@ const de: typeof en = {
   reviewBilling: "Abrechnung",
   reviewPaid: "Lehrauftrag mit Abrechnung",
   reviewNoBilling: "Kein Honorar und keine Rechnung im Portal",
+  reviewStaffing: "Verfügbarkeit",
   reviewEligible:
-    "Mindestens eine geeignete Lehrkraft ist für den gesamten Terminblock verfügbar.",
+    "Mindestens eine geeignete Lehrkraft kann aktuell alle Termine übernehmen.",
   reviewNoEligible:
-    "Aktuell erfüllt keine Lehrkraft alle Bedingungen für den gesamten Terminblock. Du kannst veröffentlichen und den Auftrag später besetzen.",
+    "Die Vorschau hat für den gesamten Zeitraum keine verfügbare Lehrkraft gefunden. Du kannst jetzt veröffentlichen und bei der Zuweisung einzelne Lehrkräfte prüfen.",
   reviewAlreadyStaffed:
     "Alle Plätze sind verbindlich besetzt. Die bestätigten Zuweisungen bleiben bestehen.",
   publishStaffedOffer: "Besetzten Auftrag veröffentlichen",

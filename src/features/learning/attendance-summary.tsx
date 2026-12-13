@@ -92,10 +92,24 @@ export function AttendanceSummary({
                         <th scope="row">
                           {row.name.trim() || t("attendanceUnnamedParticipant")}
                         </th>
-                        <td>{number.format(row.present)}</td>
-                        <td>{number.format(row.absent)}</td>
-                        <td>{number.format(row.excused)}</td>
-                        <td>{number.format(row.minutes)}</td>
+                        {(
+                          [
+                            ["reportPresent", row.present],
+                            ["reportAbsent", row.absent],
+                            ["reportExcused", row.excused],
+                            ["attendanceSummaryMinutes", row.minutes],
+                          ] as const
+                        ).map(([label, count]) => (
+                          <td key={label}>
+                            <span
+                              aria-hidden="true"
+                              className="attendance-mobile-label"
+                            >
+                              {t(label)}
+                            </span>
+                            {number.format(count)}
+                          </td>
+                        ))}
                       </tr>
                     ))}
                   </tbody>

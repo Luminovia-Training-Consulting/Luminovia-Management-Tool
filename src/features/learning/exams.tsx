@@ -1,4 +1,5 @@
 /** Optional course exam PDFs, attached only after the server confirms supported format and integrity. */
+import { refreshExamPreparation } from "./exam-preparation-cache";
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
@@ -79,6 +80,7 @@ export function CourseExams({
         queryKey: courseWorkspaceKey(actor, course.id),
       }),
       queries.invalidateQueries({ queryKey: timedExamKey(actor, course.id) }),
+      refreshExamPreparation(queries, actor, course.id),
     ]);
   const setting = useMutation({
     mutationFn: async (choice: boolean) => {

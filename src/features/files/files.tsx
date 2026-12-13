@@ -3,6 +3,7 @@
  * dialogs recheck exact resource access independently of filtered result pages;
  * transferred upload bytes alone do not confirm server-side validation.
  */
+import { DismissiblePanel } from "../../components/dismissible-panel";
 import { isDatabasePermissionDenied } from "../../lib/database-errors";
 import {
   type ReactNode,
@@ -25,6 +26,7 @@ import { useTranslation } from "react-i18next";
 import { z } from "zod";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import {
+  Ellipsis,
   FileDown,
   FileUp,
   FolderOpen,
@@ -844,7 +846,14 @@ const DocumentList = memo(function DocumentList({
                 </Button>
               )}
               {(file.owner_id === session!.user.id || canDelete) && (
-                <details open={openMenuId === file.id}>
+                <DismissiblePanel
+                  open={openMenuId === file.id}
+                  onDismiss={() =>
+                    setOpenMenuId((previous) =>
+                      previous === file.id ? null : previous,
+                    )
+                  }
+                >
                   <summary
                     aria-label={t("moreActionsForFile", {
                       name: file.original_name,
@@ -860,7 +869,7 @@ const DocumentList = memo(function DocumentList({
                       );
                     }}
                   >
-                    ···
+                    <Ellipsis size={20} aria-hidden="true" />
                   </summary>
                   <div className="file-more">
                     {file.owner_id === session!.user.id && (
@@ -894,7 +903,7 @@ const DocumentList = memo(function DocumentList({
                       label={file.original_name}
                     />
                   </div>
-                </details>
+                </DismissiblePanel>
               )}
             </div>
           </li>
@@ -958,6 +967,7 @@ const DocumentList = memo(function DocumentList({
               </Suspense>
             ) : (
               <Dialog
+                wide={mode === "versions" || mode === "details"}
                 open
                 onOpenChange={(open) => {
                   if (!open)

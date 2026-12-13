@@ -111,6 +111,18 @@ function setup(
 
 it("settles a publication while another offer view is refreshing", async () => {
   const client = setup();
+  // A warm catalogue must stop advertising the draft as soon as the
+  // publication is confirmed, even if a different job query is still loading.
+  const catalogue = ["operations", "runs", "actor", "assignments"];
+  const forecast = [
+    "finance-forecast",
+    "actor",
+    { from: "2040-01-01", until: "2041-01-01" },
+    0,
+    "confirmed",
+  ];
+  for (const projection of [catalogue, forecast])
+    client.setQueryData(projection, initial);
   const key = ["jobs", "synthetic-other-offers"];
   client.setQueryData(key, initial);
   let release!: () => void;
@@ -146,6 +158,8 @@ it("settles a publication while another offer view is refreshing", async () => {
     expect(observer.getCurrentResult().isFetching).toBe(true);
     await waitFor(() => expect(dialog).not.toBeInTheDocument());
     expect(observer.getCurrentResult().isFetching).toBe(true);
+    for (const projection of [catalogue, forecast])
+      expect(client.getQueryState(projection)?.isInvalidated).toBe(true);
   } finally {
     release?.();
     unsubscribe();
@@ -167,6 +181,7 @@ it("renders one batch per column and finds offers across the loaded board", asyn
   const search = screen.getByRole("searchbox", {
     name: "Aufträge im Board suchen",
   });
+  expect(column.getByRole("heading")).toHaveTextContent("Entwurf 60");
   expect(column.getAllByRole("link")).toHaveLength(24);
   state.online = false;
   await user.type(search, "draft");
@@ -177,6 +192,7 @@ it("renders one batch per column and finds offers across the loaded board", asyn
   ).toHaveFocus();
   await user.clear(search);
   await user.type(search, "later search");
+  expect(column.getByRole("heading")).toHaveTextContent("Entwurf 1");
   expect(column.getAllByRole("link")).toHaveLength(1);
   expect(column.getByRole("link", { name: seed[55].title })).toBeVisible();
   expect(
@@ -184,28 +200,40 @@ it("renders one batch per column and finds offers across the loaded board", asyn
   ).toHaveLength(1);
 });
 
-it("keeps a moved offer visible in a destination with more than one batch", async () => {
-  const seed = Array.from({ length: 40 }, (_, index) => ({
-    ...initial[0],
-    id: `archived-${index}`,
-    title: `Fictional archived offer ${index}`,
-    status: "archived",
-  }));
-  setup(undefined, [...seed, initial[0]]);
-  const select = await screen.findByRole("combobox", {
-    name: "Status: Fictional open course",
-  });
-  await userEvent.selectOptions(select, "archived");
-  const destination = within(
-    screen.getByRole("region", { name: "Archiviert" }),
-  );
-  const moved = await destination.findByRole("combobox", {
-    name: "Status: Fictional open course",
-  });
-  expect(moved).toHaveValue("archived");
-  expect(destination.getAllByRole("link")).toHaveLength(25);
-  await waitFor(() => expect(moved).toHaveFocus());
-});
+it.each([24, 40])(
+  "keeps a moved offer visible after %i destination records and counts only hidden offers",
+  async (length) => {
+    const seed = Array.from({ length }, (_, index) => ({
+      ...initial[0],
+      id: `archived-${index}`,
+      title: `Fictional archived offer ${index}`,
+      status: "archived",
+    }));
+    setup(undefined, [...seed, initial[0]]);
+    const select = await screen.findByRole("combobox", {
+      name: "Status: Fictional open course",
+    });
+    await userEvent.selectOptions(select, "archived");
+    const destination = within(
+      screen.getByRole("region", { name: "Archiviert" }),
+    );
+    const moved = await destination.findByRole("combobox", {
+      name: "Status: Fictional open course",
+    });
+    expect(moved).toHaveValue("archived");
+    expect(destination.getAllByRole("link")).toHaveLength(25);
+    await waitFor(() => expect(moved).toHaveFocus());
+    if (length === 40) {
+      await userEvent.click(
+        destination.getByRole("button", { name: "Weitere 16 anzeigen" }),
+      );
+      expect(destination.getAllByRole("link")).toHaveLength(41);
+    }
+    expect(
+      destination.queryByRole("button", { name: /Weitere/ }),
+    ).not.toBeInTheDocument();
+  },
+);
 
 it("uses a single batch and provides a server-confirmed status fallback without exposing acceptance transitions", async () => {
   let resolve!: (r: { data: unknown; error: unknown }) => void;

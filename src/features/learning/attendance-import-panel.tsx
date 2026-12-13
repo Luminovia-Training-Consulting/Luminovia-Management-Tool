@@ -1,5 +1,5 @@
 /** Shows and commits the same register preview for CSV and XLSX worksheet inputs. */
-import { useId, useState } from "react";
+import { useId, useMemo, useState } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { Button } from "../../components/ui/button";
@@ -44,6 +44,21 @@ export function AttendanceImportPanel({
   const [reading, setReading] = useState(false);
   const [writing, setWriting] = useState(false);
   const [templateFailed, setTemplateFailed] = useState(false);
+  const templateHref = useMemo(
+    () =>
+      "data:text/csv;charset=utf-8," +
+      encodeURIComponent(attendanceCsvTemplate(rows)),
+    [rows],
+  );
+  // The register can refresh while a workbook is being parsed or reviewed.
+  // Never apply an old preview to a revised or removed participant.
+  const roster = useMemo(
+    () => preview && new Map(rows.map((row) => [row.user_id, row])),
+    [preview, rows],
+  );
+  const stale = preview?.some(
+    (entry) => roster?.get(entry.user_id)?.version !== entry.expected_version,
+  );
 
   async function downloadWorkbook() {
     setWriting(true);
@@ -97,13 +112,7 @@ export function AttendanceImportPanel({
       <p>{t("attendanceImportHelp")}</p>
       <div className="learning-action-row">
         <Button asChild variant="secondary">
-          <a
-            download="attendance.csv"
-            href={
-              "data:text/csv;charset=utf-8," +
-              encodeURIComponent(attendanceCsvTemplate(rows))
-            }
-          >
+          <a download="attendance.csv" href={templateHref}>
             {t("attendanceImportTemplate")}
           </a>
         </Button>
@@ -145,7 +154,10 @@ export function AttendanceImportPanel({
           {t("attendanceImportInvalid", { row: invalidRow })}
         </Notice>
       )}
-      {preview && (
+      {stale && !save.isPending && (
+        <Notice kind="error">{t("attendanceImportChanged")}</Notice>
+      )}
+      {preview && roster && !stale && (
         <>
           <p>
             {t("attendanceImportSession", {
@@ -156,9 +168,8 @@ export function AttendanceImportPanel({
           <ul>
             {preview.map((entry) => (
               <li key={entry.user_id}>
-                {rows
-                  .find((row) => row.user_id === entry.user_id)
-                  ?.name.trim() || t("attendanceUnnamedParticipant")}{" "}
+                {roster.get(entry.user_id)?.name.trim() ||
+                  t("attendanceUnnamedParticipant")}{" "}
                 · <code>{entry.user_id}</code> ·{" "}
                 {t(`attendance${entry.status}`)}
                 {entry.arrival_at && <> · {entry.arrival_at}</>}

@@ -956,7 +956,10 @@ export function ClientPortalPage() {
     enabled: eligible && !hasRequestLink && !linkedCompanyContact,
   });
   const monthly = useQuery({
-    ...companyMonthlySpendingQuery(actor, organisation || null),
+    // Keep an explicit company deep link scoped at the server. In the full
+    // portal, reuse its already authorised twelve-month snapshot as filters
+    // change. Background access rechecks and on-demand exports stay separate.
+    ...companyMonthlySpendingQuery(actor, linkedCompany ?? null),
     enabled: Boolean(
       eligible &&
       !hasRequestLink &&
@@ -965,6 +968,12 @@ export function ClientPortalPage() {
       !access.data?.can_manage_gross,
     ),
   });
+  const monthlyRows = useMemo(() => {
+    const rows = monthly.data ?? [];
+    return organisation
+      ? rows.filter((row) => row.organisation_id === organisation)
+      : rows;
+  }, [monthly.data, organisation]);
   const profile = useQuery({
     ...profileQuery(actor),
     enabled: eligible && !hasRequestLink && !linkedCompanyContact,
@@ -1309,7 +1318,7 @@ export function ClientPortalPage() {
           )}
           {monthly.isEnabled && monthly.isSuccess && (
             <CompanySpendingChart
-              rows={monthly.data}
+              rows={monthlyRows}
               exportLink={{
                 pathname: "/client/finance/exports",
                 search: organisation

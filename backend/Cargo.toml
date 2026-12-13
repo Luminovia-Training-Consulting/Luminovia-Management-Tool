@@ -23,6 +23,10 @@ required-features = ["http-server"]
 name = "revamp_check"
 required-features = ["revamp-tools"]
 
+[[example]]
+name = "routine_access"
+required-features = ["revamp-tools"]
+
 [dependencies]
 # Calendar and finance adapters use their own fixed Supabase RPCs over HTTP.
 time = { version = "0.3", default-features = false, features = ["parsing"], optional = true }

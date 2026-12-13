@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { quoteSql as q, withTestDatabase } from "./testing/database.mjs";
+import { takeoverCompanyFixture } from "./testing/takeover-fixtures.mjs";
 
 await withTestDatabase("course_creator", async ({ sql, actor }) => {
   const [owner, other, learner, org, draft, copy] = Array.from({ length: 6 }, randomUUID);
@@ -85,6 +86,8 @@ await withTestDatabase("course_creator", async ({ sql, actor }) => {
     insert into public.course_templates(id,title,owner_organisation_id)
       values (${q(companyTemplate)},'Company template',${q(org)}),(${q(foreignTemplate)},'Foreign template',${q(foreignOrg)});
   `);
+  await takeoverCompanyFixture(sql, owner, org);
+  await takeoverCompanyFixture(sql, owner, foreignOrg);
   const companySnapshot = {
     ...snapshot,
     run: { ...snapshot.run, template_id: companyTemplate },

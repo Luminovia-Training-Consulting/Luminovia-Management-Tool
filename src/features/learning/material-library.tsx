@@ -690,6 +690,7 @@ function MaterialReuse({
   });
   return (
     <Dialog
+      wide
       open
       title={t("materialReuse")}
       onOpenChange={(open) => {

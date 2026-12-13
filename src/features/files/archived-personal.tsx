@@ -103,6 +103,7 @@ export function ArchivedPersonalMaterials({ actor }: { actor: string }) {
         {t("open")}
       </Button>
       <Dialog
+        wide
         open={open}
         closeDisabled={restore.isPending}
         onOpenChange={(next) => {

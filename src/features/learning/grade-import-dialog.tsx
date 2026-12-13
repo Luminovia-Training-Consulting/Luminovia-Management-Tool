@@ -132,6 +132,7 @@ export function GradeImportDialog<Row extends DraftGradeChange>({
         {title}
       </Button>
       <Dialog
+        wide
         open={open}
         onOpenChange={(next) => {
           if (busy) return;

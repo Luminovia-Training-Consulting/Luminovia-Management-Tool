@@ -79,3 +79,14 @@
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
+
+/* Keep the search usable when a translated action label is wide. */
+@media (max-width: 34rem) {
+  .lecturer-finance-search {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .lecturer-finance-search > button {
+    justify-self: stretch;
+  }
+}

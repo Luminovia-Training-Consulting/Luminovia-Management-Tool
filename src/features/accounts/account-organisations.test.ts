@@ -1,3 +1,4 @@
+// @vitest-environment node
 /** Verify the account picker reaches active company rows beyond the REST response cap. */
 import { QueryClient } from "@tanstack/react-query";
 import { afterEach, expect, it, vi } from "vitest";

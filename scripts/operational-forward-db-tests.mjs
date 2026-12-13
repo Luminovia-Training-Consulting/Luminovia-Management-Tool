@@ -3,9 +3,9 @@
  * the separate manual integration entry point requires its actual migrations. */
 import assert from "node:assert/strict";
 import {randomUUID} from "node:crypto";
-import {readdir, readFile} from "node:fs/promises";
+import {readdir} from "node:fs/promises";
 import {pathToFileURL} from "node:url";
-import {quoteSql as q, withMigrationReplayLock, withTestDatabase,} from "./testing/database.mjs";
+import {quoteSql as q, withTestDatabase} from "./testing/database.mjs";
 
 const suffix = "_operational_module_notification_handover_integration.sql";
 
@@ -41,7 +41,7 @@ export async function runOperationalForwardChecks({
         const before = files.filter((name) => name < integration).at(-1);
         await withTestDatabase(
             upgrade ? "operational_forward_upgrade" : "operational_forward_fresh",
-            async ({sql, actor, container}) => {
+            async ({sql, actor, upgradeToLatest}) => {
                 const combined =
                     (await sql(
                         "select to_regprocedure('private.course_notification_target(text,uuid)') is not null",
@@ -128,15 +128,7 @@ export async function runOperationalForwardChecks({
                 if (upgrade) {
                     // P2 histories can be delivered after the independent root forward
                     // migration. Apply all remaining actual files in chronological order.
-                    await withMigrationReplayLock(container, async () => {
-                        for (const file of files.filter((name) => name >= integration))
-                            await sql(
-                                await readFile(
-                                    new URL("../supabase/migrations/" + file, import.meta.url),
-                                    "utf8",
-                                ),
-                            );
-                    });
+                    await upgradeToLatest();
                 }
                 await check(
                     mode + ": all root targets and base fallback survive",
@@ -371,7 +363,7 @@ export async function runOperationalForwardChecks({
                     );
                 await check(
                     mode +
-                    ": suspension denies inbox/title access and adds no new external channel categories",
+                    ": suspension denies inbox access and only assignment changes enable email among these events",
                     async () => {
                         await sql(
                             `update public.profiles set active=false where id=${q(owner)}`,
@@ -395,7 +387,8 @@ export async function runOperationalForwardChecks({
                                     await sql(
                                         `select private.email_category_enabled(${q(target)},${q(kind)})`,
                                     ),
-                                    "f",
+                                    kind === "assignment_change" ? "t" : "f",
+                                    kind,
                                 );
                     },
                 );

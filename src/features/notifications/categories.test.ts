@@ -1,3 +1,4 @@
+// @vitest-environment node
 /** Categories do not guess unknown notification kinds or expose a fake complete-inbox filter. */
 import { expect, it } from "vitest";
 import { notificationCategory } from "./categories";

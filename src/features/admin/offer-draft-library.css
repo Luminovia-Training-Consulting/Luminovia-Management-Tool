@@ -297,3 +297,21 @@
   font-size: 0.875rem;
   font-variant-numeric: tabular-nums;
 }
+
+.offer-session-price > .form-row {
+  grid-column: 1 / -1;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr));
+  align-items: end;
+  gap: 0.75rem;
+}
+.offer-session-price > .button,
+.offer-session-price > .form-row > .button {
+  align-self: end;
+  justify-self: start;
+  max-width: 100%;
+  white-space: normal;
+}
+
+.offer-editor .offer-session-price > .button {
+  grid-column: 1 / -1;
+}

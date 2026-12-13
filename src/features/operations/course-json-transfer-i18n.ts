@@ -115,6 +115,37 @@ const labels = {
     "Ein Bestandsauftrag benötigt mindestens einen bereits begonnenen Termin.",
     "An existing assignment record needs at least one session that has already started.",
   ],
+  internalExistingTarget: [
+    "Vorhandenen Auftrag auswählen",
+    "Choose existing assignment",
+  ],
+  internalAutomaticTarget: [
+    "Automatisch nach Dozentenkonto abgleichen",
+    "Match by lecturer account automatically",
+  ],
+  internalParallelCopy: [
+    "Als eigene parallele Durchführung importieren",
+    "Import as a separate parallel course",
+  ],
+  batchReviewDuplicate: [
+    "Als separaten Kurs prüfen",
+    "Review as a separate course",
+  ],
+  batchSkipFile: ["Diese Datei überspringen", "Skip this file"],
+  batchMatchedFiles_one: [
+    "1 Datei mit vorhandenen Treffern",
+    "1 file with existing matches",
+  ],
+  batchMatchedFiles: [
+    "{{count}} Dateien mit vorhandenen Treffern",
+    "{{count}} files with existing matches",
+  ],
+  batchSkipMatches: ["Alle Treffer überspringen", "Skip all matches"],
+  batchResetMatches: ["Trefferauswahl zurücksetzen", "Reset match choices"],
+  batchRepeatedTarget: [
+    "Dieser Auftrag ist bereits für eine andere Datei ausgewählt. Wähle einen anderen Auftrag oder überspringe eine Datei.",
+    "Another file already targets this assignment. Choose another assignment or skip one file.",
+  ],
   batchParallelGroups: [
     "{{count}} Gruppen in dieser Auswahl haben denselben Namen, dasselbe Zielunternehmen und dieselben Termine. Prüfe, ob es getrennte Durchführungen sind.",
     "{{count}} groups in this selection have the same name, destination company and dates. Check whether they represent separate deliveries.",
@@ -212,6 +243,47 @@ const labels = {
     "{{name}} · Konto {{id}}",
     "{{name}} · Account {{id}}",
   ],
+  internalPriceHelp: [
+    "Prüfe das zugewiesene Konto und den Gesamtwert. Beim Bestätigen werden die Aufträge intern zugewiesen und die Preise direkt übernommen. Bestehende abweichende Preise bleiben geschützt.",
+    "Review the account and total. Confirming assigns the orders internally and saves the prices. Existing different prices are protected.",
+  ],
+  internalPriceSaved: [
+    "Interne Zuweisung und Auftragspreis bestätigt.",
+    "Internal assignment and order price confirmed.",
+  ],
+  internalPriceSummary: [
+    "Auftragswert {{amount}} · 100 % Plattform · persönliches Honorar 0 €",
+    "Order value {{amount}} · 100% platform · personal fee €0",
+  ],
+  internalPriceExisting: [
+    "Bei gleichem Unternehmen, Kurs, Terminen und Konto wird ein fehlender Preis ergänzt. Wähle einen freien künftigen Auftrag aus, um ihn zu besetzen. Bestehende Zuweisungen bleiben geschützt.",
+    "Only a missing price can be added when company, course, schedule and account match. Select a vacant upcoming assignment to staff it. Existing assignments are protected.",
+  ],
+  internalPriceConflict: [
+    "Für diesen Auftrag ist bereits ein anderer Preis gespeichert. Der bestehende Preis bleibt erhalten.",
+    "A different price is already saved for this order. The existing price is unchanged.",
+  ],
+  internalPricePermission: [
+    "Für diesen Import brauchst du die Berechtigung, Finanzen zu verwalten und Kundenpreise zu sehen.",
+    "This import requires permission to manage finances and view gross prices.",
+  ],
+  internalPriceInvalid: [
+    "Prüfe den internen Auftragspreis, das Unternehmen und die direkte Zuweisung.",
+    "Check the internal order price, company and direct assignment.",
+  ],
+  internalAccountRequired: [
+    "Das Konto aus der Datei ist nicht eindeutig. Wähle ein aktives Dozentenkonto aus.",
+    "The account in the file could not be matched uniquely. Select an active lecturer account.",
+  ],
+  internalPriceApply: [
+    "Zuweisung und Preise bestätigen und importieren",
+    "Confirm assignment and prices and import",
+  ],
+  internalPriceTargets_one: ["1 Auftrag · {{name}}", "1 order · {{name}}"],
+  internalPriceTargets: [
+    "{{count}} Aufträge · {{name}}",
+    "{{count}} orders · {{name}}",
+  ],
   batchAssign: [
     "Importieren und Dozierende zuweisen",
     "Import and assign lecturers",
@@ -289,6 +361,10 @@ const labels = {
   batchLoadError: [
     "Die Mehrfachauswahl konnte nicht geöffnet werden.",
     "The batch review could not be opened.",
+  ],
+  batchFrameworkRequired: [
+    "Für dieses Unternehmen fehlt ein gültiger Rahmenvertrag. Hinterlege ihn unter „Unternehmensverträge“ und wiederhole den Import.",
+    "This company needs a valid framework agreement. Upload it under Company contracts and retry the import.",
   ],
   batchExistingConflict: [
     "Doppelter Kurs oder Auftrag. Der vorhandene Eintrag wurde erkannt und diese Datei übersprungen.",
@@ -460,6 +536,7 @@ const labels = {
     "JSON import completed. The assignment was published and assigned.",
   ],
   yes: ["Ja", "Yes"],
+  no: ["Nein", "No"],
   offline: [
     "Für den Import ist eine Internetverbindung erforderlich.",
     "An internet connection is required to import.",
@@ -565,8 +642,8 @@ const labels = {
     "Include the assigned lecturer's name",
   ],
   includeAssigneeHelp: [
-    "Im Zielportal kann ein berechtigtes, eindeutig passendes Konto separat zugewiesen werden.",
-    "An authorised matching account can be assigned separately in the destination portal.",
+    "Bei internen Aufträgen enthält der Export mit Finanzberechtigung auch den gespeicherten Kundenpreis. Bestätige das Konto beim Import.",
+    "For internal orders, the saved customer price is included with finance permission. Confirm the account on import.",
   ],
   includeLinkedBudget: [
     "Planungsbudget des verknüpften Kurses einschließen, falls vorhanden",

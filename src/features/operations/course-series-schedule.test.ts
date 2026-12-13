@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, it } from "vitest";
 import {
   courseSeriesSessions,
@@ -69,6 +70,25 @@ describe("course series teaching workload", () => {
       hours: 4.5,
       simultaneous: 2,
     });
+  });
+
+  it("adds partial hours exactly across the full twelve-run schedule", () => {
+    const runs = Array.from({ length: 12 }, (_, run) => ({
+      sessions: Array.from({ length: 60 }, (_, minute) => {
+        const start = Date.UTC(2027, 0, run + 1, 9, minute);
+        return {
+          starts_at: new Date(start).toISOString(),
+          ends_at: new Date(start + 60_000).toISOString(),
+        };
+      }),
+    }));
+    const workload = courseSeriesWorkload(runs);
+    expect(workload).toMatchObject({
+      sessions: 720,
+      hours: 12,
+      simultaneous: 1,
+    });
+    expect(workload.runs.every(({ hours }) => hours === 1)).toBe(true);
   });
 
   it("calculates elapsed hours for a session across daylight saving time", () => {

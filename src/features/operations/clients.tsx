@@ -1,3 +1,4 @@
+import { DismissiblePanel } from "../../components/dismissible-panel";
 import { useInternalLmsAvailability } from "../learning/platform-lms-access";
 import { CompanyLmsActivation } from "./company-lms-activation";
 import { PermanentDeleteAction } from "../deletions/deletions";
@@ -326,34 +327,13 @@ function CompanyPlanningActions({
 }) {
   const { t } = useTranslation("operations");
   const panelId = useId();
-  const trigger = useRef<HTMLElement>(null);
   const [open, setOpen] = useState(false);
   return (
-    <details
+    <DismissiblePanel
       className="company-planning-actions"
       onToggle={({ currentTarget }) => setOpen(currentTarget.open)}
-      onKeyDown={(event) => {
-        // The separate JSON dialog handles Escape and restores its own focus.
-        const disclosure = event.currentTarget;
-        if (
-          event.key !== "Escape" ||
-          event.defaultPrevented ||
-          !disclosure.open ||
-          !(event.target instanceof Node) ||
-          !disclosure.contains(event.target)
-        )
-          return;
-        event.preventDefault();
-        event.stopPropagation();
-        disclosure.open = false;
-        trigger.current?.focus();
-      }}
     >
-      <summary
-        className="button button-ghost"
-        ref={trigger}
-        aria-controls={panelId}
-      >
+      <summary className="button button-ghost" aria-controls={panelId}>
         {t("courseMoreActions")}
         <ChevronDown size={16} aria-hidden="true" />
       </summary>
@@ -375,7 +355,7 @@ function CompanyPlanningActions({
           </Suspense>
         )}
       </div>
-    </details>
+    </DismissiblePanel>
   );
 }
 

@@ -87,7 +87,7 @@ await withTestDatabase("company_employee_accounts", async ({ sql, actor }) => {
   assert.equal(employees.items.find(({ id }) => id === second).active, false);
   assert.equal(
     employees.items.find(({ id }) => id === elevated).can_manage,
-    false,
+    true,
   );
   assert.equal(employees.items.find(({ id }) => id === first).can_manage, true);
   assert.deepEqual(
@@ -115,7 +115,9 @@ await withTestDatabase("company_employee_accounts", async ({ sql, actor }) => {
   await assert.rejects(list(first), /42501/);
   await assert.rejects(list(foreign), /42501/);
   await assert.rejects(membership(first, foreign, company, false), /42501/);
-  await assert.rejects(membership(admin, elevated, company, true), /42501/);
+  await assert.rejects(membership(manager, elevated, company, true), /42501/);
+  await membership(admin, elevated, company, true);
+  assert.equal(await ownMembership(elevated, company), "0");
   await sql(
     "delete from public.role_permissions where role='management' and permission='users.manage'",
   );
@@ -135,7 +137,7 @@ await withTestDatabase("company_employee_accounts", async ({ sql, actor }) => {
   assert.equal(await ownMembership(first, otherCompany), "1");
   assert.deepEqual(
     (await list(admin)).items.map(({ id }) => id).sort(),
-    [second, elevated].sort(),
+    [second],
   );
   assert.equal(
     await sql(`select active from public.profiles where id=${q(first)}`),

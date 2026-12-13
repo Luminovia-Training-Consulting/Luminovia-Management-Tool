@@ -1,4 +1,5 @@
 /** Browse a bounded page of documented operations in the current edition. */
+import { DismissiblePanel } from "../../components/dismissible-panel";
 import { lazy, Suspense, useId, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useSearchParams } from "react-router-dom";
@@ -256,7 +257,7 @@ export function ApiCatalogue({
         </p>
       )}
       {!linkedOperation && (
-        <details className="api-method-options">
+        <DismissiblePanel className="api-method-options">
           <summary>
             {de ? "Nach HTTP-Methode filtern" : "Filter by HTTP method"}
             {method !== "all" && ` · ${method.toUpperCase()}`}
@@ -293,7 +294,7 @@ export function ApiCatalogue({
               </Button>
             ))}
           </div>
-        </details>
+        </DismissiblePanel>
       )}
       {filtered.length > 0 ? (
         <>

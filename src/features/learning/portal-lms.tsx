@@ -11,7 +11,6 @@ import {
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import {
   Armchair,
-  ArrowRight,
   ChartColumnIncreasing,
   ListTodo,
   GraduationCap,
@@ -338,7 +337,7 @@ function CourseToolPicker({
                   variant={index === 0 ? "default" : "secondary"}
                 >
                   <Link to={`/courses/${courseId}/workspace#${anchor}`}>
-                    {t(label)} <ArrowRight size={16} aria-hidden="true" />
+                    {t(label)}
                   </Link>
                 </Button>
               ))}
@@ -532,7 +531,7 @@ function CourseDirectory({
                 to={`/courses/${course.id}/workspace#course-overview`}
                 aria-label={`${t("openCourse")} · ${course.title}`}
               >
-                {t("openCourse")} <ArrowRight size={16} aria-hidden="true" />
+                {t("openCourse")}
               </Link>
             </Button>
           </li>

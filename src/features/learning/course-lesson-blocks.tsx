@@ -77,7 +77,7 @@ export function CourseLessonBlockEditor({
               <textarea
                 value={block.text}
                 maxLength={4000}
-                rows={3}
+                rows={6}
                 onChange={(event) =>
                   revise(index, { text: event.currentTarget.value })
                 }
@@ -88,7 +88,7 @@ export function CourseLessonBlockEditor({
                 <textarea
                   value={block.answer ?? ""}
                   maxLength={4000}
-                  rows={3}
+                  rows={6}
                   onChange={(event) =>
                     revise(index, { answer: event.currentTarget.value })
                   }

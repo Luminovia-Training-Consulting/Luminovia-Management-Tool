@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { DateTime } from "luxon";
 import { describe, expect, it } from "vitest";
 import { defaultClaimDeadline } from "./offer-claim-deadline";

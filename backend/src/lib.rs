@@ -13,6 +13,7 @@ pub mod course_price_import;
 pub mod dashboard;
 pub mod deletion_worker;
 pub mod file_verification;
+pub mod forecast_inputs;
 pub mod framework_payment;
 pub mod identifiers;
 pub mod invoice_submission;

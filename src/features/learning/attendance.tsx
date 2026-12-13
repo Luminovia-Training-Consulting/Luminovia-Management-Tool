@@ -1,8 +1,9 @@
 /** Staff/company session register and protected PDF evidence on the existing file path. */
+import { DismissiblePanel } from "../../components/dismissible-panel";
 import { AttendanceImportPanel } from "./attendance-import-panel";
 import { AttendanceSummary } from "./attendance-summary";
 import { AttendanceBulkMark } from "./attendance-bulk-mark";
-import { useId, useMemo, useRef, useState } from "react";
+import { memo, useId, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { DateTime } from "luxon";
@@ -112,7 +113,12 @@ function AttendanceExport({
   );
 }
 
-function RowEditor({ hidden, ...props }: RowEditorProps & { hidden: boolean }) {
+// Filtering must keep drafts mounted. Skip rebuilding unchanged editors
+// when the search needle changes but their visibility stays the same.
+const RowEditor = memo(function RowEditor({
+  hidden,
+  ...props
+}: RowEditorProps & { hidden: boolean }) {
   const { t } = useTranslation("learning");
   const { row } = props;
   const headingId = useId();
@@ -139,7 +145,7 @@ function RowEditor({ hidden, ...props }: RowEditorProps & { hidden: boolean }) {
       />
     </li>
   );
-}
+});
 
 function AttendanceFields({
   course,
@@ -231,7 +237,9 @@ function AttendanceFields({
         client.invalidateQueries({
           queryKey: attendanceRegisterKey(actor, course.id, session),
         }),
-        client.invalidateQueries({ queryKey: attendanceSummariesKey(actor) }),
+        client.invalidateQueries({
+          queryKey: [...attendanceSummariesKey(actor), course.id],
+        }),
       ]);
       // The confirmed version replaces the editor fields. Keep keyboard focus on this row.
       if (
@@ -764,27 +772,42 @@ export function AttendancePanel({
         : Math.max(1, Math.min(transition - Date.now(), 2_147_483_647));
     },
   });
+  const roster = useMemo(() => {
+    const rows = query.data?.rows ?? [];
+    const counts = { unmarked: 0, present: 0, absent: 0, excused: 0 };
+    const names = rows.map((row) => {
+      counts[row.status ?? "unmarked"]++;
+      return row.name.normalize("NFC").toLowerCase();
+    });
+    return { rows, counts, names };
+  }, [query.data?.rows]);
   if (!allowed || !course.sessions.length) return null;
   const canEdit =
     academy !== "grace" &&
     query.isSuccess &&
     Date.parse(query.data.starts_at) <= query.dataUpdatedAt;
-  const rows = query.data?.rows ?? [];
-  const counts = { unmarked: 0, present: 0, absent: 0, excused: 0 };
-  for (const row of rows) counts[row.status ?? "unmarked"]++;
+  const { rows, counts, names } = roster;
   const needle = name.trim().normalize("NFC").toLowerCase();
-  const visibleRows = rows.filter(
-    (row) =>
-      (status === "all" || (row.status ?? "unmarked") === status) &&
-      row.name.normalize("NFC").toLowerCase().includes(needle),
-  );
-  const visibleIds = new Set(visibleRows.map((row) => row.user_id));
+  const visibleRows =
+    !needle && status === "all"
+      ? rows
+      : rows.filter(
+          (row, index) =>
+            (status === "all" || (row.status ?? "unmarked") === status) &&
+            names[index].includes(needle),
+        );
+  const visibleIds =
+    visibleRows === rows
+      ? null
+      : new Set(visibleRows.map((row) => row.user_id));
   const refreshRegister = () =>
     Promise.all([
       client.invalidateQueries({
         queryKey: attendanceRegisterKey(actor, course.id, session),
       }),
-      client.invalidateQueries({ queryKey: attendanceSummariesKey(actor) }),
+      client.invalidateQueries({
+        queryKey: [...attendanceSummariesKey(actor), course.id],
+      }),
     ]);
   return (
     <section
@@ -826,7 +849,7 @@ export function AttendancePanel({
                   </li>
                 ))}
               </ul>
-              <details
+              <DismissiblePanel
                 className="attendance-filters"
                 onToggle={(event) => setFiltersOpen(event.currentTarget.open)}
               >
@@ -870,11 +893,11 @@ export function AttendancePanel({
                     </select>
                   </Field>
                 </div>
-              </details>
+              </DismissiblePanel>
               {!visibleRows.length && <p>{t("attendanceNoMatches")}</p>}
               {canEdit && (
                 <AttendanceBulkMark
-                  key={`${actor}:${course.id}:${session}:${query.data.starts_at}:${query.data.ends_at}`}
+                  key={`${actor}:${course.id}:${session}:${query.data.starts_at}:${query.data.ends_at}:${query.data.time_zone}`}
                   run={course.id}
                   register={query.data}
                   visibleRows={visibleRows}
@@ -897,13 +920,13 @@ export function AttendancePanel({
                   row={row}
                   endsAt={query.data.ends_at}
                   lastReadAt={query.dataUpdatedAt}
-                  hidden={!visibleIds.has(row.user_id)}
+                  hidden={visibleIds !== null && !visibleIds.has(row.user_id)}
                 />
               ) : (
                 <li
                   key={row.user_id}
                   className="panel learning-panel attendance-entry"
-                  hidden={!visibleIds.has(row.user_id)}
+                  hidden={visibleIds !== null && !visibleIds.has(row.user_id)}
                 >
                   <h4>
                     {row.name.trim() || t("attendanceUnnamedParticipant")}
@@ -955,7 +978,7 @@ export function AttendancePanel({
             />
             {canEdit && query.data.rows.length > 0 && (
               <AttendanceImportPanel
-                key={`${actor}:${course.id}:${session}:${query.data.starts_at}:${query.data.ends_at}`}
+                key={`${actor}:${course.id}:${session}:${query.data.starts_at}:${query.data.ends_at}:${query.data.time_zone}`}
                 run={course.id}
                 register={query.data}
                 refreshRegister={refreshRegister}

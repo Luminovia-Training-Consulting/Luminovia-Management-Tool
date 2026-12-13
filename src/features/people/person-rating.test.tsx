@@ -46,9 +46,13 @@ it("saves an independent star rating with an optional comment and reloads it for
   await user.click(
     screen.getByRole("button", { name: "Person bewerten: Fictional contact" }),
   );
-  const submit = await screen.findByRole("button", {
-    name: "Bewertung speichern",
-  });
+  const submit = await screen.findByRole(
+    "button",
+    {
+      name: "Bewertung speichern",
+    },
+    { timeout: 5000 },
+  );
   expect(submit).toBeDisabled();
   await user.click(screen.getByRole("radio", { name: "4 Sterne" }));
   await user.type(

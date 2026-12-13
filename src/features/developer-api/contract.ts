@@ -71,6 +71,7 @@ import { courseTemplatePlanningBudgetSchema } from "../operations/course-buildin
 import {
   courseJsonExportResponseSchema,
   courseJsonImportPayloadSchema,
+  companyCourseJsonImportPayloadSchema,
   courseJsonImportReceiptSchema,
 } from "../operations/course-json-package.ts";
 import {
@@ -834,6 +835,11 @@ const fileGateway = {
               evidence_id: uuid,
             }),
             object({
+              action: { const: "contract_review_download" },
+              user_id: uuid,
+              version_id: uuid,
+            }),
+            object({
               action: { const: "organisation_contract_download" },
               organisation_id: uuid,
               id: uuid,
@@ -1282,12 +1288,12 @@ const companyMonthlySpendingResponse = {
 };
 
 const courseJsonAccountSelection =
-  "Use course_json_lecturer_candidates to find the account ID and current display name for the reviewed destinations. Marketplace-only clients can continue using course_json_marketplace_lecturer_candidates. Company-audience and recorded offers require membership in the destination company's lecturer roster. Send the ID as offer.assignee.account_id and the name as offer.assignee.display_name. A name without an ID must match exactly one active lecturer. The import checks the current agreement, schedule and applicable company restrictions.";
+  "Use course_json_lecturer_candidates to find the account ID and current display name for the reviewed destinations. Marketplace-only clients can continue using course_json_marketplace_lecturer_candidates. A reviewed staff account ID allows a course-specific assignment outside the company roster. An internal price in offer.internal_customer_price requires finance.manage, finance.gross.read, a linked company offer with a named lecturer, published or recorded status, p_publish=true and no lecturer pricing. Supply the total in EUR with up to two decimals (0.01 to 1000000). The confirmed fee is zero and the platform retains the full amount. A unique matching internal assignment with identical company, titles, schedule and confirmed account may receive a missing price. Select a specific matching job using offer.existing_job_id for a reviewed assignment or missing price. A different existing price or incompatible assignment is rejected. Send the ID as offer.assignee.account_id and the name as offer.assignee.display_name. A name without an ID must match exactly one active lecturer. The import checks the current agreement, schedule and applicable company restrictions.";
 const courseJsonExport = rpc(
   "native_course_json_export",
   "Courses",
   "Prepare a portable course or job JSON export",
-  "Requires current internal admin or management access with courses.manage. Send one template, course run or job ID and null for the other two IDs. Jobs also require jobs.manage. Set both budget and material flags explicitly. Planning budgets and compensation follow current management and finance permissions. Authorised gross offer exports can include saved compensation components with exact interval references. A linked on-site offer can carry its own plain venue. organisation_name identifies the company associated with the selected source, where available. Requested material references support authorised downloads of their exact bytes. The optional assignee contains an exact display name only. The package excludes account identifiers, learner records, chat, attendance and financial transactions.",
+  "Requires current internal admin or management access with courses.manage. Send one template, course run or job ID and null for the other two IDs. Jobs also require jobs.manage. Set both budget and material flags explicitly. Planning budgets and compensation follow current management and finance permissions. Authorised gross offer exports can include saved compensation components with exact interval references. A linked on-site offer can carry its own plain venue. organisation_name identifies the company associated with the selected source, where available. Requested material references support authorised downloads of their exact bytes. The optional assignee contains an exact display name only. An assigned internal EUR export can include offer.internal_customer_price for authorised finance staff when the assignee is included. The package excludes account identifiers, learner records, chat, attendance and financial transactions.",
   courseJsonExportOptions,
   z.toJSONSchema(courseJsonExportResponseSchema),
 );
@@ -2459,7 +2465,9 @@ const nativePaths = {
     {
       ...idempotency,
       p_organisation_id: uuid,
-      p_payload: z.toJSONSchema(courseJsonImportPayloadSchema, { io: "input" }),
+      p_payload: z.toJSONSchema(companyCourseJsonImportPayloadSchema, {
+        io: "input",
+      }),
     },
     object({
       template_id: nullableUuid,
@@ -2618,7 +2626,7 @@ const nativePaths = {
     "native_import_course_json_batch_item",
     "Courses",
     "Import one reviewed course or assignment from a batch",
-    "Uses current course, publishing and assignment authority. The server calculates an omitted total_amount on unit-priced offers. An exact existing match returns a conflict. Supply p_create_copy only when the operator explicitly wants a new copy. " +
+    "Uses current course, publishing and assignment authority. The server calculates an omitted total_amount on unit-priced offers. For ordinary imports an exact existing match returns a conflict unless the operator explicitly requests a copy. Set p_create_copy=true only for a separately confirmed parallel run with a fresh request ID and no existing_job_id. Schedule conflicts still apply. " +
       courseJsonAccountSelection +
       " Retries reuse their original request UUID and reviewed package. Each successful item commits independently.",
     {
@@ -2638,7 +2646,9 @@ const nativePaths = {
     {
       ...idempotency,
       p_organisation_id: uuid,
-      p_payload: z.toJSONSchema(courseJsonImportPayloadSchema, { io: "input" }),
+      p_payload: z.toJSONSchema(companyCourseJsonImportPayloadSchema, {
+        io: "input",
+      }),
       p_create_copy: boolean,
     },
     object({
@@ -2909,9 +2919,10 @@ const nativePaths = {
     "native_dashboard_financial_summary",
     "Finance",
     "Read original-currency financial totals for the dashboard",
-    "Returns a single current authority's totals: accepted platform fees for gross-finance actors, confirmed spending for current company memberships or own earnings for active lecturers. Records with no known gross or platform amount contribute no gross revenue. Company totals contain no teacher list. Unsupported roles receive an empty summary.",
-    {},
+    "Returns a single current authority's totals: accepted platform fees for gross-finance actors, confirmed spending for current company memberships or own earnings for active lecturers. Records with no known gross or platform amount contribute no gross revenue. Company totals contain no teacher list. Unsupported roles receive an empty summary. With inputs, sum the complete array by organisation and currency in integer cents. Company users and large snapshots retain authorised totals.",
+    { p_projection: { type: "string", enum: ["inputs"] } },
     z.toJSONSchema(dashboardFinancialSummarySchema),
+    ["p_projection"],
   ),
   "/rest/v1/rpc/commercial_access": rpc(
     "native_commercial_access",
@@ -3517,7 +3528,7 @@ const nativePaths = {
     "getFinanceForecast",
     "Finance",
     "Read the finance forecast by month and currency",
-    "Requires finance.manage. Dates cover up to 367 days in the caller's time zone, with an exclusive end date. The confirmed projection includes currencies from accepted assignments. The default full projection uses the supplied pipeline probability and includes recorded lecturer invoice payments. Unpriced positions have an unknown lecturer cost. Gross and margin fields are null unless the caller has finance.gross.read.",
+    "Requires finance.manage. Dates cover up to 367 days in the caller's time zone, with an exclusive end date. The confirmed projection includes currencies from accepted assignments. Browser projections require probability zero and skip pipeline data. Subtract priced_lecturer_cost from accepted_gross_known for the margin. browser_payments also includes recorded invoice payments. The default full projection uses the supplied pipeline probability and includes recorded lecturer invoice payments. Unpriced positions have an unknown lecturer cost. Gross and margin fields are null unless the caller has finance.gross.read.",
     {
       ...operationsPeriod,
       p_pipeline_probability: {
@@ -3528,7 +3539,7 @@ const nativePaths = {
       },
       p_projection: {
         type: "string",
-        enum: ["full", "confirmed"],
+        enum: ["full", "confirmed", "browser_confirmed", "browser_payments"],
         default: "full",
       },
     },

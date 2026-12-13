@@ -178,7 +178,6 @@ export function SectionHub({
                   data-tone={tone}
                   title={title}
                   description={de ? descriptionDe : descriptionEn}
-                  aria-label={title}
                   to={
                     id === "support"
                       ? "/support"

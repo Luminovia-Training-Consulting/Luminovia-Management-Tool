@@ -5,6 +5,12 @@
 import i18n, { accountIdentifierLabels } from "../../lib/i18n";
 
 const pairs: Record<string, [string, string]> = {
+  courseSection_current: ["Aktuelle Kurse", "Current courses"],
+  courseSection_upcoming: ["Kommende Kurse", "Upcoming courses"],
+  courseSection_planning: ["Entwürfe", "Drafts"],
+  courseSection_unscheduled: ["Kurse ohne Termine", "Unscheduled courses"],
+  courseSection_completed: ["Abgeschlossene Kurse", "Completed courses"],
+  courseSection_archived: ["Archivierte Durchführungen", "Archived runs"],
   courseListCount: [
     "{{count}} von {{total}} Einträgen angezeigt",
     "{{count}} of {{total}} entries shown",
@@ -501,6 +507,26 @@ const pairs: Record<string, [string, string]> = {
   sourceHash: ["SHA-256-Prüfsumme anzeigen", "Show SHA-256 checksum"],
   clients: ["Unternehmen", "Companies"],
   companyContracts: ["Unternehmensverträge", "Company contracts"],
+  companyFrameworkRequired: [
+    "Zum Anlegen oder Bearbeiten von Kursen benötigt dein Unternehmen einen gültigen Rahmenvertrag. Lade ihn unter „Unternehmensverträge“ hoch und lass ihn von der Verwaltung freigeben.",
+    "Your company needs a valid framework agreement to create or edit courses. Upload it under Company contracts and ask staff for approval.",
+  ],
+  companyFrameworkReview: [
+    "Ein von deinem Unternehmen hochgeladener Rahmenvertrag gilt erst nach Freigabe durch Management oder Administration. Von der Verwaltung hinterlegte Rahmenverträge sind nach der Dateiprüfung aktiv.",
+    "Framework agreements uploaded by your company require management or administrator approval. Agreements filed by staff are active after file validation.",
+  ],
+  companyFrameworkPending: ["Nicht freigeschaltet", "Not approved"],
+  companyFrameworkActive: ["Aktiver Rahmenvertrag", "Active agreement"],
+  companyFrameworkExpired: ["Abgelaufen", "Expired"],
+  companyFrameworkUntil: ["Gültig bis (optional)", "Valid until (optional)"],
+  companyFrameworkEnd: ["Gültig bis {{date}}", "Valid until {{date}}"],
+  companyFrameworkApprove: ["Rahmenvertrag freigeben", "Approve agreement"],
+  companyFrameworkRevoke: ["Freigabe aufheben", "Revoke approval"],
+  companyFrameworkSave: ["Laufzeit speichern", "Save validity"],
+  companyFrameworkError: [
+    "Freigabe konnte nicht geändert werden. Prüfe das Datum und deine Berechtigung.",
+    "Could not update approval. Check the date and your permissions.",
+  ],
   companyContractsIntro: [
     "Private Vertragsablage. Auf Format und Inhalt geprüfte Uploads von Firmenmitgliedern sind für die eigene Firma und berechtigte Verwaltung sichtbar. Bei aktiviertem Malware-Schutz erfolgt eine zusätzliche Prüfung vor der Freigabe. Uploads der Verwaltung bleiben intern.",
     "Private contract storage. Member uploads validated for format and content are visible to the company and authorised staff. Malware scanning also applies if enabled for this installation. Staff uploads remain internal.",
@@ -802,6 +828,21 @@ const pairs: Record<string, [string, string]> = {
     "Save reusable course content and an optional price. Set the dates later in the course draft.",
   ],
   examRequired: ["Klausur erforderlich", "Exam required"],
+  templateExamHint: [
+    "Gilt als Vorgabe für neue Durchführungen. Bestehende Kurse bleiben unverändert.",
+    "Sets the default for new runs. Existing courses stay unchanged.",
+  ],
+  runExamHint: [
+    "Die Auswahl gilt für diese Durchführung. Klausurtermine und Aufgaben planst du separat.",
+    "This choice applies to this run. Schedule the exam and prepare questions separately.",
+  ],
+  templateExamDefault: [
+    "Wie in der Vorlage ({{value}})",
+    "Use template ({{value}})",
+  ],
+  examFromTemplate: ["Wie in der Vorlage", "Use template"],
+  examYes: ["Ja", "Yes"],
+  examNo: ["Nein", "No"],
   teachingLanguage: ["Unterrichtssprache", "Teaching language"],
   teachingLanguageUnset: ["Nicht festgelegt", "Unspecified"],
   teachingLanguageGerman: ["Deutsch", "German"],
@@ -824,10 +865,6 @@ const pairs: Record<string, [string, string]> = {
   ],
   courseUploadMaterials: ["Kursmaterial hochladen", "Upload course material"],
   newCourseContent: ["Neue Kursinhalte eingeben", "Enter new course content"],
-  optionalCourseContent: [
-    "Beschreibung, Lehrplan und Voraussetzungen (optional)",
-    "Description, syllabus and prerequisites (optional)",
-  ],
   "courseCatalogueKind.topic": ["Themen", "Topics"],
   "courseCatalogueKind.tool": ["Tools", "Tools"],
   "courseCatalogueKind.language": [

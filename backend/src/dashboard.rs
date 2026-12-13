@@ -9,11 +9,24 @@ use std::collections::BTreeMap;
 pub struct InvalidSummary;
 
 #[derive(Copy, Clone, PartialEq, Deserialize, Serialize)]
-#[serde(rename_all = "lowercase")]
+#[serde(rename_all = "lowercase", try_from = "String")]
 enum Kind {
     Platform,
     Client,
     Lecturer,
+}
+
+// Serde's default enum decoder also accepts externally tagged objects.
+impl TryFrom<String> for Kind {
+    type Error = &'static str;
+    fn try_from(value: String) -> Result<Self, Self::Error> {
+        match value.as_str() {
+            "platform" => Ok(Self::Platform),
+            "client" => Ok(Self::Client),
+            "lecturer" => Ok(Self::Lecturer),
+            _ => Err("invalid dashboard scope"),
+        }
+    }
 }
 
 #[derive(Deserialize, Serialize)]
@@ -22,9 +35,40 @@ struct Row {
     kind: Kind,
     currency: String,
     amount: Number,
+    #[serde(deserialize_with = "Option::deserialize")]
     accepted_gross: Option<Number>,
+    #[serde(deserialize_with = "Option::deserialize")]
     organisation_id: Option<String>,
+    #[serde(deserialize_with = "Option::deserialize")]
     organisation_name: Option<String>,
+}
+
+// JSON arrays can otherwise deserialize as positional structs. Require the
+// same object shape as the public API, retaining duplicate-field rejection.
+struct ObjectRow(Row);
+impl<'de> Deserialize<'de> for ObjectRow {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct Visitor;
+        impl<'de> serde::de::Visitor<'de> for Visitor {
+            type Value = ObjectRow;
+            fn expecting(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                out.write_str("a dashboard object")
+            }
+            fn visit_map<A: serde::de::MapAccess<'de>>(
+                self,
+                map: A,
+            ) -> Result<Self::Value, A::Error> {
+                Row::deserialize(serde::de::value::MapAccessDeserializer::new(map)).map(ObjectRow)
+            }
+        }
+        deserializer.deserialize_map(Visitor)
+    }
+}
+
+fn safe_cents(value: i64) -> Result<i64, InvalidSummary> {
+    (value.unsigned_abs() <= 9_007_199_254_740_991)
+        .then_some(value)
+        .ok_or(InvalidSummary)
 }
 
 fn cents(amount: &Number) -> Result<i64, InvalidSummary> {
@@ -42,12 +86,10 @@ fn cents(amount: &Number) -> Result<i64, InvalidSummary> {
         whole.trim_start_matches('-'),
         decimal
     );
-    raw.parse().map_err(|_| InvalidSummary)
+    safe_cents(raw.parse().map_err(|_| InvalidSummary)?)
 }
 fn money(value: i64) -> Result<Number, InvalidSummary> {
-    if value.unsigned_abs() > 9_007_199_254_740_991 {
-        return Err(InvalidSummary);
-    }
+    safe_cents(value)?;
     let number = Number::from_f64(value as f64 / 100.0).ok_or(InvalidSummary)?;
     if cents(&number)? != value {
         return Err(InvalidSummary);
@@ -57,11 +99,11 @@ fn money(value: i64) -> Result<Number, InvalidSummary> {
 
 /// Use checked integer addition and never emit partial results.
 pub fn summarize(input: &[u8]) -> Result<Vec<u8>, InvalidSummary> {
-    let rows: Vec<Row> = serde_json::from_slice(input).map_err(|_| InvalidSummary)?;
-    let kind = rows.first().map(|r| r.kind);
+    let rows: Vec<ObjectRow> = serde_json::from_slice(input).map_err(|_| InvalidSummary)?;
+    let kind = rows.first().map(|r| r.0.kind);
     let mut indices = BTreeMap::new();
     let mut totals: Vec<(Row, i64, i64)> = Vec::new();
-    for row in rows {
+    for ObjectRow(row) in rows {
         if Some(row.kind) != kind
             || !matches!(row.currency.as_str(), "AUD" | "CHF" | "EUR" | "USD")
             || row.accepted_gross.is_some() != (row.kind == Kind::Platform)
@@ -88,8 +130,8 @@ pub fn summarize(input: &[u8]) -> Result<Vec<u8>, InvalidSummary> {
             if first.organisation_name != row.organisation_name {
                 return Err(InvalidSummary);
             }
-            *a = a.checked_add(amount).ok_or(InvalidSummary)?;
-            *g = g.checked_add(gross).ok_or(InvalidSummary)?;
+            *a = safe_cents(a.checked_add(amount).ok_or(InvalidSummary)?)?;
+            *g = safe_cents(g.checked_add(gross).ok_or(InvalidSummary)?)?;
         } else {
             indices.insert(key, totals.len());
             totals.push((row, amount, gross));
@@ -152,5 +194,39 @@ mod tests {
             assert!(totals(json!([teacher, invalid])).is_err());
         }
         assert_eq!(totals(json!([])).unwrap(), json!([]));
+    }
+    #[test]
+    fn requires_explicit_nulls_and_object_rows() {
+        let row = json!({"kind":"lecturer","currency":"EUR","amount":3,"accepted_gross":null,"organisation_id":null,"organisation_name":null});
+        assert!(totals(json!([row])).is_ok());
+        let mut object_kind = row.clone();
+        object_kind["kind"] = json!({"lecturer": null});
+        assert!(totals(json!([object_kind])).is_err());
+        assert!(summarize(br#"[{"kind":"lecturer","kind":"lecturer","currency":"EUR","amount":3,"accepted_gross":null,"organisation_id":null,"organisation_name":null}]"#).is_err());
+        for key in ["accepted_gross", "organisation_id", "organisation_name"] {
+            let mut partial = row.clone();
+            partial.as_object_mut().unwrap().remove(key);
+            assert!(totals(json!([partial])).is_err(), "{key}");
+        }
+        assert!(totals(json!([["lecturer", "EUR", 3, null, null, null]])).is_err());
+    }
+
+    #[test]
+    fn cancellations_never_hide_unsafe_inputs_or_running_totals() {
+        for key in ["amount", "accepted_gross"] {
+            for sign in [-1_i64, 1] {
+                for amounts in [
+                    vec![90_071_992_547_410_i64, -90_071_992_547_410],
+                    vec![90_071_992_547_409, 1, -1],
+                ] {
+                    let rows: Vec<_> = amounts.into_iter().map(|n| {
+                        let mut row=json!({"kind":"platform","currency":"EUR","amount":0,"accepted_gross":0,"organisation_id":null,"organisation_name":null});
+                        row[key]=json!(n*sign);
+                        row
+                    }).collect();
+                    assert!(totals(Value::Array(rows)).is_err(), "{key}");
+                }
+            }
+        }
     }
 }

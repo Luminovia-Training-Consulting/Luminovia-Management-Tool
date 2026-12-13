@@ -108,7 +108,6 @@ beforeEach(() => {
     error: null,
   }));
   fake.invoke.mockImplementation(async (path: string) => {
-    await new Promise((resolve) => setTimeout(resolve, 25));
     if (path.endsWith("/roles"))
       return {
         data: accountRoles.map((role) => ({
@@ -364,34 +363,13 @@ describe("Account administration", () => {
     expect(fake.invoke).not.toHaveBeenCalled();
     expect(screen.queryByText("anna@example.invalid")).not.toBeInTheDocument();
   });
-  it("keeps search focus and typed input while successive real-query promises are pending", async () => {
-    fake.capabilities = ["users.manage"];
-    page();
-    const input = await screen.findByRole("searchbox", {
-      name: "Konten suchen",
-    });
-    await userEvent.type(input, "Anna");
-    expect(input).toHaveFocus();
-    expect(input).toHaveValue("Anna");
-    await waitFor(() =>
-      expect(
-        fake.invoke.mock.calls.some((call) =>
-          String(call[0]).includes("q=Anna"),
-        ),
-      ).toBe(true),
-    );
-    expect(await screen.findByText("anna@example.invalid")).toBeVisible();
-    expect(
-      screen.getByText("LV-ABCD-1234-5678-9ABC-DEF0", { exact: true }),
-    ).toBeVisible();
-  });
-  it("coalesces rapid typing into one directory request and cancels a superseded read", async () => {
+  it("coalesces typing, retains focus and cancels the pending search before displaying its successor", async () => {
     fake.capabilities = ["users.manage"];
     const previous = fake.invoke.getMockImplementation()!;
     let pendingSignal: AbortSignal | undefined;
     fake.invoke.mockImplementation(
       (path: string, options?: { signal?: AbortSignal }) => {
-        if (path.includes("q=Anna")) {
+        if (path.includes("q=Other")) {
           pendingSignal = options?.signal;
           return new Promise((resolve) => {
             options?.signal?.addEventListener("abort", () =>
@@ -412,20 +390,27 @@ describe("Account administration", () => {
     const input = await screen.findByRole("searchbox", {
       name: "Konten suchen",
     });
-    await userEvent.type(input, "Anna");
+    await userEvent.type(input, "Other");
     expect(directoryRequests()).toEqual([
       "accounts/v1/users?q=&limit=25&offset=0",
     ]);
     await waitFor(() => expect(pendingSignal).toBeInstanceOf(AbortSignal));
+    expect(input).toHaveFocus();
+    expect(input).toHaveValue("Other");
     await userEvent.clear(input);
-    await userEvent.type(input, "Other");
+    await userEvent.type(input, "Anna");
     await waitFor(() => expect(pendingSignal?.aborted).toBe(true));
     expect(directoryRequests()).toEqual([
       "accounts/v1/users?q=&limit=25&offset=0",
-      "accounts/v1/users?q=Anna&limit=25&offset=0",
       "accounts/v1/users?q=Other&limit=25&offset=0",
+      "accounts/v1/users?q=Anna&limit=25&offset=0",
     ]);
     expect(input).toHaveFocus();
+    expect(input).toHaveValue("Anna");
+    expect(await screen.findByText("anna@example.invalid")).toBeVisible();
+    expect(
+      screen.getByText("LV-ABCD-1234-5678-9ABC-DEF0", { exact: true }),
+    ).toBeVisible();
   });
 
   it("keeps the search usable after a failed directory request", async () => {
@@ -592,12 +577,10 @@ describe("Account administration", () => {
   it("lets administrators edit a peer's roles and profile and offers reviewed deletion", async () => {
     fake.capabilities = ["users.manage", "users.roles.manage"];
     fake.adminCatalog = true;
-    client.setQueryData(["deletions", "access", "own-actor"], {
-      can_admin: true,
-      kinds: ["account"],
-    });
     const previous = fake.invoke.getMockImplementation()!;
     fake.invoke.mockImplementation(async (path: string) => {
+      if (path.endsWith("/deletions/access"))
+        return { data: { can_admin: true, kinds: ["account"] }, error: null };
       const result = await previous(path);
       if (path.includes("/users?"))
         Object.assign(result.data.items[0], {
@@ -625,7 +608,7 @@ describe("Account administration", () => {
     });
     await waitFor(() => expect(edit).toBeEnabled());
     expect(
-      screen.getByRole("button", { name: "Endgültig löschen: Anna" }),
+      await screen.findByRole("button", { name: "Endgültig löschen: Anna" }),
     ).toBeVisible();
     await userEvent.click(screen.getByRole("button", { name: "Anna" }));
     const details = within(await screen.findByRole("dialog"));

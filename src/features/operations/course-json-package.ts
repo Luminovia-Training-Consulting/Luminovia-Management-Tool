@@ -235,6 +235,12 @@ const offer = z
       .describe(
         "Optional lecturer. Portable files can specify just the exact display name. A reviewed direct assignment can also identify the destination account.",
       ),
+    internal_customer_price: positiveMoney
+      .max(1000000)
+      .optional()
+      .describe(
+        "Full internal assignment value in EUR. The platform retains 100% and the lecturer receives zero. Requires an assigned company course and finance permissions.",
+      ),
     pricing: z
       .strictObject({
         basis: z.enum(["gross", "net"]),
@@ -272,6 +278,18 @@ const offer = z
       .optional(),
   })
   .superRefine((entry, context) => {
+    if (
+      entry.internal_customer_price !== undefined &&
+      (entry.audience !== "company" ||
+        !entry.assignee ||
+        (entry.publication !== "recorded" && entry.publication !== "published"))
+    )
+      context.addIssue({
+        code: "custom",
+        path: ["internal_customer_price"],
+        message:
+          "Internal prices require a published or recorded company assignment with a named lecturer.",
+      });
     const pricing = entry.pricing;
     if (pricing) {
       const shares = [
@@ -481,7 +499,7 @@ function checkPortableLinks(
       code: "custom",
       path: ["offer"],
       message:
-        "Recorded assignments require a named internal lecturer and terms, without pricing or publication settings.",
+        "Recorded assignments require a named internal lecturer and terms, without lecturer billing or publication settings.",
     });
   if (input.offer && !input.run)
     context.addIssue({
@@ -598,6 +616,28 @@ export function courseJsonPortableSchema() {
     description:
       "A template, scheduled course, or full assignment. Destination lookups, schedule and pricing checks, file hashes and publication are checked by the portal.",
     allOf: [
+      {
+        if: {
+          required: ["offer"],
+          properties: {
+            offer: { type: "object", required: ["internal_customer_price"] },
+          },
+        },
+        then: {
+          properties: {
+            offer: {
+              required: ["assignee", "publication"],
+              properties: {
+                assignee: { type: "object" },
+                publication: { enum: ["published", "recorded"] },
+                audience: { const: "company" },
+                linked_course: { const: true },
+                pricing: { type: "null" },
+              },
+            },
+          },
+        },
+      },
       {
         properties: {
           offer: {
@@ -751,7 +791,7 @@ export const courseJsonExportResponseSchema = z
       });
   });
 
-export const courseJsonImportPayloadSchema = z
+export const companyCourseJsonImportPayloadSchema = z
   .strictObject({
     ...portableFields,
     materials: z
@@ -762,6 +802,22 @@ export const courseJsonImportPayloadSchema = z
       .optional(),
   })
   .superRefine(checkPortableLinks);
+
+// An operator selects this local target after preview. Portable files must
+// never be allowed to choose which existing assignment gets updated.
+export const courseJsonImportPayloadSchema =
+  companyCourseJsonImportPayloadSchema.safeExtend({
+    offer: offer
+      .safeExtend({
+        existing_job_id: id
+          .optional()
+          .describe(
+            "Explicitly reviewed internal job in the selected company. Requires internal_customer_price and assignment confirmation.",
+          ),
+      })
+      .nullable()
+      .optional(),
+  });
 
 export const courseJsonImportReceiptSchema = z.strictObject({
   template_id: id.nullable(),

@@ -4,6 +4,7 @@
  */
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { useRef, type ReactNode } from "react";
+import { dismissPanel } from "../listen-outside";
 import { X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
@@ -43,7 +44,18 @@ export function Dialog({
         <DialogPrimitive.Content
           className="dialog-content"
           data-wide={wide || undefined}
-          onEscapeKeyDown={onEscapeKeyDown}
+          onEscapeKeyDown={(event) => {
+            // Radix receives Escape before the inner menu's bubbling handler.
+            const menu =
+              event.target instanceof Element &&
+              event.target.closest("details[data-dismissible-panel][open]");
+            if (menu instanceof HTMLDetailsElement) {
+              event.preventDefault();
+              dismissPanel(menu, true);
+              return;
+            }
+            onEscapeKeyDown?.(event);
+          }}
           onOpenAutoFocus={() => {
             const focused = document.activeElement;
             opener.current = focused instanceof HTMLElement ? focused : null;

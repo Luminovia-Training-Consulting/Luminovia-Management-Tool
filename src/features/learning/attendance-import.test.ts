@@ -1,3 +1,4 @@
+// @vitest-environment node
 /** Covers local CSV parsing and the validation used for both spreadsheet inputs. */
 import { describe, expect, it } from "vitest";
 import {

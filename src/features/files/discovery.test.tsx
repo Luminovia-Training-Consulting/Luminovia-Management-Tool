@@ -677,6 +677,8 @@ it("clears the search and combined private filters in one keyboard action", asyn
     name: "Nur ohne eigenen Ordner",
   });
   await user.type(search, "missing");
+  expect(filters.parentElement).not.toHaveAttribute("open");
+  await user.click(filters);
   await user.type(tag, "Tag");
   await user.type(folder, "Ordner");
   await user.click(unfiled);
@@ -813,6 +815,23 @@ it("hides all retained metadata after current server access denial and does not 
     expect(screen.queryByText("PRIVATE organisation")).not.toBeInTheDocument(),
   );
   expect(screen.queryByText(item().original_name)).not.toBeInTheDocument();
+});
+it("rejects a repeated discovery cursor without a retry or displaying a partial selection", async () => {
+  const file = item();
+  state.rpc.mockImplementation(() =>
+    response({
+      items: [file],
+      has_more: true,
+      next_cursor: { at: file.created_at, id: file.id },
+    }),
+  );
+  mount();
+  await userEvent.click(
+    await screen.findByRole("button", { name: "Weitere Dateien laden" }),
+  );
+  expect(await screen.findByRole("alert")).toBeInTheDocument();
+  expect(screen.queryByText(file.original_name)).not.toBeInTheDocument();
+  expect(state.rpc).toHaveBeenCalledTimes(2);
 });
 it("rejects malformed cursor contracts without retrying or displaying a false complete list", async () => {
   state.rpc.mockReturnValue(

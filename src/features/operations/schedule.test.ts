@@ -1,3 +1,4 @@
+// @vitest-environment node
 /**
  * Regressions for weekday generation and invalid date/time/day-count input. Pure calendar
  * arithmetic does not replace session/claim database acceptance.
@@ -148,5 +149,63 @@ describe("schedule expansion limits", () => {
     { ...range, weekdays: { 1: [{ ...defaults, end: "25:00" }] } },
   ])("rejects an invalid schedule %#", (plan) => {
     expect(() => teachingSchedule(plan)).toThrow("invalid_schedule");
+  });
+});
+
+describe("sparse teaching weeks", () => {
+  const defaults = { start: "09:00", end: "12:00" };
+  const shared = {
+    defaults,
+    firstDay: "2027-01-06", // Wednesday, first active week starts on Monday 4 January
+    weekdays: { 1: [defaults], 5: [defaults] },
+    everyWeeks: 2,
+  };
+
+  it("uses the same Monday anchor for a partial first week, exclusions and inclusive range end", () => {
+    const plan = { ...shared, excludedDates: "2027-01-08" };
+    const fromRange = teachingSchedule({
+      ...plan,
+      kind: "range",
+      lastDay: "2027-02-01",
+    });
+    expect(fromRange.map(({ starts_at }) => starts_at)).toEqual([
+      "2027-01-18T09:00",
+      "2027-01-22T09:00",
+      "2027-02-01T09:00",
+    ]);
+    expect(teachingSchedule({ ...plan, kind: "count", days: 3 })).toEqual(
+      fromRange,
+    );
+  });
+
+  it("still supplies all 60 dates after 60 excluded monthly windows", () => {
+    const plan = {
+      ...shared,
+      kind: "count" as const,
+      everyWeeks: 4,
+      weekdays: { 1: [defaults] },
+      days: 60,
+    };
+    const excludedDates = teachingSchedule(plan)
+      .map(({ starts_at }) => starts_at.slice(0, 10))
+      .join(" ");
+    const sessions = teachingSchedule({ ...plan, excludedDates });
+    expect(sessions).toHaveLength(60);
+    const firstMonday = Date.parse("2027-01-04T00:00:00Z");
+    expect(sessions.at(-1)?.starts_at).toBe(
+      new Date(firstMonday + 120 * 28 * 86400000).toISOString().slice(0, 10) +
+        "T09:00",
+    );
+  });
+
+  it("rejects generated dates outside the supported four-digit calendar", () => {
+    expect(() =>
+      teachingSchedule({
+        ...shared,
+        firstDay: "9999-12-31",
+        kind: "count",
+        days: 2,
+      }),
+    ).toThrow("invalid_schedule");
   });
 });

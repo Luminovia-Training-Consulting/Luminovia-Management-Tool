@@ -1,3 +1,7 @@
+import {
+  assertDocumentProgress,
+  InvalidDocumentCursor,
+} from "./document-cursor";
 import { mergeCursorItems } from "../../lib/cursor-rows";
 import { isDatabasePermissionDenied } from "../../lib/database-errors";
 import { infiniteQueryOptions } from "@tanstack/react-query";
@@ -55,13 +59,16 @@ export const documentDiscoveryQuery = (
         .rpc("document_discovery", pageRequest(filters, pageParam))
         .abortSignal(signal);
       if (error) throwPagedReadError(error, status);
-      return documentDiscoveryPageSchema.parse(data);
+      const page = documentDiscoveryPageSchema.parse(data);
+      if (page.next_cursor) assertDocumentProgress(pageParam, page.next_cursor);
+      return page;
     },
     getNextPageParam: (page) =>
       page.has_more ? (page.next_cursor ?? undefined) : undefined,
     staleTime: 15000,
     retry: (attempt, error) =>
       !isDatabasePermissionDenied(error) &&
+      !(error instanceof InvalidDocumentCursor) &&
       !(error instanceof z.ZodError) &&
       attempt < 1,
     // Discovery is refreshed on focus/reconnect, explicit refresh or mutations.
@@ -82,7 +89,6 @@ export async function readAllDocuments(
   signal: AbortSignal,
 ) {
   const rows = new Map<string, PortalDocument>();
-  const cursors = new Set<string>();
   let cursor: Cursor | null = null;
   for (;;) {
     signal.throwIfAborted();
@@ -98,11 +104,9 @@ export async function readAllDocuments(
     const page = documentDiscoveryPageSchema.parse(data);
     for (const file of page.items)
       if (!rows.has(file.id)) rows.set(file.id, file);
-    if (!page.has_more) break;
-    if (!page.next_cursor || cursors.has(page.next_cursor.id))
-      throw new Error("document_cursor_did_not_advance");
+    if (!page.next_cursor) break;
+    assertDocumentProgress(cursor, page.next_cursor);
     cursor = page.next_cursor;
-    cursors.add(cursor.id);
   }
   await checkedMutationSession(initial.user.id, initial);
   signal.throwIfAborted();

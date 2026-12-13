@@ -2,6 +2,7 @@
 import "./h5p-playback-i18n";
 import { useEffect, useId, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { LessonViewer } from "./lesson-viewer";
 import { useTranslation } from "react-i18next";
 import type { Session } from "@supabase/supabase-js";
 import { ErrorState, Field, Loading, Notice } from "../../components/common";
@@ -142,14 +143,15 @@ function RuntimeFrame({
   ) : (
     <>
       {!active && <Loading />}
-      <iframe
-        ref={frame}
-        src={launch.url.href}
-        title={launch.title}
-        sandbox="allow-scripts allow-same-origin"
-        referrerPolicy="no-referrer"
-        className="min-h-[34rem] w-full rounded-md border"
-      />
+      <LessonViewer>
+        <iframe
+          ref={frame}
+          src={launch.url.href}
+          title={launch.title}
+          sandbox="allow-scripts allow-same-origin"
+          referrerPolicy="no-referrer"
+        />
+      </LessonViewer>
     </>
   );
 }

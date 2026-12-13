@@ -149,6 +149,9 @@ it("awaits pin confirmation, shows current context, navigates and unpins", async
     },
   ];
   await act(async () => settle({ error: null }));
+  const tools = screen.getByText("Suche, angeheftete Nachrichten & Hinweise");
+  expect(tools.closest("details")).not.toHaveAttribute("open");
+  await user.click(tools);
   const list = await screen.findByRole("region", {
     name: "Angeheftete Nachrichten",
   });

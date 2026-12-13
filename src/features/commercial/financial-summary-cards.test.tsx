@@ -10,6 +10,7 @@ import {
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import i18n from "../../lib/i18n";
+import { dashboardTotals } from "./dashboard-totals";
 import { FinancialSummaryCards } from "./financial-summary-cards";
 
 const fake = vi.hoisted(() => ({
@@ -77,7 +78,9 @@ describe("dashboard finance cards", () => {
     expect(
       screen.getByText("69% platform share of known contract value"),
     ).toBeVisible();
-    expect(fake.rpc.mock.calls).toEqual([["dashboard_financial_summary"]]);
+    expect(fake.rpc.mock.calls).toEqual([
+      ["dashboard_financial_summary", { p_projection: "inputs" }],
+    ]);
 
     fake.actor = "lecturer";
     reply([
@@ -100,8 +103,8 @@ describe("dashboard finance cards", () => {
       screen.queryByText(/platform share of known contract value/),
     ).toBeNull();
     expect(fake.rpc.mock.calls).toEqual([
-      ["dashboard_financial_summary"],
-      ["dashboard_financial_summary"],
+      ["dashboard_financial_summary", { p_projection: "inputs" }],
+      ["dashboard_financial_summary", { p_projection: "inputs" }],
     ]);
   });
 
@@ -154,4 +157,36 @@ describe("dashboard finance cards", () => {
     expect(screen.queryByRole("link")).toBeNull();
     expect(fake.rpc).toHaveBeenCalledTimes(1);
   });
+});
+
+it("sums confirmed inputs once per currency and preserves genuine zero fees", () => {
+  const value = platform[0];
+  const other = { ...value, currency: "AUD", amount: 0, accepted_gross: 0 };
+  expect(
+    dashboardTotals([
+      value,
+      other,
+      { ...value, amount: 0.29, accepted_gross: 0.99 },
+    ]),
+  ).toEqual([{ ...value, amount: 69.3, accepted_gross: 101 }, other]);
+  const lecturer = { ...other, kind: "lecturer", accepted_gross: null };
+  expect(dashboardTotals([lecturer, lecturer])).toEqual([lecturer]);
+  expect(() => dashboardTotals([value, lecturer])).toThrow(
+    "mixed_dashboard_scopes",
+  );
+  expect(() => dashboardTotals([{ ...value, amount: 0.001 }])).toThrow(
+    "invalid_dashboard_amount",
+  );
+});
+it("keeps companies with identical labels distinct", () => {
+  const a = {
+    kind: "client",
+    currency: "EUR",
+    amount: 17,
+    organisation_id: "4143259f-f1e8-44ca-979c-fbd82843e182",
+    organisation_name: "Same",
+    accepted_gross: null,
+  };
+  const b = { ...a, organisation_id: "4143259f-f1e8-44ca-979c-fbd82843e183" };
+  expect(dashboardTotals([a, b, a])).toEqual([{ ...a, amount: 34 }, b]);
 });

@@ -216,6 +216,7 @@ it("loads the Control Center's confirmed figures only when its shared period is 
     expect(fake.rpc).toHaveBeenCalledWith("control_center", dates);
     expect(fake.rpc).toHaveBeenCalledWith("finance_forecast", {
       ...dates,
+      p_projection: "browser_payments",
       p_pipeline_probability: 0,
     });
   });
@@ -731,6 +732,12 @@ it("acknowledges the exact displayed issue and retains its corrective link", asy
   );
   expect(screen.getByLabelText("EUR")).toHaveTextContent("80,00");
   expect(screen.getByLabelText("AUD")).toHaveTextContent("50,00");
+  expect(screen.getByLabelText("EUR")).toHaveTextContent(
+    "Davon überfällig80,00",
+  );
+  expect(screen.getByLabelText("AUD")).toHaveTextContent(
+    "Davon überfällig0,00",
+  );
   await user.selectOptions(screen.getByLabelText("Unternehmen"), job);
   await user.selectOptions(screen.getByLabelText("Kursthema"), job);
   await waitFor(() =>

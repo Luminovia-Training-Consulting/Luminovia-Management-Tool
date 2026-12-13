@@ -193,6 +193,7 @@ export function CourseCreatorDraftLibrary({
   onStart,
   courseOnly = false,
   hideWhenEmpty = false,
+  unfinished = false,
   onOpen,
   onContinue,
 }: {
@@ -200,6 +201,7 @@ export function CourseCreatorDraftLibrary({
   onStart?: () => void;
   courseOnly?: boolean;
   hideWhenEmpty?: boolean;
+  unfinished?: boolean;
   onOpen: (id: string) => void;
   onContinue: (draft: CourseCreatorDraft) => void;
 }) {
@@ -248,13 +250,19 @@ export function CourseCreatorDraftLibrary({
     }
   }
 
-  if (hideWhenEmpty && !index.isError && !index.data?.length) return null;
+  // Created courses already have a catalogue card. Keep pending autosaves
+  // separate so completing a creator draft never lists the course twice.
+  const entries = unfinished
+    ? index.data?.filter((item) => item.state === "editing")
+    : index.data;
+  if (hideWhenEmpty && !index.isError && !entries?.length) return null;
 
   return (
     <details
       className={
         courseOnly ? "panel academy-draft" : "operations-schedule-planner"
       }
+      open={unfinished}
       onToggle={(event) => setOpen(event.currentTarget.open)}
     >
       <summary>{t(courseOnly ? "courseLibrary" : "library")}</summary>
@@ -273,11 +281,11 @@ export function CourseCreatorDraftLibrary({
             <Loading />
           ) : index.isError ? (
             <ErrorState retry={() => void index.refetch()} />
-          ) : !index.data.length ? (
+          ) : !entries?.length ? (
             <p className="muted">{t("empty")}</p>
           ) : (
             <ul className="session-list">
-              {index.data.map((draft) => (
+              {entries.map((draft) => (
                 <li key={draft.id}>
                   <div>
                     <strong>{draft.title || t("untitled")}</strong>

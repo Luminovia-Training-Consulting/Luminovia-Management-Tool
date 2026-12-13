@@ -1,8 +1,7 @@
 /** Disposable PostgreSQL/RLS checks for personal contract privacy and registration. */
-import {readdir, readFile} from "node:fs/promises";
 import {randomUUID} from "node:crypto";
 import assert from "node:assert/strict";
-import {containerSql, withMigrationReplayLock} from "./testing/database.mjs";
+import {containerSql, replayFixtureHistory} from "./testing/database.mjs";
 
 const container =
     process.env.PORTAL_DB_CONTAINER ?? "supabase_db_luminovia-portal";
@@ -52,19 +51,7 @@ try {
  create function auth.uid() returns uuid language sql stable as $$select (nullif(current_setting('request.jwt.claims',true),'')::jsonb->>'sub')::uuid$$;
  create function auth.jwt() returns jsonb language sql stable as $$select coalesce(nullif(current_setting('request.jwt.claims',true),'')::jsonb,'{}'::jsonb)$$;
  grant usage on schema auth to authenticated,anon,service_role;grant execute on all functions in schema auth to authenticated,anon,service_role;`);
-    await withMigrationReplayLock(container, async () => {
-        for (const file of (
-            await readdir(new URL("../supabase/migrations/", import.meta.url))
-        )
-            .filter((f) => f.endsWith(".sql"))
-            .sort())
-            await sql(
-                await readFile(
-                    new URL(`../supabase/migrations/${file}`, import.meta.url),
-                    "utf8",
-                ),
-            );
-    });
+    await replayFixtureHistory(container, database);
     await sql(
         `insert into auth.users(id) values ${[owner, otherOwner, manager, manager2].map((id) => `('${id}')`).join(",")};insert into public.user_roles(user_id,role) values('${owner}','lecturer'),('${otherOwner}','lecturer'),('${manager}','admin'),('${manager2}','management');`,
     );
@@ -261,6 +248,20 @@ try {
             assert.equal(onBehalfAudit, "1");
         },
     );
+    await check("Personal upload requires staff activation and leaves the queue exactly once", async () => {
+        const file = await reserve(otherOwner);
+        await sql(`update public.document_versions set status='clean',sha256='${"c".repeat(64)}' where id='${file.version_id}';update public.documents set status='clean' where id='${file.document_id}'`);
+        const activate = (key) => `select public.register_executed_contract('${otherOwner}','Reviewed agreement','${file.version_id}',timestamptz '2026-01-01 00:00:00+00',null,'master',null,'${key}')`;
+        const current = `select private.current_contract_for_interval('${otherOwner}',timestamptz '2027-01-01',timestamptz '2027-01-02') is not null`;
+        await assert.rejects(actor(otherOwner, activate(randomUUID())), /permission required/);
+        assert.equal(await sql(current), "f");
+        const key = randomUUID();
+        const id = await actor(manager2, activate(key));
+        assert.equal(await actor(manager2, activate(key)), id);
+        assert.equal(await sql(current), "t");
+        assert.equal(await actor(manager, `select count(*) from public.contract_registration_candidates('${otherOwner}') where version_id='${file.version_id}'`), "0");
+        await assert.rejects(actor(manager, activate(randomUUID())), /clean executed-contract PDF/);
+    });
     console.log(`\n${checks} contract privacy database checks passed.`);
 } finally {
     await sql(`drop database if exists ${database} with(force)`, "postgres");

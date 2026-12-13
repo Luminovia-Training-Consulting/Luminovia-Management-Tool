@@ -1,0 +1,72 @@
+import { forecastSchema } from "./finance-schema";
+
+/** Subtract only fees paired with known income. A fee-only assignment must
+ * remain in the cost column without reducing the margin of priced courses. */
+function margin(gross: number | null, paired: number | null) {
+  if (gross === null || paired === null) return null;
+  const income = Math.round(gross * 100);
+  const fees = Math.round(paired * 100);
+  const difference = income - fees;
+  if (![income, fees, difference].every(Number.isSafeInteger))
+    throw new Error("forecast_amount_out_of_range");
+  return difference / 100;
+}
+
+/** Consume only authorised inputs. The full scenario/export contract stays server-calculated. */
+export function browserForecast(input: unknown) {
+  const report = forecastSchema.parse(input);
+  return {
+    ...report,
+    months: report.months.map(({ priced_lecturer_cost, ...row }) => ({
+      ...row,
+      accepted_gross_known: report.gross_authorized
+        ? row.accepted_gross_known
+        : null,
+      accepted_margin_known: !report.gross_authorized
+        ? null
+        : priced_lecturer_cost === undefined
+          ? row.accepted_margin_known
+          : margin(row.accepted_gross_known, priced_lecturer_cost),
+    })),
+  };
+}
+
+type Month = ReturnType<typeof browserForecast>["months"][number];
+
+/** Never combine currencies or fill missing financial data with zero. */
+export function forecastTotals(months: readonly Month[]) {
+  const groups = new Map<Month["currency"], Month[]>();
+  for (const month of months) {
+    const group = groups.get(month.currency);
+    if (group) group.push(month);
+    else groups.set(month.currency, [month]);
+  }
+  return Array.from(groups, ([currency, rows]) => {
+    function sum(
+      key:
+        | "accepted_gross_known"
+        | "accepted_margin_known"
+        | "accepted_lecturer_cost"
+        | "lecturer_invoice_payments",
+    ) {
+      let cents = 0;
+      for (const row of rows) {
+        const value = row[key];
+        if (value === null) return null;
+        const amount = Math.round(value * 100);
+        cents += amount;
+        if (!Number.isSafeInteger(amount) || !Number.isSafeInteger(cents))
+          return null;
+      }
+      return cents / 100;
+    }
+    return {
+      currency,
+      count: rows.length,
+      gross: sum("accepted_gross_known"),
+      margin: sum("accepted_margin_known"),
+      cost: sum("accepted_lecturer_cost"),
+      payments: sum("lecturer_invoice_payments"),
+    };
+  }).filter((group) => group.count > 1);
+}

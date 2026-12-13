@@ -80,7 +80,10 @@ it("embeds help without losing the active assistance section on topic navigation
     name: /API & Integrationen|API & integrations/,
   });
   expect(api).toHaveAttribute("href", "/api");
-  expect(screen.queryByRole("link", { name: /Swagger|OpenAPI/ })).toBeNull();
+  expect(api).toHaveAccessibleName(
+    /Dokumentation, Swagger und Downloads|Documentation, Swagger and downloads/,
+  );
+  expect(screen.queryByRole("link", { name: /^(Swagger|OpenAPI)/ })).toBeNull();
   await userEvent.click(help);
   expect(
     screen.getByRole("button", { name: "Embedded help" }),

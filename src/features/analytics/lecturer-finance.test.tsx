@@ -264,6 +264,20 @@ it("keeps the lecturer deep link behind the staff finance capability", () => {
   expect(rpc).not.toHaveBeenCalled();
 });
 
+async function applyJanuaryDates(user: ReturnType<typeof userEvent.setup>) {
+  await user.selectOptions(
+    screen.getByRole("combobox", { name: "Reporting period" }),
+    "custom",
+  );
+  fireEvent.change(screen.getByLabelText("From"), {
+    target: { value: "2026-01-01" },
+  });
+  fireEvent.change(screen.getByLabelText("Through"), {
+    target: { value: "2026-01-31" },
+  });
+  await user.click(screen.getByRole("button", { name: "Apply dates" }));
+}
+
 it("preserves the applied lecturer, search and dates after reconnecting", async () => {
   const online = vi.spyOn(navigator, "onLine", "get").mockReturnValue(true);
   const user = userEvent.setup();
@@ -276,15 +290,7 @@ it("preserves the applied lecturer, search and dates after reconnecting", async 
   const picker = screen.getByRole("combobox", { name: "Lecturer account" });
   await within(picker).findByRole("option", { name: lecturer.display_name });
 
-  await user.selectOptions(
-    screen.getByRole("combobox", { name: "Reporting period" }),
-    "custom",
-  );
-  await user.clear(screen.getByLabelText("From"));
-  await user.type(screen.getByLabelText("From"), "2026-01-01");
-  await user.clear(screen.getByLabelText("Through"));
-  await user.type(screen.getByLabelText("Through"), "2026-01-31");
-  await user.click(screen.getByRole("button", { name: "Apply dates" }));
+  await applyJanuaryDates(user);
   await user.selectOptions(picker, lecturer.id);
   await screen.findByRole("heading", { name: lecturer.display_name });
 
@@ -588,15 +594,7 @@ it("loads the chosen lecturer and inclusive date range, and exports only fresh a
     ["staff_lecturer_finance_accounts", { p_search: "" }],
   ]);
 
-  await user.selectOptions(
-    screen.getByRole("combobox", { name: "Reporting period" }),
-    "custom",
-  );
-  await user.clear(screen.getByLabelText("From"));
-  await user.type(screen.getByLabelText("From"), "2026-01-01");
-  await user.clear(screen.getByLabelText("Through"));
-  await user.type(screen.getByLabelText("Through"), "2026-01-31");
-  await user.click(screen.getByRole("button", { name: "Apply dates" }));
+  await applyJanuaryDates(user);
   expect(rpc).toHaveBeenCalledTimes(1);
 
   await user.selectOptions(picker, lecturer.id);

@@ -104,7 +104,7 @@ export function PublishOfferDraft({
       >
         {preview.isError ? (
           <ErrorState retry={() => void preview.refetch()} />
-        ) : preview.isPending ? (
+        ) : preview.isPending || preview.isFetching ? (
           <Loading />
         ) : publication ? (
           <>
@@ -124,6 +124,18 @@ export function PublishOfferDraft({
               <dd>
                 {t(publication.billable ? "reviewPaid" : "reviewNoBilling")}
               </dd>
+              {publication.ready && !standalone && !staffed && (
+                <>
+                  <dt>{t("reviewStaffing")}</dt>
+                  <dd>
+                    {t(
+                      publication.eligible
+                        ? "reviewEligible"
+                        : "reviewNoEligible",
+                    )}
+                  </dd>
+                </>
+              )}
             </dl>
             <Notice kind={publication.ready ? "success" : "error"}>
               {t(
@@ -133,11 +145,7 @@ export function PublishOfferDraft({
                     ? "reviewBlocked"
                     : staffed
                       ? "reviewAlreadyStaffed"
-                      : standalone
-                        ? "reviewStandaloneReady"
-                        : publication.eligible
-                          ? "reviewEligible"
-                          : "reviewNoEligible",
+                      : "reviewReady",
               )}
             </Notice>
             {publish.isError && (
@@ -164,11 +172,7 @@ export function PublishOfferDraft({
               <Button
                 type="button"
                 disabled={
-                  disabled ||
-                  !online ||
-                  preview.isFetching ||
-                  !publication.ready ||
-                  publish.isPending
+                  disabled || !online || !publication.ready || publish.isPending
                 }
                 onClick={() => publish.mutate(publication.version)}
               >

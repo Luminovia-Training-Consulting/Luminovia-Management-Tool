@@ -43,7 +43,7 @@
 
 .discovery-topic-options {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr));
   gap: 8px 12px;
   min-width: 0;
   max-height: 12rem;
@@ -143,4 +143,16 @@
 
 .discovery-active-filters svg {
   flex-shrink: 0;
+}
+
+/* Search and its action need enough room for both translated labels. */
+@media (max-width: 30rem) {
+  .discovery-search {
+    flex-wrap: wrap;
+  }
+
+  .discovery-search > .field,
+  .discovery-search > .button {
+    flex: 1 1 100%;
+  }
 }

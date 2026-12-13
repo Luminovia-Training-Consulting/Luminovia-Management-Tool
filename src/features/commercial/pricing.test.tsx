@@ -1,5 +1,5 @@
 /** Verify authorized previews, fee edits and the privacy of confirmed snapshots. */
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import {
   cleanup,
   render,
@@ -128,10 +128,72 @@ function fee(options: Partial<CommissionRecord> = {}): CommissionRecord {
   };
 }
 
+beforeEach(() => {
+  rpc.mockResolvedValue({ data: null, error: null });
+});
+
 afterEach(() => {
   cleanup();
   rpc.mockReset();
   vi.mocked(trainingOfferCompensation).mockReset();
+});
+
+it("reads only the authoritative commission snapshot for a filled single-position job", async () => {
+  await i18n.changeLanguage("en");
+  const actor = "fictional-finance-actor";
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false, staleTime: Infinity } },
+  });
+  client.setQueryData(commissionAccessQuery(actor).queryKey, {
+    can_manage_gross: true,
+    can_manage_client_memberships: false,
+    can_request: false,
+  });
+  const request = {
+    order: () => request,
+    abortSignal: async () => ({ data: [fee()], error: null }),
+  };
+  rpc.mockReturnValue(request);
+  render(
+    <QueryClientProvider client={client}>
+      <JobPricingPanel job={job} />
+    </QueryClientProvider>,
+  );
+  expect(await screen.findByText("€448.83")).toBeVisible();
+  expect(rpc).toHaveBeenCalledExactlyOnceWith("job_commission_report", {
+    p_job_id: job.id,
+  });
+});
+
+it("shows a failed filled-job report and retries without waiting on a disabled policy", async () => {
+  await i18n.changeLanguage("en");
+  const actor = "fictional-finance-actor";
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false, staleTime: Infinity } },
+  });
+  client.setQueryData(commissionAccessQuery(actor).queryKey, {
+    can_manage_gross: true,
+    can_manage_client_memberships: false,
+    can_request: false,
+  });
+  const abortSignal = vi
+    .fn()
+    .mockResolvedValueOnce({ data: null, error: { code: "42501" } })
+    .mockResolvedValueOnce({ data: [fee()], error: null });
+  const request = { order: () => request, abortSignal };
+  rpc.mockReturnValue(request);
+  render(
+    <QueryClientProvider client={client}>
+      <JobPricingPanel job={job} />
+    </QueryClientProvider>,
+  );
+  const alert = await screen.findByRole("alert");
+  await userEvent.click(within(alert).getByRole("button"));
+  expect(await screen.findByText("€448.83")).toBeVisible();
+  expect(rpc.mock.calls.map(([name]) => name)).toEqual([
+    "job_commission_report",
+    "job_commission_report",
+  ]);
 });
 
 it("keeps pricing and its allowance disclosure visible when there are no configurable fees", async () => {
@@ -160,7 +222,6 @@ it("keeps pricing and its allowance disclosure visible when there are no configu
 
 it("edits one fixed price per position and sends the same total as the unit amount", async () => {
   await i18n.changeLanguage("de");
-  rpc.mockResolvedValue({ error: null });
   const user = userEvent.setup();
   renderPrice(
     [
@@ -208,7 +269,6 @@ it("edits one fixed price per position and sends the same total as the unit amou
 
 it("updates the total using the saved billed quantity for scoped management's day-rate offers", async () => {
   await i18n.changeLanguage("en");
-  rpc.mockResolvedValue({ error: null });
   const user = userEvent.setup();
   renderPrice([], {
     canEdit: true,
@@ -436,7 +496,6 @@ it("shows only the internal customer price and zero personal fee when billable r
 
 it("edits an exact fixed daily split without repricing a saved offer", async () => {
   await i18n.changeLanguage("en");
-  rpc.mockResolvedValue({ error: null });
   const user = userEvent.setup();
   renderPrice([], {
     fullFinance: false,
@@ -493,7 +552,6 @@ it("edits an exact fixed daily split without repricing a saved offer", async () 
 
 it("saves and reopens an exact fixed platform amount for the whole offer", async () => {
   await i18n.changeLanguage("en");
-  rpc.mockResolvedValue({ error: null });
   const user = userEvent.setup();
   renderPrice([], {
     canEdit: true,

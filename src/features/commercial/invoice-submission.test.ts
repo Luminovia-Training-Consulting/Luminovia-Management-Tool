@@ -1,3 +1,4 @@
+// @vitest-environment node
 /** Verify dates at the invoice boundary without relying on the machine time zone. */
 import { describe, expect, it } from "vitest";
 import {

@@ -42,6 +42,10 @@ const metadataFields = {
   deleted_at: instant.nullable(),
 };
 
+// Scoped document reads do not need upload retry IDs or message flags.
+// Tags and folders are supplied only by the discovery RPC.
+export const documentMetadataColumns = Object.keys(metadataFields).join(",");
+
 export type PortalDocument = z.infer<z.ZodObject<typeof metadataFields>> &
   Partial<z.infer<z.ZodObject<typeof personalFields>>>;
 

@@ -147,6 +147,11 @@ it("corrects rejected rows in place and never resubmits an already confirmed row
     name: "Create 3 records",
   });
   expect(confirm).toBeDisabled();
+  expect(screen.getByRole("region", { name: "Preview" })).toBeVisible();
+  expect(screen.getByRole("group", { name: "Correct row 4" })).toBeVisible();
+  fireEvent.click(screen.getByText("Correct row 4"));
+  fireEvent.click(screen.getByRole("button", { name: "Go to invalid row 4" }));
+  expect(screen.getByLabelText("name")).toHaveFocus();
   fireEvent.change(screen.getByLabelText("name"), {
     target: { value: "Third" },
   });
@@ -194,6 +199,9 @@ it.each(["navigation", "account change"])(
       await screen.findByRole("button", { name: "Create 2 records" }),
     );
     await waitFor(() => expect(save).toHaveBeenCalledOnce());
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Import · 0 of 2 confirmed",
+    );
     if (exit === "navigation") view.unmount();
     else
       auth.getSession.mockResolvedValue({

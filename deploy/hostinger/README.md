@@ -1,6 +1,8 @@
-# Luminovia Hostinger development deployment
+# Luminovia Hostinger production deployment
 
-The authorised instance is **https://cms.luminovia.org**, fully self-hosted on the existing **KVM 1**. No paid upgrade is authorised. See [the instance guide](maintenance/README.md) for architecture, private credentials, limits and actual checks.
+The only live production instance is **https://cms.luminovia.org**, fully self-hosted on the existing **KVM 1**. No paid upgrade is authorised. See [the instance guide](maintenance/README.md) for architecture, private credentials, limits and actual checks.
+
+Treat this host and its backups as containing real customer data. Use isolated local fixtures for development and load testing. The existing `development` environment identifier, `cms-dev-*` tags and backup command flags are compatibility identifiers for this same host. Changing them requires a coordinated updater and monitoring transition. A second hosted instance is outside this deployment.
 
 - `maintenance/`: daily stable dependency/image candidates, exact signed CI promotion, live-data PostgreSQL preflight and pre-unblock physical recovery.
 - `backups/`: coordinated daily encrypted all-database/data/secret/configuration recovery sets and authenticated desktop restore drills.
@@ -8,7 +10,7 @@ The authorised instance is **https://cms.luminovia.org**, fully self-hosted on t
 - `selfhost/postgres-upgrade-provenance.json`: official patch sources, exact pins and successful candidate/live 17.12 acceptance.
 - `compose.yml` / `Caddyfile`: static frontend and HTTPS/API allowlist.
 - `supabase/`: unchanged official production bundle, pinned image digests, licence and provenance.
-- `instance.json`: nonsecret deployment identity and explicit development capacity.
+- `instance.json`: nonsecret deployment identity and current capacity.
 - [Reviewed updates](maintenance/README.md): exact-source incremental migrations with backup, health verification and recovery.
 - `backup.mjs --development-vps --quiescent`: streaming off-site database/object backup with restricted files.
 - `restore-check.mjs --latest-development-vps`: isolated database/object recovery using the manifest's reviewed image, never restoration over the VPS. It validates the bounded manifest, exact artifact inventory, hashes and relative Storage paths before creating an extraction destination or database container.
@@ -18,11 +20,11 @@ Generate secrets once with the selfhost generator into ignored private files. Ke
 
 The automatic publisher uses successful `Portal checks` and `Security analysis` push runs for the exact current `main` commit. It also checks the release hourly to recover from an interrupted publication. A direct authorised push is eligible under the same checks as a merged commit. The publisher resumes its own draft only if every uploaded file matches the expected digest. The VPS checks release immutability, commit identity, migration approval, backups and health independently.
 
-Current development allocations are 10 GiB total and 1 GiB per owner. The 100-MiB file ceiling is not a full-sized upload/load acceptance on KVM 1. Approximately 100 GB documents and 15–25 members are future production sizing requirements.
+Current storage allocations are 10 GiB total and 1 GiB per owner. The 100-MiB file ceiling is not a full-sized upload/load acceptance on KVM 1. Approximately 100 GB documents and 15–25 members are future production sizing requirements.
 
 Actual post-patch CMS acceptance passed all eight HTTP suites, fifty online claims with one complete winner, saved-password/private-file persistence and real WSS delivery/revocation. Off-site database plus object recovery passed both the original-image baseline and reviewed 17.12 candidate. This is development acceptance with fictional accounts and private Mailpit, not external SMTP or future-capacity acceptance.
 
-The caller must prevent development writes and explicitly pass `--quiescent`; the backup command does not pause writers itself. The final `manifest.json` is written only after all database and Storage streams, pre/post inventory comparison and database provenance checks succeed. Any failed stream leaves its private `.partial` directory with `INCOMPLETE.json` and no accepted manifest. Synthetic stream tests cover each artifact stage and verify expected hashes; they do not replace an actual backup and restore drill.
+The caller must prevent all application writes and explicitly pass `--quiescent`; the backup command does not pause writers itself. The final `manifest.json` is written only after all database and Storage streams, pre/post inventory comparison and database provenance checks succeed. Any failed stream leaves its private `.partial` directory with `INCOMPLETE.json` and no accepted manifest. Synthetic stream tests cover each artifact stage and verify expected hashes; they do not replace an actual backup and restore drill.
 
 ## Publishing a release manually
 

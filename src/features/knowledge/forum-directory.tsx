@@ -1,4 +1,5 @@
 /** Browse authorized forum discussions, preserve URL filters and recover unavailable categories. */
+import { DismissiblePanel } from "../../components/dismissible-panel";
 import { Fragment, useId, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
@@ -176,7 +177,7 @@ export function ForumDirectory({ actor }: { actor: string }) {
           <Search size={18} aria-hidden="true" />
         </Button>
       </form>
-      <details className="knowledge-directory-filters">
+      <DismissiblePanel className="knowledge-directory-filters">
         <summary>
           {t("knowledgeFilters")}
           {activeFilters.length > 0 && ` (${activeFilters.length})`}
@@ -213,7 +214,7 @@ export function ForumDirectory({ actor }: { actor: string }) {
             {t("includeArchived")}
           </label>
         )}
-      </details>
+      </DismissiblePanel>
       {(search || activeFilters.length > 0) && (
         <ul
           className="knowledge-active-filters"

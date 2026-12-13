@@ -58,6 +58,7 @@ const state = vi.hoisted(() => ({
   rpc: vi.fn<
     (name: string, args?: Record<string, unknown>) => Promise<Result>
   >(),
+  fields: vi.fn(),
   from: vi.fn<(table: string) => void>(),
 }));
 vi.mock("../auth/auth-context", () => ({
@@ -94,12 +95,17 @@ vi.mock("../../lib/supabase", () => ({
             ? state.expertise
             : state.topics;
       return {
-        select: () => ({
-          eq: async (column: string, value: string) => ({
-            data: structuredClone(
-              rows.filter((row) => Reflect.get(row, column) === value),
-            ),
-            error: null,
+        select: (fields: string) => ({
+          eq: (column: string, value: string) => ({
+            abortSignal: async (signal: AbortSignal) => {
+              state.fields(table, fields, signal);
+              return {
+                data: structuredClone(
+                  rows.filter((row) => Reflect.get(row, column) === value),
+                ),
+                error: null,
+              };
+            },
           }),
           order: async () => ({ data: structuredClone(rows), error: null }),
         }),
@@ -124,6 +130,7 @@ beforeEach(async () => {
     },
   ];
   state.from.mockClear();
+  state.fields.mockClear();
   state.rpc.mockReset();
   state.rpc.mockImplementation(async (name) => ({
     data: name === "get_my_permissions" ? state.permissions : null,
@@ -139,11 +146,12 @@ afterEach(() => {
 });
 
 /** Render the real page in its router/query context for the interaction checks below. */
-function page(accountId = "lecturer") {
+function page(accountId = "lecturer", showAccountDetails = true) {
   return render(
     <QueryClientProvider client={client}>
       <MemoryRouter>
         <ManagedExpertise
+          showAccountDetails={showAccountDetails}
           key={accountId}
           actorId="admin"
           accountId={accountId}
@@ -384,4 +392,20 @@ describe("people administration interactions (mocked backend)", () => {
       expect.anything(),
     );
   });
+});
+
+it("keeps contact and biography fields out of embedded qualification reads", async () => {
+  page("lecturer", false);
+  await waitFor(() =>
+    expect(state.fields).toHaveBeenCalledWith(
+      "profiles",
+      "id,display_name,active",
+      expect.anything(),
+    ),
+  );
+  expect(state.fields).toHaveBeenCalledWith(
+    "lecturer_topics",
+    "user_id,topic_id,verified,valid_until",
+    expect.anything(),
+  );
 });

@@ -256,7 +256,7 @@ svg {
 }
 
 /* Shared form controls have at least 44-pixel height and explicit theme colours. */
-input:not([type="checkbox"]),
+input:not([type="checkbox"], [type="radio"], [type="hidden"]),
 select,
 textarea {
   color: var(--ink);
@@ -276,15 +276,11 @@ textarea {
 
 input::placeholder {
   color: var(--muted);
-  opacity: 0.85;
+  opacity: 1;
 }
 
-input[aria-invalid="true"],
-textarea[aria-invalid="true"] {
-  border-color: #ad302c;
-}
-
-input[type="checkbox"] {
+input[type="checkbox"],
+input[type="radio"]:not(.sr-only) {
   width: 18px;
   height: 18px;
   accent-color: #1749b5;
@@ -360,12 +356,15 @@ summary:focus-visible {
   gap: 9px;
   min-height: 44px;
   padding: 11px 18px;
-  font-size: 13px;
+  font-size: 0.875rem;
   line-height: 1.45;
   font-weight: 650;
   border: 1px solid transparent;
   border-radius: 10px;
   /* Theme foreground/background pairs must change in the same frame. */
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  overflow-wrap: anywhere;
   transition: transform 0.16s;
   text-align: center;
   white-space: normal;
@@ -432,12 +431,19 @@ summary:focus-visible {
 
 .field label,
 legend {
-  font-size: 12px;
+  font-size: 0.875rem;
   font-weight: 650;
   color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+.field textarea:not([rows]) {
+  min-block-size: 7rem;
 }
 
 .field small {
+  font-size: 0.8125rem;
+  overflow-wrap: anywhere;
   color: var(--muted);
 }
 
@@ -445,14 +451,49 @@ legend {
   color: #a22822;
 }
 
+/* File names can be longer than the entire form column. Keep the native
+   picker, its keyboard interaction and its localised file status. */
+input[type="file"]:not(.sr-only) {
+  min-inline-size: 0;
+  padding: 0.25rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 0.875rem;
+}
+
+input[type="file"]::file-selector-button {
+  padding: 0.5rem 0.75rem;
+  margin-inline-end: 0.75rem;
+  border: 0;
+  border-radius: 0.375rem;
+  color: var(--accent-blue);
+  background: var(--blue-soft);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+input[type="file"]:disabled::file-selector-button {
+  cursor: not-allowed;
+}
+
+:where(main, .dialog-body) fieldset {
+  min-inline-size: 0;
+}
+
+:where(main, .dialog-body) :is(legend, h1, h2, h3, .checkbox-label, .notice) {
+  overflow-wrap: anywhere;
+}
+
 .form-row {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
   gap: 16px;
 }
 
 .form-actions {
   display: flex;
+  align-items: center;
   flex-wrap: wrap;
   gap: 12px;
   margin-top: 24px;
@@ -478,8 +519,8 @@ legend {
 }
 
 .page-actions > .button,
-.section-stack > .panel > .button,
-.section-stack .form-actions > .button {
+.form-actions > .button,
+.section-stack > .panel > .button {
   max-inline-size: 100%;
   white-space: normal;
   overflow-wrap: anywhere;
@@ -1405,9 +1446,13 @@ legend {
   left: 50%;
   top: 50%;
   transform: translate(-50%, -50%);
-  width: min(600px, calc(100vw - 30px));
-  max-height: calc(100dvh - 40px);
+  --dialog-gutter: clamp(0.5rem, 2vw, 1.25rem);
+  --dialog-limit: 54rem;
+  scroll-padding-block: var(--flow-gap);
+  width: min(var(--dialog-limit), 100% - 2 * var(--dialog-gutter));
+  max-height: calc(100dvh - 2 * var(--dialog-gutter));
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   grid-template-rows: auto minmax(0, 1fr);
   overflow: hidden;
   background: var(--surface);
@@ -1418,7 +1463,7 @@ legend {
 }
 
 .dialog-content[data-wide] {
-  width: min(72rem, calc(100vw - 30px));
+  --dialog-limit: 80rem;
 }
 
 .dialog-header {
@@ -1450,11 +1495,28 @@ legend {
 }
 
 .dialog-body {
+  scroll-padding-block: var(--flow-gap);
   min-height: 0;
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
   overflow: auto;
   overscroll-behavior: contain;
   padding: var(--flow-gap) var(--dialog-inline-padding)
     var(--dialog-inline-padding);
+}
+
+/* In short viewports, a wrapped title must not take all space from the form.
+   Keep the title, close control and all fields in a single scroll region. */
+@media (max-height: 32rem), (max-width: 32rem) {
+  .dialog-content {
+    display: block;
+    overflow: auto;
+    overscroll-behavior: contain;
+  }
+
+  .dialog-body {
+    overflow: visible;
+  }
 }
 
 .dialog-body > .panel + .panel {
@@ -1478,13 +1540,16 @@ legend {
 }
 
 .admin-form fieldset {
+  min-inline-size: 0;
   border: 1px solid var(--line);
   border-radius: 12px;
-  padding: 20px;
+  padding: clamp(0.75rem, 2vw, 1.25rem);
   margin: 20px 0;
 }
 
 .admin-form legend {
+  max-inline-size: 100%;
+  overflow-wrap: anywhere;
   padding: 0 6px;
 }
 
@@ -1880,7 +1945,7 @@ legend {
   }
 
   .session-form-row {
-    grid-template-columns: 1fr 40px;
+    grid-template-columns: minmax(0, 1fr) 44px;
     gap: 6px;
   }
 
@@ -2999,7 +3064,7 @@ body {
   background: var(--surface);
 }
 
-input:not([type="checkbox"]),
+input:not([type="checkbox"], [type="radio"], [type="hidden"]),
 select,
 textarea {
   border-radius: 9px;
@@ -3007,7 +3072,7 @@ textarea {
   background-color: var(--surface);
 }
 
-input:not([type="checkbox"]):focus,
+input:not([type="checkbox"], [type="radio"], [type="hidden"]):focus,
 select:focus,
 textarea:focus {
   border-color: #6c98ee;
@@ -3195,6 +3260,31 @@ tr + tr td {
   box-shadow: 0 4px 9px #001b6c38;
 }
 
+/* The default input border must not override invalid fields. */
+:is(input, select, textarea)[aria-invalid="true"]:not(:focus) {
+  border-color: var(--notice-error-ink);
+}
+
+@media (pointer: coarse) {
+  /* Keep touch actions easy to hit and prevent virtual keyboards from
+     zooming into compact form text on phones. */
+  .field
+    :is(
+      input:not([type="checkbox"], [type="radio"], [type="hidden"]),
+      select,
+      textarea
+    ) {
+    font-size: max(1rem, 16px);
+  }
+
+  .form-actions .button-sm,
+  .page-actions .button-sm,
+  .more-actions-content .button-sm,
+  .checkbox-label {
+    min-block-size: 2.75rem;
+  }
+}
+
 /* Dark workspace controls have distinct borders and a consistent selected state. */
 [data-theme="dark"] .sidebar {
   background: linear-gradient(155deg, #263653, var(--navy) 72%);
@@ -3262,7 +3352,7 @@ tr + tr td {
   border-color: var(--notice-error-line);
 }
 
-[data-theme="dark"] input[type="checkbox"] {
+[data-theme="dark"] :is(input[type="checkbox"], input[type="radio"]) {
   accent-color: var(--brand);
 }
 
@@ -3566,6 +3656,7 @@ summary:focus-visible {
 }
 
 .field > label {
+  font-size: 0.875rem;
   font-weight: 600;
   line-height: 1.4;
 }
@@ -3789,47 +3880,67 @@ summary:focus-visible {
   margin: 0;
 }
 
-/* Plain content disclosures use a consistent open/close control. Menus,
-   filters and other custom triggers retain their own icons and focus logic. */
-:where(main, .dialog-body)
-  :where(details:not(.more-actions, .result-filter))
-  > summary:not([class]):not(:has(svg)) {
+/* Keep native disclosure semantics. A plain heading gets one leading state
+   indicator. Feature controls with their own icon retain their existing layout. */
+:where(main, .dialog-body) details > summary {
   list-style: none;
-  padding-block: 0.625rem;
-  line-height: 1.5;
-  font-weight: 600;
   overflow-wrap: anywhere;
 }
 
-:where(main, .dialog-body)
-  :where(details:not(.more-actions, .result-filter))
-  > summary:not([class]):not(:has(svg))::-webkit-details-marker {
+:where(main, .dialog-body) details > summary::-webkit-details-marker {
   display: none;
 }
 
 :where(main, .dialog-body)
   :where(details:not(.more-actions, .result-filter))
-  > summary:not([class]):not(:has(svg))::before {
-  content: "" / "";
+  > summary:not([class]):not(:has(svg)) {
+  min-block-size: 2.75rem;
+  padding-block: 0.625rem;
+  line-height: 1.5;
+  font-weight: 600;
+}
+
+/* Use the same state indicator in custom toggles which provided a chevron. */
+:where(main, .dialog-body)
+  :is(summary, button[aria-expanded])
+  > svg.lucide-chevron-down[aria-hidden="true"] {
+  display: none;
+}
+
+:where(main, .dialog-body)
+  :where(details:not(.more-actions, .result-filter))
+  > summary:not([class]):not(:has(svg))::before,
+:where(main, .dialog-body)
+  :is(summary, button[aria-expanded]):has(
+    > svg.lucide-chevron-down[aria-hidden="true"]
+  )::after {
+  content: var(--toggle-sign, "+") / "";
   flex-shrink: 0;
-  display: inline-block;
+  display: inline-grid;
+  place-items: center;
   vertical-align: middle;
   width: 1.375rem;
   height: 1.375rem;
-  margin-inline-end: 0.5rem;
   border-radius: 50%;
   color: var(--brand);
-  background:
-    linear-gradient(currentColor 0 0) center / 10px 2px no-repeat,
-    linear-gradient(currentColor 0 0) center / 2px var(--toggle-height, 10px)
-      no-repeat,
-    var(--blue-soft);
+  background: var(--blue-soft);
+  font:
+    600 1rem/1 system-ui,
+    sans-serif;
 }
 
-:where(main, .dialog-body) details:not([open]) > summary {
-  --toggle-height: 10px;
+:where(main, .dialog-body)
+  :where(details:not(.more-actions, .result-filter))
+  > summary:not([class]):not(:has(svg))::before {
+  margin-inline-end: 0.5rem;
 }
 
-:where(main, .dialog-body) details[open] > summary {
-  --toggle-height: 0px;
+:where(main, .dialog-body)
+  :is(details:not([open]) > summary, button[aria-expanded="false"]) {
+  --toggle-sign: "+";
+}
+
+:where(main, .dialog-body)
+  :is(details[open] > summary, button[aria-expanded="true"]) {
+  --toggle-sign: "−";
 }

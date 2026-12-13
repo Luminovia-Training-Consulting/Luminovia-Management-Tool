@@ -700,7 +700,7 @@ await runInDatabase(async () => {
             "1",
         );
     });
-    await test("Concurrent equal administrators cannot suspend either protected account", async () => {
+    await test("Concurrent peer suspensions leave one administrator active and one audited change", async () => {
         const a = randomUUID(),
             b = randomUUID();
         await sql(
@@ -710,24 +710,23 @@ await runInDatabase(async () => {
             as(a, `select public.set_user_active('${b}',false)`, "aal1"),
             as(b, `select public.set_user_active('${a}',false)`, "aal1"),
         ]);
-        assert.equal(r.filter((x) => x.status === "fulfilled").length, 0);
-        assert.equal(r.filter((x) => x.status === "rejected").length, 2);
-        for (const result of r)
-            assert.match(
-                result.reason.message,
-                /Only subordinate account activation may be changed/,
-            );
+        const winner = r.findIndex((result) => result.status === "fulfilled");
+        assert.notEqual(winner, -1, "an active administrator can suspend a peer");
+        const loser = r[1 - winner];
+        assert.equal(loser.status, "rejected");
+        assert.match(loser.reason.message, /users\.manage and permission required/);
+        const [active, suspended] = winner === 0 ? [a, b] : [b, a];
         assert.equal(
             await sql(
-                `select count(*) from public.profiles where id in ('${a}','${b}') and active`,
+                `select id from public.profiles where id in ('${a}','${b}') and active`,
             ),
-            "2",
+            active,
         );
         assert.equal(
             await sql(
-                `select count(*) from public.audit_events where resource_id in ('${a}','${b}') and action='user.deactivated'`,
+                `select actor_id || ':' || resource_id from public.audit_events where resource_id in ('${a}','${b}') and action='user.deactivated'`,
             ),
-            "0",
+            `${active}:${suspended}`,
         );
     });
     await test("Annual finance forecast fills a calendar axis and leaves ordinary finance periods capped", async () => {

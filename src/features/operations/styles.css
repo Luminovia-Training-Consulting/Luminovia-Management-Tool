@@ -256,7 +256,7 @@
 .operations-toolbar .field {
   margin: 0;
   flex: 1;
-  min-width: 180px;
+  min-width: min(100%, 180px);
 }
 
 /* Long translated tab labels must not expand the mobile layout viewport. */
@@ -352,7 +352,7 @@
   gap: 0.35rem;
 }
 
-.course-card-identity h2 {
+.course-card-identity :is(h2, h3) {
   margin: 0;
   font-size: clamp(1.125rem, 2.4vw, 1.375rem);
   line-height: 1.28;
@@ -896,7 +896,7 @@
   margin: 0;
 }
 
-/* Separate each management listing by publication status. */
+/* Separate the filtered catalogue into independently paged groups. */
 .course-offer-tables,
 .course-offer-section,
 .course-offer-group {
@@ -916,17 +916,21 @@
   gap: 0.55rem;
 }
 
-.course-offer-section > h2,
-.course-offer-group > h3 {
+.course-section-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.625rem;
+}
+
+.course-section-header h2 {
   margin: 0;
+  font-size: clamp(1.125rem, 2vw, 1.375rem);
 }
 
-.course-offer-section > h2 {
-  font-size: 1.25rem;
-}
-
-.course-offer-group > h3 {
-  font-size: 0.95rem;
+.course-offer-section + .course-offer-section {
+  border-block-start: 1px solid var(--line);
+  padding-block-start: 1.25rem;
 }
 
 .course-offer-row-actions {
@@ -1115,19 +1119,6 @@
   gap: 0.75rem;
 }
 
-.course-content-details > summary {
-  min-block-size: 44px;
-  align-content: center;
-}
-
-.course-content-details {
-  padding-block: 0 0.25rem;
-}
-
-.course-content-details > .field {
-  margin-block: 0.75rem;
-}
-
 @container (min-width: 30rem) {
   .course-run-source-fields:has(> .field #run-template):has(> .field #run-org) {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1183,5 +1174,33 @@
     background: var(--surface);
     border-block-start: 1px solid var(--line);
     box-shadow: 0 var(--dialog-inline-padding, 16px) 0 var(--surface);
+  }
+}
+
+/* Let translated labels and long values wrap in narrow operation panels. */
+.operations-layout > *,
+.operations-toolbar > *,
+.course-catalogue-navigation > *,
+.course-catalogue-links > *,
+.course-run-editor,
+.course-run-editor .field,
+.company-operation-sections,
+.company-operation-sections > *,
+.course-json-transfer,
+.course-json-preview {
+  min-inline-size: 0;
+}
+
+.operations-actions > .button,
+.course-catalogue-links > .button,
+.course-run-editor .button {
+  max-inline-size: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 400px) {
+  .course-create-steps ol {
+    grid-template-columns: 1fr;
   }
 }
