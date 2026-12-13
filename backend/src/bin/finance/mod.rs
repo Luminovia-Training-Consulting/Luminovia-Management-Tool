@@ -22,6 +22,7 @@ use repository::DashboardRepository;
 // Limit simultaneously buffered snapshots per router, including CPU work
 // that may outlive a disconnected client.
 const IN_FLIGHT: usize = 8;
+const FORECAST: &str = "/rest/v1/rpc/finance_forecast";
 const OVERVIEW: &str = "/rest/v1/rpc/invoice_history_overview";
 const ROUTE: &str = "/rest/v1/rpc/dashboard_financial_summary";
 
@@ -41,6 +42,7 @@ pub(super) fn routes(
             Ok(Router::new()
                 .route(ROUTE, any(summary))
                 .route(OVERVIEW, any(summary))
+                .route(FORECAST, any(summary))
                 .with_state((repository, Arc::new(Semaphore::new(IN_FLIGHT)))))
         }
         _ => Err(invalid),
@@ -85,6 +87,32 @@ async fn summary(
     let Some(authorization) = bearer(&headers) else {
         return api_error(StatusCode::UNAUTHORIZED, "authentication_required", id);
     };
+    if uri.path() == FORECAST {
+        let Some(args) = luminovia_backend::forecast_wire::Forecast::parse(&body)
+            .filter(|_| uri.query().is_none())
+        else {
+            return api_error(StatusCode::BAD_REQUEST, "invalid_arguments", id);
+        };
+        let Ok(permit) = capacity.try_acquire_owned() else {
+            return api_error(StatusCode::SERVICE_UNAVAILABLE, "finance_busy", id);
+        };
+        let input = match repository.forecast(authorization, args.arguments()).await {
+            Ok(bytes) => bytes,
+            Err(status) => return api_error(status, "finance_unavailable", id),
+        };
+        return match tokio::task::spawn_blocking(move || {
+            let _hold = permit;
+            args.report(input)
+        })
+        .await
+        {
+            Ok(Some(output)) => {
+                ([(header::CONTENT_TYPE, "application/json")], output).into_response()
+            }
+            Ok(None) => api_error(StatusCode::BAD_GATEWAY, "invalid_finance_inputs", id),
+            Err(_) => api_error(StatusCode::INTERNAL_SERVER_ERROR, "finance_unavailable", id),
+        };
+    }
     if uri.path() == OVERVIEW {
         #[derive(Default, serde::Deserialize)]
         #[serde(deny_unknown_fields)]

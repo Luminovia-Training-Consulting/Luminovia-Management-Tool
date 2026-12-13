@@ -286,3 +286,53 @@ async fn invoice_snapshot_uses_exact_scope_and_refuses_partial_totals() {
         StatusCode::BAD_REQUEST
     );
 }
+
+#[tokio::test]
+async fn forecast_calculates_only_priced_margin_and_keeps_scope() {
+    let (client,url)=start(Router::new().route(FORECAST,post(|headers:HeaderMap,Json(args):Json<Value>|async move{
+        assert_eq!(headers["apikey"],KEY);
+        assert_eq!(args["p_projection"],"browser_confirmed");
+        let gross=match headers[header::AUTHORIZATION].to_str().unwrap(){
+            "Bearer admin"=>true,
+            "Bearer limited"=>false,
+            _=>return (StatusCode::FORBIDDEN,"private details").into_response(),
+        };
+        Json(json!({"from":args["p_from"],"until":args["p_until"],"pipeline_probability":0,
+            "gross_authorized":gross,"payment_basis":"lecturer_invoice_payment_records",
+            "months":[{"currency":"EUR","accepted_gross_known":gross.then_some(100.01),"accepted_lecturer_cost":200,
+            "accepted_margin_known":null,"priced_lecturer_cost":gross.then_some(110.02)}]})).into_response()
+    }))).await;
+    let url = url.replace(ROUTE, FORECAST);
+    let request = |actor: &str, end: &str| {
+        client
+            .post(&url)
+            .bearer_auth(actor)
+            .json(&json!({
+                "p_from":"2028-01-01","p_until":end,"p_projection":"confirmed"
+            }))
+            .send()
+    };
+    for (actor, margin) in [("admin", json!(-10.01)), ("limited", Value::Null)] {
+        let result = request(actor, "2029-01-02").await.unwrap();
+        assert_eq!(result.status(), StatusCode::OK);
+        let report = result.json::<Value>().await.unwrap();
+        let row = &report["months"][0];
+        assert_eq!(row["accepted_margin_known"], margin);
+        assert!(row.get("priced_lecturer_cost").is_none());
+        assert_eq!(row["accepted_lecturer_cost"], 200);
+    }
+    let denied = request("other", "2028-03-01").await.unwrap();
+    assert_eq!(denied.status(), StatusCode::FORBIDDEN);
+    assert!(!denied.text().await.unwrap().contains("private details"));
+    for end in [
+        "2029-01-03",
+        "2028-01-01",
+        "2028-02-30",
+        "2028-01-01T10:00:00Z",
+    ] {
+        assert_eq!(
+            request("admin", end).await.unwrap().status(),
+            StatusCode::BAD_REQUEST
+        );
+    }
+}

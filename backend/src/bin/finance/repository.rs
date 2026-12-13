@@ -92,6 +92,16 @@ impl DashboardRepository {
         .map(|(_, bytes)| bytes)
     }
 
+    pub(super) async fn forecast(
+        &self,
+        authorization: HeaderValue,
+        args: serde_json::Value,
+    ) -> Result<Vec<u8>, StatusCode> {
+        self.read(authorization, super::FORECAST, args)
+            .await
+            .map(|(_, bytes)| bytes)
+    }
+
     pub(super) async fn overview(
         &self,
         authorization: HeaderValue,
