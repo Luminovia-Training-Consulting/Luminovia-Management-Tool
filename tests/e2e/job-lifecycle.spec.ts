@@ -145,8 +145,6 @@ test("reasoned cancellation, automatic reopening, same-page reclaim and safe cop
         await expect(courseCard.getByText("Besetzt", {exact: true})).toBeVisible();
         await expect(courseCard.getByText("Fictional lifecycle lecturer", {exact: true})).toBeVisible();
         await courseCard.getByRole("button", {name: "Kurs ansehen", exact: true}).click();
-        await page.getByRole("dialog", {name: "Fictional lifecycle curriculum", exact: true})
-            .getByRole("link", {name: "Ausschreibung und Verlauf", exact: true}).click();
         await expect(page).toHaveURL(new RegExp(`/jobs/${job}$`));
         await page.getByRole("button", {name: "Auftrag bearbeiten", exact: true}).click();
         const occupiedEditor = page.getByRole("dialog", {name: "Auftrag bearbeiten"});
@@ -363,7 +361,7 @@ test("long schedules scroll in the marketplace, course details and offer preview
             expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
         };
         await checkSchedule("Termine");
-        await page.goto(`/courses?run=${run}`);
+        await page.goto(`/courses?run=${run}&view=course`);
         await expect(page.getByRole("dialog")).toBeVisible();
         // The course timeline includes its creation milestone as well.
         await checkSchedule("Kurszeitleiste", sessions.length + 1);

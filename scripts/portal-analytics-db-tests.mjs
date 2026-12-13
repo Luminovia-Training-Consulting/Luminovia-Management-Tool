@@ -26,10 +26,10 @@ await withTestDatabase("portal_analytics", async ({ sql, actor }) => {
       values(${q(run)},${q(template)},${q(org)}),(${q(otherRun)},${q(template)},${q(otherOrg)});`);
 
   async function makeAssignment({ course = run, lecturer = instructor, currency = "EUR",
-    net = 100, gross, starts, ends, state = "confirmed", released = false }) {
+    net = 100, offered = net, gross, starts, ends, state = "confirmed", released = false }) {
     const [job, claim] = [randomUUID(), randomUUID()];
     await sql(`insert into public.jobs(id,course_run_id,title,customer_name,delivery_type,status,amount,currency,rate_unit,total_amount,terms)
-      values(${q(job)},${q(course)},'Fictional assignment','Fictional school','online','filled',${net},${q(currency)},'fixed_total',${net},'Fictional terms');
+      values(${q(job)},${q(course)},'Fictional assignment','Fictional school','online','filled',${offered},${q(currency)},'fixed_total',${offered},'Fictional terms');
       insert into public.job_claims(id,job_id,lecturer_id,idempotency_key,status,amount,currency,rate_unit,total_amount,terms,terms_version)
       values(${q(claim)},${q(job)},${q(lecturer)},${q(randomUUID())},${q(state)},${net},${q(currency)},'fixed_total',${net},'Fictional terms',1);
       insert into public.assignment_sessions(claim_id,lecturer_id,starts_at,ends_at,released_at)
@@ -56,7 +56,7 @@ await withTestDatabase("portal_analytics", async ({ sql, actor }) => {
     starts: "2026-04-13T08:00:00Z", ends: "2026-04-13T09:00:00Z", state: "cancelled", released: true, gross: 300,
   });
   await makeAssignment({
-    starts: "2060-04-10T08:00:00Z", ends: "2060-04-10T10:00:00Z", net: 150, gross: 250, currency: "AUD",
+    starts: "2060-04-10T08:00:00Z", ends: "2060-04-10T10:00:00Z", net: 150, offered: 833, gross: 250, currency: "AUD",
   });
   await makeAssignment({
     starts: "2060-04-15T08:00:00Z", ends: "2060-04-15T09:00:00Z", net: 90, gross: 180, currency: "CHF",
@@ -157,12 +157,83 @@ await withTestDatabase("portal_analytics", async ({ sql, actor }) => {
   assert.equal(future.months[0].currencies.CHF.future_gross, 180);
   assert.equal(future.months[0].currencies.USD.future_net, 70);
   assert.equal(future.months[0].currencies.USD.future_gross, 160);
+  assert.equal(future.months[0].currencies.USD.known_platform_margin, 90);
+  assert.equal(company.months[0].currencies.EUR.known_platform_margin, null);
+  assert.equal(own.months[0].currencies.EUR.known_platform_margin, null);
+
+  // One course can have several accepted positions, even in different currencies.
+  const forecast = (from, until) => call(administrator,
+    `finance_forecast(${q(from)},${q(until)},'confirmed'::text)`);
+  const year = await forecast("2060-01-01", "2061-01-01");
+  assert.deepEqual([year.confirmed_course_count, year.confirmed_assignment_count], [1, 3]);
+  const april = year.months.filter(({ month }) => month === "2060-04-01");
+  assert.deepEqual(april.map(({ currency, accepted_lecturer_cost, accepted_gross_known, accepted_margin_known }) =>
+    [currency, accepted_lecturer_cost, accepted_gross_known, accepted_margin_known]), [
+    ["AUD", 150, 250, 100], ["CHF", 90, 180, 90], ["USD", 70, 160, 90],
+  ]);
+  const midMonth = await forecast("2060-04-14", "2060-04-16");
+  assert.deepEqual([midMonth.confirmed_course_count, midMonth.confirmed_assignment_count], [1, 1]);
+  assert.deepEqual(midMonth.months.map(({ currency }) => currency), ["CHF"]);
+  const historical = await forecast("2026-03-01", "2026-05-01");
+  assert.deepEqual([historical.confirmed_course_count, historical.confirmed_assignment_count], [2, 3]);
+
+  // Legacy internal staffing has one customer price, even when two lecturers
+  // were confirmed. The later placement's lower ID must not take that price.
+  const [internalJob, firstClaim, secondClaim] = [
+    randomUUID(), "00000000-0000-4000-8000-000000000002",
+    "00000000-0000-4000-8000-000000000001",
+  ];
+  await sql(`begin;
+    alter table public.jobs disable trigger keep_single_lecturer_capacity;
+    set constraints all immediate;
+    insert into public.jobs(id,course_run_id,title,customer_name,delivery_type,status,
+      amount,total_amount,currency,rate_unit,terms,company_internal,capacity,capacity_basis)
+      values(${q(internalJob)},${q(run)},'Fictional internal course','Fictional school','online','filled',
+        0,0,'EUR','fixed_total','Fictional retained placement',true,2,'per_position');
+    alter table public.jobs enable trigger keep_single_lecturer_capacity;
+    insert into private.company_lecturers(organisation_id,lecturer_id) values (${q(org)},${q(instructor)}),(${q(org)},${q(other)});
+    alter table public.job_claims disable trigger claim_capacity_guard;
+    insert into public.job_claims(id,job_id,lecturer_id,idempotency_key,amount,total_amount,currency,rate_unit,terms,terms_version)
+      values (${q(firstClaim)},${q(internalJob)},${q(instructor)},${q(randomUUID())},0,0,'EUR','fixed_total','Fictional retained placement',1),
+        (${q(secondClaim)},${q(internalJob)},${q(other)},${q(randomUUID())},0,0,'EUR','fixed_total','Fictional retained placement',1);
+    alter table public.job_claims enable trigger claim_capacity_guard;
+    insert into public.assignment_sessions(claim_id,lecturer_id,starts_at,ends_at)
+      values (${q(firstClaim)},${q(instructor)},'2070-09-11T08:00:00Z','2070-09-11T10:00:00Z'),
+        (${q(secondClaim)},${q(other)},'2070-09-12T08:00:00Z','2070-09-12T10:00:00Z');
+    insert into private.internal_course_revenue(job_id,amount) values (${q(internalJob)},5250);
+    commit;`);
+  const firstDay = await forecast("2070-09-11", "2070-09-12");
+  const secondDay = await forecast("2070-09-12", "2070-09-13");
+  const bothDays = await forecast("2070-09-11", "2070-09-13");
+  assert.deepEqual([firstDay.months[0].accepted_gross_known, secondDay.months[0].accepted_gross_known], [5250, 0]);
+  assert.deepEqual([bothDays.confirmed_course_count,bothDays.confirmed_assignment_count,
+    bothDays.months[0].unpriced_internal_count,bothDays.months[0].accepted_margin_known], [1, 2, 0, 5250]);
+  const authorisedMoney = (await report(administrator, "staff", org, "2070-09-11", "2070-09-13")).months[0].currencies.EUR;
+  const companyMoney = (await report(client, "company", org, "2070-09-11", "2070-09-13")).months[0].currencies.EUR;
+  assert.deepEqual([authorisedMoney.future_gross, authorisedMoney.known_platform_margin,
+    authorisedMoney.missing_gross], [5250, 5250, 0]);
+  assert.deepEqual([companyMoney.future_gross, companyMoney.known_platform_margin], [0, null]);
+
+  const lecturerMonthMoney = async (lecturer) => {
+    const individual = await call(administrator,
+      `staff_lecturer_finance_report(${q(lecturer)},'2070-09-11','2070-09-12')`);
+    return individual.months[0].currencies[0];
+  };
+  const firstLecturer = await lecturerMonthMoney(instructor);
+  const secondLecturer = await lecturerMonthMoney(other);
+  assert.deepEqual([firstLecturer.gross, firstLecturer.platform, firstLecturer.missing_gross], ["5250.00", "5250.00", 0]);
+  assert.deepEqual([secondLecturer.gross, secondLecturer.platform, secondLecturer.missing_gross], [null, null, 0]);
+
+  await sql(`delete from private.internal_course_revenue where job_id = ${q(internalJob)}`);
+  assert.equal((await lecturerMonthMoney(instructor)).missing_gross, 1);
+  assert.equal((await lecturerMonthMoney(other)).missing_gross, 0);
 
   await sql("delete from public.role_permissions where role='management' and permission in ('finance.manage','finance.gross.read')");
   const operational = await report(manager, "staff");
   assert.equal(operational.can_model_pipeline, false);
   assert.equal(operational.months[0].currencies.EUR.past_net, null);
   assert.equal(operational.months[0].currencies.EUR.past_gross, null);
+  assert.equal(operational.months[0].currencies.EUR.known_platform_margin, null);
 
   await sql(`update public.client_organisation_memberships set removed_at=now() where user_id=${q(client)}`);
   await assert.rejects(report(client, "company", org), /42501/);

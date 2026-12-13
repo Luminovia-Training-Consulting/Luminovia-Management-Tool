@@ -10,6 +10,7 @@ import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import i18n from "../../lib/i18n";
+import { matchingRequirementsKey } from "./matching-preferences-api";
 import {
   AssignmentMatchingRequirements,
   TeachingMatchingPreferences,
@@ -96,10 +97,11 @@ it("saves advisory qualifications and evidence on the reviewed assignment revisi
   const user = userEvent.setup();
   render(
     <QueryClientProvider client={client}>
-      <AssignmentMatchingRequirements actor="manager" job="job" />
+      <AssignmentMatchingRequirements actor="manager" job="job" draft />
     </QueryClientProvider>,
   );
-  await user.click(screen.getByText("Fachliche Hinweise"));
+  expect(state.rpc).not.toHaveBeenCalled();
+  await user.click(screen.getByText("Fachliche Hinweise bearbeiten"));
   await user.type(
     await screen.findByLabelText("Qualifikationen suchen"),
     "didak",
@@ -123,3 +125,52 @@ it("saves advisory qualifications and evidence on the reviewed assignment revisi
   );
   client.clear();
 });
+
+it.each([false, true])(
+  "shows guidance only when a read-only assignment has it (%s)",
+  async (hasGuidance) => {
+    const data = {
+      version: 7,
+      can_edit: false,
+      qualification_topics: hasGuidance ? [topic.id] : [],
+      document_evidence_required: hasGuidance,
+      teaching_languages: hasGuidance ? ["de", "en"] : [],
+    };
+    state.rpc.mockReturnValue({
+      abortSignal: async () => ({ data, error: null }),
+    });
+    const client = new QueryClient();
+    render(
+      <QueryClientProvider client={client}>
+        <AssignmentMatchingRequirements
+          actor="manager"
+          job="job"
+          draft={false}
+        />
+      </QueryClientProvider>,
+    );
+    await waitFor(() =>
+      expect(
+        client.getQueryData(matchingRequirementsKey("manager", "job")),
+      ).toEqual(data),
+    );
+    if (hasGuidance) {
+      const guidance = within(
+        await screen.findByRole("region", { name: "Fachliche Hinweise" }),
+      );
+      expect(await guidance.findByText("Didaktik")).toBeVisible();
+      expect(guidance.getByText("Deutsch, Englisch")).toBeVisible();
+      expect(
+        guidance.getByText("Geprüfter Zertifikatsnachweis erwünscht"),
+      ).toBeVisible();
+    } else {
+      expect(screen.queryByText("Fachliche Hinweise")).not.toBeInTheDocument();
+    }
+    expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
+    expect(state.rpc).toHaveBeenCalledExactlyOnceWith(
+      "job_matching_requirements",
+      { p_job_id: "job" },
+    );
+    client.clear();
+  },
+);

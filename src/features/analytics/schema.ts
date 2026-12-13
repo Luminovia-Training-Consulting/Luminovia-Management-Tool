@@ -23,6 +23,7 @@ const timelineMoneySchema = z.object({
   past_gross: z.number().nullable(),
   future_gross: z.number().nullable(),
   missing_gross: z.number().int().nonnegative().nullable(),
+  known_platform_margin: z.number().nullable().optional(),
   lecturer_cash: z.number().nullable(),
   customer_cash: z.number().nullable(),
 });

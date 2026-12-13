@@ -305,7 +305,6 @@ function AnalyticsView({
         query.data.can_model_pipeline &&
         !organisation && (
           <RevenueForecast
-            key={`forecast-${dateFormVersion}`}
             actor={actor}
             zone={query.data.time_zone}
             preferredCurrency={selectedCurrency}

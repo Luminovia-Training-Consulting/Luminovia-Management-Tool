@@ -6,6 +6,39 @@ import i18n from "../../lib/i18n";
 
 const pairs: Record<string, [string, string]> = {
   openFinanceAssignment: ["Auftrag öffnen", "Open assignment"],
+  personalConfirmedWork: [
+    "Meine bestätigten Aufträge",
+    "My confirmed assignments",
+  ],
+  personalConfirmedWorkBasis: [
+    "Der erste Kurstermin bestimmt den Zeitraum. Angezeigt wird das gesamte vereinbarte Honorar je Währung.",
+    "The first course date determines the period. Your full agreed fee is shown by currency.",
+  ],
+  personalConfirmedBillableCount: [
+    "Bestätigte Aufträge mit Honorar",
+    "Confirmed assignments with a fee",
+  ],
+  personalConfirmedFee: [
+    "Vereinbartes Honorar ({{currency}})",
+    "Agreed fee ({{currency}})",
+  ],
+  personalFeeUnavailable: [
+    "Vereinbarte Honorare konnten nicht geladen werden.",
+    "Agreed fees could not be loaded.",
+  ],
+  personalFeePeriod: ["Zeitraum", "Date range"],
+  personalFeePeriodAll: ["Alle Zeiträume", "All dates"],
+  personalFeePeriod90: ["Nächste 90 Tage", "Next 90 days"],
+  personalFeeCalendarYear: ["Kalenderjahr {{year}}", "Calendar year {{year}}"],
+  personalInvoiceSummary: ["Rechnungen und Zahlungen", "Invoices and payments"],
+  personalInvoiceSummaryBasis: [
+    "Rechnungsbeträge, offene Beträge und erfasste Zahlungen für alle sichtbaren Zeiträume.",
+    "Invoiced and outstanding amounts and recorded payments across all visible periods.",
+  ],
+  personalInternalWorkDetails: [
+    "Interne Durchführungen ansehen",
+    "View internal courses",
+  ],
   internalFinanceAssignments: [
     "Bestätigte interne Durchführungen",
     "Confirmed internal courses",

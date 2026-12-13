@@ -28,20 +28,18 @@ const labels = {
     "Hinterlege passende Qualifikationen und Unterrichtssprachen als Hinweise für die Auswahl.",
     "Record relevant qualifications and teaching languages to help choose a lecturer.",
   ],
-  noRequirements: [
-    "Für diesen Auftrag sind keine fachlichen Hinweise hinterlegt.",
-    "No teaching guidance has been recorded for this assignment.",
+  editRequirements: ["Fachliche Hinweise bearbeiten", "Edit teaching guidance"],
+  qualificationsUnavailable: [
+    "Qualifikationen derzeit nicht verfügbar",
+    "Qualifications currently unavailable",
   ],
+  evidenceHeading: ["Nachweise", "Evidence"],
   requireEvidence: [
     "Geprüfter Zertifikatsnachweis erwünscht",
     "Reviewed certificate evidence preferred",
   ],
   qualifications: ["Qualifikationen", "Qualifications"],
   filter: ["Qualifikationen suchen", "Find a qualification"],
-  protected: [
-    "Fachliche Hinweise lassen sich im Auftragsentwurf bearbeiten.",
-    "Teaching guidance is editable while the assignment is a draft.",
-  ],
   invalid: [
     "Prüfe Sprachcodes, Auswahl und Zeitangaben.",
     "Check the language codes, selections and teaching hours.",

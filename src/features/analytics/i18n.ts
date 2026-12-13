@@ -46,16 +46,15 @@ const labels = {
   noCompanyMatches: ["Keine passenden Unternehmen", "No matching companies"],
   timelineFilter: ["Zeige im Auftragsdiagramm", "Show in the assignment chart"],
   allSeries: ["Alle Zeitstatus", "All time statuses"],
-  forecastWindow: ["Vorschauzeitraum", "Forecast window"],
+  forecastWindow: ["Zeitraum der Kursfinanzen", "Course finance period"],
   forecastDays: ["Nächste {{count}} Tage", "Next {{count}} days"],
   nextCalendarQuarter: ["Nächstes Kalenderquartal", "Next calendar quarter"],
   calendarYear: ["Kalenderjahr", "Calendar year"],
   forecastYear: ["Kalenderjahr auswählen", "Select calendar year"],
-  forecastCurrency: ["Währung der Vorschau", "Forecast currency"],
-  platformMargin: ["Bekannte Plattformmarge", "Known platform margin"],
+  forecastCurrency: ["Währung der Kursfinanzen", "Course finance currency"],
   confirmedPlatformMargin: [
-    "Bestätigte bekannte Marge",
-    "Confirmed known margin",
+    "Plattformgewinn aus bestätigten Aufträgen",
+    "Platform contribution from confirmed work",
   ],
   personalScenario: [
     "Persönliches Honorarszenario",
@@ -180,9 +179,15 @@ const labels = {
     "Bei einem bestätigten Auftrag in dieser Währung fehlt der Auftragsbetrag. Die Anzeige summiert die bekannten Beträge.",
     "One confirmed assignment in this currency has no contract amount on record. The figures sum the known amounts.",
   ],
-  confirmedFinanceCount: [
-    "{{confirmed}} bestätigte Zuweisungen, davon {{internal}} intern",
-    "{{confirmed}} confirmed assignments, including {{internal}} internal",
+  confirmedCourseCount: ["Bestätigte Kurse", "Confirmed courses"],
+  confirmedAssignmentCount: ["Bestätigte Zuweisungen", "Confirmed allocations"],
+  confirmedAssignmentCurrencyCount: [
+    "Bestätigte Zuweisungen in {{currency}}",
+    "Confirmed allocations in {{currency}}",
+  ],
+  confirmedCountScope: [
+    "Kurse und Zuweisungen werden über alle Währungen gezählt.",
+    "Course and allocation counts include all currencies.",
   ],
   internalRevenueMissing_one: [
     "Bei einer bestätigten internen Durchführung fehlt der Kundenpreis.",
@@ -209,8 +214,11 @@ const labels = {
   ],
   scenario: ["Vorschau für offene Aufträge", "Open work scenario"],
   revenueForecast: ["Erwarteter Umsatz", "Expected revenue"],
-  financeForecast: ["Vorschau bestätigter Aufträge", "Confirmed work outlook"],
-  revenueConfirmed: ["Bestätigter bekannter Umsatz", "Confirmed known revenue"],
+  financeForecast: ["Bestätigte Kursfinanzen", "Confirmed course finances"],
+  revenueConfirmed: [
+    "Bestätigter Umsatz (bekannt)",
+    "Confirmed revenue (known)",
+  ],
   revenueExpected: ["Erwarteter bekannter Umsatz", "Expected known revenue"],
   revenueForecastTiming: [
     "Bestätigte und gewichtete offene Aufträge nach geplantem Kursbeginn. Die Beträge zeigen den Auftragswert; Zahlungseingänge können später folgen.",
@@ -218,16 +226,14 @@ const labels = {
   ],
   forecastCosts: ["Dozentenkosten im Monatsverlauf", "Monthly lecturer costs"],
   confirmedCosts: ["Bestätigte Dozentenkosten", "Confirmed lecturer costs"],
-  forecastOptions: ["Zeitraum und Währung", "Period and currency"],
   confirmedForecastBasis: [
-    "Vereinbarte Beträge nach geplantem Kursbeginn. Zahlungseingänge und Auszahlungen werden am tatsächlichen Buchungsdatum erfasst.",
-    "Agreed amounts by scheduled course start. Receipts and payments are recorded on the effective payment date.",
+    "Verbindlich vereinbarte Beträge nach Kursbeginn. Zahlungseingänge und Auszahlungen stehen separat in den Buchungen.",
+    "Confirmed contract amounts by course start. Actual receipts and payments are shown separately in the payment records.",
   ],
   confirmedMarginBasis: [
-    "Bekannter Auftragswert abzüglich vereinbarter Dozentenvergütung, vor weiteren Kosten und Steuern.",
-    "Known contract value less agreed lecturer compensation, before other costs and taxes.",
+    "Erfasste Kundenpreise abzüglich der zugehörigen vereinbarten Honorare, vor weiteren Kosten und Steuern.",
+    "Recorded customer prices less their agreed lecturer fees, before other costs and taxes.",
   ],
-  marginData: ["Marge je Monat", "Margin by month"],
   revenueForecastTimingShort: [
     "Auftragswerte nach geplantem Kursbeginn. Zahlungen können später eingehen.",
     "Contract values by scheduled course start. Payments may arrive later.",

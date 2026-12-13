@@ -621,7 +621,7 @@ export function CalendarPage() {
     window.innerWidth < 700 ? "listMonth" : "dayGridMonth",
   );
   const [calendarParams] = useSearchParams();
-  const { hash } = useLocation();
+  const { hash, search: routeSearch } = useLocation();
   const navigate = useNavigate();
   const [planningCourse, setPlanningCourse] = useState(false);
   const [teachingDate, setTeachingDate] = useState("");
@@ -915,11 +915,10 @@ export function CalendarPage() {
                   ? colors.customer_event_color
                   : colors.assignment_event_color,
                 textColor: "#17283a",
-                url: job?.course_run_id
-                  ? `/courses?run=${job.course_run_id}`
-                  : `/jobs/${jobId}`,
+                url: `/jobs/${encodeURIComponent(jobId)}`,
                 extendedProps: {
                   kind: "assignment",
+                  courseRunId: job?.course_run_id,
                   customerCreated,
                   customerKey,
                   customerName: job?.organisation_name ?? "",
@@ -1101,7 +1100,12 @@ export function CalendarPage() {
         !click.altKey
       ) {
         click.preventDefault();
-        void navigate(url);
+        void navigate(url, {
+          state: {
+            orderOrigin: { pathname: "/calendar", search: routeSearch },
+            courseRunId: extendedProps.courseRunId,
+          },
+        });
         return;
       }
       if (extendedProps.kind === "global") {
@@ -1113,7 +1117,7 @@ export function CalendarPage() {
         if (next) openPersonalEditor({ event: next });
       }
     },
-    [navigate, openPersonalEditor, personalRows],
+    [navigate, openPersonalEditor, personalRows, routeSearch],
   );
   const eventTimeLabel = useMemo(
     () => calendarEventTimeLabels(sourceEvents, zone, language),

@@ -50,9 +50,6 @@ import {
 import { useAuth } from "../auth/auth-context";
 import { sessionCacheBoundary } from "../auth/session-cache-boundary";
 import { hasTeachingRole } from "../auth/internal-capabilities";
-import { runsQuery } from "../operations/data";
-import { InternalCoursePriceImport } from "./internal-course-prices";
-import { commissionAccessQuery } from "./commission-api";
 import { type PortalDocument, saveDownload } from "../files/api";
 import { profileQuery, userRolesQuery } from "../../lib/queries";
 import { db } from "../../lib/supabase";
@@ -100,6 +97,7 @@ import {
   MyInvoiceSeries,
 } from "./invoice-series";
 import { FinanceTrendChart } from "./finance-trend";
+import { PersonalConfirmedWork } from "./personal-confirmed-work";
 import { FinanceEarningsExport } from "./finance-earnings-export";
 import { InvoiceLabels } from "./invoice-labels";
 import { RevenuePanel } from "./revenue";
@@ -1191,69 +1189,6 @@ const financeInvoiceExportFilters = invoiceHistoryFiltersSchema.extend({
 });
 
 /** Combine permissions, fees, invoices, export and payment actions for the current actor. */
-/** Keep confirmed internal work visible alongside the invoiceable earnings. */
-function InternalFinanceAssignments({ actor }: { actor: string }) {
-  const { t, i18n } = useTranslation("commercial");
-  const courses = useQuery(
-    runsQuery(actor, false, false, true, undefined, undefined, true),
-  );
-  const prices = useQuery(commissionAccessQuery(actor));
-  const rows =
-    courses.data?.flatMap((run) =>
-      (run.jobs ?? [])
-        .filter(
-          (job) =>
-            job.company_internal &&
-            job.own_claim?.some(({ lecturer_id }) => lecturer_id === actor),
-        )
-        .map((job) => ({ job, run })),
-    ) ?? [];
-  if (courses.isPending) return null;
-  if (courses.isError)
-    return <ErrorState retry={() => void courses.refetch()} />;
-  if (!rows.length) return null;
-  return (
-    <section className="panel commercial-section">
-      <h2>{t("internalFinanceAssignments")}</h2>
-      <p className="muted">{t("internalFinanceAssignmentsHint")}</p>
-      {prices.data?.can_manage_gross && (
-        <InternalCoursePriceImport actor={actor} rows={rows} />
-      )}
-      <FinanceRows label={t("internalFinanceAssignments")} total={rows.length}>
-        {(shown) => (
-          <ul className="session-list">
-            {rows.slice(0, shown).map(({ job, run }) => (
-              <li key={job.id}>
-                <strong>{job.title}</strong>
-                <Button asChild size="sm" variant="secondary">
-                  <Link to={`/jobs/${encodeURIComponent(job.id)}`}>
-                    {t("openFinanceAssignment")}
-                  </Link>
-                </Button>
-                {run.course_sessions.length > 0 && (
-                  <details>
-                    <summary>
-                      {t("financeCourseDates")} · {run.time_zone}
-                    </summary>
-                    <ul>
-                      {run.course_sessions.map(({ id, starts_at, ends_at }) => (
-                        <li key={id}>
-                          {dateTime(starts_at, i18n.language, run.time_zone)} –{" "}
-                          {dateTime(ends_at, i18n.language, run.time_zone)}
-                        </li>
-                      ))}
-                    </ul>
-                  </details>
-                )}
-              </li>
-            ))}
-          </ul>
-        )}
-      </FinanceRows>
-    </section>
-  );
-}
-
 export function FinancePage({
   scope = "personal",
   exportsOnly = false,
@@ -1494,7 +1429,7 @@ export function FinancePage({
     [overview.data?.months],
   );
   const summaries = useMemo(() => {
-    const earningGroups = groupedEarnings(earnings.data ?? []);
+    const earningGroups = personal ? [] : groupedEarnings(earnings.data ?? []);
     return currencyCodes.flatMap((currency) => {
       const fees = earningGroups.find((group) => group.currency === currency);
       const totals = overview.data?.totals.find(
@@ -1519,7 +1454,7 @@ export function FinancePage({
         },
       ];
     });
-  }, [earnings.data, overview.data?.totals]);
+  }, [earnings.data, overview.data?.totals, personal]);
   const trendSource = manager || canSubmit ? "earnings" : "invoices";
   const trendQuery = trendSource === "earnings" ? earnings : overview;
 
@@ -1968,14 +1903,36 @@ export function FinancePage({
       </header>
       {invoiceConfirmation}
       <div className="section-stack finance-overview">
+        {manager && (
+          <Suspense fallback={<Loading />}>
+            <RevenueForecast actor={actor} zone={zone} compact />
+          </Suspense>
+        )}
+        {mayRead && teaching && (
+          <PersonalConfirmedWork
+            actor={actor}
+            zone={zone}
+            earnings={earnings}
+          />
+        )}
         {mayRead &&
-          earnings.isSuccess &&
+          (personal || earnings.isSuccess) &&
           overview.isSuccess &&
           summaries.length > 0 && (
-            <section aria-label={t("financeSummary")}>
-              <h2>{t("financeSummary")}</h2>
+            <section
+              aria-label={t(
+                personal ? "personalInvoiceSummary" : "financeSummary",
+              )}
+            >
+              <h2>
+                {t(personal ? "personalInvoiceSummary" : "financeSummary")}
+              </h2>
               <p className="muted commercial-small">
-                {t("financeSummaryBasis")}
+                {t(
+                  personal
+                    ? "personalInvoiceSummaryBasis"
+                    : "financeSummaryBasis",
+                )}
               </p>
               <div className="commercial-currency-grid">
                 {summaries.map((group) => (
@@ -1995,20 +1952,22 @@ export function FinancePage({
                           ["outstanding", "invoiceOutstanding"],
                           ["paid", "paid"],
                         ] as const
-                      ).map(([field, label]) => (
-                        <div key={field}>
-                          <dt>{t(label)}</dt>
-                          <dd>
-                            {group[field] === null
-                              ? "—"
-                              : money(
-                                  group[field],
-                                  group.currency,
-                                  i18n.language,
-                                )}
-                          </dd>
-                        </div>
-                      ))}
+                      )
+                        .filter(([field]) => !personal || field !== "agreed")
+                        .map(([field, label]) => (
+                          <div key={field}>
+                            <dt>{t(label)}</dt>
+                            <dd>
+                              {group[field] === null
+                                ? "—"
+                                : money(
+                                    group[field],
+                                    group.currency,
+                                    i18n.language,
+                                  )}
+                            </dd>
+                          </div>
+                        ))}
                     </dl>
                   </section>
                 ))}
@@ -2017,11 +1976,6 @@ export function FinancePage({
           )}
         {mayRead && overview.isError && (
           <ErrorState retry={() => void overview.refetch()} />
-        )}
-        {manager && (
-          <Suspense fallback={<Loading />}>
-            <RevenueForecast actor={actor} zone={zone} compact />
-          </Suspense>
         )}
         {online && (manager || canSubmit) && (
           <Suspense fallback={<Loading />}>
@@ -2087,7 +2041,6 @@ export function FinancePage({
         />
       ) : mayRead ? (
         <>
-          {teaching && <InternalFinanceAssignments actor={actor} />}
           <section className="panel commercial-section">
             <div className="commercial-section-heading">
               <h2>{t("earnings")}</h2>

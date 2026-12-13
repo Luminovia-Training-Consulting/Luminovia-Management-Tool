@@ -448,7 +448,7 @@ export function JobLifecyclePanel({
         </section>
       )}
       {!info.claims.length && info.can_manage && <p>{t("empty")}</p>}
-      {((info.can_manage && online) || canAssign || needsPublication) && (
+      {(canAssign || needsPublication) && (
         <section className="job-life-group">
           <h3>{t("staffingHeading")}</h3>
           {canAssign && (
@@ -459,17 +459,16 @@ export function JobLifecyclePanel({
           {needsPublication && (
             <p className="muted">{t("publishBeforeAssigning")}</p>
           )}
-          {info.can_manage && online && (
-            <div className="job-life-settings">
-              <Suspense fallback={<Loading />}>
-                <AssignmentMatchingRequirements
-                  actor={session!.user.id}
-                  job={job.id}
-                />
-              </Suspense>
-            </div>
-          )}
         </section>
+      )}
+      {portalInternalEdition && info.can_manage && online && (
+        <Suspense fallback={null}>
+          <AssignmentMatchingRequirements
+            actor={session!.user.id}
+            job={job.id}
+            draft={job.status === "draft"}
+          />
+        </Suspense>
       )}
       {hasOfferActions ? (
         <section className="job-life-group">

@@ -52,8 +52,12 @@ function MemoryRouter({
 
 /** Expose the in-app URL without simulating a browser document reload. */
 function CalendarLocation() {
-  const { pathname, search } = useLocation();
-  return <output aria-label="Calendar route">{pathname + search}</output>;
+  const { pathname, search, state } = useLocation();
+  return (
+    <output aria-label="Calendar route" data-state={JSON.stringify(state)}>
+      {pathname + search}
+    </output>
+  );
 }
 
 const state = vi.hoisted(() => ({
@@ -732,12 +736,10 @@ it("global published session links open the precise authorised course detail rat
   );
 });
 it.each([null, "e7000000-0000-4000-8000-000000000001"])(
-  "opens the scoped calendar assignment destination for course %s",
+  "opens the confirmed assignment directly for course %s",
   async (courseId) => {
     const jobID = "d7000000-0000-4000-8000-000000000001";
-    const destination = courseId
-      ? `/courses?run=${courseId}`
-      : `/jobs/${jobID}`;
+    const destination = `/jobs/${jobID}`;
     state.claims = [
       {
         id: "claim",
@@ -775,7 +777,7 @@ it.each([null, "e7000000-0000-4000-8000-000000000001"])(
     });
     render(
       <QueryClientProvider client={client}>
-        <MemoryRouter>
+        <MemoryRouter initialEntries={["/calendar?source=teaching"]}>
           <CalendarPage />
           <CalendarLocation />
         </MemoryRouter>
@@ -786,9 +788,12 @@ it.each([null, "e7000000-0000-4000-8000-000000000001"])(
     });
     expect(assignment).toHaveAttribute("href", destination);
     await userEvent.click(assignment);
-    expect(screen.getByLabelText("Calendar route")).toHaveTextContent(
-      destination,
-    );
+    const route = screen.getByLabelText("Calendar route");
+    expect(route).toHaveTextContent(destination);
+    expect(JSON.parse(route.getAttribute("data-state")!)).toEqual({
+      orderOrigin: { pathname: "/calendar", search: "?source=teaching" },
+      courseRunId: courseId,
+    });
     expect(calendarCalls()).toHaveLength(1);
     expect(state.rpc).toHaveBeenCalledWith("assignment_calendar_metadata", {
       p_job_ids: [jobID],
