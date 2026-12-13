@@ -317,3 +317,51 @@ Realtime health gate. The running relay also exceeded its five-second
 health probe timeout in that run. It had passed the direct source read.
 Neither attempt reached the retained-data upgrade. The native upgrade
 receipt, current catalogue and effective permissions are pending.
+
+## 778-source fixture and Rust staging (2026-12-13)
+
+The migration tree at `ce68ed5ad06682528bde5ce1b2c1366d59c7d4f9`
+matches all five source manifests. The [latest additions](main-9e8c8a2-migration-additions.tsv)
+cover the two changes since the 776-source inventory. Two fresh replays
+used the pinned Supabase PostgreSQL 17.12 image and emulated Auth in an
+isolated Linux VM. The second opened a fresh connection per source.
+The course JSON offer suite passed. The permanent
+deletion suite initially stopped after 24 groups when a permit expired
+during repeated Docker exec calls. Running the unchanged test and its
+dependencies inside the network-isolated database container, with local
+psql transport for that container alone, passed all 44 groups. Neither
+permit lifetime nor assertions changed. Storage metadata was emulated.
+This does not exercise native Auth deletion or actual Storage objects.
+
+The three exports from [the catalogue queries](../../../scripts/revamp/)
+gave 9,429 objects including 2,737 routines, 3,233 triggers, 897 indexes
+and 125 policies. The 12,824 dependency records and 8,211 role checks
+matched byte for byte. The object comparison ignored only assigned OID
+suffixes in internal foreign-key trigger names. Original SHA-256 digests
+are listed below for identifying this run.
+
+| Export | SHA-256 |
+| --- | --- |
+| Catalogue | `b2321d00ea4449ef52db77f97d58a7c27acd8adf4cb80ca394fcc6f92c07ad9c` |
+| Dependencies | `0efc12c56bb34fe7a3239ad9f9d3b6d4d85787ec2dfef113abb0772bf48ef67b` |
+| Routine access | `86b048fd6922c35fbfe657d67d09a8c5766160989708aee4e478b9802ab24676` |
+
+Of 749 source candidates, 675 matched a unique routine name, 21 matched
+overloaded names, 44 were dynamic and nine needed other handling. Name
+matches do not establish signatures, effective authorization or external
+usage. All five changed definitions still need semantic review. The
+private review-cleanup trigger function had no execute rights among the
+three measured roles. Only `service_role` could execute the course work
+helper. Only `authenticated` could execute the batch preview and the two
+internal pricing routines among these roles.
+
+The Rust library now stages calendar rendering, portal route decisions,
+website enquiry validation, company integration rules, attendance CSV
+upload policy, confirmed deletion orchestration, lease handling, private
+download receipts, scanner settings, bilingual qualification passport
+lines and LTI AGS query and claim rules. Windows Rust 1.100.1 passed
+89 library tests, two HTTP tests, formatting and strict all-target,
+all-feature Clippy. The new rules have no live service adapters. The only Rust HTTP route remains `/health/live`.
+Retain the existing application handlers and all migration history until
+the full installer, retained-data upgrade, restore and compatibility gates
+pass. The later upstream teaching-time migration is outside this snapshot.
