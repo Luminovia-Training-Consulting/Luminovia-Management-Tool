@@ -5,6 +5,22 @@ Reference revision: `9823c5aab6588d2a4e63e4ae0161b5288ab27e52` (2026-12-11).
 The Rust programme branch starts with a reviewed discovery handoff. The reference
 retains the existing application stack and released migration history.
 
+## SQLx earnings reader
+
+The optional Rust reader uses a single authorized snapshot for the detailed
+earnings and compact export contracts. It chooses the accepted amount, applies
+series and exception precedence, counts scheduled and non-superseded sessions,
+and determines the delivery interval, review reason and invoice stage.
+Existing visibility policies still execute in PostgreSQL. The deployment
+views and route prerequisites are documented in the
+[finance service guide](../../../deploy/hostinger/finance/README.md).
+
+For parity checks use the isolated database and HTTP binary settings below.
+Run `node scripts/finance-earnings-export-db-tests.mjs` both normally and
+with `--from-kvm-baseline`. The latter seeds the previous installation
+before applying pending revisions. The optional HTTP comparison tests
+fictional owner, manager and company accounts plus an amended assignment.
+
 ## SQLx invoice reader
 
 The optional `finance-db` feature adds SQLx 0.9.1 (MIT or Apache-2.0,

@@ -57,12 +57,32 @@ No database rollback is needed.
 Build with `--features finance-db` to include the SQLx reader. The normal
 `finance-api` build and existing unit require no changes. The direct path
 serves POST requests under `/rest/v1/rpc/` for `invoice_history_overview`,
-`invoice_history`, `invoice_record`, `invoice_records` and `invoice_payments`.
-The last four require the configured reader. Without it, leave these endpoints routed to PostgREST. Rust calculates
+`invoice_history`, `invoice_record`, `invoice_records`, `invoice_payments`,
+`finance_earnings_snapshot` and `finance_earnings_export`.
+Only the overview has an API-only implementation in this binary. Without it, leave these endpoints routed to PostgREST. Rust calculates
 due priorities, filtered pages, the report, receipt payment totals, last payment dates and claim lists.
 Payment history includes reversed entries with the original correction reason.
 Only the owner or a caller with finance management access can read it.
 Dashboard and forecast requests keep their existing upstreams.
+
+### Earnings prerequisite
+
+Before routing either earnings endpoint, have the schema owner install
+[`earnings-reader.sql`](earnings-reader.sql) once. Keep the private schema
+outside the exposed API schemas. The three read-only views expose scoped
+claim, assignment and planned session fields. Existing account, finance
+and customer visibility checks still apply. The snapshot takes an optional
+claim ID. The export accepts only the scope flag and returns all seven CSV
+fields in the original order and currency.
+
+Verify personal and finance-manager reads, hidden customers, amendments,
+revoked access and the time on the API host. The Rust service uses its
+UTC clock to determine completion. A read above 10,000 claims, 50,000
+assignment sessions or 50,000 planned sessions fails in full. Keep larger
+accounts on the existing routes until capacity is verified. For rollback
+restore both PostgREST routes first. Once all readers are stopped the
+schema owner can drop the three private views `earning_claim_inputs`,
+`earning_session_inputs` and `earning_plan_inputs` without deleting data.
 
 ### Payment history prerequisite
 
@@ -104,4 +124,4 @@ directory and login are provisioned. Never mount the database data directory
 or use the gateway's privileged credentials. The pool uses at most two
 connections. Check personal and management results and a revoked session
 using real Auth before considering traffic. Roll back by removing all four
-settings and restarting the comparison service. The other reads need no additional schema objects.
+settings and restarting the comparison service. The history, receipt and overview reads need no additional schema objects.

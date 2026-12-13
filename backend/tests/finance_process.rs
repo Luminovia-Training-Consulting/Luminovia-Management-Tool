@@ -97,6 +97,8 @@ async fn kvm_gateway_process() {
         "invoice_record",
         "invoice_records",
         "invoice_payments",
+        "finance_earnings_snapshot",
+        "finance_earnings_export",
     ] {
         let response = client
             .post(format!("http://{addr}/rest/v1/rpc/{name}"))

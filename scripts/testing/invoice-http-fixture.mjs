@@ -17,6 +17,7 @@ async function listen(server) {
 }
 
 export async function compareInvoiceHttp({
+  exercise,
   binary,
   sessionIds,
   history,
@@ -32,7 +33,10 @@ export async function compareInvoiceHttp({
   outsider,
   expected,
 }) {
-  assert.match(database, /^lecturer_invoice_history_[0-9a-f]{32}$/);
+  assert.match(
+    database,
+    /^(?:lecturer_invoice_history|finance_earnings_export)_[0-9a-f]{32}$/,
+  );
   const credentials = await mkdtemp(join(tmpdir(), "invoice-http-"));
   const sessions = new Map();
   const requests = [];
@@ -129,6 +133,7 @@ export async function compareInvoiceHttp({
       if (status === 200) assert.deepEqual(body, report);
       else assert.deepEqual(Object.keys(body).sort(), ["code", "request_id"]);
     }
+    if (exercise) return await exercise({ check, token });
     const privileged = token(staff, staff, "aal2");
     await check(privileged, true, 200, expected[0]);
     await check(token(owner), true, 403);
