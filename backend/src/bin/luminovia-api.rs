@@ -1,0 +1,484 @@
+//! Opt-in loopback HTTP transport for the Rust backend.
+//! Optional application routes require explicit operator configuration.
+
+#[cfg(feature = "calendar-api")]
+mod calendar;
+#[cfg(feature = "finance-api")]
+mod finance;
+
+use std::{
+    error::Error as _,
+    future::Future,
+    net::SocketAddr,
+    process::ExitCode,
+    sync::atomic::{AtomicU64, Ordering},
+    time::Duration,
+};
+
+use axum::{
+    Extension, Json, Router,
+    body::{Body, HttpBody, to_bytes},
+    extract::Request,
+    http::{HeaderValue, StatusCode, header},
+    middleware::{self, Next},
+    response::{IntoResponse, Response},
+    routing::get,
+};
+use http_body_util::LengthLimitError;
+use serde::Serialize;
+use tokio::{net::TcpListener, sync::oneshot, time::timeout};
+
+const BODY_LIMIT: usize = 16 * 1024;
+const REQUEST_TIMEOUT: Duration = Duration::from_secs(5);
+const DRAIN_TIMEOUT: Duration = Duration::from_secs(8);
+
+// IDs correlate responses within this process. They can repeat across restarts
+// and carry no authority. Relaxed ordering is enough for the counter.
+static NEXT_ID: AtomicU64 = AtomicU64::new(1);
+
+#[derive(Clone, Copy)]
+struct RequestId(u64);
+
+/// Fixed public error fields shared by the router and its middleware.
+#[derive(Serialize)]
+struct ErrorBody {
+    code: &'static str,
+    request_id: u64,
+}
+
+/// Serialize only the public code and server-generated correlation ID.
+fn api_error(status: StatusCode, code: &'static str, id: RequestId) -> Response {
+    (
+        status,
+        Json(ErrorBody {
+            code,
+            request_id: id.0,
+        }),
+    )
+        .into_response()
+}
+
+/// Supply the structured fallback for paths outside the configured routes.
+async fn not_found(Extension(id): Extension<RequestId>) -> Response {
+    api_error(StatusCode::NOT_FOUND, "not_found", id)
+}
+
+/// Publish the allowed methods for liveness on a method mismatch.
+async fn method_not_allowed(Extension(id): Extension<RequestId>) -> Response {
+    let mut response = api_error(StatusCode::METHOD_NOT_ALLOWED, "method_not_allowed", id);
+    response
+        .headers_mut()
+        .insert(header::ALLOW, HeaderValue::from_static("GET, HEAD"));
+    response
+}
+
+/// Confirm that the process can receive and answer a local request.
+async fn live() -> &'static str {
+    "ok\n"
+}
+
+/// Enforce the byte cap even when the matched route ignores its request body.
+/// Preserve request parts, including the server-owned ID, for downstream routing.
+async fn bounded_request(request: Request, next: Next, id: RequestId) -> Response {
+    let (parts, body) = request.into_parts();
+    if body.size_hint().lower() > BODY_LIMIT as u64 {
+        return api_error(StatusCode::PAYLOAD_TOO_LARGE, "body_too_large", id);
+    }
+
+    match to_bytes(body, BODY_LIMIT).await {
+        Ok(bytes) => {
+            next.run(Request::from_parts(parts, Body::from(bytes)))
+                .await
+        }
+        Err(error)
+            if error
+                .source()
+                .is_some_and(|source| source.is::<LengthLimitError>()) =>
+        {
+            api_error(StatusCode::PAYLOAD_TOO_LARGE, "body_too_large", id)
+        }
+        Err(_) => api_error(StatusCode::BAD_REQUEST, "invalid_body", id),
+    }
+}
+
+/// Apply correlation and the deadline to every request admitted by the router.
+/// An elapsed deadline drops the in-flight body read or handler future.
+async fn transport(mut request: Request, next: Next) -> Response {
+    let id = RequestId(NEXT_ID.fetch_add(1, Ordering::Relaxed));
+    request.headers_mut().remove("x-request-id");
+    request.extensions_mut().insert(id);
+
+    // The calendar handler has its own ten-second deadline across both RPCs.
+    // Keep the existing transport limit for every other route.
+    let budget = if cfg!(feature = "calendar-api")
+        && request.uri().path() == "/functions/v1/calendar-feed"
+    {
+        Duration::from_secs(11)
+    } else {
+        REQUEST_TIMEOUT
+    };
+    let mut response = match timeout(budget, bounded_request(request, next, id)).await {
+        Ok(response) => response,
+        Err(_) => api_error(StatusCode::REQUEST_TIMEOUT, "request_timeout", id),
+    };
+    response
+        .headers_mut()
+        .insert("x-request-id", HeaderValue::from(id.0));
+    response
+        .headers_mut()
+        .entry(header::CACHE_CONTROL)
+        .or_insert(HeaderValue::from_static("no-store"));
+    response
+}
+
+/// Place the Tower-backed Axum middleware around the route and both fallbacks.
+fn router(application: Router) -> Router {
+    Router::new()
+        .route("/health/live", get(live).head(live))
+        .merge(application)
+        .fallback(not_found)
+        .method_not_allowed_fallback(method_not_allowed)
+        .layer(middleware::from_fn(transport))
+}
+
+/// No implicit use of credentials from other Supabase applications.
+#[cfg(feature = "calendar-api")]
+fn calendar_routes(
+    base: Option<std::ffi::OsString>,
+    key: Option<std::ffi::OsString>,
+) -> Result<Router, &'static str> {
+    match (base, key) {
+        (None, None) => Ok(Router::new()),
+        (Some(base), Some(key)) => {
+            let invalid = "Invalid calendar service configuration";
+            let client = calendar::rpc::CalendarRpc::new(
+                base.to_str().ok_or(invalid)?,
+                key.to_str().ok_or(invalid)?,
+            )
+            .map_err(|_| invalid)?;
+            Ok(calendar::routes(client))
+        }
+        _ => Err("Calendar service requires both the Supabase URL and the service key"),
+    }
+}
+
+/// Operator configuration requires a numeric loopback socket and nonzero port.
+/// Tests can separately supply a listener bound with an explicit port zero.
+fn parse_bind(input: &str) -> Result<SocketAddr, &'static str> {
+    let address = input
+        .parse::<SocketAddr>()
+        .map_err(|_| "LUMINOVIA_API_BIND must be an IP socket address")?;
+    if !address.ip().is_loopback() || address.port() == 0 {
+        return Err("LUMINOVIA_API_BIND must use loopback and a nonzero port");
+    }
+    Ok(address)
+}
+
+/// Register the supported operating-system signals before serving requests.
+fn shutdown_signal() -> std::io::Result<impl Future<Output = ()>> {
+    #[cfg(unix)]
+    {
+        use tokio::signal::unix::{SignalKind, signal};
+
+        let mut interrupt = signal(SignalKind::interrupt())?;
+        let mut terminate = signal(SignalKind::terminate())?;
+        Ok(async move {
+            tokio::select! {
+                _ = interrupt.recv() => {},
+                _ = terminate.recv() => {},
+            }
+        })
+    }
+
+    #[cfg(windows)]
+    {
+        let mut interrupt = tokio::signal::windows::ctrl_c()?;
+        Ok(async move {
+            let _ = interrupt.recv().await;
+        })
+    }
+}
+
+/// Own the serving future through shutdown. Start the drain budget only after
+/// the stop signal. On expiry, returning from main drops the dedicated runtime
+/// and its remaining asynchronous connection tasks.
+async fn serve(
+    listener: TcpListener,
+    app: Router,
+    stop: impl Future<Output = ()>,
+) -> Result<(), &'static str> {
+    let (trigger, shutdown) = oneshot::channel::<()>();
+    let server = async move {
+        axum::serve(listener, app)
+            .with_graceful_shutdown(async {
+                let _ = shutdown.await;
+            })
+            .await
+    };
+    tokio::pin!(server);
+
+    tokio::select! {
+        biased;
+        _ = stop => {},
+        result = &mut server => return result.map_err(|_| "HTTP server failed"),
+    }
+
+    let _ = trigger.send(());
+    timeout(DRAIN_TIMEOUT, server)
+        .await
+        .map_err(|_| "HTTP shutdown exceeded the drain deadline")?
+        .map_err(|_| "HTTP server failed during shutdown")
+}
+
+/// Validate configuration and start the listener. All diagnostics are fixed
+/// strings so configuration values and internal errors stay out of logs.
+async fn run() -> Result<(), &'static str> {
+    let bind = std::env::var("LUMINOVIA_API_BIND")
+        .map_err(|_| "Set LUMINOVIA_API_BIND to an explicit loopback socket address")?;
+    let address = parse_bind(&bind)?;
+    #[cfg(feature = "calendar-api")]
+    let application = calendar_routes(
+        std::env::var_os("LUMINOVIA_CALENDAR_SUPABASE_URL"),
+        std::env::var_os("LUMINOVIA_CALENDAR_SERVICE_ROLE_KEY"),
+    )?;
+    #[cfg(not(feature = "calendar-api"))]
+    let application = Router::new();
+    #[cfg(feature = "finance-api")]
+    let application = application.merge(finance::routes(
+        std::env::var_os("LUMINOVIA_FINANCE_SUPABASE_URL"),
+        std::env::var_os("LUMINOVIA_FINANCE_PUBLISHABLE_KEY"),
+    )?);
+    let signal = shutdown_signal().map_err(|_| "Could not register HTTP shutdown signals")?;
+    let listener = TcpListener::bind(address)
+        .await
+        .map_err(|_| "Could not bind the HTTP listener")?;
+    serve(listener, router(application), signal).await
+}
+
+/// Report startup or drain failure through the process exit status.
+#[tokio::main(flavor = "current_thread")]
+async fn main() -> ExitCode {
+    match run().await {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(message) => {
+            eprintln!("{message}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tokio::{
+        io::{AsyncReadExt, AsyncWriteExt},
+        net::TcpStream,
+    };
+
+    /// Operator binds accept both loopback families and reject implicit or
+    /// ephemeral configuration. The TCP fixture exercises port zero separately.
+    #[test]
+    fn operator_bind_requires_an_explicit_loopback_socket() {
+        for input in ["127.0.0.1:8080", "[::1]:8080"] {
+            assert!(parse_bind(input).is_ok(), "{input}");
+        }
+        for input in [
+            "",
+            "localhost:8080",
+            "127.0.0.1",
+            "0.0.0.0:8080",
+            "[::]:8080",
+            "127.0.0.1:0",
+        ] {
+            assert!(parse_bind(input).is_err(), "{input}");
+        }
+    }
+
+    /// Issue one HTTP/1.1 request over the isolated listener and bound the
+    /// harness wait so a regression cannot leave the test hanging.
+    async fn exchange(address: SocketAddr, request: &[u8]) -> String {
+        timeout(Duration::from_secs(10), async {
+            let mut socket = TcpStream::connect(address).await.unwrap();
+            socket.write_all(request).await.unwrap();
+            let mut response = Vec::new();
+            socket.read_to_end(&mut response).await.unwrap();
+            String::from_utf8(response).unwrap()
+        })
+        .await
+        .expect("TCP exchange exceeded the test deadline")
+    }
+
+    /// Read a header without relying on wire casing or header order.
+    fn header_value<'a>(headers: &'a str, name: &str) -> &'a str {
+        headers
+            .lines()
+            .filter_map(|line| line.split_once(':'))
+            .find_map(|(key, value)| key.eq_ignore_ascii_case(name).then(|| value.trim()))
+            .expect("expected response header")
+    }
+
+    /// Exercise actual HTTP parsing, liveness, method errors, and a clean
+    /// shutdown using a loopback port allocated by the operating system.
+    #[tokio::test]
+    async fn liveness_and_method_error_over_loopback() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let (stop, signal) = oneshot::channel();
+        let server = tokio::spawn(serve(listener, router(Router::new()), async {
+            signal.await.expect("test sends a shutdown signal");
+        }));
+
+        let response = exchange(
+            address,
+            b"GET /health/live HTTP/1.1\r\nHost: localhost\r\n\
+              x-request-id: forged\r\nConnection: close\r\n\r\n",
+        )
+        .await;
+        let (headers, body) = response.split_once("\r\n\r\n").unwrap();
+        assert!(headers.starts_with("HTTP/1.1 200 "));
+        assert_eq!(body, "ok\n");
+        assert_eq!(header_value(headers, "cache-control"), "no-store");
+        let live_id = header_value(headers, "x-request-id")
+            .parse::<u64>()
+            .unwrap();
+
+        let response = exchange(
+            address,
+            b"POST /health/live HTTP/1.1\r\nHost: localhost\r\n\
+              Content-Length: 0\r\nConnection: close\r\n\r\n",
+        )
+        .await;
+        let (headers, body) = response.split_once("\r\n\r\n").unwrap();
+        assert!(headers.starts_with("HTTP/1.1 405 "));
+        let allowed: Vec<_> = header_value(headers, "allow")
+            .split(',')
+            .map(str::trim)
+            .collect();
+        assert!(allowed.contains(&"GET"));
+        assert!(allowed.contains(&"HEAD"));
+        let error_id = header_value(headers, "x-request-id")
+            .parse::<u64>()
+            .unwrap();
+        assert_ne!(live_id, error_id);
+        assert!(body.contains("\"code\":\"method_not_allowed\""));
+        assert!(body.contains(&format!("\"request_id\":{error_id}")));
+
+        stop.send(()).unwrap();
+        timeout(Duration::from_secs(10), server)
+            .await
+            .expect("server did not stop")
+            .expect("server task panicked")
+            .expect("server failed to drain");
+    }
+
+    #[cfg(feature = "calendar-api")]
+    #[tokio::test]
+    async fn calendar_requires_an_explicit_pair_of_settings() {
+        assert!(calendar_routes(None, None).is_ok());
+        assert!(calendar_routes(None, Some("fictional".into())).is_err());
+        assert!(calendar_routes(Some("https://example.invalid".into()), None).is_err());
+        assert!(
+            calendar_routes(
+                Some("http://example.invalid".into()),
+                Some("fictional".into())
+            )
+            .is_err()
+        );
+    }
+
+    /// Drive both HTTP hops. Only the digest may arrive at the RPC. A change
+    /// on the second read must suppress the already rendered response.
+    #[cfg(feature = "calendar-api")]
+    #[tokio::test]
+    async fn calendar_rechecks_access_and_facts_over_loopback() {
+        use axum::{http::HeaderMap, routing::post};
+        use serde_json::{Value, json};
+        use std::sync::Arc;
+
+        let rpc_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}", rpc_listener.local_addr().unwrap());
+        let calls = Arc::new(AtomicU64::new(0));
+        let counter = calls.clone();
+        let rpc = Router::new().route(
+            "/rest/v1/rpc/calendar_subscription_snapshot",
+            post(move |headers: HeaderMap, Json(body): Json<Value>| {
+                let counter = counter.clone();
+                async move {
+                    assert_eq!(headers["apikey"], "fixture-key");
+                    assert_eq!(headers["authorization"], "Bearer fixture-key");
+                    assert_eq!(
+                        body,
+                        json!({"p_token_hash":
+                    "ffe054fe7ae0cb6dc65c3af9b61d5209f439851db43d0ba5997337df154668eb"})
+                    );
+                    let call = counter.fetch_add(1, Ordering::SeqCst);
+                    if call == 5 {
+                        return Json(Value::Null);
+                    }
+                    let title = if call == 3 {
+                        "Changed"
+                    } else {
+                        "Private, event"
+                    };
+                    Json(json!({"label":"Test","items":[{
+                        "id":"abcdef12-0000-4000-8000-0123456789ab", "kind":"private",
+                        "title":title, "starts_at":"2026-07-01T10:00:00+02:00",
+                        "ends_at":"2026-07-01T11:00:00+02:00", "time_zone":"Europe/Berlin"
+                    }]}))
+                }
+            }),
+        );
+        let mock = tokio::spawn(async move { axum::serve(rpc_listener, rpc).await.unwrap() });
+        let app = router(calendar_routes(Some(base.into()), Some("fixture-key".into())).unwrap());
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let (stop, signal) = oneshot::channel();
+        let api = tokio::spawn(serve(listener, app, async { signal.await.unwrap() }));
+        let token = "a".repeat(64);
+        let request = |method: &str, query: &str| {
+            format!(
+                "{method} /functions/v1/calendar-feed?{query} HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"
+            )
+        };
+        for (method, query, status) in [
+            ("POST", format!("token={token}"), 405),
+            ("GET", format!("token={token}&token={token}"), 404),
+            ("GET", format!("token={token}&extra="), 404),
+            ("GET", format!("token={}", token.to_uppercase()), 404),
+        ] {
+            let response = exchange(address, request(method, &query).as_bytes()).await;
+            assert!(response.starts_with(&format!("HTTP/1.1 {status} ")));
+            assert!(!response.contains(&token));
+        }
+        assert_eq!(calls.load(Ordering::SeqCst), 0);
+        let get = request("GET", &format!("token={token}"));
+        for expected in [200, 404, 404] {
+            let response = exchange(address, get.as_bytes()).await;
+            let (headers, body) = response.split_once("\r\n\r\n").unwrap();
+            assert!(headers.starts_with(&format!("HTTP/1.1 {expected} ")));
+            assert_eq!(
+                header_value(headers, "cache-control"),
+                "private, no-store, max-age=0"
+            );
+            assert_eq!(header_value(headers, "referrer-policy"), "no-referrer");
+            assert_eq!(header_value(headers, "pragma"), "no-cache");
+            assert_eq!(header_value(headers, "x-content-type-options"), "nosniff");
+            assert!(!response.contains("fixture-key") && !response.contains(&token));
+            if expected == 200 {
+                assert_eq!(
+                    header_value(headers, "content-type"),
+                    "text/calendar; charset=utf-8"
+                );
+                assert!(body.contains("DTSTART:20260701T080000Z\r\n"));
+                assert!(body.contains("SUMMARY:Private\\, event\r\n"));
+                assert!(body.ends_with("END:VCALENDAR\r\n"));
+            } else {
+                assert_eq!(body, "calendar_unavailable");
+            }
+        }
+        assert_eq!(calls.load(Ordering::SeqCst), 6);
+        stop.send(()).unwrap();
+        api.await.unwrap().unwrap();
+        mock.abort();
+    }
+}

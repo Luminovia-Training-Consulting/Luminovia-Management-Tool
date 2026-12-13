@@ -204,6 +204,7 @@ test("documentation retains the approved project records and published materials
         "PRODUCTION-READINESS.md",
         "SECURITY-REVIEW-2026-11-30.md",
         "design-qa.md",
+        "architecture",
         "customer-handoff",
         "sales",
     ]);

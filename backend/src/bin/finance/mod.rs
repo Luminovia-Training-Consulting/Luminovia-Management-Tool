@@ -1,0 +1,110 @@
+//! Optional dashboard read through the caller's Supabase session. Both browser and
+//! legacy clients can consume an already grouped snapshot.
+
+mod repository;
+#[cfg(test)]
+mod tests;
+
+use std::{ffi::OsString, sync::Arc};
+use tokio::sync::Semaphore;
+
+use super::{RequestId, api_error};
+use axum::{
+    Extension, Router,
+    body::Bytes,
+    extract::State,
+    http::{HeaderMap, HeaderValue, Method, StatusCode, Uri, header},
+    response::{IntoResponse, Response},
+    routing::any,
+};
+use repository::DashboardRepository;
+
+// Limit simultaneously buffered snapshots per router, including CPU work
+// that may outlive a disconnected client.
+const IN_FLIGHT: usize = 8;
+const ROUTE: &str = "/rest/v1/rpc/dashboard_financial_summary";
+
+pub(super) fn routes(
+    base: Option<OsString>,
+    key: Option<OsString>,
+) -> Result<Router, &'static str> {
+    let invalid = "Invalid finance Supabase URL or publishable key";
+    match (base, key) {
+        (None, None) => Ok(Router::new()),
+        (Some(base), Some(key)) => {
+            let repository = DashboardRepository::new(
+                base.to_str().ok_or(invalid)?,
+                key.to_str().ok_or(invalid)?,
+            )
+            .ok_or(invalid)?;
+            Ok(Router::new()
+                .route(ROUTE, any(summary))
+                .with_state((repository, Arc::new(Semaphore::new(IN_FLIGHT)))))
+        }
+        _ => Err(invalid),
+    }
+}
+
+// Verify only transport syntax here. Supabase authorizes this exact caller
+// on every request. No client-supplied identity or role is interpreted locally.
+fn bearer(headers: &HeaderMap) -> Option<HeaderValue> {
+    let mut values = headers.get_all(header::AUTHORIZATION).iter();
+    let mut value = values.next()?.clone();
+    let (scheme, token) = value.to_str().ok()?.split_once(' ')?;
+    if values.next().is_some()
+        || !scheme.eq_ignore_ascii_case("bearer")
+        || token.is_empty()
+        || token.len() > 8192
+        || !token
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"-._~+/=".contains(&b))
+    {
+        return None;
+    }
+    value.set_sensitive(true);
+    Some(value)
+}
+
+async fn summary(
+    State((repository, capacity)): State<(DashboardRepository, Arc<Semaphore>)>,
+    Extension(id): Extension<RequestId>,
+    method: Method,
+    uri: Uri,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response {
+    if method != Method::POST {
+        let mut response = api_error(StatusCode::METHOD_NOT_ALLOWED, "method_not_allowed", id);
+        response
+            .headers_mut()
+            .insert(header::ALLOW, HeaderValue::from_static("POST"));
+        return response;
+    }
+    let Some(authorization) = bearer(&headers) else {
+        return api_error(StatusCode::UNAUTHORIZED, "authentication_required", id);
+    };
+    if uri.query().is_some()
+        || !(body.is_empty()
+            || matches!(serde_json::from_slice::<serde_json::Value>(&body), Ok(serde_json::Value::Object(args)) if args.is_empty() || (args.len() == 1 && args.get("p_projection").and_then(|v|v.as_str())==Some("inputs"))))
+    {
+        return api_error(StatusCode::BAD_REQUEST, "invalid_arguments", id);
+    }
+    let Ok(permit) = capacity.try_acquire_owned() else {
+        return api_error(StatusCode::SERVICE_UNAVAILABLE, "finance_busy", id);
+    };
+    let input = match repository.inputs(authorization).await {
+        Ok(input) => input,
+        Err(status) => return api_error(status, "finance_unavailable", id),
+    };
+    // Do not block the HTTP runtime while parsing and grouping large reports.
+    match tokio::task::spawn_blocking(move || {
+        let _hold = permit;
+        luminovia_backend::dashboard::summarize(&input)
+    })
+    .await
+    {
+        Ok(Ok(output)) => ([(header::CONTENT_TYPE, "application/json")], output).into_response(),
+        Ok(Err(_)) => api_error(StatusCode::BAD_GATEWAY, "invalid_finance_inputs", id),
+        Err(_) => api_error(StatusCode::INTERNAL_SERVER_ERROR, "finance_unavailable", id),
+    }
+}

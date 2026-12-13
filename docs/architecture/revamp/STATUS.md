@@ -1,0 +1,540 @@
+# Backend revamp status
+
+Reference revision: `9823c5aab6588d2a4e63e4ae0161b5288ab27e52` (2026-12-11).
+
+The Rust programme branch starts with a reviewed discovery handoff. The reference
+retains the existing application stack and released migration history.
+
+## Phase gates
+
+| Gate                              | State          | Evidence still needed                                                                                                     |
+| --------------------------------- | -------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| G0 — Reference and governance     | Open           | Full Linux launcher baselines, representative cross-domain fixtures and performance evidence.                             |
+| G1 — Inventory and classification | Open           | Supported installer replay, complete inventories and classifications, and a reconciled responsibility and dependency map. |
+| G2 — Behavioural contracts        | Waiting for G1 | Begin characterization against the accepted inventory and security boundaries.                                            |
+
+## Verified preparation
+
+Both technical leads reviewed their ten read-only work packages. The coordinator
+checked the model assignments, parent relationships, package coverage, and the
+existence of the source anchors across 46 files at the reference revision.
+The label `reviewed` in [tasks.json](tasks.json) applies to the preparation brief.
+The proposed tests and open questions travel with each package.
+
+[The migration source manifest](migration-sources.tsv) records the version, path,
+Git blob ID and SHA-256 of every tracked SQL migration at the reference revision.
+It covers 766 files with unique migration versions. Hashes were calculated from
+raw Git blobs so Windows line-ending conversion cannot change the baseline.
+
+## Outstanding Phase 1 acceptance
+
+| Evidence                                                     | Status                                                                                                                      | Work packages              |
+| ------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------- | -------------------------- |
+| Application surface, consumers and business responsibilities | Initial source anchors reviewed. Complete the operation and consumer inventory.                                             | P1-01–10                   |
+| Released migration chronology and integrity                  | Source bytes and version identifiers recorded. Verify installer order, ledger, data changes, dependencies and supersession. | P1-11, P1-20               |
+| Supported installer replay on disposable infrastructure      | Pending. Record exact PostgreSQL and Supabase versions, image digests, extension versions and resulting ledger.             | P1-11, P1-19, P1-20        |
+| Active schema, RPCs, triggers, reference data and indexes    | Linux fixture catalogue extracted. Verify supported deployments, reference data and scheduler boundaries.                   | P1-12, P1-13, P1-15, P1-16 |
+| Effective roles, grants, RLS, authorization and identity     | Fixture privilege and fictional actor checks passed. Complete abuse cases, installed API and pool behavior.                 | P1-14, P1-17               |
+| Function classifications and responsibility matrix           | Pending reconciliation of active signatures, callers, effects and reviewed classifications.                                 | P1-01–18                   |
+| Tests, editions, recovery and performance                    | Ten PostgreSQL suites passed. Complete full installer, restoration and performance acceptance.                              | P1-18–20                   |
+
+The available Windows host ran the local launcher entry point with Node
+26.13.1. Both `check` and `test` exited with code 1 at the Linux prerequisite,
+before any stage started. The supported isolated replay and baseline suites
+require a Linux environment with Docker and Compose. Use the repository-owned
+isolated runner with fictional data. Keep unresolved classifications visible
+and block any dependent migration until they are resolved.
+
+## Phase 1 inventory at `01a7b2f`
+
+The discovery baseline for this pass is Rust branch commit
+`01a7b2f512d329649772b5e13e0a2bd8f2a9e8e6`, which includes main at
+`26ee25ffc225bed3f53742fd3c2fdaaa3d90bea9`. The application, database and
+operational workstreams were reviewed independently before integration.
+
+- [Application inventory](application-inventory.md) records application
+  entry points, known consumers and business responsibilities for P1-01–10.
+- [SQL inventory](sql-inventory.md) records migration chronology, catalogue
+  scope, authorization boundaries and open classifications for P1-11–17.
+- [Operational evidence](operational-evidence.md) maps test, installation,
+  recovery and performance evidence to P1-18–20.
+- [Linux replay evidence](replay-evidence.md) records all 772 successful fixture
+  migrations, exact export hashes, source-to-catalogue reconciliation and ten
+  executed PostgreSQL suites.
+- [Native Supabase evidence](installer-acceptance.md#native-supabase-replay)
+  records a second replay on the PostgreSQL 17.12 Compose pin, the exact
+  migration ledger and four isolated service probes. The API surface suite
+  passed on a restored copy of the native fixture.
+- [RPC consumer evidence](rpc-consumer-evidence.md) traces accounts, files
+  and internal pricing operations to their known callers.
+- The [machine-readable runtime cohort](reviewed-runtime-cohort.json) binds
+  reviewed routines to the earlier PostgreSQL 17.6 fixture. It records
+  23 `SQL_KEEP`, 2 `SPLIT` and 2,707 `UNKNOWN`. Of the unresolved
+  signatures, 2,695 lack an individual review.
+
+The three source manifests reconcile exactly with all 772 migration paths in
+this Git tree. Each version is unique, and each Git blob ID and SHA-256 matches
+the file's bytes. This establishes source integrity. The supported installer
+ledger and each migration's effects require their own verification. A fresh
+source inventory reports 748 syntactic call sites and 12 Deno entry points.
+
+G1 remains open. See the linked inventories for the unverified consumers,
+effective authorization paths and unclassified SQL routines. Do not start a
+cutover based on discovery or successful tooling checks alone.
+
+## Cross-team review
+
+- Reconcile API aliases, wire formats and finance role filters with the active
+  PostgreSQL RPC signatures before fixing compatibility contracts.
+- Analyze course claims, capacity and immutable price snapshots together with
+  transactional locking, idempotency and concurrent retry behavior.
+- Verify current actor, MFA, pooled database identity, and Realtime visibility
+  against the same authorization matrix.
+- Use matching CMS, LMS and Academy fixtures for edition, entitlement, restore
+  and retained-data upgrade checks.
+
+See the [revamp roadmap](../../../REVAMP_ROADMAP.md) for all acceptance gates.
+
+## Verified Windows development increment
+
+The [source inventory tool](../../../scripts/revamp/source-inventory.mjs) scans
+a pinned Git tree and reports candidate RPC, Edge and Realtime call sites. It
+keeps dynamic arguments visible. Static matches still require reconciliation
+with the actual database catalogue and consumers.
+
+The [catalogue exporter](../../../scripts/revamp/catalogue.sql) emits ordered
+PostgreSQL metadata with a read-only transaction. Use it with the disposable
+replay database. A synthetic PostgreSQL fixture verified stable output, two
+function overloads, ACLs, RLS policy, trigger, sequence, and constraint metadata.
+A complete installer replay and effective actor authorization checks are separate
+acceptance requirements.
+
+The Rust 2024 crate ports invoice amount parsing and calendar due dates. The
+invoice functions and their existing TypeScript tests match the files at main
+revision `c6619fa4cd4d47b745456f8051f4d08f2c709c2e`. No application route calls
+the Rust crate yet. The code passed seven Rust unit tests, Clippy with warnings
+denied, and 23,822 differential cases against the existing TypeScript code.
+The 12 existing invoice tests, TypeScript typecheck, and lint also passed.
+
+Run the two repeatable local checks after `npm ci` and installing the pinned
+toolchain. On Windows append `.exe` to the probe executable path.
+
+```sh
+cargo +1.100.1 test --locked --manifest-path backend/Cargo.toml
+cargo +1.100.1 build --locked --manifest-path backend/Cargo.toml --example invoice_contract_probe
+node scripts/revamp/invoice-parity.mjs backend/target/debug/examples/invoice_contract_probe src/features/commercial/invoice-submission.ts
+```
+
+These checks cover the isolated invoice functions and the inventory tools.
+G0, G1, G2, and G3 still require their full [roadmap evidence](../../../REVAMP_ROADMAP.md).
+
+## Framework payment deadlines
+
+The Rust crate also calculates the framework payment deadlines for review. Both
+invoice paths share a single strict Gregorian calendar parser and calendar-day
+advance. Existing authorization and activation remain in the portal. The Windows
+build passed thirteen Rust unit tests, Clippy, 23,822 invoice parity cases and
+15,847 framework parity cases. The legacy framework suite passed five tests.
+
+Use the same compiled probe as above to re-run the framework comparison on
+Linux. On Windows append `.exe` to the probe executable path.
+
+```sh
+node scripts/revamp/framework-parity.mjs backend/target/debug/examples/invoice_contract_probe src/features/commercial/framework-payment-dates.ts
+```
+
+## Typed UUIDs and RPC catalogue reconciliation
+
+The Rust crate includes separate types for user and organisation UUIDs. The
+parser accepts the hyphenated wire representation with either hexadecimal case
+and formats the same bytes in lowercase. The Windows build passed twenty Rust
+unit tests, rustfmt, and Clippy with warnings denied.
+
+The offline [reconciliation tool](../../../scripts/revamp/reconcile-inventory.mjs)
+joins static RPC call candidates to exact public routine names. It preserves
+unresolved names, dynamic calls, separate overloads, and other source records.
+Windows fixture checks covered deterministic output, duplicate routine identity
+rejection, and UTF-16LE input with a byte order mark. The two inputs must come
+from the same reference tree and intended fixture replay. Runtime argument
+resolution, actor visibility, and external consumers require separate evidence.
+
+```sh
+node scripts/revamp/reconcile-inventory.mjs --source source.json --catalogue catalogue.json
+```
+
+## Opt-in Rust HTTP service
+
+Build the loopback-only Axum binary with the pinned Rust toolchain. The default
+library build has no normal dependencies. Existing portal routes continue to
+use the legacy backend. The Rust service answers its own liveness route and
+provides structured errors and server-generated request IDs.
+
+```powershell
+$env:LUMINOVIA_API_BIND = "127.0.0.1:8809"
+cargo run --locked --manifest-path backend/Cargo.toml --features http-server --bin luminovia-api
+```
+
+From another terminal, request `http://127.0.0.1:8809/health/live`. The process
+requires an explicit numeric loopback address and nonzero port. Requests that
+reach the router have a 16 KiB body limit and a five-second deadline for body
+collection and handler execution. The server allows up to eight seconds to
+drain after a shutdown signal.
+
+Initial Windows verification passed twenty library tests, two HTTP unit and loopback
+tests, rustfmt, Clippy, opt-in feature enforcement, and executable-level checks
+for GET, HEAD, 404, 405, 408, 413, and request IDs. An OSV query for the 46 crate
+versions in that earlier lockfile returned no matching advisories at test time. Database
+readiness, credentials, proxy integration, and container acceptance remain
+work for the foundation gate.
+
+### Private calendar adapter
+
+Build with `cargo build --locked --manifest-path backend/Cargo.toml --features calendar-api --bin luminovia-api`.
+This optional feature includes the loopback HTTP server. The default library
+and the `http-server` build alone do not enable any Supabase connection.
+For a dedicated test instance supply both settings through the process
+environment before startup.
+
+- `LUMINOVIA_CALENDAR_SUPABASE_URL` is the trusted Supabase API origin.
+  Use HTTPS. Plain HTTP is limited to loopback IPs for local tests.
+- `LUMINOVIA_CALENDAR_SERVICE_ROLE_KEY` is the server-only legacy service
+  role JWT required by the existing snapshot RPC. Inject it through the
+  operator's secret store. Never ship it in the browser or a client bundle.
+
+With neither setting the route stays absent. Partial configuration fails
+startup. The public path is `GET /functions/v1/calendar-feed`. The client
+supplies a single private token in the query. Keep request targets and query
+strings out of logs, traces and diagnostics. Only its SHA-256 digest is
+sent in the parameter `p_token_hash` to the fixed Supabase PostgREST RPC
+`calendar_subscription_snapshot`. The adapter fetches the ordered facts
+again after rendering. Revocation, changed facts and upstream failures
+suppress the feed. A shared client reuses connections and rejects redirects.
+The ten-second lookup budget covers both calls. The transport budget for
+this path is eleven seconds. The 16 KiB inbound body limit still applies.
+
+The loopback tests use a fictional service and synthetic calendar facts.
+No gateway route has moved. Before any switch, verify native permissions,
+token revocation, actual proxy behavior, load and redaction against an
+isolated Supabase stack. Stop the test instance or remove both settings
+and restart to disable the route. No database or gateway rollback is needed.
+
+## Upstream sync and routine classification
+
+[PR #144](https://github.com/Luminovia-Training-Consulting/Luminovia-Management-Tool/pull/144)
+brought `main` revision `c83799efc079730e3b26e59c594eee818c5085b9` into the
+Rust branch. The current source tree has 770 SQL migrations. The original 766
+migration blobs are unchanged. The [four additions](main-c83799ef-migration-additions.tsv)
+record their Git blob IDs and SHA-256 separately from the historical reference.
+The refreshed source scan found 746 syntactic call candidates and 12 Edge entry
+points. The two financial parity probes still match all 39,669 cases.
+
+The [routine classification validator](../../../scripts/revamp/check-routine-classification.mjs)
+checks complete, unique classification coverage for the supplied `public` and
+`private` routine catalogue, including overloads and extension members. It
+binds the classifications to the exact catalogue SHA-256 and lists all
+`UNKNOWN` entries with an owner and question. It checks evidence references for
+presence. Classification and evidence accuracy still require review.
+
+```sh
+node scripts/revamp/check-routine-classification.mjs --catalogue catalogue.json --classifications classifications.json
+```
+
+## Isolated PostgreSQL replay
+
+The repository SQL fixture runner replayed the 766-migration reference on
+Supabase PostgreSQL 17.6 in an isolated Linux guest on Windows. The reference
+catalogue contains 9,400 objects and 3,128 grant entries. A disposable clone
+then accepted the four additions at `main` revision `c83799ef`, producing
+9,407 objects and 3,134 grant entries. These are SQL fixture results. The
+full installer, retained-data upgrade cases, and API acceptance still need
+separate verification.
+
+The [dependency exporter](../../../scripts/revamp/catalogue-dependencies.sql)
+recorded 12,796 scoped `pg_depend` edges on the 770-migration fixture. Its
+PGlite check compared equivalent fixture schemata created
+with different OID allocations. PostgreSQL does not track all dependencies
+inside routine bodies supplied as strings, so those remain part of source
+and runtime review. [PostgreSQL dependency tracking](https://www.postgresql.org/docs/17/ddl-depend.html)
+
+The [routine access exporter](../../../scripts/revamp/catalogue-routine-access.sql)
+recorded 8,184 routine checks and six schema usage checks for the three
+Supabase API roles on the same fixture. Routine `EXECUTE`, schema `USAGE`,
+PostgREST exposure, and row-level access each require their own evidence.
+The two exports repeated byte-for-byte on the disposable PostgreSQL fixture.
+
+[PR #145](https://github.com/Luminovia-Training-Consulting/Luminovia-Management-Tool/pull/145)
+synced `main` at `26ee25ffc225bed3f53742fd3c2fdaaa3d90bea9`. The current
+branch includes 772 SQL migrations. A second disposable clone accepted both additions and produced 9,420 catalogue objects and 3,139 grant entries. Its [two additional source hashes](main-26ee25ff-migration-additions.tsv)
+are recorded separately. The source scan now finds 748 syntactic call candidates
+and 12 Edge entry points.
+
+## Independent invoice contract fixtures
+
+Thirteen [language-neutral invoice cases](../../../scripts/revamp/invoice-contract-fixtures.json)
+assert independently specified values for both the TypeScript implementation
+and the Rust probe. The generated differential cases still run alongside them.
+Windows verification passed 23,835 invoice amount and date cases. Intentional
+mismatches in temporary fixture copies proved that either implementation can
+fail its independent check.
+
+The 772-migration catalogue has 2,732 application routines. The
+[reviewed cohort](reviewed-routine-cohort.json) covers ten invoice and access
+routines with identical active definitions on the 770- and 772-migration
+fixtures. Eight retain their authority in SQL and two have a proposed split
+between Rust request preparation and PostgreSQL transaction guarantees. The
+cohort is partial classification evidence. A complete classification still
+requires the rest of the catalogue and its consumer and authorization evidence.
+
+The Linux notification worker suite passed all 45 tests with the SMTP deadline
+fixtures giving message construction time before the deliberate DATA stall.
+Both alarm tests still interrupt real operations and the completion test retains
+its separately bounded RPC expectation. The tests use fictional mail and
+loopback or mocked transports.
+
+## Internal course pricing cohort
+
+Cross-team review added four exact internal course pricing signatures to the
+[reviewed PostgreSQL 17.6 cohort](reviewed-routine-cohort.json). The two
+public compatibility wrappers and the private authorized read stay in SQL.
+The write is a split candidate for optional early input preparation in Rust.
+PostgreSQL remains authoritative for validation, authorization, ordered
+locking, conflict detection and atomic price and audit writes.
+
+The catalogue-bound checker passed with 14 reviewed records and 2,718
+unreviewed routines in this fixture. Equivalent textual UUID forms, claim
+cancellation during saving, and effective permissions in the supported
+Compose installation remain characterization work. The classification
+does not change any routine, grant or route.
+
+## Upstream verification on 2026-12-13
+
+[PR #157](https://github.com/Luminovia-Training-Consulting/Luminovia-Management-Tool/pull/157)
+integrated `main` at `567eaaf4fafcb7d7199be692a3fd058bc6a743a4`. Its
+Rust-branch archive includes 774 migration sources and passed 418 targeted
+tests in nine suites. The two migrations update finance projections and
+the SQL takeover requirement check.
+
+[PR #158](https://github.com/Luminovia-Training-Consulting/Luminovia-Management-Tool/pull/158)
+then integrated `main` at `d6a3422a7ef2df5f9bfc9454d090be7863957470`.
+The resulting Rust revision `6d0f32f49efe848c738da397d267bec717a895b1`
+has 776 migration sources. The added changes affect account authorization,
+company entitlements and assignment email delivery. The locked archive
+passed 11 documentation and classification checks. Windows TypeScript
+typecheck and 273 targeted application tests in eight suites passed.
+The isolated Linux run passed all 47 notification mail-worker tests.
+
+Both archives match every preceding migration byte. The four new Git blob IDs
+and raw-source SHA-256 values are recorded in the [continuation manifest](main-d6a3422-migration-additions.tsv),
+along with their versions and paths. Together with the three prior manifests,
+it reconciles all 776 SQL migration paths at `d6a3422a7ef2df5f9bfc9454d090be7863957470`;
+the migration tree at pinned Rust revision `959bbd90d7d949ee71d9b8d5d5a5306a98cbec6f`
+is identical to that upstream revision. Versions are unique, and the blob IDs
+and raw-source SHA-256 values match at the pinned Rust revision. This records
+source integrity only.
+
+A new static scan of the 776-source revision found 748 call candidates
+and 12 Edge entry points. The dynamic source list retains 44 positions,
+with two browser expressions moving to new line numbers. Earlier
+catalogue and reviewed classification data remain tied to their exact
+historical replay digests.
+
+The first full Compose attempt at the 774-source revision stopped at
+the mail-relay health check. An isolated read check reproduced a
+permission error for the restrictive candidate archive mode. The QA
+runner now preserves the tracked source modes and both relay files
+passed direct reads as the container UID. The signed 776-source candidate ran with these source modes preserved
+against the published 770-source baseline. Compose stopped at the
+Realtime health gate. The running relay also exceeded its five-second
+health probe timeout in that run. It had passed the direct source read.
+Neither attempt reached the retained-data upgrade. The native upgrade
+receipt, current catalogue and effective permissions are pending.
+
+## 778-source fixture and Rust staging (2026-12-13)
+
+The migration tree at `ce68ed5ad06682528bde5ce1b2c1366d59c7d4f9`
+matches all five source manifests. The [latest additions](main-9e8c8a2-migration-additions.tsv)
+cover the two changes since the 776-source inventory. Two fresh replays
+used the pinned Supabase PostgreSQL 17.12 image and emulated Auth in an
+isolated Linux VM. The second opened a fresh connection per source.
+The course JSON offer suite passed. The permanent
+deletion suite initially stopped after 24 groups when a permit expired
+during repeated Docker exec calls. Running the unchanged test and its
+dependencies inside the network-isolated database container, with local
+psql transport for that container alone, passed all 44 groups. Neither
+permit lifetime nor assertions changed. Storage metadata was emulated.
+This does not exercise native Auth deletion or actual Storage objects.
+
+The three exports from [the catalogue queries](../../../scripts/revamp/)
+gave 9,429 objects including 2,737 routines, 3,233 triggers, 897 indexes
+and 125 policies. The 12,824 dependency records and 8,211 role checks
+matched byte for byte. The object comparison ignored only assigned OID
+suffixes in internal foreign-key trigger names. Original SHA-256 digests
+are listed below for identifying this run.
+
+| Export | SHA-256 |
+| --- | --- |
+| Catalogue | `b2321d00ea4449ef52db77f97d58a7c27acd8adf4cb80ca394fcc6f92c07ad9c` |
+| Dependencies | `0efc12c56bb34fe7a3239ad9f9d3b6d4d85787ec2dfef113abb0772bf48ef67b` |
+| Routine access | `86b048fd6922c35fbfe657d67d09a8c5766160989708aee4e478b9802ab24676` |
+
+Of 749 source candidates, 675 matched a unique routine name, 21 matched
+overloaded names, 44 were dynamic and nine needed other handling. Name
+matches do not establish signatures, effective authorization or external
+usage. All five changed definitions still need semantic review. The
+private review-cleanup trigger function had no execute rights among the
+three measured roles. Only `service_role` could execute the course work
+helper. Only `authenticated` could execute the batch preview and the two
+internal pricing routines among these roles.
+
+The Rust library now stages calendar rendering, portal route decisions,
+website enquiry validation, company integration rules, attendance CSV
+upload policy, confirmed deletion orchestration, lease handling, private
+download receipts, scanner settings, bilingual qualification passport
+lines and LTI AGS query and claim rules. Windows Rust 1.100.1 passed
+89 library tests, two HTTP tests, formatting and strict all-target,
+all-feature Clippy. The new rules have no live service adapters. At that revision the sole Rust route was `/health/live`.
+Retain the existing application handlers and all migration history until
+the full installer, retained-data upgrade, restore and compatibility gates
+pass. The later upstream teaching-time migration is outside this snapshot.
+
+## Platform split comparison
+
+The read-only Rust calculation covers fixed platform totals and daily shares
+for valid non-internal schedules. Its inputs are integer cents, distinct local
+teaching days and elapsed microseconds. The authenticated reader must derive
+these from a consistent authorised snapshot. Training supplements, actor
+eligibility, accepted-claim snapshots and persistence stay outside this calculation.
+No production route or writer changed.
+
+For the fixed-total comparison, run the following query in an isolated migrated
+database using psql with unaligned, tuples-only output and a single space as
+the separator. Pipe its output into
+`cargo run --locked --manifest-path backend/Cargo.toml --example platform_split_probe`.
+The probe compares all four returned values. The reference on main at d9d0bed
+matched all 25,000 synthetic rows. For daily rates see the separate comparison below.
+
+```sql
+with budgets as (
+ select 1 + (n*7919::bigint)%1000000 rate, 1 + (n*1523::bigint)%5000000 total
+ from generate_series(1,5000) n
+), fixtures as (
+ select rate,total,p,private.fixed_total_platform_split(rate/100.0,total/100.0,p/100.0) s
+ from budgets cross join lateral unnest(array[0,total/3,total/2,total-1,total]) p
+)
+select rate,total,p,((s->>'amount')::numeric*100)::bigint,((s->>'total_amount')::numeric*100)::bigint,
+((s->>'platform_total_amount')::numeric*100)::bigint,((s->>'platform_percent')::numeric*100)::integer from fixtures;
+```
+
+## Rust integration and pending reference through main #192
+
+The signed Rust checkpoint `c8134fb545ab050a5b04e65be97b65236d621818`
+adds exact decimal course-price decisions and opt-in staff contract review.
+On Windows, `cargo test --locked --offline --all-features --all-targets`
+passed 165 tests. Formatting and strict all-target Clippy passed. Rust checks
+the returned bytes with SHA-256 and rechecks the grant around an audit
+receipt. Authenticated route wiring, actual Storage and audit adapters,
+transaction behavior and concurrent revocation still need integration tests.
+The existing endpoints remain authoritative.
+
+For a reproducible source check, run the following from the repository root
+with the pending reference commit available locally.
+
+```sh
+node scripts/revamp/source-inventory.mjs --revision 6dd22a5e8b3f2316c44099a0699915491d938b68
+cargo run --locked --manifest-path backend/Cargo.toml --example runtime_inventory -- 6dd22a5e8b3f2316c44099a0699915491d938b68
+cargo run --locked --manifest-path backend/Cargo.toml --features revamp-tools --example revamp_check -- docs/architecture/revamp/control
+```
+
+The syntax scan includes tests. It found 651 browser RPC, 91 Edge RPC,
+seven Edge invocation and two channel candidates, plus 12 Edge entry points.
+Compared with the 778-source inventory the additional literal call name was
+`review_organisation_contract`. The company contracts screen calls the public
+wrapper, which delegates to the private routine in migration 20261213161000.
+Preserve the permission and transaction boundary. Dynamic dispatch, external
+consumers and live grants remain open. The Rust inventory classified 65
+content signals and 4,309 candidates. Neither scan authorizes removal.
+
+Pending reference `01d211b360a8669d28a4d560835d4b5c42368a3b` includes
+main #192. Its own manifest checker verified 784 Git blobs in eight manifests.
+A fresh archive matched each Git blob. Type checking, 352 tests in the 13
+changed UI suites and three inventory checker tests passed on Windows.
+Five of six POSIX transport cases failed on Windows. The separate 780-source
+emulated Linux replay stopped at the 120-second limit for migration
+20261125150000. The cause remains unresolved. Full Compose, populated
+upgrade, restore, rollback and independent gate approval remain outstanding.
+Do not treat this reference or the portable ZIP as a verified fresh baseline.
+
+The follow-up Rust reader requests at most 64 KiB at a time and requires
+EOF at the recorded size. It cancels on overrun, premature EOF, read errors,
+allocation failure or eight consecutive empty chunks. The combined Windows
+suite passed 166 tests plus formatting and strict Clippy. The Storage adapter
+must still enforce request limits and propagate cancellation.
+
+### Read-only finance and daily platform splits
+
+Build with `--features finance-api`. To enable the dashboard route, configure
+both `LUMINOVIA_FINANCE_SUPABASE_URL` (direct upstream, never the proxy)
+and `LUMINOVIA_FINANCE_PUBLISHABLE_KEY` (sb_publishable_ key). Leave both
+unset to disable it. Install the dashboard inputs migration on main first.
+The repository forwards the individual caller's token to PostgREST for
+each read. The loopback API can serve the grouped result at
+`POST /rest/v1/rpc/dashboard_financial_summary`. Company summaries and
+large datasets retain their database totals. No production routing or
+write ownership changes are implied.
+
+On a disposable migrated fixture with pipefail enabled, run
+
+```sh
+psql -XqAt -v ON_ERROR_STOP=1 -f backend/examples/platform_split_daily.sql | cargo run --locked --manifest-path backend/Cargo.toml --example platform_split_probe
+```
+
+All 5,768 daily cases matched PostgreSQL 17, including 16 invalid budgets.
+Intermediate decimal rounding for hourly and teaching-unit divisors matters
+even when final amounts are rounded to cents. The caller must supply local
+session dates resolved in the course timezone.
+
+### Training add-ons
+
+`platform_split::components` computes quote lines and totals for a trusted
+snapshot in integer cents. The adapter must validate labels, reasons, source
+IDs, currency and the 366-day local end-date limit before resolving exclusive
+end dates and mapping any physical-session overrides. Once covers assignment
+and fixed-total items. Thousandths covers kilometres and agreed quantities.
+Five unit tests cover arithmetic and invalid inputs. A database comparison
+for these add-ons and a transactional write adapter are still outstanding.
+The existing financial records and trigger remain authoritative.
+
+## Consolidated reference through main #200
+
+The combined preview at tree `8117d410f40434a8c88380337bacb2159e51cf9b`
+includes Rust #199 and #201. The `src` and `supabase` trees match
+`0ce87acd3958da39eebc524470b520b77db4e858`. The 786 migration paths,
+versions and Git blobs agree with the ten SHA-256 manifests. The static
+caller scan, including tests, found 651 browser RPCs, 91 Edge RPCs, seven
+Edge invocation sites and two channel candidates. It cannot resolve external
+callers or rule out dynamic dispatch.
+
+Run these from the repository root with a full commit ID and two trusted,
+immutable export directories. Each directory must contain `catalogue.json`,
+`catalogue-routine-access.json` and `catalogue-dependencies.json` from the
+same disposable replay. Verify provenance and content hashes independently.
+
+```sh
+cargo run --locked --manifest-path backend/Cargo.toml --example migration_history -- "$REVISION"
+cargo run --locked --manifest-path backend/Cargo.toml --features revamp-tools --example routine_access -- "$BEFORE" "$AFTER"
+```
+
+The migration report identifies 426 dynamic SQL candidates, 307 notification
+sites at file granularity and six files containing unparsed statements.
+All rows require review. The routine comparison reproduced three additions,
+two definition changes and seven additional direct dependency edges between
+the earlier 776 and 778 fixtures. Those observations cannot establish current
+privileges or authorize retirement of any routine.
+
+The Rust workbench calculation consumes validated, authorized cents.
+Decimal wire conversion still needs parity tests at the JavaScript precision
+boundary. Dashboard inputs require explicit nullable keys, string scopes and
+object rows. The new tests reproduced unsafe cancellation and missing-field
+acceptance before the correction. They now verify each input and running
+total. No production routing, migration retirement or release approval
+follows from these checks.

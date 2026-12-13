@@ -1,0 +1,28 @@
+//! Pure application rules staged alongside the existing portal.
+//!
+//! The browser and PostgreSQL continue to own the current invoice flow. The
+//! Rust functions can be compared to its contract before any routing changes.
+
+pub mod attendance_csv;
+pub mod calendar_feed;
+pub mod company_integration;
+#[cfg(feature = "contract-review")]
+pub mod contract_review;
+pub mod course_price_import;
+#[cfg(feature = "finance-api")]
+pub mod dashboard;
+pub mod deletion_worker;
+pub mod file_verification;
+pub mod forecast_inputs;
+pub mod framework_payment;
+pub mod identifiers;
+pub mod invoice_submission;
+pub mod job_source;
+pub mod lti_ags;
+pub mod platform_split;
+pub mod portal_route;
+pub mod qualification_passport;
+pub mod teaching_price;
+pub mod upload_lease;
+pub mod upload_policy;
+pub mod website_enquiry;

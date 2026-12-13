@@ -1,0 +1,29 @@
+{
+  "schema_version": 1,
+  "source_sha": "a8e8b339a5c1ab9fccda3174197a69d0a33d2736",
+  "upstream_sha": "dc95c03c894bf1452ced7bbd95ca9340716a9719",
+  "records": [
+    {"id":"P1-01","owner":"Terra A","status":"blocked","dependencies":["G0"],"evidence":[],"description":"Deno routes and shared utilities","source":"REVAMP_ROADMAP.md#L180"},
+    {"id":"P1-02","owner":"Terra A","status":"blocked","dependencies":["G0"],"evidence":[],"description":"HTTP aliases, OpenAPI and external clients","source":"REVAMP_ROADMAP.md#L181"},
+    {"id":"P1-03","owner":"Terra A","status":"blocked","dependencies":["G0"],"evidence":[],"description":"Frontend direct RPC/REST dependencies and API adapters","source":"REVAMP_ROADMAP.md#L182"},
+    {"id":"P1-04","owner":"Terra A","status":"blocked","dependencies":["G0"],"evidence":[],"description":"Course, job, lecturer and assignment lifecycle","source":"REVAMP_ROADMAP.md#L183"},
+    {"id":"P1-05","owner":"Terra A","status":"blocked","dependencies":["G0"],"evidence":[],"description":"Finance, commission, contract and invoice rules","source":"REVAMP_ROADMAP.md#L184"},
+    {"id":"P1-06","owner":"Terra A","status":"blocked","dependencies":["G0"],"evidence":[],"description":"LMS, Academy, editions and entitlements","source":"REVAMP_ROADMAP.md#L185"},
+    {"id":"P1-07","owner":"Terra A","status":"blocked","dependencies":["G0"],"evidence":[],"description":"Calendar, collaboration, chat and notifications","source":"REVAMP_ROADMAP.md#L186"},
+    {"id":"P1-08","owner":"Terra B","status":"blocked","dependencies":["G0"],"evidence":[],"description":"Files, PDF, SCORM/H5P and external integrations","source":"REVAMP_ROADMAP.md#L187"},
+    {"id":"P1-09","owner":"Terra B","status":"blocked","dependencies":["G0"],"evidence":[],"description":"Application workers, timers, retry and delivery semantics","source":"REVAMP_ROADMAP.md#L188"},
+    {"id":"P1-10","owner":"Terra B","status":"blocked","dependencies":["G0"],"evidence":[],"description":"Domain dependency map and shared types","source":"REVAMP_ROADMAP.md#L189"},
+    {"id":"P1-11","owner":"Terra B","status":"blocked","dependencies":["G0"],"evidence":[],"description":"Migration chronology, checksums and runner semantics","source":"REVAMP_ROADMAP.md#L190"},
+    {"id":"P1-12","owner":"Terra B","status":"blocked","dependencies":["G0"],"evidence":[],"description":"Current schema, tables, types, sequences and reference data","source":"REVAMP_ROADMAP.md#L191"},
+    {"id":"P1-13","owner":"Terra B","status":"blocked","dependencies":["G0"],"evidence":[],"description":"Functions, overloads, RPCs and dependency graph","source":"REVAMP_ROADMAP.md#L192"},
+    {"id":"P1-14","owner":"Terra B","status":"blocked","dependencies":["G0"],"evidence":[],"description":"RLS, grants, roles, SECURITY DEFINER and search_path","source":"REVAMP_ROADMAP.md#L193"},
+    {"id":"P1-15","owner":"Terra C","status":"blocked","dependencies":["G0"],"evidence":[],"description":"Triggers, constraints, locking and transactional invariants","source":"REVAMP_ROADMAP.md#L194"},
+    {"id":"P1-16","owner":"Terra C","status":"blocked","dependencies":["G0"],"evidence":[],"description":"Indexes, query plans and reporting aggregation","source":"REVAMP_ROADMAP.md#L195"},
+    {"id":"P1-17","owner":"Terra C","status":"blocked","dependencies":["G0"],"evidence":[],"description":"Authentication, MFA, tenant isolation and token handling","source":"REVAMP_ROADMAP.md#L196"},
+    {"id":"P1-18","owner":"Terra C","status":"blocked","dependencies":["G0"],"evidence":[],"description":"Test inventory, coverage and missing characterization tests","source":"REVAMP_ROADMAP.md#L197"},
+    {"id":"P1-19","owner":"Terra C","status":"blocked","dependencies":["G0"],"evidence":[],"description":"Docker, Caddy, deployment, backup and recovery","source":"REVAMP_ROADMAP.md#L198"},
+    {"id":"P1-20","owner":"Terra C","status":"blocked","dependencies":["G0"],"evidence":[],"description":"Customer installation variants, migration compatibility and performance harness","source":"REVAMP_ROADMAP.md#L199"},
+    {"id":"PLAN-SLICE","owner":"Sol","status":"blocked","dependencies":["G4"],"evidence":[],"description":"Prove the first read-only slice end to end including reversible routing.","source":"Local work package derived from REVAMP_ROADMAP.md sections 10 and 16"},
+    {"id":"PLAN-BASELINE","owner":"Sol","status":"blocked","dependencies":["GB","G9"],"evidence":[],"description":"Decide whether the verified baseline can replace historical replay for new installs.","source":"Local work package derived from REVAMP_ROADMAP.md sections 10 and 16"}
+  ]
+}

@@ -1,0 +1,324 @@
+//! Read-only split calculation for ordinary commissioned courses. The caller
+//! supplies an authorised, consistent snapshot, never browser-supplied prices.
+//! All money is in cents of one currency. No floats or implicit currency conversion.
+pub mod components;
+use crate::teaching_price::{
+    Mode, PriceError, PriceInput, Session, calculate, round_positive_half_up,
+};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Budget {
+    pub rate: i64,
+    pub total: i64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Split {
+    pub lecturer: Budget,
+    pub platform_total: i64,
+    pub platform_basis_points: u16,
+}
+
+/// The agreed quantity for teaching units is total / rate, not elapsed hours.
+#[derive(Clone, Copy)]
+pub enum RateUnit {
+    Course,
+    Day,
+    Hour,
+    TeachingUnit,
+}
+
+/// Derived from all sessions in a single read. Days are the union of local
+/// calendar dates in the course timezone with exclusive session ends.
+#[derive(Clone, Copy)]
+pub struct Schedule {
+    pub teaching_days: u32,
+    pub elapsed_micros: i64,
+}
+
+impl Schedule {
+    /// Count occupied dates via the shared day-union calculator, using a
+    /// one-cent day value. Elapsed hours use actual instants, including DST.
+    pub fn from_sessions(sessions: &[Session]) -> Result<Self, PriceError> {
+        let days = calculate(PriceInput {
+            mode: Mode::PerDay,
+            rate_cents: 1,
+            sessions,
+            units_hundredths: None,
+            max_units_hundredths: None,
+            pause_minutes: None,
+            breaks: None,
+        })?;
+        let elapsed_micros = sessions.iter().try_fold(0i64, |sum, s| {
+            let duration = s
+                .end_micros
+                .checked_sub(s.start_micros)
+                .ok_or(PriceError::Overflow)?;
+            sum.checked_add(duration).ok_or(PriceError::Overflow)
+        })?;
+        Ok(Self {
+            teaching_days: u32::try_from(days.total_cents).map_err(|_| PriceError::Overflow)?,
+            elapsed_micros,
+        })
+    }
+}
+
+// The daily SQL contract divides twice: first to get the quantity,
+// then to get the lecturer rate. Cancelling those divisions changes
+// half-cent outcomes for recurring quantities (e.g. 8/3 units).
+// This is limited to positive values with the stored two-decimal budgets.
+#[derive(Clone, Copy)]
+struct Decimal(i128, u32);
+
+impl Decimal {
+    // PostgreSQL NUMERIC groups four decimal digits around the point.
+    fn leading_group(self) -> (i32, i128) {
+        let exponent = self.0.ilog10() as i32;
+        let weight = (exponent - self.1 as i32).div_euclid(4);
+        let shift = self.1 as i32 + weight * 4;
+        let factor = 10_i128.pow(shift.unsigned_abs());
+        (
+            weight,
+            if shift < 0 {
+                self.0 * factor
+            } else {
+                self.0 / factor
+            },
+        )
+    }
+
+    fn divide(self, divisor: Self) -> Result<Self, PriceError> {
+        if self.0 <= 0 || divisor.0 <= 0 {
+            return Err(PriceError::InvalidInput);
+        }
+        let (lw, ld) = self.leading_group();
+        let (rw, rd) = divisor.leading_group();
+        let weight = lw - rw - i32::from(ld <= rd);
+        // select_div_scale preserves both input scales and at least 16
+        // significant digits, using the estimated base-10000 weight.
+        let scale = ((16 - weight * 4).max(0) as u32).max(self.1).max(divisor.1);
+        let mut quotient = self.0 / divisor.0;
+        let mut rest = self.0 % divisor.0;
+        // Long division avoids a large temporary numerator.
+        for _ in 0..(scale + divisor.1 - self.1) {
+            rest = rest.checked_mul(10).ok_or(PriceError::Overflow)?;
+            quotient = quotient
+                .checked_mul(10)
+                .and_then(|n| n.checked_add(rest / divisor.0))
+                .ok_or(PriceError::Overflow)?;
+            rest %= divisor.0;
+        }
+        let rounded = quotient
+            .checked_add(i128::from(rest >= divisor.0 - rest))
+            .ok_or(PriceError::Overflow)?;
+        Ok(Self(rounded, scale))
+    }
+
+    fn rate(self, cents: i64) -> Result<i64, PriceError> {
+        if cents == 0 {
+            return Ok(0);
+        }
+        let result = Self(i128::from(cents), 2).divide(self)?;
+        round_positive_half_up(
+            result.0,
+            10_i128
+                .checked_pow(result.1 - 2)
+                .ok_or(PriceError::Overflow)?,
+        )
+    }
+}
+
+impl Budget {
+    fn split(self, platform: i64, numerator: i64, denominator: i64) -> Result<Split, PriceError> {
+        if self.rate <= 0
+            || self.total <= 0
+            || !(0..=self.total).contains(&platform)
+            || numerator <= 0
+            || denominator <= 0
+        {
+            return Err(PriceError::InvalidInput);
+        }
+        let total = self.total - platform;
+        let rate = round_positive_half_up(
+            i128::from(total) * i128::from(numerator),
+            i128::from(denominator),
+        )?;
+        let points = round_positive_half_up(i128::from(platform) * 10_000, i128::from(self.total))?;
+        Ok(Split {
+            lecturer: Budget { rate, total },
+            platform_total: platform,
+            platform_basis_points: u16::try_from(points).map_err(|_| PriceError::Overflow)?,
+        })
+    }
+
+    /// Equivalent to private.fixed_total_platform_split for cent-valued inputs.
+    pub fn fixed(self, platform: i64) -> Result<Split, PriceError> {
+        self.split(platform, self.rate, self.total)
+    }
+
+    /// For non-internal jobs only. Eligibility and authority remain with the caller.
+    pub fn daily(
+        self,
+        per_day: i64,
+        unit: RateUnit,
+        schedule: Schedule,
+    ) -> Result<Split, PriceError> {
+        let days = i64::from(schedule.teaching_days);
+        if days == 0 || per_day < 0 || schedule.elapsed_micros <= 0 {
+            return Err(PriceError::InvalidInput);
+        }
+        let platform = per_day.checked_mul(days).ok_or(PriceError::Overflow)?;
+        let quantity = match unit {
+            RateUnit::Course => return self.split(platform, 1, 1),
+            RateUnit::Day => return self.split(platform, 1, days),
+            RateUnit::Hour => {
+                Decimal(i128::from(schedule.elapsed_micros), 6).divide(Decimal(3600, 0))?
+            }
+            RateUnit::TeachingUnit => {
+                Decimal(i128::from(self.total), 2).divide(Decimal(i128::from(self.rate), 2))?
+            }
+        };
+        let mut result = self.split(platform, 1, 1)?;
+        result.lecturer.rate = quantity.rate(result.lecturer.total)?;
+        Ok(result)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    const COURSE: Budget = Budget {
+        rate: 550_000,
+        total: 550_000,
+    };
+    const DAYS: Schedule = Schedule {
+        teaching_days: 2,
+        elapsed_micros: 9_000_000_000,
+    };
+    #[test]
+    fn internal_amount_and_zero_share() {
+        let full = COURSE.fixed(550_000).unwrap();
+        assert_eq!(full.lecturer, Budget { rate: 0, total: 0 });
+        assert_eq!(full.platform_basis_points, 10_000);
+        assert_eq!(COURSE.fixed(0).unwrap().lecturer, COURSE);
+    }
+    #[test]
+    fn daily_preserves_exact_total_and_uses_agreed_units() {
+        let budget = Budget {
+            rate: 4000,
+            total: 40000,
+        };
+        for (unit, rate) in [
+            (RateUnit::Course, 30000),
+            (RateUnit::Day, 15000),
+            (RateUnit::Hour, 12000),
+            (RateUnit::TeachingUnit, 3000),
+        ] {
+            let result = budget.daily(5000, unit, DAYS).unwrap();
+            assert_eq!(result.lecturer, Budget { rate, total: 30000 });
+            assert_eq!(result.platform_total, 10000);
+            assert_eq!(result.platform_basis_points, 2500);
+        }
+    }
+    #[test]
+    fn daily_preserves_postgres_intermediate_rounding() {
+        let short = Schedule {
+            teaching_days: 1,
+            elapsed_micros: 960_000_000,
+        };
+        // 8 / 3 units becomes 2.6666666666666667 before the second division.
+        let units = Budget { rate: 3, total: 8 };
+        assert_eq!(
+            units
+                .daily(4, RateUnit::TeachingUnit, short)
+                .unwrap()
+                .lecturer
+                .rate,
+            1
+        );
+        assert_eq!(units.fixed(4).unwrap().lecturer.rate, 2);
+        // 16 minutes becomes 0.26666666666666666667 hours.
+        let hourly = Budget {
+            rate: 25,
+            total: 15,
+        };
+        assert_eq!(
+            hourly
+                .daily(1, RateUnit::Hour, short)
+                .unwrap()
+                .lecturer
+                .rate,
+            52
+        );
+        assert_eq!(
+            hourly.daily(15, RateUnit::Hour, short).unwrap().lecturer,
+            Budget { rate: 0, total: 0 }
+        );
+    }
+
+    #[test]
+    fn daily_counts_distinct_local_dates_and_sums_elapsed_instants() {
+        let hour = 3_600_000_000;
+        let slots = [
+            Session {
+                start_micros: 0,
+                end_micros: 2 * hour,
+                first_day: 15,
+                last_day: 15,
+            },
+            Session {
+                start_micros: 3 * hour,
+                end_micros: 5 * hour,
+                first_day: 15,
+                last_day: 15,
+            },
+            Session {
+                start_micros: 10 * hour,
+                end_micros: 12 * hour,
+                first_day: 15,
+                last_day: 16,
+            },
+            Session {
+                start_micros: 80 * hour,
+                end_micros: 81 * hour,
+                first_day: 19,
+                last_day: 19,
+            },
+        ];
+        let result = Schedule::from_sessions(&slots).unwrap();
+        assert_eq!(result.teaching_days, 3);
+        assert_eq!(result.elapsed_micros, 7 * hour);
+        assert!(matches!(
+            Schedule::from_sessions(&[]),
+            Err(PriceError::InvalidInput)
+        ));
+    }
+
+    #[test]
+    fn half_cent_rounds_up_and_invalid_budgets_fail() {
+        let tiny = Budget { rate: 1, total: 2 };
+        assert_eq!(tiny.fixed(1).unwrap().lecturer.rate, 1);
+        for amount in [-1, 3] {
+            assert_eq!(tiny.fixed(amount), Err(PriceError::InvalidInput));
+        }
+        assert_eq!(
+            tiny.daily(i64::MAX, RateUnit::Course, DAYS),
+            Err(PriceError::Overflow)
+        );
+        assert_eq!(
+            tiny.daily(
+                1,
+                RateUnit::Day,
+                Schedule {
+                    teaching_days: 0,
+                    ..DAYS
+                }
+            ),
+            Err(PriceError::InvalidInput)
+        );
+        assert_eq!(
+            Budget { rate: 0, total: 2 }.fixed(0),
+            Err(PriceError::InvalidInput)
+        );
+    }
+}

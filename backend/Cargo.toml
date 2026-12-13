@@ -1,0 +1,49 @@
+[package]
+name = "luminovia-backend"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100.1"
+publish = false
+
+# The default library build keeps its empty normal dependency graph.
+[features]
+default = []
+contract-review = ["dep:sha2"]
+revamp-tools = ["dep:serde_json", "dep:sha2", "dep:libc"]
+finance-api = ["http-server", "dep:reqwest", "dep:serde_json"]
+calendar-api = ["http-server", "dep:time", "dep:form_urlencoded", "dep:reqwest", "dep:serde_json", "dep:sha2"]
+http-server = ["dep:axum", "dep:http-body-util", "dep:serde", "dep:tokio"]
+
+[[bin]]
+name = "luminovia-api"
+path = "src/bin/luminovia-api.rs"
+required-features = ["http-server"]
+
+[[example]]
+name = "revamp_check"
+required-features = ["revamp-tools"]
+
+[[example]]
+name = "routine_access"
+required-features = ["revamp-tools"]
+
+[dependencies]
+# Calendar and finance adapters use their own fixed Supabase RPCs over HTTP.
+time = { version = "0.3", default-features = false, features = ["parsing"], optional = true }
+form_urlencoded = { version = "1.2", optional = true }
+reqwest = { version = "0.12", default-features = false, features = ["native-tls", "json"], optional = true }
+serde_json = { version = "1", optional = true }
+sha2 = { version = "0.10", optional = true }
+# Axum provides the Tower-backed middleware interfaces used by this binary.
+axum = { version = "=0.8.9", default-features = false, features = ["http1", "json", "tokio"], optional = true }
+# Use the typed length-limit error to distinguish 413 from other body failures.
+http-body-util = { version = "0.1", optional = true }
+serde = { version = "1", features = ["derive"], optional = true }
+# io-util supplies the TCP test's async reads and writes.
+tokio = { version = "1", features = ["io-util", "macros", "net", "rt", "signal", "sync", "time"], optional = true }
+
+[target.'cfg(unix)'.dependencies]
+libc = { version = "0.2", optional = true }
+
+[lints.rust]
+unsafe_code = "forbid"
