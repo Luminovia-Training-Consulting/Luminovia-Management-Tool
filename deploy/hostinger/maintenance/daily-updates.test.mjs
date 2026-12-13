@@ -1219,17 +1219,20 @@ test("a clean maintenance PR uses the head-conditioned native merge and native r
     }
 });
 
+async function stagePromotionCli(root) {
+    const directory = resolve(root, "deploy/hostinger/maintenance");
+    await mkdir(directory, {recursive: true});
+    await mkdir(resolve(root, "scripts"), {recursive: true});
+    for (const name of ["promote.mjs", "daily-updates.mjs", "../../../scripts/migration-history.mjs"])
+        await writeFile(resolve(directory, name), await readFile(new URL(name, import.meta.url)));
+    return directory;
+}
+
 test("the real promote CLI reaches the PR publisher and never writes main or dispatches main CI", async () => {
     const context = await fixture();
     try {
         const patch = await publishingCandidate(context);
-        const directory = resolve(context.root, "deploy/hostinger/maintenance");
-        await mkdir(directory, {recursive: true});
-        for (const name of ["promote.mjs", "daily-updates.mjs"])
-            await writeFile(
-                resolve(directory, name),
-                await readFile(new URL(name, import.meta.url)),
-            );
+        const directory = await stagePromotionCli(context.root);
         const patchFile = resolve(context.root, "candidate.json"),
             loader = resolve(context.root, "fictional-github.mjs"),
             transcript = resolve(context.root, "api-transcript.json");
@@ -1546,13 +1549,7 @@ test("probe preflight preserves an existing UUID ref without any mutation", asyn
 test("real signature-probe CLI reaches draft PR/label/cleanup paths without queueing or merging", async () => {
     const context = await fixture();
     try {
-        const directory = resolve(context.root, "deploy/hostinger/maintenance");
-        await mkdir(directory, {recursive: true});
-        for (const name of ["promote.mjs", "daily-updates.mjs"])
-            await writeFile(
-                resolve(directory, name),
-                await readFile(new URL(name, import.meta.url)),
-            );
+        const directory = await stagePromotionCli(context.root);
         const loader = resolve(context.root, "probe-github.mjs"),
             transcript = resolve(context.root, "probe-api.json");
         await writeFile(

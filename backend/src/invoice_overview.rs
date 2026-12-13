@@ -16,8 +16,8 @@ use std::collections::{BTreeMap, BTreeSet};
 const PAGE_LIMIT: usize = 40;
 const SEARCH_LIMIT: usize = 160;
 const LABEL_LIMIT: usize = 50;
-/// Request this many records. Reaching the limit never proves completeness.
-pub const SNAPSHOT_LIMIT: usize = 250;
+/// Transport cap for the unpaged RPC. Only the exact full count proves completeness.
+pub const SNAPSHOT_LIMIT: usize = 1_000;
 const TREND_MONTHS: usize = 12;
 const MAX_SAFE_CENTS: u64 = (1_u64 << 53) - 1;
 
@@ -245,7 +245,7 @@ pub fn snapshot_overview<'a, E>(
     if page.requested_limit != SNAPSHOT_LIMIT
         || page.requested_with_cursor
         || page.exact_count != Some(page.items.len())
-        || page.items.len() >= SNAPSHOT_LIMIT
+        || page.items.len() > SNAPSHOT_LIMIT
     {
         return Ok(fallback);
     }
@@ -336,6 +336,10 @@ fn summarize<'a>(rows: impl Iterator<Item = Invoice<'a>> + Clone) -> Option<Invo
             if !ids.insert(row.id) {
                 return None;
             }
+            overview.labels.extend_from_slice(row.labels);
+            if matches!(row.issued_on, "infinity" | "-infinity") {
+                continue;
+            }
             // dateOrdinal checks Date.UTC by round trip. Years 00..99 are
             // remapped to 1900..1999 there and must use the SQL fallback.
             calendar_deadline(row.issued_on, 0)?;
@@ -354,7 +358,6 @@ fn summarize<'a>(rows: impl Iterator<Item = Invoice<'a>> + Clone) -> Option<Invo
                 paid,
                 outstanding: invoiced.saturating_sub(paid),
             })?;
-            overview.labels.extend_from_slice(row.labels);
         }
         if buckets.is_empty() {
             continue;
@@ -601,14 +604,17 @@ mod tests {
 
     #[test]
     fn checks_date_round_trip_duplicates_and_empty_history() {
-        for date in [
-            "infinity",
-            "-infinity",
-            "0099-12-31",
-            "2026-02-29",
-            "2026-11-31",
-            "2026-1-01",
-        ] {
+        for date in ["infinity", "-infinity"] {
+            let item = Invoice {
+                issued_on: date,
+                labels: &["Inherited"],
+                ..invoice(1)
+            };
+            let report = summarize([item].into_iter()).unwrap();
+            assert_eq!(report.labels, ["Inherited"]);
+            assert!(report.months.is_empty() && report.totals.is_empty());
+        }
+        for date in ["0099-12-31", "2026-02-29", "2026-11-31", "2026-1-01"] {
             assert!(
                 summarize(
                     [Invoice {
@@ -832,9 +838,14 @@ mod tests {
     }
 
     #[test]
-    fn narrow_snapshot_requires_exact_count_no_cursor_and_an_unused_sentinel() {
-        let rows: Vec<_> = (0..250).map(invoice).collect();
-        for size in [0, 41, 249] {
+    fn snapshot_requires_exact_count_no_cursor_and_bounded_response() {
+        let rows: Vec<_> = (0..=SNAPSHOT_LIMIT)
+            .map(|id| Invoice {
+                id: InvoiceId((id as u128).to_be_bytes()),
+                ..invoice(1)
+            })
+            .collect();
+        for size in [0, 41, 249, 250, SNAPSHOT_LIMIT] {
             let SnapshotDecision::Local(result) =
                 snapshot_overview::<()>(Some(VIEWER), VIEWER, Ok(records(&rows[..size]))).unwrap()
             else {

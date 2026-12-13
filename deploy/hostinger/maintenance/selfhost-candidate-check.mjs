@@ -12,6 +12,7 @@ import {dirname, isAbsolute, join, relative, resolve} from "node:path";
 import {fileURLToPath} from "node:url";
 import {createConfiguration, writeConfiguration,} from "../selfhost/generate-env.mjs";
 import {assertLocalDocker, cleanEnvironment,} from "../../../scripts/runtime-lib.mjs";
+import {maintenanceMigrations} from "./daily-updates.mjs";
 import {migrationTransaction} from "../../../scripts/migration-transaction.mjs";
 
 export const ownershipLabel = "org.luminovia.candidate";
@@ -358,13 +359,18 @@ export function stageCandidateSource(sourceRoot, scratch) {
         "src",
         "supabase/functions",
         "supabase/templates",
-        "supabase/migrations",
         "deploy/hostinger/selfhost",
         "deploy/hostinger/supabase/upstream/volumes",
     ]) {
         rmSync(join(scratch, item), {recursive: true, force: true});
         copySource(join(sourceRoot, item), join(scratch, item));
     }
+    const migrations = maintenanceMigrations(sourceRoot);
+    const directory = join(scratch, "supabase/migrations");
+    rmSync(directory, {recursive: true, force: true});
+    mkdirSync(directory, {mode: 0o755});
+    for (const [name, bytes] of migrations)
+        writeFileSync(join(directory, name), bytes, {flag: "wx"});
     // Public versioned fixture/catalogue data belongs to the matching source
     // phase. An older baseline may have no data directory at all.
     rmSync(join(scratch, "data"), {recursive: true, force: true});

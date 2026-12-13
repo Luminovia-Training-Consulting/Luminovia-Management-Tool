@@ -2,6 +2,8 @@
  * Manages an owned local GitHub preview pinned to exact main SHAs.
  * Ownership, unchanged migration history and reviewed transitions protect its persistent development data.
  */
+import {execFileSync} from "node:child_process";
+import {archivePath, decodeMigrationHistory} from "./migration-history.mjs";
 import {createHash} from "node:crypto";
 import {chmodSync, closeSync, constants, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync, unlinkSync,} from "node:fs";
 import {join, resolve} from "node:path";
@@ -298,6 +300,38 @@ export class GitHubPreview {
         unlinkSync(path);
     }
 
+    /** Compare immutable Git objects in two tree reads, independent of history length. */
+    async migrationTree(revision) {
+        const tree = await this.git(["ls-tree", "-r", revision, "--", "supabase/migrations", archivePath]);
+        const files = new Map();
+        let lastArchived = "";
+        for (const row of tree.trimEnd().split("\n")) {
+            if (!row) continue;
+            const [metadata, path] = row.split("\t");
+            if (path !== archivePath && !migrationPattern.test(path))
+                throw new Error("Unexpected migration path in preview.");
+            const [mode, type, oid] = metadata.split(" ");
+            if (!["100644", "100755"].includes(mode) || type !== "blob" || !shaPattern.test(oid))
+                throw new Error("Expected a regular migration file in preview.");
+            if (path === archivePath) {
+                const buffer = execFileSync("git", ["-c", "core.hooksPath=/dev/null", "cat-file", "blob", oid], {
+                    cwd: this.source, env: gitEnvironment(), timeout: 120000, maxBuffer: 4 * 1024 * 1024,
+                });
+                for (const [name, bytes] of decodeMigrationHistory(buffer)) {
+                    // Git blob identity for comparison with loose files. The archive itself is SHA-256 pinned.
+                    const id = createHash("sha1").update(`blob ${bytes.length}\0`).update(bytes).digest("hex");
+                    files.set("supabase/migrations/" + name, {oid: id, bytes});
+                    lastArchived = name.slice(0, 14);
+                }
+            } else {
+                if (path.split("/").at(-1).slice(0, 14) <= lastArchived)
+                    throw new Error("Migration overlaps the archived history");
+                files.set(path, {oid});
+            }
+        }
+        return files;
+    }
+
     /** Pins latest main to an exact SHA, checks history/migrations and builds a source-bound review plan. */
     async fetchLatest() {
         this.initialise();
@@ -368,38 +402,23 @@ export class GitHubPreview {
                     "PostgreSQL major changes need an explicit migration; preview data is unchanged.",
                 );
         }
-        const paths = entries.filter((path) => migrationPattern.test(path)).sort();
-        const oldPaths = state
-            ? (
-                await this.git([
-                    "ls-tree",
-                    "-r",
-                    "--name-only",
-                    state.sha,
-                    "supabase/migrations",
-                ])
-            )
-                .trim()
-                .split("\n")
-                .filter((path) => migrationPattern.test(path))
-            : [];
+        const current = await this.migrationTree(sha);
+        const previous = state ? await this.migrationTree(state.sha) : new Map();
+        const paths = [...current.keys()].sort();
+        const oldPaths = [...previous.keys()].sort();
         for (const path of oldPaths) {
-            if (
-                !paths.includes(path) ||
-                (await this.git(["rev-parse", `${state.sha}:${path}`])).trim() !==
-                (await this.git(["rev-parse", `${sha}:${path}`])).trim()
-            )
+            if (current.get(path)?.oid !== previous.get(path).oid)
                 throw new Error(
                     "Historical migration changed or disappeared; preview data is unchanged.",
                 );
         }
         const migrations = [];
-        for (const path of paths.filter((path) => !oldPaths.includes(path))) {
+        for (const path of paths.filter((path) => !previous.has(path))) {
             if (oldPaths.length && path <= oldPaths.at(-1))
                 throw new Error(
                     "Backdated migration refused; preview data is unchanged.",
                 );
-            const source = await this.git(["show", `${sha}:${path}`]);
+            const source = current.get(path).bytes?.toString("utf8") ?? await this.git(["show", `${sha}:${path}`]);
             migrations.push({path, source, sha256: hash(source)});
         }
         let review = [];

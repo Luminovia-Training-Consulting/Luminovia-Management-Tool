@@ -1,23 +1,29 @@
 /** Apply the signed release's migrations inside one isolated psql session. */
+import { join } from "node:path";
 import { createHash } from "node:crypto";
-import { readFile, readdir } from "node:fs/promises";
+import { migrationSources } from "./migration-history.mjs";
+import { fileURLToPath } from "node:url";
+import { readFile } from "node:fs/promises";
 import { migrationTransaction } from "./migration-transaction.mjs";
 
 const filenamePattern = /^(\d{14})_([a-z0-9_]+)\.sql$/;
 const committed = /commit;\s*$/i;
-const migrationsPath = new URL("../supabase/migrations/", import.meta.url);
+const checkout = fileURLToPath(new URL("../", import.meta.url));
 const quote = (value) => "'" + value.replaceAll("'", "''") + "'";
 
-export async function loadAcademyMigrations() {
+export async function loadAcademyMigrations(root = checkout) {
+  const { archived, loose } = migrationSources(root);
   return Promise.all(
-    (await readdir(migrationsPath)).sort().map(async (filename) => {
+    [...archived.keys(), ...loose].map(async (filename) => {
       const match = filenamePattern.exec(filename);
       if (!match) throw new Error("academy_migration_filename");
       const [, version, name] = match;
       return {
         version,
         name,
-        source: await readFile(new URL(filename, migrationsPath), "utf8"),
+        source:
+          archived.get(filename)?.toString("utf8") ??
+          (await readFile(join(root, "supabase/migrations", filename), "utf8")),
       };
     }),
   );

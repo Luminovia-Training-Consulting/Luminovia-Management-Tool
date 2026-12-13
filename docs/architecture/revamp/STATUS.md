@@ -595,3 +595,17 @@ invoices, payments and document metadata inserted at the 784-file boundary.
 It verifies the records, actor access, existing reports and new financial
 inputs after upgrade. The fixture emulates Auth. It does not validate live
 Storage objects, SMTP or the VPS recovery procedure.
+
+## Compact source compatibility
+
+The Node reader checks the decompressed Rust archive against the reviewed
+d9d0bed6 digest and all 784 individual paths and checksums. The CMS packager,
+maintenance inventory, native upgrade candidate staging, Academy installer,
+startup digest and Git preview comparison accept this prefix and later SQL.
+The preview compares Git blob identities in bulk. It rejects changed history
+even if its physical representation changes.
+
+This is compatibility work. The repository still ships loose history.
+Supabase CLI startup, backup, CI and remaining direct file consumers must
+support the same inputs before removing those files. Packing the original
+source does not retire any PostgreSQL functions.

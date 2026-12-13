@@ -259,6 +259,19 @@ describe("scoped commercial exports and totals", () => {
     expect(result?.months).toHaveLength(12);
     expect(result?.months[0].month).toBe("2001-01");
   });
+  it("retains labels but excludes balances and payments for unbounded issue dates", () => {
+    expect(
+      completeInvoiceOverview([
+        {
+          items: [
+            invoice("past", { issued_on: "-infinity", labels: ["past"] }),
+            invoice("future", { issued_on: "infinity", labels: ["future"] }),
+          ],
+          next_cursor: null,
+        },
+      ]),
+    ).toEqual({ labels: ["future", "past"], totals: [], months: [] });
+  });
   it("leaves incomplete, duplicate, malformed and imprecise projections to the server", () => {
     const page = { items: [invoice("one")], next_cursor: null };
     expect(completeInvoiceOverview([page, page])).toBeNull();
@@ -274,7 +287,7 @@ describe("scoped commercial exports and totals", () => {
     ).toBeNull();
     expect(
       completeInvoiceOverview([
-        { ...page, items: [invoice("bad-date", { issued_on: "infinity" })] },
+        { ...page, items: [invoice("bad-date", { issued_on: "2026-02-29" })] },
       ]),
     ).toBeNull();
     expect(completeInvoiceOverview([{ ...page, items: [] }])).toEqual({

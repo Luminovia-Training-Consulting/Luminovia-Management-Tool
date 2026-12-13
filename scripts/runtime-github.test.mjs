@@ -746,3 +746,33 @@ test("canonical QA and preview overlays cannot be nested", () => {
         /Unknown local port layout/,
     );
 });
+
+test("preview compares the packed release against loose Git blobs without per-file Git calls", async () => {
+    const {packedHistory} = await import("./testing/packed-history.mjs");
+    const {decodeMigrationHistory} = await import("./migration-history.mjs");
+    const f = fixture();
+    try {
+        const archive = packedHistory(root);
+        const directory = join(f.seed, "supabase/migrations");
+        rmSync(directory, {recursive: true});
+        mkdirSync(directory);
+        for (const [name, bytes] of decodeMigrationHistory(archive))
+            writeFileSync(join(directory, name), bytes);
+        f.commit();
+        await f.preview.apply(await f.preview.fetchLatest());
+        rmSync(directory, {recursive: true});
+        writeFileSync(join(f.seed, "supabase/migration-history.gz"), archive);
+        f.commit();
+        const calls = [];
+        const original = f.preview.git.bind(f.preview);
+        f.preview.git = (args, ...rest) => {
+            calls.push(args);
+            return original(args, ...rest);
+        };
+        const plan = await f.preview.fetchLatest();
+        assert.equal(plan.migrations.length, 0);
+        assert.ok(calls.length < 30);
+    } finally {
+        f.cleanup();
+    }
+});

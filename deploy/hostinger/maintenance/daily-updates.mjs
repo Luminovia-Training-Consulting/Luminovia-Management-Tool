@@ -4,6 +4,8 @@
 import assert from "node:assert/strict";
 import {execFileSync} from "node:child_process";
 import {createHash} from "node:crypto";
+import {lstatSync, readFileSync} from "node:fs";
+import {migrationSources} from "../../../scripts/migration-history.mjs";
 import {lstat, mkdir, readdir, readFile, writeFile} from "node:fs/promises";
 import {dirname, resolve} from "node:path";
 import {fileURLToPath} from "node:url";
@@ -701,19 +703,24 @@ export async function exportCandidate(plan, component, status, root = ROOT) {
     return result;
 }
 
-// Hash migration files in their required order.
-export async function migrationInventory(root = ROOT) {
-    const directory = resolve(root, "supabase/migrations"),
-        items = [];
-    for (const name of (await readdir(directory))
-        .filter((file) => /^\d{14}_[a-z0-9_]+\.sql$/.test(file))
-        .sort())
-        items.push({
-            path: "supabase/migrations/" + name,
-            sha256: sha(await readFile(resolve(directory, name))),
-        });
-    assert(items.length > 0, "Missing candidate migration history.");
-    return items;
+// Use identical bytes for native staging, proof capture and synchronous promotion.
+export function maintenanceMigrations(root = ROOT) {
+    const {archived, loose} = migrationSources(root);
+    for (const name of loose) {
+        if (!/^\d{14}_[a-z0-9_]+\.sql$/.test(name)) continue;
+        const path = resolve(root, "supabase/migrations", name);
+        assert(lstatSync(path).isFile(), "Candidate migrations must be regular files.");
+        archived.set(name, readFileSync(path));
+    }
+    assert(archived.size > 0, "Missing candidate migration history.");
+    return archived;
+}
+
+export function migrationInventory(root = ROOT) {
+    return Array.from(maintenanceMigrations(root), ([name, bytes]) => ({
+        path: "supabase/migrations/" + name,
+        sha256: sha(bytes),
+    }));
 }
 
 // Bind the complete migration inventory to one reproducible digest.

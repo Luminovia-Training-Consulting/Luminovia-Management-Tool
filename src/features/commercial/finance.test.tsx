@@ -138,7 +138,7 @@ function invoice(): InvoiceRecord {
 }
 
 beforeEach(async () => {
-  snapshotLimit = 250;
+  snapshotLimit = 1000;
   vi.spyOn(navigator, "onLine", "get").mockReturnValue(true);
   onlineManager.setOnline(true);
   await i18n.changeLanguage("de");
@@ -299,19 +299,22 @@ beforeEach(async () => {
       };
     }
     if (name === "invoice_records") {
-      const limit = (payload as { p_page_limit: number }).p_page_limit;
-      const data = invoices.slice(0, limit);
       return {
         select: (columns: string) => {
           expect(columns).toBe(
             "id,status,currency,issued_on,labels,total_amount,paid_amount",
           );
           return {
-            abortSignal: async () => ({
-              data: data.slice(0, snapshotLimit),
-              count: data.length,
-              error: null,
-            }),
+            limit: (limit: number) => {
+              expect(limit).toBe(1000);
+              return {
+                abortSignal: async () => ({
+                  data: invoices.slice(0, Math.min(snapshotLimit, limit)),
+                  count: invoices.length,
+                  error: null,
+                }),
+              };
+            },
           };
         },
       };
@@ -837,7 +840,7 @@ it("formats only the latest twelve months per currency and reuses the history ca
   expect(grouped).toHaveBeenCalledOnce();
 });
 
-it.each([40, 250])(
+it.each([40, 1000])(
   "keeps all invoice labels when the projection is capped at %i rows",
   async (cap) => {
     snapshotLimit = cap;
@@ -862,7 +865,36 @@ it.each([40, 250])(
       await screen.findByRole("option", { name: "last-page" }),
     ).toBeInTheDocument();
     expect(calls("invoice_history_overview")).toHaveLength(cap === 40 ? 1 : 0);
-    expect(calls("invoice_records")[0][1]).toMatchObject({ p_page_limit: 250 });
+    expect(calls("invoice_records")[0].slice(1)).toEqual([
+      { p_all: expect.any(Boolean) },
+      { count: "exact" },
+    ]);
+  },
+);
+
+it.each([false, true])(
+  "computes a complete 1000-row invoice snapshot locally (all=%s)",
+  async (all) => {
+    const template = invoice();
+    invoices = Array.from({ length: 1000 }, (_, index) => ({
+      ...template,
+      id: `76e94c94-b3fb-45b7-84c1-${String(index + 1).padStart(12, "0")}`,
+    }));
+    const result = await new QueryClient().fetchQuery(
+      commercialApi.invoiceOverviewQuery(actor, all),
+    );
+    expect(result.totals).toEqual([
+      {
+        currency: "EUR",
+        invoiced: "120000.00",
+        paid: "20000.00",
+        outstanding: "100000.00",
+      },
+    ]);
+    expect(calls("invoice_records")).toEqual([
+      ["invoice_records", { p_all: all }, { count: "exact" }],
+    ]);
+    expect(calls("invoice_history_overview")).toHaveLength(0);
   },
 );
 

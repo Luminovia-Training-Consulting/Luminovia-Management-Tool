@@ -1,0 +1,101 @@
+/** Resolve a compact immutable prefix and separately reviewed forward files.
+ * The pinned payload is the manifest plus the exact release bytes from d9d0bed6.
+ * It authenticates paths as well as contents independently of gzip settings.
+ */
+import { createHash } from "node:crypto";
+import { lstatSync, readFileSync, readdirSync } from "node:fs";
+import { join } from "node:path";
+import { gunzipSync } from "node:zlib";
+
+export const archivePath = "supabase/migration-history.gz";
+const prefixDigest =
+  "d4d4ad2f3864f30503f37fcf3b2bb615d13424711d578f2344da18103c4fdea3";
+const lastPrefixVersion = "20261213161000";
+const digest = (data) => createHash("sha256").update(data).digest("hex");
+
+function prefix(root, tracked) {
+  const path = join(root, archivePath);
+  const info = lstatSync(path, { throwIfNoEntry: false });
+  if (!info) {
+    if (tracked?.has(archivePath))
+      throw new Error("Missing tracked migration history");
+    return new Map();
+  }
+  if (
+    !info.isFile() ||
+    info.size > 4 * 1024 * 1024 ||
+    (tracked && !tracked.has(archivePath))
+  )
+    throw new Error("Invalid or untracked migration history");
+  return decodeMigrationHistory(readFileSync(path));
+}
+
+export function decodeMigrationHistory(buffer) {
+  if (buffer.length > 4 * 1024 * 1024)
+    throw new Error("Migration history is too large");
+  const raw = gunzipSync(buffer, {
+    maxOutputLength: 10 * 1024 * 1024,
+  });
+  if (digest(raw) !== prefixDigest)
+    throw new Error("Migration history does not match the reviewed release");
+  const end = raw.indexOf("\n\n");
+  const [format, header, ...lines] = raw
+    .subarray(0, end)
+    .toString("utf8")
+    .split("\n");
+  if (
+    end < 0 ||
+    format !== "luminovia-migrations-v1" ||
+    header !== "version\tfilename\tsize\tsha256"
+  )
+    throw new Error("Invalid migration history header");
+  const entries = new Map();
+  let offset = end + 2,
+    previous = "";
+  for (const line of lines) {
+    const [version, name, size, hash] = line.split("\t");
+    const bytes = raw.subarray(offset, offset + Number(size));
+    if (
+      !/^\d{14}_[a-z0-9_]+\.sql$/.test(name) ||
+      name.slice(0, 14) !== version ||
+      version <= previous ||
+      String(bytes.length) !== size ||
+      digest(bytes) !== hash
+    )
+      throw new Error("Invalid migration history entry");
+    entries.set(name, bytes);
+    previous = version;
+    offset += bytes.length;
+  }
+  if (
+    offset !== raw.length ||
+    previous !== lastPrefixVersion ||
+    entries.size !== 784
+  )
+    throw new Error("Incomplete migration history");
+  return entries;
+}
+
+/** The returned buffers are consumed in memory, never extracted over a checkout. */
+export function migrationSources(root, tracked) {
+  const base = join(root, "supabase");
+  const directory = join(base, "migrations");
+  if (!lstatSync(base).isDirectory())
+    throw new Error("Invalid migration source directory");
+  const archived = prefix(root, tracked);
+  const dir = lstatSync(directory, { throwIfNoEntry: false });
+  if (!dir && archived.size) return { archived, loose: [] };
+  if (!dir?.isDirectory())
+    throw new Error("Invalid migration source directory");
+  const loose = readdirSync(directory).sort();
+  if (
+    archived.size &&
+    loose.some(
+      (name) =>
+        !/^\d{14}_[a-z0-9_]+\.sql$/.test(name) ||
+        name.slice(0, 14) <= lastPrefixVersion,
+    )
+  )
+    throw new Error("Migration overlaps or predates the archived history");
+  return { archived, loose };
+}

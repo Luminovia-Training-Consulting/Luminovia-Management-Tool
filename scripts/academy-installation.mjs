@@ -428,6 +428,8 @@ async function migrateAcademyInstallation(input) {
       "--untracked-files=all",
       "--",
       "supabase/migrations",
+      "supabase/migration-history.gz",
+      "scripts/migration-history.mjs",
       "deploy/academy",
       "deploy/hostinger/selfhost",
       "scripts/academy-installation.mjs",
