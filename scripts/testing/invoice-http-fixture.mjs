@@ -71,6 +71,7 @@ export async function compareInvoiceHttp({
     child = spawn(binary, [], {
       env: {
         LUMINOVIA_API_BIND: address,
+        ...(exercise ? { LUMINOVIA_DASHBOARD_SQLX: "1" } : {}),
         LUMINOVIA_FINANCE_SUPABASE_URL: origin,
         LUMINOVIA_FINANCE_PUBLISHABLE_KEY: "sb_publishable_loopback",
         LUMINOVIA_INVOICE_DB_SOCKET: socket,

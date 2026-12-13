@@ -1,0 +1,110 @@
+//! Keep role selection and all inputs in the same authenticated snapshot.
+//! Only the final per-currency totals leave the process.
+use super::{InvoiceRepository, InvoiceSession, MAX_PAYMENTS, ReadError, earnings, records::cents};
+use crate::dashboard::{Row as Input, summarize_rows};
+use sqlx::{Row, postgres::PgRow};
+
+const ACCESS: &str = "select private.has_permission('finance.gross.read'),
+ (public.commission_access()->>'can_request')::boolean,private.lecturer_actor()";
+const PLATFORM: &str = "select claim_id::text,job_currency,claim_currency,offer_currency,
+ ledger_currency,ledger_total::text,offer_total::text,revised_platform::text,
+ ledger_platform::text,offer_platform::text from private.commission_claim_inputs limit $1";
+const COMPANY: &str = "select organisation_id::text,organisation_name,currency,
+ gross_total_amount::text,own_only,requested_total from private.dashboard_company_inputs
+ order by organisation_name,currency,organisation_id limit $1";
+
+impl InvoiceRepository {
+    pub async fn summary(&self, session: InvoiceSession) -> Result<Vec<u8>, ReadError> {
+        let mut tx = self
+            .scoped(&session, false, "/rpc/dashboard_financial_summary")
+            .await?;
+        let (gross, client, lecturer): (bool, bool, bool) =
+            sqlx::query_as(ACCESS).fetch_one(&mut *tx).await?;
+        let sql = if gross {
+            PLATFORM
+        } else if client {
+            let enabled: bool =
+                sqlx::query_scalar("select authorized from private.dashboard_reader")
+                    .fetch_one(&mut *tx)
+                    .await?;
+            if !enabled {
+                return Err(ReadError::Denied);
+            }
+            COMPANY
+        } else if lecturer {
+            return earnings::read(
+                tx,
+                Some(session.actor.to_string()),
+                None,
+                earnings::Output::Dashboard,
+            )
+            .await;
+        } else {
+            tx.commit().await?;
+            return Ok(b"[]".to_vec());
+        };
+        let rows = sqlx::query(sql)
+            .bind(MAX_PAYMENTS as i64 + 1)
+            .fetch_all(&mut *tx)
+            .await?;
+        if rows.len() > MAX_PAYMENTS {
+            return Err(ReadError::TooLarge);
+        }
+        tx.commit().await?;
+        tokio::task::spawn_blocking(move || {
+            let mut inputs = Vec::with_capacity(rows.len());
+            for row in rows {
+                if gross {
+                    inputs.push(platform(row)?)
+                } else if let Some(input) = company(row)? {
+                    inputs.push(input)
+                }
+            }
+            summarize_rows(inputs, gross).map_err(|_| ReadError::Invalid)
+        })
+        .await
+        .map_err(|_| ReadError::Unavailable)?
+    }
+}
+fn platform(row: PgRow) -> Result<Input, ReadError> {
+    let text = |key: &str| row.try_get::<Option<&str>, _>(key);
+    let currency = text("ledger_currency")?
+        .or(text("offer_currency")?)
+        .or(text("claim_currency")?)
+        .or(text("job_currency")?)
+        .ok_or(ReadError::Invalid)?;
+    let gross = text("ledger_total")?.or(text("offer_total")?);
+    let platform = text("revised_platform")?
+        .or(text("ledger_platform")?)
+        .or(text("offer_platform")?);
+    let (amount, total) = match (text("claim_id")?, platform, gross) {
+        (Some(_), Some(fee), Some(price)) => (cents(fee)?, cents(price)?),
+        _ => (0, 0),
+    };
+    Input::platform(currency.into(), amount, total).map_err(|_| ReadError::Invalid)
+}
+fn company(row: PgRow) -> Result<Option<Input>, ReadError> {
+    if row.try_get::<bool, _>("own_only")?
+        && row
+            .try_get::<Option<&str>, _>("requested_total")?
+            .map(cents)
+            .transpose()?
+            .unwrap_or(0)
+            == 0
+    {
+        return Ok(None);
+    }
+    let amount = row
+        .try_get::<Option<&str>, _>("gross_total_amount")?
+        .map(cents)
+        .transpose()?
+        .unwrap_or(0);
+    Input::client(
+        row.try_get("currency")?,
+        amount,
+        row.try_get("organisation_id")?,
+        row.try_get("organisation_name")?,
+    )
+    .map(Some)
+    .map_err(|_| ReadError::Invalid)
+}

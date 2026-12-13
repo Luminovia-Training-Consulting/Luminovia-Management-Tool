@@ -71,56 +71,81 @@ impl InvoiceRepository {
         } else {
             "/rpc/finance_earnings_snapshot"
         };
-        let now = OffsetDateTime::from_unix_timestamp_nanos(
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map_err(|_| ReadError::Unavailable)?
-                .as_nanos() as i128,
+        let tx = self.scoped(&session, req.all, path).await?;
+        let output = if req.compact {
+            Output::Export
+        } else {
+            Output::Detail
+        };
+        read(
+            tx,
+            (!req.all).then(|| session.actor.to_string()),
+            req.claim,
+            output,
         )
-        .map_err(|_| ReadError::Unavailable)?;
-        let mut tx = self.scoped(&session, req.all, path).await?;
-        let permitted: Option<bool> = sqlx::query_scalar(
-            "select private.lecturer_actor() or private.has_permission('finance.manage')",
-        )
-        .fetch_one(&mut *tx)
-        .await?;
-        if permitted != Some(true) {
-            return Err(ReadError::Denied);
-        }
-        sqlx::query("set local time zone 'UTC'")
-            .execute(&mut *tx)
-            .await?;
-        let rows = sqlx::query(CLAIMS)
-            .bind((!req.all).then(|| session.actor.to_string()))
-            .bind(req.claim)
-            .bind(MAX_INVOICES as i64 + 1)
-            .fetch_all(&mut *tx)
-            .await?;
-        if rows.len() > MAX_INVOICES {
-            return Err(ReadError::TooLarge);
-        }
-        let ids = rows
-            .iter()
-            .map(|row| row.try_get::<&str, _>("claim_id"))
-            .collect::<Result<Vec<_>, _>>()?;
-        let slots: Vec<Slot> = sqlx::query_as(SLOTS)
-            .bind(&ids)
-            .bind(MAX_PAYMENTS as i64 + 1)
-            .fetch_all(&mut *tx)
-            .await?;
-        let plan: Vec<String> = sqlx::query_scalar(PLAN)
-            .bind(&ids)
-            .bind(MAX_PAYMENTS as i64 + 1)
-            .fetch_all(&mut *tx)
-            .await?;
-        if slots.len() > MAX_PAYMENTS || plan.len() > MAX_PAYMENTS {
-            return Err(ReadError::TooLarge);
-        }
-        tx.commit().await?;
-        tokio::task::spawn_blocking(move || render(rows, slots, plan, req.compact, now))
-            .await
-            .map_err(|_| ReadError::Unavailable)?
+        .await
     }
+}
+pub(super) enum Output {
+    Detail,
+    Export,
+    Dashboard,
+}
+pub(super) async fn read(
+    mut tx: sqlx::Transaction<'static, sqlx::Postgres>,
+    owner: Option<String>,
+    claim: Option<String>,
+    output: Output,
+) -> Result<Vec<u8>, ReadError> {
+    let now = OffsetDateTime::from_unix_timestamp_nanos(
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_err(|_| ReadError::Unavailable)?
+            .as_nanos() as i128,
+    )
+    .map_err(|_| ReadError::Unavailable)?;
+
+    let permitted: Option<bool> = sqlx::query_scalar(
+        "select private.lecturer_actor() or private.has_permission('finance.manage')",
+    )
+    .fetch_one(&mut *tx)
+    .await?;
+    if permitted != Some(true) {
+        return Err(ReadError::Denied);
+    }
+    sqlx::query("set local time zone 'UTC'")
+        .execute(&mut *tx)
+        .await?;
+    let rows = sqlx::query(CLAIMS)
+        .bind(owner)
+        .bind(claim)
+        .bind(MAX_INVOICES as i64 + 1)
+        .fetch_all(&mut *tx)
+        .await?;
+    if rows.len() > MAX_INVOICES {
+        return Err(ReadError::TooLarge);
+    }
+    let ids = rows
+        .iter()
+        .map(|row| row.try_get::<&str, _>("claim_id"))
+        .collect::<Result<Vec<_>, _>>()?;
+    let slots: Vec<Slot> = sqlx::query_as(SLOTS)
+        .bind(&ids)
+        .bind(MAX_PAYMENTS as i64 + 1)
+        .fetch_all(&mut *tx)
+        .await?;
+    let plan: Vec<String> = sqlx::query_scalar(PLAN)
+        .bind(&ids)
+        .bind(MAX_PAYMENTS as i64 + 1)
+        .fetch_all(&mut *tx)
+        .await?;
+    if slots.len() > MAX_PAYMENTS || plan.len() > MAX_PAYMENTS {
+        return Err(ReadError::TooLarge);
+    }
+    tx.commit().await?;
+    tokio::task::spawn_blocking(move || render(rows, slots, plan, output, now))
+        .await
+        .map_err(|_| ReadError::Unavailable)?
 }
 
 #[derive(Default)]
@@ -190,7 +215,7 @@ fn render(
     rows: Vec<PgRow>,
     slots: Vec<Slot>,
     plan: Vec<String>,
-    compact: bool,
+    mode: Output,
     now: OffsetDateTime,
 ) -> Result<Vec<u8>, ReadError> {
     let mut schedules = HashMap::<String, Schedule>::new();
@@ -203,7 +228,8 @@ fn render(
             .or_default()
             .add(&start, &end, released)?;
     }
-    let mut output = Vec::with_capacity(rows.len());
+    let mut dashboard = Vec::new();
+    let mut output = Vec::new();
     for row in rows {
         let text = |key: &str| row.try_get::<&str, _>(key);
         let maybe = |key: &str| row.try_get::<Option<&str>, _>(key);
@@ -221,6 +247,18 @@ fn render(
         } else {
             maybe("revised_total")?.unwrap_or(text("total_amount")?)
         };
+        if matches!(mode, Output::Dashboard) {
+            let amount = if stage == "review" {
+                0
+            } else {
+                super::records::cents(total)?
+            };
+            dashboard.push(
+                crate::dashboard::Row::lecturer(text("currency")?.to_owned(), amount)
+                    .map_err(|_| ReadError::Invalid)?,
+            );
+            continue;
+        }
         let value = numeric(total)?;
         let mut item = json!({
             "title":text("title")?,
@@ -231,7 +269,7 @@ fn render(
             "currency":text("currency")?,
             "stage":stage
         });
-        if !compact {
+        if matches!(mode, Output::Detail) {
             item["claim_id"] = json!(id);
             item["job_id"] = json!(text("job_id")?);
             item["lecturer_id"] = json!(text("lecturer_id")?);
@@ -249,6 +287,9 @@ fn render(
             item["invoice_review_note"] = json!(maybe("resolution_note")?);
         }
         output.push(item);
+    }
+    if matches!(mode, Output::Dashboard) {
+        return crate::dashboard::summarize_rows(dashboard, true).map_err(|_| ReadError::Invalid);
     }
     serde_json::to_vec(&output).map_err(|_| ReadError::Invalid)
 }

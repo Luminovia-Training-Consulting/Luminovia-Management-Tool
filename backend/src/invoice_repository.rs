@@ -1,6 +1,7 @@
 //! Optional SQLx read adapter. The caller authenticates the user first.
 //! No API request parameter may supply the actor or the connection settings.
 mod commission;
+mod summary;
 pub use commission::CommissionRequest;
 mod earnings;
 pub use earnings::EarningsRequest;

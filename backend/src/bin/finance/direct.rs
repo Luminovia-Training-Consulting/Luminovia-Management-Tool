@@ -15,6 +15,7 @@ use std::{
 
 pub(super) enum Query {
     Overview(bool),
+    Summary,
     Commission(luminovia_backend::invoice_repository::CommissionRequest),
     Earnings(luminovia_backend::invoice_repository::EarningsRequest),
     Timeline(luminovia_backend::invoice_repository::PaymentRequest),

@@ -50,6 +50,15 @@ export async function compareEarnings({
   );
   try {
     await sql(`grant authenticated to ${role} with inherit false`);
+    await sql(
+      readFileSync(
+        new URL(
+          "../../deploy/hostinger/finance/dashboard-reader.sql",
+          import.meta.url,
+        ),
+        "utf8",
+      ).replace(":'finance_reader'", q(role)),
+    );
     const sessionIds = Object.fromEntries(
       [owner, other, staff, company].map((id) => [id, randomUUID()]),
     );

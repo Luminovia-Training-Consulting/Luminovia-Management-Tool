@@ -1,0 +1,11 @@
+[Unit]
+Description=Private Caddy socket for Rust finance reads
+ConditionPathIsDirectory=/opt/luminovia-portal/www
+
+[Socket]
+ListenStream=/opt/luminovia-portal/www/.platform-finance.sock
+SocketMode=0600
+RemoveOnStop=yes
+
+[Install]
+WantedBy=sockets.target

@@ -85,6 +85,22 @@ export async function compareCommission({
     assert.equal(expected[0].lecturer_net_total_amount, 960.3);
     assert.equal(expected[0].lecturer_id, accepted ? owner : null);
     await check(admin, undefined, 200, expected, detail, args);
+    await check(
+      admin,
+      undefined,
+      200,
+      expected,
+      detail + "?order=claim_id.asc",
+      args,
+    );
+    await check(
+      admin,
+      undefined,
+      400,
+      null,
+      detail + "?order=claim_id.desc",
+      args,
+    );
     await check(admin, undefined, 200, expected, report, {
       p_organisation_id: org,
     });
@@ -103,6 +119,53 @@ export async function compareCommission({
     `select public.claim_job(${q(job)},${q(randomUUID())},${offer.terms_version})`,
   );
   await compare(true);
+  await sql(
+    `insert into public.client_organisation_memberships(user_id,organisation_id) values(${q(company)},${q(org)})`,
+  );
+  assert.equal(
+    await actor(
+      company,
+      "select count(*) from private.dashboard_company_inputs",
+    ),
+    "0",
+  );
+  const samples = [];
+  for (const id of [owner, staff, company]) {
+    const summary = JSON.parse(
+      await actor(
+        id,
+        "select coalesce(jsonb_agg(x),'[]') from public.dashboard_financial_summary() x",
+      ),
+    );
+    const eur = summary.find((row) => row.currency === "EUR");
+    assert.equal(
+      eur.amount,
+      id === owner ? 960.3 : id === staff ? 274.26 : 1234.56,
+    );
+    samples.push([id === staff ? admin : token(id), summary]);
+  }
+  // Prove the HTTP comparison cannot silently delegate to either former dashboard RPC.
+  await sql(
+    "drop function public.dashboard_financial_summary(text);drop function public.dashboard_financial_summary()",
+  );
+  for (const [auth, expected] of samples) {
+    await check(auth, undefined, 200, expected, "dashboard_financial_summary", {
+      p_projection: "inputs",
+    });
+  }
+  await sql(
+    `update public.client_organisation_memberships set removed_at=now() where user_id=${q(company)}`,
+  );
+  await check(
+    token(company),
+    undefined,
+    200,
+    [],
+    "dashboard_financial_summary",
+  );
+  console.log(
+    "PASS direct role totals after removing both dashboard RPCs in the disposable database",
+  );
   for (const id of [owner, company]) {
     await check(token(id), undefined, 403, null, detail, args);
     await check(token(id), undefined, 403, null, report);

@@ -1,0 +1,15 @@
+[Unit]
+Description=Forward the private Caddy socket to the local finance reader
+Requires=luminovia-finance.service
+After=luminovia-finance.service
+
+[Service]
+ExecStart=/usr/lib/systemd/systemd-socket-proxyd --connections-max=32 127.0.0.1:18765
+DynamicUser=yes
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+RestrictAddressFamilies=AF_UNIX AF_INET
+CapabilityBoundingSet=
