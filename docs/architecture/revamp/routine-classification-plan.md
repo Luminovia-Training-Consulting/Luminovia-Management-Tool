@@ -131,3 +131,28 @@ reason for the selected classification. Put unresolved details in the
 `UNKNOWN` owner/question fields. Keep classification evidence factual: a
 catalogue edge shows a recorded dependency, a grant row shows a privilege,
 and neither by itself proves runtime reachability or business responsibility.
+
+## Exact scalar forwarding preview
+
+The existing classifier can include a review queue for direct scalar
+forwarders when supplied the exact catalogue and its bound classification
+records.
+
+```sh
+node scripts/revamp/check-routine-classification.mjs --catalogue catalogue.json --classifications classifications.json --unreviewed-owner "Terra B" --direct-wrapper-candidates
+```
+
+The preview accepts a narrow unquoted SQL invoker shape with an empty
+`search_path`, a single direct scalar call and the exact named arguments
+in order. The private routine must have the same identity, result and
+volatility. Ambiguous, set-returning and transformed forms need separate
+review. Each entry retains its existing explicit classification or marks
+its absence. Effective grants, gateway exposure and the target's business
+logic require their own evidence.
+
+The PostgreSQL 17.6 fixture at catalogue SHA-256
+`2da4f8ebaab89c60fec3e795c318c49951e3c56360c0f6d1f804c569bba6bad9`
+produces 713 preview entries with the current cohort, including three
+explicitly reviewed identities and 710 absent records. An independent
+enumeration matched the exact signature set. The acceptance counts are
+unchanged when the preview flag is supplied.
