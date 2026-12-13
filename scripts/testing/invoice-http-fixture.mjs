@@ -20,6 +20,8 @@ export async function compareInvoiceHttp({
   binary,
   sessionIds,
   history,
+  timeline,
+  soon,
   legacy,
   late,
   socket,
@@ -187,9 +189,23 @@ export async function compareInvoiceHttp({
       p_today: "2026-02-29",
     });
     await check(token(owner), false, 400, null, route, { p_limit: 81 });
+    const payments = "invoice_payments";
+    await check(token(owner), undefined, 200, timeline, payments, invoice);
+    await check(privileged, undefined, 200, timeline, payments, invoice);
+    await check(token(owner), undefined, 200, [], payments, {
+      p_invoice_id: soon,
+    });
+    await check(token(outsider), undefined, 403, null, payments, invoice);
+    await check(token(owner), undefined, 403, null, payments, {
+      p_invoice_id: randomUUID(),
+    });
+    await check(token(owner), true, 400, null, payments, invoice);
+    await check(token(owner), undefined, 400, null, payments, {
+      p_invoice_id: "bad",
+    });
     sessions.delete(privileged);
     await check(privileged, true, 401);
-    assert.deepEqual(requests, Array(21).fill("/backend/auth/v1/user"));
+    assert.deepEqual(requests, Array(26).fill("/backend/auth/v1/user"));
     console.log(
       "PASS HTTP to SQLx with simulated Auth, personal and staff scopes, mismatched and revoked sessions",
     );

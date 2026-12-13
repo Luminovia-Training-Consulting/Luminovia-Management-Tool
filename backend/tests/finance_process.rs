@@ -91,6 +91,22 @@ async fn kvm_gateway_process() {
     })
     .await
     .unwrap();
+    // No direct database settings: do not forward private receipt calls.
+    for name in [
+        "invoice_history",
+        "invoice_record",
+        "invoice_records",
+        "invoice_payments",
+    ] {
+        let response = client
+            .post(format!("http://{addr}/rest/v1/rpc/{name}"))
+            .bearer_auth("local-session")
+            .json(&json!({}))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::NOT_FOUND, "{name}");
+    }
     for (name, args, pointer, expected) in [
         (
             "dashboard_financial_summary",
