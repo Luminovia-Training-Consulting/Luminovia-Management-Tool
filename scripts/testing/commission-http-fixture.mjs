@@ -129,7 +129,11 @@ export async function compareCommission({
     ),
     "0",
   );
-  const samples = [];
+  assert.equal(
+    await actor(company, "select count(*) from private.dashboard_memberships"),
+    "0",
+  );
+  const samples = new Map();
   for (const id of [owner, staff, company]) {
     const summary = JSON.parse(
       await actor(
@@ -142,17 +146,27 @@ export async function compareCommission({
       eur.amount,
       id === owner ? 960.3 : id === staff ? 274.26 : 1234.56,
     );
-    samples.push([id === staff ? admin : token(id), summary]);
+    samples.set(id, summary);
   }
-  // Prove the HTTP comparison cannot silently delegate to either former dashboard RPC.
+  // The SQLx reader must work without the dashboard or commission settings RPCs.
   await sql(
-    "drop function public.dashboard_financial_summary(text);drop function public.dashboard_financial_summary()",
+    "drop function public.dashboard_financial_summary(text);drop function public.dashboard_financial_summary();drop function public.commission_access()",
   );
-  for (const [auth, expected] of samples) {
+  for (const [id, expected] of samples) {
+    const auth = id === staff ? admin : token(id);
     await check(auth, undefined, 200, expected, "dashboard_financial_summary", {
       p_projection: "inputs",
     });
   }
+  const dashboard = "dashboard_financial_summary";
+  await sql(
+    `update public.organisations set archived_at=now() where id=${q(org)}`,
+  );
+  await check(token(company), undefined, 200, [], dashboard);
+  await sql(
+    `update public.organisations set archived_at=null where id=${q(org)}`,
+  );
+  await check(token(company), undefined, 200, samples.get(company), dashboard);
   await sql(
     `update public.client_organisation_memberships set removed_at=now() where user_id=${q(company)}`,
   );
@@ -163,8 +177,16 @@ export async function compareCommission({
     [],
     "dashboard_financial_summary",
   );
+  // A dual-role account with no active company must keep its own earnings.
+  await sql(`insert into public.user_roles(user_id,role) values(${q(owner)},'client');
+    insert into public.client_organisation_memberships(user_id,organisation_id) values(${q(owner)},${q(org)})`);
+  await check(token(owner), undefined, 200, samples.get(company), dashboard);
+  await sql(
+    `update public.client_organisation_memberships set removed_at=now() where user_id=${q(owner)}`,
+  );
+  await check(token(owner), undefined, 200, samples.get(owner), dashboard);
   console.log(
-    "PASS direct role totals after removing both dashboard RPCs in the disposable database",
+    "PASS direct role totals without dashboard and commission settings RPCs, including dual roles and revocations",
   );
   for (const id of [owner, company]) {
     await check(token(id), undefined, 403, null, detail, args);
