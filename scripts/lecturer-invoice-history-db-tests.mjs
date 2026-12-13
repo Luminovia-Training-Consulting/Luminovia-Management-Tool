@@ -1,4 +1,5 @@
 /** Exercise the additive invoice history contract against disposable PostgreSQL data only. */
+import { invoicesDueFirst } from "../src/features/commercial/invoice-due.ts";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { quoteSql as q, withTestDatabase } from "./testing/database.mjs";
@@ -105,6 +106,21 @@ await withTestDatabase("lecturer_invoice_history", async ({ sql, actor, upgradeT
     allExported.map(({ id }) => id).sort(),
     legacy.map(({ id }) => id).sort(),
   );
+  const ids = (rows) => rows.map(({ id }) => id);
+  const ranked = [];
+  for (let cursor = null; ;) {
+    const page = await read({ cursor, limit: 80 });
+    ranked.push(...ids(page.items));
+    cursor = page.next_cursor;
+    if (!cursor) break;
+    assert.ok(page.items.length && ranked.length < legacy.length);
+  }
+  assert.deepEqual(ids(invoicesDueFirst(allExported, "2026-12-10")), ranked);
+  const filters = { search: "Fixture" };
+  const raw = await read({ day: null, filters });
+  assert.equal(raw.items.length, 5);
+  for (const day of ["2026-11-01", "2026-11-18", "2026-12-04", "2026-12-10"])
+    assert.deepEqual(ids(invoicesDueFirst(raw.items, day)), ids((await read({ day, filters })).items));
   for (const record of first.items)
     assert.deepEqual(record, legacy.find(({ id }) => id === record.id));
 

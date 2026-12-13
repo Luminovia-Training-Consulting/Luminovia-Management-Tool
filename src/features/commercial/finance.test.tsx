@@ -898,6 +898,75 @@ it.each([false, true])(
   },
 );
 
+it.each([false, true])(
+  "refreshes a complete ledger in creation order and ranks fresh rows locally (all=%s)",
+  async (all) => {
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    clients.push(client);
+    const today = "2030-05-10";
+    const request = {
+      ...commercialApi.invoiceHistoryQuery(actor, all, today, {}),
+      staleTime: 0,
+    };
+    invoices = [invoice()];
+    await client.fetchInfiniteQuery(request);
+    invoices = [
+      { ...invoice(), id: "paid", status: "paid" },
+      { ...invoice(), id: "later" },
+      { ...invoice(), id: "overdue", due_on: "2030-05-09" },
+      { ...invoice(), id: "same-date", due_on: "2030-05-09" },
+    ];
+    const refreshed = await client.fetchInfiniteQuery(request);
+    expect(refreshed.pages[0].items.map((item) => item.id)).toEqual([
+      "overdue",
+      "same-date",
+      "later",
+      "paid",
+    ]);
+    expect(calls("invoice_history").map(([, args]) => args)).toEqual([
+      expect.objectContaining({ p_today: today, p_all: all }),
+      expect.objectContaining({ p_today: null, p_all: all, p_cursor: null }),
+    ]);
+    invoiceReadError = new Error("permission revoked");
+    await expect(client.fetchInfiniteQuery(request)).rejects.toThrow(
+      "permission revoked",
+    );
+    expect(calls("invoice_history")).toHaveLength(3);
+  },
+);
+
+it("discards a partial creation-order page when the invoice ledger grows", async () => {
+  const client = new QueryClient();
+  clients.push(client);
+  const today = "2030-05-10";
+  const request = {
+    ...commercialApi.invoiceHistoryQuery(actor, false, today, {}),
+    staleTime: 0,
+  };
+  invoices = [invoice()];
+  await client.fetchInfiniteQuery(request);
+  invoices = Array.from({ length: 41 }, (_, i) => ({
+    ...invoice(),
+    id: `76e94c94-b3fb-45b7-84c1-${String(i + 1).padStart(12, "0")}`,
+    due_on: i === 40 ? "2030-05-07" : "2030-06-06",
+  }));
+  const result = await client.fetchInfiniteQuery(request);
+  expect(result.pages[0].items[0].id).toBe(invoices[40].id);
+  expect(result.pages[0].next_cursor?.id).toBe(invoices[38].id);
+  expect(calls("invoice_history").map(([, args]) => args)).toEqual(
+    [today, null, today].map((p_today) =>
+      expect.objectContaining({ p_today, p_cursor: null }),
+    ),
+  );
+  await client.fetchInfiniteQuery(request);
+  expect(calls("invoice_history")).toHaveLength(4);
+  expect(calls("invoice_history").at(-1)?.[1]).toMatchObject({
+    p_today: today,
+  });
+});
+
 it("limits mounted invoices while searches and exports span the REST response cap", async () => {
   const template = invoice();
   invoices = Array.from({ length: 1_001 }, (_, index) => ({
