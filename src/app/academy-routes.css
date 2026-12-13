@@ -214,3 +214,28 @@
   object-fit: contain;
   object-position: left center;
 }
+
+.academy-header-actions,
+.academy-brand > span,
+.academy-header-actions > *,
+.academy-public-links a {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  overflow-wrap: anywhere;
+}
+
+.academy-header-actions > .button {
+  min-block-size: 2.75rem;
+}
+
+@media (max-width: 40rem) {
+  .academy-header-actions {
+    width: 100%;
+    gap: 0.5rem;
+  }
+
+  .academy-header-actions > .button {
+    flex: 1 1 9rem;
+    padding-inline: 0.75rem;
+  }
+}

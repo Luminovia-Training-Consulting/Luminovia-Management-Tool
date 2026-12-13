@@ -3,6 +3,7 @@
   display: grid;
   min-inline-size: 0;
   gap: 1rem;
+  grid-template-columns: minmax(0, 1fr);
 }
 
 .json-planning-actions,
@@ -31,12 +32,17 @@
 
 .json-planning textarea[spellcheck="false"] {
   font-family: var(--font-mono, monospace);
-  white-space: pre;
+  min-block-size: clamp(14rem, 40dvh, 30rem);
+  resize: vertical;
+  line-height: 1.55;
+  tab-size: 2;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
   max-inline-size: 100%;
 }
 
 .json-planning-sessions {
-  border: 1px solid var(--border);
+  border: 1px solid var(--line);
   border-radius: 0.8rem;
   padding: 1rem;
   margin: 0;
@@ -44,4 +50,11 @@
 
 .json-planning-sessions > .button {
   justify-self: start;
+}
+
+.json-planning-actions .button {
+  max-inline-size: 100%;
+  min-block-size: 44px;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }

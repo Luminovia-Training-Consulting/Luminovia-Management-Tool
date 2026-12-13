@@ -1574,3 +1574,55 @@
   outline: 2px solid var(--brand);
   outline-offset: 2px;
 }
+
+/* Keep message metadata and controls legible and usable on small screens. */
+.chat-message-card > header strong {
+  font-size: 0.8rem;
+}
+
+.chat-message-card time,
+.chat-message-card > header > span,
+.chat-composer-actions > small {
+  font-size: 0.75rem;
+}
+
+.chat-message-body {
+  font-size: 0.9rem;
+}
+
+.chat-message-footer {
+  flex-wrap: wrap;
+}
+
+@media (max-width: 760px) {
+  .chat-room-copy small,
+  .chat-thread-title > span,
+  .chat-composer .field > small,
+  .chat-channel-note {
+    font-size: 0.75rem;
+  }
+
+  .chat-message-card header strong {
+    font-size: 0.8rem;
+  }
+
+  .chat-message-body {
+    font-size: 0.9rem;
+  }
+
+  .chat-reaction-menu > div {
+    display: grid;
+    grid-template-columns: repeat(3, 44px);
+  }
+
+  .chat-message:not(.chat-message-own) .chat-reaction-menu > div {
+    right: auto;
+    left: 0;
+  }
+
+  .chat-reaction-menu > div > button,
+  .chat-draft-attachment > .button {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}

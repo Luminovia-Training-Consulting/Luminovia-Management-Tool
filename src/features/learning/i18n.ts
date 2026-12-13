@@ -1,6 +1,7 @@
 import { registerLearningTranslations } from "./register-learning-translations";
 
 const pairs: Record<string, [string, string]> = {
+  lessonLargeView: ["Große Lektionsansicht", "Large lesson view"],
   submissions: ["Dateiabgaben", "File submissions"],
   submissionOnline: [
     "Dateiabgaben sind online verfügbar.",

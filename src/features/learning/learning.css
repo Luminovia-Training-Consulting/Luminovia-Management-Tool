@@ -836,7 +836,8 @@ nav.course-room-navigation .course-room-nav-group a[aria-current="location"] {
 .attendance-summary-table {
   text-align: start;
   width: 100%;
-  min-inline-size: max-content;
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
 }
 
 .attendance-summary-table :is(th, td) {
@@ -991,5 +992,52 @@ nav.course-room-navigation .course-room-nav-group a[aria-current="location"] {
 
   .course-authoring-header {
     align-items: flex-start;
+  }
+}
+
+.attendance-summary {
+  container: attendance-roster / inline-size;
+}
+.attendance-mobile-label {
+  display: none;
+}
+.attendance-summary-table td {
+  font-variant-numeric: tabular-nums;
+}
+@container attendance-roster (max-width: 42rem) {
+  .attendance-summary-table {
+    display: block;
+    min-inline-size: 0;
+  }
+  .attendance-summary-table thead {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .attendance-summary-table tbody {
+    display: grid;
+    gap: 0.875rem;
+  }
+  .attendance-summary-table tbody tr {
+    display: grid;
+    border: 1px solid var(--line);
+    border-radius: 0.75rem;
+    overflow-wrap: anywhere;
+  }
+  .attendance-summary-table tbody th {
+    padding: 0.75rem;
+    border-block-end: 1px solid var(--line);
+  }
+  .attendance-summary-table tbody td {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 0.75rem;
+  }
+  .attendance-mobile-label {
+    display: block;
+    color: var(--muted);
   }
 }

@@ -2,6 +2,7 @@
 import "./scorm-package-i18n";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
+import { LessonViewer } from "./lesson-viewer";
 import { useTranslation } from "react-i18next";
 import type { z } from "zod";
 import { Field, Loading, Notice } from "../../components/common";
@@ -357,23 +358,24 @@ function ScormLaunch({
       {!hasError && status === "loading" && <Loading />}
       {status === "saving" && <p role="status">{t("scormRuntimeSaving")}</p>}
       {status === "saved" && <p role="status">{t("scormRuntimeSaved")}</p>}
-      <iframe
-        className="h-96 w-full rounded border"
-        title={lesson.title}
-        ref={frame}
-        src={runtime.href}
-        sandbox="allow-scripts allow-same-origin"
-        referrerPolicy="no-referrer"
-        onLoad={() =>
-          frame.current?.contentWindow?.postMessage(
-            {
-              type: "scorm:hello",
-              launch: launchId,
-            },
-            runtime.origin,
-          )
-        }
-      />
+      <LessonViewer>
+        <iframe
+          title={lesson.title}
+          ref={frame}
+          src={runtime.href}
+          sandbox="allow-scripts allow-same-origin"
+          referrerPolicy="no-referrer"
+          onLoad={() =>
+            frame.current?.contentWindow?.postMessage(
+              {
+                type: "scorm:hello",
+                launch: launchId,
+              },
+              runtime.origin,
+            )
+          }
+        />
+      </LessonViewer>
     </>
   );
 }

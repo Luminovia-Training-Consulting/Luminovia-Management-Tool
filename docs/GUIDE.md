@@ -702,6 +702,8 @@ A checkpoint belongs to its portal, authenticated portal account, LRS endpoint a
 
 ### Publish and play a SCORM 1.2 package
 
+For embedded SCORM and H5P lessons, switch **Große Lektionsansicht / Large lesson view** on or off to adjust the viewing height without restarting the current lesson.
+
 In the internal portal, open **Kursmaterialien / Course materials** to launch a previously published SCORM package where one exists for the course. New package imports and publication use the licensed Academy workflow.
 
 In an active Academy, authorised course staff can open **Materialien → SCORM-1.2-Paketprüfung / Materials → SCORM 1.2 package review**. Choose the ZIP produced by the authoring tool and review its file checksums, default organisation and local HTML entry points. Copy the displayed SHA-256 to record the exact ZIP you reviewed.
@@ -2236,7 +2238,7 @@ Authorised course managers can read signed entries. Current company contacts can
 
 ### Spreadsheet imports
 
-Use the import panel in the owning workspace. Each panel provides a UTF-8 CSV and native XLSX template. Replace fictional examples with your own values, keep the headers and use one visible worksheet. Administrative spreadsheet imports also accept semicolon-separated CSV. Review the preview before confirming. Each spreadsheet supports up to 200 records.
+Use the import panel in the owning workspace. Each panel provides a UTF-8 CSV and native XLSX template. Replace fictional examples with your own values, keep the headers and use one visible worksheet. Administrative spreadsheet imports also accept semicolon-separated CSV. Choosing a file opens the preview. If validation reports an error, jump to the first invalid row, correct the values and review the preview before confirming. Each spreadsheet supports up to 200 records.
 
 - **Companies** creates new company records. Open a company to import its contact directory entries.
 - In **Courses → Runs**, **Import course drafts with one session** is under **Planning and import** when at least one active template is available. Drafts use the exact title of an existing template and, optionally, the exact name of a company. Enter the session start and end in local time using the zone in that row. Template import is under **Planning and import** in **Templates**. The course list shows the first session in the course time zone. If combined search and filters produce no results, **Clear search and filters** returns to the list. Course schedule validation brings focus back to **Sessions** and keeps the entered dates available for correction.
