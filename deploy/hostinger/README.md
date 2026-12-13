@@ -34,7 +34,7 @@ If publishing through the GitHub web interface, save the release as a draft. Att
 
 ### Historical source compatibility
 
-Release packaging accepts the optional pinned `supabase/migration-history.gz`
+Release packaging reads the pinned `supabase/migration-history.gz`
 prefix plus later migrations. The release still contains individual SQL files
 under their original paths. Existing KVM ledgers and operator review gates
 remain in force. Do not copy the archive into a live migration directory.
