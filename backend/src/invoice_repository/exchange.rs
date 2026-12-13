@@ -15,9 +15,12 @@ const LIMIT: i64 = MAX_PAYMENTS as i64 + 1;
 pub const BATCH: &str = "/rest/v1/rpc/course_json_batch_existing";
 pub(super) mod intake;
 mod portable;
+mod publication;
+const PUBLICATION: &str = "/rest/v1/rpc/course_offer_publication_preview";
 const EXPORT: &str = "/rest/v1/rpc/course_json_export";
+const MARKET: &str = "/rest/v1/rpc/course_json_marketplace_lecturer_candidates";
 const PEOPLE: &str = "/rest/v1/rpc/course_json_lecturer_candidates";
-pub const EXCHANGE_ROUTES: &[&str] = &[BATCH, PEOPLE, EXPORT];
+pub const EXCHANGE_ROUTES: &[&str] = &[BATCH, PEOPLE, EXPORT, PUBLICATION, MARKET];
 fn default_limit() -> usize {
     30
 }
@@ -33,10 +36,19 @@ struct People {
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+struct Market {
+    p_organisation_ids: Vec<String>,
+    p_search: String,
+    p_limit: usize,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct Batch {
     p_items: Vec<Value>,
 }
 enum Query {
+    Market(Market),
+    Publication(publication::Request),
     Export(portable::Request),
     People(People),
     Batch(Batch),
@@ -45,6 +57,8 @@ pub struct ExchangeRequest(Query);
 impl ExchangeRequest {
     pub fn parse(path: &str, body: &[u8]) -> Option<Self> {
         Some(Self(match path {
+            MARKET => Query::Market(arguments(body)?),
+            PUBLICATION => Query::Publication(arguments(body)?),
             EXPORT => Query::Export(arguments(body)?),
             PEOPLE => Query::People(arguments(body)?),
             BATCH => Query::Batch(arguments(body)?),
@@ -371,6 +385,8 @@ impl InvoiceRepository {
         request: ExchangeRequest,
     ) -> Result<Vec<u8>> {
         let path = match &request.0 {
+            Query::Market(_) => "/rpc/course_json_marketplace_lecturer_candidates",
+            Query::Publication(_) => "/rpc/course_offer_publication_preview",
             Query::Export(_) => "/rpc/course_json_export",
             Query::Batch(_) => "/rpc/course_json_batch_existing",
             Query::People(_) => "/rpc/course_json_lecturer_candidates",
@@ -383,6 +399,19 @@ impl InvoiceRepository {
         let staff = scope.try_get::<bool, _>("staff")?;
         let jobs = scope.try_get::<bool, _>("jobs")?;
         let result = match request.0 {
+            Query::Market(args) if staff && jobs => {
+                people(
+                    &mut tx,
+                    People {
+                        p_roster_organisation_ids: vec![],
+                        p_marketplace_organisation_ids: args.p_organisation_ids,
+                        p_search: args.p_search,
+                        p_limit: args.p_limit,
+                    },
+                )
+                .await?
+            }
+            Query::Publication(args) if jobs => publication::preview(&mut tx, args).await?,
             Query::Export(args) if staff => portable::export(&mut tx, args).await?,
             Query::People(p) if staff && jobs => people(&mut tx, p).await?,
             Query::Batch(batch) if staff || scope.try_get::<bool, _>("client")? => {

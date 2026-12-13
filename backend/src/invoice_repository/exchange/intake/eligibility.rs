@@ -1,5 +1,5 @@
+use super::super::super::contracts::coverage;
 use super::{Failure, Import, PgConnection, Result, Row, id, stamp};
-use std::collections::{BTreeMap, BTreeSet};
 
 const BLOCKED: Failure = Failure::Ineligible("ineligible");
 const MISSING: Failure = Failure::Ineligible("prerequisite_missing");
@@ -27,46 +27,11 @@ async fn credentials(
     if rows.len() > 4096 {
         return Err(MISSING);
     }
-    let mut parents = BTreeMap::new();
-    let mut chosen = None;
-    for row in rows {
-        let key: String = row.try_get("id")?;
-        if chosen.is_none() && stamp(row.try_get("effective_from")?)?.as_microsecond() <= first {
-            let end = row
-                .try_get::<Option<&str>, _>("expires_at")?
-                .map(stamp)
-                .transpose()?;
-            chosen = Some((
-                key.clone(),
-                row.try_get::<&str, _>("status")? == "active"
-                    && end.is_none_or(|t| t.as_microsecond() >= last),
-            ));
-        }
-        parents.insert(
-            key,
-            (
-                row.try_get::<Option<String>, _>("parent_contract_id")?,
-                row.try_get::<bool, _>("revoked")?,
-            ),
-        );
+    let contract = coverage(&rows, first, last)?;
+    if contract.is_none() && !exempt {
+        return Err(MISSING);
     }
-    // A revoked replacement or ancestor cannot reactivate a superseded contract.
-    let unavailable = || if exempt { Ok(None) } else { Err(MISSING) };
-    let Some((contract, true)) = chosen else {
-        return unavailable();
-    };
-    let mut current = Some(&contract);
-    let mut visited = BTreeSet::new();
-    while let Some(key) = current {
-        if !visited.insert(key) {
-            return unavailable();
-        }
-        let Some((parent, false)) = parents.get(key) else {
-            return unavailable();
-        };
-        current = parent.as_ref();
-    }
-    Ok(Some(contract))
+    Ok(contract)
 }
 pub(super) fn instant(us: i64) -> Result<String> {
     Ok(jiff::Timestamp::from_microsecond(us)

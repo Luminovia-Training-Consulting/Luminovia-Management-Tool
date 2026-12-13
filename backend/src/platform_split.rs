@@ -168,6 +168,42 @@ impl Budget {
             return Err(PriceError::InvalidInput);
         }
         let platform = per_day.checked_mul(days).ok_or(PriceError::Overflow)?;
+        self.for_platform_total(platform, unit, schedule)
+    }
+
+    /// Convert a per-lecturer day rate to an agreed course total, preserving
+    /// the course's rate unit for the displayed quote.
+    pub fn lecturer_daily(
+        self,
+        rate: i64,
+        unit: RateUnit,
+        schedule: Schedule,
+    ) -> Result<Budget, PriceError> {
+        if rate < 0 || schedule.teaching_days == 0 || schedule.elapsed_micros <= 0 {
+            return Err(PriceError::InvalidInput);
+        }
+        let total = rate
+            .checked_mul(i64::from(schedule.teaching_days))
+            .ok_or(PriceError::Overflow)?;
+        if total > self.total {
+            return Err(PriceError::InvalidInput);
+        }
+        let quote = self
+            .for_platform_total(self.total - total, unit, schedule)?
+            .lecturer;
+        if quote.rate > self.rate {
+            return Err(PriceError::InvalidInput);
+        }
+        Ok(quote)
+    }
+
+    fn for_platform_total(
+        self,
+        platform: i64,
+        unit: RateUnit,
+        schedule: Schedule,
+    ) -> Result<Split, PriceError> {
+        let days = i64::from(schedule.teaching_days);
         let quantity = match unit {
             RateUnit::Course => return self.split(platform, 1, 1),
             RateUnit::Day => return self.split(platform, 1, days),

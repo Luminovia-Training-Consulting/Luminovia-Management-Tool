@@ -65,14 +65,17 @@ fn check_edition(r: &sqlx::postgres::PgRow, path: &str) -> Result<(), ReadError>
             Ok(())
         };
     }
-    // Academy editions have a narrow allowlist. Grace permits analytics
+    // Academy editions have a narrow allowlist. Grace permits reporting
     // reads only, never venue or delivery access on these POST routes.
     let grace_allowed = match path {
-        "/rpc/learning_analytics_report" | "/rpc/learning_analytics_access" => true,
+        "/rpc/learning_analytics_report"
+        | "/rpc/learning_analytics_access"
+        | "/rpc/company_lecturer_blocks" => true,
         "/rpc/training_delivery_view"
         | "/rpc/training_venue_directory"
         | "/rpc/save_training_delivery"
-        | "/rpc/save_training_venue" => false,
+        | "/rpc/save_training_venue"
+        | "/rpc/set_company_lecturer_block" => false,
         _ => return Err(denied),
     };
     let release = r.try_get::<Option<&str>, _>("licensed_release")?;

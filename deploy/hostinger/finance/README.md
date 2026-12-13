@@ -368,3 +368,12 @@ platform finance rights. The service applies local calendar boundaries, groups
 currencies separately and counts assigned jobs once across multiple positions.
 The optional command login handles receipt acknowledgements and contract
 status changes behind the write switch. Keep it separate from the read login.
+
+### Publication and staffing
+
+The draft preview uses the same contract coverage rule as the priced import.
+It evaluates availability against the actual sessions and computes a quote
+from the stored terms. A zero fee is valid. The response exposes readiness
+flags only. Roster changes and versioned restrictions use the command login.
+Company acceptance and rejection lists require one unambiguous owner and
+current company membership. The 72-hour decision window uses elapsed hours.

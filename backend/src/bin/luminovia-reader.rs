@@ -30,8 +30,12 @@ mod learning;
 mod portable;
 #[path = "reader/pricing.rs"]
 mod pricing;
+#[path = "reader/publication.rs"]
+mod publication;
 #[path = "reader/reconciliation.rs"]
 mod reconciliation;
+#[path = "reader/roster.rs"]
+mod roster;
 #[path = "reader/settlement.rs"]
 mod settlement;
 #[path = "reader/training.rs"]
@@ -164,6 +168,8 @@ fn main() -> io::Result<()> {
         .chain(control::PROJECTIONS)
         .chain(training::PROJECTIONS)
         .chain(pricing::PROJECTIONS)
+        .chain(publication::PROJECTIONS)
+        .chain(roster::PROJECTIONS)
     {
         if view.name == "reader_identity" {
             identity::factors(&mut out, &login)?;
@@ -197,6 +203,7 @@ fn main() -> io::Result<()> {
     editor::commands(&mut access)?;
     framework::commands(&mut access)?;
     commercial::commands(&mut access)?;
+    roster::commands(&mut access)?;
     writeln!(out, "commit;")?;
     out.flush()
 }

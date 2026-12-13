@@ -4,6 +4,7 @@ mod pricing;
 pub use pricing::{PRICING_ROUTES, PricingRequest};
 mod access;
 mod canonical;
+mod contracts;
 mod editor;
 mod exchange;
 mod framework;

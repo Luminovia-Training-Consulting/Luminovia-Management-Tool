@@ -6,6 +6,7 @@ mod edit;
 mod internal;
 mod policy;
 mod presets;
+pub(super) mod quote;
 use super::{
     InvoiceRepository, InvoiceSession, MAX_PAYMENTS, ReadError, arguments, parse_uuid_bytes,
     period::bounded,
@@ -197,6 +198,9 @@ async fn audit(db: &mut PgConnection, event: &str, id: &str, details: Value) -> 
 pub(super) async fn schedule(db: &mut PgConnection, id: &str, onsite: bool) -> Result<Vec<Value>> {
     let slots=bounded(sqlx::query("select id::text,starts_at::text,ends_at::text,mode,overrides_enabled,override_mode from private.pricing_slots where job_id=$1::text::uuid order by starts_at,id limit $2")
         .bind(id).bind(LIMIT).fetch_all(db).await?)?;
+    format_slots(&slots, onsite)
+}
+fn format_slots(slots: &[PgRow], onsite: bool) -> Result<Vec<Value>> {
     slots.iter().map(|s|{
         let default=s.try_get::<Option<&str>,_>("mode")?;
         let mode=if s.try_get::<Option<bool>,_>("overrides_enabled")?==Some(true){s.try_get::<Option<&str>,_>("override_mode")?.or(default)}else{default};

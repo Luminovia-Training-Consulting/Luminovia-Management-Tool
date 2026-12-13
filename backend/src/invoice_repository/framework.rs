@@ -13,6 +13,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 mod commercial;
 mod lecturer;
+mod roster;
 mod spending;
 type Result<T> = std::result::Result<T, ReadError>;
 const BAD: ReadError = ReadError::BadRequest;
@@ -37,6 +38,12 @@ pub const FRAMEWORK_ROUTES: &[&str] = &[
     commercial::SPENDING,
     commercial::MONTHLY,
     commercial::REQUESTS,
+    roster::LIST,
+    roster::CHANGE,
+    roster::BLOCKS,
+    roster::RESTRICT,
+    roster::DECISIONS,
+    roster::REJECTED,
 ];
 
 #[derive(Deserialize)]
@@ -55,6 +62,7 @@ struct Review {
     p_valid_until: Option<String>,
 }
 enum Command {
+    Roster(roster::Request),
     Directory(Option<Vec<String>>),
     Commercial(commercial::Request),
     List(Page),
@@ -95,6 +103,9 @@ impl FrameworkRequest {
             CANDIDATES if query.is_none() => Command::Candidates(arguments(body)?),
             REGISTER if query.is_none() => Command::Register(arguments(body)?),
             REVIEW if query.is_none() => Command::Review(arguments(body)?),
+            _ if query.is_none() && roster::handles(path) => {
+                Command::Roster(roster::Request::parse(path, body)?)
+            }
             _ => Command::Commercial(commercial::Request::parse(path, body, query)?),
         }))
     }
@@ -280,6 +291,7 @@ impl InvoiceRepository {
         req: FrameworkRequest,
     ) -> Result<Vec<u8>> {
         let (path, write) = match &req.0 {
+            Command::Roster(request) => request.operation(),
             Command::Commercial(request) => request.operation(),
             Command::Directory(_) => ("/rpc/client_organisations", false),
             Command::List(_) => ("/rpc/organisation_contracts", false),
@@ -289,6 +301,7 @@ impl InvoiceRepository {
         };
         let mut tx = self.transaction(&session, false, path, write).await?;
         let output = match req.0 {
+            Command::Roster(request) => request.execute(&mut tx).await?,
             Command::Commercial(request) => request.execute(&mut tx).await?,
             Command::Directory(filter) => directory(&mut tx, filter).await?,
             Command::List(args) => list(&mut tx, args).await?,
