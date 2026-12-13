@@ -1,6 +1,6 @@
-# Development CMS uptime and operational measurements
+# Production CMS uptime and operational measurements
 
-The monitored service is the Frankfurt KVM1 development CMS recorded in [instance.json](../instance.json). `portal.luminovia.org` is the proposed production origin. It needs its own approved target, service objectives, data and recovery plan.
+The single production CMS is https://cms.luminovia.org on KVM 1 in Frankfurt. The legacy development label in [instance.json](../instance.json) and the existing workflow name identify this live service.
 
 ## Independent uptime check
 
@@ -48,6 +48,6 @@ For an authorized exercise, record an acknowledged fictional write immediately b
 
 Read back the current mail and push timers and worker configuration in the approved environment. Record the ages and counts of queued, retried, failed and uncertain deliveries, lease handling, evidence of suppression, and the current channel consent checks. Add operator-visible thresholds and a dated alarm exercise. After an authorized live check, record provider acceptance and actual receipt separately. Use the established private relays and fictional recipients for internal failure tests. Treat uncertain SMTP outcomes as requiring reconciliation before a resend. Physical-device push is a separate acceptance check.
 
-Development and production need separate names, runtimes, data, Auth and service keys, SMTP configuration, release approvals and backups. Record the exact source SHA and deployed identity of each. Keep incident, backup and delivery operators and escalation contacts explicit. This workflow is deployment-independent. Its outputs are a source of availability evidence for the configured development CMS only.
+Run all development and QA on isolated fixtures with separate credentials. Record the deployed SHA, incident contacts and backup status for KVM 1. This workflow measures availability only. Verify release identity, recovery and delivery separately.
 
 Run the isolated tests with `node --test deploy/hostinger/monitoring/cms-uptime.test.mjs`.

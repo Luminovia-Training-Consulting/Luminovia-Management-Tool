@@ -1,7 +1,7 @@
 /** Minimal actor-scoped original-currency totals for the dashboard. */
 import { queryOptions } from "@tanstack/react-query";
 import { db } from "../../lib/supabase";
-import { dashboardFinancialSummarySchema } from "./financial-summary-schema";
+import { dashboardTotals } from "./dashboard-totals";
 
 /** Reload on dashboard return after changes in a separate course or finance route. */
 export const dashboardFinancialSummaryQuery = (actor: string) =>
@@ -9,10 +9,10 @@ export const dashboardFinancialSummaryQuery = (actor: string) =>
     queryKey: ["dashboard-financial-summary", actor],
     queryFn: async ({ signal }) => {
       const { data, error } = await db()
-        .rpc("dashboard_financial_summary")
+        .rpc("dashboard_financial_summary", { p_projection: "inputs" })
         .abortSignal(signal);
       if (error) throw error;
-      return dashboardFinancialSummarySchema.parse(data);
+      return dashboardTotals(data);
     },
     refetchOnMount: "always",
     staleTime: 1000,
