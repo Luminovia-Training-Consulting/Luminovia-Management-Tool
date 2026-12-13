@@ -3,8 +3,8 @@ use super::Projection;
 pub(super) const PROJECTIONS: &[Projection] = &[
     Projection::new(
         "series_claims",
-        r#"select c.id,c.title,c.status,c.currency,c.mine,c.company_internal,c.total_amount,c.invoiced,
-        source.contract_id,source.created_at,amendment.id as amendment,amendment.accepted->>'total_amount' as amended
+        r#"select c.id,c.title,c.status,c.currency,c.mine,c.total_amount,c.invoiced,
+        source.contract_id,source.created_at,amendment.id as amendment,amendment.accepted->>'total_amount' as amended,c.company_internal
         from private.case_claims c join public.job_claims source on source.id=c.id
         left join lateral(select a.id,a.accepted from private.assignment_amendments a where a.claim_id=c.id order by a.version desc limit 1) amendment on true"#,
     ),

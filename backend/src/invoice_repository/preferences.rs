@@ -6,7 +6,9 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use sqlx::{PgConnection, Row};
 use std::collections::BTreeMap;
+mod attention;
 mod availability;
+mod inbox;
 mod invitations;
 mod series;
 type Result<T> = std::result::Result<T, ReadError>;
@@ -58,6 +60,10 @@ macro_rules! routes{
     }
 }
 routes! {
+    Inbox(inbox::Page),"notification_inbox",false,inbox::page;
+    Mark(inbox::Mark),"mark_notifications",true,inbox::mark;
+    Quiet(Empty),"attention_preferences",false,attention::read;
+    SaveQuiet(Update<attention::Quiet>),"save_attention_preferences",true,attention::save;
     Approve(series::write::Approve),"approve_invoice_exception",true,series::write::approve;
     Entry(series::write::Entry),"approve_invoice_series_entry",true,series::write::entry;
     Proposal(series::write::Proposal),"propose_invoice_series_correction",true,series::write::propose;

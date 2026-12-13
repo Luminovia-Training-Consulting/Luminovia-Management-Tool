@@ -12,6 +12,8 @@ use super::{
 use sqlx::postgres::PgRow;
 use std::collections::BTreeSet;
 mod facts;
+mod notices;
+pub(super) use notices::links;
 pub(super) mod write;
 use facts::{Facts, load};
 const DENIED: ReadError = ReadError::Denied;
@@ -168,6 +170,18 @@ async fn approvals(db: &mut PgConnection, claim: Option<&str>, all: bool) -> Res
         from private.series_approvals where ($1 or mine) and (($2::text is null and revoked_at is null) or claim_id=$2::text::uuid)
         order by approved_at desc,id limit $3").bind(all).bind(claim).bind(LIMIT).fetch_all(db).await?)
 }
+fn usable(row: &PgRow, f: &Facts) -> Result<bool> {
+    let id = text(row, "id")?;
+    Ok(!flag(row, "revoked")?
+        && !f.invoices.contains_key(id)
+        && f.current(row)?
+        && f.gate(text(row, "kind")?)
+        && if text(row, "kind")? == "final" {
+            row.try_get::<Vec<String>, _>("credits")? == f.paid
+        } else {
+            cash(row, "gross_amount")? + f.credited <= f.ceiling
+        })
+}
 fn entry(row: &PgRow, f: &Facts) -> Result<Value> {
     let id = text(row, "id")?;
     let gross = cash(row, "gross_amount")?;
@@ -179,14 +193,7 @@ fn entry(row: &PgRow, f: &Facts) -> Result<Value> {
         "revoked"
     } else if let Some(invoice) = invoice {
         invoice.status.as_str()
-    } else if f.current(row)?
-        && f.gate(kind)
-        && (if kind == "final" {
-            credits == f.paid
-        } else {
-            gross + f.credited <= f.ceiling
-        })
-    {
+    } else if usable(row, f)? {
         "ready"
     } else {
         "stale"

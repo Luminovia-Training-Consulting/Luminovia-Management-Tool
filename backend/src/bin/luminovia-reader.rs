@@ -28,6 +28,8 @@ mod feedback;
 mod framework;
 #[path = "reader/identity.rs"]
 mod identity;
+#[path = "reader/inbox.rs"]
+mod inbox;
 #[path = "reader/invitations.rs"]
 mod invitations;
 #[path = "reader/invoice_cases.rs"]
@@ -96,6 +98,14 @@ impl Projection {
         )?;
         // These intermediates are only consumed through narrower views.
         if name.starts_with("reader_chat_")
+            || matches!(
+                name,
+                "notice_course_events"
+                    | "notice_course_files"
+                    | "notice_assignments"
+                    | "notice_feedback"
+                    | "notice_contacts"
+            )
             || matches!(
                 name,
                 "learning_organisations"
@@ -191,6 +201,11 @@ fn main() -> io::Result<()> {
         .chain(invoice_cases::PROJECTIONS)
         .chain(series::PROJECTIONS)
         .chain(receipts::PROJECTIONS)
+        .chain(inbox::PROJECTIONS)
+        .chain(inbox::GENERAL)
+        .chain(inbox::LEARNING)
+        .chain(inbox::ASSIGNMENTS)
+        .chain(inbox::REPLACEMENTS)
     {
         if view.name == "reader_identity" {
             identity::factors(&mut out, &login)?;
@@ -203,7 +218,20 @@ fn main() -> io::Result<()> {
                 &login,
                 &format!("select session_user in ('{login}'::name,'{writer}'::name) as authorized"),
             )?;
-        } else if matches!(view.name, "training_outlines" | "portable_clean_files") {
+        } else if view.name == "notice_enquiries" {
+            writeln!(
+                out,
+                r"select to_regclass('private.website_enquiries') is not null as website_relation \gset
+\if :website_relation"
+            )?;
+            view.emit(&mut out, &login)?;
+            writeln!(out, r"\else")?;
+            view.emit_rows(&mut out, &login, "select null::uuid as id where false")?;
+            writeln!(out, r"\endif")?;
+        } else if matches!(
+            view.name,
+            "training_outlines" | "portable_clean_files" | "notice_course_files"
+        ) {
             writeln!(
                 out,
                 r"select to_regclass('private.website_enquiry_attachments') is not null as website_registry \gset
@@ -231,6 +259,7 @@ fn main() -> io::Result<()> {
     invoice_cases::commands(&mut access)?;
     series::commands(&mut access)?;
     receipts::commands(&mut access)?;
+    inbox::commands(&mut access)?;
     if let Some(writer) = writer.as_deref() {
         receipts::separate_writers(&mut out, writer)?;
     }

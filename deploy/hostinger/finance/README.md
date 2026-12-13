@@ -418,3 +418,15 @@ enabling command traffic. Reapply the installer when rotating the login.
 Series eligibility uses the assignment, contract, latest amendment,
 session history and settled credits from one transaction. Internal
 assignments are excluded from new invoice approvals.
+
+### Notifications and quiet hours
+
+The reader handles notification_inbox (individual pages and grouped
+refreshes) and attention_preferences. The command service handles
+mark_notifications and save_attention_preferences. Deploy the matching
+projection installer first. A page and its quiet-hour counts share one
+snapshot. The server rechecks current access on every read and change.
+A request containing even one inaccessible ID rolls back the entire change.
+Marking by time skips inaccessible records and preserves earlier read times.
+Academy grace permits viewing only. Recipient identity and deep links are
+resolved server-side. The inbox never returns chat bodies or exam scores.

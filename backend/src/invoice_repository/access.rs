@@ -27,7 +27,9 @@ pub(super) async fn authorize(
         .ok_or(ReadError::Denied)?;
     let learner = matches!(
         path,
-        "/rpc/training_delivery_view"
+        "/rpc/notification_inbox"
+            | "/rpc/mark_notifications"
+            | "/rpc/training_delivery_view"
             | "/rpc/reviewable_courses"
             | "/rpc/submit_course_review"
             | "/rpc/delete_course_review"
@@ -80,12 +82,14 @@ fn check_edition(r: &sqlx::postgres::PgRow, path: &str) -> Result<(), ReadError>
     // Academy editions have a narrow allowlist. Grace permits reporting
     // reads only, never venue or delivery access on these POST routes.
     let grace_allowed = match path {
-        "/rpc/learning_analytics_report"
+        "/rpc/notification_inbox"
+        | "/rpc/learning_analytics_report"
         | "/rpc/learning_analytics_access"
         | "/rpc/company_lecturer_blocks"
         | "/rpc/course_evaluations"
         | "/rpc/course_evaluation_comments" => true,
-        "/rpc/training_delivery_view"
+        "/rpc/mark_notifications"
+        | "/rpc/training_delivery_view"
         | "/rpc/training_venue_directory"
         | "/rpc/save_training_delivery"
         | "/rpc/save_training_venue"

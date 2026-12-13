@@ -5,6 +5,12 @@ use super::{
 };
 pub(super) const PROJECTIONS: &[Projection] = &[
     Projection::new(
+        "personal_attention",
+        r#"select a.enabled,a.starts_minute,a.ends_minute,a.time_zone,a.version,
+    p.time_zone as default_zone from private.reader_identity i join public.profiles p on p.id=i.id
+    left join private.attention_preferences a on a.user_id=i.id where i.operational or i.participant"#,
+    ),
+    Projection::new(
         "personal_capabilities",
         r#"select p.id,
         exists(select from private.reader_grants where permission='availability.read_shared') as shared,
@@ -37,6 +43,13 @@ pub(super) const PROJECTIONS: &[Projection] = &[
 ];
 pub(super) fn commands(access: &mut Commands<'_, impl std::io::Write>) -> std::io::Result<()> {
     let defs: &[Definition] = &[
+        (
+            "attention",
+            "user_id,enabled,starts_minute,ends_minute,time_zone,version,updated_at",
+            "private.attention_preferences",
+            "user_id=auth.uid()",
+            "select,insert(user_id,enabled,starts_minute,ends_minute,time_zone),update(enabled,starts_minute,ends_minute,time_zone,version,updated_at)",
+        ),
         (
             "notifications",
             "chat,forum,job_updates,reminders,events,invoices,version,updated_at,last_refresh_at,delivery_channels,delivery_channels_version",
