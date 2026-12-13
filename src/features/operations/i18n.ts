@@ -594,9 +594,9 @@ const pairs: Record<string, [string, string]> = {
   ],
   premiumContinue: ["Weiter", "Continue"],
   premiumBack: ["Zurück", "Back"],
-  premiumAdminOnly: [
-    "Nur die Administration kann die Premium-Freigabe erteilen oder entziehen.",
-    "Only administrators can grant or revoke Premium.",
+  premiumStaffOnly: [
+    "Administration und Management können die Premium-Freigabe erteilen oder entziehen.",
+    "Administrators and management can grant or revoke Premium.",
   ],
   premiumArchived: [
     "Archivierte Unternehmen können kein Premium ändern.",

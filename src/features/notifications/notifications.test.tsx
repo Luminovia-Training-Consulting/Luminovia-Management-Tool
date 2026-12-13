@@ -792,6 +792,64 @@ it("filters out read preview rows and marks the whole inbox through its server c
   );
 });
 
+it("shows a readable chat preview with its time and separate read action", async () => {
+  const chat = {
+    ...notice,
+    id: "5780cb31-643e-42be-a008-e17ec4946581",
+    kind: "chat_message",
+    title:
+      "Organisation der nächsten Durchführung\nDie Unterlagen sind fertig.",
+    href: "/chat?conversation=course-chat",
+  };
+  const originalRpc = state.rpc.getMockImplementation()!;
+  state.rpc.mockImplementation((name, payload) =>
+    name === "notification_inbox"
+      ? {
+          abortSignal: async () => ({
+            data: {
+              items: [notice, chat],
+              unread_count: 2,
+              as_of: "2026-11-15T11:00:00Z",
+            },
+            error: null,
+          }),
+        }
+      : originalRpc(name, payload),
+  );
+  view(<NotificationsMenu id="actor-a" zone="UTC" />);
+  await userEvent.click(
+    await screen.findByLabelText("Benachrichtigungen: 2 ungelesen"),
+  );
+  const panel = screen.getByRole("region", { name: "Benachrichtigungen" });
+  const messages = within(panel).getByRole("button", { name: "Nachrichten" });
+  await userEvent.click(messages);
+  expect(messages).toHaveAttribute("aria-pressed", "true");
+  expect(within(panel).queryByText(notice.title)).not.toBeInTheDocument();
+  const row = within(panel).getByRole("listitem");
+  expect(within(row).getByText("Neue Chatnachricht")).toBeVisible();
+  expect(
+    within(row).getByText(/Organisation der nächsten Durchführung/).textContent,
+  ).toBe(chat.title);
+  expect(row.querySelector("time")).toHaveAttribute(
+    "datetime",
+    chat.created_at,
+  );
+  expect(within(row).getByRole("link", { name: "Öffnen" })).toHaveAttribute(
+    "href",
+    chat.href,
+  );
+  await userEvent.click(
+    within(row).getByRole("button", { name: "Als gelesen markieren" }),
+  );
+  await waitFor(() =>
+    expect(state.rpc).toHaveBeenCalledWith("mark_notifications", {
+      p_ids: [chat.id],
+      p_all_before: null,
+      p_read: true,
+    }),
+  );
+});
+
 it("opening the inbox closes the native notification popover", async () => {
   view(<NotificationsMenu id="actor-a" zone="UTC" />);
   const summary = await screen.findByLabelText(

@@ -6,7 +6,7 @@ import { useRequestKey } from "../../lib/request-key";
 import { useForm, useWatch } from "react-hook-form";
 import { z } from "zod";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { ErrorState, Field, Loading, Notice } from "../../components/common";
 import { Button } from "../../components/ui/button";
@@ -87,18 +87,23 @@ function resultFrom(value: unknown): Result {
 
 /**
  * Validate invitation/role input, retain retry identity and show only confirmed delivery state.
- * The parent requires users.manage/users.invite; Edge and PostgreSQL repeat permission checks.
+ * The parent requires account and role management, which PostgreSQL rechecks before delivery.
  */
 export function InviteForm({
   canAssignRoles = false,
   canCreateOrganisations = false,
+  initialCompany,
+  onBusyChange,
 }: {
   canAssignRoles?: boolean;
   canCreateOrganisations?: boolean;
+  initialCompany?: string;
+  onBusyChange?: (busy: boolean) => void;
 }) {
   const { t } = useTranslation();
   const { session } = useAuth();
   const actor = session?.user.id ?? "";
+  const cache = useQueryClient();
   const catalog = useQuery({
     ...accountRoleCatalogQuery(actor),
     enabled: Boolean(actor),
@@ -119,8 +124,8 @@ export function InviteForm({
     defaultValues: {
       email: "",
       display_name: "",
-      role: "",
-      organisation_id: "",
+      role: initialCompany ? "client" : "",
+      organisation_id: initialCompany?.toLowerCase() ?? "",
       organisation_name: "",
     },
   });
@@ -166,6 +171,12 @@ export function InviteForm({
     );
   }
   const invitation = useMutation({
+    onMutate: () => onBusyChange?.(true),
+    onSettled: () => onBusyChange?.(false),
+    onSuccess: ({ status }) => {
+      if (status === "sent" || status === "already_sent")
+        void cache.invalidateQueries({ queryKey: ["accounts", actor] });
+    },
     mutationFn: async (values: Values): Promise<Result> => {
       requireOnline();
       const normalized = {
@@ -197,7 +208,14 @@ export function InviteForm({
   const sameRequest =
     invitation.variables !== undefined &&
     signature(invitation.variables) === current;
-  const result = sameRequest ? invitation.data : undefined;
+  const result = sameRequest
+    ? (invitation.data ??
+      (invitation.isError &&
+      invitation.error.message !== "organisation_create_failed" &&
+      online
+        ? resultFrom({ error: invitation.error.message })
+        : undefined))
+    : undefined;
   const sent = result?.status === "sent" || result?.status === "already_sent";
   return (
     <form
@@ -210,7 +228,6 @@ export function InviteForm({
         invitation.mutate(values);
       })}
     >
-      <p>{accountText("inviteHint")}</p>
       <div className="form-row">
         <Field
           id="invite-email"
@@ -242,10 +259,17 @@ export function InviteForm({
           />
         </Field>
       </div>
-      <Field id="invite-role" label={accountText("role")}>
+      <Field
+        id="invite-role"
+        label={accountText("role")}
+        hint={
+          watched.role ? accountText(`roleScope.${watched.role}`) : undefined
+        }
+      >
         <select
           id="invite-role"
           required
+          value={watched.role ?? ""}
           {...register("role")}
           disabled={
             invitation.isPending || catalog.isPending || catalog.isError
@@ -316,11 +340,11 @@ export function InviteForm({
             : t(`invite_${result.status}`)}
         </Notice>
       )}
-      {sameRequest && invitation.isError && (
+      {sameRequest && invitation.isError && !result && (
         <Notice kind="error">
           {invitation.error.message === "organisation_create_failed"
             ? accountText("newOrganisationError")
-            : t(online ? "invite_unavailable" : "offline")}
+            : t("offline")}
         </Notice>
       )}
     </form>

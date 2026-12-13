@@ -841,9 +841,15 @@ it("limits mounted invoices while searches and exports span the REST response ca
   const search = screen.getByRole("searchbox", {
     name: "Rechnungen durchsuchen",
   });
-  await userEvent.type(search, "FICT-INVOICE-1001");
+  const user = userEvent.setup();
+  await user.click(search);
+  await user.paste("FICT-INVOICE-1001");
   expect(
-    await region().findByRole("heading", { name: "FICT-INVOICE-1001" }),
+    await region().findByRole(
+      "heading",
+      { name: "FICT-INVOICE-1001" },
+      { timeout: 3_000 },
+    ),
   ).toBeVisible();
   expect(region().getAllByRole("article")).toHaveLength(1);
   expect(calls("invoice_history").at(-1)).toEqual([

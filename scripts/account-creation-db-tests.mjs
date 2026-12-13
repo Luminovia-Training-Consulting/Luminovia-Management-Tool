@@ -105,9 +105,12 @@ await withTestDatabase("account_creation", async ({sql, actor}) => {
     assert.equal(await sql(`select array_agg(role order by role)::text
         from public.user_roles where user_id='${peerAdmin}'`), "{admin,lecturer}");
     await assert.rejects(
-        actor(admin, `select public.set_user_active('${peerAdmin}',false)`),
+        actor(manager, `select public.set_user_active('${peerAdmin}',false)`),
         /42501/,
     );
+    await actor(admin, `select public.set_user_active('${peerAdmin}',false)`);
+    assert.equal(await sql(`select active from public.profiles where id='${peerAdmin}'`), "f");
+    await actor(admin, `select public.set_user_active('${peerAdmin}',true)`);
     await actor(admin, `select public.set_account_roles('${peerAdmin}',array['admin'])`);
     await assert.rejects(
         actor(
@@ -210,6 +213,6 @@ await withTestDatabase("account_creation", async ({sql, actor}) => {
         /42501/,
     );
     console.log(
-        "PASS seven explicitly assigned account roles, company binding, idempotency and current authority; admin peer role changes with protected self roles and peer status, guest own-only profile and unconfirmed participant denial",
+        "PASS seven explicitly assigned account roles, company binding, idempotency and current authority; admin peer roles and activation with protected self roles, guest own-only profile and unconfirmed participant denial",
     );
 });

@@ -88,9 +88,12 @@ export function NotificationsMenu({
         )}
       </summary>
       {open && (
-        <div className="notification-popover">
+        <section
+          className="notification-popover"
+          aria-labelledby={`${filterId}-heading`}
+        >
           <div className="notification-popover-heading">
-            <h2>{t("title")}</h2>
+            <h2 id={`${filterId}-heading`}>{t("title")}</h2>
             <Link to="/notifications">{t("inbox")}</Link>
           </div>
           {!academy && Boolean(page?.items.length) && (
@@ -99,43 +102,45 @@ export function NotificationsMenu({
               <p className="notification-filter-scope">{t("recentScope")}</p>
             </>
           )}
-          {Boolean(page?.items.length) && (
-            <Field
-              id={`notification-preview-filter-${filterId}`}
-              label={t("readFilter")}
-            >
-              <select
-                value={unreadOnly ? "unread" : "all"}
-                onChange={(event) =>
-                  setUnreadOnly(event.target.value === "unread")
+          <div className="notification-popover-toolbar">
+            {Boolean(page?.items.length) && (
+              <Field
+                id={`notification-preview-filter-${filterId}`}
+                label={t("readFilter")}
+              >
+                <select
+                  value={unreadOnly ? "unread" : "all"}
+                  onChange={(event) =>
+                    setUnreadOnly(event.target.value === "unread")
+                  }
+                >
+                  <option value="all">{t("all")}</option>
+                  <option value="unread">{t("unread")}</option>
+                </select>
+              </Field>
+            )}
+            {page && page.unread_count > 0 && academy !== "grace" && (
+              <Button
+                variant="secondary"
+                disabled={
+                  !online ||
+                  mark.isPending ||
+                  (category !== "all" && !filteredUnread.length)
+                }
+                onClick={() =>
+                  mark.mutate(
+                    category === "all"
+                      ? { ids: null, before: page.as_of, read: true }
+                      : { ids: filteredUnread, before: null, read: true },
+                  )
                 }
               >
-                <option value="all">{t("all")}</option>
-                <option value="unread">{t("unread")}</option>
-              </select>
-            </Field>
-          )}
+                {t(category === "all" ? "markAll" : "markCategoryVisible")}
+              </Button>
+            )}
+          </div>
           {academy && unreadOnly && (
             <p className="notification-filter-scope">{t("recentScope")}</p>
-          )}
-          {page && page.unread_count > 0 && academy !== "grace" && (
-            <Button
-              variant="secondary"
-              disabled={
-                !online ||
-                mark.isPending ||
-                (category !== "all" && !filteredUnread.length)
-              }
-              onClick={() =>
-                mark.mutate(
-                  category === "all"
-                    ? { ids: null, before: page.as_of, read: true }
-                    : { ids: filteredUnread, before: null, read: true },
-                )
-              }
-            >
-              {t(category === "all" ? "markAll" : "markCategoryVisible")}
-            </Button>
           )}
           {academy && !online ? (
             <Notice>{t("offlineInbox")}</Notice>
@@ -154,7 +159,7 @@ export function NotificationsMenu({
               )}
             </p>
           ) : (
-            <ul>
+            <ul className="notification-preview-list">
               {items.map((item) => (
                 <NotificationRow
                   key={item.id}
@@ -171,7 +176,7 @@ export function NotificationsMenu({
             </ul>
           )}
           {mark.isError && <Notice kind="error">{t("error")}</Notice>}
-        </div>
+        </section>
       )}
     </details>
   );

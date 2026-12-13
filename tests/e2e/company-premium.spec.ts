@@ -1,4 +1,4 @@
-/** Browser acceptance for the red/green admin-only Premium switch and audited retained-course view. */
+/** Browser acceptance for the red/green company Premium switch and audited retained-course view. */
 import { selectPortalPreference } from "./helpers/preferences";
 import {expect, test, type Page} from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
@@ -58,7 +58,7 @@ test("admin provisions Premium while creating a company", async ({page}) => {
     }
 });
 
-test("only an actual admin can confirm Premium ON/OFF and inspect retained course data", async ({
+test("administrators and management confirm Premium ON/OFF; only administrators inspect retained data", async ({
                                                                                                     page,
                                                                                                     browser,
                                                                                                 }) => {
@@ -159,26 +159,20 @@ test("only an actual admin can confirm Premium ON/OFF and inspect retained cours
         await managerPage.goto("/admin/clients");
         await managerPage.getByRole("searchbox", {name: "Suchen", exact: true}).fill(name);
         await managerPage.getByRole("button", {name, exact: true}).click();
-        await expect(managerPage.getByText("Premium nicht freigegeben")).toBeVisible();
-        await expect(
-            managerPage.getByText(
-                "Nur die Administration kann die Premium-Freigabe erteilen oder entziehen.",
-            ),
-        ).toBeVisible();
-        await expect(managerPage.getByRole("switch")).toHaveCount(0);
+        const managerSwitch = managerPage.getByRole("switch", {name: "Premium LMS", exact: true});
+        await expect(managerSwitch).toHaveAttribute("aria-checked", "false");
         await expect(
             managerPage.getByRole("button", {
                 name: "Beibehaltene Kursdaten ansehen",
             }),
         ).toHaveCount(0);
+        await managerSwitch.click();
+        await managerPage.getByRole("button", {name: "Weiter", exact: true}).click();
+        await managerPage.getByRole("button", {name: "Premium-Zugang freigeben", exact: true}).click();
+        await expect(managerSwitch).toHaveAttribute("aria-checked", "true");
         const managerClient = await signedInClient(manager.email);
-        const direct = await managerClient.rpc("set_company_premium", {
-            p_organisation_id: organisation,
-            p_enabled: true,
-            p_expected_version: 4,
-            p_request_id: randomUUID(),
-        });
-        expect(direct.error?.code).toBe("42501");
+        const directory = await checked(managerClient.rpc("company_premium_settings"), {requireData: true});
+        expect(directory).toContainEqual(expect.objectContaining({organisation_id: organisation, enabled: true}));
         await managerPage.close();
     } finally {
         await service.from("organisations").delete().eq("id", organisation);

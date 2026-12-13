@@ -986,6 +986,41 @@ describe("safe marketplace interactions", () => {
     );
     client.clear();
   });
+  it("keeps the offer and its dates visible when teaching prerequisites are missing", async () => {
+    const offer = { ...job, requires_contract: true };
+    rpc.mockImplementation((name) =>
+      name === "claim_job"
+        ? Promise.resolve({
+            data: { status: "prerequisite_missing" },
+            error: null,
+          })
+        : {
+            abortSignal: async () => ({
+              data: name === "job_detail" ? offer : [],
+              error: null,
+            }),
+          },
+    );
+    const client = setup(undefined, false, offer);
+    vi.spyOn(client, "invalidateQueries").mockResolvedValue();
+    const user = userEvent.setup();
+    const terms = within(
+      screen.getByRole("complementary", { name: "Konditionen" }),
+    );
+    await user.click(
+      terms.getByRole("checkbox", { name: "Konditionen akzeptieren" }),
+    );
+    const accept = terms.getByRole("button", { name: "Auftrag übernehmen" });
+    await waitFor(() => expect(accept).toBeEnabled());
+    await user.click(accept);
+    expect(await terms.findByRole("alert")).toHaveTextContent(
+      i18n.t("claim_prerequisite_missing"),
+    );
+    expect(screen.getByRole("heading", { name: offer.title })).toBeVisible();
+    expect(screen.getByRole("region", { name: "Termine" })).toBeVisible();
+    expect(terms.getByText(offer.terms)).toBeVisible();
+    client.clear();
+  });
   it("reports a declined claim while an unrelated projection are refreshing", async () => {
     let release!: () => void;
     const pending = new Promise<string[]>((resolve) => {

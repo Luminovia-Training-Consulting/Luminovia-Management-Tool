@@ -1,4 +1,4 @@
-/** Isolated SQL/RLS/API checks for the admin-only company Premium flag and retained course data. */
+/** Isolated SQL/RLS/API checks for the company Premium entitlement and retained course data. */
 import assert from "node:assert/strict";
 import {assertLmsResponse} from "./testing/premium-lms-contract.mjs";
 import {randomUUID} from "node:crypto";
@@ -99,7 +99,7 @@ await withTestDatabase("company_premium_test", async ({sql, actor}) => {
     };
 
     await check(
-        "Existing and new company entitlements default OFF; management may inspect but not change them",
+        "Existing and new company entitlements default OFF; unrelated actors cannot change them",
         async () => {
             const settings = await rpc(admin, "company_premium_settings");
             assertLmsResponse("company_premium_settings", settings);
@@ -112,7 +112,6 @@ await withTestDatabase("company_premium_test", async ({sql, actor}) => {
                     [companyB, false, 0],
                 ].sort(),
             );
-            await assert.rejects(toggle(manager, companyA, true, 0), /42501/);
             await assert.rejects(toggle(lecturer, companyA, true, 0), /42501/);
             await assert.rejects(toggle(participant, companyA, true, 0), /42501/);
             await assert.rejects(toggle(client, companyA, true, 0), /42501/);
@@ -121,12 +120,12 @@ await withTestDatabase("company_premium_test", async ({sql, actor}) => {
     );
 
     await check(
-        "Admin toggles are idempotent, audited and reject stale concurrent versions",
+        "Administration and Management company entitlement changes are idempotent and reject stale concurrent versions",
         async () => {
             const requestId = randomUUID();
-            const updated = await toggle(admin, companyB, true, 0, requestId);
+            const updated = await toggle(manager, companyB, true, 0, requestId);
             assert.deepEqual(updated, {status: "updated", enabled: true, version: 1});
-            assert.deepEqual(await toggle(admin, companyB, true, 0, requestId), updated);
+            assert.deepEqual(await toggle(manager, companyB, true, 0, requestId), updated);
             const stale = await toggle(admin, companyB, false, 0);
             assert.deepEqual(stale, {status: "conflict", enabled: true, version: 1});
             const concurrent = await Promise.all([

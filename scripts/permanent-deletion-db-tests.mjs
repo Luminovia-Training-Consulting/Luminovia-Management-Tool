@@ -63,6 +63,37 @@ await withTestDatabase("permanent_deletion", async ({sql, actor}) => {
         checks++;
         console.log(`PASS ${name}`);
     };
+    await check("Only an administrator peer can confirm and resume administrator account deletion", async () => {
+        const [target, recovery] = Array.from({length: 2}, randomUUID);
+        await sql(`insert into auth.users(id,email) values
+            (${q(target)},'permanent-peer@example.invalid'),(${q(recovery)},'permanent-recovery@example.invalid');
+            insert into public.user_roles(user_id,role) values (${q(target)},'admin'),(${q(recovery)},'admin');`);
+        await expectCode(plan("account", admin), "42501");
+        await expectCode(plan("account", target, manager), "42501");
+        const preview = await plan("account", target);
+        assert.equal(preview.can_confirm, true);
+        await expectCode(call(admin, "deletion_confirm", `${q(preview.plan_id)},${q(randomUUID())},'cancel'`), "22023");
+        const operation = await confirm(preview);
+        assert.equal(await sql(`select active from public.profiles where id=${q(target)}`), "f");
+        await expectCode(permit(operation, target), "42501");
+        await expectCode(permit(operation, manager), "42501");
+        assert.ok((await permit(operation)).permit_id);
+        await sql(`update public.profiles set active=false where id=${q(admin)};`);
+        let execution;
+        try {
+            await expectCode(permit(operation, admin), "42501");
+            execution = await permit(operation, recovery);
+            assert.equal((await worker("apply", key(operation, execution))).id, target);
+            assert.equal(await sql(`select count(*) from public.profiles where id=${q(target)}`), "0");
+            await sql(`delete from auth.users where id=${q(target)};`);
+            assert.equal((await worker("complete", `${key(operation, execution)},true,true`)).status, "completed");
+            assert.equal(await sql(`select count(*) from public.user_roles r join public.profiles p on p.id=r.user_id
+                where r.role='admin' and p.active`), "1");
+        } finally {
+            await sql(`update public.profiles set active=true where id=${q(admin)};
+                delete from auth.users where id=${q(recovery)};`);
+        }
+    });
     const reserve = (who = owner, replace = null) =>
         call(
             who,
@@ -1219,7 +1250,7 @@ await withTestDatabase("permanent_deletion", async ({sql, actor}) => {
         },
     );
     await check(
-        "Management cannot purge unrelated business resources; admin self/equal account deletion is denied",
+        "Management cannot purge unrelated business resources; self-deletion is denied",
         async () => {
             const org = randomUUID();
             await sql(
@@ -1643,8 +1674,7 @@ await withTestDatabase("permanent_deletion", async ({sql, actor}) => {
       insert into public.organisations(id,name) values(${q(org)},'Fictional recoverable business target')`);
             const op = await confirm(await plan("organisation", org, issuer), issuer),
                 oldPermit = await permit(op, issuer);
-            await expectCode(plan("account", issuer, rescuer), "42501");
-            await actor(rescuer, `select public.set_account_roles(${q(issuer)},array['management'])`);
+            await expectCode(plan("account", issuer, manager), "42501");
             const accountPlan = await plan("account", issuer, rescuer);
             assert.equal(accountPlan.can_confirm, true);
             const accountOp = await confirm(accountPlan, rescuer),

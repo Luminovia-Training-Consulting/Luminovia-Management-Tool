@@ -93,44 +93,52 @@ export const NotificationRow = memo(function NotificationRow({
     <li
       className={`notification-row ${item.read_at ? "" : "notification-unread"}`}
     >
-      <strong>
-        {t(
-          item.assignment_removed
-            ? "lecturerRemoved"
-            : item.assignment_replaced
-              ? "lecturerReplaced"
-              : notificationCategory(item.kind) !== "other"
-                ? item.kind
-                : "activity",
+      <div className="notification-row-copy">
+        <strong>
+          {t(
+            item.assignment_removed
+              ? "lecturerRemoved"
+              : item.assignment_replaced
+                ? "lecturerReplaced"
+                : notificationCategory(item.kind) !== "other"
+                  ? item.kind
+                  : "activity",
+          )}
+        </strong>
+        {item.title && <p>{item.title}</p>}
+        {item.removal_reason && <p>{item.removal_reason}</p>}
+        {RemovalAppealNotification && item.appeal_status && (
+          <Suspense fallback={null}>
+            <RemovalAppealNotification
+              status={item.appeal_status}
+              decisionReason={item.appeal_decision_reason}
+              actor={appealActor}
+              claim={item.appeal_claim_id}
+            />
+          </Suspense>
         )}
-      </strong>
-      {item.title && <p>{item.title}</p>}
-      {item.removal_reason && <p>{item.removal_reason}</p>}
-      {RemovalAppealNotification && item.appeal_status && (
-        <Suspense fallback={null}>
-          <RemovalAppealNotification
-            status={item.appeal_status}
-            decisionReason={item.appeal_decision_reason}
-            actor={appealActor}
-            claim={item.appeal_claim_id}
-          />
-        </Suspense>
-      )}
-      <small>{dateTime(item.created_at, i18n.language, zone)}</small>
-      {item.href ? (
-        <Link to={item.href}>{t("open")}</Link>
-      ) : (
-        !compact && <p className="muted">{t("unavailable")}</p>
-      )}
-      {!readOnly && (!compact || !item.read_at) && (
-        <Button
-          size="sm"
-          variant="ghost"
-          disabled={disabled}
-          onClick={() => mark(item.id, !item.read_at)}
-        >
-          {t(item.read_at ? "markUnread" : "markRead")}
-        </Button>
+        <time dateTime={item.created_at}>
+          {dateTime(item.created_at, i18n.language, zone)}
+        </time>
+      </div>
+      {(item.href || !compact || (!readOnly && !item.read_at)) && (
+        <div className="notification-row-actions">
+          {item.href ? (
+            <Link to={item.href}>{t("open")}</Link>
+          ) : (
+            !compact && <p className="muted">{t("unavailable")}</p>
+          )}
+          {!readOnly && (!compact || !item.read_at) && (
+            <Button
+              size="sm"
+              variant="ghost"
+              disabled={disabled}
+              onClick={() => mark(item.id, !item.read_at)}
+            >
+              {t(item.read_at ? "markUnread" : "markRead")}
+            </Button>
+          )}
+        </div>
       )}
     </li>
   );
