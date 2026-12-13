@@ -205,6 +205,50 @@ it.each([
   ).rejects.toMatchObject({ row: 1 });
 });
 
+it.each(["revised", "removed"])(
+  "discards a stale workbook preview when the reviewed participant is %s",
+  async (change) => {
+    const client = new QueryClient();
+    const panel = (rows: typeof roster) => (
+      <QueryClientProvider client={client}>
+        <AttendanceImportPanel
+          run="run"
+          register={{
+            session_id: "selected-session",
+            starts_at: "2026-11-21T08:00:00Z",
+            ends_at: "2026-11-21T09:00:00Z",
+            time_zone: "Europe/Berlin",
+            rows,
+          }}
+          refreshRegister={async () => {}}
+        />
+      </QueryClientProvider>
+    );
+    const { rerender } = render(panel(roster));
+    fireEvent.click(screen.getByText("attendanceImport"));
+    fireEvent.change(screen.getByLabelText("attendanceImportFile"), {
+      target: { files: [await workbook()] },
+    });
+    const button = await screen.findByRole("button", {
+      name: "attendanceImportConfirm",
+    });
+    const other = { ...roster[0], user_id: "unrelated" };
+    rerender(panel([other, ...roster]));
+    expect(button).toBeEnabled();
+    rerender(
+      panel(
+        change === "removed" ? [other] : [{ ...roster[0], version: 3 }, other],
+      ),
+    );
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "attendanceImportChanged",
+    );
+    expect(button).not.toBeInTheDocument();
+    expect(screen.queryByText(/Current Roster Name/)).toBeNull();
+    expect(rpc).not.toHaveBeenCalled();
+  },
+);
+
 it("reviews the XLSX without uploading it, then submits only current versioned rows on confirmation", async () => {
   // Exercise a click before the mutation observer receives the preview render's
   // options in its passive effect. The committed button owns the reviewed rows.

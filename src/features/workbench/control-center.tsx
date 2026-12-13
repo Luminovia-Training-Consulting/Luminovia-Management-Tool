@@ -5,6 +5,7 @@ import {
   FileWarning,
   UsersRound,
 } from "lucide-react";
+import { forecastTotals } from "./forecast-inputs";
 import { DateTime } from "luxon";
 import { lazy, Suspense, type ReactNode, useState } from "react";
 import { Link } from "react-router-dom";
@@ -266,6 +267,7 @@ export function ControlCenterPage() {
       period,
       CONFIRMED_WORK_PROBABILITY,
       permitted && canFinance,
+      "payments",
     ),
   );
   if (permissions.isPending) return <Loading />;
@@ -617,6 +619,28 @@ export function ControlCenterPage() {
                       </tr>
                     ))}
                   </tbody>
+                  <tfoot>
+                    {forecastTotals(forecast.data.months).map((summary) => {
+                      const display = (value: number | null) =>
+                        value === null
+                          ? t("unknown")
+                          : money(value, summary.currency, i18n.language);
+                      return (
+                        <tr key={summary.currency}>
+                          <th scope="row">{t("periodTotal")}</th>
+                          <td>{summary.currency}</td>
+                          <td>{display(summary.cost)}</td>
+                          {forecast.data.gross_authorized && (
+                            <>
+                              <td>{display(summary.gross)}</td>
+                              <td>{display(summary.margin)}</td>
+                            </>
+                          )}
+                          <td>{display(summary.payments)}</td>
+                        </tr>
+                      );
+                    })}
+                  </tfoot>
                 </table>
               </div>
               {!forecast.data.months.length && <p>{t("noItems")}</p>}

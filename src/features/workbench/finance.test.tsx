@@ -216,6 +216,7 @@ it("loads the Control Center's confirmed figures only when its shared period is 
     expect(fake.rpc).toHaveBeenCalledWith("control_center", dates);
     expect(fake.rpc).toHaveBeenCalledWith("finance_forecast", {
       ...dates,
+      p_projection: "browser_payments",
       p_pipeline_probability: 0,
     });
   });

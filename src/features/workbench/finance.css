@@ -185,3 +185,9 @@
 .training-escalation-form .form-actions {
   margin: 0;
 }
+
+.control-forecast .finance-table tfoot :is(th, td) {
+  border-top: 2px solid currentColor;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}

@@ -1,4 +1,6 @@
 /** A course-scoped native exam with versioned papers, private answers and explicit grade release. */
+import { refreshExamPreparation } from "./exam-preparation-cache";
+import { weightedGradebookKey } from "./weighted-gradebook-api";
 import {
   lazy,
   Suspense,
@@ -200,7 +202,15 @@ function ExamWorkspace({
       return data;
     },
     onSuccess: async (_revision, action) => {
-      await client.invalidateQueries({ queryKey: key });
+      await Promise.all([
+        client.invalidateQueries({ queryKey: key }),
+        (action.p_action === "save_exam" || action.p_action === "publish") &&
+          refreshExamPreparation(client, actor, course),
+        action.p_action === "release" &&
+          client.invalidateQueries({
+            queryKey: weightedGradebookKey(actor, course),
+          }),
+      ]);
       if (action.p_action === "save_review") {
         setReviewDraft((draft) =>
           draft?.paper === action.p_revision &&

@@ -77,7 +77,7 @@ jobs:
         with:
           node-version-file: ".node-version"
           cache: npm
-      - run: npm ci
+      - run: npm ci --prefer-offline
       - name: Verify read-only source metadata access
         if: matrix.name == 'Code quality'
         env:
@@ -102,7 +102,7 @@ jobs:
         with:
           node-version-file: ".node-version"
           cache: npm
-      - run: npm ci
+      - run: npm ci --prefer-offline
       - name: Check unit tests and coverage thresholds
         id: coverage
         run: npm run test:coverage
@@ -149,7 +149,7 @@ jobs:
         with:
           node-version-file: ".node-version"
           cache: npm
-      - run: npm ci
+      - run: npm ci --prefer-offline
       - name: PR runtime, Edge and dependency checks
         if: needs.scope.outputs.profile != 'full'
         run: node scripts/ci-pr-check.mjs guards
@@ -210,7 +210,7 @@ jobs:
           node-version-file: ".node-version"
           cache: npm
       - if: needs.scope.outputs.profile == 'full'
-        run: npm ci
+        run: npm ci --prefer-offline
       - name: Install native browser libraries
         if: needs.scope.outputs.profile == 'full'
         timeout-minutes: 30
@@ -273,7 +273,7 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
   verify-selfhost:
-    # Two PR SQL workers own separate pinned networkless clusters; docs-only
+    # Up to four PR SQL workers own separate pinned networkless clusters. Docs-only
     # Draft changes explicitly require no SQL. Ready/sensitive PRs/main/manual
     # verify the complete native upgrade, independent of full application QA.
     name: Actual isolated selfhost image compatibility
@@ -309,12 +309,16 @@ jobs:
           node-version-file: ".node-version"
           cache: npm
       - if: needs.scope.outputs.profile != 'docs'
-        run: npm ci
+        run: npm ci --prefer-offline
       - name: Install official age tools for the encrypted recovery drill
         if: needs.scope.outputs.profile == 'full'
         run: sudo apt-get update -qq && sudo apt-get install -y age
       - name: PR isolated PostgreSQL migration, permissions and concurrency checks
         if: github.event_name == 'pull_request' && needs.scope.outputs.profile != 'docs'
+        # Reuse compiled modules across hundreds of short-lived SQL tests.
+        # Runner-local only, with no executable cache restored from another run.
+        env:
+          NODE_COMPILE_CACHE: ${{ runner.temp }}/portal-sql-${{ github.run_id }}-${{ github.run_attempt }}
         run: node scripts/ci-pr-check.mjs sql
       - name: Explain documentation-only verification
         if: needs.scope.outputs.profile == 'docs'
@@ -449,7 +453,7 @@ jobs:
         with:
           node-version-file: ".node-version"
           cache: npm
-      - run: npm ci
+      - run: npm ci --prefer-offline
       - name: Build public frontend and verified release package
         env:
           VITE_SUPABASE_URL: ${{ vars.CMS_SUPABASE_URL }}

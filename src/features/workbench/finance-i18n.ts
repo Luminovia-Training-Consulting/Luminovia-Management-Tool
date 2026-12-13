@@ -51,6 +51,7 @@ const de = {
   responses: "{{count}} Rückmeldungen",
   suppressed: "Bewertung wird erst ab drei Rückmeldungen angezeigt.",
   rating: "Durchschnitt {{value}} von 5",
+  periodTotal: "Gesamt im Zeitraum",
   forecast: "Finanzen bestätigter Aufträge",
   forecastExport: "Finanzübersicht als CSV herunterladen",
   forecastExportError:
@@ -128,6 +129,7 @@ const en: Record<keyof typeof de, string> = {
   responses: "{{count}} responses",
   suppressed: "Ratings appear only after at least three responses.",
   rating: "Average {{value}} out of 5",
+  periodTotal: "Period total",
   forecast: "Confirmed assignment finances",
   forecastExport: "Download financial overview as CSV",
   forecastExportError: "The current financial overview could not be retrieved.",

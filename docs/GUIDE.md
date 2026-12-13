@@ -1138,6 +1138,10 @@ In **Auftragsvolumen & Plattformerlöse / Assignment volume & platform revenue**
 
 The receivables view shows the overdue subtotal per currency from the returned invoice list. At the 100-invoice limit, narrow the organisation or date range to inspect further invoices.
 
+**Confirmed assignment finances** shows a period total for each currency with multiple months. It includes all confirmed lecturer costs. The known margin subtracts only fees paired with a known customer price. Unpriced work remains visible in costs. Recorded lecturer payments appear separately. The browser derives the margin and period totals from authorised monthly figures. The CSV export requests a fresh full report, which may also contain currencies used only in open offers.
+
+**Company spending** reuses the loaded monthly figures when switching the company filter. A link directly to one company loads that company's figures only. Each export checks access again.
+
 The Control Center shows the applied period separately from edits to the date fields. Use **Zeitraum anzeigen / Show period** to request the edited dates, or **Datumseingaben zurücksetzen / Reset date inputs** to restore the applied dates. Then open **Kursbetrieb und Forderungen / Training operations and receivables** for the current period. Filter by company for course coverage and invoices, and by course topic for course coverage. Assigned and open hours count required teaching positions. A confirmed cover session replaces one of those positions. Weekly availability counts only shared time after confirmed teaching and shared absences. **Gesehen / Acknowledge** changes your view of the issue. The underlying course or invoice stays available from the issue link.
 
 In the Control Center, **Eskalieren / Escalate** turns a current course issue into an operations task. Select the responsible staff member, describe the next step, and set a deadline no later than the first session. Open the linked task to update its status. Its assignee, deadline and overdue state appear in the course issue queue.

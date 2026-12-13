@@ -327,6 +327,50 @@ test("SQL startup failures stop assertions and retain bounded owned cleanup", as
   }
 });
 
+test("SQL shards share a single pinned pull per engine and run, including failed pulls", async () => {
+  for (const fail of [true, false, false]) {
+    const fixtures = Array.from({ length: 4 }, () =>
+      sqlFixture({ failStartup: fail ? "pull" : undefined }),
+    );
+    const job = runPrSqlChecks({
+      sqlShards: fixtures.length,
+      worker: (mode, options) =>
+        runPrCheck(mode, {
+          ...options,
+          ...fixtures[options.sqlShard],
+          signal: options.signal,
+        }),
+    });
+    if (fail) await assert.rejects(job, AggregateError);
+    else await job;
+    const commands = fixtures.flatMap(({ calls }) =>
+      calls.map(({ args }) => args[0]),
+    );
+    assert.equal(commands.filter((command) => command === "pull").length, 1);
+    for (const action of ["run", "rm"])
+      assert.equal(
+        commands.filter((command) => command === action).length,
+        fail ? 0 : fixtures.length,
+      );
+  }
+  const fixtures = [sqlFixture(), sqlFixture()];
+  await runPrSqlChecks({
+    sqlShards: 2,
+    worker: (mode, options) =>
+      runPrCheck(mode, {
+        ...options,
+        ...fixtures[options.sqlShard],
+        signal: options.signal,
+        docker: async () => "unix:///fictional/" + options.sqlShard + ".sock",
+      }),
+  });
+  for (const fixture of fixtures)
+    assert.equal(
+      fixture.calls.filter(({ args }) => args[0] === "pull").length,
+      1,
+    );
+});
+
 // All original suites must run exactly once across owned clusters.
 test("SQL shards partition every suite exactly once with distinct owned clusters", async () => {
   const fixtures = Array.from({ length: 4 }, sqlFixture);

@@ -125,7 +125,27 @@ it("reviews a spreadsheet replacement against its captured examination version",
   });
 });
 
+function seedGradeViews() {
+  const affected = [
+    ["published-exam-results", actor, version, undefined, run],
+    ["published-exam-results", actor, version, undefined, undefined],
+    ["weighted-course-gradebook", actor, run, version, null],
+  ];
+  const other = [
+    ["published-exam-results", actor, version, undefined, "other"],
+    ["weighted-course-gradebook", actor, "other", version, null],
+  ];
+  for (const key of [...affected, ...other]) client.setQueryData(key, {});
+  return (published: boolean) => {
+    for (const key of affected)
+      expect(client.getQueryState(key)?.isInvalidated).toBe(published);
+    for (const key of other)
+      expect(client.getQueryState(key)?.isInvalidated).toBe(false);
+  };
+}
+
 it("keeps a manual draft on refresh and requires review before saving against a new exam version", async () => {
+  const checkGradeViews = seedGradeViews();
   await i18n.changeLanguage("en");
   const { exam, view } = gradeFixture();
   const rendered = render(view(exam));
@@ -159,9 +179,11 @@ it("keeps a manual draft on refresh and requires review before saving against a 
     p_version: 3,
     p_publish: false,
   });
+  checkGradeViews(false);
 });
 
 it("keeps a grade release confirmation tied to its reviewed snapshot", async () => {
+  const checkGradeViews = seedGradeViews();
   await i18n.changeLanguage("en");
   const { exam, view } = gradeFixture();
   const rendered = render(view(exam));
@@ -189,6 +211,7 @@ it("keeps a grade release confirmation tied to its reviewed snapshot", async () 
     p_version: 3,
     p_publish: true,
   });
+  checkGradeViews(true);
 });
 
 it("explains incomplete PDF exam grades and shows published results as read-only for a company", async () => {

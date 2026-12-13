@@ -236,6 +236,23 @@ insert into public.organisations(id,name)values(${q(org)},'Fictional effective f
                     assert.equal(received.months[0].accepted_lecturer_cost, 74);
                     assert.equal(received.months[0].accepted_gross_known, 200);
                     assert.equal(received.months[0].pipeline_lecturer_cost_known, 0);
+                    assert.ok(!("priced_lecturer_cost" in received.months[0]));
+                    for (const projection of ["browser_confirmed", "browser_payments"]) {
+                        const args = "'2058-01-01','2058-04-01'," + q(projection) + "::text";
+                        const browser = await json(admin, `public.finance_forecast(${args})`);
+                        assert.deepEqual(browser.months.map(m => m.currency), received.months.map(m => m.currency));
+                        for (const [index, m] of browser.months.entries()) {
+                            assert.equal(m.accepted_margin_known, null);
+                            assert.equal(m.accepted_gross_known - m.priced_lecturer_cost, received.months[index].accepted_margin_known);
+                        }
+                        const restricted = await json(manager, `public.finance_forecast(${args})`);
+                        assert.equal(restricted.gross_authorized, false);
+                        assert.equal(restricted.months.length, browser.months.length);
+                        assert.ok(restricted.months.every(m => m.accepted_margin_known === null &&
+                            m.accepted_gross_known === null && m.priced_lecturer_cost === null));
+                        await assert.rejects(json(teacher, `public.finance_forecast(${args})`), /42501/);
+                        await assert.rejects(json(admin, `public.finance_forecast(${args},0.5)`), /22023/);
+                    }
                     await assert.rejects(json(teacher, "public.finance_forecast('2058-01-01','2058-04-01','confirmed'::text)"), /42501/);
                     await sql(`delete from public.job_sessions where job_id=${q(open)}; delete from public.jobs where id=${q(open)}`);
                 },
