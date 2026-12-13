@@ -8,19 +8,27 @@ retains the existing application stack and released migration history.
 ## Invoice history
 
 The browser ranks complete single-page refreshes using fresh authorised records.
-Initial and paged reads still require server ordering. Payment sums remain in
-the invoice RPC until a scoped ledger reader can return consistent payment
-inputs without truncation. No SQL routine is retired by this change.
+Initial and paged reads still require server ordering. The existing browser
+RPCs still use SQL payment sums. No SQL routine is retired by this change.
 
-The opt-in `finance-api` router also serves
+The opt-in `finance-api` router serves
 `POST /rest/v1/rpc/invoice_history_overview` with optional boolean `p_all`.
-It requests only seven fields from the unpaged `invoice_records` with
-the caller's session, exact count and decimal text. Rust groups a complete
-response by currency and issue month. A partial response, unsupported
-record or missing count triggers the existing authorised overview on the
-direct upstream. Access errors propagate. Payment sums still come from SQL.
-No new migration, proxy switch or production traffic change is required.
-Keep the upstream pointed at PostgREST directly to avoid proxy recursion.
+Configure the direct Supabase origin serving **both** Auth and PostgREST.
+Never point it at the Rust proxy. Personal reads resolve the authenticated
+user at `/auth/v1/user` before applying a fixed owner filter. The caller's
+session and existing row policies apply to every invoice and payment read.
+The adapter never uses a privileged key.
+
+A single invoice read includes non-voided payment rows in ascending UUID
+order and a separate last payment key in descending order. Rust checks
+the exact invoice range and the last embedded key to detect both REST
+limits. It sums decimal amounts as integer cents before calculating monthly
+and lifetime results. Only `finance.manage` can see multiple owners under
+the installed invoice policies. Management results with fewer than two
+owners and empty personal results require the explicit upstream permission
+check. Keep this policy invariant under review when changing table grants.
+Incomplete or unsupported snapshots use the existing authorised overview.
+Upstream denials propagate. No new migration or production routing change.
 
 To compare personal and staff totals on disposable PostgreSQL data:
 

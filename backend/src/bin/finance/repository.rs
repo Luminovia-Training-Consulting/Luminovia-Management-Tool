@@ -2,6 +2,7 @@
 //! API keys, URL parameters, role headers or an arbitrary request body.
 use std::{net::IpAddr, time::Duration};
 
+use luminovia_backend::identifiers::UserId;
 use reqwest::{
     Client, StatusCode, Url,
     header::{AUTHORIZATION, HeaderValue},
@@ -86,7 +87,6 @@ impl DashboardRepository {
             authorization,
             super::ROUTE,
             serde_json::json!({"p_projection":"inputs"}),
-            false,
         )
         .await
         .map(|(_, bytes)| bytes)
@@ -99,17 +99,54 @@ impl DashboardRepository {
         permit: tokio::sync::OwnedSemaphorePermit,
     ) -> Result<Vec<u8>, StatusCode> {
         let args = serde_json::json!({"p_all":all});
-        let (range, bytes) = self
-            .read(
-                authorization.clone(),
-                "/rest/v1/rpc/invoice_records",
-                args.clone(),
-                true,
+        let owner = if all {
+            None
+        } else {
+            // Derive the filter exclusively from the authenticated upstream,
+            // even for finance managers opening their own invoices.
+            let mut url = self.endpoint.clone();
+            url.set_path("/auth/v1/user");
+            let (_, body) = self
+                .send(self.client.get(url), authorization.clone(), false)
+                .await?;
+            #[derive(serde::Deserialize)]
+            struct Identity {
+                id: String,
+            }
+            let identity =
+                serde_json::from_slice::<Identity>(&body).map_err(|_| StatusCode::BAD_GATEWAY)?;
+            Some(
+                identity
+                    .id
+                    .parse::<UserId>()
+                    .map_err(|_| StatusCode::BAD_GATEWAY)?,
             )
-            .await?;
+        };
+        let mut url = self.endpoint.clone();
+        url.set_path("/rest/v1/invoices");
+        let projection = concat!(
+            "id,user_id,issued_on,currency,status,labels,total_amount::text,",
+            "entries:payment_records(id,amount::text),last_entry:payment_records(id)"
+        );
+        url.query_pairs_mut()
+            .append_pair("select", projection)
+            .append_pair("order", "id.asc")
+            .append_pair("limit", "10000")
+            .append_pair("entries.voided_at", "is.null")
+            .append_pair("last_entry.voided_at", "is.null")
+            .append_pair("entries.order", "id.asc")
+            .append_pair("last_entry.order", "id.desc")
+            .append_pair("last_entry.limit", "1");
+        if let Some(user) = owner {
+            url.query_pairs_mut()
+                .append_pair("user_id", &format!("eq.{user}"));
+        }
+        let request = self.client.get(url).header("Prefer", "count=exact");
+        let (range, bytes) = self.send(request, authorization.clone(), true).await?;
         let (_hold, report) = tokio::task::spawn_blocking(move || {
-            let report = range
-                .and_then(|range| luminovia_backend::invoice_snapshot::overview(&bytes, &range));
+            let report = range.and_then(|range| {
+                luminovia_backend::invoice_snapshot::overview(&bytes, &range, owner)
+            });
             (permit, report)
         })
         .await
@@ -118,9 +155,7 @@ impl DashboardRepository {
             return Ok(output);
         }
         // Never expose invoice rows or combine pages when PostgREST caps a report.
-        let (_, output) = self
-            .read(authorization, super::OVERVIEW, args, false)
-            .await?;
+        let (_, output) = self.read(authorization, super::OVERVIEW, args).await?;
         let valid = serde_json::from_slice::<serde_json::Value>(&output)
             .ok()
             .is_some_and(|value| {
@@ -142,27 +177,22 @@ impl DashboardRepository {
         authorization: HeaderValue,
         path: &'static str,
         args: serde_json::Value,
-        records: bool,
     ) -> Result<(Option<String>, Vec<u8>), StatusCode> {
         let mut url = self.endpoint.clone();
         url.set_path(path);
-        if records {
-            url.query_pairs_mut()
-                .append_pair(
-                    "select",
-                    "id,issued_on,currency,status,labels,total_amount::text,paid_amount::text",
-                )
-                .append_pair("limit", "10000");
-        }
-        let mut request = self
-            .client
-            .post(url)
+        self.send(self.client.post(url).json(&args), authorization, false)
+            .await
+    }
+
+    async fn send(
+        &self,
+        request: reqwest::RequestBuilder,
+        authorization: HeaderValue,
+        records: bool,
+    ) -> Result<(Option<String>, Vec<u8>), StatusCode> {
+        let request = request
             .header("apikey", self.key.clone())
-            .header(AUTHORIZATION, authorization)
-            .json(&args);
-        if records {
-            request = request.header("Prefer", "count=exact");
-        }
+            .header(AUTHORIZATION, authorization);
         let mut response = request.send().await.map_err(|_| StatusCode::BAD_GATEWAY)?;
         match response.status() {
             StatusCode::OK => {}
@@ -184,6 +214,9 @@ impl DashboardRepository {
             .map_err(|_| StatusCode::BAD_GATEWAY)?
         {
             if chunk.len() > MAX_INPUT_BYTES - input.len() {
+                if records {
+                    return Ok((None, Vec::new()));
+                }
                 return Err(StatusCode::BAD_GATEWAY);
             }
             input.extend_from_slice(&chunk);
