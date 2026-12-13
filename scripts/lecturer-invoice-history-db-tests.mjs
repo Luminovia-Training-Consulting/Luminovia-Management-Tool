@@ -374,6 +374,8 @@ await withTestDatabase(
             )`);
           await compareInvoiceHttp({
             sessionIds: sessions,
+            legacy,
+            late,
             binary,
             socket,
             database,

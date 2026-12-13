@@ -1,5 +1,8 @@
 //! Optional SQLx read adapter. The caller authenticates the user first.
 //! No API request parameter may supply the actor or the connection settings.
+mod records;
+pub use records::RecordRequest;
+
 use crate::{
     identifiers::{UserId, parse_uuid_bytes},
     invoice_ledger::Payment,
@@ -65,7 +68,7 @@ const READER_ROLE: &str = "
 
 const REQUEST: &str = "
     select set_config('request.jwt.claims', $1, true),
-           set_config('request.path', '/rpc/invoice_history_overview', true),
+           set_config('request.path', $2, true),
            set_config('request.method', 'POST', true)";
 
 const ACCESS: &str = "
@@ -107,7 +110,12 @@ impl InvoiceRepository {
         Ok(Self(pool))
     }
 
-    pub async fn overview(&self, session: InvoiceSession, all: bool) -> Result<Vec<u8>, ReadError> {
+    async fn scoped(
+        &self,
+        session: &InvoiceSession,
+        all: bool,
+        path: &'static str,
+    ) -> Result<sqlx::Transaction<'static, sqlx::Postgres>, ReadError> {
         parse_uuid_bytes(&session.session_id).map_err(|_| ReadError::Denied)?;
         let mut tx = self.0.begin().await?;
         sqlx::query("set transaction isolation level repeatable read, read only")
@@ -124,7 +132,11 @@ impl InvoiceRepository {
             .await?;
         let id = session.actor.to_string();
         let claims = serde_json::json!({"sub":id,"role":"authenticated","aal":session.assurance,"session_id":session.session_id}).to_string();
-        sqlx::query(REQUEST).bind(claims).execute(&mut *tx).await?;
+        sqlx::query(REQUEST)
+            .bind(claims)
+            .bind(path)
+            .execute(&mut *tx)
+            .await?;
         sqlx::query("select public.require_portal_access()")
             .execute(&mut *tx)
             .await?;
@@ -136,7 +148,14 @@ impl InvoiceRepository {
         if allowed != Some(true) {
             return Err(ReadError::Denied);
         }
-        let owner = (!all).then_some(id);
+        Ok(tx)
+    }
+
+    pub async fn overview(&self, session: InvoiceSession, all: bool) -> Result<Vec<u8>, ReadError> {
+        let mut tx = self
+            .scoped(&session, all, "/rpc/invoice_history_overview")
+            .await?;
+        let owner = (!all).then(|| session.actor.to_string());
         let invoices: Vec<Fact> = sqlx::query_as(INVOICES)
             .bind(&owner)
             .bind(MAX_INVOICES as i64 + 1)

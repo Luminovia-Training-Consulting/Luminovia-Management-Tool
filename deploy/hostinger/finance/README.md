@@ -56,9 +56,11 @@ No database rollback is needed.
 
 Build with `--features finance-db` to include the SQLx reader. The normal
 `finance-api` build and existing unit require no changes. The direct path
-applies only to `POST /rest/v1/rpc/invoice_history_overview`. It reads
-invoices and non-voided payments and calculates the report in Rust. Dashboard
-and forecast requests keep their existing upstreams.
+serves POST requests under `/rest/v1/rpc/` for `invoice_history_overview`,
+`invoice_record` and `invoice_records`. The latter two require the configured
+reader. Without it, leave these endpoints routed to PostgREST. Rust calculates
+the report, receipt payment totals, last payment dates and claim lists.
+Dashboard and forecast requests keep their existing upstreams.
 
 Before enabling it, verify that Auth and the database belong to the same
 installation. The token issuer must equal the configured Supabase URL plus

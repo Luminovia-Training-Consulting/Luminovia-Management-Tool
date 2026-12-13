@@ -21,6 +21,13 @@ invoice facts and non-voided payment rows. The same Rust ledger used by the
 HTTP snapshot computes all monetary values. Over 10,000 invoices or 50,000
 payments fails the entire read. No partial totals are returned.
 
+The optional receipt routes share the verified session and transaction setup.
+They read one invoice or a creation-ordered page with its documents, claims
+and non-voided payments. The cursor breaks creation-time ties by ascending ID.
+Rust sorts claim IDs and determines paid cents and the latest payment. Each
+child query accepts up to 50,000 rows. Missing profile or document access
+fails the receipt read. The filtered history RPC remains separate.
+
 Run only on the owned, isolated PostgreSQL 17 test cluster with its Unix
 socket accessible to the test process and the normal fixture variables set.
 The fixture creates a temporary random NOINHERIT login, grants only the

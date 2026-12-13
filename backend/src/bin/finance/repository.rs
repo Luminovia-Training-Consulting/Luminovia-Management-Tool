@@ -115,11 +115,11 @@ impl DashboardRepository {
     }
 
     #[cfg(feature = "finance-db")]
-    pub(super) async fn direct_overview(
+    pub(super) async fn direct_read(
         &self,
         reader: &luminovia_backend::invoice_repository::InvoiceRepository,
         authorization: HeaderValue,
-        all: bool,
+        query: super::direct::Query,
     ) -> Result<Vec<u8>, StatusCode> {
         use luminovia_backend::invoice_repository::ReadError;
         let issuer = self.resource("/auth/v1");
@@ -134,14 +134,15 @@ impl DashboardRepository {
             .await?;
         let session = super::direct::verified_session(&authorization, &body, issuer.as_str())
             .ok_or(StatusCode::UNAUTHORIZED)?;
-        reader
-            .overview(session, all)
-            .await
-            .map_err(|error| match error {
-                ReadError::Denied => StatusCode::FORBIDDEN,
-                ReadError::Invalid => StatusCode::BAD_GATEWAY,
-                ReadError::Unavailable | ReadError::TooLarge => StatusCode::SERVICE_UNAVAILABLE,
-            })
+        match query {
+            super::direct::Query::Overview(all) => reader.overview(session, all).await,
+            super::direct::Query::Records(request) => reader.records(session, request).await,
+        }
+        .map_err(|error| match error {
+            ReadError::Denied => StatusCode::FORBIDDEN,
+            ReadError::Invalid => StatusCode::BAD_GATEWAY,
+            ReadError::Unavailable | ReadError::TooLarge => StatusCode::SERVICE_UNAVAILABLE,
+        })
     }
 
     pub(super) async fn overview(

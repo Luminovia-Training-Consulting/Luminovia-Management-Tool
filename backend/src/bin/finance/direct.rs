@@ -13,6 +13,11 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
+pub(super) enum Query {
+    Overview(bool),
+    Records(luminovia_backend::invoice_repository::RecordRequest),
+}
+
 pub(super) async fn connect(
     config: [Option<OsString>; 4],
 ) -> Result<InvoiceRepository, &'static str> {
