@@ -3,6 +3,7 @@ import i18n from "../../lib/i18n";
 const pairs = {
   related: ["Verbundene Bereiche", "Related areas"],
   course: ["Kursarbeitsraum öffnen", "Open course workspace"],
+  courseDetails: ["Kursverwaltung öffnen", "Open course operations"],
   courseTools: ["Kurs & Chat", "Course & chat"],
   assignmentChats: ["Auftragschat", "Assignment chat"],
   personalAssignment: ["Mein Auftrag", "My assignment"],

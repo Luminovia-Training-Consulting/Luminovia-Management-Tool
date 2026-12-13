@@ -80,6 +80,7 @@ await withTestDatabase("api_surface", async ({sql}) => {
             "course_json_lecturer_candidates",
             "course_json_marketplace_lecturer_candidates",
             "finance_earnings_snapshot",
+            "internal_course_price",
             "staff_lecturer_finance_accounts",
             "staff_lecturer_finance_assignments",
             "staff_lecturer_finance_report",

@@ -1022,6 +1022,7 @@ const pairs: Record<string, [string, string]> = {
   ],
   courseOverviewHeading: ["Kurs im Überblick", "Course overview"],
   courseOrderHeading: ["Auftrag im Überblick", "Assignment overview"],
+  courseOpenOperations: ["Kursverwaltung öffnen", "Open course operations"],
   courseOrderStatus: ["Status und Sichtbarkeit", "Status and visibility"],
   courseOrderOpen: ["Offen", "Open"],
   courseOrderStaffing: ["Besetzung und Konditionen", "Staffing and terms"],

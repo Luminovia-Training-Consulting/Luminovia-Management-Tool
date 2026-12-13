@@ -388,8 +388,10 @@ test("lecturer course navigation opens the scoped list, materials and standard c
     await expect(page).toHaveURL(/\/courses$/);
     await expect(course).toBeVisible();
 
-    const entitlementRead = page.waitForResponse("**/rpc/course_workspace_entitlement");
     await course.getByRole("button", {name: "Kurs ansehen", exact: true}).click();
+    await expect(page).toHaveURL(`/jobs/${f.job}`);
+    const entitlementRead = page.waitForResponse("**/rpc/course_workspace_entitlement");
+    await page.getByRole("link", {name: "Kursverwaltung öffnen", exact: true}).click();
     const detail = page.getByRole("dialog", {name: f.title, exact: true});
     await expect(detail.getByRole("region", {name: "Kursbeschreibung", exact: true})).toBeVisible();
     const entitlement = await entitlementRead;

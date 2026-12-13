@@ -367,8 +367,8 @@ await withApiFixture(async ({actor, service, checked, sql, defer, url}) => {
         assert.ok(!result.bodies[0].includes(privateQuestion));
         assert.ok(!result.bodies[0].includes(privateAnswer));
     };
-    verifyDelivery(offResult, pendingB, "Luminovia: New notification",
-        "There is a new update in your Luminovia portal.");
+    verifyDelivery(offResult, pendingB, "Luminovia: Reply to a course question",
+        "Reply to a course question");
 
     await setPremium(companyA, true, 2);
     assert.ok((await inbox()).has(pendingA.notification_id));
@@ -378,8 +378,8 @@ await withApiFixture(async ({actor, service, checked, sql, defer, url}) => {
     await sql(`update public.profiles set locale = 'de' where id = ${q(learner.id)}`);
     const freshA = await answer(companyA);
     const freshResult = await runWorker(url);
-    verifyDelivery(freshResult, freshA, "Luminovia: Neue Benachrichtigung",
-        "In deinem Luminovia-Portal gibt es eine neue Meldung.");
+    verifyDelivery(freshResult, freshA, "Luminovia: Antwort auf eine Kursfrage",
+        "Antwort auf eine Kursfrage");
     assert.notEqual(freshResult.ids[0], offResult.ids[0]);
     assert.equal(await state(freshA.notification_id), "accepted");
     assert.equal((await runWorker(url)).messages, 0);

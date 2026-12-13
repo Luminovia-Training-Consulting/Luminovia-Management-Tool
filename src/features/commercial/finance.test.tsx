@@ -14,6 +14,7 @@ import {
   within,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { Settings } from "luxon";
 import {
   onlineManager,
   QueryClient,
@@ -25,6 +26,7 @@ import i18n from "../../lib/i18n";
 import { monthlyInvoiceTrend } from "../../test/monthly-invoice-trend";
 import { analyticsAccessQuery, analyticsReportQuery } from "../analytics/api";
 import { staffLecturerFinanceReportQuery } from "../analytics/lecturer-finance-api";
+import { runsQuery, type CourseRun } from "../operations/data";
 import { FinancePage } from "./finance";
 import { FinanceTrendChart } from "./finance-trend";
 import * as commercialApi from "./api";
@@ -75,6 +77,7 @@ vi.mock("../../lib/csv", async (importOriginal) => ({
 const actor = "fictional-lecturer";
 const clients: QueryClient[] = [];
 let earnings: EarningRecord[];
+let internalRuns: CourseRun[];
 let reviewCandidates: Record<string, unknown>[];
 let exceptionalApprovals: InvoiceException[];
 let seriesEntries: InvoiceSeriesRecord[];
@@ -143,6 +146,7 @@ beforeEach(async () => {
     can_manage_contracts: false,
   };
   earnings = [earning("eur-a"), earning("aud-a", "AUD")];
+  internalRuns = [];
   reviewCandidates = [];
   exceptionalApprovals = [];
   seriesEntries = [];
@@ -373,6 +377,17 @@ function view(
   clients.push(client);
   client.setQueryData(["profile", actor], { time_zone: "Europe/Berlin" });
   client.setQueryData(["user-roles", actor], roles);
+  const internalRunsKey = runsQuery(
+    actor,
+    false,
+    false,
+    true,
+    undefined,
+    undefined,
+    true,
+  ).queryKey;
+  client.setQueryDefaults(internalRunsKey, { gcTime: Infinity });
+  client.setQueryData(internalRunsKey, internalRuns);
   render(
     <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={initialEntries}>
@@ -651,15 +666,20 @@ it("summarises agreed fees and partial invoice payments from separate sources", 
   ];
   invoices = [{ ...invoice(), claim_ids: ["eur-a", "eur-b"] }];
   view();
+  const work = within(
+    await screen.findByRole("region", { name: "Meine bestätigten Aufträge" }),
+  );
+  expect(
+    (await work.findByText("Vereinbartes Honorar (EUR)")).nextElementSibling,
+  ).toHaveTextContent(/240,00\s*€/);
+  expect(work.getByText("Vereinbartes Honorar (AUD)")).toBeVisible();
+
   const summary = await screen.findByRole("region", {
-    name: "Honorare und Zahlungen im Überblick",
+    name: "Rechnungen und Zahlungen",
   });
   const euro = within(
     within(summary).getByRole("heading", { name: "EUR" }).closest("section")!,
   );
-  expect(
-    euro.getByText("Vereinbarte Honorare").nextElementSibling,
-  ).toHaveTextContent(/240,00\s*€/);
   expect(
     euro.getByText("In Rechnung gestellt").nextElementSibling,
   ).toHaveTextContent(/120,00\s*€/);
@@ -669,7 +689,98 @@ it("summarises agreed fees and partial invoice payments from separate sources", 
   expect(euro.getByText("Bezahlt").nextElementSibling).toHaveTextContent(
     /20,00\s*€/,
   );
-  expect(within(summary).getByRole("heading", { name: "AUD" })).toBeVisible();
+  expect(within(summary).queryByRole("heading", { name: "AUD" })).toBeNull();
+});
+
+it("keeps the whole confirmed fee in its start period and excludes cancelled assignments", async () => {
+  vi.spyOn(Settings, "now").mockReturnValue(Date.UTC(2026, 11, 13, 12));
+  earnings = [
+    {
+      ...earning("new-year"),
+      starts_at: "2026-12-31T23:30:00Z",
+      total_amount: 2500,
+    },
+    {
+      ...earning("year-end"),
+      starts_at: "2027-12-31T18:00:00Z",
+      total_amount: 1750,
+    },
+    {
+      ...earning("old-year"),
+      starts_at: "2026-10-12T08:00:00Z",
+      total_amount: 170,
+    },
+    {
+      ...earning("cancelled"),
+      starts_at: "2027-02-01T08:00:00Z",
+      stage: "review",
+      invoice_review_reason: "cancelled",
+      total_amount: 10000,
+    },
+  ];
+  internalRuns = [
+    {
+      id: "internal-run",
+      template_id: "template",
+      organisation_id: null,
+      time_zone: "Europe/Berlin",
+      delivery_type: "online",
+      venue: "",
+      published: true,
+      archived_at: null,
+      course_sessions: [
+        {
+          id: "session",
+          starts_at: "2027-02-04T08:00:00Z",
+          ends_at: "2027-02-04T13:00:00Z",
+        },
+      ],
+      jobs: [
+        {
+          id: "internal-job",
+          title: "Fiktiver interner Kurs",
+          status: "filled",
+          company_internal: true,
+          own_claim: [{ lecturer_id: actor }],
+        },
+      ],
+    },
+  ];
+  view();
+
+  const summary = within(
+    await screen.findByRole("region", { name: "Meine bestätigten Aufträge" }),
+  );
+  const amount = () =>
+    summary.getByText("Vereinbartes Honorar (EUR)").nextElementSibling;
+  const billable = () =>
+    summary.getByText("Bestätigte Aufträge mit Honorar").nextElementSibling;
+  const period = summary.getByLabelText("Zeitraum");
+  expect(await summary.findByText("Vereinbartes Honorar (EUR)")).toBeVisible();
+  expect(amount()).toHaveTextContent(/4.420,00\s*€/);
+  expect(billable()).toHaveTextContent("3");
+
+  await userEvent.selectOptions(period, "nextYear");
+  expect(amount()).toHaveTextContent(/4.250,00\s*€/);
+  expect(billable()).toHaveTextContent("2");
+  const internalCount = summary
+    .getAllByText("Bestätigte interne Durchführungen")
+    .find((element) => element.tagName === "DT");
+  expect(internalCount?.nextElementSibling).toHaveTextContent("1");
+  await userEvent.click(
+    summary.getByText("Interne Durchführungen ansehen", {
+      selector: "summary",
+    }),
+  );
+  expect(summary.getByRole("link", { name: "Auftrag öffnen" })).toHaveAttribute(
+    "href",
+    "/jobs/internal-job",
+  );
+
+  await userEvent.selectOptions(period, "90");
+  expect(amount()).toHaveTextContent(/2.500,00\s*€/);
+  expect(billable()).toHaveTextContent("1");
+  expect(calls("finance_earnings_snapshot")).toHaveLength(1);
 });
 
 it("formats only the latest twelve months per currency and reuses the history calculation", () => {

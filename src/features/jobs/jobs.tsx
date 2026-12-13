@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { SessionScroll } from "../../components/session-scroll";
 import { DescriptionText } from "../../components/description-text";
 /**
@@ -124,6 +125,15 @@ function BackLink({
   const { session } = useAuth();
   const { state } = useLocation();
   const search: unknown = state?.marketplaceSearch;
+  const origin = state?.orderOrigin;
+  const internalOrigin =
+    (origin?.pathname === "/calendar" || origin?.pathname === "/courses") &&
+    typeof origin.search === "string"
+      ? {
+          pathname: origin.pathname,
+          search: new URLSearchParams(origin.search).toString(),
+        }
+      : null;
   const finance =
     !companyDispatchOnly && session
       ? lecturerFinanceNavigation(
@@ -132,17 +142,19 @@ function BackLink({
           sessionCacheBoundary(session.access_token),
         )
       : null;
-  const destination = companyDispatchOnly
-    ? "/client"
-    : finance
-      ? lecturerFinancePath
-      : {
-          pathname: "/jobs",
-          search:
-            typeof search === "string"
-              ? new URLSearchParams(search).toString()
-              : "",
-        };
+  const destination =
+    internalOrigin ??
+    (companyDispatchOnly
+      ? "/client"
+      : finance
+        ? lecturerFinancePath
+        : {
+            pathname: "/jobs",
+            search:
+              typeof search === "string"
+                ? new URLSearchParams(search).toString()
+                : "",
+          });
   return (
     <Button variant="ghost" asChild>
       <Link
@@ -207,6 +219,11 @@ function JobDetailLabels({
 /** Display own accepted terms and request new allocation only through the atomic claim RPC. */
 export function JobDetail() {
   const { id } = useParams();
+  const { state: routeState } = useLocation();
+  const courseRunId = z.uuid().safeParse(routeState?.courseRunId).data;
+  const courseDetails = courseRunId
+    ? `/courses?run=${encodeURIComponent(courseRunId)}&view=course`
+    : undefined;
   const { t, i18n } = useTranslation();
   const lifeText = useTranslation("jobLifecycle").t;
   const { session } = useAuth();
@@ -492,6 +509,11 @@ export function JobDetail() {
             <h1>{job.title}</h1>
             <JobDetailLabels job={job} confirmed={confirmedClaims} />
           </div>
+          {companyDispatchOnly && courseDetails && (
+            <Button asChild variant="secondary">
+              <Link to={courseDetails}>{t("jobRelated:courseDetails")}</Link>
+            </Button>
+          )}
           {!companyDispatchOnly && (
             <JobRelatedNavigation
               actor={session!.user.id}
@@ -499,6 +521,13 @@ export function JobDetail() {
               actions={
                 <>
                   <div className="job-detail-edit" ref={setEditButtonTarget} />
+                  {courseDetails && (
+                    <Button asChild variant="secondary">
+                      <Link to={courseDetails}>
+                        {t("jobRelated:courseDetails")}
+                      </Link>
+                    </Button>
+                  )}
                   {online && canCorrectAssignment && (
                     <Suspense fallback={null}>
                       <RecordPlanningTool
@@ -666,14 +695,8 @@ export function JobDetail() {
               <h2 id="job-terms-heading">
                 {t(ownClaim ? "termsSnapshot" : "terms")}
               </h2>
-              {job.company_internal ? (
-                <p>
-                  {i18n.getFixedT(
-                    i18n.language,
-                    "platform",
-                  )("internalStaffing")}
-                </p>
-              ) : (
+              {job.company_internal && <p>{t("platform:internalStaffing")}</p>}
+              {(!job.company_internal || ownClaim) && (
                 <div className="job-terms-fee">
                   <p className="eyebrow">
                     {!ownClaim && canManageStaffJob
@@ -702,7 +725,7 @@ export function JobDetail() {
                         {t(terms.rate_unit)}
                       </p>
                     )}
-                  {personalAssignment && (
+                  {personalAssignment && !job.company_internal && (
                     <Suspense fallback={null}>
                       <TrainingAssignmentCompensation
                         actor={session!.user.id}

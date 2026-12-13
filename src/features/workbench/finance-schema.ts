@@ -14,6 +14,8 @@ export const forecastSchema = z.object({
   pipeline_probability: z.number().min(0).max(1),
   gross_authorized: z.boolean(),
   payment_basis: z.literal("lecturer_invoice_payment_records"),
+  confirmed_course_count: z.number().int().nonnegative().optional(),
+  confirmed_assignment_count: z.number().int().nonnegative().optional(),
   months: z.array(
     z.object({
       month: z.iso.date(),

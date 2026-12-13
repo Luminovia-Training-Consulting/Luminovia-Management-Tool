@@ -7,6 +7,7 @@ import {expect, type Page, test} from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import {createClient} from "@supabase/supabase-js";
 import {randomUUID} from "node:crypto";
+import type {FinanceEarning} from "../../src/features/developer-api/commercial-records-contract";
 import {actor, api, assertPasswordOnly, bookableLecturer, checked, signOut} from "./helpers/accounts-support";
 
 const configured = Boolean(
@@ -403,7 +404,7 @@ test("dual-role finance keeps personal and platform reports separate", async ({p
 test("finance earnings render the next batch when their own list is scrolled", async ({page}) => {
     const lecturer = await bookableLecturer("Fictional finance paging lecturer");
     await login(page, lecturer.email);
-    const earnings = Array.from({length: 25}, (_, index) => ({
+    const earnings: FinanceEarning[] = Array.from({length: 25}, (_, index) => ({
         claim_id: randomUUID(),
         job_id: randomUUID(),
         lecturer_id: lecturer.id,
@@ -418,9 +419,19 @@ test("finance earnings render the next batch when their own list is scrolled", a
         currency: "EUR",
         stage: "expected",
         invoice_id: null,
+        invoice_eligible_at: "2057-05-06T09:00:00Z",
+        invoice_review_required: false,
+        invoice_review_reason: null,
+        invoice_review_status: null,
+        invoice_review_note: null,
     }));
-    await page.route("**/rest/v1/rpc/finance_earnings", route => route.fulfill({json: earnings}));
+    const snapshotPath = "**/rest/v1/rpc/finance_earnings_snapshot";
+    await page.route(snapshotPath, route => route.fulfill({json: earnings}));
+    const read = page.waitForRequest(snapshotPath);
     await page.goto("/finance");
+    const request = await read;
+    expect(request.method()).toBe("POST");
+    expect(request.postDataJSON()).toEqual({p_all: false});
     const region = page.getByRole("region", {name: "Vereinbarte Honorare", exact: true});
     await expect(region.getByRole("row")).toHaveCount(13);
     await region.scrollIntoViewIfNeeded();

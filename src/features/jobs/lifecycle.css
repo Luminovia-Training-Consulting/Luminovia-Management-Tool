@@ -56,12 +56,41 @@
   overflow-wrap: anywhere;
 }
 
-.job-life-settings > details > summary {
+.job-guidance-editor > summary {
   min-block-size: 44px;
   align-content: center;
-  padding-block: 0.375rem;
   cursor: pointer;
   font-weight: 600;
+}
+
+.job-guidance-summary,
+.job-guidance-editor {
+  display: grid;
+  gap: 0.75rem;
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--line);
+  border-radius: 0.625rem;
+  background: var(--surface-muted);
+}
+
+.job-guidance-summary > :is(h3, dl) {
+  margin: 0;
+}
+
+.job-guidance-summary dl {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  gap: 0.5rem 1rem;
+}
+
+.job-guidance-summary dt {
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
+.job-guidance-summary dd {
+  margin: 0;
+  overflow-wrap: anywhere;
 }
 
 .job-life-claim-actions {
@@ -143,16 +172,6 @@
   max-inline-size: 100%;
   white-space: normal;
   overflow-wrap: anywhere;
-}
-
-.job-life-settings > details.operations-schedule-planner {
-  padding: 0;
-  border: 0;
-  border-radius: 0;
-}
-
-.job-life-settings > details.operations-schedule-planner[open] {
-  padding-block-end: 0.75rem;
 }
 
 .job-life-actions .field {

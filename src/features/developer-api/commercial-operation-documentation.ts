@@ -58,6 +58,75 @@ const commissionReportResult = describeRows(
 
 /** These entries retain the generated request defaults and per-session REST grants. */
 export const commercialOperationDocumentation = {
+  internal_course_price: {
+    summary: "Read the agreed price for an internal course",
+    description:
+      "Requires finance.manage and finance.gross.read, plus current access to the job. Returns the agreed internal course price and job currency when the job is an internal company course. The amount is null until a price is recorded. An accessible non-internal job returns null.",
+    requestBodyOnly:
+      "The job ID belongs in the POST body to keep private finance lookup filters out of URLs and access logs.",
+    parameters: { p_job_id: uuid },
+    result: {
+      anyOf: [
+        {
+          type: "object",
+          additionalProperties: false,
+          required: ["amount", "currency"],
+          properties: {
+            amount: {
+              type: ["number", "null"],
+              minimum: 0.01,
+              maximum: 9999999999.99,
+              multipleOf: 0.01,
+            },
+            currency,
+          },
+        },
+        { type: "null" },
+      ],
+    },
+    errors: {
+      "403":
+        "Current finance permissions and access to the job are required (SQLSTATE 42501).",
+    },
+  },
+  save_internal_course_prices: {
+    summary: "Save reviewed prices for confirmed internal courses",
+    description:
+      "Requires finance.manage and finance.gross.read, and current access to every job. Send 1 to 120 entries with distinct job IDs. Each job must be an internal company course with a confirmed claim. The proposed amount must be from 0.01 to 1,000,000 in the job currency, with at most two decimal places. Set expected to the last-read amount, or null when no price is recorded; unchanged amounts are idempotent and do not increment the returned changed count. A successful change is audited.",
+    parameters: {
+      p_prices: {
+        type: "array",
+        minItems: 1,
+        maxItems: 120,
+        description:
+          "Distinct job IDs are required; JSON Schema cannot express uniqueness by one object property.",
+        items: {
+          type: "object",
+          additionalProperties: false,
+          required: ["job_id", "amount", "expected"],
+          properties: {
+            job_id: uuid,
+            amount: {
+              type: "number",
+              minimum: 0.01,
+              maximum: 1000000,
+              multipleOf: 0.01,
+            },
+            expected: { type: ["number", "null"] },
+          },
+        },
+      },
+    },
+    result: { type: ["integer", "null"], minimum: 0, maximum: 120 },
+    errors: {
+      "400":
+        "The price entries are invalid or a job is not an eligible confirmed internal course (SQLSTATE 22023).",
+      "403":
+        "Current finance permissions or access to a job are missing (SQLSTATE 42501).",
+      "409":
+        "The recorded price changed since it was read (SQLSTATE PT409). Reload the price before retrying.",
+    },
+  },
   acknowledge_contract: {
     summary: "Acknowledge receipt of an exact contract version",
     description:

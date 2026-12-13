@@ -210,9 +210,11 @@ function PreferenceForm({
 export function AssignmentMatchingRequirements({
   actor,
   job,
+  draft,
 }: {
   actor: string;
   job: string;
+  draft: boolean;
 }) {
   const { t } = useTranslation("teachingMatching");
   const [open, setOpen] = useState(false);
@@ -224,42 +226,119 @@ export function AssignmentMatchingRequirements({
     queryKey: key,
     queryFn: ({ signal }) => loadJobMatchingRequirements(job, signal),
     retry: false,
-    enabled: open && online,
+    enabled: online && (open || !draft),
     refetchOnWindowFocus: false,
   });
+  const result = query.isSuccess ? query.data : undefined;
+  const hasGuidance = Boolean(
+    result &&
+    (result.qualification_topics.length ||
+      result.teaching_languages.length ||
+      result.document_evidence_required),
+  );
+  const editor = draft && (!result || result.can_edit);
+  const error = query.isError ? (
+    <ErrorState retry={() => void query.refetch()} />
+  ) : null;
+
+  if (!editor) {
+    if (error) return error;
+    if (!result || !hasGuidance) return null;
+    return <RequirementsSummary guidance={result} />;
+  }
+
   return (
     <details
-      className="operations-schedule-planner"
+      className="job-guidance-editor"
       onToggle={(event) => setOpen(event.currentTarget.open)}
     >
-      <summary>{t("requirements")}</summary>
+      <summary>{t("editRequirements")}</summary>
       {open &&
-        (!online && !query.data ? (
+        (!online && !result ? (
           <Notice>{t("error")}</Notice>
-        ) : query.isPending ? (
-          <Loading />
-        ) : query.isError ? (
-          <ErrorState retry={() => void query.refetch()} />
-        ) : !query.data.can_edit &&
-          query.data.qualification_topics.length === 0 &&
-          query.data.teaching_languages.length === 0 &&
-          !query.data.document_evidence_required ? (
-          <p className="muted">{t("noRequirements")}</p>
         ) : (
-          <RequirementsForm
-            key={query.data.version}
-            job={job}
-            initial={query.data}
-            reload={() => void query.refetch()}
-            onSave={(data) => {
-              setSaved(true);
-              client.setQueryData(key, data);
-              void refreshJobState(client);
-            }}
-          />
+          (error ??
+          (result ? (
+            <RequirementsForm
+              key={result.version}
+              job={job}
+              initial={result}
+              reload={() => void query.refetch()}
+              onSave={(data) => {
+                setSaved(true);
+                client.setQueryData(key, data);
+                void refreshJobState(client);
+              }}
+            />
+          ) : (
+            <Loading />
+          )))
         ))}
       {open && saved && <Notice kind="success">{t("saved")}</Notice>}
     </details>
+  );
+}
+
+function RequirementsSummary({
+  guidance,
+}: {
+  guidance: JobMatchingRequirements;
+}) {
+  const { t, i18n } = useTranslation("teachingMatching");
+  const heading = useId();
+  const {
+    data: topics,
+    isPending,
+    isError,
+    refetch,
+  } = useQuery({
+    ...topicsQuery,
+    enabled: guidance.qualification_topics.length > 0,
+  });
+  const topicNames = guidance.qualification_topics.flatMap((id) => {
+    const topic = topics?.find((item) => item.id === id);
+    if (!topic) return [];
+    return [i18n.language.startsWith("de") ? topic.label_de : topic.label_en];
+  });
+  const languageNames = new Intl.DisplayNames(i18n.language, {
+    type: "language",
+  });
+  return (
+    <section className="job-guidance-summary" aria-labelledby={heading}>
+      <h3 id={heading}>{t("requirements")}</h3>
+      <dl>
+        {guidance.qualification_topics.length > 0 && (
+          <div>
+            <dt>{t("qualifications")}</dt>
+            <dd>
+              {isPending ? (
+                <Loading />
+              ) : isError ? (
+                <ErrorState retry={() => void refetch()} />
+              ) : (
+                topicNames.join(", ") || t("qualificationsUnavailable")
+              )}
+            </dd>
+          </div>
+        )}
+        {guidance.teaching_languages.length > 0 && (
+          <div>
+            <dt>{t("languages")}</dt>
+            <dd>
+              {guidance.teaching_languages
+                .map((code) => languageNames.of(code) ?? code)
+                .join(", ")}
+            </dd>
+          </div>
+        )}
+        {guidance.document_evidence_required && (
+          <div>
+            <dt>{t("evidenceHeading")}</dt>
+            <dd>{t("requireEvidence")}</dd>
+          </div>
+        )}
+      </dl>
+    </section>
   );
 }
 
@@ -295,12 +374,11 @@ function RequirementsForm({
   const conflicting = matchingConflict(mutation.error);
   const label = (topic: { label_de: string; label_en: string }) =>
     i18n.language.startsWith("de") ? topic.label_de : topic.label_en;
-  const disabled = !initial.can_edit || mutation.isPending;
+  const disabled = mutation.isPending;
   const choices = (catalogue.data ?? []).filter(
     (topic) =>
       topics.includes(topic.id) ||
       (!topic.archived_at &&
-        initial.can_edit &&
         filter.trim() !== "" &&
         label(topic)
           .toLocaleLowerCase()
@@ -324,20 +402,18 @@ function RequirementsForm({
   }
   return (
     <form className="course-planner-fields" onSubmit={submit}>
-      {initial.can_edit && <p className="muted">{t("requirementsHint")}</p>}
+      <p className="muted">{t("requirementsHint")}</p>
       <fieldset disabled={disabled}>
         <legend>{t("qualifications")}</legend>
-        {initial.can_edit && (
-          <Field id={`${id}-filter`} label={t("filter")}>
-            <input
-              id={`${id}-filter`}
-              type="search"
-              value={filter}
-              maxLength={120}
-              onChange={(event) => setFilter(event.target.value)}
-            />
-          </Field>
-        )}
+        <Field id={`${id}-filter`} label={t("filter")}>
+          <input
+            id={`${id}-filter`}
+            type="search"
+            value={filter}
+            maxLength={120}
+            onChange={(event) => setFilter(event.target.value)}
+          />
+        </Field>
         {catalogue.isPending ? (
           <Loading />
         ) : catalogue.isError ? (
@@ -386,27 +462,24 @@ function RequirementsForm({
         />
         {t("requireEvidence")}
       </label>
-      {!initial.can_edit && <p className="muted">{t("protected")}</p>}
       {invalid && <Notice kind="error">{t("invalid")}</Notice>}
       {mutation.isError && (
         <Notice kind="error">{t(conflicting ? "conflict" : "error")}</Notice>
       )}
-      {initial.can_edit && (
-        <div className="form-actions">
-          {conflicting ? (
-            <Button type="button" variant="secondary" onClick={reload}>
-              {t("reload")}
-            </Button>
-          ) : (
-            <Button
-              type="submit"
-              disabled={!online || disabled || !catalogue.isSuccess}
-            >
-              {t("save")}
-            </Button>
-          )}
-        </div>
-      )}
+      <div className="form-actions">
+        {conflicting ? (
+          <Button type="button" variant="secondary" onClick={reload}>
+            {t("reload")}
+          </Button>
+        ) : (
+          <Button
+            type="submit"
+            disabled={!online || disabled || !catalogue.isSuccess}
+          >
+            {t("save")}
+          </Button>
+        )}
+      </div>
     </form>
   );
 }

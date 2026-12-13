@@ -250,8 +250,7 @@ await withTestDatabase("staff_lecturer_finance", async ({ sql, actor }) => {
   }
   assert.deepEqual(amounts(managerSummary.totals,"EUR"),[100.25,118,50,67]);
 
-  // Named course amounts follow the accepted accounting split. The first-day
-  // monthly aggregate still reads the original immutable revenue snapshot.
+  // Named course amounts and the monthly aggregate use the same accepted split.
   const amendment = randomUUID();
   const original = q('{"amount":100.25,"total_amount":100.25,"currency":"EUR","rate_unit":"fixed_total"}');
   const accepted = q('{"amount":124.50,"total_amount":124.50,"currency":"EUR","rate_unit":"fixed_total"}');
@@ -268,6 +267,9 @@ await withTestDatabase("staff_lecturer_finance", async ({ sql, actor }) => {
     gross_total_amount::text,platform_total_amount::text) from public.commission_report(null) where claim_id=${q(claim)};`).then(JSON.parse);
   assert.deepEqual(amendedDetails,["124.50","170.25","45.75"]);
   assert.deepEqual(amendedDetails,commissionAmounts);
+  const amendedMonthly = readMoney((await report(admin)).totals, "EUR");
+  assert.deepEqual([amendedMonthly.confirmed_fee, amendedMonthly.gross, amendedMonthly.platform],
+    ["124.50", "170.25", "45.75"]);
   const dashboardRows = await actor(admin, `select coalesce(jsonb_agg(row order by currency),'[]')
     from public.dashboard_financial_summary() row`).then(JSON.parse);
   assert.deepEqual(dashboardRows.map(({ currency, amount, accepted_gross }) =>
@@ -279,7 +281,6 @@ await withTestDatabase("staff_lecturer_finance", async ({ sql, actor }) => {
   const [legacyPrice] = await commissionByJob(legacyJob);
   assert.deepEqual([legacyPrice.claim_id,legacyPrice.lecturer_net_total_amount,legacyPrice.gross_total_amount,legacyPrice.platform_total_amount,legacyPrice.pricing_model], [dst,75,null,null,"legacy_net"]);
   assert.equal(readMoney(amendedReport.summary,"EUR").platform,"45.75");
-  assert.equal(readMoney((await report(admin)).totals,"EUR").platform,"70.00");
   assert.equal(await sql(`select total_amount from public.job_claims where id=${q(claim)}`),"100.25");
 
   await sql("delete from public.role_permissions where role='management' and permission='jobs.manage'");

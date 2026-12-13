@@ -29,6 +29,7 @@ const moneyColumns = [
   "missing_gross",
   "lecturer_cash",
   "customer_cash",
+  "known_platform_margin",
 ] as const;
 
 /** Workload occurs once per month. Currency rows carry only financial values to avoid multiplying counts. */
