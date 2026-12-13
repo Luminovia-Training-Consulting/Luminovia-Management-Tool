@@ -1682,3 +1682,143 @@ it("requires a fresh match when returning to the previous destination", async ()
   }
   expect(await screen.findByRole("button", submit)).toBeEnabled();
 });
+
+const internalOffer = {
+  ...packageData.offer,
+  internal_customer_price: 5500,
+  terms: "Fictional internal teaching order.",
+  assignee: { display_name: selectedLecturer.display_name },
+};
+
+it("confirms two companies and one uniquely matched platform account in a single priced import without copies", async () => {
+  read.mockImplementation(async (file: File) =>
+    file.name === "past.json"
+      ? {
+          ...packageData,
+          run: {
+            ...packageData.run,
+            sessions: [
+              {
+                starts_at: "2020-03-16T08:00:00Z",
+                ends_at: "2020-03-16T13:00:00Z",
+              },
+            ],
+          },
+          offer: {
+            ...internalOffer,
+            publication: "recorded",
+            internal_customer_price: 9460,
+          },
+        }
+      : {
+          ...packageData,
+          organisation_name: anotherBatchCompany.name,
+          offer: internalOffer,
+        },
+  );
+  matching.mockResolvedValue({
+    "0:course_run": [
+      {
+        id: "existing-run",
+        kind: "course_run",
+        label: "Existing fictional course",
+      },
+    ],
+  });
+  api.importCourseJsonPackage.mockResolvedValue(batchSuccess);
+  mount(
+    <CourseJsonImportTool
+      session={session}
+      organisations={[batchCompany, anotherBatchCompany]}
+      canManageOffers
+      canImportInternalPrices
+      routeOpen
+    />,
+  );
+  selectBatch("past.json", "future.json");
+  const submit = await screen.findByRole("button", {
+    name: "Confirm assignment and prices and import",
+  });
+  expect(screen.getByText("2 orders · Selected Lecturer")).toBeVisible();
+  expect(screen.getByText(/14,960.00/)).toHaveTextContent(/100% platform/);
+  expect(screen.getByText(/Only a missing price can be added/)).toBeVisible();
+  expect(
+    screen.queryByRole("checkbox", { name: "Import another copy" }),
+  ).toBeNull();
+  expect(
+    screen.queryByRole("button", { name: "Import all as drafts" }),
+  ).toBeNull();
+  expect(api.importCourseJsonPackage).not.toHaveBeenCalled();
+  fireEvent.click(submit);
+  await waitFor(() =>
+    expect(api.importCourseJsonPackage).toHaveBeenCalledTimes(2),
+  );
+  for (const [organisationId, internal_customer_price] of [
+    [batchCompany.id, 9460],
+    [anotherBatchCompany.id, 5500],
+  ]) {
+    expect(api.importCourseJsonPackage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        organisationId,
+        publish: true,
+        assign: true,
+        createCopy: false,
+        packageData: expect.objectContaining({
+          offer: expect.objectContaining({
+            internal_customer_price,
+            assignee: {
+              display_name: selectedLecturer.display_name,
+              account_id: selectedLecturer.id,
+            },
+          }),
+        }),
+      }),
+    );
+  }
+});
+
+it("requires a manual selection for conflicting account names before importing a priced internal file", async () => {
+  read.mockResolvedValue({ ...packageData, offer: internalOffer });
+  marketplaceLecturers.mockResolvedValue([
+    selectedLecturer,
+    { ...detailLecturer, display_name: selectedLecturer.display_name },
+  ]);
+  api.importCourseJsonPackage.mockResolvedValue(batchSuccess);
+  mount(
+    <CourseJsonImportTool
+      session={session}
+      organisations={[batchCompany]}
+      canManageOffers
+      canImportInternalPrices
+      routeOpen
+    />,
+  );
+  selectJson();
+  expect(
+    await screen.findByText(/could not be matched uniquely/),
+  ).toBeVisible();
+  const submit = screen.getByRole("button", {
+    name: "Confirm assignment and prices and import",
+  });
+  expect(submit).toBeDisabled();
+  fireEvent.change(screen.getByLabelText("Destination lecturer account"), {
+    target: { value: detailLecturer.id },
+  });
+  fireEvent.click(screen.getByRole("checkbox", { name: /I reviewed/ }));
+  await waitFor(() => expect(submit).toBeEnabled());
+  fireEvent.click(submit);
+  await waitFor(() =>
+    expect(api.importCourseJsonPackage).toHaveBeenCalledTimes(1),
+  );
+  expect(api.importCourseJsonPackage.mock.calls[0][0]).toMatchObject({
+    publish: true,
+    assign: true,
+    createCopy: false,
+    packageData: {
+      offer: {
+        internal_customer_price: 5500,
+        assignee: { account_id: detailLecturer.id },
+      },
+    },
+  });
+});

@@ -212,6 +212,46 @@ const labels = {
     "{{name}} · Konto {{id}}",
     "{{name}} · Account {{id}}",
   ],
+  internalPriceHelp: [
+    "Prüfe das zugewiesene Konto und den Gesamtwert. Beim Bestätigen werden die Aufträge intern zugewiesen und die Preise direkt übernommen. Bestehende abweichende Preise bleiben geschützt.",
+    "Review the account and total. Confirming assigns the orders internally and saves the prices. Existing different prices are protected.",
+  ],
+  internalPriceSaved: [
+    "Interne Zuweisung und Auftragspreis bestätigt.",
+    "Internal assignment and order price confirmed.",
+  ],
+  internalPriceSummary: [
+    "Auftragswert {{amount}} · 100 % Plattform · persönliches Honorar 0 €",
+    "Order value {{amount}} · 100% platform · personal fee €0",
+  ],
+  internalPriceExisting: [
+    "Vorhandener Eintrag. Der Import ergänzt nur einen fehlenden Preis, wenn Unternehmen, Kurs, Termine und Konto übereinstimmen. Es wird keine Kopie erstellt.",
+    "Existing record. Only a missing price can be added when company, course, schedule and account match. No copy will be created.",
+  ],
+  internalPriceConflict: [
+    "Für diesen Auftrag ist bereits ein anderer Preis gespeichert. Der bestehende Preis bleibt erhalten.",
+    "A different price is already saved for this order. The existing price is unchanged.",
+  ],
+  internalPricePermission: [
+    "Für diesen Import brauchst du die Berechtigung, Finanzen zu verwalten und Kundenpreise zu sehen.",
+    "This import requires permission to manage finances and view gross prices.",
+  ],
+  internalPriceInvalid: [
+    "Prüfe den internen Auftragspreis, das Unternehmen und die direkte Zuweisung.",
+    "Check the internal order price, company and direct assignment.",
+  ],
+  internalAccountRequired: [
+    "Das Konto aus der Datei ist nicht eindeutig. Wähle ein aktives Dozentenkonto aus.",
+    "The account in the file could not be matched uniquely. Select an active lecturer account.",
+  ],
+  internalPriceApply: [
+    "Zuweisung und Preise bestätigen und importieren",
+    "Confirm assignment and prices and import",
+  ],
+  internalPriceTargets: [
+    "{{count}} Aufträge · {{name}}",
+    "{{count}} orders · {{name}}",
+  ],
   batchAssign: [
     "Importieren und Dozierende zuweisen",
     "Import and assign lecturers",
@@ -565,8 +605,8 @@ const labels = {
     "Include the assigned lecturer's name",
   ],
   includeAssigneeHelp: [
-    "Im Zielportal kann ein berechtigtes, eindeutig passendes Konto separat zugewiesen werden.",
-    "An authorised matching account can be assigned separately in the destination portal.",
+    "Bei internen Aufträgen enthält der Export mit Finanzberechtigung auch den gespeicherten Kundenpreis. Bestätige das Konto beim Import.",
+    "For internal orders, the saved customer price is included with finance permission. Confirm the account on import.",
   ],
   includeLinkedBudget: [
     "Planungsbudget des verknüpften Kurses einschließen, falls vorhanden",

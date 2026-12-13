@@ -538,6 +538,55 @@ await withTestDatabase("course_json_offers", async ({ sql, actor }) => {
   assert.equal(await sql(`select lecturer_id from public.job_claims where job_id=${q(historicalAccountReceipt.job_id)} and status='confirmed'`), lecturer);
   assert.equal(await sql(`select count(*) from private.job_commission_offers where job_id=${q(historicalAccountReceipt.job_id)}`), "0");
 
+  // The internal order is a single staffing and revenue transaction. A
+  // customer price must never become the lecturer's claim or an invoice.
+  const pricedInternalPackage = (pkg, amount) => ({
+    ...pkg, offer: { ...pkg.offer, internal_customer_price: amount },
+  });
+  const upcoming = structuredClone(historicalAccount);
+  upcoming.offer.publication = "published";
+  upcoming.run.sessions = [{ starts_at: "2064-12-15T08:00:00Z", ends_at: "2064-12-15T10:00:00Z" }];
+  const pricedUpcoming = pricedInternalPackage(upcoming, 5500);
+  const beforePrices = await sql("select count(*) from public.jobs");
+  for (const invalid of [0, -1, 0.001, 1000001, "5500"]) {
+    await assert.rejects(accountBatch(pricedInternalPackage(upcoming, invalid)), /22023/);
+  }
+  await assert.rejects(accountBatch(pricedInternalPackage(pricedAccount, 5500)), /22023/);
+  await assert.rejects(accountBatch(pricedUpcoming, { who: lecturer }), /42501/);
+  assert.equal(await sql("select count(*) from public.jobs"), beforePrices);
+
+  const prior = structuredClone(historicalAccount);
+  prior.run.sessions = [{ starts_at: "2020-07-14T08:00:00Z", ends_at: "2020-07-14T10:00:00Z" }];
+  for (const [payload, amount] of [[pricedInternalPackage(prior, 9460), 9460], [pricedUpcoming, 5500]]) {
+    const request = randomUUID();
+    const receipt = await accountBatch(payload, { request });
+    assert.equal(await state(receipt.job_id), "filled");
+    assert.deepEqual(await accountBatch(payload, { request }), receipt);
+    await assert.rejects(accountBatch(pricedInternalPackage(payload, amount + 1), { request }), /PT409/);
+    const day = payload.run.sessions[0].starts_at.slice(0, 10);
+    const { items } = await financeCourses(day, day);
+    assert.deepEqual(items.map((row) => [row.job_id, row.confirmed_fee, row.gross, row.platform]),
+      [[receipt.job_id, "0.00", amount.toFixed(2), amount.toFixed(2)]]);
+    assert.deepEqual(await rpc(admin, `internal_course_price(${q(receipt.job_id)})`),
+      { currency: "EUR", amount, calculation: null });
+    await assert.rejects(rpc(lecturer, `internal_course_price(${q(receipt.job_id)})`), /42501/);
+    assert.equal((await dump(receipt.job_id, { assignee: true })).offer.internal_customer_price, amount);
+  }
+
+  // A package uploaded again after a legacy import must attach the missing
+  // price only to the same account, never duplicate the course or reprice it.
+  const backfill = pricedInternalPackage(historicalAccount, 3500);
+  const beforeBackfill = await sql("select count(*) from public.jobs");
+  await assert.rejects(accountBatch(withAccount(backfill, duplicate)), /PT409/);
+  assert.equal((await rpc(admin, `internal_course_price(${q(historicalAccountReceipt.job_id)})`)).amount, null);
+  const repaired = await accountBatch(backfill);
+  assert.equal(repaired.job_id, historicalAccountReceipt.job_id);
+  assert.equal(repaired.course_run_id, historicalAccountReceipt.course_run_id);
+  await assert.rejects(accountBatch(pricedInternalPackage(backfill, 3800)), /PT409/);
+  assert.equal((await rpc(admin, `internal_course_price(${q(repaired.job_id)})`)).amount, 3500);
+  assert.equal(await sql("select count(*) from public.jobs"), beforeBackfill);
+  console.log("PASS Internal course import, confirmed revenue, zero personal fee and exact-account price recovery");
+
   // Both administrative roles can complete a staff batch beyond the customer quota.
   await sql(`insert into private.client_course_requests(organisation_id, requested_by, client_id, payload)
     select ${q(company)}, actor_id, gen_random_uuid(), '{}'::jsonb
