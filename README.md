@@ -101,4 +101,4 @@ Read [CONTRIBUTING](CONTRIBUTING.md) before opening an English issue or pull req
 
 A merge does not publish a hosted PR deployment record. A push to `main` can trigger an automatic **development CMS** release only after the exact-main application and security runs pass; a separate manual exact-SHA dispatch is also available. See the [hosted CMS guide](deploy/hostinger/README.md). Production, hosting/DNS changes, risky data operations and real-message delivery need their own authorization.
 
-The current release is under the proprietary source-available terms in [LICENSE](LICENSE). Earlier GPLv3 releases and separately licensed bundled assets retain their respective terms and notices.
+The current release is under the proprietary source-available terms in [LICENSE](LICENSE).

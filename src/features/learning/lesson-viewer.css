@@ -1,0 +1,24 @@
+.lesson-viewer {
+  display: grid;
+  min-inline-size: 0;
+  gap: 0.625rem;
+}
+.lesson-viewer > .button {
+  justify-self: end;
+  max-inline-size: 100%;
+}
+.lesson-viewer > .button[aria-pressed="true"] {
+  background: var(--blue-soft);
+  border-color: var(--brand);
+  color: var(--brand);
+}
+.lesson-viewer > iframe {
+  inline-size: 100%;
+  min-inline-size: 0;
+  block-size: clamp(16rem, 64dvh, 48rem);
+  border: 1px solid var(--line);
+  border-radius: 0.75rem;
+}
+.lesson-viewer[data-large] > iframe {
+  block-size: max(18rem, 88dvh);
+}

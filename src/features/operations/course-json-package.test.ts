@@ -410,3 +410,43 @@ describe("portable course JSON", () => {
     ).toBe(false);
   });
 });
+
+it("accepts bounded internal revenue only for named, assigned company courses", async () => {
+  const base = courseJsonExample("company");
+  const offer = {
+    ...base.offer!,
+    publication: "recorded",
+    internal_customer_price: 5250.75,
+    assignee: { display_name: "Example Lecturer" },
+  };
+  for (const publication of ["recorded", "published"]) {
+    const data = await readCourseJsonPackage(
+      jsonFile({ ...base, offer: { ...offer, publication } }),
+    );
+    expect(data.offer?.internal_customer_price).toBe(5250.75);
+    expect(
+      companyCourseJsonRejection({
+        ...data,
+        run: { ...data.run!, delivery: undefined },
+        materials: [],
+      }),
+    ).toBe("companyOfferOptions");
+  }
+  for (const override of [
+    { publication: "draft" },
+    { assignee: null },
+    { linked_course: false },
+    { audience: "marketplace" },
+    { pricing: courseJsonExample("marketplace").offer!.pricing },
+    ...[0, -1, 0.001, 1000000.01, "100"].map((internal_customer_price) => ({
+      internal_customer_price,
+    })),
+  ]) {
+    expect(
+      courseJsonPackageSchema.safeParse({
+        ...base,
+        offer: { ...offer, ...override },
+      }).success,
+    ).toBe(false);
+  }
+});

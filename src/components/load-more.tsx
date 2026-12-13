@@ -1,4 +1,5 @@
 import { useLoadOnIntersection } from "../lib/use-load-on-intersection";
+import { LoaderCircle } from "lucide-react";
 import { Button } from "./ui/button";
 
 export function LoadMore({
@@ -26,8 +27,12 @@ export function LoadMore({
         type="button"
         variant="secondary"
         disabled={disabled}
+        aria-busy={disabled}
         onClick={onLoad}
       >
+        {disabled && (
+          <LoaderCircle size={16} className="spin" aria-hidden="true" />
+        )}
         {children}
       </Button>
     </div>

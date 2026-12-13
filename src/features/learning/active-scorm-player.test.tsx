@@ -134,6 +134,19 @@ it("reuses only the open archive and authorizes every new lesson before posting 
     ];
     expect(structuredClone(payload, { transfer }).files[0][1][0]).toBe(42);
     expect(transfer.map((buffer) => buffer.byteLength)).toEqual([0, 0]);
+    const size = screen.getByRole("button", {
+      name: /Große Lektionsansicht|Large lesson view/,
+    });
+    fireEvent.click(size);
+    expect(size).toHaveAttribute("aria-pressed", "true");
+    expect(
+      (screen.getByTitle("First lesson") as HTMLIFrameElement).contentWindow,
+    ).toBe(first.target);
+    fireEvent.click(size);
+    expect(size).toHaveAttribute("aria-pressed", "false");
+    expect(
+      (screen.getByTitle("First lesson") as HTMLIFrameElement).contentWindow,
+    ).toBe(first.target);
     const picker = screen.getByRole("combobox", {
       name: /Choose lesson|Lektion auswählen/,
     });

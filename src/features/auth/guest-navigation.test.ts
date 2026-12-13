@@ -1,3 +1,4 @@
+// @vitest-environment node
 /** Guest-only presentation follows explicit server role records, not an inferred missing permission. */
 import { expect, it } from "vitest";
 import { guestRouteAllowed, isGuestOnly } from "./guest-navigation";

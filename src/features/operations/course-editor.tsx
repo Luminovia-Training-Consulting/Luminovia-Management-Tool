@@ -171,7 +171,6 @@ function CourseContentFields({
   selectedTopicIds,
   onTopicsChange,
   compact = false,
-  showDetailsInitially = false,
 }: {
   register: UseFormRegister<TemplateValues>;
   errors: FieldErrors<TemplateValues>;
@@ -179,7 +178,6 @@ function CourseContentFields({
   selectedTopicIds: string[];
   onTopicsChange: (ids: string[]) => void;
   compact?: boolean;
-  showDetailsInitially?: boolean;
 }) {
   const { t, i18n } = useTranslation("operations");
   const [search, setSearch] = useState("");
@@ -205,16 +203,6 @@ function CourseContentFields({
       entries: availableTopics.filter((entry) => entry.kind === kind),
     }))
     .filter(({ entries }) => entries.length > 0);
-  const detailPanel = useRef<HTMLDetailsElement>(null);
-  const invalidDetail =
-    errors.description ?? errors.syllabus ?? errors.prerequisites;
-  useLayoutEffect(() => {
-    const panel = detailPanel.current;
-    if (!invalidDetail || !panel || panel.open) return;
-    panel.open = true;
-    if (!errors.title) invalidDetail.ref?.focus?.();
-  }, [errors.title, invalidDetail]);
-
   const detailFields = courseContentDetailFields.map((key) => (
     <Field
       key={key}
@@ -238,18 +226,7 @@ function CourseContentFields({
       >
         <input id="template-title" {...register("title")} />
       </Field>
-      {compact ? (
-        <details
-          ref={detailPanel}
-          open={showDetailsInitially}
-          className="operations-topic-picker course-content-details"
-        >
-          <summary>{t("optionalCourseContent")}</summary>
-          {detailFields}
-        </details>
-      ) : (
-        detailFields
-      )}
+      {detailFields}
       {available.length > 0 && (
         <details
           className="operations-topic-picker"
@@ -1506,7 +1483,6 @@ export function RunForm({
             ) : (
               <CourseContentFields
                 compact
-                showDetailsInitially={creator?.saved?.from_enquiry}
                 register={content.register}
                 errors={content.formState.errors}
                 topics={topics.data ?? []}

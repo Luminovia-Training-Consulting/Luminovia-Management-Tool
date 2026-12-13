@@ -77,3 +77,21 @@ it("uses the supplied scroll region as the intersection root", () => {
 
   expect(roots).toEqual([root]);
 });
+
+it("keeps the pagination label available and prevents duplicate loads while busy", async () => {
+  const onLoad = vi.fn();
+  const view = render(
+    <LoadMore onLoad={onLoad} disabled>
+      More
+    </LoadMore>,
+  );
+  const button = screen.getByRole("button", { name: "More", busy: true });
+  await userEvent.click(button);
+  expect(onLoad).not.toHaveBeenCalled();
+  view.rerender(<LoadMore onLoad={onLoad}>More</LoadMore>);
+  expect(screen.getByRole("button", { name: "More", busy: false })).toBe(
+    button,
+  );
+  await userEvent.click(button);
+  expect(onLoad).toHaveBeenCalledOnce();
+});

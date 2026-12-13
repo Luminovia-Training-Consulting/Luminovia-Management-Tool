@@ -1,4 +1,5 @@
 /** Discover current authorised documents and keep explicit paging within the file list. */
+import { DismissiblePanel } from "../../components/dismissible-panel";
 import { isDatabasePermissionDenied } from "../../lib/database-errors";
 import {
   type ReactNode,
@@ -179,7 +180,7 @@ export function DocumentExplorer({
           </div>
         </div>
         <div className="file-discovery-options">
-          <details className="file-discovery-disclosure">
+          <DismissiblePanel className="file-discovery-disclosure">
             <summary>
               {t("filterOptions")}
               {activeFilters > 0 && (
@@ -221,7 +222,7 @@ export function DocumentExplorer({
                 {t("exactFilter")}
               </small>
             </div>
-          </details>
+          </DismissiblePanel>
           {hasDraft && (
             <Button
               type="button"

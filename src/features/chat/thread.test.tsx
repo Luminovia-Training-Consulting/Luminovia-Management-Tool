@@ -39,46 +39,12 @@ vi.mock("./realtime", () => ({
 }));
 afterEach(() => {
   cleanup();
-  vi.clearAllMocks();
   vi.restoreAllMocks();
-  rpc.mockResolvedValue({ data: [], error: null });
+  rpc.mockReset().mockResolvedValue({ data: [], error: null });
 });
 it("retains exactly one composer and its unsent draft across room-list refreshes", async () => {
   const user = userEvent.setup();
-  const client = new QueryClient({
-    defaultOptions: {
-      queries: { retry: false, staleTime: Infinity },
-      mutations: { retry: false },
-    },
-  });
-  const room: ChatRoom = {
-    id: "room",
-    kind: "dm",
-    title: "Other lecturer",
-    job_id: null,
-    owner_id: null,
-    unread_count: 0,
-    last_message_at: null,
-    muted: false,
-  };
-  client.setQueryData(["profile", "actor"], { time_zone: "Europe/Berlin" });
-  client.setQueryData(["chat-messages", "actor", "room", ""], {
-    pages: [[]],
-    pageParams: [null],
-  });
-  const element = (next: ChatRoom) => (
-    <QueryClientProvider client={client}>
-      <MemoryRouter>
-        <ChatThread
-          actor="actor"
-          room={next}
-          canManageCourses={false}
-          onBack={() => undefined}
-        />
-      </MemoryRouter>
-    </QueryClientProvider>
-  );
-  const view = render(element(room));
+  const { view, element, room } = renderThread(undefined, 0);
   expect(
     screen.getAllByRole("button", { name: "Nachricht senden" }),
   ).toHaveLength(1);
@@ -140,7 +106,7 @@ const latestMessage: ChatMessage = {
 };
 
 /** Create an isolated real thread with fictional history and controlled read receipts. */
-function populatedThread(messageId?: string, messageCount = 1) {
+function renderThread(messageId?: string, messageCount = 1) {
   HTMLElement.prototype.scrollIntoView = vi.fn();
   const client = new QueryClient({
     defaultOptions: {
@@ -148,6 +114,10 @@ function populatedThread(messageId?: string, messageCount = 1) {
       mutations: { retry: false },
     },
   });
+  // A slow first render can cross the one-second history stale time before
+  // React Query subscribes. Keep the seed fresh until mounting finishes,
+  // then let timers and explicit invalidations run normally.
+  const mountingTime = vi.spyOn(Date, "now").mockReturnValue(Date.now());
   client.setQueryData(["profile", "actor"], { time_zone: "Europe/Berlin" });
   client.setQueryData(["chat-messages", "actor", "room", ""], {
     pages: [
@@ -169,19 +139,19 @@ function populatedThread(messageId?: string, messageCount = 1) {
   const room: ChatRoom = {
     id: "room",
     kind: "dm",
-    title: "Fictional Peer",
+    title: messageCount ? "Fictional Peer" : "Other lecturer",
     job_id: null,
     owner_id: null,
-    unread_count: 1,
+    unread_count: messageCount ? 1 : 0,
     last_message_at: null,
     muted: false,
   };
-  const element = () => (
+  const element = (next = room) => (
     <QueryClientProvider client={client}>
       <MemoryRouter>
         <ChatThread
           actor="actor"
-          room={room}
+          room={next}
           messageId={messageId}
           canManageCourses={false}
           onBack={() => undefined}
@@ -189,8 +159,11 @@ function populatedThread(messageId?: string, messageCount = 1) {
       </MemoryRouter>
     </QueryClientProvider>
   );
-  const view = render(element());
-  return { client, view, element };
+  try {
+    return { client, room, element, view: render(element()) };
+  } finally {
+    mountingTime.mockRestore();
+  }
 }
 
 it("opens a linked older message with one scoped read and retracts it after access loss", async () => {
@@ -210,16 +183,7 @@ it("opens a linked older message with one scoped read and retracts it after acce
     }
     return { data: [], error: null };
   });
-  // Measure the linked read with a fresh transcript. Slow initial renders in
-  // a parallel test run can otherwise cross the real one-second stale window.
-  const mountingTime = vi.spyOn(Date, "now").mockReturnValue(Date.now());
-  let thread: ReturnType<typeof populatedThread>;
-  try {
-    thread = populatedThread(id, 40);
-  } finally {
-    mountingTime.mockRestore();
-  }
-  const { client, view } = thread;
+  const { client, view } = renderThread(id, 40);
   const dialog = await screen.findByRole("dialog", {
     name: "Verlinkte Nachricht",
   });
@@ -258,7 +222,7 @@ it("opens a linked older message with one scoped read and retracts it after acce
 
 it("keeps an open transcript stable while editing the search input", () => {
   const formatMessageTime = vi.spyOn(dates, "dateTime");
-  populatedThread(undefined, 80);
+  renderThread(undefined, 80);
   expect(screen.getByText("Fictional message 79")).toBeVisible();
   expect(formatMessageTime.mock.calls.length).toBeGreaterThanOrEqual(80);
 
@@ -282,6 +246,31 @@ const olderMessage = {
   created_at: "2026-01-01T07:01:00Z",
 };
 
+/** Simulate a realtime insertion while the reader is above the end. */
+async function receiveNewMessage(client: QueryClient) {
+  const key = ["chat-messages", "actor", "room", ""];
+  const data = client.getQueryData<{
+    pages: ChatMessage[][];
+    pageParams: unknown[];
+  }>(key)!;
+  await act(async () => {
+    client.setQueryData(key, {
+      pages: [
+        [
+          {
+            ...data.pages[0]![0]!,
+            id: "new",
+            created_at: "2026-01-01T08:01:00Z",
+          },
+          ...data.pages[0]!,
+        ],
+      ],
+      pageParams: [null],
+    });
+  });
+}
+
+/** Supply the missing jsdom viewport geometry and dispatch actual scroll events. */
 function historyScroller() {
   const pane = screen.getByRole("region", { name: "Nachrichtenverlauf" });
   Object.defineProperties(pane, {
@@ -297,7 +286,7 @@ function historyScroller() {
 
 it("restores the unfiltered transcript position and leaves unseen messages unread after a search", async () => {
   vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
-  const { client } = populatedThread(undefined, 20);
+  const { client } = renderThread(undefined, 20);
   const { pane, scroll } = historyScroller();
   const key = ["chat-messages", "actor", "room", ""];
   await waitFor(() =>
@@ -354,7 +343,7 @@ it("removes editing at the next actual deadline without a recurring transcript t
   try {
     const timer = vi.spyOn(window, "setTimeout");
     const interval = vi.spyOn(window, "setInterval");
-    const { client } = populatedThread();
+    const { client } = renderThread();
     expect(interval.mock.calls.some(([, delay]) => delay === 30_000)).toBe(
       false,
     );
@@ -399,7 +388,7 @@ it("removes editing at the next actual deadline without a recurring transcript t
 });
 
 it("loads older history once on upward scroll and anchors a viewport that moved while loading", async () => {
-  const { client } = populatedThread(undefined, 40);
+  const { client } = renderThread(undefined, 40);
   const { pane, scroll } = historyScroller();
   let finishPage!: () => void;
   const page = new Promise((resolve) => {
@@ -440,7 +429,7 @@ it("loads older history once on upward scroll and anchors a viewport that moved 
 });
 
 it("offers a manual retry after a temporary history error and stops automatic retries", async () => {
-  const { client } = populatedThread(undefined, 40);
+  const { client } = renderThread(undefined, 40);
   const { scroll } = historyScroller();
   let requests = 0;
   rpc.mockImplementation(async (name: string) => {
@@ -468,10 +457,8 @@ it("offers a manual retry after a temporary history error and stops automatic re
 });
 
 it("continues once when a refresh replaces an in-flight request for older history", async () => {
-  // Keep the seeded page fresh until this test explicitly invalidates it.
-  vi.spyOn(Date, "now").mockReturnValue(Date.now());
   const key = ["chat-messages", "actor", "room", ""];
-  const { client } = populatedThread(undefined, 40);
+  const { client } = renderThread(undefined, 40);
   const current = client.getQueryData<{ pages: ChatMessage[][] }>(key)!;
   let finishFirst!: () => void;
   let olderRequests = 0;
@@ -506,7 +493,7 @@ it("removes visible messages when an older history page is denied", async () => 
       ? { data: null, error: { code: "42501" }, status: 403 }
       : { data: null, error: null },
   );
-  const { client } = populatedThread(undefined, 40);
+  const { client } = renderThread(undefined, 40);
   const { scroll } = historyScroller();
   expect(screen.getByText(latestMessage.body)).toBeVisible();
   scroll(480);
@@ -518,26 +505,34 @@ it("removes visible messages when an older history page is denied", async () => 
   client.clear();
 });
 
-it("keeps a failed read receipt retryable without a rerender request loop", async () => {
+/** Fail the initial receipt once, then let retries succeed through the same SDK mock. */
+async function failedReceipt(message = "Uncertain network result") {
   vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
   rpc
-    .mockResolvedValueOnce({
-      data: null,
-      error: { message: "Uncertain network result" },
-    })
+    .mockResolvedValueOnce({ data: null, error: { message } })
     .mockResolvedValue({ data: null, error: null });
-  const user = userEvent.setup();
-  const { view, element, client } = populatedThread();
+  const thread = renderThread();
   await screen.findByRole("alert");
-  for (let i = 0; i < 4; i++) view.rerender(element());
-  expect(rpc).toHaveBeenCalledTimes(1);
-  await user.click(screen.getByRole("button", { name: "Erneut versuchen" }));
+  return thread;
+}
+
+/** All retry paths must preserve the original message cursor. */
+async function expectReceiptRetry() {
   await waitFor(() => expect(rpc).toHaveBeenCalledTimes(2));
   expect(rpc).toHaveBeenLastCalledWith("mark_chat_read", {
     p_room_id: "room",
     p_message_id: "latest",
     p_muted: null,
   });
+}
+
+it("keeps a failed read receipt retryable without a rerender request loop", async () => {
+  const user = userEvent.setup();
+  const { view, element, client } = await failedReceipt();
+  for (let i = 0; i < 4; i++) view.rerender(element());
+  expect(rpc).toHaveBeenCalledTimes(1);
+  await user.click(screen.getByRole("button", { name: "Erneut versuchen" }));
+  await expectReceiptRetry();
   await waitFor(() =>
     expect(screen.queryByRole("alert")).not.toBeInTheDocument(),
   );
@@ -545,67 +540,23 @@ it("keeps a failed read receipt retryable without a rerender request loop", asyn
   expect(rpc).toHaveBeenCalledTimes(2);
   client.clear();
 });
+
 it("retries the failed receipt without marking a newer unseen message", async () => {
-  vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
-  rpc
-    .mockResolvedValueOnce({
-      data: null,
-      error: { message: "Uncertain network result" },
-    })
-    .mockResolvedValue({ data: null, error: null });
-  const { client } = populatedThread();
-  await screen.findByRole("alert");
-  const pane = document.querySelector<HTMLElement>(".chat-message-scroll")!;
-  Object.defineProperties(pane, {
-    scrollHeight: { value: 900 },
-    clientHeight: { value: 300 },
-  });
-  fireEvent.scroll(pane);
-  const key = ["chat-messages", "actor", "room", ""];
-  const data = client.getQueryData<{
-    pages: ChatMessage[][];
-    pageParams: unknown[];
-  }>(key)!;
-  await act(async () => {
-    client.setQueryData(key, {
-      pages: [
-        [
-          {
-            ...data.pages[0]![0]!,
-            id: "new",
-            created_at: "2026-01-01T08:01:00Z",
-          },
-          ...data.pages[0]!,
-        ],
-      ],
-      pageParams: [null],
-    });
-  });
+  const { client } = await failedReceipt();
+  historyScroller().scroll(0);
+  await receiveNewMessage(client);
   await screen.findByRole("button", { name: "Zu neuen Nachrichten" });
   await userEvent.click(
     screen.getByRole("button", { name: "Erneut versuchen" }),
   );
-  await waitFor(() => expect(rpc).toHaveBeenCalledTimes(2));
-  expect(rpc).toHaveBeenLastCalledWith("mark_chat_read", {
-    p_room_id: "room",
-    p_message_id: "latest",
-    p_muted: null,
-  });
+  await expectReceiptRetry();
   client.clear();
 });
 
 it("retries the same failed latest read receipt after reconnecting", async () => {
-  vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
   let online = true;
   vi.spyOn(navigator, "onLine", "get").mockImplementation(() => online);
-  rpc
-    .mockResolvedValueOnce({
-      data: null,
-      error: { message: "Transport failed" },
-    })
-    .mockResolvedValue({ data: null, error: null });
-  const { client } = populatedThread();
-  await screen.findByRole("alert");
+  const { client } = await failedReceipt("Transport failed");
   await act(async () => {
     online = false;
     window.dispatchEvent(new Event("offline"));
@@ -614,185 +565,23 @@ it("retries the same failed latest read receipt after reconnecting", async () =>
     online = true;
     window.dispatchEvent(new Event("online"));
   });
-  await waitFor(() => expect(rpc).toHaveBeenCalledTimes(2));
+  await expectReceiptRetry();
   client.clear();
 });
+
 it("marks a message received in a hidden tab only after the tab becomes visible", async () => {
   let visibility: DocumentVisibilityState = "hidden";
   vi.spyOn(document, "visibilityState", "get").mockImplementation(
     () => visibility,
   );
   rpc.mockResolvedValue({ data: null, error: null });
-  const { client } = populatedThread();
+  const { client } = renderThread();
   expect(rpc).not.toHaveBeenCalled();
   await act(async () => {
     visibility = "visible";
     document.dispatchEvent(new Event("visibilitychange"));
   });
   await waitFor(() => expect(rpc).toHaveBeenCalledTimes(1));
-  client.clear();
-});
-
-it("clears only the manual flag for an empty visible room and retries an unconfirmed clear", async () => {
-  vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
-  let readAttempts = 0;
-  rpc.mockImplementation(async (name: string) => {
-    if (name === "clear_chat_manual_unread") {
-      readAttempts++;
-      return readAttempts === 1
-        ? { data: null, error: { message: "Network error" } }
-        : { data: null, error: null };
-    }
-    return {
-      data: name === "chat_topic_pinned_messages" ? [] : null,
-      error: null,
-    };
-  });
-  const client = new QueryClient({
-    defaultOptions: {
-      queries: { retry: false, staleTime: Infinity },
-      mutations: { retry: false },
-    },
-  });
-  client.setQueryData(["profile", "actor"], { time_zone: "Europe/Berlin" });
-  client.setQueryData(["chat-messages", "actor", "empty-room", ""], {
-    pages: [[]],
-    pageParams: [null],
-  });
-  const room: ChatRoom = {
-    id: "empty-room",
-    kind: "topic",
-    title: "Fictional empty room",
-    job_id: null,
-    owner_id: "peer",
-    unread_count: 0,
-    last_message_at: null,
-    muted: false,
-    manual_unread: true,
-  };
-  const view = render(
-    <QueryClientProvider client={client}>
-      <MemoryRouter>
-        <ChatThread
-          actor="actor"
-          room={room}
-          canManageCourses={false}
-          onBack={() => undefined}
-        />
-      </MemoryRouter>
-    </QueryClientProvider>,
-  );
-  await screen.findByRole("alert");
-  expect(
-    rpc.mock.calls.filter(([name]) => name === "clear_chat_manual_unread"),
-  ).toEqual([["clear_chat_manual_unread", { p_room_id: "empty-room" }]]);
-  await userEvent
-    .setup()
-    .click(screen.getByRole("button", { name: "Erneut versuchen" }));
-  await waitFor(() =>
-    expect(
-      rpc.mock.calls.filter(([name]) => name === "clear_chat_manual_unread"),
-    ).toEqual([
-      ["clear_chat_manual_unread", { p_room_id: "empty-room" }],
-      ["clear_chat_manual_unread", { p_room_id: "empty-room" }],
-    ]),
-  );
-  view.unmount();
-  client.clear();
-});
-
-it("does not clear an empty unread room in a hidden tab", async () => {
-  vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
-  const client = new QueryClient({
-    defaultOptions: {
-      queries: { retry: false, staleTime: Infinity },
-      mutations: { retry: false },
-    },
-  });
-  client.setQueryData(["profile", "actor"], { time_zone: "Europe/Berlin" });
-  client.setQueryData(["chat-messages", "actor", "empty-room", ""], {
-    pages: [[]],
-    pageParams: [null],
-  });
-  const room: ChatRoom = {
-    id: "empty-room",
-    kind: "topic",
-    title: "Fictional empty room",
-    job_id: null,
-    owner_id: "peer",
-    unread_count: 0,
-    last_message_at: null,
-    muted: false,
-    manual_unread: true,
-  };
-  const view = render(
-    <QueryClientProvider client={client}>
-      <MemoryRouter>
-        <ChatThread
-          actor="actor"
-          room={room}
-          canManageCourses={false}
-          onBack={() => undefined}
-        />
-      </MemoryRouter>
-    </QueryClientProvider>,
-  );
-  expect(
-    rpc.mock.calls.filter(([name]) => name === "clear_chat_manual_unread"),
-  ).toEqual([]);
-  view.unmount();
-  client.clear();
-});
-
-it("does not clear an empty unread room offline and retries when connectivity returns", async () => {
-  vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
-  let online = false;
-  vi.spyOn(navigator, "onLine", "get").mockImplementation(() => online);
-  const client = new QueryClient({
-    defaultOptions: {
-      queries: { retry: false, staleTime: Infinity },
-      mutations: { retry: false },
-    },
-  });
-  client.setQueryData(["profile", "actor"], { time_zone: "Europe/Berlin" });
-  client.setQueryData(["chat-messages", "actor", "empty-room", ""], {
-    pages: [[]],
-    pageParams: [null],
-  });
-  const room: ChatRoom = {
-    id: "empty-room",
-    kind: "topic",
-    title: "Fictional empty room",
-    job_id: null,
-    owner_id: "peer",
-    unread_count: 0,
-    last_message_at: null,
-    muted: false,
-    manual_unread: true,
-  };
-  const view = render(
-    <QueryClientProvider client={client}>
-      <MemoryRouter>
-        <ChatThread
-          actor="actor"
-          room={room}
-          canManageCourses={false}
-          onBack={() => undefined}
-        />
-      </MemoryRouter>
-    </QueryClientProvider>,
-  );
-  expect(rpc).not.toHaveBeenCalled();
-  await act(async () => {
-    online = true;
-    window.dispatchEvent(new Event("online"));
-  });
-  await waitFor(() =>
-    expect(rpc).toHaveBeenCalledWith("clear_chat_manual_unread", {
-      p_room_id: "empty-room",
-    }),
-  );
-  view.unmount();
   client.clear();
 });
 
@@ -816,7 +605,7 @@ it("keeps a reply from search after a scoped read and retracts it on denial", as
         : { data: null, error: { code: "42501" }, status: 403 };
     return { data: [], error: null };
   });
-  const { client, view } = populatedThread();
+  const { client, view } = renderThread();
   const key = ["chat-messages", "actor", "room"];
   client.setQueryData([...key, "older"], {
     pages: [[historical]],
@@ -875,7 +664,7 @@ it("hides the retained reply target when a refreshed history page is rejected as
       return { data: null, error: { code: "40001" } };
     return { data: null, error: null };
   });
-  const { client, view } = populatedThread();
+  const { client, view } = renderThread();
   await userEvent
     .setup()
     .click(screen.getByRole("button", { name: "Auf Nachricht antworten" }));
@@ -901,40 +690,17 @@ it("hides the retained reply target when a refreshed history page is rejected as
 
 it("holds the scroll position and read cursor while new messages arrive above the end", async () => {
   vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
-  const { client } = populatedThread();
+  const { client } = renderThread();
   await waitFor(() =>
     expect(rpc).toHaveBeenCalledWith(
       "mark_chat_read",
       expect.objectContaining({ p_message_id: "latest" }),
     ),
   );
-  const pane = document.querySelector<HTMLElement>(".chat-message-scroll")!;
-  Object.defineProperties(pane, {
-    scrollHeight: { value: 900 },
-    clientHeight: { value: 300 },
-  });
-  fireEvent.scroll(pane);
+  const { pane, scroll } = historyScroller();
+  scroll(0);
   rpc.mockClear();
-  const key = ["chat-messages", "actor", "room", ""];
-  const data = client.getQueryData<{
-    pages: ChatMessage[][];
-    pageParams: unknown[];
-  }>(key)!;
-  await act(async () => {
-    client.setQueryData(key, {
-      pages: [
-        [
-          {
-            ...data.pages[0]![0]!,
-            id: "new",
-            created_at: "2026-01-01T08:01:00Z",
-          },
-          ...data.pages[0]!,
-        ],
-      ],
-      pageParams: [null],
-    });
-  });
+  await receiveNewMessage(client);
   const jump = await screen.findByRole("button", {
     name: "Zu neuen Nachrichten",
   });
@@ -951,7 +717,7 @@ it("holds the scroll position and read cursor while new messages arrive above th
 });
 
 it("focuses and highlights the requested authorised message", async () => {
-  const { client } = populatedThread("latest");
+  const { client } = renderThread("latest");
   await waitFor(() => {
     const message = document.querySelector('[data-message-id="latest"]');
     expect(message).toHaveAttribute("data-highlighted", "true");

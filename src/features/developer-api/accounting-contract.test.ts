@@ -1,3 +1,4 @@
+// @vitest-environment node
 /** Verify the published accounting contracts and edition boundaries. */
 import { describe, expect, it } from "vitest";
 import { z } from "zod";

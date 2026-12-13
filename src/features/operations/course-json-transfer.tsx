@@ -1,5 +1,5 @@
 /** Reviewed transfer of portable course data, separate from ordinary course editing. */
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import type { Session } from "@supabase/supabase-js";
 import { Download, Upload } from "lucide-react";
@@ -41,6 +41,7 @@ import type {
   CourseJsonExistingCandidate,
   CourseJsonExistingMatch,
 } from "./course-json-batch-existing";
+import { useInternalCourseAccounts } from "./course-json-internal-accounts";
 import "./course-json-transfer-i18n";
 import "./course-json-transfer.css";
 
@@ -52,6 +53,7 @@ type ImportProps = {
     archived_at?: string | null;
   }[];
   canManageOffers: boolean;
+  canImportInternalPrices?: boolean;
   companyOnly?: boolean;
   preferredOrganisationId?: string;
   routeOpen?: boolean;
@@ -113,6 +115,7 @@ function CourseJsonImportDialog({
   session,
   organisations,
   canManageOffers,
+  canImportInternalPrices = false,
   companyOnly = false,
   preferredOrganisationId,
   routeOpen,
@@ -215,7 +218,30 @@ function CourseJsonImportDialog({
     : destination || companyDestination?.id || suggestedCompany?.id || "";
   const canChooseLecturer =
     !companyOnly && canManageOffers && Boolean(sourceOffer);
-  const selectedLecturer = canChooseLecturer ? lecturerOverride : undefined;
+  const internalPrice = sourceOffer?.internal_customer_price;
+  const accountNames = useMemo(
+    () =>
+      internalPrice && sourceOffer?.assignee
+        ? [sourceOffer.assignee.display_name]
+        : [],
+    [sourceOffer, internalPrice],
+  );
+  const resolveAccount = useInternalCourseAccounts(
+    session.user.id,
+    accountNames,
+    canChooseLecturer && canImportInternalPrices && online,
+  );
+  const accountMatch = resolveAccount(sourceOffer);
+  const selectedLecturer = canChooseLecturer
+    ? (lecturerOverride ?? accountMatch.account)
+    : undefined;
+  const internalIssue = !internalPrice
+    ? undefined
+    : !canImportInternalPrices
+      ? "internalPricePermission"
+      : selectedLecturer
+        ? undefined
+        : accountMatch.issue;
   const offer =
     attempt?.packageData.offer ??
     (selectedLecturer && sourceOffer
@@ -225,7 +251,8 @@ function CourseJsonImportDialog({
   const total = source ? courseJsonOfferTotal(source.packageData) : undefined;
   const reviewIssue =
     source && !attempt
-      ? (getCourseJsonTimingIssue(source.packageData) ??
+      ? (internalIssue ??
+        getCourseJsonTimingIssue(source.packageData) ??
         (total && "issue" in total ? total.issue : undefined))
       : undefined;
   const companyRequired =
@@ -265,7 +292,7 @@ function CourseJsonImportDialog({
     ? JSON.stringify([fingerprint, matches.map(({ kind, id }) => [kind, id])])
     : undefined;
   const createCopy = Boolean(
-    copyConfirmation && copyChoice === copyConfirmation,
+    !internalPrice && copyConfirmation && copyChoice === copyConfirmation,
   );
 
   // Ignore responses for a superseded destination or a closed dialog. The import
@@ -310,18 +337,20 @@ function CourseJsonImportDialog({
     (Boolean(attempt) ||
       (destinationValid &&
         Boolean(matches) &&
-        (!matches?.length || createCopy) &&
+        (!matches?.length || internalPrice || createCopy) &&
         (!publish || offerReady)));
   const submitLabel =
     companyOnly && offer
       ? t("submitCompanyOffer")
-      : recorded
-        ? t("recordedApply")
-        : publish
-          ? t("importAndPublish")
-          : run || offer
-            ? t("importAsDraft")
-            : t("importTemplate");
+      : internalPrice
+        ? t("internalPriceApply")
+        : recorded
+          ? t("recordedApply")
+          : publish
+            ? t("importAndPublish")
+            : run || offer
+              ? t("importAsDraft")
+              : t("importTemplate");
   const receipt = applyPackage.data;
   const clientRequest =
     receipt &&
@@ -394,8 +423,8 @@ function CourseJsonImportDialog({
         : source.packageData,
       organisationId:
         selectedCompany === withoutCompany ? null : selectedCompany,
-      publish: recorded || publish,
-      assign: recorded || (publish && assign),
+      publish: Boolean(internalPrice) || recorded || publish,
+      assign: Boolean(internalPrice) || recorded || (publish && assign),
       createCopy,
       requestId: crypto.randomUUID(),
     };
@@ -429,13 +458,15 @@ function CourseJsonImportDialog({
           <section aria-label={t("preview")} className="course-json-transfer">
             <Notice>
               {t(
-                clientRequest
-                  ? "submittedCompanyOffer"
-                  : receipt.published
-                    ? attempt?.assign
-                      ? "importedAssigned"
-                      : "importedPublished"
-                    : "imported",
+                internalPrice
+                  ? "internalPriceSaved"
+                  : clientRequest
+                    ? "submittedCompanyOffer"
+                    : receipt.published
+                      ? attempt?.assign
+                        ? "importedAssigned"
+                        : "importedPublished"
+                      : "imported",
               )}
             </Notice>
             <div className="page-actions">
@@ -542,6 +573,7 @@ function CourseJsonImportDialog({
                 companyOnly={companyOnly}
                 preferredOrganisationId={preferredOrganisationId}
                 canManageOffers={canManageOffers}
+                canImportInternalPrices={canImportInternalPrices}
                 Preview={CourseJsonPreview}
                 onBusyChange={setBatchBusy}
                 onStarted={setBatchStarted}
@@ -695,7 +727,13 @@ function CourseJsonImportDialog({
                 )}
                 {copyConfirmation && (
                   <div className="course-json-batch-matches">
-                    <p>{t("batchExistingFound")}</p>
+                    <p>
+                      {t(
+                        internalPrice
+                          ? "internalPriceExisting"
+                          : "batchExistingFound",
+                      )}
+                    </p>
                     <ul className="course-json-list">
                       {matches?.map((match) => (
                         <li key={`${match.kind}:${match.id}`}>
@@ -709,18 +747,22 @@ function CourseJsonImportDialog({
                         </li>
                       ))}
                     </ul>
-                    <label className="course-json-check">
-                      <input
-                        type="checkbox"
-                        checked={createCopy}
-                        onChange={(event) =>
-                          setCopyChoice(
-                            event.target.checked ? copyConfirmation : undefined,
-                          )
-                        }
-                      />
-                      <span>{t("batchCreateCopy")}</span>
-                    </label>
+                    {!internalPrice && (
+                      <label className="course-json-check">
+                        <input
+                          type="checkbox"
+                          checked={createCopy}
+                          onChange={(event) =>
+                            setCopyChoice(
+                              event.target.checked
+                                ? copyConfirmation
+                                : undefined,
+                            )
+                          }
+                        />
+                        <span>{t("batchCreateCopy")}</span>
+                      </label>
+                    )}
                   </div>
                 )}
                 {canChooseLecturer && (
@@ -737,8 +779,8 @@ function CourseJsonImportDialog({
                     }}
                   />
                 )}
-                {recorded && <p>{t("recordedHelp")}</p>}
-                {offer && canManageOffers && !recorded && (
+                {recorded && !internalPrice && <p>{t("recordedHelp")}</p>}
+                {offer && canManageOffers && !recorded && !internalPrice && (
                   <label className="course-json-check">
                     <input
                       type="checkbox"
@@ -763,23 +805,27 @@ function CourseJsonImportDialog({
                     </span>
                   </label>
                 )}
-                {offer?.assignee && publish && canManageOffers && !recorded && (
-                  <label className="course-json-check">
-                    <input
-                      type="checkbox"
-                      checked={assign}
-                      onChange={(event) => {
-                        setAssign(event.target.checked);
-                        setConfirmedCompany(undefined);
-                      }}
-                      disabled={busy || Boolean(attempt)}
-                    />
-                    <span>
-                      {t("assign", { name: offer.assignee.display_name })}
-                      <small>{t("assignHelp")}</small>
-                    </span>
-                  </label>
-                )}
+                {offer?.assignee &&
+                  publish &&
+                  canManageOffers &&
+                  !recorded &&
+                  !internalPrice && (
+                    <label className="course-json-check">
+                      <input
+                        type="checkbox"
+                        checked={assign}
+                        onChange={(event) => {
+                          setAssign(event.target.checked);
+                          setConfirmedCompany(undefined);
+                        }}
+                        disabled={busy || Boolean(attempt)}
+                      />
+                      <span>
+                        {t("assign", { name: offer.assignee.display_name })}
+                        <small>{t("assignHelp")}</small>
+                      </span>
+                    </label>
+                  )}
                 <label className="course-json-check">
                   <input
                     type="checkbox"
@@ -954,6 +1000,15 @@ function CourseJsonPreview({
       {offer && (
         <div className="course-json-offer">
           <h4>{t("offer")}</h4>
+          {offer.internal_customer_price && (
+            <p>
+              <strong>
+                {t("internalPriceSummary", {
+                  amount: money(offer.internal_customer_price, "EUR", locale),
+                })}
+              </strong>
+            </p>
+          )}
           <p>
             {[
               usesCourse && offer.title,

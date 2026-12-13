@@ -355,12 +355,31 @@ function JobForm({
   const [pricingAdjustments, setPricingAdjustments] = useState<
     SchedulePriceAdjustment[]
   >(draft.restored?.values.pricing_adjustments ?? []);
-  const hasAdjustments = pricingAdjustments.some(
-    (entry) => entry && (entry.units !== "" || entry.breakMinutes !== ""),
+  const [maxUnitsPerDay, setMaxUnitsPerDay] = useState(
+    draft.restored?.values.max_units_per_day ?? "",
   );
-  const presetAdjustmentConflict = Boolean(
-    appliedPreset && hasAdjustments && !internalOnly,
-  );
+  function usesAdjustments(basis: Values["rate_unit"]) {
+    if (basis !== "per_teaching_unit" && basis !== "per_hour") return false;
+    return (
+      (basis === "per_teaching_unit" && Boolean(maxUnitsPerDay)) ||
+      pricingAdjustments.some(
+        (entry) =>
+          entry &&
+          ((basis === "per_teaching_unit" && Boolean(entry.units)) ||
+            Boolean(entry.breakMinutes) ||
+            (entry.breaks?.length ?? 0) > 0),
+      )
+    );
+  }
+  // Standalone form rows can be edited in any order. Keep the inputs on their
+  // own rows and only reorder them alongside the sorted sessions for saving.
+  function orderedAdjustments(rows: Values["sessions"]) {
+    if (courseRun) return pricingAdjustments;
+    return rows
+      .map(({ starts_at }, index) => ({ starts_at, index }))
+      .sort((a, b) => a.starts_at.localeCompare(b.starts_at))
+      .map(({ index }) => pricingAdjustments[index]);
+  }
   function withSchedulePrice(values: Values): Values {
     if (internalOnly) return values;
     if (values.rate_unit === "fixed_total")
@@ -369,14 +388,15 @@ function JobForm({
       courseRun?.sessions ??
       resolveJobSessions(values.sessions, values.time_zone);
     const quote =
-      hasAdjustments && values.rate_unit !== "per_day"
+      usesAdjustments(values.rate_unit) && values.rate_unit !== "per_day"
         ? adjustedScheduleQuote(
             values.amount,
             values.rate_unit,
             sessions,
             values.time_zone,
             presetUnitMinutes,
-            pricingAdjustments,
+            orderedAdjustments(values.sessions),
+            values.rate_unit === "per_teaching_unit" ? maxUnitsPerDay : "",
           )
         : scheduledRateQuote(
             values.amount,
@@ -456,6 +476,10 @@ function JobForm({
         },
   });
   const rateUnit = useWatch({ control, name: "rate_unit" });
+  const hasAdjustments = usesAdjustments(rateUnit);
+  const presetAdjustmentConflict = Boolean(
+    appliedPreset && hasAdjustments && !internalOnly,
+  );
   const showUnitRate = rateUnit !== "fixed_total";
   const watchedRate = useWatch({ control, name: "amount" });
   const flatTotal = useWatch({ control, name: "total_amount" });
@@ -468,11 +492,15 @@ function JobForm({
     name: "sessions",
     disabled: !!courseRun,
   });
-  const pricingSessions = useMemo(
-    () =>
-      courseRun?.sessions ?? resolveJobSessions(sessionInputs, valuesTimeZone),
-    [courseRun, sessionInputs, valuesTimeZone],
-  );
+  const pricingSessions = useMemo(() => {
+    if (courseRun) return courseRun.sessions;
+    const sorted = resolveJobSessions(sessionInputs, valuesTimeZone);
+    if (!sorted) return null;
+    const byStart = new Map(sorted.map((slot) => [slot.starts_at, slot]));
+    return sessionInputs.map((row) =>
+      byStart.get(zonedInstant(row.starts_at, valuesTimeZone)!)!,
+    );
+  }, [courseRun, sessionInputs, valuesTimeZone]);
   const scheduledPrice =
     rateUnit !== "fixed_total" && !internalOnly
       ? hasAdjustments && rateUnit !== "per_day"
@@ -483,6 +511,7 @@ function JobForm({
             valuesTimeZone,
             presetUnitMinutes,
             pricingAdjustments,
+            rateUnit === "per_teaching_unit" ? maxUnitsPerDay : "",
           )
         : scheduledRateQuote(
             watchedRate,
@@ -605,6 +634,7 @@ function JobForm({
         platform_daily_amount: usesDailyShare ? dailyShareInput : undefined,
         platform_fixed_amount: usesFixedShare ? fixedShareInput : undefined,
         lecturer_daily_amount: usesFixedShare ? lecturerDailyInput : undefined,
+        max_units_per_day: maxUnitsPerDay,
         pricing_adjustments: Array.from(
           pricingAdjustments,
           (entry) => entry ?? { units: "", breakMinutes: "" },
@@ -673,14 +703,22 @@ function JobForm({
         setError("claim_deadline", { type: "validate" });
         throw new Error("invalid_deadline");
       }
+      const savedAdjustments = orderedAdjustments(values.sessions);
       const adjustmentNote = fixedAdjustedPrice
         ? [
             i18n.language.startsWith("de")
               ? "Preisberechnung nach Terminen (als Gesamtpreis vereinbart):"
               : "Price calculation by session (agreed as a fixed total):",
+            ...(values.rate_unit === "per_teaching_unit" && maxUnitsPerDay
+              ? [
+                  i18n.language.startsWith("de")
+                    ? `Höchstens ${maxUnitsPerDay} Unterrichtseinheiten pro Tag`
+                    : `Maximum ${maxUnitsPerDay} teaching units per day`,
+                ]
+              : []),
             ...sessions.map((_, index) => {
-              const entry = pricingAdjustments[index];
-              return `${i18n.language.startsWith("de") ? "Termin" : "Session"} ${index + 1}: ${values.rate_unit === "per_teaching_unit" && entry?.units ? `${entry.units} ${i18n.language.startsWith("de") ? "Unterrichtseinheiten" : "teaching units"}` : i18n.language.startsWith("de") ? "Einheiten nach Dauer" : "units from duration"}, ${entry?.breakMinutes || "0"} ${i18n.language.startsWith("de") ? "Minuten Pause" : "minutes break"}`;
+              const entry = savedAdjustments[index];
+              return `${i18n.language.startsWith("de") ? "Termin" : "Session"} ${index + 1}: ${values.rate_unit === "per_teaching_unit" && entry?.units ? `${entry.units} ${i18n.language.startsWith("de") ? "Unterrichtseinheiten" : "teaching units"}` : i18n.language.startsWith("de") ? "Einheiten nach Dauer" : "units from duration"}, ${entry?.breaks?.length ? entry.breaks.map(({ start, end }) => `${start}–${end}`).join(", ") + (i18n.language.startsWith("de") ? ` Pause (${values.time_zone})` : ` break (${values.time_zone})`) : `${entry?.breakMinutes || "0"} ${i18n.language.startsWith("de") ? "Minuten Pause" : "minutes break"}`}`;
             }),
           ].join("\n")
         : "";
@@ -1226,7 +1264,10 @@ function JobForm({
           <Button
             type="button"
             variant="secondary"
-            onClick={() => setPricingAdjustments([])}
+            onClick={() => {
+              setPricingAdjustments([]);
+              setMaxUnitsPerDay("");
+            }}
           >
             {i18n.language.startsWith("de")
               ? "Einheiten und Pausen entfernen"
@@ -1243,16 +1284,42 @@ function JobForm({
           </legend>
           <p className="muted">
             {i18n.language.startsWith("de")
-              ? "Leer lassen für die Berechnung nach Termindauer. Bei Eingaben wird der berechnete Preis als Gesamtpreis gespeichert; die Angaben zu Einheiten und Pausen werden in den Bedingungen gespeichert. Eingetragene Unterrichtseinheiten ersetzen die Berechnung nach Dauer und gelten bereits nach Pausenabzug."
-              : "Leave blank to calculate from the session duration. When entered, the calculated price is saved as a fixed total; unit and break details are saved in the terms. Entered teaching units replace the duration calculation and already exclude breaks."}
+              ? "Leer lassen für die Berechnung nach Termindauer. Bei Eingaben wird der berechnete Preis als Gesamtpreis gespeichert; die Angaben zu Einheiten und Pausen werden in den Bedingungen gespeichert. Eingetragene Unterrichtseinheiten ersetzen die Berechnung nach Dauer und gelten bereits nach Pausenabzug. Pausenfenster beziehen sich auf die Zeitzone des Termins und können nicht zusammen mit manuellen Unterrichtseinheiten oder Pausenminuten verwendet werden."
+              : "Leave blank to calculate from the session duration. When entered, the calculated price is saved as a fixed total; unit and break details are saved in the terms. Entered teaching units replace the duration calculation and already exclude breaks. Break windows use the session time zone and cannot be combined with manually entered units or break minutes."}
           </p>
+          {rateUnit === "per_teaching_unit" && (
+            <Field
+              id="max-units-per-day"
+              label={
+                i18n.language.startsWith("de")
+                  ? "Maximale Unterrichtseinheiten pro Tag (optional)"
+                  : "Maximum teaching units per day (optional)"
+              }
+              hint={
+                i18n.language.startsWith("de")
+                  ? "Höchstens 32 UE pro Tag; die Vorschau berücksichtigt diese Grenze."
+                  : "Up to 32 units per day; the preview applies this limit."
+              }
+            >
+              <input
+                id="max-units-per-day"
+                type="number"
+                min="0.01"
+                max="32"
+                step="0.01"
+                value={maxUnitsPerDay}
+                onChange={(event) => setMaxUnitsPerDay(event.target.value)}
+              />
+            </Field>
+          )}
           {pricingSessions.length > 1 && (
             <Button
               type="button"
               variant="secondary"
               disabled={
                 !pricingAdjustments[0]?.units &&
-                !pricingAdjustments[0]?.breakMinutes
+                !pricingAdjustments[0]?.breakMinutes &&
+                !pricingAdjustments[0]?.breaks?.length
               }
               onClick={() =>
                 setPricingAdjustments(
@@ -1297,6 +1364,7 @@ function JobForm({
                       setPricingAdjustments((old) => {
                         const next = [...old];
                         next[index] = {
+                          ...old[index],
                           units: event.target.value,
                           breakMinutes: old[index]?.breakMinutes ?? "",
                         };
@@ -1324,6 +1392,7 @@ function JobForm({
                     setPricingAdjustments((old) => {
                       const next = [...old];
                       next[index] = {
+                        ...old[index],
                         units: old[index]?.units ?? "",
                         breakMinutes: event.target.value,
                       };
@@ -1332,8 +1401,94 @@ function JobForm({
                   }
                 />
               </Field>
+              {(pricingAdjustments[index]?.breaks ?? []).map(
+                (pause, pauseIndex) => (
+                  <div className="form-row" key={pauseIndex}>
+                    {(["start", "end"] as const).map((part) => (
+                      <Field
+                        key={part}
+                        id={`pricing-break-${index}-${pauseIndex}-${part}`}
+                        label={`${i18n.language.startsWith("de") ? (part === "start" ? "Pausenbeginn" : "Pausenende") : part === "start" ? "Break start" : "Break end"} · ${index + 1}.${pauseIndex + 1}`}
+                      >
+                        <input
+                          id={`pricing-break-${index}-${pauseIndex}-${part}`}
+                          type="time"
+                          value={pause[part]}
+                          onChange={(event) => {
+                            const value = event.currentTarget.value;
+                            setPricingAdjustments((old) => {
+                              const next = [...old];
+                              const entry = old[index] ?? {
+                                units: "",
+                                breakMinutes: "",
+                              };
+                              const breaks = [...(entry.breaks ?? [])];
+                              breaks[pauseIndex] = {
+                                ...breaks[pauseIndex],
+                                [part]: value,
+                              };
+                              next[index] = { ...entry, breaks };
+                              return next;
+                            });
+                          }}
+                        />
+                      </Field>
+                    ))}
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      onClick={() =>
+                        setPricingAdjustments((old) => {
+                          const next = [...old];
+                          const entry = old[index];
+                          next[index] = {
+                            ...entry,
+                            breaks: (entry.breaks ?? []).filter(
+                              (_, i) => i !== pauseIndex,
+                            ),
+                          };
+                          return next;
+                        })
+                      }
+                    >
+                      {i18n.language.startsWith("de")
+                        ? `Pause ${index + 1}.${pauseIndex + 1} entfernen`
+                        : `Remove break ${index + 1}.${pauseIndex + 1}`}
+                    </Button>
+                  </div>
+                ),
+              )}
+              <Button
+                type="button"
+                variant="secondary"
+                disabled={
+                  (pricingAdjustments[index]?.breaks?.length ?? 0) >= 12
+                }
+                onClick={() =>
+                  setPricingAdjustments((old) => {
+                    const next = [...old];
+                    const entry = old[index] ?? { units: "", breakMinutes: "" };
+                    next[index] = {
+                      ...entry,
+                      breaks: [...(entry.breaks ?? []), { start: "", end: "" }],
+                    };
+                    return next;
+                  })
+                }
+              >
+                {i18n.language.startsWith("de")
+                  ? `Pausenfenster hinzufügen · Termin ${index + 1}`
+                  : `Add break window · Session ${index + 1}`}
+              </Button>
             </div>
           ))}
+          {hasAdjustments && !scheduledPrice && (
+            <Notice kind="error">
+              {i18n.language.startsWith("de")
+                ? "Prüfe die Pausen: Zeitfenster müssen vollständig, innerhalb des Termins und überschneidungsfrei sein. Für Zeitfenster und das Tageslimit müssen Termine innerhalb eines Kalendertags liegen. Zeitfenster sind nicht zusammen mit Pausenminuten oder manuell eingegebenen UE möglich. Die UE-Grenze muss zwischen 0,01 und 32 liegen."
+                : "Check breaks: windows must be complete, within the session and non-overlapping. Windows and daily limits require sessions within one calendar day. Windows cannot be combined with break minutes or manually entered teaching units. The unit limit must be between 0.01 and 32."}
+            </Notice>
+          )}
         </fieldset>
       )}
       {showUnitRate && (

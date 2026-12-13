@@ -2098,6 +2098,10 @@ export function CoursesPage() {
                               : companyOrganisations
                           }
                           canManageOffers={canPrepareOffer}
+                          canImportInternalPrices={
+                            permissions.data?.includes("finance.manage") &&
+                            permissions.data.includes("finance.gross.read")
+                          }
                           companyOnly={canImportCompanyJson}
                           preferredOrganisationId={company}
                           routeOpen={courseJsonImportRoute}

@@ -80,7 +80,7 @@
 
 .knowledge-search .field label,
 .knowledge-directory .field label {
-  font-size: 10px;
+  font-size: 0.8125rem;
 }
 
 .knowledge-search .button {
@@ -96,11 +96,11 @@
 
 .knowledge-directory .field input,
 .knowledge-directory .field select {
-  font-size: 12px;
+  font-size: 0.875rem;
 }
 
 .knowledge-directory .checkbox-label {
-  font-size: 11px;
+  font-size: 0.8125rem;
 }
 
 .knowledge-item-list {
@@ -115,6 +115,8 @@
 
 .knowledge-item-list > li > button {
   display: flex;
+  flex-wrap: wrap;
+  overflow-wrap: anywhere;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
@@ -146,7 +148,7 @@
 }
 
 .knowledge-item-list small {
-  font-size: 10px;
+  font-size: 0.8125rem;
   color: var(--muted);
   display: block;
   line-height: 1.5;
@@ -154,9 +156,11 @@
 }
 
 .knowledge-item-list .badge {
-  font-size: 8px;
+  font-size: 0.8125rem;
   padding: 5px 7px;
-  flex-shrink: 0;
+  max-inline-size: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .knowledge-welcome {
@@ -234,11 +238,11 @@
 }
 
 .knowledge-write .form-actions .button {
-  font-size: 12px;
+  font-size: 0.875rem;
 }
 
 .knowledge-byline {
-  font-size: 11px;
+  font-size: 0.8125rem;
   color: var(--muted);
   margin-bottom: 25px;
 }
@@ -262,9 +266,9 @@
 }
 
 .knowledge-toolbar > .button {
-  width: 35px;
-  min-height: 35px;
-  height: 35px;
+  width: 44px;
+  min-height: 44px;
+  height: 44px;
   padding: 8px;
 }
 
@@ -274,11 +278,13 @@
 }
 
 .knowledge-code-language {
-  font-size: 10px;
+  font-size: 0.8125rem;
   color: var(--muted);
   display: flex;
   align-items: center;
   gap: 6px;
+  flex-wrap: wrap;
+  min-width: 0;
   margin-left: 6px;
 }
 
@@ -286,7 +292,7 @@
   min-height: 32px;
   width: 110px;
   padding: 5px;
-  font-size: 10px;
+  font-size: 0.8125rem;
 }
 
 /* Shared read typography for the stored allowed editor structures. */
@@ -295,7 +301,7 @@
   min-height: 210px;
   line-height: 1.75;
   outline: 0;
-  font-size: 14px;
+  font-size: 1rem;
   overflow-wrap: anywhere;
 }
 
@@ -377,7 +383,7 @@
   text-transform: uppercase;
   font-family: system-ui, sans-serif;
   color: #b8edd9;
-  font-size: 9px;
+  font-size: 0.8125rem;
   letter-spacing: 0.13em;
   margin-bottom: 12px;
 }
@@ -388,7 +394,7 @@
   color: inherit;
   padding: 0;
   border-radius: 0;
-  font-size: 12px;
+  font-size: 0.875rem;
   white-space: pre;
   overflow-wrap: normal;
 }
@@ -408,7 +414,7 @@
   display: block;
   padding: 0 20px 17px;
   color: var(--muted);
-  font-size: 10px;
+  font-size: 0.8125rem;
 }
 
 .knowledge-readonly {
@@ -504,14 +510,14 @@
 .forum-post > header small {
   display: block;
   color: var(--muted);
-  font-size: 10px;
+  font-size: 0.8125rem;
   margin-top: 5px;
 }
 
 .forum-post > header > .badge {
   background: #b8edd9;
   color: #172b4b;
-  font-size: 10px;
+  font-size: 0.8125rem;
 }
 
 .forum-accepted {
@@ -529,7 +535,7 @@
 }
 
 .forum-post-actions .button {
-  font-size: 10px;
+  font-size: 0.8125rem;
   padding: 7px 9px;
 }
 
@@ -582,7 +588,7 @@
 }
 
 .forum-reports-list small {
-  font-size: 10px;
+  font-size: 0.8125rem;
   color: var(--muted);
 }
 
@@ -604,13 +610,6 @@
     padding: 24px;
   }
 
-  .knowledge-toolbar > .button {
-    width: 32px;
-    height: 32px;
-    min-height: 32px;
-    padding: 6px;
-  }
-
   .knowledge-prose {
     padding: 19px;
   }
@@ -618,14 +617,6 @@
   .knowledge-item-list > li > button {
     padding: 12px 10px;
     gap: 8px;
-  }
-
-  .knowledge-item-list strong {
-    font-size: 12px;
-  }
-
-  .knowledge-item-list .badge {
-    font-size: 7px;
   }
 
   .forum-thread-header h2 {
@@ -642,16 +633,8 @@
     padding: 16px;
   }
 
-  .knowledge-item-list > li > button {
-    flex-wrap: wrap;
-  }
-
   .knowledge-write {
     padding: 21px;
-  }
-
-  .knowledge-prose {
-    font-size: 13px;
   }
 
   .knowledge-prose h2 {
@@ -683,7 +666,7 @@
   }
 
   .knowledge-directory .form-row {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
     gap: 14px;
   }
 
@@ -692,21 +675,12 @@
   }
 
   .knowledge-item-list > li > button {
-    flex-wrap: nowrap;
     min-height: 86px;
     padding: 16px;
   }
 
   .knowledge-item-list strong {
     font-size: 15px;
-  }
-
-  .knowledge-item-list small {
-    font-size: 11px;
-  }
-
-  .knowledge-item-list .badge {
-    font-size: 9px;
   }
 
   .knowledge-main {
@@ -735,25 +709,13 @@
     padding: 22px;
   }
 
-  .knowledge-write .form-actions .button {
-    font-size: 11px;
-  }
-
   .knowledge-prose {
-    font-size: 14px;
     padding: 19px;
     min-height: 220px;
   }
 
   .knowledge-readonly .knowledge-prose {
     min-height: 0;
-  }
-
-  .knowledge-toolbar > .button {
-    width: 39px;
-    height: 39px;
-    min-height: 39px;
-    padding: 9px;
   }
 
   .knowledge-code-language {
@@ -764,14 +726,6 @@
   .knowledge-code-language select {
     min-height: 38px;
     width: 140px;
-  }
-
-  .knowledge-byline {
-    font-size: 11px;
-  }
-
-  .knowledge-editor-help {
-    font-size: 10px;
   }
 
   .forum-thread-header {
@@ -787,7 +741,6 @@
   }
 
   .forum-post-actions .button {
-    font-size: 11px;
     padding: 8px 9px;
   }
 
@@ -797,10 +750,6 @@
 
   .knowledge-prose pre {
     padding: 19px 16px;
-  }
-
-  .knowledge-prose pre code {
-    font-size: 12px;
   }
 
   .forum-reports-list {

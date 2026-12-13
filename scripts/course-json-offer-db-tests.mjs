@@ -338,6 +338,38 @@ await withTestDatabase("course_json_offers", async ({ sql, actor }) => {
   assert.equal(await prices([customerPrice]), 0);
   assert.deepEqual((await rpc(admin, `internal_course_price(${q(historical.job_id)})`)).calculation, rate);
   assert.equal(await prices([{...priced,calculation:{...rate,units:2}}]), 1);
+  // The historical course runs 10:00–12:00 Berlin time. Breaks arrive
+  // out of order and are deducted once, in elapsed local teaching time.
+  const breaks = [
+    { index: 0, start: "11:00", end: "11:15" },
+    { index: 0, start: "10:30", end: "10:45" },
+  ];
+  const hourly = { mode: "per_hour", rate: 3500, breaks };
+  // An old empty editor must not silently report saving a different basis
+  // just because another operator recorded the same total.
+  await assert.rejects(prices([{ ...customerPrice, calculation: hourly }]), /PT409/);
+  assert.equal(await prices([{ ...priced, calculation: hourly }]), 1);
+  assert.deepEqual((await rpc(admin, `internal_course_price(${q(historical.job_id)})`)).calculation, hourly);
+  await assert.rejects(prices([{ ...priced, amount: 5250.01, calculation: hourly }]), /22023/);
+  const capped = { mode: "per_teaching_unit", rate: 5250, max_units: 1 };
+  // The proposed total also matches without any deduction, so these failures
+  // must be due to invalid windows or incompatible fields.
+  for (const invalid of [
+    { breaks: [] },
+    { breaks: [{ ...breaks[0], index: 1 }] },
+    { breaks: [{ ...breaks[0], start: "09:59" }] },
+    { breaks: [{ ...breaks[0], end: "12:01" }] },
+    { breaks: [{ ...breaks[0], start: "11:15" }] },
+    { breaks: [{ ...breaks[0], start: "10:69" }] },
+    { breaks: [...breaks, { index: 0, start: "10:40", end: "10:50" }] },
+    { breaks, pause: 0 },
+    { breaks, units: 2 },
+    { max_units: 32.01, units: 1 },
+    { mode: "per_hour", rate: 2625 },
+  ]) {
+    await assert.rejects(prices([{ ...priced, calculation: { ...capped, ...invalid } }]), /22023/);
+  }
+  assert.equal(await prices([{ ...priced, calculation: { ...capped, units: 2 } }]), 1);
   assert.equal(await prices([{...priced,calculation:{mode:"per_day",rate:5250}}]), 1);
   const pricedInternal = (await financeCourses("2020-09-11", "2020-09-11")).items[0];
   assert.deepEqual([pricedInternal.confirmed_fee,pricedInternal.gross,pricedInternal.platform], ["0.00","5250.00","5250.00"]);
@@ -364,6 +396,36 @@ await withTestDatabase("course_json_offers", async ({ sql, actor }) => {
   assert.deepEqual([ongoingFinanceCourse.state,ongoingFinanceCourse.fee_in_period],["in_progress",false]);
   assert.equal(await sql(`select private.job_subject_matches(${q(inProgress.job_id)},${q(lecturer)})`), "f");
   assert.equal(await sql(`select count(*) from public.job_sessions where job_id=${q(inProgress.job_id)}`), "2");
+
+  const block = structuredClone(recorded);
+  block.run.sessions = [
+    { starts_at: "2019-10-24T08:00:00Z", ends_at: "2019-10-24T09:30:00Z" },
+    { starts_at: "2019-10-24T11:00:00Z", ends_at: "2019-10-24T12:30:00Z" },
+    { starts_at: "2019-10-25T08:00:00Z", ends_at: "2019-10-25T08:45:00Z" },
+  ];
+  const splitDay = await load(block, { publish: true });
+  const splitPrice = {
+    job_id: splitDay.job_id, amount: 140, expected: null,
+    calculation: { mode: "per_teaching_unit", rate: 40, max_units: 2.5,
+      breaks: [{ index: 1, start: "13:15", end: "14:00" }] },
+  };
+  // (2 + 1) capped at 2.5, plus 1 UE on the following day.
+  await assert.rejects(prices([{ ...splitPrice, amount: 160 }]), /22023/);
+  assert.equal(await prices([splitPrice]), 1);
+  block.run.sessions = [{ starts_at: "2019-10-26T23:00:00Z", ends_at: "2019-10-27T03:00:00Z" }];
+  const fold = await load(block, { publish: true });
+  await assert.rejects(prices([{
+    job_id: fold.job_id, amount: 5250, expected: null, calculation: { ...capped, breaks: [
+      { index: 0, start: "02:10", end: "02:15" },
+    ] },
+  }]), /22023/);
+
+  block.run.sessions = [{ starts_at: "2019-10-28T21:00:00Z", ends_at: "2019-10-28T23:00:00Z" }];
+  const midnight = await load(block, { publish: true });
+  assert.equal(await prices([{ ...customerPrice, job_id: midnight.job_id, calculation: capped }]), 1);
+  block.run.sessions = [{ starts_at: "2019-10-29T21:00:00Z", ends_at: "2019-10-30T00:00:00Z" }];
+  const overnight = await load(block, { publish: true });
+  await assert.rejects(prices([{ ...customerPrice, job_id: overnight.job_id, calculation: capped }]), /22023/);
 
   // An explicit account distinguishes two active lecturers with the same name.
   await takeoverLecturerFixtures(sql, [duplicate]);
@@ -475,6 +537,55 @@ await withTestDatabase("course_json_offers", async ({ sql, actor }) => {
   assert.equal(await state(historicalAccountReceipt.job_id), "filled");
   assert.equal(await sql(`select lecturer_id from public.job_claims where job_id=${q(historicalAccountReceipt.job_id)} and status='confirmed'`), lecturer);
   assert.equal(await sql(`select count(*) from private.job_commission_offers where job_id=${q(historicalAccountReceipt.job_id)}`), "0");
+
+  // The internal order is a single staffing and revenue transaction. A
+  // customer price must never become the lecturer's claim or an invoice.
+  const pricedInternalPackage = (pkg, amount) => ({
+    ...pkg, offer: { ...pkg.offer, internal_customer_price: amount },
+  });
+  const upcoming = structuredClone(historicalAccount);
+  upcoming.offer.publication = "published";
+  upcoming.run.sessions = [{ starts_at: "2064-12-15T08:00:00Z", ends_at: "2064-12-15T10:00:00Z" }];
+  const pricedUpcoming = pricedInternalPackage(upcoming, 5500);
+  const beforePrices = await sql("select count(*) from public.jobs");
+  for (const invalid of [0, -1, 0.001, 1000001, "5500"]) {
+    await assert.rejects(accountBatch(pricedInternalPackage(upcoming, invalid)), /22023/);
+  }
+  await assert.rejects(accountBatch(pricedInternalPackage(pricedAccount, 5500)), /22023/);
+  await assert.rejects(accountBatch(pricedUpcoming, { who: lecturer }), /42501/);
+  assert.equal(await sql("select count(*) from public.jobs"), beforePrices);
+
+  const prior = structuredClone(historicalAccount);
+  prior.run.sessions = [{ starts_at: "2020-07-14T08:00:00Z", ends_at: "2020-07-14T10:00:00Z" }];
+  for (const [payload, amount] of [[pricedInternalPackage(prior, 9460), 9460], [pricedUpcoming, 5500]]) {
+    const request = randomUUID();
+    const receipt = await accountBatch(payload, { request });
+    assert.equal(await state(receipt.job_id), "filled");
+    assert.deepEqual(await accountBatch(payload, { request }), receipt);
+    await assert.rejects(accountBatch(pricedInternalPackage(payload, amount + 1), { request }), /PT409/);
+    const day = payload.run.sessions[0].starts_at.slice(0, 10);
+    const { items } = await financeCourses(day, day);
+    assert.deepEqual(items.map((row) => [row.job_id, row.confirmed_fee, row.gross, row.platform]),
+      [[receipt.job_id, "0.00", amount.toFixed(2), amount.toFixed(2)]]);
+    assert.deepEqual(await rpc(admin, `internal_course_price(${q(receipt.job_id)})`),
+      { currency: "EUR", amount, calculation: null });
+    await assert.rejects(rpc(lecturer, `internal_course_price(${q(receipt.job_id)})`), /42501/);
+    assert.equal((await dump(receipt.job_id, { assignee: true })).offer.internal_customer_price, amount);
+  }
+
+  // A package uploaded again after a legacy import must attach the missing
+  // price only to the same account, never duplicate the course or reprice it.
+  const backfill = pricedInternalPackage(historicalAccount, 3500);
+  const beforeBackfill = await sql("select count(*) from public.jobs");
+  await assert.rejects(accountBatch(withAccount(backfill, duplicate)), /PT409/);
+  assert.equal((await rpc(admin, `internal_course_price(${q(historicalAccountReceipt.job_id)})`)).amount, null);
+  const repaired = await accountBatch(backfill);
+  assert.equal(repaired.job_id, historicalAccountReceipt.job_id);
+  assert.equal(repaired.course_run_id, historicalAccountReceipt.course_run_id);
+  await assert.rejects(accountBatch(pricedInternalPackage(backfill, 3800)), /PT409/);
+  assert.equal((await rpc(admin, `internal_course_price(${q(repaired.job_id)})`)).amount, 3500);
+  assert.equal(await sql("select count(*) from public.jobs"), beforeBackfill);
+  console.log("PASS Internal course import, confirmed revenue, zero personal fee and exact-account price recovery");
 
   // Both administrative roles can complete a staff batch beyond the customer quota.
   await sql(`insert into private.client_course_requests(organisation_id, requested_by, client_id, payload)

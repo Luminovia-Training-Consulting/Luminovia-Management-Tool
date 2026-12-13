@@ -185,7 +185,7 @@ export function HelpCenter({
       </a>
       {!embedded && (
         <header className="help-header">
-          <Link className="help-brand" to="/help" aria-label={brand.name}>
+          <Link className="help-brand" to="/help">
             {portalInternalEdition ? (
               <>
                 <img src={brand.mark} alt="" />

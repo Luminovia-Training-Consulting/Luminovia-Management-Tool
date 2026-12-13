@@ -1,3 +1,4 @@
+// @vitest-environment node
 /** Exercise real ZIP fixtures built from the reviewed H5P package and interaction definitions. */
 import { webcrypto } from "node:crypto";
 import { TextReader, Uint8ArrayWriter, ZipWriter } from "@zip.js/zip.js";

@@ -1,3 +1,4 @@
+// @vitest-environment node
 /** Check that committed JSON receipts refresh only the connected workspace projections. */
 import { QueryClient } from "@tanstack/react-query";
 import { expect, it, vi } from "vitest";

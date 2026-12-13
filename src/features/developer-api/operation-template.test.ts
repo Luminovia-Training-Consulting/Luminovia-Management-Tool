@@ -1,3 +1,4 @@
+// @vitest-environment node
 /** The operation downloads use documented request fields and never copy credentials. */
 import { expect, it } from "vitest";
 import {

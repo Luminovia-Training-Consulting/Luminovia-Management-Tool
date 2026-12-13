@@ -302,6 +302,16 @@
 
   .api-explorer .swagger-ui :is(.execute-wrapper, .opblock-body .btn-group) {
     padding: 12px;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+  }
+
+  .api-explorer .swagger-ui :is(.btn.execute, .btn.btn-clear) {
+    min-width: 0;
+    max-width: 100%;
+    min-height: 44px;
+    white-space: normal;
+    overflow-wrap: anywhere;
   }
 
   .api-explorer .swagger-ui .responses-wrapper {

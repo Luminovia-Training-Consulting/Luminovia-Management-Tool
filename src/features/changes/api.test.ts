@@ -1,3 +1,4 @@
+// @vitest-environment node
 /** Guard the adapter contract: offline, denied and malformed responses cannot
  * produce a confirmed amendment. Actual role/transaction tests live in SQL/API. */
 import { beforeEach, expect, it, vi } from "vitest";

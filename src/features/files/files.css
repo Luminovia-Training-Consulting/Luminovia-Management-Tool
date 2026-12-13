@@ -228,6 +228,7 @@
 
 /* Group name, metadata, scan state and explicit actions within each file row. */
 .document-list {
+  container: documents / inline-size;
   display: flex;
   flex-direction: column;
   gap: 0;
@@ -263,7 +264,7 @@
 }
 
 .file-info strong {
-  font-size: 13px;
+  font-size: 0.9375rem;
   overflow-wrap: anywhere;
 }
 
@@ -290,11 +291,14 @@
 
 .file-info small {
   color: var(--muted);
-  font-size: 11px;
+  overflow-wrap: anywhere;
+  font-size: 0.8125rem;
 }
 
 .file-status {
-  font-size: 10px;
+  font-size: 0.8125rem;
+  max-width: 100%;
+  overflow-wrap: anywhere;
   color: var(--muted);
 }
 
@@ -333,9 +337,14 @@
   min-height: 44px;
   display: grid;
   place-items: center;
-  font-weight: bold;
-  font-size: 20px;
+  border-radius: 0.625rem;
+  color: var(--brand);
   cursor: pointer;
+}
+
+.file-actions summary:hover,
+.file-actions details[open] > summary {
+  background: var(--blue-soft);
 }
 
 .file-more {
@@ -350,7 +359,7 @@
   display: flex;
   flex-direction: column;
   gap: 5px;
-  width: min(190px, 70vw);
+  width: min(16rem, 100cqi, 80vw);
   border-radius: 12px;
 }
 
@@ -555,14 +564,14 @@
   max-width: 220px;
 }
 
-@media (max-width: 600px) {
+@container documents (max-width: 38rem) {
   .document-list[data-selectable] > li {
     grid-template-columns: 2rem 42px minmax(0, 1fr);
     column-gap: 0.5rem;
   }
 
   .document-list[data-selectable] .file-actions {
-    grid-column: 3;
+    grid-column: 1 / -1;
   }
 
   .document-list > li {
@@ -581,7 +590,7 @@
   }
 
   .document-list .file-actions {
-    grid-column: 2;
+    grid-column: 1 / -1;
     max-width: 100%;
   }
 }

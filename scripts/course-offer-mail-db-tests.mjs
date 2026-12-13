@@ -119,6 +119,13 @@ await withTestDatabase("course_offer_mail_test", async ({ sql, actor }) => {
     service("prepare_notification_push", [q(lease.id), q(lease.lease_token)]);
   const publish = (job) =>
     sql(`update public.jobs set status='published' where id=${q(job)}`);
+  const period = async (job) =>
+    JSON.parse(
+      await sql(`select json_build_object(
+      'starts_at', min(starts_at), 'ends_at', max(ends_at),
+      'time_zone', 'Europe/Berlin'
+    ) from public.job_sessions where job_id=${q(job)}`),
+    );
   const create = async ({
     status = "draft",
     internal = false,
@@ -203,6 +210,7 @@ await withTestDatabase("course_offer_mail_test", async ({ sql, actor }) => {
     inbox.items.find(({ kind }) => kind === "course_offer_published")?.href,
     `/jobs/${draft}`,
   );
+  const draftPeriod = await period(draft);
   const leases = await service("lease_notification_emails", [20]);
   for (const lease of leases) {
     const delivery = await prepare(lease);
@@ -216,6 +224,7 @@ await withTestDatabase("course_offer_mail_test", async ({ sql, actor }) => {
       title,
       description,
       internal: false,
+      period: draftPeriod,
       quote: { total_amount: regular ? "30.00" : "60.00", currency: "AUD" },
     });
     assert.equal(await finish(lease), true);
@@ -277,6 +286,7 @@ await withTestDatabase("course_offer_mail_test", async ({ sql, actor }) => {
     title,
     description,
     internal: true,
+    period: await period(internal),
     quote: null,
   });
   assert.equal(await finish(internalLease), true);
@@ -327,9 +337,14 @@ await withTestDatabase("course_offer_mail_test", async ({ sql, actor }) => {
   );
 
   const getChannels = async (id) =>
-    JSON.parse(await actor(id, "select public.notification_channel_preferences()")).channels;
+    JSON.parse(
+      await actor(id, "select public.notification_channel_preferences()"),
+    ).channels;
   const saveChannels = (id, channels, version) =>
-    actor(id, `select public.save_notification_channel_preferences(${q(JSON.stringify(channels))}::jsonb,${version})`);
+    actor(
+      id,
+      `select public.save_notification_channel_preferences(${q(JSON.stringify(channels))}::jsonb,${version})`,
+    );
   const broadChannels = await getChannels(broad);
   broadChannels.email.job_updates = false;
   await saveChannels(broad, broadChannels, 0);
@@ -341,17 +356,27 @@ await withTestDatabase("course_offer_mail_test", async ({ sql, actor }) => {
     )?.state,
     "pending",
   );
-  const broadInbox = JSON.parse(await actor(broad, "select public.notification_inbox()"));
-  assert.ok(broadInbox.items.some(
-    ({ kind, href }) => kind === "course_offer_published" && href === `/jobs/${deviceOnly}`,
-  ));
+  const broadInbox = JSON.parse(
+    await actor(broad, "select public.notification_inbox()"),
+  );
+  assert.ok(
+    broadInbox.items.some(
+      ({ kind, href }) =>
+        kind === "course_offer_published" && href === `/jobs/${deviceOnly}`,
+    ),
+  );
 
   broadChannels.email.job_updates = true;
   broadChannels.push.job_updates = false;
   await saveChannels(broad, broadChannels, 1);
   const emailOnly = await create({ status: "published" });
   assert.deepEqual(await richUsers(emailOnly), [broad]);
-  assert.equal((await pushQueue(emailOnly)).some(({ user }) => user === broad), false);
+  assert.equal(
+    (await pushQueue(emailOnly)).some(({ user }) => user === broad),
+    false,
+  );
   assert.deepEqual(await richUsers(deviceOnly), []);
-  console.log("PASS first publication honors independent channel choices without replay or inbox loss");
+  console.log(
+    "PASS first publication honors independent channel choices without replay or inbox loss",
+  );
 });

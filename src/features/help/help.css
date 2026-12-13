@@ -35,7 +35,7 @@
 
 .help-brand small {
   display: block;
-  font-size: 0.6rem;
+  font-size: 0.75rem;
   letter-spacing: 0.15em;
 }
 
@@ -65,7 +65,9 @@
 .help-hero h1 {
   margin: 0 0 0.5rem;
   font-size: clamp(1.85rem, 4vw, 2.75rem);
-  line-height: 1.15;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+  hyphens: auto;
 }
 
 .help-hero p {

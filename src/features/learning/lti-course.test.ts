@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { expect, it, vi } from "vitest";
 import { ltiSessionMatches, withLtiSession } from "./lti-session";
 

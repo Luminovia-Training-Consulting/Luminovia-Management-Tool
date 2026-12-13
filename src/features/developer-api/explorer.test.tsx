@@ -391,6 +391,9 @@ it("ranks HTTP endpoints first and keeps per-method totals stable across pages",
     "/exports",
   ]);
   await user.click(screen.getByRole("button", { name: "Next page" }));
+  const methods = screen.getByText("Filter by HTTP method");
+  expect(methods.closest("details")).not.toHaveAttribute("open");
+  await user.click(methods);
   expect(method("POST 27")).toBeVisible();
   await user.click(method("PATCH 1"));
   expect(method("PATCH 1")).toHaveAttribute("aria-pressed", "true");
@@ -402,6 +405,8 @@ it("ranks HTTP endpoints first and keeps per-method totals stable across pages",
   });
   const search = screen.getByRole("searchbox", { name: "Search operations" });
   await user.type(search, "GET /documents{Enter}");
+  expect(methods.closest("details")).not.toHaveAttribute("open");
+  await user.click(methods);
   expect(method("GET 1")).toHaveAttribute("aria-pressed", "true");
   expect(method("DELETE 1")).toBeVisible();
   expect(latest().spec.paths).toEqual({ "/documents": { get: operation } });

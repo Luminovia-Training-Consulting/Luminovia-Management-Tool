@@ -62,3 +62,19 @@
   text-align: start;
   white-space: nowrap;
 }
+
+/* Long component names should wrap without pushing the amount off-screen. */
+.training-assignment-lines > div {
+  flex-wrap: wrap;
+  min-inline-size: 0;
+}
+
+.training-assignment-lines :is(dt, dd) {
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+
+.training-amount-table:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 3px;
+}

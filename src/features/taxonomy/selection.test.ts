@@ -1,3 +1,4 @@
+// @vitest-environment node
 /**
  * Regressions for active options and retaining already referenced archived topics. Pure
  * selection tests do not replace native taxonomy access checks.

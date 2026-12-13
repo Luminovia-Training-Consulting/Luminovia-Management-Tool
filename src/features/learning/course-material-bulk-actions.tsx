@@ -297,6 +297,7 @@ export function CourseMaterialBulkActions({
         </Notice>
       )}
       <Dialog
+        wide
         open={Boolean(action)}
         title={action ? labels[action] : ""}
         description={

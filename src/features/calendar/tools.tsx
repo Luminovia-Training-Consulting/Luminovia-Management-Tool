@@ -1,4 +1,5 @@
 /** Keep calendar utilities in one place and retain in-progress forms when switching tools. */
+import { DismissiblePanel } from "../../components/dismissible-panel";
 import { type ReactNode, useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { MoreActions } from "../../components/more-actions";
@@ -77,7 +78,7 @@ export function CalendarTools({
   };
 
   return (
-    <details
+    <DismissiblePanel
       className="calendar-tools"
       onToggle={(event) => {
         if (event.target !== event.currentTarget) return;
@@ -137,6 +138,6 @@ export function CalendarTools({
           </div>
         </div>
       )}
-    </details>
+    </DismissiblePanel>
   );
 }

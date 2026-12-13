@@ -1,3 +1,4 @@
+// @vitest-environment node
 /** A view export keeps current role redactions and the actor's agreed schedule and terms. */
 import { expect, it } from "vitest";
 import { jobSchema } from "./discovery-schema";

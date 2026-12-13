@@ -1,4 +1,5 @@
 /** Staff/company session register and protected PDF evidence on the existing file path. */
+import { DismissiblePanel } from "../../components/dismissible-panel";
 import { AttendanceImportPanel } from "./attendance-import-panel";
 import { AttendanceSummary } from "./attendance-summary";
 import { AttendanceBulkMark } from "./attendance-bulk-mark";
@@ -826,7 +827,7 @@ export function AttendancePanel({
                   </li>
                 ))}
               </ul>
-              <details
+              <DismissiblePanel
                 className="attendance-filters"
                 onToggle={(event) => setFiltersOpen(event.currentTarget.open)}
               >
@@ -870,7 +871,7 @@ export function AttendancePanel({
                     </select>
                   </Field>
                 </div>
-              </details>
+              </DismissiblePanel>
               {!visibleRows.length && <p>{t("attendanceNoMatches")}</p>}
               {canEdit && (
                 <AttendanceBulkMark

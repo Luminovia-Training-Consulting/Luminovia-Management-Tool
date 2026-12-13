@@ -95,3 +95,15 @@ describe("Field accessible validation", () => {
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 });
+
+it("labels the visible control and preserves its own validation state", () => {
+  render(
+    <Field id="customer" label="Customer" hint="Use the legal name.">
+      <input type="hidden" name="customer_id" value="123" />
+      <input aria-invalid="true" />
+    </Field>,
+  );
+  const input = screen.getByRole("textbox", { name: "Customer" });
+  expect(input).toHaveAttribute("aria-invalid", "true");
+  expect(input).toHaveAccessibleDescription("Use the legal name.");
+});

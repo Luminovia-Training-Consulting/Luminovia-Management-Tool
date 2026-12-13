@@ -1,3 +1,4 @@
+// @vitest-environment node
 /** Document candidate paging, persisted filters and restricted quote fields. */
 import { expect, it } from "vitest";
 import { z } from "zod";

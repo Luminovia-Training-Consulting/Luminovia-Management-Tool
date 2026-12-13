@@ -1,3 +1,4 @@
+// @vitest-environment node
 /** Regression checks for original-currency quotes and calendar-based pricing. */
 import { expect, it } from "vitest";
 import { clientRequestBudgetQuote } from "./client-request-budget";

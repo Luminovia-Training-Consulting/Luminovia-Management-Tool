@@ -997,12 +997,8 @@ it("publishes only academy guides and sends API readers to the API page", async 
   open("/help?topic=academy-assessments");
   expect(
     // Help loads through the lazy edition and route boundaries on a cold run.
-    await screen.findByRole(
-      "link",
-      { name: fake.brandName },
-      { timeout: 4000 },
-    ),
-  ).toHaveTextContent("Training");
+    await screen.findByRole("link", { name: "Training" }, { timeout: 4000 }),
+  ).toHaveAttribute("href", "/help");
   expect(fake.rpc).toHaveBeenCalledWith(
     "academy_public_logo",
     {},

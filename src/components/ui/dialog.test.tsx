@@ -3,6 +3,7 @@ import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it } from "vitest";
 import "../../lib/i18n";
+import { MoreActions } from "../more-actions";
 import { Dialog } from "./dialog";
 
 afterEach(cleanup);
@@ -77,4 +78,35 @@ it("returns keyboard focus to the opener when no destination is supplied", async
   expect(screen.getByRole("dialog", { name: "Edit settings" })).toBeVisible();
   await user.keyboard("{Escape}");
   await waitFor(() => expect(trigger).toHaveFocus());
+});
+
+it("closes nested actions before dismissing the dialog with Escape", async () => {
+  function Example() {
+    const [open, setOpen] = useState(true);
+    return (
+      <Dialog
+        open={open}
+        onOpenChange={setOpen}
+        title="Course"
+        description="Edit course"
+      >
+        <MoreActions>
+          <button>Export</button>
+        </MoreActions>
+      </Dialog>
+    );
+  }
+
+  const user = userEvent.setup();
+  render(<Example />);
+  const dialog = screen.getByRole("dialog");
+  const trigger = dialog.querySelector("summary")!;
+  await user.click(trigger);
+  await user.click(await screen.findByRole("button", { name: "Export" }));
+  await user.keyboard("{Escape}");
+  expect(dialog).toBeVisible();
+  expect(trigger).toHaveFocus();
+  expect(trigger.closest("details")).not.toHaveAttribute("open");
+  await user.keyboard("{Escape}");
+  expect(screen.queryByRole("dialog")).toBeNull();
 });

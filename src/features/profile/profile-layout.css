@@ -12,7 +12,7 @@
 
 .profile-account-grid {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr);
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr));
   align-items: start;
   gap: clamp(1rem, 2vw, 1.5rem);
 }
@@ -79,7 +79,7 @@
 /** Own profile preferences share a compact responsive row without changing publication semantics. */
 .profile-privacy-grid {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));
   align-items: stretch;
   gap: 22px;
 }
@@ -107,6 +107,10 @@
   .profile-privacy-grid {
     grid-template-columns: minmax(0, 1fr);
   }
+}
+
+.profile-biographies {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
 }
 
 .profile-form-fields {

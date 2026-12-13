@@ -1,3 +1,4 @@
+// @vitest-environment node
 /**
  * Regressions for alias validation, actor caches and actual request-cancellation forwarding. SDK
  * fixtures do not establish native catalogue permissions.

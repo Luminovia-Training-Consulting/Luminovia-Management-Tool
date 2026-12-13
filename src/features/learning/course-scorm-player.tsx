@@ -2,6 +2,7 @@
 import "./scorm-package-i18n";
 import { lazy, Suspense, useId, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { LessonViewer } from "./lesson-viewer";
 import { useTranslation } from "react-i18next";
 import { ErrorState, Field, Loading, Notice } from "../../components/common";
 import { Button } from "../../components/ui/button";
@@ -106,13 +107,14 @@ function StaticScormPlayer({
       {launch.isError && <Notice kind="error">{t("scormOpenError")}</Notice>}
       {lesson && page && (
         <>
-          <iframe
-            className="h-96 w-full rounded border"
-            title={lesson.title}
-            sandbox=""
-            referrerPolicy="no-referrer"
-            srcDoc={page}
-          />
+          <LessonViewer>
+            <iframe
+              title={lesson.title}
+              sandbox=""
+              referrerPolicy="no-referrer"
+              srcDoc={page}
+            />
+          </LessonViewer>
           {canComplete && (
             <Button
               type="button"

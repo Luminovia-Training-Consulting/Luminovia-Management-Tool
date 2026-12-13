@@ -3,6 +3,7 @@
  * and course sessions. The visible range bounds each read; each source keeps
  * its own ACL. Private form times become instants before server-confirmed writes.
  */
+import { DismissiblePanel } from "../../components/dismissible-panel";
 import {
   useBlocker,
   useLocation,
@@ -1257,7 +1258,7 @@ export function CalendarPage() {
           }}
         />
         <div className="calendar-utilities">
-          <details className="calendar-filter-menu">
+          <DismissiblePanel className="calendar-filter-menu">
             <summary>
               {filterText("filters")}
               {filtersActive && (
@@ -1398,7 +1399,7 @@ export function CalendarPage() {
                 </Button>
               )}
             </div>
-          </details>
+          </DismissiblePanel>
           <CalendarTools
             key={actor}
             actor={actor}

@@ -196,7 +196,7 @@ describe("connected private support desk", () => {
     ).toHaveLength(1);
     expect(dialog.getByRole("status")).toBeInTheDocument();
 
-    await act(() => finish({ data: null, error: { code: "503" } }));
+    await act(async () => finish({ data: null, error: { code: "503" } }));
     expect(await dialog.findByRole("alert")).toBeInTheDocument();
     await user.click(dialog.getByRole("button", { name: "Schließen" }));
     expect(
@@ -448,7 +448,7 @@ describe("connected private support desk", () => {
     await user.click(screen.getByRole("button", { name: "Submit ticket" }));
     expect(screen.getByRole("button", { name: "Submitting…" })).toBeDisabled();
     expect(screen.getByLabelText("Subject")).toHaveValue("Fictional subject");
-    await act(() => finish({ data: null, error: { code: "42501" } }));
+    await act(async () => finish({ data: null, error: { code: "42501" } }));
     expect(
       await screen.findByText(/current account does not have access/),
     ).toBeInTheDocument();
@@ -479,7 +479,7 @@ describe("connected private support desk", () => {
     ).toHaveLength(1);
     expect(screen.queryByRole("heading", { name: ticket.title })).toBeNull();
 
-    await act(() => finish({ data: id, error: null }));
+    await act(async () => finish({ data: id, error: null }));
     expect(
       await screen.findByRole("heading", { name: ticket.title }),
     ).toBeVisible();
@@ -520,7 +520,7 @@ describe("connected private support desk", () => {
 
     await act(() => router.navigate("/elsewhere"));
     expect(screen.queryByRole("dialog")).toBeNull();
-    await act(() => finish({ data: id, error: null }));
+    await act(async () => finish({ data: id, error: null }));
     await waitFor(() => expect(client.isMutating()).toBe(0));
     expect(router.state.location.pathname).toBe("/elsewhere");
     expect(screen.getByRole("heading", { name: "Another page" })).toBeVisible();
@@ -547,7 +547,7 @@ describe("connected private support desk", () => {
     ).toHaveLength(1);
 
     activeTicket = { ...activeTicket, version: 2 };
-    await act(() => finish({ data: id, error: null }));
+    await act(async () => finish({ data: id, error: null }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 
