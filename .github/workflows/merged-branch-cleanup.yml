@@ -1,0 +1,38 @@
+name: Remove merged PR branch
+on:
+  pull_request:
+    types: [closed]
+permissions:
+  contents: write
+  pull-requests: read
+jobs:
+  cleanup:
+    if: >-
+      github.event.pull_request.merged == true &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.head.ref != github.event.repository.default_branch &&
+      github.event.pull_request.head.ref != 'main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Delete only the unchanged merged head
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE: ${{ github.event.pull_request.head.ref }}
+          EXPECTED: ${{ github.event.pull_request.head.sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$EXPECTED" =~ ^[0-9a-f]{40}$ ]]
+          git check-ref-format "refs/heads/$SOURCE"
+          repo="repos/$GITHUB_REPOSITORY"
+          active="$(gh api --paginate "$repo/pulls?state=open&per_page=100" --jq '.[] | .base.ref, .head.ref')"
+          if grep -Fxq -- "$SOURCE" <<<"$active"; then exit 0; fi
+          refs="$(gh api --paginate "$repo/branches?per_page=100" --jq '.[] | select(.protected == false) | [.name,.commit.sha] | @tsv')"
+          if ! grep -Fxq -- "$SOURCE"$'\t'"$EXPECTED" <<<"$refs"; then exit 0; fi
+          git init -q --bare "$RUNNER_TEMP/cleanup.git"
+          auth="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+          echo "::add-mask::$auth"
+          ref="refs/heads/$SOURCE"
+          git -C "$RUNNER_TEMP/cleanup.git" -c "http.extraheader=AUTHORIZATION: basic $auth" push \
+            "--force-with-lease=$ref:$EXPECTED" "https://github.com/$GITHUB_REPOSITORY.git" ":$ref"
