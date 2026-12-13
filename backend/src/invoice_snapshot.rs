@@ -88,35 +88,16 @@ pub fn overview(input: &[u8], range: &str, owner: Option<UserId>) -> Option<Vec<
             return None;
         }
         multiple |= user != first;
-        let id = u128::from_be_bytes(crate::identifiers::parse_uuid_bytes(row.id).ok()?);
-        if !matches!(row.issued_on, "infinity" | "-infinity")
-            && calendar_deadline(row.issued_on, 0).is_none()
-        {
-            return None;
-        }
-        let currency = match row.currency {
-            "AUD" => Currency::Aud,
-            "CHF" => Currency::Chf,
-            "EUR" => Currency::Eur,
-            "USD" => Currency::Usd,
-            _ => return None,
-        };
-        let status = match row.status {
-            "submitted" => Status::Submitted,
-            "approved" => Status::Approved,
-            "paid" => Status::Paid,
-            "rejected" => Status::Rejected,
-            "cancelled" => Status::Cancelled,
-            _ => return None,
-        };
-        invoices.push(Invoice {
-            id,
-            issued_on: row.issued_on,
-            currency,
-            status,
+        let invoice = decode_invoice(
+            row.id,
+            row.issued_on,
+            row.currency,
+            row.status,
             labels,
-            total_cents: invoice_cents(row.total_amount)?,
-        });
+            row.total_amount,
+        )?;
+        let id = invoice.id;
+        invoices.push(invoice);
         // PostgREST can cap embedded children independently of Content-Range.
         // Compare the ordered prefix to an independently embedded final key.
         match (row.entries.last(), row.last_entry.as_slice()) {
@@ -141,7 +122,45 @@ pub fn overview(input: &[u8], range: &str, owner: Option<UserId>) -> Option<Vec<
     if owner.is_none() && !multiple {
         return None;
     }
-    let report = invoice_ledger::invoice_history_overview(&invoices, &payments).ok()?;
+    encode(&invoices, &payments)
+}
+
+pub(crate) fn decode_invoice<'a>(
+    id: &str,
+    issued_on: &'a str,
+    currency: &str,
+    status: &str,
+    labels: &'a [&'a str],
+    amount: &str,
+) -> Option<Invoice<'a>> {
+    if !matches!(issued_on, "infinity" | "-infinity") && calendar_deadline(issued_on, 0).is_none() {
+        return None;
+    }
+    Some(Invoice {
+        id: u128::from_be_bytes(crate::identifiers::parse_uuid_bytes(id).ok()?),
+        issued_on,
+        currency: match currency {
+            "AUD" => Currency::Aud,
+            "CHF" => Currency::Chf,
+            "EUR" => Currency::Eur,
+            "USD" => Currency::Usd,
+            _ => return None,
+        },
+        status: match status {
+            "submitted" => Status::Submitted,
+            "approved" => Status::Approved,
+            "paid" => Status::Paid,
+            "rejected" => Status::Rejected,
+            "cancelled" => Status::Cancelled,
+            _ => return None,
+        },
+        labels,
+        total_cents: invoice_cents(amount)?,
+    })
+}
+
+pub(crate) fn encode(invoices: &[Invoice<'_>], payments: &[Payment]) -> Option<Vec<u8>> {
+    let report = invoice_ledger::invoice_history_overview(invoices, payments).ok()?;
     let totals: Vec<_> = report
         .totals
         .into_iter()
