@@ -228,12 +228,14 @@ impl Import {
             .take(16)
             .map(|b| format!("{b:02x}"))
             .collect::<String>();
+        crate::invoice_repository::orders::begin(db).await?;
         let claim=sqlx::query("insert into private.import_claims(job_id,lecturer_id,idempotency_key,amount,total_amount,currency,
             rate_unit,terms,terms_version,contract_id)
             select id,$1::text::uuid,$2::text::uuid,0,0,'EUR','fixed_total',terms,terms_version,$3::text::uuid
             from private.import_jobs where id=$4::text::uuid returning id::text")
             .bind(teacher).bind(key).bind(contract).bind(&target.job).fetch_one(&mut *db).await?;
         let claim: &str = claim.try_get("id")?;
+        crate::invoice_repository::orders::confirmed(db, claim).await?;
         sqlx::query("insert into private.import_assignments(claim_id,lecturer_id,starts_at,ends_at)
             select $1::text::uuid,$2::text::uuid,starts_at,ends_at from private.import_slots where job_id=$3::text::uuid")
             .bind(claim).bind(teacher).bind(&target.job).execute(&mut *db).await?;

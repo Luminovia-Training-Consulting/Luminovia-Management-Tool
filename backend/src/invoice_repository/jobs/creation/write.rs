@@ -1,4 +1,5 @@
 use super::*;
+use crate::invoice_repository::orders;
 
 /// One transaction writes the course calendar, vacancy, private pricing,
 /// optional preset and receipts. Only net figures may enter public.jobs.
@@ -118,15 +119,19 @@ impl Plan {
             encoded.pop();
             Some(format!(r#"{encoded},"claim_deadline_epoch":{token}}}"#))
         };
+        orders::begin(db).await?;
         let key:String=sqlx::query_scalar("insert into private.create_job_requests(requested_by,client_id,organisation_id,payload,creation_options)
  values(auth.uid(),$1::text::uuid,$2::text::uuid,$3::text::jsonb,$4::text::jsonb) returning id::text")
  .bind(client).bind(f["organisation_id"].as_str().ok_or(BAD)?).bind(payload.to_string()).bind(options.to_string()).fetch_one(&mut *db).await?;
+        orders::revision(db, &key, &payload, None).await?;
+        orders::begin(db).await?;
         audit(db, &key, "client.request_submitted", json!({})).await?;
         let changed=sqlx::query("update private.create_job_requests set job_id=$2::text::uuid,status='published',published_platform_percent=$3::text::numeric,publication_options=$4::text::jsonb where id=$1::text::uuid and status='submitted'")
  .bind(&key).bind(job).bind(self.percent.as_number().map(ToString::to_string)).bind(publication).execute(&mut *db).await?;
         if changed.rows_affected() != 1 {
             return Err(STALE);
         }
+        orders::revision(db, &key, &payload, Some(job)).await?;
         if !linked {
             audit(db, &key, "client.request_published", json!({})).await?;
         }

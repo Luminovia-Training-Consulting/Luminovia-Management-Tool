@@ -25,6 +25,7 @@ impl Command {
         sqlx::query("select set_config('luminovia.claim_ledger','rust-v1',true)")
             .execute(&mut *db)
             .await?;
+        crate::invoice_repository::orders::begin(db).await?;
         let claim:String=sqlx::query_scalar("insert into private.allocate_claims(job_id,lecturer_id,idempotency_key,amount,total_amount,currency,rate_unit,terms,terms_version,contract_id)
  values($1::text::uuid,$2::text::uuid,$3::text::uuid,$4::text::numeric,$5::text::numeric,$6,$7,$8,$9,$10::text::uuid) returning id::text")
  .bind(&self.key).bind(&self.person).bind(&self.request).bind(decimal(net.rate)?).bind(decimal(net.total)?)
@@ -105,6 +106,7 @@ impl Command {
         if saved != Some(next) {
             return Err(STALE);
         }
+        crate::invoice_repository::orders::confirmed(db, claim).await?;
         sqlx::query("insert into private.allocate_events(claim_id,actor_id,event_type) values ($1::text::uuid,auth.uid(),'confirmed')").bind(claim).execute(&mut *db).await?;
         sqlx::query("insert into private.allocate_notices(user_id,kind,resource_id) values ($1::text::uuid,'claim_confirmed',$2::text::uuid)").bind(&self.person).bind(claim).execute(&mut *db).await?;
         let room = sqlx::query_scalar::<_, String>(

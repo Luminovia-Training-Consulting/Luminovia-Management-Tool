@@ -54,6 +54,8 @@ mod jobs;
 mod learning;
 #[path = "reader/lifecycle.rs"]
 mod lifecycle;
+#[path = "reader/orders.rs"]
+mod orders;
 #[path = "reader/planner.rs"]
 mod planner;
 #[path = "reader/portable.rs"]
@@ -310,6 +312,7 @@ fn main() -> io::Result<()> {
     dispatch::commands(&mut access)?;
     lifecycle::commands(&mut access)?;
     creation::commands(&mut access)?;
+    orders::commands(&mut access)?;
     handoffs::commands(&mut access)?;
     replacements::commands(&mut access)?;
     if let Some(writer) = writer.as_deref() {
@@ -317,6 +320,7 @@ fn main() -> io::Result<()> {
         channels::separate_writers(&mut out, writer)?;
         allocation::separate_writers(&mut out, writer)?;
         lifecycle::separate_writers(&mut out, writer)?;
+        orders::separate_writers(&mut out, writer)?;
         handoffs::separate_writers(&mut out, writer)?;
     }
     writeln!(out, "commit;")?;
