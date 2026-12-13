@@ -7,6 +7,7 @@ use sqlx::{PgConnection, Row};
 mod allocate;
 mod briefing;
 mod candidates;
+mod creation;
 mod discovery;
 mod dispatch;
 mod handoffs;
@@ -33,6 +34,8 @@ struct Job {
 
 super::api_routes::api_routes! {
  JOB_ROUTES, JobRequest, jobs;
+ Defaults(creation::Run),"course_run_job_defaults",false,creation::defaults;
+ SetStatus(lifecycle::Status),"set_job_status",true,lifecycle::set_status;
  SwapBoard(Empty),"replacement_marketplace",false,transfer::market::board;
  SwapAssignments(Empty),"replacement_assignments",false,transfer::market::assignments;
  SwapOpen(transfer::market::Open),"request_replacement",true,transfer::market::open;

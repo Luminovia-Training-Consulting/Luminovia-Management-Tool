@@ -264,3 +264,59 @@ pub(super) async fn manage(db: &mut PgConnection, p: Request) -> Result<Value> {
  .bind(req).bind(payload.to_string()).bind(&result).execute(db).await?;
     Ok(Value::String(result))
 }
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Status {
+    p_job_id: String,
+    p_status: String,
+}
+/// Legacy transition for vacancies without assignment history.
+pub(super) async fn set_status(db: &mut PgConnection, p: Status) -> Result<Value> {
+    authorize(db, Scope::Manager, true).await?;
+    let key = id(&p.p_job_id)?;
+    let desired = p.p_status.as_str();
+    if !matches!(desired, "draft" | "published" | "archived") {
+        return Err(BAD);
+    }
+    let (version,deadline)=sqlx::query_as::<_,(i32,Option<String>)>("select lifecycle_version,claim_deadline::text from private.lifecycle_offer where id=$1::text::uuid for update")
+ .bind(&key).fetch_optional(&mut *db).await?.ok_or(BAD)?;
+    if sqlx::query("select id from private.lifecycle_claims where job_id=$1::text::uuid")
+        .bind(&key)
+        .fetch_optional(&mut *db)
+        .await?
+        .is_some()
+    {
+        return Err(BAD);
+    }
+    if desired == "published" {
+        let first=sqlx::query_scalar::<_,String>("select starts_at::text from private.lifecycle_slots s where job_id=$1::text::uuid order by s.starts_at limit 1")
+ .bind(&key).fetch_optional(&mut *db).await?.ok_or(BAD)?;
+        let now = Timestamp::now();
+        if stamp(&first)? <= now
+            || deadline
+                .as_deref()
+                .map(stamp)
+                .transpose()?
+                .is_some_and(|v| v <= now)
+        {
+            return Err(BAD);
+        }
+    }
+    sqlx::query("select set_config('luminovia.offer_revision','rust-v1',true)")
+        .execute(&mut *db)
+        .await?;
+    let n = sqlx::query(
+        "update private.lifecycle_offer set status=$2,lifecycle_version=$3 where id=$1::text::uuid",
+    )
+    .bind(&key)
+    .bind(desired)
+    .bind(version.checked_add(1).ok_or(STALE)?)
+    .execute(&mut *db)
+    .await?;
+    if n.rows_affected() != 1 {
+        return Err(STALE);
+    }
+    audit(db, &format!("job.status.{desired}"), &key, json!({})).await?;
+    Ok(Value::Null)
+}

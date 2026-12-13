@@ -601,3 +601,5 @@ three previous status triggers to the remaining legacy writers. A calendar
 conflict rolls back the transfer before returning the conflict receipt.
 
 The replacement marketplace and assignment picker use scoped schedule, contract and offer facts. The command login processes open, cancel and claim requests with compatible request receipts. Both handover flows transfer room ownership within the same transaction. Reinstall the reader and command projections before enabling these routes.
+
+Course offer defaults now derive source_revision in Rust, preserving UUID order, microsecond precision and the existing editor payload. The status-only command requires jobs.manage and rejects any job with assignment history. Install projections for both service logins together.

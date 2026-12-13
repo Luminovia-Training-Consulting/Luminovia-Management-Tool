@@ -15,7 +15,7 @@ pub(in crate::invoice_repository) fn fingerprint(source: &str) -> String {
     }
     out
 }
-pub(super) fn epoch(at: Timestamp) -> String {
+pub(in crate::invoice_repository) fn epoch(at: Timestamp) -> String {
     let n = at.as_microsecond();
     let sign = if n < 0 { "-" } else { "" };
     format!(

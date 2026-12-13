@@ -5,7 +5,7 @@ use std::io::{self, Write};
 pub(super) fn commands(c: &mut Commands<'_, impl Write>) -> io::Result<()> {
     const COURSES: &str =
         "exists(select from private.reader_grants where permission='courses.manage')";
-    const MANAGE: &str = "(select manager from private.market_actor) and current_setting('request.path',true)='/rpc/manage_job_offer'";
+    const MANAGE: &str = "(select manager from private.market_actor) and current_setting('request.path',true) in ('/rpc/manage_job_offer','/rpc/set_job_status')";
     c.install("lifecycle_",MANAGE,&[
  ("offer","id,status,lifecycle_version,course_run_id,title,description,customer_name,delivery_type,location,time_zone,amount,currency,rate_unit,total_amount,terms,terms_version,requires_contract,claim_deadline,created_by,capacity,capacity_basis,company_internal","public.jobs","true","select,update(status,lifecycle_version,title,description,customer_name,delivery_type,location,time_zone,terms,terms_version,claim_deadline)"),
  ("slots","id,job_id,course_session_id,starts_at,ends_at","public.job_sessions","true","select,insert(job_id,course_session_id,starts_at,ends_at),delete"),
@@ -17,7 +17,7 @@ pub(super) fn commands(c: &mut Commands<'_, impl Write>) -> io::Result<()> {
  ("claims","id,job_id,status,lecturer_id","public.job_claims","true","select"),
  ("emergency","source_claim_id","private.emergency_assignment_days","true","select"),
  ("notices","user_id,kind,resource_id,created_at,read_at","public.notifications","kind='job_reopened' and exists(select from private.lifecycle_claims c where c.job_id=notifications.resource_id and c.lecturer_id=notifications.user_id and c.status='cancelled')","select,insert,update(created_at,read_at)"),
- ("events","actor_id,action,resource_id,details","public.audit_events","actor_id=auth.uid() and action in ('job.lifecycle.edit','job.lifecycle.edit_metadata','job.lifecycle.draft','job.lifecycle.published','job.lifecycle.archived','job.lifecycle.reopen','job.lifecycle.duplicate','job.company_assigned')","insert"),
+ ("events","actor_id,action,resource_id,details","public.audit_events","actor_id=auth.uid() and action in ('job.status.published','job.status.draft','job.status.archived','job.lifecycle.edit','job.lifecycle.edit_metadata','job.lifecycle.draft','job.lifecycle.published','job.lifecycle.archived','job.lifecycle.reopen','job.lifecycle.duplicate','job.company_assigned')","insert"),
  ])?;
     c.install("lifecycle_",&format!("{MANAGE} and ({COURSES})"),&[
  ("course_slots","id,course_run_id,starts_at,ends_at","public.course_sessions","true","select,insert(course_run_id,starts_at,ends_at),update(id),delete"),
