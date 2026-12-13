@@ -505,7 +505,7 @@ Keep large machine-generated inventories separate from concise human/agent summa
 
 ## 23. Definition of done
 
-Full programme completion additionally requires gates GR, GF and GX defined in sections 24–26. G11 alone is not final completion under the expanded scope. No language exception, performance regression, lost test coverage or unresolved migration obligation may be silently waived.
+Full programme completion additionally requires gates GR, GF, GX and GC defined in sections 24–27. G11 alone is not final completion under the expanded scope. No language exception, performance regression, lost test coverage or unresolved migration obligation may be silently waived.
 
 
 The programme is complete only when all supported application operations have an accepted target owner; custom server business logic and workers are implemented in Rust except explicitly approved exceptions; SQL retains native integrity/security/relational responsibilities; legacy application routes and workers are retired safely; customer data and supported upgrade paths are verified; baseline strategy is proven or its limitation explicitly accepted; API/UI contracts and all editions are preserved; tests, security, performance and recovery evidence are linked to exact integrated SHA; and human maintainers approve release. No agent may declare completion based on file counts, code generation, compiler success or self-reported test results alone.
@@ -614,3 +614,80 @@ Sol owns the unified task DAG and exception register. Terra A leads application/
 - [ ] Maintain a single exception register with IDs, exact scope, alternatives, approving owner, expiry/review date and automated enforcement mapping. Temporary exceptions cannot satisfy final GX. No exception permits a custom non-Rust backend at final acceptance.
 - [ ] Preserve old and new implementations only for controlled migration and read-only comparison; prove writer exclusivity, queue draining and rollback before removal. Keep historical backup formats and migration ledgers readable.
 - [ ] Before final sign-off, independently reconcile every original phase gate and R/F/GX task against the exact integrated commit. Record pass, fail or blocked with evidence; missing evidence is blocked, never pass. Do not equate review readiness with implementation or production readiness.
+
+
+## 27. Execution completeness specification (mandatory)
+
+This section closes planning and evidence gaps; it does not assert implementation completion. Every requirement below is mandatory unless explicitly scoped out by the owner through the existing decision process. The exclusive first-party Rust backend requirement cannot be waived by an agent.
+
+### 27.1 Requirements traceability and machine-readable control plane
+
+- [ ] C-01: Establish versioned registries under docs/architecture/revamp/ (or a reviewed equivalent): requirements.json, tasks.json, inventory.json, decisions.json, exceptions.json, risks.json, evidence.json and gates.json. Define JSON schemas and a Rust validator. Keep a single authoritative writer per registry and derive human-readable summaries.
+- [ ] C-02: Assign stable IDs to every normative requirement in this roadmap, AGENTS.md, product specification, supported feature catalogue, public API contract and operational acceptance obligation. Map each requirement to source ownership, tasks, dependencies, tests, evidence, reviewer and gate. Record edition and installation applicability. No orphan requirement, task, test replacement or exception.
+- [ ] C-03: Registry records must include schema version, pinned source SHA, status, owner, dependencies and evidence references. Task records additionally contain allowed paths, reserved resources, risk class, acceptance assertions, rollback, attempt count and actual execution identity. Evidence records contain command, environment, tool versions, fixture identity, timestamps, exit status, artifact hash and tested SHA. Never store secrets or production personal data.
+- [ ] C-04: Validate unique IDs, acyclic dependencies, valid status transitions, evidence existence and hash, SHA applicability, reviewer independence, approved exceptions and complete requirement coverage. Reject stale evidence after affected code changes; rerun integrated acceptance on final SHA.
+- [ ] C-05: Report separate metrics for requirements mapped, tasks accepted, tests passed, runtime inventory classified, legacy entry points retired and gates accepted. Denominators must include blocked and unknown items; do not remove them to improve percentages. Final completion requires 100% applicable requirements accepted with evidence, zero unresolved blockers and zero unapproved exceptions. A percentage is not a substitute for individual gate evidence.
+
+### 27.2 Architecture decision catalogue
+
+Before affected implementation, document decisions with context, alternatives, constraints, security implications, benchmark evidence where applicable, chosen option, migration/rollback, owner and review trigger. Pin actual compatible versions after verification; proposed libraries are not automatic approvals.
+
+- [ ] A-01: Cargo workspace boundaries, dependency direction, error taxonomy, domain types, async cancellation, bounded concurrency and resource ownership.
+- [ ] A-02: API compatibility/versioning, generated clients, pagination, request limits, stable errors, idempotency, external consumer migration and deprecation.
+- [ ] A-03: Supabase identity/JWT verification, key rotation, issuer/audience/expiry, current authorization, MFA, pooled transaction context, RLS and privileged worker identities. Verify current upstream documentation before implementation.
+- [ ] A-04: PostgreSQL schema ownership, SQLx connection modes, transaction isolation, locks, retry classification, decimal precision, time-zone data, migrations and baseline compatibility.
+- [ ] A-05: Durable jobs/outbox, lease ownership, retries, deduplication, dead-letter handling, reconciliation and external side-effect ambiguity.
+- [ ] A-06: File streaming, quarantine, content limits, malware scanner, private exact-version access, document generation and LMS isolation.
+- [ ] A-07: Rust CLI, external executable allowlist, CI orchestration, deployment images, upgrade compatibility, recovery formats and platform support.
+- [ ] A-08: Browser data boundaries, shared Rust/WASM interfaces, worker cancellation, cache/version compatibility, offline semantics, accessibility and fallback.
+- [ ] A-09: Observability, redaction, audit retention, alert ownership, capacity budgets, disaster recovery and operational escalation.
+- [ ] A-10: Dependency provenance, licenses, SBOM, reproducibility, vulnerability response and approved non-Rust exception enforcement.
+
+### 27.3 Feature and contract acceptance matrix
+
+For every supported feature and edition, identify actual source and tests; do not assume the following grouping is exhaustive. Each row requires positive, negative, authorization, error/retry and applicable concurrency/upgrade cases. Record expected side effects and invariants.
+
+| Domain | Mandatory acceptance witnesses |
+|---|---|
+| Identity/accounts | Sign-in, recovery, MFA, session changes, revoked access, role and tenant isolation |
+| Jobs/assignments | Whole-block atomic claim, simultaneous contenders, cancellation, handover, immutable accepted terms |
+| Courses/training | Templates, runs, sessions, readiness, attendance, import, teaching delivery and edition entitlement |
+| Calendar | DST gaps/folds, recurrence, time zones, precision, availability, conflicts, feeds and private visibility |
+| Finance/commercial | Exact currency and rounding, rate units, commissions, invoices, payment state, historical snapshots and scoped reporting |
+| Collaboration | Chat, comments, search, notifications, reconnect, deduplication and private membership |
+| Files/documents | Upload limits, quarantine, scan policy, exact-version download, access revocation, malformed content and interrupted transfers |
+| LMS/Academy | SCORM/H5P/LTI compatibility, sandboxing, progress, assessment, edition restrictions and upgrade paths |
+| Administration/operations | Audit, support, configuration, customer installation, maintenance, backup, restore and offboarding |
+| Browser/PWA | German/English, responsive layouts, keyboard/accessibility, offline recovery, service-worker upgrades, actor cache isolation |
+| External integrations | Existing API consumers, webhooks, calendar/mail delivery, retries, timeout ambiguity and no duplicate side effects |
+
+### 27.4 Verification and performance protocol
+
+- [ ] V-01: Build a test-equivalence ledger mapping every existing test assertion or documented behavior to retained or replacement tests. Classify unit, integration, SQL, browser, native, system, security, recovery and manual/device evidence. A removed assertion requires explicit reviewed rationale and replacement evidence where applicable.
+- [ ] V-02: Use deterministic synthetic datasets with documented seeds, sizes and distributions; include small, representative and stress workloads, multiple tenants and adverse cases. Compare old/new on the same host class, configuration, data, concurrency, cache state and network conditions.
+- [ ] V-03: Define workload-specific budgets before optimization: p50/p95/p99 latency, throughput, error rate, CPU/RSS, database queries and execution plans, connection saturation, queue lag, browser LCP/INP/CLS, compressed JS/WASM size, long tasks and memory. Record repetitions, warmup, sample count and variability. Do not compare incomparable measurements.
+- [ ] V-04: Treat GX-05 thresholds as proposed until baseline ratification. Define absolute SLOs and regression budgets per critical journey; require owner approval for trade-offs. No improvement claim without measurements; no global average hiding a critical-path regression.
+- [ ] V-05: Test concurrency with synchronized contenders and repeated schedules; verify database state and side effects after completion. Inject timeout, disconnect, process termination, duplicate delivery, partial failure, disk exhaustion and interrupted upgrade where applicable.
+- [ ] V-06: Verify financial and time rules using golden fixtures, boundary cases and property tests; compare native Rust, WASM and existing intended behavior. Verify SQL constraints independently of API validation.
+- [ ] V-07: Run dependency/security scans, authorization negative tests, cross-tenant access tests, resource exhaustion checks and secret scanning. Record findings with severity, exploitability, owner and resolution; unresolved release-blocking findings prevent acceptance.
+- [ ] V-08: Preserve exact-SHA existing CI and independent review requirements. Documentation checks do not prove runtime readiness. Physical-device, hosted environment and offsite recovery evidence must be explicitly distinguished from local simulation.
+
+### 27.5 Failure handling and operational readiness
+
+- [ ] O-01: For each API operation define error categories (validation, authentication, authorization, conflict, unavailable, timeout/unknown outcome, internal), safe public error shape, correlation ID, retry eligibility and reconciliation. Never automatically retry a non-idempotent ambiguous mutation.
+- [ ] O-02: For each worker define queue bounds, lease duration, heartbeat, retry budget, backoff/jitter, deduplication, terminal failure, alert and manual reconciliation. Derive values from workload evidence and record in configuration.
+- [ ] O-03: Define health/readiness separately, graceful shutdown, connection draining, resource limits, startup ordering and failure isolation. Verify restart under load without losing accepted work.
+- [ ] O-04: Establish deployment preflight, compatibility matrix, backup verification, staged cutover, rollback decision points, irreversible migration handling and operator runbooks. Never assume schema rollback is safe after writes; use reviewed forward recovery when required.
+- [ ] O-05: Establish RPO/RTO targets with owner approval, restore drills, backup integrity and encryption checks, credential recovery and independent recovery evidence. Record actual measured recovery time and data loss.
+- [ ] O-06: Define alert severity, responsible owner, escalation, incident evidence, privacy-safe logs and post-incident regression tests. No real external notifications or production actions without authorization.
+
+### 27.6 Agent execution and final sign-off
+
+- [ ] E-01: Sol initializes registries, validates actual orchestration capability, pins source, identifies critical path and assigns only dependency-ready tasks. No agent may invent evidence, silently substitute models or expand scope beyond authorization.
+- [ ] E-02: Terra leads independently reconcile inventory, architecture decisions and acceptance matrices. Cross-review sensitive changes; reject missing evidence and unresolved conflicts. Workers submit structured results; only coordinator advances integrated acceptance.
+- [ ] E-03: On failure, stop affected dependent tasks, preserve logs and worktree, classify root cause, propose bounded remediation and rerun affected tests. Escalate after the existing correction budget; never weaken tests or bypass repository protections.
+- [ ] E-04: On interruption, resume from persisted registry and verified Git state. Reconcile stale reservations, running jobs, branches, test environments and evidence before dispatch. Do not duplicate accepted work or stop unrelated services.
+- [ ] E-05: Final review must reconcile every requirement, feature, runtime entry point, exception, risk, test and gate. Produce a signed-off evidence index, unresolved-item report (empty for final acceptance), before/after architecture and performance comparison, migration/rollback history and operator handover.
+- [ ] E-06: The owner and required repository reviewers retain approval authority. Planning completeness, PR readiness, merged source, local acceptance and production readiness are distinct states. Never claim one from another.
+
+**Gate GC — completeness:** all applicable C/A/V/O/E obligations and feature-matrix requirements are mapped and accepted, all existing gates including GR/GF/GX pass, no unapproved exceptions or blockers remain, and exact-revision evidence is independently reviewed. GC is mandatory for final programme completion. Discovery may reveal new requirements; add them to the registry rather than claiming the original inventory was exhaustive.
