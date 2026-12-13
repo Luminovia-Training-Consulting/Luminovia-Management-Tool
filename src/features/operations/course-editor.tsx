@@ -1116,14 +1116,7 @@ export function RunForm({
           .setHeader("Authorization", `Bearer ${current.access_token}`);
       } else {
         const save = db().rpc("save_course_run", request);
-        // Company transfers and linked offers require their coordinated
-        // change workflows. Only independent schedules use the editor DAO.
-        if (
-          __PORTAL_INTERNAL_EDITION__ &&
-          !linked &&
-          (!original ||
-            (values.organisation_id || null) === original.organisation_id)
-        )
+        if (__PORTAL_INTERNAL_EDITION__)
           save.setHeader("X-Luminovia-Editor", "course-v1");
         response = await save;
       }

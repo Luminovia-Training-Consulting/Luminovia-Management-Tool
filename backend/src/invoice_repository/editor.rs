@@ -1,5 +1,5 @@
 //! Course authoring from the editor, with one permission snapshot per save.
-//! Linked offers continue through their coordinated amendment workflow.
+//! Linked offers share the Rust job amendment workflow.
 use super::{
     InvoiceRepository, InvoiceSession, ReadError, arguments,
     canonical::canonical,
@@ -13,6 +13,7 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use sqlx::{PgConnection, Row};
 
+mod linked;
 mod run;
 mod template;
 const TEMPLATE: &str = "/rest/v1/rpc/save_course_template";
@@ -164,4 +165,23 @@ impl InvoiceRepository {
         tx.commit().await?;
         serde_json::to_vec(&result).map_err(|_| BAD)
     }
+}
+
+pub(super) async fn save_record(
+    db: &mut PgConnection,
+    key: &str,
+    template: bool,
+    values: Value,
+) -> std::result::Result<(), ReadError> {
+    let id = Some(key.to_owned());
+    let result = if template {
+        template::save(db, id, values).await
+    } else {
+        run::save(db, id, values).await
+    };
+    result.map(|_| ()).map_err(|e| match e {
+        EditError::Storage(e) => e,
+        EditError::Locked => ReadError::Conflict,
+        EditError::Framework => ReadError::Denied,
+    })
 }

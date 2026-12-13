@@ -350,3 +350,24 @@ pub(super) async fn staff_edit(
     .await?;
     Ok(())
 }
+
+pub(super) async fn linked(
+    db: &mut PgConnection,
+    key: &str,
+    version: i32,
+    req: &str,
+    patch: Value,
+) -> Result<()> {
+    manage(
+        db,
+        Request {
+            p_job_id: key.to_owned(),
+            p_expected_version: version,
+            p_action: "edit".into(),
+            p_request_id: req.to_owned(),
+            p_payload: patch,
+        },
+    )
+    .await?;
+    Ok(())
+}

@@ -186,3 +186,43 @@ pub(super) async fn entitle(
     sqlx::query("insert into private.catalogue_org_history(actor_id,request_id,organisation_id,requested_enabled,expected_version,result) values(auth.uid(),$1::text::uuid,$2::text::uuid,$3,$4,$5::text::jsonb)").bind(req).bind(key).bind(enabled).bind(version).bind(result.to_string()).execute(db).await?;
     Ok(result)
 }
+
+pub(super) async fn patch(
+    db: &mut PgConnection,
+    key: &str,
+    req: &str,
+    fields: &std::collections::BTreeSet<&str>,
+    values: &Value,
+) -> Result<()> {
+    let mut s = state(db).await?;
+    if fields.contains("entitled") {
+        let result = entitle(
+            db,
+            key,
+            values["entitled"].as_bool().ok_or(BAD)?,
+            records::version(&s, "version")?,
+            req,
+            false,
+        )
+        .await?;
+        if result["status"] == "conflict" {
+            return Err(STALE);
+        }
+        s = state(db).await?;
+    }
+    for (k, field) in [("delegated", "delegation"), ("active", "activation")] {
+        if fields.contains(k) && s[k] != values[k] {
+            s = activation(
+                db,
+                Activation {
+                    p_organisation_id: key.to_owned(),
+                    p_field: field.to_owned(),
+                    p_enabled: values[k].as_bool().ok_or(BAD)?,
+                    p_expected_version: records::version(&s, "version")?,
+                },
+            )
+            .await?;
+        }
+    }
+    Ok(())
+}

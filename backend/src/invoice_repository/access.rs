@@ -114,6 +114,7 @@ fn check_edition(r: &sqlx::postgres::PgRow, path: &str) -> Result<(), ReadError>
         | "/rpc/training_delivery_view"
         | "/rpc/training_venue_directory"
         | "/rpc/save_training_delivery"
+        | "/rpc/set_course_exam_required"
         | "/rpc/save_training_venue"
         | "/rpc/set_company_lecturer_block"
         | "/rpc/save_course_evaluation" => false,

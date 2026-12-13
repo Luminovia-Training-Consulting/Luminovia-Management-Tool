@@ -129,3 +129,21 @@ async fn authorize(db: &mut PgConnection, scope: Scope, write: bool) -> Result<(
     }
     Ok(())
 }
+
+pub(super) async fn course_rights(db: &mut PgConnection, key: &str) -> Result<(bool, bool, bool)> {
+    let s = dispatch::scope(db, key).await?;
+    let r = dispatch::rights::load(db, key, &s).await?;
+    Ok((r.details, r.schedule, r.company))
+}
+pub(super) async fn course_revision(db: &mut PgConnection, key: &str) -> Result<Value> {
+    Ok(creation::source(db, key).await?["source_revision"].take())
+}
+pub(super) async fn edit_linked(
+    db: &mut PgConnection,
+    job: &str,
+    version: i32,
+    req: &str,
+    patch: Value,
+) -> Result<()> {
+    lifecycle::linked(db, job, version, req, patch).await
+}

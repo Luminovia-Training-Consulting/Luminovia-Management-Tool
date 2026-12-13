@@ -10,6 +10,8 @@ mod analytics;
 mod audience;
 #[path = "reader/catalogue.rs"]
 mod catalogue;
+#[path = "reader/catalogue_courses.rs"]
+mod catalogue_courses;
 #[path = "reader/channels.rs"]
 mod channels;
 #[path = "reader/chat.rs"]
@@ -254,6 +256,7 @@ fn main() -> io::Result<()> {
         .chain(handoffs::PROJECTIONS)
         .chain(creation::PROJECTIONS)
         .chain(catalogue::PROJECTIONS)
+        .chain(catalogue_courses::PROJECTIONS)
         .chain(correction::PROJECTIONS)
         .chain(replacements::PROJECTIONS)
     {
@@ -319,6 +322,7 @@ fn main() -> io::Result<()> {
     lifecycle::commands(&mut access)?;
     creation::commands(&mut access)?;
     catalogue::commands(&mut access)?;
+    catalogue_courses::commands(&mut access)?;
     correction::commands(&mut access)?;
     orders::commands(&mut access)?;
     handoffs::commands(&mut access)?;

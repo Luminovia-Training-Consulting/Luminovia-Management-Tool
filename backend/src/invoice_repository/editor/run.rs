@@ -5,21 +5,23 @@ use super::{
 use std::collections::BTreeMap;
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Run {
-    template_id: String,
-    organisation_id: Value,
-    time_zone: String,
-    delivery_type: String,
+pub(super) struct Run {
+    pub(super) job_request_id: Option<String>,
+    pub(super) expected_job_version: Option<i32>,
+    pub(super) template_id: String,
+    pub(super) organisation_id: Value,
+    pub(super) time_zone: String,
+    pub(super) delivery_type: String,
     #[serde(default)]
-    venue: String,
-    teaching_language: Option<String>,
-    exam_required: Option<bool>,
+    pub(super) venue: String,
+    pub(super) teaching_language: Option<String>,
+    pub(super) exam_required: Option<bool>,
     #[serde(default)]
-    published: bool,
+    pub(super) published: bool,
     #[serde(default)]
-    archived: bool,
-    sessions: Value,
-    expected_revision: Option<String>,
+    pub(super) archived: bool,
+    pub(super) sessions: Value,
+    pub(super) expected_revision: Option<String>,
 }
 fn iso(us: i64) -> Result<String> {
     Ok(utc(Timestamp::from_microsecond(us).map_err(|_| BAD)?))
@@ -109,11 +111,18 @@ pub(super) async fn save(db: &mut PgConnection, key: Option<String>, raw: Value)
     {
         return Err(DENIED);
     }
+    if staff && let Some(current) = key.as_deref() {
+        if super::linked::save_if_linked(db, current, &input, &slots, set_language).await? {
+            return Ok(json!(current));
+        }
+    } else if input.job_request_id.is_some() || input.expected_job_version.is_some() {
+        return Err(BAD);
+    }
     let mut language = input.teaching_language.filter(|s| !s.is_empty());
     let archived = input.archived.then(|| utc(Timestamp::now()));
     let creating = key.is_none();
     let run: String = if let Some(current) = key {
-        let previous=sqlx::query("select template_id::text,organisation_id::text,teaching_language from private.edit_run where id=$1::text::uuid for update")
+        let previous=sqlx::query("select template_id::text,organisation_id::text,teaching_language,archived_at::text from private.edit_run where id=$1::text::uuid for update")
             .bind(&current).fetch_optional(&mut *db).await?.ok_or(EditError::Locked)?;
         if previous.try_get::<Option<&str>, _>("organisation_id")? != org.as_deref()
             || input.exam_required.is_some()
@@ -133,6 +142,13 @@ pub(super) async fn save(db: &mut PgConnection, key: Option<String>, raw: Value)
         if !set_language {
             language = previous.try_get("teaching_language")?;
         }
+        let archived = if input.archived {
+            previous
+                .try_get::<Option<String>, _>("archived_at")?
+                .or(archived)
+        } else {
+            None
+        };
         sqlx::query("update private.edit_run set template_id=$1::text::uuid,time_zone=$2,delivery_type=$3,venue=$4,
                 teaching_language=$5,published=false,archived_at=$6::text::timestamptz where id=$7::text::uuid")
             .bind(template).bind(&input.time_zone).bind(&input.delivery_type).bind(&input.venue).bind(language)

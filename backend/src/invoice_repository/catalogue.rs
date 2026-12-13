@@ -6,8 +6,10 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use sqlx::{PgConnection, Row, postgres::PgRow};
 mod company;
+pub(super) mod courses;
 mod premium;
 mod profile;
+mod records;
 type Result<T> = std::result::Result<T, ReadError>;
 const BAD: ReadError = ReadError::BadRequest;
 const INVALID: ReadError = ReadError::Invalid;
@@ -15,6 +17,10 @@ const STALE: ReadError = ReadError::Conflict;
 const DENIED: ReadError = ReadError::Denied;
 super::api_routes::api_routes! {
  CATALOGUE_ROUTES,CatalogueRequest,catalogue;
+VisibilityRun(courses::Visibility),"set_course_visibility",true,courses::visibility;
+ Exam(courses::Exam),"set_course_exam_required",true,courses::exam;
+Record(records::Target),"course_catalogue_json_read",false,records::read;
+ Patch(records::Patch),"course_catalogue_json_apply",true,records::apply;
  SaveCompany(company::Save),"save_organisation",true,company::save;
  Visibility(Organisation),"organisation_assignment_customer_settings",false,company::settings;
  EditVisibility(company::Policy),"save_organisation_assignment_customer_settings",true,company::change;
@@ -77,7 +83,7 @@ async fn audit(db: &mut PgConnection, key: &str, action: &str, details: Value) -
 struct Organisation {
     p_organisation_id: String,
 }
-async fn context(db: &mut PgConnection, key: &str) -> Result<()> {
+pub(super) async fn context(db: &mut PgConnection, key: &str) -> Result<()> {
     sqlx::query("select set_config('luminovia.catalogue_id',$1,true)")
         .bind(key)
         .execute(db)

@@ -351,13 +351,13 @@ for planning without exposing its file name in the company dossier. A staff
 review requires both contract and organisation management permissions.
 The last valid day uses the organisation's local calendar.
 
-With the write switch enabled, the editor marks template and independent
+With the write switch enabled, the editor marks template and course
 schedule saves with `X-Luminovia-Editor: course-v1`. The command derives
 permissions from the authenticated account, checks the time zone, keeps
 unchanged session IDs, validates the requested organisation and checks the
 current framework agreement for company users. A stale revision cannot
 overwrite another edit. Changes of company and amendments to linked offers
-continue to use the coordinated gateway workflow.
+use the same Rust transaction and job lifecycle as the normal editor.
 
 ### Commercial records and company spending
 
@@ -613,3 +613,5 @@ The job_direct_edit_snapshot route reads the latest amendment and makes the gros
 The staff editor now applies metadata, price, deadline, schedule and status corrections through apply_job_direct_edit. Confirmed work retains immutable amendments, the gross order amount and unchanged session IDs. Invoice, delivery, linked schedule and calendar guards remain in force. Reinstall both logins together to scope the legacy financial amendment hook to other writers.
 
 The catalogue routes reuse the authenticated direct command transaction for company details, customer visibility, premium entitlement, delegated LMS activation, managed profiles and expertise. Entitlement changes lock the company and persist an actor-bound receipt even for unchanged or conflicting requests. Delegated users have a separate activation path and cannot change entitlement or delegation.
+
+The catalogue JSON endpoints issue revisions over editable fields, current values and dependencies for companies, licences, lecturers, templates and runs. An actor-bound request digest protects retries. Re-read records after enabling the new path. Linked edits acquire the offer locks before the course and use the job lifecycle revision. Moving a standalone course checks the existing teaching and LMS records. The exam setting requires an active LMS entitlement and the current version.

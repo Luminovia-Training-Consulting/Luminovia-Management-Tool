@@ -18,7 +18,7 @@ pub(super) async fn defaults(db: &mut PgConnection, p: Run) -> Result<Value> {
     authorize(db, Scope::Manager, false).await?;
     source(db, &id(&p.p_course_run_id)?).await
 }
-async fn source(db: &mut PgConnection, key: &str) -> Result<Value> {
+pub(super) async fn source(db: &mut PgConnection, key: &str) -> Result<Value> {
     let r=sqlx::query("select template_id::text,building_block_id::text,building_block_source_id::text,title,description,syllabus,prerequisites,organisation_id::text,customer_name,delivery_type,venue,time_zone,own_lecturers_only,roster from private.creation_source where id=$1::text::uuid")
  .bind(key).fetch_optional(&mut *db).await?.ok_or(BAD)?;
     let topics=bounded(sqlx::query_scalar::<_,String>("select topic_id::text from private.creation_topics where id=$1::text::uuid order by topic_id limit 50001").bind(key).fetch_all(&mut *db).await?)?;

@@ -58,7 +58,7 @@ pub(super) fn commands(c: &mut Commands<'_, impl std::io::Write>) -> std::io::Re
     c.install("catalogue_lock_","exists(select from private.catalogue_actor)",&[
  ("profile","id","public.profiles","id=auth.uid() and active","select,update(id)"),
  ("roles","role","public.user_roles","user_id=auth.uid()","select,update(role)"),
- ("audit","actor_id,action,resource_id,details","public.audit_events","actor_id=auth.uid() and action in ('catalogue.json.saved','qualification.expertise_selection_changed','account.profile_updated','organisation.saved','assignment.customer_visibility_changed','company.lms_activation','company.lms_delegation','company.premium.updated','company.premium.conflict','company.premium.unchanged')","insert"),
+ ("audit","actor_id,action,resource_id,details","public.audit_events","actor_id=auth.uid() and action in ('course.visibility.changed','catalogue.json.saved','qualification.expertise_selection_changed','account.profile_updated','organisation.saved','assignment.customer_visibility_changed','company.lms_activation','company.lms_delegation','company.premium.updated','company.premium.conflict','company.premium.unchanged')","insert"),
  ("receipts","actor_id,request_id,request_digest","private.course_catalogue_json_receipts","actor_id=auth.uid()","select,insert"),
  ])?;
     c.install("catalogue_org_","(select companies from private.catalogue_actor)",&[
