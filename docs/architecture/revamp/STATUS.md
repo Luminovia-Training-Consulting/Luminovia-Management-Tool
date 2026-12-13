@@ -12,6 +12,23 @@ Initial and paged reads still require server ordering. Payment sums remain in
 the invoice RPC until a scoped ledger reader can return consistent payment
 inputs without truncation. No SQL routine is retired by this change.
 
+The opt-in `finance-api` router also serves
+`POST /rest/v1/rpc/invoice_history_overview` with optional boolean `p_all`.
+It requests only seven fields from the unpaged `invoice_records` with
+the caller's session, exact count and decimal text. Rust groups a complete
+response by currency and issue month. A partial response, unsupported
+record or missing count triggers the existing authorised overview on the
+direct upstream. Access errors propagate. Payment sums still come from SQL.
+No new migration, proxy switch or production traffic change is required.
+Keep the upstream pointed at PostgREST directly to avoid proxy recursion.
+
+To compare personal and staff totals on disposable PostgreSQL data:
+
+```sh
+cargo build --manifest-path backend/Cargo.toml --locked --features finance-api --example invoice_snapshot_probe
+PORTAL_INVOICE_SNAPSHOT_PROBE="$PWD/backend/target/debug/examples/invoice_snapshot_probe" node scripts/lecturer-invoice-history-db-tests.mjs
+```
+
 ## Phase gates
 
 | Gate                              | State          | Evidence still needed                                                                                                     |

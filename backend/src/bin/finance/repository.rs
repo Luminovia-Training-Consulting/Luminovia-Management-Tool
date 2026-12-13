@@ -1,4 +1,4 @@
-//! Read only the dashboard projection. Never forward cookies, client-supplied
+//! Read only fixed finance projections. Never forward cookies, client-supplied
 //! API keys, URL parameters, role headers or an arbitrary request body.
 use std::{net::IpAddr, time::Duration};
 
@@ -82,22 +82,101 @@ impl DashboardRepository {
     }
 
     pub(super) async fn inputs(&self, authorization: HeaderValue) -> Result<Vec<u8>, StatusCode> {
-        let mut response = self
+        self.read(
+            authorization,
+            super::ROUTE,
+            serde_json::json!({"p_projection":"inputs"}),
+            false,
+        )
+        .await
+        .map(|(_, bytes)| bytes)
+    }
+
+    pub(super) async fn overview(
+        &self,
+        authorization: HeaderValue,
+        all: bool,
+        permit: tokio::sync::OwnedSemaphorePermit,
+    ) -> Result<Vec<u8>, StatusCode> {
+        let args = serde_json::json!({"p_all":all});
+        let (range, bytes) = self
+            .read(
+                authorization.clone(),
+                "/rest/v1/rpc/invoice_records",
+                args.clone(),
+                true,
+            )
+            .await?;
+        let (_hold, report) = tokio::task::spawn_blocking(move || {
+            let report = range
+                .and_then(|range| luminovia_backend::invoice_snapshot::overview(&bytes, &range));
+            (permit, report)
+        })
+        .await
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+        if let Some(output) = report {
+            return Ok(output);
+        }
+        // Never expose invoice rows or combine pages when PostgREST caps a report.
+        let (_, output) = self
+            .read(authorization, super::OVERVIEW, args, false)
+            .await?;
+        let valid = serde_json::from_slice::<serde_json::Value>(&output)
+            .ok()
+            .is_some_and(|value| {
+                value.as_object().is_some_and(|map| {
+                    map.len() == 3
+                        && ["months", "totals", "labels"]
+                            .iter()
+                            .all(|key| map.get(*key).is_some_and(serde_json::Value::is_array))
+                })
+            });
+        if !valid {
+            return Err(StatusCode::BAD_GATEWAY);
+        }
+        Ok(output)
+    }
+
+    async fn read(
+        &self,
+        authorization: HeaderValue,
+        path: &'static str,
+        args: serde_json::Value,
+        records: bool,
+    ) -> Result<(Option<String>, Vec<u8>), StatusCode> {
+        let mut url = self.endpoint.clone();
+        url.set_path(path);
+        if records {
+            url.query_pairs_mut()
+                .append_pair(
+                    "select",
+                    "id,issued_on,currency,status,labels,total_amount::text,paid_amount::text",
+                )
+                .append_pair("limit", "10000");
+        }
+        let mut request = self
             .client
-            .post(self.endpoint.clone())
+            .post(url)
             .header("apikey", self.key.clone())
             .header(AUTHORIZATION, authorization)
-            .json(&serde_json::json!({"p_projection":"inputs"}))
-            .send()
-            .await
-            .map_err(|_| StatusCode::BAD_GATEWAY)?;
+            .json(&args);
+        if records {
+            request = request.header("Prefer", "count=exact");
+        }
+        let mut response = request.send().await.map_err(|_| StatusCode::BAD_GATEWAY)?;
         match response.status() {
             StatusCode::OK => {}
+            StatusCode::PARTIAL_CONTENT if records => return Ok((None, Vec::new())),
             status @ (StatusCode::UNAUTHORIZED
             | StatusCode::FORBIDDEN
             | StatusCode::TOO_MANY_REQUESTS) => return Err(status),
             _ => return Err(StatusCode::BAD_GATEWAY),
         }
+        let range = response
+            .headers()
+            .get("content-range")
+            .and_then(|v| v.to_str().ok())
+            .map(str::to_owned);
         let mut input = Vec::new();
         while let Some(chunk) = response
             .chunk()
@@ -109,6 +188,6 @@ impl DashboardRepository {
             }
             input.extend_from_slice(&chunk);
         }
-        Ok(input)
+        Ok((range, input))
     }
 }

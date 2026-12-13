@@ -19,6 +19,8 @@ pub mod framework_payment;
 pub mod identifiers;
 pub mod invoice_ledger;
 pub mod invoice_overview;
+#[cfg(feature = "finance-api")]
+pub mod invoice_snapshot;
 pub mod invoice_submission;
 pub mod job_source;
 pub mod lti_ags;

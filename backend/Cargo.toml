@@ -55,3 +55,7 @@ libc = { version = "0.2", optional = true }
 
 [lints.rust]
 unsafe_code = "forbid"
+
+[[example]]
+name = "invoice_snapshot_probe"
+required-features = ["finance-api"]
