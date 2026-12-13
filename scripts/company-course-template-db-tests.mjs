@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { quoteSql as q, withTestDatabase } from "./testing/database.mjs";
+import { takeoverCompanyFixture } from "./testing/takeover-fixtures.mjs";
 
 await withTestDatabase("company_course_authoring", async ({ sql, actor }) => {
   const [manager, customer, peer, otherCustomer, lecturer, org, otherOrg, internal, multi] =
@@ -32,6 +33,16 @@ await withTestDatabase("company_course_authoring", async ({ sql, actor }) => {
   const template = { title: "Fictional Linux practice day", syllabus: "Practise file permissions" };
   const forbidden = /42501/;
   const invalid = /22023/;
+  const ready = (who, company) =>
+    actor(who, `select has_framework_contract from public.client_organisations() where id=${q(company)}`);
+  assert.equal(await ready(customer, org), "f");
+  await assert.rejects(save(customer, "template", null, { ...template, owner_organisation_id: org }), /PT403/);
+  await takeoverCompanyFixture(sql, manager, org);
+  assert.equal(await ready(customer, org), "t");
+  assert.equal(await ready(multi, otherOrg), "f");
+  assert.equal(await ready(otherCustomer, org), "");
+  await assert.rejects(save(multi, "template", null, { ...template, owner_organisation_id: otherOrg }), /PT403/);
+  await takeoverCompanyFixture(sql, manager, otherOrg);
   const ownTemplate = await save(customer, "template", null, { ...template, owner_organisation_id: org });
   const edited = { ...template, prerequisites: "Use a practice environment" };
   const otherTemplate = await save(otherCustomer, "template", null, { ...template, owner_organisation_id: otherOrg });

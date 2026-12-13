@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { quoteSql as q, withTestDatabase } from "./testing/database.mjs";
+import { takeoverCompanyFixture } from "./testing/takeover-fixtures.mjs";
 
 await withTestDatabase("company_course_json", async ({ actor, sql }) => {
   const [customer, foreign, admin, learner, company, otherCompany] = Array.from(
@@ -24,6 +25,8 @@ await withTestDatabase("company_course_json", async ({ actor, sql }) => {
     insert into public.topics(id,kind,label_de,label_en)
       values (${q(topicId)},${q(topic.kind)},${q(topic.label_de)},${q(topic.label_en)});
   `);
+  await takeoverCompanyFixture(sql, admin, company);
+  await takeoverCompanyFixture(sql, admin, otherCompany);
   const rpc = (who, name, args) =>
     actor(
       who,

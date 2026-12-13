@@ -507,6 +507,26 @@ const pairs: Record<string, [string, string]> = {
   sourceHash: ["SHA-256-Prüfsumme anzeigen", "Show SHA-256 checksum"],
   clients: ["Unternehmen", "Companies"],
   companyContracts: ["Unternehmensverträge", "Company contracts"],
+  companyFrameworkRequired: [
+    "Zum Anlegen oder Bearbeiten von Kursen benötigt dein Unternehmen einen gültigen Rahmenvertrag. Lade ihn unter „Unternehmensverträge“ hoch und lass ihn von der Verwaltung freigeben.",
+    "Your company needs a valid framework agreement to create or edit courses. Upload it under Company contracts and ask staff for approval.",
+  ],
+  companyFrameworkReview: [
+    "Ein von deinem Unternehmen hochgeladener Rahmenvertrag gilt erst nach Freigabe durch Management oder Administration. Von der Verwaltung hinterlegte Rahmenverträge sind nach der Dateiprüfung aktiv.",
+    "Framework agreements uploaded by your company require management or administrator approval. Agreements filed by staff are active after file validation.",
+  ],
+  companyFrameworkPending: ["Nicht freigeschaltet", "Not approved"],
+  companyFrameworkActive: ["Aktiver Rahmenvertrag", "Active agreement"],
+  companyFrameworkExpired: ["Abgelaufen", "Expired"],
+  companyFrameworkUntil: ["Gültig bis (optional)", "Valid until (optional)"],
+  companyFrameworkEnd: ["Gültig bis {{date}}", "Valid until {{date}}"],
+  companyFrameworkApprove: ["Rahmenvertrag freigeben", "Approve agreement"],
+  companyFrameworkRevoke: ["Freigabe aufheben", "Revoke approval"],
+  companyFrameworkSave: ["Laufzeit speichern", "Save validity"],
+  companyFrameworkError: [
+    "Freigabe konnte nicht geändert werden. Prüfe das Datum und deine Berechtigung.",
+    "Could not update approval. Check the date and your permissions.",
+  ],
   companyContractsIntro: [
     "Private Vertragsablage. Auf Format und Inhalt geprüfte Uploads von Firmenmitgliedern sind für die eigene Firma und berechtigte Verwaltung sichtbar. Bei aktiviertem Malware-Schutz erfolgt eine zusätzliche Prüfung vor der Freigabe. Uploads der Verwaltung bleiben intern.",
     "Private contract storage. Member uploads validated for format and content are visible to the company and authorised staff. Malware scanning also applies if enabled for this installation. Staff uploads remain internal.",

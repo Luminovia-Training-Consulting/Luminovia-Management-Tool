@@ -70,7 +70,7 @@ describe("internal operation documentation", () => {
     expect(new Set(definitions.map(([name]) => name)).size).toBe(
       definitions.length,
     );
-    expect(definitions).toHaveLength(94);
+    expect(definitions).toHaveLength(95);
     for (const includeNonInteractive of [true, false]) {
       const document = portalOpenApi(backend, includeNonInteractive);
       const generic = Object.entries(document.paths).filter(([, methods]) =>
@@ -123,6 +123,52 @@ describe("internal operation documentation", () => {
           expect(current.responses["200"]?.content, name).toBeDefined();
       }
     }
+  });
+
+  it("requires a company, file and explicit framework agreement decision", () => {
+    const review = input("review_organisation_contract");
+    const agreement = { p_organisation_id: id, p_document_id: id };
+    expect(review.safeParse(agreement).success).toBe(false);
+    expect(review.safeParse({ ...agreement, p_approved: false }).success).toBe(
+      true,
+    );
+    expect(
+      review.safeParse({
+        ...agreement,
+        p_approved: true,
+        p_valid_until: "2030-12-31",
+      }).success,
+    ).toBe(true);
+    expect(
+      review.safeParse({
+        ...agreement,
+        p_approved: true,
+        p_valid_until: "2030-13-31",
+      }).success,
+    ).toBe(false);
+    expect(
+      operation("review_organisation_contract").responses["204"],
+    ).toBeDefined();
+    expect(
+      operation("organisation_contracts").responses["200"].content,
+    ).toMatchObject({
+      "application/json": {
+        schema: {
+          properties: {
+            can_review: { type: "boolean" },
+            items: {
+              items: {
+                properties: {
+                  approved: { type: "boolean" },
+                  valid_until: { format: "date" },
+                  active: { type: "boolean" },
+                },
+              },
+            },
+          },
+        },
+      },
+    });
   });
 
   it("documents the exact job filter for the gross finance split", () => {
@@ -695,6 +741,7 @@ describe("internal operation documentation", () => {
         "set_job_commission",
         "register_executed_contract",
         "organisation_contracts",
+        "review_organisation_contract",
         "set_user_active",
       ]) {
         expect(academy.paths).not.toHaveProperty(path(name));

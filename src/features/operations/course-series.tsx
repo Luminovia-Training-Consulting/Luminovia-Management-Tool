@@ -656,7 +656,15 @@ export function CourseSeriesForm({
         </div>
       </fieldset>
       {invalid && <Notice kind="error">{t("invalid")}</Notice>}
-      {plan.isError && <Notice kind="error">{t("error")}</Notice>}
+      {plan.isError && (
+        <Notice kind="error">
+          {t(
+            plan.error.message === "Company framework contract required"
+              ? "operations:companyFrameworkRequired"
+              : "error",
+          )}
+        </Notice>
+      )}
       {reviewed && (
         <section aria-label={t("reviewed")}>
           <h3>{t("reviewed")}</h3>

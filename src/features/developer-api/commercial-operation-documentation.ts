@@ -186,8 +186,13 @@ export const commercialOperationDocumentation = {
   client_organisations: {
     summary: "List current organisations available for client work",
     description:
-      "A caller with finance.gross.read can list every nonarchived organisation. A current client can list only nonarchived organisations with a live membership for that account. Other operational callers receive an empty list. Rows contain only the ID and name and are sorted by name, then ID.",
+      "A caller with finance.gross.read can list every nonarchived organisation. A current client can list only nonarchived organisations with a live membership for that account. Other operational callers receive an empty list. Rows include the ID, name and company framework contract readiness, sorted by name, then ID. Contract files and metadata stay private.",
     result: describeRows(nativeRpc.client_organisations.overloads[0].response, {
+      has_framework_contract: {
+        type: "boolean",
+        description:
+          "Whether a verified organisation contract is on file for company course planning.",
+      },
       id: uuid,
       name: text,
     }),

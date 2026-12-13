@@ -288,3 +288,89 @@ it.each(["refresh", "more"] as const)(
     expect(upload).not.toHaveBeenCalled();
   },
 );
+
+it("reviews a specific framework agreement, refreshes planning access and supports revocation", async () => {
+  const page = (active: boolean) => ({
+    abortSignal: vi.fn().mockResolvedValue({
+      data: {
+        items: [
+          {
+            ...entry,
+            approved: active,
+            active,
+            valid_until: active ? "2031-02-01" : null,
+          },
+        ],
+        has_more: false,
+        can_review: true,
+      },
+      error: null,
+    }),
+  });
+  rpc
+    .mockReturnValueOnce(page(false))
+    .mockResolvedValueOnce({ error: null })
+    .mockReturnValueOnce(page(true))
+    .mockResolvedValueOnce({ error: null })
+    .mockReturnValueOnce(page(false));
+  const user = userEvent.setup();
+  const cache = renderDossier();
+  cache.setQueryData(["client-organisations", "manager"], []);
+  await user.click(
+    screen.getByRole("button", { name: "Unternehmensverträge" }),
+  );
+  expect(await screen.findByText("Nicht freigeschaltet")).toBeVisible();
+  await user.type(screen.getByLabelText("Gültig bis (optional)"), "2031-02-01");
+  await user.click(
+    screen.getByRole("button", { name: "Rahmenvertrag freigeben" }),
+  );
+  expect(await screen.findByText("Aktiver Rahmenvertrag")).toBeVisible();
+  expect(rpc).toHaveBeenCalledWith("review_organisation_contract", {
+    p_organisation_id: companyId,
+    p_document_id: documentId,
+    p_approved: true,
+    p_valid_until: "2031-02-01",
+  });
+  expect(
+    cache.getQueryState(["client-organisations", "manager"])?.isInvalidated,
+  ).toBe(true);
+  await user.click(screen.getByRole("button", { name: "Freigabe aufheben" }));
+  expect(await screen.findByText("Nicht freigeschaltet")).toBeVisible();
+  expect(rpc).toHaveBeenCalledWith("review_organisation_contract", {
+    p_organisation_id: companyId,
+    p_document_id: documentId,
+    p_approved: false,
+    p_valid_until: null,
+  });
+});
+
+it("shows the agreement status without approval controls for members", async () => {
+  rpc.mockReturnValueOnce({
+    abortSignal: vi.fn().mockResolvedValue({
+      data: {
+        items: [
+          {
+            ...entry,
+            approved: true,
+            active: false,
+            valid_until: "2022-01-01",
+          },
+        ],
+        can_review: false,
+        has_more: false,
+      },
+      error: null,
+    }),
+  });
+  renderDossier();
+  await userEvent.click(
+    screen.getByRole("button", { name: "Unternehmensverträge" }),
+  );
+  expect(await screen.findByText("Abgelaufen")).toBeVisible();
+  expect(
+    screen.queryByRole("button", { name: "Rahmenvertrag freigeben" }),
+  ).toBeNull();
+  expect(
+    screen.queryByRole("button", { name: "Freigabe aufheben" }),
+  ).toBeNull();
+});

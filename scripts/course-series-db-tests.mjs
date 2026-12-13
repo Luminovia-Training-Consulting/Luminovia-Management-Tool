@@ -6,6 +6,7 @@ import { z } from "zod";
 import { prepareAcademyInstallation } from "./academy-installation.mjs";
 import { signAcademyLicence } from "./academy-licence.mjs";
 import { quoteSql as q, withTestDatabase } from "./testing/database.mjs";
+import { takeoverCompanyFixture } from "./testing/takeover-fixtures.mjs";
 
 const editions = ["internal", "customer-self-hosted", "customer-managed"];
 const selected = process.env.PORTAL_COURSE_SERIES_EDITION;
@@ -84,6 +85,7 @@ for (const edition of selected ? [selected] : editions) {
       insert into private.course_classes(id,organisation_id,name) values
         (${q(a)},${q(org)},'Class A'), (${q(b)},${q(org)},'Class B'), (${q(foreign)},${q(otherOrg)},'Foreign class');`);
 
+    await takeoverCompanyFixture(sql, admin, org);
     const invoke = (who, endpoint, args, method = "POST") =>
       actor(
         who,

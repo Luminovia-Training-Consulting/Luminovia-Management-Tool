@@ -14,7 +14,7 @@ import { DateTime } from "luxon";
 import { CheckCircle2, Download, FileSignature, Plus } from "lucide-react";
 import { useAuth } from "../auth/auth-context";
 import { hasTeachingRole } from "../auth/internal-capabilities";
-import { saveDownload } from "../files/api";
+import { saveContractReview, saveDownload } from "../files/api";
 import { db } from "../../lib/supabase";
 import { profileQuery, userRolesQuery } from "../../lib/queries";
 import { PageNotFound } from "../../components/page-not-found";
@@ -58,6 +58,25 @@ const schema = z.object({
   effective: z.string().min(1),
   expires: z.string(),
 });
+
+function usePendingContracts(
+  actor: string,
+  person: string,
+  eligiblePerson: boolean,
+) {
+  return useQuery({
+    queryKey: ["contract-registration-candidates", actor, person],
+    enabled: eligiblePerson,
+    queryFn: async () => {
+      const { data, error } = await db().rpc(
+        "contract_registration_candidates",
+        { p_user_id: person },
+      );
+      if (error) throw error;
+      return (data ?? []) as { version_id: string; file_name: string }[];
+    },
+  });
+}
 
 /** Register contract metadata against an already confirmed clean PDF version. */
 function RegisterContract({
@@ -116,16 +135,16 @@ function RegisterContract({
   const currentParent = (id: string) =>
     previousContracts.isSuccess &&
     parentOptions.some((record) => record.id === id);
-  const candidates = useQuery({
-    queryKey: ["contract-registration-candidates", actor, person],
-    enabled: eligiblePerson,
-    queryFn: async () => {
-      const { data, error } = await db().rpc(
-        "contract_registration_candidates",
-        { p_user_id: person },
+  const candidates = usePendingContracts(actor, person, eligiblePerson);
+  const candidate = candidates.data?.find((row) => row.version_id === document);
+  const review = useMutation({
+    mutationFn: async () => {
+      if (!candidate || !person) throw new Error("document_required");
+      await saveContractReview(
+        person,
+        candidate.version_id,
+        candidate.file_name,
       );
-      if (error) throw error;
-      return (data ?? []) as { version_id: string; file_name: string }[];
     },
   });
   const save = useMutation({
@@ -169,6 +188,9 @@ function RegisterContract({
     onSuccess: async () => {
       await client.invalidateQueries({
         queryKey: commercialKeys.contracts(actor),
+      });
+      await client.invalidateQueries({
+        queryKey: ["contract-registration-candidates", actor, person],
       });
       onDone();
     },
@@ -295,7 +317,10 @@ function RegisterContract({
         <select
           id="contract-candidate"
           value={document}
-          onChange={(event) => setDocument(event.target.value)}
+          onChange={(event) => {
+            review.reset();
+            setDocument(event.target.value);
+          }}
           disabled={
             !person ||
             candidates.isPending ||
@@ -311,6 +336,20 @@ function RegisterContract({
           ))}
         </select>
       </Field>
+      {candidate && (
+        <div className="form-actions">
+          <Button
+            type="button"
+            variant="secondary"
+            disabled={!online || review.isPending || save.isPending}
+            onClick={() => review.mutate()}
+          >
+            <Download size={16} />
+            {t("reviewPdf")}
+          </Button>
+        </div>
+      )}
+      {review.isError && <Notice kind="error">{t("failed")}</Notice>}
       {candidates.isError && <Notice kind="error">{t("failed")}</Notice>}
       <div className="form-actions">
         <Button
@@ -318,6 +357,7 @@ function RegisterContract({
             !online ||
             save.isPending ||
             !eligiblePerson ||
+            review.isPending ||
             !document ||
             (kind === "addendum" && !currentParent(parent))
           }
@@ -629,6 +669,7 @@ export function LecturerContracts({
   const { t } = useTranslation("commercial");
   const profile = useQuery(profileQuery(actor));
   const records = useQuery(contractsQuery(actor, true, lecturer));
+  const pending = usePendingContracts(actor, lecturer, true);
   const [registering, setRegistering] = useState(false);
   const zone = profile.data?.time_zone ?? "Europe/Berlin";
   if (records.isPending) return <Loading />;
@@ -636,6 +677,11 @@ export function LecturerContracts({
     return <ErrorState retry={() => void records.refetch()} />;
   return (
     <div className="section-stack">
+      {pending.data?.length ? (
+        <p role="status">
+          {t("pendingReview", { count: pending.data.length })}
+        </p>
+      ) : null}
       <div className="form-actions">
         <Button type="button" onClick={() => setRegistering(true)}>
           <Plus size={17} />
