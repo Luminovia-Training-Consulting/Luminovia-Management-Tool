@@ -2,7 +2,7 @@
 import { takeoverLecturerFixtures } from "./testing/takeover-fixtures.mjs";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { readFile } from "node:fs/promises";
+import { readMigrationText } from "./testing/migration-files.mjs";
 import { quoteSql as q, withTestDatabase } from "./testing/database.mjs";
 assert.equal(process.env.PORTAL_TEST_MODE, "1");
 assert.match(
@@ -249,10 +249,7 @@ await withTestDatabase("partial_replacement", async ({ sql, actor }) => {
     where claim.job_id=${q(legacy)};`);
   const oldRows = await sql(`select jsonb_agg(to_jsonb(claim) order by claim.id)
     from public.job_claims claim where job_id=${q(legacy)}`);
-  await sql(await readFile(new URL(
-    "../supabase/migrations/20261207101200_single_lecturer_assignment.sql",
-    import.meta.url,
-  ), "utf8"));
+  await sql(await readMigrationText("20261207101200_single_lecturer_assignment.sql"));
   assert.equal(await sql(`select jsonb_agg(to_jsonb(claim) order by claim.id)
     from public.job_claims claim where job_id=${q(legacy)}`), oldRows);
   const migrated = await actor(manager, `select public.job_lifecycle(${q(legacy)})`).then(json);

@@ -5,7 +5,7 @@
 import { takeoverLecturerFixtures } from "./testing/takeover-fixtures.mjs";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { readFile } from "node:fs/promises";
+import { readMigrationText } from "./testing/migration-files.mjs";
 import { quoteSql as q, withTestDatabase } from "./testing/database.mjs";
 
 await withTestDatabase(
@@ -420,10 +420,7 @@ await withTestDatabase(
     assert.equal(month.accepted_lecturer_cost, 170);
     assert.equal(month.accepted_gross_known, 300);
     assert.equal(month.accepted_margin_known, 130);
-    await sql(await readFile(new URL(
-      "../supabase/migrations/20261207101200_single_lecturer_assignment.sql",
-      import.meta.url,
-    ), "utf8"));
+    await sql(await readMigrationText("20261207101200_single_lecturer_assignment.sql"));
     const retainedForecast = await rpc(admin, "finance_forecast", [
       forecastFrom,
       forecastUntil,

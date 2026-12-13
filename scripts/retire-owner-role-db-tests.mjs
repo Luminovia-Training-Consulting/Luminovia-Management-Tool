@@ -1,13 +1,10 @@
 /** Replay the real role upgrade with legacy accounts and immutable audience records. */
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { readFile } from "node:fs/promises";
+import { readMigrationText } from "./testing/migration-files.mjs";
 import { quoteSql as q, withTestDatabase } from "./testing/database.mjs";
 
-const migration = new URL(
-  "../supabase/migrations/20261210100100_retire_owner_account_role.sql",
-  import.meta.url,
-);
+const migration = "20261210100100_retire_owner_account_role.sql";
 
 await withTestDatabase(
   "retire_owner",
@@ -57,7 +54,7 @@ await withTestDatabase(
     await sql(
       "update private.privileged_authenticator_policy set mode='required'",
     );
-    await sql(await readFile(migration, "utf8"));
+    await sql(await readMigrationText(migration));
     await assert.rejects(
       sql(
         `insert into public.user_roles(user_id,role) values (${q(manager)},'admin')`,

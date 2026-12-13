@@ -1,7 +1,7 @@
 /** Reproduce strict SQL body diagnostics in an owned disposable database. This
  * complements, never replaces, the canonical CLI lint/advisor and trigger gates. */
 import assert from "node:assert/strict";
-import {readFile} from "node:fs/promises";
+import {readMigrationText} from "./testing/migration-files.mjs";
 import {quoteSql, withTestDatabase} from "./testing/database.mjs";
 
 const sources = [
@@ -15,10 +15,7 @@ const sources = [
 ];
 const names = new Set();
 for (const file of sources) {
-    const source = await readFile(
-        new URL("../supabase/migrations/" + file, import.meta.url),
-        "utf8",
-    );
+    const source = await readMigrationText(file);
     for (const match of source.matchAll(
         /create(?: or replace)? function private\.([a-z_]+)\(/g,
     ))

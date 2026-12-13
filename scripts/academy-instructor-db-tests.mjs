@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { createHash, generateKeyPairSync, randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
+import { readMigrationText } from "./testing/migration-files.mjs";
 import { z } from "zod";
 import { academyOpenApi } from "../src/features/developer-api/academy-contract.ts";
 import { portalHttpAliasPrefix } from "../src/features/developer-api/portal-http-contract.ts";
@@ -1418,13 +1419,7 @@ await withTestDatabase(
         where claim.id=${q(previous.claim_id)}`).then(JSON.parse);
     const before = await retained();
     await sql(
-      await readFile(
-        new URL(
-          "../supabase/migrations/20261122016050_academy_instructor_scheduling_without_commerce.sql",
-          import.meta.url,
-        ),
-        "utf8",
-      ),
+      await readMigrationText("20261122016050_academy_instructor_scheduling_without_commerce.sql"),
     );
     assert.deepEqual(await release(), released);
     assert.deepEqual(await assign(), released);

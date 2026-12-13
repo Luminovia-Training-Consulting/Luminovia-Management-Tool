@@ -1,9 +1,9 @@
+import {readMigrationFiles} from "./migration-source-inventory.mjs";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import {
   mkdirSync,
   mkdtempSync,
-  readdirSync,
   readFileSync,
   rmSync,
   writeFileSync,
@@ -13,9 +13,8 @@ import { join } from "node:path";
 import test from "node:test";
 
 const directory = new URL("../supabase/migrations/", import.meta.url);
-const files = readdirSync(directory)
-  .filter((name) => name.endsWith(".sql"))
-  .sort();
+const inputs = await readMigrationFiles(directory);
+const files = [...inputs.keys()];
 const module = new URL("./testing/database.mjs", import.meta.url).href;
 
 // Exercise the actual subprocess protocol with an inclusive historical ceiling.
@@ -81,7 +80,7 @@ done
 }
 
 const source = (index) =>
-  readFileSync(new URL(files[index], directory), "utf8");
+  inputs.get(files[index]).toString("utf8");
 
 test("historical replay uses one process, reconnecting between exact sources through the ceiling", (t) => {
   const { result, trace, sql } = replay(t, false);

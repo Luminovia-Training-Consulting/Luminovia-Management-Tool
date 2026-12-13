@@ -7,17 +7,13 @@
 import { takeoverLecturerFixtures } from "./testing/takeover-fixtures.mjs";
 import assert from "node:assert/strict";
 import {randomUUID} from "node:crypto";
-import {readFile} from "node:fs/promises";
+import {readMigrationText} from "./testing/migration-files.mjs";
 import {quoteSql as q, withTestDatabase} from "./testing/database.mjs";
 
 await withTestDatabase("waitlist_authority", async ({sql, actor}) => {
     if (process.env.PORTAL_WAITLIST_VULNERABLE_CONTROL === "1") {
-        const source = await readFile(
-            new URL(
-                "../supabase/migrations/20261116091012_assignment_waitlist_and_substitution.sql",
-                import.meta.url,
-            ),
-            "utf8",
+        const source = await readMigrationText(
+            "20261116091012_assignment_waitlist_and_substitution.sql",
         );
         const routine = source.match(
             /create function private\.set_job_waitlist\(.*?end;\$\$;/s,
@@ -28,12 +24,8 @@ await withTestDatabase("waitlist_authority", async ({sql, actor}) => {
         );
     }
     if (process.env.PORTAL_WAITLIST_TITLE_VULNERABLE_CONTROL === "1") {
-        const source = await readFile(
-            new URL(
-                "../supabase/migrations/20261116091534_waitlist_current_authority_after_profile_lock.sql",
-                import.meta.url,
-            ),
-            "utf8",
+        const source = await readMigrationText(
+            "20261116091534_waitlist_current_authority_after_profile_lock.sql",
         );
         const routine = source.match(
             /create or replace function private\.set_job_waitlist\(.*?end;\$\$;/s,
@@ -42,12 +34,8 @@ await withTestDatabase("waitlist_authority", async ({sql, actor}) => {
         await sql(routine[0]);
     }
     if (process.env.PORTAL_WAITLIST_GETTER_VULNERABLE_CONTROL === "1") {
-        const source = await readFile(
-            new URL(
-                "../supabase/migrations/20261116091012_assignment_waitlist_and_substitution.sql",
-                import.meta.url,
-            ),
-            "utf8",
+        const source = await readMigrationText(
+            "20261116091012_assignment_waitlist_and_substitution.sql",
         );
         const routine = source.match(
             /create function private\.job_waitlist\(.*?end;\$\$;/s,

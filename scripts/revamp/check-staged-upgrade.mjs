@@ -71,23 +71,35 @@ try {
   await withMigrationWorkspace(compact, stage, (cwd) =>
     verify(join(cwd, "supabase/migrations")),
   );
-  await mkdir(join(stage, "scripts/testing"), { recursive: true });
-  for (const file of [
-    "testing/database.mjs",
-    "testing/utf8-stream.mjs",
-    "lecturer-invoice-history-db-tests.mjs",
-    "sql-calculation-db-tests.mjs",
-    "sql-calculation-inventory.mjs",
-    "sql-calculation-baseline.json",
-  ])
-    await copyFile(join(root, "scripts", file), join(stage, "scripts", file));
+  for (const checkout of [stage, compact]) {
+    await mkdir(join(checkout, "scripts/testing"), { recursive: true });
+    for (const file of [
+      "testing/database.mjs",
+      "testing/migration-files.mjs",
+      "migration-history.mjs",
+      "testing/utf8-stream.mjs",
+      "lecturer-invoice-history-db-tests.mjs",
+      "sql-calculation-db-tests.mjs",
+      "sql-calculation-inventory.mjs",
+      "sql-calculation-baseline.json",
+    ])
+      await copyFile(
+        join(root, "scripts", file),
+        join(checkout, "scripts", file),
+      );
+  }
   const env = { ...process.env };
   delete env.PORTAL_TEST_DB_TEMPLATE;
-  for (const args of [
-    ["scripts/sql-calculation-db-tests.mjs"],
-    ["scripts/lecturer-invoice-history-db-tests.mjs", "--from-kvm-baseline"],
+  for (const [cwd, ...args] of [
+    [stage, "scripts/sql-calculation-db-tests.mjs"],
+    [compact, "scripts/sql-calculation-db-tests.mjs"],
+    [
+      compact,
+      "scripts/lecturer-invoice-history-db-tests.mjs",
+      "--from-kvm-baseline",
+    ],
   ])
-    execFileSync(process.execPath, args, { cwd: stage, env, stdio: "inherit" });
+    execFileSync(process.execPath, args, { cwd, env, stdio: "inherit" });
 } finally {
   await rm(stage, { recursive: true, force: true });
 }

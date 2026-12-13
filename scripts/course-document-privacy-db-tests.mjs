@@ -4,17 +4,15 @@
  */
 import assert from "node:assert/strict";
 import {createHash, randomUUID} from "node:crypto";
-import {readdir, readFile} from "node:fs/promises";
+import {readFile} from "node:fs/promises";
+import { migrationNames, readMigrationText } from "./testing/migration-files.mjs";
 import {applyPasswordOnlyPermissionPolicy, quoteSql as q, withTestDatabase,} from "./testing/database.mjs";
 
-const migrations = new URL("../supabase/migrations/", import.meta.url);
 // This provenance-checked metadata fixture deliberately models optional modules
 // before their real tables exist. Keep both historical install orders before
 // the operational modules; full current support/course RPC composition is
 // exercised separately by support-course-registry-db-tests.mjs.
-const migrationFiles = (await readdir(migrations))
-    .filter((name) => name.endsWith(".sql"))
-    .sort();
+const migrationFiles = migrationNames();
 const operationalStart = migrationFiles.find((name) =>
     name.endsWith("_course_readiness.sql"),
 );
@@ -68,7 +66,7 @@ for (const moduleFirst of [false, true]) {
                         file.slice(0, 14) > "20261116091014" &&
                         file.slice(0, 14) <= metadataContractThrough,
                 ))
-                    await sql(await readFile(new URL(file, migrations), "utf8"));
+                    await sql(await readMigrationText(file));
             }
             await applyPasswordOnlyPermissionPolicy(sql);
             const check = async (name, fn) => {

@@ -3,6 +3,7 @@
  * migration DML. Source PDF bytes stay outside the repository; their exact hashes
  * and revision metadata retain provenance. This module never connects to a database.
  */
+import {migrationSources} from "./migration-history.mjs";
 import {createHash} from "node:crypto";
 import {readdirSync, readFileSync, writeFileSync} from "node:fs";
 import {basename, resolve} from "node:path";
@@ -14,7 +15,6 @@ export const cataloguePath = new URL(
     "../data/course-building-blocks.json",
     import.meta.url,
 );
-const migrationDirectory = new URL("../supabase/migrations/", import.meta.url);
 // Existing UUIDs are data identities. Recover them from the unchanged original
 // import instead of deriving new identities when public catalogue labels change.
 /**
@@ -23,11 +23,14 @@ const migrationDirectory = new URL("../supabase/migrations/", import.meta.url);
  * Missing or unrecognised source fails closed rather than inventing replacement IDs.
  */
 export function originalCatalogue() {
-    const name = readdirSync(migrationDirectory).find((file) =>
+    const root = resolve(import.meta.dirname, "..");
+    const {archived, loose} = migrationSources(root);
+    const name = [...archived.keys(), ...loose].find((file) =>
         file.startsWith("20261115155208_"),
     );
     if (!name) throw new Error("Original catalogue migration is missing");
-    const source = readFileSync(new URL(name, migrationDirectory), "utf8");
+    const source = archived.get(name)?.toString("utf8") ??
+        readFileSync(resolve(root, "supabase/migrations", name), "utf8");
     const match = /declare catalogue jsonb := (\$[a-z_]+\$)([^]*?)\1::jsonb/.exec(
         source,
     );

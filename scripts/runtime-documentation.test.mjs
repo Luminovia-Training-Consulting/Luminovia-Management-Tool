@@ -134,12 +134,12 @@ test("translated heading links distinguish duplicates, Unicode and code examples
 // Installed migration sources remain immutable. Derive the historic provider
 // labels so this check itself does not republish customer identities.
 test("public guidance and current catalogue contain no historical customer identity", async () => {
-    const migrationDir = new URL("../supabase/migrations/", import.meta.url);
-    const migration = (await readdir(migrationDir)).find((name) =>
+    const {migrationNames, readMigrationText} = await import("./testing/migration-files.mjs");
+    const migration = migrationNames().find((name) =>
         name.startsWith("20261115155208_"),
     );
     assert.ok(migration);
-    const historical = await readFile(new URL(migration, migrationDir), "utf8");
+    const historical = await readMigrationText(migration);
     const labels = [
         ...new Set(
             [...historical.matchAll(/"provider":"([^"\n]+)"/g)].map(

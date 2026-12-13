@@ -108,18 +108,46 @@ export function migrationBlobId(bytes) {
     .digest("hex");
 }
 
+/** Expand all inputs only into a fresh directory owned by a disposable
+ * rehearsal. The caller removes the entire workspace on any failure. */
+export async function stageMigrationDirectory(root, directory) {
+  await writeMigrations(root, directory, migrationSources(root));
+}
+
+async function writeMigrations(root, directory, { archived, loose }) {
+  const { mkdir, writeFile } = await import("node:fs/promises");
+  const names = [...archived.keys(), ...loose];
+  if (!names.length) throw new Error("Empty migration history");
+  await mkdir(directory, { mode: 0o700 });
+  let previous;
+  for (const name of names) {
+    const version = name.slice(0, 14);
+    if (!/^\d{14}_[a-z0-9_]+\.sql$/.test(name) || previous === version)
+      throw new Error("Invalid or duplicate migration");
+    previous = version;
+    const source = join(root, "supabase/migrations", name);
+    if (!archived.has(name) && !lstatSync(source).isFile())
+      throw new Error("Expected a regular migration file");
+    await writeFile(
+      join(directory, name),
+      archived.get(name) ?? readFileSync(source),
+      { flag: "wx", mode: 0o600 },
+    );
+  }
+}
+
 /** The local Supabase CLI expects ordinary filenames. Keep the source tree
  * untouched and use the same staged input for initial creation and db push.
  * The Edge runtime starts separately from the original project directory. */
 export async function withMigrationWorkspace(root, parent, operation) {
-  const { archived, loose } = migrationSources(root);
-  if (!archived.size) return operation(root);
+  const inputs = migrationSources(root);
+  if (!inputs.archived.size) return operation(root);
   const { mkdir, mkdtemp, rm, writeFile } = await import("node:fs/promises");
   const cwd = await mkdtemp(join(parent, "migration-cli-"));
   try {
     const source = join(root, "supabase");
     const target = join(cwd, "supabase");
-    await mkdir(join(target, "migrations"), { recursive: true });
+    await mkdir(target);
     await mkdir(join(target, "templates"));
     const copy = async (relative) => {
       const file = join(source, relative);
@@ -135,12 +163,7 @@ export async function withMigrationWorkspace(root, parent, operation) {
       throw new Error("Expected a local templates directory");
     for (const name of readdirSync(join(source, "templates")))
       await copy(join("templates", name));
-    for (const [name, bytes] of archived)
-      await writeFile(join(target, "migrations", name), bytes, {
-        flag: "wx",
-        mode: 0o600,
-      });
-    for (const name of loose) await copy(join("migrations", name));
+    await writeMigrations(root, join(target, "migrations"), inputs);
     return await operation(cwd);
   } finally {
     await rm(cwd, { recursive: true, force: true });

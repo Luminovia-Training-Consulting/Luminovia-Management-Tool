@@ -1,7 +1,7 @@
 /** Upgrade and delivery regressions for default mail and scoped calendar and finance notifications. */
 import assert from "node:assert/strict";
 import {randomUUID} from "node:crypto";
-import {readFile} from "node:fs/promises";
+import {readMigrationText} from "./testing/migration-files.mjs";
 import {quoteSql as q, withTestDatabase} from "./testing/database.mjs";
 
 await withTestDatabase("notification_defaults", async ({sql, actor}) => {
@@ -52,10 +52,7 @@ await withTestDatabase("notification_defaults", async ({sql, actor}) => {
         email_enabled: false, quiet_start: "22:00", quiet_end: "07:00", time_zone: "Europe/Berlin",
     })},1)`);
 
-    const migration = await readFile(new URL(
-        "../supabase/migrations/20261128124100_notification_defaults_and_scoped_delivery.sql",
-        import.meta.url,
-    ), "utf8");
+    const migration = await readMigrationText("20261128124100_notification_defaults_and_scoped_delivery.sql");
     await sql(migration);
     assert.equal((await delivery(lecturer)).email_enabled, true);
     await sql(`

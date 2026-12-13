@@ -1,12 +1,11 @@
 /** Reproduce actual strict function-body diagnostics on a disposable UUID
  * database. This complements the canonical CLI advisors and trigger checks. */
 import assert from "node:assert/strict";
-import { readFile, readdir } from "node:fs/promises";
+import { migrationNames, readMigrationText } from "./testing/migration-files.mjs";
 import { withTestDatabase, quoteSql as q } from "./testing/database.mjs";
 // Lint the current bodies, including the company intake implementation that
 // replaced the original invoice registration body with a SQL wrapper.
-const migrations = new URL("../supabase/migrations/", import.meta.url);
-const files = await readdir(migrations);
+const files = migrationNames();
 const sources = await Promise.all(
   ["_accounting_interoperability.sql", "_company_invoice_intake.sql"].map(
     async (descriptor) => {
@@ -16,7 +15,7 @@ const sources = await Promise.all(
         1,
         `Exactly one ${descriptor} migration is required`,
       );
-      return readFile(new URL(owned[0], migrations), "utf8");
+      return readMigrationText(owned[0]);
     },
   ),
 );

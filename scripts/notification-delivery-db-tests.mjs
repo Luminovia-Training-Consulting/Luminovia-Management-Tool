@@ -1,7 +1,7 @@
 /** Real disposable PostgreSQL: committed email queue, ownership and SMTP fencing. */
 import assert from "node:assert/strict";
 import {randomUUID} from "node:crypto";
-import {readFile} from "node:fs/promises";
+import {readMigrationText} from "./testing/migration-files.mjs";
 import {quoteSql as q, withTestDatabase} from "./testing/database.mjs";
 import {assertLmsResponse} from "./testing/premium-lms-contract.mjs";
 
@@ -40,13 +40,7 @@ await withTestDatabase(
       insert into public.user_roles(user_id,role) values(${q(teacher)},'lecturer'),(${q(peer)},'lecturer'),(${q(admin)},'admin');
       insert into public.notifications(user_id,kind,resource_id) values(${q(teacher)},'claim_cancelled',${q(randomUUID())});`);
         await sql(
-            await readFile(
-                new URL(
-                    "../supabase/migrations/20261116091007_notification_email_outbox.sql",
-                    import.meta.url,
-                ),
-                "utf8",
-            ),
+            await readMigrationText("20261116091007_notification_email_outbox.sql"),
         );
         const preferences = {
             email_enabled: true,

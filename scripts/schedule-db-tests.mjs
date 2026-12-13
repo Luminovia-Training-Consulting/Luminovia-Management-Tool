@@ -1,7 +1,7 @@
 /** Real disposable checks: a scheduling API must never create an infinite
  * booking. Migration rejection retains prior data instead of rewriting work. */
 import assert from "node:assert/strict";
-import {readFile} from "node:fs/promises";
+import {readMigrationText} from "./testing/migration-files.mjs";
 import {applyPasswordOnlyPermissionPolicy, quoteSql, withTestDatabase,} from "./testing/database.mjs";
 import {takeoverLecturerFixtures} from "./testing/takeover-fixtures.mjs";
 
@@ -9,13 +9,7 @@ const admin = "b5000000-0000-4000-8000-000000000001";
 const teacher = "b5000000-0000-4000-8000-000000000002";
 const peer = "b5000000-0000-4000-8000-000000000003";
 const request = "b5000000-0000-4000-8000-000000000004";
-const migration = await readFile(
-    new URL(
-        "../supabase/migrations/20261115180559_finite_schedule_intervals.sql",
-        import.meta.url,
-    ),
-    "utf8",
-);
+const migration = await readMigrationText("20261115180559_finite_schedule_intervals.sql");
 const payload = {
     title: "Fictional finite scheduling audit",
     customer_name: "Fictional temporal audit",

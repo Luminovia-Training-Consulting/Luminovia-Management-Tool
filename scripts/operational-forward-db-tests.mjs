@@ -3,7 +3,7 @@
  * the separate manual integration entry point requires its actual migrations. */
 import assert from "node:assert/strict";
 import {randomUUID} from "node:crypto";
-import {readdir} from "node:fs/promises";
+import {migrationNames} from "./testing/migration-files.mjs";
 import {pathToFileURL} from "node:url";
 import {quoteSql as q, withTestDatabase} from "./testing/database.mjs";
 
@@ -11,12 +11,8 @@ const suffix = "_operational_module_notification_handover_integration.sql";
 
 /** Find the actual owned forward migration without assuming sibling P2 version
  * numbers; their independent delivery stacks may regenerate unreleased files. */
-async function migrationSources() {
-    const files = (
-        await readdir(new URL("../supabase/migrations/", import.meta.url))
-    )
-        .filter((name) => name.endsWith(".sql"))
-        .sort();
+function migrationSources() {
+    const files = migrationNames().filter((name) => name.endsWith(".sql"));
     const integration = files.filter((name) => name.endsWith(suffix));
     assert.equal(integration.length, 1);
     return {files, integration: integration[0]};
@@ -29,7 +25,7 @@ export async function runOperationalForwardChecks({
                                                   } = {}) {
     // Container validation and random database ownership use the same tested
     // helper as the canonical SQL gate; no developer-specific container is pinned.
-    const {files, integration} = await migrationSources();
+    const {files, integration} = migrationSources();
     let checks = 0;
     /** Only report completed assertions, keeping optional schema absence explicit. */
     const check = async (name, run) => {

@@ -3,13 +3,10 @@
  * Auth/Storage acceptance remains the separate complete pipeline. */
 import assert from "node:assert/strict";
 import {randomUUID} from "node:crypto";
-import {readdir, readFile} from "node:fs/promises";
+import { migrationNames, readMigrationText } from "./testing/migration-files.mjs";
 import {quoteSql as q, withTestDatabase} from "./testing/database.mjs";
 
-const directory = new URL("../supabase/migrations/", import.meta.url);
-const migrations = (await readdir(directory))
-    .filter((name) => /^\d{14}_.+\.sql$/.test(name))
-    .sort();
+const migrations = migrationNames();
 const suffixes = [
     "permanent_resource_deletion.sql",
     "company_job_deletion_authority.sql",
@@ -130,7 +127,7 @@ await withTestDatabase(
             },
         );
         for (const migration of upgrades)
-            await sql(await readFile(new URL(migration, directory), "utf8"));
+            await sql(await readMigrationText(migration));
         await check(
             "Accepted job briefing records enter the reviewed deletion scope",
             async () => {
