@@ -92,6 +92,42 @@
       "evidence": [
         "Native invoker RPC delegates to the private predicate under the current actor context. The files gateway calls it before finalization. 20261122013700_explicit_lecturer_workflows.sql:78–81,137–143; supabase/functions/files/index.ts:839; scripts/lecturer-role-boundaries-db-tests.mjs:212–223. Object EXECUTE ACL: authenticated, postgres."
       ]
+    },
+    {
+      "schema": "private",
+      "name": "internal_course_price",
+      "identity_args": "p_job_id uuid",
+      "classification": "SQL_KEEP",
+      "evidence": [
+        "Definer read performs the finance.manage and finance.gross.read checks plus current job access, then returns the recorded amount and job currency only for an internal course. The public invoker wrapper delegates to it. Keep permission checks and the protected lookup in SQL. 20261211113000_confirmed_internal_course_revenue.sql:13–25,63–65; src/features/commercial/internal-course-prices.tsx:150–160; scripts/course-json-offer-db-tests.mjs:322–325. Catalogue ACL entries: authenticated, postgres; this is stored ACL evidence, not effective privilege proof. Effective role inheritance, schema exposure, PostgREST configuration, runtime grants and external callers remain unverified."
+      ]
+    },
+    {
+      "schema": "public",
+      "name": "internal_course_price",
+      "identity_args": "p_job_id uuid",
+      "classification": "SQL_KEEP",
+      "evidence": [
+        "Stable SQL invoker RPC wrapper delegates directly to private.internal_course_price(uuid); the finance authorization and protected lookup stay in the private SQL routine. 20261211113000_confirmed_internal_course_revenue.sql:63–65; src/features/commercial/internal-course-prices.tsx:150–160; data/native-rpc.generated.json:328. Catalogue ACL entries: authenticated, postgres; this is stored ACL evidence, not effective privilege proof. Whether callers can invoke the private routine through role inheritance, schema USAGE, PostgREST exposure, or runtime grants is not established by this catalogue."
+      ]
+    },
+    {
+      "schema": "private",
+      "name": "save_internal_course_prices",
+      "identity_args": "p_prices jsonb",
+      "classification": "SPLIT",
+      "evidence": [
+        "Optional Rust preparation may normalize the input JSON shape and proposed decimal values before the RPC, but it must remain advisory. SQL remains authoritative for the 1–120 batch bound, distinct job identity validation, finance permissions, current per-job access, internal-course and confirmed-claim checks, row locking, expected-value conflict detection, write, and audit event. Do not move authorization or transaction invariants to Rust. The current UUID-text duplicate check precedes UUID casts, so distinct textual aliases of the same UUID may pass that check; assess canonical UUID normalization before any Rust preparation is relied on. The job row is locked with a confirmed-claim existence check, but concurrent claim lifecycle changes and lock ordering/races need a separate transaction-level review. 20261211113000_confirmed_internal_course_revenue.sql:27–60; scripts/course-json-offer-db-tests.mjs:326–333. Catalogue ACL entries: authenticated, postgres; not proof of effective privileges. The UI test confirms only the RPC payload, not Rust preparation or concurrent database behavior."
+      ]
+    },
+    {
+      "schema": "public",
+      "name": "save_internal_course_prices",
+      "identity_args": "p_prices jsonb",
+      "classification": "SQL_KEEP",
+      "evidence": [
+        "Volatile SQL invoker RPC wrapper delegates directly to private.save_internal_course_prices(jsonb); keep the complete privileged transaction and its authorization, row-locking, optimistic concurrency, write and audit behavior in SQL. Rust may perform optional input preparation only if SQL repeats and authoritatively enforces every check. 20261211113000_confirmed_internal_course_revenue.sql:27–60,67–70; src/features/commercial/internal-course-prices.tsx:68–72,95–105,166–173; data/native-rpc.generated.json:521. Catalogue ACL entries: authenticated, postgres; stored ACL is not effective privilege proof. Role inheritance, schema exposure, runtime grants, external callers, UUID textual aliases and concurrent claim changes are not established by the wrapper or catalogue."
+      ]
     }
   ]
 }
