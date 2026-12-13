@@ -312,7 +312,9 @@ The first full Compose attempt at the 774-source revision stopped at
 the mail-relay health check. An isolated read check reproduced a
 permission error for the restrictive candidate archive mode. The QA
 runner now preserves the tracked source modes and both relay files
-passed direct reads as the container UID. The signed 776-source
-candidate is in a separate retained-data test against the published
-770-source baseline. Effective permissions, current catalogue and
-complete upgrade results still require the native run receipts.
+passed direct reads as the container UID. The signed 776-source candidate ran with these source modes preserved
+against the published 770-source baseline. Compose stopped at the
+Realtime health gate. The running relay also exceeded its five-second
+health probe timeout in that run. It had passed the direct source read.
+Neither attempt reached the retained-data upgrade. The native upgrade
+receipt, current catalogue and effective permissions are pending.
