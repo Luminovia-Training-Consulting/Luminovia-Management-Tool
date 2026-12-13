@@ -1,4 +1,5 @@
-//! Money columns of the workbench's confirmed and payment forecasts.
+//! Finance date bounds and money columns of the workbench's confirmed and
+//! payment forecasts.
 //!
 //! The caller supplies one validated finance_forecast response, with exact
 //! signed cents and the database's gross_authorized decision for that actor.
@@ -7,6 +8,100 @@
 //! counts, pipeline fields and full scenario/export remain with their owners.
 
 use std::fmt;
+
+/// PostgreSQL date after decoding the signed 32-bit day count. SQL NULL is
+/// represented separately by `Option<PgDate>`. The two infinities are valid
+/// database dates but never valid endpoints of a finance period.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct PgDate(i32);
+
+impl PgDate {
+    pub const NEG_INFINITY: Self = Self(i32::MIN);
+    pub const POS_INFINITY: Self = Self(i32::MAX);
+
+    /// Accept binary date values relative to 2000-01-01. Match PostgreSQL 17
+    /// date_recv, DATE_NOT_FINITE (utils/date.h) and IS_VALID_DATE
+    /// (datatype/timestamp.h). Text parsing and time zones belong to adapters.
+    pub fn from_binary_days(days: i32) -> Result<Self, PeriodError> {
+        const EPOCH_JULIAN: i32 = 2_451_545;
+        const DATE_END_JULIAN: i32 = 2_147_483_494;
+        match days {
+            i32::MIN => Ok(Self::NEG_INFINITY),
+            i32::MAX => Ok(Self::POS_INFINITY),
+            day if (-EPOCH_JULIAN..DATE_END_JULIAN - EPOCH_JULIAN).contains(&day) => Ok(Self(day)),
+            _ => Err(PeriodError::DateOutOfRange),
+        }
+    }
+
+    /// Reject sentinels and widen before subtracting civil days.
+    fn finite_days(self) -> Option<i64> {
+        match self {
+            Self::NEG_INFINITY | Self::POS_INFINITY => None,
+            Self(days) => Some(i64::from(days)),
+        }
+    }
+}
+
+/// Keep binary decoding failures separate from the two SQL helper errors.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum PeriodError {
+    DateOutOfRange,
+    InvalidFinancePeriod,
+    InvalidForecastPeriod,
+}
+
+impl PeriodError {
+    pub const fn sqlstate(self) -> &'static str {
+        match self {
+            Self::DateOutOfRange => "22008",
+            Self::InvalidFinancePeriod | Self::InvalidForecastPeriod => "22023",
+        }
+    }
+}
+
+impl fmt::Display for PeriodError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(match self {
+            Self::DateOutOfRange => "date out of range",
+            Self::InvalidFinancePeriod => "Finite exclusive date period up to 93 days required",
+            Self::InvalidForecastPeriod => {
+                "Finite exclusive forecast period up to 367 days required"
+            }
+        })
+    }
+}
+
+impl std::error::Error for PeriodError {}
+
+/// Validate the exclusive upper date before the caller converts either
+/// endpoint to a timestamp in the actor's zone. DST does not affect the span.
+fn valid_period(from: Option<PgDate>, until: Option<PgDate>, limit: i64) -> bool {
+    let (Some(start), Some(end)) = (
+        from.and_then(PgDate::finite_days),
+        until.and_then(PgDate::finite_days),
+    ) else {
+        return false;
+    };
+    (1..=limit).contains(&(end - start))
+}
+
+/// Mirrors private.finance_period for timesheets, statements and both control
+/// centers. The caller retains its own authorization and scope checks.
+pub fn finance_period(from: Option<PgDate>, until: Option<PgDate>) -> Result<(), PeriodError> {
+    valid_period(from, until, 93)
+        .then_some(())
+        .ok_or(PeriodError::InvalidFinancePeriod)
+}
+
+/// Only private.finance_forecast_period permits the longer forecast window.
+pub fn finance_forecast_period(
+    from: Option<PgDate>,
+    until: Option<PgDate>,
+) -> Result<(), PeriodError> {
+    valid_period(from, until, 367)
+        .then_some(())
+        .ok_or(PeriodError::InvalidForecastPeriod)
+}
 
 /// Original currencies supported by the workbench. No exchange rate applies.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -175,6 +270,78 @@ pub fn forecast_totals(months: &[ForecastMonth<'_>]) -> Vec<CurrencyTotals> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Inclusive lower and exclusive upper endpoints straddle the database
+    /// epoch. Day 94 belongs only to a forecast, day 368 to neither helper.
+    #[test]
+    fn finance_and_forecast_use_distinct_exclusive_day_limits() {
+        let day = |days| Some(PgDate::from_binary_days(days).unwrap());
+        for span in [-1, 0, 1, 92, 93, 94, 366, 367, 368] {
+            let from = day(-10);
+            let until = day(-10 + span);
+            assert_eq!(
+                finance_period(from, until).is_ok(),
+                (1..=93).contains(&span)
+            );
+            assert_eq!(
+                finance_forecast_period(from, until).is_ok(),
+                (1..=367).contains(&span)
+            );
+        }
+    }
+
+    #[test]
+    fn null_and_both_infinities_are_invalid_at_either_endpoint() {
+        let finite = Some(PgDate::from_binary_days(0).unwrap());
+        let negative = PgDate::from_binary_days(i32::MIN).unwrap();
+        let positive = PgDate::from_binary_days(i32::MAX).unwrap();
+        assert_eq!(negative, PgDate::NEG_INFINITY);
+        assert_eq!(positive, PgDate::POS_INFINITY);
+        for invalid in [None, Some(negative), Some(positive)] {
+            for (from, until) in [(invalid, finite), (finite, invalid), (invalid, invalid)] {
+                let short = finance_period(from, until).unwrap_err();
+                let long = finance_forecast_period(from, until).unwrap_err();
+                assert_eq!(short, PeriodError::InvalidFinancePeriod);
+                assert_eq!(long, PeriodError::InvalidForecastPeriod);
+                assert_eq!(short.sqlstate(), "22023");
+                assert_eq!(long.sqlstate(), "22023");
+                assert_eq!(
+                    short.to_string(),
+                    "Finite exclusive date period up to 93 days required"
+                );
+                assert_eq!(
+                    long.to_string(),
+                    "Finite exclusive forecast period up to 367 days required"
+                );
+            }
+        }
+    }
+
+    /// Exercise PostgreSQL's date domain directly, including values outside
+    /// the narrower timestamp domain used later by some callers.
+    #[test]
+    fn binary_date_edges_distinguish_invalid_encodings_from_long_spans() {
+        let min = -2_451_545;
+        let max = 2_145_031_948;
+        let day = |days| Some(PgDate::from_binary_days(days).unwrap());
+        assert_eq!(finance_period(day(min), day(min + 93)), Ok(()));
+        assert_eq!(finance_forecast_period(day(max - 367), day(max)), Ok(()));
+        for (start, end) in [(min, max), (max, min)] {
+            assert_eq!(
+                finance_period(day(start), day(end)),
+                Err(PeriodError::InvalidFinancePeriod)
+            );
+            assert_eq!(
+                finance_forecast_period(day(start), day(end)),
+                Err(PeriodError::InvalidForecastPeriod)
+            );
+        }
+        for days in [i32::MIN + 1, min - 1, max + 1, i32::MAX - 1] {
+            let error = PgDate::from_binary_days(days).unwrap_err();
+            assert_eq!(error, PeriodError::DateOutOfRange);
+            assert_eq!(error.sqlstate(), "22008");
+        }
+    }
 
     /// The workbench fixture has 5,000 EUR in fees, only 2,000 of them priced.
     fn row() -> MonthInput<'static> {

@@ -2,7 +2,7 @@
   "format_version": 1,
   "catalogue_sha256": "eb8cf18a7a75f989cdd842370bb753668d71a711562194de553cc5eb46a9d335",
   "coverage": "reviewed_subset",
-  "scope": "All 23 changed and added definitions from 778 to 786, plus five account API functions in the emulated Auth fixture. EXECUTE covers anon, authenticated and service_role only. Test references indicate coverage to exercise, not a pass claim.",
+  "scope": "All 23 changed and added definitions from 778 to 786, plus five account API functions and thirteen further finance signatures in the emulated Auth fixture. EXECUTE covers anon, authenticated and service_role only. Test references indicate coverage to exercise, not a pass claim.",
   "records": [
     {
       "schema": "private",
@@ -281,6 +281,136 @@
       "classification": "SQL_KEEP",
       "evidence": [
         "20261210180100:102–133,192–193. Keep the public RPC, admin recheck under row lock, expected-state comparison, revocation and audit together. See account-api-access-api.ts:57. See scripts/account-api-tokens-db-tests.mjs:50–66.",
+        "SECURITY INVOKER. Effective EXECUTE among sampled roles: authenticated."
+      ]
+    },
+    {
+      "schema": "private",
+      "name": "control_center",
+      "identity_args": "p_from date, p_until date",
+      "classification": "SPLIT",
+      "evidence": [
+        "20261116091017:282–287,341. Keep jobs.manage, actor-zone filtering and permission-scoped joins in SQL. Prepare the exclusive range and format authorized results in Rust. See workbench/finance-api.ts:73 and scripts/timesheets-finance-db-tests.mjs:464–470.",
+        "SECURITY DEFINER. Effective EXECUTE among sampled roles: authenticated."
+      ]
+    },
+    {
+      "schema": "private",
+      "name": "finance_forecast",
+      "identity_args": "p_from date, p_until date, p_pipeline_probability numeric",
+      "classification": "SQL_KEEP",
+      "evidence": [
+        "20261208140103:18–44. Preserve overload identity and projection forwarding. The three-argument function selects the full scenario. The four-argument implementation owns finance permissions and validation order. See workbench/finance-api.ts:50–54 and scripts/amendment-forecast-db-tests.mjs:234–256.",
+        "SECURITY DEFINER. Effective EXECUTE among sampled roles: authenticated."
+      ]
+    },
+    {
+      "schema": "private",
+      "name": "finance_forecast_period",
+      "identity_args": "p_from date, p_until date",
+      "classification": "RUST_MOVE",
+      "evidence": [
+        "20261125150000:5–24. The longer 367-day forecast guard is independent of actor-zone conversion. Preserve validation order in the four-argument forecast. See backend/src/forecast_inputs.rs and scripts/amendment-forecast-db-tests.mjs:234–256.",
+        "SECURITY INVOKER. Effective EXECUTE among sampled roles: none."
+      ]
+    },
+    {
+      "schema": "private",
+      "name": "finance_period",
+      "identity_args": "p_from date, p_until date",
+      "classification": "RUST_MOVE",
+      "evidence": [
+        "20261116091017:49–53. Pure finite exclusive day-span guard shared by statements, timesheets and both control centers. Keep SQL validation on those routes pending verified replacement. See backend/src/forecast_inputs.rs and scripts/db-rpc-tests.mjs:732–761.",
+        "SECURITY INVOKER. Effective EXECUTE among sampled roles: none."
+      ]
+    },
+    {
+      "schema": "private",
+      "name": "finance_statement",
+      "identity_args": "p_from date, p_until date, p_all boolean",
+      "classification": "SPLIT",
+      "evidence": [
+        "20261122003000:944–951. Keep own versus finance.manage authorization, profile zone and grouped statement amounts in SQL. Rust can prepare ranges and format the authorized statement. See scripts/timesheets-finance-db-tests.mjs:276–310.",
+        "SECURITY DEFINER. Effective EXECUTE among sampled roles: authenticated."
+      ]
+    },
+    {
+      "schema": "private",
+      "name": "timesheets",
+      "identity_args": "p_from date, p_until date, p_all boolean",
+      "classification": "SPLIT",
+      "evidence": [
+        "20261116091017:60–67. Preserve active actor, own versus finance.manage checks and actor-zone joins. Rust can prepare the range and format authorized rows. See scripts/timesheets-finance-db-tests.mjs:217–228.",
+        "SECURITY DEFINER. Effective EXECUTE among sampled roles: authenticated."
+      ]
+    },
+    {
+      "schema": "private",
+      "name": "training_control_center",
+      "identity_args": "p_from date, p_until date, p_organisation_id uuid, p_topic_id uuid",
+      "classification": "SPLIT",
+      "evidence": [
+        "20261127023836:97–121. Keep active actor, jobs.manage and course and gross visibility checks with the scoped capacity aggregates. Rust may prepare the range and render authorized metrics. See workbench/training-control.tsx:59 and scripts/training-control-db-tests.mjs:229–240.",
+        "SECURITY DEFINER. Effective EXECUTE among sampled roles: authenticated."
+      ]
+    },
+    {
+      "schema": "public",
+      "name": "control_center",
+      "identity_args": "p_from date, p_until date",
+      "classification": "SQL_KEEP",
+      "evidence": [
+        "Keep the scalar invoker forwarding the exact public control_center signature to the matching private overload. See workbench/finance-api.ts:73 and scripts/timesheets-finance-db-tests.mjs:464–470.",
+        "SECURITY INVOKER. Effective EXECUTE among sampled roles: authenticated."
+      ]
+    },
+    {
+      "schema": "public",
+      "name": "finance_forecast",
+      "identity_args": "p_from date, p_until date, p_pipeline_probability numeric",
+      "classification": "SQL_KEEP",
+      "evidence": [
+        "Keep the scalar invoker forwarding the exact public finance_forecast signature to the matching private overload. See workbench/finance-api.ts:50–54 and scripts/amendment-forecast-db-tests.mjs:234–256.",
+        "SECURITY INVOKER. Effective EXECUTE among sampled roles: authenticated."
+      ]
+    },
+    {
+      "schema": "public",
+      "name": "finance_forecast",
+      "identity_args": "p_from date, p_until date, p_projection text, p_pipeline_probability numeric",
+      "classification": "SQL_KEEP",
+      "evidence": [
+        "Keep the scalar invoker forwarding the exact public finance_forecast signature to the matching private overload. See workbench/finance-api.ts:50–54 and scripts/amendment-forecast-db-tests.mjs:234–256.",
+        "SECURITY INVOKER. Effective EXECUTE among sampled roles: authenticated."
+      ]
+    },
+    {
+      "schema": "public",
+      "name": "finance_statement",
+      "identity_args": "p_from date, p_until date, p_all boolean",
+      "classification": "SQL_KEEP",
+      "evidence": [
+        "Keep the scalar invoker forwarding the exact public finance_statement signature to the matching private overload. See scripts/timesheets-finance-db-tests.mjs:276–310.",
+        "SECURITY INVOKER. Effective EXECUTE among sampled roles: authenticated."
+      ]
+    },
+    {
+      "schema": "public",
+      "name": "timesheets",
+      "identity_args": "p_from date, p_until date, p_all boolean",
+      "classification": "SQL_KEEP",
+      "evidence": [
+        "Keep the scalar invoker forwarding the exact public timesheets signature to the matching private overload. See scripts/timesheets-finance-db-tests.mjs:217–228.",
+        "SECURITY INVOKER. Effective EXECUTE among sampled roles: authenticated."
+      ]
+    },
+    {
+      "schema": "public",
+      "name": "training_control_center",
+      "identity_args": "p_from date, p_until date, p_organisation_id uuid, p_topic_id uuid",
+      "classification": "SQL_KEEP",
+      "evidence": [
+        "Keep the scalar invoker forwarding the exact public training_control_center signature to the matching private overload. See workbench/training-control.tsx:59 and scripts/training-control-db-tests.mjs:229–240.",
         "SECURITY INVOKER. Effective EXECUTE among sampled roles: authenticated."
       ]
     }
