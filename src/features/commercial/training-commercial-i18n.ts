@@ -31,6 +31,8 @@ const de = {
   quantity: "Vereinbarte Menge",
   reason: "Begründung",
   preview: "Beträge prüfen",
+  localPreview:
+    "Auf Basis des geladenen Angebots berechnet. Beim Speichern wird der aktuelle Stand geprüft.",
   save: "Vergütung übernehmen",
   close: "Schließen",
   working: "Wird geladen …",
@@ -133,6 +135,8 @@ const en = {
   quantity: "Agreed quantity",
   reason: "Reason",
   preview: "Review amounts",
+  localPreview:
+    "Calculated from the loaded offer. Saving verifies the current terms.",
   save: "Save compensation",
   close: "Close",
   working: "Loading …",

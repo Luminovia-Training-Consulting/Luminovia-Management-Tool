@@ -21,6 +21,13 @@ import {
   type TrainingComponent,
   type TrainingPlan,
 } from "./training-commercial-api";
+import {
+  physicalBases,
+  usesManualQuantity,
+  usesAgreedRate,
+  allowsSessionRates,
+  previewTrainingPlan,
+} from "./training-preview";
 import "./training-commercial-i18n";
 import "./training-commercial.css";
 
@@ -32,21 +39,6 @@ const newComponent: TrainingComponent = {
   customer_rate: "",
   reason: "",
 };
-const physicalBases = [
-  "physical_day",
-  "physical_session",
-  "assignment",
-  "fixed_total",
-] as const;
-const usesManualQuantity = (basis: TrainingComponent["basis"]) =>
-  basis === "kilometre" || basis === "night" || basis === "agreed_quantity";
-const usesAgreedRate = (treatment: TrainingComponent["treatment"]) =>
-  treatment === "custom" || treatment === "fixed_platform";
-const allowsSessionRates = ({ kind, basis, treatment }: TrainingComponent) =>
-  kind === "on_site" &&
-  basis === "physical_session" &&
-  !usesAgreedRate(treatment);
-
 type OfferCompensation = NonNullable<
   Awaited<ReturnType<typeof trainingOfferCompensation>>
 >;
@@ -423,6 +415,7 @@ function CompensationForm({
   const matchingPreset =
     selectedPreset?.currency === offer.currency ? selectedPreset : undefined;
 
+  const [quoted, setQuoted] = useState<OfferCompensation | null>(null);
   const verify = useMutation({
     mutationFn: async ({
       action,
@@ -432,21 +425,35 @@ function CompensationForm({
       payload: TrainingPlan;
     }) => {
       requireOnline();
-      const confirmation = await trainingOfferCompensation(
-        offer.job_id,
-        action,
-        offer.terms_version,
-        payload,
-      );
-      if (!confirmation) throw new Error("missing_compensation_receipt");
+      const source = quoted ?? offer;
+      const preview =
+        action === "preview" ? previewTrainingPlan(source, payload) : null;
+      const confirmation = preview
+        ? { ...source, plan: payload, preview }
+        : await trainingOfferCompensation(
+            offer.job_id,
+            action,
+            offer.terms_version,
+            payload,
+          );
+      if (
+        !confirmation ||
+        confirmation.job_id !== offer.job_id ||
+        (action === "preview" &&
+          confirmation.terms_version !== offer.terms_version)
+      )
+        throw new Error("missing_compensation_receipt");
       return {
         confirmation,
+        local: Boolean(preview),
         request: JSON.stringify(payload),
         action,
         hasComponents: payload.configuration.components.length > 0,
       };
     },
-    onSuccess: async ({ confirmation, action }) => {
+    onSuccess: async ({ confirmation, action, local }) => {
+      if (action === "preview" && !local && confirmation.preview)
+        setQuoted(confirmation);
       if (action !== "save") return;
       client.setQueryData(
         trainingOfferCompensationKey(actor, offer.job_id),
@@ -716,7 +723,10 @@ function CompensationForm({
       </div>
       {verify.isError && <Notice kind="error">{t("failed")}</Notice>}
       {reviewed && verify.data?.confirmation.preview && (
-        <Breakdown projection={verify.data.confirmation.preview} />
+        <>
+          {verify.data.local && <p className="muted">{t("localPreview")}</p>}
+          <Breakdown projection={verify.data.confirmation.preview} />
+        </>
       )}
       {reviewed && !verify.data?.hasComponents && (
         <Notice>{t("notConfigured")}</Notice>
@@ -802,7 +812,11 @@ export function TrainingCompensationPanel({
                   </Button>
                   {editing && (
                     <CompensationForm
-                      key={offer.data.terms_version}
+                      key={JSON.stringify([
+                        actor,
+                        jobId,
+                        offer.data.terms_version,
+                      ])}
                       actor={actor}
                       offer={offer.data}
                       zone={zone}

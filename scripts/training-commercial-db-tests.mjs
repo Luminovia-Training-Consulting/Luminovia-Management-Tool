@@ -1,5 +1,6 @@
 /** Real PostgreSQL checks for component pricing, tenant-scoped presets and immutable claim evidence. */
 import { takeoverLecturerFixtures } from "./testing/takeover-fixtures.mjs";
+import { previewTrainingPlan } from "../src/features/commercial/training-preview.ts";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { quoteSql, withTestDatabase } from "./testing/database.mjs";
@@ -174,6 +175,41 @@ await withTestDatabase("training_commercial", async ({ sql, actor }) => {
       [24.62, 24.2, 0.42],
       [0.05, 0.04, 0.01],
     ],
+  );
+  const adjusted = await call(admin, "preview", existing.terms_version, {
+    configuration: {
+      unit_minutes: 45,
+      components: [
+        component("preparation", "teaching_unit", "51.25", {
+          treatment: "commission",
+        }),
+        component("materials", "session", "12.55"),
+      ],
+    },
+    unpaid_breaks: { [existing.sessions[1].id]: 15 },
+  });
+  for (const quote of [before, override, rounding, adjusted]) {
+    assert.deepEqual(previewTrainingPlan(before, quote.plan), quote.preview);
+  }
+  assert.equal(previewTrainingPlan(existing, payload), null);
+  // 410 minutes at three cents/hour yields a repeating 6.8333 hours
+  // immediately adjacent to a half-cent rounding boundary.
+  assert.equal(
+    previewTrainingPlan(before, {
+      configuration: {
+        unit_minutes: 45,
+        components: [component("preparation", "teaching_hour", "0.03")],
+      },
+      unpaid_breaks: { [existing.sessions[0].id]: 10 },
+    }),
+    null,
+  );
+  assert.equal(
+    previewTrainingPlan(before, {
+      ...payload,
+      unpaid_breaks: { [existing.sessions[0].id]: 181 },
+    }),
+    null,
   );
   console.log(
     "PASS Finance-only preview, local on-site day deduplication, unpaid breaks and exact component rounding",
