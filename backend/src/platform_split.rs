@@ -1,6 +1,7 @@
 //! Read-only split calculation for ordinary commissioned courses. The caller
 //! supplies an authorised, consistent snapshot, never browser-supplied prices.
 //! All money is in cents of one currency. No floats or implicit currency conversion.
+pub mod components;
 use crate::teaching_price::{
     Mode, PriceError, PriceInput, Session, calculate, round_positive_half_up,
 };
