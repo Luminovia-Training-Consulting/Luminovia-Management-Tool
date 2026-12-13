@@ -348,10 +348,10 @@ Do not use a destructive reset or mark migrations applied merely to make the led
 - [ ] P9-02: Observe accepted Rust routes for an approved interval with error/latency/security metrics. Keep rollback-compatible schema during observation.
 - [ ] P9-03: Disable old writers and timers; drain queues; verify no remaining traffic or pending work. Remove legacy code only after approval.
 - [ ] P9-04: Remove obsolete SQL functions via new reviewed migrations, respecting dependencies and grants. Keep database-native functions and constraints.
-- [ ] P9-05: Remove first-party legacy runtime containers/dependencies only when no supported workflow requires them. Preserve third-party runtime services and justified operational tooling.
+- [ ] P9-05: Remove first-party legacy runtime containers/dependencies only when no supported workflow requires them. Preserve required upstream services and only operational tooling exceptions approved under section 0.1.
 - [ ] P9-06: Update installers, Compose, Caddy, backup/restore, health checks, documentation and API clients. Test all supported editions.
 
-**Gate G9:** no unexplained legacy application runtime or duplicate authoritative rule; all supported features and operational paths verified. Remaining exceptions have ADRs and owners.
+**Gate G9:** no legacy first-party backend runtime or duplicate authoritative rule; all supported features and operational paths verified. Remaining non-backend exceptions require approval under section 0.1.
 
 ## 16. Phase 10 — Final SQL consolidation
 
@@ -605,3 +605,12 @@ Sol owns the unified task DAG and exception register. Terra A leads application/
 - [ ] GX-07: Update AGENTS.md, README, contributor instructions, API docs, installation and recovery runbooks to reflect verified final architecture. Preserve archived migration and recovery history. Do not deploy or merge without applicable authorization.
 
 **Final definition:** Rust is the exclusive first-party backend implementation and default for every other executable responsibility; Supabase/PostgreSQL retain native platform duties; the browser is a minimal, optimized React/TypeScript interface with justified shared Rust/WASM. Every non-Rust exception is necessary, narrowly scoped, reviewed and tracked. All capabilities, security guarantees and operational recovery paths remain intact.
+
+
+### 26.1 Execution readiness and evidence handoff
+
+- [ ] Before assigning implementation, Sol must publish a pinned reference SHA, dependency DAG, task registry, runtime inventory plan, test baseline plan and explicit list of unresolved decisions. A documentation merge authorizes planning under repository rules, not production deployment.
+- [ ] Each R/F task must use the existing section 18 task/result/review templates, including measurable acceptance criteria, allowed paths, dependencies, rollback and evidence. Record current and target language/runtime for every migrated entry point.
+- [ ] Maintain a single exception register with IDs, exact scope, alternatives, approving owner, expiry/review date and automated enforcement mapping. Temporary exceptions cannot satisfy final GX. No exception permits a custom non-Rust backend at final acceptance.
+- [ ] Preserve old and new implementations only for controlled migration and read-only comparison; prove writer exclusivity, queue draining and rollback before removal. Keep historical backup formats and migration ledgers readable.
+- [ ] Before final sign-off, independently reconcile every original phase gate and R/F/GX task against the exact integrated commit. Record pass, fail or blocked with evidence; missing evidence is blocked, never pass. Do not equate review readiness with implementation or production readiness.
