@@ -26,7 +26,13 @@ They read one invoice or a creation-ordered page with its documents, claims
 and non-voided payments. The cursor breaks creation-time ties by ascending ID.
 Rust sorts claim IDs and determines paid cents and the latest payment. Each
 child query accepts up to 50,000 rows. Missing profile or document access
-fails the receipt read. The filtered history RPC remains separate.
+fails the receipt read. Rust also handles the optional filtered history route. The reader fetches
+each distinct document version once in the same snapshot. Unfiltered exports
+in creation order use a cursor and one lookahead row. For ranked or filtered
+reads Rust evaluates literal search, status, currency, labels and due priority
+within the snapshot limits, then orders just the selected page of up to 80.
+Requests over those limits fail as a whole. Leave production routing unchanged
+until the direct reader has passed checks against representative volumes.
 
 Run only on the owned, isolated PostgreSQL 17 test cluster with its Unix
 socket accessible to the test process and the normal fixture variables set.
@@ -123,7 +129,8 @@ lists still use server ordering on the first request. For wider
 overviews the browser now reads the same raw invoice and payment fields
 as the Rust reader, capped at 1,000 invoices and 32 entries per invoice.
 It uses the signed-in account ID for the personal filter and the existing
-table policies for access. The history RPC still uses SQL payment sums. No SQL routine is retired by this change.
+table policies for access. The default PostgREST history route retains SQL payment sums until the
+direct Rust reader above is activated. No SQL routine has been dropped.
 
 The opt-in `finance-api` router serves
 `POST /rest/v1/rpc/invoice_history_overview` with optional boolean `p_all`.
