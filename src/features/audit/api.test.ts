@@ -1,3 +1,4 @@
+// @vitest-environment node
 /**
  * Regressions for bounded audit windows using real zoned date boundaries. These focused input
  * tests do not establish server-side audit access.

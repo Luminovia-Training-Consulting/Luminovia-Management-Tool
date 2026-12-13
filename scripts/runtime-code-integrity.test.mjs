@@ -7,7 +7,7 @@ import {mkdirSync, mkdtempSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {dirname, join, resolve} from "node:path";
 import {fileURLToPath} from "node:url";
-import test from "node:test";
+import test, {before, describe} from "node:test";
 import {auditFrontend, scanFrontendRpcReferences, scanRuntimeDeclarations, scanRuntimeExports,} from "./code-integrity.mjs";
 import {assertRpcArgumentShapes} from "./native-rpc-catalogue.mjs";
 
@@ -34,55 +34,95 @@ test("delivered frontend source passes the static connection audit", async (t) =
     });
 });
 
-test("deferred object methods do not root a declaration while computed method keys still execute", () => {
-    const fixture = mkdtempSync(join(tmpdir(), "luminovia-object-methods-"));
+// Independent module graphs can share a compiler program. Keep each graph's
+// imports relative to its own directory and assertions scoped to that graph.
+function scanFixtures(scan, graphs) {
+    const root = mkdtempSync(join(tmpdir(), "luminovia-symbols-"));
     try {
-        mkdirSync(join(fixture, "src"));
-        writeFileSync(join(fixture, "src/main.ts"), `
-            function deferredDependency() {}
-            function computedKey(): string { return 'registered'; }
-            export const unused = {
-                get value() { return deferredDependency(); },
-                deferred(defaultValue = deferredDependency()) { return defaultValue; },
-            };
-            export const evaluated = { [computedKey()]() {} };
-        `);
-        const entries = new Map(scanRuntimeDeclarations(fixture).map(({name, reachable}) => [name, reachable]));
+        for (const [graph, files] of Object.entries(graphs)) {
+            const directory = join(root, "src", graph);
+            mkdirSync(directory, {recursive: true});
+            for (const [file, source] of Object.entries(files))
+                writeFileSync(join(directory, file), source);
+        }
+        const entries = scan(root);
+        return (graph) => entries.filter((entry) => dirname(entry.file) === join("src", graph));
+    } finally {
+        rmSync(root, {recursive: true, force: true});
+    }
+}
+
+describe("runtime declarations", () => {
+    let entriesFor;
+    before(() => {
+        entriesFor = scanFixtures(scanRuntimeDeclarations, {
+            methods: {
+                "main.ts": `
+                    function deferredDependency() {}
+                    function computedKey(): string { return 'registered'; }
+                    export const unused = {
+                        get value() { return deferredDependency(); },
+                        deferred(defaultValue = deferredDependency()) { return defaultValue; },
+                    };
+                    export const evaluated = { [computedKey()]() {} };
+                `,
+            },
+            recursion: {
+                "main.ts": `
+                    import { deadA, active } from './other';
+                    export function deadB() { return deadA(); }
+                    const deadAlias = deadB;
+                    function run() {
+                        function nestedA() { return nestedB(); }
+                        const nestedB = () => nestedA();
+                        return active(2);
+                    }
+                    const handlers = { run };
+                    declare const register: (value: unknown) => void;
+                    register(handlers);
+                `,
+                "other.ts": `
+                    import { deadB } from './main';
+                    export const deadA = () => deadB();
+                    export function active(count: number) {
+                        return count ? callAgain(count - 1) : 0;
+                    }
+                    function callAgain(count: number) { return active(count); }
+                    function unusedRecursion() { return unusedRecursion(); }
+                `,
+            },
+            workbook: {
+                "main.ts": `
+                    async function download() {
+                        const { template, spreadsheet: workbook } = await import('./workbook');
+                        return [template(), workbook()];
+                    }
+                    export async function disconnected() {
+                        const { unused } = await import('./workbook');
+                        return unused();
+                    }
+                    void download();
+                `,
+                "workbook.ts": `
+                    function xml() { return '<workbook/>'; }
+                    export function template() { return xml(); }
+                    export function spreadsheet() { return xml(); }
+                    export function unused() {}
+                    export function untouched() {}
+                `,
+            },
+        });
+    });
+
+    test("deferred object methods do not root a declaration while computed method keys still execute", () => {
+        const entries = new Map(entriesFor("methods").map(({name, reachable}) => [name, reachable]));
         assert.deepEqual(entries, new Map([
             ["computedKey", true], ["deferredDependency", false], ["evaluated", true], ["unused", false],
         ]));
-    } finally {
-        rmSync(fixture, {recursive: true, force: true});
-    }
-});
+    });
 
-test("dead recursive groups do not count as used and live recursion still works", () => {
-    const fixture = mkdtempSync(join(tmpdir(), "luminovia-call-graph-"));
-    try {
-        mkdirSync(join(fixture, "src"));
-        writeFileSync(join(fixture, "src/main.ts"), `
-            import { deadA, active } from './other';
-            export function deadB() { return deadA(); }
-            const deadAlias = deadB;
-            function run() {
-                function nestedA() { return nestedB(); }
-                const nestedB = () => nestedA();
-                return active(2);
-            }
-            const handlers = { run };
-            declare const register: (value: unknown) => void;
-            register(handlers);
-        `);
-        writeFileSync(join(fixture, "src/other.ts"), `
-            import { deadB } from './main';
-            export const deadA = () => deadB();
-            export function active(count: number) {
-                return count ? callAgain(count - 1) : 0;
-            }
-            function callAgain(count: number) { return active(count); }
-            function unusedRecursion() { return unusedRecursion(); }
-        `);
-        const declarations = scanRuntimeDeclarations(fixture);
+    test("dead recursive groups do not count as used and live recursion still works", () => {
+        const declarations = entriesFor("recursion");
         assert.deepEqual(declarations.filter((entry) => !entry.reachable).map((entry) => entry.name).sort(), [
             "deadA", "deadAlias", "deadB", "nestedA", "nestedB", "unusedRecursion",
         ]);
@@ -90,35 +130,11 @@ test("dead recursive groups do not count as used and live recursion still works"
             const item = declarations.find((entry) => entry.name === name);
             assert.ok(item.local + item.external > 0, name);
         }
-    } finally {
-        rmSync(fixture, {recursive: true, force: true});
-    }
-});
+    });
 
-test("awaited import destructuring resolves runtime exports without rooting unused functions", () => {
-    const fixture = mkdtempSync(join(tmpdir(), "luminovia-lazy-symbols-"));
-    try {
-        mkdirSync(join(fixture, "src"));
-        writeFileSync(join(fixture, "src/main.ts"), `
-            async function download() {
-                const { template, spreadsheet: workbook } = await import('./workbook');
-                return [template(), workbook()];
-            }
-            export async function disconnected() {
-                const { unused } = await import('./workbook');
-                return unused();
-            }
-            void download();
-        `);
-        writeFileSync(join(fixture, "src/workbook.ts"), `
-            function xml() { return '<workbook/>'; }
-            export function template() { return xml(); }
-            export function spreadsheet() { return xml(); }
-            export function unused() {}
-            export function untouched() {}
-        `);
+    test("awaited import destructuring resolves runtime exports without rooting unused functions", () => {
         const entries = new Map(
-            scanRuntimeDeclarations(fixture).map((entry) => [entry.name, entry]),
+            entriesFor("workbook").map((entry) => [entry.name, entry]),
         );
         for (const name of ["template", "spreadsheet"]) {
             assert.equal(entries.get(name).external, 1, name);
@@ -129,29 +145,85 @@ test("awaited import destructuring resolves runtime exports without rooting unus
         assert.equal(entries.get("unused").reachable, false);
         assert.equal(entries.get("untouched").external, 0);
         assert.equal(entries.get("untouched").reachable, false);
-    } finally {
-        rmSync(fixture, {recursive: true, force: true});
-    }
+    });
 });
 
-test("React.lazy consumes a default export but a bare dynamic import does not", () => {
-    const fixture = mkdtempSync(join(tmpdir(), "luminovia-lazy-default-"));
-    try {
-        mkdirSync(join(fixture, "src"));
-        writeFileSync(join(fixture, "src/main.ts"), `
-            import { lazy as load } from 'react';
-            const Screen = load(() => import('./screen'));
-            void Screen;
-            void import('./side-effect');
-        `);
-        writeFileSync(join(fixture, "src/screen.ts"), "export default function ScreenBody() {}");
-        writeFileSync(join(fixture, "src/side-effect.ts"), "export default function UnusedBody() {}");
-        const entries = new Map(scanRuntimeExports(fixture).map((entry) => [entry.name, entry]));
+describe("runtime exports", () => {
+    let entriesFor;
+    before(() => {
+        entriesFor = scanFixtures(scanRuntimeExports, {
+            lazy: {
+                "main.ts": `
+                    import { lazy as load } from 'react';
+                    const Screen = load(() => import('./screen'));
+                    void Screen;
+                    void import('./side-effect');
+                `,
+                "screen.ts": "export default function ScreenBody() {}",
+                "side-effect.ts": "export default function UnusedBody() {}",
+            },
+            types: {
+                "main.ts": `
+                    import { annotationsOnly, numericValue, called, inspected } from './values';
+                    type Signature = typeof annotationsOnly;
+                    interface Contract { run: typeof annotationsOnly; amount: typeof numericValue; }
+                    called();
+                    const registry = { called };
+                    const runtimeType = typeof inspected;
+                `,
+                "values.ts": `
+                    export function annotationsOnly() { return 1; }
+                    export const numericValue = 2;
+                    export function called() { return 3; }
+                    export function inspected() { return 4; }
+                `,
+            },
+            inheritance: {
+                "main.ts": `
+                    import { RuntimeBase, TypeOnlyBase, annotation } from './values';
+                    interface Shape extends TypeOnlyBase {}
+                    class Child extends RuntimeBase<typeof annotation> implements TypeOnlyBase {}
+                    const expression = class extends RuntimeBase<typeof annotation> {};
+                `,
+                "values.ts": `
+                    export class RuntimeBase<T> {}
+                    export class TypeOnlyBase {}
+                    export function annotation() { return 1; }
+                `,
+            },
+        });
+    });
+
+    test("React.lazy consumes a default export but a bare dynamic import does not", () => {
+        const entries = new Map(entriesFor("lazy").map((entry) => [entry.name, entry]));
         assert.equal(entries.get("ScreenBody").reachable, true);
         assert.equal(entries.get("UnusedBody").reachable, false);
-    } finally {
-        rmSync(fixture, {recursive: true, force: true});
-    }
+    });
+
+    test("type-only references cannot disguise unused runtime exports, while calls and runtime typeof still count", () => {
+        assert.deepEqual(
+            entriesFor("types").map(({name, local, external}) => ({
+                name,
+                local,
+                external,
+            })),
+            [
+                {name: "annotationsOnly", local: 0, external: 0},
+                {name: "called", local: 0, external: 2},
+                {name: "inspected", local: 0, external: 1},
+                {name: "numericValue", local: 0, external: 0},
+            ],
+        );
+    });
+
+    test("runtime class inheritance counts base values while erased inheritance and generic types do not", () => {
+        const entries = new Map(
+            entriesFor("inheritance").map((entry) => [entry.name, entry]),
+        );
+        assert.equal(entries.get("RuntimeBase").external, 2);
+        assert.equal(entries.get("TypeOnlyBase").external, 0);
+        assert.equal(entries.get("annotation").external, 0);
+    });
 });
 
 test("both edition routes count as used through the production alias", () => {
@@ -172,84 +244,6 @@ test("both edition routes count as used through the production alias", () => {
             ["disconnected", 0],
             ["PortalRoutes", 1],
         ]);
-    } finally {
-        rmSync(fixture, {recursive: true, force: true});
-    }
-});
-// Erased type references must not disguise a value with no runtime consumer.
-// Temporary source fixtures retain genuine calls, runtime typeof and shorthand use.
-test("type-only references cannot disguise unused runtime exports, while calls and runtime typeof still count", () => {
-    const fixture = mkdtempSync(join(tmpdir(), "luminovia-runtime-types-probe-"));
-    try {
-        mkdirSync(join(fixture, "src"));
-        writeFileSync(
-            join(fixture, "src/main.ts"),
-            `
-      import { annotationsOnly, numericValue, called, inspected } from './values';
-      type Signature = typeof annotationsOnly;
-      interface Contract { run: typeof annotationsOnly; amount: typeof numericValue; }
-      called();
-      const registry = { called };
-      const runtimeType = typeof inspected;
-    `,
-        );
-        writeFileSync(
-            join(fixture, "src/values.ts"),
-            `
-      export function annotationsOnly() { return 1; }
-      export const numericValue = 2;
-      export function called() { return 3; }
-      export function inspected() { return 4; }
-    `,
-        );
-        assert.deepEqual(
-            scanRuntimeExports(fixture).map(({name, local, external}) => ({
-                name,
-                local,
-                external,
-            })),
-            [
-                {name: "annotationsOnly", local: 0, external: 0},
-                {name: "called", local: 0, external: 2},
-                {name: "inspected", local: 0, external: 1},
-                {name: "numericValue", local: 0, external: 0},
-            ],
-        );
-    } finally {
-        rmSync(fixture, {recursive: true, force: true});
-    }
-});
-// A class extends expression executes its base; generic/interface inheritance is erased.
-// Preserve that distinction even though TypeScript classifies both as type syntax.
-test("runtime class inheritance counts base values while erased inheritance and generic types do not", () => {
-    const fixture = mkdtempSync(
-        join(tmpdir(), "luminovia-runtime-inheritance-probe-"),
-    );
-    try {
-        mkdirSync(join(fixture, "src"));
-        writeFileSync(
-            join(fixture, "src/main.ts"),
-            `
-      import { RuntimeBase, TypeOnlyBase, annotation } from './values';
-      interface Shape extends TypeOnlyBase {}
-      class Child extends RuntimeBase<typeof annotation> implements TypeOnlyBase {}
-      const expression = class extends RuntimeBase<typeof annotation> {};
-    `,
-        );
-        writeFileSync(
-            join(fixture, "src/values.ts"),
-            `
-      export class RuntimeBase<T> {}
-      export class TypeOnlyBase {}
-      export function annotation() { return 1; }
-    `,
-        );
-        const entries = new Map(
-            scanRuntimeExports(fixture).map((entry) => [entry.name, entry]),
-        );
-        assert.equal(entries.get("RuntimeBase").external, 2);
-        assert.equal(entries.get("TypeOnlyBase").external, 0);
-        assert.equal(entries.get("annotation").external, 0);
     } finally {
         rmSync(fixture, {recursive: true, force: true});
     }

@@ -41,11 +41,19 @@ Use `npm ci` and the lockfile. Dependency updates must preserve compatible peer 
 
 Public docs, examples, filenames, commits and screenshots must be customer-neutral. Use fictional people and organisations. Never commit credentials, tokens, private traces, CVs, customer records or financial documents. Preserve source explanations, licenses and asset provenance; see [agent source-comment rules](AGENTS.md#comments-are-part-of-the-source).
 
+## Run focused regression checks
+
+Run a single frontend file with `npm test -- src/path/example.test.ts`. Use `// @vitest-environment node` for pure logic that needs no browser APIs. Keep components and browser integrations in the default DOM environment. Prefer a controlled promise for pending requests so assertions do not depend on a timer.
+
+The system runner discovers `scripts/*-db-tests.mjs` automatically. The standalone `scripts/db-test.sh` uses the same convention inside an owned test cluster. It creates and removes a disposable template only when the caller has not supplied one. Use `./portal test --phase system` to manage the cluster lifecycle.
+
 ## Find the current database schema
 
 The generated API reference lists authenticated operations and includes the migration fingerprint. For SQL definitions, RLS policies and grants, inspect the PostgreSQL catalogue in a disposable database prepared by the test replay helper. Use `pg_get_functiondef` with the full signature to inspect a specific RPC overload. Run `./portal test --phase system` to verify the ordered replay and database tests for the current checkout. [API reference](API_REFERENCE.md) · [Replay helper](scripts/testing/prepare-database-template.mjs)
 
 Keep released migration filenames and contents intact. Hosted and Academy upgrades validate the installed history against the release. A historical definition can be superseded while the migration that introduced it still belongs to that history. [Hosted migration checks](deploy/hostinger/updates/updater.py) · [Academy migration checks](scripts/academy-migrations.mjs)
+
+Run `npm run db:pack` to distribute the SQL history as one local ZIP. Its filename in `.local/` includes the API reference fingerprint. The command checks every decompressed entry against the original file before publishing the archive. Extract into an empty directory to recover `supabase/migrations/`. Continue using the ordered sources for replay and upgrades.
 
 Before removing an active SQL object, check catalogue dependencies, triggers, scheduled jobs and application or external callers. Remove verified obsolete objects in a reviewed forward migration. Verify both a fresh replay and an upgrade from a retained-data fixture, including permissions and affected workflows. [SQL baseline roadmap](REVAMP_ROADMAP.md#14-sql-baseline-programme--design-early-activate-late)
 

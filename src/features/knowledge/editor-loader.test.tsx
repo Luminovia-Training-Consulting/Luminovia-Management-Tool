@@ -1,6 +1,7 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, it, vi } from "vitest";
+import i18n from "../../lib/i18n";
 import { emptyDocument } from "./content";
 import { KnowledgeEditor } from "./editor-loader";
 
@@ -16,6 +17,7 @@ it("does not download the unavailable writer offline and retains a mounted draft
     return <KnowledgeEditor label="Draft" value={emptyDocument} />;
   }
   const { rerender } = render(editor());
+  expect(screen.getByText(i18n.t("offline"))).toBeVisible();
   expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
   expect(state.load).not.toHaveBeenCalled();
 

@@ -1,3 +1,4 @@
+// @vitest-environment node
 /** Exercise selected versions, batch bounds and recovery through the existing worker contract. */
 import { QueryClient } from "@tanstack/react-query";
 import type { Session } from "@supabase/supabase-js";

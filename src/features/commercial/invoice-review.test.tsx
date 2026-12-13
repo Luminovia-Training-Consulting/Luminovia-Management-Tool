@@ -154,6 +154,9 @@ it("requires a reasoned finance note and resolves only the review request", asyn
   );
 });
 
+const write = (label: string, value: string) =>
+  fireEvent.change(screen.getByLabelText(label), { target: { value } });
+
 it("keeps a resolved approval discoverable and revocable from a new finance session", async () => {
   await i18n.changeLanguage("en");
   const rpc = fake.rpc.getMockImplementation()!;
@@ -237,10 +240,7 @@ it("keeps a resolved approval discoverable and revocable from a new finance sess
   await userEvent.type(amount, "90.25");
   expect(submit).toBeDisabled();
   const note = "Reviewed the fictional cancellation evidence and amount.";
-  await userEvent.type(
-    screen.getByLabelText("Review note (at least 10 characters)"),
-    note,
-  );
+  write("Review note (at least 10 characters)", note);
   expect(submit).toBeEnabled();
   await userEvent.click(submit);
   expect(fake.rpc).toHaveBeenCalledWith("approve_invoice_exception", {
@@ -277,10 +277,7 @@ it("keeps a resolved approval discoverable and revocable from a new finance sess
     name: "Revoke submission approval",
   });
   const reason = "Correct the fictional review before submission.";
-  await userEvent.type(
-    screen.getByLabelText("Reason for revocation (at least 10 characters)"),
-    reason,
-  );
+  write("Reason for revocation (at least 10 characters)", reason);
   await userEvent.click(revoke);
   await waitFor(() =>
     expect(fake.rpc).toHaveBeenCalledWith("revoke_invoice_exception", {
@@ -311,31 +308,15 @@ it("only shares checked lecturer amounts and clears them when the evidence chang
   );
   const user = userEvent.setup();
   await user.click(await screen.findByText("Calculate settlement"));
-  await user.type(
-    screen.getByLabelText("Assignment time zone"),
-    "Europe/Berlin",
-  );
-  fireEvent.change(screen.getByLabelText("Service date"), {
-    target: { value: "2030-10-28" },
-  });
+  write("Assignment time zone", "Europe/Berlin");
+  write("Service date", "2030-10-28");
   await user.selectOptions(
     screen.getByLabelText("Reviewed outcome"),
     "customer",
   );
-  await user.type(
-    screen.getByLabelText("Agreed lecturer fee per unit (EUR)"),
-    "142.37",
-  );
-  await user.type(
-    screen.getByLabelText("Agreed contract fee for this unit"),
-    "332.12",
-  );
-  await user.type(
-    screen.getByLabelText(
-      "Cancellation payment actually received for this unit",
-    ),
-    "166.06",
-  );
+  write("Agreed lecturer fee per unit (EUR)", "142.37");
+  write("Agreed contract fee for this unit", "332.12");
+  write("Cancellation payment actually received for this unit", "166.06");
   const credit = screen.getByLabelText(
     "Amount already accounted for this unit (EUR)",
   );
@@ -369,8 +350,8 @@ it("only shares checked lecturer amounts and clears them when the evidence chang
   await user.click(
     screen.getByRole("button", { name: "Include amounts in the review note" }),
   );
-  await user.type(
-    screen.getByLabelText("Review note (at least 10 characters)"),
+  write(
+    "Review note (at least 10 characters)",
     "Cancellation evidence reviewed.",
   );
   await user.click(screen.getByRole("button", { name: "Record review" }));
@@ -406,8 +387,6 @@ it("shows customer-funded non-teaching days separately and keeps contract amount
   );
   const user = userEvent.setup();
   await user.click(await screen.findByText("Abrechnung berechnen"));
-  const write = (label: string, value: string) =>
-    fireEvent.change(screen.getByLabelText(label), { target: { value } });
   write("Zeitzone des Auftrags", "Europe/Berlin");
   write("Datum der Leistung", "2030-10-29");
   await user.selectOptions(screen.getByLabelText("Leistung"), "nonTeaching");

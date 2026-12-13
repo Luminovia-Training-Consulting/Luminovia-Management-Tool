@@ -1,3 +1,4 @@
+// @vitest-environment node
 /** Keep the import contract distinct from sending drafts and preserve scoped cursor limits. */
 import { expect, it } from "vitest";
 import { chatArchiveOperationDocumentation as documentation } from "./chat-archive-operation-documentation";

@@ -1,3 +1,4 @@
+// @vitest-environment node
 /** Inspect only operator-owned temporary input and ensure the external package excludes vendor assets. */
 import { mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";

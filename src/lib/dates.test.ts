@@ -1,3 +1,4 @@
+// @vitest-environment node
 /**
  * Regressions for Berlin/Brisbane zones, DST gaps and ambiguous local times. Pure date tests do
  * not establish database scheduling behavior.
@@ -218,7 +219,7 @@ it("keeps affected rows readable when a numeric instant, finance date or currenc
 it("rethrows unexpected formatter failures", () => {
   const constructor = vi
     .spyOn(Intl, "DateTimeFormat")
-    .mockImplementation(() => {
+    .mockImplementation(function () {
       throw new Error("unexpected formatter failure");
     });
   try {

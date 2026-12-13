@@ -1,3 +1,4 @@
+// @vitest-environment node
 /**
  * Regressions for public build configuration and rejection of private/misclassified keys. Pure
  * configuration checks do not replace native Auth/RLS acceptance.

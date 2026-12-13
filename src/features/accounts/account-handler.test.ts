@@ -1,3 +1,4 @@
+// @vitest-environment node
 /** Exercise the actual account Edge handler and its published request contract with isolated dependencies. */
 import { expect, it, vi } from "vitest";
 import { z } from "zod";

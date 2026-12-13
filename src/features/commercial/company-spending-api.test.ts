@@ -1,3 +1,4 @@
+// @vitest-environment node
 /** Keep every browser page inside the same native company-local reporting window. */
 import { QueryClient } from "@tanstack/react-query";
 import { afterEach, expect, it, vi } from "vitest";

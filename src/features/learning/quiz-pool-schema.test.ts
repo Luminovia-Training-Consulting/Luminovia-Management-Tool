@@ -1,3 +1,4 @@
+// @vitest-environment node
 /** The editor can only configure real subsets of a bank-only candidate list. */
 import { expect, it } from "vitest";
 import { quizPoolDrawCount } from "./quiz-pool-schema";

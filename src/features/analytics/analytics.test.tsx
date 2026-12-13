@@ -739,12 +739,12 @@ it("applies a selected staff company and an inclusive date range, with German la
     ([name]) => name === "analytics_report",
   ).length;
   await user.selectOptions(screen.getByLabelText("Zeitraum"), "custom");
-  const from = screen.getByLabelText("Von");
-  const through = screen.getByLabelText("Bis einschließlich");
-  await user.clear(from);
-  await user.type(from, "2026-10-01");
-  await user.clear(through);
-  await user.type(through, "2026-10-31");
+  fireEvent.change(screen.getByLabelText("Von"), {
+    target: { value: "2026-10-01" },
+  });
+  fireEvent.change(screen.getByLabelText("Bis einschließlich"), {
+    target: { value: "2026-10-31" },
+  });
   expect(
     rpc.mock.calls.filter(([name]) => name === "analytics_report"),
   ).toHaveLength(reportCalls);

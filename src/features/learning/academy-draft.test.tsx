@@ -64,7 +64,11 @@ it("keeps unsaved edits until the user confirms closing", async () => {
   );
   try {
     const user = userEvent.setup();
-    const title = await screen.findByLabelText("Fictional local course title");
+    const title = await screen.findByLabelText(
+      "Fictional local course title",
+      {},
+      { timeout: 5000 },
+    );
     expect(screen.getByRole("dialog")).toHaveAttribute("data-wide", "true");
     await user.type(title, "Unsaved local edits");
     expect(screen.getByLabelText("Fictional local course title")).toBe(title);

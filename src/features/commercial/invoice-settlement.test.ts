@@ -1,3 +1,4 @@
+// @vitest-environment node
 /** Contract worksheet cases use fictional service days, compensation and client receipts. */
 import { describe, expect, it } from "vitest";
 import {

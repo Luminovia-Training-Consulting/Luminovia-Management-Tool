@@ -1,3 +1,4 @@
+// @vitest-environment node
 /** Test offset labels against exact instants around the European DST fold. */
 import { DateTime } from "luxon";
 import { expect, it, vi } from "vitest";

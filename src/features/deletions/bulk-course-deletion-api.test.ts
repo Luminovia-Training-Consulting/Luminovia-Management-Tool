@@ -1,3 +1,4 @@
+// @vitest-environment node
 /** Verify the batch coordinator against the existing deletion HTTP contract. */
 import { QueryClient } from "@tanstack/react-query";
 import { beforeEach, describe, expect, it, vi } from "vitest";

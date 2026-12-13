@@ -180,7 +180,7 @@ describe("connected taxonomy screen", () => {
     expect(input).toBeInTheDocument();
     expect(input).toHaveFocus();
     expect(input).toHaveValue("No match");
-    await act(() => finish({ data: [], error: null }));
+    await act(async () => finish({ data: [], error: null }));
     expect(
       await screen.findByText("Keine passenden Katalogeinträge."),
     ).toBeInTheDocument();
@@ -225,7 +225,7 @@ describe("connected taxonomy screen", () => {
       label_de: "Neues Thema",
       label_en: "New topic",
     });
-    await act(() => finish({ data: "new-topic", error: null }));
+    await act(async () => finish({ data: "new-topic", error: null }));
     expect(
       await screen.findByRole("heading", { name: "Neues Thema" }),
     ).toBeInTheDocument();

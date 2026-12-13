@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, it } from "vitest";
 import { Settings } from "luxon";
 import { parseCalendarImport } from "./import-ical";

@@ -1,3 +1,4 @@
+// @vitest-environment node
 /**
  * Regressions for cent-exact shares, capacity offers and unchanged historical gross values. Pure
  * projection tests do not replace native commercial permission checks.

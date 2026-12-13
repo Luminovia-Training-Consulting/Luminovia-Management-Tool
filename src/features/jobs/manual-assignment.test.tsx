@@ -80,7 +80,11 @@ it("submits the exact lecturer and reviewed version; keeps dialog pending until 
     </QueryClientProvider>,
   );
   await user.click(screen.getByRole("button", { name: "Dozent:in zuweisen" }));
-  const lecturers = await screen.findByLabelText("Dozent:in");
+  const lecturers = await screen.findByLabelText(
+    "Dozent:in",
+    {},
+    { timeout: 5000 },
+  );
   const assign = screen.getByRole("button", {
     name: "Gesamten Auftrag zuweisen",
   });

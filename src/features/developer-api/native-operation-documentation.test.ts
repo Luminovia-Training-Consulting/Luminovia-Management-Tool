@@ -1,3 +1,4 @@
+// @vitest-environment node
 /** Verify the published RPC descriptions keep the replayed transport and edition boundaries. */
 import { describe, expect, it } from "vitest";
 import { z } from "zod";

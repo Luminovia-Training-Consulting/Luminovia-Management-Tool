@@ -825,35 +825,32 @@ it("limits mounted invoices while searches and exports span the REST response ca
     number: `FICT-INVOICE-${String(index + 1).padStart(4, "0")}`,
   }));
   view();
-  const region = () =>
-    within(screen.getByRole("region", { name: "Rechnungen" }));
-  await screen.findByRole("heading", { name: "FICT-INVOICE-0001" });
-  expect(screen.getAllByRole("article")).toHaveLength(40);
+  const region = within(
+    await screen.findByRole("region", { name: "Rechnungen" }),
+  );
+  await region.findByRole("heading", { name: "FICT-INVOICE-0001" });
+  expect(region.getAllByRole("article")).toHaveLength(40);
   expect(calls("invoice_history")).toHaveLength(1);
-  expect(region().queryByText("FICT-INVOICE-1001")).not.toBeInTheDocument();
+  expect(region.queryByText("FICT-INVOICE-1001")).not.toBeInTheDocument();
   expect(
     screen.queryByRole("button", { name: "Rechnungen als CSV" }),
   ).toBeNull();
   await userEvent.click(
-    region().getByRole("button", { name: "Weitere Rechnungen laden" }),
+    region.getByRole("button", { name: "Weitere Rechnungen laden" }),
   );
-  await waitFor(() =>
-    expect(region().getAllByRole("article")).toHaveLength(80),
-  );
+  await region.findByText("FICT-INVOICE-0080");
+  expect(region.getAllByRole("article")).toHaveLength(80);
   const search = screen.getByRole("searchbox", {
     name: "Rechnungen durchsuchen",
   });
   const user = userEvent.setup();
   await user.click(search);
   await user.paste("FICT-INVOICE-1001");
+  await region.findByText("FICT-INVOICE-1001", {}, { timeout: 3_000 });
   expect(
-    await region().findByRole(
-      "heading",
-      { name: "FICT-INVOICE-1001" },
-      { timeout: 3_000 },
-    ),
+    region.getByRole("heading", { name: "FICT-INVOICE-1001" }),
   ).toBeVisible();
-  expect(region().getAllByRole("article")).toHaveLength(1);
+  expect(region.getAllByRole("article")).toHaveLength(1);
   expect(calls("invoice_history").at(-1)).toEqual([
     "invoice_history",
     expect.objectContaining({
@@ -1208,10 +1205,9 @@ async function invoiceForm({ open = true } = {}) {
     name: "Rechnung einreichen",
   });
   const fields = within(dialog);
-  await userEvent.type(
-    await fields.findByLabelText("Rechnungsnummer"),
-    "FICT-NEW",
-  );
+  fireEvent.change(await fields.findByLabelText("Rechnungsnummer"), {
+    target: { value: "FICT-NEW" },
+  });
   fireEvent.change(fields.getByLabelText("Rechnungsdatum"), {
     target: { value: "2030-05-06" },
   });
@@ -1247,10 +1243,9 @@ async function paymentForm() {
   fireEvent.change(fields.getByLabelText("Zahlungszeitpunkt (Europe/Berlin)"), {
     target: { value: "2030-05-06T10:00" },
   });
-  await userEvent.type(
-    fields.getByLabelText("Verwendungszweck / Referenz"),
-    "Fictional received payment",
-  );
+  fireEvent.change(fields.getByLabelText("Verwendungszweck / Referenz"), {
+    target: { value: "Fictional received payment" },
+  });
   return {
     dialog,
     fields,
@@ -1452,7 +1447,7 @@ describe("invoice confirmation and safe retry", () => {
     });
   });
 
-  it("keeps a pending invoice open and confirms it before the invoice history refresh completes", async () => {
+  it("blocks duplicate submissions while pending and confirms the invoice before history refresh completes", async () => {
     const confirmed = "a7e71db2-c502-4bc8-ac9b-1d97c2b9bb1a";
     let finish!: (value: { data: string; error: null }) => void;
     state.mutate.mockImplementationOnce(
@@ -1470,6 +1465,11 @@ describe("invoice confirmation and safe retry", () => {
     expect(
       await fields.findByText("Rechnung wird eingereicht …"),
     ).toBeVisible();
+    expect(dialog).toBeVisible();
+    expect(submit).toBeDisabled();
+    expect(fields.getByLabelText("Rechnungsnummer")).toBeDisabled();
+    await userEvent.click(submit);
+    expect(calls("submit_invoice")).toHaveLength(1);
     expect(fields.getByRole("button", { name: "Schließen" })).toBeDisabled();
     await userEvent.keyboard("{Escape}");
     expect(dialog).toBeVisible();
@@ -1507,28 +1507,6 @@ describe("invoice confirmation and safe retry", () => {
       "FICT-CHANGED",
     );
     expect(screen.getByRole("dialog")).toBeVisible();
-  });
-
-  it("keeps the form pending until a real confirmation and prevents duplicate submissions", async () => {
-    let confirm!: (value: { data: string; error: null }) => void;
-    state.mutate.mockImplementationOnce(
-      () =>
-        new Promise((resolve) => {
-          confirm = resolve;
-        }),
-    );
-    view();
-    const { dialog, fields, submit } = await invoiceForm();
-    await userEvent.click(submit);
-    expect(dialog).toBeVisible();
-    expect(submit).toBeDisabled();
-    expect(fields.getByLabelText("Rechnungsnummer")).toBeDisabled();
-    await userEvent.click(submit);
-    expect(calls("submit_invoice")).toHaveLength(1);
-    await act(async () => confirm({ data: "committed-invoice", error: null }));
-    await waitFor(() =>
-      expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
-    );
   });
 
   it("does not accept a successful HTTP response without a committed invoice identifier", async () => {
