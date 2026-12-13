@@ -987,6 +987,118 @@ function personalSnapshot() {
   };
 }
 
+it("limits a personal receipt to the requested invoice and actor and sums payments once", async () => {
+  rawRequest.mockImplementationOnce(() =>
+    snapshotResponse([personalSnapshot()]),
+  );
+  const rows = await new QueryClient().fetchQuery(
+    commercialApi.invoiceRecordQuery(actor, false, actor),
+  );
+  expect(rows).toMatchObject([
+    { id: actor, user_id: actor, number: "P1", paid_amount: 20 },
+  ]);
+  expect(
+    Object.fromEntries(rawRequest.mock.calls[0][0].searchParams),
+  ).toMatchObject({
+    user_id: `eq.${actor}`,
+    id: `eq.${actor}`,
+    limit: "1",
+  });
+  expect(calls("invoice_record")).toHaveLength(0);
+});
+
+it.each(["other-id", "other-owner", "incomplete"])(
+  "does not display an unrelated receipt (%s)",
+  async (mode) => {
+    const raw = personalSnapshot();
+    if (mode === "other-id") raw.id = secondOwner;
+    if (mode === "other-owner") raw.user_id = secondOwner;
+    if (mode === "incomplete") raw.entries.pop();
+    rawRequest.mockImplementationOnce(() => snapshotResponse([raw]));
+    expect(
+      await new QueryClient().fetchQuery(
+        commercialApi.invoiceRecordQuery(actor, false, actor),
+      ),
+    ).toEqual([]);
+    expect(calls("invoice_record")).toEqual([
+      ["invoice_record", { p_invoice_id: actor, p_all: false }],
+    ]);
+  },
+);
+
+it.each([false, true])(
+  "exports a fresh filtered projection in one request (all=%s)",
+  async (all) => {
+    invoices = [invoice(), invoice()];
+    const rows = rawRows(all).map((row, i) => ({
+      ...row,
+      id: i ? secondOwner : actor,
+      number: `P${i}`,
+      profile: { display_name: "Rowan" },
+      note: i ? "other" : "a %_ note",
+      labels: ["Work"],
+      entries: [{ id: i ? secondOwner : actor, amount: "20.01" }],
+      last_entry: [{ id: i ? secondOwner : actor }],
+    }));
+    rawRequest.mockImplementationOnce(() => snapshotResponse(rows));
+    const result = await commercialApi.collectInvoiceHistory(
+      actor,
+      all,
+      {
+        status: "approved",
+        currency: "EUR",
+        label: "Work",
+        search: "  %_ NOTE ",
+      },
+      new AbortController().signal,
+    );
+    expect(result).toMatchObject([
+      { number: "P0", user_name: "Rowan", paid_amount: 20.01 },
+    ]);
+    expect(rawRequest).toHaveBeenCalledTimes(1);
+    const url: URL = rawRequest.mock.calls[0][0];
+    expect(Object.fromEntries(url.searchParams)).toMatchObject({
+      currency: "eq.EUR",
+      status: "eq.approved",
+      order: "created_at.desc,id.asc",
+    });
+    expect(url.searchParams.get("user_id")).toBe(all ? null : `eq.${actor}`);
+    expect(url.searchParams.get("select")).not.toMatch(/claim|document/);
+    expect(calls("invoice_history")).toHaveLength(0);
+  },
+);
+
+it("omits notes without a search and never switches readers after a denial", async () => {
+  rawRequest.mockImplementationOnce(
+    () =>
+      new Response(JSON.stringify({ message: "denied", code: "42501" }), {
+        status: 403,
+      }),
+  );
+  await expect(
+    commercialApi.collectInvoiceHistory(
+      actor,
+      false,
+      {},
+      new AbortController().signal,
+    ),
+  ).rejects.toMatchObject({ code: "42501" });
+  expect(rawRequest.mock.calls[0][0].searchParams.get("select")).not.toContain(
+    "note",
+  );
+  expect(calls("invoice_history")).toHaveLength(0);
+});
+
+it("stops a cancelled CSV before reading records", async () => {
+  const controller = new AbortController();
+  controller.abort();
+  await expect(
+    commercialApi.collectInvoiceHistory(actor, false, {}, controller.signal),
+  ).rejects.toMatchObject({ name: "AbortError" });
+  expect(rawRequest).not.toHaveBeenCalled();
+  expect(calls("invoice_history")).toHaveLength(0);
+});
+
 it("ranks personal invoices from fresh receipts, preserves precise dates and propagates denials", async () => {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },

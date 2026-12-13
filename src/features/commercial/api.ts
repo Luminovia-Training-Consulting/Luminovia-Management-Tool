@@ -212,6 +212,10 @@ export const invoiceRecordQuery = (actor: string, all: boolean, id: string) =>
   queryOptions({
     queryKey: [...commercialKeys.finance(actor), "invoice", all, id],
     queryFn: async ({ signal }) => {
+      if (!all && z.uuid().safeParse(id).success) {
+        const records = await personalInvoiceRecords(actor, signal, id);
+        if (records) return records;
+      }
       const { data, error } = await db()
         .rpc("invoice_record", { p_invoice_id: id, p_all: all })
         .abortSignal(signal);
@@ -290,8 +294,12 @@ export const invoiceHistoryQuery = (
         (!prior || complete) &&
         dateOrdinal(today) !== null
       ) {
-        const personal = await personalInvoiceHistory(actor, today, signal);
-        if (personal) return personal;
+        const personal = await personalInvoiceRecords(actor, signal);
+        if (personal)
+          return {
+            items: invoicesDueFirst(personal, today),
+            next_cursor: null,
+          };
         return readInvoiceHistory(false, today, filters, null, signal, 40);
       }
       if (pageParam === null && complete && dateOrdinal(today) !== null) {
@@ -435,12 +443,15 @@ const paymentSnapshot = invoiceSummaryFields
 function paymentInputs(rows: unknown[], owner: string | null) {
   const inputs: InvoiceInput[] = [];
   const owners = new Set<string>();
+  const invoiceIds = new Set<string>();
   const paymentIds = new Set<string>();
   for (const raw of rows) {
     const row = paymentSnapshot.safeParse(raw);
     if (!row.success) return null;
     const { user_id, entries, last_entry, total_amount, ...fields } = row.data;
     if (owner !== null && user_id !== owner) return null;
+    if (invoiceIds.has(fields.id)) return null;
+    invoiceIds.add(fields.id);
     owners.add(user_id);
     // REST can truncate a nested list independently of the invoice count.
     if (entries.at(-1)?.id !== last_entry[0]?.id) return null;
@@ -490,12 +501,13 @@ function utcKey(value: string) {
   return parts ? parts[1] + "." + (parts[2] ?? "").padEnd(6, "0") : null;
 }
 
-async function personalInvoiceHistory(
+async function personalInvoiceRecords(
   actor: string,
-  today: string,
   signal: AbortSignal,
-): Promise<InvoiceHistoryPage | null> {
-  const { data, error, count, status } = await db()
+  receipt?: string,
+): Promise<InvoiceRecord[] | null> {
+  const limit = receipt ? 1 : 40;
+  const request = db()
     .from("invoices")
     .select(
       "id,user_id,number,status,currency,issued_on,due_on,created_at,note,labels,document_version_id,total_amount::text,profile:profiles!invoices_user_id_fkey(display_name),version:document_versions(document_id),claims:invoice_items(claim_id),last_claim:invoice_items(claim_id),entries:payment_records(id,amount::text,paid_at),last_entry:payment_records(id)",
@@ -514,15 +526,20 @@ async function personalInvoiceHistory(
     .limit(1, { referencedTable: "last_entry" })
     .limit(250, { referencedTable: "claims" })
     .limit(1, { referencedTable: "last_claim" })
-    .limit(40)
-    .abortSignal(signal);
+    .limit(limit);
+  if (receipt) request.eq("id", receipt);
+  const { data, error, count, status } = await request.abortSignal(signal);
   if (error) throwPagedReadError(error, status);
   signal.throwIfAborted();
-  if (!Array.isArray(data) || data.length !== count || data.length > 40)
+  if (
+    !Array.isArray(data) ||
+    data.length !== count ||
+    data.length > limit ||
+    (receipt && data[0]?.id !== receipt)
+  )
     return null;
   const amounts = paymentInputs(data, actor);
-  if (!amounts || new Set(amounts.map((row) => row.id)).size !== amounts.length)
-    return null;
+  if (!amounts) return null;
   const items: InvoiceRecord[] = [];
   for (const [index, row] of data.entries()) {
     const parsed = details.safeParse(row);
@@ -560,7 +577,53 @@ async function personalInvoiceHistory(
     if (!record.success || !canRankInvoice(record.data)) return null;
     items.push(record.data);
   }
-  return { items: invoicesDueFirst(items, today), next_cursor: null };
+  return items;
+}
+
+const paymentFields =
+  "id,user_id,status,currency,issued_on,labels,total_amount::text,entries:payment_records(id,amount::text),last_entry:payment_records(id)";
+const exportFields =
+  `${paymentFields},number,due_on,profile:profiles!invoices_user_id_fkey(display_name)` as const;
+async function readPaymentSnapshot(
+  actor: string,
+  all: boolean,
+  signal: AbortSignal,
+  filters?: InvoiceHistoryFilters,
+) {
+  signal.throwIfAborted();
+  const projection = filters
+    ? filters.search
+      ? (`${exportFields},note` as const)
+      : exportFields
+    : paymentFields;
+  const limit = 1000;
+  const request = db()
+    .from("invoices")
+    .select(projection, { count: "exact" })
+    .is("entries.voided_at", null)
+    .is("last_entry.voided_at", null)
+    .order("id", { referencedTable: "entries" })
+    .order("id", { referencedTable: "last_entry", ascending: false })
+    .limit(32, { referencedTable: "entries" })
+    .limit(1, { referencedTable: "last_entry" })
+    .limit(limit);
+  if (filters) request.order("created_at", { ascending: false });
+  request.order("id");
+  if (filters?.status) request.eq("status", filters.status);
+  if (filters?.currency) request.eq("currency", filters.currency);
+  if (!all) request.eq("user_id", actor);
+  const snapshot = await request.abortSignal(signal);
+  if (snapshot.error) throw snapshot.error;
+  signal.throwIfAborted();
+  if (
+    Array.isArray(snapshot.data) &&
+    snapshot.data.length === snapshot.count &&
+    snapshot.data.length <= limit
+  ) {
+    const inputs = paymentInputs(snapshot.data, all ? null : actor);
+    if (inputs) return { inputs, rows: snapshot.data };
+  }
+  return null;
 }
 
 /** Full-scope totals and label options stay separate from the selected page. */
@@ -568,32 +631,10 @@ export const invoiceOverviewQuery = (actor: string, all: boolean) =>
   queryOptions({
     queryKey: [...commercialKeys.finance(actor), "invoice-overview", all],
     queryFn: async ({ signal }) => {
-      const limit = 1000;
-      const request = db()
-        .from("invoices")
-        .select(
-          "id,user_id,status,currency,issued_on,labels,total_amount::text,entries:payment_records(id,amount::text),last_entry:payment_records(id)",
-          { count: "exact" },
-        )
-        .is("entries.voided_at", null)
-        .is("last_entry.voided_at", null)
-        .order("id")
-        .order("id", { referencedTable: "entries" })
-        .order("id", { referencedTable: "last_entry", ascending: false })
-        .limit(32, { referencedTable: "entries" })
-        .limit(1, { referencedTable: "last_entry" })
-        .limit(limit);
-      if (!all) request.eq("user_id", actor);
-      const snapshot = await request.abortSignal(signal);
-      if (snapshot.error) throw snapshot.error;
-      signal.throwIfAborted();
-      if (
-        Array.isArray(snapshot.data) &&
-        snapshot.data.length === snapshot.count &&
-        snapshot.data.length <= limit
-      ) {
-        const inputs = paymentInputs(snapshot.data, all ? null : actor);
-        const overview = inputs && invoiceTotals(inputs);
+      const snapshot = await readPaymentSnapshot(actor, all, signal);
+      if (snapshot) {
+        const inputs = snapshot.inputs;
+        const overview = invoiceTotals(inputs);
         if (overview) return overview;
       }
       // A capped response must never appear as an all-time total.
@@ -608,12 +649,77 @@ export const invoiceOverviewQuery = (actor: string, all: boolean) =>
     staleTime: 10000,
   });
 
-/** Drain the complete authorised selection only for a requested export. */
-export async function collectInvoiceHistory(
+type FilterFields = Pick<
+  InvoiceRecord,
+  "number" | "user_name" | "note" | "labels" | "status" | "currency"
+>;
+
+export function filterInvoices<T extends FilterFields>(
+  rows: T[],
+  filters: InvoiceHistoryFilters,
+) {
+  const search = filters.search?.trim().toLowerCase();
+  return rows.filter(
+    (row) =>
+      (!filters.status || row.status === filters.status) &&
+      (!filters.currency || row.currency === filters.currency) &&
+      (!filters.label || row.labels.includes(filters.label)) &&
+      (!search ||
+        [row.number, row.user_name, row.note ?? ""]
+          .join(" ")
+          .toLowerCase()
+          .includes(search)),
+  );
+}
+
+const exportDetails = z.object({
+  number: z.string(),
+  due_on: invoiceRecordsSchema.element.shape.due_on,
+  profile: z.object({ display_name: z.string() }),
+  note: z.string().optional(),
+});
+type ExportRow = InvoiceInput & FilterFields & { due_on: string };
+
+/** Only request document-free export fields. Never reuse an earlier UI snapshot. */
+async function exportSnapshot(
+  actor: string,
   all: boolean,
   filters: InvoiceHistoryFilters,
   signal: AbortSignal,
 ) {
+  const snapshot = await readPaymentSnapshot(actor, all, signal, filters);
+  if (!snapshot) return null;
+  const items: ExportRow[] = [];
+  for (const [index, raw] of snapshot.rows.entries()) {
+    const parsed = exportDetails.safeParse(raw);
+    if (!parsed.success || (filters.search && parsed.data.note === undefined))
+      return null;
+    const { number, due_on, profile, note } = parsed.data;
+    items.push({
+      ...snapshot.inputs[index],
+      number,
+      due_on,
+      user_name: profile.display_name,
+      note: note ?? null,
+    });
+  }
+  return filterInvoices(items, filters);
+}
+
+/** Restart the authorised export using server cursors on an incomplete snapshot. */
+export async function collectInvoiceHistory(
+  actor: string,
+  all: boolean,
+  filters: InvoiceHistoryFilters,
+  signal: AbortSignal,
+): Promise<ExportRow[]> {
+  const snapshot = await exportSnapshot(
+    actor,
+    all,
+    invoiceHistoryFiltersSchema.parse(filters),
+    signal,
+  );
+  if (snapshot) return snapshot;
   const rows = new Map<string, InvoiceRecord>();
   const seenCursors = new Set<string>();
   let cursor: InvoiceHistoryCursor | null = null;

@@ -16,6 +16,17 @@ nonstandard ranges and missing count metadata still use
 `global_calendar_events`. A permission denial never starts a second read.
 No database upgrade or production proxy change is required.
 
+## Invoice links and CSV
+
+Personal receipt links apply both owner and invoice ID filters with a one-row
+limit. They share the payment and document checks used for the personal list.
+Staff receipt links keep the explicit management RPC. CSV downloads reuse
+the bounded raw payment reader with a fresh session check at each end.
+They request the name and due date without document or claim details and
+load notes for text matching only. Missing profile fields, incomplete data
+and ambiguous management scope restart the export using the scoped cursor
+reader. A denied request propagates without a second read.
+
 ## Invoice history
 
 For unfiltered personal invoice histories, the browser reads up to 40 invoices
