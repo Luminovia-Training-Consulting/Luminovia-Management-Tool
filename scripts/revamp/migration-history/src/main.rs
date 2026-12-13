@@ -12,6 +12,19 @@ fn archive_pin(value: &OsStr) -> io::Result<&str> {
 fn main() -> io::Result<()> {
     let args = env::args_os().skip(1).collect::<Vec<_>>();
     let (history, pin) = match args.as_slice() {
+        [cmd, root, dest @ ..] if cmd == "checkout" && dest.len() <= 1 => {
+            let history = History::from_checkout(Path::new(root))?;
+            if let Some(path) = dest.first() {
+                history.materialize(Path::new(path))?;
+            }
+            println!(
+                "count={} fingerprint={} migration_inventory_sha256={}",
+                history.count(),
+                history.fingerprint(),
+                history.migration_inventory_sha256()
+            );
+            return Ok(());
+        }
         [cmd, src, dest] if cmd == "pack" => {
             let history = History::from_directory(Path::new(src))?;
             let bytes = history.pack()?;
@@ -31,7 +44,7 @@ fn main() -> io::Result<()> {
         }
         _ => {
             return Err(io::Error::other(
-                "usage: pack SOURCE ARCHIVE | verify ARCHIVE SHA256 [FORWARD] | materialize ARCHIVE SHA256 NEW_DIRECTORY [FORWARD]",
+                "usage: checkout ROOT [NEW_DIRECTORY] | pack SOURCE ARCHIVE | verify ARCHIVE SHA256 [FORWARD] | materialize ARCHIVE SHA256 NEW_DIRECTORY [FORWARD]",
             ));
         }
     };
