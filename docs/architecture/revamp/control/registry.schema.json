@@ -1,0 +1,118 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Revamp registry, version 1",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "source_sha",
+    "records"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": 1
+    },
+    "source_sha": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{40}$"
+    },
+    "records": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/record"
+      }
+    }
+  },
+  "$defs": {
+    "record": {
+      "type": "object",
+      "required": [
+        "id",
+        "owner",
+        "description",
+        "dependencies",
+        "evidence",
+        "status"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "owner": {
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "description": {
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "dependencies": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "\\S"
+          }
+        },
+        "evidence": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "\\S"
+          }
+        },
+        "status": {
+          "enum": [
+            "open",
+            "blocked",
+            "accepted"
+          ]
+        },
+        "artifact": {
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "reviewer": {
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "tested_sha": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{40}$"
+        },
+        "exit_code": {
+          "type": "integer"
+        }
+      },
+      "dependentRequired": {
+        "artifact": [
+          "sha256",
+          "reviewer",
+          "tested_sha",
+          "exit_code"
+        ]
+      }
+    },
+    "evidence": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/record"
+        },
+        {
+          "required": [
+            "artifact",
+            "sha256",
+            "reviewer",
+            "tested_sha",
+            "exit_code"
+          ]
+        }
+      ]
+    }
+  }
+}
