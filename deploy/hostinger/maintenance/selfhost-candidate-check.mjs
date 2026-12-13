@@ -132,6 +132,28 @@ export function candidateDatabaseMemoryDiagnostics(inspection, cgroupEvents) {
     };
 }
 
+/** Emit only bounded, enumerated health signals from an owned Compose service.
+ * Docker probe output and configuration can contain credentials or customer data. */
+export function candidateContainerHealthDiagnostics(service, inspection) {
+    assert(
+        ["mail-relay", "realtime", "storage"].includes(service),
+        "Unsupported health diagnostic service.",
+    );
+    const health = inspection.State?.Health;
+    const allowedStatuses = new Set(["healthy", "unhealthy", "starting", "none"]);
+    const status = health?.Status;
+    const probeExitCodes = Array.isArray(health?.Log)
+        ? health.Log.slice(-5)
+            .map((result) => result?.ExitCode)
+            .filter((code) => Number.isSafeInteger(code))
+        : [];
+    return {
+        healthStatus: allowedStatuses.has(status) ? status : "unknown",
+        probeExitCodes,
+        oomKilled: inspection.State?.OOMKilled === true,
+    };
+}
+
 /** Preserve the primary failure and final cleanup context within the same
  * bounded diagnostic budget. Registered secrets/JWTs/keys are removed first;
  * truncating raw credentials could otherwise leave an unredactable fragment. */
@@ -1417,6 +1439,21 @@ export async function checkCandidate({
                 );
             } catch {
                 console.error(`Candidate ${service} diagnostic unavailable.`);
+            }
+        }
+        // Keep only structured Docker health signals for services whose health
+        // probes or restart behavior can explain failures before migration.
+        for (const service of ["mail-relay", "realtime", "storage"]) {
+            try {
+                const id = await compose(["ps", "--all", "-q", service]);
+                if (!id) continue;
+                const inspection = await owned(id);
+                const health = candidateContainerHealthDiagnostics(service, inspection);
+                console.error(
+                    `Candidate ${service} health diagnostic: ${JSON.stringify(health)}`,
+                );
+            } catch {
+                console.error(`Candidate ${service} health diagnostic unavailable.`);
             }
         }
     } finally {
