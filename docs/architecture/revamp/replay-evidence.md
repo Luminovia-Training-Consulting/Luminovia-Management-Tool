@@ -161,9 +161,10 @@ The Rust access comparison from 778 to 786 found nine added and fourteen
 changed routines, no removals and 2,723 unchanged. The bounded dependency
 export gained fifteen routine edges and lost one. The
 [reviewed subset](reviewed-786-cohort.json) covers these 23 signatures
-and five functions on the account API path.
+plus five functions on the account API path and thirteen further finance
+signatures.
 Use the discovery command above with this subset and the 786 catalogue.
-It reports 22 SQL_KEEP, five SPLIT, one RUST_MOVE and 2,718 outside this review. The 715
+It reports 29 SQL_KEEP, nine SPLIT, three RUST_MOVE and 2,705 outside this review. The 715
 direct wrapper candidates are leads for inspection. No historical review
 was automatically transferred. The strict gate remains open.
 
@@ -210,7 +211,10 @@ cargo run --locked --offline --manifest-path backend/Cargo.toml \
 
 Omit the owner to require one record per identity. An explicit UNKNOWN
 still needs an owner and question. A structurally valid report alone cannot
-approve a cutover. Use the JavaScript tool for the direct wrapper preview.
+approve a cutover. Add `--direct-wrapper-candidates` for the optional scalar wrapper preview.
+The Rust and JavaScript previews matched after JSON decoding for all 715
+candidates. Formatting and key order differ. Actual exposure depends on
+permissions and routing. A preview match does not establish a caller.
 
 At `e8cf09cc03de615083c6fbe3b9a729b675e19522`, the expanded calculation
 baseline matched all 683 arithmetic, numeric or aggregate candidates among
