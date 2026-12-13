@@ -85,9 +85,9 @@ const RECORD: &str = "/rest/v1/rpc/invoice_record";
 const RECORDS: &str = "/rest/v1/rpc/invoice_records";
 #[cfg(feature = "finance-db")]
 use luminovia_backend::invoice_repository::{
-    EDITOR_ROUTES, EXCHANGE_ROUTES, ExchangeRequest, FRAMEWORK_ROUTES, FrameworkRequest,
-    IMPORT_ROUTES, JOB_ROUTES, JobRequest, PERSONAL_ROUTES, PRICING_ROUTES, PersonalRequest,
-    PricingRequest, WORK_ROUTES, WorkRequest,
+    CATALOGUE_ROUTES, CatalogueRequest, EDITOR_ROUTES, EXCHANGE_ROUTES, ExchangeRequest,
+    FRAMEWORK_ROUTES, FrameworkRequest, IMPORT_ROUTES, JOB_ROUTES, JobRequest, PERSONAL_ROUTES,
+    PRICING_ROUTES, PersonalRequest, PricingRequest, WORK_ROUTES, WorkRequest,
 };
 #[cfg(feature = "finance-db")]
 const READER_ROUTES: &[&str] = &[
@@ -208,6 +208,7 @@ pub(super) fn routes(
                 .chain(EXCHANGE_ROUTES)
                 .chain(IMPORT_ROUTES)
                 .chain(FRAMEWORK_ROUTES)
+                .chain(CATALOGUE_ROUTES)
                 .chain(JOB_ROUTES)
                 .chain(PERSONAL_ROUTES)
                 .chain(EDITOR_ROUTES)
@@ -255,6 +256,7 @@ async fn summary(
 ) -> Response {
     #[cfg(feature = "finance-db")]
     let requires_reader = READER_ROUTES.contains(&uri.path())
+        || CATALOGUE_ROUTES.contains(&uri.path())
         || JOB_ROUTES.contains(&uri.path())
         || PERSONAL_ROUTES.contains(&uri.path())
         || WORK_ROUTES.contains(&uri.path())
@@ -345,6 +347,9 @@ async fn summary(
             CommissionRequest, EarningsRequest, PaymentRequest, RecordRequest,
         };
         let args = match uri.path() {
+            path if CATALOGUE_ROUTES.contains(&path) => {
+                CatalogueRequest::parse(path, &body).map(direct::Query::Catalogue)
+            }
             path if JOB_ROUTES.contains(&path) => {
                 JobRequest::parse(path, &body).map(direct::Query::Jobs)
             }
@@ -457,6 +462,7 @@ async fn summary(
         };
         return match repository.direct_read(reader, authorization, args).await {
             Ok(output) => ([(header::CONTENT_TYPE, "application/json")], output).into_response(),
+            Err(StatusCode::CONFLICT) if CATALOGUE_ROUTES.contains(&uri.path()) => (StatusCode::CONFLICT,axum::Json(serde_json::json!({"code":"PT409","message":"Record changed. Reload before saving.","details":null,"hint":null}))).into_response(),
             Err(StatusCode::CONFLICT) if uri.path()=="/rest/v1/rpc/training_offer_creator_draft_action" => (StatusCode::CONFLICT,axum::Json(serde_json::json!({"code":"40001","message":"Training offer draft changed","details":null,"hint":null}))).into_response(),
             Err(StatusCode::CONFLICT) => api_error(StatusCode::CONFLICT, "revision_conflict", id),
             Err(StatusCode::BAD_REQUEST) => {

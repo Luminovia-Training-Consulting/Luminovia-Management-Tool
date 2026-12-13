@@ -8,6 +8,8 @@ mod allocation;
 mod analytics;
 #[path = "reader/audience.rs"]
 mod audience;
+#[path = "reader/catalogue.rs"]
+mod catalogue;
 #[path = "reader/channels.rs"]
 mod channels;
 #[path = "reader/chat.rs"]
@@ -251,6 +253,7 @@ fn main() -> io::Result<()> {
         .chain(discovery::PROJECTIONS)
         .chain(handoffs::PROJECTIONS)
         .chain(creation::PROJECTIONS)
+        .chain(catalogue::PROJECTIONS)
         .chain(correction::PROJECTIONS)
         .chain(replacements::PROJECTIONS)
     {
@@ -315,6 +318,7 @@ fn main() -> io::Result<()> {
     dispatch::commands(&mut access)?;
     lifecycle::commands(&mut access)?;
     creation::commands(&mut access)?;
+    catalogue::commands(&mut access)?;
     correction::commands(&mut access)?;
     orders::commands(&mut access)?;
     handoffs::commands(&mut access)?;

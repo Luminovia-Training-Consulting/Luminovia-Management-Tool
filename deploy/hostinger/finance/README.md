@@ -611,3 +611,5 @@ Customer receipts and submitted and published request snapshots now originate in
 The job_direct_edit_snapshot route reads the latest amendment and makes the gross, net and daily-share decisions in Rust. Management receives an assignment-specific correction cap only for eligible future work. The response never carries an unrestricted customer price for a scoped editor.
 
 The staff editor now applies metadata, price, deadline, schedule and status corrections through apply_job_direct_edit. Confirmed work retains immutable amendments, the gross order amount and unchanged session IDs. Invoice, delivery, linked schedule and calendar guards remain in force. Reinstall both logins together to scope the legacy financial amendment hook to other writers.
+
+The catalogue routes reuse the authenticated direct command transaction for company details, customer visibility, premium entitlement, delegated LMS activation, managed profiles and expertise. Entitlement changes lock the company and persist an actor-bound receipt even for unchanged or conflicting requests. Delegated users have a separate activation path and cannot change entitlement or delegation.

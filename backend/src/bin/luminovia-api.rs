@@ -89,6 +89,7 @@ async fn bounded_request(request: Request, next: Next, id: RequestId) -> Respons
         match parts.uri.path() {
             luminovia_backend::invoice_repository::BATCH => 2 * 1024 * 1024,
             path if luminovia_backend::invoice_repository::IMPORT_ROUTES.contains(&path)
+                || luminovia_backend::invoice_repository::CATALOGUE_ROUTES.contains(&path)
                 || luminovia_backend::invoice_repository::EDITOR_ROUTES.contains(&path) =>
             {
                 256 * 1024

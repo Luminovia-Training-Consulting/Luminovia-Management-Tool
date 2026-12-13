@@ -1,0 +1,86 @@
+//! Shared commands for native forms and versioned catalogue JSON patches.
+use super::{InvoiceRepository, InvoiceSession, ReadError, arguments, period::utc};
+use crate::identifiers::parse_uuid_bytes;
+use jiff::{Timestamp, tz::TimeZone};
+use serde::Deserialize;
+use serde_json::{Value, json};
+use sqlx::{PgConnection, Row, postgres::PgRow};
+mod company;
+mod premium;
+mod profile;
+type Result<T> = std::result::Result<T, ReadError>;
+const BAD: ReadError = ReadError::BadRequest;
+const INVALID: ReadError = ReadError::Invalid;
+const STALE: ReadError = ReadError::Conflict;
+const DENIED: ReadError = ReadError::Denied;
+super::api_routes::api_routes! {
+ CATALOGUE_ROUTES,CatalogueRequest,catalogue;
+ SaveCompany(company::Save),"save_organisation",true,company::save;
+ Visibility(Organisation),"organisation_assignment_customer_settings",false,company::settings;
+ EditVisibility(company::Policy),"save_organisation_assignment_customer_settings",true,company::change;
+ Licence(Organisation),"company_lms_activation",false,premium::read;
+ Activation(premium::Activation),"set_company_lms_activation",true,premium::activation;
+ Premium(premium::Toggle),"set_company_premium",true,premium::toggle;
+ Profile(profile::Target),"managed_profile",false,profile::read;
+ SetProfile(profile::Update),"save_managed_profile",true,profile::save;
+ Expertise(profile::Expertise),"set_lecturer_expertise",true,profile::change;
+}
+fn id(s: &str) -> Result<String> {
+    parse_uuid_bytes(s).map_err(|_| BAD)?;
+    Ok(s.to_ascii_lowercase())
+}
+fn flag(row: &PgRow, key: &str) -> Result<bool> {
+    Ok(row.try_get(key)?)
+}
+fn text<'a>(row: &'a PgRow, key: &str) -> Result<&'a str> {
+    Ok(row.try_get(key)?)
+}
+fn string<'a>(v: &'a Value, k: &str, max: usize) -> Result<&'a str> {
+    let s = v[k].as_str().ok_or(BAD)?;
+    if s.contains('\0') || s.chars().count() > max {
+        return Err(BAD);
+    }
+    Ok(s)
+}
+async fn actor(
+    db: &mut PgConnection,
+    key: Option<&str>,
+    write: bool,
+    person: bool,
+) -> Result<PgRow> {
+    if write && person {
+        sqlx::query("select pg_advisory_xact_lock(hashtextextended('portal-user-activation',0))")
+            .execute(&mut *db)
+            .await?;
+    }
+    if write {
+        sqlx::query("select id from private.catalogue_lock_profile for share")
+            .fetch_optional(&mut *db)
+            .await?
+            .ok_or(DENIED)?;
+        sqlx::query("select role from private.catalogue_lock_roles order by role for share")
+            .fetch_all(&mut *db)
+            .await?;
+    }
+    sqlx::query("select set_config('luminovia.catalogue_id',$1,true)")
+        .bind(key.unwrap_or_default())
+        .execute(&mut *db)
+        .await?;
+    Ok(sqlx::query("select id::text,admin,management,owner,jobs,lms,users,roles,verify,companies,courses from private.catalogue_actor").fetch_optional(db).await?.ok_or(DENIED)?)
+}
+async fn audit(db: &mut PgConnection, key: &str, action: &str, details: Value) -> Result<()> {
+    sqlx::query("insert into private.catalogue_lock_audit(actor_id,action,resource_id,details) values(auth.uid(),$1,$2::text::uuid,$3::text::jsonb)").bind(action).bind(key).bind(details.to_string()).execute(db).await?;
+    Ok(())
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Organisation {
+    p_organisation_id: String,
+}
+async fn context(db: &mut PgConnection, key: &str) -> Result<()> {
+    sqlx::query("select set_config('luminovia.catalogue_id',$1,true)")
+        .bind(key)
+        .execute(db)
+        .await?;
+    Ok(())
+}

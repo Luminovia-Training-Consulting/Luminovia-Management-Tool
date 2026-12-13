@@ -4,6 +4,8 @@ mod pricing;
 pub use pricing::{PRICING_ROUTES, PricingRequest};
 mod access;
 mod api_routes;
+mod catalogue;
+pub use catalogue::{CATALOGUE_ROUTES, CatalogueRequest};
 mod jobs;
 mod orders;
 mod subject;

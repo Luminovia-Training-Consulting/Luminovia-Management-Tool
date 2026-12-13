@@ -1,0 +1,188 @@
+use super::*;
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Activation {
+    p_organisation_id: String,
+    p_field: String,
+    p_enabled: bool,
+    p_expected_version: i32,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Toggle {
+    p_organisation_id: String,
+    p_enabled: bool,
+    p_expected_version: i32,
+    p_request_id: String,
+}
+
+pub(super) async fn platform(db: &mut PgConnection) -> Result<()> {
+    sqlx::query("select enabled from private.catalogue_lms_platform for share")
+        .fetch_optional(db)
+        .await?
+        .ok_or(DENIED)?;
+    Ok(())
+}
+pub(super) async fn read(db: &mut PgConnection, p: Organisation) -> Result<Value> {
+    context(db, &id(&p.p_organisation_id)?).await?;
+    state(db).await
+}
+pub(super) async fn state(db: &mut PgConnection) -> Result<Value> {
+    let row = sqlx::query(
+        "select enabled,activation,self_service,version,staff from private.catalogue_licence",
+    )
+    .fetch_optional(db)
+    .await?
+    .ok_or(DENIED)?;
+    let enabled = row
+        .try_get::<Option<bool>, _>("enabled")?
+        .unwrap_or_default();
+    Ok(
+        json!({"entitled":enabled,"active":enabled&&flag(&row,"activation")?,
+ "delegated":row.try_get::<Option<bool>,_>("self_service")?.unwrap_or_default(),
+ "version":row.try_get::<Option<i32>,_>("version")?.unwrap_or_default(),
+ "can_delegate":flag(&row,"staff")?}),
+    )
+}
+async fn locked(db: &mut PgConnection) -> Result<Value> {
+    sqlx::query("select id from private.catalogue_lms_company for update")
+        .fetch_optional(&mut *db)
+        .await?
+        .ok_or(DENIED)?;
+    if state(db).await?["can_delegate"] != true {
+        sqlx::query("select organisation_id from private.catalogue_lms_membership for share")
+            .fetch_optional(&mut *db)
+            .await?
+            .ok_or(DENIED)?;
+    }
+    state(db).await
+}
+async fn ensure(db: &mut PgConnection, key: &str) -> Result<()> {
+    if sqlx::query("select version from private.catalogue_lms_settings for update")
+        .fetch_optional(&mut *db)
+        .await?
+        .is_none()
+    {
+        sqlx::query(
+            "insert into private.catalogue_lms_settings(organisation_id) values($1::text::uuid)",
+        )
+        .bind(key)
+        .execute(db)
+        .await?;
+    }
+    Ok(())
+}
+
+pub(super) async fn activation(db: &mut PgConnection, p: Activation) -> Result<Value> {
+    let key = id(&p.p_organisation_id)?;
+    let version = p.p_expected_version;
+    if version < 0 {
+        return Err(BAD);
+    }
+    actor(db, Some(&key), true, false).await?;
+    platform(db).await?;
+    let current = locked(db).await?;
+    let staff = current["can_delegate"] == true;
+    let (field, command) = match p.p_field.as_str() {
+        "delegation" if staff => (
+            "delegated",
+            "update private.catalogue_lms_entitled set self_service=$1,version=$2,updated_by=auth.uid(),updated_at=$3::text::timestamptz where version=$4",
+        ),
+        "activation" if current["entitled"] == true && (staff || current["delegated"] == true) => (
+            "active",
+            "update private.catalogue_lms_settings set activation=$1,version=$2,updated_by=auth.uid(),updated_at=$3::text::timestamptz where version=$4",
+        ),
+        "delegation" | "activation" => return Err(DENIED),
+        _ => return Err(BAD),
+    };
+    if current["version"] != version {
+        return Err(STALE);
+    }
+    if current[field] == p.p_enabled {
+        return Ok(current);
+    }
+    ensure(db, &key).await?;
+    let next = version.checked_add(1).ok_or(STALE)?;
+    if sqlx::query(command)
+        .bind(p.p_enabled)
+        .bind(next)
+        .bind(utc(Timestamp::now()))
+        .bind(version)
+        .execute(&mut *db)
+        .await?
+        .rows_affected()
+        != 1
+    {
+        return Err(STALE);
+    }
+    audit(
+        db,
+        &key,
+        &format!("company.lms_{}", p.p_field),
+        json!({"enabled":p.p_enabled,"version":next}),
+    )
+    .await?;
+    state(db).await
+}
+pub(super) async fn toggle(db: &mut PgConnection, p: Toggle) -> Result<Value> {
+    let key = id(&p.p_organisation_id)?;
+    actor(db, Some(&key), true, false).await?;
+    platform(db).await?;
+    entitle(
+        db,
+        &key,
+        p.p_enabled,
+        p.p_expected_version,
+        &id(&p.p_request_id)?,
+        false,
+    )
+    .await
+}
+pub(super) async fn entitle(
+    db: &mut PgConnection,
+    key: &str,
+    enabled: bool,
+    version: i32,
+    req: &str,
+    created: bool,
+) -> Result<Value> {
+    if version < 0 {
+        return Err(BAD);
+    }
+    if locked(db).await?["can_delegate"] != true {
+        return Err(DENIED);
+    }
+    sqlx::query("select pg_advisory_xact_lock(hashtextextended('company-premium:'||$1,0))")
+        .bind(key)
+        .execute(&mut *db)
+        .await?;
+    if let Some(r)=sqlx::query("select organisation_id::text,requested_enabled,expected_version,result::text from private.catalogue_org_history where request_id=$1::text::uuid").bind(req).fetch_optional(&mut *db).await?{
+ if text(&r,"organisation_id")?!=key||flag(&r,"requested_enabled")?!=enabled||r.try_get::<i32,_>("expected_version")?!=version{return Err(BAD)}
+ return serde_json::from_str(text(&r,"result")?).map_err(|_|INVALID)
+ }
+    ensure(db, key).await?;
+    let (old, prior) = sqlx::query_as::<_, (bool, i32)>(
+        "select enabled,version from private.catalogue_lms_settings",
+    )
+    .fetch_one(&mut *db)
+    .await?;
+    let (status, active, actual) = if version != prior {
+        ("conflict", old, prior)
+    } else if old == enabled {
+        ("unchanged", old, prior)
+    } else {
+        let next = prior.checked_add(1).ok_or(STALE)?;
+        if sqlx::query("update private.catalogue_lms_entitled set enabled=$1,version=$2,updated_by=auth.uid(),updated_at=$3::text::timestamptz where version=$4")
+ .bind(enabled).bind(next).bind(utc(Timestamp::now())).bind(prior).execute(&mut *db).await?.rows_affected()!=1{return Err(STALE)}
+        ("updated", enabled, next)
+    };
+    let mut result = json!({"status":status,"enabled":active,"version":actual});
+    if created {
+        result["organisation_created"] = json!(true);
+    }
+    sqlx::query("insert into private.catalogue_org_events(actor_id,organisation_id,request_id,previous_enabled,requested_enabled,previous_version,expected_version,result) values(auth.uid(),$1::text::uuid,$2::text::uuid,$3,$4,$5,$6,$7)").bind(key).bind(req).bind(old).bind(enabled).bind(prior).bind(version).bind(status).execute(&mut *db).await?;
+    audit(db,key,&format!("company.premium.{status}"),json!({"requested_enabled":enabled,"previous_enabled":old,"expected_version":version,"actual_version":actual,"request_id":req})).await?;
+    sqlx::query("insert into private.catalogue_org_history(actor_id,request_id,organisation_id,requested_enabled,expected_version,result) values(auth.uid(),$1::text::uuid,$2::text::uuid,$3,$4,$5::text::jsonb)").bind(req).bind(key).bind(enabled).bind(version).bind(result.to_string()).execute(db).await?;
+    Ok(result)
+}

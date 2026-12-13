@@ -1,0 +1,83 @@
+//! Account, company and course record facts. The target key and actor are
+//! derived separately to keep the actor stable across nested writes.
+use super::{Projection, commands::Commands};
+pub(super) const PROJECTIONS: &[Projection] = &[
+    Projection::new(
+        "catalogue_actor",
+        r#"select a.id,a.manager jobs,i.enabled lms,
+ exists(select from private.reader_grants where permission='users.manage') users,
+ exists(select from private.reader_grants where permission='users.roles.manage') roles,
+ exists(select from private.reader_grants where permission='qualifications.verify') verify,
+ exists(select from private.reader_grants where permission='organisations.manage') companies,
+ exists(select from private.reader_grants where permission='courses.manage') courses,
+ exists(select from private.reader_roles where role='admin') admin,
+ exists(select from private.reader_roles where role='management') management,
+ exists(select from private.reader_roles where role='owner') owner,
+ nullif(current_setting('luminovia.catalogue_id',true),'')::uuid target
+ from private.market_actor a cross join private.reader_installation i where i.edition='internal'"#,
+    ),
+    Projection::new(
+        "catalogue_people",
+        r#"select p.id,p.display_name,p.locale,p.time_zone,p.active
+ from public.profiles p join private.catalogue_actor a on a.target=p.id and p.id<>a.id
+ where a.roles and (a.users or a.verify)"#,
+    ),
+    Projection::new(
+        "catalogue_roles",
+        r#"select r.role from public.user_roles r join private.catalogue_people p on p.id=r.user_id"#,
+    ),
+    Projection::new(
+        "catalogue_topics",
+        r#"select topic_id,verified from public.lecturer_topics t join private.catalogue_people p on p.id=t.user_id
+ where (select verify from private.catalogue_actor)"#,
+    ),
+    Projection::new(
+        "catalogue_company",
+        r#"select c.id,c.name,c.country,c.time_zone,c.industry,c.city,c.tags,c.archived_at,n.private_notes
+ from public.organisations c join private.catalogue_actor a on a.target=c.id and a.companies
+ left join public.organisation_private_details n on n.organisation_id=c.id"#,
+    ),
+    Projection::new(
+        "catalogue_visibility",
+        r#"select d.lead_hours as default_hours,p.mode,p.lead_hours,p.revision
+ from private.catalogue_company c cross join private.assignment_customer_policy d
+ left join private.organisation_assignment_customer_policies p on p.organisation_id=c.id
+ where c.archived_at is null and (select jobs from private.catalogue_actor)"#,
+    ),
+    Projection::new(
+        "catalogue_licence",
+        r#"select o.id,p.enabled,p.activation,p.self_service,p.version,a.companies and (a.admin or a.management) as staff
+ from private.catalogue_actor a join public.organisations o on o.id=a.target and o.archived_at is null
+ left join private.company_premium_settings p on p.organisation_id=o.id
+ where a.lms and ((a.companies and (a.admin or a.management)) or
+ (exists(select from private.dashboard_memberships m where m.organisation_id=o.id)
+ and not exists(select from private.dashboard_memberships other where other.organisation_id<>o.id)))"#,
+    ),
+];
+pub(super) fn commands(c: &mut Commands<'_, impl std::io::Write>) -> std::io::Result<()> {
+    c.install("catalogue_lock_","exists(select from private.catalogue_actor)",&[
+ ("profile","id","public.profiles","id=auth.uid() and active","select,update(id)"),
+ ("roles","role","public.user_roles","user_id=auth.uid()","select,update(role)"),
+ ("audit","actor_id,action,resource_id,details","public.audit_events","actor_id=auth.uid() and action in ('catalogue.json.saved','qualification.expertise_selection_changed','account.profile_updated','organisation.saved','assignment.customer_visibility_changed','company.lms_activation','company.lms_delegation','company.premium.updated','company.premium.conflict','company.premium.unchanged')","insert"),
+ ("receipts","actor_id,request_id,request_digest","private.course_catalogue_json_receipts","actor_id=auth.uid()","select,insert"),
+ ])?;
+    c.install("catalogue_org_","(select companies from private.catalogue_actor)",&[
+ ("company","id,name,country,time_zone,industry,city,tags,archived_at","public.organisations","id=(select target from private.catalogue_actor)","select,insert,update(name,country,time_zone,industry,city,tags,archived_at)"),
+ ("notes","organisation_id,private_notes","public.organisation_private_details","organisation_id in(select id from private.catalogue_org_company)","select,insert,update(private_notes)"),
+ ("policy","organisation_id,mode,lead_hours,revision","private.organisation_assignment_customer_policies","(select jobs from private.catalogue_actor) and organisation_id in(select id from private.catalogue_org_company where archived_at is null)","select,insert,update(mode,lead_hours,revision)"),
+ ("history","actor_id,request_id,organisation_id,requested_enabled,expected_version,result","private.company_premium_commands","actor_id=auth.uid() and (select admin or management from private.catalogue_actor)","select,insert"),
+ ("events","actor_id,organisation_id,request_id,previous_enabled,requested_enabled,previous_version,expected_version,result","private.company_premium_audit","actor_id=auth.uid() and organisation_id in(select id from private.catalogue_licence where staff)","insert")
+ ])?;
+    c.install("catalogue_lms_","exists(select from private.catalogue_actor)",&[
+ ("platform","enabled","private.platform_lms_settings","enabled","select,update(enabled)"),
+ ("company","id","public.organisations","id in(select id from private.catalogue_licence)","select,update(id)"),
+ ("membership","organisation_id","public.client_organisation_memberships","user_id=auth.uid() and removed_at is null and organisation_id=(select target from private.catalogue_actor)","select,update(organisation_id)"),
+ ("settings","organisation_id,enabled,activation,self_service,version,updated_by,updated_at","private.company_premium_settings","organisation_id in(select id from private.catalogue_licence)","select,insert(organisation_id),update(activation,version,updated_by,updated_at)"),
+ ("entitled","organisation_id,enabled,version,self_service,updated_by,updated_at","private.company_premium_settings","organisation_id in(select id from private.catalogue_licence where staff)","select,update(enabled,self_service,version,updated_by,updated_at)")
+ ])?;
+    c.install("catalogue_edit_","(select roles from private.catalogue_actor)",&[
+ ("profiles","id,display_name,locale,time_zone","public.profiles","id=(select target from private.catalogue_actor) and id<>auth.uid() and (select users or verify from private.catalogue_actor)","select,update(display_name,locale,time_zone)"),
+ ("topics","id","public.topics","archived_at is null and (select verify from private.catalogue_actor)","select,update(id)"),
+ ("expertise","user_id,topic_id,verified","public.lecturer_topics","user_id in(select id from private.catalogue_people where active) and (select verify from private.catalogue_actor)","select,insert(user_id,topic_id),delete")
+ ])
+}
