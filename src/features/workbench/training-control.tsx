@@ -1,5 +1,5 @@
 /** Read operating indicators and acknowledge current exceptions in the Control Center. */
-import { lazy, Suspense, useId, useState } from "react";
+import { lazy, Suspense, useMemo, useId, useState } from "react";
 import {
   keepPreviousData,
   useMutation,
@@ -90,6 +90,20 @@ export default function TrainingControl({
     },
     onSuccess: () => cache.invalidateQueries({ queryKey: reportKey }),
   });
+  const overdueRows = report.data?.receivables?.overdue;
+  // The server caps overdue detail at the oldest 100. Never present a
+  // currency subtotal as complete when the response reaches that limit.
+  const overdueByCurrency = useMemo(() => {
+    const cents = new Map<string, number>();
+    for (const invoice of overdueRows ?? []) {
+      cents.set(
+        invoice.currency,
+        (cents.get(invoice.currency) ?? 0) +
+          Math.round(invoice.outstanding_total * 100),
+      );
+    }
+    return cents;
+  }, [overdueRows]);
   if (report.isPending) return <Loading />;
   if (report.isError) return <ErrorState retry={() => void report.refetch()} />;
   const {
@@ -355,9 +369,28 @@ export default function TrainingControl({
                       </div>
                     ),
                   )}
+                  <div>
+                    <dt>
+                      {t(
+                        receivables.overdue.length === 100
+                          ? "listedOverdue"
+                          : "overdueAmount",
+                      )}
+                    </dt>
+                    <dd>
+                      {money(
+                        (overdueByCurrency.get(row.currency) ?? 0) / 100,
+                        row.currency,
+                        language,
+                      )}
+                    </dd>
+                  </div>
                 </dl>
               ))}
               <h4>{t("overdue")}</h4>
+              {receivables.overdue.length === 100 && (
+                <p className="muted">{t("overdueLimit")}</p>
+              )}
               {receivables.overdue.length ? (
                 <ul className="training-control-list">
                   {receivables.overdue.map((invoice) => (

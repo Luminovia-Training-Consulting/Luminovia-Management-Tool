@@ -79,6 +79,23 @@ export function CourseExams({
         queryKey: courseWorkspaceKey(actor, course.id),
       }),
       queries.invalidateQueries({ queryKey: timedExamKey(actor, course.id) }),
+      queries.invalidateQueries({
+        queryKey: ["course-workspace-navigation", actor, course.id],
+      }),
+      queries.invalidateQueries({
+        queryKey: ["readiness", actor],
+        predicate: ({ queryKey: [, , section, ids] }) =>
+          section === course.id ||
+          section === "overview" ||
+          (section === "card-summary" &&
+            Array.isArray(ids) &&
+            ids.includes(course.id)),
+      }),
+      queries.invalidateQueries({
+        queryKey: ["course-start", actor],
+        predicate: ({ queryKey }) =>
+          queryKey[2] === course.id || queryKey[2] === "upcoming",
+      }),
     ]);
   const setting = useMutation({
     mutationFn: async (choice: boolean) => {

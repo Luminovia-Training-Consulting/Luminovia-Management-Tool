@@ -960,10 +960,10 @@ function CourseJsonPreview({
           <dt>{t(usesCourse ? (run ? "course" : "template") : "offer")}</dt>
           <dd>{title}</dd>
         </div>
-        {usesCourse && examRequired && (
+        {usesCourse && examRequired !== undefined && (
           <div>
             <dt>{t("examRequired")}</dt>
-            <dd>{t("yes")}</dd>
+            <dd>{t(examRequired ? "yes" : "no")}</dd>
           </div>
         )}
         {run && (

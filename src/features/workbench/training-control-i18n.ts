@@ -120,6 +120,12 @@ const labels = {
   invoiced: ["Fakturiert nach Gutschriften", "Invoiced after credits"],
   received: ["Zahlungseingänge nach Erstattungen", "Receipts after refunds"],
   outstanding: ["Offene Forderungen", "Outstanding receivables"],
+  overdueAmount: ["Davon überfällig", "Of which overdue"],
+  listedOverdue: ["Überfällig in der Liste", "Overdue in this list"],
+  overdueLimit: [
+    "Die Liste und ihre überfälligen Beträge beziehen sich auf die 100 ältesten überfälligen Rechnungen. Grenze den Zeitraum oder das Unternehmen ein.",
+    "The list and overdue subtotals cover the 100 oldest overdue invoices. Narrow the date range or select a company.",
+  ],
   overdue: ["Überfällige Kundenrechnungen", "Overdue customer invoices"],
   noOverdue: [
     "Keine überfälligen Rechnungen im Zeitraum.",

@@ -88,7 +88,7 @@ export function containerSql(container, database, {verbose = false} = {}) {
  * send the next migration after psql confirms completion and the advisory
  * lock is still held. An unfinished SQL literal can swallow the psql marker,
  * so bound the wait and close stdin to let psql report the syntax error. */
-async function replayMigrations(container, database, files) {
+async function replayMigrations(container, database, files, {sources, before, setup} = {}) {
     const child = spawn("docker", [
         "exec", "-i", container, "psql", "-U", "postgres", "-d", database,
         "-X", "-qAt", "-v", "ON_ERROR_STOP=1",
@@ -117,7 +117,10 @@ async function replayMigrations(container, database, files) {
     try {
         for (const file of files) {
             current = file;
-            const source = await readFile(new URL("../../supabase/migrations/" + file, import.meta.url), "utf8");
+            if (file === before) await setup();
+            const source = sources
+                ? sources.get(file)
+                : await readFile(new URL("../../supabase/migrations/" + file, import.meta.url), "utf8");
             if (inputError) throw inputError;
             if (child.stdin.destroyed) throw new Error("Migration input closed");
             migrationReplay.getStore()();
@@ -140,6 +143,27 @@ async function replayMigrations(container, database, files) {
     const code = await closed;
     if (failure || inputError || code !== 0)
         throw new Error(`Migration ${current} failed: ${stderr() || failure || inputError || code}`, {cause: failure ?? inputError});
+}
+
+/**
+ * Replay a custom disposable fixture through the same bounded psql stream as
+ * ordinary migrations. A historical setup runs after the preceding marker,
+ * before its named file, under the same advisory lock. Supplied Git sources
+ * retain the exact order and bytes already verified by the fixture.
+ */
+export async function replayFixtureHistory(container, database, {sources, before, setup} = {}) {
+    if (!/^[a-z_]{1,30}_[a-f0-9]{32}$/.test(database))
+        throw new Error("An isolated fixture database is required.");
+    const files = sources
+        ? [...sources.keys()]
+        : (await readdir(new URL("../../supabase/migrations/", import.meta.url)))
+            .filter((name) => name.endsWith(".sql")).sort();
+    if (!files.length || (sources && files.some((file) => typeof sources.get(file) !== "string")))
+        throw new Error("Expected a complete migration history.");
+    if ((before !== undefined || setup !== undefined) && (!files.includes(before) || typeof setup !== "function"))
+        throw new Error("A historical setup requires an existing migration boundary.");
+    await withMigrationReplayLock(container, () =>
+        replayMigrations(container, database, files, {sources, before, setup}));
 }
 
 async function initializeDatabase(

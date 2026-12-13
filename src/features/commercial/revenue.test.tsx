@@ -127,6 +127,14 @@ it("limits rendered revenue, searches past the first batch and restarts the list
     lecturer_name: null,
     accepted_at: null,
   }));
+  rows[24] = {
+    ...rows[24],
+    claim_id: "claimed",
+    lecturer_name: "Muster",
+    lecturer_net_total_amount: 0,
+    platform_total_amount: 1500,
+    platform_percent: 100,
+  };
   client.setQueryData([...commissionKeys.report("lecturer"), null], rows);
   render(
     <QueryClientProvider client={client}>
@@ -159,6 +167,26 @@ it("limits rendered revenue, searches past the first batch and restarts the list
   expect(getList().getAllByRole("row")).toHaveLength(2);
   await userEvent.clear(search);
   expect(getList().getAllByRole("row")).toHaveLength(13);
+  const scope = screen.getByLabelText("Besetzung");
+  await userEvent.selectOptions(scope, "confirmed");
+  expect(getList().getAllByRole("row")).toHaveLength(2);
+  expect(screen.getByText("1 Übernahme")).toBeVisible();
+  expect(
+    screen.getByText("Plattformgewinn aus Übernahmen").nextElementSibling,
+  ).toHaveTextContent("1.500,00");
+  await userEvent.type(search, "  mustER ");
+  expect(
+    getList().getByRole("link", { name: "Fictional course 25" }),
+  ).toBeVisible();
+  await userEvent.click(
+    screen.getByRole("button", { name: "Umsatzfilter zurücksetzen" }),
+  );
+  expect(scope).toHaveValue("all");
+  await userEvent.selectOptions(scope, "unassigned");
+  expect(screen.getByText("0 Übernahmen")).toBeVisible();
+  expect(
+    screen.getByText("Plattformgewinn aus Übernahmen").nextElementSibling,
+  ).toHaveTextContent("0,00");
 });
 
 it("exports only fresh authorized figures even when the displayed report is cached", async () => {
@@ -195,7 +223,15 @@ it("exports only fresh authorized figures even when the displayed report is cach
     .fn()
     .mockResolvedValueOnce({ data: null, error: { code: "42501" } })
     .mockResolvedValueOnce({
-      data: [{ ...old, gross_total_amount: 120 }],
+      data: [
+        { ...old, gross_total_amount: 120 },
+        {
+          ...old,
+          claim_id: "other-claim",
+          job_id: "other-job",
+          gross_total_amount: 990,
+        },
+      ],
       error: null,
     });
   const request = {
@@ -215,6 +251,10 @@ it("exports only fresh authorized figures even when the displayed report is cach
       selector: "summary",
     }),
   );
+  await userEvent.selectOptions(
+    screen.getByLabelText("Besetzung"),
+    "unassigned",
+  );
   const exportButton = () =>
     screen.getByRole("button", { name: "Aufteilung als CSV" });
   await userEvent.click(exportButton());
@@ -228,6 +268,7 @@ it("exports only fresh authorized figures even when the displayed report is cach
     "luminovia-platform-revenue.csv",
     expect.arrayContaining([expect.arrayContaining([120])]),
   );
+  expect(downloadCsv.mock.calls[0][1]).toHaveLength(2);
   expect(setHeader.mock.calls).toEqual([
     ["Authorization", `Bearer ${session.access_token}`],
     ["Authorization", `Bearer ${session.access_token}`],

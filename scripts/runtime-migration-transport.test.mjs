@@ -19,7 +19,7 @@ const files = readdirSync(directory)
 const module = new URL("./testing/database.mjs", import.meta.url).href;
 
 // Exercise the actual subprocess protocol with an inclusive historical ceiling.
-function replay(t, fail) {
+function replay(t, fail, scenario) {
   const dir = mkdtempSync(join(tmpdir(), "portal-replay-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   writeFileSync(
@@ -50,7 +50,8 @@ done
     [
       "--input-type=module",
       "-e",
-      `
+      scenario ??
+        `
         import {withTestDatabase} from ${JSON.stringify(module)};
         await withTestDatabase("history", async () => console.log("checked"), {
             migrationsThrough: "${files[1].slice(0, 14)}",
@@ -98,6 +99,52 @@ test("replay reports the failed migration, stops before the next and drops the f
   assert.equal(result.stdout, "");
   assert.equal(trace, "start\ndone\ndrop\n");
   assert.equal(sql, `${source(0)}\n;\n`);
+});
+
+const stagedHistory = (failSetup) => `
+  import { replayFixtureHistory } from ${JSON.stringify(module)};
+  import { appendFileSync } from "node:fs";
+  await replayFixtureHistory(process.env.PORTAL_DB_CONTAINER, "chat_test_" + "a".repeat(32), {
+    sources: new Map([["predecessor", "select 1;"], ["upgrade", "select 2;"]]),
+    before: "upgrade",
+    setup: async () => {
+      appendFileSync(process.env.TRACE, "setup\\n");
+      if (${failSetup}) throw new Error("seed failed");
+    },
+  });
+`;
+
+test("custom history seeds between acknowledged migrations without relaunching the transport", (t) => {
+  const { result, trace, sql } = replay(t, false, stagedHistory(false));
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(trace, "start\ndone\nsetup\ndone\n");
+  assert.equal(sql, "select 1;\n;\n\\connect -\nselect 2;\n;\n");
+});
+
+test("a failed historical setup stops before the next migration", (t) => {
+  const { result, trace, sql } = replay(t, false, stagedHistory(true));
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /seed failed/);
+  assert.equal(trace, "start\ndone\nsetup\n");
+  assert.equal(sql, "select 1;\n;\n");
+});
+
+test("a missing migration boundary or non-fixture database fails before opening a connection", async () => {
+  const { replayFixtureHistory } = await import(module);
+  const container = "supabase_db_luminovia-portal-test-12345678";
+  const sources = new Map([["predecessor", "select 1;"]]);
+  await assert.rejects(
+    replayFixtureHistory(container, "postgres", { sources }),
+    /isolated fixture/,
+  );
+  await assert.rejects(
+    replayFixtureHistory(container, "history_" + "a".repeat(32), {
+      sources,
+      before: "absent",
+      setup: () => assert.fail(),
+    }),
+    /existing migration boundary/,
+  );
 });
 
 test("standalone SQL discovery owns only the template it creates", (t) => {

@@ -309,6 +309,20 @@ const pairs: Record<string, [string, string]> = {
     "Auftragsvolumen & Plattformerlöse",
     "Assignment volume & platform revenue",
   ],
+  revenueScope: ["Besetzung", "Assignment status"],
+  allRevenue: ["Alle Aufträge", "All jobs"],
+  confirmedRevenue: ["Mit Übernahme", "With accepted assignments"],
+  unassignedRevenue: ["Ohne Übernahme", "Without accepted assignments"],
+  confirmedClaims: ["{{count}} Übernahmen", "{{count}} accepted assignments"],
+  confirmedClaims_one: ["{{count}} Übernahme", "{{count}} accepted assignment"],
+  confirmedMargin: [
+    "Plattformgewinn aus Übernahmen",
+    "Platform profit on accepted assignments",
+  ],
+  marginBasis: [
+    "Summe der bekannten Plattformanteile vor weiteren Betriebskosten. Zahlungseingänge werden separat erfasst.",
+    "Known platform shares before other operating expenses. Receipts are tracked separately.",
+  ],
   revenueSearch: [
     "Aufträge, Unternehmen oder Dozierende suchen",
     "Search assignments, companies or lecturers",

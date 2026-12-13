@@ -536,6 +536,7 @@ const labels = {
     "JSON import completed. The assignment was published and assigned.",
   ],
   yes: ["Ja", "Yes"],
+  no: ["Nein", "No"],
   offline: [
     "Für den Import ist eine Internetverbindung erforderlich.",
     "An internet connection is required to import.",

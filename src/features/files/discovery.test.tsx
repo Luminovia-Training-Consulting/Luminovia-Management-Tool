@@ -816,6 +816,23 @@ it("hides all retained metadata after current server access denial and does not 
   );
   expect(screen.queryByText(item().original_name)).not.toBeInTheDocument();
 });
+it("rejects a repeated discovery cursor without a retry or displaying a partial selection", async () => {
+  const file = item();
+  state.rpc.mockImplementation(() =>
+    response({
+      items: [file],
+      has_more: true,
+      next_cursor: { at: file.created_at, id: file.id },
+    }),
+  );
+  mount();
+  await userEvent.click(
+    await screen.findByRole("button", { name: "Weitere Dateien laden" }),
+  );
+  expect(await screen.findByRole("alert")).toBeInTheDocument();
+  expect(screen.queryByText(file.original_name)).not.toBeInTheDocument();
+  expect(state.rpc).toHaveBeenCalledTimes(2);
+});
 it("rejects malformed cursor contracts without retrying or displaying a false complete list", async () => {
   state.rpc.mockReturnValue(
     response({ items: [item()], has_more: true, next_cursor: null }),

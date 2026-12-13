@@ -76,6 +76,7 @@ function show(
       />
     </QueryClientProvider>,
   );
+  return client;
 }
 
 beforeEach(async () => {
@@ -281,6 +282,36 @@ it("keeps the internal reservation on a validation retry and rejects an unconfir
     await screen.findByText(/format validation could not be confirmed/i),
   ).toBeVisible();
   expect(fake.rpc).not.toHaveBeenCalled();
+});
+
+it("refreshes readiness and navigation for the changed run without touching other courses", async () => {
+  const user = userEvent.setup();
+  const client = show(course(false, true));
+  const affected = [
+    ["course-workspace-navigation", "learner", "fictional-course", false],
+    ["readiness", "learner", "fictional-course"],
+    ["readiness", "learner", "overview", true],
+    ["readiness", "learner", "card-summary", ["other", "fictional-course"]],
+    ["course-start", "learner", "upcoming"],
+  ];
+  const unaffected = [
+    ["course-workspace-navigation", "learner", "other", true],
+    ["readiness", "learner", "other"],
+    ["readiness", "learner", "card-summary", ["other"]],
+    ["readiness", "someone-else", "overview"],
+    ["course-start", "learner", "other"],
+  ];
+  for (const key of [...affected, ...unaffected]) client.setQueryData(key, {});
+  await user.selectOptions(
+    screen.getByRole("combobox", { name: "Course exam" }),
+    "yes",
+  );
+  await user.click(screen.getByRole("button", { name: "Save exam setting" }));
+  expect(await screen.findByText("Change confirmed.")).toBeVisible();
+  for (const key of affected)
+    expect(client.getQueryState(key)?.isInvalidated).toBe(true);
+  for (const key of unaffected)
+    expect(client.getQueryState(key)?.isInvalidated).toBe(false);
 });
 
 it("submits only the exact academy setting and never offers PDF actions", async () => {

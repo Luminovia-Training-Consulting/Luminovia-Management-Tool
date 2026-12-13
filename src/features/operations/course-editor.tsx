@@ -364,6 +364,7 @@ function TemplateFormFields({
     resolver: zodResolver(templateSchema),
     defaultValues: {
       title: original?.title ?? "",
+      exam_required: original?.exam_required ?? false,
       description: original?.description ?? "",
       syllabus: original?.syllabus ?? "",
       prerequisites: original?.prerequisites ?? "",
@@ -426,6 +427,19 @@ function TemplateFormFields({
           setValue("topic_ids", ids, { shouldDirty: true })
         }
       />
+      <div className="field">
+        <label className="checkbox-label">
+          <input
+            type="checkbox"
+            aria-describedby="template-exam-hint"
+            {...register("exam_required")}
+          />
+          {t("examRequired")}
+        </label>
+        <span id="template-exam-hint" className="muted">
+          {t("templateExamHint")}
+        </span>
+      </div>
       <fieldset>
         <legend>{t("courseTemplateBudget")}</legend>
         <div className="form-row">
@@ -767,6 +781,20 @@ export function RunForm({
   const selectedTemplate = templates.find(
     (item) => item.id === selectedTemplateId,
   );
+  // The run can explicitly override a template in either direction. Leaving
+  // it unset lets a change of template update the inherited setting.
+  const examOverride = useWatch({ control, name: "exam_required" });
+  const examDefault = !selectedTemplateId
+    ? t("examNo")
+    : selectedTemplate?.exam_required === undefined
+      ? t("examFromTemplate")
+      : t("templateExamDefault", {
+          value: t(selectedTemplate.exam_required ? "examYes" : "examNo"),
+        });
+  const examSummary =
+    examOverride === undefined
+      ? examDefault
+      : t(examOverride ? "examYes" : "examNo");
   const currentOrganisation = organisations.find(
     (item) => item.id === original?.organisation_id,
   );
@@ -1372,6 +1400,36 @@ export function RunForm({
               </select>
             </Field>
           )}
+          {!original && (
+            <Field
+              id="run-exam"
+              label={t("examRequired")}
+              hint={t("runExamHint")}
+            >
+              <select
+                id="run-exam"
+                value={
+                  selectedTemplateId && examOverride === undefined
+                    ? "default"
+                    : String(examOverride ?? false)
+                }
+                onChange={(event) => {
+                  const value = event.target.value;
+                  setValue(
+                    "exam_required",
+                    value === "default" ? undefined : value === "true",
+                    { shouldDirty: true },
+                  );
+                }}
+              >
+                {selectedTemplateId && (
+                  <option value="default">{examDefault}</option>
+                )}
+                <option value="true">{t("examYes")}</option>
+                <option value="false">{t("examNo")}</option>
+              </select>
+            </Field>
+          )}
           {creator?.saved?.from_enquiry && needsContent && (
             <p className="muted">{creatorText("enquirySourceReview")}</p>
           )}
@@ -1722,7 +1780,10 @@ export function RunForm({
               onClick={content.handleSubmit((values) =>
                 save.mutate({
                   kind: "template",
-                  content: values,
+                  content:
+                    examOverride === undefined
+                      ? values
+                      : { ...values, exam_required: examOverride },
                   owner: selectedOrganisationId,
                 }),
               )}
@@ -1782,6 +1843,10 @@ export function RunForm({
               <div>
                 <dt>{t("delivery")}</dt>
                 <dd>{t(legacyDelivery)}</dd>
+              </div>
+              <div>
+                <dt>{t("examRequired")}</dt>
+                <dd>{examSummary}</dd>
               </div>
             </dl>
             {reviewSessions ? (
