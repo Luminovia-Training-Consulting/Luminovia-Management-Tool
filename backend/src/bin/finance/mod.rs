@@ -457,6 +457,7 @@ async fn summary(
         };
         return match repository.direct_read(reader, authorization, args).await {
             Ok(output) => ([(header::CONTENT_TYPE, "application/json")], output).into_response(),
+            Err(StatusCode::CONFLICT) if uri.path()=="/rest/v1/rpc/training_offer_creator_draft_action" => (StatusCode::CONFLICT,axum::Json(serde_json::json!({"code":"40001","message":"Training offer draft changed","details":null,"hint":null}))).into_response(),
             Err(StatusCode::CONFLICT) => api_error(StatusCode::CONFLICT, "revision_conflict", id),
             Err(StatusCode::BAD_REQUEST) => {
                 api_error(StatusCode::BAD_REQUEST, "invalid_arguments", id)

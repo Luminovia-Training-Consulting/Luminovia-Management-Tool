@@ -381,3 +381,58 @@ pub(super) async fn import_revenue(
     internal::save(db, batch).await?;
     Ok(())
 }
+
+/// Configure new offers in the creating transaction. Use the same amount
+/// precision, policy fallback and schedule calculation as subsequent edits.
+pub(super) async fn configure(
+    db: &mut PgConnection,
+    key: &str,
+    payload: &Value,
+    percent: &Value,
+) -> Result<()> {
+    let mut p = json!({"p_job_id":key,"p_gross_amount":payload["gross_amount"],"p_gross_total_amount":payload["gross_total_amount"]});
+    let route = match (
+        payload.get("platform_share_fixed_total"),
+        payload.get("platform_share_per_teaching_day"),
+        percent.is_null(),
+    ) {
+        (Some(v), None, true) => {
+            p["p_platform_share_fixed_total"] = v.clone();
+            FIXED
+        }
+        (None, Some(v), true) => {
+            p["p_platform_share_per_teaching_day"] = v.clone();
+            DAILY
+        }
+        (None, None, _) => {
+            p["p_platform_percent"] = percent.clone();
+            PERCENT
+        }
+        _ => return Err(BAD),
+    };
+    let change = edit::Request::parse(route, p.to_string().as_bytes()).ok_or(BAD)?;
+    edit::save(db, change).await?;
+    Ok(())
+}
+
+pub(super) async fn apply_preset(
+    db: &mut PgConnection,
+    key: &str,
+    version: i32,
+    configuration: Value,
+) -> Result<()> {
+    let receipt = offer(
+        db,
+        Offer {
+            p_job_id: key.into(),
+            p_action: "save".into(),
+            p_expected_version: Some(version),
+            p_payload: Some(json!({"configuration":configuration,"unpaid_breaks":{}})),
+        },
+    )
+    .await?;
+    if receipt.is_null() {
+        return Err(BAD);
+    }
+    Ok(())
+}

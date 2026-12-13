@@ -309,6 +309,7 @@ fn main() -> io::Result<()> {
     release::commands(&mut access)?;
     dispatch::commands(&mut access)?;
     lifecycle::commands(&mut access)?;
+    creation::commands(&mut access)?;
     handoffs::commands(&mut access)?;
     replacements::commands(&mut access)?;
     if let Some(writer) = writer.as_deref() {

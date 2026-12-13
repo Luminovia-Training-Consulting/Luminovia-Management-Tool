@@ -34,7 +34,13 @@ struct Job {
 
 super::api_routes::api_routes! {
  JOB_ROUTES, JobRequest, jobs;
+ DraftChange(creation::draft::Change),"training_offer_creator_draft_action",true,creation::draft::action;
  Defaults(creation::Run),"course_run_job_defaults",false,creation::defaults;
+ FromRun(creation::Linked),"create_course_run_job",true,creation::linked;
+ FromPreset(creation::Preset),"create_training_offer_from_preset",true,creation::preset;
+ NewJob(creation::Plain),"create_job",true,creation::plain;
+ Capacity(creation::Capacity),"create_capacity_job",true,creation::capacity;
+ Commission(creation::Commission),"create_commission_job",true,creation::commission;
  SetStatus(lifecycle::Status),"set_job_status",true,lifecycle::set_status;
  SwapBoard(Empty),"replacement_marketplace",false,transfer::market::board;
  SwapAssignments(Empty),"replacement_assignments",false,transfer::market::assignments;

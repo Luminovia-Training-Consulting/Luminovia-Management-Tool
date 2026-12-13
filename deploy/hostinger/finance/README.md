@@ -603,3 +603,5 @@ conflict rolls back the transfer before returning the conflict receipt.
 The replacement marketplace and assignment picker use scoped schedule, contract and offer facts. The command login processes open, cancel and claim requests with compatible request receipts. Both handover flows transfer room ownership within the same transaction. Reinstall the reader and command projections before enabling these routes.
 
 Course offer defaults now derive source_revision in Rust, preserving UUID order, microsecond precision and the existing editor payload. The status-only command requires jobs.manage and rejects any job with assignment history. Install projections for both service logins together.
+
+The Rust command service accepts create_job, create_capacity_job, create_commission_job, create_course_run_job, create_training_offer_from_preset and training_offer_creator_draft_action. Draft ownership, source revisions, request replay and pricing are resolved inside the same transaction. The draft editor retains its 40001 conflict response. Creating a paid request still records submission before publication. Refresh projections before switching traffic.

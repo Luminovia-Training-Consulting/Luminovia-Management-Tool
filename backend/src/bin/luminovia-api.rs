@@ -94,7 +94,14 @@ async fn bounded_request(request: Request, next: Next, id: RequestId) -> Respons
                 256 * 1024
             }
             "/rest/v1/rpc/save_job_briefing" => 64 * 1024,
-            "/rest/v1/rpc/manage_job_offer" => 256 * 1024,
+            "/rest/v1/rpc/training_offer_creator_draft_action" => 256 * 1024,
+            "/rest/v1/rpc/create_job"
+            | "/rest/v1/rpc/create_capacity_job"
+            | "/rest/v1/rpc/create_commission_job"
+            | "/rest/v1/rpc/create_course_run_job"
+            | "/rest/v1/rpc/create_training_offer_from_preset"
+            | "/rest/v1/rpc/apply_job_direct_edit"
+            | "/rest/v1/rpc/manage_job_offer" => 256 * 1024,
             "/rest/v1/rpc/assignment_calendar_metadata" => 64 * 1024,
             "/rest/v1/rpc/apply_json_calendar_commands" => 2 * 1024 * 1024,
             "/rest/v1/rpc/import_my_calendar" => 8 * 1024 * 1024,
