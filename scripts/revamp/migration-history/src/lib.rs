@@ -38,6 +38,30 @@ fn invalid() -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, "invalid migration history")
 }
 
+// Match check-migration-sources.mjs. Only the first eight digits are a
+// calendar date. Released migrations also use non-clock ordering suffixes.
+fn valid_version(version: &str) -> bool {
+    if version.len() != 14 || !version.bytes().all(|b| b.is_ascii_digit()) {
+        return false;
+    }
+    let (Ok(year), Ok(month), Ok(day)) = (
+        version[..4].parse::<u16>(),
+        version[4..6].parse::<u8>(),
+        version[6..8].parse::<u8>(),
+    ) else {
+        return false;
+    };
+    let leap = year.is_multiple_of(4) && (!year.is_multiple_of(100) || year.is_multiple_of(400));
+    let days = match month {
+        2 if leap => 29,
+        2 => 28,
+        4 | 6 | 9 | 11 => 30,
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+        _ => return false,
+    };
+    year != 0 && (1..=days).contains(&day)
+}
+
 fn bounded(reader: impl Read, limit: usize) -> io::Result<Vec<u8>> {
     let mut bytes = vec![];
     reader.take(limit as u64 + 1).read_to_end(&mut bytes)?;
@@ -64,8 +88,7 @@ impl History {
     fn append(&mut self, name: String, data: Vec<u8>) -> io::Result<()> {
         let stem = name.strip_suffix(".sql").ok_or_else(invalid)?;
         let (version, label) = stem.split_once('_').ok_or_else(invalid)?;
-        if version.len() != 14
-            || !version.bytes().all(|b| b.is_ascii_digit())
+        if !valid_version(version)
             || label.is_empty()
             || name.len() > 255
             || !label
@@ -218,10 +241,13 @@ impl History {
         if self.sources.is_empty() {
             return Err(invalid());
         }
-        let mut builder = fs::DirBuilder::new();
         #[cfg(unix)]
-        std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
-        builder.create(dest)?;
+        {
+            use std::os::unix::fs::DirBuilderExt;
+            fs::DirBuilder::new().mode(0o700).create(dest)?;
+        }
+        #[cfg(not(unix))]
+        fs::create_dir(dest)?;
         for (name, data) in &self.sources {
             if let Err(e) = write_new(&dest.join(name), data) {
                 let _ = fs::remove_dir_all(dest);
@@ -235,6 +261,7 @@ impl History {
 pub fn write_new(path: &Path, bytes: &[u8]) -> io::Result<()> {
     let mut file = File::create_new(path)?;
     if let Err(e) = file.write_all(bytes).and_then(|_| file.sync_all()) {
+        drop(file);
         let _ = fs::remove_file(path);
         return Err(e);
     }
@@ -256,6 +283,44 @@ mod tests {
 
     fn row(name: &str) -> String {
         format!("{}\t{name}\t1\t{}\n", &name[..14], sha256(b"x"))
+    }
+
+    #[test]
+    fn validates_calendar_dates_but_preserves_non_clock_suffixes() {
+        for version in [
+            "20261208112761",
+            "20000229999999",
+            "20240229000000",
+            "20260430000000",
+        ] {
+            assert!(valid_version(version), "{version}");
+        }
+        for version in [
+            "00000101000000",
+            "19000229000000",
+            "20260229000000",
+            "20260431000000",
+            "20260001000000",
+            "20261301000000",
+            "20260100000000",
+            "20261232000000",
+            "2026120811276",
+            "2026120811276x",
+            "202é208112761",
+        ] {
+            assert!(!valid_version(version), "{version}");
+        }
+    }
+
+    #[test]
+    fn impossible_dates_are_rejected_in_both_loose_and_archived_sources() -> io::Result<()> {
+        let name = "20260229000000_bad_date.sql";
+        let root = tempdir()?;
+        fs::write(root.path().join(name), b"x")?;
+        assert!(History::from_directory(root.path()).is_err());
+        let gz = compress(format!("{HEADER}{}\nx", row(name)).as_bytes());
+        assert!(History::unpack(&gz).is_err());
+        Ok(())
     }
 
     #[test]
