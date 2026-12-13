@@ -1,3 +1,4 @@
+import { compareCommission } from "./commission-http-fixture.mjs";
 import { quoteSql as q } from "./database.mjs";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -90,6 +91,16 @@ export async function compareEarnings({
           `update public.assignment_sessions set released_at=now() where claim_id=${q(claim)} and released_at is null`,
         );
         await compare("review", "partial_delivery");
+        await compareCommission({
+          sql,
+          actor,
+          owner,
+          staff,
+          company,
+          admin,
+          check,
+          token,
+        });
         await sql(
           `update public.profiles set active=false where id=${q(staff)}`,
         );

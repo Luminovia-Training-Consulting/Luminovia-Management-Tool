@@ -58,12 +58,30 @@ Build with `--features finance-db` to include the SQLx reader. The normal
 `finance-api` build and existing unit require no changes. The direct path
 serves POST requests under `/rest/v1/rpc/` for `invoice_history_overview`,
 `invoice_history`, `invoice_record`, `invoice_records`, `invoice_payments`,
-`finance_earnings_snapshot` and `finance_earnings_export`.
+`finance_earnings_snapshot`, `finance_earnings_export`,
+`commission_report_snapshot` and `job_commission_report`.
 Only the overview has an API-only implementation in this binary. Without it, leave these endpoints routed to PostgREST. Rust calculates
 due priorities, filtered pages, the report, receipt payment totals, last payment dates and claim lists.
 Payment history includes reversed entries with the original correction reason.
 Only the owner or a caller with finance management access can read it.
 Dashboard and forecast requests keep their existing upstreams.
+
+### Commission report prerequisite
+
+Have the schema owner install [`commission-reader.sql`](commission-reader.sql)
+once before routing these two gross reports. Keep the private schema outside
+the exposed API. Both input views and the Rust service independently check
+`finance.gross.read`. Test with a real gross reader and a denied role.
+The organization filter is optional on the snapshot. The single-job route
+requires a job ID. A missing or internal job returns an empty list.
+
+The reader accepts up to 10,000 rows and 50,000 sessions for open daily
+offers. Check the largest reports, empty offers and timezone coverage before
+activation. The binary bundles IANA zone data. Compare this with the database
+after timezone rule changes and update the locked zone data when necessary.
+A zone the reader cannot resolve fails the request. Restore PostgREST routes
+before dropping `private.commission_claim_inputs` and
+`private.commission_slot_inputs` on rollback.
 
 ### Earnings prerequisite
 

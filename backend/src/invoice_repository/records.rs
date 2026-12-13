@@ -124,7 +124,7 @@ pub(super) fn instant(value: &str) -> Result<String, ReadError> {
     OffsetDateTime::parse(&formatted, &Rfc3339).map_err(|_| ReadError::Invalid)?;
     Ok(formatted)
 }
-fn cents(value: &str) -> Result<i64, ReadError> {
+pub(super) fn cents(value: &str) -> Result<i64, ReadError> {
     invoice_cents(value)
         .and_then(|n| n.try_into().ok())
         .ok_or(ReadError::Invalid)
