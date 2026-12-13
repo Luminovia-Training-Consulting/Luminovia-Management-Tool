@@ -7,6 +7,7 @@ use sqlx::{PgConnection, Row};
 mod allocate;
 mod briefing;
 mod candidates;
+mod correction;
 mod creation;
 mod discovery;
 mod dispatch;
@@ -34,6 +35,7 @@ struct Job {
 
 super::api_routes::api_routes! {
  JOB_ROUTES, JobRequest, jobs;
+ DirectSnapshot(Job),"job_direct_edit_snapshot",false,correction::read;
  DraftChange(creation::draft::Change),"training_offer_creator_draft_action",true,creation::draft::action;
  Defaults(creation::Run),"course_run_job_defaults",false,creation::defaults;
  FromRun(creation::Linked),"create_course_run_job",true,creation::linked;

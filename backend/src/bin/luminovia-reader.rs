@@ -18,6 +18,8 @@ mod commands;
 mod commercial;
 #[path = "reader/control.rs"]
 mod control;
+#[path = "reader/correction.rs"]
+mod correction;
 #[path = "reader/creation.rs"]
 mod creation;
 #[path = "reader/delivery.rs"]
@@ -249,6 +251,7 @@ fn main() -> io::Result<()> {
         .chain(discovery::PROJECTIONS)
         .chain(handoffs::PROJECTIONS)
         .chain(creation::PROJECTIONS)
+        .chain(correction::PROJECTIONS)
         .chain(replacements::PROJECTIONS)
     {
         if view.name == "reader_identity" {
