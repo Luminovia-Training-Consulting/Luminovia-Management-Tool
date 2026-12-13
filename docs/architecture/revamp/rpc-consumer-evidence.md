@@ -233,3 +233,33 @@ preexisting evidence file relative to this branch, so it is not evidence that
 these findings were integrated or accepted there. Do not treat the findings
 here as database replay acceptance, production installation, or a complete
 routine classification.
+
+## Cross-repository Website enquiry relay
+
+The Website repository contains an implemented caller at revision
+[`0ea02bf`](https://github.com/Luminovia-Training-Consulting/Website/tree/0ea02bfef3ec8966f2922d3c28a6c510606d93ef/integrations/portal-enquiry).
+The Cloudflare Worker accepts the Website form at `/website-enquiry` and sends
+`POST` to the Portal's `/backend/functions/v1/website-enquiries` or
+`/functions/v1/website-enquiries`, depending on the target configuration.
+The worker uses a public project key plus a separate server-only integration
+credential and forwards the configured origin. It checks the HTTP 202 receipt
+against the original submission UUID. Its checked-in configuration does not
+enable a public Worker route.
+
+The Website's four locked-dependency relay tests passed. A separate local
+in-process check paired that exact Worker with the Portal handler at
+`be43b652f54918612b02619a493e2a58178fc2be`. Both URL forms passed the
+success receipt, retry conflict, quota rejection and mismatched integration
+credential cases (eight checks). The last case never called the handler's
+persistence adapter. The pair used fictional requests, a stub challenge
+verification response and a stub persistence adapter. The test establishes
+caller and handler compatibility; deployment routing, live challenge service
+and persistence need separate evidence.
+
+Public sibling repository discovery covered the Website, CBW-Zusatzunterricht
+and the organization profile repository as listed on 2026-12-13. A scoped
+source search surfaced the Website Worker. Record deployed Worker routes and
+versions, supported Academy package versions, integration ownership and
+available redacted request evidence with the applicable installation owners
+before retiring any affected route. Public source discovery cannot establish
+the set of private clients or their traffic.
