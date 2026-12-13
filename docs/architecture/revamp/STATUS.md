@@ -411,8 +411,7 @@ database using psql with unaligned, tuples-only output and a single space as
 the separator. Pipe its output into
 `cargo run --locked --manifest-path backend/Cargo.toml --example platform_split_probe`.
 The probe compares all four returned values. The reference on main at d9d0bed
-matched all 25,000 synthetic rows. Daily pricing has unit coverage and needs
-a separate database comparison before routing.
+matched all 25,000 synthetic rows. For daily rates see the separate comparison below.
 
 ```sql
 with budgets as (
@@ -470,3 +469,26 @@ EOF at the recorded size. It cancels on overrun, premature EOF, read errors,
 allocation failure or eight consecutive empty chunks. The combined Windows
 suite passed 166 tests plus formatting and strict Clippy. The Storage adapter
 must still enforce request limits and propagate cancellation.
+
+### Read-only finance and daily platform splits
+
+Build with `--features finance-api`. To enable the dashboard route, configure
+both `LUMINOVIA_FINANCE_SUPABASE_URL` (direct upstream, never the proxy)
+and `LUMINOVIA_FINANCE_PUBLISHABLE_KEY` (sb_publishable_ key). Leave both
+unset to disable it. Install the dashboard inputs migration on main first.
+The repository forwards the individual caller's token to PostgREST for
+each read. The loopback API can serve the grouped result at
+`POST /rest/v1/rpc/dashboard_financial_summary`. Company summaries and
+large datasets retain their database totals. No production routing or
+write ownership changes are implied.
+
+On a disposable migrated fixture with pipefail enabled, run
+
+```sh
+psql -XqAt -v ON_ERROR_STOP=1 -f backend/examples/platform_split_daily.sql | cargo run --locked --manifest-path backend/Cargo.toml --example platform_split_probe
+```
+
+All 5,768 daily cases matched PostgreSQL 17, including 16 invalid budgets.
+Intermediate decimal rounding for hourly and teaching-unit divisors matters
+even when final amounts are rounded to cents. The caller must supply local
+session dates resolved in the course timezone.
