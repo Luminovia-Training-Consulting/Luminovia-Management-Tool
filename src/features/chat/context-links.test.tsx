@@ -299,21 +299,27 @@ it("filters active or archived chats by category and identity without replacing 
     "Sam Example",
   );
   expect(screen.getByRole("button", { name: /^Room B/ })).toBeVisible();
+  expect(filters).toHaveAttribute("aria-expanded", "false");
+  await user.click(filters);
+  expect(category).toHaveValue("staff");
   await user.selectOptions(category, "lecturer");
   expect(
     screen.getByRole("heading", { name: "No matching conversations" }),
   ).toBeVisible();
   await user.click(screen.getByRole("button", { name: "Clear filters" }));
   await user.click(screen.getByRole("button", { name: "Archived" }));
+  await user.click(filters);
   await user.selectOptions(category, "lecturer");
   await user.selectOptions(screen.getByLabelText("Select lecturer"), "alex");
   expect(screen.getByRole("button", { name: /^Room C/ })).toBeVisible();
   expect(screen.getByRole("heading", { name: "Open: Room A" })).toBeVisible();
 
   await user.click(screen.getByRole("button", { name: "Active" }));
+  await user.click(filters);
   await user.selectOptions(category, "company");
   await user.selectOptions(screen.getByLabelText("Select company"), "org-b");
   await user.click(screen.getByRole("button", { name: "Archived" }));
+  await user.click(filters);
   expect(screen.queryByRole("button", { name: /^Room C/ })).toBeNull();
   expect(
     screen.getByRole("option", {

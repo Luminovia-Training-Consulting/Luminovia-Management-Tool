@@ -677,6 +677,8 @@ it("clears the search and combined private filters in one keyboard action", asyn
     name: "Nur ohne eigenen Ordner",
   });
   await user.type(search, "missing");
+  expect(filters.parentElement).not.toHaveAttribute("open");
+  await user.click(filters);
   await user.type(tag, "Tag");
   await user.type(folder, "Ordner");
   await user.click(unfiled);

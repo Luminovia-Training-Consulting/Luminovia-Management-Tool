@@ -3,6 +3,7 @@
  * controls. Versioned edits reuse stable request identities; room RPCs authorise
  * mutations under current membership and resource state.
  */
+import { DismissiblePanel } from "../../components/dismissible-panel";
 import { useRequestKey } from "../../lib/request-key";
 import { Fragment, memo, useState } from "react";
 import { useForm } from "react-hook-form";
@@ -315,7 +316,7 @@ export const MessageBubble = memo(function MessageBubble({
                       <Copy size={15} />
                     </Button>
                   )}
-                  <details className="chat-reaction-menu">
+                  <DismissiblePanel className="chat-reaction-menu">
                     <summary aria-label={t("reactions")}>
                       <SmilePlus size={16} />
                     </summary>
@@ -344,7 +345,7 @@ export const MessageBubble = memo(function MessageBubble({
                         );
                       })}
                     </div>
-                  </details>
+                  </DismissiblePanel>
                   {pinned !== undefined && onTogglePin && (
                     <Button
                       variant="ghost"

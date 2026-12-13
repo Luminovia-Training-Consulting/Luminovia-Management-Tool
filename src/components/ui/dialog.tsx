@@ -47,9 +47,7 @@ export function Dialog({
             // Radix receives Escape before the inner menu's bubbling handler.
             const menu =
               event.target instanceof Element &&
-              event.target.closest(
-                "details.more-actions[open], details.result-filter[open]",
-              );
+              event.target.closest("details[data-dismissible-panel][open]");
             if (menu instanceof HTMLDetailsElement) {
               event.preventDefault();
               menu.open = false;
