@@ -1,5 +1,8 @@
 //! Opt-in loopback HTTP transport for the Rust backend.
-//! The sole endpoint reports that the process is serving requests.
+//! Optional application routes require explicit operator configuration.
+
+#[cfg(feature = "calendar-api")]
+mod calendar;
 
 use std::{
     error::Error as _,
@@ -53,12 +56,12 @@ fn api_error(status: StatusCode, code: &'static str, id: RequestId) -> Response 
         .into_response()
 }
 
-/// Supply the structured fallback for paths outside the liveness route.
+/// Supply the structured fallback for paths outside the configured routes.
 async fn not_found(Extension(id): Extension<RequestId>) -> Response {
     api_error(StatusCode::NOT_FOUND, "not_found", id)
 }
 
-/// Publish the allowed methods for the sole route on a method mismatch.
+/// Publish the allowed methods for liveness on a method mismatch.
 async fn method_not_allowed(Extension(id): Extension<RequestId>) -> Response {
     let mut response = api_error(StatusCode::METHOD_NOT_ALLOWED, "method_not_allowed", id);
     response
@@ -103,7 +106,16 @@ async fn transport(mut request: Request, next: Next) -> Response {
     request.headers_mut().remove("x-request-id");
     request.extensions_mut().insert(id);
 
-    let mut response = match timeout(REQUEST_TIMEOUT, bounded_request(request, next, id)).await {
+    // The calendar handler has its own ten-second deadline across both RPCs.
+    // Keep the existing transport limit for every other route.
+    let budget = if cfg!(feature = "calendar-api")
+        && request.uri().path() == "/functions/v1/calendar-feed"
+    {
+        Duration::from_secs(11)
+    } else {
+        REQUEST_TIMEOUT
+    };
+    let mut response = match timeout(budget, bounded_request(request, next, id)).await {
         Ok(response) => response,
         Err(_) => api_error(StatusCode::REQUEST_TIMEOUT, "request_timeout", id),
     };
@@ -112,17 +124,40 @@ async fn transport(mut request: Request, next: Next) -> Response {
         .insert("x-request-id", HeaderValue::from(id.0));
     response
         .headers_mut()
-        .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+        .entry(header::CACHE_CONTROL)
+        .or_insert(HeaderValue::from_static("no-store"));
     response
 }
 
 /// Place the Tower-backed Axum middleware around the route and both fallbacks.
-fn router() -> Router {
+fn router(application: Router) -> Router {
     Router::new()
         .route("/health/live", get(live).head(live))
+        .merge(application)
         .fallback(not_found)
         .method_not_allowed_fallback(method_not_allowed)
         .layer(middleware::from_fn(transport))
+}
+
+/// No implicit use of credentials from other Supabase applications.
+#[cfg(feature = "calendar-api")]
+fn calendar_routes(
+    base: Option<std::ffi::OsString>,
+    key: Option<std::ffi::OsString>,
+) -> Result<Router, &'static str> {
+    match (base, key) {
+        (None, None) => Ok(Router::new()),
+        (Some(base), Some(key)) => {
+            let invalid = "Invalid calendar service configuration";
+            let client = calendar::rpc::CalendarRpc::new(
+                base.to_str().ok_or(invalid)?,
+                key.to_str().ok_or(invalid)?,
+            )
+            .map_err(|_| invalid)?;
+            Ok(calendar::routes(client))
+        }
+        _ => Err("Calendar service requires both the Supabase URL and the service key"),
+    }
 }
 
 /// Operator configuration requires a numeric loopback socket and nonzero port.
@@ -165,10 +200,14 @@ fn shutdown_signal() -> std::io::Result<impl Future<Output = ()>> {
 /// Own the serving future through shutdown. Start the drain budget only after
 /// the stop signal. On expiry, returning from main drops the dedicated runtime
 /// and its remaining asynchronous connection tasks.
-async fn serve(listener: TcpListener, stop: impl Future<Output = ()>) -> Result<(), &'static str> {
+async fn serve(
+    listener: TcpListener,
+    app: Router,
+    stop: impl Future<Output = ()>,
+) -> Result<(), &'static str> {
     let (trigger, shutdown) = oneshot::channel::<()>();
     let server = async move {
-        axum::serve(listener, router())
+        axum::serve(listener, app)
             .with_graceful_shutdown(async {
                 let _ = shutdown.await;
             })
@@ -195,11 +234,18 @@ async fn run() -> Result<(), &'static str> {
     let bind = std::env::var("LUMINOVIA_API_BIND")
         .map_err(|_| "Set LUMINOVIA_API_BIND to an explicit loopback socket address")?;
     let address = parse_bind(&bind)?;
+    #[cfg(feature = "calendar-api")]
+    let application = calendar_routes(
+        std::env::var_os("LUMINOVIA_CALENDAR_SUPABASE_URL"),
+        std::env::var_os("LUMINOVIA_CALENDAR_SERVICE_ROLE_KEY"),
+    )?;
+    #[cfg(not(feature = "calendar-api"))]
+    let application = Router::new();
     let signal = shutdown_signal().map_err(|_| "Could not register HTTP shutdown signals")?;
     let listener = TcpListener::bind(address)
         .await
         .map_err(|_| "Could not bind the HTTP listener")?;
-    serve(listener, signal).await
+    serve(listener, router(application), signal).await
 }
 
 /// Report startup or drain failure through the process exit status.
@@ -271,7 +317,7 @@ mod tests {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
         let (stop, signal) = oneshot::channel();
-        let server = tokio::spawn(serve(listener, async {
+        let server = tokio::spawn(serve(listener, router(Router::new()), async {
             signal.await.expect("test sends a shutdown signal");
         }));
 
@@ -316,5 +362,116 @@ mod tests {
             .expect("server did not stop")
             .expect("server task panicked")
             .expect("server failed to drain");
+    }
+
+    #[cfg(feature = "calendar-api")]
+    #[tokio::test]
+    async fn calendar_requires_an_explicit_pair_of_settings() {
+        assert!(calendar_routes(None, None).is_ok());
+        assert!(calendar_routes(None, Some("fictional".into())).is_err());
+        assert!(calendar_routes(Some("https://example.invalid".into()), None).is_err());
+        assert!(
+            calendar_routes(
+                Some("http://example.invalid".into()),
+                Some("fictional".into())
+            )
+            .is_err()
+        );
+    }
+
+    /// Drive both HTTP hops. Only the digest may arrive at the RPC. A change
+    /// on the second read must suppress the already rendered response.
+    #[cfg(feature = "calendar-api")]
+    #[tokio::test]
+    async fn calendar_rechecks_access_and_facts_over_loopback() {
+        use axum::{http::HeaderMap, routing::post};
+        use serde_json::{Value, json};
+        use std::sync::Arc;
+
+        let rpc_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}", rpc_listener.local_addr().unwrap());
+        let calls = Arc::new(AtomicU64::new(0));
+        let counter = calls.clone();
+        let rpc = Router::new().route(
+            "/rest/v1/rpc/calendar_subscription_snapshot",
+            post(move |headers: HeaderMap, Json(body): Json<Value>| {
+                let counter = counter.clone();
+                async move {
+                    assert_eq!(headers["apikey"], "fixture-key");
+                    assert_eq!(headers["authorization"], "Bearer fixture-key");
+                    assert_eq!(
+                        body,
+                        json!({"p_token_hash":
+                    "ffe054fe7ae0cb6dc65c3af9b61d5209f439851db43d0ba5997337df154668eb"})
+                    );
+                    let call = counter.fetch_add(1, Ordering::SeqCst);
+                    if call == 5 {
+                        return Json(Value::Null);
+                    }
+                    let title = if call == 3 {
+                        "Changed"
+                    } else {
+                        "Private, event"
+                    };
+                    Json(json!({"label":"Test","items":[{
+                        "id":"abcdef12-0000-4000-8000-0123456789ab", "kind":"private",
+                        "title":title, "starts_at":"2026-07-01T10:00:00+02:00",
+                        "ends_at":"2026-07-01T11:00:00+02:00", "time_zone":"Europe/Berlin"
+                    }]}))
+                }
+            }),
+        );
+        let mock = tokio::spawn(async move { axum::serve(rpc_listener, rpc).await.unwrap() });
+        let app = router(calendar_routes(Some(base.into()), Some("fixture-key".into())).unwrap());
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let (stop, signal) = oneshot::channel();
+        let api = tokio::spawn(serve(listener, app, async { signal.await.unwrap() }));
+        let token = "a".repeat(64);
+        let request = |method: &str, query: &str| {
+            format!(
+                "{method} /functions/v1/calendar-feed?{query} HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"
+            )
+        };
+        for (method, query, status) in [
+            ("POST", format!("token={token}"), 405),
+            ("GET", format!("token={token}&token={token}"), 404),
+            ("GET", format!("token={token}&extra="), 404),
+            ("GET", format!("token={}", token.to_uppercase()), 404),
+        ] {
+            let response = exchange(address, request(method, &query).as_bytes()).await;
+            assert!(response.starts_with(&format!("HTTP/1.1 {status} ")));
+            assert!(!response.contains(&token));
+        }
+        assert_eq!(calls.load(Ordering::SeqCst), 0);
+        let get = request("GET", &format!("token={token}"));
+        for expected in [200, 404, 404] {
+            let response = exchange(address, get.as_bytes()).await;
+            let (headers, body) = response.split_once("\r\n\r\n").unwrap();
+            assert!(headers.starts_with(&format!("HTTP/1.1 {expected} ")));
+            assert_eq!(
+                header_value(headers, "cache-control"),
+                "private, no-store, max-age=0"
+            );
+            assert_eq!(header_value(headers, "referrer-policy"), "no-referrer");
+            assert_eq!(header_value(headers, "pragma"), "no-cache");
+            assert_eq!(header_value(headers, "x-content-type-options"), "nosniff");
+            assert!(!response.contains("fixture-key") && !response.contains(&token));
+            if expected == 200 {
+                assert_eq!(
+                    header_value(headers, "content-type"),
+                    "text/calendar; charset=utf-8"
+                );
+                assert!(body.contains("DTSTART:20260701T080000Z\r\n"));
+                assert!(body.contains("SUMMARY:Private\\, event\r\n"));
+                assert!(body.ends_with("END:VCALENDAR\r\n"));
+            } else {
+                assert_eq!(body, "calendar_unavailable");
+            }
+        }
+        assert_eq!(calls.load(Ordering::SeqCst), 6);
+        stop.send(()).unwrap();
+        api.await.unwrap().unwrap();
+        mock.abort();
     }
 }
