@@ -163,3 +163,21 @@ The three failures were five-second `--installed` subprocess timeouts. All
 three unmodified tests passed in a targeted higher-priority rerun in the
 guest. These runs exercise controlled update fixtures, not a live Compose
 promotion.
+
+The validator later completed with `--gateway-routing` in the same Linux
+guest. It passed 66 route checks against the pinned Envoy container on a
+private loopback, including the website enquiry and company integration
+routes. The fixture points upstreams to unavailable loopback addresses,
+so the assertions establish route selection and denials. Full backend
+requests still require the installed Auth, API and application services.
+
+On 2026-12-13 the updater's read-only `--check` returned
+`waiting_for_main_release` for current main `26ee25ff`. Its immutable release
+tag was unavailable. The older official `811cf5a` to `80748218` release pair
+has 765 byte-identical migration sources and matching runtime metadata.
+Those packages bind an official installation's public configuration.
+A separate invocation of the updater's public-build verifier rejected the
+`811cf5a` manifest against the generated fictional environment with
+`release_public_configuration_mismatch`. The current release upgrade remains
+open, with both release eligibility and a compatible isolated installation
+remaining prerequisites.
