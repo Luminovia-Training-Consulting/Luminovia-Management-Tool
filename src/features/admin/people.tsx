@@ -7,7 +7,8 @@ import { commercialPersonEligibleQuery } from "../commercial/api";
 import { qualificationKey } from "../qualifications/api";
 import { QualificationEvidenceReview } from "../qualifications/evidence";
 import { ProfileEvidence } from "../files/profile-evidence";
-import { useState } from "react";
+import { managedProfileQuery, managedExpertiseQuery } from "./people-data";
+import { useState, useMemo } from "react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -38,7 +39,7 @@ function ExpertiseReview({
   topic,
   actorId,
 }: {
-  profile: Profile;
+  profile: Pick<Profile, "id" | "active">;
   expertise: Expertise;
   topic: Topic;
   actorId: string;
@@ -221,7 +222,11 @@ function ExpertiseSelection({
   const online = useOnline();
   const cache = useQueryClient();
   const [topicId, setTopicId] = useState("");
-  const currentTopic = current.find((item) => item.topic_id === topicId);
+  const assigned = useMemo(
+    () => new Map(current.map((item) => [item.topic_id, item])),
+    [current],
+  );
+  const currentTopic = assigned.get(topicId);
   const save = useMutation({
     mutationFn: async () => {
       requireOnline();
@@ -262,11 +267,7 @@ function ExpertiseSelection({
         >
           <option value="">—</option>
           {topics
-            .filter(
-              (topic) =>
-                !topic.archived_at ||
-                current.some((item) => item.topic_id === topic.id),
-            )
+            .filter((topic) => !topic.archived_at || assigned.has(topic.id))
             .map((topic) => (
               <option key={topic.id} value={topic.id}>
                 {i18n.language.startsWith("de")
@@ -322,30 +323,18 @@ export function ManagedExpertise({
   const [confirmation, setConfirmation] = useState<AccountChange | null>(null);
   const [updated, setUpdated] = useState<AccountChange | null>(null);
   const profiles = useQuery({
-    queryKey: ["admin-people", actorId, accountId],
+    ...managedProfileQuery(actorId, accountId, showAccountDetails),
     enabled: allowed,
-    queryFn: async () => {
-      const { data, error } = await db()
-        .from("profiles")
-        .select("*")
-        .eq("id", accountId);
-      if (error) throw error;
-      return data as Profile[];
-    },
   });
   const expertise = useQuery({
-    queryKey: ["admin-expertise", actorId, accountId],
+    ...managedExpertiseQuery(actorId, accountId),
     enabled: allowed,
-    queryFn: async () => {
-      const { data, error } = await db()
-        .from("lecturer_topics")
-        .select("*")
-        .eq("user_id", accountId);
-      if (error) throw error;
-      return data as Expertise[];
-    },
   });
   const topics = useQuery({ ...topicsQuery, enabled: allowed });
+  const topicIndex = useMemo(
+    () => new Map(topics.data?.map((topic) => [topic.id, topic])),
+    [topics.data],
+  );
   const lecturer = useQuery({
     ...commercialPersonEligibleQuery(actorId, accountId),
     enabled: allowed && accountId !== actorId,
@@ -486,9 +475,7 @@ export function ManagedExpertise({
         <div className="people-expertise-list">
           {selectedExpertise.length ? (
             selectedExpertise.map((item) => {
-              const topic = topics.data.find(
-                (topic) => topic.id === item.topic_id,
-              );
+              const topic = topicIndex.get(item.topic_id);
               return topic ? (
                 <ExpertiseReview
                   key={`${selected.id}:${item.topic_id}`}

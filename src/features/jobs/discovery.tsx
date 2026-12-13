@@ -2,6 +2,7 @@
 import { mergeCursorItems } from "../../lib/cursor-rows";
 import { LoadMore } from "../../components/load-more";
 import { canRetryNextPage } from "../../lib/paged-read";
+import { formatUtcDate } from "../../lib/dates";
 import { currencyCodes } from "../../lib/currencies.ts";
 import { isDatabasePermissionDenied } from "../../lib/database-errors";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -10,6 +11,7 @@ import { useForm, useWatch, type UseFormReturn } from "react-hook-form";
 import type { z } from "zod";
 import { zodResolver } from "@hookform/resolvers/zod";
 import {
+  type UseQueryResult,
   useInfiniteQuery,
   useMutation,
   useQueries,
@@ -36,7 +38,10 @@ import {
 } from "../../components/common";
 import { selectableTopics } from "../taxonomy/selection";
 import { JobCard } from "./card";
-import { trainingBlockOffersQuery } from "../training-block-import/api";
+import {
+  type TrainingBlockOffer,
+  trainingBlockOffersQuery,
+} from "../training-block-import/api";
 import {
   defaultJobFilters,
   filterDraftFromParams,
@@ -56,7 +61,31 @@ import "./discovery.css";
 declare const __PORTAL_INTERNAL_EDITION__: boolean;
 
 /** Keep dependent criteria in the same removable chip so URL edits stay valid. */
-function activeFilterGroups(filters: JobFilters) {
+function activeFilterGroups(
+  filters: JobFilters,
+  language: string,
+  t: (key: string) => string,
+  common: (key: string) => string,
+) {
+  const formatBounds = (low: number | null, high: number | null) => {
+    const number = (value: number) =>
+      value.toLocaleString(language, { maximumFractionDigits: 20 });
+    if (low === null) return high === null ? "" : `≤ ${number(high)}`;
+    return high === null
+      ? `≥ ${number(low)}`
+      : `${number(low)}–${number(high)}`;
+  };
+  const sort = t(filters.sort === "title" ? "titleSort" : filters.sort);
+  const dates = [
+    filters.from &&
+      `${common("dateFrom")} ${formatUtcDate(filters.from, language)}`,
+    filters.to && `${common("dateTo")} ${formatUtcDate(filters.to, language)}`,
+    filters.zone !== defaultJobFilters.zone && filters.zone,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  const total = formatBounds(filters.min_total, filters.max_total);
+  const rate = formatBounds(filters.min_rate, filters.max_rate);
   const feeSort = /^(total|rate)_/.test(filters.sort);
   const groups = [
     { label: "text", keys: ["q"], value: filters.q },
@@ -66,10 +95,18 @@ function activeFilterGroups(filters: JobFilters) {
       keys: ["topic_ids"],
       value: String(filters.topic_ids.length),
     },
-    { label: "deliveryFilter", keys: ["delivery"] },
-    { label: "status", keys: ["status"] },
+    {
+      label: "deliveryFilter",
+      keys: ["delivery"],
+      value: filters.delivery && common(filters.delivery),
+    },
+    {
+      label: "status",
+      keys: ["status"],
+      value: filters.status && common(filters.status),
+    },
     { label: "historyFilter", keys: ["include_history"] },
-    { label: "dateFilter", keys: ["from", "to", "zone"] },
+    { label: "dateFilter", keys: ["from", "to", "zone"], value: dates },
     {
       label: "feeFilter",
       keys: [
@@ -81,11 +118,23 @@ function activeFilterGroups(filters: JobFilters) {
         "max_rate",
         ...(feeSort ? (["sort"] as const) : []),
       ],
-      value: filters.currency,
+      value: [
+        total && `${t("filterTotal")} ${total} ${filters.currency}`,
+        rate && `${t("filterRate")} ${rate} ${filters.currency}`,
+        !rate && !total && filters.currency,
+        filters.unit && common(filters.unit),
+        feeSort && sort,
+      ]
+        .filter(Boolean)
+        .join(" · "),
     },
-    { label: "hoursFilter", keys: ["min_hours", "max_hours"] },
+    {
+      label: "hoursFilter",
+      keys: ["min_hours", "max_hours"],
+      value: formatBounds(filters.min_hours, filters.max_hours),
+    },
     { label: "availabilityFilter", keys: ["available_only"] },
-    { label: "sort", keys: feeSort ? [] : ["sort"] },
+    { label: "sort", keys: feeSort ? [] : ["sort"], value: sort },
   ] satisfies {
     label: string;
     keys: (keyof JobFilters)[];
@@ -558,8 +607,18 @@ function SavedViewEditor({
   );
 }
 
+// React Query reuses a stable combiner while page results stay unchanged.
+function indexTrainingOffers(results: UseQueryResult<TrainingBlockOffer[]>[]) {
+  const offers = new Map<string, TrainingBlockOffer>();
+  for (const result of results) {
+    if (result.isSuccess)
+      for (const offer of result.data) offers.set(offer.job_id, offer);
+  }
+  return offers;
+}
+
 export function JobDiscovery() {
-  const { t } = useTranslation("jobDiscovery"),
+  const { t, i18n } = useTranslation("jobDiscovery"),
     common = useTranslation().t;
   const { session } = useAuth();
   const actor = session!.user.id;
@@ -627,28 +686,35 @@ export function JobDiscovery() {
     () => mergeCursorItems(pages, { preferLast: true }),
     [pages],
   );
-  const trainingOffers = useQueries({
-    queries:
-      __PORTAL_INTERNAL_EDITION__ &&
-      staff &&
-      online &&
-      (!query.isError || retryNextPage)
-        ? (pages ?? []).map((page) =>
-            trainingBlockOffersQuery(
-              actor,
-              page.items.map(({ id }) => id),
-            ),
-          )
-        : [],
+  const loadTraining =
+    __PORTAL_INTERNAL_EDITION__ &&
+    staff &&
+    online &&
+    (!query.isError || retryNextPage);
+  const trainingQueries = useMemo(() => {
+    if (!loadTraining || !pages) return [];
+    // Preserve each previously loaded page's query key on pagination. A job
+    // repeated at a changing cursor boundary only needs a single lookup.
+    const seen = new Set<string>();
+    return pages.flatMap((page) => {
+      const ids: string[] = [];
+      for (const { id } of page.items) {
+        if (seen.has(id)) continue;
+        seen.add(id);
+        ids.push(id);
+      }
+      return ids.length ? [trainingBlockOffersQuery(actor, ids)] : [];
+    });
+  }, [actor, loadTraining, pages]);
+  const trainingByJob = useQueries({
+    queries: trainingQueries,
+    combine: indexTrainingOffers,
   });
-  const trainingByJob = new Map(
-    trainingOffers.flatMap((page) =>
-      page.isSuccess
-        ? page.data.map((offer) => [offer.job_id, offer] as const)
-        : [],
-    ),
+  const active = useMemo(
+    () =>
+      filters ? activeFilterGroups(filters, i18n.language, t, common) : [],
+    [filters, i18n.language, t, common],
   );
-  const active = filters ? activeFilterGroups(filters) : [];
   if (roles.isPending) return <Loading />;
   if (roles.isError) return <ErrorState retry={() => void roles.refetch()} />;
   if (!staff)
@@ -728,6 +794,7 @@ export function JobDiscovery() {
                   type="button"
                   size="sm"
                   variant="secondary"
+                  title={text}
                   aria-label={t("removeFilter", { filter: text })}
                   onClick={() => {
                     const next = { ...filters };
@@ -742,6 +809,18 @@ export function JobDiscovery() {
               </li>
             );
           })}
+          {active.length > 1 && (
+            <li>
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                onClick={clearFilters}
+              >
+                {t("clearAll")}
+              </Button>
+            </li>
+          )}
         </ul>
       )}
       {!filters ? (

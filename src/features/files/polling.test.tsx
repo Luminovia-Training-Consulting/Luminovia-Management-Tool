@@ -29,6 +29,7 @@ const state = vi.hoisted(() => ({
   signals: [] as AbortSignal[],
   pages: null as null | unknown[][],
   pageFilter: vi.fn(),
+  select: vi.fn(),
 }));
 vi.mock("./api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./api")>()),
@@ -42,7 +43,11 @@ vi.mock("../../lib/supabase", () => ({
     from: () => {
       let single = false;
       const query: Record<string, unknown> = {};
-      for (const method of ["select", "eq", "is", "order", "range", "lte"])
+      query.select = (fields: string) => {
+        state.select(fields);
+        return query;
+      };
+      for (const method of ["eq", "is", "order", "range", "lte"])
         query[method] = () => query;
       query.or = (filter: string) => {
         state.pageFilter(filter);
@@ -140,6 +145,11 @@ it("shares duplicate attachment metadata and avoids repeated settled-file loads 
     "attachment",
     "list",
   ]);
+  expect(state.select).toHaveBeenCalledTimes(2);
+  for (const [fields] of state.select.mock.calls) {
+    expect(fields.split(",")).toContain("current_version_id");
+    expect(fields).not.toMatch(/\*|client_id|message_only/);
+  }
   await advance(20000);
   expect(state.read).toHaveBeenCalledTimes(2);
   await advance(40000);
@@ -165,6 +175,32 @@ it("seeks older scoped files past a full REST page without truncating timestamp 
     `created_at.lt.${instant},id.lt.${first.at(-1)?.id}`,
   );
   expect(state.signals).toHaveLength(2);
+});
+it("rejects a repeated page before polling or retry can request it again", async () => {
+  const rows = Array.from({ length: 250 }, (_, i) => ({
+    id: String(250 - i),
+    created_at: "2026-03-01T10:00:00Z",
+  }));
+  state.pages = [rows, rows];
+  const client = new QueryClient();
+  clients.push(client);
+  await expect(client.fetchQuery(documentsQuery("actor-a"))).rejects.toThrow(
+    "document_cursor_did_not_advance",
+  );
+  expect(state.read).toHaveBeenCalledTimes(2);
+});
+it("keeps microsecond order when an older page ends on a higher ID", async () => {
+  const rows = Array.from({ length: 250 }, (_, i) => ({
+    id: String(250 - i),
+    created_at: "2026-03-01T10:00:00.321456Z",
+  }));
+  const older = { id: "z", created_at: "2026-03-01T11:00:00.321455+01:00" };
+  state.pages = [rows, [older]];
+  const client = new QueryClient();
+  clients.push(client);
+  expect((await client.fetchQuery(documentsQuery("actor-a"))).at(-1)).toEqual(
+    older,
+  );
 });
 it("follows an active scan promptly then returns to bounded settled refresh", async () => {
   state.status = "scanning";

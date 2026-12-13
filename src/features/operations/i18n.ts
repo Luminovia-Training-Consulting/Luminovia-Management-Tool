@@ -828,6 +828,21 @@ const pairs: Record<string, [string, string]> = {
     "Save reusable course content and an optional price. Set the dates later in the course draft.",
   ],
   examRequired: ["Klausur erforderlich", "Exam required"],
+  templateExamHint: [
+    "Gilt als Vorgabe für neue Durchführungen. Bestehende Kurse bleiben unverändert.",
+    "Sets the default for new runs. Existing courses stay unchanged.",
+  ],
+  runExamHint: [
+    "Die Auswahl gilt für diese Durchführung. Klausurtermine und Aufgaben planst du separat.",
+    "This choice applies to this run. Schedule the exam and prepare questions separately.",
+  ],
+  templateExamDefault: [
+    "Wie in der Vorlage ({{value}})",
+    "Use template ({{value}})",
+  ],
+  examFromTemplate: ["Wie in der Vorlage", "Use template"],
+  examYes: ["Ja", "Yes"],
+  examNo: ["Nein", "No"],
   teachingLanguage: ["Unterrichtssprache", "Teaching language"],
   teachingLanguageUnset: ["Nicht festgelegt", "Unspecified"],
   teachingLanguageGerman: ["Deutsch", "German"],

@@ -16,7 +16,15 @@ import { queryOptions } from "@tanstack/react-query";
 import type { Session } from "@supabase/supabase-js";
 import { matchesNativeSession } from "../auth/session-cache-boundary";
 
-import { cleanUploadIdentity, type PortalDocument } from "./schema";
+import {
+  assertDocumentProgress,
+  InvalidDocumentCursor,
+} from "./document-cursor";
+import {
+  cleanUploadIdentity,
+  documentMetadataColumns,
+  type PortalDocument,
+} from "./schema";
 export type { PortalDocument } from "./schema";
 
 /** Requested file context and optional retry/replacement references; the server validates every relationship. */
@@ -712,7 +720,7 @@ export const documentQuery = (actor: string, id: string) =>
     queryFn: async ({ signal }) => {
       const { data, error } = await db()
         .from("documents")
-        .select("*")
+        .select<string, PortalDocument>(documentMetadataColumns)
         .eq("id", id)
         .abortSignal(signal)
         .maybeSingle();
@@ -748,7 +756,7 @@ export const documentsQuery = (
         const cursor = documents.at(-1);
         const query = db()
           .from("documents")
-          .select("*")
+          .select<string, PortalDocument>(documentMetadataColumns)
           .is("deleted_at", null)
           .order("created_at", { ascending: false })
           .order("id", { ascending: false });
@@ -767,13 +775,21 @@ export const documentsQuery = (
           .abortSignal(signal);
         signal.throwIfAborted();
         if (error) throw error;
-        const page = (data ?? []) as PortalDocument[];
+        const page = data ?? [];
+        const last = page.at(-1);
+        if (last && (cursor || page.length >= size))
+          assertDocumentProgress(
+            cursor ? { at: cursor.created_at, id: cursor.id } : null,
+            { at: last.created_at, id: last.id },
+          );
         documents.push(...page);
         if (page.length < size) return documents;
       }
     },
     retry: (attempt, error) =>
-      !isDatabasePermissionDenied(error) && attempt < 1,
+      !(error instanceof InvalidDocumentCursor) &&
+      !isDatabasePermissionDenied(error) &&
+      attempt < 1,
     refetchInterval: (query) =>
       documentRefreshInterval(query, query.state.data, query.state.error),
   });

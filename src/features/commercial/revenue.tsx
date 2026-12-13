@@ -49,22 +49,42 @@ export function RevenuePanel() {
   );
 }
 
-/** Use the same applied filters for the displayed and freshly exported records. */
+type RevenueScope = "all" | "confirmed" | "unassigned";
+
+/** Cache only rows actually searched. A locale change creates a fresh index. */
+function revenueSearchIndex(language: string) {
+  const index = new WeakMap<CommissionRecord, string>();
+  return (row: CommissionRecord) => {
+    let normalized = index.get(row);
+    if (normalized === undefined) {
+      normalized =
+        `${row.title} ${row.organisation_name} ${row.lecturer_name ?? ""}`.toLocaleLowerCase(
+          language,
+        );
+      index.set(row, normalized);
+    }
+    return normalized;
+  };
+}
+
+/** Apply identical filters to the rendered report and the freshly authorized export. */
 function filterRevenue(
   rows: CommissionRecord[],
   search: string,
   currency: string,
   language: string,
+  scope: RevenueScope,
+  index = revenueSearchIndex(language),
 ) {
-  const needle = search.toLocaleLowerCase(language);
-  return rows.filter(
-    (row) =>
-      (!currency || row.currency === currency) &&
-      (!needle ||
-        `${row.title} ${row.organisation_name} ${row.lecturer_name ?? ""}`
-          .toLocaleLowerCase(language)
-          .includes(needle)),
-  );
+  const needle = search.trim().toLocaleLowerCase(language);
+  if (!needle && !currency && scope === "all") return rows;
+  return rows.filter((row) => {
+    if (currency && row.currency !== currency) return false;
+    if (scope !== "all" && Boolean(row.claim_id) !== (scope === "confirmed"))
+      return false;
+    if (!needle) return true;
+    return index(row).includes(needle);
+  });
 }
 
 /** Recheck current gross access for every download, in the session that requested it. */
@@ -73,12 +93,14 @@ function RevenueCsvExport({
   boundary,
   search,
   currency,
+  scope,
   disabled,
 }: {
   actor: string;
   boundary: string | null;
   search: string;
   currency: string;
+  scope: RevenueScope;
   disabled: boolean;
 }) {
   const { t, i18n } = useTranslation("platform");
@@ -92,7 +114,7 @@ function RevenueCsvExport({
   function exportRows() {
     setDelivery(null);
     download.start("csv", (fresh) => {
-      const rows = filterRevenue(fresh, search, currency, i18n.language);
+      const rows = filterRevenue(fresh, search, currency, i18n.language, scope);
       if (!rows.length) {
         setDelivery("empty");
         return;
@@ -158,22 +180,29 @@ function RevenueReport({
   const [search, setSearch] = useState("");
   const [currency, setCurrency] = useState("");
   const language = i18n.language;
+  const [scope, setScope] = useState<RevenueScope>("all");
   const deferredSearch = useDeferredValue(search);
+  const index = useMemo(() => revenueSearchIndex(language), [language]);
   const rows = useMemo(
-    () => filterRevenue(report.data ?? [], deferredSearch, currency, language),
-    [report.data, currency, deferredSearch, language],
+    () =>
+      filterRevenue(
+        report.data ?? [],
+        deferredSearch,
+        currency,
+        language,
+        scope,
+        index,
+      ),
+    [report.data, currency, deferredSearch, language, scope, index],
   );
-  const { totals, hasAccepted } = useMemo(
-    () => ({
-      totals: revenueTotals(rows),
-      hasAccepted: rows.some((row) => row.claim_id),
-    }),
-    [rows],
-  );
+  const totals = useMemo(() => revenueTotals(rows), [rows]);
+  const hasAccepted = totals.some((group) => group.count > 0);
   if (report.isPending) return <Loading />;
   if (report.isError) return <ErrorState retry={() => void report.refetch()} />;
   const activeFilters =
-    Number(Boolean(search.trim())) + Number(Boolean(currency));
+    Number(Boolean(search.trim())) +
+    Number(Boolean(currency)) +
+    Number(scope !== "all");
   return (
     <section className="platform-revenue">
       <div className="commercial-section-heading">
@@ -184,10 +213,18 @@ function RevenueReport({
           )}
         </div>
         <RevenueCsvExport
-          key={JSON.stringify([actor, boundary, search, currency, language])}
+          key={JSON.stringify([
+            actor,
+            boundary,
+            search,
+            currency,
+            language,
+            scope,
+          ])}
           actor={actor}
           boundary={boundary}
           search={deferredSearch}
+          scope={scope}
           currency={currency}
           disabled={!rows.length || search !== deferredSearch}
         />
@@ -206,6 +243,19 @@ function RevenueReport({
                 value={search}
                 onChange={(event) => setSearch(event.target.value)}
               />
+            </Field>
+            <Field id="revenue-scope" label={t("revenueScope")}>
+              <select
+                id="revenue-scope"
+                value={scope}
+                onChange={(event) =>
+                  setScope(event.target.value as RevenueScope)
+                }
+              >
+                <option value="all">{t("allRevenue")}</option>
+                <option value="confirmed">{t("confirmedRevenue")}</option>
+                <option value="unassigned">{t("unassignedRevenue")}</option>
+              </select>
             </Field>
             <Field id="revenue-currency" label={common("currency")}>
               <select
@@ -228,6 +278,7 @@ function RevenueReport({
                 onClick={() => {
                   setSearch("");
                   setCurrency("");
+                  setScope("all");
                 }}
               >
                 {t("resetRevenueFilters")}
@@ -241,21 +292,31 @@ function RevenueReport({
           {totals.map((group) => (
             <section className="panel platform-spend-card" key={group.currency}>
               <span className="eyebrow">{group.currency}</span>
-              <dl>
+              <span className="platform-accepted-count">
+                {t("confirmedClaims", { count: group.count })}
+              </span>
+              <dl className="platform-revenue-totals">
                 {(
                   [
-                    ["offered", "offeredGross"],
+                    ["platform", "confirmedMargin"],
                     ["accepted", "acceptedGross"],
                     ["lecturer", "acceptedNet"],
-                    ["platform", "acceptedPlatform"],
+                    ["offered", "offeredGross"],
                   ] as const
                 ).map(([key, label]) => (
                   <div key={key}>
                     <dt>{t(label)}</dt>
-                    <dd>{money(group[key], group.currency, i18n.language)}</dd>
+                    <dd>
+                      {(key === "platform" || key === "accepted") &&
+                      group.unknown > 0 &&
+                      group.unknown === group.count
+                        ? "—"
+                        : money(group[key], group.currency, i18n.language)}
+                    </dd>
                   </div>
                 ))}
               </dl>
+              <p className="muted commercial-small">{t("marginBasis")}</p>
               {group.unknown > 0 && (
                 <p className="muted commercial-small">
                   {t("unknownGross", { count: group.unknown })}
@@ -269,7 +330,7 @@ function RevenueReport({
       )}
       {rows.length > 0 && (
         <FinanceRows
-          key={JSON.stringify([deferredSearch, currency])}
+          key={JSON.stringify([deferredSearch, currency, scope])}
           label={t("revenue")}
           total={rows.length}
           panel

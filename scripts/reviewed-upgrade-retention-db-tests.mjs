@@ -6,7 +6,7 @@ import { readdir, readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import {
   quoteSql as q,
-  withMigrationReplayLock,
+  replayFixtureHistory,
   withTestDatabase,
 } from "./testing/database.mjs";
 
@@ -30,7 +30,7 @@ r=json.load(sys.stdin)
 manifest = {'migrations': [{'version': Path(path).name[:14], 'path': path} for path in r['paths']]}
 updater = u.Updater(r['scratch'])
 pending = updater.migration_inventory('/', manifest, r['history'], operator_reviewed=True)
-print(json.dumps([u.migration_sql(source, version, name, operator_reviewed=True) for version, name, source in pending]))`,
+print(json.dumps([[version, u.migration_sql(source, version, name, operator_reviewed=True)] for version, name, source in pending]))`,
         updaterPath,
       ],
       {
@@ -48,7 +48,7 @@ print(json.dumps([u.migration_sql(source, version, name, operator_reviewed=True)
 
 await withTestDatabase(
   "reviewed_upgrade_retention",
-  async ({ actor, sql }) => {
+  async ({ actor, sql, container, database }) => {
     const directory = new URL("../supabase/migrations/", import.meta.url);
     const files = (await readdir(directory))
       .filter((name) => /^\d{14}_[a-z0-9_]+\.sql$/.test(name))
@@ -79,12 +79,11 @@ await withTestDatabase(
       );
     const apply = async (paths) => {
       const commands = pendingCommands(paths, await history());
-      await withMigrationReplayLock(
-        process.env.PORTAL_DB_CONTAINER ?? "supabase_db_luminovia-portal",
-        async () => {
-          for (const command of commands) await sql(command);
-        },
-      );
+      if (commands.length) {
+        const sources = new Map(commands);
+        assert.equal(sources.size, commands.length, "Duplicate updater version");
+        await replayFixtureHistory(container, database, { sources });
+      }
       return commands.length;
     };
     assert.equal(await apply(baseline), 18);

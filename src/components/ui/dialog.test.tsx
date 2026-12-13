@@ -3,6 +3,7 @@ import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it } from "vitest";
 import "../../lib/i18n";
+import { DismissiblePanel } from "../dismissible-panel";
 import { MoreActions } from "../more-actions";
 import { Dialog } from "./dialog";
 
@@ -109,4 +110,31 @@ it("closes nested actions before dismissing the dialog with Escape", async () =>
   expect(trigger.closest("details")).not.toHaveAttribute("open");
   await user.keyboard("{Escape}");
   expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+it("synchronizes controlled file actions when Escape is captured by a dialog", async () => {
+  function Example() {
+    const [expanded, setExpanded] = useState(true);
+    return (
+      <Dialog
+        open
+        onOpenChange={() => {}}
+        title="Files"
+        description="File actions"
+      >
+        <DismissiblePanel open={expanded} onDismiss={() => setExpanded(false)}>
+          <summary>Actions</summary>
+          <button>Rename</button>
+        </DismissiblePanel>
+        <output>{expanded ? "open" : "closed"}</output>
+      </Dialog>
+    );
+  }
+  const user = userEvent.setup();
+  render(<Example />);
+  await user.click(screen.getByText("Rename"));
+  await user.keyboard("{Escape}");
+  expect(screen.getByText("closed")).toBeVisible();
+  expect(screen.getByText("Actions")).toHaveFocus();
+  expect(screen.getByRole("dialog")).toBeVisible();
 });

@@ -1,11 +1,10 @@
 /** Chat permission and transaction tests on actual PostgreSQL, in a disposable DB.
  * Auth helpers are compatible stubs here; the separate chat-api-check uses real JWTs/realtime.
  */
-import {readdir, readFile} from "node:fs/promises";
 import {randomUUID} from "node:crypto";
 import { takeoverLecturerFixtures } from "./testing/takeover-fixtures.mjs";
 import assert from "node:assert/strict";
-import {containerSql, withMigrationReplayLock} from "./testing/database.mjs";
+import {containerSql, replayFixtureHistory} from "./testing/database.mjs";
 
 const container =
     process.env.PORTAL_DB_CONTAINER ?? "supabase_db_luminovia-portal";
@@ -65,45 +64,34 @@ try {
  create function auth.uid() returns uuid language sql stable as $$select (nullif(current_setting('request.jwt.claims',true),'')::jsonb->>'sub')::uuid$$;
  create function auth.jwt() returns jsonb language sql stable as $$select coalesce(nullif(current_setting('request.jwt.claims',true),'')::jsonb,'{}'::jsonb)$$;
  grant usage on schema auth to authenticated,anon,service_role;grant execute on all functions in schema auth to authenticated,anon,service_role;`);
-    await withMigrationReplayLock(container, async () => {
-        for (const file of (
-            await readdir(new URL("../supabase/migrations/", import.meta.url))
-        )
-            .filter((f) => f.endsWith(".sql"))
-            .sort()) {
-            if (file === "20261126012000_encrypt_stored_chat_text.sql") {
-                await sql(`insert into auth.users(id,email)
-                  values (${quote(legacy.actor)},'legacy-chat-a@example.invalid'),
-                    (${quote(legacy.peer)},'legacy-chat-b@example.invalid');
-                  insert into public.user_roles(user_id,role)
-                  values (${quote(legacy.actor)},'lecturer'),(${quote(legacy.peer)},'lecturer');`);
-                legacy.room = await value(legacy.actor, "create_dm", [legacy.peer]);
-                legacy.message = await msg(
-                    legacy.actor,
-                    legacy.room,
-                    "Legacy original text",
-                    legacy.messageKey,
-                );
-                await value(legacy.actor, "edit_message", [
-                    legacy.message,
-                    "Legacy edited text",
-                ]);
-                legacy.mentionMessage = await actor(
-                    legacy.actor,
-                    `select public.send_message_with_mentions(${quote(legacy.room)},'Legacy mention text',${quote(legacy.mentionKey)},null,array[]::uuid[])`,
-                );
-                legacy.replyMessage = await actor(
-                    legacy.actor,
-                    `select public.send_chat_reply(${quote(legacy.room)},${quote(legacy.message)},'Legacy reply text',${quote(legacy.replyKey)},null,array[]::uuid[])`,
-                );
-            }
-            await sql(
-                await readFile(
-                    new URL(`../supabase/migrations/${file}`, import.meta.url),
-                    "utf8",
-                ),
+    await replayFixtureHistory(container, database, {
+        before: "20261126012000_encrypt_stored_chat_text.sql",
+        setup: async () => {
+            await sql(`insert into auth.users(id,email)
+              values (${quote(legacy.actor)},'legacy-chat-a@example.invalid'),
+                (${quote(legacy.peer)},'legacy-chat-b@example.invalid');
+              insert into public.user_roles(user_id,role)
+              values (${quote(legacy.actor)},'lecturer'),(${quote(legacy.peer)},'lecturer');`);
+            legacy.room = await value(legacy.actor, "create_dm", [legacy.peer]);
+            legacy.message = await msg(
+                legacy.actor,
+                legacy.room,
+                "Legacy original text",
+                legacy.messageKey,
             );
-        }
+            await value(legacy.actor, "edit_message", [
+                legacy.message,
+                "Legacy edited text",
+            ]);
+            legacy.mentionMessage = await actor(
+                legacy.actor,
+                `select public.send_message_with_mentions(${quote(legacy.room)},'Legacy mention text',${quote(legacy.mentionKey)},null,array[]::uuid[])`,
+            );
+            legacy.replyMessage = await actor(
+                legacy.actor,
+                `select public.send_chat_reply(${quote(legacy.room)},${quote(legacy.message)},'Legacy reply text',${quote(legacy.replyKey)},null,array[]::uuid[])`,
+            );
+        },
     });
     await sql(`insert into auth.users(id) values ${[a, b, c, admin, participant, outsider].map((id) => `('${id}')`).join(",")};
  insert into public.user_roles(user_id,role) values('${a}','lecturer'),('${b}','lecturer'),('${c}','senior_lecturer'),('${admin}','admin'),('${participant}','participant'),('${outsider}','participant');

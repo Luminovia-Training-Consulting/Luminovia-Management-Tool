@@ -470,3 +470,27 @@
   font-variant-numeric: tabular-nums;
   background: var(--blue-soft);
 }
+
+.platform-accepted-count {
+  margin-inline-start: 0.75rem;
+  font-size: 0.9rem;
+  color: var(--muted);
+}
+
+.platform-revenue-totals {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+  gap: 1rem;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.platform-revenue-totals dt {
+  margin-top: 0;
+  font-size: 0.9rem;
+}
+
+.platform-revenue-totals > div:first-child {
+  border-inline-start: 3px solid var(--brand);
+  padding-inline-start: 0.75rem;
+}

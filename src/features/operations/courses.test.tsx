@@ -1744,11 +1744,9 @@ it("resumes an unpublished company draft started from an authorised company temp
     templateId,
   );
   expect(within(dialog).getByLabelText("Organisation")).toHaveValue(companyId);
-  expect(
-    within(dialog).queryByRole("checkbox", {
-      name: "Klausur erforderlich",
-    }),
-  ).toBeNull();
+  const exam = within(dialog).getByLabelText("Klausur erforderlich");
+  expect(exam).toHaveDisplayValue("Wie in der Vorlage (Ja)");
+  await userEvent.selectOptions(exam, "false");
   expect(
     within(dialog).queryByRole("button", { name: "Im Kurskatalog anzeigen" }),
   ).toBeNull();
@@ -1784,7 +1782,9 @@ it("resumes an unpublished company draft started from an authorised company temp
   expect(await within(dialog).findByLabelText("Beginn 1")).toHaveValue(
     "2030-04-01T09:00",
   );
-  expect(within(dialog).queryByLabelText("Klausur erforderlich")).toBeNull();
+  expect(within(dialog).getByLabelText("Klausur erforderlich")).toHaveValue(
+    "false",
+  );
   await courseStep(within(dialog), "Prüfen und speichern");
   await userEvent.click(
     within(dialog).getByRole("button", { name: "Entwurf speichern" }),
@@ -1804,6 +1804,7 @@ it("resumes an unpublished company draft started from an authorised company temp
     p_payload: {
       run: expect.objectContaining({
         template_id: templateId,
+        exam_required: false,
         organisation_id: companyId,
         sessions: [
           {
@@ -1838,6 +1839,7 @@ it("opens the company library directly and saves new and existing company templa
   const owner = await within(dialog).findByLabelText("Unternehmen der Vorlage");
   expect(owner).toHaveValue(companyId);
   expect(within(owner).getAllByRole("option")).toHaveLength(1);
+  await userEvent.click(within(dialog).getByLabelText("Klausur erforderlich"));
   fireEvent.change(within(dialog).getByLabelText("Titel", { exact: true }), {
     target: { value: "Linux practice day" },
   });
@@ -1862,6 +1864,7 @@ it("opens the company library directly and saves new and existing company templa
     p_payload: expect.objectContaining({
       owner_organisation_id: companyId,
       title: "Linux practice day",
+      exam_required: true,
       planning_budget: {
         amount: 1250.45,
         currency: "AUD",
@@ -1875,9 +1878,11 @@ it("opens the company library directly and saves new and existing company templa
   expect(
     await within(dialog).findByLabelText("Unternehmen der Vorlage"),
   ).toBeDisabled();
-  expect(
-    within(dialog).queryByRole("checkbox", { name: "Klausur erforderlich" }),
-  ).toBeNull();
+  const exam = within(dialog).getByRole("checkbox", {
+    name: "Klausur erforderlich",
+  });
+  expect(exam).toBeChecked();
+  await userEvent.click(exam);
   const title = within(dialog).getByLabelText("Titel", { exact: true });
   await userEvent.clear(title);
   fireEvent.change(title, { target: { value: "Revised Linux practice day" } });
@@ -1890,6 +1895,7 @@ it("opens the company library directly and saves new and existing company templa
     p_payload: expect.objectContaining({
       owner_organisation_id: companyId,
       title: "Revised Linux practice day",
+      exam_required: false,
     }),
   });
 });
@@ -3139,6 +3145,10 @@ it("saves only reusable fields from the shared form without requiring dates", as
   ];
   renderCourses({ templates: [], topics });
   const dialog = await newRun(false);
+  await userEvent.selectOptions(
+    within(dialog).getByLabelText("Klausur erforderlich"),
+    "true",
+  );
   expect(
     within(dialog).queryByRole("checkbox", { name: "Netzwerke" }),
   ).toBeNull();
@@ -3181,6 +3191,7 @@ it("saves only reusable fields from the shared form without requiring dates", as
         p_id: null,
         p_payload: {
           title: "Fictional spreadsheet",
+          exam_required: true,
           description: "",
           syllabus: "",
           prerequisites: "",

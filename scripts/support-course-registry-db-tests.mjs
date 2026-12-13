@@ -5,7 +5,7 @@
  */
 import assert from "node:assert/strict";
 import {readdir, readFile} from "node:fs/promises";
-import {applyPasswordOnlyPermissionPolicy, withMigrationReplayLock, withTestDatabase,} from "./testing/database.mjs";
+import {applyPasswordOnlyPermissionPolicy, withTestDatabase,} from "./testing/database.mjs";
 import {runSupportCourseAbsenceChecks, runSupportCourseRegistryChecks,} from "./testing/support-course-registry.mjs";
 // Stable module suffixes identify the operational boundaries independently of
 // CLI regeneration. The optional-module absence case deliberately replays the
@@ -77,21 +77,8 @@ await withTestDatabase(
                 "t",
                 "Existing real registry must have its actual public APIs",
             );
-        await withMigrationReplayLock(fixture.container, async () => {
-            await fixture.sql(support);
-            // Continue actual history under the same cluster-wide migration lock.
-            for (const file of (
-                await readdir(new URL("../supabase/migrations/", import.meta.url))
-            )
-                .filter((name) => name.endsWith(".sql") && name > supportFile)
-                .sort())
-                await fixture.sql(
-                    await readFile(
-                        new URL("../supabase/migrations/" + file, import.meta.url),
-                        "utf8",
-                    ),
-                );
-        });
+        // Replay every migration after the readiness boundary on fresh connections.
+        await fixture.upgradeToLatest();
         await applyPasswordOnlyPermissionPolicy(fixture.sql);
         await runSupportCourseRegistryChecks(fixture, {
             label: exists

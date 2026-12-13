@@ -38,11 +38,25 @@
 }
 
 .offer-column h3 {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.4rem;
+  overflow-wrap: anywhere;
   margin: 0 0 0.75rem;
   padding: 0.65rem;
   border-radius: 0.65rem;
   color: #172a46;
   background: var(--blue-soft);
+}
+
+.offer-column-count {
+  flex: none;
+  padding: 0.1rem 0.45rem;
+  font-size: 0.85rem;
+  font-variant-numeric: tabular-nums;
+  border-radius: 999px;
+  background: rgb(255 255 255 / 70%);
 }
 
 .offer-column-draft h3 {
