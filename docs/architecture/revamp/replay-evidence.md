@@ -160,9 +160,10 @@ values for that fixture, including the final LF.
 The Rust access comparison from 778 to 786 found nine added and fourteen
 changed routines, no removals and 2,723 unchanged. The bounded dependency
 export gained fifteen routine edges and lost one. The
-[reviewed subset](reviewed-786-cohort.json) covers these 23 signatures.
+[reviewed subset](reviewed-786-cohort.json) covers these 23 signatures
+and five functions on the account API path.
 Use the discovery command above with this subset and the 786 catalogue.
-It reports 18 SQL_KEEP, five SPLIT and 2,723 outside this review. The 715
+It reports 22 SQL_KEEP, five SPLIT, one RUST_MOVE and 2,718 outside this review. The 715
 direct wrapper candidates are leads for inspection. No historical review
 was automatically transferred. The strict gate remains open.
 
@@ -193,3 +194,32 @@ inventory. Stage outside the source Supabase directory.
 
 These checks do not cover the supported Compose installation, full updater,
 Storage objects, external traffic or whole-system restoration.
+
+
+### Rust coverage check and calculation baseline
+
+Run the offline Rust validator from the repository root with the pinned export.
+
+```sh
+cargo run --locked --offline --manifest-path backend/Cargo.toml \
+  --features revamp-tools --example routine_classification -- \
+  --catalogue catalogue.json \
+  --classifications docs/architecture/revamp/reviewed-786-cohort.json \
+  --unreviewed-owner 'P1-13 data and security review'
+```
+
+Omit the owner to require one record per identity. An explicit UNKNOWN
+still needs an owner and question. A structurally valid report alone cannot
+approve a cutover. Use the JavaScript tool for the direct wrapper preview.
+
+At `e8cf09cc03de615083c6fbe3b9a729b675e19522`, the expanded calculation
+baseline matched all 683 arithmetic, numeric or aggregate candidates among
+2,752 active SQL objects in a clone of the 786 fixture. The previous check
+matched 553 arithmetic or numeric candidates. These inventories include
+views and generated columns and have different scope from the routine list.
+
+A read-only check of the scope normalizer exercised 17 array inputs.
+Six returned a canonical set and eleven raised SQLSTATE 22023. The staged
+Rust implementation accepts empty input and write-only access as distinct
+sets. Actual grants and issuance remain in PostgreSQL, including the
+separate nonempty requirement at issuance.
