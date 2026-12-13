@@ -433,6 +433,55 @@ it("reviews and commits only the visible unmarked rows which have no existing at
   expect(screen.getByLabelText("attendanceSession")).toHaveFocus();
 });
 
+it("rejects a stale bulk review locally after another editor marks a reviewed participant", async () => {
+  const client = new QueryClient();
+  view(course, undefined, client);
+  const user = userEvent.setup();
+  await user.click(
+    await screen.findByRole("button", { name: "attendanceBulkReview" }),
+  );
+  const dialog = within(screen.getByRole("dialog"));
+  const confirm = dialog.getByRole("button", {
+    name: "attendanceImportConfirm",
+  });
+  expect(confirm).toBeEnabled();
+  act(() => {
+    client.setQueryData(["attendance-register", "teacher", "run", "session"], {
+      ...fake.register,
+      rows: [{ ...fake.register.rows[0], version: 1, status: "present" }],
+    });
+  });
+  expect(await dialog.findByRole("alert")).toHaveTextContent(
+    "attendanceBulkChanged",
+  );
+  expect(confirm).toBeDisabled();
+  await user.click(confirm);
+  expect(fake.saveBatch).not.toHaveBeenCalled();
+});
+
+it("refreshes summary pages only for the affected course after a bulk mark", async () => {
+  const client = new QueryClient();
+  const prefix = ["course-attendance-summary", "teacher"];
+  const first = [...prefix, "run", null];
+  const next = [...prefix, "run", "cursor"];
+  const other = [...prefix, "other", null];
+  for (const key of [first, next, other]) client.setQueryData(key, {});
+  view(course, undefined, client);
+  const user = userEvent.setup();
+  await user.click(
+    await screen.findByRole("button", { name: "attendanceBulkReview" }),
+  );
+  await user.click(
+    within(screen.getByRole("dialog")).getByRole("button", {
+      name: "attendanceImportConfirm",
+    }),
+  );
+  expect(await screen.findByText("attendanceImportSaved")).toBeVisible();
+  expect(client.getQueryState(first)?.isInvalidated).toBe(true);
+  expect(client.getQueryState(next)?.isInvalidated).toBe(true);
+  expect(client.getQueryState(other)?.isInvalidated).toBe(false);
+});
+
 it("refreshes the register after a bulk version conflict without claiming success", async () => {
   fake.saveBatch.mockRejectedValue({ code: "PT409" });
   view();

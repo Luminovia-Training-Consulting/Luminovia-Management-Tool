@@ -45,6 +45,16 @@ export function AttendanceBulkMark({
   const candidates = visibleRows.filter(
     (row) => row.status === null && row.version === 0,
   );
+  // Only reviewed rows may be committed. New participants or marks from
+  // another editor require a fresh selection, even before a server conflict.
+  const stale =
+    review &&
+    (review.rows.length !== candidates.length ||
+      review.rows.some(
+        (row, index) =>
+          row.user_id !== candidates[index].user_id ||
+          row.name !== candidates[index].name,
+      ));
   const tooMany = candidates.length > maxAttendanceImportRows;
   const save = useMutation({
     mutationFn: (confirmed: NonNullable<typeof review>) =>
@@ -122,13 +132,17 @@ export function AttendanceBulkMark({
             if (!open && !save.isPending) setReview(undefined);
           }}
         >
-          <ul>
-            {review.rows.map((row) => (
-              <li key={row.user_id}>
-                {row.name.trim() || t("attendanceUnnamedParticipant")}
-              </li>
-            ))}
-          </ul>
+          {stale && !save.isPending ? (
+            <Notice kind="error">{t("attendanceBulkChanged")}</Notice>
+          ) : (
+            <ul>
+              {review.rows.map((row) => (
+                <li key={row.user_id}>
+                  {row.name.trim() || t("attendanceUnnamedParticipant")}
+                </li>
+              ))}
+            </ul>
+          )}
           <div className="form-actions">
             <Button
               type="button"
@@ -140,7 +154,7 @@ export function AttendanceBulkMark({
             </Button>
             <Button
               type="button"
-              disabled={!online || save.isPending}
+              disabled={!online || save.isPending || stale}
               onClick={() => save.mutate(review)}
             >
               {t("attendanceImportConfirm", { count: review.rows.length })}

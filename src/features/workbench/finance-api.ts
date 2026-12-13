@@ -2,6 +2,7 @@
 import { queryOptions } from "@tanstack/react-query";
 import { DateTime } from "luxon";
 import { z } from "zod";
+import { browserForecast } from "./forecast-inputs";
 import { db } from "../../lib/supabase";
 import { controlSchema, forecastSchema } from "./finance-schema";
 export type { ControlCenter } from "./finance-schema";
@@ -27,7 +28,7 @@ export const forecastQuery = (
   period: FinancePeriod,
   probability: number,
   enabled: boolean,
-  projection?: "confirmed",
+  projection?: "confirmed" | "payments",
 ) =>
   queryOptions({
     queryKey: [
@@ -46,11 +47,14 @@ export const forecastQuery = (
         p_pipeline_probability: probability,
       };
       const call = projection
-        ? db().rpc("finance_forecast", { ...request, p_projection: projection })
+        ? db().rpc("finance_forecast", {
+            ...request,
+            p_projection: `browser_${projection}`,
+          })
         : db().rpc("finance_forecast", request);
       const { data, error } = await call.abortSignal(signal);
       if (error) throw error;
-      return forecastSchema.parse(data);
+      return projection ? browserForecast(data) : forecastSchema.parse(data);
     },
     staleTime: 15000,
     retry: false,

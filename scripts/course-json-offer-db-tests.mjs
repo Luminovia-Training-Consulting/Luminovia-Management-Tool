@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { quoteSql as q, withTestDatabase } from "./testing/database.mjs";
-import { takeoverLecturerFixtures } from "./testing/takeover-fixtures.mjs";
+import { takeoverCompanyFixture, takeoverLecturerFixtures } from "./testing/takeover-fixtures.mjs";
 
 await withTestDatabase("course_json_offers", async ({ sql, actor }) => {
   const [admin, manager, lecturer, duplicate, company, customTopic, contact, otherCompany, archivedCompany] = Array.from(
@@ -374,6 +374,8 @@ await withTestDatabase("course_json_offers", async ({ sql, actor }) => {
   const pricedInternal = (await financeCourses("2020-09-11", "2020-09-11")).items[0];
   assert.deepEqual([pricedInternal.confirmed_fee,pricedInternal.gross,pricedInternal.platform], ["0.00","5250.00","5250.00"]);
   const period = await rpc(admin, "finance_forecast('2020-09-01','2020-10-01','confirmed'::text)");
+  const preview = await rpc(admin, "finance_forecast('2020-09-01','2020-10-01','browser_confirmed'::text)");
+  assert.deepEqual(preview.months.map(m => [m.accepted_gross_known,m.priced_lecturer_cost,m.accepted_margin_known]),[[5250,0,null]]);
   assert.deepEqual(period.months.map((month) => [
     month.accepted_lecturer_cost,month.accepted_gross_known,month.accepted_margin_known,
     month.confirmed_count,month.internal_count,month.unpriced_internal_count,
@@ -504,6 +506,9 @@ await withTestDatabase("course_json_offers", async ({ sql, actor }) => {
   const companyRequest = withAccount(coursePackage("12", {
     pricing: { basis: "gross", amount: 400, total_amount: 800, currency, rate_unit: "per_hour" },
   }), duplicate);
+  await assert.rejects(() => rpc(contact,
+    `company_import_course_json(${q(randomUUID())},${q(company)},${q(JSON.stringify(companyRequest))}::jsonb)`), /PT403/);
+  await takeoverCompanyFixture(sql, admin, company);
   await assert.rejects(() => rpc(contact,
     `company_import_course_json(${q(randomUUID())},${q(company)},${q(JSON.stringify(companyRequest))}::jsonb)`), /22023/);
   assert.equal(await sql("select count(*) from public.jobs"), beforePricedAccount);

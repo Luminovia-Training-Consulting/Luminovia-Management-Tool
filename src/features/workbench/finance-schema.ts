@@ -31,6 +31,7 @@ export const forecastSchema = z.object({
         .optional(),
       accepted_gross_known: z.number().nullable(),
       accepted_margin_known: z.number().nullable(),
+      priced_lecturer_cost: z.number().nullable().optional(),
       unknown_gross_claims: z.number().int().nullable(),
       pipeline_lecturer_cost_known: z.number().nullable(),
       pipeline_cost_unknown_positions: z

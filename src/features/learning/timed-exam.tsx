@@ -1,3 +1,5 @@
+import { refreshExamPreparation } from "./exam-preparation-cache";
+import { weightedGradebookKey } from "./weighted-gradebook-api";
 import { lazy, Suspense, useId, useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
@@ -135,9 +137,9 @@ export function ExamSchedule({
       await Promise.all([
         client.invalidateQueries({
           queryKey: timedExamKey(actor, run),
-          exact: true,
         }),
         client.invalidateQueries({ queryKey: courseWorkspaceKey(actor, run) }),
+        refreshExamPreparation(client, actor, run),
       ]);
       setDraft((current) => (current === reviewed ? undefined : current));
     },
@@ -600,14 +602,24 @@ export function ExamGrades({
       });
       if (error || data !== true) throw error ?? new Error("unconfirmed");
     },
-    onSuccess: async () => {
+    onSuccess: async (_, { publish }) => {
       setConfirmVersion(undefined);
       setDraft(undefined);
       await Promise.all([
-        client.invalidateQueries({ queryKey: timedExamKey(actor, run) }),
         client.invalidateQueries({
-          queryKey: ["published-exam-results", actor],
+          queryKey: timedExamKey(actor, run),
+          exact: !publish,
         }),
+        publish &&
+          client.invalidateQueries({
+            queryKey: ["published-exam-results", actor],
+            predicate: ({ queryKey }) =>
+              queryKey[4] == null || queryKey[4] === run,
+          }),
+        publish &&
+          client.invalidateQueries({
+            queryKey: weightedGradebookKey(actor, run),
+          }),
       ]);
     },
   });

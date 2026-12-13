@@ -139,7 +139,8 @@ function openAnalytics(
             currency: "EUR",
             accepted_lecturer_cost: 0,
             accepted_gross_known: grossForecast ? 1000 : null,
-            accepted_margin_known: grossForecast ? 200 : null,
+            accepted_margin_known: null,
+            priced_lecturer_cost: grossForecast ? 800 : null,
             unknown_gross_claims: grossForecast ? 1 : null,
             pipeline_lecturer_cost_known: null,
             pipeline_cost_unknown_positions: 1,
@@ -153,7 +154,8 @@ function openAnalytics(
             currency: "EUR",
             accepted_lecturer_cost: 0,
             accepted_gross_known: grossForecast ? 500 : null,
-            accepted_margin_known: grossForecast ? -25 : null,
+            accepted_margin_known: null,
+            priced_lecturer_cost: grossForecast ? 525 : null,
             unknown_gross_claims: grossForecast ? 0 : null,
             pipeline_lecturer_cost_known: 100,
             pipeline_cost_unknown_positions: 0,
@@ -808,7 +810,7 @@ it("shows only confirmed costs, supports changing the window, and hides the glob
       "finance_forecast",
       expect.objectContaining({
         p_pipeline_probability: 0,
-        p_projection: "confirmed",
+        p_projection: "browser_confirmed",
       }),
     ),
   );

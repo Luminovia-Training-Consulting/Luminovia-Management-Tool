@@ -607,6 +607,64 @@ it("requires a company choice across memberships and omits pricing for company-o
   expect(request.p_payload).not.toHaveProperty("gross_total_amount");
 });
 
+it("switches companies within one monthly snapshot without recomputing the server report", async () => {
+  const defaults = mock.rpc.getMockImplementation()!;
+  const rows = companies.map((company, index) => ({
+    organisation_id: company.id,
+    organisation_name: company.name,
+    time_zone: "Europe/Berlin",
+    currency: "EUR",
+    month_start: DateTime.now()
+      .setZone("Europe/Berlin")
+      .startOf("month")
+      .toISODate(),
+    gross_amount: 250 + index,
+    claim_count: 1,
+  }));
+  mock.rpc.mockImplementation((name: string, args: unknown) =>
+    name === "company_monthly_spending_window"
+      ? spendingResponse(rows)
+      : defaults(name, args),
+  );
+  const user = userEvent.setup();
+  openPortal();
+  const first = { name: companies[0].name + " · EUR" };
+  const second = { name: companies[1].name + " · EUR" };
+  expect(await screen.findByRole("heading", first)).toBeVisible();
+  expect(screen.getByRole("heading", second)).toBeVisible();
+  const filters = within(screen.getByRole("region", { name: "Kursanfragen" }));
+  await user.click(filters.getByText("Filter", { exact: true }));
+  const company = filters.getByRole("combobox", { name: "Organisation" });
+  await user.selectOptions(company, companies[1].id);
+  expect(screen.queryByRole("heading", first)).toBeNull();
+  expect(screen.getByRole("heading", second)).toBeVisible();
+  await user.selectOptions(company, companies[0].id);
+  expect(screen.getByRole("heading", first)).toBeVisible();
+  expect(screen.queryByRole("heading", second)).toBeNull();
+  expect(
+    mock.rpc.mock.calls.filter(
+      ([name]) => name === "company_monthly_spending_window",
+    ),
+  ).toHaveLength(1);
+});
+
+it("keeps monthly spending scoped server-side for direct company links", async () => {
+  openPortal(`/client?company=${companies[1].id}`);
+  await screen.findByRole("heading", {
+    name: "Angenommene Auftragssummen pro Monat",
+  });
+  expect(
+    mock.rpc.mock.calls.filter(
+      ([name]) => name === "company_monthly_spending_window",
+    ),
+  ).toEqual([
+    [
+      "company_monthly_spending_window",
+      expect.objectContaining({ p_organisation_id: companies[1].id }),
+    ],
+  ]);
+});
+
 it("hides prior monthly fees when the current company check is denied", async () => {
   const defaults = mock.rpc.getMockImplementation()!;
   let permitted = true;

@@ -138,6 +138,64 @@ afterEach(() => {
   vi.mocked(trainingOfferCompensation).mockReset();
 });
 
+it("reads only the authoritative commission snapshot for a filled single-position job", async () => {
+  await i18n.changeLanguage("en");
+  const actor = "fictional-finance-actor";
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false, staleTime: Infinity } },
+  });
+  client.setQueryData(commissionAccessQuery(actor).queryKey, {
+    can_manage_gross: true,
+    can_manage_client_memberships: false,
+    can_request: false,
+  });
+  const request = {
+    order: () => request,
+    abortSignal: async () => ({ data: [fee()], error: null }),
+  };
+  rpc.mockReturnValue(request);
+  render(
+    <QueryClientProvider client={client}>
+      <JobPricingPanel job={job} />
+    </QueryClientProvider>,
+  );
+  expect(await screen.findByText("€448.83")).toBeVisible();
+  expect(rpc).toHaveBeenCalledExactlyOnceWith("job_commission_report", {
+    p_job_id: job.id,
+  });
+});
+
+it("shows a failed filled-job report and retries without waiting on a disabled policy", async () => {
+  await i18n.changeLanguage("en");
+  const actor = "fictional-finance-actor";
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false, staleTime: Infinity } },
+  });
+  client.setQueryData(commissionAccessQuery(actor).queryKey, {
+    can_manage_gross: true,
+    can_manage_client_memberships: false,
+    can_request: false,
+  });
+  const abortSignal = vi
+    .fn()
+    .mockResolvedValueOnce({ data: null, error: { code: "42501" } })
+    .mockResolvedValueOnce({ data: [fee()], error: null });
+  const request = { order: () => request, abortSignal };
+  rpc.mockReturnValue(request);
+  render(
+    <QueryClientProvider client={client}>
+      <JobPricingPanel job={job} />
+    </QueryClientProvider>,
+  );
+  const alert = await screen.findByRole("alert");
+  await userEvent.click(within(alert).getByRole("button"));
+  expect(await screen.findByText("€448.83")).toBeVisible();
+  expect(rpc.mock.calls.map(([name]) => name)).toEqual([
+    "job_commission_report",
+    "job_commission_report",
+  ]);
+});
+
 it("keeps pricing and its allowance disclosure visible when there are no configurable fees", async () => {
   await i18n.changeLanguage("de");
   vi.mocked(trainingOfferCompensation).mockResolvedValue(null);
