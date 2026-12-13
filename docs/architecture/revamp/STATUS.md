@@ -538,3 +538,27 @@ object rows. The new tests reproduced unsafe cancellation and missing-field
 acceptance before the correction. They now verify each input and running
 total. No production routing, migration retirement or release approval
 follows from these checks.
+
+### SQL calculation retirement on main
+
+The Rust workspace is on main. The deployment still calls PostgREST for
+authoritative operations. For an isolated migrated test database, run
+`node scripts/sql-calculation-db-tests.mjs --inventory` to identify active
+routines, views and generated columns in public and private. Metadata
+includes trigger bindings and access information. No customer rows are
+included. Run without options to verify the recorded fingerprints.
+
+The initial replay through 20261213180000 identifies 553 candidate definitions
+among 2,752 active objects. Arithmetic includes counters and date differences.
+Review pure aggregates, dynamic calls and dependencies separately. An empty
+candidate set alone cannot demonstrate removal of all business calculations.
+Compare outputs and permissions against the running implementation before
+switching callers. After a reviewed retirement, inspect the diff produced by
+`node scripts/sql-calculation-db-tests.mjs --baseline` before updating
+`scripts/sql-calculation-baseline.json`.
+
+The KVM updater verifies the complete ordered migration inventory and file
+hashes. Removing historical files leaves installed functions in place and
+breaks replay. Replacing that inventory requires both a verified bootstrap
+for new installations and an upgrade from the installed schema that preserves
+existing records and rollback capability.
