@@ -136,7 +136,7 @@ impl DashboardRepository {
             .ok_or(StatusCode::UNAUTHORIZED)?;
         match query {
             super::direct::Query::Overview(all) => reader.overview(session, all).await,
-            super::direct::Query::Records(request) => reader.records(session, request).await,
+            super::direct::Query::Records(request) => reader.records(session, *request).await,
         }
         .map_err(|error| match error {
             ReadError::Denied => StatusCode::FORBIDDEN,

@@ -1,6 +1,7 @@
 //! Receipt and creation-ordered invoice reads. One transaction selects the
 //! page and its children. Each receipt appears once, even with multiple claims
 //! and payments. No payment amounts or dates are aggregated in PostgreSQL.
+mod history;
 use super::{
     InvoiceRepository, InvoiceSession, MAX_INVOICES, MAX_PAYMENTS, ReadError, invoice_cents,
     parse_uuid_bytes,
@@ -30,9 +31,20 @@ struct Page {
 pub struct RecordRequest {
     all: bool,
     invoice: Option<String>,
+    history: Option<history::History>,
     page: Page,
 }
 impl RecordRequest {
+    pub fn history(body: &[u8]) -> Option<Self> {
+        let (all, history, page) = history::History::parse(body)?;
+        Some(Self {
+            all,
+            invoice: None,
+            history: Some(history),
+            page,
+        })
+    }
+
     pub fn parse(body: &[u8], exact: bool) -> Option<Self> {
         if body.is_empty() && !exact {
             return Self::parse(b"{}", false);
@@ -44,6 +56,7 @@ impl RecordRequest {
             let req: Exact = serde_json::from_slice(body).ok()?;
             parse_uuid_bytes(&req.p_invoice_id).ok()?;
             return Some(Self {
+                history: None,
                 all: req.p_all.unwrap_or(false),
                 invoice: Some(req.p_invoice_id),
                 page: Page::default(),
@@ -67,6 +80,7 @@ impl RecordRequest {
             _ => return None,
         }
         Some(Self {
+            history: None,
             all: page.p_all.unwrap_or(false),
             invoice: None,
             page,
@@ -74,18 +88,19 @@ impl RecordRequest {
     }
 }
 
-const RECORDS:&str="
+const RECORDS: &str = "
 select i.id::text, i.user_id::text, p.display_name, i.number, i.issued_on::text, i.due_on::text,
-       i.currency, i.total_amount::text, i.status::text, v.document_id::text, i.document_version_id::text,
+       i.currency, i.total_amount::text, i.status::text, i.document_version_id::text,
        i.created_at::text, i.note, i.labels
 from public.invoices i
 left join public.profiles p on p.id=i.user_id
-left join public.document_versions v on v.id=i.document_version_id
 where ($1::uuid is null or i.user_id=$1::uuid)
   and ($2::uuid is null or i.id=$2::uuid)
   and ($3::text::timestamptz is null or i.created_at < $3::text::timestamptz
        or (i.created_at=$3::text::timestamptz and i.id > $4::uuid))
 order by i.created_at desc, i.id limit $5";
+const DOCUMENTS: &str = "select id::text,document_id::text from public.document_versions
+ where id=any($1::text[]::uuid[])";
 const CLAIMS: &str = "select invoice_id::text,claim_id::text from public.invoice_items
  where invoice_id=any($1::text[]::uuid[]) limit $2";
 const PAYMENTS: &str =
@@ -133,7 +148,9 @@ impl InvoiceRepository {
         session: InvoiceSession,
         request: RecordRequest,
     ) -> Result<Vec<u8>, ReadError> {
-        let path = if request.invoice.is_some() {
+        let path = if request.history.is_some() {
+            "/rpc/invoice_history"
+        } else if request.invoice.is_some() {
             "/rpc/invoice_record"
         } else {
             "/rpc/invoice_records"
@@ -169,8 +186,22 @@ impl InvoiceRepository {
             .collect::<Result<Vec<_>, _>>()?;
         if ids.is_empty() {
             tx.commit().await?;
-            return Ok(b"[]".to_vec());
+            return Ok(if request.history.is_some() {
+                br#"{"items":[],"next_cursor":null}"#.to_vec()
+            } else {
+                b"[]".to_vec()
+            });
         }
+        // The document access policy is expensive. Check each distinct
+        // version once per snapshot, even for invoices sharing a document.
+        let versions = rows
+            .iter()
+            .map(|row| row.try_get::<&str, _>("document_version_id"))
+            .collect::<Result<std::collections::HashSet<_>, _>>()?;
+        let documents: Vec<(String, String)> = sqlx::query_as(DOCUMENTS)
+            .bind(versions.into_iter().collect::<Vec<_>>())
+            .fetch_all(&mut *tx)
+            .await?;
         let claims: Vec<(String, String)> = sqlx::query_as(CLAIMS)
             .bind(&ids)
             .bind(MAX_PAYMENTS as i64 + 1)
@@ -185,18 +216,22 @@ impl InvoiceRepository {
             return Err(ReadError::TooLarge);
         }
         tx.commit().await?;
-        tokio::task::spawn_blocking(move || render(rows, ids, claims, payments))
-            .await
-            .map_err(|_| ReadError::Unavailable)?
+        tokio::task::spawn_blocking(move || {
+            render(rows, request.history, documents, claims, payments)
+        })
+        .await
+        .map_err(|_| ReadError::Unavailable)?
     }
 }
 
 fn render(
     rows: Vec<sqlx::postgres::PgRow>,
-    ids: Vec<String>,
+    history: Option<history::History>,
+    documents: Vec<(String, String)>,
     claims: Vec<(String, String)>,
     payments: Vec<(String, String, String)>,
 ) -> Result<Vec<u8>, ReadError> {
+    let documents = documents.into_iter().collect::<HashMap<_, _>>();
     let mut activity = HashMap::<String, Activity>::new();
     for (id, claim) in claims {
         activity.entry(id).or_default().claims.push(claim);
@@ -204,8 +239,14 @@ fn render(
     for (id, amount, paid) in payments {
         activity.entry(id).or_default().apply(&amount, &paid)?;
     }
+    let (rows, cursor) = if let Some(h) = &history {
+        h.select(rows, &activity)?
+    } else {
+        (rows, serde_json::Value::Null)
+    };
     let mut result = Vec::with_capacity(rows.len());
-    for (row, id) in rows.into_iter().zip(ids) {
+    for row in rows {
+        let id: String = row.try_get("id")?;
         let mut details = activity.remove(&id).unwrap_or_default();
         details.claims.sort_unstable();
         let field = |key: &str| -> Result<&str, ReadError> {
@@ -223,7 +264,7 @@ fn render(
             "total_amount": money(cents(field("total_amount")?)?).map_err(|_| ReadError::Invalid)?,
             "paid_amount": money(details.cents).map_err(|_| ReadError::Invalid)?,
             "status": field("status")?,
-            "document_id": field("document_id")?,
+            "document_id": documents.get(field("document_version_id")?).ok_or(ReadError::Denied)?,
             "document_version_id": field("document_version_id")?,
             "claim_ids": details.claims,
             "created_at": instant(field("created_at")?)?,
@@ -232,7 +273,12 @@ fn render(
             "labels": row.try_get::<Vec<String>,_>("labels")?,
         }));
     }
-    serde_json::to_vec(&result).map_err(|_| ReadError::Invalid)
+    if history.is_some() {
+        serde_json::to_vec(&json!({"items":result,"next_cursor":cursor}))
+    } else {
+        serde_json::to_vec(&result)
+    }
+    .map_err(|_| ReadError::Invalid)
 }
 
 #[cfg(test)]

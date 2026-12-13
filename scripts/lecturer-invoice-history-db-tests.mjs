@@ -362,6 +362,14 @@ await withTestDatabase(
         assert.deepEqual(actual, comparable(expected));
         const binary = process.env.PORTAL_INVOICE_HTTP_PROBE;
         if (binary) {
+          const history = [
+            first,
+            next,
+            await read({ filters: { search: "urgent %_!" } }),
+            await read({ who: staff, all: true, day: null, limit: 80 }),
+            await read({ filters: { label: "Inherited" } }),
+            await read({ who: staff, all: true }),
+          ];
           const sessions = Object.fromEntries(
             [owner, staff, outsider].map((id) => [id, randomUUID()]),
           );
@@ -374,6 +382,7 @@ await withTestDatabase(
             )`);
           await compareInvoiceHttp({
             sessionIds: sessions,
+            history,
             legacy,
             late,
             binary,

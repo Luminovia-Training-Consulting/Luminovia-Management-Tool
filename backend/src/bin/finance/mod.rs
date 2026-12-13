@@ -26,6 +26,8 @@ use repository::DashboardRepository;
 const IN_FLIGHT: usize = 8;
 const FORECAST: &str = "/rest/v1/rpc/finance_forecast";
 #[cfg(feature = "finance-db")]
+const HISTORY: &str = "/rest/v1/rpc/invoice_history";
+#[cfg(feature = "finance-db")]
 const RECORD: &str = "/rest/v1/rpc/invoice_record";
 #[cfg(feature = "finance-db")]
 const RECORDS: &str = "/rest/v1/rpc/invoice_records";
@@ -77,6 +79,7 @@ pub(super) fn routes(
             let router = Router::new();
             #[cfg(feature = "finance-db")]
             let router = router
+                .route(HISTORY, any(summary))
                 .route(RECORD, any(summary))
                 .route(RECORDS, any(summary));
             Ok(router
@@ -121,7 +124,7 @@ async fn summary(
     body: Bytes,
 ) -> Response {
     #[cfg(feature = "finance-db")]
-    if matches!(uri.path(), RECORD | RECORDS) && direct_reader.is_none() {
+    if matches!(uri.path(), HISTORY | RECORD | RECORDS) && direct_reader.is_none() {
         return api_error(StatusCode::NOT_FOUND, "not_found", id);
     }
     if method != Method::POST {
@@ -161,21 +164,27 @@ async fn summary(
         };
     }
     #[cfg(feature = "finance-db")]
-    if matches!(uri.path(), RECORD | RECORDS)
+    if matches!(uri.path(), HISTORY | RECORD | RECORDS)
         && let Some(Extension(reader)) = direct_reader.as_ref()
     {
-        let Some(args) = luminovia_backend::invoice_repository::RecordRequest::parse(
-            &body,
-            uri.path() == RECORD,
-        )
-        .filter(|_| uri.query().is_none()) else {
+        use luminovia_backend::invoice_repository::RecordRequest;
+        let args = if uri.path() == HISTORY {
+            RecordRequest::history(&body)
+        } else {
+            RecordRequest::parse(&body, uri.path() == RECORD)
+        };
+        let Some(args) = args.filter(|_| uri.query().is_none()) else {
             return api_error(StatusCode::BAD_REQUEST, "invalid_arguments", id);
         };
         let Ok(_permit) = capacity.try_acquire_owned() else {
             return api_error(StatusCode::SERVICE_UNAVAILABLE, "finance_busy", id);
         };
         return match repository
-            .direct_read(reader, authorization, direct::Query::Records(args))
+            .direct_read(
+                reader,
+                authorization,
+                direct::Query::Records(Box::new(args)),
+            )
             .await
         {
             Ok(output) => ([(header::CONTENT_TYPE, "application/json")], output).into_response(),
