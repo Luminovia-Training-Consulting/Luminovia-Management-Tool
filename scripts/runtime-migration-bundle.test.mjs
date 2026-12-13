@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 import test from "node:test";
 import { packMigrations } from "./pack-migrations.mjs";
+import { packedHistory } from "./testing/packed-history.mjs";
+import { archivePath } from "./migration-history.mjs";
 import { readMigrationSourceInventory } from "./migration-source-inventory.mjs";
 
 test("the SQL bundle retains exact bytes, version order and API fingerprint", async (t) => {
@@ -22,4 +24,69 @@ test("the SQL bundle retains exact bytes, version order and API fingerprint", as
   await assert.rejects(packMigrations(dir), /duplicate version/);
   await writeFile(join(dir, ".env"), "fictional");
   await assert.rejects(packMigrations(dir), /Unexpected migration file/);
+});
+
+test("the API inventory and portable ZIP include the pinned prefix and later SQL", async (t) => {
+  const root = await mkdtemp(join(tmpdir(), "sql-archive-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const directory = join(root, "supabase/migrations");
+  await mkdir(join(root, "supabase"));
+  await writeFile(
+    join(root, archivePath),
+    packedHistory(join(import.meta.dirname, "..")),
+  );
+  const prefix = await readMigrationSourceInventory(directory);
+  assert.equal(prefix.count, 784);
+  assert.equal(prefix.latestVersion, "20261213161000");
+  await mkdir(directory);
+  await writeFile(join(directory, "20990101000000_forward.sql"), "select 1;");
+  const api = await readMigrationSourceInventory(
+    pathToFileURL(directory + sep),
+  );
+  const bundle = await packMigrations(directory);
+  assert.equal(api.count, 785);
+  assert.equal(api.latestVersion, "20990101000000");
+  assert.equal(bundle.count, api.count);
+  assert.equal(bundle.fingerprint, api.fingerprint);
+  await writeFile(join(directory, "20261213161000_overlap.sql"), "select 2;");
+  await assert.rejects(packMigrations(directory), /overlaps/);
+  await assert.rejects(readMigrationSourceInventory(directory), /overlaps/);
+});
+
+test("the CLI sees the complete pinned input and cleanup also runs on cancellation", async (t) => {
+  const { withMigrationWorkspace } = await import("./migration-history.mjs");
+  const { migrationDigest } = await import("./runtime-lib.mjs");
+  const { readFile, readdir } = await import("node:fs/promises");
+  const root = await mkdtemp(join(tmpdir(), "archive-cli-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const db = join(root, "supabase");
+  await mkdir(join(db, "migrations"), { recursive: true });
+  await mkdir(join(db, "templates"));
+  await writeFile(join(db, "templates/invite.html"), "invite");
+  await writeFile(join(db, "config.toml"), 'project_id = "fixture"');
+  await writeFile(join(db, "migrations/20990101000000_next.sql"), "select 1;");
+  assert.equal(await withMigrationWorkspace(root, root, (cwd) => cwd), root);
+  await writeFile(
+    join(root, archivePath),
+    packedHistory(join(import.meta.dirname, "..")),
+  );
+  const expected = migrationDigest(root);
+  await assert.rejects(
+    withMigrationWorkspace(root, root, async (cwd) => {
+      assert.notEqual(cwd, root);
+      assert.equal(migrationDigest(cwd), expected);
+      assert.equal(
+        await readFile(join(cwd, "supabase/templates/invite.html"), "utf8"),
+        "invite",
+      );
+      assert.equal(
+        (await readdir(join(cwd, "supabase/migrations"))).length,
+        785,
+      );
+      throw new Error("cancel CLI");
+    }),
+    /cancel CLI/,
+  );
+  assert.deepEqual(await readdir(root), ["supabase"]);
+  assert.equal((await readdir(join(db, "migrations"))).length, 1);
 });

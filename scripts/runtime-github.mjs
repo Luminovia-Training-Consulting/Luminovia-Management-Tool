@@ -3,7 +3,7 @@
  * Ownership, unchanged migration history and reviewed transitions protect its persistent development data.
  */
 import {execFileSync} from "node:child_process";
-import {archivePath, decodeMigrationHistory} from "./migration-history.mjs";
+import {archivePath, decodeMigrationHistory, migrationBlobId} from "./migration-history.mjs";
 import {createHash} from "node:crypto";
 import {chmodSync, closeSync, constants, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync, unlinkSync,} from "node:fs";
 import {join, resolve} from "node:path";
@@ -319,7 +319,7 @@ export class GitHubPreview {
                 });
                 for (const [name, bytes] of decodeMigrationHistory(buffer)) {
                     // Git blob identity for comparison with loose files. The archive itself is SHA-256 pinned.
-                    const id = createHash("sha1").update(`blob ${bytes.length}\0`).update(bytes).digest("hex");
+                    const id = migrationBlobId(bytes);
                     files.set("supabase/migrations/" + name, {oid: id, bytes});
                     lastArchived = name.slice(0, 14);
                 }

@@ -1,14 +1,8 @@
 /** Build one portable archive without rewriting the migration ledger. */
 import { createHash, randomUUID } from "node:crypto";
-import {
-  mkdir,
-  readdir,
-  readFile,
-  rename,
-  rm,
-  writeFile,
-} from "node:fs/promises";
-import { join, resolve } from "node:path";
+import { mkdir, rename, rm, writeFile } from "node:fs/promises";
+import { resolve } from "node:path";
+import { readMigrationFiles } from "./migration-source-inventory.mjs";
 import { pathToFileURL } from "node:url";
 import {
   Uint8ArrayReader,
@@ -21,9 +15,8 @@ const digest = (data) => createHash("sha256").update(data).digest("hex");
 
 /** Hash the same bytes and names that the installer will receive. */
 export async function packMigrations(directory) {
-  const files = (await readdir(directory, { withFileTypes: true })).sort(
-    (a, b) => (a.name < b.name ? -1 : a.name === b.name ? 0 : 1),
-  );
+  const sources = await readMigrationFiles(directory);
+  const files = [...sources.keys()];
   if (!files.length) throw new Error("Empty migration history");
   const writer = new ZipWriter(new Uint8ArrayWriter(), {
     useWebWorkers: false,
@@ -31,21 +24,11 @@ export async function packMigrations(directory) {
     extendedTimestamp: false,
   });
   const inventory = [];
-  for (const file of files) {
-    const version = file.name.slice(0, 14);
-    if (
-      !file.isFile() ||
-      !/^\d{14}_[a-z0-9_]+\.sql$/.test(file.name) ||
-      inventory.at(-1)?.version === version
-    ) {
-      throw new Error(
-        "Unexpected migration file or duplicate version: " + file.name,
-      );
-    }
-    const source = await readFile(join(directory, file.name));
+  for (const [file, source] of sources) {
+    const version = file.slice(0, 14);
     inventory.push({ version, sha256: digest(source) });
     await writer.add(
-      "supabase/migrations/" + file.name,
+      "supabase/migrations/" + file,
       new Uint8ArrayReader(source),
     );
   }
@@ -60,7 +43,7 @@ export async function packMigrations(directory) {
       throw new Error("Incomplete migration archive");
     for (const [index, entry] of entries.entries()) {
       if (
-        entry.filename !== "supabase/migrations/" + files[index].name ||
+        entry.filename !== "supabase/migrations/" + files[index] ||
         digest(
           await entry.getData(new Uint8ArrayWriter(), { checkSignature: true }),
         ) !== inventory[index].sha256

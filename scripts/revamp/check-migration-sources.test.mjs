@@ -1,3 +1,5 @@
+import { packedHistory } from "../testing/packed-history.mjs";
+import { migrationSources } from "../migration-history.mjs";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import {
@@ -148,6 +150,39 @@ try {
     header,
     header + row("20261301000000", invalidDatePath),
   ]);
+
+  // Use only the committed compact source. The original SQL blobs are
+  // deliberately absent from this independent Git object database.
+  const checkout = join(dirname(cli), "../..");
+  const archive = packedHistory(checkout);
+  const sqlDir = join(root, "supabase/migrations");
+  rmSync(sqlDir, { recursive: true });
+  mkdirSync(sqlDir);
+  const newer = migrationSources(checkout).loose.filter(
+    (name) => name.slice(0, 14) > "20261213161000",
+  );
+  for (const name of newer) {
+    writeFileSync(
+      join(sqlDir, name),
+      readFileSync(join(checkout, "supabase/migrations", name)),
+    );
+  }
+  const actual = names.map((name) =>
+    readFileSync(join(checkout, "docs/architecture/revamp", name), "utf8"),
+  );
+  const file = join(root, "supabase/migration-history.gz");
+  writeFileSync(file, archive);
+  commitManifests(actual);
+  result = run();
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(JSON.parse(result.stdout).migration_count, 784 + newer.length);
+  const damaged = [...actual];
+  damaged[0] = damaged[0].replace(/[a-f0-9]{64}\n/u, "0".repeat(64) + "\n");
+  commitManifests(damaged);
+  assert.match(run().stderr, /archived source digest mismatch/u);
+  writeFileSync(file, archive.subarray(0, 100));
+  commitManifests(actual);
+  assert.equal(run().status, 1);
 } finally {
   rmSync(root, { recursive: true, force: true });
 }

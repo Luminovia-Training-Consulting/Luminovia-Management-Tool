@@ -21,7 +21,7 @@ async function stopFixture(phase) {
     mkdirSync(bin);
     for (const file of [
         "runtime-cli.mjs",
-        "runtime-lib.mjs",
+        "runtime-lib.mjs", "migration-history.mjs",
         "runtime-network.mjs",
     ])
         copyFileSync(join(root, "scripts", file), join(scripts, file));

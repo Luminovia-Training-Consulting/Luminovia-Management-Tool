@@ -99,3 +99,50 @@ export function migrationSources(root, tracked) {
     throw new Error("Migration overlaps or predates the archived history");
   return { archived, loose };
 }
+
+/** Git identity for comparing packed bytes with the original tracked files. */
+export function migrationBlobId(bytes) {
+  return createHash("sha1")
+    .update(`blob ${bytes.length}\0`)
+    .update(bytes)
+    .digest("hex");
+}
+
+/** The local Supabase CLI expects ordinary filenames. Keep the source tree
+ * untouched and use the same staged input for initial creation and db push.
+ * The Edge runtime starts separately from the original project directory. */
+export async function withMigrationWorkspace(root, parent, operation) {
+  const { archived, loose } = migrationSources(root);
+  if (!archived.size) return operation(root);
+  const { mkdir, mkdtemp, rm, writeFile } = await import("node:fs/promises");
+  const cwd = await mkdtemp(join(parent, "migration-cli-"));
+  try {
+    const source = join(root, "supabase");
+    const target = join(cwd, "supabase");
+    await mkdir(join(target, "migrations"), { recursive: true });
+    await mkdir(join(target, "templates"));
+    const copy = async (relative) => {
+      const file = join(source, relative);
+      if (!lstatSync(file).isFile())
+        throw new Error("Expected a regular local Supabase input");
+      await writeFile(join(target, relative), readFileSync(file), {
+        flag: "wx",
+        mode: 0o600,
+      });
+    };
+    await copy("config.toml");
+    if (!lstatSync(join(source, "templates")).isDirectory())
+      throw new Error("Expected a local templates directory");
+    for (const name of readdirSync(join(source, "templates")))
+      await copy(join("templates", name));
+    for (const [name, bytes] of archived)
+      await writeFile(join(target, "migrations", name), bytes, {
+        flag: "wx",
+        mode: 0o600,
+      });
+    for (const name of loose) await copy(join("migrations", name));
+    return await operation(cwd);
+  } finally {
+    await rm(cwd, { recursive: true, force: true });
+  }
+}

@@ -605,7 +605,14 @@ startup digest and Git preview comparison accept this prefix and later SQL.
 The preview compares Git blob identities in bulk. It rejects changed history
 even if its physical representation changes.
 
-This is compatibility work. The repository still ships loose history.
-Supabase CLI startup, backup, CI and remaining direct file consumers must
+The portable ZIP and generated API inventory use the same ordered sources.
+The Git manifest check supports a fresh repository without individual old
+blobs. The local supervisor stages a private CLI directory for packed sources
+and checks its digest before start and database push. The staged upgrade test
+compares that directory and the Rust output byte for byte with the inventory.
+It exercises clean and populated PostgreSQL replay on the Rust output.
+
+The repository still ships loose history. Full Docker startup, backup,
+CI and remaining direct file consumers must
 support the same inputs before removing those files. Packing the original
 source does not retire any PostgreSQL functions.

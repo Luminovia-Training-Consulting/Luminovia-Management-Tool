@@ -15,7 +15,7 @@ test("stopping a live startup closes its mutating subprocess before cleaning Doc
     for (const folder of ["supabase/migrations", "node_modules/.bin", "bin", "scripts"])
         mkdirSync(join(fixture, folder), {recursive: true});
 
-    for (const file of ["runtime-supervisor.mjs", "runtime-lib.mjs", "runtime-network.mjs", "local-bootstrap.mjs"])
+    for (const file of ["runtime-supervisor.mjs", "runtime-lib.mjs", "migration-history.mjs", "runtime-network.mjs", "local-bootstrap.mjs"])
         copyFileSync(join(root, "scripts", file), join(fixture, "scripts", file));
 
     const project = "luminovia-portal-test-1234abcd";
