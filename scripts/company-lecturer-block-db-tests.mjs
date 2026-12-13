@@ -603,10 +603,13 @@ for (const edition of [
       await assert.rejects(call(otherTeacher, "job_detail", q(restrictedJob)), /42501/);
       assert.equal((await call(otherTeacher, "claim_job", `${q(restrictedJob)},${q(randomUUID())},1`)).status, "not_eligible");
       await linkLecturer(staff, false);
-      const operation = randomUUID();
-      await takeoverLecturerFixtures(sql, [otherTeacher], {contract: false});
+      const claimInternal = (operation) =>
+        call(otherTeacher, "claim_job", `${q(restrictedJob)},${q(operation)},${detail.terms_version}`);
       await takeoverCompanyFixture(sql, admin, org);
-      const internalClaim = await call(otherTeacher, "claim_job", `${q(restrictedJob)},${q(operation)},${detail.terms_version}`);
+      assert.equal((await claimInternal(randomUUID())).status, "prerequisite_missing");
+      await takeoverLecturerFixtures(sql, [otherTeacher]);
+      const operation = randomUUID();
+      const internalClaim = await claimInternal(operation);
       assert.equal(internalClaim.status, "confirmed");
       assert.equal(await sql(`select count(*) from private.claim_revenue_ledger where claim_id=${q(internalClaim.claim_id)}`), "0");
       const earnings = JSON.parse(await actor(otherTeacher, `${gate("finance_earnings", "GET")} select coalesce(jsonb_agg(row),'[]') from public.finance_earnings(false) row;`));
@@ -616,7 +619,7 @@ for (const edition of [
       console.log("PASS internal company acceptance has neither payout, commission nor invoicing");
       await linkLecturer(contact, true);
       assert.equal((await call(otherTeacher, "job_detail", q(restrictedJob))).id, restrictedJob);
-      assert.equal((await call(otherTeacher, "claim_job", `${q(restrictedJob)},${q(operation)},${detail.terms_version}`)).claim_id, internalClaim.claim_id);
+      assert.equal((await claimInternal(operation)).claim_id, internalClaim.claim_id);
       console.log("PASS company-only publication, marketplace isolation and live lecturer roster revocation");
     }
     await sql(

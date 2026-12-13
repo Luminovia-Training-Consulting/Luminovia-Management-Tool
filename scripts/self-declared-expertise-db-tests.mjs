@@ -58,7 +58,10 @@ await withTestDatabase("declared_expertise", async ({sql, actor}) => {
     );
     assert.equal((await claim(candidate, job)).status, "filled");
     await sql(`insert into public.contracts(user_id,status,effective_from,version) values('${unmatched}','active','2000-01-01Z',1)`);
-    const unmatchedClaim = await claim(unmatched, await create());
+    const unmatchedJob = await create();
+    assert.equal((await claim(unmatched, unmatchedJob)).status, "prerequisite_missing");
+    await takeoverLecturerFixtures(sql, [unmatched], {contract: false});
+    const unmatchedClaim = await claim(unmatched, unmatchedJob);
     assert.equal(unmatchedClaim.status, "confirmed");
     assert.equal(
         await sql(`select count(*) from public.assignment_sessions where claim_id='${unmatchedClaim.claim_id}' and released_at is null`),
@@ -143,6 +146,6 @@ await withTestDatabase("declared_expertise", async ({sql, actor}) => {
         "Original accepted terms",
     );
     console.log(
-        "PASS agreements, capacity, overlap, active role and immutable snapshots are enforced; topic, CV and attestation remain advisory",
+        "PASS agreements, clean CVs, capacity, overlap, active role and immutable snapshots are enforced; topics and attestations remain advisory",
     );
 });
