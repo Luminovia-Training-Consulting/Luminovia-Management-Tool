@@ -181,3 +181,10 @@ A separate invocation of the updater's public-build verifier rejected the
 `release_public_configuration_mismatch`. The current release upgrade remains
 open, with both release eligibility and a compatible isolated installation
 remaining prerequisites.
+
+The Linux guest passed all 82 documentation, candidate-controller and
+retained-fixture tests in the pinned source archive at `be43b652` using
+Node 26.13.1. The checks cover guarded staging, fixture ownership,
+financial witness requirements, exact migration-byte fingerprints and
+the controller's local filesystem boundaries. The full Compose upgrade
+and the encrypted restore require their separate run receipts.
