@@ -22,6 +22,7 @@ import {
 } from "@tanstack/react-query";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createClient } from "@supabase/supabase-js";
 import i18n from "../../lib/i18n";
 import { monthlyInvoiceTrend } from "../../test/monthly-invoice-trend";
 import { analyticsAccessQuery, analyticsReportQuery } from "../analytics/api";
@@ -42,6 +43,7 @@ import type {
 
 const state = vi.hoisted(() => ({
   rpc: vi.fn(),
+  from: vi.fn(),
   mutate: vi.fn(),
   upload: vi.fn(),
   download: vi.fn(),
@@ -49,7 +51,7 @@ const state = vi.hoisted(() => ({
   getSession: vi.fn(),
 }));
 const authFixture = vi.hoisted(() => ({
-  user: { id: "fictional-lecturer" },
+  user: { id: "76e94c94-b3fb-45b7-84c1-faf3ee7f52a1" },
   access_token: `header.${btoa(
     JSON.stringify({
       session_id: "76e94c94-b3fb-45b7-84c1-faf3ee7f52a0",
@@ -60,6 +62,7 @@ const authFixture = vi.hoisted(() => ({
 vi.mock("../../lib/supabase", () => ({
   db: () => ({
     rpc: state.rpc,
+    from: state.from,
     auth: { getSession: state.getSession },
   }),
 }));
@@ -74,7 +77,7 @@ vi.mock("../../lib/csv", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../lib/csv")>()),
   downloadCsv: state.exportCsv,
 }));
-const actor = "fictional-lecturer";
+const actor = "76e94c94-b3fb-45b7-84c1-faf3ee7f52a1";
 const clients: QueryClient[] = [];
 let earnings: EarningRecord[];
 let internalRuns: CourseRun[];
@@ -137,8 +140,37 @@ function invoice(): InvoiceRecord {
   };
 }
 
+const rawRequest = vi.fn();
+const readClient = createClient("https://example.invalid", "fictional", {
+  accessToken: async () => "fictional",
+  global: { fetch: async (url) => rawRequest(new URL(String(url))) },
+});
+const secondOwner = "76e94c94-b3fb-45b7-84c1-faf3ee7f52a2";
+function rawRows(all: boolean) {
+  return invoices.slice(0, snapshotLimit).map((invoice, index) => ({
+    ...invoice,
+    user_id: all && index % 2 ? secondOwner : actor,
+    total_amount: String(invoice.total_amount),
+    entries: [{ id: invoice.id, amount: String(invoice.paid_amount) }],
+    last_entry: [{ id: invoice.id }],
+  }));
+}
+function snapshotResponse(rows: unknown[]) {
+  return new Response(JSON.stringify(rows), {
+    headers: { "content-range": `0-${rows.length - 1}/${invoices.length}` },
+  });
+}
+
 beforeEach(async () => {
   snapshotLimit = 1000;
+  state.from
+    .mockReset()
+    .mockImplementation((name: string) => readClient.from(name));
+  rawRequest
+    .mockReset()
+    .mockImplementation((url: URL) =>
+      snapshotResponse(rawRows(!url.searchParams.has("user_id"))),
+    );
   vi.spyOn(navigator, "onLine", "get").mockReturnValue(true);
   onlineManager.setOnline(true);
   await i18n.changeLanguage("de");
@@ -296,27 +328,6 @@ beforeEach(async () => {
           error: invoiceReadError,
           status: invoiceReadError ? 400 : 200,
         }),
-      };
-    }
-    if (name === "invoice_records") {
-      return {
-        select: (columns: string) => {
-          expect(columns).toBe(
-            "id,status,currency,issued_on,labels,total_amount,paid_amount",
-          );
-          return {
-            limit: (limit: number) => {
-              expect(limit).toBe(1000);
-              return {
-                abortSignal: async () => ({
-                  data: invoices.slice(0, Math.min(snapshotLimit, limit)),
-                  count: invoices.length,
-                  error: null,
-                }),
-              };
-            },
-          };
-        },
       };
     }
     if (name === "invoice_history_overview") {
@@ -853,7 +864,7 @@ it.each([40, 1000])(
     }));
     view();
     await screen.findByRole("heading", { name: "INV-1" });
-    await waitFor(() => expect(calls("invoice_records")).toHaveLength(1));
+    await waitFor(() => expect(rawRequest).toHaveBeenCalledTimes(1));
     expect(screen.queryByRole("heading", { name: "INV-41" })).toBeNull();
     await userEvent.click(
       screen.getByText("Rechnungen filtern", {
@@ -865,10 +876,7 @@ it.each([40, 1000])(
       await screen.findByRole("option", { name: "last-page" }),
     ).toBeInTheDocument();
     expect(calls("invoice_history_overview")).toHaveLength(cap === 40 ? 1 : 0);
-    expect(calls("invoice_records")[0].slice(1)).toEqual([
-      { p_all: expect.any(Boolean) },
-      { count: "exact" },
-    ]);
+    expect(state.from).toHaveBeenCalledWith("invoices");
   },
 );
 
@@ -891,12 +899,62 @@ it.each([false, true])(
         outstanding: "100000.00",
       },
     ]);
-    expect(calls("invoice_records")).toEqual([
-      ["invoice_records", { p_all: all }, { count: "exact" }],
-    ]);
+    const url: URL = rawRequest.mock.calls[0][0];
+    expect(url.pathname).toBe("/rest/v1/invoices");
+    expect(url.searchParams.get("user_id")).toBe(all ? null : `eq.${actor}`);
+    expect(Object.fromEntries(url.searchParams)).toMatchObject({
+      "entries.voided_at": "is.null",
+      "last_entry.voided_at": "is.null",
+      "entries.order": "id.asc",
+      "last_entry.order": "id.desc",
+      "last_entry.limit": "1",
+      "entries.limit": "32",
+      limit: "1000",
+    });
+    expect(calls("invoice_records")).toHaveLength(0);
     expect(calls("invoice_history_overview")).toHaveLength(0);
   },
 );
+
+it.each(["partial", "duplicate", "foreign", "subcent", "ambiguous", "valid"])(
+  "checks embedded payment rows before showing totals (%s)",
+  async (mode) => {
+    invoices = [{ ...invoice(), id: actor }];
+    const [row] = rawRows(false);
+    row.entries = [
+      { id: actor, amount: "9.99" },
+      { id: secondOwner, amount: "10.01" },
+    ];
+    row.last_entry = [{ id: secondOwner }];
+    if (mode === "partial") row.entries.pop();
+    if (mode === "duplicate") row.entries[0].id = secondOwner;
+    if (mode === "foreign") row.user_id = secondOwner;
+    if (mode === "subcent") row.entries[0].amount = "9.991";
+    rawRequest.mockImplementationOnce(() => snapshotResponse([row]));
+    const result = await new QueryClient().fetchQuery(
+      commercialApi.invoiceOverviewQuery(actor, mode === "ambiguous"),
+    );
+    expect(calls("invoice_history_overview")).toHaveLength(
+      mode === "valid" ? 0 : 1,
+    );
+    if (mode === "valid") expect(result.totals[0].paid).toBe("20.00");
+  },
+);
+
+it("propagates denied invoice table access without a second request", async () => {
+  rawRequest.mockImplementationOnce(
+    () =>
+      new Response(JSON.stringify({ message: "denied", code: "42501" }), {
+        status: 403,
+      }),
+  );
+  await expect(
+    new QueryClient().fetchQuery(
+      commercialApi.invoiceOverviewQuery(actor, true),
+    ),
+  ).rejects.toMatchObject({ code: "42501" });
+  expect(calls("invoice_history_overview")).toHaveLength(0);
+});
 
 it.each([false, true])(
   "refreshes a complete ledger in creation order and ranks fresh rows locally (all=%s)",

@@ -327,6 +327,12 @@ export function completeInvoiceOverview(
   pages: InvoiceHistoryPage[],
 ): InvoiceOverview | null {
   if (pages.length !== 1 || pages[0].next_cursor !== null) return null;
+  if (
+    !pages[0].items.every(
+      (item) => invoiceSummaryFields.safeParse(item).success,
+    )
+  )
+    return null;
   return invoiceTotals(pages[0].items);
 }
 
@@ -338,8 +344,7 @@ function invoiceTotals(rows: InvoiceInput[]): InvoiceOverview | null {
   const byCurrency = new Map<CurrencyCode, Map<string, Amounts>>();
   const ids = new Set<string>();
   for (const invoice of rows) {
-    if (!invoiceSummaryFields.safeParse(invoice).success || ids.has(invoice.id))
-      return null;
+    if (ids.has(invoice.id)) return null;
     ids.add(invoice.id);
     for (const label of invoice.labels) labels.add(label);
     // SQL retains labels for unbounded dates but excludes their payments
@@ -396,31 +401,97 @@ function invoiceTotals(rows: InvoiceInput[]): InvoiceOverview | null {
   return invoiceHistoryOverviewSchema.safeParse(result).data ?? null;
 }
 
+// Request numeric::text so unsafe decimal inputs cannot round to a different
+// valid amount before validation. Only integer cents enter the accumulator.
+const decimalInput = z.string().regex(/^(?:0|[1-9]\d{0,13})(?:\.\d{1,2})?$/);
+function readCents(value: string) {
+  const [whole, fraction = ""] = value.split(".");
+  const cents = Number(whole + fraction.padEnd(2, "0"));
+  return Number.isSafeInteger(cents) && invoiceCents(cents / 100) === cents
+    ? cents
+    : null;
+}
+
+const paymentSnapshot = invoiceSummaryFields
+  .omit({ paid_amount: true })
+  .extend({
+    id: z.uuid(),
+    user_id: z.uuid(),
+    total_amount: decimalInput,
+    entries: z.array(z.object({ id: z.uuid(), amount: decimalInput })).max(32),
+    last_entry: z.array(z.object({ id: z.uuid() })).max(1),
+  });
+
+function overviewFromPayments(rows: unknown[], owner: string | null) {
+  const inputs: InvoiceInput[] = [];
+  const owners = new Set<string>();
+  const paymentIds = new Set<string>();
+  for (const raw of rows) {
+    const row = paymentSnapshot.safeParse(raw);
+    if (!row.success) return null;
+    const { user_id, entries, last_entry, total_amount, ...fields } = row.data;
+    if (owner !== null && user_id !== owner) return null;
+    owners.add(user_id);
+    // REST can truncate a nested list independently of the invoice count.
+    if (entries.at(-1)?.id !== last_entry[0]?.id) return null;
+    let paid = 0,
+      previous = "";
+    for (const entry of entries) {
+      if (entry.id <= previous || paymentIds.has(entry.id)) return null;
+      paymentIds.add(entry.id);
+      previous = entry.id;
+      const cents = readCents(entry.amount);
+      if (cents === null) return null;
+      paid += cents;
+      if (!Number.isSafeInteger(paid)) return null;
+    }
+    const total = readCents(total_amount);
+    if (total === null || invoiceCents(paid / 100) !== paid) return null;
+    inputs.push({
+      ...fields,
+      total_amount: total / 100,
+      paid_amount: paid / 100,
+    });
+  }
+  // An empty read or one owner in a staff report could be a silent RLS
+  // restriction. The scoped RPC explicitly checks access in that case.
+  if (owners.size < (owner === null ? 2 : 1)) return null;
+  return invoiceTotals(inputs);
+}
+
 /** Full-scope totals and label options stay separate from the selected page. */
 export const invoiceOverviewQuery = (actor: string, all: boolean) =>
   queryOptions({
     queryKey: [...commercialKeys.finance(actor), "invoice-overview", all],
     queryFn: async ({ signal }) => {
-      // The paged overload limits rows before counting. Request the entire
-      // authorised scope and cap the response only at the REST boundary.
       const limit = 1000;
-      const snapshot = await db()
-        .rpc("invoice_records", { p_all: all }, { count: "exact" })
-        .select("id,status,currency,issued_on,labels,total_amount,paid_amount")
-        .limit(limit)
-        .abortSignal(signal);
+      const request = db()
+        .from("invoices")
+        .select(
+          "id,user_id,status,currency,issued_on,labels,total_amount::text,entries:payment_records(id,amount::text),last_entry:payment_records(id)",
+          { count: "exact" },
+        )
+        .is("entries.voided_at", null)
+        .is("last_entry.voided_at", null)
+        .order("id")
+        .order("id", { referencedTable: "entries" })
+        .order("id", { referencedTable: "last_entry", ascending: false })
+        .limit(32, { referencedTable: "entries" })
+        .limit(1, { referencedTable: "last_entry" })
+        .limit(limit);
+      if (!all) request.eq("user_id", actor);
+      const snapshot = await request.abortSignal(signal);
       if (snapshot.error) throw snapshot.error;
       signal.throwIfAborted();
       if (
         Array.isArray(snapshot.data) &&
         snapshot.data.length === snapshot.count &&
-        snapshot.data.length <= limit &&
-        snapshot.data.every(
-          (row) =>
-            invoiceRecordsSchema.element.shape.id.safeParse(row?.id).success,
-        )
+        snapshot.data.length <= limit
       ) {
-        const overview = invoiceTotals(snapshot.data);
+        const overview = overviewFromPayments(
+          snapshot.data,
+          all ? null : actor,
+        );
         if (overview) return overview;
       }
       // A capped response must never appear as an all-time total.
