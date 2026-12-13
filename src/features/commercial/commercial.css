@@ -777,8 +777,9 @@
   border-radius: 0.5rem;
 }
 
-.internal-course-price-json {
-  margin-block-start: 0.25rem;
+.internal-course-price-import > .button {
+  justify-self: start;
+  max-width: 100%;
 }
 
 .personal-internal-work {

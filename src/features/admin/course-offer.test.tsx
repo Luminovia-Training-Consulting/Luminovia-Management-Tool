@@ -694,6 +694,16 @@ it("converts a lecturer daily fee and percentage into saved platform shares", as
     { target: { value: "333.33" } },
   );
   expect(screen.getByLabelText("Plattformanteil gesamt")).toHaveValue(166.68);
+  fireEvent.change(screen.getByLabelText("Voller Auftragspreis gesamt"), {
+    target: { value: "600.01" },
+  });
+  expect(
+    screen.getByLabelText("Dozierendenhonorar je Unterrichtstag"),
+  ).toHaveValue(333.33);
+  expect(screen.getByLabelText("Plattformanteil gesamt")).toHaveValue(266.68);
+  fireEvent.change(screen.getByLabelText("Voller Auftragspreis gesamt"), {
+    target: { value: "500.01" },
+  });
   await nextStep(user);
   await user.click(
     screen.getByRole("button", { name: "Auftragsentwurf speichern" }),
@@ -1161,6 +1171,48 @@ it("guides a jobs-only manager through standalone schedule validation and explic
   );
 });
 
+it("recalculates a daily lecturer fee when a teaching day is removed", async () => {
+  mock.companies = [
+    {
+      id: source.organisation_id!,
+      name: source.customer_name,
+      time_zone: "Europe/Berlin",
+      archived_at: null,
+    },
+  ];
+  const user = userEvent.setup();
+  setup("/admin?create=job");
+  await user.selectOptions(
+    await screen.findByLabelText("Unternehmenszuordnung"),
+    source.organisation_id!,
+  );
+  await user.type(
+    screen.getByLabelText("Titel der Stellenanzeige"),
+    "Example offer",
+  );
+  await user.type(screen.getByLabelText("Konditionen"), "Example terms");
+  await nextStep(user);
+  fireEvent.change(screen.getByLabelText("Voller Auftragspreis gesamt"), {
+    target: { value: "1500" },
+  });
+  await user.selectOptions(
+    screen.getByLabelText("Berechnung des Plattformanteils"),
+    "fixed",
+  );
+  fireEvent.change(
+    screen.getByLabelText("Dozierendenhonorar je Unterrichtstag"),
+    { target: { value: "100" } },
+  );
+  expect(screen.getByLabelText("Plattformanteil gesamt")).toHaveValue(1000);
+  await user.click(screen.getByRole("button", { name: "Zurück" }));
+  await user.click(screen.getByRole("button", { name: "Entfernen 5" }));
+  await nextStep(user);
+  expect(
+    screen.getByLabelText("Dozierendenhonorar je Unterrichtstag"),
+  ).toHaveValue(100);
+  expect(screen.getByLabelText("Plattformanteil gesamt")).toHaveValue(1100);
+});
+
 it("links a standalone offer to the selected company and uses its zone for the deadline", async () => {
   const organisation = {
     id: source.organisation_id!,
@@ -1521,6 +1573,19 @@ it("copies customer pricing only on explicit application and submits the exact p
   );
   expect(screen.getByLabelText("Währung")).toHaveValue("CHF");
   expect(screen.getByLabelText("Einheit")).toHaveValue("per_teaching_unit");
+  fireEvent.change(screen.getByLabelText("Pause in Minuten · Termin 1"), {
+    target: { value: "30" },
+  });
+  expect(
+    screen.getByText(/Entferne die Preisvorlage oder die Angaben/),
+  ).toBeVisible();
+  await nextStep(user);
+  expect(
+    screen.queryByRole("button", { name: "Auftragsentwurf speichern" }),
+  ).not.toBeInTheDocument();
+  await user.click(
+    screen.getByRole("button", { name: "Einheiten und Pausen entfernen" }),
+  );
   await nextStep(user);
   await user.click(
     screen.getByRole("button", { name: "Auftragsentwurf speichern" }),

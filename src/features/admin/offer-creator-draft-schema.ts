@@ -52,6 +52,7 @@ export const offerDraftSnapshot = z.object({
     capacity: z.number().nullable(),
     platform_daily_amount: z.string().max(64).nullable().optional(),
     platform_fixed_amount: z.string().max(64).nullable().optional(),
+    lecturer_daily_amount: z.string().max(64).nullable().optional(),
     pricing_adjustments: z
       .array(
         z.object({

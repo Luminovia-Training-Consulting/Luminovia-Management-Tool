@@ -949,7 +949,11 @@ function EditOfferMetadata({
           onChange={(event) => setTitle(event.target.value)}
         />
       </Field>
-      <Field id="offer-description" label={t("description")}>
+      <Field
+        id="offer-description"
+        label={t("description")}
+        hint={t("descriptionHint")}
+      >
         <textarea
           id="offer-description"
           rows={8}
@@ -1170,7 +1174,11 @@ function EditOffer({
             )}
         </>
       )}
-      <Field id="offer-description" label={t("description")}>
+      <Field
+        id="offer-description"
+        label={t("description")}
+        hint={t("descriptionHint")}
+      >
         <textarea
           id="offer-description"
           rows={8}

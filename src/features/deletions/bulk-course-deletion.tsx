@@ -21,9 +21,19 @@ import "./i18n";
 type Course = { id: string; title: string; organisation_name: string };
 type CourseReview = { course: Course; plan: DeletionPreview | null };
 
-async function reviewCourses(courses: readonly Course[], signal: AbortSignal) {
+async function reviewCourses(
+  courses: readonly Course[],
+  signal: AbortSignal,
+  report: (checked: number) => void,
+) {
   const reviews = new Array<CourseReview>(courses.length);
   let next = 0;
+  let checked = 0;
+  function advance(count: number) {
+    signal.throwIfAborted();
+    checked += count;
+    report(checked);
+  }
   // Large selections use at most four concurrent requests of up to ten plans.
   // Fall back to the same individual reviews during rolling server upgrades.
   const size = courses.length > 10 ? 10 : 1;
@@ -42,6 +52,7 @@ async function reviewCourses(courses: readonly Course[], signal: AbortSignal) {
           batch.forEach((course, i) => {
             reviews[start + i] = { course, plan: plans[i] };
           });
+          advance(batch.length);
           continue;
         } catch {
           signal.throwIfAborted();
@@ -59,6 +70,7 @@ async function reviewCourses(courses: readonly Course[], signal: AbortSignal) {
           signal.throwIfAborted();
           reviews[start + i] = { course, plan: null };
         }
+        advance(1);
       }
     }
   }
@@ -102,6 +114,7 @@ export function BulkCourseDeleteAction({
         <BulkCourseDeletionDialog
           key={actor}
           actor={actor}
+          selection={selection}
           courses={review.courses}
           close={(completed) => {
             setReview(undefined);
@@ -116,10 +129,12 @@ export function BulkCourseDeleteAction({
 /** Reviews one stable selection before allowing any irreversible request. */
 function BulkCourseDeletionDialog({
   actor,
+  selection,
   courses,
   close,
 }: {
   actor: string;
+  selection: readonly Course[];
   courses: readonly Course[];
   close: (completed: readonly string[]) => void;
 }) {
@@ -128,7 +143,9 @@ function BulkCourseDeletionDialog({
   const online = useOnline();
   const client = useQueryClient();
   const { session } = useAuth();
-  const [minimized, setMinimized] = useState(false);
+  const largeBatch = courses.length > 10;
+  const [minimized, setMinimized] = useState(largeBatch);
+  const [checked, setChecked] = useState(0);
   const [progress, setProgress] = useState(0);
   const fieldId = useId();
   const [currentCourses, setCurrentCourses] = useState(courses);
@@ -146,7 +163,7 @@ function BulkCourseDeletionDialog({
       actor,
       currentCourses.map(({ id }) => id),
     ],
-    queryFn: ({ signal }) => reviewCourses(currentCourses, signal),
+    queryFn: ({ signal }) => reviewCourses(currentCourses, signal, setChecked),
     enabled: online,
     retry: false,
     gcTime: 0,
@@ -189,6 +206,7 @@ function BulkCourseDeletionDialog({
     setText("");
     setAcknowledged(false);
     setExpired(false);
+    setChecked(0);
     save.reset();
   };
   const refreshReview = () => {
@@ -202,6 +220,14 @@ function BulkCourseDeletionDialog({
     setCurrentCourses(currentCourses.filter(({ id }) => eligible.has(id)));
   };
 
+  const selectedIds = new Set(selection.map(({ id }) => id));
+  if (save.isIdle && courses.some(({ id }) => !selectedIds.has(id))) {
+    return (
+      <Button type="button" variant="secondary" onClick={() => close([])}>
+        {t("bulkChanged")}
+      </Button>
+    );
+  }
   const status = save.isPending
     ? t("bulkCourseRunning", { done: progress, total: plans.length })
     : save.data
@@ -210,17 +236,34 @@ function BulkCourseDeletionDialog({
           total: currentCourses.length,
         })
       : review.isFetching
-        ? t("previewLoading")
-        : t("bulkCourseTitle");
+        ? largeBatch
+          ? t("bulkChecking", { done: checked, total: currentCourses.length })
+          : t("previewLoading")
+        : t("bulkOpenReview", { total: currentCourses.length });
   if (minimized)
     return (
-      <Button
-        type="button"
-        variant="secondary"
-        onClick={() => setMinimized(false)}
-      >
-        <span role="status">{status}</span>
-      </Button>
+      <div className="bulk-deletion-progress">
+        <Button
+          type="button"
+          variant="secondary"
+          onClick={() => setMinimized(false)}
+        >
+          <span role="status">{status}</span>
+        </Button>
+        {(review.isFetching || save.isPending) && (
+          <progress
+            aria-label={status}
+            value={save.isPending ? progress : checked}
+            max={currentCourses.length}
+          />
+        )}
+        {save.isPending && <small>{t("bulkStay")}</small>}
+        {save.isIdle && (
+          <Button type="button" variant="ghost" onClick={() => close([])}>
+            {common("cancel")}
+          </Button>
+        )}
+      </div>
     );
   const minimize = (
     <Button
@@ -374,6 +417,7 @@ function BulkCourseDeletionDialog({
                       setExpired(true);
                       return;
                     }
+                    if (largeBatch) setMinimized(true);
                     save.mutate(plans);
                   }}
                 >

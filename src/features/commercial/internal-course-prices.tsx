@@ -103,6 +103,7 @@ export function InternalCoursePriceImport({
   const { t } = useTranslation("commercial");
   const online = useOnline();
   const client = useQueryClient();
+  const [jsonMode, setJsonMode] = useState(false);
   const [input, setInput] = useState("");
   const [periods, setPeriods] = useState([
     { from: "", through: "", amount: "" },
@@ -117,10 +118,13 @@ export function InternalCoursePriceImport({
     );
     return parsed.success ? JSON.stringify(parsed.data) : "";
   };
-  const serialized = input || serializePeriods();
+  const serialized = jsonMode ? input.trim() : serializePeriods();
   const changes = serialized
     ? internalCoursePriceChanges(serialized, rows)
-    : periods.every(({ from, through, amount }) => !from && !through && !amount)
+    : jsonMode ||
+        periods.every(
+          ({ from, through, amount }) => !from && !through && !amount,
+        )
       ? []
       : null;
   const save = useMutation({
@@ -137,115 +141,129 @@ export function InternalCoursePriceImport({
     <section className="internal-course-price-import">
       <h3>{t("internalCoursePriceImport")}</h3>
       <p className="muted">{t("internalCoursePriceImportHint")}</p>
-      <div className="internal-course-price-periods">
-        {periods.map((period, index) => (
-          <fieldset key={index}>
-            <legend>
-              {t("internalCoursePricePeriodNumber", { number: index + 1 })}
-            </legend>
-            <Field
-              id={`internal-course-price-from-${index}`}
-              label={t("internalCoursePriceFrom")}
-            >
-              <input
-                id={`internal-course-price-from-${index}`}
-                type="date"
-                value={period.from}
-                disabled={save.isPending}
-                onChange={(event) => {
-                  setInput("");
-                  setPeriods((current) =>
-                    current.map((row, i) =>
-                      i === index ? { ...row, from: event.target.value } : row,
-                    ),
-                  );
-                  save.reset();
-                }}
-              />
-            </Field>
-            <Field
-              id={`internal-course-price-through-${index}`}
-              label={t("internalCoursePriceThrough")}
-            >
-              <input
-                id={`internal-course-price-through-${index}`}
-                type="date"
-                value={period.through}
-                disabled={save.isPending}
-                onChange={(event) => {
-                  setInput("");
-                  setPeriods((current) =>
-                    current.map((row, i) =>
-                      i === index
-                        ? { ...row, through: event.target.value }
-                        : row,
-                    ),
-                  );
-                  save.reset();
-                }}
-              />
-            </Field>
-            <Field
-              id={`internal-course-price-amount-${index}`}
-              label={t("internalCoursePriceAmount")}
-            >
-              <input
-                id={`internal-course-price-amount-${index}`}
-                type="number"
-                min="0.01"
-                max="1000000"
-                step="0.01"
-                value={period.amount}
-                disabled={save.isPending}
-                onChange={(event) => {
-                  setInput("");
-                  setPeriods((current) =>
-                    current.map((row, i) =>
-                      i === index
-                        ? { ...row, amount: event.target.value }
-                        : row,
-                    ),
-                  );
-                  save.reset();
-                }}
-              />
-            </Field>
-            {periods.length > 1 && (
-              <Button
-                type="button"
-                variant="secondary"
-                disabled={save.isPending}
-                onClick={() => {
-                  setInput("");
-                  save.reset();
-                  setPeriods((current) =>
-                    current.filter((_, i) => i !== index),
-                  );
-                }}
-              >
-                {t("internalCoursePriceRemovePeriod")}
-              </Button>
-            )}
-          </fieldset>
-        ))}
-      </div>
       <Button
         type="button"
         variant="secondary"
-        disabled={save.isPending || periods.length >= 20}
+        disabled={save.isPending}
         onClick={() => {
-          setInput("");
-          setPeriods((current) => [
-            ...current,
-            { from: "", through: "", amount: "" },
-          ]);
+          setJsonMode(!jsonMode);
           save.reset();
         }}
       >
-        {t("internalCoursePriceAddPeriod")}
+        {t(
+          jsonMode
+            ? "internalCoursePriceForm"
+            : "internalCoursePriceJsonOptional",
+        )}
       </Button>
-      <details className="internal-course-price-json">
-        <summary>{t("internalCoursePriceJsonOptional")}</summary>
+      {!jsonMode ? (
+        <>
+          <div className="internal-course-price-periods">
+            {periods.map((period, index) => (
+              <fieldset key={index}>
+                <legend>
+                  {t("internalCoursePricePeriodNumber", { number: index + 1 })}
+                </legend>
+                <Field
+                  id={`internal-course-price-from-${index}`}
+                  label={t("internalCoursePriceFrom")}
+                >
+                  <input
+                    id={`internal-course-price-from-${index}`}
+                    type="date"
+                    value={period.from}
+                    disabled={save.isPending}
+                    onChange={(event) => {
+                      setPeriods((current) =>
+                        current.map((row, i) =>
+                          i === index
+                            ? { ...row, from: event.target.value }
+                            : row,
+                        ),
+                      );
+                      save.reset();
+                    }}
+                  />
+                </Field>
+                <Field
+                  id={`internal-course-price-through-${index}`}
+                  label={t("internalCoursePriceThrough")}
+                >
+                  <input
+                    id={`internal-course-price-through-${index}`}
+                    type="date"
+                    value={period.through}
+                    disabled={save.isPending}
+                    onChange={(event) => {
+                      setPeriods((current) =>
+                        current.map((row, i) =>
+                          i === index
+                            ? { ...row, through: event.target.value }
+                            : row,
+                        ),
+                      );
+                      save.reset();
+                    }}
+                  />
+                </Field>
+                <Field
+                  id={`internal-course-price-amount-${index}`}
+                  label={t("internalCoursePriceAmount")}
+                >
+                  <input
+                    id={`internal-course-price-amount-${index}`}
+                    type="number"
+                    min="0.01"
+                    max="1000000"
+                    step="0.01"
+                    value={period.amount}
+                    disabled={save.isPending}
+                    onChange={(event) => {
+                      setPeriods((current) =>
+                        current.map((row, i) =>
+                          i === index
+                            ? { ...row, amount: event.target.value }
+                            : row,
+                        ),
+                      );
+                      save.reset();
+                    }}
+                  />
+                </Field>
+                {periods.length > 1 && (
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    disabled={save.isPending}
+                    onClick={() => {
+                      save.reset();
+                      setPeriods((current) =>
+                        current.filter((_, i) => i !== index),
+                      );
+                    }}
+                  >
+                    {t("internalCoursePriceRemovePeriod")}
+                  </Button>
+                )}
+              </fieldset>
+            ))}
+          </div>
+          <Button
+            type="button"
+            variant="secondary"
+            disabled={save.isPending || periods.length >= 20}
+            onClick={() => {
+              setPeriods((current) => [
+                ...current,
+                { from: "", through: "", amount: "" },
+              ]);
+              save.reset();
+            }}
+          >
+            {t("internalCoursePriceAddPeriod")}
+          </Button>
+        </>
+      ) : (
         <Field
           id="internal-course-price-periods-json"
           label={t("internalCoursePricePeriods")}
@@ -261,7 +279,10 @@ export function InternalCoursePriceImport({
             }}
           />
         </Field>
-      </details>
+      )}
+      {serialized && changes?.length === 0 && (
+        <Notice>{t("internalCoursePriceNoMatch")}</Notice>
+      )}
       {changes === null && (
         <Notice kind="error">{t("internalCoursePriceInvalid")}</Notice>
       )}
@@ -271,7 +292,12 @@ export function InternalCoursePriceImport({
           disabled={!online || save.isPending || changes.length > 120}
           onClick={() => save.mutate(changes)}
         >
-          {t("internalCoursePriceApply", { count: changes.length })}
+          {t(
+            changes.length === 1
+              ? "internalCoursePriceApplySingle"
+              : "internalCoursePriceApply",
+            { count: changes.length },
+          )}
         </Button>
       )}
       {save.isError && (

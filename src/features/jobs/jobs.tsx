@@ -856,29 +856,31 @@ export function JobDetail() {
                   canManage={permissions.data?.includes("jobs.manage") ?? false}
                 />
               )}
-              {!companyDispatchOnly && (
-                <>
-                  <h2>{t("requirements")}</h2>
-                  {job.job_requirements.length ? (
-                    <div className="tags">
-                      {job.job_requirements.map((r) => (
-                        <span key={r.topic_id} className="badge">
-                          {topics.data?.find((t) => t.id === r.topic_id)?.[
-                            i18n.language.startsWith("de")
-                              ? "label_de"
-                              : "label_en"
-                          ] ?? t("expertise")}
-                        </span>
-                      ))}
-                    </div>
-                  ) : (
-                    <p>{t("noRequirements")}</p>
-                  )}
-                  {teaching && !administrator && (
-                    <p>{t("courseTakeoverRequirements")}</p>
-                  )}
-                </>
-              )}
+              {!companyDispatchOnly &&
+                (job.job_requirements.length > 0 ||
+                  (teaching && !administrator)) && (
+                  <>
+                    <h2>{t("requirements")}</h2>
+                    {job.job_requirements.length ? (
+                      <div className="tags">
+                        {job.job_requirements.map((r) => (
+                          <span key={r.topic_id} className="badge">
+                            {topics.data?.find((t) => t.id === r.topic_id)?.[
+                              i18n.language.startsWith("de")
+                                ? "label_de"
+                                : "label_en"
+                            ] ?? t("expertise")}
+                          </span>
+                        ))}
+                      </div>
+                    ) : (
+                      <p>{t("noRequirements")}</p>
+                    )}
+                    {teaching && !administrator && (
+                      <p>{t("courseTakeoverRequirements")}</p>
+                    )}
+                  </>
+                )}
             </section>
           )}
           <section className="panel job-data-tools" id="assignment-data">

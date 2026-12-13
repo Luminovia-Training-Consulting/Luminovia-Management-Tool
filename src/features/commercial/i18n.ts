@@ -36,8 +36,8 @@ const pairs: Record<string, [string, string]> = {
     "Invoiced and outstanding amounts and recorded payments across all visible periods.",
   ],
   personalInternalWorkDetails: [
-    "Interne Durchführungen ansehen",
-    "View internal courses",
+    "Interne Kurse und Termine",
+    "Internal courses and dates",
   ],
   internalFinanceAssignments: [
     "Bestätigte interne Durchführungen",
@@ -95,13 +95,22 @@ const pairs: Record<string, [string, string]> = {
   internalCoursePriceAmount: ["Kundenpreis", "Customer price"],
   internalCoursePriceAddPeriod: ["Zeitraum hinzufügen", "Add period"],
   internalCoursePriceRemovePeriod: ["Zeitraum entfernen", "Remove period"],
-  internalCoursePriceJsonOptional: [
-    "Optional: JSON einfügen",
-    "Optional: paste JSON",
+  internalCoursePriceJsonOptional: ["JSON einfügen", "Paste JSON"],
+  internalCoursePriceApplySingle: [
+    "Preis für einen Auftrag speichern",
+    "Save price for one assignment",
+  ],
+  internalCoursePriceNoMatch: [
+    "Kein Kurs im aktuellen Filter beginnt in diesen Zeiträumen.",
+    "No course in the current selection starts within these periods.",
+  ],
+  internalCoursePriceForm: [
+    "Zeiträume im Formular eingeben",
+    "Enter periods in the form",
   ],
   internalCoursePriceInvalid: [
-    "Prüfe die Beträge und Datumsbereiche im JSON.",
-    "Check the amounts and date ranges in the JSON.",
+    "Prüfe die Beträge und Datumsangaben. Zeiträume dürfen sich nicht überschneiden.",
+    "Check amounts and dates. Periods must not overlap.",
   ],
   internalCoursePriceApply: [
     "Kundenpreise für {{count}} Aufträge speichern",
