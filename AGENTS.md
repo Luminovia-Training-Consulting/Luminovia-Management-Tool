@@ -53,10 +53,19 @@ starting the entire revamp.
 - Keep one authoritative implementation per business operation. Database
   integrity enforcement is not redundant business logic. Never run two live
   writers or duplicate external side effects during comparison.
-- Retire first-party Deno/Node/Python application services only after verified
-  replacement. Node frontend builds, test tools, infrastructure utilities,
-  third-party services and browser SCORM/H5P JavaScript are not automatically
-  migration targets. Audit server-side SCORM/H5P separately.
+- Apply the expanded Rust-first policy in REVAMP_ROADMAP.md section 0.1 and
+  phases R/F/GX. Rust is mandatory for all first-party backend services and
+  the default for development, operational, deployment, backup/recovery and
+  test tooling. Migrate custom Deno/Node/Python/JS/TS executable paths after
+  verified replacement. Retain native Supabase/PostgreSQL and necessary
+  browser presentation, upstream tooling and declarative configuration only
+  under the scoped policy. Every unavoidable exception needs an approved ADR.
+  Preserve SCORM/H5P compatibility and audit server-side runtimes separately.
+- Modernize the frontend with generated TypeScript API contracts, measured
+  React/data-fetching optimizations and selective shared Rust/WASM. Do not
+  duplicate authoritative domain rules or rewrite the UI merely to increase
+  Rust adoption. Final programme acceptance requires GR, GF and GX as well as
+  the original gates; never weaken existing test or security coverage.
 - Proposed paths under `backend/` are target paths, not evidence that they exist.
   Start with the smallest useful crate structure; avoid unnecessary services
   and dependencies. Keep first-party Rust free of unsafe code by default.
