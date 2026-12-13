@@ -238,12 +238,6 @@ test("Course source template plans ten real sessions and one linked net-only tea
             .sort(),
     ).toEqual(run.course_sessions.map((row: { id: string }) => row.id).sort());
     await returnToAssignment.click();
-    const course = page.getByRole("dialog").filter({
-        has: page.getByRole("link", {name: "Ausschreibung und Verlauf", exact: true}),
-    });
-    const details = course.getByRole("link", {name: "Ausschreibung und Verlauf", exact: true});
-    await expect(details).toHaveAttribute("href", `/jobs/${created.id}`);
-    await details.click();
     await expect(page).toHaveURL(`/jobs/${created.id}`);
     await expect(
         page.getByText("Bausteinbeschreibung-LPIC3.pdf", {exact: true}),

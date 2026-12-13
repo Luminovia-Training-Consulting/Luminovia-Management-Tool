@@ -360,7 +360,8 @@ test("course editor publishes and withdraws the linked marketplace offer", async
             has: page.getByRole("heading", {name: title, exact: true}),
         });
         await expect(card.getByText(status, {exact: true})).toBeVisible();
-        await card.getByRole("button", {name: "Kurs ansehen", exact: true}).click();
+        await card.getByText("Weitere Aktionen", {exact: true}).click();
+        await card.getByRole("button", {name: "Kursverwaltung öffnen", exact: true}).click();
         await page.getByRole("dialog").getByRole("button", {name: "Bearbeiten", exact: true}).click();
         return page.getByRole("dialog", {name: "Bearbeiten"});
     };
@@ -432,9 +433,9 @@ test("course workspace reviews and publishes a nonbillable company-only offer", 
     expect(saved.data).toMatchObject({status: "published", company_internal: true});
     const job = saved.data!.id;
     await form.getByRole("link", {name: "Zurück zum Kurs", exact: true}).click();
-    await expect(details.getByText("Veröffentlicht", {exact: true})).toBeVisible();
-    await expect(details.getByRole("link", {name: "Ausschreibung und Verlauf", exact: true})).toHaveAttribute("href", `/jobs/${job}`);
-    await details.getByRole("button", {name: "Schließen", exact: true}).click();
+    await expect(page).toHaveURL(`/jobs/${job}`);
+    await page.goto("/courses");
+    await page.getByRole("searchbox", {name: "Suchen", exact: true}).fill(title);
     await expect(card.getByText("Intern ausgeschrieben", {exact: true})).toBeVisible();
 
     const unassigned = await apiAs(outsider.email);

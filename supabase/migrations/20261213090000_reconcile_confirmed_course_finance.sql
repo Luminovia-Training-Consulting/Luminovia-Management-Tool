@@ -94,10 +94,20 @@ begin
   d := pg_temp.replace_finance_source(d,
     '      sum(coalesce(gross.platform_total_amount,internal.amount)) as platform,',
     '      sum(coalesce(gross.gross_total_amount,internal.amount) - agreed.fee) as platform,');
+  d := pg_temp.replace_finance_source(d,
+    '      count(*) filter (where gross.claim_id is null and internal.job_id is null) as missing_gross',
+    '      count(*) filter (where gross.claim_id is null and internal.job_id is null
+        and (not job.company_internal or winner.claim_id = c.id)) as missing_gross');
   execute pg_temp.replace_finance_source(d,$old$    left join private.internal_course_revenue internal on can_gross and internal.job_id = c.job_id
       and c.id = (select assigned.id from public.job_claims assigned where assigned.job_id = c.job_id
-        and assigned.status = 'confirmed' order by assigned.id limit 1)$old$,$new$    left join private.internal_course_revenue internal on can_gross and internal.job_id = c.job_id
-      and c.id = private.internal_course_revenue_claim(c.job_id)
+        and assigned.status = 'confirmed' order by assigned.id limit 1)$old$,$new$    join public.jobs job on job.id = c.job_id
+    left join lateral (
+      select private.internal_course_revenue_claim(c.job_id) as claim_id
+      where can_gross and job.company_internal
+      offset 0
+    ) winner on true
+    left join private.internal_course_revenue internal on internal.job_id = c.job_id
+      and winner.claim_id = c.id
     cross join lateral (
       select private.forecast_assignment_total(c.id) as fee offset 0
     ) agreed$new$);

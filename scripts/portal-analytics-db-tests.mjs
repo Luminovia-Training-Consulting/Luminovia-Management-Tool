@@ -214,6 +214,20 @@ await withTestDatabase("portal_analytics", async ({ sql, actor }) => {
     authorisedMoney.missing_gross], [5250, 5250, 0]);
   assert.deepEqual([companyMoney.future_gross, companyMoney.known_platform_margin], [0, null]);
 
+  const lecturerMonthMoney = async (lecturer) => {
+    const individual = await call(administrator,
+      `staff_lecturer_finance_report(${q(lecturer)},'2070-09-11','2070-09-12')`);
+    return individual.months[0].currencies[0];
+  };
+  const firstLecturer = await lecturerMonthMoney(instructor);
+  const secondLecturer = await lecturerMonthMoney(other);
+  assert.deepEqual([firstLecturer.gross, firstLecturer.platform, firstLecturer.missing_gross], ["5250.00", "5250.00", 0]);
+  assert.deepEqual([secondLecturer.gross, secondLecturer.platform, secondLecturer.missing_gross], [null, null, 0]);
+
+  await sql(`delete from private.internal_course_revenue where job_id = ${q(internalJob)}`);
+  assert.equal((await lecturerMonthMoney(instructor)).missing_gross, 1);
+  assert.equal((await lecturerMonthMoney(other)).missing_gross, 0);
+
   await sql("delete from public.role_permissions where role='management' and permission in ('finance.manage','finance.gross.read')");
   const operational = await report(manager, "staff");
   assert.equal(operational.can_model_pipeline, false);

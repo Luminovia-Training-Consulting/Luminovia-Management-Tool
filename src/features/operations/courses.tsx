@@ -1023,6 +1023,7 @@ export function CoursesPage() {
     !hash &&
     !params.has("view") &&
     !params.has("editSeries") &&
+    !params.has("focus") &&
     !offerRunId &&
     availableOrders.length === 1 &&
     (!("status" in availableOrders[0]) || availableOrders[0].status !== "draft")
