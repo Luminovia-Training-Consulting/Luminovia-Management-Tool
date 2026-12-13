@@ -139,6 +139,7 @@ impl DashboardRepository {
             super::direct::Query::Timeline(args) => reader.timeline(session, args).await,
             super::direct::Query::Earnings(args) => reader.earnings(session, args).await,
             super::direct::Query::Commission(args) => reader.commission(session, args).await,
+            super::direct::Query::Summary => reader.summary(session).await,
             super::direct::Query::Records(request) => reader.records(session, *request).await,
         }
         .map_err(|error| match error {

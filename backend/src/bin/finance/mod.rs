@@ -44,6 +44,10 @@ const RECORDS: &str = "/rest/v1/rpc/invoice_records";
 const OVERVIEW: &str = "/rest/v1/rpc/invoice_history_overview";
 const ROUTE: &str = "/rest/v1/rpc/dashboard_financial_summary";
 
+#[cfg(feature = "finance-db")]
+#[derive(Clone, Copy)]
+struct DirectDashboard;
+
 pub(super) async fn configured_routes(
     base: Option<OsString>,
     key: Option<OsString>,
@@ -57,6 +61,12 @@ pub(super) async fn configured_routes(
         "LUMINOVIA_INVOICE_DB_PASSWORD_FILE",
     ];
     let config = names.map(std::env::var_os);
+    let summary = std::env::var_os("LUMINOVIA_DASHBOARD_SQLX");
+    if let Some(value) = summary.as_ref()
+        && (value != "1" || config.iter().any(Option::is_none))
+    {
+        return Err("Direct dashboard requires value 1 and complete invoice database settings");
+    }
     if config.iter().all(Option::is_none) {
         return Ok(router);
     }
@@ -65,7 +75,12 @@ pub(super) async fn configured_routes(
     }
     #[cfg(feature = "finance-db")]
     {
-        Ok(router.layer(Extension(direct::connect(config).await?)))
+        let router = router.layer(Extension(direct::connect(config).await?));
+        Ok(if summary.is_some() {
+            router.layer(Extension(DirectDashboard))
+        } else {
+            router
+        })
     }
     #[cfg(not(feature = "finance-db"))]
     {
@@ -133,8 +148,8 @@ async fn summary(
     #[cfg(feature = "finance-db")] direct_reader: Option<
         Extension<luminovia_backend::invoice_repository::InvoiceRepository>,
     >,
-    method: Method,
-    uri: Uri,
+    #[cfg(feature = "finance-db")] direct_dashboard: Option<Extension<DirectDashboard>>,
+    (method, uri): (Method, Uri),
     headers: HeaderMap,
     body: Bytes,
 ) -> Response {
@@ -208,7 +223,11 @@ async fn summary(
                 request.map(Box::new).map(direct::Query::Records)
             }
         };
-        let Some(args) = args.filter(|_| uri.query().is_none()) else {
+        // The browser explicitly orders the job report by claim ID.
+        // SQLx already uses this order within a job.
+        let supported = uri.query().is_none()
+            || (uri.path() == JOB && uri.query() == Some("order=claim_id.asc"));
+        let Some(args) = args.filter(|_| supported) else {
             return api_error(StatusCode::BAD_REQUEST, "invalid_arguments", id);
         };
         let Ok(_permit) = capacity.try_acquire_owned() else {
@@ -269,6 +288,19 @@ async fn summary(
     let Ok(permit) = capacity.try_acquire_owned() else {
         return api_error(StatusCode::SERVICE_UNAVAILABLE, "finance_busy", id);
     };
+    #[cfg(feature = "finance-db")]
+    if direct_dashboard.is_some() {
+        let Some(Extension(reader)) = direct_reader else {
+            return api_error(StatusCode::SERVICE_UNAVAILABLE, "finance_unavailable", id);
+        };
+        return match repository
+            .direct_read(&reader, authorization, direct::Query::Summary)
+            .await
+        {
+            Ok(output) => ([(header::CONTENT_TYPE, "application/json")], output).into_response(),
+            Err(status) => api_error(status, "finance_unavailable", id),
+        };
+    }
     let input = match repository.inputs(authorization).await {
         Ok(input) => input,
         Err(status) => return api_error(status, "finance_unavailable", id),

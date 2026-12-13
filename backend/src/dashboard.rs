@@ -31,7 +31,7 @@ impl TryFrom<String> for Kind {
 
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
-struct Row {
+pub(crate) struct Row {
     kind: Kind,
     currency: String,
     amount: Number,
@@ -100,10 +100,60 @@ pub(crate) fn money(value: i64) -> Result<Number, InvalidSummary> {
 /// Use checked integer addition and never emit partial results.
 pub fn summarize(input: &[u8]) -> Result<Vec<u8>, InvalidSummary> {
     let rows: Vec<ObjectRow> = serde_json::from_slice(input).map_err(|_| InvalidSummary)?;
-    let kind = rows.first().map(|r| r.0.kind);
+    summarize_rows(rows.into_iter().map(|r| r.0), false)
+}
+
+#[cfg(feature = "finance-db")]
+impl Row {
+    pub(crate) fn platform(
+        currency: String,
+        amount: i64,
+        gross: i64,
+    ) -> Result<Self, InvalidSummary> {
+        Ok(Self {
+            kind: Kind::Platform,
+            currency,
+            amount: money(amount)?,
+            accepted_gross: Some(money(gross)?),
+            organisation_id: None,
+            organisation_name: None,
+        })
+    }
+    pub(crate) fn lecturer(currency: String, amount: i64) -> Result<Self, InvalidSummary> {
+        Ok(Self {
+            kind: Kind::Lecturer,
+            currency,
+            amount: money(amount)?,
+            accepted_gross: None,
+            organisation_id: None,
+            organisation_name: None,
+        })
+    }
+    pub(crate) fn client(
+        currency: String,
+        amount: i64,
+        id: String,
+        name: String,
+    ) -> Result<Self, InvalidSummary> {
+        Ok(Self {
+            kind: Kind::Client,
+            currency,
+            amount: money(amount)?,
+            accepted_gross: None,
+            organisation_id: Some(id),
+            organisation_name: Some(name),
+        })
+    }
+}
+pub(crate) fn summarize_rows(
+    rows: impl IntoIterator<Item = Row>,
+    sort_currency: bool,
+) -> Result<Vec<u8>, InvalidSummary> {
+    let mut rows = rows.into_iter().peekable();
+    let kind = rows.peek().map(|r| r.kind);
     let mut indices = BTreeMap::new();
     let mut totals: Vec<(Row, i64, i64)> = Vec::new();
-    for ObjectRow(row) in rows {
+    for row in rows {
         if Some(row.kind) != kind
             || !matches!(row.currency.as_str(), "AUD" | "CHF" | "EUR" | "USD")
             || row.accepted_gross.is_some() != (row.kind == Kind::Platform)
@@ -136,6 +186,9 @@ pub fn summarize(input: &[u8]) -> Result<Vec<u8>, InvalidSummary> {
             indices.insert(key, totals.len());
             totals.push((row, amount, gross));
         }
+    }
+    if sort_currency {
+        totals.sort_unstable_by(|a, b| a.0.currency.cmp(&b.0.currency));
     }
     let mut output = Vec::with_capacity(totals.len());
     for (mut row, amount, gross) in totals {
