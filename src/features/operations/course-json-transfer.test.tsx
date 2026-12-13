@@ -120,6 +120,27 @@ beforeEach(async () => {
 });
 afterEach(cleanup);
 
+it("previews a run explicitly overriding the required exam on its template", async () => {
+  read.mockResolvedValue({
+    ...packageData,
+    course: { ...packageData.course, exam_required: true },
+    run: { ...packageData.run, exam_required: false },
+    offer: null,
+  });
+  mount(
+    <CourseJsonImportTool
+      session={session}
+      organisations={[company]}
+      canManageOffers
+    />,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Import JSON" }));
+  selectJson();
+  expect(
+    (await screen.findByText("Exam required")).nextElementSibling,
+  ).toHaveTextContent("No");
+});
+
 it("submits a company's standalone gross request through its own review workflow", async () => {
   const request = "00000000-0000-4000-8000-000000000001";
   read.mockResolvedValue({

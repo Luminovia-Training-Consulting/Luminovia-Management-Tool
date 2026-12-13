@@ -10,7 +10,7 @@ import {execFile} from "node:child_process";
 import {randomUUID} from "node:crypto";
 import {readdir, readFile} from "node:fs/promises";
 import {promisify} from "node:util";
-import {applyPasswordOnlyPermissionPolicy, quoteSql as q, withMigrationReplayLock, withTestDatabase,} from "./testing/database.mjs";
+import {applyPasswordOnlyPermissionPolicy, quoteSql as q, replayFixtureHistory, withTestDatabase,} from "./testing/database.mjs";
 
 const git = promisify(execFile);
 const sourceRoot = new URL("../", import.meta.url);
@@ -119,41 +119,40 @@ for (const mode of modes) {
     );
     await withTestDatabase(
         "support_replacement_access",
-        async ({sql, actor, container}) => {
+        async ({sql, actor, container, database}) => {
             let originalOid,
                 originalBody,
                 checks = 0;
-            await withMigrationReplayLock(container, async () => {
-                for (const [file, body] of sources) {
-                    if (file === supportFile) {
-                        if (mode === "strict") {
-                            // Published qualification evidence is already stricter than the
-                            // old blanket certificate permission. Strengthen the independent
-                            // contract branch only in this disposable predecessor instead;
-                            // no historical migration or installed policy is edited.
-                            const previous = await sql(
-                                "select pg_get_functiondef('private.can_access_document(uuid)'::regprocedure)",
-                            );
-                            const stronger = previous.replace(
-                                /\s*or\s*\(d\.kind='contract' and private\.has_permission\('contracts\.read'\)\)/,
-                                "",
-                            );
-                            assert.notEqual(
-                                stronger,
-                                previous,
-                                "Stricter predecessor fixture must apply.",
-                            );
-                            await sql(stronger);
-                        }
-                        originalOid = await sql(
-                            "select 'private.can_access_document(uuid)'::regprocedure::oid",
+            await replayFixtureHistory(container, database, {
+                sources: new Map(sources),
+                before: supportFile,
+                setup: async () => {
+                    if (mode === "strict") {
+                        // Published qualification evidence is already stricter than the
+                        // old blanket certificate permission. Strengthen the independent
+                        // contract branch only in this disposable predecessor instead;
+                        // no historical migration or installed policy is edited.
+                        const previous = await sql(
+                            "select pg_get_functiondef('private.can_access_document(uuid)'::regprocedure)",
                         );
-                        originalBody = await sql(
-                            "select prosrc from pg_proc where oid='private.can_access_document(uuid)'::regprocedure",
+                        const stronger = previous.replace(
+                            /\s*or\s*\(d\.kind='contract' and private\.has_permission\('contracts\.read'\)\)/,
+                            "",
                         );
+                        assert.notEqual(
+                            stronger,
+                            previous,
+                            "Stricter predecessor fixture must apply.",
+                        );
+                        await sql(stronger);
                     }
-                    await sql(body);
-                }
+                    originalOid = await sql(
+                        "select 'private.can_access_document(uuid)'::regprocedure::oid",
+                    );
+                    originalBody = await sql(
+                        "select prosrc from pg_proc where oid='private.can_access_document(uuid)'::regprocedure",
+                    );
+                },
             });
             await applyPasswordOnlyPermissionPolicy(sql);
             /** Count meaningful permission groups independently from their assertions. */

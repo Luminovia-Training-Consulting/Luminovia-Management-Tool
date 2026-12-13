@@ -26,6 +26,7 @@ export function ResultFilter({
       className="result-filter"
       open={open}
       onToggle={(event) => {
+        if (event.target !== event.currentTarget) return;
         const expanded = event.currentTarget.open;
         onOpenChange?.(expanded);
         if (expanded) onExpand?.();

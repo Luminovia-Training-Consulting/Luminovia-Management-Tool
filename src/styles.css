@@ -1447,7 +1447,8 @@ input[type="file"]:disabled::file-selector-button {
   top: 50%;
   transform: translate(-50%, -50%);
   --dialog-gutter: clamp(0.5rem, 2vw, 1.25rem);
-  --dialog-limit: 48rem;
+  --dialog-limit: 54rem;
+  scroll-padding-block: var(--flow-gap);
   width: min(var(--dialog-limit), 100% - 2 * var(--dialog-gutter));
   max-height: calc(100dvh - 2 * var(--dialog-gutter));
   display: grid;
@@ -1494,6 +1495,7 @@ input[type="file"]:disabled::file-selector-button {
 }
 
 .dialog-body {
+  scroll-padding-block: var(--flow-gap);
   min-height: 0;
   min-inline-size: 0;
   overflow-wrap: anywhere;
@@ -3264,6 +3266,20 @@ tr + tr td {
 }
 
 @media (pointer: coarse) {
+  /* Keep touch actions easy to hit and prevent virtual keyboards from
+     zooming into compact form text on phones. */
+  .field
+    :is(
+      input:not([type="checkbox"], [type="radio"], [type="hidden"]),
+      select,
+      textarea
+    ) {
+    font-size: max(1rem, 16px);
+  }
+
+  .form-actions .button-sm,
+  .page-actions .button-sm,
+  .more-actions-content .button-sm,
   .checkbox-label {
     min-block-size: 2.75rem;
   }

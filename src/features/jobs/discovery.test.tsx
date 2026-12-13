@@ -104,6 +104,7 @@ function setup({
   topics = [] as Topic[],
   queryRetry = false,
   expandFilters = true,
+  repeatFirst = false,
   initialEntry = "/",
 }: {
   role?: string;
@@ -115,6 +116,7 @@ function setup({
   topics?: Topic[];
   queryRetry?: boolean | number;
   expandFilters?: boolean;
+  repeatFirst?: boolean;
   initialEntry?: string;
 } = {}) {
   state.roles = [role];
@@ -124,7 +126,10 @@ function setup({
         name === "job_discovery"
           ? Promise.resolve({
               data: {
-                items: [job(args.p_cursor ? 2 : 1)],
+                items:
+                  args.p_cursor && repeatFirst
+                    ? [job(1), job(2)]
+                    : [job(args.p_cursor ? 2 : 1)],
                 has_more: !args.p_cursor,
                 next_cursor: args.p_cursor
                   ? null
@@ -1054,7 +1059,9 @@ it("clears related criteria from the result chips without creating an invalid UR
   const user = userEvent.setup();
   await screen.findByRole("link", { name: "Fictional discovery 1" });
   await user.click(
-    screen.getByRole("button", { name: "Honorar · EUR entfernen" }),
+    screen.getByRole("button", {
+      name: "Honorar · Gesamt ≥ 100 EUR · Gesamthonorar absteigend entfernen",
+    }),
   );
   expect(screen.getByLabelText("route")).toHaveTextContent("?q=course");
   expect(
@@ -1073,3 +1080,60 @@ it("clears related criteria from the result chips without creating an invalid UR
     }),
   );
 });
+
+it("shows active constraints and clears all criteria from collapsed filters in one request", async () => {
+  setup({
+    expandFilters: false,
+    initialEntry:
+      "/?status=filled&delivery=online&min_hours=0&max_hours=9.5&sort=title",
+  });
+  await screen.findByRole("link", { name: "Fictional discovery 1" });
+  const chips = within(
+    screen.getByRole("list", { name: "Angewendete Filter" }),
+  );
+  for (const label of [
+    "Auftragsstatus · Vergeben",
+    "Format · Online",
+    "Unterrichtsdauer · 0–9,5",
+    "Sortieren · Titel A–Z",
+  ]) {
+    expect(
+      chips.getByRole("button", { name: `${label} entfernen` }),
+    ).toBeVisible();
+  }
+  await userEvent.click(
+    chips.getByRole("button", { name: "Alle Filter entfernen" }),
+  );
+  await waitFor(() =>
+    expect(
+      state.rpc.mock.calls
+        .filter(([name]) => name === "job_discovery")
+        .map(([, args]) => args.p_filters),
+    ).toEqual([
+      expect.objectContaining({ status: "filled" }),
+      defaultJobFilters,
+    ]),
+  );
+  expect(screen.queryByRole("list", { name: "Angewendete Filter" })).toBeNull();
+});
+
+it.runIf(portalInternalEdition)(
+  "only looks up new training offers when a cursor page overlaps",
+  async () => {
+    setup({ expandFilters: false, repeatFirst: true });
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Weitere Aufträge laden" }),
+    );
+    await screen.findByRole("link", { name: "Fictional discovery 2" });
+    expect(
+      screen.getAllByRole("link", { name: "Fictional discovery 1" }),
+    ).toHaveLength(1);
+    await waitFor(() =>
+      expect(
+        state.rpc.mock.calls
+          .filter(([name]) => name === "list_training_block_offers")
+          .map(([, args]) => args.p_job_ids),
+      ).toEqual([[job(1).id], [job(2).id]]),
+    );
+  },
+);

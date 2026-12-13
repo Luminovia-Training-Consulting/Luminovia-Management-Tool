@@ -9,11 +9,14 @@ export function DescriptionText({ text }: { text: string }) {
   const id = useId();
   const [expanded, setExpanded] = useState(false);
   const description = text.trim();
-  const lead = description.split("\n", 5).slice(0, 4).join("\n");
-  const clipped = Array.from(lead).slice(0, 420).join("");
-  const long = clipped.length < description.length;
-  const preview =
-    (clipped === lead ? clipped : clipped.replace(/\s+\S*$/u, "")) || clipped;
+  // Bound work before splitting into lines. A large single paragraph can
+  // otherwise allocate a separate array element for every code point.
+  const clipped = description.match(/^[\s\S]{0,420}/u)?.[0] ?? "";
+  const lead = clipped.split("\n", 4).join("\n");
+  const long = lead.length < description.length;
+  const partialWord =
+    lead === clipped && long && !/\s/u.test(description[clipped.length]);
+  const preview = partialWord ? lead.replace(/\s+\S*$/u, "") || lead : lead;
 
   return (
     <div className="description-text">

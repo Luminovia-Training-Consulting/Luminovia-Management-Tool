@@ -1134,6 +1134,10 @@ Use **Dozent:in wechseln / Replace lecturer** on an eligible future assignment t
 
 Under Finance, **Auslagen / Expenses** provides assignment-linked requests and scanned receipts. A lecturer can correct and resubmit a returned request. Finance records decisions, including partial approvals with a reason, and records a single reimbursement. Linked invoice and original-currency movement details are included in the authorised settlement view.
 
+In **Auftragsvolumen & Plattformerlöse / Assignment volume & platform revenue**, use the assignment status filter to separate claimed contracts from open offers. Search, currency and status also apply to the freshly authorised CSV export. Profit from accepted assignments shows the sum of known platform shares per currency before further operating costs. It is independent of payment receipt.
+
+The receivables view shows the overdue subtotal per currency from the returned invoice list. At the 100-invoice limit, narrow the organisation or date range to inspect further invoices.
+
 The Control Center shows the applied period separately from edits to the date fields. Use **Zeitraum anzeigen / Show period** to request the edited dates, or **Datumseingaben zurücksetzen / Reset date inputs** to restore the applied dates. Then open **Kursbetrieb und Forderungen / Training operations and receivables** for the current period. Filter by company for course coverage and invoices, and by course topic for course coverage. Assigned and open hours count required teaching positions. A confirmed cover session replaces one of those positions. Weekly availability counts only shared time after confirmed teaching and shared absences. **Gesehen / Acknowledge** changes your view of the issue. The underlying course or invoice stays available from the issue link.
 
 In the Control Center, **Eskalieren / Escalate** turns a current course issue into an operations task. Select the responsible staff member, describe the next step, and set a deadline no later than the first session. Open the linked task to update its status. Its assignee, deadline and overdue state appear in the course issue queue.
@@ -2157,6 +2161,12 @@ In **Unterrichtsablauf / Teaching outline**, the assigned lecturer uploads the p
 Readiness writes lock the current caller profile before waiting for the course or lecturer state. A role or status change that commits first prevents a stale request from recording preparation.
 
 <a id="section-course-readiness-authoritative-calculation"></a>
+
+## Set the exam requirement
+
+In **Kurse und Durchführung / Courses and runs**, set **Klausur erforderlich / Exam required** on the template for future runs. During creation choose the template default or explicitly select **Ja / Yes** or **Nein / No** for that run. Reopening a draft retains the decision. JSON import previews distinguish an explicit `exam_required: false` from an inherited setting.
+
+For existing courses with the LMS exam workspace, authorised editors can change the requirement there. Scheduling the exam and creating questions are separate tasks. If the course has no exam, confirm the absence of an exam in the readiness checklist where requested.
 
 ## Authoritative calculation
 

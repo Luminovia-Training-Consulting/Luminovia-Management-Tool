@@ -731,6 +731,12 @@ it("acknowledges the exact displayed issue and retains its corrective link", asy
   );
   expect(screen.getByLabelText("EUR")).toHaveTextContent("80,00");
   expect(screen.getByLabelText("AUD")).toHaveTextContent("50,00");
+  expect(screen.getByLabelText("EUR")).toHaveTextContent(
+    "Davon überfällig80,00",
+  );
+  expect(screen.getByLabelText("AUD")).toHaveTextContent(
+    "Davon überfällig0,00",
+  );
   await user.selectOptions(screen.getByLabelText("Unternehmen"), job);
   await user.selectOptions(screen.getByLabelText("Kursthema"), job);
   await waitFor(() =>
