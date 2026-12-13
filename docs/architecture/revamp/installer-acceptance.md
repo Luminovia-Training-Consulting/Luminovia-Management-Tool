@@ -188,3 +188,14 @@ Node 26.13.1. The checks cover guarded staging, fixture ownership,
 financial witness requirements, exact migration-byte fingerprints and
 the controller's local filesystem boundaries. The full Compose upgrade
 and the encrypted restore require their separate run receipts.
+
+### Native encrypted recovery fixture
+
+The networkless Linux run of
+`node deploy/hostinger/backups/test_complete_restore.mjs` passed using the
+reviewed PostgreSQL 17.12 image and real age encryption. It restored and
+verified three fictional PostgreSQL databases and eight files, including
+the expected recovery and wrong-key checks. The native verification
+reported 129,841 ms and a conservative fixture backup age of 361 seconds.
+Live-service recovery time and recovery of an installed customer system
+are separate acceptance cases.
