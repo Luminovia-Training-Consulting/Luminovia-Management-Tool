@@ -330,6 +330,15 @@ await withTestDatabase("course_json_offers", async ({ sql, actor }) => {
   assert.equal(await prices([customerPrice]), 1);
   assert.equal(await prices([customerPrice]), 0);
   await assert.rejects(prices([{ ...customerPrice, amount: 5500 }]), /PT409/);
+  const rate = {mode:"per_teaching_unit", rate:2625, pause:30};
+  const priced = {...customerPrice, expected:5250, calculation:rate};
+  await assert.rejects(prices([{...priced, amount: 5251}]), /22023/);
+  assert.equal(await prices([priced]), 1);
+  assert.equal(await prices([priced]), 0);
+  assert.equal(await prices([customerPrice]), 0);
+  assert.deepEqual((await rpc(admin, `internal_course_price(${q(historical.job_id)})`)).calculation, rate);
+  assert.equal(await prices([{...priced,calculation:{...rate,units:2}}]), 1);
+  assert.equal(await prices([{...priced,calculation:{mode:"per_day",rate:5250}}]), 1);
   const pricedInternal = (await financeCourses("2020-09-11", "2020-09-11")).items[0];
   assert.deepEqual([pricedInternal.confirmed_fee,pricedInternal.gross,pricedInternal.platform], ["0.00","5250.00","5250.00"]);
   const period = await rpc(admin, "finance_forecast('2020-09-01','2020-10-01','confirmed'::text)");

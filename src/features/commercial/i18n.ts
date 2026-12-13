@@ -48,12 +48,31 @@ const pairs: Record<string, [string, string]> = {
     "These courses have no billable fee recorded.",
   ],
   financeCourseDates: ["Kurstermine", "Course dates"],
-  internalCoursePriceTitle: [
-    "Kundenpreis der internen Durchführung",
-    "Customer price for the internal assignment",
+  internalCoursePriceTitle: ["Preis und Aufteilung", "Price and allocation"],
+  internalPersonal: ["Persönliches Honorar", "Personal fee"],
+  internalPlatform: ["Plattformanteil", "Platform share"],
+  internalUnits: ["UE pro Tag (optional)", "Units per day (optional)"],
+  internalPause: ["Pause je Termin in Minuten", "Break per session in minutes"],
+  internalPriceBasis: ["Preisgrundlage", "Price basis"],
+  internalPriceFixed: ["Gesamtpreis", "Total price"],
+  internalPriceDay: ["Pro Kurstag", "Per teaching day"],
+  internalPriceUnit: ["Pro Unterrichtseinheit", "Per teaching unit"],
+  internalPriceTotal: ["Gesamtpreis", "Total price"],
+  internalPriceRate: ["Preis je Einheit", "Price per unit"],
+  internalPriceCalculated: [
+    "{{quantity}} Einheiten · Gesamtpreis {{amount}}",
+    "{{quantity}} units · Total price {{amount}}",
+  ],
+  internalPriceMissingSchedule: [
+    "Ein gültiger Terminplan und Preis sind für die Berechnung erforderlich.",
+    "A valid schedule and price are required to calculate the total.",
+  ],
+  internalPriceUnitHint: [
+    "Leer lassen für die Berechnung nach Termindauer abzüglich Pausen (45 Minuten je UE). Eine feste UE-Zahl gilt bereits netto.",
+    "Leave blank to use scheduled time less breaks (45 minutes per unit). Explicit units already exclude breaks.",
   ],
   internalCoursePriceMissing: ["Nicht hinterlegt", "Not recorded"],
-  internalCoursePriceSave: ["Kundenpreis speichern", "Save customer price"],
+  internalCoursePriceSave: ["Preis speichern", "Save price"],
   internalCoursePriceSaved: [
     "Kundenpreis gespeichert.",
     "Customer price saved.",
@@ -70,6 +89,16 @@ const pairs: Record<string, [string, string]> = {
     "Preiszeiträume als JSON",
     "Price periods as JSON",
   ],
+  internalCoursePricePeriodNumber: ["Zeitraum {{number}}", "Period {{number}}"],
+  internalCoursePriceFrom: ["Von", "From"],
+  internalCoursePriceThrough: ["Bis", "Through"],
+  internalCoursePriceAmount: ["Kundenpreis", "Customer price"],
+  internalCoursePriceAddPeriod: ["Zeitraum hinzufügen", "Add period"],
+  internalCoursePriceRemovePeriod: ["Zeitraum entfernen", "Remove period"],
+  internalCoursePriceJsonOptional: [
+    "Optional: JSON einfügen",
+    "Optional: paste JSON",
+  ],
   internalCoursePriceInvalid: [
     "Prüfe die Beträge und Datumsbereiche im JSON.",
     "Check the amounts and date ranges in the JSON.",
@@ -85,10 +114,6 @@ const pairs: Record<string, [string, string]> = {
   internalCoursePricesSaved: [
     "{{count}} Kundenpreise gespeichert.",
     "{{count}} customer prices saved.",
-  ],
-  internalCoursePriceBreakdown: [
-    "Kundenpreis {{price}} · Plattformanteil {{platform}} · persönliches Honorar {{fee}}",
-    "Customer price {{price}} · platform share {{platform}} · personal fee {{fee}}",
   ],
   noDocument: [
     "Für diesen älteren Eintrag ist noch keine geprüfte PDF-Fassung hinterlegt.",

@@ -106,7 +106,7 @@ Deno.serve(withRequestLogging("accounts",
                 },
                 work: async (id, permit) => {
                     const result = await service.rpc(
-                        "_deletion_work",
+                        "_deletion_work_or_finish_course",
                         deletionArgs(id, permit),
                     );
                     deletionError(result.error);

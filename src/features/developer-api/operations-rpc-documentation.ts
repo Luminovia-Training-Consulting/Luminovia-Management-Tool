@@ -129,6 +129,21 @@ export const operationsRpcDocumentation = {
         "SQLSTATE 40001 if the offer changed or is no longer open. Reload it before deciding whether to retry.",
     },
   },
+  preview_course_deletions: {
+    summary: "Review a batch of course runs before permanent deletion",
+    description:
+      "Returns one actor-bound preview per course in input order. An inaccessible or missing target can return null. Check each plan for blockers and expiration. No courses are deleted by this call.",
+    parameters: {
+      p_ids: {
+        type: "array",
+        minItems: 1,
+        maxItems: 10,
+        uniqueItems: true,
+        items: id,
+      },
+    },
+    result: { type: "array", items: { type: ["object", "null"] } },
+  },
   company_jobs_for_deletion: {
     summary: "List company jobs for a permanent-deletion preview",
     description:

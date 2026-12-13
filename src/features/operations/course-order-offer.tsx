@@ -1,7 +1,7 @@
 /** Show existing price, assignment and publication actions within the course record. */
 import type { ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Link } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { Button } from "../../components/ui/button";
 import { money } from "../../lib/dates";
@@ -40,6 +40,8 @@ export function CourseOrderOffer({
   fileActions?: ReactNode;
 }) {
   const { t, i18n } = useTranslation("operations");
+  const { pathname, search, hash } = useLocation();
+  const origin = { orderOrigin: { pathname, search, hash } };
   const ordinaryOffer = !usesTrainingBlockReview && !offerTypeUnavailable;
   const manageOffer = canManage && !archived;
   const activeOffer = offer.status === "published" || offer.status === "draft";
@@ -58,7 +60,14 @@ export function CourseOrderOffer({
   });
   const pricingAccess = useQuery({
     ...commissionAccessQuery(actor),
-    enabled: draftPricing,
+    enabled:
+      draftPricing ||
+      Boolean(
+        manageOffer &&
+        ordinaryOffer &&
+        offer.company_internal &&
+        offer.status === "filled",
+      ),
   });
   const claim = useQuery({
     ...ownJobClaimQuery(actor, offer.id),
@@ -96,13 +105,27 @@ export function CourseOrderOffer({
           {t("confirmedCourseLecturers", { names: lecturers.join(", ") })}
         </span>
       ) : null}
+      {offer.company_internal &&
+        manageOffer &&
+        ordinaryOffer &&
+        offer.status === "filled" &&
+        pricingAccess.data?.can_manage_gross && (
+          <Button asChild variant="secondary">
+            <Link state={origin} to={`${jobPath}#job-pricing`}>
+              {i18n.getFixedT(
+                i18n.language,
+                "commercial",
+              )("internalCoursePriceTitle")}
+            </Link>
+          </Button>
+        )}
       {offer.company_internal ? (
         <span>
           {i18n.getFixedT(i18n.language, "platform")("internalStaffing")}
         </span>
       ) : (
         <>
-          {ordinaryOffer && job && <JobPricingPanel job={job} openOnLink />}
+          {ordinaryOffer && job && <JobPricingPanel job={job} />}
           {ownTerms && (
             <span>
               {t("courseOrderOwnFee", {
@@ -134,7 +157,9 @@ export function CourseOrderOffer({
         )}
         {!usesTrainingBlockReview && (
           <Button asChild variant="secondary">
-            <Link to={jobPath}>{t("courseOrderOfferDetails")}</Link>
+            <Link state={origin} to={jobPath}>
+              {t("courseOrderOfferDetails")}
+            </Link>
           </Button>
         )}
         {canCorrectAssignment && !archived && hasConfirmedLecturer && (
@@ -146,7 +171,7 @@ export function CourseOrderOffer({
         )}
         {canEditDraftPricing && (
           <Button asChild variant="secondary">
-            <Link to={`${jobPath}#job-pricing`}>
+            <Link state={origin} to={`${jobPath}#job-pricing`}>
               {t("courseOrderEditDraftFee")}
             </Link>
           </Button>
@@ -155,7 +180,7 @@ export function CourseOrderOffer({
           (ordinaryOffer || usesTrainingBlockReview) &&
           (activeOffer || hasConfirmedLecturer) && (
             <Button asChild variant="secondary">
-              <Link to={`${jobPath}#job-allocation`}>
+              <Link state={origin} to={`${jobPath}#job-allocation`}>
                 {t("courseOrderManageStaffing")}
               </Link>
             </Button>

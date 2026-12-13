@@ -1,3 +1,7 @@
+import {
+  adjustedScheduleQuote,
+  type SchedulePriceAdjustment,
+} from "./schedule-price-adjustments";
 import { SessionScroll } from "../../components/session-scroll";
 /**
  * Offer editor for standalone jobs and jobs derived from a course run. Retain the reviewed
@@ -345,6 +349,12 @@ function JobForm({
         })
       : schema.extend({ terms: schema.shape.terms.min(1) }),
   );
+  const [pricingAdjustments, setPricingAdjustments] = useState<
+    SchedulePriceAdjustment[]
+  >(draft.restored?.values.pricing_adjustments ?? []);
+  const hasAdjustments = pricingAdjustments.some(
+    (entry) => entry && (entry.units !== "" || entry.breakMinutes !== ""),
+  );
   function withSchedulePrice(values: Values): Values {
     if (internalOnly) return values;
     if (values.rate_unit === "fixed_total")
@@ -352,13 +362,23 @@ function JobForm({
     const sessions =
       courseRun?.sessions ??
       resolveJobSessions(values.sessions, values.time_zone);
-    const quote = scheduledRateQuote(
-      values.amount,
-      values.rate_unit,
-      sessions,
-      values.time_zone,
-      presetUnitMinutes,
-    );
+    const quote =
+      hasAdjustments && values.rate_unit !== "per_day"
+        ? adjustedScheduleQuote(
+            values.amount,
+            values.rate_unit,
+            sessions,
+            values.time_zone,
+            presetUnitMinutes,
+            pricingAdjustments,
+          )
+        : scheduledRateQuote(
+            values.amount,
+            values.rate_unit,
+            sessions,
+            values.time_zone,
+            presetUnitMinutes,
+          );
     return { ...values, total_amount: quote?.total ?? Number.NaN };
   }
   const {
@@ -449,13 +469,22 @@ function JobForm({
   );
   const scheduledPrice =
     rateUnit !== "fixed_total" && !internalOnly
-      ? scheduledRateQuote(
-          watchedRate,
-          rateUnit,
-          pricingSessions,
-          valuesTimeZone,
-          presetUnitMinutes,
-        )
+      ? hasAdjustments && rateUnit !== "per_day"
+        ? adjustedScheduleQuote(
+            watchedRate,
+            rateUnit,
+            pricingSessions,
+            valuesTimeZone,
+            presetUnitMinutes,
+            pricingAdjustments,
+          )
+        : scheduledRateQuote(
+            watchedRate,
+            rateUnit,
+            pricingSessions,
+            valuesTimeZone,
+            presetUnitMinutes,
+          )
       : null;
   const watchedTotal = showUnitRate
     ? (scheduledPrice?.total ?? Number.NaN)
@@ -471,10 +500,10 @@ function JobForm({
       : Number.NaN;
   const teachingDays = useMemo(
     () =>
-      usesDailyShare && pricingSessions
+      (usesDailyShare || usesFixedShare) && pricingSessions
         ? countTeachingDays(pricingSessions, valuesTimeZone)
         : null,
-    [pricingSessions, usesDailyShare, valuesTimeZone],
+    [pricingSessions, usesDailyShare, usesFixedShare, valuesTimeZone],
   );
   const dailySplit =
     usesDailyShare && dailyShareAvailable
@@ -557,6 +586,10 @@ function JobForm({
         capacity: 1,
         platform_daily_amount: usesDailyShare ? dailyShareInput : undefined,
         platform_fixed_amount: usesFixedShare ? fixedShareInput : undefined,
+        pricing_adjustments: Array.from(
+          pricingAdjustments,
+          (entry) => entry ?? { units: "", breakMinutes: "" },
+        ),
       },
       commission: usesFixedRule ? "" : authorisedShare,
       internal_only: internalOnly,
@@ -601,6 +634,10 @@ function JobForm({
         setInvalidTime(true);
         throw new Error("invalid_time");
       }
+      const fixedAdjustedPrice =
+        hasAdjustments &&
+        values.rate_unit !== "fixed_total" &&
+        values.rate_unit !== "per_day";
       const {
         publish,
         claim_deadline,
@@ -616,8 +653,28 @@ function JobForm({
         setError("claim_deadline", { type: "validate" });
         throw new Error("invalid_deadline");
       }
+      const adjustmentNote = fixedAdjustedPrice
+        ? [
+            i18n.language.startsWith("de")
+              ? "Preisberechnung nach Terminen (als Gesamtpreis vereinbart):"
+              : "Price calculation by session (agreed as a fixed total):",
+            ...sessions.map((_, index) => {
+              const entry = pricingAdjustments[index];
+              return `${i18n.language.startsWith("de") ? "Termin" : "Session"} ${index + 1}: ${values.rate_unit === "per_teaching_unit" && entry?.units ? `${entry.units} ${i18n.language.startsWith("de") ? "Unterrichtseinheiten" : "teaching units"}` : i18n.language.startsWith("de") ? "Einheiten nach Dauer" : "units from duration"}, ${entry?.breakMinutes || "0"} ${i18n.language.startsWith("de") ? "Minuten Pause" : "minutes break"}`;
+            }),
+          ].join("\n")
+        : "";
+      const savedTerms = adjustmentNote
+        ? `${values.terms.trim()}\n\n${adjustmentNote}`.trim()
+        : values.terms;
+      if (savedTerms.length > 10000) {
+        setError("terms", { type: "maxLength" });
+        throw new Error("terms_too_long");
+      }
       const base = {
         ...rest,
+        terms: savedTerms,
+        ...(fixedAdjustedPrice && { rate_unit: "fixed_total" as const }),
         requires_contract: !internalOnly,
         sessions,
         claim_deadline: deadline,
@@ -632,22 +689,27 @@ function JobForm({
           ...(values.description !== courseRun.description
             ? { description: values.description }
             : {}),
-          terms: values.terms,
+          terms: savedTerms,
           claim_deadline: deadline,
           status: publish ? "published" : "draft",
           ...(internalOnly
             ? { own_lecturers_only: true as const }
             : {
                 currency: values.currency,
-                rate_unit: values.rate_unit,
+                rate_unit: fixedAdjustedPrice
+                  ? "fixed_total"
+                  : values.rate_unit,
                 requires_contract: true,
                 ...(gross
                   ? {
-                      gross_amount: amount,
+                      gross_amount: fixedAdjustedPrice ? total_amount : amount,
                       gross_total_amount: total_amount,
                       ...sharePayload,
                     }
-                  : { amount, total_amount }),
+                  : {
+                      amount: fixedAdjustedPrice ? total_amount : amount,
+                      total_amount,
+                    }),
               }),
         };
         const receipt = await draft.write(currentSnapshot(values), {
@@ -662,11 +724,15 @@ function JobForm({
       const payload = gross
         ? {
             ...base,
-            gross_amount: amount,
+            gross_amount: fixedAdjustedPrice ? total_amount : amount,
             gross_total_amount: total_amount,
             ...sharePayload,
           }
-        : { ...base, amount, total_amount };
+        : {
+            ...base,
+            amount: fixedAdjustedPrice ? total_amount : amount,
+            total_amount,
+          };
       const receipt = await draft.write(currentSnapshot(values), {
         offer: payload,
         commission: percent,
@@ -883,6 +949,10 @@ function JobForm({
             id="job-unit"
             {...register("rate_unit", {
               onChange: (event) => {
+                if (event.target.value === "per_hour")
+                  setPricingAdjustments((entries) =>
+                    entries.map((entry) => ({ ...entry, units: "" })),
+                  );
                 if (event.target.value !== "fixed_total")
                   setValue("amount", Number.NaN, { shouldDirty: true });
               },
@@ -1003,6 +1073,47 @@ function JobForm({
             />
           </Field>
         )}
+        {usesFixedShare && (
+          <Field
+            id="job-course-daily-lecturer"
+            label={courseText("lecturerPerDay")}
+            hint={courseText("lecturerPerDayHint")}
+          >
+            <input
+              id="job-course-daily-lecturer"
+              type="number"
+              min="0"
+              step="0.01"
+              disabled={
+                !dailyShareAvailable || !teachingDays || !(watchedTotal > 0)
+              }
+              value={
+                fixedSplit &&
+                teachingDays &&
+                Math.round(fixedSplit.lecturer * 100) % teachingDays === 0
+                  ? fixedSplit.lecturer / teachingDays
+                  : ""
+              }
+              onChange={(event) => {
+                const raw = event.currentTarget.value;
+                const amount = event.currentTarget.valueAsNumber;
+                const cents = Math.round(amount * 100);
+                const limit = Math.round(watchedTotal * 100);
+                if (!raw) setFixedShareInput("");
+                else if (
+                  teachingDays &&
+                  Number.isSafeInteger(cents) &&
+                  cents >= 0 &&
+                  cents / 100 === amount &&
+                  cents * teachingDays <= limit
+                )
+                  setFixedShareInput(
+                    ((limit - cents * teachingDays) / 100).toFixed(2),
+                  );
+              }}
+            />
+          </Field>
+        )}
         {usesDailyShare && (
           <Field
             id="job-course-daily-share"
@@ -1051,7 +1162,136 @@ function JobForm({
             disabled={create.isPending}
           />
         )}
+        {canSetShare && !usesFixedRule && (
+          <Field
+            id="job-lecturer-percent"
+            label={courseText("lecturerPercent")}
+          >
+            <input
+              id="job-lecturer-percent"
+              type="number"
+              min="0"
+              max="100"
+              step="0.01"
+              value={
+                commission !== "" && Number.isFinite(Number(commission))
+                  ? Number((100 - Number(commission)).toFixed(2))
+                  : ""
+              }
+              onChange={(event) => {
+                const raw = event.currentTarget.value;
+                const value = event.currentTarget.valueAsNumber;
+                if (!raw) setCommission("");
+                else if (value >= 0 && value <= 100)
+                  setCommission((100 - value).toFixed(2));
+                if (!courseRun) setDone(false);
+              }}
+            />
+          </Field>
+        )}
       </div>
+      {showUnitRate && rateUnit !== "per_day" && pricingSessions && (
+        <fieldset>
+          <legend>
+            {i18n.language.startsWith("de")
+              ? "Unterricht und Pausen je Termin"
+              : "Teaching and breaks per session"}
+          </legend>
+          <p className="muted">
+            {i18n.language.startsWith("de")
+              ? "Leer lassen für die Berechnung nach Termindauer. Bei Eingaben wird der berechnete Preis als Gesamtpreis gespeichert; die Angaben zu Einheiten und Pausen werden in den Bedingungen gespeichert. Eingetragene Unterrichtseinheiten ersetzen die Berechnung nach Dauer und gelten bereits nach Pausenabzug."
+              : "Leave blank to calculate from the session duration. When entered, the calculated price is saved as a fixed total; unit and break details are saved in the terms. Entered teaching units replace the duration calculation and already exclude breaks."}
+          </p>
+          {pricingSessions.length > 1 && (
+            <Button
+              type="button"
+              variant="secondary"
+              disabled={
+                !pricingAdjustments[0]?.units &&
+                !pricingAdjustments[0]?.breakMinutes
+              }
+              onClick={() =>
+                setPricingAdjustments(
+                  pricingSessions.map(() => ({ ...pricingAdjustments[0] })),
+                )
+              }
+            >
+              {i18n.language.startsWith("de")
+                ? "Angaben des ersten Termins für alle übernehmen"
+                : "Apply the first session’s values to all sessions"}
+            </Button>
+          )}
+          {pricingSessions.map((session, index) => (
+            <div
+              className="form-row offer-session-price"
+              key={`${session.starts_at}-${index}`}
+            >
+              <strong>
+                {dateTimeRange(
+                  session.starts_at,
+                  session.ends_at,
+                  i18n.language,
+                  valuesTimeZone,
+                )}
+              </strong>
+              {rateUnit === "per_teaching_unit" && (
+                <Field
+                  id={`pricing-units-${index}`}
+                  label={
+                    i18n.language.startsWith("de")
+                      ? `Unterrichtseinheiten · Termin ${index + 1}`
+                      : `Teaching units · Session ${index + 1}`
+                  }
+                >
+                  <input
+                    id={`pricing-units-${index}`}
+                    type="number"
+                    min="0.01"
+                    step="0.01"
+                    value={pricingAdjustments[index]?.units ?? ""}
+                    onChange={(event) =>
+                      setPricingAdjustments((old) => {
+                        const next = [...old];
+                        next[index] = {
+                          units: event.target.value,
+                          breakMinutes: old[index]?.breakMinutes ?? "",
+                        };
+                        return next;
+                      })
+                    }
+                  />
+                </Field>
+              )}
+              <Field
+                id={`pricing-break-${index}`}
+                label={
+                  i18n.language.startsWith("de")
+                    ? `Pause in Minuten · Termin ${index + 1}`
+                    : `Break in minutes · Session ${index + 1}`
+                }
+              >
+                <input
+                  id={`pricing-break-${index}`}
+                  type="number"
+                  min="0"
+                  step="1"
+                  value={pricingAdjustments[index]?.breakMinutes ?? ""}
+                  onChange={(event) =>
+                    setPricingAdjustments((old) => {
+                      const next = [...old];
+                      next[index] = {
+                        units: old[index]?.units ?? "",
+                        breakMinutes: event.target.value,
+                      };
+                      return next;
+                    })
+                  }
+                />
+              </Field>
+            </div>
+          ))}
+        </fieldset>
+      )}
       {showUnitRate && (
         <p className="muted" aria-live="polite">
           {scheduledPrice &&
@@ -1326,6 +1566,13 @@ function JobForm({
                           aria-label={`${t("remove")} ${index + 1}`}
                           onClick={() => {
                             remove(index);
+                            setPricingAdjustments((old) =>
+                              Array.from(
+                                old,
+                                (entry) =>
+                                  entry ?? { units: "", breakMinutes: "" },
+                              ).filter((_, position) => position !== index),
+                            );
                             const next = Math.min(index, fields.length - 2);
                             requestAnimationFrame(() =>
                               setFocus(`sessions.${next}.starts_at`),

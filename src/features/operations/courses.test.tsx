@@ -2850,7 +2850,7 @@ it("publishes a staffed draft from its row and shows the filled assignment", asy
   ).toBeVisible();
   const published = within(
     await screen.findByRole("list", {
-      name: "Aktive und abgeschlossene Aufträge",
+      name: "Kurse und Aufträge",
     }),
   );
   expect(published.getByText("Besetzt", { exact: true })).toBeVisible();
@@ -5284,18 +5284,15 @@ it("groups by linked offer and never shows a published assignment for a bare run
     })),
   });
 
-  const group = (name: string) => within(screen.getByRole("list", { name }));
+  const group = () =>
+    within(screen.getByRole("list", { name: "Kurse und Aufträge" }));
   const row = (index: number) =>
     within(screen.getByRole("article", { name: new RegExp(titles[index]) }));
-  expect(
-    group("Entwürfe").getByRole("heading", { name: titles[0] }),
-  ).toBeVisible();
-  expect(
-    group("Entwürfe").getByRole("heading", { name: titles[1] }),
-  ).toBeVisible();
+  expect(group().getByRole("heading", { name: titles[0] })).toBeVisible();
+  expect(group().getByRole("heading", { name: titles[1] })).toBeVisible();
   for (const index of [2, 3, 4]) {
     expect(
-      group("Aktive und abgeschlossene Aufträge").getByRole("heading", {
+      group().getByRole("heading", {
         name: titles[index],
       }),
     ).toBeVisible();
@@ -5343,7 +5340,7 @@ it("groups by linked offer and never shows a published assignment for a bare run
   expect(row(5).getByText("Archiviert", { exact: true })).toBeVisible();
   expect(row(5).getByText("Herkunft unbekannt")).toBeVisible();
   expect(
-    group("Archivierte Durchführungen").getByRole("heading", {
+    group().getByRole("heading", {
       name: titles[5],
     }),
   ).toBeVisible();
@@ -5372,24 +5369,17 @@ it("paginates long offer groups without hiding the other groups", async () => {
   });
 
   const published = within(
-    screen.getByRole("list", { name: "Aktive und abgeschlossene Aufträge" }),
+    screen.getByRole("list", { name: "Kurse und Aufträge" }),
   );
   const initialCount = published.getAllByRole("heading").length;
   expect(initialCount).toBeGreaterThan(0);
   expect(initialCount).toBeLessThan(publishedTemplates.length);
-  const unpublished = within(screen.getByRole("list", { name: "Entwürfe" }));
-  expect(
-    unpublished.getByRole("heading", { name: template.title }),
-  ).toBeVisible();
   await userEvent.click(
     screen.getByRole("button", { name: "Weitere Kurse laden" }),
   );
   expect(published.getAllByRole("heading").length).toBeGreaterThan(
     initialCount,
   );
-  expect(
-    unpublished.getByRole("heading", { name: template.title }),
-  ).toBeVisible();
 });
 
 it("previews a keyboard-selected course batch before submitting the reviewed states", async () => {
@@ -5566,7 +5556,7 @@ it("selects all 51 courses and reviews only the exact next operation batch", asy
     await screen.findByRole("dialog", { name: "Ausgewählte Kurse löschen" }),
   );
   await waitFor(() =>
-    expect(deletionPreviews.mock.calls.flat()).toEqual(
+    expect(deletionPreviews.mock.calls.flat().sort()).toEqual(
       expectedIds.slice(0, 50),
     ),
   );

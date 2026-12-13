@@ -215,7 +215,7 @@ it("restores the account language even if the browser theme changed while loadin
 
 /** Render the subject with local provider/router fixtures and an isolated QueryClient. */
 function setup(
-  path = "/",
+  path: string | { pathname: string; state: unknown } = "/",
   initiallyCollapsed = true,
   settings: ReactNode = <NavigationTarget />,
   strict = false,
@@ -1165,4 +1165,23 @@ it("combines enterprise, participant and teaching navigation on one account", ()
     within(sidebar).getByRole("link", { name: "Meine Finanzen" }),
   ).toHaveAttribute("href", "/finance");
   expect(screen.getByText("Live finance route")).toBeVisible();
+});
+
+it("keeps courses active when a linked job is opened from courses", () => {
+  access.roles = ["management"];
+  access.permissions = ["courses.manage", "jobs.manage"];
+  setup(
+    {
+      pathname: "/jobs/28e21536-c4ab-4219-a5ac-16399fce8efa",
+      state: { orderOrigin: { pathname: "/courses" } },
+    },
+    false,
+  );
+  const menu = within(screen.getByRole("complementary", { name: "Menü" }));
+  expect(menu.getByRole("link", { name: "Kurse & Durchführung" })).toHaveClass(
+    "active",
+  );
+  expect(menu.getByRole("link", { name: "Stellenbörse" })).not.toHaveClass(
+    "active",
+  );
 });

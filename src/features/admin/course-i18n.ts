@@ -32,6 +32,10 @@ const en = {
   quantity_per_hour_one: "hour",
   quantity_per_hour_other: "hours",
   quantity_per_teaching_unit: "teaching units ({{minutes}} min)",
+  lecturerPerDay: "Lecturer fee per teaching day",
+  lecturerPerDayHint:
+    "Multiplied by the number of teaching days and saved as a fixed total.",
+  lecturerPercent: "Lecturer share (%)",
   validCompensation: "Enter an amount between 0 and 1,000,000.",
   templateBudget:
     "Template budget: {{amount}} {{basis}}. You can edit the price for this assignment below.",
@@ -137,6 +141,10 @@ const de: typeof en = {
   quantity_per_hour_one: "Stunde",
   quantity_per_hour_other: "Stunden",
   quantity_per_teaching_unit: "UE ({{minutes}} Min.)",
+  lecturerPerDay: "Dozierendenhonorar je Unterrichtstag",
+  lecturerPerDayHint:
+    "Wird mit der Anzahl der Unterrichtstage multipliziert und als fester Gesamtbetrag gespeichert.",
+  lecturerPercent: "Dozierendenanteil (%)",
   validCompensation: "Gib einen Betrag zwischen 0 und 1.000.000 ein.",
   templateBudget:
     "Budget aus der Vorlage: {{amount}} {{basis}}. Den Preis für diesen Auftrag kannst du hier ändern.",

@@ -12,6 +12,15 @@
   inline-size: 3.25rem;
   --ring-accent: var(--section-accent, var(--brand));
 }
+.course-preparation-entry .progress-ring.readiness-ring--red {
+  --ring-accent: var(--status-danger-ink);
+}
+.course-preparation-entry .progress-ring.readiness-ring--amber {
+  --ring-accent: var(--status-warning-ink);
+}
+.course-preparation-entry .progress-ring.readiness-ring--green {
+  --ring-accent: var(--status-success-ink);
+}
 .course-preparation-entry .progress-ring strong {
   font-size: 0.8rem;
 }

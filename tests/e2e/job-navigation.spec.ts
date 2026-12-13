@@ -123,8 +123,6 @@ test("opens only the assigned course, member chat and own assignment calendar", 
     }
     await tools.press("Escape");
     const actions = page.getByRole("region", {name: "Mein Auftrag"});
-    await expect(actions).toBeHidden();
-    await personal.click();
     await expect(actions).toBeVisible();
     await expect(page.getByRole("link", {name: "Abrechnung öffnen", exact: true}))
         .toHaveAttribute("href", `/finance?claim=${claim}`);

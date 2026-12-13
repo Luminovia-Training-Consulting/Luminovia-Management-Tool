@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { ArrowUpRight } from "lucide-react";
 import { ProgressRing } from "../../components/progress-ring";
 import type { CourseCardReadiness } from "./schema";
+import { readinessRingTone } from "./readiness-ring";
 import "./i18n";
 import "./course-card-progress.css";
 
@@ -28,6 +29,7 @@ export function CourseCardProgress({
       })}
     >
       <ProgressRing
+        className={readinessRingTone(course.percentage)}
         value={course.percentage}
         label={t("checklist")}
         valueText={progress}

@@ -767,11 +767,13 @@ it("keeps the whole confirmed fee in its start period and excludes cancelled ass
     .getAllByText("Bestätigte interne Durchführungen")
     .find((element) => element.tagName === "DT");
   expect(internalCount?.nextElementSibling).toHaveTextContent("1");
-  await userEvent.click(
-    summary.getByText("Interne Durchführungen ansehen", {
-      selector: "summary",
-    }),
-  );
+  expect(
+    summary.getByRole("heading", { name: "Interne Durchführungen ansehen" }),
+  ).toBeVisible();
+  expect(summary.getAllByText(/04\.02\.2027/)).toHaveLength(2);
+  expect(
+    summary.queryByRole("summary", { name: "Interne Durchführungen ansehen" }),
+  ).toBeNull();
   expect(summary.getByRole("link", { name: "Auftrag öffnen" })).toHaveAttribute(
     "href",
     "/jobs/internal-job",
