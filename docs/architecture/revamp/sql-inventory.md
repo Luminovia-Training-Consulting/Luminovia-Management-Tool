@@ -204,3 +204,182 @@ supersession ledger; representative isolated plans; and independent review.
 | P1-15 | Trigger/constraint catalogue and source anchors | Active claim/lock order plus duplicate retry and last-capacity contention results |
 | P1-16 | Index metadata and reporting migration anchors | Representative non-production plans, distributions, and timezone/currency boundary behavior |
 | P1-17 | Client cache tests/source and authenticator policy migration anchor | Active MFA/authentication policy, tenant/revocation matrix, tokens and pool isolation |
+
+## PostgreSQL 17.12 fixture and release verification for 776 migrations
+
+The migration tree at Rust revision `cf521222de5a157e164ad952dd685decdf0f1f88`
+matches `main` at `d6a3422a7ef2df5f9bfc9454d090be7863957470`.
+The repository's `scripts/testing/prepare-database-template.mjs` completed
+the 776-source replay in a disposable, network-isolated Supabase PostgreSQL
+17.12 container with emulated Auth helpers. The fixture used the image digest
+`sha256:8630950b489ecc70563300180287a98c192a4a48f5ae00b4febdaeea1abe85de`.
+The full installer and native Auth paths require separate verification.
+
+| Export from scripts/revamp | Result | SHA-256 of raw JSON |
+| --- | --- | --- |
+| catalogue.sql | 9,423 objects including 2,734 routines and a separate 3,141 grant records | `887269d799c87d9f7d2c41715edb9650ee23aa6b2ad434ab28f880c441c256ff` |
+| catalogue-dependencies.sql | 12,815 dependency records | `2c94ee59e4824f6e10317b0856d7e0f578918695662b655623521ad72663acf1` |
+| catalogue-routine-access.sql | 8,202 routine execution checks and six schema usage checks | `31ca39b8f1db7bced05d327f5b8faa030daa8ade3a9b93d434ead83886193564` |
+
+The previous 772-source fixture has 2,732 routines. Comparing schema, name,
+identity arguments and active routine metadata found two additions and
+14 changed definitions, all in `private`. All 16 have an explicitly empty
+search path. In this fixture, `anon` lacks private schema usage and execute
+on all 16. The `authenticated` role has schema usage and execute on seven
+of these routines. The `service_role` role has schema usage and execute on
+one of them, `prepare_notification_email(uuid, uuid)`. These checks describe
+database privileges. Wrapper reachability and actor-level authorization
+require their own tests.
+
+| Source version | Observed routine changes | Remaining checks |
+| --- | --- | --- |
+| 20261213090000 | Adds internal_course_revenue_claim and changes four finance reports. The first qualifying session selects the placement, with the claim ID breaking ties. | Check equal starts, releases, currency separation, cross-window attribution and pagination. |
+| 20261213100000 | Replaces takeover_requirements_with_exception with SQL. The helper evaluates the contract interval and current clean personal CV for non-exempt candidates. | Compare null exceptions, linked companies and indirect staff confirmation paths. |
+| 20261213103000 | Adds can_manage_company_premium_entitlement and changes five routines covering account targets, deletion, premium writes and catalogue reads. | Verify peer administration, revocation between steps, edition and organization boundaries. |
+| 20261213104500 | Changes four notification routines and adds nullable assignment change state to the outbox. | Verify historical null state, deduplication, stale leases and preference changes before delivery. |
+
+Of the 748 static source candidates, 674 RPC positions have one public
+routine name match, 21 have overloaded matches, 44 use dynamic names and
+nine are other call kinds. Matching names alone cannot determine the
+selected overload or establish installed external use.
+
+The immutable release for `d6a3422a` became available after the earlier
+release check. The GitHub archive SHA-256 was
+`f1f5a4a7e345f265e70346071d188ad57533e13ae972b127c2dc47c10eb02ffb`.
+The native updater's offline migration plan used 770 historical sources
+reconstructed from raw Git objects at `c83799ef`. Its manifest, archive,
+history and plan hashes were verified. All 776 manifest entries matched
+the four source manifests. Of six pending migrations, all except
+`20261213100000` require operator review. The Linux updater and reviewed
+migration test modules passed 59 and 26 cases respectively. Release
+activation, retained-data upgrade and rollback remain open.
+
+The updater rejected the same release against a fictional installation
+with a different public build identity (`release_public_configuration_mismatch`).
+On the local emulated Linux guest a supplemental Compose diagnostic
+allowed 45 seconds per probe and six minutes for cold startup. Storage
+and the relay reached healthy status. Realtime exited with code 1 before
+migration. These temporary timing changes apply only to the diagnostic.
+The standard installer replay and retained-data upgrade remain unverified.
+
+### Schema and security boundaries in this fixture
+
+The five installed extensions in the export are btree_gist 1.7, pg_trgm 1.6,
+pgcrypto 1.3, plpgsql 1.0 and supabase_vault 0.3.2. No scheduler extension
+appears in this snapshot. Host timers need separate inspection.
+
+| Application schema | Ordinary tables | RLS enabled / forced | Policies / covered tables | Views | Ready and valid indexes |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| public | 52 | 52 / 0 | 120 / 52 | 1 | 194 |
+| private | 321 | 321 / 0 | 5 / 5 | 3 | 701 |
+
+The two emulated Auth tables and eight private sequences are outside the
+ordinary application table counts. Of the 316 private tables without a
+policy, nine have explicit service_role grants. That role has BYPASSRLS
+in this fixture. Terra B must check actual access through owners and
+definers before inferring isolation. The public installation capability
+view and private course submission offboard view set security_invoker.
+The private commission report and ready organisation contract views lack
+that option. The catalogue also contains 2,035 constraints and 3,232
+triggers, including 2,740 internal triggers and three on Auth relations.
+
+All 2,734 routines are owned by postgres and set an empty search path.
+All 854 public routines use invoker rights. Of 1,880 private routines,
+1,308 use definer rights. The following counts are independent EXECUTE
+checks before requiring schema USAGE.
+
+| Role | Public EXECUTE | Private EXECUTE | Private USAGE |
+| --- | ---: | ---: | --- |
+| anon | 6 | 5 | no |
+| authenticated | 791 | 829 | yes |
+| service_role | 64 | 71 | yes |
+
+In particular, anon has EXECUTE on four private Academy branding helpers
+and installation_capability_projection. Direct schema lookup and invocation
+through already bound public wrappers require separate verification.
+
+### Current fixture access and caller cross-check
+
+The raw 772-source catalogue matches the SHA-256 recorded in
+`reviewed-routine-cohort.json`. All 14 of its identities had identical
+routine and grant records in the 776-source export. For this comparison
+only, a copy of that subset was bound to the new catalogue digest.
+Running `check-routine-classification.mjs` with `--direct-wrapper-candidates`
+and `--unreviewed-owner "Terra B"` yielded 11 SQL_KEEP and three SPLIT
+records with 2,720 outside that subset. Reviews tied to other fixtures are counted
+separately. The historical files retain their original hashes.
+
+Join the 713 preview entries to the access export by schema, routine,
+identity arguments and role. Require both schema USAGE and routine EXECUTE
+on the public wrapper and private target for the same role. Three previously
+reviewed pairs matched authenticated. Of the 710 pending pairs, 656 matched
+authenticated and 54 matched service_role. None matched anon. Keep the
+pending pairs assigned to Terra B for review of the target behavior.
+
+The browser and Edge scan omits Python. A separate Python AST scan of
+tracked non-test Python files identified ten literal RPC call sites in
+two mail processes. Each of the nine distinct names matched one public
+invoker routine. Among the three exported roles, only service_role had
+both public schema usage and execute on each of these entrypoints.
+
+| Source lines | Public routine names in line order |
+| --- | --- |
+| `scripts/mail-relay.py` 275, 280, 286, 320, 447, 497 | get_mail_delivery_transport, record_auth_mail_activity, claim_mail_connection_test, complete_mail_connection_test, get_mail_delivery_transport, authorize_academy_notification_email |
+| `scripts/notification-mail-worker.py` 555, 564, 584, 616 | refresh_notification_reminders, lease_notification_emails, prepare_notification_email, finish_notification_email |
+
+The active row trigger on `public.notifications` calls
+`private.queue_notification_email()` after insert or update of
+`created_at`. The mail worker passes the lease ID and token to
+`prepare_notification_email`. On an RPC error at that step it skips
+sending and leaves the uncertain lease for recovery. A missing browser
+call is insufficient evidence to retire either routine.
+
+At `src/features/workbench/finance-api.ts:49–50`, both forecast branches
+supply dates and pipeline probability. Only the projected variant supplies
+`p_projection`, required by the four-argument overload. The fixture catalogue
+definitions confirm the three- and four-argument public
+wrappers forward to the corresponding private signatures. PostgREST
+dispatch and usage by installed external clients remain separate checks.
+
+### Upstream course changes at 9e8c8a29 (778 sources)
+
+The next two source entries are recorded in
+`main-9e8c8a2-migration-additions.tsv`. They follow the 776-source fixture.
+No current catalogue or effective permissions are inferred from the older
+fixture. Scanning the new upstream revision yields 749 candidates. The two
+literal RPC names missing from the older catalogue correspond exactly to
+the new public entries below.
+
+- `20261213120000` introduces two invoker routines. The browser at
+  `src/features/deletions/api.ts:138` calls `preview_course_deletions(uuid[])`.
+  The migration grants authenticated access, requires one to ten distinct
+  targets, and preserves positions with nulls for inaccessible or missing
+  targets. The accounts Edge worker at `supabase/functions/accounts/index.ts:108`
+  calls `_deletion_work_or_finish_course(uuid,uuid)` with the operation and
+  permit. The service-only path combines work, apply and completion for a
+  pending course with no objects, Auth user or pending uploads. Two indexes
+  support plan and permit lookup. A definer trigger on a transition to
+  completed deletes matching plans and empties the operation scope.
+  Verify stale permits, cross-actor denial, retained receipts and rollback
+  against `scripts/permanent-deletion-db-tests.mjs`.
+- `20261213121000` adds nullable calculation metadata to
+  `private.internal_course_revenue` and replaces the private
+  `internal_course_price(uuid)` and `save_internal_course_prices(jsonb)`
+  definitions. Prior rows retain their agreed totals. Writes check finance
+  permissions and job visibility, lock the job, validate totals, reject a
+  stale amount with PT409, upsert the basis and record audit events.
+  Reopen both private classifications from the older pricing cohort.
+  Check legacy null calculations, rounding, concurrent edits and audit
+  rollback before carrying the classifications forward.
+
+### Reproduce the source check
+
+Run `node scripts/revamp/check-migration-sources.mjs` from the repository
+root at a revision containing all five manifests. To pin another such
+snapshot, supply `--revision <commit>`. The checker reads the base manifest
+and four additions from the selected commit and checks raw Git blobs in
+chronological order. It treats the last six digits as an ordering suffix.
+In this history 87 suffixes fall outside normal clock ranges, including
+`20261208112761`. Uncommitted edits are outside this check. A successful
+receipt establishes source consistency only. The installer ledger, successful
+execution and review of data transformations need separate evidence.
