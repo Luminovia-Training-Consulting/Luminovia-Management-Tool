@@ -449,10 +449,13 @@ test("course workspace reviews and publishes a nonbillable company-only offer", 
         await login(lecturerPage, teacher.email);
         await lecturerPage.goto(`/jobs/${job}`);
         await expect(lecturerPage.getByText(/Interner Einsatz für eigene Dozierende/)).toBeVisible();
-        await expect(lecturerPage.locator(".claim-panel .amount")).toHaveCount(0);
+        await expect(lecturerPage.locator(".job-terms-panel .amount")).toHaveCount(0);
         await lecturerPage.getByRole("checkbox", {name: "Konditionen akzeptieren"}).check();
         await lecturerPage.getByRole("button", {name: "Auftrag übernehmen"}).click();
-        await expect(lecturerPage.locator(".claim-panel").getByText("Dein Auftrag ist bestätigt. Alle Termine sind reserviert.", {exact: true})).toBeVisible();
+        await expect(lecturerPage.getByRole("status").filter({
+            hasText: "Dein Auftrag ist bestätigt. Alle Termine sind reserviert.",
+        })).toBeVisible();
+        await expect(lecturerPage.locator(".job-terms-panel .amount")).toHaveText(/0,00/);
     } finally {
         await context.close();
     }

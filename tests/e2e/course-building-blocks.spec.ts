@@ -253,7 +253,7 @@ test("Course source template plans ten real sessions and one linked net-only tea
         await login(lecturerPage, teacher.email);
         await lecturerPage.goto(`/jobs/${created.id}`);
         await expect(lecturerPage.getByRole("heading", {name: listingTitle, exact: true})).toBeVisible();
-        await expect(lecturerPage.locator(".claim-panel .amount")).toHaveText(
+        await expect(lecturerPage.locator(".job-terms-panel .amount")).toHaveText(
             /310,00/,
         );
         await expect(lecturerPage.getByText(/1\.000,00/)).toHaveCount(0);

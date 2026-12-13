@@ -338,7 +338,7 @@ test("client full-fee request becomes a net-only lecturer assignment with immuta
         );
         await login(teacherPage, lecturer);
         await teacherPage.goto(`/jobs/${linked.job_id}`);
-        await expect(teacherPage.locator(".claim-panel .amount")).toContainText(
+        await expect(teacherPage.locator(".job-terms-panel .amount")).toContainText(
             "310,00",
         );
         await expect(
@@ -433,12 +433,8 @@ test("client full-fee request becomes a net-only lecturer assignment with immuta
             );
         }
         await teacherPage.reload();
-        const personalAssignment = teacherPage.getByText("Mein Auftrag", {exact: true});
-        await expect(personalAssignment).toBeVisible();
-        await personalAssignment.click();
         await teacherPage
-            .getByRole("region", {name: "Mein Auftrag", exact: true})
-            .getByRole("link", {name: "Rechnung einreichen", exact: true})
+            .getByRole("link", {name: "Abrechnung öffnen", exact: true})
             .click({timeout: 10_000});
         await expect(teacherPage).toHaveURL(/\/finance\?claim=/);
         const linkedInvoice = teacherPage.getByRole("dialog", {
