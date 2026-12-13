@@ -1037,6 +1037,8 @@ await withTestDatabase("course_test", async ({sql, actor}) => {
         const request = randomUUID();
         const internal = await rpc("admin", "create_course_run_job", [ownRun, position, null, request]);
         assert.equal(await rpc("admin", "create_course_run_job", [ownRun, position, null, request]), internal);
+        assert.equal((await rpc("admin", "course_offer_publication_preview", [internal])).eligible, false);
+        await takeoverLecturerFixtures(sql, [assigned]);
         const before = await rpc("admin", "course_offer_publication_preview", [internal]);
         assert.deepEqual(before, {
             version: Number(await sql(`select lifecycle_version from public.jobs where id=${q(internal)}`)),

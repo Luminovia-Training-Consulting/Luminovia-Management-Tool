@@ -103,3 +103,48 @@ it.each(["staff", "job_before"] as const)(
     expect(fixture.rpc.mock.calls[0]).toEqual(fixture.rpc.mock.calls[1]);
   },
 );
+
+it("binds a reviewed existing job only to the staff request and refuses file-supplied overrides", async () => {
+  const base = courseJsonExample("company");
+  const offer = {
+    ...base.offer!,
+    publication: "published" as const,
+    internal_customer_price: 5500,
+    assignee: { display_name: "Test", account_id: actor },
+  };
+  const packageData = { ...base, materials: [], offer };
+  const input = {
+    session,
+    requestId,
+    packageData,
+    organisationId: actor,
+    publish: true,
+    assign: true,
+    createCopy: false,
+    existingJobId: firstVersion,
+  };
+  await importCourseJsonPackage(input);
+  expect(fixture.rpc).toHaveBeenCalledWith(
+    "import_course_json_batch_item",
+    expect.objectContaining({
+      p_create_copy: false,
+      p_payload: expect.objectContaining({
+        offer: expect.objectContaining({ existing_job_id: firstVersion }),
+      }),
+    }),
+  );
+  expect(offer).not.toHaveProperty("existing_job_id");
+  await expect(
+    importCourseJsonPackage({ ...input, createCopy: true }),
+  ).rejects.toThrow("course_json_existing_match");
+  await expect(
+    importCourseJsonPackage({
+      ...input,
+      packageData: {
+        ...packageData,
+        offer: { ...offer, existing_job_id: secondVersion },
+      },
+    } as typeof input),
+  ).rejects.toThrow();
+  expect(fixture.rpc).toHaveBeenCalledTimes(1);
+});

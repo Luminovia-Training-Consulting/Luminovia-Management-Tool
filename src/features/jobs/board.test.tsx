@@ -111,6 +111,18 @@ function setup(
 
 it("settles a publication while another offer view is refreshing", async () => {
   const client = setup();
+  // A warm catalogue must stop advertising the draft as soon as the
+  // publication is confirmed, even if a different job query is still loading.
+  const catalogue = ["operations", "runs", "actor", "assignments"];
+  const forecast = [
+    "finance-forecast",
+    "actor",
+    { from: "2040-01-01", until: "2041-01-01" },
+    0,
+    "confirmed",
+  ];
+  for (const projection of [catalogue, forecast])
+    client.setQueryData(projection, initial);
   const key = ["jobs", "synthetic-other-offers"];
   client.setQueryData(key, initial);
   let release!: () => void;
@@ -146,6 +158,8 @@ it("settles a publication while another offer view is refreshing", async () => {
     expect(observer.getCurrentResult().isFetching).toBe(true);
     await waitFor(() => expect(dialog).not.toBeInTheDocument());
     expect(observer.getCurrentResult().isFetching).toBe(true);
+    for (const projection of [catalogue, forecast])
+      expect(client.getQueryState(projection)?.isInvalidated).toBe(true);
   } finally {
     release?.();
     unsubscribe();

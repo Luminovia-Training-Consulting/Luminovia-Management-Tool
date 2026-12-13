@@ -1822,3 +1822,178 @@ it("requires a manual selection for conflicting account names before importing a
     },
   });
 });
+
+function openPricedBatch(...names: string[]) {
+  api.importCourseJsonPackage.mockResolvedValue(batchSuccess);
+  mount(
+    <CourseJsonImportTool
+      session={session}
+      organisations={[batchCompany, anotherBatchCompany]}
+      canManageOffers
+      canImportInternalPrices
+      routeOpen
+    />,
+  );
+  selectBatch(...names);
+}
+
+const confirmPrices = { name: "Confirm assignment and prices and import" };
+
+it("leaves an identical file skipped until separately reviewed, staffed and confirmed as a parallel delivery", async () => {
+  read.mockResolvedValue({ ...packageData, offer: internalOffer });
+  openPricedBatch("base.json", "second.json");
+  expect(
+    await screen.findByText(/1 ready · 0 imported · 0 failed · 1 skipped/),
+  ).toBeVisible();
+  fireEvent.click(
+    screen.getByRole("button", { name: "Review as a separate course" }),
+  );
+  const approval = await screen.findByRole("checkbox", {
+    name: "The listed files are separate parallel groups",
+  });
+  expect(screen.queryByRole("button", confirmPrices)).toBeNull();
+  const second = within(screen.getByRole("listitem", { name: "second.json" }));
+  fireEvent.click(second.getByRole("button", { name: "Review file details" }));
+  const account = second.getByLabelText("Destination lecturer account");
+  await within(account).findByRole("option", {
+    name: detailLecturer.display_name,
+  });
+  fireEvent.change(account, { target: { value: detailLecturer.id } });
+  expect(api.importCourseJsonPackage).not.toHaveBeenCalled();
+  fireEvent.click(approval);
+  fireEvent.click(screen.getByRole("button", confirmPrices));
+  await waitFor(() =>
+    expect(api.importCourseJsonPackage).toHaveBeenCalledTimes(2),
+  );
+  expect(
+    api.importCourseJsonPackage.mock.calls.map(([r]) => [
+      r.packageData.offer.assignee.account_id,
+      r.createCopy,
+      r.parallelBaseKey,
+    ]),
+  ).toEqual([
+    [selectedLecturer.id, false, undefined],
+    [detailLecturer.id, true, "0"],
+  ]);
+});
+
+it("keeps explicitly selected matching orders distinct and rejects using one target twice", async () => {
+  read.mockImplementation(async (file: File) => ({
+    ...packageData,
+    offer: { ...internalOffer, terms: file.name },
+  }));
+  const jobs = [
+    {
+      id: "aaaaaaaa-0000-4000-8000-000000000001",
+      kind: "job",
+      label: "Fictional group",
+    },
+    {
+      id: "bbbbbbbb-0000-4000-8000-000000000002",
+      kind: "job",
+      label: "Fictional group",
+    },
+  ];
+  matching.mockResolvedValue({ "0:job": jobs, "1:job": jobs });
+  openPricedBatch("first.json", "other.json");
+  const [first, other] = await screen.findAllByLabelText(
+    "Choose existing assignment",
+  );
+  expect(
+    within(first).getByRole("option", { name: /Fictional group · aaaaaaaa/ }),
+  ).toBeInTheDocument();
+  fireEvent.change(first, { target: { value: jobs[0].id } });
+  fireEvent.change(other, { target: { value: jobs[0].id } });
+  expect(screen.getAllByText(/Another file already targets/)).toHaveLength(2);
+  expect(screen.queryByRole("button", confirmPrices)).toBeNull();
+  fireEvent.change(other, { target: { value: jobs[1].id } });
+  fireEvent.click(screen.getByRole("button", confirmPrices));
+  await waitFor(() =>
+    expect(api.importCourseJsonPackage).toHaveBeenCalledTimes(2),
+  );
+  expect(
+    api.importCourseJsonPackage.mock.calls.map(([r]) => [
+      r.existingJobId,
+      r.createCopy,
+    ]),
+  ).toEqual(jobs.map((job) => [job.id, false]));
+});
+
+it("skips matching files together, restores the review and explicitly copies only the selected priced row", async () => {
+  read.mockImplementation(async (file: File) => ({
+    ...packageData,
+    course: { title: file.name },
+    offer: internalOffer,
+  }));
+  matching.mockResolvedValue({
+    "0:course_run": [{ id: "old", kind: "course_run", label: "Known course" }],
+  });
+  openPricedBatch("parallel.json", "other.json");
+  const submit = await screen.findByRole("button", confirmPrices);
+  const known = within(screen.getByRole("listitem", { name: "parallel.json" }));
+  const copy = known.getByRole("checkbox", {
+    name: "Import as a separate parallel course",
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Skip all matches" }));
+  expect(copy).toBeDisabled();
+  expect(screen.getByText("1 order · Selected Lecturer")).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Reset match choices" }));
+  expect(copy).not.toBeChecked();
+  fireEvent.click(copy);
+  fireEvent.click(
+    within(screen.getByRole("listitem", { name: "other.json" })).getByLabelText(
+      "Skip this file",
+    ),
+  );
+  fireEvent.click(submit);
+  await waitFor(() =>
+    expect(api.importCourseJsonPackage).toHaveBeenCalledTimes(1),
+  );
+  expect(api.importCourseJsonPackage.mock.calls[0][0]).toMatchObject({
+    name: "parallel.json",
+    createCopy: true,
+    assign: true,
+    publish: true,
+  });
+});
+
+it.each([false, true])(
+  "keeps an existing priced target mutually exclusive with a parallel copy (%s)",
+  async (copy) => {
+    read.mockResolvedValue({ ...packageData, offer: internalOffer });
+    const existingId = "00000000-0000-4000-8000-000000000066";
+    matching.mockResolvedValue({
+      "single:job": [{ kind: "job", id: existingId, label: "Internal run" }],
+    });
+    api.importCourseJsonPackage.mockResolvedValue(batchSuccess);
+    mount(
+      <CourseJsonImportTool
+        session={session}
+        organisations={[batchCompany]}
+        canManageOffers
+        canImportInternalPrices
+        routeOpen
+      />,
+    );
+    selectJson();
+    const select = await screen.findByLabelText("Choose existing assignment");
+    fireEvent.change(select, { target: { value: existingId } });
+    if (copy) {
+      fireEvent.click(
+        screen.getByRole("checkbox", {
+          name: "Import as a separate parallel course",
+        }),
+      );
+      expect(select).not.toBeInTheDocument();
+    }
+    expect(api.importCourseJsonPackage).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("checkbox", { name: /I reviewed/i }));
+    fireEvent.click(screen.getByRole("button", confirmPrices));
+    await waitFor(() =>
+      expect(api.importCourseJsonPackage).toHaveBeenCalledTimes(1),
+    );
+    const [submitted] = api.importCourseJsonPackage.mock.calls[0];
+    expect(submitted.createCopy).toBe(copy);
+    expect(submitted.existingJobId).toBe(copy ? undefined : existingId);
+  },
+);

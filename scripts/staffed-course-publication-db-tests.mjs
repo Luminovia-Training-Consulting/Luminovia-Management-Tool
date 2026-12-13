@@ -156,7 +156,10 @@ await withTestDatabase("staffed_course_publication", async ({ sql, actor }) => {
     "1",
   );
   assert.deepEqual(await claimSnapshot(fullAssignment.claim_id), fullSnapshot);
-  assert.deepEqual(await assignedCalendar(fullAssignment.claim_id), fullCalendar);
+  assert.deepEqual(
+    await assignedCalendar(fullAssignment.claim_id),
+    fullCalendar,
+  );
 
   const peerDetails = await rpc(peer, `job_detail(${q(open.job)})`);
   assert.equal(peerDetails.confirmed_count, 0);
@@ -171,7 +174,68 @@ await withTestDatabase("staffed_course_publication", async ({ sql, actor }) => {
   assert.deepEqual(await visibleOffers(observer), []);
   await assert.rejects(rpc(observer, `job_detail(${q(open.job)})`), /42501/);
   assert.equal((await rpc(peer, `job_detail(${q(open.job)})`)).id, open.job);
-  assert.deepEqual(await assignedCalendar(fullAssignment.claim_id), fullCalendar);
+  assert.deepEqual(
+    await assignedCalendar(fullAssignment.claim_id),
+    fullCalendar,
+  );
+  // An author who teaches the course has no reason to receive their own
+  // announcement. That notification rule must not hide a valid assignment.
+  const own = await createDraft("Zero fee course", "2062-06-01T10:00Z");
+  await sql(`
+    update public.profiles set active=false where id in (${q(fixed)},${q(observer)});
+    update public.jobs set created_by=${q(peer)} where id=${q(own.job)};
+    insert into public.personal_events(user_id,title,starts_at,ends_at)
+      values (${q(peer)},'Conflicting second day','2062-06-02T10:30Z','2062-06-02T11:00Z');
+  `);
+  await actor(
+    admin,
+    `select public.set_job_commission(${q(own.job)},5500,5500,100)`,
+  );
+  assert.equal((await preview(admin, own)).eligible, false);
+  await sql(`delete from public.personal_events where user_id=${q(peer)}`);
+  assert.equal(
+    await sql(
+      `select count(*) from private.matching_job_lecturers(${q(own.job)})`,
+    ),
+    "0",
+  );
+  assert.equal((await preview(admin, own)).eligible, true);
+  // Subject hints are useful for notifications but are not a takeover gate.
+  const topic = randomUUID();
+  await sql(`insert into public.topics(id,kind,label_de,label_en) values(${q(topic)},'topic','Testthema','Test topic');
+    insert into public.job_requirements(job_id,topic_id) values(${q(own.job)},${q(topic)})`);
+  assert.equal(
+    await sql(`select private.job_subject_matches(${q(own.job)},${q(peer)})`),
+    "f",
+  );
+  assert.equal((await preview(admin, own)).eligible, true);
+  await sql(
+    `update public.documents set deleted_at=now() where owner_id=${q(peer)} and kind='cv'`,
+  );
+  assert.equal((await preview(admin, own)).eligible, false);
+  await sql(
+    `update public.documents set deleted_at=null where owner_id=${q(peer)} and kind='cv'`,
+  );
+  assert.equal((await preview(admin, own)).eligible, true);
+  await publish(admin, own, await version(own));
+  const terms = await rpc(peer, `job_detail(${q(own.job)})`);
+  const result = await rpc(
+    peer,
+    `claim_job(${q(own.job)},${q(randomUUID())},${terms.terms_version})`,
+  );
+  assert.equal(result.status, "confirmed");
+  assert.equal(Number((await claimSnapshot(result.claim_id)).total_amount), 0);
+  assert.equal(
+    Number(
+      await sql(
+        `select platform_total_amount from private.claim_revenue_ledger where claim_id=${q(result.claim_id)}`,
+      ),
+    ),
+    5500,
+  );
+  console.log(
+    "PASS Preview checks all dates and CV, includes the author and permits a zero personal fee",
+  );
   console.log(
     "PASS staffed publication, staff scopes, retained calendars and single-lecturer claims",
   );

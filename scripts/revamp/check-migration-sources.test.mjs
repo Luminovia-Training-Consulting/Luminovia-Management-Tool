@@ -23,6 +23,7 @@ const names = [
   "main-d6a3422-migration-additions.tsv",
   "main-9e8c8a2-migration-additions.tsv",
   "main-a4580aa5-migration-additions.tsv",
+  "main-dc95c03c-migration-additions.tsv",
 ];
 const root = mkdtempSync(join(tmpdir(), "migration-source-check-"));
 try {

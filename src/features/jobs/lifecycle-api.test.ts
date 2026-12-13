@@ -13,7 +13,7 @@ import {
 } from "../analytics/lecturer-finance-api";
 import { readinessQuery } from "../readiness/api";
 import { supportContextQuery, supportTicketQuery } from "../support/api";
-import { forecastQuery } from "../workbench/finance-api";
+import { controlCenterQuery, forecastQuery } from "../workbench/finance-api";
 import {
   cancelAssignment,
   jobDispatchOptionsQuery,
@@ -282,6 +282,14 @@ describe("lifecycle reads and connected cache refresh", () => {
       ["jobs", "actor-a"],
       ["job-board", "actor-a", "published"],
       ["job-lifecycle", "actor-a", "job-a"],
+      ["job-related-navigation", actor, "job-a"],
+      ["job-picker", actor, "job_attachment", "", null],
+      ["internal-course-price", actor, "job-a"],
+      controlCenterQuery(
+        actor,
+        { from: period.from, until: "2040-02-01" },
+        true,
+      ).queryKey,
       ["job-dispatch-options", "actor-a", "job-a", "company-a"],
       ["claims", "actor-a"],
       ["finance", "actor-a", "earnings"],

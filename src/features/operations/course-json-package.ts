@@ -791,7 +791,7 @@ export const courseJsonExportResponseSchema = z
       });
   });
 
-export const courseJsonImportPayloadSchema = z
+export const companyCourseJsonImportPayloadSchema = z
   .strictObject({
     ...portableFields,
     materials: z
@@ -802,6 +802,22 @@ export const courseJsonImportPayloadSchema = z
       .optional(),
   })
   .superRefine(checkPortableLinks);
+
+// An operator selects this local target after preview. Portable files must
+// never be allowed to choose which existing assignment gets updated.
+export const courseJsonImportPayloadSchema =
+  companyCourseJsonImportPayloadSchema.safeExtend({
+    offer: offer
+      .safeExtend({
+        existing_job_id: id
+          .optional()
+          .describe(
+            "Explicitly reviewed internal job in the selected company. Requires internal_customer_price and assignment confirmation.",
+          ),
+      })
+      .nullable()
+      .optional(),
+  });
 
 export const courseJsonImportReceiptSchema = z.strictObject({
   template_id: id.nullable(),

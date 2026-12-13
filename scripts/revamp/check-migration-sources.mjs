@@ -9,6 +9,7 @@ const manifests = [
   "main-d6a3422-migration-additions.tsv",
   "main-9e8c8a2-migration-additions.tsv",
   "main-a4580aa5-migration-additions.tsv",
+  "main-dc95c03c-migration-additions.tsv",
 ].map((n) => `docs/architecture/revamp/${n}`);
 const header = "version\tpath\tgit_blob\tsha256";
 function git(args, cwd, input) {
