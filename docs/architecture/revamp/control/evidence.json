@@ -1,0 +1,8 @@
+{
+  "schema_version": 1,
+  "source_sha": "a8e8b339a5c1ab9fccda3174197a69d0a33d2736",
+  "upstream_sha": "dc95c03c894bf1452ced7bbd95ca9340716a9719",
+  "records": [
+    {"id":"EVIDENCE-SQL","owner":"Sol","reviewer":"Terra C","status":"open","dependencies":[],"evidence":[],"description":"The candidate and upstream share the 782-source migration tree. Terra C checked the counts and tree identity. This evidence covers source integrity only.","artifact":"source-check.json","tested_sha":"a8e8b339a5c1ab9fccda3174197a69d0a33d2736","sha256":"6c4a985373c5a685c0353ae641af0a1e8ccf4f1ac58e6fe333257fb76e76375c","exit_code":0,"command":"git ls-tree -r --name-only dc95c03c894bf1452ced7bbd95ca9340716a9719 -- supabase/migrations && node scripts/revamp/check-migration-sources.mjs --revision a8e8b339a5c1ab9fccda3174197a69d0a33d2736","fixture":"Upstream migration blobs, read-only","environment":"Windows, see source-check.json for versions and timestamps","candidate":"a8e8b339a5c1ab9fccda3174197a69d0a33d2736","upstream_sha":"dc95c03c894bf1452ced7bbd95ca9340716a9719"}
+  ]
+}

@@ -70,7 +70,10 @@ fn checked_mul(a: i128, b: i128) -> Result<i128, PriceError> {
     a.checked_mul(b).ok_or(PriceError::Overflow)
 }
 
-fn round_positive_half_up(numerator: i128, denominator: i128) -> Result<i64, PriceError> {
+pub(crate) fn round_positive_half_up(
+    numerator: i128,
+    denominator: i128,
+) -> Result<i64, PriceError> {
     if numerator < 0 || denominator <= 0 {
         return Err(PriceError::InvalidInput);
     }

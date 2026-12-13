@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "source_sha": "a8e8b339a5c1ab9fccda3174197a69d0a33d2736",
+  "upstream_sha": "dc95c03c894bf1452ced7bbd95ca9340716a9719",
+  "records": [
+    {"id":"A-01","owner":"Sol","status":"open","dependencies":[],"evidence":[],"description":"Cargo workspace boundaries, dependency direction, error taxonomy, domain types, async cancellation, bounded concurrency and resource ownership.","source":"REVAMP_ROADMAP.md#L635"},
+    {"id":"A-02","owner":"Sol","status":"open","dependencies":[],"evidence":[],"description":"API compatibility/versioning, generated clients, pagination, request limits, stable errors, idempotency, external consumer migration and deprecation.","source":"REVAMP_ROADMAP.md#L636"},
+    {"id":"A-03","owner":"Sol","status":"open","dependencies":[],"evidence":[],"description":"Supabase identity/JWT verification, key rotation, issuer/audience/expiry, current authorization, MFA, pooled transaction context, RLS and privileged worker identities. Verify current upstream documentation before implementation.","source":"REVAMP_ROADMAP.md#L637"},
+    {"id":"A-04","owner":"Sol","status":"open","dependencies":[],"evidence":[],"description":"PostgreSQL schema ownership, SQLx connection modes, transaction isolation, locks, retry classification, decimal precision, time-zone data, migrations and baseline compatibility.","source":"REVAMP_ROADMAP.md#L638"},
+    {"id":"A-05","owner":"Sol","status":"open","dependencies":[],"evidence":[],"description":"Durable jobs/outbox, lease ownership, retries, deduplication, dead-letter handling, reconciliation and external side-effect ambiguity.","source":"REVAMP_ROADMAP.md#L639"},
+    {"id":"A-06","owner":"Sol","status":"open","dependencies":[],"evidence":[],"description":"File streaming, quarantine, content limits, malware scanner, private exact-version access, document generation and LMS isolation.","source":"REVAMP_ROADMAP.md#L640"},
+    {"id":"A-07","owner":"Sol","status":"open","dependencies":[],"evidence":[],"description":"Rust CLI, external executable allowlist, CI orchestration, deployment images, upgrade compatibility, recovery formats and platform support.","source":"REVAMP_ROADMAP.md#L641"},
+    {"id":"A-08","owner":"Sol","status":"open","dependencies":[],"evidence":[],"description":"Browser data boundaries, shared Rust/WASM interfaces, worker cancellation, cache/version compatibility, offline semantics, accessibility and fallback.","source":"REVAMP_ROADMAP.md#L642"},
+    {"id":"A-09","owner":"Sol","status":"open","dependencies":[],"evidence":[],"description":"Observability, redaction, audit retention, alert ownership, capacity budgets, disaster recovery and operational escalation.","source":"REVAMP_ROADMAP.md#L643"},
+    {"id":"A-10","owner":"Sol","status":"open","dependencies":[],"evidence":[],"description":"Dependency provenance, licenses, SBOM, reproducibility, vulnerability response and approved non-Rust exception enforcement.","source":"REVAMP_ROADMAP.md#L644"}
+  ]
+}
