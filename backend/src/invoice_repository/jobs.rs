@@ -4,6 +4,7 @@ use crate::identifiers::parse_uuid_bytes;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sqlx::{PgConnection, Row};
+mod allocate;
 mod candidates;
 mod matching;
 mod publish;
@@ -24,6 +25,9 @@ struct Job {
 
 super::api_routes::api_routes! {
  JOB_ROUTES, JobRequest, jobs;
+ Claim(allocate::Claim),"claim_job",true,allocate::claim;
+ Allocate(allocate::Manual),"manual_assign_job",true,allocate::manual;
+ Exception(allocate::Manual),"manual_assign_job_with_exception",true,allocate::exception;
  Plan(Job),"job_publication_plan",false,publish::read;
  Publish(publish::Action),"job_publication_action",true,publish::apply;
     Candidates(candidates::Search),"manual_assignment_candidates",false,candidates::manual;

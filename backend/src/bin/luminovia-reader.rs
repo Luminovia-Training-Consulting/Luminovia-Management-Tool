@@ -2,6 +2,8 @@
 //! owner pipes this into psql. The API process has no installation privilege.
 #[path = "reader/access.rs"]
 mod access;
+#[path = "reader/allocation.rs"]
+mod allocation;
 #[path = "reader/analytics.rs"]
 mod analytics;
 #[path = "reader/audience.rs"]
@@ -225,6 +227,7 @@ fn main() -> io::Result<()> {
         .chain(channels::PROJECTIONS)
         .chain(planner::PROJECTIONS)
         .chain(jobs::PROJECTIONS)
+        .chain(allocation::PROJECTIONS)
     {
         if view.name == "reader_identity" {
             identity::factors(&mut out, &login)?;
@@ -282,9 +285,11 @@ fn main() -> io::Result<()> {
     channels::commands(&mut access)?;
     planner::commands(&mut access)?;
     jobs::commands(&mut access)?;
+    allocation::commands(&mut access)?;
     if let Some(writer) = writer.as_deref() {
         receipts::separate_writers(&mut out, writer)?;
         channels::separate_writers(&mut out, writer)?;
+        allocation::separate_writers(&mut out, writer)?;
     }
     writeln!(out, "commit;")?;
     out.flush()

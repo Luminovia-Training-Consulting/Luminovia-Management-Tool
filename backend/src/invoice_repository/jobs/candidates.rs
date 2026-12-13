@@ -32,7 +32,7 @@ pub(super) async fn audience(db: &mut PgConnection, p: Search) -> Result<Value> 
 fn field<'a>(row: &'a PgRow, name: &str) -> Result<Option<&'a str>> {
     Ok(row.try_get(name)?)
 }
-fn terms(job: &PgRow, person: &PgRow) -> Result<i32> {
+pub(super) fn terms(job: &PgRow, person: &PgRow) -> Result<i32> {
     let base: i32 = job.try_get("terms_version")?;
     if field(job, "pricing_mode")? != Some("role_split") {
         return Ok(base);

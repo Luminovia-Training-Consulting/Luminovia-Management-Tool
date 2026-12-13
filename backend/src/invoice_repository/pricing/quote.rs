@@ -114,6 +114,13 @@ impl<'a> Offer<'a> {
         &self,
         person: &PgRow,
     ) -> Result<Option<Budget>> {
+        Ok(self.resolved(person)?.map(|(net, _)| net))
+    }
+    pub(in crate::invoice_repository) fn resolved(
+        &self,
+        person: &PgRow,
+    ) -> Result<Option<(Budget, Option<Value>)>> {
+        let mut calculation = None;
         let Some(mut net) = self.base(person)? else {
             return Ok(None);
         };
@@ -130,6 +137,7 @@ impl<'a> Offer<'a> {
             match components::calculate(&terms, plan) {
                 Ok(Some(detail)) => {
                     net.total = cents(&detail["lecturer_total"].to_string())?;
+                    calculation = Some(detail);
                     if matches!(self.unit, RateUnit::Course) {
                         net.rate = net.total
                     }
@@ -139,6 +147,6 @@ impl<'a> Offer<'a> {
                 Err(e) => return Err(e),
             }
         }
-        Ok(Some(net))
+        Ok(Some((net, calculation)))
     }
 }

@@ -509,3 +509,14 @@ Keep the existing scheduled worker enabled until its replacement is provisioned.
 A personal calendar, document identifier or commercial setting never appears
 in the invitation list. The manual list returns a quote only for authorized
 gross readers on billable work.
+
+### Claim and allocation writes
+
+Reinstall the reader with the separate command login before enabling
+`claim_job`, `manual_assign_job` or `manual_assign_job_with_exception`.
+The claim writer binds one job and one lecturer, recomputes the accepted fee
+and records the customer, lecturer and platform amounts in the same transaction.
+The installer checks the two legacy price triggers and scopes them out only
+during Rust's claim insert. Other sessions and writers retain both triggers.
+A stale reviewed price or schedule requires refreshing the offer. Only a
+confirmed receipt with a claim ID represents a successful booking.
