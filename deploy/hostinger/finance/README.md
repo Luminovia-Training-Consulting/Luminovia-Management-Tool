@@ -585,3 +585,8 @@ token. The site origin must equal PORTAL_APP_ORIGIN. The worker rejects
 redirects and mismatched claims. The SHA-256 reference identifies the
 viewer-specific representation. Older PDF references are unchanged,
 though numeric formatting can yield a new hash when regenerating a PDF.
+
+For retained waitlist history the reader resolves titles only for visible or
+matching offers. Withdrawal deletes the actor's entry and notification,
+including after a role change. Joining remains disabled. Substitution
+history hides the recipient's quote and hash from other lecturers.

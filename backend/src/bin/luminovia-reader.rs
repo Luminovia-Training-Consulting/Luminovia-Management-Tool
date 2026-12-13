@@ -36,6 +36,8 @@ mod feed;
 mod feedback;
 #[path = "reader/framework.rs"]
 mod framework;
+#[path = "reader/handoffs.rs"]
+mod handoffs;
 #[path = "reader/identity.rs"]
 mod identity;
 #[path = "reader/inbox.rs"]
@@ -239,6 +241,7 @@ fn main() -> io::Result<()> {
         .chain(allocation::PROJECTIONS)
         .chain(dispatch::PROJECTIONS)
         .chain(discovery::PROJECTIONS)
+        .chain(handoffs::PROJECTIONS)
     {
         if view.name == "reader_identity" {
             identity::factors(&mut out, &login)?;
@@ -300,6 +303,7 @@ fn main() -> io::Result<()> {
     release::commands(&mut access)?;
     dispatch::commands(&mut access)?;
     lifecycle::commands(&mut access)?;
+    handoffs::commands(&mut access)?;
     if let Some(writer) = writer.as_deref() {
         receipts::separate_writers(&mut out, writer)?;
         channels::separate_writers(&mut out, writer)?;

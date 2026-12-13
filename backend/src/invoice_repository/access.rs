@@ -58,6 +58,7 @@ pub(super) async fn authorize(
             "/rpc/job_lifecycle"
                 | "/rpc/job_briefing"
                 | "/rpc/job_detail"
+                | "/rpc/job_substitutions"
                 | "/rpc/job_offers"
                 | "/rpc/recommended_jobs"
                 | "/rpc/assignment_confirmation"

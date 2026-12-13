@@ -9,6 +9,7 @@ mod briefing;
 mod candidates;
 mod discovery;
 mod dispatch;
+mod handoffs;
 mod lifecycle;
 mod matching;
 mod picker;
@@ -31,6 +32,10 @@ struct Job {
 
 super::api_routes::api_routes! {
  JOB_ROUTES, JobRequest, jobs;
+ Waiting(Job),"job_waitlist",false,handoffs::waiting;
+ Waitlist(Empty),"my_job_waitlist",false,handoffs::list;
+ Leave(handoffs::Leave),"set_job_waitlist",true,handoffs::leave;
+ Substitutions(handoffs::Filter),"job_substitutions",false,handoffs::substitutions;
  Titles(discovery::references::Titles),"assignment_job_titles",false,discovery::references::titles;
  Block(Job),"job_building_block_reference",false,discovery::references::block;
  Recommendation(Empty),"recommended_jobs",false,discovery::references::recommended;
