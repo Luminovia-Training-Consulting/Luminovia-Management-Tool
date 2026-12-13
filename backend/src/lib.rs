@@ -6,6 +6,9 @@
 pub mod attendance_csv;
 pub mod calendar_feed;
 pub mod company_integration;
+#[cfg(feature = "contract-review")]
+pub mod contract_review;
+pub mod course_price_import;
 pub mod deletion_worker;
 pub mod file_verification;
 pub mod framework_payment;
