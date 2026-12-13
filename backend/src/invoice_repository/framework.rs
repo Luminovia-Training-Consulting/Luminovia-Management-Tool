@@ -14,6 +14,7 @@ use std::collections::{BTreeMap, BTreeSet};
 mod commercial;
 mod evaluation;
 mod feedback;
+mod invoice_cases;
 mod lecturer;
 mod reviews;
 mod roster;
@@ -56,6 +57,10 @@ pub const FRAMEWORK_ROUTES: &[&str] = &[
     commercial::MONTHLY,
     commercial::REQUESTS,
     roster::LIST,
+    invoice_cases::MINE,
+    invoice_cases::QUEUE,
+    invoice_cases::ASK,
+    invoice_cases::CLOSE,
     roster::FEEDBACK,
     roster::REVIEWS,
     roster::CHANGE,
@@ -81,6 +86,7 @@ struct Review {
     p_valid_until: Option<String>,
 }
 enum Command {
+    Case(invoice_cases::Request),
     Evaluate(evaluation::Save),
     Comments(evaluation::Comments),
     Evaluations(evaluation::Run),
@@ -112,6 +118,12 @@ impl FrameworkRequest {
             EVALUATIONS if query.is_none() => Command::Evaluations(arguments(body)?),
             COMMENTS if query.is_none() => Command::Comments(arguments(body)?),
             EVALUATE if query.is_none() => Command::Evaluate(arguments(body)?),
+            invoice_cases::MINE
+            | invoice_cases::QUEUE
+            | invoice_cases::ASK
+            | invoice_cases::CLOSE => {
+                Command::Case(invoice_cases::Request::parse(path, body, query)?)
+            }
             CLIENTS => {
                 if !body.is_empty() {
                     no_arguments(body)?;
@@ -337,6 +349,7 @@ impl InvoiceRepository {
             Command::ReviewSubmit(_) => ("/rpc/submit_course_review", true),
             Command::ReviewList => ("/rpc/reviewable_courses", false),
             Command::Roster(request) => request.operation(),
+            Command::Case(request) => request.operation(),
             Command::Commercial(request) => request.operation(),
             Command::Directory(_) => ("/rpc/client_organisations", false),
             Command::List(_) => ("/rpc/organisation_contracts", false),
@@ -354,6 +367,7 @@ impl InvoiceRepository {
             Command::ReviewSubmit(q) => reviews::submit(&mut tx, q).await?,
             Command::ReviewList => reviews::list(&mut tx).await?,
             Command::Roster(request) => request.execute(&mut tx).await?,
+            Command::Case(request) => request.execute(&mut tx).await?,
             Command::Commercial(request) => request.execute(&mut tx).await?,
             Command::Directory(filter) => directory(&mut tx, filter).await?,
             Command::List(args) => list(&mut tx, args).await?,

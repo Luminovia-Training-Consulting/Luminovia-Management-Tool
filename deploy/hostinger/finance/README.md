@@ -395,3 +395,14 @@ The calendar palette also has an independent revision. Availability windows
 are half-open intervals. Own reads include notes while the management route
 only returns explicitly shared intervals without notes. Reuse the original
 availability ID when retrying a create after a lost response.
+
+### Invitations and invoice review
+
+Invitation responses require a current published event and a non-withdrawn
+receipt in the same event version. Recipient lookup and roster changes require
+course management. An invitation and its notification commit together.
+
+The invoicing review queue is restricted to finance management. The lecturer
+view reads the caller's own claims. Both request and list use the same reason
+for cancelled work, missing or mismatched dates, and partial delivery.
+Superseded sessions are excluded when comparing assignment and course dates.

@@ -28,6 +28,10 @@ mod feedback;
 mod framework;
 #[path = "reader/identity.rs"]
 mod identity;
+#[path = "reader/invitations.rs"]
+mod invitations;
+#[path = "reader/invoice_cases.rs"]
+mod invoice_cases;
 #[path = "reader/learning.rs"]
 mod learning;
 #[path = "reader/portable.rs"]
@@ -179,6 +183,8 @@ fn main() -> io::Result<()> {
         .chain(feedback::PROJECTIONS)
         .chain(evaluation::PROJECTIONS)
         .chain(preferences::PROJECTIONS)
+        .chain(invitations::PROJECTIONS)
+        .chain(invoice_cases::PROJECTIONS)
     {
         if view.name == "reader_identity" {
             identity::factors(&mut out, &login)?;
@@ -215,6 +221,8 @@ fn main() -> io::Result<()> {
     roster::commands(&mut access)?;
     evaluation::commands(&mut access)?;
     preferences::commands(&mut access)?;
+    invitations::commands(&mut access)?;
+    invoice_cases::commands(&mut access)?;
     writeln!(out, "commit;")?;
     out.flush()
 }

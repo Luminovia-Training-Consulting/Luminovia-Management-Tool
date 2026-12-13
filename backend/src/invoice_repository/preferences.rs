@@ -7,6 +7,7 @@ use serde_json::{Value, json};
 use sqlx::{PgConnection, Row};
 use std::collections::BTreeMap;
 mod availability;
+mod invitations;
 type Result<T> = std::result::Result<T, ReadError>;
 const BAD: ReadError = ReadError::BadRequest;
 const STALE: ReadError = ReadError::Conflict;
@@ -56,6 +57,10 @@ macro_rules! routes{
     }
 }
 routes! {
+    Invitations(invitations::Page),"calendar_invitations",false,invitations::list;
+    Recipients(invitations::Search),"calendar_invitation_recipients",false,invitations::recipients;
+    Invite(invitations::Invite),"set_calendar_invitation",true,invitations::invite;
+    Reply(invitations::Reply),"reply_calendar_invitation",true,invitations::reply;
     Preferences(Empty),"notification_preferences",false,preferences;
     Update(Update<BTreeMap<String,bool>>),"save_notification_preferences",true,update;
     Channels(Empty),"notification_channel_preferences",false,channels;
