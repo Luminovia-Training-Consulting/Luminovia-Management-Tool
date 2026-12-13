@@ -149,8 +149,12 @@ settings and restarting the comparison service. The history, receipt and overvie
 Use the locked `finance-db` binary for the direct path. Install the three
 projections described above and run `psql -X -v ON_ERROR_STOP=1 -v finance_reader=LOGIN -f dashboard-reader.sql`
 as the schema owner against that same database. Replace LOGIN with the
-dedicated connection login. The company inputs require that session identity
-even after switching locally to authenticated. The HTTP response contains
+dedicated connection login. Reapply the script before upgrading an existing
+SQLx dashboard. It replaces the projections in one transaction and adds
+`private.dashboard_memberships`. The reader checks the session login for
+every role even after switching locally to authenticated. Rust chooses gross
+access first, then an active client membership, then personal lecturer earnings.
+This also covers users whose last company has been archived or removed. The HTTP response contains
 only per-organization currency totals. Keep all private views outside PostgREST.
 
 Set `LUMINOVIA_DASHBOARD_SQLX=1` in the protected service environment together
@@ -172,4 +176,6 @@ host units or changes these flags.
 
 Run `node scripts/testing/finance-ingress-check.mjs /path/to/caddy` to test
 both modes on loopback. The SQLx earnings fixture compares the three role
-responses after dropping both old dashboard RPCs in the disposable database.
+responses after dropping both dashboard RPCs and the public commission
+settings RPC in the disposable database. It also checks dual-role accounts
+before and after membership removal.

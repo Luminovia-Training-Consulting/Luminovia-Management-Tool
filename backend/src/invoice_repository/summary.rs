@@ -4,8 +4,11 @@ use super::{InvoiceRepository, InvoiceSession, MAX_PAYMENTS, ReadError, earnings
 use crate::dashboard::{Row as Input, summarize_rows};
 use sqlx::{Row, postgres::PgRow};
 
-const ACCESS: &str = "select private.has_permission('finance.gross.read'),
- (public.commission_access()->>'can_request')::boolean,private.lecturer_actor()";
+// A current membership selects company scope even before its first request.
+// The reader always returns one row, including when the login is wrong.
+const ACCESS: &str = "select r.authorized, private.has_permission('finance.gross.read'),
+ m.organisation_id::text, private.lecturer_actor()
+ from private.dashboard_reader r left join private.dashboard_memberships m on true limit 1";
 const PLATFORM: &str = "select claim_id::text,job_currency,claim_currency,offer_currency,
  ledger_currency,ledger_total::text,offer_total::text,revised_platform::text,
  ledger_platform::text,offer_platform::text from private.commission_claim_inputs limit $1";
@@ -18,18 +21,14 @@ impl InvoiceRepository {
         let mut tx = self
             .scoped(&session, false, "/rpc/dashboard_financial_summary")
             .await?;
-        let (gross, client, lecturer): (bool, bool, bool) =
+        let (authorized, gross, membership, lecturer): (bool, bool, Option<String>, bool) =
             sqlx::query_as(ACCESS).fetch_one(&mut *tx).await?;
+        if !authorized {
+            return Err(ReadError::Denied);
+        }
         let sql = if gross {
             PLATFORM
-        } else if client {
-            let enabled: bool =
-                sqlx::query_scalar("select authorized from private.dashboard_reader")
-                    .fetch_one(&mut *tx)
-                    .await?;
-            if !enabled {
-                return Err(ReadError::Denied);
-            }
+        } else if membership.is_some() {
             COMPANY
         } else if lecturer {
             return earnings::read(
