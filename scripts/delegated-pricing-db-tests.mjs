@@ -1,7 +1,7 @@
 /** Real PostgreSQL upgrade/permission/quote privacy checks; disposable UUID database. */
 import assert from "node:assert/strict";
 import {randomUUID} from "node:crypto";
-import {readFile} from "node:fs/promises";
+import { readMigrationText } from "./testing/migration-files.mjs";
 import {applyPasswordOnlyPermissionPolicy, quoteSql as q, withTestDatabase,} from "./testing/database.mjs";
 
 let checks = 0;
@@ -81,13 +81,7 @@ await withTestDatabase(
             `select row_to_json(c) from private.claim_revenue_ledger c where claim_id='${historic.claim_id}'`,
         );
         await sql(
-            await readFile(
-                new URL(
-                    "../supabase/migrations/20261116020953_delegated_roles_and_private_role_pricing.sql",
-                    import.meta.url,
-                ),
-                "utf8",
-            ),
+            await readMigrationText("20261116020953_delegated_roles_and_private_role_pricing.sql"),
         );
         const offers = (who) => rpc(who, "job_offers", [], "aal1");
         const offer = async (who, id) =>

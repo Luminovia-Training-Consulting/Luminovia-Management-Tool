@@ -1,16 +1,10 @@
 /** Rehearse the course contact migration against the preceding PostgreSQL schema. */
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { readFile } from "node:fs/promises";
+import { readMigrationText } from "./testing/migration-files.mjs";
 import { quoteSql as q, withTestDatabase } from "./testing/database.mjs";
 
-const migration = await readFile(
-  new URL(
-    "../supabase/migrations/20261206111329_backfill_active_course_contacts.sql",
-    import.meta.url,
-  ),
-  "utf8",
-);
+const migration = await readMigrationText("20261206111329_backfill_active_course_contacts.sql");
 
 await withTestDatabase(
   "course_contact_backfill",

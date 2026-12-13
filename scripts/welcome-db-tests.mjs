@@ -1,7 +1,7 @@
 /** Real PostgreSQL own-only, versioned onboarding progress and denial checks. */
 import assert from "node:assert/strict";
 import {randomUUID} from "node:crypto";
-import {readFile} from "node:fs/promises";
+import {readMigrationText} from "./testing/migration-files.mjs";
 import {quoteSql as q, withTestDatabase} from "./testing/database.mjs";
 import {assertLmsResponse} from "./testing/premium-lms-contract.mjs";
 
@@ -217,12 +217,8 @@ await withTestDatabase(
             insert into private.welcome_progress(user_id, step, status, version)
             values ('${user}', 'security', 'paused', 9)`,
         );
-        const migration = await readFile(
-            new URL(
-                "../supabase/migrations/20261117130021_remove_mfa_and_assurance_gates.sql",
-                import.meta.url,
-            ),
-            "utf8",
+        const migration = await readMigrationText(
+            "20261117130021_remove_mfa_and_assurance_gates.sql",
         );
         await sql(migration);
         assert.deepEqual(

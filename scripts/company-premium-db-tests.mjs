@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import {assertLmsResponse} from "./testing/premium-lms-contract.mjs";
 import {randomUUID} from "node:crypto";
-import {readFile} from "node:fs/promises";
+import { readMigrationText } from "./testing/migration-files.mjs";
 import {quoteSql as q, withTestDatabase} from "./testing/database.mjs";
 
 let checks = 0;
@@ -817,10 +817,7 @@ console.log(`PASS: ${checks} isolated company Premium database groups.`);
  * native-publication path separately without claiming WebSocket delivery. */
 await withTestDatabase("course_chat_publication", async ({sql}) => {
     await sql("create publication supabase_realtime for table public.messages, public.chat_members");
-    await sql(await readFile(
-        new URL("../supabase/migrations/20261122007100_course_chat_activity.sql", import.meta.url),
-        "utf8",
-    ));
+    await sql(await readMigrationText("20261122007100_course_chat_activity.sql"));
     assert.equal(await sql(`select string_agg(tablename,',' order by tablename)
         from pg_publication_tables where pubname='supabase_realtime' and schemaname='public'`),
         "chat_members,course_chat_activity,messages");

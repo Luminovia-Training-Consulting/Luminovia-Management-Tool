@@ -2,6 +2,7 @@
  * Regressions for course extraction, source hashes and deterministic catalogue identities.
  * Fictional document text tests the import contract without personal original documents.
  */
+import {readMigrationText} from "./testing/migration-files.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
@@ -114,14 +115,8 @@ test("Neutral catalogue preserves every historical identity, curriculum and sour
         assert.ok(!JSON.stringify(current).includes(original.provider));
     }
 });
-test("Reviewed neutral catalogue and the additive migration stay reproducible", () => {
-    const migration = readFileSync(
-        new URL(
-            "../supabase/migrations/20261116032005_customer_neutral_course_catalogue.sql",
-            import.meta.url,
-        ),
-        "utf8",
-    );
+test("Reviewed neutral catalogue and the additive migration stay reproducible", async () => {
+    const migration = await readMigrationText("20261116032005_customer_neutral_course_catalogue.sql");
     assert.equal(migration, renderNeutralCatalogueMigration(catalogue) + "\n");
     assert.throws(
         () =>

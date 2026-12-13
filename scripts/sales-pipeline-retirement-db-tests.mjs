@@ -1,13 +1,10 @@
 /** Checks retirement against fictional records written with the previous application API. */
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { readFile } from "node:fs/promises";
 import { quoteSql as q, withTestDatabase } from "./testing/database.mjs";
+import { readMigrationText } from "./testing/migration-files.mjs";
 
-const retirement = new URL(
-  "../supabase/migrations/20261126232000_retire_sales_pipeline.sql",
-  import.meta.url,
-);
+const retirement = "20261126232000_retire_sales_pipeline.sql";
 
 await withTestDatabase(
   "sales_pipeline_retirement",
@@ -45,7 +42,7 @@ await withTestDatabase(
       "forecast_updated",
     ]);
 
-    await sql(await readFile(retirement, "utf8"));
+    await sql(await readMigrationText(retirement));
     assert.deepEqual(await snapshot("private"), before);
     assert.equal(
       await sql(`

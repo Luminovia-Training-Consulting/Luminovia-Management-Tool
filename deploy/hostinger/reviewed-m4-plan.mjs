@@ -8,6 +8,7 @@ import {createHash} from "node:crypto";
 import {readdir, readFile} from "node:fs/promises";
 import {dirname, relative, resolve} from "node:path";
 import {fileURLToPath} from "node:url";
+import {reviewedMigrationFiles} from "./restore-check.mjs";
 import {reviewedMigrations as m3} from "./reviewed-m3-backfill.mjs";
 
 const repository = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
@@ -104,8 +105,8 @@ export const reviewedM4 = Object.freeze([
 // Load versioned M4 source and verify every fixed provenance hash.
 export async function loadM4ReviewContext(root = repository) {
     const expected = [...m4Baseline, ...reviewedM4];
-    const directory = resolve(root, "supabase/migrations");
-    const files = (await readdir(directory))
+    const migrations = reviewedMigrationFiles(root);
+    const files = migrations.names
         .filter(
             (name) =>
                 /^\d{14}_[a-z0-9_]+\.sql$/.test(name) &&
@@ -119,7 +120,7 @@ export async function loadM4ReviewContext(root = repository) {
     );
     const sources = [];
     for (const entry of expected) {
-        const source = await readFile(resolve(directory, entry.file), "utf8");
+        const source = (await migrations.read(entry.file)).toString("utf8");
         assert.equal(
             digest(source),
             entry.sha256,

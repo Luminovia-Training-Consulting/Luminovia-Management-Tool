@@ -4,7 +4,7 @@
  */
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { readFile } from "node:fs/promises";
+import { readMigrationText } from "./testing/migration-files.mjs";
 import { quoteSql as q, withTestDatabase } from "./testing/database.mjs";
 
 const [transportMigration, meetingMigration, courseAccessMigration] =
@@ -13,12 +13,7 @@ const [transportMigration, meetingMigration, courseAccessMigration] =
       "20261122007500_dormant_academy_transports.sql",
       "20261122007600_course_meeting_link.sql",
       "20261122007700_academy_course_access.sql",
-    ].map((name) =>
-      readFile(
-        new URL(`../supabase/migrations/${name}`, import.meta.url),
-        "utf8",
-      ),
-    ),
+    ].map(readMigrationText),
   );
 
 await withTestDatabase(

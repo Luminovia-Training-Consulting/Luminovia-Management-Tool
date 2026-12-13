@@ -631,7 +631,18 @@ The Git manifest check supports a fresh repository without individual old
 blobs. The local supervisor stages a private CLI directory for packed sources
 and checks its digest before start and database push. The staged upgrade test
 compares that directory and the Rust output byte for byte with the inventory.
-It exercises clean and populated PostgreSQL replay on the Rust output.
+Both the staged Rust tree and the compact source now run the SQL inventory
+on fresh databases. The populated d9d0bed6 upgrade reads directly from the
+compact source. Historical fixtures use the same ordered names and support
+a version ceiling, individual source reads and upgrading to the latest version.
+The bb322746 retention fixture expands the SQL into a temporary directory
+to exercise the installed updater's transaction envelope.
+
+The restore witness and the M3 and M4 review commands can read the pinned
+archive plus newer sources. On KVM the installer, backup and reset commands
+still require the **expanded release** at the installed source path. Never
+substitute a compact Git checkout there. Backup verification still needs to
+match applied versions and the original source bytes.
 
 The repository still ships loose history. Full Docker startup, backup,
 CI and remaining direct file consumers must

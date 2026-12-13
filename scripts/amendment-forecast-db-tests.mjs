@@ -6,6 +6,7 @@
 import assert from "node:assert/strict";
 import {createHash, randomUUID} from "node:crypto";
 import {readdir, readFile} from "node:fs/promises";
+import { readMigrationText } from "./testing/migration-files.mjs";
 import {join, resolve} from "node:path";
 import {execFile} from "node:child_process";
 import {promisify} from "node:util";
@@ -15,10 +16,7 @@ import {legacyAssignmentDraft} from "./testing/legacy-assignment-draft.mjs";
 const execute = promisify(execFile);
 
 const bridgeFile = "20261116091032_amendment_aware_finance_forecast.sql";
-const bridge = await readFile(
-    new URL("../supabase/migrations/" + bridgeFile, import.meta.url),
-    "utf8",
-);
+const bridge = await readMigrationText(bridgeFile);
 const fixtureDirectory = process.env.PORTAL_FORECAST_AMENDMENT_FIXTURES;
 const modes = ["current_source"];
 let modules = [];

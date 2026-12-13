@@ -33,6 +33,7 @@ import {
   removeLoopbackNetwork,
   verifyLoopbackBindings,
 } from "./runtime-network.mjs";
+import { stageMigrationDirectory } from "./migration-history.mjs";
 import { runtimeSnapshotSource } from "./runtime-snapshot.mjs";
 
 const [websitePath, unexpected] = process.argv.slice(2);
@@ -199,7 +200,8 @@ try {
   assert.ok(apiPort, "Disposable Portal API port must be configured.");
   const api = "http://127.0.0.1:" + apiPort;
   mkdirSync(join(directory, "supabase"));
-  for (const item of ["migrations", "functions", "templates"]) {
+  await stageMigrationDirectory(root, join(directory, "supabase/migrations"));
+  for (const item of ["functions", "templates"]) {
     cpSync(join(root, "supabase", item), join(directory, "supabase", item), {
       recursive: true,
       filter: (path) => runtimeSnapshotSource(path, root),

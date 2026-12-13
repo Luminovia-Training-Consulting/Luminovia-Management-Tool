@@ -8,7 +8,7 @@
 import assert from "node:assert/strict";
 import {execFile} from "node:child_process";
 import {randomUUID} from "node:crypto";
-import {readdir, readFile} from "node:fs/promises";
+import {migrationNames, readMigrationText} from "./testing/migration-files.mjs";
 import {promisify} from "node:util";
 import {applyPasswordOnlyPermissionPolicy, quoteSql as q, replayFixtureHistory, withTestDatabase,} from "./testing/database.mjs";
 
@@ -16,9 +16,7 @@ const git = promisify(execFile);
 const sourceRoot = new URL("../", import.meta.url);
 // Replay the actual complete predecessor, including published qualification
 // privacy, before applying the still-pending operational modules in order.
-const replayFiles = (await readdir(new URL("supabase/migrations/", sourceRoot)))
-    .filter((name) => name.endsWith(".sql"))
-    .sort();
+const replayFiles = migrationNames();
 const readinessFile = replayFiles.find((name) =>
     name.endsWith("_course_readiness.sql"),
 );
@@ -47,18 +45,9 @@ async function gitText(args) {
 /** Assemble real history without renaming versions or silently choosing a hash. */
 async function migrationSources(commit) {
     const sources = new Map();
-    for (const file of (
-        await readdir(new URL("supabase/migrations/", sourceRoot))
-    )
-        .filter((name) => name.endsWith(".sql") && name.slice(0, 14) > baseVersion)
-        .sort())
-        sources.set(
-            file,
-            await readFile(
-                new URL("supabase/migrations/" + file, sourceRoot),
-                "utf8",
-            ),
-        );
+    for (const file of replayFiles)
+        if (file.slice(0, 14) > baseVersion)
+            sources.set(file, await readMigrationText(file));
     if (commit) {
         const paths = (
             await gitText([
@@ -89,7 +78,7 @@ async function migrationSources(commit) {
             if (file.slice(0, 14) <= baseVersion) {
                 assert.equal(
                     body,
-                    await readFile(new URL(path, sourceRoot), "utf8"),
+                    await readMigrationText(file),
                     "Accepted common migration differs: " + file,
                 );
                 continue;

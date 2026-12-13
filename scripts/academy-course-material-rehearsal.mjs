@@ -26,6 +26,7 @@ import {
   removeLoopbackNetwork,
   verifyLoopbackBindings,
 } from "./runtime-network.mjs";
+import { stageMigrationDirectory } from "./migration-history.mjs";
 import { runtimeSnapshotSource } from "./runtime-snapshot.mjs";
 
 const allEditions = ["customer-self-hosted", "customer-managed"];
@@ -175,7 +176,8 @@ for (const edition of editions) {
   try {
     const { config, origin, base } = await localConfig(project);
     mkdirSync(join(directory, "supabase"));
-    for (const component of ["migrations", "functions", "templates"]) {
+    await stageMigrationDirectory(root, join(directory, "supabase/migrations"));
+    for (const component of ["functions", "templates"]) {
       cpSync(
         join(root, "supabase", component),
         join(directory, "supabase", component),

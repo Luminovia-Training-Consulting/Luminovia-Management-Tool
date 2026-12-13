@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { readMigrationText } from "../../../scripts/testing/migration-files.mjs";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -1503,8 +1504,8 @@ describe("documented Premium course and spending operations", () => {
       "attach_course_session_evidence",
       "20261121021808_course_session_attendance_register.sql",
     ],
-  ])("exposes only an existing public RPC: %s", (name, migration) => {
-    expect(source(`supabase/migrations/${migration}`)).toMatch(
+  ])("exposes only an existing public RPC: %s", async (name, migration) => {
+    expect(await readMigrationText(migration)).toMatch(
       new RegExp(
         `(?:create|replace) (?:or replace )?function public\\.${name}\\(`,
       ),
@@ -1617,7 +1618,7 @@ describe("documented Premium course and spending operations", () => {
     ).toEqual(["p_run_id"]);
   });
 
-  it("documents resource, teaching and self-service learning action payloads", () => {
+  it("documents resource, teaching and self-service learning action payloads", async () => {
     const actions = requestSchema("/rest/v1/rpc/course_workspace_action").oneOf;
     expect(
       actions.map(
@@ -1663,9 +1664,7 @@ describe("documented Premium course and spending operations", () => {
       ),
     });
     expect(
-      source(
-        "supabase/migrations/20261121123000_course_resource_ownership.sql",
-      ),
+      await readMigrationText("20261121123000_course_resource_ownership.sql"),
     ).toContain(
       "private.course_resource_command(p_run_id, p_action, p_payload)",
     );
@@ -1709,7 +1708,7 @@ describe("documented Premium course and spending operations", () => {
     });
   });
 
-  it("types the session register, versioned correction and retained PDF evidence", () => {
+  it("types the session register, versioned correction and retained PDF evidence", async () => {
     expect(
       requestSchema("/rest/v1/rpc/course_session_register").required,
     ).toEqual(["p_run_id", "p_session_id"]);
@@ -1834,8 +1833,8 @@ describe("documented Premium course and spending operations", () => {
       },
     });
     expect(
-      source(
-        "supabase/migrations/20261121021808_course_session_attendance_register.sql",
+      await readMigrationText(
+        "20261121021808_course_session_attendance_register.sql",
       ),
     ).toContain("Retained attendance evidence cannot be unshared");
   });

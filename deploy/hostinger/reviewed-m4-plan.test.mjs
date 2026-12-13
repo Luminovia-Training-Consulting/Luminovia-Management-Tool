@@ -3,7 +3,7 @@
  */
 import assert from "node:assert/strict";
 import {execFileSync} from "node:child_process";
-import {copyFile, mkdir, mkdtemp, readFile, rm, writeFile,} from "node:fs/promises";
+import {mkdir, mkdtemp, readFile, rm, writeFile,} from "node:fs/promises";
 import {tmpdir} from "node:os";
 import {dirname, resolve} from "node:path";
 import {fileURLToPath} from "node:url";
@@ -120,10 +120,7 @@ test("source pins reject changed/missing/unreviewed past source while a future M
         await mkdir(resolve(root, "supabase/migrations"), {recursive: true});
         await mkdir(resolve(root, "supabase/functions"), {recursive: true});
         for (const item of [...context.baseline, ...context.pending])
-            await copyFile(
-                resolve(repository, "supabase/migrations", item.file),
-                resolve(root, "supabase/migrations", item.file),
-            );
+            await writeFile(resolve(root, "supabase/migrations", item.file), item.source);
         await writeFile(
             resolve(root, "supabase/migrations/20270101000000_future.sql"),
             "BEGIN; SELECT 1; COMMIT;",

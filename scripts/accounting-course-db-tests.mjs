@@ -1,15 +1,11 @@
 /** Exercise current Accounting and course document registry composition using the real migrated guards. */
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { readFile, readdir } from "node:fs/promises";
+import { migrationNames, readMigrationText } from "./testing/migration-files.mjs";
 import { withTestDatabase, quoteSql as q } from "./testing/database.mjs";
 import { documentRegistrationRace } from "./testing/document-registration-race.mjs";
 
-const files = (
-  await readdir(new URL("../supabase/migrations/", import.meta.url))
-)
-  .filter((name) => name.endsWith(".sql"))
-  .sort();
+const files = migrationNames();
 const owned = files.filter((name) =>
   name.endsWith("_accounting_interoperability.sql"),
 );
@@ -24,12 +20,7 @@ await withTestDatabase(
       await sql("select to_regclass('private.course_resources') is not null"),
       "t",
     );
-    await sql(
-      await readFile(
-        new URL("../supabase/migrations/" + accounting, import.meta.url),
-        "utf8",
-      ),
-    );
+    await sql(await readMigrationText(accounting));
     const [admin, teacher, org, template, run] = Array.from(
       { length: 5 },
       randomUUID,

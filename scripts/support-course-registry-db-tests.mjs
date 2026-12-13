@@ -4,18 +4,14 @@
  * When actual course RPCs already exist, these same checks exercise them too.
  */
 import assert from "node:assert/strict";
-import {readdir, readFile} from "node:fs/promises";
+import {migrationNames, readMigrationText} from "./testing/migration-files.mjs";
 import {applyPasswordOnlyPermissionPolicy, withTestDatabase,} from "./testing/database.mjs";
 import {runSupportCourseAbsenceChecks, runSupportCourseRegistryChecks,} from "./testing/support-course-registry.mjs";
 // Stable module suffixes identify the operational boundaries independently of
 // CLI regeneration. The optional-module absence case deliberately replays the
 // historical 36-migration predecessor, before the real course module existed;
 // the registry case below always includes the complete current predecessor.
-const migrationFiles = (
-    await readdir(new URL("../supabase/migrations/", import.meta.url))
-)
-    .filter((name) => name.endsWith(".sql"))
-    .sort();
+const migrationFiles = migrationNames();
 const readinessFiles = migrationFiles.filter((name) =>
     name.endsWith("_course_readiness.sql"),
 );
@@ -32,19 +28,11 @@ assert.ok(
     "The explicit historical course-absent predecessor must be present.",
 );
 assert.ok(readinessFile < supportFile);
-const support = await readFile(
-    new URL("../supabase/migrations/" + supportFile, import.meta.url),
-    "utf8",
-);
+const support = await readMigrationText(supportFile);
 await withTestDatabase(
     "support_course_absent",
     async (fixture) => {
-        await fixture.sql(
-            await readFile(
-                new URL("../supabase/migrations/" + readinessFile, import.meta.url),
-                "utf8",
-            ),
-        );
+        await fixture.sql(await readMigrationText(readinessFile));
         await fixture.sql(support);
         await applyPasswordOnlyPermissionPolicy(fixture.sql);
         await runSupportCourseAbsenceChecks(fixture);

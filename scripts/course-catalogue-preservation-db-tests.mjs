@@ -2,18 +2,13 @@
 import assert from "node:assert/strict";
 import {randomUUID} from "node:crypto";
 import {readFileSync} from "node:fs";
+import { readMigrationText } from "./testing/migration-files.mjs";
 import {applyPasswordOnlyPermissionPolicy, quoteSql as q, withTestDatabase,} from "./testing/database.mjs";
 import {cataloguePath, originalCatalogue} from "./course-catalogue.mjs";
 
 const catalogue = JSON.parse(readFileSync(cataloguePath, "utf8"));
 const original = originalCatalogue();
-const migration = readFileSync(
-    new URL(
-        "../supabase/migrations/20261116032005_customer_neutral_course_catalogue.sql",
-        import.meta.url,
-    ),
-    "utf8",
-);
+const migration = await readMigrationText("20261116032005_customer_neutral_course_catalogue.sql");
 let checks = 0;
 const check = async (name, run) => {
     await run();

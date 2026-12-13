@@ -3,11 +3,11 @@
  */
 import assert from "node:assert/strict";
 import {createHash} from "node:crypto";
-import {readdir, readFile, writeFile} from "node:fs/promises";
+import {readFile, writeFile} from "node:fs/promises";
 import {resolve} from "node:path";
 import {pathToFileURL} from "node:url";
 import {collectCommand, repository, summarySQL} from "./backup.mjs";
-import {candidateDatabaseImage, createIsolatedDatabase, inspectBackup, readBoundedOperatorFile, streamIntoContainer,} from "./restore-check.mjs";
+import {candidateDatabaseImage, createIsolatedDatabase, inspectBackup, reviewedMigrationFiles, streamIntoContainer,} from "./restore-check.mjs";
 
 // One reviewed exception for PR#3, which arrived after the development VPS's
 // capacity migration. The ordinary updater must still reject backdated SQL.
@@ -62,10 +62,13 @@ function dollar(value, suffix) {
 
 // Read the exact historical migration files and verify their known hashes.
 export async function loadReviewedSources(root = repository) {
+    return pinnedSources(reviewedMigrationFiles(root));
+}
+
+async function pinnedSources(files) {
     const sources = [];
     for (const item of reviewedMigrations) {
-        const file = resolve(root, "supabase/migrations", item.file);
-        const bytes = await readBoundedOperatorFile(file, 128 * 1024);
+        const bytes = await files.read(item.file, 128 * 1024);
         assert.equal(
             hash(bytes),
             item.sha256,
@@ -157,7 +160,8 @@ export function buildBackfillSQL(pending, history) {
 
 // Apply the reviewed transition only under the required data/backup conditions.
 export async function applyReviewedBackfill(sql, root = repository) {
-    const sources = await loadReviewedSources(root);
+    const files = reviewedMigrationFiles(root);
+    const sources = await pinnedSources(files);
     const history = JSON.parse(await sql(historySQL));
     assert(Array.isArray(history), "Invalid existing source history.");
     const byVersion = new Map(history.map((item) => [item.version, item.source]));
@@ -166,7 +170,6 @@ export async function applyReviewedBackfill(sql, root = repository) {
         ...baselineVersions,
         ...sources.map((item) => item.version),
     ]);
-    const names = await readdir(resolve(root, "supabase/migrations"));
     for (const version of baselineVersions)
         assert(
             byVersion.has(version),
@@ -177,16 +180,8 @@ export async function applyReviewedBackfill(sql, root = repository) {
             allowed.has(item.version),
             "Unexpected migration outside reviewed development baseline.",
         );
-        const matches = names.filter(
-            (name) => name.startsWith(item.version + "_") && name.endsWith(".sql"),
-        );
         assert.equal(
-            matches.length,
-            1,
-            "Existing migration source is missing or ambiguous.",
-        );
-        assert.equal(
-            await readFile(resolve(root, "supabase/migrations", matches[0]), "utf8"),
+            (await files.read(files.nameFor(item.version))).toString("utf8"),
             item.source,
             "Existing applied source differs.",
         );

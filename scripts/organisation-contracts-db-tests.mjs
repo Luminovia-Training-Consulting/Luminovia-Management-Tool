@@ -3,10 +3,10 @@
  * The test harness emulates JWT claims; it does not exercise Edge or Storage. */
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
-import {readFile} from 'node:fs/promises';
+import {readMigrationText} from './testing/migration-files.mjs';
 import {quoteSql as q, withTestDatabase} from './testing/database.mjs';
 
-const migration = new URL('../supabase/migrations/20261125150001_private_organisation_contracts.sql', import.meta.url);
+const migration = '20261125150001_private_organisation_contracts.sql';
 const predecessor = '20261125150000';
 const id = () => q(randomUUID());
 const json = (value) => value === '' ? null : JSON.parse(value);
@@ -70,7 +70,7 @@ await withTestDatabase(
         const legacyRequest = id();
         const legacy = await read(manager, generic(legacyRequest));
         await assert.rejects(read(manager, reserve()), sqlState('42883'));
-        await sql(await readFile(migration, 'utf8'));
+        await sql(await readMigrationText(migration));
         await promote(...ids(legacy));
         assert.equal(await actor(manager, `select private.can_access_document(${q(legacy.document_id)})`), 't');
         assert.equal(await read(admin, download(company, q(legacy.document_id))), null);

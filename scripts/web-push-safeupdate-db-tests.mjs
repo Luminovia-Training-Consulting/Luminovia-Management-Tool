@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import {createECDH, randomBytes, randomUUID} from "node:crypto";
 import {execFile} from "node:child_process";
 import {promisify} from "node:util";
-import {readFile} from "node:fs/promises";
+import {readMigrationText} from "./testing/migration-files.mjs";
 import {quoteSql as q, withTestDatabase} from "./testing/database.mjs";
 
 const execute = promisify(execFile);
@@ -21,12 +21,8 @@ await withTestDatabase(
     "push_safeupdate",
     async ({sql, actor, container, database}) => {
         if (process.env.PORTAL_PUSH_SAFEUPDATE_VULNERABLE_CONTROL === "1") {
-            const source = await readFile(
-                new URL(
-                    "../supabase/migrations/20261116091013_web_push_notifications.sql",
-                    import.meta.url,
-                ),
-                "utf8",
+            const source = await readMigrationText(
+                "20261116091013_web_push_notifications.sql",
             );
             const routine = source.match(
                 /create function private\.configure_web_push\(.*?end;\$\$;/s,

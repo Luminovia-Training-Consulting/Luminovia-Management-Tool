@@ -2,9 +2,10 @@
 import assert from "node:assert/strict";
 import {randomUUID} from "node:crypto";
 import {readFileSync} from "node:fs";
+import { readMigrationText } from "./testing/migration-files.mjs";
 import {setTimeout as delay} from "node:timers/promises";
 import {quoteSql as q, withTestDatabase} from "./testing/database.mjs";
-import {takeoverLecturerFixtures} from "./testing/takeover-fixtures.mjs";
+import {takeoverCompanyFixture, takeoverLecturerFixtures} from "./testing/takeover-fixtures.mjs";
 import {renderCatalogueSql} from "./course-catalogue.mjs";
 import {assertLmsResponse} from "./testing/premium-lms-contract.mjs";
 import {portalOpenApi} from "../src/features/developer-api/contract.ts";
@@ -502,6 +503,8 @@ await withTestDatabase("course_test", async ({sql, actor}) => {
         assert.equal(await readDraft(ids.management), "1");
         assert.equal(await readDraft(ids.client), "1");
         assert.equal(await readDraft(otherClient), "0");
+        await assert.rejects(createRun(own, 15, "client"), /PT403: Company framework contract required/);
+        await takeoverCompanyFixture(sql, ids.management, org);
         const companyRun = await createRun(own, 15, "client");
         const readOrigin = (user, course) =>
             actor(user, `select creation_origin from public.course_runs where id=${q(course)}`);
@@ -1105,10 +1108,7 @@ await withTestDatabase("course_draft_upgrade", async ({sql}) => {
           (${q(other)},${q(otherRun)},'Other course','Fictional academy','online',10,10,'EUR','fixed_total','','draft','2026-06-01'),
           (${q(published)},${q(run)},'Listed','Fictional academy','online',20,20,'EUR','fixed_total','','published','2026-06-01');
     `);
-    await sql(readFileSync(new URL(
-        "../supabase/migrations/20261123085923_single_active_course_offer_draft.sql",
-        import.meta.url,
-    ), "utf8"));
+    await sql(await readMigrationText("20261123085923_single_active_course_offer_draft.sql"));
     const rows = JSON.parse(await sql(`
         select jsonb_object_agg(id, jsonb_build_array(status,title,terms,lifecycle_version))
         from public.jobs where id in (${[old, newest, other, published].map(q).join(",")})

@@ -1,6 +1,7 @@
+import {readMigrationFiles} from "./migration-source-inventory.mjs";
 import assert from "node:assert/strict";
 import {spawnSync} from "node:child_process";
-import {mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync} from "node:fs";
+import {mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import test from "node:test";
@@ -21,9 +22,7 @@ test("prepares one isolated template from every exact migration in version order
         template,
         execute: async (sql, database) => commands.push({sql, database}),
     });
-    const files = readdirSync(new URL("../supabase/migrations/", import.meta.url))
-        .filter((name) => name.endsWith(".sql"))
-        .sort();
+    const files = [...(await readMigrationFiles(new URL("../supabase/migrations/", import.meta.url))).values()];
     assert.equal(
         commands[0].sql,
         `create database ${template} template template0 encoding 'UTF8' lc_ctype 'C.UTF-8'`,
@@ -36,10 +35,7 @@ test("prepares one isolated template from every exact migration in version order
         assert.equal(commands[index + 2].database, template);
         assert.equal(
             commands[index + 2].sql,
-            readFileSync(
-                new URL(`../supabase/migrations/${files[index]}`, import.meta.url),
-                "utf8",
-            ),
+            files[index].toString("utf8"),
         );
     }
 });

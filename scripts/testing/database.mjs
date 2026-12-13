@@ -5,7 +5,7 @@
  */
 import {AsyncLocalStorage} from "node:async_hooks";
 import {spawn} from "node:child_process";
-import {readdir, readFile} from "node:fs/promises";
+import {migrationNames, readMigrationText} from "./migration-files.mjs";
 import {randomUUID} from "node:crypto";
 import {createInterface} from "node:readline";
 import {collectUtf8} from "./utf8-stream.mjs";
@@ -19,18 +19,13 @@ export const quoteSql = (value) => `'${String(value).replaceAll("'", "''")}'`;
  * historical schema snapshots that intentionally stop before the auth-policy
  * migration. Keeps those module tests representative of the current runtime. */
 export async function applyPasswordOnlyPermissionPolicy(sql) {
-    const migrations = await readdir(
-        new URL("../../supabase/migrations/", import.meta.url),
-    );
+    const migrations = migrationNames();
     const migration = migrations.find((name) =>
         /^\d{14}_remove_mfa_and_assurance_gates\.sql$/.test(name),
     );
     if (!migration)
         throw new Error("Current password-only permission migration is missing.");
-    const source = await readFile(
-        new URL(`../../supabase/migrations/${migration}`, import.meta.url),
-        "utf8",
-    );
+    const source = await readMigrationText(migration);
     const definition = source.match(
         /create or replace function private\.has_permission\(p_permission text\)[\s\S]*?\$\$;/i,
     )?.[0];
@@ -120,7 +115,7 @@ async function replayMigrations(container, database, files, {sources, before, se
             if (file === before) await setup();
             const source = sources
                 ? sources.get(file)
-                : await readFile(new URL("../../supabase/migrations/" + file, import.meta.url), "utf8");
+                : await readMigrationText(file);
             if (inputError) throw inputError;
             if (child.stdin.destroyed) throw new Error("Migration input closed");
             migrationReplay.getStore()();
@@ -156,8 +151,7 @@ export async function replayFixtureHistory(container, database, {sources, before
         throw new Error("An isolated fixture database is required.");
     const files = sources
         ? [...sources.keys()]
-        : (await readdir(new URL("../../supabase/migrations/", import.meta.url)))
-            .filter((name) => name.endsWith(".sql")).sort();
+        : migrationNames();
     if (!files.length || (sources && files.some((file) => typeof sources.get(file) !== "string")))
         throw new Error("Expected a complete migration history.");
     if ((before !== undefined || setup !== undefined) && (!files.includes(before) || typeof setup !== "function"))
@@ -183,27 +177,13 @@ async function initializeDatabase(
   grant usage on schema auth to authenticated,anon,service_role;grant execute on all functions in schema auth to authenticated,anon,service_role;`,
         database,
     );
-    const files = (
-        await readdir(new URL("../../supabase/migrations/", import.meta.url))
-    )
-        .filter(
-            (name) =>
-                name.endsWith(".sql") &&
-                (migrationsThrough === undefined ||
-                    name.slice(0, 14) <= migrationsThrough),
-        )
-        .sort();
+    const files = migrationNames().filter((name) =>
+        migrationsThrough === undefined || name.slice(0, 14) <= migrationsThrough);
     if (container)
         return withMigrationReplayLock(container, () => replayMigrations(container, database, files));
     // Injected executors receive one unchanged SQL source per call.
     for (const file of files)
-        await sql(
-            await readFile(
-                new URL("../../supabase/migrations/" + file, import.meta.url),
-                "utf8",
-            ),
-            database,
-        );
+        await sql(await readMigrationText(file), database);
 }
 
 /** Several historical SQL suites replay migrations into separate databases
@@ -372,9 +352,7 @@ export function testDatabase(prefix, {migrationsThrough, verbose = true} = {}) {
     const fixture = {sql, actor, database, container};
     if (migrationsThrough !== undefined) {
         fixture.upgradeToLatest = async () => {
-            const names = await readdir(new URL("../../supabase/migrations/", import.meta.url));
-            const remaining = names.filter((name) =>
-                name.endsWith(".sql") && name.slice(0, 14) > migrationsThrough).sort();
+            const remaining = migrationNames().filter((name) => name.slice(0, 14) > migrationsThrough);
             if (remaining.length)
                 await withMigrationReplayLock(container, () => replayMigrations(container, database, remaining));
         };

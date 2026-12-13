@@ -90,3 +90,44 @@ test("the CLI sees the complete pinned input and cleanup also runs on cancellati
   assert.deepEqual(await readdir(root), ["supabase"]);
   assert.equal((await readdir(join(db, "migrations"))).length, 1);
 });
+
+test("test fixtures read only inventoried SQL and cannot reorder the next replay", async () => {
+  const { migrationNames, readMigrationText } =
+    await import("./testing/migration-files.mjs");
+  const { readMigrationFiles } =
+    await import("./migration-source-inventory.mjs");
+  const inputs = await readMigrationFiles(
+    new URL("../supabase/migrations/", import.meta.url),
+  );
+  const names = migrationNames();
+  assert.deepEqual(names, [...inputs.keys()]);
+  names.reverse().pop();
+  assert.deepEqual(migrationNames(), [...inputs.keys()]);
+  for (const [name, bytes] of inputs) {
+    assert.equal(await readMigrationText(name), bytes.toString("utf8"), name);
+  }
+  await assert.rejects(
+    readMigrationText("../config.toml"),
+    /Unknown migration/,
+  );
+  await assert.rejects(
+    readMigrationText("20991231999999_missing.sql"),
+    /Unknown migration/,
+  );
+});
+
+test("rehearsal staging uses the full inventory and refuses an existing target", async (t) => {
+  const { stageMigrationDirectory } = await import("./migration-history.mjs");
+  const base = await mkdtemp(join(tmpdir(), "rehearsal-history-"));
+  t.after(() => rm(base, { recursive: true, force: true }));
+  const target = join(base, "migrations");
+  const checkout = join(import.meta.dirname, "..");
+  await stageMigrationDirectory(checkout, target);
+  assert.deepEqual(
+    await readMigrationSourceInventory(target),
+    await readMigrationSourceInventory(join(checkout, "supabase/migrations")),
+  );
+  await assert.rejects(stageMigrationDirectory(checkout, target), {
+    code: "EEXIST",
+  });
+});

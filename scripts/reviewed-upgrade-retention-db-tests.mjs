@@ -2,8 +2,11 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
-import { readdir, readFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { withMigrationWorkspace } from "./migration-history.mjs";
+import { migrationNames, readMigrationText } from "./testing/migration-files.mjs";
 import {
   quoteSql as q,
   replayFixtureHistory,
@@ -46,22 +49,20 @@ print(json.dumps([[version, u.migration_sql(source, version, name, operator_revi
   );
 }
 
-await withTestDatabase(
+// The installed updater reads actual files from a release tree. Reuse
+// the same temporary tree for the baseline, forward and no-op checks.
+const runUpgrade = (tree) => withTestDatabase(
   "reviewed_upgrade_retention",
   async ({ actor, sql, container, database }) => {
-    const directory = new URL("../supabase/migrations/", import.meta.url);
-    const files = (await readdir(directory))
-      .filter((name) => /^\d{14}_[a-z0-9_]+\.sql$/.test(name))
-      .sort()
-      .map((name) => fileURLToPath(new URL(name, directory)));
+    const files = migrationNames().filter((name) =>
+      /^\d{14}_[a-z0-9_]+\.sql$/.test(name),
+    );
     const baseline = files.filter(
-      (file) =>
-        file.slice(file.lastIndexOf("/") + 1, -4) <=
-        "20261115180559_finite_schedule_intervals",
+      (file) => file.slice(0, -4) <= "20261115180559_finite_schedule_intervals",
     );
     const digest = (value) => createHash("sha256").update(value).digest("hex");
     const sourceHashes = await Promise.all(
-      baseline.map(async (file) => digest(await readFile(file))),
+      baseline.map(async (file) => digest(await readMigrationText(file))),
     );
     // Exact ordered source hashes of the 18 migrations in release bb322746.
     assert.equal(baseline.length, 18);
@@ -77,7 +78,8 @@ await withTestDatabase(
             json_object_agg(version,statements[1]), '{}'::json)
             from supabase_migrations.schema_migrations`),
       );
-    const apply = async (paths) => {
+    const apply = async (names) => {
+      const paths = names.map((name) => join(tree, "supabase", "migrations", name));
       const commands = pendingCommands(paths, await history());
       if (commands.length) {
         const sources = new Map(commands);
@@ -224,3 +226,6 @@ await withTestDatabase(
   },
   { migrationsThrough: "00000000000000" },
 );
+
+const root = fileURLToPath(new URL("../", import.meta.url));
+await withMigrationWorkspace(root, tmpdir(), runUpgrade);

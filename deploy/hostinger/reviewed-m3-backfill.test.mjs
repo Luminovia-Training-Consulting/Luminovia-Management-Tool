@@ -3,18 +3,22 @@
  */
 import assert from "node:assert/strict";
 import {execFileSync} from "node:child_process";
-import fs, {chmod, mkdir, mkdtemp, readdir, readFile, rename, rm, symlink, truncate, writeFile,} from "node:fs/promises";
+import fs, {chmod, mkdir, mkdtemp, readdir, rename, rm, symlink, truncate, writeFile,} from "node:fs/promises";
 import {syncBuiltinESMExports} from "node:module";
 import {tmpdir} from "node:os";
 import {resolve} from "node:path";
 import test from "node:test";
 import {backupRoot, databaseImage, fileDigest, repository} from "./backup.mjs";
 import {applyReviewedBackfill, buildBackfillSQL, loadReviewedSources, reviewedMigrations,} from "./reviewed-m3-backfill.mjs";
-import {inspectBackup, restoreCheck} from "./restore-check.mjs";
+import {archivePath} from "../../scripts/migration-history.mjs";
+import {packedHistory} from "../../scripts/testing/packed-history.mjs";
+import {loadM4ReviewContext} from "./reviewed-m4-plan.mjs";
+import {inspectBackup, restoreCheck, reviewedMigrationFiles, verifyRestoredMigrations} from "./restore-check.mjs";
 
 // Build the exact historical state for the successful or deliberately corrupted plan case.
 async function history() {
-    const files = await readdir(resolve(repository, "supabase/migrations"));
+    const migrations = reviewedMigrationFiles();
+    const files = migrations.names;
     return Promise.all(
         files
             // This helper is a reviewed one-off for the original 11-entry baseline,
@@ -27,10 +31,7 @@ async function history() {
             )
             .map(async (file) => ({
                 version: file.slice(0, 14),
-                source: await readFile(
-                    resolve(repository, "supabase/migrations", file),
-                    "utf8",
-                ),
+                source: (await migrations.read(file)).toString("utf8"),
             })),
     );
 }
@@ -90,8 +91,10 @@ test("reviewed migration input refuses a link to an exact pinned source", async 
     const directory = resolve(root, "supabase/migrations");
     await mkdir(directory, {recursive: true});
     const {file} = reviewedMigrations[0];
+    const target = resolve(root, file);
+    await writeFile(target, await reviewedMigrationFiles().read(file));
     await symlink(
-        resolve(repository, "supabase/migrations", file),
+        target,
         resolve(directory, file),
     );
     await assert.rejects(loadReviewedSources(root), {code: "ELOOP"});
@@ -269,7 +272,8 @@ test("already applied exact history is checked without SQL mutation", async () =
 });
 
 test("later M4 history does not broaden the original operator-only backfill", async () => {
-    const future = (await readdir(resolve(repository, "supabase/migrations")))
+    const migrations = reviewedMigrationFiles();
+    const future = migrations.names
         .filter(
             (file) =>
                 /^\d{14}_[a-z0-9_]+\.sql$/.test(file) &&
@@ -285,10 +289,7 @@ test("later M4 history does not broaden the original operator-only backfill", as
         ...(await loadReviewedSources()),
         {
             version: future.slice(0, 14),
-            source: await readFile(
-                resolve(repository, "supabase/migrations", future),
-                "utf8",
-            ),
+            source: (await migrations.read(future)).toString("utf8"),
         },
     ];
     let calls = 0;
@@ -316,4 +317,30 @@ test("CLI refuses missing development flag before reaching SSH", () => {
             ),
         (error) => error.status === 1 && !String(error.stderr).includes("password"),
     );
+});
+
+test("restore and M3/M4 reviews use the same exact archived SQL with later loose migrations", async (t) => {
+    const root = await mkdtemp(resolve(tmpdir(), "luminovia-reviewed-archive-"));
+    t.after(() => rm(root, {recursive: true, force: true}));
+    await mkdir(resolve(root, "supabase/functions"), {recursive: true});
+    await writeFile(resolve(root, archivePath), packedHistory(repository));
+    const sources = await loadReviewedSources();
+    assert.deepEqual(await loadReviewedSources(root), sources);
+    const m4 = await loadM4ReviewContext(root);
+    assert.deepEqual(m4.pending, (await loadM4ReviewContext()).pending);
+    const rows = [...(await history()), ...sources];
+    assert.deepEqual(
+        await applyReviewedBackfill(async () => JSON.stringify(rows), root),
+        {status: "already_applied", migrations: 14},
+    );
+    const directory = resolve(root, "supabase/migrations");
+    await mkdir(directory);
+    const forward = {version: "20990101000000", source: "select 1;\r\n"};
+    await writeFile(resolve(directory, forward.version + "_forward.sql"), forward.source);
+    await verifyRestoredMigrations([...rows, forward], root);
+    await assert.rejects(verifyRestoredMigrations([forward, forward], root), /Duplicate/);
+    await assert.rejects(verifyRestoredMigrations([{...forward, version:"19000101000000"}], root), /missing/);
+    await assert.rejects(verifyRestoredMigrations([{...rows[0], source: "changed"}], root), /differs/);
+    await writeFile(resolve(directory, forward.version + "_duplicate.sql"), forward.source);
+    await assert.rejects(verifyRestoredMigrations([forward], root), /ambiguous|duplicate/);
 });

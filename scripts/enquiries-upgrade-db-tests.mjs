@@ -2,7 +2,7 @@
  * preserves the real owner-only notification function, ACL and fallback body.
  * Uses a UUID disposable database, never an ordinary or hosted schema. */
 import assert from "node:assert/strict";
-import {readFile} from "node:fs/promises";
+import { readMigrationText } from "./testing/migration-files.mjs";
 import {withTestDatabase} from "./testing/database.mjs";
 
 await withTestDatabase(
@@ -16,13 +16,7 @@ await withTestDatabase(
             );
         const before = await resolver();
         await sql(
-            await readFile(
-                new URL(
-                    "../supabase/migrations/20261116143242_website_enquiry_intake.sql",
-                    import.meta.url,
-                ),
-                "utf8",
-            ),
+            await readMigrationText("20261116143242_website_enquiry_intake.sql"),
         );
         assert.equal(
             await resolver(),

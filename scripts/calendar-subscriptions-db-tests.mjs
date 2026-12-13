@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import {createHash, randomBytes, randomUUID} from "node:crypto";
-import {readFile} from "node:fs/promises";
+import { readMigrationText } from "./testing/migration-files.mjs";
 import {quoteSql as q, withTestDatabase} from "./testing/database.mjs";
 import {assertLmsResponse as assertRpcResponse} from "./testing/premium-lms-contract.mjs";
 
@@ -268,11 +268,7 @@ await withTestDatabase(
         const storedBefore = await stored();
         assert.deepEqual(before.items.map((item) => item.id), [assignment, privateEvent]);
 
-        const migration = new URL(
-            "../supabase/migrations/20261126130000_recheck_lecturer_role_for_calendar_feed.sql",
-            import.meta.url,
-        );
-        await sql(await readFile(migration, "utf8"));
+        await sql(await readMigrationText("20261126130000_recheck_lecturer_role_for_calendar_feed.sql"));
 
         assert.deepEqual(
             await snapshot(),

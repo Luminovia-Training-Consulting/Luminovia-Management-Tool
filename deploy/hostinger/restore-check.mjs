@@ -10,6 +10,7 @@ import {pipeline} from "node:stream/promises";
 import {setTimeout as delay} from "node:timers/promises";
 import {pathToFileURL} from "node:url";
 import {backupRoot, collectCommand, databaseImage, fileDigest, inventoryTotals, repository, reviewedDatabaseImages, startCommand, summarySQL,} from "./backup.mjs";
+import {migrationSources} from "../../scripts/migration-history.mjs";
 import {validateRecoveryImageWitness} from "./backups/postgres_recovery_witness.mjs";
 
 const originalDatabaseImage =
@@ -369,6 +370,51 @@ except Exception:
  sys.stderr.write('Storage restore validation failed; private paths withheld.\\n');sys.exit(1)
 `;
 
+// Keep the reviewed archive in memory and open only the requested loose files.
+export function reviewedMigrationFiles(root = repository) {
+    const {archived, loose} = migrationSources(root);
+    const names = [...archived.keys(), ...loose];
+    const byVersion = new Map();
+    for (const name of names) {
+        if (!/^\d{14}_[a-z0-9_]+\.sql$/.test(name)) throw new Error("Invalid reviewed migration.");
+        const version = name.slice(0, 14);
+        assert(!byVersion.has(version), "Ambiguous or duplicate migration version.");
+        byVersion.set(version, name);
+    }
+    return {
+        names,
+        nameFor(version) {
+            assert.match(version, /^\d{14}$/);
+            const name = byVersion.get(version);
+            assert(name, "Applied migration source is missing or ambiguous.");
+            return name;
+        },
+        async read(name, maxBytes = 10 * 1024 * 1024) {
+            assert(typeof name === "string" && byVersion.get(name.slice(0, 14)) === name,
+                "Missing or invalid reviewed migration.");
+            const bytes = archived.get(name) ??
+                await readBoundedOperatorFile(resolve(root, "supabase/migrations", name), maxBytes);
+            assert(bytes.length <= maxBytes, "Reviewed migration exceeds the size limit.");
+            return bytes;
+        },
+    };
+}
+
+export async function verifyRestoredMigrations(history, root = repository) {
+    const files = reviewedMigrationFiles(root);
+    const seen = new Set();
+    for (const applied of history) {
+        const name = files.nameFor(applied.version);
+        assert(!seen.has(name), "Duplicate migration in restored history.");
+        seen.add(name);
+        assert.equal(
+            applied.source,
+            (await files.read(name)).toString("utf8"),
+            "Restored migration source differs from the reviewed repository.",
+        );
+    }
+}
+
 /** Read and validate the same file descriptor. Do not follow leaf symlinks or wait for FIFO writers. */
 export async function readBoundedOperatorFile(
     path,
@@ -630,24 +676,7 @@ export async function restoreCheck(directory, {candidateImage} = {}) {
                     "select json_agg(json_build_object('version',version,'source',statements[1]) order by version)::text from supabase_migrations.schema_migrations;",
                 ),
             );
-            const migrationDirectory = resolve(repository, "supabase/migrations");
-            const migrationFiles = await readdir(migrationDirectory);
-            for (const applied of history) {
-                assert.match(applied.version, /^\d{14}$/);
-                const file = migrationFiles.find(
-                    (name) =>
-                        name.startsWith(applied.version + "_") && name.endsWith(".sql"),
-                );
-                assert(
-                    file,
-                    "Applied migration source is missing from the reviewed repository.",
-                );
-                assert.equal(
-                    applied.source,
-                    await readFile(resolve(migrationDirectory, file), "utf8"),
-                    "Restored migration source differs from the reviewed repository.",
-                );
-            }
+            await verifyRestoredMigrations(history);
         }
         assert.deepEqual(
             comparable,

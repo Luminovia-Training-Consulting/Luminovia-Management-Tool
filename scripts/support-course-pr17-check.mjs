@@ -5,7 +5,7 @@
  */
 import assert from "node:assert/strict";
 import {execFile} from "node:child_process";
-import {readdir, readFile} from "node:fs/promises";
+import {migrationNames, readMigrationText} from "./testing/migration-files.mjs";
 import {promisify} from "node:util";
 import {withTestDatabase} from "./testing/database.mjs";
 import {runSupportCourseRegistryChecks} from "./testing/support-course-registry.mjs";
@@ -23,13 +23,9 @@ const root = new URL("../", import.meta.url),
 const gitText = async (args) =>
     (await git("git", args, {cwd: root, maxBuffer: 16 * 1024 * 1024})).stdout;
 const sources = new Map();
-for (const file of (
-    await readdir(new URL("supabase/migrations/", root))
-).filter((name) => name.endsWith(".sql") && name.slice(0, 14) > base))
-    sources.set(
-        file,
-        await readFile(new URL("supabase/migrations/" + file, root), "utf8"),
-    );
+for (const file of migrationNames())
+    if (file.slice(0, 14) > base)
+        sources.set(file, await readMigrationText(file));
 const paths = (
     await gitText(["ls-tree", "-r", "--name-only", commit, "supabase/migrations"])
 )
@@ -50,7 +46,7 @@ for (const read of reads) {
         file = path.split("/").at(-1);
     if (file.slice(0, 14) <= base) {
         assert.ok(
-            body === (await readFile(new URL(path, root), "utf8")),
+            body === (await readMigrationText(file)),
             "Common released migration differs: " + file,
         );
         continue;

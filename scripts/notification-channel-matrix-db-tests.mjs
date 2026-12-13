@@ -1,7 +1,7 @@
 /** Real PostgreSQL upgrade, scoped options and independent delivery gates. */
 import assert from "node:assert/strict";
 import {randomUUID} from "node:crypto";
-import {readFile} from "node:fs/promises";
+import {readMigrationText} from "./testing/migration-files.mjs";
 import {quoteSql as q, withTestDatabase} from "./testing/database.mjs";
 
 const categoryNames = [
@@ -57,9 +57,7 @@ await withTestDatabase("notification_channel_matrix", async ({sql, actor}) => {
     assert.equal(legacyEmail.state, "pending");
     assert.equal(legacyPush.state, "pending");
 
-    await sql(await readFile(new URL(
-        "../supabase/migrations/20261128124200_notification_channel_matrix.sql", import.meta.url,
-    ), "utf8"));
+    await sql(await readMigrationText("20261128124200_notification_channel_matrix.sql"));
     assert.deepEqual(await read(lecturer), {version: 0, channels: defaults});
     assert.deepEqual(await queued("email", historyId), [legacyEmail]);
     assert.deepEqual(await queued("push", historyId), [legacyPush]);

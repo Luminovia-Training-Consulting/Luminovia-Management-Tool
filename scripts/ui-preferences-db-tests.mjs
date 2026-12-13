@@ -1,7 +1,7 @@
 /** Current own-account UI settings, guest access and denied callers in a disposable replay. */
 import assert from "node:assert/strict";
 import {randomUUID} from "node:crypto";
-import {readFile} from "node:fs/promises";
+import {readMigrationText} from "./testing/migration-files.mjs";
 import {quoteSql, withTestDatabase} from "./testing/database.mjs";
 import {assertLmsResponse} from "./testing/premium-lms-contract.mjs";
 
@@ -180,13 +180,7 @@ await withTestDatabase(
         await assert.rejects(read(participant), /Active account required/);
         await assert.rejects(save(participant, {theme: "light"}), /Active account required/);
         await sql(
-            await readFile(
-                new URL(
-                    "../supabase/migrations/20261122010700_participant_ui_preferences.sql",
-                    import.meta.url,
-                ),
-                "utf8",
-            ),
+            await readMigrationText("20261122010700_participant_ui_preferences.sql"),
         );
 
         assert.deepEqual(await read(participant), previous);
@@ -256,10 +250,9 @@ await withTestDatabase(
         assert.equal(previous.language, "de-CH");
         const preferred = await save(english, "en");
 
-        await sql(await readFile(new URL(
-            "../supabase/migrations/20261124055542_restore_bilingual_account_locale.sql",
-            import.meta.url,
-        ), "utf8"));
+        await sql(
+            await readMigrationText("20261124055542_restore_bilingual_account_locale.sql"),
+        );
 
         assert.deepEqual(await read(former), {...previous, language: "de"});
         assert.deepEqual(await read(english), preferred);

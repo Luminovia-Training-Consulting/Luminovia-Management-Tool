@@ -1,7 +1,7 @@
 /** Verify company lecturer decisions and invoicing with scoped actor requests. */
 import assert from "node:assert/strict";
 import {randomUUID} from "node:crypto";
-import {readFile} from "node:fs/promises";
+import { readMigrationText } from "./testing/migration-files.mjs";
 import {withTestDatabase} from "./testing/database.mjs";
 import {rpcResponse} from "./testing/openapi-contract.mjs";
 import {takeoverLecturerFixtures} from "./testing/takeover-fixtures.mjs";
@@ -505,13 +505,7 @@ await withTestDatabase(
         await sql(
             `do $do$ declare f text; begin select pg_get_functiondef('private.cancel_job_assignment_before_chat_origins(uuid,text,uuid)'::regprocedure) into f; execute replace(f, 'Assignment access denied', 'changed cancellation implementation'); end; $do$;`,
         );
-        const migration = await readFile(
-            new URL(
-                "../supabase/migrations/20261117130000_company_lecturer_decisions.sql",
-                import.meta.url,
-            ),
-            "utf8",
-        );
+        const migration = await readMigrationText("20261117130000_company_lecturer_decisions.sql");
         await assert.rejects(
             sql(migration),
             /Unexpected assignment cancellation implementation/,
