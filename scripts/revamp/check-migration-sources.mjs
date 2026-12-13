@@ -2,6 +2,12 @@
 import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
 
+import {
+  archivePath,
+  decodeMigrationHistory,
+  migrationBlobId,
+} from "../migration-history.mjs";
+
 const manifests = [
   "migration-sources.tsv",
   "main-c83799ef-migration-additions.tsv",
@@ -112,17 +118,37 @@ function main() {
     paths.add(r.path);
   }
   const tree = git(
-    ["ls-tree", "-r", "-z", "--full-tree", commit, "--", "supabase/migrations"],
+    [
+      "ls-tree",
+      "-r",
+      "-z",
+      "--full-tree",
+      commit,
+      "--",
+      "supabase/migrations",
+      archivePath,
+    ],
     cwd,
   )
     .toString("utf8")
     .split("\0")
     .filter(Boolean);
   const tracked = new Map();
+  const archived = new Map();
   for (const e of tree) {
     const i = e.indexOf("\t");
     const meta = e.slice(0, i).split(" ");
     const p = e.slice(i + 1);
+    if (p === archivePath && meta[0] === "100644" && meta[1] === "blob") {
+      const prefix = decodeMigrationHistory(
+        git(["cat-file", "blob", meta[2]], cwd),
+      );
+      for (const [name, bytes] of prefix) {
+        const path = "supabase/migrations/" + name;
+        archived.set(path, bytes);
+      }
+      continue;
+    }
     if (
       !/^supabase\/migrations\/\d{14}_[a-z0-9_]+\.sql$/u.test(p) ||
       meta[1] !== "blob" ||
@@ -130,6 +156,10 @@ function main() {
     )
       throw new Error(`unexpected migration tree entry: ${p}`);
     tracked.set(p, meta[2]);
+  }
+  for (const [path, bytes] of archived) {
+    if (tracked.has(path)) throw new Error("duplicate archived migration");
+    tracked.set(path, migrationBlobId(bytes));
   }
   const expected = [...tracked].sort(([a], [b]) =>
     a < b ? -1 : a > b ? 1 : 0,
@@ -139,13 +169,20 @@ function main() {
     all.some((r, i) => r.path !== expected[i][0] || r.blob !== expected[i][1])
   )
     throw new Error("manifest union membership/blob mismatch");
+  // A shallow clone may have no individual objects for the packed prefix.
+  const loose = all.slice(archived.size);
+  for (const r of all.slice(0, archived.size)) {
+    const bytes = archived.get(r.path);
+    if (!bytes || createHash("sha256").update(bytes).digest("hex") !== r.sha)
+      throw new Error(`archived source digest mismatch: ${r.path}`);
+  }
   const raw = git(
     ["cat-file", "--batch"],
     cwd,
-    all.map((r) => `${r.blob}\n`).join(""),
+    loose.map((r) => `${r.blob}\n`).join(""),
   );
   let at = 0;
-  for (const r of all) {
+  for (const r of loose) {
     const nl = raw.indexOf(10, at);
     if (nl < 0) throw new Error("truncated blob batch");
     const [oid, type, len] = raw.subarray(at, nl).toString("ascii").split(" ");

@@ -2,6 +2,7 @@
  * Owns the local service group and records its confirmed lifecycle.
  * Migrations, Edge and Vite start in order and stop without resetting persistent data.
  */
+import {withMigrationWorkspace} from "./migration-history.mjs";
 import {spawn} from "node:child_process";
 import {appendFileSync} from "node:fs";
 import {join} from "node:path";
@@ -151,19 +152,23 @@ try {
         network = await ensureLoopbackNetwork(config.id);
     }
     stackTouched = true;
-    await supabase(
-        [
-            "start",
-            "--network-id",
-            network,
-            "--exclude",
-            "studio,postgres-meta,edge-runtime,logflare,vector,imgproxy,supavisor",
-        ],
-        {quiet: true, log, timeoutMs: 300000, signal},
-    );
-    await verifyLoopbackBindings(config.id);
-    stage("Applying new local migrations without resetting data …");
-    await supabase(["db", "push", "--yes"], {quiet: true, log, signal});
+    await withMigrationWorkspace(root, runtimeDir, async (cwd) => {
+        if (migrationDigest(cwd) !== migrations)
+            throw new Error("Migration sources changed during startup.");
+        await supabase(
+            [
+                "start",
+                "--network-id",
+                network,
+                "--exclude",
+                "studio,postgres-meta,edge-runtime,logflare,vector,imgproxy,supavisor",
+            ],
+            {cwd, quiet: true, log, timeoutMs: 300000, signal},
+        );
+        await verifyLoopbackBindings(config.id);
+        stage("Applying new local migrations without resetting data …");
+        await supabase(["db", "push", "--yes"], {cwd, quiet: true, log, signal});
+    });
     await command("docker", [
         "exec", `supabase_db_${config.id}`, "psql", "-X", "-qAt", "-U", "supabase_admin",
         "-d", "postgres", "-v", "ON_ERROR_STOP=1", "-c",

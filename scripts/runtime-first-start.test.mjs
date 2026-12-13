@@ -12,7 +12,7 @@ function launch(t, {endpoint = "unix:///var/run/docker.sock", initial = "offline
     const checkout = mkdtempSync(join(tmpdir(), "portal-first-start-"));
     t.after(() => rmSync(checkout, {recursive: true, force: true}));
     for (const directory of ["bin", "scripts", "supabase"]) mkdirSync(join(checkout, directory));
-    for (const file of ["portal", "package.json", "package-lock.json", "scripts/runtime-cli.mjs", "scripts/runtime-lib.mjs", "scripts/runtime-network.mjs"]) {
+    for (const file of ["portal", "package.json", "package-lock.json", "scripts/runtime-cli.mjs", "scripts/runtime-lib.mjs", "scripts/migration-history.mjs", "scripts/runtime-network.mjs"]) {
         copyFileSync(join(root, file), join(checkout, file));
     }
     writeFileSync(join(checkout, "supabase/config.toml"), `project_id = "luminovia-portal"\n[auth]\nsite_url = "http://127.0.0.1:${port}"\n`);

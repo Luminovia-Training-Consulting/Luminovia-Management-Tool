@@ -2,10 +2,13 @@
  * Run from an authenticated checkout with the same test container as the SQL suite.
  * The trusted pin is from d9d0bed6, never from the archive passed to this command.
  */
+import { readMigrationFiles } from "../migration-source-inventory.mjs";
+import { archivePath, withMigrationWorkspace } from "../migration-history.mjs";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import {
   copyFile,
+  cp,
   mkdir,
   mkdtemp,
   readFile,
@@ -32,12 +35,22 @@ const stage = await mkdtemp(join(tmpdir(), "luminovia-staged-upgrade-"));
 try {
   const sources = join(root, "supabase/migrations");
   const staged = join(stage, "supabase/migrations");
-  const forward = join(stage, "forward");
+  const compact = join(stage, "compact");
+  const forward = join(compact, "supabase/migrations");
   await mkdir(join(stage, "supabase"));
-  await mkdir(forward);
-  const names = (await readdir(sources))
-    .filter((name) => name.endsWith(".sql"))
-    .sort();
+  await mkdir(forward, { recursive: true });
+  await copyFile(resolve(archive), join(compact, archivePath));
+  await copyFile(
+    join(root, "supabase/config.toml"),
+    join(compact, "supabase/config.toml"),
+  );
+  await cp(
+    join(root, "supabase/templates"),
+    join(compact, "supabase/templates"),
+    { recursive: true },
+  );
+  const inventory = await readMigrationFiles(sources);
+  const names = [...inventory.keys()];
   for (const name of names) {
     if (name.slice(0, 14) > "20261213161000")
       await copyFile(join(sources, name), join(forward, name));
@@ -47,15 +60,17 @@ try {
     ["materialize", resolve(archive), pin, staged, forward],
     { stdio: "inherit" },
   );
-  assert.deepEqual((await readdir(staged)).sort(), names);
-  for (const name of names) {
-    if (
-      !(await readFile(join(staged, name))).equals(
-        await readFile(join(sources, name)),
-      )
-    )
-      throw new Error("Staged source mismatch: " + name);
+  async function verify(directory) {
+    assert.deepEqual((await readdir(directory)).sort(), names);
+    for (const [name, bytes] of inventory) {
+      if (!(await readFile(join(directory, name))).equals(bytes))
+        throw new Error("Staged source mismatch: " + name);
+    }
   }
+  await verify(staged);
+  await withMigrationWorkspace(compact, stage, (cwd) =>
+    verify(join(cwd, "supabase/migrations")),
+  );
   await mkdir(join(stage, "scripts/testing"), { recursive: true });
   for (const file of [
     "testing/database.mjs",
