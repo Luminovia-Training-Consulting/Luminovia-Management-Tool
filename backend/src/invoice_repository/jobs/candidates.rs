@@ -37,6 +37,9 @@ pub(super) fn terms(job: &PgRow, person: &PgRow) -> Result<i32> {
     if field(job, "pricing_mode")? != Some("role_split") {
         return Ok(base);
     }
+    role_version(base, person)
+}
+pub(super) fn role_version(base: i32, person: &PgRow) -> Result<i32> {
     let revision = person
         .try_get::<Option<i32>, _>("compensation_version")?
         .unwrap_or(1);

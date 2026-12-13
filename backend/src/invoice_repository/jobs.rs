@@ -7,6 +7,7 @@ use sqlx::{PgConnection, Row};
 mod allocate;
 mod briefing;
 mod candidates;
+mod discovery;
 mod dispatch;
 mod matching;
 mod publish;
@@ -28,6 +29,9 @@ struct Job {
 
 super::api_routes::api_routes! {
  JOB_ROUTES, JobRequest, jobs;
+ Board(Empty),"job_board",false,discovery::board;
+ Detail(Job),"job_detail",false,discovery::detail;
+ Search(discovery::Search),"job_discovery",false,discovery::search;
  Options(dispatch::Options),"job_dispatch_options",false,dispatch::options;
  Dispatch(dispatch::Save),"save_job_dispatch",true,dispatch::save;
  Lifecycle(Job),"job_lifecycle",false,dispatch::lifecycle;

@@ -87,49 +87,49 @@ impl Summary {
         json!({"mode":self.modes.result(),"locations":locations})
     }
 }
-const AGREEMENT: &str = "select a.sessions::text from private.delivery_offers o left join private.delivery_agreements a on a.id=o.id where o.id=$1::text::uuid";
-const PLACES: &str = "select mode,city,country,overrides_enabled,slot_mode,has_venue,slot_city,slot_country from private.delivery_places where id=$1::text::uuid limit $2";
-async fn offer(db: &mut PgConnection, id: &str) -> Result<Value, ReadError> {
-    let agreement: Option<String> = sqlx::query_scalar(AGREEMENT)
-        .bind(id)
-        .fetch_optional(&mut *db)
-        .await?
-        .ok_or(ReadError::Denied)?;
-    let mut summary = Summary::default();
-    if let Some(raw) = agreement {
-        let sessions: Vec<Value> = serde_json::from_str(&raw).map_err(|_| ReadError::Invalid)?;
-        for session in bounded(sessions)? {
-            let config = &session["config"];
-            summary.add(
-                config["mode"].as_str(),
-                config["venue"]["city"].as_str(),
-                config["venue"]["country"].as_str(),
-            );
-        }
-    } else {
-        for row in bounded(
-            sqlx::query(PLACES)
-                .bind(id)
-                .bind(LIMIT)
-                .fetch_all(db)
-                .await?,
-        )? {
-            let enabled: bool = row.try_get(3)?;
-            let fallback: Option<&str> = row.try_get(0)?;
-            let mode = if enabled {
-                row.try_get::<Option<&str>, _>(4)?.or(fallback)
-            } else {
-                fallback
-            };
-            let changed = enabled && row.try_get::<Option<bool>, _>(5)?.unwrap_or(false);
-            summary.add(
-                mode,
-                row.try_get(if changed { 6 } else { 1 })?,
-                row.try_get(if changed { 7 } else { 2 })?,
-            );
-        }
+pub(in crate::invoice_repository) async fn summaries(
+    db: &mut PgConnection,
+    ids: &[String],
+) -> Result<std::collections::HashMap<String, Value>, ReadError> {
+    use std::collections::HashMap;
+    let mut summaries: HashMap<String, Summary> = HashMap::new();
+    if ids.is_empty() {
+        return Ok(HashMap::new());
     }
-    Ok(summary.render())
+    for row in bounded(sqlx::query("select o.id::text,a.sessions::text from private.delivery_offers o left join private.delivery_agreements a on a.id=o.id where o.id=any($1::text[]::uuid[]) limit $2").bind(ids).bind(LIMIT).fetch_all(&mut *db).await?)?{
+ let mut summary=Summary::default();
+ if let Some(raw)=row.try_get::<Option<&str>,_>(1)?{
+ for session in bounded(serde_json::from_str::<Vec<Value>>(raw).map_err(|_|ReadError::Invalid)?)?{
+ let config=&session["config"];
+ summary.add(config["mode"].as_str(),config["venue"]["city"].as_str(),config["venue"]["country"].as_str());
+ }
+ }
+ summaries.insert(row.try_get(0)?,summary);
+ }
+    let pending: Vec<_> = summaries
+        .iter()
+        .filter(|(_, s)| s.count == 0)
+        .map(|(id, _)| id.clone())
+        .collect();
+    if !pending.is_empty() {
+        for row in bounded(sqlx::query("select mode,city,country,overrides_enabled,slot_mode,has_venue,slot_city,slot_country,id::text from private.delivery_places where id=any($1::text[]::uuid[]) and not exists(select from private.delivery_agreements a where a.id=delivery_places.id) limit $2").bind(pending).bind(LIMIT).fetch_all(db).await?)?{
+ let enabled:bool=row.try_get(3)?;
+ let fallback:Option<&str>=row.try_get(0)?;
+ let mode=if enabled {row.try_get::<Option<&str>,_>(4)?.or(fallback)}else{fallback};
+ let changed=enabled&&row.try_get::<Option<bool>,_>(5)?.unwrap_or(false);
+ summaries.get_mut(row.try_get::<&str,_>(8)?).ok_or(ReadError::Invalid)?.add(mode,row.try_get(if changed {6}else{1})?,row.try_get(if changed{7}else{2})?);
+ }
+    }
+    Ok(summaries
+        .into_iter()
+        .map(|(k, s)| (k, s.render()))
+        .collect())
+}
+async fn offer(db: &mut PgConnection, id: &str) -> Result<Value, ReadError> {
+    summaries(db, &[id.to_owned()])
+        .await?
+        .remove(id)
+        .ok_or(ReadError::Denied)
 }
 struct Slot {
     id: String,

@@ -2,14 +2,14 @@
 //! and customer ledger. Filters never broaden a caller's permission scope.
 mod capacity;
 pub(super) mod delivery_plan;
-mod delivery_view;
+pub(super) mod delivery_view;
 mod operations;
 pub(super) mod venues;
 pub use delivery_view::DeliveryRequest;
 mod overview;
 pub use overview::PreparationRequest;
 mod readiness;
-mod receipts;
+pub(super) mod receipts;
 
 use super::{
     InvoiceRepository, InvoiceSession, MAX_PAYMENTS, ReadError, parse_uuid_bytes,

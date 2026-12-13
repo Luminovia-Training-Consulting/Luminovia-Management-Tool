@@ -548,3 +548,13 @@ Briefing changes have a separate version and an actor-scoped request key.
 Retrying an earlier save returns the current authorized data without
 overwriting a newer edit. General audit records do not include contact text
 or web references.
+
+### Marketplace reads
+
+The Rust reader also serves job_board, job_discovery (card or full) and
+job_detail. Install the updated projections before routing traffic. Customer
+fields are obtained separately from public offer data. Assignment disclosures
+use the same transaction timestamp and release policy as the calendar.
+The sort cursor is bound to the filters, account, compensation and policy
+versions. Prices are resolved by the allocation quote engine. Delivery
+agreements and locations load together for just the selected page.

@@ -5,7 +5,7 @@ use super::{
     selected, stamp, utc,
 };
 use md5::{Digest, Md5};
-pub(super) fn fingerprint(source: &str) -> String {
+pub(in crate::invoice_repository) fn fingerprint(source: &str) -> String {
     let digest = Md5::digest(source.as_bytes());
     let mut out = String::with_capacity(32);
     const HEX: &[u8] = b"0123456789abcdef";

@@ -57,6 +57,9 @@ pub(super) async fn authorize(
             path,
             "/rpc/job_lifecycle"
                 | "/rpc/job_briefing"
+                | "/rpc/job_detail"
+                | "/rpc/job_dashboard"
+                | "/rpc/job_discovery"
                 | "/rpc/assignment_calendar_metadata"
                 | "/rpc/calendar_course_runs"
                 | "/rpc/finance_earnings_snapshot"
@@ -139,24 +142,7 @@ async fn disclose(db: &mut PgConnection, observed: &str) -> Result<(), ReadError
         .bind(super::MAX_PAYMENTS as i64+1).fetch_all(&mut *db).await?)?;
     let mut ids = Vec::new();
     for row in &rows {
-        let mode = row
-            .try_get::<Option<&str>, _>("mode")?
-            .filter(|m| *m != "inherit");
-        let allowed = match mode.unwrap_or(row.try_get("default_mode")?) {
-            "on_confirmation" => true,
-            "scheduled" => {
-                let Some(time) = row.try_get::<Option<&str>, _>("starts_at")? else {
-                    continue;
-                };
-                let hours = mode
-                    .and(row.try_get::<Option<i32>, _>("lead_hours")?)
-                    .or(row.try_get::<Option<i32>, _>("default_hours")?);
-                let Some(h) = hours else { continue };
-                i128::from(stamp(time)?.as_microsecond())
-                    <= i128::from(now) + i128::from(h) * 3_600_000_000
-            }
-            _ => false,
-        };
+        let allowed = release_time(row)?.is_some_and(|at| at.as_microsecond() <= now);
         if allowed {
             ids.push(row.try_get::<&str, _>("id")?);
         }
@@ -166,4 +152,29 @@ async fn disclose(db: &mut PgConnection, observed: &str) -> Result<(), ReadError
         .execute(db)
         .await?;
     Ok(())
+}
+
+pub(super) fn release_time(
+    row: &sqlx::postgres::PgRow,
+) -> Result<Option<jiff::Timestamp>, ReadError> {
+    let mode = row
+        .try_get::<Option<&str>, _>("mode")?
+        .filter(|m| *m != "inherit");
+    match mode.unwrap_or(row.try_get("default_mode")?) {
+        "on_confirmation" => Ok(Some(jiff::Timestamp::MIN)),
+        "scheduled" => {
+            let hours = mode
+                .and(row.try_get::<Option<i32>, _>("lead_hours")?)
+                .or(row.try_get::<Option<i32>, _>("default_hours")?);
+            row.try_get::<Option<&str>, _>("starts_at")?
+                .zip(hours)
+                .map(|(time, h)| {
+                    stamp(time)?
+                        .checked_sub(jiff::SignedDuration::from_hours(i64::from(h)))
+                        .map_err(|_| ReadError::Invalid)
+                })
+                .transpose()
+        }
+        _ => Ok(None),
+    }
 }

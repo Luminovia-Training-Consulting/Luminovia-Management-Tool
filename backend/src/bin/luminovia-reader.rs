@@ -20,6 +20,8 @@ mod commercial;
 mod control;
 #[path = "reader/delivery.rs"]
 mod delivery;
+#[path = "reader/discovery.rs"]
+mod discovery;
 #[path = "reader/dispatch.rs"]
 mod dispatch;
 #[path = "reader/editor.rs"]
@@ -234,6 +236,7 @@ fn main() -> io::Result<()> {
         .chain(planner::PROJECTIONS)
         .chain(allocation::PROJECTIONS)
         .chain(dispatch::PROJECTIONS)
+        .chain(discovery::PROJECTIONS)
     {
         if view.name == "reader_identity" {
             identity::factors(&mut out, &login)?;
