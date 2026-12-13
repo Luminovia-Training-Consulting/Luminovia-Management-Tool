@@ -6,6 +6,7 @@
 pub mod attendance_csv;
 pub mod calendar_feed;
 pub mod company_integration;
+pub mod deletion_worker;
 pub mod framework_payment;
 pub mod identifiers;
 pub mod invoice_submission;
