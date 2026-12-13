@@ -3,6 +3,8 @@
 
 #[cfg(feature = "calendar-api")]
 mod calendar;
+#[cfg(feature = "finance-api")]
+mod finance;
 
 use std::{
     error::Error as _,
@@ -241,6 +243,11 @@ async fn run() -> Result<(), &'static str> {
     )?;
     #[cfg(not(feature = "calendar-api"))]
     let application = Router::new();
+    #[cfg(feature = "finance-api")]
+    let application = application.merge(finance::routes(
+        std::env::var_os("LUMINOVIA_FINANCE_SUPABASE_URL"),
+        std::env::var_os("LUMINOVIA_FINANCE_PUBLISHABLE_KEY"),
+    )?);
     let signal = shutdown_signal().map_err(|_| "Could not register HTTP shutdown signals")?;
     let listener = TcpListener::bind(address)
         .await
