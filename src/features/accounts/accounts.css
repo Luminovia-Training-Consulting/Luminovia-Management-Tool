@@ -21,20 +21,47 @@
   margin: 0.75rem 0 0;
 }
 
-.account-directory-invite {
-  margin-block-start: 0.875rem;
-  border-block-start: 1px solid var(--line);
+.account-roles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 23rem), 1fr));
+  gap: 0.75rem;
+  min-inline-size: 0;
+  padding: 0;
+  margin: 1.25rem 0;
+  border: 0;
 }
 
-.account-directory-invite > summary {
-  min-block-size: 44px;
-  align-content: center;
-  cursor: pointer;
+.account-roles > legend {
+  padding: 0;
+  margin-block-end: 0.75rem;
   font-weight: 600;
 }
 
-.account-directory-invite > form > p:first-child {
+.account-role-option {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  gap: 0.75rem;
+  padding: 1rem;
+  border: 1px solid var(--line);
+  border-radius: 0.75rem;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+
+.account-role-option:has(input:checked) {
+  border-color: var(--brand);
+}
+
+.account-role-option input {
+  inline-size: auto;
+  margin: 0.2em 0 0;
+}
+
+.account-role-option small {
+  display: block;
   margin-block-start: 0.25rem;
+  color: var(--muted);
 }
 
 .account-directory .account-list-actions {

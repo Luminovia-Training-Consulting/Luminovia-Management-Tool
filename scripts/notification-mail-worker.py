@@ -133,6 +133,64 @@ SCOPED_NOTICE_SUBJECTS = {
     "website_enquiry": ("Neue Anfrage über die Website", "New website enquiry"),
 }
 
+SCOPED_NOTICE_INTROS = {
+    "academy_course_enrolled": (
+        "Du kannst den Kurs und seine Termine jetzt im Lernportal ansehen.",
+        "You can now view the course and its schedule in the learning portal.",
+    ),
+    "calendar_invitation": (
+        "Du wurdest zu einem Termin eingeladen. Im Portal findest du die Zeiten und kannst reagieren.",
+        "You have been invited to an event. Open the portal for the times and to respond.",
+    ),
+    "chat_message": (
+        "Du hast eine neue Chatnachricht erhalten. Öffne den Chat über dein Benachrichtigungsfach.",
+        "You have received a new chat message. Open the conversation from your notification inbox.",
+    ),
+    "course_schedule_changed": (
+        "Der Kursplan wurde geändert. Die aktuellen Termine und Uhrzeiten findest du im Portal.",
+        "The course schedule has changed. Open the portal to see the current dates and times.",
+    ),
+    "invoice_received_for_review": (
+        "Eine Rechnung wartet auf deine Prüfung. Öffne die Benachrichtigung, um zur Rechnung zu gelangen.",
+        "An invoice is ready for your review. Open the notification to access the invoice.",
+    ),
+}
+
+ASSIGNMENT_CHANGE_COPY = {
+    "submitted": (
+        ("Neuer Änderungsantrag zum Auftrag", "Ein Änderungsantrag wurde eingereicht."),
+        ("New assignment change request", "An assignment change request has been submitted."),
+    ),
+    "awaiting_response": (
+        ("Auftragsänderung wartet auf Antwort", "Der Änderungsantrag wartet auf eine Rückmeldung."),
+        ("Assignment change awaiting a response", "The assignment change request is awaiting a response."),
+    ),
+    "accepted": (
+        ("Auftragsänderung angenommen", "Der Änderungsantrag wurde angenommen."),
+        ("Assignment change accepted", "The assignment change request has been accepted."),
+    ),
+    "rejected": (
+        ("Auftragsänderung abgelehnt", "Der Änderungsantrag wurde abgelehnt."),
+        ("Assignment change rejected", "The assignment change request has been rejected."),
+    ),
+    "withdrawn": (
+        ("Auftragsänderung zurückgezogen", "Der Änderungsantrag wurde zurückgezogen."),
+        ("Assignment change withdrawn", "The assignment change request has been withdrawn."),
+    ),
+    "applied": (
+        ("Auftragsänderung übernommen", "Die genehmigte Änderung wurde in den Auftrag übernommen."),
+        ("Assignment change applied", "The approved change has been applied to the assignment."),
+    ),
+    "rescheduled": (
+        ("Kurstermine umgebucht", "Die Terminänderung wurde übernommen. Die neuen Unterrichtszeiten findest du im Portal."),
+        ("Course rescheduled", "The schedule change has been applied. Open the portal for the new teaching times."),
+    ),
+    "cancelled": (
+        ("Kursauftrag abgesagt", "Der Auftrag wurde nach dem Änderungsantrag abgesagt."),
+        ("Course assignment cancelled", "The assignment has been cancelled following the change request."),
+    ),
+}
+
 CUSTOMER_ORDER_RECEIPT_COPY = {
     "customer_order_submitted": {
         "de": ("Ihr Kursauftrag ist eingegangen", "Wir haben Ihren Kursauftrag erhalten. Den aktuellen Stand sehen Sie im Unternehmensportal."),
@@ -339,6 +397,15 @@ def prepared_valid(value: Any, lease: dict[str, str]) -> bool:
             ))
             and ("course_job_id" not in value or canonical_uuid(value["course_job_id"]))
             and (
+                "assignment_change" not in value or (
+                    value["kind"] == "assignment_change"
+                    and isinstance(value["assignment_change"], dict)
+                    and canonical_uuid(value["assignment_change"].get("id"))
+                    and isinstance(value["assignment_change"].get("state"), str)
+                    and value["assignment_change"]["state"] in ASSIGNMENT_CHANGE_COPY
+                )
+            )
+            and (
                 "customer_order_request_id" not in value
                 or (value["kind"] in CUSTOMER_ORDER_RECEIPT_COPY and canonical_uuid(value["customer_order_request_id"]))
             )
@@ -387,19 +454,23 @@ def course_offer_content(offer: dict[str, Any], portal_url: str, german: bool) -
 
 def make_message(config: Config, delivery: dict[str, Any]) -> EmailMessage:
     german = delivery["locale"] == "de"
-    localized_subjects = SCOPED_NOTICE_SUBJECTS.get(
-        delivery.get("kind"), ("Neue Benachrichtigung", "New notification"),
+    language = 0 if german else 1
+    kind = delivery["kind"]
+    fallback = (
+        ("Neue Akademie-Benachrichtigung", "New academy notification") if config.academy
+        else ("Neue Benachrichtigung", "New notification")
     )
-    subject = f"Luminovia: {localized_subjects[0 if german else 1]}"
-    intro = localized_subjects[0 if german else 1]
+    localized_subjects = SCOPED_NOTICE_SUBJECTS.get(kind, fallback)
+    subject = localized_subjects[language]
+    intro = SCOPED_NOTICE_INTROS.get(kind, localized_subjects)[language]
     closing = "Melde dich an, um die Meldung sicher zu öffnen. Deine E-Mail-Einstellungen kannst du im Portal ändern." if german else "Sign in to open the update securely. You can change your email preferences in the portal."
     message = EmailMessage(policy=SMTP)
     message["From"] = f"Luminovia <{config.smtp_username}>"
     message["To"] = delivery["recipient"]
-    message["Subject"] = subject
+    message["Subject"] = subject if config.academy else f"Luminovia: {subject}"
     message["Date"] = formatdate(localtime=False, usegmt=True)
     message["Message-ID"] = delivery["message_id"]
-    customer_order_copy = CUSTOMER_ORDER_RECEIPT_COPY.get(delivery.get("kind"))
+    customer_order_copy = CUSTOMER_ORDER_RECEIPT_COPY.get(kind)
     if not config.academy and customer_order_copy:
         subject, body = customer_order_copy[delivery["locale"]]
         request_id = delivery.get("customer_order_request_id")
@@ -407,21 +478,22 @@ def make_message(config: Config, delivery: dict[str, Any]) -> EmailMessage:
         message.replace_header("Subject", f"Luminovia: {subject}")
         message.set_content(f"{body}\n\n{config.portal_url}{path}\n", charset="utf-8")
         return message
-    if not config.academy and delivery.get("kind") == "course_offer_published":
+    if not config.academy and kind == "course_offer_published":
         subject, body = course_offer_content(delivery["offer"], config.portal_url, german)
         message.replace_header("Subject", subject)
         message.set_content(body, charset="utf-8", cte="quoted-printable")
         return message
     if config.academy:
-        if delivery.get("kind") not in SCOPED_NOTICE_SUBJECTS:
-            intro = "Neue Akademie-Benachrichtigung" if german else "New academy notification"
-        subject = intro
-        message.replace_header("Subject", subject)
         message.replace_header("Message-ID", f"<academy-notification.{delivery['id']}@{urlsplit(config.portal_url).hostname}>")
         message["X-Luminovia-Notification-Lease"] = f"{delivery['id']} {delivery['lease_token']}"
     heading = " ".join(delivery.get("course_heading", "").split())
     job = delivery.get("course_job_id")
     path = f"/jobs/{job}" if not config.academy and canonical_uuid(job) else "/notifications"
+    if not config.academy and kind == "assignment_change" and "assignment_change" in delivery:
+        change = delivery["assignment_change"]
+        subject, intro = ASSIGNMENT_CHANGE_COPY[change["state"]][language]
+        message.replace_header("Subject", f"Luminovia: {subject}")
+        path = f"/changes/{change['id']}"
     if heading:
         message.replace_header("Subject", f"{message['Subject']} – {heading}")
     parts = (intro, heading, f"{config.portal_url}{path}", closing)

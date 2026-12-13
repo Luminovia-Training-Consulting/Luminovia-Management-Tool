@@ -25,13 +25,12 @@ test("individual account roles, scoped invitations and linked status management 
     await expect(
         page.getByRole("heading", {name: "Konten & Zugänge", exact: true}),
     ).toBeVisible();
-    const invite = page.getByText("Konto einladen", {exact: true});
+    const invite = page.getByRole("button", {name: "Benutzerkonto erstellen", exact: true});
+    const inviteDialog = page.getByRole("dialog", {name: "Benutzerkonto erstellen", exact: true});
+    const inviteForm = inviteDialog.getByRole("form", {name: "Konto einladen", exact: true});
     await expect(invite).toBeVisible();
-    const inviteForm = page.getByRole("form", {name: "Konto einladen", exact: true});
+    await expect(page.getByText("Konto einladen", {exact: true})).toHaveCount(0);
     await expect(inviteForm).toBeHidden();
-    const controls = page.locator(".panel").filter({has: page.locator("summary").filter({hasText: "Konto einladen"})});
-    await expect(controls.getByRole("searchbox", {name: "Konten suchen"})).toBeVisible();
-    await expect(controls.getByRole("button", {name: "Benutzerkonto erstellen"})).toBeVisible();
     const search = page.getByRole("searchbox", {
         name: "Konten suchen",
         exact: true,
@@ -109,7 +108,16 @@ test("individual account roles, scoped invitations and linked status management 
     const learnerRole = roleDialog.getByLabel("Kursteilnehmer:in", {exact: true});
     await expect(learnerRole).toBeVisible();
     await expect(learnerRole).not.toBeChecked();
-    await expect(roleDialog.getByLabel("Gast", {exact: true})).toBeVisible();
+    await expect(roleDialog.getByLabel("Gast", {exact: true})).toHaveAccessibleDescription(/Eigenes Profil und Einstellungen/);
+    const roleViewport = page.viewportSize();
+    for (const width of [390, 1280]) {
+        await page.setViewportSize({width, height: 900});
+        const dialogBox = await roleDialog.boundingBox();
+        expect(dialogBox!.x).toBeGreaterThanOrEqual(0);
+        expect(dialogBox!.x + dialogBox!.width).toBeLessThanOrEqual(width);
+        expect(await roleDialog.locator(".dialog-body").evaluate((body) => body.scrollWidth - body.clientWidth)).toBeLessThanOrEqual(1);
+    }
+    if (roleViewport) await page.setViewportSize(roleViewport);
     await roleDialog.getByLabel("Senior-Dozent:in", {exact: true}).check();
     await learnerRole.check();
     await roleDialog
@@ -152,10 +160,6 @@ test("individual account roles, scoped invitations and linked status management 
         .selectOption("senior_lecturer");
     const email = `account-ui-invite-${suffix}@example.invalid`;
     await inviteForm.getByLabel("E-Mail", {exact: true}).fill(email);
-    await invite.click();
-    await expect(inviteForm).toBeHidden();
-    await invite.click();
-    await expect(inviteForm.getByLabel("E-Mail", {exact: true})).toHaveValue(email);
     await inviteForm.getByLabel("Anzeigename", {exact: true}).fill(`Invited Lecturer ${suffix}`);
     await page
         .getByRole("button", {name: "Einladung senden", exact: true})
@@ -175,6 +179,7 @@ test("individual account roles, scoped invitations and linked status management 
             )
         ).map((row) => row.role),
     ).toEqual(["senior_lecturer"]);
+    await inviteDialog.getByRole("button", {name: "Schließen"}).click();
     const lecturerContext = await browser.newContext({
         baseURL: process.env.E2E_BASE_URL!,
         viewport: testInfo.project.use.viewport,
@@ -296,14 +301,14 @@ test("administrator combines own roles and delegates company, lecturer and parti
     expect(await rolesOf(participant.id)).toEqual(["client", "lecturer", "participant"]);
 });
 
-test("creates a company from Companies and links direct and invited accounts", async ({page}) => {
+test("creates a company from either entry point and links an invited account", async ({page}) => {
     test.setTimeout(90000);
     const suffix = randomUUID().slice(0, 8);
     const admin = await actor(`Fictional onboarding admin ${suffix}`, "admin");
     const service = api(process.env.SUPABASE_SERVICE_ROLE_KEY!);
-    const directEmail = `company-direct-${suffix}@example.invalid`;
+    const prefilledEmail = `company-prefilled-${suffix}@example.invalid`;
     const inviteEmail = `company-invited-${suffix}@example.invalid`;
-    const directName = `Fictional direct company ${suffix}`;
+    const prefilledName = `Fictional prefilled company ${suffix}`;
     const inviteName = `Fictional invited company ${suffix}`;
 
     await adminLogin(page, admin);
@@ -313,14 +318,13 @@ test("creates a company from Companies and links direct and invited accounts", a
     await expect(dialog.getByLabel("Kontorolle")).toHaveValue("client");
     await expect(dialog.getByLabel("Zugeordnetes Unternehmen")).toHaveValue("new-organisation");
     await dialog.getByLabel("Anzeigename").fill(`Fictional company contact ${suffix}`);
-    await dialog.getByLabel("E-Mail").fill(directEmail);
-    await dialog.getByLabel("Name der Organisation").fill(directName);
-    await dialog.getByLabel(/Startpasswort/).fill("Fictional1!Password");
-    await dialog.getByRole("button", {name: "Benutzerkonto erstellen"}).click();
-    await expect(dialog.getByRole("link", {name: "Benutzerkonto öffnen"})).toBeVisible();
+    await dialog.getByLabel("E-Mail").fill(prefilledEmail);
+    await dialog.getByLabel("Name der Organisation").fill(prefilledName);
+    await dialog.getByRole("button", {name: "Einladung senden"}).click();
+    await expect(dialog.getByRole("status").filter({hasText: /Einladung.*versandt/})).toBeVisible();
     await dialog.getByRole("button", {name: "Schließen"}).click();
 
-    await page.getByText("Konto einladen", {exact: true}).click();
+    await page.getByRole("button", {name: "Benutzerkonto erstellen", exact: true}).click();
     const invite = page.getByRole("form", {name: "Konto einladen", exact: true});
     await invite.getByLabel("Anzeigename").fill(`Fictional invited contact ${suffix}`);
     await invite.getByLabel("E-Mail").fill(inviteEmail);
@@ -331,7 +335,7 @@ test("creates a company from Companies and links direct and invited accounts", a
     await expect(invite.getByRole("status").filter({hasText: /Einladung.*versandt/})).toBeVisible();
 
     const users = (await checked(service.auth.admin.listUsers({perPage: 1000}))).users;
-    for (const [email, name] of [[directEmail, directName], [inviteEmail, inviteName]]) {
+    for (const [email, name] of [[prefilledEmail, prefilledName], [inviteEmail, inviteName]]) {
         const profile = users.find((user) => user.email === email);
         expect(profile).toBeDefined();
         const organisations = await checked(
@@ -348,11 +352,11 @@ test("creates a company from Companies and links direct and invited accounts", a
     }
 
     await page.goto("/admin/clients");
-    await page.getByRole("button", {name: directName, exact: true}).click();
+    await page.getByRole("button", {name: prefilledName, exact: true}).click();
     const employees = page.getByRole("region", {name: "Mitarbeitendenkonten", exact: true});
-    await expect(employees.getByText(directEmail, {exact: true})).toBeVisible();
+    await expect(employees.getByText(prefilledEmail, {exact: true})).toBeVisible();
     await employees.getByRole("link", {name: "Mitarbeitendenkonto anlegen", exact: true}).click();
-    await expect(dialog.getByLabel("Zugeordnetes Unternehmen").locator("option:checked")).toHaveText(directName);
+    await expect(dialog.getByLabel("Zugeordnetes Unternehmen").locator("option:checked")).toHaveText(prefilledName);
     await expect(dialog.getByLabel("Name der Organisation")).toHaveCount(0);
 });
 
@@ -371,16 +375,15 @@ test("requires a new company selection when a prefilled company is archived", as
     const dialog = page.getByRole("dialog", {name: "Benutzerkonto erstellen", exact: true});
     await dialog.getByLabel("Anzeigename").fill(`Fictional contact ${suffix}`);
     await dialog.getByLabel("E-Mail").fill(email);
-    await dialog.getByLabel(/Startpasswort/).fill("Fictional1!Password");
     const company = dialog.getByLabel("Zugeordnetes Unternehmen");
     await expect(company).toHaveValue("");
     await expect(company).toHaveAccessibleDescription(/ausgewählte Unternehmen.*nicht/);
-    const create = dialog.getByRole("button", {name: "Benutzerkonto erstellen", exact: true});
+    const create = dialog.getByRole("button", {name: "Einladung senden", exact: true});
     await expect(create).toBeDisabled();
     await company.selectOption(active);
     await expect(dialog.getByLabel("E-Mail")).toHaveValue(email);
     await create.click();
-    await expect(dialog.getByRole("link", {name: "Benutzerkonto öffnen"})).toBeVisible();
+    await expect(dialog.getByRole("status").filter({hasText: /Einladung.*versandt/})).toBeVisible();
 
     const membership = await checked(service.from("client_organisation_memberships")
         .select("user_id,organisation_id").eq("organisation_id", active).single(), {requireData: true});
@@ -407,7 +410,7 @@ test("still sends a lecturer invitation when company access cannot be loaded", a
         });
     });
     await page.goto("/admin/accounts");
-    await page.getByText("Konto einladen", {exact: true}).click();
+    await page.getByRole("button", {name: "Benutzerkonto erstellen", exact: true}).click();
     const invite = page.getByRole("form", {name: "Konto einladen", exact: true});
     await invite.getByLabel("Anzeigename").fill(`Fictional lecturer ${suffix}`);
     await invite.getByLabel("E-Mail").fill(email);

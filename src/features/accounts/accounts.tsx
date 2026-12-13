@@ -3,13 +3,12 @@
  * using the accounts API; a visible role selector or submitted user ID grants no authority.
  */
 import { Link, useSearchParams } from "react-router-dom";
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useEffect, useId, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { z } from "zod";
 import { useAuth } from "../auth/auth-context";
 import { PermanentDeleteAction } from "../deletions/deletions";
-import { CreateAccountForm } from "./create-account";
 import {
   newAccountOrganisation,
   validAccountOrganisation,
@@ -45,6 +44,7 @@ import { TakeoverExemption } from "./takeover-exemption";
 import { ManagedProfileEditor } from "./managed-profile-editor";
 import { useManagedProfileBusy } from "./managed-profile-api";
 import { PersonContractAction } from "./person-contract-action";
+import { AccountActivationAction } from "./account-activation-action";
 import { AccountApiAccessPanel } from "./account-api-access";
 import "./i18n";
 import "./accounts.css";
@@ -85,6 +85,7 @@ function AccountProfileDialog({
   const [openedExpertise, setOpenedExpertise] = useState(false);
   const profileBusy = useManagedProfileBusy(actorId, person.id);
   const own = person.id === actorId;
+  const canChangeActivation = !own && person.can_change_active;
   const showExpertise = canVerify && view === "expertise";
   const showApi = canManageApiAccess && view === "api";
   const detailsBusy = profileBusy || (showApi && apiBusy);
@@ -145,21 +146,30 @@ function AccountProfileDialog({
           )}
         </div>
       )}
-      {!showApi && (canManageContracts || accessAction) && (
-        <fieldset
-          className="page-actions account-profile-actions"
-          disabled={profileBusy}
-        >
-          {accessAction}
-          {canManageContracts && (
-            <PersonContractAction
-              actor={actorId}
-              id={person.id}
-              name={person.display_name || person.email}
-            />
-          )}
-        </fieldset>
-      )}
+      {!showApi &&
+        (canManageContracts || accessAction || canChangeActivation) && (
+          <fieldset
+            className="page-actions account-profile-actions"
+            disabled={profileBusy}
+          >
+            {accessAction}
+            {canChangeActivation && (
+              <AccountActivationAction
+                actor={actorId}
+                id={person.id}
+                name={person.display_name || person.email}
+                active={person.active}
+              />
+            )}
+            {canManageContracts && (
+              <PersonContractAction
+                actor={actorId}
+                id={person.id}
+                name={person.display_name || person.email}
+              />
+            )}
+          </fieldset>
+        )}
       <div hidden={showExpertise || showApi}>
         {!own && person.can_change_active ? (
           <ManagedProfileEditor actor={actorId} id={person.id} close={close} />
@@ -310,6 +320,7 @@ function AccountsDirectory({
   });
   const assignableRoles =
     catalog.data?.filter((entry) => entry.assignable) ?? [];
+  const roleOptionId = useId();
   function accessAction(person: AccountPerson) {
     if (
       !canAssign ||
@@ -579,6 +590,13 @@ function AccountsDirectory({
       </section>
     );
 
+  const editableRoles = ownRoles
+    ? assignableRoles.filter(({ role }) => ownEditableRoles.includes(role))
+    : assignableRoles;
+  const fixedRoles = roles.filter(
+    (role) => !editableRoles.some((entry) => entry.role === role),
+  );
+
   return (
     <div className="section-stack account-directory">
       <section className="panel">
@@ -604,10 +622,7 @@ function AccountsDirectory({
             </Button>
           )}
           {canAssign && (
-            <Button
-              disabled={!online || !catalog.isSuccess}
-              onClick={() => setCreateOpen(true)}
-            >
+            <Button disabled={!online} onClick={() => setCreateOpen(true)}>
               {t("createTitle")}
             </Button>
           )}
@@ -615,13 +630,6 @@ function AccountsDirectory({
         <p className="account-directory-count">
           {accountPage && t("count", { count: accountPage.total })}
         </p>
-        <details className="account-directory-invite">
-          <summary>{t("invite")}</summary>
-          <InviteForm
-            canAssignRoles={canAssign}
-            canCreateOrganisations={canManageCompanies}
-          />
-        </details>
       </section>
       <section
         className="panel"
@@ -716,28 +724,22 @@ function AccountsDirectory({
         <ErrorState retry={() => void catalog.refetch()} />
       )}
       <Dialog
-        open={
-          canAssign && catalog.isSuccess && (createOpen || companyEntryAllowed)
-        }
+        open={canAssign && (createOpen || companyEntryAllowed)}
+        wide
         closeDisabled={createBusy}
         onOpenChange={(open) => {
           if (!open) closeCreateAccount();
         }}
         title={t("createTitle")}
-        description={t("createHint")}
+        description={t("inviteHint")}
       >
-        {(createOpen || companyEntryAllowed) &&
-          canAssign &&
-          catalog.isSuccess && (
-            <CreateAccountForm
-              actor={actorId}
-              roles={catalog.data}
-              canLinkOrganisations={canLinkOrganisations}
-              canCreateOrganisations={canManageCompanies}
-              initialCompany={companyEntryAllowed ? companyEntry : undefined}
-              onBusyChange={setCreateBusy}
-            />
-          )}
+        <InviteForm
+          key={companyEntryAllowed ? companyEntry : "invitation"}
+          canAssignRoles={canAssign}
+          canCreateOrganisations={canManageCompanies}
+          initialCompany={companyEntryAllowed ? companyEntry : undefined}
+          onBusyChange={setCreateBusy}
+        />
       </Dialog>
       {canManageApiAccess && ownApiOpen && (
         <Dialog
@@ -771,7 +773,10 @@ function AccountsDirectory({
           canManageContracts={
             canManageContracts &&
             openAccount.roles.some(
-              (role) => role === "lecturer" || role === "senior_lecturer",
+              (role) =>
+                role === "lecturer" ||
+                role === "senior_lecturer" ||
+                (role === "admin" && openAccount.can_assign_roles),
             )
           }
           companySettings={
@@ -794,46 +799,42 @@ function AccountsDirectory({
         description={selected?.display_name || selected?.email || ""}
       >
         <p>{t(ownRoles ? "ownRoleHint" : "roleHint")}</p>
-        {!ownRoles &&
-          selected?.roles.some((role) =>
-            ["lecturer", "senior_lecturer"].includes(role),
-          ) && <LecturerCompensation userId={selected.id} />}
         <fieldset className="account-roles">
           <legend>{t("role")}</legend>
-          {(ownRoles
-            ? assignableRoles.filter(({ role }) =>
-                ownEditableRoles.includes(role),
-              )
-            : assignableRoles
-          ).map(({ role }) => (
-            <label key={role}>
-              <input
-                type="checkbox"
-                checked={roles.includes(role)}
-                disabled={rolesBusy || link.isPending}
-                onChange={(event) => {
-                  if (role === "participant" && !event.target.checked)
-                    setPlacement(emptyParticipantPlacement);
-                  setRoles((current) =>
-                    event.target.checked
-                      ? [...current, role]
-                      : current.filter((item) => item !== role),
-                  );
-                }}
-              />
-              {t(role)}
-            </label>
-          ))}
+          {editableRoles.map(({ role }) => {
+            const id = `${roleOptionId}-${role}`;
+            return (
+              <label key={role} className="account-role-option">
+                <input
+                  type="checkbox"
+                  checked={roles.includes(role)}
+                  disabled={rolesBusy || link.isPending}
+                  aria-labelledby={id}
+                  aria-describedby={`${id}-scope`}
+                  onChange={(event) => {
+                    if (role === "participant" && !event.target.checked)
+                      setPlacement(emptyParticipantPlacement);
+                    setRoles((current) =>
+                      event.target.checked
+                        ? [...current, role]
+                        : current.filter((item) => item !== role),
+                    );
+                  }}
+                />
+                <span>
+                  <strong id={id}>{t(role)}</strong>
+                  <small id={`${id}-scope`}>{t(`roleScope.${role}`)}</small>
+                </span>
+              </label>
+            );
+          })}
         </fieldset>
-        {roles.length > 0 && (
-          <dl>
-            {roles.map((role) => (
-              <div key={role}>
-                <dt>{t(role)}</dt>
-                <dd>{t(`roleScope.${role}`)}</dd>
-              </div>
-            ))}
-          </dl>
+        {fixedRoles.length > 0 && (
+          <p>
+            {t("fixedRoles", {
+              roles: fixedRoles.map((role) => t(role)).join(", "),
+            })}
+          </p>
         )}
         {!ownRoles && roles.includes("participant") && (
           <div className="profile-form">
@@ -845,6 +846,10 @@ function AccountsDirectory({
             />
           </div>
         )}
+        {editingCompany && !canLinkOrganisations && (
+          <Notice>{t("organisationAdmin")}</Notice>
+        )}
+        {editingCompany && companyMembershipSettings}
         <Button
           disabled={
             !online ||
@@ -877,10 +882,10 @@ function AccountsDirectory({
         {roleRefresh.isError && !confirm && (
           <Notice kind="error">{t("rolesReloadFailed")}</Notice>
         )}
-        {editingCompany && !canLinkOrganisations && (
-          <Notice>{t("organisationAdmin")}</Notice>
-        )}
-        {editingCompany && companyMembershipSettings}
+        {!ownRoles &&
+          selected?.roles.some((role) =>
+            ["lecturer", "senior_lecturer"].includes(role),
+          ) && <LecturerCompensation userId={selected.id} />}
       </Dialog>
       <Dialog
         open={confirm && selected !== null}

@@ -9,27 +9,6 @@ const de = {
   conversionOrganisation:
     "Wähle die Organisation für das Unternehmenskonto. Rollen und Organisationszugriff werden gemeinsam gespeichert.",
   createTitle: "Benutzerkonto erstellen",
-  creating: "Konto wird erstellt …",
-  createHint:
-    "Lege einen eigenen Zugang mit Rolle und Startpasswort an. Das Passwort benötigt mindestens 8 Zeichen, Groß- und Kleinbuchstaben, eine Zahl und ein Sonderzeichen. Wenn der Mailversand eingerichtet ist, fordert das Portal eine Zugangsmail an. Teile das Startpasswort persönlich mit. Die Person kann es anschließend ändern.",
-  initialPassword: "Startpasswort (mindestens 8 Zeichen)",
-  createError:
-    "Das Konto wurde nicht bestätigt. Prüfe Berechtigung, Organisation und ob diese E-Mail-Adresse bereits vergeben ist.",
-  creationInProgress:
-    "Diese Kontoerstellung wird noch abgeschlossen. Warte kurz und versuche es erneut; derselbe Schlüssel verhindert doppelte Konten.",
-  creationUnconfirmed:
-    "Die Kontoerstellung konnte nicht bestätigt werden. Lass die Angaben unverändert und versuche es erneut.",
-  creationPermissionRequired:
-    "Die gewählte Rolle oder Firmenzuordnung ist nicht freigegeben. Prüfe deine Berechtigung sowie das ausgewählte Unternehmen und gegebenenfalls die Klasse.",
-  creationInvalid:
-    "Die Kontodaten wurden nicht akzeptiert. Prüfe Anzeigename, E-Mail, Startpasswort und gegebenenfalls die Firmenzuordnung.",
-  creationUnavailable:
-    "Der Kontodienst ist derzeit nicht erreichbar. Lass die Angaben unverändert und versuche es später erneut.",
-  created: "Benutzerkonto wurde erstellt.",
-  accessEmailRequested: "Die Zugangsmail wurde zum Versand angefordert.",
-  accessEmailFailed:
-    "Die Zugangsmail konnte nicht angefordert werden. Das Konto wurde erstellt. Der Zugang kann über Passwort vergessen eingerichtet werden.",
-  openCreated: "Benutzerkonto öffnen",
   publicProfileUnavailable:
     "Das öffentliche Profil ist derzeit nicht verfügbar. Die berechtigte Kontoverwaltung bleibt möglich.",
   profileLanguage: "Anzeigesprache",
@@ -170,6 +149,7 @@ const de = {
   guest: "Gast",
   role: "Kontorolle",
   chooseRole: "Rolle auswählen",
+  fixedRoles: "Weitere Rollen auf diesem Konto: {{roles}}",
   roleScope: {
     admin: "Konten und Portal verwalten und freigegebene Vorgänge prüfen.",
     management:
@@ -182,7 +162,8 @@ const de = {
       "Kursanfragen und Teilnehmende der zugeordneten Organisation verwalten.",
     participant:
       "An eingeschriebenen Kursen teilnehmen und die eigenen Lerninhalte nutzen.",
-    guest: "Das eigene Profil und persönliche Einstellungen öffnen.",
+    guest:
+      "Eigenes Profil und Einstellungen bearbeiten und Wissen & Hilfe lesen. Für Aufträge, Kurse oder Unternehmensdaten ist eine weitere Rolle erforderlich.",
   },
   organisation: "Zugeordnetes Unternehmen",
   organisationHint:
@@ -210,7 +191,7 @@ const de = {
   clientLinked: "Organisationszugriff wurde aktualisiert.",
   invite: "Konto einladen",
   inviteHint:
-    "Jede Person erhält einen eigenen Zugang und setzt ihr eigenes Passwort. Einladungen werden nur nach Serverbestätigung als gesendet angezeigt.",
+    "Wähle die Rolle für das neue Konto. Die Person erhält eine Einladung per E-Mail und setzt ihr Passwort selbst.",
   previous: "Zurück",
   next: "Weiter",
   count: "{{count}} Konten",
@@ -229,27 +210,6 @@ const en: typeof de = {
   conversionOrganisation:
     "Choose this company account’s organisation. Its role and organisation access are saved together.",
   createTitle: "Create user account",
-  creating: "Creating account …",
-  createHint:
-    "Create an individual login with a role and initial password. Passwords need at least 8 characters, uppercase and lowercase letters, a number, and a symbol. When email is configured, the portal requests an access email. Share the initial password personally. The person can change it afterwards.",
-  initialPassword: "Initial password (at least 8 characters)",
-  createError:
-    "Account creation was not confirmed. Check your permission, organisation and whether this email address is already registered.",
-  creationInProgress:
-    "This account request is still being finalized. Wait a moment and retry; the same request key prevents duplicate accounts.",
-  creationUnconfirmed:
-    "Account creation could not be confirmed. Keep the details unchanged and try again.",
-  creationPermissionRequired:
-    "The selected role or company placement is not authorised. Check your permissions and the selected company and class, if applicable.",
-  creationInvalid:
-    "The account details were not accepted. Check the display name, email, initial password and any company placement.",
-  creationUnavailable:
-    "The account service is currently unavailable. Keep the details unchanged and try again later.",
-  created: "User account created.",
-  accessEmailRequested: "The access email was requested.",
-  accessEmailFailed:
-    "The access email could not be requested. The account was created. Use Forgot password to set up access.",
-  openCreated: "Open user account",
   publicProfileUnavailable:
     "The public profile is currently unavailable. Authorized account management remains available.",
   profileLanguage: "Display language",
@@ -386,6 +346,7 @@ const en: typeof de = {
   guest: "Guest",
   role: "Account role",
   chooseRole: "Select a role",
+  fixedRoles: "Other roles on this account: {{roles}}",
   roleScope: {
     admin: "Manage accounts and the portal, and review authorized work.",
     management: "Organize courses and assignments, and handle authorized work.",
@@ -396,7 +357,8 @@ const en: typeof de = {
     client: "Manage course requests and participants for linked organisations.",
     participant:
       "Take part in courses you are enrolled in and use your own learning materials.",
-    guest: "Open your own profile and personal settings.",
+    guest:
+      "Edit your own profile and settings and read Knowledge & Help. Assignments, courses and company data require an additional role.",
   },
   organisation: "Linked company",
   organisationHint: "The company role applies to linked organisations.",
@@ -423,7 +385,7 @@ const en: typeof de = {
   clientLinked: "Organisation access updated.",
   invite: "Invite account",
   inviteHint:
-    "Each person receives an individual account and sets their own password. An invitation is shown as sent only after server confirmation.",
+    "Choose a role for the new account. The recipient gets an email invitation and sets their own password.",
   previous: "Previous",
   next: "Next",
   count: "{{count}} accounts",

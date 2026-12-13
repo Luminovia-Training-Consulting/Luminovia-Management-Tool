@@ -207,7 +207,7 @@ try {
     );
     const peerAuthority = accounts.body.items.find((item) => item.id === peerAdmin.id);
     assert.equal(peerAuthority.can_assign_roles, true);
-    assert.equal(peerAuthority.can_change_active, false);
+    assert.equal(peerAuthority.can_change_active, true);
     const listedIds = accounts.body.items.map((item) => item.luminovia_user_id);
     assert.equal(new Set(listedIds).size, accounts.body.items.length);
     assert.ok(
@@ -265,12 +265,12 @@ try {
             400,
         );
     }
-    assert.equal(
-        (await request(admin, `users/${peerAdmin.id}/status`, "PATCH", {
-            active: false,
-        })).status,
-        403,
-    );
+    const peerStatus = `users/${peerAdmin.id}/status`;
+    assert.equal((await request(manager, peerStatus, "PATCH", {active: false})).status, 403);
+    assert.equal((await request(admin, peerStatus, "PATCH", {active: false})).status, 200);
+    assert.equal((await request(peerAdmin, "me")).status, 401);
+    assert.equal((await request(admin, peerStatus, "PATCH", {active: true})).status, 200);
+    assert.equal((await request(peerAdmin, "me")).status, 200);
     assert.equal(
         (
             await request(admin, `users/${teacher.id}/roles`, "PUT", {

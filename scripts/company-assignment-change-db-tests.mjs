@@ -57,6 +57,35 @@ await withTestDatabase(
   `);
     await takeoverLecturerFixtures(sql, [lecturer]);
 
+    await sql(`
+      update private.delivery_preferences set quiet_start = null, quiet_end = null
+      where user_id in (${[admin, lecturer, client, outsider].map(q).join(",")})
+    `);
+    const service = (call) =>
+      sql(
+        `begin;set local role service_role;select coalesce(to_jsonb(public.${call}),'null'::jsonb);commit;`,
+      ).then(JSON.parse);
+    const changeMail = (recipient, changeId) =>
+      sql(`
+      select delivery.id from private.notification_email_outbox delivery
+      join public.notifications notice on notice.id = delivery.notification_id
+      where notice.user_id = ${q(recipient)} and notice.kind = 'assignment_change'
+        and notice.resource_id = ${q(changeId)} and delivery.occurrence_at = notice.created_at
+    `);
+    const leaseChangeMail = async (recipient, changeId) => {
+      const deliveryId = await changeMail(recipient, changeId);
+      assert.ok(deliveryId, "A new assignment change queues an email");
+      const lease = (await service("lease_notification_emails(20)")).find(
+        ({ id }) => id === deliveryId,
+      );
+      assert.ok(lease, "The assignment change email can be leased");
+      return lease;
+    };
+    const prepareChangeMail = (lease) =>
+      service(
+        `prepare_notification_email(${q(lease.id)},${q(lease.lease_token)})`,
+      );
+
     /** Use only the authenticated RPC boundary for submission, reads and decisions. */
     async function rpc(who, name, ...values) {
       const args = values.map((value) =>
@@ -202,6 +231,14 @@ await withTestDatabase(
     assert.equal(submitted.proposed.amount, null);
     assert.equal(submitted.can_review, false);
     assert.equal(submitted.can_withdraw, false);
+    const delayedStaffMail = await leaseChangeMail(admin, id);
+
+    // Revalidate recipient authorization even if a stale or invalid notice is queued.
+    await sql(`
+      insert into public.notifications(user_id,kind,resource_id)
+      values (${q(outsider)},'assignment_change',${q(id)})
+    `);
+    assert.equal(await prepareChangeMail(await leaseChangeMail(outsider, id)), null);
     assert.equal((await change(id, admin)).can_approve, true);
     assert.deepEqual(await rpc(client, "assignment_changes_for_view", false), [
       submitted,
@@ -255,6 +292,26 @@ await withTestDatabase(
     );
     const approved = await change(id);
     assert.equal(approved.status, "applied");
+    // A company decision queues a new state for the requester without changing the existing staff occurrence.
+    const staffMail = await prepareChangeMail(delayedStaffMail);
+    assert.deepEqual(staffMail.assignment_change, { id, state: "submitted" });
+    assert.equal(staffMail.course_heading, "Fictional workshop");
+    assert.equal(staffMail.recipient, "course-company-admin-0@example.invalid");
+    assert.doesNotMatch(
+      JSON.stringify(staffMail),
+      /Reviewed workshop scope|additional teaching day|Private accepted terms/,
+    );
+
+    const companyMail = await prepareChangeMail(await leaseChangeMail(client, id));
+    assert.deepEqual(companyMail.assignment_change, {
+      id,
+      state: "rescheduled",
+    });
+    assert.equal(companyMail.course_heading, "Fictional workshop");
+    assert.equal(
+      companyMail.recipient,
+      "course-company-client-2@example.invalid",
+    );
     assert.deepEqual(await rpc(client, "assignment_changes_for_view", false), []);
     assert.deepEqual(await rpc(client, "assignment_changes_for_view", true), [
       approved,
@@ -345,6 +402,17 @@ await withTestDatabase(
       0,
       randomUUID(),
     );
+    const { channels, version: channelVersion } = await rpc(
+      admin,
+      "notification_channel_preferences",
+    );
+    channels.email.events = false;
+    await rpc(
+      admin,
+      "save_notification_channel_preferences",
+      channels,
+      channelVersion,
+    );
     const staffReview = await change(staffDraft, admin);
     assert.equal(staffReview.review_mode, undefined);
     assert.equal(staffReview.can_apply_direct_correction, true);
@@ -358,6 +426,16 @@ await withTestDatabase(
       randomUUID(),
     );
     assert.equal((await change(staffDraft, admin)).applied_as_correction, true);
+    assert.equal(await changeMail(admin, staffDraft), "");
+    const lecturerMail = await prepareChangeMail(await leaseChangeMail(lecturer, staffDraft));
+    assert.deepEqual(lecturerMail.assignment_change, {
+      id: staffDraft,
+      state: "rescheduled",
+    });
+    assert.equal(
+      lecturerMail.recipient,
+      "course-company-lecturer-1@example.invalid",
+    );
 
     // Register the original invoice through its owning command. The company
     // may still request a review after this accounting boundary is reached.

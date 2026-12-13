@@ -259,6 +259,11 @@ const pairs: Record<string, [string, string]> = {
     "Time in the calendar view",
   ],
   profile: ["Mein Profil", "My profile"],
+  guestAccountAccess: ["Gastzugang", "Guest access"],
+  guestAccountAccessHelp: [
+    "Hier kannst du dein Profil pflegen, Sprache und Darstellung einstellen und die Hilfe nutzen. Für Aufträge, Kurse oder Unternehmensbereiche kann dir die Verwaltung die passende Rolle zuweisen.",
+    "You can update your profile, choose your language and appearance, and use the help centre. An administrator can assign the appropriate role for assignments, courses or company work.",
+  ],
   editProfile: ["Profil bearbeiten", "Edit profile"],
   admin: ["Verwaltung", "Administration"],
   adminCoursesAssignments: ["Kurse & Aufträge", "Courses & assignments"],

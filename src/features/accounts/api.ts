@@ -114,6 +114,14 @@ export async function accountRequest<T>(
     if (error instanceof FunctionsHttpError) {
       try {
         const payload = await error.context.clone().json();
+        if (
+          path === "invitations" &&
+          method === "POST" &&
+          ["failed", "throttled", "idempotency_conflict"].includes(
+            payload?.status,
+          )
+        )
+          return payload as T;
         if (payload?.status === "in_progress") code = "creation_in_progress";
         else if (payload?.status === "failed") code = "creation_failed";
         else if (typeof payload?.error === "string") code = payload.error;
