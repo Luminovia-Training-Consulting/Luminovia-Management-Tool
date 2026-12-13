@@ -11,7 +11,7 @@ import {createServer} from "node:net";
 import {basename, join, resolve} from "node:path";
 import {pathToFileURL} from "node:url";
 import test from "node:test";
-import {acceptedBaselineMigrations, adaptCandidateApiFixture, adaptStagedCandidateApiFixture, allocateCandidatePorts, assertCandidateConfiguration, baselineFixtureMigrations, candidateApiSuites, candidateCommandFailure, candidateDatabaseCommand, candidateDatabaseMemoryDiagnostics, candidateDatabaseOptions, candidateServiceDiagnostics, changedRuntimeServices, checkCandidate, financialProbeReceipt, migrationWithHistory, ownershipLabel, stageCandidateSource,} from "./selfhost-candidate-check.mjs";
+import {acceptedBaselineMigrations, adaptCandidateApiFixture, adaptStagedCandidateApiFixture, allocateCandidatePorts, assertCandidateConfiguration, baselineFixtureMigrations, candidateApiSuites, candidateCommandFailure, candidateContainerHealthDiagnostics, candidateDatabaseCommand, candidateDatabaseMemoryDiagnostics, candidateDatabaseOptions, candidateServiceDiagnostics, changedRuntimeServices, checkCandidate, financialProbeReceipt, migrationWithHistory, ownershipLabel, stageCandidateSource,} from "./selfhost-candidate-check.mjs";
 
 test("only exact unaccepted migrations are deferred from the previous deployment baseline", () => {
     const old = "20261124055710_support_chf_currency.sql";
@@ -176,6 +176,55 @@ test("memory diagnostics report an owned database worker OOM without copying oth
     assert.deepEqual(candidateDatabaseMemoryDiagnostics({}, "oom_kill 1 private\noom 9999999999999999"), {
         containerOomKilled: false,
     });
+});
+
+test("container health diagnostics keep only allowlisted status, five integer probe codes and OOM", () => {
+    const secret = "fictional-secret-in-health-output";
+    const inspection = {
+        Config: {Env: [secret]},
+        State: {
+            Health: {
+                Status: "unhealthy",
+                Log: [
+                    {ExitCode: 0, Output: secret},
+                    {ExitCode: 1, Output: "private response"},
+                    {ExitCode: "2"},
+                    {ExitCode: -1},
+                    {ExitCode: 256},
+                    {ExitCode: 3},
+                    {ExitCode: 4},
+                    {ExitCode: 5},
+                ],
+            },
+            OOMKilled: true,
+        },
+    };
+    const result = candidateContainerHealthDiagnostics("storage", inspection);
+    assert.deepEqual(result, {
+        healthStatus: "unhealthy",
+        probeExitCodes: [-1, 256, 3, 4, 5],
+        oomKilled: true,
+    });
+    assert(!JSON.stringify(result).includes(secret));
+    assert.deepEqual(
+        candidateContainerHealthDiagnostics("realtime", {
+            State: {
+                Health: {
+                    Status: "private-status",
+                    Log: Array.from({length: 8}, (_, index) => ({ExitCode: index})),
+                },
+            },
+        }),
+        {healthStatus: "unknown", probeExitCodes: [3, 4, 5, 6, 7], oomKilled: false},
+    );
+    assert.deepEqual(
+        candidateContainerHealthDiagnostics("mail-relay", {State: {Health: {Status: "none"}}}),
+        {healthStatus: "none", probeExitCodes: [], oomKilled: false},
+    );
+    assert.throws(
+        () => candidateContainerHealthDiagnostics("db", {State: {}}),
+        /Unsupported health diagnostic service/,
+    );
 });
 
 // Model a valid allocator that always reuses the lowest released port. This
