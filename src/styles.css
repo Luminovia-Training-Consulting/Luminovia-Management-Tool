@@ -256,7 +256,7 @@ svg {
 }
 
 /* Shared form controls have at least 44-pixel height and explicit theme colours. */
-input:not([type="checkbox"]),
+input:not([type="checkbox"], [type="radio"], [type="hidden"]),
 select,
 textarea {
   color: var(--ink);
@@ -276,15 +276,11 @@ textarea {
 
 input::placeholder {
   color: var(--muted);
-  opacity: 0.85;
+  opacity: 1;
 }
 
-input[aria-invalid="true"],
-textarea[aria-invalid="true"] {
-  border-color: #ad302c;
-}
-
-input[type="checkbox"] {
+input[type="checkbox"],
+input[type="radio"]:not(.sr-only) {
   width: 18px;
   height: 18px;
   accent-color: #1749b5;
@@ -360,12 +356,15 @@ summary:focus-visible {
   gap: 9px;
   min-height: 44px;
   padding: 11px 18px;
-  font-size: 13px;
+  font-size: 0.875rem;
   line-height: 1.45;
   font-weight: 650;
   border: 1px solid transparent;
   border-radius: 10px;
   /* Theme foreground/background pairs must change in the same frame. */
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  overflow-wrap: anywhere;
   transition: transform 0.16s;
   text-align: center;
   white-space: normal;
@@ -432,17 +431,58 @@ summary:focus-visible {
 
 .field label,
 legend {
-  font-size: 12px;
+  font-size: 0.875rem;
   font-weight: 650;
   color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+.field textarea:not([rows]) {
+  min-block-size: 7rem;
 }
 
 .field small {
+  font-size: 0.8125rem;
+  overflow-wrap: anywhere;
   color: var(--muted);
 }
 
 .field .error {
   color: #a22822;
+}
+
+/* File names can be longer than the entire form column. Keep the native
+   picker, its keyboard interaction and its localised file status. */
+input[type="file"]:not(.sr-only) {
+  min-inline-size: 0;
+  padding: 0.25rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 0.875rem;
+}
+
+input[type="file"]::file-selector-button {
+  padding: 0.5rem 0.75rem;
+  margin-inline-end: 0.75rem;
+  border: 0;
+  border-radius: 0.375rem;
+  color: var(--accent-blue);
+  background: var(--blue-soft);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+input[type="file"]:disabled::file-selector-button {
+  cursor: not-allowed;
+}
+
+:where(main, .dialog-body) fieldset {
+  min-inline-size: 0;
+}
+
+:where(main, .dialog-body) :is(legend, h1, h2, h3, .checkbox-label, .notice) {
+  overflow-wrap: anywhere;
 }
 
 .form-row {
@@ -3022,7 +3062,7 @@ body {
   background: var(--surface);
 }
 
-input:not([type="checkbox"]),
+input:not([type="checkbox"], [type="radio"], [type="hidden"]),
 select,
 textarea {
   border-radius: 9px;
@@ -3030,7 +3070,7 @@ textarea {
   background-color: var(--surface);
 }
 
-input:not([type="checkbox"]):focus,
+input:not([type="checkbox"], [type="radio"], [type="hidden"]):focus,
 select:focus,
 textarea:focus {
   border-color: #6c98ee;
@@ -3218,6 +3258,17 @@ tr + tr td {
   box-shadow: 0 4px 9px #001b6c38;
 }
 
+/* The default input border must not override invalid fields. */
+:is(input, select, textarea)[aria-invalid="true"]:not(:focus) {
+  border-color: var(--notice-error-ink);
+}
+
+@media (pointer: coarse) {
+  .checkbox-label {
+    min-block-size: 2.75rem;
+  }
+}
+
 /* Dark workspace controls have distinct borders and a consistent selected state. */
 [data-theme="dark"] .sidebar {
   background: linear-gradient(155deg, #263653, var(--navy) 72%);
@@ -3285,7 +3336,7 @@ tr + tr td {
   border-color: var(--notice-error-line);
 }
 
-[data-theme="dark"] input[type="checkbox"] {
+[data-theme="dark"] :is(input[type="checkbox"], input[type="radio"]) {
   accent-color: var(--brand);
 }
 
@@ -3589,7 +3640,7 @@ summary:focus-visible {
 }
 
 .field > label {
-  font-size: 0.8125rem;
+  font-size: 0.875rem;
   font-weight: 600;
   line-height: 1.4;
 }

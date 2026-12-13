@@ -1071,6 +1071,7 @@ export function CourseAuthoring({
                   label={t("lessonObjectives")}
                 >
                   <textarea
+                    rows={5}
                     maxLength={1000}
                     value={activeLesson.objectives}
                     onChange={(event) =>
@@ -1255,6 +1256,7 @@ export function CourseAuthoring({
                   label={t("moduleDescription")}
                 >
                   <textarea
+                    rows={5}
                     maxLength={1000}
                     value={activeModule.description}
                     onChange={(event) =>

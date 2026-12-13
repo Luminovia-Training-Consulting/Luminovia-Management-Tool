@@ -15,6 +15,8 @@ import {
 import { Field, Notice } from "./common";
 import { Button } from "./ui/button";
 import { Dialog } from "./ui/dialog";
+import { SessionScroll } from "./session-scroll";
+import "./table-import.css";
 
 function rejectionCode(cause: unknown) {
   return cause && typeof cause === "object" && "code" in cause
@@ -125,7 +127,7 @@ export function TableImport<T>({
   const [batchReceipt, setBatchReceipt] = useState<ImportReceipt | null>(null);
   const [verificationPending, setVerificationPending] = useState(false);
   const [repairable, setRepairable] = useState<Set<number>>(new Set());
-  const invalid = rows.some((row) => !row.parsed.valid);
+  const firstInvalid = rows.find((row) => !row.parsed.valid);
   const checkingOnly =
     verificationPending && (batchReceipt !== null || completed === rows.length);
   // An unconfirmed write may have succeeded. Moving it to a new workbook
@@ -167,13 +169,16 @@ export function TableImport<T>({
       }),
     );
   }
-  const [busy, setBusy] = useState(false);
+  const [operation, setOperation] = useState<
+    "import" | "workbook" | "preview" | null
+  >(null);
+  const busy = operation !== null;
   const [open, setOpen] = useState(false);
   const [trigger, setTrigger] = useState<HTMLButtonElement | null>(null);
 
   async function prepare(file: File) {
     reviewSession.current = session;
-    setBusy(true);
+    setOperation("preview");
     setRows([]);
     setCompleted(0);
     setFailed(null);
@@ -213,7 +218,7 @@ export function TableImport<T>({
           : `Check the file format and row ${row}.`,
       );
     } finally {
-      if (active.current) setBusy(false);
+      if (active.current) setOperation(null);
     }
   }
 
@@ -255,7 +260,7 @@ export function TableImport<T>({
   /** A literal workbook preserves text such as international telephone numbers. */
   async function downloadWorkbook(pendingRows = false) {
     const initial = reviewSession.current;
-    setBusy(true);
+    setOperation("workbook");
     if (!pendingRows) {
       setError(false);
       setStatus("");
@@ -279,15 +284,15 @@ export function TableImport<T>({
           : "Could not create the XLSX file.",
       );
     } finally {
-      if (active.current) setBusy(false);
+      if (active.current) setOperation(null);
     }
   }
 
   /** Resume at the first unanswered receipt, or verify a known result without writing again. */
   async function confirm() {
-    if (invalid || !online || busy) return;
+    if (firstInvalid || !online || busy) return;
     const initial = reviewSession.current;
-    setBusy(true);
+    setOperation("import");
     setStatus("");
     setError(false);
     setVerificationPending(false);
@@ -369,7 +374,7 @@ export function TableImport<T>({
             return current ? `${current} ${note}` : note;
           });
       }
-      if (active.current) setBusy(false);
+      if (active.current) setOperation(null);
     }
   }
 
@@ -413,11 +418,51 @@ export function TableImport<T>({
           }}
         />
       </Field>
+      {operation && (
+        <div className="import-progress" role="status">
+          {operation === "workbook"
+            ? de
+              ? "XLSX-Datei wird erstellt …"
+              : "Preparing workbook…"
+            : operation === "preview"
+              ? de
+                ? "Datei wird geprüft …"
+                : "Checking file…"
+              : !saveBatch && rows.length > 0
+                ? de
+                  ? `Import · ${completed} von ${rows.length} bestätigt`
+                  : `Import · ${completed} of ${rows.length} confirmed`
+                : de
+                  ? "Import wird geprüft …"
+                  : "Checking import…"}
+        </div>
+      )}
       {rows.length > 0 && (
-        <>
-          <details open>
-            <summary>{de ? "Vorschau" : "Preview"}</summary>
-            <ul>
+        <div className="import-review">
+          <div className="import-review-header">
+            <h3>{de ? "Vorschau" : "Preview"}</h3>
+            {firstInvalid && (
+              <Button
+                type="button"
+                variant="secondary"
+                disabled={busy}
+                onClick={() => {
+                  const field = document.getElementById(
+                    `${id}-row-${firstInvalid.number}-0`,
+                  );
+                  const details = field?.closest("details");
+                  if (details) details.open = true;
+                  field?.focus();
+                }}
+              >
+                {de
+                  ? `Zur fehlerhaften Zeile ${firstInvalid.number}`
+                  : `Go to invalid row ${firstInvalid.number}`}
+              </Button>
+            )}
+          </div>
+          <SessionScroll label={de ? "Vorschau" : "Preview"}>
+            <ul className="import-review-rows">
               {rows.map(({ number, cells, parsed: { valid } }, index) => (
                 <li key={number}>
                   {number}: {cells.filter(Boolean).join(" · ")}
@@ -450,12 +495,16 @@ export function TableImport<T>({
                       (failed?.editable && failed.number === number)) &&
                     (failed?.number !== number || failed.editable) && (
                       <details open={!valid || repairable.has(number)}>
-                        <summary>
+                        <summary id={`${id}-repair-${number}`}>
                           {de
                             ? `Zeile ${number} korrigieren`
                             : `Correct row ${number}`}
                         </summary>
-                        <div className="form-grid">
+                        <div
+                          className="import-review-fields"
+                          role="group"
+                          aria-labelledby={`${id}-repair-${number}`}
+                        >
                           {columns.map((column, field) => {
                             const fieldId = `${id}-row-${number}-${field}`;
                             return (
@@ -482,46 +531,48 @@ export function TableImport<T>({
                 </li>
               ))}
             </ul>
-          </details>
-          {portableRows.length > 0 && (
-            <Button
-              type="button"
-              variant="secondary"
-              disabled={busy}
-              onClick={() => void downloadWorkbook(true)}
-            >
-              {de
-                ? "Nicht gespeicherte Zeilen als XLSX exportieren"
-                : "Export unsaved rows as XLSX"}
-            </Button>
-          )}
-          {failed !== null && !failed.editable && (
-            <p className="muted">
-              {de
-                ? "Wiederhole die unbestätigte Zeile in dieser Vorschau. Der Export enthält nur sicher nicht gespeicherte Zeilen."
-                : "Retry the unconfirmed row in this preview. The export only contains rows known to be unsaved."}
-            </p>
-          )}
-          {(completed < rows.length || checkingOnly) && (
-            <Button
-              type="button"
-              disabled={!online || busy || invalid}
-              onClick={() => void confirm()}
-            >
-              {checkingOnly
-                ? de
-                  ? "Importabschluss prüfen"
-                  : "Verify import completion"
-                : failed || batchFailure || verificationPending
+          </SessionScroll>
+          <div className="import-review-actions">
+            {portableRows.length > 0 && (
+              <Button
+                type="button"
+                variant="secondary"
+                disabled={busy}
+                onClick={() => void downloadWorkbook(true)}
+              >
+                {de
+                  ? "Nicht gespeicherte Zeilen als XLSX exportieren"
+                  : "Export unsaved rows as XLSX"}
+              </Button>
+            )}
+            {failed !== null && !failed.editable && (
+              <p className="muted">
+                {de
+                  ? "Wiederhole die unbestätigte Zeile in dieser Vorschau. Der Export enthält nur sicher nicht gespeicherte Zeilen."
+                  : "Retry the unconfirmed row in this preview. The export only contains rows known to be unsaved."}
+              </p>
+            )}
+            {(completed < rows.length || checkingOnly) && (
+              <Button
+                type="button"
+                disabled={!online || busy || !!firstInvalid}
+                onClick={() => void confirm()}
+              >
+                {checkingOnly
                   ? de
-                    ? "Offene Zeilen erneut versuchen"
-                    : "Retry pending rows"
-                  : de
-                    ? `${rows.length} Einträge anlegen`
-                    : `Create ${rows.length} records`}
-            </Button>
-          )}
-        </>
+                    ? "Importabschluss prüfen"
+                    : "Verify import completion"
+                  : failed || batchFailure || verificationPending
+                    ? de
+                      ? "Offene Zeilen erneut versuchen"
+                      : "Retry pending rows"
+                    : de
+                      ? `${rows.length} Einträge anlegen`
+                      : `Create ${rows.length} records`}
+              </Button>
+            )}
+          </div>
+        </div>
       )}
       {status && <Notice kind={error ? "error" : undefined}>{status}</Notice>}
     </>

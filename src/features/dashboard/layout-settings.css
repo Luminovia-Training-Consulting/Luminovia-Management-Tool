@@ -4,6 +4,7 @@
 }
 
 .dashboard-layout-editor fieldset {
+  min-inline-size: 0;
   border: 0;
   padding: 0;
   margin: 0;
@@ -20,7 +21,8 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  flex-wrap: wrap;
+  gap: 8px 12px;
   border-bottom: 1px solid var(--line);
   padding: 8px 0;
 }
@@ -29,7 +31,9 @@
   display: flex;
   align-items: center;
   gap: 10px;
-  min-height: 40px;
+  flex: 1 1 10rem;
+  overflow-wrap: anywhere;
+  min-height: 44px;
 }
 
 .dashboard-layout-editor input[type="checkbox"] {
@@ -41,7 +45,12 @@
 .dashboard-layout-editor li > div {
   display: flex;
   gap: 4px;
-  flex-shrink: 0;
+  margin-inline-start: auto;
+}
+
+.dashboard-layout-editor li .button {
+  min-inline-size: 44px;
+  min-block-size: 44px;
 }
 
 .dashboard-layout-error {

@@ -4,7 +4,7 @@
  */
 .people-filters {
   display: grid;
-  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
   gap: 16px;
   margin-bottom: 24px;
 }
@@ -42,7 +42,7 @@
 
 .people-details-grid {
   display: grid;
-  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));
   gap: 22px;
 }
 
@@ -120,4 +120,17 @@
   align-items: flex-start;
   gap: 0.6rem;
   margin: 1rem 0;
+}
+
+.people-filters > *,
+.people-details-grid > *,
+.people-profile-extra > * {
+  min-inline-size: 0;
+}
+
+.people-profile-actions > .button,
+.people-review-form .form-actions > .button {
+  max-inline-size: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }

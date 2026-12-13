@@ -14,13 +14,14 @@ import { useTranslation } from "react-i18next";
 import { AlertCircle, ArrowRight, LoaderCircle } from "lucide-react";
 import { Button } from "./ui/button";
 import { Link } from "react-router-dom";
+import "./common.css";
 
 /** Announce the translated loading state as a polite status update. */
 export function Loading() {
   const { t } = useTranslation();
   return (
-    <div className="state" role="status">
-      <LoaderCircle className="spin" />
+    <div className="state loading-state" role="status">
+      <LoaderCircle className="spin" aria-hidden="true" />
       {t("loading")}
     </div>
   );
@@ -30,8 +31,8 @@ export function Loading() {
 export function ErrorState({ retry }: { retry?: () => void }) {
   const { t } = useTranslation();
   return (
-    <div className="state error" role="alert">
-      <AlertCircle />
+    <div className="state error recovery-state" role="alert">
+      <AlertCircle aria-hidden="true" />
       <p>{t("error")}</p>
       {retry && (
         <Button type="button" variant="secondary" onClick={retry}>
@@ -55,7 +56,7 @@ export function NextPageError({
 }) {
   const { t } = useTranslation();
   return (
-    <div className="state error" role="alert">
+    <div className="state error recovery-state" role="alert">
       <p>{t("nextPageUnavailable")}</p>
       <Button
         type="button"
@@ -73,7 +74,7 @@ export function NextPageError({
 type FieldControlProps = Pick<
   AriaAttributes,
   "aria-describedby" | "aria-invalid"
-> & { id?: string };
+> & { id?: string; type?: string };
 
 /** Connect one native input to its label, hint and validation error while preserving existing handlers/refs. */
 export function Field({
@@ -99,6 +100,7 @@ export function Field({
     (child) =>
       isValidElement<FieldControlProps>(child) &&
       typeof child.type === "string" &&
+      !(child.type === "input" && child.props.type === "hidden") &&
       ["input", "select", "textarea"].includes(child.type),
   );
   const controls = items.map((child, index) => {
@@ -111,12 +113,17 @@ export function Field({
     );
     if (hint) descriptions.add(hintId);
     if (error) descriptions.add(errorId);
+    const invalid = child.props["aria-invalid"];
     return cloneElement(child, {
       id,
       "aria-describedby": descriptions.size
         ? [...descriptions].join(" ")
         : undefined,
-      "aria-invalid": error ? true : undefined,
+      "aria-invalid": error
+        ? true
+        : invalid && invalid !== "false"
+          ? invalid
+          : undefined,
     });
   });
   return (
@@ -176,7 +183,7 @@ export function TextLink({
   return (
     <Link className="text-link" to={to}>
       {children}
-      <ArrowRight size={16} />
+      <ArrowRight size={16} aria-hidden="true" />
     </Link>
   );
 }

@@ -30,6 +30,16 @@ export function SwaggerView({
     const active = () => !lifetime.signal.aborted;
     const target = document.createElement("div");
     host.append(target);
+    // Swagger places its server title outside an otherwise empty label.
+    // Switching catalogue pages can mount a new selector after the initial render.
+    const labels = new MutationObserver(() => {
+      for (const select of target.querySelectorAll(
+        ".servers select:not([aria-label], [aria-labelledby])",
+      )) {
+        select.setAttribute("aria-label", "API Server");
+      }
+    });
+    labels.observe(target, { childList: true, subtree: true });
     instance.current = SwaggerUI({
       domNode: target,
       docExpansion: "list",
@@ -61,6 +71,7 @@ export function SwaggerView({
     });
     return () => {
       instance.current = null;
+      labels.disconnect();
       lifetime.abort();
       target.remove();
     };

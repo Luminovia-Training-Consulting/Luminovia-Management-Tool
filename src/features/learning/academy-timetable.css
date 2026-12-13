@@ -1,4 +1,5 @@
 .academy-timetable {
+  container: timetable / inline-size;
   display: grid;
   gap: 1rem;
   min-inline-size: 0;
@@ -81,13 +82,14 @@
   color: var(--muted);
 }
 
-@media (max-width: 520px) {
+@container timetable (max-width: 36rem) {
   .academy-timetable-controls {
     grid-template-columns: minmax(0, 1fr);
   }
 }
 
-@media (max-width: 380px) {
+@container timetable (max-width: 24rem) {
+  .academy-timetable-navigation,
   .academy-timetable-session dl {
     grid-template-columns: minmax(0, 1fr);
   }
