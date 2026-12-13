@@ -267,7 +267,7 @@ pub fn snapshot_overview<'a, E>(
 
 /// Accept exact, nonnegative decimal amounts from SQL. Extra fractional zeros
 /// are harmless, but a sub-cent value cannot be rounded into a local overview.
-fn invoice_cents(token: &str) -> Option<u64> {
+pub(crate) fn invoice_cents(token: &str) -> Option<u64> {
     let (whole, fraction) = match token.split_once('.') {
         Some((_, "")) => return None,
         Some(parts) => parts,

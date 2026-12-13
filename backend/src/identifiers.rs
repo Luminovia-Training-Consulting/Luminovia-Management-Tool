@@ -54,7 +54,7 @@ impl std::error::Error for ParseUuidError {}
 /// requires hyphens at byte offsets 8, 13, 18, and 23, and rejects all other
 /// input. Its fixed-length scan bounds work independently of caller input
 /// size.
-fn parse_uuid_bytes(input: &str) -> Result<[u8; 16], ParseUuidError> {
+pub(crate) fn parse_uuid_bytes(input: &str) -> Result<[u8; 16], ParseUuidError> {
     let source = input.as_bytes();
     if source.len() != 36 {
         return Err(ParseUuidError::InvalidLength);

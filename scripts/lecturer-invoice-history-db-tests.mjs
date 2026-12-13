@@ -1,5 +1,6 @@
 /** Exercise the additive invoice history contract against disposable PostgreSQL data only. */
 import { invoicesDueFirst } from "../src/features/commercial/invoice-due.ts";
+import { execFileSync } from "node:child_process";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { quoteSql as q, withTestDatabase } from "./testing/database.mjs";
@@ -125,6 +126,23 @@ await withTestDatabase("lecturer_invoice_history", async ({ sql, actor, upgradeT
     assert.deepEqual(record, legacy.find(({ id }) => id === record.id));
 
   const overview = await rpc(owner, "public.invoice_history_overview()");
+  const probe = process.env.PORTAL_INVOICE_SNAPSHOT_PROBE;
+  if (probe) {
+    for (const [who, all] of [[owner, false], [staff, true], [outsider, false]]) {
+      const rows = await rpc(who, `(select jsonb_agg(r) from (
+        select id,issued_on,status,currency,labels,total_amount::text,paid_amount::text
+        from public.invoice_records(${all})
+      ) r)`);
+      const result = execFileSync(probe, [`0-${rows.length - 1}/${rows.length}`], {
+        input: JSON.stringify(rows), encoding: "utf8",
+      });
+      const expected = await rpc(who, `public.invoice_history_overview(${all})`);
+      const comparable = (report) => JSON.parse(JSON.stringify(report, (key, value) =>
+        ["invoiced", "outstanding", "paid"].includes(key) ? Number(value).toFixed(2) : value));
+      assert.deepEqual(JSON.parse(result), comparable(expected));
+    }
+    console.log("PASS Rust invoice snapshots match SQL for both owners and staff");
+  }
   assert.deepEqual(overview.labels, ["Fictional", "Inherited", "Urgent"]);
   const eur = overview.totals.find(({ currency }) => currency === "EUR");
   assert.equal(eur.invoiced, "120302.09");

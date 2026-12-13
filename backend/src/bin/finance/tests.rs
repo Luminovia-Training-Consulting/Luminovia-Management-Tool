@@ -182,3 +182,63 @@ async fn rejects_an_oversized_snapshot_even_if_valid_json() {
     let response = client.post(url).bearer_auth("person").send().await.unwrap();
     assert_eq!(response.status(), StatusCode::BAD_GATEWAY);
 }
+
+#[tokio::test]
+async fn invoice_snapshot_uses_exact_scope_and_refuses_partial_totals() {
+    let upstream=Router::new().route("/rest/v1/rpc/invoice_records",post(|headers:HeaderMap,uri:Uri,Json(args):Json<Value>|async move{
+        assert_eq!(headers["prefer"],"count=exact");
+        assert_eq!(headers["apikey"],KEY);
+        assert!(uri.query().unwrap().contains("paid_amount%3A%3Atext"));
+        assert_eq!(args,json!({"p_all":true}));
+        let range=match headers[header::AUTHORIZATION].to_str().unwrap(){
+            "Bearer staff"=>"0-1/2",
+            "Bearer capped"=>"0-1/3000",
+            _=>return StatusCode::FORBIDDEN.into_response(),
+        };
+        let row=json!({"id":"00000000-0000-0000-0000-000000000001","status":"approved","issued_on":"2027-01-03","currency":"EUR","total_amount":"3000.10","paid_amount":"2000.09","labels":["A"]});
+        let mut other=row.clone();
+        other["id"]=json!("00000000-0000-0000-0000-000000000002");
+        other["status"]=json!("cancelled");
+        other["paid_amount"]=json!("0.01");
+        ([("content-range",range)],Json(json!([row,other]))).into_response()
+    })).route(OVERVIEW,post(|headers:HeaderMap,Json(args):Json<Value>|async move {
+        assert_eq!(headers[header::AUTHORIZATION],"Bearer capped");
+        assert_eq!(args,json!({"p_all":true}));
+        Json(json!({"labels":["complete"],"months":[],"totals":[]}))
+    }));
+    let (client, url) = start(upstream).await;
+    let url = url.replace(ROUTE, OVERVIEW);
+    let read = |token: &str| {
+        client
+            .post(&url)
+            .bearer_auth(token)
+            .json(&json!({"p_all":true}))
+            .send()
+    };
+    let result = read("staff").await.unwrap().json::<Value>().await.unwrap();
+    assert_eq!(
+        result["totals"],
+        json!([{"currency":"EUR","invoiced":"3000.10","paid":"2000.10","outstanding":"1000.01"}])
+    );
+    assert_eq!(result["months"][0]["month"], "2027-01");
+    assert_eq!(result["labels"], json!(["A"]));
+    assert_eq!(
+        read("capped").await.unwrap().json::<Value>().await.unwrap()["labels"],
+        json!(["complete"])
+    );
+    assert_eq!(
+        read("denied").await.unwrap().status(),
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        client
+            .post(&url)
+            .bearer_auth("staff")
+            .json(&json!({"user_id":"forged"}))
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::BAD_REQUEST
+    );
+}
