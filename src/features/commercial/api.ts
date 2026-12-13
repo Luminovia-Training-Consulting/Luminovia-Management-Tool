@@ -213,7 +213,7 @@ export const invoiceRecordQuery = (actor: string, all: boolean, id: string) =>
     queryKey: [...commercialKeys.finance(actor), "invoice", all, id],
     queryFn: async ({ signal }) => {
       if (!all && z.uuid().safeParse(id).success) {
-        const records = await personalInvoiceRecords(actor, signal, id);
+        const records = await readInvoiceRecords(actor, signal, id);
         if (records) return records;
       }
       const { data, error } = await db()
@@ -262,7 +262,10 @@ async function readInvoiceHistory(
   return page;
 }
 
-/** Visible history reads only the first page until the user asks for more. */
+export const invoicePageSize = 40;
+const invoiceWindowLimit = 4 * invoicePageSize;
+
+/** Rank complete windows locally. Never merge partial windows with ranked RPC pages. */
 export const invoiceHistoryQuery = (
   actor: string,
   all: boolean,
@@ -285,22 +288,23 @@ export const invoiceHistoryQuery = (
         client.getQueryData<InfiniteData<InvoiceHistoryPage>>(queryKey);
       const complete =
         prior?.pages.length === 1 && prior.pages[0].next_cursor === null;
-      // Personal lists are typically small. Never use a partial snapshot
-      // as a page or reuse its creation order as a due-date cursor.
       if (
-        !all &&
-        !pageParam &&
+        pageParam === null &&
         !Object.keys(filters).length &&
         (!prior || complete) &&
         dateOrdinal(today) !== null
       ) {
-        const personal = await personalInvoiceRecords(actor, signal);
-        if (personal)
-          return {
-            items: invoicesDueFirst(personal, today),
-            next_cursor: null,
-          };
-        return readInvoiceHistory(false, today, filters, null, signal, 40);
+        const records = await readInvoiceRecords(all ? null : actor, signal);
+        if (records)
+          return { items: invoicesDueFirst(records, today), next_cursor: null };
+        return readInvoiceHistory(
+          all,
+          today,
+          filters,
+          null,
+          signal,
+          invoicePageSize,
+        );
       }
       if (pageParam === null && complete && dateOrdinal(today) !== null) {
         const fresh = await readInvoiceHistory(
@@ -309,7 +313,7 @@ export const invoiceHistoryQuery = (
           filters,
           null,
           signal,
-          40,
+          invoicePageSize,
         );
         signal.throwIfAborted();
         // A creation-order cursor cannot be reused in a due-order query.
@@ -318,7 +322,14 @@ export const invoiceHistoryQuery = (
           return { ...fresh, items: invoicesDueFirst(fresh.items, today) };
         }
       }
-      return readInvoiceHistory(all, today, filters, pageParam, signal, 40);
+      return readInvoiceHistory(
+        all,
+        today,
+        filters,
+        pageParam,
+        signal,
+        invoicePageSize,
+      );
     },
     getNextPageParam: (page) => page.next_cursor ?? undefined,
     staleTime: 10000,
@@ -501,19 +512,18 @@ function utcKey(value: string) {
   return parts ? parts[1] + "." + (parts[2] ?? "").padEnd(6, "0") : null;
 }
 
-async function personalInvoiceRecords(
-  actor: string,
+async function readInvoiceRecords(
+  owner: string | null,
   signal: AbortSignal,
   receipt?: string,
 ): Promise<InvoiceRecord[] | null> {
-  const limit = receipt ? 1 : 40;
+  const limit = receipt ? 1 : invoiceWindowLimit;
   const request = db()
     .from("invoices")
     .select(
       "id,user_id,number,status,currency,issued_on,due_on,created_at,note,labels,document_version_id,total_amount::text,profile:profiles!invoices_user_id_fkey(display_name),version:document_versions(document_id),claims:invoice_items(claim_id),last_claim:invoice_items(claim_id),entries:payment_records(id,amount::text,paid_at),last_entry:payment_records(id)",
       { count: "exact" },
     )
-    .eq("user_id", actor)
     .is("entries.voided_at", null)
     .is("last_entry.voided_at", null)
     .order("created_at", { ascending: false })
@@ -527,6 +537,7 @@ async function personalInvoiceRecords(
     .limit(250, { referencedTable: "claims" })
     .limit(1, { referencedTable: "last_claim" })
     .limit(limit);
+  if (owner !== null) request.eq("user_id", owner);
   if (receipt) request.eq("id", receipt);
   const { data, error, count, status } = await request.abortSignal(signal);
   if (error) throwPagedReadError(error, status);
@@ -538,7 +549,7 @@ async function personalInvoiceRecords(
     (receipt && data[0]?.id !== receipt)
   )
     return null;
-  const amounts = paymentInputs(data, actor);
+  const amounts = paymentInputs(data, owner);
   if (!amounts) return null;
   const items: InvoiceRecord[] = [];
   for (const [index, row] of data.entries()) {
@@ -563,7 +574,7 @@ async function personalInvoiceRecords(
     }
     const record = invoiceRecordsSchema.element.safeParse({
       ...amounts[index],
-      user_id: actor,
+      user_id: row.user_id,
       user_name: profile.display_name,
       number: row.number,
       due_on: row.due_on,
