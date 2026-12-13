@@ -263,3 +263,24 @@ versions, supported Academy package versions, integration ownership and
 available redacted request evidence with the applicable installation owners
 before retiring any affected route. Public source discovery cannot establish
 the set of private clients or their traffic.
+
+## Dynamic RPC source audit
+
+At `ff660bd99bb28a178447d828756da26bc610b72e`, all 44 dynamic callsites
+from the inventory matched their exact Git blob IDs and source lines.
+The browser and Edge source trees match the original inventory revision.
+The audit traced finite name and argument sets for 35 callsites. Nine
+remaining dynamic names are test-only mock forwarders with unresolved
+exhaustive name sets.
+
+| Scope | Sites | Verified source observations |
+| --- | ---: | --- |
+| Browser application | 10 | The accounting and chat helpers forward checked-in names and credentials in their existing API clients. Invoice intake has five traced operations. Finance, manual assignment, course actions, closeout and H5P use explicit branches. The generic `src/lib/rpc.ts:8` wrapper has 13 traced literal-name calls in the comments and people modules. |
+| Browser tests | 14 | Five mock sites have finite name sets within the traced fixtures. Nine remain test forwarders. |
+| Accounts Edge | 5 | The caller adapter at `supabase/functions/accounts/index.ts:88` has 23 traced names. Its service adapter at line 92 has six. The invitation branch adds `p_class_id` only for the class reservation path. |
+| Course documents Edge | 4 | Validated kinds select 11 names for preparation and journaling. The final download recheck can call six names with the original arguments. |
+| Files Edge | 11 | Nine positions use a caller client and two use a service client. Upload and archive actions are bounded by the validated input. The download path rechecks authorization after reading storage. |
+
+The verified call shapes inform the compatibility matrix. Installed
+dispatch, exact overload resolution, effective grants and active external
+clients need separate evidence.
