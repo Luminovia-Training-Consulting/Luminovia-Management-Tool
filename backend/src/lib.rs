@@ -15,6 +15,7 @@ pub mod job_source;
 pub mod lti_ags;
 pub mod portal_route;
 pub mod qualification_passport;
+pub mod teaching_price;
 pub mod upload_lease;
 pub mod upload_policy;
 pub mod website_enquiry;
