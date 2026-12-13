@@ -1,8 +1,16 @@
 use migration_history::{History, sha256, write_new};
-use std::{env, io, path::Path};
+use std::{env, ffi::OsStr, io, path::Path};
+
+// Paths stay in their native representation. Only the archive digest is text.
+fn archive_pin(value: &OsStr) -> io::Result<&str> {
+    value
+        .to_str()
+        .filter(|s| s.len() == 64 && s.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')))
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "expected lowercase SHA-256"))
+}
 
 fn main() -> io::Result<()> {
-    let args = env::args().skip(1).collect::<Vec<_>>();
+    let args = env::args_os().skip(1).collect::<Vec<_>>();
     let (history, pin) = match args.as_slice() {
         [cmd, src, dest] if cmd == "pack" => {
             let history = History::from_directory(Path::new(src))?;
@@ -10,14 +18,16 @@ fn main() -> io::Result<()> {
             write_new(Path::new(dest), &bytes)?;
             (history, sha256(&bytes))
         }
-        [cmd, archive, pin, rest @ ..] if cmd == "verify" && rest.len() <= 1 => (
-            History::resolve(Path::new(archive), pin, rest.first().map(Path::new))?,
-            pin.clone(),
-        ),
+        [cmd, archive, pin, rest @ ..] if cmd == "verify" && rest.len() <= 1 => {
+            let pin = archive_pin(pin)?;
+            let history = History::resolve(Path::new(archive), pin, rest.first().map(Path::new))?;
+            (history, pin.to_owned())
+        }
         [cmd, archive, pin, dest, rest @ ..] if cmd == "materialize" && rest.len() <= 1 => {
+            let pin = archive_pin(pin)?;
             let history = History::resolve(Path::new(archive), pin, rest.first().map(Path::new))?;
             history.materialize(Path::new(dest))?;
-            (history, pin.clone())
+            (history, pin.to_owned())
         }
         _ => {
             return Err(io::Error::other(
@@ -31,4 +41,25 @@ fn main() -> io::Result<()> {
         history.fingerprint()
     );
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn archive_pin_requires_a_canonical_digest() {
+        let valid = "09abcdef".repeat(8);
+        assert_eq!(archive_pin(OsStr::new(&valid)).unwrap(), valid);
+        for bad in ["a".repeat(63), "A".repeat(64), "z".repeat(64)] {
+            assert!(archive_pin(OsStr::new(&bad)).is_err());
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn non_unicode_pin_returns_an_error() {
+        use std::{ffi::OsString, os::windows::ffi::OsStringExt};
+        assert!(archive_pin(&OsString::from_wide(&[0xd800])).is_err());
+    }
 }
