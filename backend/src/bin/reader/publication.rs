@@ -6,22 +6,45 @@ pub(super) const PROJECTIONS: &[Projection] = &[
     Projection::new(
         "publication_access",
         r#"select auth.uid() as actor
-        where exists(select from private.reader_grants where permission='courses.manage')
+        where (exists(select from private.reader_grants where permission='courses.manage')
+             or current_setting('request.path',true) in ('/rpc/job_publication_action','/rpc/manual_assignment_candidates','/rpc/job_publication_candidates','/rpc/job_replacement_candidates'))
         and exists(select from private.reader_grants where permission='jobs.manage')"#,
     ),
     Projection::new(
-        "publication_drafts",
+        "publication_jobs",
         r#"select j.id,j.course_run_id,j.claim_deadline,j.lifecycle_version,j.company_internal,
         j.capacity,j.time_zone,j.rate_unit,j.delivery_type,j.amount,j.total_amount,j.currency,j.description,
         r.archived_at,r.own_lecturers_only,r.creation_origin,r.organisation_id,org.id as active_company,
         t.description as template_description,t.syllabus,t.building_block_id,t.building_block_source_id,
         o.pricing_mode,o.gross_amount,o.gross_total_amount,o.regular_percent,o.senior_percent,o.platform_percent_override,
-        o.platform_share_fixed_total,o.platform_share_per_teaching_day,o.training_components
-        from public.jobs j join public.course_runs r on r.id=j.course_run_id
+        o.platform_share_fixed_total,o.platform_share_per_teaching_day,o.training_components,
+        j.status,j.terms_version,j.urgent_reopened_at,j.created_by,r.template_id,
+        p.state as audience_state,p.audience,p.selection_ends_at
+        from public.jobs j left join public.course_runs r on r.id=j.course_run_id
         left join public.course_templates t on t.id=r.template_id
         left join public.organisations org on org.id=r.organisation_id and org.archived_at is null
         left join private.job_commission_offers o on o.job_id=j.id
-        where j.status='draft' and exists(select from private.publication_access)"#,
+        left join private.job_publication_plans p on p.job_id=j.id
+        where exists(select from private.publication_access)"#,
+    ),
+    Projection::new(
+        "publication_drafts",
+        r#"select j.* from private.publication_jobs j
+        where j.status='draft' and j.course_run_id is not null
+        and exists(select from private.reader_grants where permission='courses.manage')"#,
+    ),
+    Projection::new(
+        "publication_links",
+        r#"select job_id,organisation_id from private.reader_job_links where exists(select from private.publication_access)"#,
+    ),
+    Projection::new(
+        "publication_invited",
+        r#"select job_id,lecturer_id from private.job_publication_invitees where cancelled_at is null and exists(select from private.publication_access)"#,
+    ),
+    Projection::new(
+        "publication_subjects",
+        r#"select req.job_id,t.user_id from public.job_requirements req join public.lecturer_topics t using(topic_id)
+        where exists(select from private.publication_access)"#,
     ),
     Projection::new(
         "publication_material",
@@ -37,7 +60,7 @@ pub(super) const PROJECTIONS: &[Projection] = &[
     Projection::new(
         "publication_slots",
         r#"select s.id,s.job_id,s.starts_at,s.ends_at,d.defaults->>'mode' as mode,d.overrides_enabled,o.config->>'mode' as override_mode
-        from public.job_sessions s join private.publication_drafts j on j.id=s.job_id
+        from public.job_sessions s join private.publication_jobs j on j.id=s.job_id
         left join public.course_sessions c on c.id=s.course_session_id and c.course_run_id=j.course_run_id
         left join private.training_course_delivery d on d.course_run_id=c.course_run_id
         left join private.training_session_delivery o on o.course_session_id=c.id"#,
@@ -46,7 +69,7 @@ pub(super) const PROJECTIONS: &[Projection] = &[
         "publication_claims",
         r#"select c.id,c.job_id,c.lecturer_id,c.status,d.decision,d.rejection_released_at
         from public.job_claims c left join private.company_lecturer_decisions d on d.claim_id=c.id
-        where exists(select from private.publication_drafts j where j.id=c.job_id)"#,
+        where exists(select from private.publication_jobs j where j.id=c.job_id)"#,
     ),
     Projection::new(
         "publication_sources",
@@ -64,8 +87,11 @@ pub(super) const PROJECTIONS: &[Projection] = &[
         c.mode,c.percent,c.daily_rate,c.currency,
         exists(select from private.lecturer_takeover_exemptions e where e.lecturer_id=p.id) as exempt,
         exists(select from public.documents d join public.document_versions v on v.document_id=d.id and v.id=d.current_version_id
-          where d.owner_id=p.id and d.kind='cv' and d.scope='personal' and d.deleted_at is null and d.status='clean' and v.status='clean') as cv
+          where d.owner_id=p.id and d.kind='cv' and d.scope='personal' and d.deleted_at is null and d.status='clean' and v.status='clean') as cv,
+        p.display_name,p.time_zone,c.version as compensation_version,
+        pref.delivery_formats,pref.teaching_days,pref.teaching_start,pref.teaching_end,pref.urgent_cover
         from public.profiles p left join private.lecturer_compensation c on c.user_id=p.id
+        left join private.lecturer_matching_preferences pref on pref.user_id=p.id
         where p.active and exists(select from public.user_roles where user_id=p.id and role in ('lecturer','senior_lecturer'))
         and exists(select from private.publication_access)"#,
     ),

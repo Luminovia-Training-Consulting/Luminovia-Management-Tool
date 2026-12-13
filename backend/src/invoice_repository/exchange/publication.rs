@@ -8,8 +8,8 @@ use jiff::Timestamp;
 use sqlx::postgres::PgRow;
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-pub(super) struct Request {
-    p_job_id: String,
+pub(in crate::invoice_repository) struct Request {
+    pub(in crate::invoice_repository) p_job_id: String,
 }
 fn string<'a>(row: &'a PgRow, name: &str) -> Result<Option<&'a str>> {
     Ok(row.try_get(name)?)
@@ -37,13 +37,16 @@ async fn content(db: &mut PgConnection, job: &PgRow, key: &str) -> Result<bool> 
     }))
 }
 #[derive(Default)]
-struct Staffing {
-    confirmed: BTreeSet<String>,
-    excluded: BTreeSet<String>,
-    positions: usize,
+pub(in crate::invoice_repository) struct Staffing {
+    pub(in crate::invoice_repository) confirmed: BTreeSet<String>,
+    pub(in crate::invoice_repository) excluded: BTreeSet<String>,
+    pub(in crate::invoice_repository) positions: usize,
 }
 impl Staffing {
-    async fn load(db: &mut PgConnection, key: &str) -> Result<Self> {
+    pub(in crate::invoice_repository) async fn load(
+        db: &mut PgConnection,
+        key: &str,
+    ) -> Result<Self> {
         let mut state = Self::default();
         let claims=bounded(sqlx::query("select lecturer_id::text,status::text,decision::text,rejection_released_at is not null as released
             from private.publication_claims where job_id=$1::text::uuid limit $2")
@@ -63,7 +66,11 @@ impl Staffing {
     }
     // A replacement may originate from an earlier replacement. Walk the
     // ancestry in batches and retain all applicable company restrictions.
-    async fn restrictions(&mut self, db: &mut PgConnection, key: &str) -> Result<()> {
+    pub(in crate::invoice_repository) async fn restrictions(
+        &mut self,
+        db: &mut PgConnection,
+        key: &str,
+    ) -> Result<()> {
         let mut visited = BTreeSet::from([key.to_owned()]);
         let mut frontier = vec![key.to_owned()];
         while !frontier.is_empty() {
@@ -91,20 +98,20 @@ impl Staffing {
             }
         }
         let blocked=bounded(sqlx::query_scalar::<_,String>("select lecturer_id::text from private.publication_blocks
-            where organisation_id in (select organisation_id from private.reader_job_links where job_id=$1::text::uuid
+            where organisation_id in (select organisation_id from private.publication_links where job_id=$1::text::uuid
               union all select organisation_id from private.publication_companies where job_id=any($2::text[]::uuid[])) limit $3")
             .bind(key).bind(visited.into_iter().collect::<Vec<_>>()).bind(LIMIT).fetch_all(db).await?)?;
         self.excluded.extend(blocked);
         Ok(())
     }
 }
-struct Dates {
+pub(in crate::invoice_repository) struct Dates {
     ranges: Vec<(i64, i64)>,
-    first: i64,
-    last: i64,
+    pub(in crate::invoice_repository) first: i64,
+    pub(in crate::invoice_repository) last: i64,
 }
 impl Dates {
-    fn new(rows: &[PgRow]) -> Result<Option<Self>> {
+    pub(in crate::invoice_repository) fn new(rows: &[PgRow]) -> Result<Option<Self>> {
         let mut ranges = Vec::<(i64, i64)>::new();
         for r in rows {
             let start = stamp(r.try_get("starts_at")?)?.as_microsecond();
@@ -128,11 +135,16 @@ impl Dates {
                 ranges,
             }))
     }
-    fn overlaps(&self, start: i64, end: i64) -> bool {
+    pub(in crate::invoice_repository) fn overlaps(&self, start: i64, end: i64) -> bool {
         let n = self.ranges.partition_point(|(_, b)| *b <= start);
         self.ranges.get(n).is_some_and(|(a, _)| *a < end)
     }
-    async fn available(&self, db: &mut PgConnection, candidates: &[String]) -> Result<bool> {
+    pub(in crate::invoice_repository) async fn busy(
+        &self,
+        db: &mut PgConnection,
+        candidates: &[String],
+    ) -> Result<BTreeSet<String>> {
+        let mut busy = BTreeSet::new();
         let first = Timestamp::from_microsecond(self.first).map_err(|_| BAD)?;
         let last = Timestamp::from_microsecond(self.last).map_err(|_| BAD)?;
         for chunk in candidates.chunks(256) {
@@ -140,49 +152,22 @@ impl Dates {
                 from private.publication_busy where lecturer_id=any($1::text[]::uuid[]) and starts_at<$2::text::timestamptz
                 and ends_at>$3::text::timestamptz limit $4")
                 .bind(chunk).bind(last.to_string()).bind(first.to_string()).bind(LIMIT).fetch_all(&mut *db).await?)?;
-            let mut busy = BTreeSet::new();
+
             for (teacher, a, b) in rows {
                 if self.overlaps(stamp(&a)?.as_microsecond(), stamp(&b)?.as_microsecond()) {
                     busy.insert(teacher);
                 }
             }
-            if chunk.iter().any(|id| !busy.contains(id)) {
-                return Ok(true);
-            }
         }
-        Ok(false)
+        Ok(busy)
     }
-    async fn eligible(
+
+    pub(in crate::invoice_repository) async fn covered(
         &self,
         db: &mut PgConnection,
-        people: &[PgRow],
-        staff: &Staffing,
-        company: bool,
-        offer: &Offer<'_>,
-    ) -> Result<bool> {
-        let mut ordinary = Vec::new();
-        let mut exempt = Vec::new();
-        for p in people {
-            let id: &str = p.try_get("id")?;
-            if staff.confirmed.contains(id)
-                || staff.excluded.contains(id)
-                || (company && !p.try_get::<bool, _>("member")?)
-            {
-                continue;
-            }
-            let exception = p.try_get::<bool, _>("exempt")?;
-            if (!exception && !p.try_get::<bool, _>("cv")?) || offer.for_teacher(p)?.is_none() {
-                continue;
-            }
-            if exception {
-                exempt.push(id.to_owned())
-            } else {
-                ordinary.push(id.to_owned())
-            }
-        }
-        if self.available(db, &exempt).await? {
-            return Ok(true);
-        }
+        ordinary: &[String],
+    ) -> Result<BTreeMap<String, String>> {
+        let mut active = BTreeMap::new();
         for chunk in ordinary.chunks(256) {
             let rows=bounded(sqlx::query("select user_id::text,id::text,parent_contract_id::text,status::text,
                 effective_from::text,expires_at::text,revoked_at is not null as revoked
@@ -195,20 +180,57 @@ impl Dates {
                     .or_default()
                     .push(row)
             }
-            let mut teachers = Vec::new();
+
             for (id, versions) in contracts {
-                if coverage(&versions, self.first, self.last)?.is_some() {
-                    teachers.push(id)
+                if let Some(contract) = coverage(&versions, self.first, self.last)? {
+                    active.insert(id, contract);
                 }
             }
-            if self.available(db, &teachers).await? {
+        }
+        Ok(active)
+    }
+    async fn eligible(
+        &self,
+        db: &mut PgConnection,
+        people: &[PgRow],
+        staff: &Staffing,
+        company: bool,
+        offer: &Offer<'_>,
+    ) -> Result<bool> {
+        for chunk in people.chunks(256) {
+            let mut ordinary = Vec::new();
+            let mut candidates = Vec::new();
+            for p in chunk {
+                let id: &str = p.try_get("id")?;
+                if staff.confirmed.contains(id)
+                    || staff.excluded.contains(id)
+                    || (company && !p.try_get::<bool, _>("member")?)
+                {
+                    continue;
+                }
+                let exempt = p.try_get::<bool, _>("exempt")?;
+                if (!exempt && !p.try_get::<bool, _>("cv")?) || offer.for_teacher(p)?.is_none() {
+                    continue;
+                }
+                if exempt {
+                    candidates.push(id.to_owned())
+                } else {
+                    ordinary.push(id.to_owned())
+                }
+            }
+            candidates.extend(self.covered(db, &ordinary).await?.into_keys());
+            if !candidates.is_empty() && self.busy(db, &candidates).await?.len() < candidates.len()
+            {
                 return Ok(true);
             }
         }
         Ok(false)
     }
 }
-pub(super) async fn preview(db: &mut PgConnection, args: Request) -> Result<Value> {
+pub(in crate::invoice_repository) async fn preview(
+    db: &mut PgConnection,
+    args: Request,
+) -> Result<Value> {
     parse_uuid_bytes(&args.p_job_id).map_err(|_| BAD)?;
     let id = args.p_job_id.to_ascii_lowercase();
     let job=sqlx::query("select lifecycle_version::bigint,company_internal,own_lecturers_only,active_company::text,organisation_id::text,capacity::int,

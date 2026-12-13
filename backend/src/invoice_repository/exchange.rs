@@ -15,7 +15,7 @@ const LIMIT: i64 = MAX_PAYMENTS as i64 + 1;
 pub const BATCH: &str = "/rest/v1/rpc/course_json_batch_existing";
 pub(super) mod intake;
 mod portable;
-mod publication;
+pub(super) mod publication;
 const PUBLICATION: &str = "/rest/v1/rpc/course_offer_publication_preview";
 const EXPORT: &str = "/rest/v1/rpc/course_json_export";
 const MARKET: &str = "/rest/v1/rpc/course_json_marketplace_lecturer_candidates";

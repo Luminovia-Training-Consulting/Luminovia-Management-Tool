@@ -496,3 +496,16 @@ days, topics and time windows. Changes use the reviewed version, a scoped
 transaction and, for draft requirements, an audit entry and new lifecycle
 revision. Saving an existing view with its original creation request returns
 the original view if its name and filters still match.
+
+### Staffing and reviewed publication
+
+The manager-only candidate lists share the publication preview's contract-chain,
+interval, company restriction and fee calculations. Search filters do not
+override booking conflicts. Teaching preferences affect ordering only.
+A selected or priority invitation is revalidated by identity when scheduling.
+The plan and command endpoints support immediate publication, future opening,
+plan cancellation, individual revocation and idempotent command receipts.
+Keep the existing scheduled worker enabled until its replacement is provisioned.
+A personal calendar, document identifier or commercial setting never appears
+in the invitation list. The manual list returns a quote only for authorized
+gross readers on billable work.

@@ -4,7 +4,9 @@ use crate::identifiers::parse_uuid_bytes;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sqlx::{PgConnection, Row};
+mod candidates;
 mod matching;
+mod publish;
 mod views;
 type Result<T> = std::result::Result<T, ReadError>;
 const BAD: ReadError = ReadError::BadRequest;
@@ -22,6 +24,10 @@ struct Job {
 
 super::api_routes::api_routes! {
  JOB_ROUTES, JobRequest, jobs;
+ Plan(Job),"job_publication_plan",false,publish::read;
+ Publish(publish::Action),"job_publication_action",true,publish::apply;
+    Candidates(candidates::Search),"manual_assignment_candidates",false,candidates::manual;
+    Audience(candidates::Search),"job_publication_candidates",false,candidates::audience;
  Views(Empty),"saved_job_views",false,views::list;
  SaveView(views::Save),"save_job_view",true,views::save;
  RemoveView(views::Remove),"remove_job_view",true,views::remove;
