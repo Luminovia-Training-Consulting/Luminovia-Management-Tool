@@ -125,3 +125,34 @@ and an isolated instance. Do not count the present evidence as a pass.
 - [GitHub larger runners](https://docs.github.com/en/actions/using-github-hosted-runners/using-larger-runners)
 - [Docker daemon data directory](https://docs.docker.com/engine/daemon/#daemon-data-directory)
 - [Supabase self-hosted Docker guidance](https://supabase.com/docs/guides/self-hosting/docker)
+
+## Windows-hosted Linux acceptance follow-up
+
+A disposable Ubuntu 24.04 guest now has a dedicated 120 GiB virtual disk for
+Docker and containerd. The mounted filesystem initially reported 118 GiB
+available. The guest uses Docker 29.1.3, Compose 2.40.3, Node 26.13.1 and
+age 1.1.1. All inputs are fictional or pinned public releases. The guest
+exposes only its SSH forward on the Windows loopback interface.
+
+The default Windows archive initially converted migration SQL bytes to CRLF.
+With explicit LF attributes, an archive produced with `core.autocrlf=true`
+matches all 772 recorded migration Git blob IDs and SHA-256 digests, the exact
+`.node-version` bytes and the Linux launcher. The historical 36-migration
+fixture remains an exact byte-for-byte prefix. The attributes do not change
+the tracked contents of any SQL file.
+
+The repository generator created isolated credentials, and
+`docker compose config --quiet` passed separately for both the self-host
+backend and web configurations. The broader validator's first attempt
+stopped at its ten-second generator subprocess timeout under software
+emulation. Rendering both configurations separately establishes configuration
+validity. Full service startup needs a separate receipt.
+
+The actual updater's read-only `--plan-migrations` accepted the verified,
+immutable prerelease packages for `c6619fa` and `c83799ef`. Their archive
+and manifest SHA-256 values matched the public release metadata, and the
+768 prior migration sources matched their manifest. The plan listed exactly
+`20261211100000` and `20261211103000` as pending, both requiring operator
+review. It used the older release bytes as offline history. Successful
+planning is separate from application against a live fixture ledger, data
+retention, rollback and complete recovery.
