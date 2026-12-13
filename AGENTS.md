@@ -64,7 +64,7 @@ starting the entire revamp.
 - Modernize the frontend with generated TypeScript API contracts, measured
   React/data-fetching optimizations and selective shared Rust/WASM. Do not
   duplicate authoritative domain rules or rewrite the UI merely to increase
-  Rust adoption. Final programme acceptance requires GR, GF and GX as well as
+  Rust adoption. Final programme acceptance requires GR, GF, GX and GC as well as
   the original gates; never weaken existing test or security coverage.
 - Proposed paths under `backend/` are target paths, not evidence that they exist.
   Start with the smallest useful crate structure; avoid unnecessary services
@@ -74,6 +74,37 @@ starting the entire revamp.
   changes and API redesign in a single slice. Preserve wire formats, errors,
   permissions, rounding, side effects and supported installation behavior.
   Track intentional bug/security corrections separately.
+
+### Mandatory execution completeness and evidence
+
+Apply roadmap section 27 in every revamp workstream. Sol owns the unified
+requirements, task, inventory, decision, exception, risk, evidence and gate
+registries; use versioned schemas and a Rust validator. Map every applicable
+requirement to tasks, tests, independent review and exact-SHA evidence. Unknown,
+blocked and failed items remain in denominators. Do not claim 100% completion
+unless every applicable requirement is accepted and GC passes.
+
+Before writing code, verify the task is dependency-ready, its architecture
+decisions are approved as required, its allowed paths and resource reservations
+are recorded, and its acceptance assertions and rollback are explicit. Use
+actual owning source and tests; never infer runtime behavior from filenames or
+documentation alone. Preserve the existing test-equivalence ledger, including
+negative, concurrency, security, browser and recovery assertions.
+
+Workers must record actual commands, exit codes, fixture/environment identity,
+artifact references, tested SHA and unresolved issues. Never fabricate results,
+reuse stale evidence after affected changes, or mark blocked work as accepted.
+Terra leads independently review evidence and cross-review sensitive changes.
+Sol reconciles the integrated revision and all gates. No agent may waive the
+exclusive Rust backend requirement, weaken security or test coverage, or bypass
+repository protections.
+
+For performance work, establish comparable baselines and ratified budgets before
+optimization; measure end-to-end effects, including WASM overhead. For failures,
+block dependents, preserve evidence, apply bounded remediation and escalate when
+the correction budget is exhausted. Resume interrupted work from verified Git
+state and persisted registries, not assumed completion. Review readiness,
+implementation acceptance and production readiness are distinct.
 
 ### Agent hierarchy and capability verification
 
