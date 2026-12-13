@@ -24,6 +24,7 @@ const fake = vi.hoisted(() => ({
   contractFilter: vi.fn(),
   readVersion: vi.fn(),
   saveDownload: vi.fn(),
+  saveContractReview: vi.fn(),
   uploadDocument: vi.fn(),
 }));
 vi.mock("../../lib/supabase", () => ({
@@ -70,6 +71,7 @@ vi.mock("../auth/auth-context", () => ({
 }));
 vi.mock("../files/api", () => ({
   saveDownload: fake.saveDownload,
+  saveContractReview: fake.saveContractReview,
   uploadDocument: fake.uploadDocument,
 }));
 let client: QueryClient;
@@ -244,7 +246,9 @@ it("avoids a platform-wide contract history read and scopes addendum parents to 
   const user = userEvent.setup();
   const registration = await openRegistration(user, within(document.body));
   const fileField = registration.getByLabelText("Hochgeladene Vertragsdatei");
-  const save = registration.getByRole("button", { name: "Vertrag speichern" });
+  const save = registration.getByRole("button", {
+    name: "Vertrag prüfen und freischalten",
+  });
   await registration.findByRole("option", {
     name: "Format-validated contract.pdf",
   });
@@ -412,7 +416,22 @@ it("registers only the selected lecturer and offers only their parent contracts 
     `scan-${target}`,
   );
   await user.click(
-    registration.getByRole("button", { name: "Vertrag speichern" }),
+    registration.getByRole("button", { name: "PDF zur Prüfung herunterladen" }),
+  );
+  await waitFor(() =>
+    expect(fake.saveContractReview).toHaveBeenCalledWith(
+      target,
+      `scan-${target}`,
+      "Format-validated contract.pdf",
+    ),
+  );
+  expect(
+    fake.rpc.mock.calls.some(([name]) => name === "register_executed_contract"),
+  ).toBe(false);
+  await user.click(
+    registration.getByRole("button", {
+      name: "Vertrag prüfen und freischalten",
+    }),
   );
   await waitFor(() =>
     expect(fake.rpc).toHaveBeenCalledWith(
@@ -441,7 +460,9 @@ it("uses the scanner upload workflow with the lecturer as owner and registers th
   });
   const user = userEvent.setup();
   const registration = await openRegistration(user, await openContext(user));
-  const save = registration.getByRole("button", { name: "Vertrag speichern" });
+  const save = registration.getByRole("button", {
+    name: "Vertrag prüfen und freischalten",
+  });
   expect(save).toBeDisabled();
   await user.type(
     registration.getByLabelText("Titel"),

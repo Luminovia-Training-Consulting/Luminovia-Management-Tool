@@ -39,7 +39,7 @@ export const operationsRpcDocumentation = {
   organisation_contracts: {
     summary: "List format-validated private PDFs filed for one company",
     description:
-      "Internal edition only. Active company members see format-validated member uploads for their own current company only. Malware scanning also applies if enabled for this installation. Authorised staff with organisations.manage and contracts.manage also see staff-filed PDFs, including archived companies. Returns up to 30 contracts in descending creation-time and ID order. If has_more is true, send both cursor fields from the last item. Download through the private files gateway; no Storage URL is returned.",
+      "Internal edition only. Active company members see format-validated member uploads for their own current company only. Malware scanning also applies if enabled for this installation. Authorised staff with organisations.manage and contracts.manage also see staff-filed PDFs, including archived companies. A company upload needs staff approval. Staff filings count after validation. The active flag includes the expiry check. Returns up to 30 contracts in descending creation-time and ID order. If has_more is true, send both cursor fields from the last item. Download through the private files gateway; no Storage URL is returned.",
     parameters: {
       p_organisation_id: id,
       p_before_at: { type: "string", format: "date-time" },
@@ -47,27 +47,53 @@ export const operationsRpcDocumentation = {
     },
     result: {
       type: "object",
-      required: ["items", "has_more"],
+      required: ["items", "has_more", "can_review"],
       properties: {
         items: {
           type: "array",
           items: {
             type: "object",
-            required: ["id", "file_name", "created_at"],
+            required: [
+              "id",
+              "file_name",
+              "created_at",
+              "approved",
+              "valid_until",
+              "active",
+            ],
             properties: {
               id,
               file_name: { type: "string" },
+              approved: { type: "boolean" },
+              valid_until: { type: ["string", "null"], format: "date" },
+              active: { type: "boolean" },
               created_at: { type: "string", format: "date-time" },
             },
           },
         },
         has_more: { type: "boolean" },
+        can_review: { type: "boolean" },
       },
     },
     errors: {
       "400": "Both cursor parts must be supplied together.",
       "403":
         "The account or installation is not authorised to view company contracts.",
+    },
+  },
+  review_organisation_contract: {
+    summary: "Approve or deactivate a company framework agreement",
+    description:
+      "Internal edition only. Administration or management with organisations.manage and contracts.manage can review a validated PDF for the selected active company. A company member cannot approve an upload through membership alone. When approving, the optional expiry date is inclusive in the company's time zone. Omit p_valid_until or supply null for open-ended approval or when withdrawing approval with p_approved set to false. Reload organisation_contracts and client_organisations after a successful review.",
+    parameters: {
+      p_organisation_id: id,
+      p_document_id: id,
+      p_approved: { type: "boolean" },
+      p_valid_until: { type: ["string", "null"], format: "date" },
+    },
+    errors: {
+      "400": "Invalid approval or validity date.",
+      "403": "The caller may not review this agreement.",
     },
   },
   acknowledge_announcement: {

@@ -362,6 +362,10 @@ const labels = {
     "Die Mehrfachauswahl konnte nicht geöffnet werden.",
     "The batch review could not be opened.",
   ],
+  batchFrameworkRequired: [
+    "Für dieses Unternehmen fehlt ein gültiger Rahmenvertrag. Hinterlege ihn unter „Unternehmensverträge“ und wiederhole den Import.",
+    "This company needs a valid framework agreement. Upload it under Company contracts and retry the import.",
+  ],
   batchExistingConflict: [
     "Doppelter Kurs oder Auftrag. Der vorhandene Eintrag wurde erkannt und diese Datei übersprungen.",
     "Duplicate course or assignment. The existing record was detected and this file was skipped.",

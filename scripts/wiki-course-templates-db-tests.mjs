@@ -7,6 +7,7 @@ import {randomUUID} from "node:crypto";
 import {z} from "zod";
 import {portalOpenApi} from "../src/features/developer-api/contract.ts";
 import {quoteSql as q, withTestDatabase} from "./testing/database.mjs";
+import { takeoverCompanyFixture } from "./testing/takeover-fixtures.mjs";
 
 await withTestDatabase("wiki_course_templates", async ({sql, actor}) => {
     const author = randomUUID(),
@@ -122,6 +123,8 @@ await withTestDatabase("wiki_course_templates", async ({sql, actor}) => {
         (${q(author)},${q(companyA)}),(${q(author)},${q(companyB)}),(${q(reader)},${q(companyA)});
       insert into public.course_templates(id,title,owner_organisation_id) values
         (${q(templateA)},'Fictional template A',${q(companyA)}),(${q(templateB)},'Fictional template B',${q(companyB)});`);
+    await takeoverCompanyFixture(sql, manager, companyA);
+    await takeoverCompanyFixture(sql, manager, companyB);
     const companyPage = (await save(author, null, null)).page_id;
     const link = (target, company, remove = false, revision = 1) => actor(author,
         `select public.manage_wiki_course_template(${q(companyPage)},${revision},${q(target)},${remove},${company ? q(company) : "null"})`);

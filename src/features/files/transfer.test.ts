@@ -9,6 +9,7 @@ import {
   downloadCourseScormPackage,
   learningSubmissionMaxBytes,
   maximumFileSize,
+  saveContractReview,
   saveOrganisationContract,
   saveCoursePeerAttachment,
   saveDownload,
@@ -969,7 +970,12 @@ describe("online, authenticated document transfers", () => {
     );
   });
 
-  it.each(["document", "qualification", "company contract"] as const)(
+  it.each([
+    "document",
+    "qualification",
+    "contract review",
+    "company contract",
+  ] as const)(
     "saves %s only after authenticated bytes arrive, pins its gateway identity and releases its Blob URL",
     async (kind) => {
       vi.useFakeTimers();
@@ -1015,11 +1021,13 @@ describe("online, authenticated document transfers", () => {
           ? saveDownload("fictional-document", name, "reviewed-version")
           : kind === "qualification"
             ? saveQualificationEvidence("fictional-topic-binding", name)
-            : saveOrganisationContract(
-                "fictional-company",
-                "fictional-document",
-                name,
-              );
+            : kind === "contract review"
+              ? saveContractReview("lecturer", "reviewed-version", name)
+              : saveOrganisationContract(
+                  "fictional-company",
+                  "fictional-document",
+                  name,
+                );
       await vi.waitFor(() => expect(fetch).toHaveBeenCalledOnce());
       expect(element).not.toHaveBeenCalled();
       expect(create).not.toHaveBeenCalled();
@@ -1045,11 +1053,17 @@ describe("online, authenticated document transfers", () => {
                     action: "qualification_evidence_download",
                     evidence_id: "fictional-topic-binding",
                   }
-                : {
-                    action: "organisation_contract_download",
-                    organisation_id: "fictional-company",
-                    id: "fictional-document",
-                  },
+                : kind === "contract review"
+                  ? {
+                      action: "contract_review_download",
+                      user_id: "lecturer",
+                      version_id: "reviewed-version",
+                    }
+                  : {
+                      action: "organisation_contract_download",
+                      organisation_id: "fictional-company",
+                      id: "fictional-document",
+                    },
           ),
           cache: "no-store",
           signal: expect.any(AbortSignal),

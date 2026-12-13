@@ -21,6 +21,7 @@ export interface CommissionAccess {
 
 /** Client-portal organization permitted for the current actor. */
 export interface ClientOrganisation {
+  has_framework_contract?: boolean;
   id: string;
   name: string;
 }

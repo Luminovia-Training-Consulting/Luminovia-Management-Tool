@@ -835,6 +835,11 @@ const fileGateway = {
               evidence_id: uuid,
             }),
             object({
+              action: { const: "contract_review_download" },
+              user_id: uuid,
+              version_id: uuid,
+            }),
+            object({
               action: { const: "organisation_contract_download" },
               organisation_id: uuid,
               id: uuid,

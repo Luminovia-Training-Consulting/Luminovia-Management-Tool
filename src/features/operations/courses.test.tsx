@@ -1437,6 +1437,40 @@ it("rejects a creator template source which is no longer active", async () => {
   );
 });
 
+it("blocks planning for only the company awaiting framework approval", async () => {
+  const pending = { ...organisation, has_framework_contract: false };
+  const active = {
+    ...organisation,
+    id: runId,
+    name: "Second company",
+    has_framework_contract: true,
+  };
+  renderCourses({
+    permissions: [],
+    roles: ["client"],
+    organisations: [pending, active],
+    templates: [{ ...template, owner_organisation_id: runId }],
+  });
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole("button", { name: "Kurs anlegen" }));
+  const source = within(
+    await screen.findByRole("dialog", { name: "Kurs anlegen" }),
+  );
+  await user.selectOptions(source.getByLabelText("Organisation"), companyId);
+  expect(await source.findByText(/gültigen Rahmenvertrag/)).toBeVisible();
+  expect(
+    source.getByRole("button", { name: /Unternehmensverträge/ }),
+  ).toBeEnabled();
+  expect(
+    source.queryByRole("button", { name: "Kursentwurf öffnen" }),
+  ).toBeNull();
+  await user.selectOptions(source.getByLabelText("Organisation"), runId);
+  expect(
+    await source.findByRole("button", { name: "Kursentwurf öffnen" }),
+  ).toBeEnabled();
+  expect(source.queryByText(/gültigen Rahmenvertrag/)).toBeNull();
+});
+
 it("starts from the company's course list and scopes template choices to the selected membership", async () => {
   const otherCompany = {
     ...organisation,
