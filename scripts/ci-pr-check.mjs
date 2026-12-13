@@ -105,6 +105,7 @@ export async function runPrCheck(
     report = console.log,
     sqlShard = 0,
     sqlShards = 1,
+    imagePulls = new Map(),
     recordTiming = () => {},
   } = {},
 ) {
@@ -160,7 +161,13 @@ export async function runPrCheck(
     throw new Error("A digest-pinned PostgreSQL image is required.");
   // Pull before claiming ownership; cleanup never targets an existing container
   // just because its name resembles a test project.
-  await step("docker", ["pull", image]);
+  // Shards in the same run share only the pull promise, never their containers,
+  // secrets or database state. Fail all waiters if the pinned pull fails.
+  const key = JSON.stringify([env.DOCKER_HOST, image]);
+  if (!imagePulls.has(key))
+    imagePulls.set(key, step("docker", ["pull", image]));
+  await imagePulls.get(key);
+  if (signal?.aborted) throw new Error("PR SQL checks cancelled.");
   /** Confirm the exact random ownership label before bounded container removal. */
   const cleanup = async () => {
     // Ignore an already-aborted test signal for bounded ownership/cleanup.
@@ -321,6 +328,7 @@ export async function runPrSqlChecks({
   if (!Number.isInteger(sqlShards) || sqlShards < 1 || sqlShards > 4)
     throw new Error("Use one to four valid SQL shards.");
   const cancellation = new AbortController();
+  const imagePulls = new Map();
   const cancel = () => cancellation.abort();
   if (signal?.aborted) cancel();
   signal?.addEventListener("abort", cancel, { once: true });
@@ -330,6 +338,7 @@ export async function runPrSqlChecks({
         try {
           await worker("sql", {
             ...options,
+            imagePulls,
             signal: cancellation.signal,
             sqlShard,
             sqlShards,

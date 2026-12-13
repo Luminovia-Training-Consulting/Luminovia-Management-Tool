@@ -691,15 +691,33 @@ export function JobPricingPanel({ job }: { job: Job }) {
     ...commissionReportJobQuery(actor, job.id),
     enabled: fullFinance && billable,
   });
+  const rows = fullFinance ? (report.data ?? []) : [];
+  const confirmed = rows.filter(({ claim_id }) => claim_id !== null);
+  const offer = rows.find(({ claim_id }) => claim_id === null);
+  const needsOfferPolicy =
+    !confirmed.length && offer?.pricing_model !== "legacy_net";
+  // Accepted snapshots already contain the entire split. For closed jobs,
+  // wait for the report before requesting a fallback offer. Keep the reads
+  // parallel for editable offers and retain scoped owners' own policy check.
+  const editableStatus = job.status === "draft" || job.status === "published";
+  const readPolicy =
+    canPrice &&
+    billable &&
+    (!fullFinance ||
+      (report.isSuccess
+        ? confirmed.length === 0
+        : editableStatus && report.isPending));
+  const perPosition = (job.capacity ?? 1) > 1 || confirmed.length > 1;
   const policy = useQuery({
     ...offerPolicyQuery(actor, job.id),
-    enabled: canPrice && billable,
+    enabled: readPolicy,
     retry: (count, error) =>
       count < 1 && (!("code" in error) || error.code !== "42501"),
   });
   const lifecycle = useQuery({
     ...lifecycleQuery(actor, job.id),
-    enabled: canPrice && billable,
+    enabled:
+      canPrice && billable && (editableStatus || (fullFinance && perPosition)),
   });
   const [editing, setEditing] = useState(false);
   if (!billable)
@@ -707,14 +725,9 @@ export function JobPricingPanel({ job }: { job: Job }) {
       <InternalCoursePrice key={job.id} actor={actor} job={job} />
     ) : null;
   if (!access.data || !canPrice) return null;
-  const rows = fullFinance ? (report.data ?? []) : [];
-  const confirmed = rows.filter(({ claim_id }) => claim_id !== null);
-  const offer = rows.find(({ claim_id }) => claim_id === null);
-  const needsOfferPolicy =
-    !confirmed.length && offer?.pricing_model !== "legacy_net";
   if (
     (fullFinance && report.isPending) ||
-    (needsOfferPolicy && policy.isPending)
+    (readPolicy && needsOfferPolicy && policy.isPending)
   )
     return <Loading />;
   if (
@@ -729,7 +742,7 @@ export function JobPricingPanel({ job }: { job: Job }) {
       <ErrorState
         retry={() => {
           if (fullFinance) void report.refetch();
-          void policy.refetch();
+          if (readPolicy) void policy.refetch();
         }}
       />
     );
@@ -763,9 +776,8 @@ export function JobPricingPanel({ job }: { job: Job }) {
     lifecycle.isError ||
     policy.isError ||
     !lifecycle.data?.can_edit ||
-    (job.status !== "draft" && job.status !== "published") ||
+    !editableStatus ||
     confirmed.length > 0;
-  const perPosition = (job.capacity ?? 1) > 1 || confirmed.length > 1;
   const grossLabel = perPosition ? t("grossPositionTotal") : undefined;
   const grossBudget =
     fullFinance && perPosition ? lifecycle.data?.gross_budget : null;

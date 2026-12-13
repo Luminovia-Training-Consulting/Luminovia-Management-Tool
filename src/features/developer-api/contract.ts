@@ -3527,7 +3527,7 @@ const nativePaths = {
     "getFinanceForecast",
     "Finance",
     "Read the finance forecast by month and currency",
-    "Requires finance.manage. Dates cover up to 367 days in the caller's time zone, with an exclusive end date. The confirmed projection includes currencies from accepted assignments. The default full projection uses the supplied pipeline probability and includes recorded lecturer invoice payments. Unpriced positions have an unknown lecturer cost. Gross and margin fields are null unless the caller has finance.gross.read.",
+    "Requires finance.manage. Dates cover up to 367 days in the caller's time zone, with an exclusive end date. The confirmed projection includes currencies from accepted assignments. Browser projections require probability zero and skip pipeline data. Subtract priced_lecturer_cost from accepted_gross_known for the margin. browser_payments also includes recorded invoice payments. The default full projection uses the supplied pipeline probability and includes recorded lecturer invoice payments. Unpriced positions have an unknown lecturer cost. Gross and margin fields are null unless the caller has finance.gross.read.",
     {
       ...operationsPeriod,
       p_pipeline_probability: {
@@ -3538,7 +3538,7 @@ const nativePaths = {
       },
       p_projection: {
         type: "string",
-        enum: ["full", "confirmed"],
+        enum: ["full", "confirmed", "browser_confirmed", "browser_payments"],
         default: "full",
       },
     },

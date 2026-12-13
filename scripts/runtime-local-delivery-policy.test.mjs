@@ -87,6 +87,19 @@ function workflow(name) {
     return structuredClone(workflows.get(name));
 }
 
+test("CI prefers npm's integrity-checked cache and keeps SQL bytecode local to one attempt", () => {
+    const {jobs} = workflow("ci");
+    for (const name of ["quality", "coverage", "verify", "verify-browser", "verify-selfhost", "release-cms"]) {
+        const {steps} = jobs[name];
+        const node = steps.findIndex((step) => step.uses?.startsWith("actions/setup-node@"));
+        assert.ok(node >= 0);
+        assert.equal(steps[node].with.cache, "npm");
+        assert.ok(steps.findIndex((step) => step.run === "npm ci --prefer-offline") > node);
+    }
+    const sql = jobs["verify-selfhost"].steps.find((step) => step.run === "node scripts/ci-pr-check.mjs sql");
+    assert.equal(sql.env.NODE_COMPILE_CACHE, "${{ runner.temp }}/portal-sql-${{ github.run_id }}-${{ github.run_attempt }}");
+});
+
 test("workflow concurrency preserves pushes and isolates manual revisions", () => {
     for (const name of ["ci", "security"]) {
         const {concurrency} = workflow(name);

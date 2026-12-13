@@ -1,4 +1,5 @@
 /** Optional course exam PDFs, attached only after the server confirms supported format and integrity. */
+import { refreshExamPreparation } from "./exam-preparation-cache";
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
@@ -79,23 +80,7 @@ export function CourseExams({
         queryKey: courseWorkspaceKey(actor, course.id),
       }),
       queries.invalidateQueries({ queryKey: timedExamKey(actor, course.id) }),
-      queries.invalidateQueries({
-        queryKey: ["course-workspace-navigation", actor, course.id],
-      }),
-      queries.invalidateQueries({
-        queryKey: ["readiness", actor],
-        predicate: ({ queryKey: [, , section, ids] }) =>
-          section === course.id ||
-          section === "overview" ||
-          (section === "card-summary" &&
-            Array.isArray(ids) &&
-            ids.includes(course.id)),
-      }),
-      queries.invalidateQueries({
-        queryKey: ["course-start", actor],
-        predicate: ({ queryKey }) =>
-          queryKey[2] === course.id || queryKey[2] === "upcoming",
-      }),
+      refreshExamPreparation(queries, actor, course.id),
     ]);
   const setting = useMutation({
     mutationFn: async (choice: boolean) => {
