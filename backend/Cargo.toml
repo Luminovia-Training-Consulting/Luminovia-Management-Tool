@@ -11,7 +11,7 @@ default = []
 contract-review = ["dep:sha2"]
 revamp-tools = ["dep:serde_json", "dep:sha2", "dep:libc"]
 finance-api = ["http-server", "dep:time", "dep:reqwest", "dep:serde_json"]
-finance-db = ["finance-api", "dep:sqlx"]
+finance-db = ["finance-api", "dep:sqlx", "dep:base64"]
 calendar-api = ["http-server", "dep:time", "dep:form_urlencoded", "dep:reqwest", "dep:serde_json", "dep:sha2"]
 http-server = ["dep:axum", "dep:http-body-util", "dep:serde", "dep:tokio"]
 
@@ -37,6 +37,7 @@ name = "routine_classification"
 required-features = ["revamp-tools"]
 
 [dependencies]
+base64 = { version = "=0.22.1", optional = true }
 sqlx = { version = "=0.9.1", default-features = false, features = ["postgres", "runtime-tokio", "tls-native-tls"], optional = true }
 # Calendar and finance adapters use their own fixed Supabase RPCs over HTTP.
 time = { version = "0.3", default-features = false, features = ["parsing"], optional = true }

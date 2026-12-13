@@ -1,6 +1,8 @@
 //! Optional dashboard read through the caller's Supabase session. Both browser and
 //! legacy clients can consume an already grouped snapshot.
 
+#[cfg(feature = "finance-db")]
+mod direct;
 mod repository;
 #[cfg(test)]
 mod tests;
@@ -25,6 +27,35 @@ const IN_FLIGHT: usize = 8;
 const FORECAST: &str = "/rest/v1/rpc/finance_forecast";
 const OVERVIEW: &str = "/rest/v1/rpc/invoice_history_overview";
 const ROUTE: &str = "/rest/v1/rpc/dashboard_financial_summary";
+
+pub(super) async fn configured_routes(
+    base: Option<OsString>,
+    key: Option<OsString>,
+) -> Result<Router, &'static str> {
+    let enabled = base.is_some() && key.is_some();
+    let router = routes(base, key)?;
+    let names = [
+        "LUMINOVIA_INVOICE_DB_SOCKET",
+        "LUMINOVIA_INVOICE_DB_DATABASE",
+        "LUMINOVIA_INVOICE_DB_LOGIN",
+        "LUMINOVIA_INVOICE_DB_PASSWORD_FILE",
+    ];
+    let config = names.map(std::env::var_os);
+    if config.iter().all(Option::is_none) {
+        return Ok(router);
+    }
+    if !enabled {
+        return Err("Invoice database requires finance authentication");
+    }
+    #[cfg(feature = "finance-db")]
+    {
+        Ok(router.layer(Extension(direct::connect(config).await?)))
+    }
+    #[cfg(not(feature = "finance-db"))]
+    {
+        Err("Invoice database configuration requires finance-db")
+    }
+}
 
 pub(super) fn routes(
     base: Option<OsString>,
@@ -72,6 +103,9 @@ fn bearer(headers: &HeaderMap) -> Option<HeaderValue> {
 async fn summary(
     State((repository, capacity)): State<(DashboardRepository, Arc<Semaphore>)>,
     Extension(id): Extension<RequestId>,
+    #[cfg(feature = "finance-db")] direct_reader: Option<
+        Extension<luminovia_backend::invoice_repository::InvoiceRepository>,
+    >,
     method: Method,
     uri: Uri,
     headers: HeaderMap,
@@ -130,6 +164,18 @@ async fn summary(
         let Ok(permit) = capacity.try_acquire_owned() else {
             return api_error(StatusCode::SERVICE_UNAVAILABLE, "finance_busy", id);
         };
+        #[cfg(feature = "finance-db")]
+        if let Some(Extension(reader)) = direct_reader {
+            let result = repository
+                .direct_overview(&reader, authorization, args.p_all.unwrap_or_default())
+                .await;
+            return match result {
+                Ok(output) => {
+                    ([(header::CONTENT_TYPE, "application/json")], output).into_response()
+                }
+                Err(status) => api_error(status, "finance_unavailable", id),
+            };
+        }
         return match repository
             .overview(authorization, args.p_all.unwrap_or_default(), permit)
             .await

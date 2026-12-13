@@ -244,10 +244,13 @@ async fn run() -> Result<(), &'static str> {
     #[cfg(not(feature = "calendar-api"))]
     let application = Router::new();
     #[cfg(feature = "finance-api")]
-    let application = application.merge(finance::routes(
-        std::env::var_os("LUMINOVIA_FINANCE_SUPABASE_URL"),
-        std::env::var_os("LUMINOVIA_FINANCE_PUBLISHABLE_KEY"),
-    )?);
+    let application = application.merge(
+        finance::configured_routes(
+            std::env::var_os("LUMINOVIA_FINANCE_SUPABASE_URL"),
+            std::env::var_os("LUMINOVIA_FINANCE_PUBLISHABLE_KEY"),
+        )
+        .await?,
+    );
     let signal = shutdown_signal().map_err(|_| "Could not register HTTP shutdown signals")?;
     let listener = TcpListener::bind(address)
         .await

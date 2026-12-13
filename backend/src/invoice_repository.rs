@@ -12,6 +12,20 @@ use sqlx::{
 };
 use std::time::Duration;
 
+#[derive(Clone, Copy, serde::Deserialize, serde::Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Assurance {
+    Aal1,
+    Aal2,
+}
+
+/// Only the trusted session adapter and isolated comparison fixture construct this.
+pub struct InvoiceSession {
+    pub actor: UserId,
+    pub session_id: String,
+    pub assurance: Assurance,
+}
+
 #[derive(Debug, PartialEq, Eq)]
 pub enum ReadError {
     Denied,
@@ -93,9 +107,8 @@ impl InvoiceRepository {
         Ok(Self(pool))
     }
 
-    /// Always use the least assurance level. A stronger caller must retain
-    /// its verified MFA path until assurance forwarding is independently reviewed.
-    pub async fn overview(&self, actor: UserId, all: bool) -> Result<Vec<u8>, ReadError> {
+    pub async fn overview(&self, session: InvoiceSession, all: bool) -> Result<Vec<u8>, ReadError> {
+        parse_uuid_bytes(&session.session_id).map_err(|_| ReadError::Denied)?;
         let mut tx = self.0.begin().await?;
         sqlx::query("set transaction isolation level repeatable read, read only")
             .execute(&mut *tx)
@@ -109,8 +122,8 @@ impl InvoiceRepository {
         sqlx::query("set local datestyle = 'ISO, YMD'")
             .execute(&mut *tx)
             .await?;
-        let id = actor.to_string();
-        let claims = serde_json::json!({"sub":id,"role":"authenticated","aal":"aal1"}).to_string();
+        let id = session.actor.to_string();
+        let claims = serde_json::json!({"sub":id,"role":"authenticated","aal":session.assurance,"session_id":session.session_id}).to_string();
         sqlx::query(REQUEST).bind(claims).execute(&mut *tx).await?;
         sqlx::query("select public.require_portal_access()")
             .execute(&mut *tx)

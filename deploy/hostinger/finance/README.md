@@ -51,3 +51,39 @@ with the same user's existing reports before any routing decision. Never log
 tokens or financial responses. Stop the comparison with
 `systemctl stop luminovia-finance.service` and confirm the socket closes.
 No database rollback is needed.
+
+## Optional direct invoice reads
+
+Build with `--features finance-db` to include the SQLx reader. The normal
+`finance-api` build and existing unit require no changes. The direct path
+applies only to `POST /rest/v1/rpc/invoice_history_overview`. It reads
+invoices and non-voided payments and calculates the report in Rust. Dashboard
+and forecast requests keep their existing upstreams.
+
+Before enabling it, verify that Auth and the database belong to the same
+installation. The token issuer must equal the configured Supabase URL plus
+`/auth/v1`. Every request passes the exact caller token to GoTrue's user
+endpoint. Only an authenticated, non-anonymous account with matching subject,
+audience and role can proceed. The transaction receives that subject, the
+session ID and the AAL1 or AAL2 value. The database enforces current access.
+The direct route has no automatic fallback for a denied, unavailable or
+oversized report.
+
+Leave all four settings absent for the normal gateway path. Enabling only a
+subset, using a binary without SQLx or supplying an inaccessible socket will
+prevent startup.
+
+| Setting | Required operator value |
+| --- | --- |
+| `LUMINOVIA_INVOICE_DB_SOCKET` | Absolute directory containing the PostgreSQL 17 Unix socket for port 5432, accessible to the service |
+| `LUMINOVIA_INVOICE_DB_DATABASE` | Database name for the same installation |
+| `LUMINOVIA_INVOICE_DB_LOGIN` | Dedicated NOINHERIT login with permission to set only the authenticated role, no administration, ownership or RLS bypass |
+| `LUMINOVIA_INVOICE_DB_PASSWORD_FILE` | Absolute path to a private password file readable by the service, e.g. a systemd LoadCredential file with mode 0400 |
+
+The existing container deployment does not expose a database socket to the
+host service by default. Keep the adapter off until a restricted socket
+directory and login are provisioned. Never mount the database data directory
+or use the gateway's privileged credentials. The pool uses at most two
+connections. Check personal and management results and a revoked session
+using real Auth before considering traffic. Roll back by removing all four
+settings and restarting the comparison service. No schema change is required.

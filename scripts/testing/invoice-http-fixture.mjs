@@ -1,0 +1,147 @@
+/** Only for the disposable lecturer invoice database. GoTrue is a local stub
+ * accepting exactly the synthetic bearer strings registered by this test. */
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { randomUUID } from "node:crypto";
+import { once } from "node:events";
+import { mkdtemp, writeFile, rm } from "node:fs/promises";
+import { createServer } from "node:http";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
+
+async function listen(server) {
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  return "127.0.0.1:" + server.address().port;
+}
+
+export async function compareInvoiceHttp({
+  binary,
+  sessionIds,
+  socket,
+  database,
+  role,
+  owner,
+  staff,
+  outsider,
+  expected,
+}) {
+  assert.match(database, /^lecturer_invoice_history_[0-9a-f]{32}$/);
+  const credentials = await mkdtemp(join(tmpdir(), "invoice-http-"));
+  const sessions = new Map();
+  const requests = [];
+  const auth = createServer((req, res) => {
+    requests.push(req.url);
+    const id = sessions.get(req.headers.authorization);
+    if (
+      req.url !== "/backend/auth/v1/user" ||
+      !id ||
+      req.headers.apikey !== "sb_publishable_loopback"
+    ) {
+      res.writeHead(401).end("private denial");
+      return;
+    }
+    res.writeHead(200, { "content-type": "application/json" }).end(
+      JSON.stringify({
+        id,
+        role: "authenticated",
+        aud: "authenticated",
+        is_anonymous: false,
+      }),
+    );
+  });
+  let child;
+  try {
+    const origin = "http://" + (await listen(auth)) + "/backend";
+    const password = join(credentials, "password");
+    await writeFile(password, randomUUID(), { mode: 0o600 });
+    const reserved = createServer();
+    const address = await listen(reserved);
+    await new Promise((resolve) => reserved.close(resolve));
+    child = spawn(binary, [], {
+      env: {
+        LUMINOVIA_API_BIND: address,
+        LUMINOVIA_FINANCE_SUPABASE_URL: origin,
+        LUMINOVIA_FINANCE_PUBLISHABLE_KEY: "sb_publishable_loopback",
+        LUMINOVIA_INVOICE_DB_SOCKET: socket,
+        LUMINOVIA_INVOICE_DB_DATABASE: database,
+        LUMINOVIA_INVOICE_DB_LOGIN: role,
+        LUMINOVIA_INVOICE_DB_PASSWORD_FILE: password,
+      },
+      stdio: ["ignore", "ignore", "inherit"],
+    });
+    await once(child, "spawn");
+    const url = "http://" + address;
+    for (let i = 0; i < 100; i++) {
+      assert.equal(child.exitCode, null, "invoice process exited");
+      if (
+        await fetch(url + "/health/live", {
+          signal: AbortSignal.timeout(1000),
+        }).then(
+          (r) => r.ok,
+          () => false,
+        )
+      )
+        break;
+      await sleep(50);
+    }
+    function token(id, sub = id, aal = "aal1") {
+      const claims = {
+        sub,
+        role: "authenticated",
+        aud: "authenticated",
+        session_id: sessionIds[id],
+        aal,
+        exp: Math.floor(Date.now() / 1000) + 120,
+        iss: origin + "/auth/v1",
+      };
+      const bearer =
+        "Bearer fixture." +
+        Buffer.from(JSON.stringify(claims)).toString("base64url") +
+        "." +
+        randomUUID();
+      sessions.set(bearer, id);
+      return bearer;
+    }
+    async function check(authorization, all, status, report) {
+      const result = await fetch(
+        url + "/rest/v1/rpc/invoice_history_overview",
+        {
+          method: "POST",
+          headers: { authorization, "content-type": "application/json" },
+          body: JSON.stringify({ p_all: all }),
+          signal: AbortSignal.timeout(6500),
+        },
+      );
+      assert.equal(result.status, status);
+      assert.equal(result.headers.get("cache-control"), "no-store");
+      const body = await result.json();
+      if (status === 200) assert.deepEqual(body, report);
+      else assert.deepEqual(Object.keys(body).sort(), ["code", "request_id"]);
+    }
+    const privileged = token(staff, staff, "aal2");
+    await check(privileged, true, 200, expected[0]);
+    await check(token(owner), true, 403);
+    await check(token(outsider), false, 200, expected[1]);
+    await check(token(owner), false, 200, expected[2]);
+    await check(privileged, false, 200, expected[3]);
+    await check(token(owner, staff), true, 401);
+    sessions.delete(privileged);
+    await check(privileged, true, 401);
+    assert.deepEqual(requests, Array(7).fill("/backend/auth/v1/user"));
+    console.log(
+      "PASS HTTP to SQLx with simulated Auth, personal and staff scopes, mismatched and revoked sessions",
+    );
+  } finally {
+    if (child?.pid && child.exitCode === null && child.signalCode === null) {
+      const stopped = once(child, "exit");
+      child.kill("SIGTERM");
+      const timer = setTimeout(() => child.kill("SIGKILL"), 10000);
+      await stopped.finally(() => clearTimeout(timer));
+    }
+    auth.closeAllConnections();
+    auth.close();
+    await rm(credentials, { recursive: true });
+  }
+}
