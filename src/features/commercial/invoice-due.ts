@@ -71,7 +71,9 @@ function compareDueDates(a: string, b: string) {
 }
 
 /** Order actionable overdue/due-soon invoices before later, paid or inactive records. */
-export function invoicesDueFirst(rows: InvoiceRecord[], today: string) {
+export function invoicesDueFirst<
+  T extends Parameters<typeof invoiceDueState>[0],
+>(rows: T[], today: string) {
   const priority: Record<InvoiceDueState, number> = {
     overdue: 0,
     due_soon: 1,

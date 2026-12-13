@@ -68,6 +68,7 @@ import {
 } from "../../components/common";
 import {
   collectInvoiceHistory,
+  filterInvoices,
   completeInvoiceOverview,
   commercialAccessQuery,
   commercialKeys,
@@ -1450,18 +1451,12 @@ export function FinancePage({
   const visibleInvoices = useMemo(() => {
     const rows = mergeCursorItems(invoicePages);
     if (!localOverview || unfiltered) return rows;
-    const search = normalizedSearch.toLowerCase();
-    return rows.filter(
-      (row) =>
-        (!invoiceStatus || row.status === invoiceStatus) &&
-        (!invoiceCurrency || row.currency === invoiceCurrency) &&
-        (!invoiceLabel || row.labels.includes(invoiceLabel)) &&
-        (!search ||
-          [row.number, row.user_name, row.note ?? ""]
-            .join(" ")
-            .toLowerCase()
-            .includes(search)),
-    );
+    return filterInvoices(rows, {
+      search: normalizedSearch,
+      status: invoiceStatus,
+      currency: invoiceCurrency,
+      label: invoiceLabel,
+    });
   }, [
     invoicePages,
     localOverview,
@@ -1528,7 +1523,12 @@ export function FinancePage({
     gcTime: 0,
     mutationFn: async ({ signal }: AbortController) => {
       await requireExportSession(actor, boundary);
-      const rows = await collectInvoiceHistory(effectiveAll, filters, signal);
+      const rows = await collectInvoiceHistory(
+        actor,
+        effectiveAll,
+        filters,
+        signal,
+      );
       await requireExportSession(actor, boundary);
       signal.throwIfAborted();
       if (!rows.length) throw new Error("invoice_history_empty");
