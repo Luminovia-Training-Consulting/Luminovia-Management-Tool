@@ -1,0 +1,176 @@
+//! Whole-assignment cancellation and the seven-day withdrawal workflow.
+use super::{
+    super::period::{bounded, stamp},
+    *,
+};
+use jiff::Timestamp;
+use sqlx::postgres::PgRow;
+mod cancel;
+mod review;
+
+pub(super) use cancel::cancel;
+pub(super) use review::{review, withdraw};
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Page {
+    p_job_id: Option<String>,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Request {
+    p_claim_id: String,
+    p_reason: Option<String>,
+    p_request_id: String,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Review {
+    p_withdrawal_id: String,
+    p_approve: bool,
+    p_reason: String,
+    p_request_id: String,
+}
+
+fn short(first: Timestamp, now: Timestamp) -> bool {
+    first.as_microsecond().saturating_sub(now.as_microsecond()) < 168 * 3_600_000_000
+}
+fn reason(raw: &str, min: usize) -> Result<&str> {
+    let r = raw.trim_matches(' ');
+    if !(min..=1000).contains(&r.chars().count()) || r.contains('\0') {
+        return Err(BAD);
+    }
+    Ok(r)
+}
+fn first(r: &PgRow) -> Result<Option<Timestamp>> {
+    r.try_get::<Option<&str>, _>("first_start")?
+        .map(stamp)
+        .transpose()
+}
+fn text<'a>(r: &'a PgRow, key: &str) -> Result<&'a str> {
+    Ok(r.try_get(key)?)
+}
+fn flag(r: &PgRow, key: &str) -> Result<bool> {
+    Ok(r.try_get(key)?)
+}
+pub(super) async fn list(db: &mut PgConnection, p: Page) -> Result<Value> {
+    let key = p.p_job_id.as_deref().map(id).transpose()?;
+    let (manager, teacher): (bool, bool) =
+        sqlx::query_as("select manager,teacher from private.market_actor")
+            .fetch_optional(&mut *db)
+            .await?
+            .ok_or(DENIED)?;
+    let now = Timestamp::now();
+    let items=sqlx::query("select id::text,claim_id::text,job_id::text,title,lecturer_id::text,display_name,status,reason,review_reason,
+ created_at::text,resolved_at::text,claim_status,first_start::text,invoiced,own,emergency from private.release_items w
+ where ($1::text is null or job_id=$1::text::uuid) order by (status='pending') desc,w.created_at desc,w.id limit 200")
+ .bind(&key).fetch_all(&mut *db).await?;
+    let mut requests = Vec::with_capacity(items.len());
+    for r in items {
+        let state = text(&r, "status")?;
+        let can = manager
+            && !flag(&r, "own")?
+            && state == "pending"
+            && text(&r, "claim_status")? == "confirmed"
+            && !flag(&r, "invoiced")?
+            && !flag(&r, "emergency")?
+            && first(&r)?.is_some_and(|t| t > now);
+        requests.push(json!({"id":text(&r,"id")?,"claim_id":text(&r,"claim_id")?,"job_id":text(&r,"job_id")?,"job_title":text(&r,"title")?,
+ "lecturer_id":text(&r,"lecturer_id")?,"lecturer_name":text(&r,"display_name")?,"status":state,"reason":text(&r,"reason")?,
+ "review_reason":r.try_get::<Option<&str>,_>("review_reason")?,"created_at":instant(text(&r,"created_at")?)?,
+ "resolved_at":r.try_get::<Option<&str>,_>("resolved_at")?.map(instant).transpose()?,"can_review":can}))
+    }
+    let rows=bounded(sqlx::query("select c.id::text,first_start::text,emergency,invoiced,
+ exists(select from private.release_items w where w.claim_id=c.id and w.status='pending') pending
+ from private.release_claims c where c.own and c.status='confirmed' and ($1::text is null or c.job_id=$1::text::uuid)
+ order by c.first_start,c.id limit 50001").bind(key).fetch_all(db).await?)?;
+    let mut claims = Vec::with_capacity(rows.len());
+    for r in rows {
+        let Some(start) = first(&r)? else { continue };
+        let can = teacher
+            && start > now
+            && !flag(&r, "emergency")?
+            && !flag(&r, "invoiced")?
+            && !flag(&r, "pending")?;
+        claims.push(json!({"claim_id":text(&r,"id")?,"starts_at":start.to_string(),"can_withdraw":can,"requires_approval":short(start,now)}))
+    }
+    Ok(json!({"items":requests,"claims":claims,"can_review":manager}))
+}
+
+struct Locked {
+    claim: String,
+    job: String,
+    teacher: String,
+    own: bool,
+    first: Timestamp,
+    state: String,
+    capacity: i32,
+    version: i32,
+}
+impl Locked {
+    async fn load(db: &mut PgConnection, claim: String) -> Result<Self> {
+        sqlx::query("select set_config('luminovia.release_id',$1,true)")
+            .bind(&claim)
+            .execute(&mut *db)
+            .await?;
+        let (job, teacher): (String, String) =
+            sqlx::query_as("select job_id::text,lecturer_id::text from private.release_target")
+                .fetch_optional(&mut *db)
+                .await?
+                .ok_or(DENIED)?;
+        sqlx::query("select pg_advisory_xact_lock(hashtextextended($1,0))")
+            .bind(&teacher)
+            .execute(&mut *db)
+            .await?;
+        let (state,capacity,version)=sqlx::query_as::<_,(String,i32,i32)>("select status,capacity::int,lifecycle_version from private.release_write_jobs for update").fetch_one(&mut *db).await?;
+        let current: String =
+            sqlx::query_scalar("select status from private.release_write_claims for update")
+                .fetch_one(&mut *db)
+                .await?;
+        if current != "confirmed" {
+            return Err(STALE);
+        }
+        let row=sqlx::query("select first_start::text,own,invoiced,emergency from private.release_claims where id=$1::text::uuid")
+ .bind(&claim).fetch_one(&mut *db).await?;
+        let first = first(&row)?.ok_or(BAD)?;
+        if flag(&row, "invoiced")? || flag(&row, "emergency")? || first <= Timestamp::now() {
+            return Err(BAD);
+        }
+        Ok(Self {
+            claim,
+            job,
+            teacher,
+            own: flag(&row, "own")?,
+            first,
+            state,
+            capacity,
+            version,
+        })
+    }
+}
+async fn request_lock(db: &mut PgConnection, request: &str) -> Result<()> {
+    sqlx::query(
+        "select pg_advisory_xact_lock(hashtextextended('job-request:'||auth.uid()::text||$1,0))",
+    )
+    .bind(request)
+    .execute(db)
+    .await?;
+    Ok(())
+}
+async fn audit(db: &mut PgConnection, action: &str, resource: &str, details: Value) -> Result<()> {
+    sqlx::query("insert into private.release_write_audit(actor_id,action,resource_id,details) values(auth.uid(),$1,$2::text::uuid,$3::text::jsonb)")
+ .bind(action).bind(resource).bind(details.to_string()).execute(db).await?;
+    Ok(())
+}
+async fn notify(
+    db: &mut PgConnection,
+    kind: &str,
+    resource: &str,
+    people: &[String],
+) -> Result<()> {
+    sqlx::query("insert into private.release_write_notices(user_id,kind,resource_id)
+ select person,$1,$2::text::uuid from unnest($3::text[]::uuid[]) person
+ where not exists(select from private.release_write_notices n where n.user_id=person and n.kind=$1 and n.resource_id=$2::text::uuid)")
+ .bind(kind).bind(resource).bind(people).execute(db).await?;
+    Ok(())
+}

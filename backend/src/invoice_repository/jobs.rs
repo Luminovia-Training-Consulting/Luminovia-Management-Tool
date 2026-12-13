@@ -8,6 +8,7 @@ mod allocate;
 mod candidates;
 mod matching;
 mod publish;
+mod release;
 mod views;
 type Result<T> = std::result::Result<T, ReadError>;
 const BAD: ReadError = ReadError::BadRequest;
@@ -25,6 +26,10 @@ struct Job {
 
 super::api_routes::api_routes! {
  JOB_ROUTES, JobRequest, jobs;
+ Withdrawals(release::Page),"assignment_withdrawals",false,release::list;
+ Cancel(release::Request),"cancel_job_assignment",true,release::cancel;
+ Withdraw(release::Request),"request_assignment_withdrawal",true,release::withdraw;
+ Review(release::Review),"review_assignment_withdrawal",true,release::review;
  Claim(allocate::Claim),"claim_job",true,allocate::claim;
  Allocate(allocate::Manual),"manual_assign_job",true,allocate::manual;
  Exception(allocate::Manual),"manual_assign_job_with_exception",true,allocate::exception;

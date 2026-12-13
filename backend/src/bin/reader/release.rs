@@ -1,0 +1,86 @@
+//! Release operations bind an authorized claim. Existing access from course
+//! enrolment and explicit chat membership is independent of that claim.
+use super::{Projection, commands::Commands};
+pub(super) const PROJECTIONS: &[Projection] = &[
+    Projection::new(
+        "release_claims",
+        r#"select c.id,c.job_id,c.lecturer_id,c.status,c.lecturer_id=a.id as own,j.title,j.course_run_id,
+ exists(select from public.invoice_items i where i.claim_id=c.id) as invoiced,
+ exists(select from private.emergency_assignment_days e where e.source_claim_id=c.id) as emergency,
+ (select s.starts_at from public.assignment_sessions s where s.claim_id=c.id order by s.starts_at limit 1) as first_start
+ from public.job_claims c join public.jobs j on j.id=c.job_id cross join private.market_actor a
+ where a.manager or a.id=c.lecturer_id"#,
+    ),
+    Projection::new(
+        "release_items",
+        r#"select w.id,w.claim_id,w.lecturer_id,w.reason,w.review_reason,w.status,w.created_at,w.resolved_at,
+ c.job_id,c.title,c.status as claim_status,c.first_start,c.invoiced,c.own,c.emergency,p.display_name
+ from private.assignment_withdrawals w join private.release_claims c on c.id=w.claim_id and c.lecturer_id=w.lecturer_id
+ join public.profiles p on p.id=w.lecturer_id"#,
+    ),
+    Projection::new(
+        "release_target",
+        r#"select c.id,c.job_id,c.lecturer_id,c.course_run_id from private.release_claims c cross join private.market_actor a
+ where c.id=nullif(current_setting('luminovia.release_id',true),'')::uuid and (
+ (current_setting('request.path',true)='/rpc/request_assignment_withdrawal' and c.own and a.teacher)
+ or (current_setting('request.path',true)='/rpc/cancel_job_assignment' and (a.manager or (a.teacher and c.own)))
+ or (a.manager and current_setting('request.path',true) in ('/rpc/review_assignment_withdrawal','/rpc/replace_job_lecturer')))"#,
+    ),
+    Projection::new(
+        "release_facts",
+        r#"select c.id,
+ exists(select from public.jobs j join public.job_claims a on j.id=a.job_id where j.course_run_id=c.course_run_id and a.lecturer_id=c.lecturer_id and a.status='confirmed') as teaches,
+ exists(select from public.course_enrolments e where e.course_run_id=c.course_run_id and e.user_id=c.lecturer_id and e.status in ('enrolled','completed')) as enrolled,
+ exists(select from public.jobs j where j.course_run_id=c.course_run_id and j.status='draft' and j.id<>c.job_id) as other_draft
+ from private.release_target c"#,
+    ),
+    Projection::new(
+        "release_managers",
+        r#"select p.id from public.profiles p where p.active and exists(select from private.release_target)
+ and exists(select from public.user_roles u join public.role_permissions r on r.role=u.role where u.user_id=p.id and r.permission='jobs.manage')"#,
+    ),
+    Projection::new(
+        "release_successors",
+        r#"select r.id as room_id,c.lecturer_id,c.created_at,c.id from private.release_target a
+ join public.chat_rooms r on r.job_id=a.job_id and r.kind='lecturer_course'
+ join public.chat_members m on m.room_id=r.id and m.removed_at is null
+ join public.job_claims c on c.job_id=a.job_id and c.lecturer_id=m.user_id and c.status='confirmed'
+ join public.profiles p on p.id=m.user_id and p.active
+ where exists(select from public.user_roles u where u.user_id=p.id and u.role in ('admin','owner','management','senior_lecturer','lecturer'))"#,
+    ),
+];
+pub(super) fn commands(c: &mut Commands<'_, impl std::io::Write>) -> std::io::Result<()> {
+    c.install(
+        "release_write_",
+        "exists(select from private.market_actor where teacher or manager)",
+        &[
+            (
+                "commands",
+                "actor_id,request_id,payload,withdrawal_id",
+                "private.assignment_withdrawal_commands",
+                "actor_id=auth.uid()",
+                "select,insert",
+            ),
+            (
+                "actions",
+                "actor_id,request_id,payload,result",
+                "private.job_lifecycle_requests",
+                "actor_id=auth.uid()",
+                "select,insert",
+            ),
+        ],
+    )?;
+    c.install("release_write_","exists(select from private.release_target)",&[
+ ("claims","id,status","public.job_claims","id=(select id from private.release_target)","select,update(status)"),
+ ("jobs","id,status,capacity,lifecycle_version,claim_deadline","public.jobs","id=(select job_id from private.release_target)","select,update(status,lifecycle_version)"),
+ ("slots","claim_id,released_at","public.assignment_sessions","claim_id=(select id from private.release_target)","select,update(released_at)"),
+ ("events","claim_id,actor_id,event_type","public.claim_events","actor_id=auth.uid() and claim_id=(select id from private.release_target) and event_type in ('cancelled','substituted_out')","insert"),
+ ("items","id,claim_id,lecturer_id,status,reason,review_reason,reviewed_by,resolved_at","private.assignment_withdrawals","claim_id=(select id from private.release_target) and lecturer_id=(select lecturer_id from private.release_target)","select,insert(claim_id,lecturer_id,status,reason,resolved_at),update(status,review_reason,reviewed_by,resolved_at)"),
+ ("audit","actor_id,action,resource_id,details","public.audit_events","actor_id=auth.uid() and action in ('claim.cancelled','assignment.withdrawal_pending','assignment.withdrawal_approved','assignment.withdrawal_rejected','assignment.withdrawal_withdrawn','job.reopened_after_assignment_release','assignment.lecturer_replaced')","insert"),
+ ("notices","user_id,kind,resource_id,read_at,created_at","public.notifications","(kind='job_reopened' and resource_id=(select job_id from private.release_target)) or (kind='claim_cancelled' and resource_id=(select id from private.release_target)) or (kind in ('assignment_withdrawal_requested','assignment_withdrawal_withdrawn','assignment_withdrawal_approved','assignment_withdrawal_rejected') and resource_id in (select id from private.release_write_items))","select,insert(user_id,kind,resource_id),update(read_at,created_at)"),
+ ("runs","id","public.course_runs","id=(select course_run_id from private.release_target)","select,update(id)"),
+ ("rooms","id,owner_id,kind","public.chat_rooms","(job_id=(select job_id from private.release_target) and kind='lecturer_course') or (course_run_id=(select course_run_id from private.release_target) and kind='participant_course')","select,update(owner_id)"),
+ ("members","room_id,user_id,removed_at","public.chat_members","room_id in (select id from private.release_write_rooms) and user_id=(select lecturer_id from private.release_target)","select,update(removed_at)"),
+ ("origins","room_id,user_id,assignment,manual,unknown","private.participant_chat_origins","room_id in (select id from private.release_write_rooms) and user_id=(select lecturer_id from private.release_target)","select,update(assignment)"),
+ ])
+}

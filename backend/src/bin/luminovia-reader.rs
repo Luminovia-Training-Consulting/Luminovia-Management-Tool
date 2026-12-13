@@ -58,6 +58,8 @@ mod publication;
 mod receipts;
 #[path = "reader/reconciliation.rs"]
 mod reconciliation;
+#[path = "reader/release.rs"]
+mod release;
 #[path = "reader/roster.rs"]
 mod roster;
 #[path = "reader/series.rs"]
@@ -210,6 +212,8 @@ fn main() -> io::Result<()> {
         .chain(control::PROJECTIONS)
         .chain(training::PROJECTIONS)
         .chain(pricing::PROJECTIONS)
+        .chain(jobs::PROJECTIONS)
+        .chain(release::PROJECTIONS)
         .chain(publication::PROJECTIONS)
         .chain(roster::PROJECTIONS)
         .chain(feedback::PROJECTIONS)
@@ -226,7 +230,6 @@ fn main() -> io::Result<()> {
         .chain(inbox::REPLACEMENTS)
         .chain(channels::PROJECTIONS)
         .chain(planner::PROJECTIONS)
-        .chain(jobs::PROJECTIONS)
         .chain(allocation::PROJECTIONS)
     {
         if view.name == "reader_identity" {
@@ -286,6 +289,7 @@ fn main() -> io::Result<()> {
     planner::commands(&mut access)?;
     jobs::commands(&mut access)?;
     allocation::commands(&mut access)?;
+    release::commands(&mut access)?;
     if let Some(writer) = writer.as_deref() {
         receipts::separate_writers(&mut out, writer)?;
         channels::separate_writers(&mut out, writer)?;

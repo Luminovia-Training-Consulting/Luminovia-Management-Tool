@@ -520,3 +520,12 @@ The installer checks the two legacy price triggers and scopes them out only
 during Rust's claim insert. Other sessions and writers retain both triggers.
 A stale reviewed price or schedule requires refreshing the offer. Only a
 confirmed receipt with a claim ID represents a successful booking.
+
+### Assignment release
+
+The Rust workflow lists withdrawal requests, supports a lecturer's direct
+withdrawal at least 168 hours before the first session and requires an
+independent manager decision at shorter notice. Started work, invoices and
+emergency substitutions retain their separate review path. The ledger stays
+bound to the original claim. Only a previously public or filled assignment
+can reopen automatically. Unpublished drafts remain private.

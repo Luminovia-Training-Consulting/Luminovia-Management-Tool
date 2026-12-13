@@ -6,9 +6,9 @@ pub(super) const PROJECTIONS: &[Projection] = &[
     Projection::new(
         "publication_access",
         r#"select auth.uid() as actor
-        where (exists(select from private.reader_grants where permission='courses.manage')
+        where ((exists(select from private.reader_grants where permission='courses.manage')
              or current_setting('request.path',true) in ('/rpc/job_publication_action','/rpc/manual_assignment_candidates','/rpc/job_publication_candidates','/rpc/job_replacement_candidates'))
-        and exists(select from private.reader_grants where permission='jobs.manage')"#,
+        and exists(select from private.reader_grants where permission='jobs.manage')) or exists(select from private.release_target)"#,
     ),
     Projection::new(
         "publication_jobs",

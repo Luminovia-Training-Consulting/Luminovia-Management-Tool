@@ -1,0 +1,156 @@
+use super::*;
+
+pub(in crate::invoice_repository::jobs) async fn cancel(
+    db: &mut PgConnection,
+    p: Request,
+) -> Result<Value> {
+    authorize(db, Scope::Either, true).await?;
+    let request = id(&p.p_request_id)?;
+    let key = id(&p.p_claim_id)?;
+    let why = reason(p.p_reason.as_deref().unwrap_or_default(), 5)?;
+    request_lock(db, &request).await?;
+    let payload = json!({"action":"cancel","claim_id":key,"reason":why});
+    if let Some((old,claim))=sqlx::query_as::<_,(String,String)>("select payload::text,result::text from private.release_write_actions where request_id=$1::text::uuid")
+ .bind(&request).fetch_optional(&mut *db).await?{
+ if serde_json::from_str::<Value>(&old).map_err(|_|INVALID)?!=payload{return Err(BAD)}
+ let visible:bool=sqlx::query_scalar("select exists(select from private.release_claims where id=$1::text::uuid)").bind(&key).fetch_one(db).await?;
+ return if visible{Ok(json!(claim))}else{Err(DENIED)}
+ }
+    let source = Locked::load(db, key).await?;
+    if source.own && short(source.first, Timestamp::now()) {
+        return Err(BAD);
+    }
+    source.release(db, &request, why, true).await?;
+    Ok(Value::String(source.claim))
+}
+impl Locked {
+    pub(super) async fn release(
+        &self,
+        db: &mut PgConnection,
+        request: &str,
+        why: &str,
+        reopen: bool,
+    ) -> Result<()> {
+        if self.first <= Timestamp::now() {
+            return Err(BAD);
+        }
+        sqlx::query("update private.release_write_items set status='superseded',resolved_at=clock_timestamp() where status='pending'")
+            .execute(&mut *db).await?;
+        let n = sqlx::query(
+            "update private.release_write_claims set status='cancelled' where status='confirmed'",
+        )
+        .execute(&mut *db)
+        .await?;
+        if n.rows_affected() != 1 {
+            return Err(STALE);
+        }
+        sqlx::query("update private.release_write_slots set released_at=clock_timestamp() where released_at is null").execute(&mut *db).await?;
+        let other_draft: bool = sqlx::query_scalar("select other_draft from private.release_facts")
+            .fetch_one(&mut *db)
+            .await?;
+        // Never expose an unpublished draft as a side effect of a cancellation.
+        let recipients = if reopen && matches!(self.state.as_str(), "published" | "filled") {
+            candidates::reopen(db, &self.job).await?
+        } else {
+            Vec::new()
+        };
+        let state = if !recipients.is_empty() {
+            "published"
+        } else if self.state == "archived" || other_draft {
+            "archived"
+        } else {
+            "draft"
+        };
+        let version = self.version.checked_add(1).ok_or(STALE)?;
+        let n=sqlx::query("update private.release_write_jobs set status=$1,lifecycle_version=$2 where lifecycle_version=$3")
+ .bind(state).bind(version).bind(self.version).execute(&mut *db).await?;
+        if n.rows_affected() != 1 {
+            return Err(STALE);
+        }
+        self.leave(db).await?;
+        sqlx::query("insert into private.release_write_events(claim_id,actor_id,event_type) values ($1::text::uuid,auth.uid(),'cancelled')")
+ .bind(&self.claim).execute(&mut *db).await?;
+        audit(
+            db,
+            "claim.cancelled",
+            &self.claim,
+            json!({"job_id":self.job,"reason":why}),
+        )
+        .await?;
+        notify(
+            db,
+            "claim_cancelled",
+            &self.claim,
+            std::slice::from_ref(&self.teacher),
+        )
+        .await?;
+        let payload = json!({"action":"cancel","claim_id":self.claim,"reason":why});
+        sqlx::query("insert into private.release_write_actions(actor_id,request_id,payload,result) values(auth.uid(),$1::text::uuid,$2::text::jsonb,$3::text::uuid)")
+ .bind(request).bind(payload.to_string()).bind(&self.claim).execute(&mut *db).await?;
+        if !recipients.is_empty() {
+            sqlx::query("update private.release_write_notices set read_at=null,created_at=clock_timestamp()
+ where kind='job_reopened' and resource_id=$1::text::uuid and user_id=any($2::text[]::uuid[]) and created_at<transaction_timestamp()")
+ .bind(&self.job).bind(&recipients).execute(&mut *db).await?;
+            notify(db, "job_reopened", &self.job, &recipients).await?;
+            let occupied=sqlx::query("select id from private.publication_claims where job_id=$1::text::uuid and status='confirmed' limit 50001")
+ .bind(&self.job).fetch_all(&mut *db).await?.len();
+            audit(
+                db,
+                "job.reopened_after_assignment_release",
+                &self.job,
+                json!({"claim_id":self.claim,"available_positions":self.capacity-occupied as i32}),
+            )
+            .await?;
+        }
+        Ok(())
+    }
+    async fn leave(&self, db: &mut PgConnection) -> Result<()> {
+        let lecturer_rooms=sqlx::query_as::<_,(String,Option<String>)>("select id::text,owner_id::text from private.release_write_rooms where kind='lecturer_course' order by id for update")
+ .fetch_all(&mut *db).await?;
+        for (room, owner) in lecturer_rooms {
+            remove(db, &room).await?;
+            if owner.as_ref() == Some(&self.teacher) {
+                let next:Option<String>=sqlx::query_scalar("select lecturer_id::text from private.release_successors where room_id=$1::text::uuid order by created_at,id limit 1")
+ .bind(&room).fetch_optional(&mut *db).await?;
+                sqlx::query("update private.release_write_rooms set owner_id=$2::text::uuid where id=$1::text::uuid").bind(room).bind(next).execute(&mut *db).await?;
+            }
+        }
+        if sqlx::query("select id from private.release_write_runs for update")
+            .fetch_optional(&mut *db)
+            .await?
+            .is_none()
+        {
+            return Ok(());
+        }
+        let rooms=sqlx::query_as::<_,(String,Option<String>)>("select id::text,owner_id::text from private.release_write_rooms where kind='participant_course' order by id for update")
+ .fetch_all(&mut *db).await?;
+        if rooms.is_empty() {
+            return Ok(());
+        }
+        let (teaches, enrolled): (bool, bool) =
+            sqlx::query_as("select teaches,enrolled from private.release_facts")
+                .fetch_one(&mut *db)
+                .await?;
+        if teaches || enrolled {
+            return Ok(());
+        }
+        for (room, owner) in rooms {
+            if sqlx::query("select room_id from private.release_write_members where room_id=$1::text::uuid and removed_at is null for update").bind(&room).fetch_optional(&mut *db).await?.is_none(){continue}
+            let (manual,unknown,assignment):(bool,bool,bool)=sqlx::query_as("select manual,unknown,assignment from private.release_write_origins where room_id=$1::text::uuid for update")
+ .bind(&room).fetch_optional(&mut *db).await?.ok_or(STALE)?;
+            if manual {
+                continue;
+            }
+            if unknown || !assignment || owner.as_ref() == Some(&self.teacher) {
+                return Err(STALE);
+            }
+            remove(db, &room).await?;
+            sqlx::query("update private.release_write_origins set assignment=false where room_id=$1::text::uuid").bind(room).execute(&mut *db).await?;
+        }
+        Ok(())
+    }
+}
+async fn remove(db: &mut PgConnection, room: &str) -> Result<()> {
+    sqlx::query("update private.release_write_members set removed_at=clock_timestamp() where room_id=$1::text::uuid and removed_at is null").bind(room).execute(db).await?;
+    Ok(())
+}

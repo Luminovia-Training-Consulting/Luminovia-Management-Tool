@@ -23,10 +23,10 @@ pub(super) struct Search {
     p_search: String,
 }
 pub(super) async fn manual(db: &mut PgConnection, p: Search) -> Result<Value> {
-    search(db, p, false, None).await
+    search(db, p, Purpose::Manual, None).await
 }
 pub(super) async fn audience(db: &mut PgConnection, p: Search) -> Result<Value> {
-    search(db, p, true, None).await
+    search(db, p, Purpose::Invite, None).await
 }
 
 fn field<'a>(row: &'a PgRow, name: &str) -> Result<Option<&'a str>> {
@@ -106,7 +106,7 @@ fn reasons(job: &PgRow, p: &PgRow, times: &[(Timestamp, Timestamp)]) -> Result<V
 }
 
 async fn job(db: &mut PgConnection, key: &str) -> Result<PgRow> {
-    Ok(sqlx::query("select status::text,terms_version,course_run_id::text,company_internal,own_lecturers_only,organisation_id::text,capacity::int,
+    Ok(sqlx::query("select status::text,created_by::text,terms_version,course_run_id::text,company_internal,own_lecturers_only,organisation_id::text,capacity::int,
  archived_at is not null as archived,claim_deadline::text,urgent_reopened_at is not null as urgent,
  audience_state,audience,selection_ends_at::text,time_zone,rate_unit,delivery_type,amount::text,total_amount::text,currency,pricing_mode,
  gross_amount::text,gross_total_amount::text,regular_percent::text,senior_percent::text,platform_percent_override::text,
@@ -142,7 +142,7 @@ pub(super) async fn validate(db: &mut PgConnection, key: &str, ids: &[String]) -
             p_job_id: key.into(),
             p_search: String::new(),
         },
-        true,
+        Purpose::Invite,
         Some(ids),
     )
     .await?;
@@ -151,14 +151,46 @@ pub(super) async fn validate(db: &mut PgConnection, key: &str, ids: &[String]) -
     }
     Ok(())
 }
+enum Purpose {
+    Manual,
+    Invite,
+    Reopen,
+}
+pub(super) async fn reopen(db: &mut PgConnection, key: &str) -> Result<Vec<String>> {
+    let list = search(
+        db,
+        Search {
+            p_job_id: key.into(),
+            p_search: String::new(),
+        },
+        Purpose::Reopen,
+        None,
+    )
+    .await?;
+    list.as_array()
+        .ok_or(INVALID)?
+        .iter()
+        .map(|v| v.as_str().map(str::to_owned).ok_or(INVALID))
+        .collect()
+}
 async fn search(
     db: &mut PgConnection,
     p: Search,
-    invitation: bool,
+    purpose: Purpose,
     selected: Option<&[String]>,
 ) -> Result<Value> {
-    authorize(db, Scope::Manager, false).await?;
     let key = id(&p.p_job_id)?;
+    let reopen = matches!(purpose, Purpose::Reopen);
+    let invitation = matches!(purpose, Purpose::Invite);
+    if reopen {
+        sqlx::query("select id from private.release_target where job_id=$1::text::uuid")
+            .bind(&key)
+            .fetch_optional(&mut *db)
+            .await?
+            .ok_or(DENIED)?;
+    } else {
+        authorize(db, Scope::Manager, false).await?;
+    }
     if p.p_search.chars().count() > if invitation { 120 } else { 200 } || p.p_search.contains('\0')
     {
         return Err(BAD);
@@ -193,7 +225,8 @@ async fn search(
     let internal = job.try_get::<bool, _>("company_internal")?;
     let company = internal || job.try_get::<Option<bool>, _>("own_lecturers_only")? == Some(true);
     let show_fee = !internal && job.try_get::<bool, _>("gross")?;
-    let open = (!draft && field(&job, "status")? == Some("published")
+    let open = (reopen
+        || !draft && field(&job, "status")? == Some("published")
         || draft && (invitation || field(&job, "course_run_id")?.is_some()))
         && !job.try_get::<bool, _>("archived")?
         && staff.positions < job.try_get::<i32, _>("capacity")? as usize
@@ -204,7 +237,7 @@ async fn search(
             .map(stamp)
             .transpose()?
             .is_none_or(|t| t > now);
-    if !open && invitation {
+    if !open && (invitation || reopen) {
         return Ok(json!([]));
     }
     let offer = dates
@@ -215,7 +248,7 @@ async fn search(
         .map(stamp)
         .transpose()?
         .is_some_and(|t| t > now);
-    let selection = !draft
+    let selection = (!draft || reopen)
         && matches!(field(&job, "audience_state")?, Some("active" | "expired"))
         && (field(&job, "audience")? == Some("selected")
             || priority && field(&job, "audience")? == Some("priority"));
@@ -264,6 +297,12 @@ async fn search(
                 "eligible"
             };
             let eligible = eligibility == "eligible";
+            if reopen {
+                if eligible && field(&job, "created_by")? != Some(id.as_str()) {
+                    results.push(((false, false, Reverse(0)), Value::String(id)));
+                }
+                continue;
+            }
             let name: &str = person.try_get("display_name")?;
             if invitation {
                 if eligible {
@@ -296,6 +335,10 @@ async fn search(
     }
     results.sort_by_key(|(key, _)| *key);
     Ok(Value::Array(
-        results.into_iter().take(50).map(|(_, v)| v).collect(),
+        results
+            .into_iter()
+            .take(if reopen { MAX_PAYMENTS } else { 50 })
+            .map(|(_, v)| v)
+            .collect(),
     ))
 }
