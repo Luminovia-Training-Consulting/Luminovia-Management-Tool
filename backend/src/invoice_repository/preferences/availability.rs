@@ -37,7 +37,7 @@ struct Entry {
     #[serde(default)]
     share_with_management: bool,
 }
-fn moment(raw: &str) -> Result<Timestamp> {
+pub(super) fn moment(raw: &str) -> Result<Timestamp> {
     let s = raw.as_bytes();
     if !(s.last() == Some(&b'Z')
         || (s.len() >= 6 && matches!(s[s.len() - 6], b'+' | b'-') && s[s.len() - 3] == b':'))

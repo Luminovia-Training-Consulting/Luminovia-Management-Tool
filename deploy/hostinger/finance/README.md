@@ -445,3 +445,13 @@ session, contract, qualification and work reminders. It saves the notices
 and channel outbox entries atomically. Other notification kinds and gateway
 sessions continue to use their existing hooks. Delivery workers still
 recheck preferences and authorization before external delivery.
+
+### Personal calendar
+
+The reader handles my_calendar_subscriptions and export_my_calendar. Private
+events require explicit export consent. The command service saves, rotates
+and revokes subscriptions, creates and cancels series, and imports personal
+appointments. Existing SHA-256 token, series receipt and UID formats remain
+valid. Tokens never appear in list or save results. The iCalendar import
+accepts up to 500 input events and the series endpoint accepts 52 occurrences.
+Appointment writes keep the actor lock shared with the assignment writer.

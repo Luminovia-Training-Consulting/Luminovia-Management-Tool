@@ -11,6 +11,7 @@ mod availability;
 mod channels;
 mod inbox;
 mod invitations;
+mod planner;
 mod series;
 type Result<T> = std::result::Result<T, ReadError>;
 const BAD: ReadError = ReadError::BadRequest;
@@ -61,6 +62,13 @@ macro_rules! routes{
     }
 }
 routes! {
+    CalendarSubscriptions(Empty),"my_calendar_subscriptions",false,planner::subscriptions::list;
+    SaveSubscription(planner::subscriptions::Save),"save_calendar_subscription",true,planner::subscriptions::save;
+    RevokeSubscription(planner::subscriptions::Revoke),"revoke_calendar_subscription",true,planner::subscriptions::revoke;
+    ExportCalendar(planner::Export),"export_my_calendar",false,planner::export;
+    ImportCalendar(planner::personal::Import),"import_my_calendar",true,planner::personal::import;
+    CreateSeries(planner::personal::Create),"create_my_personal_event_series",true,planner::personal::create;
+    CancelSeries(planner::personal::Cancel),"cancel_my_future_personal_events",true,planner::personal::cancel;
     DeliveryOptions(Empty),"delivery_preferences",false,channels::preferences;
     SaveDeliveryOptions(Update<channels::Settings>),"save_delivery_preferences",true,channels::save;
     Devices(Empty),"my_push_devices",false,channels::devices::list;

@@ -91,6 +91,8 @@ async fn bounded_request(request: Request, next: Next, id: RequestId) -> Respons
             {
                 256 * 1024
             }
+            "/rest/v1/rpc/import_my_calendar" => 8 * 1024 * 1024,
+            "/rest/v1/rpc/create_my_personal_event_series" => 128 * 1024,
             "/rest/v1/rpc/save_training_delivery" => 1024 * 1024,
             "/rest/v1/rpc/save_training_venue"
             | "/rest/v1/rpc/save_internal_course_prices"

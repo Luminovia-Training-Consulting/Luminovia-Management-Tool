@@ -18,6 +18,7 @@ pub use preferences::{PERSONAL_ROUTES, PersonalRequest};
 mod analytics;
 mod work;
 pub use work::{WORK_ROUTES, WorkRequest};
+mod links;
 mod training;
 pub use training::{DeliveryRequest, PreparationRequest, TrainingRequest};
 mod settlement;
