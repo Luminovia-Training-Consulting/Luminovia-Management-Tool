@@ -583,3 +583,91 @@ it("saves and reopens an exact fixed platform amount for the whole offer", async
     }),
   );
 });
+
+it("recalculates changes from the authorized quote and still submits the original version on save", async () => {
+  await i18n.changeLanguage("de");
+  const user = userEvent.setup();
+  const item = {
+    kind: "travel",
+    basis: "assignment",
+    treatment: "commission",
+    customer_rate: "10",
+    label: "",
+    reason: "",
+  } as const;
+  const offer = {
+    job_id: job.id,
+    organisation_id: "fictional-company",
+    currency: "EUR",
+    editable: true,
+    terms_version: 17,
+    base_rate: "100",
+    rate_unit: "fixed_total",
+    sessions: [],
+    accepted: [],
+    plan: {
+      unpaid_breaks: {},
+      configuration: { unit_minutes: 45, components: [item] },
+    },
+    preview: {
+      currency: "EUR",
+      base_customer: 100,
+      base_lecturer: 80,
+      customer_total: 110,
+      lecturer_total: 88,
+      platform_total: 22,
+      paid_teaching_minutes: 0,
+      teaching_days: 0,
+      physical_days: 0,
+      components: [
+        {
+          ...item,
+          units: 1,
+          customer_amount: 10,
+          lecturer_amount: 8,
+          platform_amount: 2,
+        },
+      ],
+    },
+  } satisfies NonNullable<
+    Awaited<ReturnType<typeof trainingOfferCompensation>>
+  >;
+  vi.mocked(trainingOfferCompensation).mockResolvedValue(offer);
+  rpc.mockResolvedValue({ data: [], error: null });
+  renderPrice([fee()]);
+  await user.click(
+    await screen.findByText("Zuschläge und Zusatzhonorare", {
+      selector: "summary",
+    }),
+  );
+  await user.click(
+    await screen.findByRole("button", {
+      name: "Zuschläge und Zusatzhonorare bearbeiten",
+    }),
+  );
+  const rate = screen.getByLabelText("Kundensatz");
+  await user.clear(rate);
+  await user.type(rate, "25");
+  const save = screen.getByRole("button", { name: "Vergütung übernehmen" });
+  expect(save).toBeDisabled();
+  await user.click(screen.getByRole("button", { name: "Beträge prüfen" }));
+  expect(
+    await screen.findByText(/Auf Basis des geladenen Angebots/),
+  ).toBeVisible();
+  expect(trainingOfferCompensation).toHaveBeenCalledTimes(1);
+  expect(save).toBeEnabled();
+  await user.click(save);
+  await waitFor(() =>
+    expect(trainingOfferCompensation).toHaveBeenCalledWith(
+      job.id,
+      "save",
+      17,
+      expect.objectContaining({
+        configuration: {
+          unit_minutes: 45,
+          components: [expect.objectContaining({ customer_rate: "25" })],
+        },
+      }),
+    ),
+  );
+});
