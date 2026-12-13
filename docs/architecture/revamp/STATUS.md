@@ -274,3 +274,45 @@ unreviewed routines in this fixture. Equivalent textual UUID forms, claim
 cancellation during saving, and effective permissions in the supported
 Compose installation remain characterization work. The classification
 does not change any routine, grant or route.
+
+## Upstream verification on 2026-12-13
+
+[PR #157](https://github.com/Luminovia-Training-Consulting/Luminovia-Management-Tool/pull/157)
+integrated `main` at `567eaaf4fafcb7d7199be692a3fd058bc6a743a4`. Its
+Rust-branch archive includes 774 migration sources and passed 418 targeted
+tests in nine suites. The two migrations update finance projections and
+the SQL takeover requirement check.
+
+[PR #158](https://github.com/Luminovia-Training-Consulting/Luminovia-Management-Tool/pull/158)
+then integrated `main` at `d6a3422a7ef2df5f9bfc9454d090be7863957470`.
+The resulting Rust revision `6d0f32f49efe848c738da397d267bec717a895b1`
+has 776 migration sources. The added changes affect account authorization,
+company entitlements and assignment email delivery. The locked archive
+passed 11 documentation and classification checks. Windows TypeScript
+typecheck and 273 targeted application tests in eight suites passed.
+The isolated Linux run passed all 47 notification mail-worker tests.
+
+Both archives match every preceding migration byte. The new Git blob
+IDs and source SHA-256 values are recorded here.
+
+| Migration | Git blob | SHA-256 |
+| --- | --- | --- |
+| `20261213090000_reconcile_confirmed_course_finance.sql` | `bf5a1b17d2275611e3ac5dc859001b2e8f0bf607` | `0724db14fe211e0870f20f1223aae02af089d5e74136d2a53740fadd1d63a91a` |
+| `20261213100000_use_sql_for_takeover_requirements.sql` | `86498ad15856090bf0bb541c40fafe7f9f3e57fa` | `48433cf747d015c37a41675c302d0401e125fbdd9efa7b8de56a220e67e0145f` |
+| `20261213103000_manage_peer_administrator_accounts.sql` | `a16b5f260b446c33bd1901c8efc055756f03f0f5` | `c644b3a02559547304ca0aa751c35b78f383506cc5c4cf429bd08741b8ca5377` |
+| `20261213104500_assignment_change_notification_email.sql` | `182e6d1ba68d55548cdfc638bfda82a83c0a815e` | `b54b1916038d71c744c185e2178b4ebe801ea6b890fc460cca99d8a415e07ba3` |
+
+A new static scan of the 776-source revision found 748 call candidates
+and 12 Edge entry points. The dynamic source list retains 44 positions,
+with two browser expressions moving to new line numbers. Earlier
+catalogue and reviewed classification data remain tied to their exact
+historical replay digests.
+
+The first full Compose attempt at the 774-source revision stopped at
+the mail-relay health check. An isolated read check reproduced a
+permission error for the restrictive candidate archive mode. The QA
+runner now preserves the tracked source modes and both relay files
+passed direct reads as the container UID. The signed 776-source
+candidate is in a separate retained-data test against the published
+770-source baseline. Effective permissions, current catalogue and
+complete upgrade results still require the native run receipts.
