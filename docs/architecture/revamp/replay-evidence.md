@@ -138,3 +138,58 @@ node scripts/revamp/check-routine-classification.mjs \
 This reports 23 `SQL_KEEP`, 2 `SPLIT` and 2,707 `UNKNOWN`. The last count
 includes 12 documented unknowns and 2,695 signatures without any reviewed
 record. The default strict command still rejects missing classifications.
+
+## 786-source fixture on PostgreSQL 17.12
+
+The SQL tree at `48e166250b136d5cef1e9c1757f2709171e77a5a` has 786 sources.
+The isolated Linux run used Supabase Postgres 17.12.0.000 at
+`sha256:8630950b489ecc70563300180287a98c192a4a48f5ae00b4febdaeea1abe85de`,
+network disabled and emulated Auth. The repository template initializer
+supplied the Auth setup and 784 byte-checked SQL sources to a batched psql
+executor. Each file ran after a reconnect with stop-on-error. All 785
+completion markers arrived in sequence. A clone received the verified
+20261213170000 and 20261213180000 additions. These are catalogue SHA-256
+values for that fixture, including the final LF.
+
+| Export | 784 | 786 |
+| --- | --- | --- |
+| Catalogue | `28b1bcd2cd46db86a8dfbd9351e019c04e8ee5df3759cabae37d304f1f097b02` | `eb8cf18a7a75f989cdd842370bb753668d71a711562194de553cc5eb46a9d335` |
+| Dependencies | `6669dc8738d3537ae35d4c16af0c448f961cf4629460ca0527c04866e2af7608` | `242f07d86f59ba8bf1eeaece53563aabeadf91f21e4dd92aebc393508a225ac7` |
+| Routine access | `180493c66c4d115da7be4495244ce2df0e8c4feda403931ef126f8940a6c758e` | `73a77c011b5191141aa75db504c058f156ddd0fd8fe0894d73ad47cb561ab642` |
+
+The Rust access comparison from 778 to 786 found nine added and fourteen
+changed routines, no removals and 2,723 unchanged. The bounded dependency
+export gained fifteen routine edges and lost one. The
+[reviewed subset](reviewed-786-cohort.json) covers these 23 signatures.
+Use the discovery command above with this subset and the 786 catalogue.
+It reports 18 SQL_KEEP, five SPLIT and 2,723 outside this review. The 715
+direct wrapper candidates are leads for inspection. No historical review
+was automatically transferred. The strict gate remains open.
+
+The source scan at `783adcabadb236f6ab3ce043eb77f6f753bf3ade` matched the Rust
+and JavaScript reconciliation output for all 752 candidates. Of 743 RPC
+sites, 676 had a unique public name, 23 an overloaded name and 44 a dynamic
+name. Seven Edge invocations and two Realtime channels are outside that join.
+These counts do not establish which external clients still call the API.
+
+### Populated upgrade and partial recovery
+
+A test adapter cloned the verified 784 template before running the existing
+invoice-history upgrade assertions with the normal actor and upgrade helpers.
+Owner and staff summaries, forecast, four table digests, denial of the
+lecturer forecast and the staff payment projection passed. A separate clone
+held 1,207 synthetic invoices and document metadata. A custom-format data-only
+dump restored four payment records into a sibling database containing the
+same parent rows. Digests of invoices, payments, documents and document
+versions and three reports matched before backup, after restore and after
+both additions. The EUR payment projection was 100.05.
+
+The Rust `migration-history checkout ROOT [NEW_DIRECTORY]` command resolved
+the same 786 names and bytes from either loose inputs or the reviewed archive
+and two additions. Its recovery inventory digest was
+`601896e9cbe9f39d6643c8edc9d623ce74ae11269daf68d784a0038b6966fd4a`.
+The caller must authenticate the checkout and compare the complete expected
+inventory. Stage outside the source Supabase directory.
+
+These checks do not cover the supported Compose installation, full updater,
+Storage objects, external traffic or whole-system restoration.

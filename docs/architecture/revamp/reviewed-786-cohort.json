@@ -1,0 +1,238 @@
+{
+  "format_version": 1,
+  "catalogue_sha256": "eb8cf18a7a75f989cdd842370bb753668d71a711562194de553cc5eb46a9d335",
+  "coverage": "reviewed_subset",
+  "scope": "778 to 786 changed and added definitions in the emulated Auth fixture. EXECUTE covers anon, authenticated and service_role only. Test references indicate coverage to exercise, not a pass claim.",
+  "records": [
+    {
+      "schema": "private",
+      "name": "can_review_organisation_contract",
+      "identity_args": "",
+      "classification": "SQL_KEEP",
+      "evidence": [
+        "20261213161000:26–31. Review requires an eligible role and both organisation and contract permissions. See organisation-contract-members-db-tests.mjs:78–115.",
+        "SECURITY INVOKER. Effective EXECUTE among sampled roles: none."
+      ]
+    },
+    {
+      "schema": "private",
+      "name": "client_organisations",
+      "identity_args": "",
+      "classification": "SQL_KEEP",
+      "evidence": [
+        "20261213161000:140–159. Keep the public contract and scoped organisation query together with current contract readiness. See company-course-template-db-tests.mjs:36–55.",
+        "SECURITY DEFINER. Effective EXECUTE among sampled roles: authenticated."
+      ]
+    },
+    {
+      "schema": "private",
+      "name": "company_framework_contract_ready",
+      "identity_args": "p_organisation_id uuid",
+      "classification": "SQL_KEEP",
+      "evidence": [
+        "20261213161000:101–109. Resolve current framework eligibility from organisation contract states. See company-course-template-db-tests.mjs:36–55.",
+        "SECURITY INVOKER. Effective EXECUTE among sampled roles: none."
+      ]
+    },
+    {
+      "schema": "private",
+      "name": "contract_registration_candidates",
+      "identity_args": "p_user_id uuid",
+      "classification": "SQL_KEEP",
+      "evidence": [
+        "20261213160000:7–21. Staff permissions, current clean PDF and deletion fence control visibility. See supabase/functions/files/index.ts:1111–1154 and contract-owner-privacy-db-tests.mjs:226–263.",
+        "SECURITY DEFINER. Effective EXECUTE among sampled roles: authenticated."
+      ]
+    },
+    {
+      "schema": "private",
+      "name": "course_json_batch_existing",
+      "identity_args": "p_items jsonb",
+      "classification": "SQL_KEEP",
+      "evidence": [
+        "20261213140000:6–22. Match candidate keys within the current client boundary. See course-json-batch-existing.ts:35 and course-json-batch-existing-db-tests.mjs:44–85.",
+        "SECURITY DEFINER. Effective EXECUTE among sampled roles: authenticated."
+      ]
+    },
+    {
+      "schema": "private",
+      "name": "course_json_export",
+      "identity_args": "p_template_id uuid, p_run_id uuid, p_job_id uuid, p_include_budget boolean, p_include_materials boolean, p_include_assignee boolean",
+      "classification": "SPLIT",
+      "evidence": [
+        "20261213130000:149–158. Keep authorized field selection and redaction in the database. Only format the authorized course result in Rust. See course-json-api.ts and course-json-offer-db-tests.mjs.",
+        "SECURITY DEFINER. Effective EXECUTE among sampled roles: authenticated."
+      ]
+    },
+    {
+      "schema": "private",
+      "name": "course_offer_publication_preview",
+      "identity_args": "p_job_id uuid",
+      "classification": "SQL_KEEP",
+      "evidence": [
+        "20261213150000:9–30. Database eligibility, claim and quote checks inform the publication preview. See publish-draft.tsx:59 and staffed-course-publication-db-tests.mjs:181–228.",
+        "SECURITY DEFINER. Effective EXECUTE among sampled roles: authenticated."
+      ]
+    },
+    {
+      "schema": "private",
+      "name": "dashboard_financial_summary",
+      "identity_args": "p_projection text",
+      "classification": "SQL_KEEP",
+      "evidence": [
+        "20261213180000:6–54. Keep the scoped inputs RPC, precedence and full fallback above 512 rows. Rust handles checked totals separately. See financial-summary-api.ts:7–15 and commission-db-tests.mjs:556–607,945–951. The SQL boundary still needs dedicated coverage.",
+        "SECURITY DEFINER. Effective EXECUTE among sampled roles: authenticated."
+      ]
+    },
+    {
+      "schema": "private",
+      "name": "finance_forecast",
+      "identity_args": "p_from date, p_until date, p_projection text, p_pipeline_probability numeric",
+      "classification": "SPLIT",
+      "evidence": [
+        "20261213170000:7–38 and 20261208140103:18–44. Preserve scope, period, joins and grouped months. Rust computes checked margins from authorized inputs in backend/src/forecast_inputs.rs. See amendment-forecast-db-tests.mjs:231–256.",
+        "SECURITY DEFINER. Effective EXECUTE among sampled roles: authenticated."
+      ]
+    },
+    {
+      "schema": "private",
+      "name": "import_course_json",
+      "identity_args": "p_request_id uuid, p_organisation_id uuid, p_payload jsonb, p_publish boolean",
+      "classification": "SQL_KEEP",
+      "evidence": [
+        "20261213140000:139–143. Retain the compatibility entry into the reviewed import, preserving its caller privileges. See course-json-api.ts and course-json-offer-db-tests.mjs:545–635.",
+        "SECURITY INVOKER. Effective EXECUTE among sampled roles: authenticated."
+      ]
+    },
+    {
+      "schema": "private",
+      "name": "import_reviewed_course_json",
+      "identity_args": "p_request_id uuid, p_organisation_id uuid, p_payload jsonb, p_publish boolean, p_create_copy boolean",
+      "classification": "SPLIT",
+      "evidence": [
+        "20261213130000:96–148 and 20261213140000:101–137. Rust may prepare the payload. Keep request replay, assignment and price changes in one transaction. See course-json-api.ts and course-json-offer-db-tests.mjs:545–635.",
+        "SECURITY DEFINER. Effective EXECUTE among sampled roles: authenticated."
+      ]
+    },
+    {
+      "schema": "private",
+      "name": "lock_company_course_author",
+      "identity_args": "p_organisation_id uuid",
+      "classification": "SQL_KEEP",
+      "evidence": [
+        "20261213161000:113–138. Keep FOR SHARE and authorisation in the writing transaction. See company-course-template-db-tests.mjs:87–115.",
+        "SECURITY INVOKER. Effective EXECUTE among sampled roles: none."
+      ]
+    },
+    {
+      "schema": "private",
+      "name": "lock_course_json_candidates",
+      "identity_args": "items jsonb",
+      "classification": "SQL_KEEP",
+      "evidence": [
+        "20261213130000:5–18. Candidate locks must persist through import and duplicate checks. See course-json-batch-existing-db-tests.mjs:44–85.",
+        "SECURITY INVOKER. Effective EXECUTE among sampled roles: none."
+      ]
+    },
+    {
+      "schema": "private",
+      "name": "organisation_contracts",
+      "identity_args": "p_organisation_id uuid, p_before_at timestamp with time zone, p_before_id uuid",
+      "classification": "SQL_KEEP",
+      "evidence": [
+        "20261213161000:70–95. Preserve membership visibility, shared documents and paired keyset cursor. See organisation-contract-members-db-tests.mjs:78–115.",
+        "SECURITY DEFINER. Effective EXECUTE among sampled roles: authenticated."
+      ]
+    },
+    {
+      "schema": "private",
+      "name": "register_executed_contract",
+      "identity_args": "p_user_id uuid, p_title text, p_document_version_id uuid, p_effective_from timestamp with time zone, p_expires_at timestamp with time zone, p_kind text, p_parent_id uuid, p_client_id uuid",
+      "classification": "SPLIT",
+      "evidence": [
+        "20261213160000:22–25 and 20261115141620:281–302. Rust may prepare input. Preserve actor and request replay, person lock, versioning, audit and notification atomically. See contracts.tsx:182 and contract-owner-privacy-db-tests.mjs.",
+        "SECURITY DEFINER. Effective EXECUTE among sampled roles: authenticated."
+      ]
+    },
+    {
+      "schema": "private",
+      "name": "require_fresh_course_json_batch_item",
+      "identity_args": "p_request_id uuid, p_organisation_id uuid, p_payload jsonb, p_create_copy boolean",
+      "classification": "SQL_KEEP",
+      "evidence": [
+        "20261213130000:84–95. Retain the freshness and explicit copy checks under import locks. See course-json-batch-existing-db-tests.mjs:44–85.",
+        "SECURITY DEFINER. Effective EXECUTE among sampled roles: authenticated."
+      ]
+    },
+    {
+      "schema": "private",
+      "name": "review_course_json_price_target",
+      "identity_args": "items jsonb, offer jsonb, request_id uuid",
+      "classification": "SQL_KEEP",
+      "evidence": [
+        "20261213140000:27–96. Keep lecturer advisory lock, job and claim locks, schedule and assignment checks in the same transaction. See course-json-offer-db-tests.mjs:545–635.",
+        "SECURITY INVOKER. Effective EXECUTE among sampled roles: none."
+      ]
+    },
+    {
+      "schema": "private",
+      "name": "review_organisation_contract",
+      "identity_args": "p_organisation_id uuid, p_document_id uuid, p_approved boolean, p_valid_until date",
+      "classification": "SQL_KEEP",
+      "evidence": [
+        "20261213161000:33–68. Preserve the RPC and review transaction including scope, finite expiry, deletion lock, live document validation and changed-only audit. See organisation-contract-members-db-tests.mjs:78–115.",
+        "SECURITY DEFINER. Effective EXECUTE among sampled roles: authenticated."
+      ]
+    },
+    {
+      "schema": "private",
+      "name": "save_internal_course_prices",
+      "identity_args": "p_prices jsonb",
+      "classification": "SPLIT",
+      "evidence": [
+        "20261213123000:6–145. Keep the actor gate, job lock, audit and atomic price writes together. Rust may prepare validated prices. See internal-course-prices.tsx and course-json-offer-db-tests.mjs:327–430.",
+        "SECURITY DEFINER. Effective EXECUTE among sampled roles: authenticated."
+      ]
+    },
+    {
+      "schema": "public",
+      "name": "client_organisations",
+      "identity_args": "",
+      "classification": "SQL_KEEP",
+      "evidence": [
+        "20261213161000:140–159. Keep the public contract and scoped organisation query together with current contract readiness. See company-course-template-db-tests.mjs:36–55.",
+        "SECURITY INVOKER. Effective EXECUTE among sampled roles: authenticated."
+      ]
+    },
+    {
+      "schema": "public",
+      "name": "dashboard_financial_summary",
+      "identity_args": "p_projection text",
+      "classification": "SQL_KEEP",
+      "evidence": [
+        "20261213180000:6–54. Keep the scoped inputs RPC, precedence and full fallback above 512 rows. Rust handles checked totals separately. See financial-summary-api.ts:7–15 and commission-db-tests.mjs:556–607,945–951. The SQL boundary still needs dedicated coverage.",
+        "SECURITY INVOKER. Effective EXECUTE among sampled roles: authenticated."
+      ]
+    },
+    {
+      "schema": "public",
+      "name": "import_course_json_batch_item",
+      "identity_args": "p_request_id uuid, p_organisation_id uuid, p_payload jsonb, p_publish boolean, p_create_copy boolean",
+      "classification": "SQL_KEEP",
+      "evidence": [
+        "20261213140000:145–155. Keep the single RPC transaction for request identity, retry and explicit copy. See course-json-batch-existing-db-tests.mjs:44–85.",
+        "SECURITY INVOKER. Effective EXECUTE among sampled roles: authenticated."
+      ]
+    },
+    {
+      "schema": "public",
+      "name": "review_organisation_contract",
+      "identity_args": "p_organisation_id uuid, p_document_id uuid, p_approved boolean, p_valid_until date",
+      "classification": "SQL_KEEP",
+      "evidence": [
+        "20261213161000:33–68. Preserve the RPC and review transaction including scope, finite expiry, deletion lock, live document validation and changed-only audit. See organisation-contract-members-db-tests.mjs:78–115.",
+        "SECURITY INVOKER. Effective EXECUTE among sampled roles: authenticated."
+      ]
+    }
+  ]
+}

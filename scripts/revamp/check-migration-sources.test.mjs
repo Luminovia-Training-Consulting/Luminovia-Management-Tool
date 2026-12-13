@@ -177,7 +177,8 @@ try {
   assert.equal(result.status, 0, result.stderr);
   assert.equal(JSON.parse(result.stdout).migration_count, 784 + newer.length);
   const damaged = [...actual];
-  damaged[0] = damaged[0].replace(/[a-f0-9]{64}\n/u, "0".repeat(64) + "\n");
+  damaged[0] = damaged[0].replace(/[a-f0-9]{64}(?=\r?\n)/u, "0".repeat(64));
+  assert.notEqual(damaged[0], actual[0], "fixture must change a digest");
   commitManifests(damaged);
   assert.match(run().stderr, /archived source digest mismatch/u);
   writeFileSync(file, archive.subarray(0, 100));

@@ -10,11 +10,17 @@
 //! migration-history pack supabase/migrations history.gz
 //! migration-history verify history.gz TRUSTED_SHA256 [reviewed-forward-directory]
 //! migration-history materialize history.gz TRUSTED_SHA256 stage/supabase/migrations [reviewed-forward-directory]
+//! migration-history checkout REVIEWED_ROOT [NEW_DIRECTORY]
 //! ```
 //!
 //! The archive digest covers a single gzip member containing a TSV manifest,
 //! a blank line and the concatenated original SQL bytes. The separately
 //! reported fingerprint covers the complete resolved version/hash sequence.
+//! The checkout command accepts a reviewed loose tree or the pinned d9d0bed6
+//! payload plus newer loose files. It also reports the path-sensitive digest
+//! used by the PostgreSQL recovery witness. Neither format authenticates the
+//! loose files or checks Git tracking, which belong to the release caller.
+//! The new directory must be outside the checkout's supabase tree.
 //! Compare it against the release inventory before consuming the staged tree.
 //! Discard the staging area on failure. Never point it at a live install.
 use flate2::{Compression, bufread::GzDecoder, write::GzEncoder};
@@ -22,13 +28,22 @@ use sha2::{Digest, Sha256};
 use std::fmt::Write as _;
 use std::fs::{self, File};
 use std::io::{self, Read, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 const HEADER: &str = "luminovia-migrations-v1\nversion\tfilename\tsize\tsha256\n";
 const MAX_SQL: usize = 32 << 20;
 const MAX_MANIFEST: usize = 2 << 20;
 const MAX_ARCHIVE: usize = 36 << 20;
 const MAX_FILES: usize = 4096;
+
+// scripts/migration-history.mjs pins the uncompressed payload so repacking
+// with different gzip metadata preserves the reviewed release identity.
+const CHECKOUT_PAYLOAD_SHA256: &str =
+    "d4d4ad2f3864f30503f37fcf3b2bb615d13424711d578f2344da18103c4fdea3";
+const CHECKOUT_PREFIX_COUNT: usize = 784;
+const CHECKOUT_PREFIX_LAST: &str = "20261213161000";
+const CHECKOUT_MAX_GZIP: usize = 4 << 20;
+const CHECKOUT_MAX_PAYLOAD: usize = 10 << 20;
 
 pub fn sha256(bytes: &[u8]) -> String {
     format!("{:x}", Sha256::digest(bytes))
@@ -78,10 +93,30 @@ fn regular(path: &Path, limit: usize) -> io::Result<Vec<u8>> {
     bounded(File::open(path)?, limit)
 }
 
+// A dangling symlink or an inaccessible entry must not look like the absent
+// optional archive or forward directory. The caller checks its actual type.
+fn present(path: &Path) -> io::Result<bool> {
+    match path.symlink_metadata() {
+        Ok(_) => Ok(true),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(false),
+        Err(e) => Err(e),
+    }
+}
+
+fn decompress(bytes: &[u8], limit: usize) -> io::Result<Vec<u8>> {
+    let mut gzip = GzDecoder::new(bytes);
+    let raw = bounded(&mut gzip, limit)?;
+    if !gzip.into_inner().is_empty() {
+        return Err(invalid());
+    }
+    Ok(raw)
+}
+
 #[derive(Default)]
 pub struct History {
     sources: Vec<(String, Vec<u8>)>,
     size: usize,
+    checkout_supabase: Option<PathBuf>,
 }
 
 impl History {
@@ -138,6 +173,42 @@ impl History {
         Ok(history)
     }
 
+    /// Resolve an authenticated checkout without writing into its source tree.
+    /// Reject a malformed archive even when loose SQL is also available.
+    pub fn from_checkout(root: &Path) -> io::Result<Self> {
+        let base = root.join("supabase");
+        if !root.symlink_metadata()?.is_dir() || !base.symlink_metadata()?.is_dir() {
+            return Err(invalid());
+        }
+        let loose = base.join("migrations");
+        let archive = base.join("migration-history.gz");
+        let mut history = if present(&archive)? {
+            let mut prefix = Self::checkout_prefix(&archive)?;
+            if present(&loose)? {
+                prefix.extend(&loose)?;
+            }
+            prefix
+        } else {
+            Self::from_directory(&loose)?
+        };
+        history.checkout_supabase = Some(base.canonicalize()?);
+        Ok(history)
+    }
+
+    fn checkout_prefix(archive: &Path) -> io::Result<Self> {
+        let raw = decompress(&regular(archive, CHECKOUT_MAX_GZIP)?, CHECKOUT_MAX_PAYLOAD)?;
+        if sha256(&raw) != CHECKOUT_PAYLOAD_SHA256 {
+            return Err(io::Error::other("unrecognized checkout migration payload"));
+        }
+        let history = Self::from_payload(&raw)?;
+        if history.count() != CHECKOUT_PREFIX_COUNT
+            || history.sources.last().map(|(name, _)| &name[..14]) != Some(CHECKOUT_PREFIX_LAST)
+        {
+            return Err(invalid());
+        }
+        Ok(history)
+    }
+
     /// Same ordered version/hash fingerprint as scripts/migration-source-inventory.mjs.
     pub fn fingerprint(&self) -> String {
         let rows = self
@@ -152,6 +223,24 @@ impl History {
             })
             .collect::<Vec<_>>();
         sha256(format!("[{}]", rows.join(",")).as_bytes())
+    }
+
+    /// Match deploy/hostinger/maintenance/daily-updates.mjs migrationInventorySha256.
+    /// append() restricts filenames to JSON-safe ASCII. Paths always use '/'.
+    pub fn migration_inventory_sha256(&self) -> String {
+        let mut digest = Sha256::new();
+        digest.update(b"[");
+        for (i, (name, data)) in self.sources.iter().enumerate() {
+            if i != 0 {
+                digest.update(b",");
+            }
+            digest.update(format!(
+                r#"{{"path":"supabase/migrations/{name}","sha256":"{}"}}"#,
+                sha256(data)
+            ));
+        }
+        digest.update(b"]");
+        format!("{:x}", digest.finalize())
     }
 
     pub fn count(&self) -> usize {
@@ -183,11 +272,10 @@ impl History {
     }
 
     fn unpack(bytes: &[u8]) -> io::Result<Self> {
-        let mut gzip = GzDecoder::new(bytes);
-        let raw = bounded(&mut gzip, MAX_SQL + MAX_MANIFEST + 1)?;
-        if !gzip.into_inner().is_empty() {
-            return Err(invalid());
-        }
+        Self::from_payload(&decompress(bytes, MAX_SQL + MAX_MANIFEST + 1)?)
+    }
+
+    fn from_payload(raw: &[u8]) -> io::Result<Self> {
         let end = raw
             .windows(2)
             .position(|w| w == b"\n\n")
@@ -240,6 +328,26 @@ impl History {
     pub fn materialize(&self, dest: &Path) -> io::Result<()> {
         if self.sources.is_empty() {
             return Err(invalid());
+        }
+        if let Some(source) = &self.checkout_supabase {
+            // The final component must be new. Resolve its existing parent
+            // before creating anything so aliases cannot point back into SQL.
+            let parent = dest
+                .parent()
+                .filter(|p| !p.as_os_str().is_empty())
+                .unwrap_or_else(|| Path::new("."))
+                .canonicalize()?;
+            if parent.starts_with(source)
+                || (cfg!(windows)
+                    && parent
+                        .ancestors()
+                        .any(|p| p.as_os_str().eq_ignore_ascii_case(source.as_os_str())))
+            {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    "checkout destination must be outside the source supabase tree",
+                ));
+            }
         }
         #[cfg(unix)]
         {
@@ -419,9 +527,141 @@ mod tests {
     }
 
     #[test]
+    fn checkout_matches_path_bound_recovery_proofs_across_storage_formats() -> io::Result<()> {
+        // Independent JSON.stringify(path, sha256) inventories from d9d0bed6
+        // and 09372d97. Later forward files must not change these snapshots.
+        let repository = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+        let original = History::from_checkout(&repository)?;
+        let mut prefix = History::default();
+        for (name, data) in original.sources.iter().take(CHECKOUT_PREFIX_COUNT) {
+            prefix.append(name.clone(), data.clone())?;
+        }
+        let root = tempdir()?;
+        let base = root.path().join("supabase");
+        fs::create_dir(&base)?;
+        let archive = base.join("migration-history.gz");
+        let loose = base.join("migrations");
+        let packed = prefix.pack()?;
+        let payload = decompress(&packed, CHECKOUT_MAX_PAYLOAD)?;
+        assert_eq!(sha256(&payload), CHECKOUT_PAYLOAD_SHA256);
+        // A different encoder produces an equivalent checkout payload, but
+        // legacy verification still authenticates the exact compressed file.
+        let recompressed = compress(&payload);
+        assert_ne!(sha256(&packed), sha256(&recompressed));
+        write_new(&archive, &recompressed)?;
+        assert!(History::resolve(&archive, &sha256(&packed), None).is_err());
+        let restored = History::from_checkout(root.path())?;
+        assert_eq!(restored.count(), 784);
+        assert!(restored.materialize(&loose).is_err());
+        assert!(!loose.exists());
+        assert_eq!(
+            restored.migration_inventory_sha256(),
+            "0fb36a6501960888456504782d5cae634b06ce7127e0a1099ab7e91bbe2c3f3b"
+        );
+        fs::create_dir(&loose)?;
+        for (name, data) in original.sources.iter().skip(784).take(2) {
+            write_new(&loose.join(name), data)?;
+        }
+        let combined = History::from_checkout(root.path())?;
+        assert_eq!(combined.count(), 786);
+        assert_eq!(
+            combined.migration_inventory_sha256(),
+            "601896e9cbe9f39d6643c8edc9d623ce74ae11269daf68d784a0038b6966fd4a"
+        );
+        assert!(
+            combined
+                .sources
+                .iter()
+                .eq(original.sources.iter().take(786))
+        );
+        let overlap = loose.join("20261213161000_overlap.sql");
+        write_new(&overlap, b"select 1;")?;
+        assert!(History::from_checkout(root.path()).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn checkout_cannot_materialize_under_its_own_supabase_tree() -> io::Result<()> {
+        let root = tempdir()?;
+        let base = root.path().join("supabase");
+        let loose = base.join("migrations");
+        fs::create_dir_all(&loose)?;
+        write_new(&loose.join(FIRST), b"select 1;")?;
+        let history = History::from_checkout(root.path())?;
+        for dest in [loose.join("nested"), loose.join("../sibling")] {
+            assert!(history.materialize(&dest).is_err());
+            assert!(!dest.exists());
+        }
+        #[cfg(windows)]
+        {
+            let alias = root.path().join("SUPABASE").join("stage");
+            assert!(history.materialize(&alias).is_err());
+            assert!(!alias.exists());
+        }
+        #[cfg(unix)]
+        {
+            let alias = root.path().join("alias");
+            std::os::unix::fs::symlink(&loose, &alias)?;
+            assert!(history.materialize(&alias.join("nested")).is_err());
+            assert!(!loose.join("nested").exists());
+        }
+        assert_eq!(History::from_checkout(root.path())?.count(), 1);
+        let outside = root.path().join("supabase-stage");
+        history.materialize(&outside)?;
+        assert_eq!(fs::read(outside.join(FIRST))?, b"select 1;");
+        Ok(())
+    }
+
+    #[test]
+    fn checkout_does_not_fall_back_to_loose_files_on_an_invalid_archive() -> io::Result<()> {
+        let root = tempdir()?;
+        let base = root.path().join("supabase");
+        let loose = base.join("migrations");
+        let archive = base.join("migration-history.gz");
+        fs::create_dir_all(&loose)?;
+        write_new(&loose.join(FIRST), b"select 1;")?;
+        let initial = History::from_checkout(root.path())?;
+        fs::rename(loose.join(FIRST), loose.join("20261201000000_renamed.sql"))?;
+        let renamed = History::from_checkout(root.path())?;
+        assert_eq!(initial.fingerprint(), renamed.fingerprint());
+        assert_ne!(
+            initial.migration_inventory_sha256(),
+            renamed.migration_inventory_sha256()
+        );
+        for bytes in [initial.pack()?, b"not gzip".to_vec()] {
+            fs::write(&archive, bytes)?;
+            assert!(History::from_checkout(root.path()).is_err());
+        }
+        fs::remove_file(&archive)?;
+        fs::create_dir(&archive)?;
+        assert!(History::from_checkout(root.path()).is_err());
+        Ok(())
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn checkout_rejects_dangling_archives_and_linked_directories() -> io::Result<()> {
+        use std::os::unix::fs::symlink;
+        let root = tempdir()?;
+        let base = root.path().join("supabase");
+        let loose = base.join("migrations");
+        fs::create_dir_all(&loose)?;
+        write_new(&loose.join(FIRST), b"select 1;")?;
+        let archive = base.join("migration-history.gz");
+        symlink(base.join("absent"), &archive)?;
+        assert!(History::from_checkout(root.path()).is_err());
+        fs::remove_file(archive)?;
+        let alternate = root.path().join("alternate");
+        fs::create_dir(&alternate)?;
+        symlink(&base, alternate.join("supabase"))?;
+        assert!(History::from_checkout(&alternate).is_err());
+        Ok(())
+    }
+
+    #[test]
     fn repository_round_trip_reproduces_every_filename_and_byte() -> io::Result<()> {
-        let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../supabase/migrations");
-        let history = History::from_directory(&source)?;
+        let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+        let history = History::from_checkout(&source)?;
         let bundle = history.pack()?;
         assert_eq!(history.pack()?, bundle);
         let root = tempdir()?;

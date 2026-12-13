@@ -106,10 +106,22 @@ pub struct Filters<'a> {
     pub label: &'a str,
 }
 
+/// Capture the invoice_records overload when issuing the request. The paged
+/// overload applies p_page_limit inside SQL, before PostgREST counts rows,
+/// even on the first page. Response length alone cannot identify the overload.
+#[derive(Clone, Copy, Eq, PartialEq)]
+pub enum RecordsQuery {
+    Unpaged,
+    Paged,
+}
+
 /// The reduced invoice_records selection contains no owner or search fields.
-/// Its actor and p_all scope must come from the trusted query context.
+/// Bind the viewer, overload and REST limit to the trusted query context.
+/// The adapter must validate wire UUIDs and the selected fields before mapping.
 pub struct RecordsSnapshot<'a> {
     pub viewer: Viewer,
+    pub query: RecordsQuery,
+    /// REST transport limit, independent of any SQL p_page_limit argument.
     pub requested_limit: usize,
     pub requested_with_cursor: bool,
     pub exact_count: Option<usize>,
@@ -242,7 +254,8 @@ pub fn snapshot_overview<'a, E>(
         return Ok(SnapshotDecision::Discard);
     }
     let fallback = SnapshotDecision::ReadServer(requested);
-    if page.requested_limit != SNAPSHOT_LIMIT
+    if page.query != RecordsQuery::Unpaged
+        || page.requested_limit != SNAPSHOT_LIMIT
         || page.requested_with_cursor
         || page.exact_count != Some(page.items.len())
         || page.items.len() > SNAPSHOT_LIMIT
@@ -432,6 +445,7 @@ mod tests {
     fn records<'a>(items: &'a [Invoice<'a>]) -> RecordsSnapshot<'a> {
         RecordsSnapshot {
             viewer: VIEWER,
+            query: RecordsQuery::Unpaged,
             requested_limit: SNAPSHOT_LIMIT,
             requested_with_cursor: false,
             exact_count: Some(items.len()),
@@ -835,6 +849,38 @@ mod tests {
             complete_invoice_overview(Some(KEY), History::Unfiltered(&[page(&broken)]), &filters),
             OverviewDecision::ReadSnapshot(VIEWER)
         );
+    }
+
+    /// The paged overload applies its LIMIT inside SQL, before PostgREST
+    /// counts the response. A matching count of 250 can hide invoice 251.
+    #[test]
+    fn paged_sql_count_cannot_prove_a_complete_snapshot() {
+        let ledger: Vec<_> = (0..=250_u128)
+            .map(|id| Invoice {
+                id: InvoiceId((0x76e94c94_b3fb_45b7_84c1_000000000000 | id).to_be_bytes()),
+                ..invoice(1)
+            })
+            .collect();
+        let sql_page_limit = 250;
+        let paged = RecordsSnapshot {
+            query: RecordsQuery::Paged,
+            ..records(&ledger[..sql_page_limit])
+        };
+        assert_eq!(paged.exact_count, Some(250));
+        assert_eq!(paged.requested_limit, 1_000);
+        assert_eq!(
+            snapshot_overview::<()>(Some(VIEWER), VIEWER, Ok(paged)),
+            Ok(SnapshotDecision::ReadServer(VIEWER))
+        );
+        // The same 250 records are sufficient when the unpaged query's exact
+        // count covers all authorised invoices for a smaller ledger.
+        let complete = records(&ledger[..sql_page_limit]);
+        let SnapshotDecision::Local(overview) =
+            snapshot_overview::<()>(Some(VIEWER), VIEWER, Ok(complete)).unwrap()
+        else {
+            panic!("expected the complete unpaged ledger");
+        };
+        assert_eq!(overview.totals[0].invoiced, "25000.00");
     }
 
     #[test]
