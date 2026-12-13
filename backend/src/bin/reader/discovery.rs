@@ -20,7 +20,7 @@ pub(super) const PROJECTIONS: &[Projection] = &[
     ),
     Projection::new(
         "discovery_customers",
-        r#"select j.id,j.customer_name,j.location from private.dispatch_scope a join public.jobs j using(id)
+        r#"select j.id,j.customer_name,j.location,j.course_run_id,j.created_by from private.dispatch_scope a join public.jobs j using(id)
  where a.released or (a.company and not a.visible)"#,
     ),
     Projection::new(
@@ -33,7 +33,7 @@ pub(super) const PROJECTIONS: &[Projection] = &[
     ),
     Projection::new(
         "discovery_times",
-        r#"select s.id,s.job_id,s.starts_at,s.ends_at,d.defaults->>'mode' as mode,d.overrides_enabled,o.config->>'mode' as override_mode
+        r#"select s.id,s.job_id,s.starts_at,s.ends_at,d.defaults->>'mode' as mode,d.overrides_enabled,o.config->>'mode' as override_mode,s.course_session_id
  from public.job_sessions s join private.dispatch_scope a on a.id=s.job_id
  left join public.course_sessions c on a.visible and c.id=s.course_session_id and c.course_run_id=a.course_run_id
  left join private.training_course_delivery d on d.course_run_id=c.course_run_id
@@ -100,5 +100,57 @@ pub(super) const PROJECTIONS: &[Projection] = &[
         "discovery_course_times",
         r#"select s.course_run_id,s.starts_at from public.course_sessions s
  where exists(select from private.reader_grants where permission='courses.manage')"#,
+    ),
+    Projection::new(
+        "discovery_sources",
+        r#"select a.id,t.id as template_id,t.building_block_id,t.building_block_source_id
+ from private.dispatch_scope a left join public.course_runs r on r.id=a.course_run_id
+ left join public.course_templates t on t.id=r.template_id where a.visible"#,
+    ),
+    Projection::new(
+        "discovery_titles",
+        r#"select a.job_id as id,a.title from private.discovery_owned a
+ join private.reader_unblocked_jobs u on u.id=a.job_id cross join private.discovery_identity i
+ where i.teacher or (i.manager and i.admin)"#,
+    ),
+    Projection::new(
+        "discovery_favourites",
+        r#"select kind,resource_id from private.personal_favourites where user_id=auth.uid() and kind in ('topic','organisation')"#,
+    ),
+    Projection::new(
+        "discovery_contracts",
+        r#"select id,version,status,parent_contract_id,revoked_at,effective_from,expires_at
+ from public.contracts where user_id=auth.uid()"#,
+    ),
+    Projection::new(
+        "discovery_confirmation",
+        r#"select c.id,c.job_id,c.status,c.created_at,p.display_name,j.title,j.time_zone,j.delivery_type,j.description,
+ d.version as contract_version,c.terms_version,m.version,m.created_at as amended,
+ m.accepted->>'title' as accepted_title,m.accepted->>'scope' as accepted_scope,
+ m.accepted->>'time_zone' as accepted_zone,m.accepted->>'delivery_type' as accepted_mode
+ from public.job_claims c join public.profiles p on p.id=c.lecturer_id join public.jobs j on j.id=c.job_id
+ left join public.contracts d on d.id=c.contract_id
+ left join lateral(select version,created_at,accepted from private.assignment_amendments where claim_id=c.id order by version desc limit 1)m on true
+ where c.lecturer_id=auth.uid() or (select manager from private.market_actor)"#,
+    ),
+    Projection::new(
+        "discovery_confirmation_fee",
+        r#"select c.id,c.amount,c.total_amount,c.rate_unit,c.currency,c.terms,m.accepted->>'amount' as revised_amount,
+ m.accepted->>'total_amount' as revised_total,m.accepted->>'rate_unit' as revised_unit,m.accepted->>'terms' as revised_terms,
+ l.training_snapshot from private.discovery_confirmation v join public.job_claims c on c.id=v.id
+ left join private.assignment_amendments m on m.claim_id=c.id and m.version=v.version
+ left join private.claim_revenue_ledger l on l.claim_id=c.id
+ where c.lecturer_id=auth.uid() or exists(select from private.reader_grants where permission='finance.manage')"#,
+    ),
+    Projection::new(
+        "discovery_confirmation_place",
+        r#"select c.id,j.customer_name,j.location,m.accepted->>'location' as revised
+ from private.discovery_confirmation c join private.reader_customer_jobs x on x.id=c.job_id join public.jobs j on j.id=x.id
+ left join private.assignment_amendments m on m.claim_id=c.id and m.version=c.version"#,
+    ),
+    Projection::new(
+        "discovery_confirmation_times",
+        r#"select s.id,s.claim_id,s.starts_at,s.ends_at,s.released_at
+ from public.assignment_sessions s join private.discovery_confirmation c on c.id=s.claim_id"#,
     ),
 ];

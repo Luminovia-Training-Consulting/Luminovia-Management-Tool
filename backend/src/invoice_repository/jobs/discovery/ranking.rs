@@ -98,7 +98,7 @@ impl Key {
 
 // Merge overlapping busy periods once. Boundary-touching sessions are free.
 type Interval = (Timestamp, Timestamp);
-async fn occupied(db: &mut PgConnection) -> Result<Vec<Interval>> {
+pub(super) async fn occupied(db: &mut PgConnection) -> Result<Vec<Interval>> {
     let mut periods: Vec<Interval> = vec![];
     for (start,end) in bounded(sqlx::query_as::<_,(String,String)>("select starts_at::text,ends_at::text from private.discovery_busy b order by b.starts_at limit $1").bind(LIMIT).fetch_all(db).await?)?{
  let span=(stamp(&start)?,stamp(&end)?);
@@ -191,12 +191,7 @@ impl Criteria {
         {
             return Ok(false);
         }
-        if !self.busy.is_empty()
-            && j.times.iter().any(|&(start, end)| {
-                let i = self.busy.partition_point(|p| p.1 <= start);
-                self.busy.get(i).is_some_and(|p| p.0 < end)
-            })
-        {
+        if conflicts(&self.busy, &j.times) {
             return Ok(false);
         }
         let customer = j.optional("customer_name")?;
@@ -346,4 +341,12 @@ pub(in crate::invoice_repository::jobs) async fn search(
     Ok(
         json!({"items":items,"next_cursor":cursor,"has_more":more,"as_of":utc(actor.now),"filters":filters}),
     )
+}
+
+pub(super) fn conflicts(busy: &[Interval], times: &[Interval]) -> bool {
+    !busy.is_empty()
+        && times.iter().any(|&(start, end)| {
+            let i = busy.partition_point(|p| p.1 <= start);
+            busy.get(i).is_some_and(|p| p.0 < end)
+        })
 }

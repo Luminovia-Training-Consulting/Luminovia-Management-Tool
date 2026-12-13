@@ -1,0 +1,37 @@
+/** Keep the optional Rust ingress synchronized with the RPC dispatcher.
+ * Only explicit POST paths are emitted. Never proxy arbitrary Supabase RPCs.
+ */
+import { readFileSync, writeFileSync } from "node:fs";
+
+const root = new URL("../../", import.meta.url);
+const file = new URL("deploy/hostinger/Caddyfile", root);
+const names = new Map();
+for (const module of ["jobs", "preferences"]) {
+  const source = readFileSync(
+    new URL(`backend/src/invoice_repository/${module}.rs`, root),
+    "utf8",
+  );
+  const routes = source.match(/api_routes!\s*\{([^}]+)\}/)?.[1];
+  if (!routes) throw new Error(`Missing route table in ${module}`);
+  for (const entry of routes.split(";").slice(1)) {
+    if (!entry.trim()) continue;
+    const match = entry.match(/\)\s*,\s*"([a-z0-9_]+)"\s*,\s*(true|false)\s*,/);
+    if (!match || names.has(match[1])) throw new Error(`Invalid RPC entry ${entry}`);
+    names.set(match[1], match[2] === "true");
+  }
+}
+
+let source = readFileSync(file, "utf8");
+for (const [label, write] of [["rustFinance", false], ["rustPricing", true]]) {
+  const section = new RegExp(`(@${label} \\{[^\\n]*\\n[^\\n]*\\n[^\\n]*\\n\\s+path )([^\\n]+)`);
+  if (!section.test(source)) throw new Error(`Missing @${label} matcher`);
+  source = source.replace(section, (_, prefix, paths) => {
+    const rest = paths.split(/\s+/).filter((path) => !names.has(path.split("/").at(-1)));
+    const owned = Array.from(names)
+      .filter(([, mutation]) => mutation === write)
+      .map(([name]) => `/rest/v1/rpc/${name}`)
+      .sort();
+    return prefix + [...owned, ...rest].join(" ");
+  });
+}
+writeFileSync(file, source);

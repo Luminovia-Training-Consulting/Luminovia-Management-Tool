@@ -18,6 +18,7 @@ use sqlx::postgres::PgRow;
 use std::collections::HashMap;
 mod dashboard;
 mod ranking;
+pub(super) mod references;
 pub(super) use dashboard::dashboard;
 pub(super) use ranking::{Search, search};
 const LIMIT: i64 = super::super::MAX_PAYMENTS as i64 + 1;
@@ -200,7 +201,7 @@ async fn load(
 ) -> Result<HashMap<String, Entry>> {
     let rows=bounded(sqlx::query("select j.id::text,j.title,j.description,j.delivery_type,j.time_zone,j.status,j.currency,j.capacity::int,j.capacity_basis,
  j.rate_unit,j.created_at::text,j.terms_version,j.company_internal,j.visible,j.released,j.assigned,
- c.customer_name,c.location,t.terms,t.requires_contract,t.claim_deadline::text,t.urgent_reopened_at::text,
+ j.lifecycle_version,c.customer_name,c.location,c.course_run_id::text,c.created_by::text,t.terms,t.requires_contract,t.claim_deadline::text,t.urgent_reopened_at::text,
  t.amount::text,t.total_amount::text,t.pricing_mode,t.gross_amount::text,t.gross_total_amount::text,t.regular_percent::text,
  t.senior_percent::text,t.platform_percent_override::text,t.platform_share_fixed_total::text,t.platform_share_per_teaching_day::text,t.training_components::text
  from private.discovery_jobs j left join private.discovery_customers c using(id) left join private.discovery_terms t using(id)
@@ -226,7 +227,7 @@ async fn load(
         return Ok(entries);
     }
     let keys: Vec<_> = entries.keys().cloned().collect();
-    for row in bounded(sqlx::query("select id::text,job_id::text,starts_at::text,ends_at::text,mode,overrides_enabled,override_mode from private.discovery_times s where job_id=any($1::text[]::uuid[]) order by s.starts_at,s.id limit $2").bind(&keys).bind(LIMIT).fetch_all(&mut *db).await?)?{
+    for row in bounded(sqlx::query("select id::text,job_id::text,starts_at::text,ends_at::text,mode,overrides_enabled,override_mode,course_session_id::text from private.discovery_times s where job_id=any($1::text[]::uuid[]) order by s.starts_at,s.id limit $2").bind(&keys).bind(LIMIT).fetch_all(&mut *db).await?)?{
  let entry=entries.get_mut(row.try_get::<&str,_>("job_id")?).ok_or(INVALID)?;
  entry.times.push((stamp(row.try_get("starts_at")?)?,stamp(row.try_get("ends_at")?)?));
  entry.slots.push(row);

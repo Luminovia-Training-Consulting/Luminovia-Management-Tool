@@ -2,14 +2,15 @@ use super::*;
 use crate::invoice_repository::subject::Profile;
 use std::collections::HashSet;
 
-async fn recommendations(
+pub(super) async fn recommendations(
     db: &mut PgConnection,
     open: &HashMap<String, Entry>,
+    require_topics: bool,
 ) -> Result<HashSet<String>> {
     let mut topics = Vec::new();
     let mut ids = Vec::new();
     for (key, j) in open {
-        if j.subjects.is_empty() {
+        if require_topics && j.subjects.is_empty() {
             continue;
         }
         ids.push(key);
@@ -104,7 +105,7 @@ pub(in crate::invoice_repository::jobs) async fn dashboard(
     } else {
         Value::Null
     };
-    let matches = recommendations(db, &open).await?;
+    let matches = recommendations(db, &open, true).await?;
     let count = open.len();
     let mut keys: Vec<_> = open.keys().cloned().collect();
     keys.sort_unstable_by(|a, b| {

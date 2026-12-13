@@ -276,7 +276,7 @@ existing read-only /srv mount. Verify that the socket is reachable from Caddy.
 Check all forty-one routes with approved test accounts before switching traffic.
 
 Only after these checks, set `PORTAL_RUST_FINANCE=1` in the web Compose
-environment and recreate the web service. Caddy sends the forty-one exact POST
+environment and recreate the web service. Caddy sends the exact POST
 paths in its finance matcher to the socket after the maintenance check.
 Authentication and all commands retain the gateway unless the separate pricing switch below is enabled.
 The match has no automatic SQL fallback. An unavailable reader returns an
@@ -571,3 +571,17 @@ other writers while a Rust lifecycle revision is being applied. This keeps
 old clients compatible during cutover. The Rust command locks the offer,
 retains unchanged session IDs, saves the new revision once and records
 the response for retries. Copying a commissioned job requires gross access.
+
+Generate the marketplace and personal Caddy paths from their Rust dispatch
+tables with `node scripts/revamp/sync-rust-routes.mjs` after adding handlers.
+Reads stay in the finance matcher and mutations in the pricing matcher.
+This also covers the full offer list, recommended jobs, confirmed assignment
+titles and building block references.
+
+For self-hosted assignment PDFs set PORTAL_RUST_FINANCE=1 in the functions
+environment after enabling the web matcher. The worker sends both fact
+requests to the configured HTTPS site under /backend using only the user
+token. The site origin must equal PORTAL_APP_ORIGIN. The worker rejects
+redirects and mismatched claims. The SHA-256 reference identifies the
+viewer-specific representation. Older PDF references are unchanged,
+though numeric formatting can yield a new hash when regenerating a PDF.

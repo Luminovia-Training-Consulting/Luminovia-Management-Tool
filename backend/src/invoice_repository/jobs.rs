@@ -31,6 +31,11 @@ struct Job {
 
 super::api_routes::api_routes! {
  JOB_ROUTES, JobRequest, jobs;
+ Titles(discovery::references::Titles),"assignment_job_titles",false,discovery::references::titles;
+ Block(Job),"job_building_block_reference",false,discovery::references::block;
+ Recommendation(Empty),"recommended_jobs",false,discovery::references::recommended;
+ Offers(Empty),"job_offers",false,discovery::references::offers;
+ Confirmation(discovery::references::Confirmation),"assignment_confirmation",false,discovery::references::confirmation;
  Manage(lifecycle::Request),"manage_job_offer",true,lifecycle::manage;
  CloneRun(lifecycle::CopyRun),"duplicate_course_run",true,lifecycle::copy_run;
  Picker(picker::Request),"job_picker",false,picker::list;
