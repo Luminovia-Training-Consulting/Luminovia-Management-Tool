@@ -78,6 +78,7 @@ import {
   invoiceDueState,
   invoicesDueFirst,
   invoiceHistoryQuery,
+  invoicePageSize,
   invoiceOverviewQuery,
   invoiceRecordQuery,
   invoiceSeriesRecordsQuery,
@@ -1272,15 +1273,18 @@ export function FinancePage({
   const [selectedException, setSelectedException] = useState<
     InvoiceException | InvoiceSeriesRecord | null
   >(null);
-  const prepareCorrection = useCallback((invoice: InvoiceRecord) => {
-    setSelectedException(null);
-    setInvoiceCorrection({
-      id: invoice.id,
-      number: invoice.number,
-      claim_ids: invoice.claim_ids,
-    });
-    setSubmitting(true);
-  }, []);
+  const prepareCorrection = useCallback(
+    (invoice: InvoiceRecord) => {
+      setSelectedException(null);
+      setInvoiceCorrection({
+        id: invoice.id,
+        number: invoice.number,
+        claim_ids: invoice.claim_ids,
+      });
+      setSubmitting(true);
+    },
+    [setSelectedException, setInvoiceCorrection, setSubmitting],
+  );
   const [manageSeries, setManageSeries] = useState<EarningRecord | null>(null);
   const seriesDialog = manager && manageSeries;
   const closeSeries = () => {
@@ -1448,7 +1452,7 @@ export function FinancePage({
     history.isPending ||
     history.isPlaceholderData;
   const invoicePages = historyFailed ? undefined : history.data?.pages;
-  const visibleInvoices = useMemo(() => {
+  const matchedInvoices = useMemo(() => {
     const rows = mergeCursorItems(invoicePages);
     if (!localOverview || unfiltered) return rows;
     return filterInvoices(rows, {
@@ -1466,8 +1470,32 @@ export function FinancePage({
     invoiceCurrency,
     invoiceLabel,
   ]);
-  const loadNextInvoices = () =>
-    void history.fetchNextPage({ cancelRefetch: false });
+  // Only render one batch initially, even when the entire local result is
+  // available for search, labels and totals. No cached data crosses scopes.
+  const windowKey = JSON.stringify([
+    actor,
+    boundary,
+    effectiveAll,
+    today,
+    normalizedSearch,
+    invoiceStatus,
+    invoiceCurrency,
+    invoiceLabel,
+  ]);
+  const [expanded, setExpanded] = useState<{ key: string; limit: number }>();
+  const limit = expanded?.key === windowKey ? expanded.limit : invoicePageSize;
+  const moreLocal =
+    invoicePages?.length === 1 &&
+    !history.hasNextPage &&
+    matchedInvoices.length > limit;
+  const visibleInvoices = moreLocal
+    ? matchedInvoices.slice(0, limit)
+    : matchedInvoices;
+  const loadNextInvoices = () => {
+    if (moreLocal)
+      setExpanded({ key: windowKey, limit: limit + invoicePageSize });
+    else void history.fetchNextPage({ cancelRefetch: false });
+  };
   const invoiceLabels = useMemo(
     () =>
       [...(overview.data?.labels ?? [])].sort((a, b) =>
@@ -1680,7 +1708,7 @@ export function FinancePage({
             {t(
               history.hasNextPage ? "invoiceMatchesLoaded" : "invoiceMatches",
               {
-                count: visibleInvoices.length,
+                count: matchedInvoices.length,
               },
             )}
           </p>
@@ -2213,7 +2241,7 @@ export function FinancePage({
                   retry={loadNextInvoices}
                   disabled={!online || history.isFetching}
                 />
-              ) : !historyFailed && history.hasNextPage ? (
+              ) : !historyFailed && (moreLocal || history.hasNextPage) ? (
                 <div className="form-actions">
                   <Button
                     type="button"

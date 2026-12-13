@@ -29,13 +29,17 @@ reader. A denied request propagates without a second read.
 
 ## Invoice history
 
-For unfiltered personal invoice histories, the browser reads up to 40 invoices
+For unfiltered personal and staff histories, the browser reads up to 160 invoices
 with active payments, profile, document version and claim keys. It checks the
 full invoice count and final embedded keys before calculating payment sums,
-latest receipt timestamps and due order. Incomplete results restart at the
+latest receipt timestamps and due order. Each card retains the actual invoice
+owner. Display batches of 40 share the same validated snapshot. The staff
+reader requires at least two visible owners to distinguish a complete result
+from silent restriction to personal records. Missing profile or document
+relations, ambiguous scope and incomplete results restart at the
 first ranked page. This costs an extra request on a cold large history.
-Known paged histories go directly to the ranked RPC. Initial staff and
-remotely filtered lists still use server ordering. For wider
+Known paged histories go directly to the ranked RPC. Remotely filtered
+lists still use server ordering on the first request. For wider
 overviews the browser now reads the same raw invoice and payment fields
 as the Rust reader, capped at 1,000 invoices and 32 entries per invoice.
 It uses the signed-in account ID for the personal filter and the existing

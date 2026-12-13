@@ -867,7 +867,7 @@ it.each([40, 1000])(
     await waitFor(() =>
       expect(
         rawRequest.mock.calls.map(([url]) => url.searchParams.get("limit")),
-      ).toEqual(["40", "1000"]),
+      ).toEqual(["160", "1000"]),
     );
     expect(screen.queryByRole("heading", { name: "INV-41" })).toBeNull();
     await userEvent.click(
@@ -1135,7 +1135,7 @@ it("ranks personal invoices from fresh receipts, preserves precise dates and pro
   expect(Object.fromEntries(url.searchParams)).toMatchObject({
     user_id: `eq.${actor}`,
     order: "created_at.desc,id.asc",
-    limit: "40",
+    limit: "160",
     "last_claim.order": "claim_id.desc",
     "last_claim.limit": "1",
     "entries.voided_at": "is.null",
@@ -1212,6 +1212,88 @@ it.each([false, true])(
   },
 );
 
+function fullWindow(size: number, staff: boolean) {
+  const base = personalSnapshot();
+  return Array.from({ length: size }, (_, i) => ({
+    ...base,
+    id: `76e94c94-b3fb-45b7-84c1-${String(i + 1).padStart(12, "0")}`,
+    user_id: staff && i % 2 ? secondOwner : actor,
+    number: `CASE-${i}`,
+    entries: [],
+    last_entry: [],
+    claims: [],
+    last_claim: [],
+    profile: { display_name: staff && i % 2 ? "Another teacher" : "Rowan" },
+    due_on: i === size - 1 ? "2029-01-01" : "2030-07-01",
+  }));
+}
+
+it.each([false, true])(
+  "ranks across four batches and loads more cards locally (staff=%s)",
+  async (staff) => {
+    const rows = fullWindow(160, staff);
+    invoices = rows.map(({ id, user_id }) => ({ ...invoice(), id, user_id }));
+    rawRequest.mockImplementationOnce(() => snapshotResponse(rows));
+    view(
+      staff ? ["/admin/finance"] : ["/finance"],
+      staff ? ["management"] : ["lecturer"],
+    );
+    const region = within(
+      await screen.findByRole("region", { name: "Rechnungen" }),
+    );
+    await region.findByRole("heading", { name: "CASE-159" });
+    expect(region.getAllByRole("article")).toHaveLength(40);
+    expect(region.queryByText("CASE-39")).toBeNull();
+    const url: URL = rawRequest.mock.calls[0][0];
+    expect(url.searchParams.get("user_id")).toBe(staff ? null : `eq.${actor}`);
+    expect(url.searchParams.get("limit")).toBe("160");
+    await userEvent.click(
+      region.getByRole("button", { name: "Weitere Rechnungen laden" }),
+    );
+    expect(await region.findByText("CASE-78")).toBeVisible();
+    expect(region.getAllByRole("article")).toHaveLength(80);
+    const search = region.getByRole("searchbox", {
+      name: "Rechnungen durchsuchen",
+    });
+    await userEvent.type(search, "CASE-158");
+    expect(await region.findByText("CASE-158")).toBeVisible();
+    expect(region.getAllByRole("article")).toHaveLength(1);
+    expect(rawRequest).toHaveBeenCalledTimes(1);
+    expect(calls("invoice_history")).toHaveLength(0);
+    expect(calls("invoice_history_overview")).toHaveLength(0);
+  },
+  15000,
+);
+
+it("preserves staff invoice owners and rejects silently restricted or incomplete snapshots", async () => {
+  const rows = fullWindow(41, true);
+  invoices = rows.map(({ id, user_id }) => ({ ...invoice(), id, user_id }));
+  const request = commercialApi.invoiceHistoryQuery(
+    actor,
+    true,
+    "2030-05-10",
+    {},
+  );
+  rawRequest.mockImplementationOnce(() => snapshotResponse(rows));
+  const result = await new QueryClient().fetchInfiniteQuery(request);
+  expect(
+    result.pages[0].items.find((r) => r.number === "CASE-1"),
+  ).toMatchObject({ user_id: secondOwner, user_name: "Another teacher" });
+  expect(calls("invoice_history")).toHaveLength(0);
+  rawRequest.mockImplementationOnce(() =>
+    snapshotResponse(rows.map((row) => ({ ...row, user_id: actor }))),
+  );
+  await new QueryClient().fetchInfiniteQuery(request);
+  expect(calls("invoice_history")).toHaveLength(1);
+  rawRequest.mockImplementationOnce(() =>
+    snapshotResponse(
+      rows.map((row, i) => (i === 40 ? { ...row, profile: null } : row)),
+    ),
+  );
+  await new QueryClient().fetchInfiniteQuery(request);
+  expect(calls("invoice_history")).toHaveLength(2);
+});
+
 it("discards a partial creation-order page when the invoice ledger grows", async () => {
   const client = new QueryClient();
   clients.push(client);
@@ -1225,14 +1307,14 @@ it("discards a partial creation-order page when the invoice ledger grows", async
     snapshotResponse([personalSnapshot()]),
   );
   await client.fetchInfiniteQuery(request);
-  invoices = Array.from({ length: 41 }, (_, i) => ({
+  invoices = Array.from({ length: 161 }, (_, i) => ({
     ...invoice(),
     id: `76e94c94-b3fb-45b7-84c1-${String(i + 1).padStart(12, "0")}`,
-    due_on: i === 40 ? "2030-05-07" : "2030-06-06",
+    due_on: i === 160 ? "2030-05-07" : "2030-06-06",
   }));
   const result = await client.fetchInfiniteQuery(request);
   expect(rawRequest).toHaveBeenCalledTimes(2);
-  expect(result.pages[0].items[0].id).toBe(invoices[40].id);
+  expect(result.pages[0].items[0].id).toBe(invoices[160].id);
   expect(result.pages[0].next_cursor?.id).toBe(invoices[38].id);
   expect(calls("invoice_history").map(([, args]) => args)).toEqual(
     [today].map((p_today) =>
