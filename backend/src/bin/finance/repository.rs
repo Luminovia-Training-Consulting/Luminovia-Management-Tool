@@ -145,6 +145,7 @@ impl DashboardRepository {
             super::direct::Query::Forecast(args) => reader.forecast(session, args).await,
             super::direct::Query::Preparation(args) => reader.preparation(session, args).await,
             super::direct::Query::Exchange(args) => reader.exchange(session, args).await,
+            super::direct::Query::Jobs(args) => reader.jobs(session, args).await,
             super::direct::Query::Personal(args) => reader.personal(session, args).await,
             super::direct::Query::Framework(args) => reader.framework(session, args).await,
             super::direct::Query::Pricing(args) => reader.pricing(session, args).await,

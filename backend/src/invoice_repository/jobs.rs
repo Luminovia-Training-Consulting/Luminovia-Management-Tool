@@ -1,0 +1,65 @@
+//! Marketplace discovery, matching and allocation operations.
+use super::{InvoiceRepository, InvoiceSession, ReadError, arguments, records::instant};
+use crate::identifiers::parse_uuid_bytes;
+use serde::Deserialize;
+use serde_json::{Value, json};
+use sqlx::{PgConnection, Row};
+mod matching;
+mod views;
+type Result<T> = std::result::Result<T, ReadError>;
+const BAD: ReadError = ReadError::BadRequest;
+const DENIED: ReadError = ReadError::Denied;
+const STALE: ReadError = ReadError::Conflict;
+const INVALID: ReadError = ReadError::Invalid;
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Empty {}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Job {
+    p_job_id: String,
+}
+
+super::api_routes::api_routes! {
+ JOB_ROUTES, JobRequest, jobs;
+ Views(Empty),"saved_job_views",false,views::list;
+ SaveView(views::Save),"save_job_view",true,views::save;
+ RemoveView(views::Remove),"remove_job_view",true,views::remove;
+ Preferences(Empty),"own_lecturer_matching_preferences",false,matching::preferences;
+ SavePreferences(matching::Change),"save_lecturer_matching_preferences",true,matching::change;
+ Requirements(Job),"job_matching_requirements",false,matching::requirements;
+ SaveRequirements(matching::Edit),"save_job_matching_requirements",true,matching::edit;
+}
+
+fn id(value: &str) -> Result<String> {
+    parse_uuid_bytes(value).map_err(|_| BAD)?;
+    Ok(value.to_ascii_lowercase())
+}
+
+#[derive(Clone, Copy)]
+enum Scope {
+    Teacher,
+    Manager,
+    Either,
+}
+async fn authorize(db: &mut PgConnection, scope: Scope, write: bool) -> Result<()> {
+    if write {
+        sqlx::query("select id from private.market_lock_profile for share")
+            .fetch_optional(&mut *db)
+            .await?
+            .ok_or(DENIED)?;
+    }
+    let (teacher, manager): (bool, bool) =
+        sqlx::query_as("select teacher,manager from private.market_actor")
+            .fetch_optional(&mut *db)
+            .await?
+            .ok_or(DENIED)?;
+    if !match scope {
+        Scope::Teacher => teacher,
+        Scope::Manager => manager,
+        Scope::Either => teacher || manager,
+    } {
+        return Err(DENIED);
+    }
+    Ok(())
+}

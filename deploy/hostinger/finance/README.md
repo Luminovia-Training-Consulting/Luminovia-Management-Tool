@@ -485,3 +485,14 @@ The switch covers only the subscription feed. Never log query strings.
 Rust selects a 30-day history and 365-day horizon, rejects more than 2,000
 entries and compares two independent authorized snapshots around rendering.
 Errors never cause a retry through another identity or the gateway.
+
+### Job board settings
+
+The direct reader supports saved search views, the signed-in lecturer's
+matching preferences and manager-only draft requirements. Install the latest
+reader projections for both logins together. Mutation routing requires the
+existing command switch. Rust validates and normalizes filters, languages,
+days, topics and time windows. Changes use the reviewed version, a scoped
+transaction and, for draft requirements, an audit entry and new lifecycle
+revision. Saving an existing view with its original creation request returns
+the original view if its name and filters still match.

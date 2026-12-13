@@ -35,33 +35,8 @@ struct Palette {
     p_assignment_event_color: String,
     p_customer_event_color: String,
 }
-// Path, parameter type, transaction mode and handler are kept together.
-macro_rules! routes{
-    ($($name:ident($input:ty),$route:literal,$write:literal,$handler:path);+ $(;)?)=>{
-        pub const PERSONAL_ROUTES:&[&str]=&[$(concat!("/rest/v1/rpc/",$route)),+];
-        enum Action{$($name($input)),+}
-        pub struct PersonalRequest(Action);
-        impl PersonalRequest{
-            pub fn parse(path:&str,body:&[u8])->Option<Self>{
-                let body=if body.is_empty(){b"{}".as_slice()}else{body};
-                Some(Self(match path.strip_prefix("/rest/v1/rpc/")?{
-                    $($route=>Action::$name(arguments(body)?),)+
-                    _=>return None,
-                }))
-            }
-        }
-        impl InvoiceRepository{
-            pub async fn personal(&self,session:InvoiceSession,req:PersonalRequest)->Result<Vec<u8>>{
-                let (path,write)=match &req.0{$(Action::$name(_)=>(concat!("/rpc/",$route),$write),)+};
-                let mut tx=self.transaction(&session,false,path,write).await?;
-                let data=match req.0{$(Action::$name(input)=>$handler(&mut tx,input).await?,)+};
-                tx.commit().await?;
-                serde_json::to_vec(&data).map_err(|_|INVALID)
-            }
-        }
-    }
-}
-routes! {
+super::api_routes::api_routes! {
+    PERSONAL_ROUTES, PersonalRequest, personal;
     CalendarCourses(planner::schedule::Window),"calendar_course_runs",false,planner::schedule::courses;
     CalendarAssignments(planner::schedule::Metadata),"assignment_calendar_metadata",false,planner::schedule::metadata;
     CalendarSnapshot(planner::batch::Snapshot),"json_calendar_snapshot",false,planner::batch::snapshot;

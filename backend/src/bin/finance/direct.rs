@@ -13,6 +13,7 @@ use std::{
 };
 
 pub(super) enum Query {
+    Jobs(luminovia_backend::invoice_repository::JobRequest),
     Personal(luminovia_backend::invoice_repository::PersonalRequest),
     Framework(luminovia_backend::invoice_repository::FrameworkRequest),
     Overview(bool),

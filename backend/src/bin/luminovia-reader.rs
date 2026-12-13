@@ -38,6 +38,8 @@ mod inbox;
 mod invitations;
 #[path = "reader/invoice_cases.rs"]
 mod invoice_cases;
+#[path = "reader/jobs.rs"]
+mod jobs;
 #[path = "reader/learning.rs"]
 mod learning;
 #[path = "reader/planner.rs"]
@@ -222,6 +224,7 @@ fn main() -> io::Result<()> {
         .chain(inbox::REPLACEMENTS)
         .chain(channels::PROJECTIONS)
         .chain(planner::PROJECTIONS)
+        .chain(jobs::PROJECTIONS)
     {
         if view.name == "reader_identity" {
             identity::factors(&mut out, &login)?;
@@ -278,6 +281,7 @@ fn main() -> io::Result<()> {
     inbox::commands(&mut access)?;
     channels::commands(&mut access)?;
     planner::commands(&mut access)?;
+    jobs::commands(&mut access)?;
     if let Some(writer) = writer.as_deref() {
         receipts::separate_writers(&mut out, writer)?;
         channels::separate_writers(&mut out, writer)?;

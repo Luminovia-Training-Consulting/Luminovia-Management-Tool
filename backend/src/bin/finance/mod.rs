@@ -86,8 +86,8 @@ const RECORDS: &str = "/rest/v1/rpc/invoice_records";
 #[cfg(feature = "finance-db")]
 use luminovia_backend::invoice_repository::{
     EDITOR_ROUTES, EXCHANGE_ROUTES, ExchangeRequest, FRAMEWORK_ROUTES, FrameworkRequest,
-    IMPORT_ROUTES, PERSONAL_ROUTES, PRICING_ROUTES, PersonalRequest, PricingRequest, WORK_ROUTES,
-    WorkRequest,
+    IMPORT_ROUTES, JOB_ROUTES, JobRequest, PERSONAL_ROUTES, PRICING_ROUTES, PersonalRequest,
+    PricingRequest, WORK_ROUTES, WorkRequest,
 };
 #[cfg(feature = "finance-db")]
 const READER_ROUTES: &[&str] = &[
@@ -208,6 +208,7 @@ pub(super) fn routes(
                 .chain(EXCHANGE_ROUTES)
                 .chain(IMPORT_ROUTES)
                 .chain(FRAMEWORK_ROUTES)
+                .chain(JOB_ROUTES)
                 .chain(PERSONAL_ROUTES)
                 .chain(EDITOR_ROUTES)
                 .fold(router, |router, &path| router.route(path, any(summary)));
@@ -254,6 +255,7 @@ async fn summary(
 ) -> Response {
     #[cfg(feature = "finance-db")]
     let requires_reader = READER_ROUTES.contains(&uri.path())
+        || JOB_ROUTES.contains(&uri.path())
         || PERSONAL_ROUTES.contains(&uri.path())
         || WORK_ROUTES.contains(&uri.path())
         || PRICING_ROUTES.contains(&uri.path())
@@ -343,6 +345,9 @@ async fn summary(
             CommissionRequest, EarningsRequest, PaymentRequest, RecordRequest,
         };
         let args = match uri.path() {
+            path if JOB_ROUTES.contains(&path) => {
+                JobRequest::parse(path, &body).map(direct::Query::Jobs)
+            }
             path if PERSONAL_ROUTES.contains(&path) => {
                 PersonalRequest::parse(path, &body).map(direct::Query::Personal)
             }
