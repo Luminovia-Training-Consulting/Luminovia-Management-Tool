@@ -279,12 +279,22 @@ export const invoiceHistoryQuery = (
       // page. This is only a sizing hint. Always re-authorise and fetch anew.
       const prior =
         client.getQueryData<InfiniteData<InvoiceHistoryPage>>(queryKey);
+      const complete =
+        prior?.pages.length === 1 && prior.pages[0].next_cursor === null;
+      // Personal lists are typically small. Never use a partial snapshot
+      // as a page or reuse its creation order as a due-date cursor.
       if (
-        pageParam === null &&
-        prior?.pages.length === 1 &&
-        prior.pages[0].next_cursor === null &&
+        !all &&
+        !pageParam &&
+        !Object.keys(filters).length &&
+        (!prior || complete) &&
         dateOrdinal(today) !== null
       ) {
+        const personal = await personalInvoiceHistory(actor, today, signal);
+        if (personal) return personal;
+        return readInvoiceHistory(false, today, filters, null, signal, 40);
+      }
+      if (pageParam === null && complete && dateOrdinal(today) !== null) {
         const fresh = await readInvoiceHistory(
           all,
           null,
@@ -422,7 +432,7 @@ const paymentSnapshot = invoiceSummaryFields
     last_entry: z.array(z.object({ id: z.uuid() })).max(1),
   });
 
-function overviewFromPayments(rows: unknown[], owner: string | null) {
+function paymentInputs(rows: unknown[], owner: string | null) {
   const inputs: InvoiceInput[] = [];
   const owners = new Set<string>();
   const paymentIds = new Set<string>();
@@ -456,7 +466,101 @@ function overviewFromPayments(rows: unknown[], owner: string | null) {
   // An empty read or one owner in a staff report could be a silent RLS
   // restriction. The scoped RPC explicitly checks access in that case.
   if (owners.size < (owner === null ? 2 : 1)) return null;
-  return invoiceTotals(inputs);
+  return inputs;
+}
+
+const claimKey = z.object({ claim_id: z.uuid() });
+const details = z.object({
+  profile: z.object({ display_name: z.string() }),
+  version: z.object({ document_id: z.uuid() }),
+  claims: z.array(claimKey).max(250),
+  last_claim: z.array(claimKey).max(1),
+  entries: z.array(z.object({ paid_at: z.string() })).max(32),
+});
+
+// PostgREST supplies UTC timestamps with optional microseconds. Date.parse
+// loses precision below one millisecond, which can change the latest receipt.
+function utcKey(value: string) {
+  if (value === "infinity") return "~";
+  if (value === "-infinity") return "";
+  const parts =
+    /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(?:\.(\d{1,6}))?(?:Z|\+00:00)$/.exec(
+      value,
+    );
+  return parts ? parts[1] + "." + (parts[2] ?? "").padEnd(6, "0") : null;
+}
+
+async function personalInvoiceHistory(
+  actor: string,
+  today: string,
+  signal: AbortSignal,
+): Promise<InvoiceHistoryPage | null> {
+  const { data, error, count, status } = await db()
+    .from("invoices")
+    .select(
+      "id,user_id,number,status,currency,issued_on,due_on,created_at,note,labels,document_version_id,total_amount::text,profile:profiles!invoices_user_id_fkey(display_name),version:document_versions(document_id),claims:invoice_items(claim_id),last_claim:invoice_items(claim_id),entries:payment_records(id,amount::text,paid_at),last_entry:payment_records(id)",
+      { count: "exact" },
+    )
+    .eq("user_id", actor)
+    .is("entries.voided_at", null)
+    .is("last_entry.voided_at", null)
+    .order("created_at", { ascending: false })
+    .order("id")
+    .order("id", { referencedTable: "entries" })
+    .order("id", { referencedTable: "last_entry", ascending: false })
+    .order("claim_id", { referencedTable: "claims" })
+    .order("claim_id", { referencedTable: "last_claim", ascending: false })
+    .limit(32, { referencedTable: "entries" })
+    .limit(1, { referencedTable: "last_entry" })
+    .limit(250, { referencedTable: "claims" })
+    .limit(1, { referencedTable: "last_claim" })
+    .limit(40)
+    .abortSignal(signal);
+  if (error) throwPagedReadError(error, status);
+  signal.throwIfAborted();
+  if (!Array.isArray(data) || data.length !== count || data.length > 40)
+    return null;
+  const amounts = paymentInputs(data, actor);
+  if (!amounts || new Set(amounts.map((row) => row.id)).size !== amounts.length)
+    return null;
+  const items: InvoiceRecord[] = [];
+  for (const [index, row] of data.entries()) {
+    const parsed = details.safeParse(row);
+    if (!parsed.success) return null;
+    const { profile, version, entries, claims, last_claim } = parsed.data;
+    const claim_ids = claims.map((c) => c.claim_id);
+    if (
+      claim_ids.at(-1) !== last_claim[0]?.claim_id ||
+      claim_ids.some((id, i) => i > 0 && id <= claim_ids[i - 1])
+    )
+      return null;
+    let paid_at: string | null = null,
+      latest = "";
+    for (const entry of entries) {
+      const key = utcKey(entry.paid_at);
+      if (key === null) return null;
+      if (paid_at === null || key > latest) {
+        paid_at = entry.paid_at;
+        latest = key;
+      }
+    }
+    const record = invoiceRecordsSchema.element.safeParse({
+      ...amounts[index],
+      user_id: actor,
+      user_name: profile.display_name,
+      number: row.number,
+      due_on: row.due_on,
+      created_at: row.created_at,
+      note: row.note,
+      document_id: version.document_id,
+      document_version_id: row.document_version_id,
+      claim_ids,
+      paid_at,
+    });
+    if (!record.success || !canRankInvoice(record.data)) return null;
+    items.push(record.data);
+  }
+  return { items: invoicesDueFirst(items, today), next_cursor: null };
 }
 
 /** Full-scope totals and label options stay separate from the selected page. */
@@ -488,10 +592,8 @@ export const invoiceOverviewQuery = (actor: string, all: boolean) =>
         snapshot.data.length === snapshot.count &&
         snapshot.data.length <= limit
       ) {
-        const overview = overviewFromPayments(
-          snapshot.data,
-          all ? null : actor,
-        );
+        const inputs = paymentInputs(snapshot.data, all ? null : actor);
+        const overview = inputs && invoiceTotals(inputs);
         if (overview) return overview;
       }
       // A capped response must never appear as an all-time total.
