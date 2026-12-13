@@ -492,3 +492,14 @@ All 5,768 daily cases matched PostgreSQL 17, including 16 invalid budgets.
 Intermediate decimal rounding for hourly and teaching-unit divisors matters
 even when final amounts are rounded to cents. The caller must supply local
 session dates resolved in the course timezone.
+
+### Training add-ons
+
+`platform_split::components` computes quote lines and totals for a trusted
+snapshot in integer cents. The adapter must validate labels, reasons, source
+IDs, currency and the 366-day local end-date limit before resolving exclusive
+end dates and mapping any physical-session overrides. Once covers assignment
+and fixed-total items. Thousandths covers kilometres and agreed quantities.
+Five unit tests cover arithmetic and invalid inputs. A database comparison
+for these add-ons and a transactional write adapter are still outstanding.
+The existing financial records and trigger remain authoritative.
