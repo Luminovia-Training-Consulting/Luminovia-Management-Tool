@@ -557,9 +557,10 @@ must still enforce request limits and propagate cancellation.
 ### Read-only finance and daily platform splits
 
 Build with `--features finance-api`. To enable the dashboard route, configure
-both `LUMINOVIA_FINANCE_SUPABASE_URL` (direct upstream, never the proxy)
+both `LUMINOVIA_FINANCE_SUPABASE_URL` (direct upstream or the exact self-hosted
+`/backend` gateway prefix, never a route back to the Rust service)
 and `LUMINOVIA_FINANCE_PUBLISHABLE_KEY` (sb_publishable_ key). Leave both
-unset to disable it. Install the dashboard inputs migration on main first.
+unset to disable it. See the [KVM 1 comparison runbook](../../../deploy/hostinger/finance/README.md). Install the dashboard inputs migration on main first.
 The repository forwards the individual caller's token to PostgREST for
 each read. The loopback API can serve the grouped result at
 `POST /rest/v1/rpc/dashboard_financial_summary`. Company summaries and

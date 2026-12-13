@@ -45,6 +45,13 @@ fn enabled_only_with_an_explicit_trusted_origin_and_publishable_key() {
         "https://user:pass@example.test",
         "https://db.example.test/.",
         "https://db.example.test/path",
+        "https://db.example.test/foo/../backend",
+        "https://db.example.test//backend",
+        "https://db.example.test/backend//",
+        "https://db.example.test/backend/.",
+        "https://db.example.test/backend?key=x",
+        "https://db.example.test/%62ackend",
+        "http://example.test/backend",
         "https://db.example.test?query",
         "https://db.example.test#token",
     ] {
@@ -52,6 +59,8 @@ fn enabled_only_with_an_explicit_trusted_origin_and_publishable_key() {
     }
     for origin in [
         "https://db.example.test/",
+        "https://cms.luminovia.org/backend",
+        "https://cms.luminovia.org/backend/",
         "http://[::1]:54321",
         "http://127.0.0.1:54321",
     ] {

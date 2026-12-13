@@ -20,7 +20,10 @@ pub(super) struct DashboardRepository {
 
 fn endpoint(base: &str) -> Option<Url> {
     let (scheme, suffix) = base.split_once("://")?;
-    let authority = suffix.strip_suffix('/').unwrap_or(suffix);
+    // Caddy on KVM 1 exposes Supabase under exactly /backend/. Validate
+    // the raw input before URL normalization can hide dot segments.
+    let raw = suffix.strip_suffix('/').unwrap_or(suffix);
+    let authority = raw.strip_suffix("/backend").unwrap_or(raw);
     if authority.is_empty()
         || authority.contains(['@', '/', '?', '#', '\\'])
         || authority
@@ -52,7 +55,7 @@ fn endpoint(base: &str) -> Option<Url> {
         }
         _ => return None,
     }
-    url.set_path(super::ROUTE);
+    url.set_path(if raw == authority { "/" } else { "/backend/" });
     Some(url)
 }
 
@@ -80,6 +83,15 @@ impl DashboardRepository {
             endpoint,
             key,
         })
+    }
+
+    // Paths are constants owned by this adapter. An absolute URL join
+    // would silently drop the self-hosted gateway prefix.
+    fn resource(&self, path: &'static str) -> Url {
+        let mut url = self.endpoint.clone();
+        let prefix = self.endpoint.path().trim_end_matches('/');
+        url.set_path(&format!("{prefix}{path}"));
+        url
     }
 
     pub(super) async fn inputs(&self, authorization: HeaderValue) -> Result<Vec<u8>, StatusCode> {
@@ -114,8 +126,7 @@ impl DashboardRepository {
         } else {
             // Derive the filter exclusively from the authenticated upstream,
             // even for finance managers opening their own invoices.
-            let mut url = self.endpoint.clone();
-            url.set_path("/auth/v1/user");
+            let url = self.resource("/auth/v1/user");
             let (_, body) = self
                 .send(self.client.get(url), authorization.clone(), false)
                 .await?;
@@ -132,8 +143,7 @@ impl DashboardRepository {
                     .map_err(|_| StatusCode::BAD_GATEWAY)?,
             )
         };
-        let mut url = self.endpoint.clone();
-        url.set_path("/rest/v1/invoices");
+        let mut url = self.resource("/rest/v1/invoices");
         let projection = concat!(
             "id,user_id,issued_on,currency,status,labels,total_amount::text,",
             "entries:payment_records(id,amount::text),last_entry:payment_records(id)"
@@ -188,8 +198,7 @@ impl DashboardRepository {
         path: &'static str,
         args: serde_json::Value,
     ) -> Result<(Option<String>, Vec<u8>), StatusCode> {
-        let mut url = self.endpoint.clone();
-        url.set_path(path);
+        let url = self.resource(path);
         self.send(self.client.post(url).json(&args), authorization, false)
             .await
     }
