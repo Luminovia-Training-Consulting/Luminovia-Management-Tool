@@ -175,3 +175,37 @@ async fn notify(
  .bind(kind).bind(resource).bind(people).execute(db).await?;
     Ok(())
 }
+
+pub(super) async fn transfer(db: &mut PgConnection, key: &str) -> Result<()> {
+    let old = Locked::load(db, key.to_owned()).await?;
+    close_assignment(db).await?;
+    old.leave(db).await?;
+    sqlx::query("insert into private.release_write_events(claim_id,actor_id,event_type) values ($1::text::uuid,auth.uid(),'substituted_out')").bind(key).execute(&mut *db).await?;
+    notify(db, "claim_cancelled", key, &[old.teacher]).await
+}
+
+async fn close_assignment(db: &mut PgConnection) -> Result<()> {
+    let now = Timestamp::now().to_string();
+    sqlx::query("update private.release_write_items set status='superseded',resolved_at=$1::text::timestamptz where status='pending'")
+ .bind(&now).execute(&mut *db).await?;
+    for (offer,recipient) in bounded(sqlx::query_as::<_,(String,String)>("update private.handoff_close_pending set status='superseded',resolved_at=$1::text::timestamptz where status='pending' returning id::text,target_user_id::text").bind(&now).fetch_all(&mut *db).await?)?{
+ sqlx::query("insert into private.handoff_close_notice(user_id,kind,resource_id) select $1::text::uuid,'substitution_closed',$2::text::uuid
+ where not exists(select from private.handoff_close_notice where user_id=$1::text::uuid and resource_id=$2::text::uuid)")
+ .bind(recipient).bind(offer).execute(&mut *db).await?;
+ }
+    sqlx::query("select set_config('luminovia.handoff','rust-v1',true)")
+        .execute(&mut *db)
+        .await?;
+    if sqlx::query(
+        "update private.release_write_claims set status='cancelled' where status='confirmed'",
+    )
+    .execute(&mut *db)
+    .await?
+    .rows_affected()
+        != 1
+    {
+        return Err(STALE);
+    }
+    sqlx::query("update private.release_write_slots set released_at=$1::text::timestamptz where released_at is null").bind(&now).execute(db).await?;
+    Ok(())
+}

@@ -590,3 +590,12 @@ For retained waitlist history the reader resolves titles only for visible or
 matching offers. Withdrawal deletes the actor's entry and notification,
 including after a role change. Joining remains disabled. Substitution
 history hides the recipient's quote and hash from other lecturers.
+
+Directed handovers use substitution_candidates, propose_job_substitution
+and respond_job_substitution. A recipient must acknowledge the exact
+personal quote. The command locks source and target in the same order,
+checks current terms and coverage, then transfers teaching dates, accepted
+pay and assignment-based chat rights in one transaction. Competing offers
+and pending withdrawals close in that transaction. The installer scopes
+three previous status triggers to the remaining legacy writers. A calendar
+conflict rolls back the transfer before returning the conflict receipt.

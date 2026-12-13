@@ -119,7 +119,7 @@ async fn job(db: &mut PgConnection, key: &str) -> Result<PgRow> {
  .bind(key).fetch_optional(db).await?.ok_or(DENIED)?)
 }
 
-async fn people(
+pub(super) async fn people(
     db: &mut PgConnection,
     key: &str,
     org: Option<&str>,

@@ -34,17 +34,7 @@ impl Locked {
         if self.first <= Timestamp::now() {
             return Err(BAD);
         }
-        sqlx::query("update private.release_write_items set status='superseded',resolved_at=clock_timestamp() where status='pending'")
-            .execute(&mut *db).await?;
-        let n = sqlx::query(
-            "update private.release_write_claims set status='cancelled' where status='confirmed'",
-        )
-        .execute(&mut *db)
-        .await?;
-        if n.rows_affected() != 1 {
-            return Err(STALE);
-        }
-        sqlx::query("update private.release_write_slots set released_at=clock_timestamp() where released_at is null").execute(&mut *db).await?;
+        close_assignment(db).await?;
         let other_draft: bool = sqlx::query_scalar("select other_draft from private.release_facts")
             .fetch_one(&mut *db)
             .await?;
@@ -104,7 +94,7 @@ impl Locked {
         }
         Ok(())
     }
-    async fn leave(&self, db: &mut PgConnection) -> Result<()> {
+    pub(super) async fn leave(&self, db: &mut PgConnection) -> Result<()> {
         let lecturer_rooms=sqlx::query_as::<_,(String,Option<String>)>("select id::text,owner_id::text from private.release_write_rooms where kind='lecturer_course' order by id for update")
  .fetch_all(&mut *db).await?;
         for (room, owner) in lecturer_rooms {

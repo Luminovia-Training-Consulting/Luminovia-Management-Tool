@@ -15,6 +15,7 @@ mod matching;
 mod picker;
 mod publish;
 mod release;
+mod transfer;
 mod views;
 type Result<T> = std::result::Result<T, ReadError>;
 const BAD: ReadError = ReadError::BadRequest;
@@ -32,6 +33,9 @@ struct Job {
 
 super::api_routes::api_routes! {
  JOB_ROUTES, JobRequest, jobs;
+ SubCandidates(transfer::Search),"substitution_candidates",false,transfer::list;
+ Propose(transfer::Proposal),"propose_job_substitution",true,transfer::propose;
+ Respond(transfer::Response),"respond_job_substitution",true,transfer::respond;
  Waiting(Job),"job_waitlist",false,handoffs::waiting;
  Waitlist(Empty),"my_job_waitlist",false,handoffs::list;
  Leave(handoffs::Leave),"set_job_waitlist",true,handoffs::leave;

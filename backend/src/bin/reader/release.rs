@@ -9,7 +9,9 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  exists(select from private.emergency_assignment_days e where e.source_claim_id=c.id) as emergency,
  (select s.starts_at from public.assignment_sessions s where s.claim_id=c.id order by s.starts_at limit 1) as first_start
  from public.job_claims c join public.jobs j on j.id=c.job_id cross join private.market_actor a
- where a.manager or a.id=c.lecturer_id"#,
+ where a.manager or a.id=c.lecturer_id or (current_setting('request.path',true)='/rpc/respond_job_substitution' and
+ exists(select from private.job_substitutions sub where sub.original_claim_id=c.id and sub.target_user_id=a.id
+ and sub.id=nullif(current_setting('luminovia.substitution_id',true),'')::uuid and sub.status in ('pending','accepting')))"#,
     ),
     Projection::new(
         "release_items",
@@ -22,7 +24,10 @@ pub(super) const PROJECTIONS: &[Projection] = &[
         "release_target",
         r#"select c.id,c.job_id,c.lecturer_id,c.course_run_id from private.release_claims c cross join private.market_actor a
  where c.id=nullif(current_setting('luminovia.release_id',true),'')::uuid and (
- (current_setting('request.path',true)='/rpc/request_assignment_withdrawal' and c.own and a.teacher)
+ (current_setting('request.path',true) in ('/rpc/propose_job_substitution','/rpc/substitution_candidates') and (a.manager or (a.teacher and c.own)))
+ or (current_setting('request.path',true)='/rpc/respond_job_substitution' and a.teacher and exists(select from private.job_substitutions sub
+ where sub.original_claim_id=c.id and sub.target_user_id=a.id and sub.id=nullif(current_setting('luminovia.substitution_id',true),'')::uuid and sub.status in ('pending','accepting')))
+ or (current_setting('request.path',true)='/rpc/request_assignment_withdrawal' and c.own and a.teacher)
  or (current_setting('request.path',true)='/rpc/cancel_job_assignment' and (a.manager or (a.teacher and c.own)))
  or (a.manager and current_setting('request.path',true) in ('/rpc/review_assignment_withdrawal','/rpc/replace_job_lecturer')))"#,
     ),

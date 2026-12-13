@@ -303,3 +303,46 @@ pub(super) async fn replace(
     .execute(db)
     .await
 }
+
+pub(super) async fn transfer(
+    db: &mut PgConnection,
+    job: &PgRow,
+    request: String,
+    teacher: String,
+    quote: &super::transfer::Quote,
+) -> Result<String> {
+    let cmd = Command {
+        key: text(job, "job_id")?.into(),
+        person: teacher,
+        request,
+        terms: job.try_get("terms_version")?,
+        review: None,
+        override_missing: false,
+        replacement: true,
+    };
+    let claim = cmd
+        .insert(db, job, quote.net, quote.contract.as_deref())
+        .await?;
+    let n = sqlx::query(
+        "insert into private.allocate_slots(claim_id,lecturer_id,starts_at,ends_at)
+ select $1::text::uuid,$2::text::uuid,starts_at,ends_at from private.handoff_dates",
+    )
+    .bind(&claim)
+    .bind(&cmd.person)
+    .execute(&mut *db)
+    .await?
+    .rows_affected();
+    if n == 0 || Some(n as usize) != quote.terms["sessions"].as_array().map(Vec::len) {
+        return Err(STALE);
+    }
+    cmd.record(db, &claim, job, quote.net, quote.detail.clone())
+        .await?;
+    cmd.confirm(
+        db,
+        &claim,
+        text(job, "job_status")?,
+        job.try_get("lifecycle_version")?,
+    )
+    .await?;
+    Ok(claim)
+}

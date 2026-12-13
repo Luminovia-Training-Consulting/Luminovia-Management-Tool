@@ -309,6 +309,7 @@ fn main() -> io::Result<()> {
         channels::separate_writers(&mut out, writer)?;
         allocation::separate_writers(&mut out, writer)?;
         lifecycle::separate_writers(&mut out, writer)?;
+        handoffs::separate_writers(&mut out, writer)?;
     }
     writeln!(out, "commit;")?;
     out.flush()

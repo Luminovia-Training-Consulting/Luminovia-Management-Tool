@@ -83,7 +83,7 @@ impl From<sqlx::Error> for ReadError {
     fn from(error: sqlx::Error) -> Self {
         match error.as_database_error().and_then(|e| e.code()).as_deref() {
             Some("42501") => Self::Denied,
-            Some("40001" | "40P01" | "23505") => Self::Conflict,
+            Some("40001" | "40P01" | "23505" | "23P01") => Self::Conflict,
             Some("22023" | "23514") => Self::BadRequest,
             _ => Self::Unavailable,
         }
