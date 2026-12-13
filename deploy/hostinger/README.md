@@ -2,7 +2,7 @@
 
 The only live production instance is **https://cms.luminovia.org**, fully self-hosted on the existing **KVM 1**. No paid upgrade is authorised. See [the instance guide](maintenance/README.md) for architecture, private credentials, limits and actual checks.
 
-Treat this host and its backups as containing real customer data. Use isolated local fixtures for development and load testing. The existing `development` environment identifier, `cms-dev-*` tags and backup command flags are compatibility identifiers for this same host. Changing them requires a coordinated updater and monitoring transition. A second hosted instance is outside this deployment.
+Treat this host and its backups as containing real customer data. Use isolated local fixtures for development and load testing. The existing `development` environment identifier and `cms-dev-*` tags are compatibility identifiers for this same host. Changing them requires a coordinated updater and monitoring transition. A second hosted instance is outside this deployment.
 
 - `maintenance/`: daily stable dependency/image candidates, exact signed CI promotion, live-data PostgreSQL preflight and pre-unblock physical recovery.
 - `backups/`: coordinated daily encrypted all-database/data/secret/configuration recovery sets and authenticated desktop restore drills.
@@ -12,9 +12,6 @@ Treat this host and its backups as containing real customer data. Use isolated l
 - `supabase/`: unchanged official production bundle, pinned image digests, licence and provenance.
 - `instance.json`: nonsecret deployment identity and current capacity.
 - [Reviewed updates](maintenance/README.md): exact-source incremental migrations with backup, health verification and recovery.
-- `backup.mjs --development-vps --quiescent`: streaming off-site database/object backup with restricted files.
-- `restore-check.mjs --latest-development-vps`: isolated database/object recovery using the manifest's reviewed image, never restoration over the VPS. It validates the bounded manifest, exact artifact inventory, hashes and relative Storage paths before creating an extraction destination or database container.
-- `restore-check.mjs --latest-development-vps-upgrade`: bounded 17.6-to-17.12 candidate restore, including exact migration SQL/roles/file hashes.
 
 Generate secrets once with the selfhost generator into ignored private files. Keep server keys separate from the two public Vite build variables. Preserve existing secrets when changing URLs. Never place environment files, database dumps or account handoffs in a release artifact, the public `www/` directory or Git. Caddy mounts the stable VM directory `/opt/luminovia-portal/www` and serves its `current` release symlink; shared immutable assets remain available to older loaded clients.
 

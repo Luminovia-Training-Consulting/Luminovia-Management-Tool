@@ -307,16 +307,17 @@ test("later M4 history does not broaden the original operator-only backfill", as
     );
 });
 
-test("CLI refuses missing development flag before reaching SSH", () => {
-    assert.throws(
-        () =>
-            execFileSync(
-                process.execPath,
-                [resolve(repository, "deploy/hostinger/reviewed-m3-backfill.mjs")],
-                {stdio: "pipe"},
-            ),
-        (error) => error.status === 1 && !String(error.stderr).includes("password"),
-    );
+test("retired development commands fail explicitly without opening a connection", () => {
+    for (const [file, ...args] of [
+        ["reviewed-m3-backfill.mjs"],
+        ["backup.mjs"],
+        ["restore-check.mjs"],
+    ]) {
+        assert.throws(
+            () => execFileSync(process.execPath, [resolve(repository, "deploy/hostinger", file), ...args], {stdio: "pipe"}),
+            (error) => error.status === 1 && String(error.stderr).includes("has been retired"),
+        );
+    }
 });
 
 test("restore and M3/M4 reviews use the same exact archived SQL with later loose migrations", async (t) => {

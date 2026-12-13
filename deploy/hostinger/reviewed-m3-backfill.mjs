@@ -1,13 +1,11 @@
 /**
  * Source-bound, explicitly reviewed M3 transition for historical development data. Fixed hashes constrain this exception; ordinary later migrations do not use it.
  */
+import {pathToFileURL} from "node:url";
 import assert from "node:assert/strict";
 import {createHash} from "node:crypto";
-import {readFile, writeFile} from "node:fs/promises";
-import {resolve} from "node:path";
-import {pathToFileURL} from "node:url";
-import {collectCommand, repository, summarySQL} from "./backup.mjs";
-import {candidateDatabaseImage, createIsolatedDatabase, inspectBackup, reviewedMigrationFiles, streamIntoContainer,} from "./restore-check.mjs";
+import {repository} from "./backup.mjs";
+import {reviewedMigrationFiles} from "./restore-check.mjs";
 
 // One reviewed exception for PR#3, which arrived after the development VPS's
 // capacity migration. The ordinary updater must still reject backdated SQL.
@@ -210,155 +208,7 @@ export async function applyReviewedBackfill(sql, root = repository) {
     };
 }
 
-// Rehearse the transition against a private restored copy first.
-export async function backfillRestoreCheck(directory) {
-    const {actual, manifest} = await inspectBackup(directory);
-    let database;
-    try {
-        database = await createIsolatedDatabase(candidateDatabaseImage);
-        const diagnostic = resolve(actual, "reviewed-m3-backfill-error.stderr");
-        const roles = await readFile(resolve(actual, "roles.sql"), "utf8");
-        await database.sql(
-            roles.replace(/^CREATE ROLE supabase_admin;\r?$/m, ""),
-            diagnostic,
-        );
-        await streamIntoContainer(
-            database.name,
-            [
-                "pg_restore",
-                "-U",
-                database.operator,
-                "-d",
-                "postgres",
-                "--exit-on-error",
-                "--single-transaction",
-                "--clean",
-                "--if-exists",
-            ],
-            resolve(actual, "database.dump"),
-            diagnostic,
-        );
-        const before = JSON.parse(await database.sql(summarySQL));
-        assert.equal(before.server_version, "17.12");
-        assert.deepEqual(before.counts, manifest.summary.counts);
-        assert.deepEqual(before.limits, manifest.summary.limits);
-        assert(
-            before.counts.profiles > 0,
-            "Rollback probe needs the existing fictional profiles.",
-        );
-        const originalHistory = JSON.parse(await database.sql(historySQL));
-        const rollbackProbe = buildBackfillSQL(
-            await loadReviewedSources(),
-            originalHistory,
-        ).replace(
-            "do $verify$",
-            "update public.profiles set display_name=display_name||' rollback probe';\ndo $verify$",
-        );
-        await assert.rejects(database.sql(rollbackProbe, diagnostic));
-        assert.deepEqual(
-            JSON.parse(await database.sql(historySQL)),
-            originalHistory,
-            "Failed preservation check must roll back every new migration.",
-        );
-        assert.deepEqual(
-            JSON.parse(await database.sql(summarySQL)),
-            before,
-            "Failed backfill must leave source data and schema unchanged.",
-        );
-        const first = await applyReviewedBackfill((input) =>
-            database.sql(input, diagnostic),
-        );
-        assert.equal(first.status, "applied");
-        const second = await applyReviewedBackfill((input) =>
-            database.sql(input, diagnostic),
-        );
-        assert.equal(second.status, "already_applied");
-        const after = JSON.parse(await database.sql(summarySQL));
-        assert.deepEqual(after.counts, before.counts);
-        assert.deepEqual(after.limits, before.limits);
-        for (const [table, enabled] of Object.entries(before.rls))
-            assert.equal(after.rls[table], enabled);
-        assert.equal(after.migrations.length, 14);
-        const result = {
-            status: "passed",
-            checkedAt: new Date().toISOString(),
-            image: candidateDatabaseImage,
-            method:
-                "networkless PostgreSQL17.12 restore of actual development backup; atomic reviewed backfill and idempotent second run",
-            migrationsBefore: before.migrations.length,
-            migrationsAfter: after.migrations.length,
-            allExistingDataColumnsAndQuotaPreserved: true,
-            originalHistoryAndThreeSourcesExact: true,
-            repeatRunIdempotent: true,
-            protectedDataViolationRollsBackAllThree: true,
-            reviewedSources: reviewedMigrations,
-            limitations: [
-                "No live VPS mutation or Auth/Storage/frontend HTTP acceptance in this check.",
-                "Only the three hash-pinned PR3 files bypass automatic backdating/destructive guards.",
-            ],
-        };
-        await writeFile(
-            resolve(actual, "reviewed-m3-backfill-result.json"),
-            JSON.stringify(result, null, 2) + "\n",
-            {mode: 0o600},
-        );
-        return result;
-    } finally {
-        if (database) await database.cleanup();
-    }
-}
-
-// Execute SQL through the fixed development connection, not an arbitrary database target.
-async function developmentSql(input) {
-    return collectCommand(
-        "ssh",
-        [
-            "-o",
-            "BatchMode=yes",
-            "-o",
-            "StrictHostKeyChecking=yes",
-            "-o",
-            "ConnectTimeout=15",
-            "root@72.61.20.240",
-            "/usr/bin/flock -n /run/lock/luminovia-maintenance.lock docker exec -i luminovia-supabase-db-1 psql -U postgres -d postgres -X -qAt -v ON_ERROR_STOP=1",
-        ],
-        {input},
-    );
-}
-
-if (
-    process.argv[1] &&
-    import.meta.url === pathToFileURL(process.argv[1]).href
-) {
-    try {
-        if (process.argv.length === 4 && process.argv[2] === "--restored-backup") {
-            console.log(JSON.stringify(await backfillRestoreCheck(process.argv[3])));
-            process.exitCode = 0;
-        } else {
-            assert.deepEqual(
-                process.argv.slice(2),
-                ["--development-vps"],
-                "Use only --development-vps for this reviewed exception.",
-            );
-            const ready = await collectCommand("ssh", [
-                "-o",
-                "BatchMode=yes",
-                "-o",
-                "StrictHostKeyChecking=yes",
-                "root@72.61.20.240",
-                "test -f /opt/luminovia-portal/www/maintenance.enabled && test \"$(docker inspect --format '{{.State.Running}}' luminovia-supabase-auth-1 luminovia-supabase-rest-1 luminovia-supabase-realtime-1 luminovia-supabase-storage-1 luminovia-supabase-api-gw-1 luminovia-supabase-functions-1 | sort -u)\" = false && printf ready",
-            ]);
-            assert.equal(
-                ready,
-                "ready",
-                "Stop backend writers and enable CMS maintenance before backfill.",
-            );
-            console.log(JSON.stringify(await applyReviewedBackfill(developmentSql)));
-        }
-    } catch {
-        console.error(
-            "Reviewed development backfill refused or failed; private database output withheld.",
-        );
-        process.exitCode = 1;
-    }
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+    console.error("This development command has been retired.");
+    process.exitCode = 1;
 }
