@@ -119,6 +119,22 @@ export async function compareCommission({
     `select public.claim_job(${q(job)},${q(randomUUID())},${offer.terms_version})`,
   );
   await compare(true);
+  const open = { ...course, title: "Future unassigned course" };
+  await actor(
+    staff,
+    `select public.create_capacity_job(${q(JSON.stringify(open))}::jsonb,1,${q(randomUUID())},${q(org)},null)`,
+  );
+  await compareForecast({
+    sql,
+    actor,
+    staff,
+    owner,
+    admin,
+    token,
+    check,
+    org,
+    company,
+  });
   await sql(
     `insert into public.client_organisation_memberships(user_id,organisation_id) values(${q(company)},${q(org)})`,
   );
@@ -202,5 +218,136 @@ export async function compareCommission({
   }
   console.log(
     "PASS gross report, accepted ledger, open daily offer, midnight, hidden gross and legacy net-only rows",
+  );
+}
+
+async function compareForecast({
+  org,
+  company,
+  sql,
+  actor,
+  staff,
+  owner,
+  admin,
+  token,
+  check,
+}) {
+  await sql(
+    readFileSync(
+      new URL(
+        "../../deploy/hostinger/finance/forecast-reader.sql",
+        import.meta.url,
+      ),
+      "utf8",
+    ),
+  );
+  for (const view of ["forecast_claim_inputs", "forecast_payment_inputs"]) {
+    assert.equal(
+      await actor(staff, `select count(*) from private.${view}`),
+      "0",
+    );
+  }
+  const [doc, version, key, invoice] = Array.from({ length: 4 }, randomUUID);
+  await sql(`
+ update public.profiles set time_zone='Europe/Berlin' where id='${staff}';
+ insert into public.documents(id,owner_id,uploaded_by,scope,kind,original_name,mime_type,size_bytes,status,client_id) values('${doc}','${owner}','${owner}','personal','invoice','Sample.pdf','application/pdf',100,'clean','${key}');
+ insert into public.document_versions(id,document_id,uploaded_by,client_id,version,object_path,original_name,mime_type,size_bytes,sha256,status) values('${version}','${doc}','${owner}','${key}',1,'${owner}/${doc}/${version}','Sample.pdf','application/pdf',100,'${"1".repeat(64)}','clean');
+ insert into public.invoices(id,user_id,number,issued_on,due_on,currency,total_amount,document_version_id,client_id) values('${invoice}','${owner}','FORE-1','2042-06-01','2042-07-14','EUR',100,'${version}',gen_random_uuid());
+ insert into public.payment_records(invoice_id,amount,currency,paid_at,recorded_by,client_id) values('${invoice}',14.16,'EUR','2042-06-30T22:00:00Z','${staff}',gen_random_uuid());
+ `);
+  const instructor = owner,
+    other = randomUUID(),
+    template = randomUUID(),
+    run = randomUUID();
+  await sql(`
+    insert into auth.users(id,email) values('${other}','${other}@example.invalid');
+    insert into public.user_roles(user_id,role) values('${other}','lecturer');
+    insert into public.course_templates(id,title) values('${template}','Internal sample');
+    insert into public.course_runs(id,template_id,organisation_id) values('${run}','${template}','${org}');
+    insert into private.client_course_requests(organisation_id,requested_by,client_id,payload)
+    values('${org}','${company}',gen_random_uuid(),'{"currency":"EUR","gross_total_amount":100.04,"sessions":[{"starts_at":"2042-07-01T10:00:00Z"},{"starts_at":"2042-06-01T10:00:00Z"}]}');
+  `);
+  // Legacy internal staffing has one customer price, even when two lecturers
+  // were confirmed. The later placement's lower ID must not take that price.
+  const [internalJob, firstClaim, secondClaim] = [
+    randomUUID(),
+    "00000000-0000-4000-8000-000000000002",
+    "00000000-0000-4000-8000-000000000001",
+  ];
+  await sql(`begin;
+    alter table public.jobs disable trigger keep_single_lecturer_capacity;
+    set constraints all immediate;
+    insert into public.jobs(id,course_run_id,title,customer_name,delivery_type,status,
+      amount,total_amount,currency,rate_unit,terms,company_internal,capacity,capacity_basis)
+      values(${q(internalJob)},${q(run)},'Fictional internal course','Fictional school','online','filled',
+        0,0,'EUR','fixed_total','Fictional retained placement',true,2,'per_position');
+    alter table public.jobs enable trigger keep_single_lecturer_capacity;
+    insert into private.company_lecturers(organisation_id,lecturer_id) values (${q(org)},${q(instructor)}),(${q(org)},${q(other)});
+    alter table public.job_claims disable trigger claim_capacity_guard;
+    insert into public.job_claims(id,job_id,lecturer_id,idempotency_key,amount,total_amount,currency,rate_unit,terms,terms_version)
+      values (${q(firstClaim)},${q(internalJob)},${q(instructor)},${q(randomUUID())},0,0,'EUR','fixed_total','Fictional retained placement',1),
+        (${q(secondClaim)},${q(internalJob)},${q(other)},${q(randomUUID())},0,0,'EUR','fixed_total','Fictional retained placement',1);
+    alter table public.job_claims enable trigger claim_capacity_guard;
+    insert into public.assignment_sessions(claim_id,lecturer_id,starts_at,ends_at)
+      values (${q(firstClaim)},${q(instructor)},'2042-06-11T08:00:00Z','2042-06-11T10:00:00Z'),
+        (${q(secondClaim)},${q(other)},'2042-07-12T08:00:00Z','2042-07-12T10:00:00Z');
+    insert into private.internal_course_revenue(job_id,amount) values (${q(internalJob)},5250);
+    commit;`);
+  const route = "finance_forecast";
+  const samples = [];
+  for (const projection of [
+    "confirmed",
+    "browser_confirmed",
+    "browser_payments",
+    "full",
+  ]) {
+    const args = {
+      p_from: "2042-05-15",
+      p_until: "2042-08-01",
+      p_projection: projection,
+      p_pipeline_probability: projection === "full" ? 0.375 : 0,
+    };
+    const expected = JSON.parse(
+      await actor(
+        staff,
+        `select public.finance_forecast('2042-05-15','2042-08-01',${q(projection)}::text,${args.p_pipeline_probability})`,
+      ),
+    );
+    assert.equal(expected.months[1].accepted_lecturer_cost, 960.3);
+    assert.equal(
+      expected.months[2].lecturer_invoice_payments,
+      projection === "browser_payments" || projection === "full" ? 14.16 : 0,
+    );
+    assert.equal(expected.confirmed_course_count, 2);
+    assert.equal(expected.confirmed_assignment_count, 3);
+    assert.equal(expected.months[1].accepted_gross_known, 6484.56);
+    if (projection === "full") {
+      assert.equal(expected.months[1].pipeline_margin_known, 102.85);
+      assert.equal(expected.months[1].pipeline_gross_known, 500.48);
+    }
+    samples.push([args, expected]);
+  }
+  const july = {
+    p_from: "2042-07-01",
+    p_until: "2042-08-01",
+    p_projection: "confirmed",
+  };
+  const later = JSON.parse(
+    await actor(
+      staff,
+      "select public.finance_forecast('2042-07-01','2042-08-01','confirmed'::text,0)",
+    ),
+  );
+  assert.equal(later.months[0].accepted_gross_known, 0);
+  assert.equal(later.confirmed_assignment_count, 1);
+  samples.push([july, later]);
+  await sql(
+    "drop function public.finance_forecast(date,date,text,numeric);drop function public.finance_forecast(date,date,numeric)",
+  );
+  for (const [args, expected] of samples)
+    await check(admin, undefined, 200, expected, route, args);
+  await check(token(owner), undefined, 403, null, route, samples[0][0]);
+  console.log(
+    "PASS direct monthly costs, gross, margins and Berlin payment boundaries without forecast RPC",
   );
 }

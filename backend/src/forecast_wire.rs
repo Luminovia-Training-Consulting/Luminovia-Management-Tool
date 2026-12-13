@@ -1,5 +1,5 @@
-//! Translate only the confirmed, zero-probability projection. Explicit scenarios
-//! and browser inputs keep their original upstream response bytes.
+//! Shared request validation. In the API-only comparison path, translate only
+//! the confirmed zero-probability projection and preserve other upstream bytes.
 use crate::{
     dashboard::{cents, money},
     forecast_inputs::{MarginInput, PgDate, finance_forecast_period, margin},
@@ -55,6 +55,16 @@ impl Forecast {
             }
             _ => None,
         }
+    }
+
+    #[cfg(feature = "finance-db")]
+    pub(crate) fn period(&self) -> (&str, &str, &str, f64) {
+        (
+            &self.p_from,
+            &self.p_until,
+            &self.p_projection,
+            self.p_pipeline_probability,
+        )
     }
 
     fn calculate(&self) -> bool {

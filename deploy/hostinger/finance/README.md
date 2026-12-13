@@ -64,7 +64,26 @@ Only the overview has an API-only implementation in this binary. Without it, lea
 due priorities, filtered pages, the report, receipt payment totals, last payment dates and claim lists.
 Payment history includes reversed entries with the original correction reason.
 Only the owner or a caller with finance management access can read it.
-Forecast requests retain their existing upstream. The dashboard can also use SQLx.
+With the direct connection configured, all four forecast projections use
+SQLx. The API-only comparison build still forwards requests to the gateway.
+The dashboard can also use SQLx.
+
+### Direct forecast prerequisite
+
+Install [forecast-reader.sql](forecast-reader.sql) as the schema owner after
+dashboard-reader.sql and before starting the updated direct reader. The
+private views are restricted to the dedicated session login with an active
+finance manager. Gross access is checked separately. Keep this schema out of
+the exposed PostgREST schema list. No write permission is required.
+
+Rust groups confirmed assignments and payments by the profile time zone.
+A course price on an internal job belongs to its earliest active assignment.
+Counts distinguish course runs from individual assignments. The full scenario
+weights open positions and submitted requests separately before combining
+their rounded amounts. Confirmed and browser projections skip those reads.
+Each input set is bounded at 50,000 rows. Requests over the limit fail without
+returning partial totals. Confirm the direct path with the earnings HTTP
+fixture on a disposable database before enabling routing.
 
 ### Commission report prerequisite
 
@@ -158,15 +177,16 @@ This also covers users whose last company has been archived or removed. The HTTP
 only per-organization currency totals. Keep all private views outside PostgREST.
 
 Set `LUMINOVIA_DASHBOARD_SQLX=1` in the protected service environment together
-with the four direct settings. Verify the dashboard for each role on loopback.
+with the four direct settings. Install the forecast views described above. Verify
+the dashboard for each role and all four forecast projections on loopback.
 While routing is off, install both proxy units alongside the finance unit.
 Run systemd-analyze verify and daemon-reload. Start the reader and enable
 `luminovia-finance-proxy.socket` with --now. Its root-only socket uses the
 existing read-only /srv mount. Verify that the socket is reachable from Caddy.
-Check all ten routes with approved test accounts before switching traffic.
+Check all eleven routes with approved test accounts before switching traffic.
 
 Only after these checks, set `PORTAL_RUST_FINANCE=1` in the web Compose
-environment and recreate the web service. Caddy sends the ten exact POST
+environment and recreate the web service. Caddy sends the eleven exact POST
 paths in its finance matcher to the socket after the maintenance check.
 Other requests including authentication and writes retain the gateway.
 The match has no automatic SQL fallback. An unavailable reader returns an
