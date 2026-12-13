@@ -5,34 +5,56 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { quoteSql as q, withTestDatabase } from "./testing/database.mjs";
 
+const comparable = (report) =>
+  JSON.parse(
+    JSON.stringify(report, (key, value) =>
+      ["invoiced", "outstanding", "paid"].includes(key)
+        ? Number(value).toFixed(2)
+        : value,
+    ),
+  );
+
 // Exercise the installed d9d0bed6 boundary without slowing ordinary template runs.
 const upgrade = process.argv.includes("--from-kvm-baseline");
-await withTestDatabase("lecturer_invoice_history", async ({ sql, actor, upgradeToLatest }) => {
-  const [owner, outsider, staff, document, version, otherDocument, otherVersion] =
-    Array.from({ length: 7 }, randomUUID);
-  const ownFile = [document, version];
-  const foreignFile = [otherDocument, otherVersion];
-  await sql(`
+await withTestDatabase(
+  "lecturer_invoice_history",
+  async ({ sql, actor, upgradeToLatest, database }) => {
+    const [
+      owner,
+      outsider,
+      staff,
+      document,
+      version,
+      otherDocument,
+      otherVersion,
+    ] = Array.from({ length: 7 }, randomUUID);
+    const ownFile = [document, version];
+    const foreignFile = [otherDocument, otherVersion];
+    await sql(`
     insert into auth.users(id,email) values ${[owner, outsider, staff]
-      .map((id) => `(${q(id)},${q(id + "@example.invalid")})`).join(",")};
+      .map((id) => `(${q(id)},${q(id + "@example.invalid")})`)
+      .join(",")};
     insert into public.user_roles(user_id,role) values
       (${q(owner)},'lecturer'),(${q(outsider)},'lecturer'),(${q(staff)},'admin');
     update public.profiles set display_name='Fictional Payee' where id=${q(owner)};
   `);
-  async function file(who, [id, fileVersion]) {
-    const key = randomUUID();
-    await sql(`
+    async function file(who, [id, fileVersion]) {
+      const key = randomUUID();
+      await sql(`
       insert into public.documents(id,owner_id,uploaded_by,scope,kind,original_name,mime_type,size_bytes,status,client_id)
         values(${q(id)},${q(who)},${q(who)},'personal','invoice','Fictional invoice.pdf','application/pdf',100,'clean',${q(key)});
       insert into public.document_versions(id,document_id,uploaded_by,client_id,version,object_path,original_name,mime_type,size_bytes,status,sha256)
         values(${q(fileVersion)},${q(id)},${q(who)},${q(key)},1,${q(who + "/" + fileVersion)},'Fictional invoice.pdf','application/pdf',100,'clean',repeat('c',64));
       update public.documents set current_version_id=${q(fileVersion)} where id=${q(id)};
     `);
-  }
-  await file(owner, ownFile);
-  await file(outsider, foreignFile);
-  const [late, soon, paid, rejected, historical] = Array.from({ length: 5 }, randomUUID);
-  await sql(`
+    }
+    await file(owner, ownFile);
+    await file(outsider, foreignFile);
+    const [late, soon, paid, rejected, historical] = Array.from(
+      { length: 5 },
+      randomUUID,
+    );
+    await sql(`
     insert into public.invoices(user_id,number,issued_on,due_on,currency,total_amount,document_version_id,client_id,created_at,status,labels)
       select ${q(owner)},'FICT-HISTORY-'||seq,date '2024-01-01' + (seq % 18) * interval '1 month',
         '2027-02-01','EUR',100.01,${q(version)},gen_random_uuid(),'2026-11-15T14:30:00.123456Z','approved','{Fictional}'
@@ -53,83 +75,170 @@ await withTestDatabase("lecturer_invoice_history", async ({ sql, actor, upgradeT
       (${q(rejected)},9.99,'EUR','2026-12-07Z','Fictional retained receipt',${q(staff)},gen_random_uuid(),null,null);
   `);
 
-  const rpc = (who, expression) => actor(who, `select ${expression}`).then(JSON.parse);
-  const read = ({ who = owner, all = false, day = "2026-12-10", filters = {}, cursor = null, limit = 40 } = {}) =>
-    rpc(who, `public.invoice_history(${all},${day ? q(day) : "null"},${q(JSON.stringify(filters))},${cursor ? q(JSON.stringify(cursor)) : "null"},${limit})`);
+    const rpc = (who, expression) =>
+      actor(who, `select ${expression}`).then(JSON.parse);
+    const read = ({
+      who = owner,
+      all = false,
+      day = "2026-12-10",
+      filters = {},
+      cursor = null,
+      limit = 40,
+    } = {}) =>
+      rpc(
+        who,
+        `public.invoice_history(${all},${day ? q(day) : "null"},${q(JSON.stringify(filters))},${cursor ? q(JSON.stringify(cursor)) : "null"},${limit})`,
+      );
 
-  if (upgrade) {
-    const snapshot = () => Promise.all([
-      rpc(owner, "public.invoice_history_overview()"),
-      rpc(staff, "public.invoice_history_overview(true)"),
-      rpc(staff, "public.finance_forecast('2026-12-01','2027-01-01',0)"),
-      ...["invoices", "payment_records", "documents", "document_versions"].map(
-        (table) => sql(`select md5(jsonb_agg(t order by t.id)::text) from public.${table} t`),
+    if (upgrade) {
+      const snapshot = () =>
+        Promise.all([
+          rpc(owner, "public.invoice_history_overview()"),
+          rpc(staff, "public.invoice_history_overview(true)"),
+          rpc(staff, "public.finance_forecast('2026-12-01','2027-01-01',0)"),
+          ...[
+            "invoices",
+            "payment_records",
+            "documents",
+            "document_versions",
+          ].map((table) =>
+            sql(
+              `select md5(jsonb_agg(t order by t.id)::text) from public.${table} t`,
+            ),
+          ),
+        ]);
+      const before = await snapshot();
+      assert.equal(
+        await sql(
+          "select to_regprocedure('public.dashboard_financial_summary(text)') is null",
+        ),
+        "t",
+      );
+      await upgradeToLatest();
+      assert.deepEqual(await snapshot(), before);
+      assert.ok(
+        Array.isArray(
+          await rpc(owner, "public.dashboard_financial_summary('inputs')"),
+        ),
+      );
+      await assert.rejects(
+        rpc(
+          owner,
+          "public.finance_forecast('2026-12-01','2027-01-01','browser_payments',0)",
+        ),
+        /42501/,
+      );
+      const payments = await rpc(
+        staff,
+        "public.finance_forecast('2026-12-01','2027-01-01','browser_payments',0)",
+      );
+      assert.equal(
+        Number(
+          payments.months.find((row) => row.currency === "EUR")
+            .lecturer_invoice_payments,
+        ),
+        100.05,
+      );
+      console.log(
+        "PASS populated upgrade from d9d0bed6 with unchanged invoice, payment and document records and role-scoped reports",
+      );
+    }
+
+    const first = await read();
+    assert.equal(first.items.length, 40);
+    assert.deepEqual(
+      first.items.slice(0, 2).map(({ id }) => id),
+      [late, soon],
+    );
+    assert.equal(Number(first.items[0].paid_amount), 23.45);
+    assert.ok(first.next_cursor);
+    const next = await read({ cursor: first.next_cursor });
+    assert.equal(next.items.length, 40);
+    assert.ok(
+      next.items.every(({ id }) =>
+        first.items.every((previous) => previous.id !== id),
       ),
-    ]);
-    const before = await snapshot();
-    assert.equal(await sql("select to_regprocedure('public.dashboard_financial_summary(text)') is null"), "t");
-    await upgradeToLatest();
-    assert.deepEqual(await snapshot(), before);
-    assert.ok(Array.isArray(await rpc(owner, "public.dashboard_financial_summary('inputs')")));
-    await assert.rejects(rpc(owner, "public.finance_forecast('2026-12-01','2027-01-01','browser_payments',0)"), /42501/);
-    const payments = await rpc(staff, "public.finance_forecast('2026-12-01','2027-01-01','browser_payments',0)");
-    assert.equal(Number(payments.months.find(row => row.currency === "EUR").lecturer_invoice_payments), 100.05);
-    console.log("PASS populated upgrade from d9d0bed6 with unchanged invoice, payment and document records and role-scoped reports");
-  }
+    );
+    assert.equal(next.items[0].created_at, "2026-11-15T14:30:00.123456+00:00");
 
-  const first = await read();
-  assert.equal(first.items.length, 40);
-  assert.deepEqual(first.items.slice(0, 2).map(({ id }) => id), [late, soon]);
-  assert.equal(Number(first.items[0].paid_amount), 23.45);
-  assert.ok(first.next_cursor);
-  const next = await read({ cursor: first.next_cursor });
-  assert.equal(next.items.length, 40);
-  assert.ok(next.items.every(({ id }) => first.items.every((previous) => previous.id !== id)));
-  assert.equal(next.items[0].created_at, "2026-11-15T14:30:00.123456+00:00");
+    for (const search of ["urgent %_!", "FICTIONAL URGENT DETAIL"])
+      assert.deepEqual(
+        (await read({ filters: { search } })).items.map(({ id }) => id),
+        [late],
+      );
+    assert.equal(
+      (await read({ filters: { search: "%_not_a_match" } })).items.length,
+      0,
+    );
+    assert.deepEqual(
+      (
+        await read({
+          filters: {
+            search: "Fictional Payee",
+            currency: "AUD",
+            status: "approved",
+          },
+        })
+      ).items.map(({ id }) => id),
+      [soon],
+    );
+    assert.deepEqual(
+      (await read({ filters: { label: "Urgent" } })).items.map(({ id }) => id),
+      [late],
+    );
+    assert.deepEqual((await read({ filters: { label: "urgent" } })).items, []);
 
-  for (const search of ["urgent %_!", "FICTIONAL URGENT DETAIL"])
-    assert.deepEqual((await read({ filters: { search } })).items.map(({ id }) => id), [late]);
-  assert.equal((await read({ filters: { search: "%_not_a_match" } })).items.length, 0);
-  assert.deepEqual((await read({ filters: { search: "Fictional Payee", currency: "AUD", status: "approved" } })).items.map(({ id }) => id), [soon]);
-  assert.deepEqual((await read({ filters: { label: "Urgent" } })).items.map(({ id }) => id), [late]);
-  assert.deepEqual((await read({ filters: { label: "urgent" } })).items, []);
+    const legacy = await rpc(
+      owner,
+      "coalesce((select jsonb_agg(i) from public.invoice_records() i),'[]'::jsonb)",
+    );
+    const allExported = [];
+    for (let cursor = null; ;) {
+      const page = await read({ day: null, cursor, limit: 80 });
+      allExported.push(...page.items);
+      cursor = page.next_cursor;
+      if (!cursor) break;
+    }
+    assert.equal(new Set(allExported.map(({ id }) => id)).size, legacy.length);
+    assert.deepEqual(
+      allExported.map(({ id }) => id).sort(),
+      legacy.map(({ id }) => id).sort(),
+    );
+    const ids = (rows) => rows.map(({ id }) => id);
+    const ranked = [];
+    for (let cursor = null; ;) {
+      const page = await read({ cursor, limit: 80 });
+      ranked.push(...ids(page.items));
+      cursor = page.next_cursor;
+      if (!cursor) break;
+      assert.ok(page.items.length && ranked.length < legacy.length);
+    }
+    assert.deepEqual(ids(invoicesDueFirst(allExported, "2026-12-10")), ranked);
+    const filters = { search: "Fixture" };
+    const raw = await read({ day: null, filters });
+    assert.equal(raw.items.length, 5);
+    for (const day of ["2026-11-01", "2026-11-18", "2026-12-04", "2026-12-10"])
+      assert.deepEqual(
+        ids(invoicesDueFirst(raw.items, day)),
+        ids((await read({ day, filters })).items),
+      );
+    for (const record of first.items)
+      assert.deepEqual(
+        record,
+        legacy.find(({ id }) => id === record.id),
+      );
 
-  const legacy = await rpc(owner, "coalesce((select jsonb_agg(i) from public.invoice_records() i),'[]'::jsonb)");
-  const allExported = [];
-  for (let cursor = null; ;) {
-    const page = await read({ day: null, cursor, limit: 80 });
-    allExported.push(...page.items);
-    cursor = page.next_cursor;
-    if (!cursor) break;
-  }
-  assert.equal(new Set(allExported.map(({ id }) => id)).size, legacy.length);
-  assert.deepEqual(
-    allExported.map(({ id }) => id).sort(),
-    legacy.map(({ id }) => id).sort(),
-  );
-  const ids = (rows) => rows.map(({ id }) => id);
-  const ranked = [];
-  for (let cursor = null; ;) {
-    const page = await read({ cursor, limit: 80 });
-    ranked.push(...ids(page.items));
-    cursor = page.next_cursor;
-    if (!cursor) break;
-    assert.ok(page.items.length && ranked.length < legacy.length);
-  }
-  assert.deepEqual(ids(invoicesDueFirst(allExported, "2026-12-10")), ranked);
-  const filters = { search: "Fixture" };
-  const raw = await read({ day: null, filters });
-  assert.equal(raw.items.length, 5);
-  for (const day of ["2026-11-01", "2026-11-18", "2026-12-04", "2026-12-10"])
-    assert.deepEqual(ids(invoicesDueFirst(raw.items, day)), ids((await read({ day, filters })).items));
-  for (const record of first.items)
-    assert.deepEqual(record, legacy.find(({ id }) => id === record.id));
-
-  const overview = await rpc(owner, "public.invoice_history_overview()");
-  const probe = process.env.PORTAL_INVOICE_SNAPSHOT_PROBE;
-  if (probe) {
-    for (const [who, all] of [[owner, false], [staff, true], [outsider, false]]) {
-      const rows = await rpc(who, `(select jsonb_agg(r) from (
+    const overview = await rpc(owner, "public.invoice_history_overview()");
+    const probe = process.env.PORTAL_INVOICE_SNAPSHOT_PROBE;
+    if (probe) {
+      for (const [who, all] of [
+        [owner, false],
+        [staff, true],
+        [outsider, false],
+      ]) {
+        const rows = await rpc(
+          who,
+          `(select jsonb_agg(r) from (
         select i.id,i.user_id,i.issued_on,i.status,i.currency,i.labels,i.total_amount::text,
           array(select jsonb_build_object('id',p.id,'amount',p.amount::text)
                 from public.payment_records p where p.invoice_id=i.id and p.voided_at is null
@@ -138,40 +247,133 @@ await withTestDatabase("lecturer_invoice_history", async ({ sql, actor, upgradeT
                 from public.payment_records p where p.invoice_id=i.id and p.voided_at is null
                 order by p.id desc limit 1) last_entry
         from public.invoices i where ${all} or i.user_id=auth.uid()
-      ) r)`);
-      const result = execFileSync(probe, [`0-${rows.length - 1}/${rows.length}`, ...(all ? [] : [who])], {
-        input: JSON.stringify(rows), encoding: "utf8",
-      });
-      const expected = await rpc(who, `public.invoice_history_overview(${all})`);
-      const comparable = (report) => JSON.parse(JSON.stringify(report, (key, value) =>
-        ["invoiced", "outstanding", "paid"].includes(key) ? Number(value).toFixed(2) : value));
-      assert.deepEqual(JSON.parse(result), comparable(expected));
+      ) r)`,
+        );
+        const result = execFileSync(
+          probe,
+          [`0-${rows.length - 1}/${rows.length}`, ...(all ? [] : [who])],
+          {
+            input: JSON.stringify(rows),
+            encoding: "utf8",
+          },
+        );
+        const expected = await rpc(
+          who,
+          `public.invoice_history_overview(${all})`,
+        );
+        assert.deepEqual(JSON.parse(result), comparable(expected));
+      }
+      console.log(
+        "PASS Rust invoice snapshots match SQL for both owners and staff",
+      );
     }
-    console.log("PASS Rust invoice snapshots match SQL for both owners and staff");
-  }
-  assert.deepEqual(overview.labels, ["Fictional", "Inherited", "Urgent"]);
-  const eur = overview.totals.find(({ currency }) => currency === "EUR");
-  assert.equal(eur.invoiced, "120302.09");
-  assert.equal(eur.paid, "100.05");
-  assert.equal(eur.outstanding, "120212.03");
-  assert.equal(overview.months.filter(({ currency }) => currency === "EUR").length, 12);
-  assert.ok(overview.months.every(({ month }) => /^\d{4}-\d{2}$/.test(month)));
+    assert.deepEqual(overview.labels, ["Fictional", "Inherited", "Urgent"]);
+    const eur = overview.totals.find(({ currency }) => currency === "EUR");
+    assert.equal(eur.invoiced, "120302.09");
+    assert.equal(eur.paid, "100.05");
+    assert.equal(eur.outstanding, "120212.03");
+    assert.equal(
+      overview.months.filter(({ currency }) => currency === "EUR").length,
+      12,
+    );
+    assert.ok(
+      overview.months.every(({ month }) => /^\d{4}-\d{2}$/.test(month)),
+    );
 
-  assert.deepEqual((await read({ who: outsider, filters: { label: "Urgent" } })).items, []);
-  assert.equal((await read({ who: staff, all: true, filters: { label: "PrivateLabel" } })).items.length, 1);
-  await assert.rejects(read({ all: true }), /42501/);
-  await assert.rejects(rpc(owner, "public.invoice_history_overview(true)"), /42501/);
-  await assert.rejects(read({ limit: 81 }), /22023/);
-  await assert.rejects(read({ cursor: {} }), /22023/);
-  assert.equal(await sql("select has_function_privilege('anon','public.invoice_history(boolean,date,jsonb,jsonb,integer)','execute')"), "f");
+    assert.deepEqual(
+      (await read({ who: outsider, filters: { label: "Urgent" } })).items,
+      [],
+    );
+    assert.equal(
+      (
+        await read({
+          who: staff,
+          all: true,
+          filters: { label: "PrivateLabel" },
+        })
+      ).items.length,
+      1,
+    );
+    await assert.rejects(read({ all: true }), /42501/);
+    await assert.rejects(
+      rpc(owner, "public.invoice_history_overview(true)"),
+      /42501/,
+    );
+    await assert.rejects(read({ limit: 81 }), /22023/);
+    await assert.rejects(read({ cursor: {} }), /22023/);
+    assert.equal(
+      await sql(
+        "select has_function_privilege('anon','public.invoice_history(boolean,date,jsonb,jsonb,integer)','execute')",
+      ),
+      "f",
+    );
 
-  await sql(`update public.profiles set active=false where id=${q(staff)}`);
-  await assert.rejects(read({ who: staff, all: true }), /42501/);
-  await assert.rejects(rpc(staff, "public.invoice_history_overview(true)"), /42501/);
+    await sql(`update public.profiles set active=false where id=${q(staff)}`);
+    await assert.rejects(read({ who: staff, all: true }), /42501/);
+    await assert.rejects(
+      rpc(staff, "public.invoice_history_overview(true)"),
+      /42501/,
+    );
 
-  const pageBytes = Buffer.byteLength(JSON.stringify(first));
-  const legacyBytes = Buffer.byteLength(JSON.stringify(legacy));
-  const overviewBytes = Buffer.byteLength(JSON.stringify(overview));
-  assert.ok((pageBytes + overviewBytes) * 20 < legacyBytes);
-  console.log(`PASS scoped due order, literal filters, full exports, exact cents and labels; first page ${first.items.length} invoices / ${pageBytes} bytes plus ${overviewBytes} overview bytes versus ${legacy.length} / ${legacyBytes} bytes legacy`);
-}, upgrade ? { migrationsThrough: "20261213161000" } : undefined);
+    const direct = process.env.PORTAL_INVOICE_DB_PROBE;
+    if (direct) {
+      // Opt in only on the owned, isolated PostgreSQL 17 Unix socket fixture.
+      const socket = process.env.PORTAL_INVOICE_DB_SOCKET;
+      assert.ok(socket?.startsWith("/"));
+      assert.match(database, /^lecturer_invoice_history_[0-9a-f]{32}$/);
+      const role = "reader_" + database.slice(-32);
+      await sql(
+        `create role ${role} login noinherit nosuperuser nocreatedb nocreaterole noreplication nobypassrls`,
+      );
+      try {
+        await sql(`grant authenticated to ${role} with inherit false`);
+        const check = (...cases) =>
+          JSON.parse(
+            execFileSync(direct, [socket, database, ...cases], {
+              encoding: "utf8",
+              timeout: 30000,
+            }),
+          );
+        check(`deny:${staff}`);
+        await sql(
+          `update public.profiles set active=true where id=${q(staff)}`,
+        );
+        const actual = check(
+          `all:${staff}`,
+          `deny:${owner}`,
+          `own:${outsider}`,
+          `own:${owner}`,
+          `own:${staff}`,
+          `deny:${outsider}`,
+          `all:${staff}`,
+        );
+        const expected = await Promise.all(
+          [
+            [staff, true],
+            [outsider, false],
+            [owner, false],
+            [staff, false],
+            [staff, true],
+          ].map(([who, all]) =>
+            rpc(who, `public.invoice_history_overview(${all})`),
+          ),
+        );
+        assert.deepEqual(actual, comparable(expected));
+        console.log(
+          "PASS SQLx invoice report, empty owner, denied and inactive actors, one pooled connection",
+        );
+      } finally {
+        await sql(`drop role ${role}`);
+      }
+    }
+
+    const pageBytes = Buffer.byteLength(JSON.stringify(first));
+    const legacyBytes = Buffer.byteLength(JSON.stringify(legacy));
+    const overviewBytes = Buffer.byteLength(JSON.stringify(overview));
+    assert.ok((pageBytes + overviewBytes) * 20 < legacyBytes);
+    console.log(
+      `PASS scoped due order, literal filters, full exports, exact cents and labels; first page ${first.items.length} invoices / ${pageBytes} bytes plus ${overviewBytes} overview bytes versus ${legacy.length} / ${legacyBytes} bytes legacy`,
+    );
+  },
+  upgrade ? { migrationsThrough: "20261213161000" } : undefined,
+);

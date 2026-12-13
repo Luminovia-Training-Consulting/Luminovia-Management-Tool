@@ -5,6 +5,41 @@ Reference revision: `9823c5aab6588d2a4e63e4ae0161b5288ab27e52` (2026-12-11).
 The Rust programme branch starts with a reviewed discovery handoff. The reference
 retains the existing application stack and released migration history.
 
+## SQLx invoice comparison
+
+The optional `finance-db` feature adds SQLx 0.9.1 (MIT or Apache-2.0,
+Rust 1.94 minimum) with the PostgreSQL driver, Tokio and native TLS.
+The default library and `finance-api` alone retain their original dependencies.
+The comparison uses fixed parameterized queries with runtime decoding.
+It does not provide compile-time SQLx metadata or enable a production pool.
+
+The adapter opens a read-only repeatable-read transaction, switches locally
+to `authenticated`, binds the fixture identity at AAL1 and runs the portal
+access hook. It requires active row security on both tables, an active actor
+and finance management permission for all-owner requests. SQL retrieves
+invoice facts and non-voided payment rows. The same Rust ledger used by the
+HTTP snapshot computes all monetary values. Over 10,000 invoices or 50,000
+payments fails the entire read. No partial totals are returned.
+
+Run only on the owned, isolated PostgreSQL 17 test cluster with its Unix
+socket accessible to the test process and the normal fixture variables set.
+The fixture creates a temporary random NOINHERIT login, grants only the
+authenticated role and removes the login in cleanup. A single physical
+connection alternates scopes and actors after successful and denied reads.
+
+```sh
+cargo build --manifest-path backend/Cargo.toml --locked --features finance-db --example invoice_db_probe
+export PORTAL_INVOICE_DB_PROBE="${CARGO_TARGET_DIR:-backend/target}/debug/examples/invoice_db_probe"
+export PORTAL_INVOICE_DB_SOCKET=/path/to/isolated/test/socket-directory
+node scripts/lecturer-invoice-history-db-tests.mjs
+node scripts/lecturer-invoice-history-db-tests.mjs --from-kvm-baseline
+```
+
+The fixture binary accepts synthetic identities and must never serve traffic.
+Production use requires trusted Auth session and assurance propagation,
+a dedicated restricted pool identity, verified connectivity and a separate
+routing decision. The HTTP adapter continues to use the configured gateway.
+
 ## Confirmed forecast adapter
 
 The optional Rust finance router accepts POST requests to
