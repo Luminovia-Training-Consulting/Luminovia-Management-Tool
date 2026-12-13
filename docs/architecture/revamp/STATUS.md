@@ -8,8 +8,11 @@ retains the existing application stack and released migration history.
 ## Invoice history
 
 The browser ranks complete single-page refreshes using fresh authorised records.
-Initial and paged reads still require server ordering. The existing browser
-RPCs still use SQL payment sums. No SQL routine is retired by this change.
+Initial and paged reads still require server ordering. For wider
+overviews the browser now reads the same raw invoice and payment fields
+as the Rust reader, capped at 1,000 invoices and 32 entries per invoice.
+It uses the signed-in account ID for the personal filter and the existing
+table policies for access. The history RPC still uses SQL payment sums. No SQL routine is retired by this change.
 
 The opt-in `finance-api` router serves
 `POST /rest/v1/rpc/invoice_history_overview` with optional boolean `p_all`.
