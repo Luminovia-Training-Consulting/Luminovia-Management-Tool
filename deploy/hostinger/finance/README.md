@@ -377,3 +377,13 @@ from the stored terms. A zero fee is valid. The response exposes readiness
 flags only. Roster changes and versioned restrictions use the command login.
 Company acceptance and rejection lists require one unambiguous owner and
 current company membership. The 72-hour decision window uses elapsed hours.
+
+### Course evaluations
+
+The reader exposes company feedback, moderated profile reviews, eligible courses,
+evaluation summaries and permitted comment pages. The command service saves
+reviews and evaluation revisions. A repeated submission with the same score,
+comment and expected version returns the saved evaluation. A different payload
+on a stale revision produces a conflict. An expired academy licence in its
+grace period permits evaluation reads only. The standard LMS licence excludes
+advanced evaluation features.

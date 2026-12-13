@@ -18,8 +18,12 @@ mod control;
 mod delivery;
 #[path = "reader/editor.rs"]
 mod editor;
+#[path = "reader/evaluation.rs"]
+mod evaluation;
 #[path = "reader/exchange.rs"]
 mod exchange;
+#[path = "reader/feedback.rs"]
+mod feedback;
 #[path = "reader/framework.rs"]
 mod framework;
 #[path = "reader/identity.rs"]
@@ -170,6 +174,8 @@ fn main() -> io::Result<()> {
         .chain(pricing::PROJECTIONS)
         .chain(publication::PROJECTIONS)
         .chain(roster::PROJECTIONS)
+        .chain(feedback::PROJECTIONS)
+        .chain(evaluation::PROJECTIONS)
     {
         if view.name == "reader_identity" {
             identity::factors(&mut out, &login)?;
@@ -204,6 +210,7 @@ fn main() -> io::Result<()> {
     framework::commands(&mut access)?;
     commercial::commands(&mut access)?;
     roster::commands(&mut access)?;
+    evaluation::commands(&mut access)?;
     writeln!(out, "commit;")?;
     out.flush()
 }

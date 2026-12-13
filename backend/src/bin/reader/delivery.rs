@@ -1,5 +1,5 @@
 use super::Projection;
-// Only the delivery route accepts participant-only accounts. Access to an
+// Delivery and evaluation routes support participants. Access to an
 // assignment never implies that the teacher may read every session's link.
 pub(super) const PROJECTIONS: &[Projection] = &[
     Projection::new(

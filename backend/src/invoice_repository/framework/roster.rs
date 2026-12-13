@@ -1,6 +1,8 @@
 //! Company rosters, versioned restrictions and the 72-hour decision window.
 use super::*;
 use jiff::ToSpan;
+pub(super) const FEEDBACK: &str = "/rest/v1/rpc/company_lecturer_feedback";
+pub(super) const REVIEWS: &str = "/rest/v1/rpc/lecturer_reviews";
 pub(super) const LIST: &str = "/rest/v1/rpc/company_lecturer_roster";
 pub(super) const CHANGE: &str = "/rest/v1/rpc/set_company_lecturer";
 pub(super) const BLOCKS: &str = "/rest/v1/rpc/company_lecturer_blocks";
@@ -10,7 +12,7 @@ pub(super) const REJECTED: &str = "/rest/v1/rpc/company_rejected_lecturers";
 pub(super) fn handles(path: &str) -> bool {
     matches!(
         path,
-        LIST | CHANGE | BLOCKS | RESTRICT | DECISIONS | REJECTED
+        FEEDBACK | REVIEWS | LIST | CHANGE | BLOCKS | RESTRICT | DECISIONS | REJECTED
     )
 }
 #[derive(Deserialize)]
@@ -52,6 +54,8 @@ pub(super) struct Restriction {
 }
 
 pub(super) enum Request {
+    Feedback(feedback::Query),
+    Reviews(feedback::Profile),
     List(String),
     Change(Change),
     Blocks(Search),
@@ -62,6 +66,8 @@ pub(super) enum Request {
 impl Request {
     pub(super) fn parse(path: &str, body: &[u8]) -> Option<Self> {
         Some(match path {
+            FEEDBACK => Self::Feedback(arguments(body)?),
+            REVIEWS => Self::Reviews(arguments(body)?),
             LIST => Self::List(arguments::<Organisation>(body)?.p_organisation_id),
             CHANGE => Self::Change(arguments(body)?),
             BLOCKS => Self::Blocks(arguments(body)?),
@@ -73,6 +79,8 @@ impl Request {
     }
     pub(super) fn operation(&self) -> (&'static str, bool) {
         match self {
+            Self::Feedback(_) => ("/rpc/company_lecturer_feedback", false),
+            Self::Reviews(_) => ("/rpc/lecturer_reviews", false),
             Self::List(_) => ("/rpc/company_lecturer_roster", false),
             Self::Change(_) => ("/rpc/set_company_lecturer", true),
             Self::Blocks(_) => ("/rpc/company_lecturer_blocks", false),
@@ -83,6 +91,8 @@ impl Request {
     }
     pub(super) async fn execute(self, db: &mut PgConnection) -> Result<Value> {
         match self {
+            Self::Feedback(q) => feedback::company(db, q).await,
+            Self::Reviews(q) => feedback::reviews(db, q).await,
             Self::List(org) => list_people(db, &key(org)?).await,
             Self::Change(input) => change(db, input).await,
             Self::Blocks(input) => blocks(db, input).await,

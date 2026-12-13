@@ -25,8 +25,17 @@ pub(super) async fn authorize(
         .fetch_optional(&mut *db)
         .await?
         .ok_or(ReadError::Denied)?;
-    let learner =
-        path == "/rpc/training_delivery_view" && !all && r.try_get::<bool, _>("participant")?;
+    let learner = matches!(
+        path,
+        "/rpc/training_delivery_view"
+            | "/rpc/reviewable_courses"
+            | "/rpc/submit_course_review"
+            | "/rpc/delete_course_review"
+            | "/rpc/course_evaluations"
+            | "/rpc/course_evaluation_comments"
+            | "/rpc/save_course_evaluation"
+    ) && !all
+        && r.try_get::<bool, _>("participant")?;
     if !(learner || r.try_get::<bool, _>("operational")?)
         || (all && !r.try_get::<bool, _>("finance")?)
     {
@@ -43,6 +52,9 @@ pub(super) async fn authorize(
                 | "/rpc/learning_analytics_access"
                 | "/rpc/training_delivery_view"
                 | "/rpc/course_card_readiness"
+                | "/rpc/course_evaluations"
+                | "/rpc/course_evaluation_comments"
+                | "/rpc/save_course_evaluation"
                 | "/rpc/course_readiness_overview"
                 | "/rpc/dashboard_next_course_preparation"
                 | "/rpc/training_control_center"
@@ -70,12 +82,15 @@ fn check_edition(r: &sqlx::postgres::PgRow, path: &str) -> Result<(), ReadError>
     let grace_allowed = match path {
         "/rpc/learning_analytics_report"
         | "/rpc/learning_analytics_access"
-        | "/rpc/company_lecturer_blocks" => true,
+        | "/rpc/company_lecturer_blocks"
+        | "/rpc/course_evaluations"
+        | "/rpc/course_evaluation_comments" => true,
         "/rpc/training_delivery_view"
         | "/rpc/training_venue_directory"
         | "/rpc/save_training_delivery"
         | "/rpc/save_training_venue"
-        | "/rpc/set_company_lecturer_block" => false,
+        | "/rpc/set_company_lecturer_block"
+        | "/rpc/save_course_evaluation" => false,
         _ => return Err(denied),
     };
     let release = r.try_get::<Option<&str>, _>("licensed_release")?;

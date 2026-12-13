@@ -12,7 +12,10 @@ use sqlx::{PgConnection, Row, postgres::PgRow};
 use std::collections::{BTreeMap, BTreeSet};
 
 mod commercial;
+mod evaluation;
+mod feedback;
 mod lecturer;
+mod reviews;
 mod roster;
 mod spending;
 type Result<T> = std::result::Result<T, ReadError>;
@@ -24,7 +27,21 @@ const LIST: &str = "/rest/v1/rpc/organisation_contracts";
 const REVIEW: &str = "/rest/v1/rpc/review_organisation_contract";
 const CANDIDATES: &str = "/rest/v1/rpc/contract_registration_candidates";
 const REGISTER: &str = "/rest/v1/rpc/register_executed_contract";
+const REVIEWLIST: &str = "/rest/v1/rpc/reviewable_courses";
+const REVIEWSUBMIT: &str = "/rest/v1/rpc/submit_course_review";
+const REVIEWDELETE: &str = "/rest/v1/rpc/delete_course_review";
+const REVIEWMODERATION: &str = "/rest/v1/rpc/moderate_course_review";
+const EVALUATIONS: &str = "/rest/v1/rpc/course_evaluations";
+const COMMENTS: &str = "/rest/v1/rpc/course_evaluation_comments";
+const EVALUATE: &str = "/rest/v1/rpc/save_course_evaluation";
 pub const FRAMEWORK_ROUTES: &[&str] = &[
+    REVIEWLIST,
+    REVIEWSUBMIT,
+    REVIEWDELETE,
+    REVIEWMODERATION,
+    EVALUATIONS,
+    COMMENTS,
+    EVALUATE,
     CLIENTS,
     LIST,
     REVIEW,
@@ -39,6 +56,8 @@ pub const FRAMEWORK_ROUTES: &[&str] = &[
     commercial::MONTHLY,
     commercial::REQUESTS,
     roster::LIST,
+    roster::FEEDBACK,
+    roster::REVIEWS,
     roster::CHANGE,
     roster::BLOCKS,
     roster::RESTRICT,
@@ -62,6 +81,13 @@ struct Review {
     p_valid_until: Option<String>,
 }
 enum Command {
+    Evaluate(evaluation::Save),
+    Comments(evaluation::Comments),
+    Evaluations(evaluation::Run),
+    ReviewModeration(reviews::Moderate),
+    ReviewDelete(reviews::Delete),
+    ReviewSubmit(reviews::Submit),
+    ReviewList,
     Roster(roster::Request),
     Directory(Option<Vec<String>>),
     Commercial(commercial::Request),
@@ -74,6 +100,18 @@ pub struct FrameworkRequest(Command);
 impl FrameworkRequest {
     pub fn parse(path: &str, body: &[u8], query: Option<&str>) -> Option<Self> {
         Some(Self(match path {
+            REVIEWLIST if query.is_none() => {
+                if !body.is_empty() {
+                    no_arguments(body)?
+                }
+                Command::ReviewList
+            }
+            REVIEWSUBMIT if query.is_none() => Command::ReviewSubmit(arguments(body)?),
+            REVIEWDELETE if query.is_none() => Command::ReviewDelete(arguments(body)?),
+            REVIEWMODERATION if query.is_none() => Command::ReviewModeration(arguments(body)?),
+            EVALUATIONS if query.is_none() => Command::Evaluations(arguments(body)?),
+            COMMENTS if query.is_none() => Command::Comments(arguments(body)?),
+            EVALUATE if query.is_none() => Command::Evaluate(arguments(body)?),
             CLIENTS => {
                 if !body.is_empty() {
                     no_arguments(body)?;
@@ -291,6 +329,13 @@ impl InvoiceRepository {
         req: FrameworkRequest,
     ) -> Result<Vec<u8>> {
         let (path, write) = match &req.0 {
+            Command::Evaluate(_) => ("/rpc/save_course_evaluation", true),
+            Command::Comments(_) => ("/rpc/course_evaluation_comments", false),
+            Command::Evaluations(_) => ("/rpc/course_evaluations", false),
+            Command::ReviewModeration(_) => ("/rpc/moderate_course_review", true),
+            Command::ReviewDelete(_) => ("/rpc/delete_course_review", true),
+            Command::ReviewSubmit(_) => ("/rpc/submit_course_review", true),
+            Command::ReviewList => ("/rpc/reviewable_courses", false),
             Command::Roster(request) => request.operation(),
             Command::Commercial(request) => request.operation(),
             Command::Directory(_) => ("/rpc/client_organisations", false),
@@ -301,6 +346,13 @@ impl InvoiceRepository {
         };
         let mut tx = self.transaction(&session, false, path, write).await?;
         let output = match req.0 {
+            Command::Evaluate(q) => evaluation::save(&mut tx, q).await?,
+            Command::Comments(q) => evaluation::comments(&mut tx, q).await?,
+            Command::Evaluations(q) => evaluation::list(&mut tx, q).await?,
+            Command::ReviewModeration(q) => reviews::moderate(&mut tx, q).await?,
+            Command::ReviewDelete(q) => reviews::delete(&mut tx, q).await?,
+            Command::ReviewSubmit(q) => reviews::submit(&mut tx, q).await?,
+            Command::ReviewList => reviews::list(&mut tx).await?,
             Command::Roster(request) => request.execute(&mut tx).await?,
             Command::Commercial(request) => request.execute(&mut tx).await?,
             Command::Directory(filter) => directory(&mut tx, filter).await?,
