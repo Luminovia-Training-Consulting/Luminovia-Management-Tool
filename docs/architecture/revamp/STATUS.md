@@ -411,8 +411,7 @@ database using psql with unaligned, tuples-only output and a single space as
 the separator. Pipe its output into
 `cargo run --locked --manifest-path backend/Cargo.toml --example platform_split_probe`.
 The probe compares all four returned values. The reference on main at d9d0bed
-matched all 25,000 synthetic rows. Daily pricing has unit coverage and needs
-a separate database comparison before routing.
+matched all 25,000 synthetic rows. For daily rates see the separate comparison below.
 
 ```sql
 with budgets as (
@@ -470,3 +469,72 @@ EOF at the recorded size. It cancels on overrun, premature EOF, read errors,
 allocation failure or eight consecutive empty chunks. The combined Windows
 suite passed 166 tests plus formatting and strict Clippy. The Storage adapter
 must still enforce request limits and propagate cancellation.
+
+### Read-only finance and daily platform splits
+
+Build with `--features finance-api`. To enable the dashboard route, configure
+both `LUMINOVIA_FINANCE_SUPABASE_URL` (direct upstream, never the proxy)
+and `LUMINOVIA_FINANCE_PUBLISHABLE_KEY` (sb_publishable_ key). Leave both
+unset to disable it. Install the dashboard inputs migration on main first.
+The repository forwards the individual caller's token to PostgREST for
+each read. The loopback API can serve the grouped result at
+`POST /rest/v1/rpc/dashboard_financial_summary`. Company summaries and
+large datasets retain their database totals. No production routing or
+write ownership changes are implied.
+
+On a disposable migrated fixture with pipefail enabled, run
+
+```sh
+psql -XqAt -v ON_ERROR_STOP=1 -f backend/examples/platform_split_daily.sql | cargo run --locked --manifest-path backend/Cargo.toml --example platform_split_probe
+```
+
+All 5,768 daily cases matched PostgreSQL 17, including 16 invalid budgets.
+Intermediate decimal rounding for hourly and teaching-unit divisors matters
+even when final amounts are rounded to cents. The caller must supply local
+session dates resolved in the course timezone.
+
+### Training add-ons
+
+`platform_split::components` computes quote lines and totals for a trusted
+snapshot in integer cents. The adapter must validate labels, reasons, source
+IDs, currency and the 366-day local end-date limit before resolving exclusive
+end dates and mapping any physical-session overrides. Once covers assignment
+and fixed-total items. Thousandths covers kilometres and agreed quantities.
+Five unit tests cover arithmetic and invalid inputs. A database comparison
+for these add-ons and a transactional write adapter are still outstanding.
+The existing financial records and trigger remain authoritative.
+
+## Consolidated reference through main #200
+
+The combined preview at tree `8117d410f40434a8c88380337bacb2159e51cf9b`
+includes Rust #199 and #201. The `src` and `supabase` trees match
+`0ce87acd3958da39eebc524470b520b77db4e858`. The 786 migration paths,
+versions and Git blobs agree with the ten SHA-256 manifests. The static
+caller scan, including tests, found 651 browser RPCs, 91 Edge RPCs, seven
+Edge invocation sites and two channel candidates. It cannot resolve external
+callers or rule out dynamic dispatch.
+
+Run these from the repository root with a full commit ID and two trusted,
+immutable export directories. Each directory must contain `catalogue.json`,
+`catalogue-routine-access.json` and `catalogue-dependencies.json` from the
+same disposable replay. Verify provenance and content hashes independently.
+
+```sh
+cargo run --locked --manifest-path backend/Cargo.toml --example migration_history -- "$REVISION"
+cargo run --locked --manifest-path backend/Cargo.toml --features revamp-tools --example routine_access -- "$BEFORE" "$AFTER"
+```
+
+The migration report identifies 426 dynamic SQL candidates, 307 notification
+sites at file granularity and six files containing unparsed statements.
+All rows require review. The routine comparison reproduced three additions,
+two definition changes and seven additional direct dependency edges between
+the earlier 776 and 778 fixtures. Those observations cannot establish current
+privileges or authorize retirement of any routine.
+
+The Rust workbench calculation consumes validated, authorized cents.
+Decimal wire conversion still needs parity tests at the JavaScript precision
+boundary. Dashboard inputs require explicit nullable keys, string scopes and
+object rows. The new tests reproduced unsafe cancellation and missing-field
+acceptance before the correction. They now verify each input and running
+total. No production routing, migration retirement or release approval
+follows from these checks.
