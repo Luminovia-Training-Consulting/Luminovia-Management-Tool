@@ -23,9 +23,15 @@ schema alone.
 | Reference `9823c5aab6588d2a4e63e4ae0161b5288ab27e52` | [migration-sources.tsv](migration-sources.tsv): 766 unique versions, tracked path, Git blob ID and SHA-256 from raw Git blobs | [STATUS.md](STATUS.md) reports isolated Supabase PostgreSQL 17.6 fixture replay; 9,400 catalogue objects and 3,128 grant entries | Not the full supported installer or retained-data upgrade acceptance |
 | `c83799efc079730e3b26e59c594eee818c5085b9` | Four additions in [main-c83799ef-migration-additions.tsv](main-c83799ef-migration-additions.tsv); original 766 blobs unchanged | Disposable clone accepted four additions: 9,407 objects and 3,134 grants | Fixture replay only |
 | `26ee25ffc225bed3f53742fd3c2fdaaa3d90bea9` | Two additions in [main-26ee25ff-migration-additions.tsv](main-26ee25ff-migration-additions.tsv); source tree 772 migrations | Disposable clone accepted both additions: 9,420 objects and 3,139 grants | Fixture replay only; current installer ledger not established by this document |
+| Upstream `main` `d6a3422a7ef2df5f9bfc9454d090be7863957470`, pinned Rust revision `959bbd90d7d949ee71d9b8d5d5a5306a98cbec6f` | Four additions in [main-d6a3422-migration-additions.tsv](main-d6a3422-migration-additions.tsv); all prior 772 source identities reconcile unchanged; the migration trees at both revisions are identical and contain 776 files | No new replay evidence is claimed here | Source integrity at the pinned Rust revision; installer ledger and migration effects remain separate verification |
 
-The current source count is 772 `supabase/migrations/*.sql` files. The
-manifests should be treated as source-integrity snapshots. They do not prove
+The verified source count at pinned Rust revision
+`959bbd90d7d949ee71d9b8d5d5a5306a98cbec6f` is 776
+`supabase/migrations/*.sql` files; its migration tree equals upstream `main`
+revision `d6a3422a7ef2df5f9bfc9454d090be7863957470`. The four continuation
+rows plus the three historical manifests reconcile all 776 paths, with unique
+migration versions and matching Git blob IDs and raw-source SHA-256 values.
+The manifests should be treated as source-integrity snapshots. They do not prove
 that the database's `supabase_migrations.schema_migrations` ledger is an exact
 prefix or that each installer path applies the same transaction wrapper.
 
