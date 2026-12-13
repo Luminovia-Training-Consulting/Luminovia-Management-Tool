@@ -106,14 +106,16 @@ await withTestDatabase("catalogue_json", async ({ sql, actor }) => {
 
   const standard = await read("company_lms", org);
   assert.equal(standard.values.entitled, false);
-  assert.deepEqual(standard.editable, ["delegated"]);
-  await assert.rejects(() => apply(standard, { entitled: true }), /42501/);
-  const adminStandard = await read("company_lms", org, admin);
-  assert.equal(
-    (await apply(adminStandard, { entitled: true }, randomUUID(), admin)).values
-      .active,
-    true,
+  assert.deepEqual(standard.editable, ["entitled", "delegated"]);
+  await assert.rejects(
+    () => apply(standard, { entitled: true }, randomUUID(), client),
+    /42501/,
   );
+  assert.deepEqual(
+    (await read("company_lms", org, admin)).editable,
+    standard.editable,
+  );
+  assert.equal((await apply(standard, { entitled: true })).values.active, true);
   const entitled = await read("company_lms", org);
   const paused = await apply(entitled, { delegated: true, active: false });
   assert.deepEqual(paused.values, {

@@ -45,6 +45,8 @@ try {
 const scratch = join(runDirectory, "source");
 const env = cleanEnvironment({
     PORTAL_TEST_MODE: "1",
+    // Share compiled modules only between children of this disposable run.
+    NODE_COMPILE_CACHE: join(runDirectory, "node-compile-cache"),
     ...(randomServicePorts && {PORTAL_TEST_RANDOM_SERVICE_PORTS: "1"}),
     // Private registries and stand-alone fixtures need to stay outside the source snapshot.
     TMPDIR: join(runDirectory, "tmp"),

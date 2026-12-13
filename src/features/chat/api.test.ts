@@ -1,3 +1,4 @@
+// @vitest-environment node
 /** Query adapter regressions for independent room access checks and canceled history reads. */
 import { QueryClient } from "@tanstack/react-query";
 import { afterEach, expect, test, vi } from "vitest";

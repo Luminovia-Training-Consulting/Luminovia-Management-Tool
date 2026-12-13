@@ -1,3 +1,4 @@
+// @vitest-environment node
 /** Playback accepts exact data for pinned player families and keeps package code outside the portal. */
 import { TextReader, Uint8ArrayWriter, ZipWriter } from "@zip.js/zip.js";
 import { createHash, webcrypto } from "node:crypto";

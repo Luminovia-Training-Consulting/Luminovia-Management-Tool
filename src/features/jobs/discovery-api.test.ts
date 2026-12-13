@@ -1,3 +1,4 @@
+// @vitest-environment node
 /** DTO and paging regressions ensure restricted/current quotes are not replaced by zero or another account context. */
 import { describe, expect, it, vi } from "vitest";
 import { QueryClient } from "@tanstack/react-query";

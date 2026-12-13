@@ -1,3 +1,4 @@
+// @vitest-environment node
 /** Lock down course grouping for publication, claim availability and mixed offers. */
 import { describe, expect, it } from "vitest";
 import type { CourseRun } from "./data";

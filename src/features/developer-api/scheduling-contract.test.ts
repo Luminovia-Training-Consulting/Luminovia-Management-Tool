@@ -1,3 +1,4 @@
+// @vitest-environment node
 /** Check interactive sick-day reporting and retained legacy handover contracts. */
 import { describe, expect, it } from "vitest";
 import { z } from "zod";

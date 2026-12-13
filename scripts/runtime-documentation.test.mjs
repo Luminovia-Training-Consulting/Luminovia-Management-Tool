@@ -7,7 +7,16 @@ import test from "node:test";
 import {access, readdir, readFile} from "node:fs/promises";
 import {dirname, resolve} from "node:path";
 import {readMigrationSourceInventory} from "./migration-source-inventory.mjs";
-import ts from "typescript";
+import {accountOpenApi} from "../supabase/functions/accounts/openapi.ts";
+
+// These checks inspect the same read-only checkout. Resolve relative links to
+// the same cache entry as their source document, retaining the original text.
+const documents = new Map();
+async function readDocument(file) {
+    const path = resolve(file);
+    if (!documents.has(path)) documents.set(path, await readFile(path, "utf8"));
+    return documents.get(path);
+}
 
 /** Removes fenced examples before collecting links or heading targets. */
 function withoutFences(markdown) {
@@ -18,8 +27,9 @@ function withoutFences(markdown) {
 // Preserve Unicode letters, hyphens and underscores; repeated headings get a
 // numeric suffix. Fenced code examples never declare navigation targets.
 function headingAnchors(markdown) {
+    const prose = withoutFences(markdown);
     const anchors = new Set();
-    for (const match of withoutFences(markdown).matchAll(
+    for (const match of prose.matchAll(
         /^#{1,6}\s+(.+?)\s*#*$/gm,
     )) {
         const base = match[1]
@@ -32,7 +42,7 @@ function headingAnchors(markdown) {
         while (anchors.has(anchor)) anchor = `${base}-${++suffix}`;
         anchors.add(anchor);
     }
-    for (const match of withoutFences(markdown).matchAll(
+    for (const match of prose.matchAll(
         /\b(?:id|name)=["']([^"']+)["']/g,
     ))
         anchors.add(match[1]);
@@ -66,11 +76,12 @@ test("repository documentation links and heading fragments resolve", async () =>
     await walk("scripts/examples");
     await walk("supabase/functions/course-documents/assets");
     assert.ok(files.length >= 24, "Include maintained project Markdown records");
+    const headings = new Map();
     const broken = [];
     let links = 0;
     for (const file of files) {
         // Examples in fenced source blocks are authored samples, not navigation.
-        const markdown = withoutFences(await readFile(file, "utf8"));
+        const markdown = withoutFences(await readDocument(file));
         for (const match of markdown.matchAll(/\]\((<[^>]+>|[^)]+)\)/g)) {
             let target = match[1].trim();
             if (target.startsWith("<")) target = target.slice(1, -1);
@@ -83,10 +94,10 @@ test("repository documentation links and heading fragments resolve", async () =>
             links++;
             try {
                 if (target.endsWith(".md")) {
-                    // Read Markdown directly rather than checking existence and then
-                    // reopening it. This snapshot supplies both existence and headings.
-                    const headings = headingAnchors(await readFile(target, "utf8"));
-                    if (fragment && !headings.has(decodeURIComponent(fragment)))
+                    const text = await readDocument(target);
+                    if (!fragment) continue;
+                    if (!headings.has(target)) headings.set(target, headingAnchors(text));
+                    if (!headings.get(target).has(decodeURIComponent(fragment)))
                         broken.push(`${file} → ${path}#${fragment} (missing heading)`);
                 } else await access(target);
             } catch {
@@ -161,7 +172,7 @@ test("public guidance and current catalogue contain no historical customer ident
     await collect(".github");
     const leaks = [];
     for (const file of files) {
-        const text = (await readFile(file, "utf8")).toLowerCase();
+        const text = (await readDocument(file)).toLowerCase();
         for (const label of labels) {
             if (
                 file.toLowerCase().includes(label.toLowerCase()) ||
@@ -227,7 +238,7 @@ test("the API inventory fingerprint matches the exact migration bytes", async ()
     const migrations = await readMigrationSourceInventory(
         new URL("../supabase/migrations/", import.meta.url),
     );
-    const reference = await readFile(new URL("../API_REFERENCE.md", import.meta.url), "utf8");
+    const reference = await readDocument("API_REFERENCE.md");
     const [, count, version, fingerprint] = reference.match(
         /disposable replay of \*\*(\d+) migration files\*\* through version \*\*(\d{14})\*\*[^\n]*: `([a-f0-9]{64})`\./,
     ) ?? [];
@@ -242,26 +253,13 @@ test("the API inventory fingerprint matches the exact migration bytes", async ()
 // live handler and OpenAPI path. Compare every method/path against the generated
 // reference so future operations cannot silently disappear from human guidance.
 test("account HTTP reference covers the published OpenAPI routes", async () => {
-    const source = await readFile(
-        "supabase/functions/accounts/openapi.ts",
-        "utf8",
-    );
-    const compiled = ts.transpileModule(source, {
-        compilerOptions: {
-            module: ts.ModuleKind.ESNext,
-            target: ts.ScriptTarget.ES2022,
-        },
-    }).outputText;
-    const {accountOpenApi} = await import(
-        `data:text/javascript;base64,${Buffer.from(compiled).toString("base64")}`
-        );
     const expected = Object.entries(accountOpenApi.paths).flatMap(
         ([path, methods]) =>
             Object.keys(methods).map(
                 (method) => `${method.toUpperCase()} ${path.replace(/^\/v1/, "")}`,
             ),
     );
-    const guide = await readFile("API_REFERENCE.md", "utf8");
+    const guide = await readDocument("API_REFERENCE.md");
     const table = guide
         .split("## Account HTTP facade")[1]
         .split("## Permanent deletion")[0];
@@ -273,7 +271,7 @@ test("account HTTP reference covers the published OpenAPI routes", async () => {
 
 // The API distinguishes the default validation from required scanning.
 test("API reference describes the opt-in upload malware scan and its failure status", async () => {
-    const reference = await readFile("API_REFERENCE.md", "utf8");
+    const reference = await readDocument("API_REFERENCE.md");
     const files = reference
         .split("## Files and printable documents")[1]
         .split("## ")[0];
@@ -287,7 +285,7 @@ test("API reference describes the opt-in upload malware scan and its failure sta
 // exist in the same freshly replayed inventory. This prevents a guide-only
 // feature label from appearing to be an executable API.
 test("feature and settings guide names only inventoried public RPCs", async () => {
-    const reference = await readFile("API_REFERENCE.md", "utf8");
+    const reference = await readDocument("API_REFERENCE.md");
     const matrix = reference
         .split("## Implemented feature and configuration entry points")[1]
         .split("### Recent settings and action contracts")[0];
@@ -308,7 +306,7 @@ test("feature and settings guide names only inventoried public RPCs", async () =
 });
 
 test("direct frontend Data API relations appear in the replayed REST inventory", async () => {
-    const reference = await readFile("API_REFERENCE.md", "utf8");
+    const reference = await readDocument("API_REFERENCE.md");
     const inventory = reference
         .split("## Replayed authenticated REST relations")[1]
         .split("## Replayed public function inventory")[0];

@@ -1,3 +1,4 @@
+// @vitest-environment node
 /**
  * Regressions for formula-safe CSV cells and cent-based totals separated by original currency.
  * Pure export/aggregation tests do not establish commercial API authorization.

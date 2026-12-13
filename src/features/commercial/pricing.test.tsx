@@ -1,5 +1,5 @@
 /** Verify authorized previews, fee edits and the privacy of confirmed snapshots. */
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import {
   cleanup,
   render,
@@ -128,6 +128,10 @@ function fee(options: Partial<CommissionRecord> = {}): CommissionRecord {
   };
 }
 
+beforeEach(() => {
+  rpc.mockResolvedValue({ data: null, error: null });
+});
+
 afterEach(() => {
   cleanup();
   rpc.mockReset();
@@ -160,7 +164,6 @@ it("keeps pricing and its allowance disclosure visible when there are no configu
 
 it("edits one fixed price per position and sends the same total as the unit amount", async () => {
   await i18n.changeLanguage("de");
-  rpc.mockResolvedValue({ error: null });
   const user = userEvent.setup();
   renderPrice(
     [
@@ -208,7 +211,6 @@ it("edits one fixed price per position and sends the same total as the unit amou
 
 it("updates the total using the saved billed quantity for scoped management's day-rate offers", async () => {
   await i18n.changeLanguage("en");
-  rpc.mockResolvedValue({ error: null });
   const user = userEvent.setup();
   renderPrice([], {
     canEdit: true,
@@ -436,7 +438,6 @@ it("shows only the internal customer price and zero personal fee when billable r
 
 it("edits an exact fixed daily split without repricing a saved offer", async () => {
   await i18n.changeLanguage("en");
-  rpc.mockResolvedValue({ error: null });
   const user = userEvent.setup();
   renderPrice([], {
     fullFinance: false,
@@ -493,7 +494,6 @@ it("edits an exact fixed daily split without repricing a saved offer", async () 
 
 it("saves and reopens an exact fixed platform amount for the whole offer", async () => {
   await i18n.changeLanguage("en");
-  rpc.mockResolvedValue({ error: null });
   const user = userEvent.setup();
   renderPrice([], {
     canEdit: true,

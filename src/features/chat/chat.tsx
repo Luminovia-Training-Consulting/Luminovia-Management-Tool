@@ -2,7 +2,7 @@
  * Room directory, direct-message creation and active conversation selection. Selection owns
  * thread lifetime; contacts and membership come from authorized server projections.
  */
-import { listenOutside } from "../../components/dismissible-panel";
+import { listenOutside } from "../../components/listen-outside";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";

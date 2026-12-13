@@ -1,3 +1,4 @@
+// @vitest-environment node
 /** Cover calendar arithmetic and the framework's earlier final payment rule. */
 import { expect, it } from "vitest";
 import { frameworkPaymentDates } from "./framework-payment-dates";

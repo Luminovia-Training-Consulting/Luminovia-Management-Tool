@@ -53,10 +53,15 @@ await withTestDatabase("managed_profile", async ({sql, actor}) => {
     for (const [who, id] of [
         [lecturer, manager],
         [manager, admin],
-        [admin, peerAdmin],
+        [admin, admin],
         [manager, manager],
     ])
         await assert.rejects(read(who, id), /42501|subordinate/);
+    const peer = await read(admin, peerAdmin);
+    const updatedPeer = {...peer, display_name: "Updated peer administrator"};
+    await assert.rejects(save(manager, peerAdmin, updatedPeer, peer), /42501/);
+    await save(admin, peerAdmin, updatedPeer, peer);
+    assert.deepEqual(await read(admin, peerAdmin), updatedPeer);
     for (const payload of [
         {...values, active: false},
         {...values, locale: "fr"},

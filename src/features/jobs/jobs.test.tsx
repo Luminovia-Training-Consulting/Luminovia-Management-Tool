@@ -328,22 +328,27 @@ it.each([1, 2])(
   },
 );
 
+// The detail page uses both direct awaits and abortable RPC queries.
+function mockDetailReads(responses: Record<string, unknown>) {
+  rpc.mockImplementation((name: string) => {
+    const data = Object.hasOwn(responses, name) ? responses[name] : [];
+    const result = Promise.resolve({ data, error: null });
+    return Object.assign(result, { abortSignal: () => result });
+  });
+}
+
 it("opens description and keeps a filled course schedule with its allocation", async () => {
   const courseId = "ee000000-0000-4000-8000-000000000010";
   const claimId = "ee000000-0000-4000-8000-000000000011";
-  rpc.mockImplementation((name) => ({
-    abortSignal: async () => ({
-      data:
-        name === "job_related_navigation"
-          ? { course_id: courseId, rooms: [] }
-          : name === "installation_capabilities"
-            ? { edition: "internal", lms_available: true }
-            : name === "comment_context"
-              ? { can_post: true, can_moderate: true }
-              : [],
-      error: null,
-    }),
-  }));
+  mockDetailReads({
+    job_related_navigation: { course_id: courseId, rooms: [] },
+    installation_capabilities: { edition: "internal", lms_available: true },
+    comment_context: { can_post: true, can_moderate: true },
+    commission_access: {
+      can_manage_gross: false,
+      can_manage_own_course_pricing: false,
+    },
+  });
   const client = setup("/jobs/job-a", false, { status: "filled" }, ["admin"]);
   act(() => {
     client.setQueryData(["job-lifecycle", "lecturer-a", job.id], {
@@ -430,11 +435,7 @@ describe("job detail labels from the actor-scoped lifecycle", () => {
         job_related_navigation: { course_id: null, rooms: [] },
         training_block_review: null,
       };
-      rpc.mockImplementation((name: string) => {
-        const data = Object.hasOwn(responses, name) ? responses[name] : [];
-        const result = Promise.resolve({ data, error: null });
-        return Object.assign(result, { abortSignal: () => result });
-      });
+      mockDetailReads(responses);
       const client = setup(
         "/jobs/job-a",
         false,

@@ -26,7 +26,7 @@ test("prepares one isolated template from every exact migration in version order
         .sort();
     assert.equal(
         commands[0].sql,
-        `create database ${template} template template0`,
+        `create database ${template} template template0 encoding 'UTF8' lc_ctype 'C.UTF-8'`,
     );
     assert.equal(commands[0].database, "postgres");
     assert.equal(commands[1].database, template);

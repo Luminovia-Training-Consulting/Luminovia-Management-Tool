@@ -76,16 +76,15 @@ test("the isolated Envoy fixture adds its route header to the real virtual host"
     assert.ok(host.routes.length);
 });
 
-/** Parse maintained workflows with the already-pinned Prettier YAML parser. */
+// Parse each maintained workflow once, keeping test fixtures independent.
+const workflows = new Map();
 function workflow(name) {
-    return yamlValue(
-        parsers.yaml.parse(
-            readFileSync(
-                new URL(`../.github/workflows/${name}.yml`, import.meta.url),
-                "utf8",
-            ),
-        ),
-    );
+    if (!workflows.has(name)) {
+        const path = new URL(`../.github/workflows/${name}.yml`, import.meta.url);
+        const source = readFileSync(path, "utf8");
+        workflows.set(name, yamlValue(parsers.yaml.parse(source)));
+    }
+    return structuredClone(workflows.get(name));
 }
 
 test("workflow concurrency preserves pushes and isolates manual revisions", () => {
@@ -448,8 +447,9 @@ test("automatic CMS publication reconciles main and consumes only trusted push c
         job.concurrency.group,
         "cms-release-${{ github.sha }}",
     );
+    const release = workflow("ci").jobs["release-cms"];
     assert.equal(
-        workflow("ci").jobs["release-cms"].concurrency.group,
+        release.concurrency.group,
         "cms-release-${{ github.sha }}",
     );
     const [checkout, gate] = job.steps;
@@ -465,7 +465,7 @@ test("automatic CMS publication reconciles main and consumes only trusted push c
     for (const step of job.steps.slice(2))
         assert.equal(step.if, "steps.gate.outputs.publish == 'true'");
     assert.ok(job.steps.some((step) => step.run?.includes("npm run build")));
-    for (const publisher of [job, workflow("ci").jobs["release-cms"]]) {
+    for (const publisher of [job, release]) {
         assert.ok(publisher.steps.slice(0, -1).some((step) => step.run?.includes("bash scripts/verify-cms-release.sh")));
         assert.equal(publisher.steps.at(-1).run, 'bash scripts/reconcile-cms-release.sh "$RUNNER_TEMP/cms-release"');
     }
@@ -596,11 +596,8 @@ test("PR deployment metadata is manual and runs only trusted main metadata code"
 // Exercise the maintained shell gate: a fast ready/main/manual classification must
 // independently fail even if a future classifier regresses.
 test("scope shell preflight rejects fast ready profiles and accepts only explicit Draft fast paths", () => {
-    for (const job of Object.values({
-        verify: workflow("ci").jobs.verify,
-        selfhost: workflow("ci").jobs["verify-selfhost"],
-        browser: workflow("ci").jobs["verify-browser"],
-    })) {
+    const {jobs} = workflow("ci");
+    for (const job of [jobs.verify, jobs["verify-selfhost"], jobs["verify-browser"]]) {
         const preflight = job.steps[0].run;
         for (const [event, profile, result, draft, action, allowed] of [
             ["pull_request", "docs", "success", "true", "synchronize", true],
@@ -735,9 +732,7 @@ test("browser scope preflight accepts exact successful full profiles on every ev
 
 
 test("native upgrade archives previous main across a multi-commit push", () => {
-    const ci = yamlValue(parsers.yaml.parse(readFileSync(
-        new URL("../.github/workflows/ci.yml", import.meta.url), "utf8",
-    )));
+    const ci = workflow("ci");
     const job = ci.jobs["verify-selfhost"];
     assert.equal(job.steps.find((step) => step.uses?.startsWith("actions/checkout@")).with["fetch-depth"], "0");
     const {run} = job.steps.find((step) => step.id === "baseline");

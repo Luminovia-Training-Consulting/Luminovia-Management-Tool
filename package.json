@@ -18,6 +18,7 @@
     "test": "vitest run",
     "test:e2e": "playwright test",
     "test:db": "bash scripts/db-test.sh",
+    "db:pack": "node scripts/pack-migrations.mjs",
     "format:check": "prettier --check src",
     "test:coverage": "vitest run --coverage"
   },

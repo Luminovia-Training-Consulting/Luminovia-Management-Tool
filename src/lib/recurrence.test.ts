@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, it } from "vitest";
 import { zonedInstant } from "./dates";
 import { expandRecurrence, type RecurrenceRule } from "./recurrence";

@@ -154,6 +154,19 @@ async function openRunEditor() {
   await userEvent.click(
     within(details).getByRole("button", { name: "Bearbeiten" }),
   );
+  return screen.getByRole("dialog", { name: "Bearbeiten" });
+}
+
+async function editSingleSession(starts_at: string, ends_at: string) {
+  const session = { ...run.course_sessions[0], starts_at, ends_at };
+  renderCourses({ runs: [{ ...run, course_sessions: [session] }] });
+  return openRunEditor();
+}
+
+function runSaveButton(dialog: HTMLElement) {
+  return within(dialog).getByRole("button", {
+    name: /^(Speichern|Entwurf speichern)$/,
+  });
 }
 
 const clients: QueryClient[] = [];
@@ -504,7 +517,7 @@ it("keeps unconfirmed course creator edits when closing or reloading by mistake"
     state.online = false;
     window.dispatchEvent(new Event("offline"));
   });
-  await userEvent.type(title, "Fictional unsaved course");
+  fireEvent.change(title, { target: { value: "Fictional unsaved course" } });
   const unload = new Event("beforeunload", { cancelable: true });
   expect(window.dispatchEvent(unload)).toBe(false);
 
@@ -952,7 +965,7 @@ it("keeps lecturer courses and their details usable while supplemental directori
     /Zusatzinformationen zu Kursen konnten nicht geladen werden/,
   );
   const search = screen.getByRole("searchbox");
-  await user.type(search, run.venue);
+  fireEvent.change(search, { target: { value: run.venue } });
   await user.click(screen.getByRole("button", { name: "Kurs ansehen" }));
 
   const details = await screen.findByRole("dialog", { name: source.title });
@@ -968,7 +981,7 @@ it("keeps lecturer courses and their details usable while supplemental directori
   expect(await screen.findByText("Linux-Grundlagen")).toBeVisible();
   expect(state.metadata.topics).toHaveBeenCalledTimes(2);
   await user.clear(search);
-  await user.type(search, organisation.name);
+  fireEvent.change(search, { target: { value: organisation.name } });
   expect(
     await screen.findByText(/Organisationsnamen werden noch geladen/),
   ).toBeVisible();
@@ -1506,10 +1519,9 @@ it("takes a company with no source from its first saved template into the matchi
   const editor = within(
     await screen.findByRole("dialog", { name: "Vorlage anlegen" }),
   );
-  await user.type(
-    await editor.findByLabelText("Titel", { exact: true }),
-    "First fictional course",
-  );
+  fireEvent.change(await editor.findByLabelText("Titel", { exact: true }), {
+    target: { value: "First fictional course" },
+  });
   await user.click(
     editor.getByRole("button", { name: "Vorlage speichern und Kurs planen" }),
   );
@@ -1556,10 +1568,9 @@ it("keeps a closed company starter closed when its outstanding template save com
   const editor = within(
     await screen.findByRole("dialog", { name: "Vorlage anlegen" }),
   );
-  await user.type(
-    await editor.findByLabelText("Titel", { exact: true }),
-    "Delayed template",
-  );
+  fireEvent.change(await editor.findByLabelText("Titel", { exact: true }), {
+    target: { value: "Delayed template" },
+  });
   await user.click(
     editor.getByRole("button", { name: "Vorlage speichern und Kurs planen" }),
   );
@@ -1788,10 +1799,9 @@ it("opens the company library directly and saves new and existing company templa
   const owner = await within(dialog).findByLabelText("Unternehmen der Vorlage");
   expect(owner).toHaveValue(companyId);
   expect(within(owner).getAllByRole("option")).toHaveLength(1);
-  await userEvent.type(
-    within(dialog).getByLabelText("Titel", { exact: true }),
-    "Linux practice day",
-  );
+  fireEvent.change(within(dialog).getByLabelText("Titel", { exact: true }), {
+    target: { value: "Linux practice day" },
+  });
   await userEvent.selectOptions(
     within(dialog).getByLabelText("Abrechnung"),
     "per_hour",
@@ -1831,7 +1841,7 @@ it("opens the company library directly and saves new and existing company templa
   ).toBeNull();
   const title = within(dialog).getByLabelText("Titel", { exact: true });
   await userEvent.clear(title);
-  await userEvent.type(title, "Revised Linux practice day");
+  fireEvent.change(title, { target: { value: "Revised Linux practice day" } });
   await userEvent.click(
     within(dialog).getByRole("button", { name: "Speichern" }),
   );
@@ -2072,7 +2082,10 @@ it("keeps the course offer dialog and entered fee visible until the server confi
     `/courses?offer=${runId}`,
   );
 
-  await act(() => finishCommit());
+  await act(async () => {
+    finishCommit();
+    await commit;
+  });
   expect(
     await dialog.findByRole("link", { name: "Zurück zum Kurs" }),
   ).toHaveAttribute("href", `/courses?run=${runId}`);
@@ -2480,10 +2493,9 @@ it("corrects a linked confirmed order through its direct revision form without l
   });
   fireEvent.change(date, { target: { value: "2030-04-01T09:30" } });
   expect(date).toHaveValue("2030-04-01T09:30");
-  await user.type(
-    editing.getByLabelText("Grund für den Verlauf"),
-    "Correct the agreed start",
-  );
+  fireEvent.change(editing.getByLabelText("Grund für den Verlauf"), {
+    target: { value: "Correct the agreed start" },
+  });
   await user.click(
     editing.getByRole("button", { name: "Änderungen übernehmen" }),
   );
@@ -2918,8 +2930,7 @@ it.each([
       name: new RegExp(template.title),
     });
     expect(within(row).getByText(badge, { exact: true })).toBeVisible();
-    await openRunEditor();
-    const editor = screen.getByRole("dialog", { name: "Bearbeiten" });
+    const editor = await openRunEditor();
     const dialog = within(editor);
     const change = dialog.getByRole("button", { name: label });
     const venue = dialog.getByLabelText("Ort / Zugangslink");
@@ -2955,8 +2966,7 @@ it("keeps a partially filled listing under the protected job workflow", async ()
     runs: [{ ...run, jobs: [job] }],
     lifecycle: { ...protectedLifecycle, confirmed_count: 1 },
   });
-  await openRunEditor();
-  const dialog = within(screen.getByRole("dialog", { name: "Bearbeiten" }));
+  const dialog = within(await openRunEditor());
   expect(
     dialog.queryByRole("button", { name: "Veröffentlichung zurücknehmen" }),
   ).not.toBeInTheDocument();
@@ -3102,7 +3112,7 @@ it("saves only reusable fields from the shared form without requiring dates", as
     ["Programmiersprachen", topics[2]],
   ] as const) {
     await userEvent.clear(search);
-    await userEvent.type(search, topic.label_en);
+    fireEvent.change(search, { target: { value: topic.label_en } });
     const group = within(dialog).getByRole("group", { name });
     await userEvent.click(
       within(group).getByRole("checkbox", { name: topic.label_de }),
@@ -3112,15 +3122,13 @@ it("saves only reusable fields from the shared form without requiring dates", as
   expect(
     within(dialog).queryByRole("checkbox", { name: "Netzwerke" }),
   ).toBeNull();
-  await userEvent.type(
-    within(dialog).getByLabelText("Titel", { exact: true }),
-    "Fictional spreadsheet",
-  );
+  fireEvent.change(within(dialog).getByLabelText("Titel", { exact: true }), {
+    target: { value: "Fictional spreadsheet" },
+  });
   await courseStep(within(dialog), "Durchführung");
-  await userEvent.type(
-    within(dialog).getByLabelText("Ort / Zugangslink"),
-    "Private classroom",
-  );
+  fireEvent.change(within(dialog).getByLabelText("Ort / Zugangslink"), {
+    target: { value: "Private classroom" },
+  });
   await courseStep(within(dialog), "Kursdaten");
   await userEvent.click(
     within(dialog).getByRole("button", { name: "Als Vorlage speichern" }),
@@ -3196,10 +3204,9 @@ it("saves a new run as a draft and retries a failed run without duplicating the 
     })
     .mockResolvedValueOnce({ data: runId, error: null });
   const dialog = await newRun(false);
-  await userEvent.type(
-    within(dialog).getByLabelText("Titel", { exact: true }),
-    "Fictional training",
-  );
+  fireEvent.change(within(dialog).getByLabelText("Titel", { exact: true }), {
+    target: { value: "Fictional training" },
+  });
   interval(dialog, "2030-04-01T09:00", "2030-04-01T10:00");
   await courseStep(within(dialog), "Prüfen und speichern");
   const saveDraft = within(dialog).getByRole("button", {
@@ -3488,11 +3495,7 @@ describe("course form failure and confirmation boundaries", () => {
       const dialog = await newRun();
       interval(dialog, start, end);
       await courseStep(within(dialog), "Prüfen und speichern");
-      await userEvent.click(
-        within(dialog).getByRole("button", {
-          name: /^(Speichern|Entwurf speichern)$/,
-        }),
-      );
+      await userEvent.click(runSaveButton(dialog));
       const schedule = within(dialog).getByRole("group", { name: "Termine" });
       expect(await within(schedule).findByRole("alert")).toHaveTextContent(
         "Beginn und Ende müssen eindeutig sein.",
@@ -3528,11 +3531,7 @@ describe("course form failure and confirmation boundaries", () => {
     );
     interval(dialog, "2030-03-31T02:30", "2030-03-31T04:00", 2);
     await courseStep(within(dialog), "Prüfen und speichern");
-    await userEvent.click(
-      within(dialog).getByRole("button", {
-        name: /^(Speichern|Entwurf speichern)$/,
-      }),
-    );
+    await userEvent.click(runSaveButton(dialog));
     await within(dialog).findByRole("alert");
     expect(state.rpc).not.toHaveBeenCalled();
     expect(
@@ -3540,11 +3539,7 @@ describe("course form failure and confirmation boundaries", () => {
     ).toHaveValue("2030-03-30T09:00");
     interval(dialog, "2030-04-01T09:00", "2030-04-01T10:00", 2);
     await courseStep(within(dialog), "Prüfen und speichern");
-    await userEvent.click(
-      within(dialog).getByRole("button", {
-        name: /^(Speichern|Entwurf speichern)$/,
-      }),
-    );
+    await userEvent.click(runSaveButton(dialog));
     await screen.findByText("Gespeichert.", { exact: true });
     expect(state.rpc).toHaveBeenCalledExactlyOnceWith("save_course_run", {
       p_id: null,
@@ -3608,11 +3603,7 @@ describe("course form failure and confirmation boundaries", () => {
       { target: { value: "2030-04-01T09:00" } },
     );
     await courseStep(within(dialog), "Prüfen und speichern");
-    await userEvent.click(
-      within(dialog).getByRole("button", {
-        name: /^(Speichern|Entwurf speichern)$/,
-      }),
-    );
+    await userEvent.click(runSaveButton(dialog));
     await waitFor(() =>
       expect(
         within(dialog).getByLabelText("Ende 1", { exact: true }),
@@ -3651,16 +3642,11 @@ describe("course form failure and confirmation boundaries", () => {
         },
       });
       renderCourses({ runs: [run] });
-      await openRunEditor();
-      const dialog = screen.getByRole("dialog", { name: "Bearbeiten" });
+      const dialog = await openRunEditor();
       fireEvent.change(within(dialog).getByLabelText("Ort / Zugangslink"), {
         target: { value: "Edited fictional classroom" },
       });
-      await userEvent.click(
-        within(dialog).getByRole("button", {
-          name: /^(Speichern|Entwurf speichern)$/,
-        }),
-      );
+      await userEvent.click(runSaveButton(dialog));
       expect(await within(dialog).findByRole("alert")).toHaveTextContent(
         notice,
       );
@@ -3692,11 +3678,7 @@ describe("course form failure and confirmation boundaries", () => {
           return { abortSignal: async () => ({ data: [], error: null }) };
         return Promise.resolve({ data: runId, error: null });
       });
-      await userEvent.click(
-        within(dialog).getByRole("button", {
-          name: /^(Speichern|Entwurf speichern)$/,
-        }),
-      );
+      await userEvent.click(runSaveButton(dialog));
       await screen.findByText("Gespeichert.", { exact: true });
       expect(
         state.rpc.mock.calls.filter(([name]) => name === "save_course_run"),
@@ -3721,9 +3703,7 @@ describe("course form failure and confirmation boundaries", () => {
     const dialog = await newRun();
     interval(dialog, "2030-04-01T09:00", "2030-04-01T10:00");
     await courseStep(within(dialog), "Prüfen und speichern");
-    const save = within(dialog).getByRole("button", {
-      name: /^(Speichern|Entwurf speichern)$/,
-    });
+    const save = runSaveButton(dialog);
     await userEvent.click(save);
     await waitFor(() => expect(save).toBeDisabled());
     expect(dialog).toBeInTheDocument();
@@ -3751,9 +3731,7 @@ describe("course form failure and confirmation boundaries", () => {
       window.dispatchEvent(new Event("offline"));
     });
     await courseStep(within(dialog), "Prüfen und speichern");
-    const save = within(dialog).getByRole("button", {
-      name: /^(Speichern|Entwurf speichern)$/,
-    });
+    const save = runSaveButton(dialog);
     expect(save).toBeDisabled();
     await userEvent.click(save);
     expect(state.rpc).not.toHaveBeenCalled();
@@ -3851,8 +3829,7 @@ describe("course form failure and confirmation boundaries", () => {
     expect(
       screen.queryByText("Entwurf", { exact: true }),
     ).not.toBeInTheDocument();
-    await openRunEditor();
-    const dialog = within(screen.getByRole("dialog", { name: "Bearbeiten" }));
+    const dialog = within(await openRunEditor());
     expect(
       dialog.getByRole("link", { name: "Auftrag öffnen: " + job.title }),
     ).toHaveAttribute("href", "/jobs/" + job.id);
@@ -3910,8 +3887,7 @@ describe("course form failure and confirmation boundaries", () => {
       runs: [{ ...run, jobs: [{ ...job, status: "filled" }] }],
       changeCandidates: [candidate],
     });
-    await openRunEditor();
-    const dialog = within(screen.getByRole("dialog", { name: "Bearbeiten" }));
+    const dialog = within(await openRunEditor());
     expect(
       dialog.getByRole("link", { name: "Terminänderung vorschlagen" }),
     ).toHaveAttribute("href", `/changes?claim=${claimId}&new=1`);
@@ -3937,8 +3913,7 @@ describe("course form failure and confirmation boundaries", () => {
         can_reassign_company: true,
       },
     });
-    await openRunEditor();
-    const editor = screen.getByRole("dialog", { name: "Bearbeiten" });
+    const editor = await openRunEditor();
     const dialog = within(editor);
     await userEvent.selectOptions(
       dialog.getByLabelText("Kursvorlage"),
@@ -3988,16 +3963,11 @@ describe("course form failure and confirmation boundaries", () => {
       ],
     };
     renderCourses({ runs: [preciseRun] });
-    await openRunEditor();
-    const dialog = screen.getByRole("dialog", { name: "Bearbeiten" });
+    const dialog = await openRunEditor();
     fireEvent.change(within(dialog).getByLabelText("Ort / Zugangslink"), {
       target: { value: "Another fictional venue" },
     });
-    await userEvent.click(
-      within(dialog).getByRole("button", {
-        name: /^(Speichern|Entwurf speichern)$/,
-      }),
-    );
+    await userEvent.click(runSaveButton(dialog));
     await screen.findByText("Gespeichert.", { exact: true });
     expect(state.rpc).toHaveBeenCalledWith("save_course_run", {
       p_id: runId,
@@ -4029,30 +3999,18 @@ describe("course form failure and confirmation boundaries", () => {
   ])(
     "changes only the explicitly edited %s endpoint and preserves its precise counterpart",
     async (label, input, start, end) => {
-      renderCourses({
-        runs: [
-          {
-            ...run,
-            course_sessions: [
-              {
-                ...run.course_sessions[0],
-                starts_at: "2030-04-01T07:00:37.123Z",
-                ends_at: "2030-04-01T08:00:42.456Z",
-              },
-            ],
-          },
-        ],
-      });
-      await openRunEditor();
-      const dialog = screen.getByRole("dialog", { name: "Bearbeiten" });
+      const dialog = await editSingleSession(
+        "2030-04-01T07:00:37.123Z",
+        "2030-04-01T08:00:42.456Z",
+      );
       fireEvent.change(within(dialog).getByLabelText(label, { exact: true }), {
         target: { value: input },
       });
-      await userEvent.click(
-        within(dialog).getByRole("button", {
-          name: /^(Speichern|Entwurf speichern)$/,
-        }),
+      expect(state.rpc).not.toHaveBeenCalledWith(
+        "save_course_run",
+        expect.anything(),
       );
+      await userEvent.click(runSaveButton(dialog));
       await screen.findByText("Gespeichert.", { exact: true });
       expect(state.rpc).toHaveBeenCalledWith("save_course_run", {
         p_id: runId,
@@ -4072,8 +4030,7 @@ describe("course form failure and confirmation boundaries", () => {
     renderCourses({
       runs: [{ ...run, course_sessions: [run.course_sessions[0], retained] }],
     });
-    await openRunEditor();
-    const dialog = screen.getByRole("dialog", { name: "Bearbeiten" });
+    const dialog = await openRunEditor();
     await userEvent.click(
       within(dialog).getByRole("button", { name: "Entfernen 1" }),
     );
@@ -4083,11 +4040,7 @@ describe("course form failure and confirmation boundaries", () => {
     expect(
       within(dialog).queryByLabelText("Beginn 2", { exact: true }),
     ).not.toBeInTheDocument();
-    await userEvent.click(
-      within(dialog).getByRole("button", {
-        name: /^(Speichern|Entwurf speichern)$/,
-      }),
-    );
+    await userEvent.click(runSaveButton(dialog));
     await screen.findByText("Gespeichert.", { exact: true });
     expect(state.rpc).toHaveBeenCalledWith("save_course_run", {
       p_id: runId,
@@ -4106,17 +4059,12 @@ describe("course form failure and confirmation boundaries", () => {
       ends_at: "2030-04-01T08:00:42.654321Z",
     };
     renderCourses({ runs: [{ ...run, course_sessions: [original] }] });
-    await openRunEditor();
-    const dialog = screen.getByRole("dialog", { name: "Bearbeiten" });
+    const dialog = await openRunEditor();
     await userEvent.click(
       within(dialog).getByRole("button", { name: "Termin ergänzen" }),
     );
     interval(dialog, "2030-04-02T09:00", "2030-04-02T10:00", 2);
-    await userEvent.click(
-      within(dialog).getByRole("button", {
-        name: /^(Speichern|Entwurf speichern)$/,
-      }),
-    );
+    await userEvent.click(runSaveButton(dialog));
     await screen.findByText("Gespeichert.", { exact: true });
     expect(state.rpc).toHaveBeenCalledWith("save_course_run", {
       p_id: runId,
@@ -4139,8 +4087,7 @@ describe("course form failure and confirmation boundaries", () => {
       ends_at: "2030-10-27T01:30:42.654321Z",
     };
     renderCourses({ runs: [{ ...run, course_sessions: [original] }] });
-    await openRunEditor();
-    const dialog = screen.getByRole("dialog", { name: "Bearbeiten" });
+    const dialog = await openRunEditor();
     expect(
       within(dialog).getByLabelText("Beginn 1", { exact: true }),
     ).toHaveValue("2030-10-27T02:30");
@@ -4150,11 +4097,7 @@ describe("course form failure and confirmation boundaries", () => {
     fireEvent.change(within(dialog).getByLabelText("Ort / Zugangslink"), {
       target: { value: "A fictional amended venue" },
     });
-    await userEvent.click(
-      within(dialog).getByRole("button", {
-        name: /^(Speichern|Entwurf speichern)$/,
-      }),
-    );
+    await userEvent.click(runSaveButton(dialog));
     await screen.findByText("Gespeichert.", { exact: true });
     expect(state.rpc).toHaveBeenCalledWith("save_course_run", {
       p_id: runId,
@@ -4167,30 +4110,14 @@ describe("course form failure and confirmation boundaries", () => {
   });
 
   it("keeps the exact first repeated hour when the display zone changes across an autumn clock change", async () => {
-    renderCourses({
-      runs: [
-        {
-          ...run,
-          course_sessions: [
-            {
-              ...run.course_sessions[0],
-              starts_at: "2030-10-27T00:30:37.123Z",
-              ends_at: "2030-10-27T02:30:42.456Z",
-            },
-          ],
-        },
-      ],
-    });
-    await openRunEditor();
-    const dialog = screen.getByRole("dialog", { name: "Bearbeiten" });
+    const dialog = await editSingleSession(
+      "2030-10-27T00:30:37.123Z",
+      "2030-10-27T02:30:42.456Z",
+    );
     fireEvent.change(within(dialog).getByLabelText("Zeitzone"), {
       target: { value: "Europe/Paris" },
     });
-    await userEvent.click(
-      within(dialog).getByRole("button", {
-        name: /^(Speichern|Entwurf speichern)$/,
-      }),
-    );
+    await userEvent.click(runSaveButton(dialog));
     await screen.findByText("Gespeichert.", { exact: true });
     expect(state.rpc).toHaveBeenCalledWith("save_course_run", {
       p_id: run.id,
@@ -4207,30 +4134,14 @@ describe("course form failure and confirmation boundaries", () => {
   });
 
   it("compares edited and preserved endpoints as instants when the original uses a different ISO offset", async () => {
-    renderCourses({
-      runs: [
-        {
-          ...run,
-          course_sessions: [
-            {
-              ...run.course_sessions[0],
-              starts_at: "2030-04-01T09:00:37.123+02:00",
-              ends_at: "2030-04-01T08:00:42.456+00:00",
-            },
-          ],
-        },
-      ],
-    });
-    await openRunEditor();
-    const dialog = screen.getByRole("dialog", { name: "Bearbeiten" });
+    const dialog = await editSingleSession(
+      "2030-04-01T09:00:37.123+02:00",
+      "2030-04-01T08:00:42.456+00:00",
+    );
     fireEvent.change(within(dialog).getByLabelText("Ende 1", { exact: true }), {
       target: { value: "2030-04-01T10:15" },
     });
-    await userEvent.click(
-      within(dialog).getByRole("button", {
-        name: /^(Speichern|Entwurf speichern)$/,
-      }),
-    );
+    await userEvent.click(runSaveButton(dialog));
     await screen.findByText("Gespeichert.", { exact: true });
     expect(state.rpc).toHaveBeenCalledWith("save_course_run", {
       p_id: runId,
@@ -4246,31 +4157,15 @@ describe("course form failure and confirmation boundaries", () => {
   });
 
   it("accepts an edited start exactly one PostgreSQL microsecond before its retained end", async () => {
-    renderCourses({
-      runs: [
-        {
-          ...run,
-          course_sessions: [
-            {
-              ...run.course_sessions[0],
-              starts_at: "2030-04-01T06:59:30.123456Z",
-              ends_at: "2030-04-01T07:00:00.000001Z",
-            },
-          ],
-        },
-      ],
-    });
-    await openRunEditor();
-    const dialog = screen.getByRole("dialog", { name: "Bearbeiten" });
+    const dialog = await editSingleSession(
+      "2030-04-01T06:59:30.123456Z",
+      "2030-04-01T07:00:00.000001Z",
+    );
     fireEvent.change(
       within(dialog).getByLabelText("Beginn 1", { exact: true }),
       { target: { value: "2030-04-01T09:00" } },
     );
-    await userEvent.click(
-      within(dialog).getByRole("button", {
-        name: /^(Speichern|Entwurf speichern)$/,
-      }),
-    );
+    await userEvent.click(runSaveButton(dialog));
     await screen.findByText("Gespeichert.", { exact: true });
     expect(state.rpc).toHaveBeenCalledWith("save_course_run", {
       p_id: runId,
@@ -4301,26 +4196,11 @@ describe("course form failure and confirmation boundaries", () => {
   ])(
     "rejects an edited interval that is %s even when JavaScript milliseconds tie",
     async (_label, start, end, field) => {
-      renderCourses({
-        runs: [
-          {
-            ...run,
-            course_sessions: [
-              { ...run.course_sessions[0], starts_at: start, ends_at: end },
-            ],
-          },
-        ],
-      });
-      await openRunEditor();
-      const dialog = screen.getByRole("dialog", { name: "Bearbeiten" });
+      const dialog = await editSingleSession(start, end);
       fireEvent.change(within(dialog).getByLabelText(field, { exact: true }), {
         target: { value: "2030-04-01T09:00" },
       });
-      await userEvent.click(
-        within(dialog).getByRole("button", {
-          name: /^(Speichern|Entwurf speichern)$/,
-        }),
-      );
+      await userEvent.click(runSaveButton(dialog));
       const schedule = within(dialog).getByRole("group", { name: "Termine" });
       expect(await within(schedule).findByRole("alert")).toHaveTextContent(
         "Beginn und Ende müssen eindeutig sein.",
@@ -4338,49 +4218,6 @@ describe("course form failure and confirmation boundaries", () => {
       ).not.toBeInTheDocument();
     },
   );
-
-  it("keeps stored start precision when a single session end is edited", async () => {
-    renderCourses({
-      runs: [
-        {
-          ...run,
-          course_sessions: [
-            {
-              ...run.course_sessions[0],
-              starts_at: "2030-04-01T07:00:37.123Z",
-              ends_at: "2030-04-01T08:00:42.456Z",
-            },
-          ],
-        },
-      ],
-    });
-    await openRunEditor();
-    const dialog = screen.getByRole("dialog", { name: "Bearbeiten" });
-    fireEvent.change(within(dialog).getByLabelText("Ende 1"), {
-      target: { value: "2030-04-01T10:15" },
-    });
-    expect(state.rpc).not.toHaveBeenCalledWith(
-      "save_course_run",
-      expect.anything(),
-    );
-    await userEvent.click(
-      within(dialog).getByRole("button", {
-        name: /^(Speichern|Entwurf speichern)$/,
-      }),
-    );
-    await screen.findByText("Gespeichert.", { exact: true });
-    expect(state.rpc).toHaveBeenCalledWith("save_course_run", {
-      p_id: runId,
-      p_payload: expect.objectContaining({
-        sessions: [
-          {
-            starts_at: "2030-04-01T07:00:37.123Z",
-            ends_at: "2030-04-01T08:15:00.000Z",
-          },
-        ],
-      }),
-    });
-  });
 });
 
 it("keeps creation-time ties and fractional precision through every course page", async () => {
@@ -4847,7 +4684,7 @@ it("clears a zero-result course search and the active company and status filters
   await user.click(filters);
   await user.selectOptions(screen.getByLabelText("Planungsstatus"), "planning");
   const search = screen.getByRole("searchbox", { name: "Suchen" });
-  await user.type(search, "a nonexistent course");
+  fireEvent.change(search, { target: { value: "a nonexistent course" } });
   expect(
     screen.getByText(
       "Keine Kurse oder Vorlagen entsprechen der aktuellen Auswahl.",
@@ -4888,7 +4725,9 @@ it("gives templates with the same title separate accents and retains them during
     .getByText("Extension")
     .closest("article")!
     .style.getPropertyValue("--course-hue");
-  await userEvent.type(screen.getByRole("searchbox"), "Extension");
+  fireEvent.change(screen.getByRole("searchbox"), {
+    target: { value: "Extension" },
+  });
   expect(accents()).toEqual([extension]);
 });
 
@@ -4903,7 +4742,7 @@ it("keeps the company library scope when clearing an English template search", a
   });
   const user = userEvent.setup();
   const search = screen.getByRole("searchbox", { name: "Search" });
-  await user.type(search, "a nonexistent template");
+  fireEvent.change(search, { target: { value: "a nonexistent template" } });
   expect(
     screen.getByText("No courses or templates match the current selection."),
   ).toBeVisible();
@@ -4934,6 +4773,15 @@ it.each([
   },
 );
 
+// Limit accessible-name computation to the matching control on long course lists.
+function catalogueButton(name: string) {
+  const button = screen.getByText(name, { selector: "button" });
+  expect(button).toHaveRole("button");
+  expect(button).toHaveAccessibleName(name);
+  expect(button).toBeVisible();
+  return button;
+}
+
 it("appends batches and still searches the entire course catalogue", async () => {
   const templates = Array.from({ length: 1001 }, (_, index) => ({
     ...template,
@@ -4960,9 +4808,7 @@ it("appends batches and still searches the entire course catalogue", async () =>
   expect(
     screen.queryByRole("heading", { name: "Catalogue course 25" }),
   ).not.toBeInTheDocument();
-  await userEvent.click(
-    screen.getByRole("button", { name: "Weitere Kurse laden" }),
-  );
+  await userEvent.click(catalogueButton("Weitere Kurse laden"));
   expect(
     screen.getByRole("heading", { name: "Catalogue course 25" }),
   ).toBeVisible();
@@ -5168,7 +5014,9 @@ it("shows confirmed lecturers and filters course runs by current staffing", asyn
   expect(
     screen.queryByRole("heading", { name: openTemplate.title }),
   ).not.toBeInTheDocument();
-  await userEvent.type(screen.getByRole("searchbox"), "fictional lecturer");
+  fireEvent.change(screen.getByRole("searchbox"), {
+    target: { value: "fictional lecturer" },
+  });
   expect(screen.getByRole("heading", { name: template.title })).toBeVisible();
 });
 
@@ -5361,9 +5209,7 @@ it("paginates long offer groups without hiding the other groups", async () => {
   const initialCount = published.getAllByRole("heading").length;
   expect(initialCount).toBeGreaterThan(0);
   expect(initialCount).toBeLessThan(publishedTemplates.length);
-  await userEvent.click(
-    screen.getByRole("button", { name: "Weitere Kurse laden" }),
-  );
+  await userEvent.click(catalogueButton("Weitere Kurse laden"));
   expect(published.getAllByRole("heading").length).toBeGreaterThan(
     initialCount,
   );
@@ -5478,21 +5324,17 @@ it("selects all valid filter matches and replaces hidden prior selections", asyn
   ).toBe(false);
 });
 
-it("selects all 51 courses and reviews only the exact next operation batch", async () => {
-  const user = userEvent.setup();
-  const runs = Array.from({ length: 51 }, (_, index) => ({
+function bulkCourseRuns() {
+  return Array.from({ length: 51 }, (_, index) => ({
     ...run,
     id: `c5000000-0000-4000-8000-${String(index).padStart(12, "0")}`,
   }));
+}
+
+it("previews only the first 50 deletions and preserves all 51 selections on cancel", async () => {
+  const user = userEvent.setup();
+  const runs = bulkCourseRuns();
   const expectedIds = runs.map(({ id }) => id);
-  const archiveCalls = vi.fn<(archiveIds: string[]) => void>();
-  const respond = state.rpc.getMockImplementation()!;
-  state.rpc.mockImplementation((name: string, ...args: unknown[]) => {
-    if (name !== "archive_course_runs") return respond(name, ...args);
-    const request = args[0] as { p_items: { id: string }[] };
-    archiveCalls(request.p_items.map(({ id }) => id));
-    return Promise.resolve({ data: request.p_items.length, error: null });
-  });
   const deletionPreviews = vi.fn<(id: string) => void>();
   state.accountRequest.mockImplementation(
     async (path: string, _method: string, request: { id: string }) => {
@@ -5515,25 +5357,8 @@ it("selects all 51 courses and reviews only the exact next operation batch", asy
     },
   );
   renderCourses({ runs });
-  await user.click(
-    screen.getByRole("button", { name: "Alle 51 Treffer auswählen" }),
-  );
+  await user.click(catalogueButton("Alle 51 Treffer auswählen"));
   expect(screen.getByText("51 Kurse ausgewählt")).toBeVisible();
-  for (let page = 0; page < 2; page++)
-    await user.click(
-      screen.getByRole("button", { name: "Weitere Kurse laden" }),
-    );
-  expect(
-    screen.getByRole("button", { name: "Alle 51 Treffer auswählen" }),
-  ).toBeDisabled();
-  expect(screen.getAllByRole("checkbox", { checked: true })).toHaveLength(51);
-  await user.click(screen.getByRole("button", { name: "Auswahl aufheben" }));
-  expect(screen.getAllByRole("checkbox", { checked: false })).toHaveLength(51);
-  await user.click(
-    screen.getByRole("button", { name: "Alle 51 Treffer auswählen" }),
-  );
-  expect(screen.getAllByRole("checkbox", { checked: true })).toHaveLength(51);
-
   await user.click(
     await screen.findByRole("button", {
       name: "Erste 50 Kurse zum Löschen prüfen",
@@ -5552,8 +5377,42 @@ it("selects all 51 courses and reviews only the exact next operation batch", asy
   );
   await user.click(deletion.getByRole("button", { name: "Schließen" }));
 
+  expect(
+    state.rpc.mock.calls.some(([name]) => name === "archive_course_runs"),
+  ).toBe(false);
+  expect(screen.getByText("51 Kurse ausgewählt")).toBeVisible();
+  expect(catalogueButton("Alle 51 Treffer auswählen")).toBeDisabled();
+  expect(
+    catalogueButton("Erste 49 Kurse zum Archivieren prüfen"),
+  ).toBeEnabled();
+});
+
+it("selects all 51 courses across pages and reviews only the next archive batch", async () => {
+  const user = userEvent.setup();
+  const runs = bulkCourseRuns();
+  const expectedIds = runs.map(({ id }) => id);
+  const archiveCalls = vi.fn<(archiveIds: string[]) => void>();
+  const respond = state.rpc.getMockImplementation()!;
+  state.rpc.mockImplementation((name: string, ...args: unknown[]) => {
+    if (name !== "archive_course_runs") return respond(name, ...args);
+    const request = args[0] as { p_items: { id: string }[] };
+    archiveCalls(request.p_items.map(({ id }) => id));
+    return Promise.resolve({ data: request.p_items.length, error: null });
+  });
+  renderCourses({ runs });
+  await user.click(catalogueButton("Alle 51 Treffer auswählen"));
+  expect(screen.getByText("51 Kurse ausgewählt")).toBeVisible();
+  for (let page = 0; page < 2; page++)
+    await user.click(catalogueButton("Weitere Kurse laden"));
+  expect(catalogueButton("Alle 51 Treffer auswählen")).toBeDisabled();
+  expect(screen.getAllByRole("checkbox", { checked: true })).toHaveLength(51);
+  await user.click(catalogueButton("Auswahl aufheben"));
+  expect(screen.getAllByRole("checkbox", { checked: false })).toHaveLength(51);
+  await user.click(catalogueButton("Alle 51 Treffer auswählen"));
+  expect(screen.getAllByRole("checkbox", { checked: true })).toHaveLength(51);
+
   const firstReview = "Erste 49 Kurse zum Archivieren prüfen";
-  await user.click(screen.getByRole("button", { name: firstReview }));
+  await user.click(catalogueButton(firstReview));
   const first = within(
     await screen.findByRole("dialog", { name: firstReview }),
   );
@@ -5564,7 +5423,7 @@ it("selects all 51 courses and reviews only the exact next operation batch", asy
   expect(archiveCalls.mock.calls[0]).toEqual([expectedIds.slice(0, 49)]);
   expect(screen.getAllByRole("checkbox", { checked: true })).toHaveLength(2);
 
-  await user.click(screen.getByRole("button", { name: "Archivierung prüfen" }));
+  await user.click(catalogueButton("Archivierung prüfen"));
   const last = within(
     await screen.findByRole("dialog", { name: "Archivierung prüfen" }),
   );
@@ -5793,10 +5652,9 @@ it("reports a failed calendar draft immediately when its new template is retaine
   state.metadata.course_templates = loadTemplates;
   const dialog = within(await screen.findByRole("dialog"));
   await courseStep(dialog, "Kursdaten");
-  await userEvent.type(
-    dialog.getByLabelText("Titel", { exact: true }),
-    "Synthetic calendar course",
-  );
+  fireEvent.change(dialog.getByLabelText("Titel", { exact: true }), {
+    target: { value: "Synthetic calendar course" },
+  });
   await courseStep(dialog, "Prüfen und speichern");
   const submit = dialog.getByRole("button", { name: "Entwurf speichern" });
   await userEvent.click(submit);

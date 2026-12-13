@@ -417,7 +417,7 @@ describe("connected administration audit reader", () => {
       ),
     ).toHaveLength(1);
 
-    await act(() => finish());
+    await act(async () => finish());
     expect(
       await screen.findByText("9 Protokolleinträge gelöscht."),
     ).toBeInTheDocument();

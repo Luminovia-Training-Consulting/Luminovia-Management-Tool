@@ -1,3 +1,4 @@
+// @vitest-environment node
 /** Protect forecast calendar boundaries while keeping ordinary finance periods bounded. */
 import { DateTime } from "luxon";
 import { expect, it } from "vitest";

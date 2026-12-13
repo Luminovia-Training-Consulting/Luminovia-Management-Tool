@@ -1,3 +1,4 @@
+// @vitest-environment node
 /** Validate finance and legal-history shapes exported to both API views. */
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
