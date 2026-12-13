@@ -8,6 +8,7 @@ publish = false
 # The default library build keeps its empty normal dependency graph.
 [features]
 default = []
+contract-review = ["dep:sha2"]
 revamp-tools = ["dep:serde_json", "dep:sha2", "dep:libc"]
 calendar-api = ["http-server", "dep:time", "dep:form_urlencoded", "dep:reqwest", "dep:serde_json", "dep:sha2"]
 http-server = ["dep:axum", "dep:http-body-util", "dep:serde", "dep:tokio"]
