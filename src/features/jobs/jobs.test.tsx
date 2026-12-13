@@ -1452,6 +1452,43 @@ it("reads at most one own claim and only active assignment intervals in the offe
   expect(window.range).toHaveBeenCalledWith(0, 249);
 });
 
+it("shows the assigned lecturer their recorded internal fee without reading customer pricing", async () => {
+  const internalClaim: Claim = {
+    id: "internal-claim",
+    job_id: job.id,
+    lecturer_id: "lecturer-a",
+    status: "confirmed",
+    amount: 0,
+    currency: "EUR",
+    rate_unit: "fixed_total",
+    total_amount: 0,
+    terms: "Fictional internal terms",
+    terms_version: 1,
+    created_at: job.created_at,
+    assignment_sessions: [],
+  };
+  const client = setup(
+    "/jobs/job-a",
+    false,
+    { company_internal: true, status: "filled", confirmed_count: 1 },
+    ["lecturer"],
+    [],
+    (queryClient) =>
+      queryClient.setQueryData(
+        ownJobClaimQuery("lecturer-a", job.id).queryKey,
+        internalClaim,
+      ),
+  );
+  expect(
+    await within(screen.getByRole("complementary")).findByText(/^0,00\s*€$/),
+  ).toBeVisible();
+  expect(rpc).not.toHaveBeenCalledWith(
+    "internal_course_price",
+    expect.anything(),
+  );
+  client.clear();
+});
+
 it("shows the accepted total once with any agreed line items beside it", async () => {
   const client = setup();
   const retained: Claim = {

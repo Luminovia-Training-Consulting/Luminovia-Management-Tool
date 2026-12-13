@@ -72,6 +72,9 @@ function fakeReport(scope: string): AnalyticsReport {
                   : null,
               future_gross: scope !== "personal" ? 100 : null,
               missing_gross: scope === "company" ? 1 : null,
+              ...(scope === "staff" && {
+                known_platform_margin: currency === "EUR" ? 200 : 300,
+              }),
               lecturer_cash: scope === "personal" ? 25 : null,
               customer_cash: scope === "company" ? -20 : null,
             },
@@ -128,6 +131,8 @@ function openAnalytics(
         pipeline_probability: input?.p_pipeline_probability,
         gross_authorized: grossForecast,
         payment_basis: "lecturer_invoice_payment_records",
+        confirmed_course_count: 7,
+        confirmed_assignment_count: 9,
         months: [
           {
             month: "2026-11-01",
@@ -410,6 +415,7 @@ it("exports company finance analytics as separate workload and original-currency
     past_net: "",
     past_gross: "450",
     customer_cash: "-20",
+    known_platform_margin: "",
   });
   expect(
     rows
@@ -537,18 +543,20 @@ it("shows known platform margin as a signed period total, with a missing-revenue
     "staff",
     true,
   );
-  const disclosure = await screen.findByText(
-    "Known platform margin",
-    { selector: "summary" },
-    { timeout: 4000 },
+  const outlook = within(
+    (
+      await screen.findByRole("heading", { name: "Confirmed course finances" })
+    ).closest("section")!,
   );
-  const outlook = within(disclosure.closest("section")!);
-  await userEvent.click(disclosure);
-  const margin = within(disclosure.closest("details")!);
-  expect(margin.getByText("€175.00", { selector: "dd" })).toBeVisible();
+  expect(
+    await outlook.findByText("Platform contribution from confirmed work", {
+      selector: "dt",
+    }),
+  ).toBeVisible();
+  expect(outlook.getByText("€175.00", { selector: "dd" })).toBeVisible();
   expect(outlook.getByText(/has no contract amount/)).toBeVisible();
-  await userEvent.click(margin.getByText("Margin by month"));
-  expect(margin.getByText("-€25.00", { selector: "td" })).toBeVisible();
+  await userEvent.click(outlook.getByText("Monthly values as a table"));
+  expect(outlook.getByText("-€25.00", { selector: "td" })).toBeVisible();
 });
 
 it("adds a currency-specific personal scenario without requesting administrative forecast data", async () => {
@@ -771,18 +779,21 @@ it("shows only confirmed costs, supports changing the window, and hides the glob
   );
   const scenario = within(
     (
-      await screen.findByRole("heading", { name: "Confirmed work outlook" })
+      await screen.findByRole("heading", { name: "Confirmed course finances" })
     ).closest("section")!,
   );
   await scenario.findByText("Confirmed lecturer costs", { selector: "dt" });
-  expect(scenario.queryByText("Confirmed known revenue")).toBeNull();
+  expect(scenario.queryByText("Confirmed revenue (known)")).toBeNull();
+  expect(
+    scenario.queryByText("Platform contribution from confirmed work"),
+  ).toBeNull();
   expect(scenario.queryByLabelText("Acceptance probability")).toBeNull();
   await user.click(scenario.getByText("Monthly values as a table"));
   expect(scenario.getAllByText("€0.00", { selector: "td" })).toHaveLength(2);
-  await user.click(
-    scenario.getByText("Period and currency", { selector: "summary" }),
+  await user.selectOptions(
+    screen.getByLabelText("Course finance period"),
+    "30",
   );
-  await user.selectOptions(screen.getByLabelText("Forecast window"), "30");
   const request = rpc.mock.calls
     .filter(([name]) => name === "finance_forecast")
     .at(-1)?.[1];
@@ -805,11 +816,11 @@ it("shows only confirmed costs, supports changing the window, and hides the glob
   await user.selectOptions(screen.getByLabelText("Company"), company);
   await screen.findByRole("heading", { name: "Confirmed assignments" });
   expect(
-    screen.queryByRole("heading", { name: "Confirmed work outlook" }),
+    screen.queryByRole("heading", { name: "Confirmed course finances" }),
   ).not.toBeInTheDocument();
 });
 
-it("keeps real zero margins and hides the margin disclosure for an empty forecast window", async () => {
+it("keeps a zero margin visible and switches between a full year and rolling windows", async () => {
   const user = userEvent.setup();
   rpc.mockImplementation(
     (
@@ -862,33 +873,40 @@ it("keeps real zero margins and hides the margin disclosure for an empty forecas
       <RevenueForecast actor="fictional-actor" zone="Europe/Berlin" compact />
     </QueryClientProvider>,
   );
-  const margin = await screen.findByText("Known platform margin", {
-    selector: "summary",
-  });
-  await user.click(margin);
+  const margin = await screen.findByText(
+    "Platform contribution from confirmed work",
+    {
+      selector: "dt",
+    },
+  );
   expect(
-    within(margin.closest("details")!).getAllByText("€0.00", {
+    within(margin.parentElement!).getByText("€0.00", {
       selector: "dd",
     }),
-  ).toHaveLength(1);
+  ).toBeVisible();
 
-  await user.click(
-    screen.getByText("Period and currency", { selector: "summary" }),
+  await user.selectOptions(
+    screen.getByLabelText("Course finance period"),
+    "30",
   );
-  await user.selectOptions(screen.getByLabelText("Forecast window"), "30");
   expect(
     await screen.findByText("There are no forecast values in this currency."),
   ).toBeVisible();
   expect(
-    screen.queryByText("Known platform margin", { selector: "summary" }),
+    screen.queryByText("Platform contribution from confirmed work", {
+      selector: "dt",
+    }),
   ).not.toBeInTheDocument();
 
-  const year = DateTime.now().setZone("Europe/Berlin").year;
-  await user.selectOptions(screen.getByLabelText("Forecast window"), "year");
+  const nextYear = DateTime.now().setZone("Europe/Berlin").year + 1;
   await user.selectOptions(
-    screen.getByLabelText("Select calendar year"),
-    String(year),
+    screen.getByLabelText("Course finance period"),
+    "year",
   );
+  const yearPicker = screen.getByLabelText("Select calendar year");
+  expect(yearPicker).toHaveValue(String(nextYear));
+  const year = nextYear - 3;
+  await user.selectOptions(yearPicker, String(year));
   await waitFor(() =>
     expect(rpc).toHaveBeenCalledWith(
       "finance_forecast",
@@ -916,13 +934,19 @@ it("breaks out confirmed fees and recorded payments without counting the open pi
   );
   const revenue = within(
     (
-      await screen.findByRole("heading", { name: "Confirmed work outlook" })
+      await screen.findByRole("heading", { name: "Confirmed course finances" })
     ).closest("section")!,
   );
   expect(
     await revenue.findByText("€1,500.00", { selector: "dd" }),
   ).toBeVisible();
   expect(revenue.getByText(/one confirmed assignment/i)).toBeVisible();
+  expect(
+    revenue.getByText("Confirmed courses").parentElement,
+  ).toHaveTextContent("7");
+  expect(
+    revenue.getByText("Confirmed allocations").parentElement,
+  ).toHaveTextContent("9");
   const cash = within(
     screen
       .getByRole("heading", { name: "Recorded monthly payments" })
@@ -1003,6 +1027,18 @@ it("narrows a long company list without changing the active company or report", 
   const picker = screen.getByLabelText("Company", { selector: "select" });
   await user.selectOptions(picker, organisations[0].id);
   await screen.findByRole("heading", { name: "Confirmed assignments" });
+  const financialTrend = within(
+    screen
+      .getByRole("heading", { name: "Financial trend" })
+      .closest("section")!,
+  );
+  const margin = financialTrend.getByText(
+    "Platform contribution from confirmed work",
+    {
+      selector: "dt",
+    },
+  );
+  expect(margin.parentElement).toHaveTextContent("€400.00");
   const calls = rpc.mock.calls.length;
   await user.type(
     screen.getByRole("searchbox", { name: "Search companies" }),
@@ -1139,7 +1175,7 @@ it("ignores a platform query parameter in a fixed personal analytics view", asyn
   await user.keyboard("{Escape}");
   await waitFor(() => expect(trigger).toHaveFocus());
   expect(
-    screen.queryByRole("heading", { name: "Confirmed work outlook" }),
+    screen.queryByRole("heading", { name: "Confirmed course finances" }),
   ).toBeNull();
   expect(
     rpc.mock.calls.filter(([name]) => name === "analytics_report"),

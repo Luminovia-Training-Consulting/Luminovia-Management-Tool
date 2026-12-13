@@ -127,7 +127,17 @@ function mock(
                   invitees: [],
                 },
               }
-            : write(name, args);
+            : name === "job_matching_requirements"
+              ? {
+                  data: {
+                    version: meta.version,
+                    can_edit: subject.status === "draft",
+                    qualification_topics: [],
+                    document_evidence_required: false,
+                    teaching_languages: [],
+                  },
+                }
+              : write(name, args);
       const promise = Promise.resolve({ error: null, ...response });
       return Object.assign(promise, { abortSignal: () => promise });
     },
@@ -235,13 +245,15 @@ it("keeps assignment actions visible and removes unused publication options from
     expect(action.closest("details")).toBeNull();
   }
 
-  const summary = await view.findByText("Teaching guidance", {
-    selector: "summary",
-  });
-  const disclosure = summary.closest("details");
-  expect(summary).toBeVisible();
-  expect(disclosure).not.toHaveAttribute("open");
-  expect(disclosure?.parentElement?.closest("details")).toBeNull();
+  await waitFor(() =>
+    expect(state.rpc).toHaveBeenCalledWith("job_matching_requirements", {
+      p_job_id: job.id,
+    }),
+  );
+  expect(view.queryByText("Teaching guidance")).not.toBeInTheDocument();
+  expect(
+    view.queryByRole("heading", { name: "Staffing" }),
+  ).not.toBeInTheDocument();
   await waitFor(() =>
     expect(state.rpc).toHaveBeenCalledWith("job_publication_plan", {
       p_job_id: job.id,

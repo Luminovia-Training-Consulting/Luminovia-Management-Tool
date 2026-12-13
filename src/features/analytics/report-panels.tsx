@@ -389,6 +389,24 @@ function MoneyPanel({
     (total, month) => total + (month.currencies[currency]?.missing_gross ?? 0),
     0,
   );
+  const knownMargin = report.months.flatMap((month) => {
+    const value = month.currencies[currency]?.known_platform_margin;
+    return value == null ? [] : [value];
+  });
+  const marginItem =
+    staff && knownMargin.length > 0
+      ? [
+          {
+            label: t("confirmedPlatformMargin"),
+            value: format(
+              knownMargin.reduce(
+                (sum, value) => sum + Math.round(value * 100),
+                0,
+              ) / 100,
+            ),
+          },
+        ]
+      : [];
   const title = t("financialTrend");
   const dataTable = (
     <ChartTable
@@ -452,23 +470,32 @@ function MoneyPanel({
         </div>
       </div>
       <Totals
-        items={series.map(({ name, values }) => ({
-          label: name,
-          value: values.some((value) => value !== null)
-            ? format(
-                values.reduce<number>((sum, value) => sum + (value ?? 0), 0),
-              )
-            : "—",
-        }))}
+        items={[
+          ...marginItem,
+          ...series.map(({ name, values }) => ({
+            label: name,
+            value: values.some((value) => value !== null)
+              ? format(
+                  values.reduce<number>((sum, value) => sum + (value ?? 0), 0),
+                )
+              : "—",
+          })),
+        ]}
       />
       <ChartKey series={series} />
       <LineChart labels={table.labels} series={chartSeries} format={format} />
       <p className="analytics-muted">{t(note)}</p>
-      {(metric === "gross" || metric === "comparison") && unknown > 0 && (
-        <p className="analytics-muted">
-          {t("unknownGross", { count: unknown })}
-        </p>
+      {marginItem.length > 0 && (
+        <p className="analytics-muted">{t("confirmedMarginBasis")}</p>
       )}
+      {(marginItem.length > 0 ||
+        metric === "gross" ||
+        metric === "comparison") &&
+        unknown > 0 && (
+          <p className="analytics-muted">
+            {t("unknownGross", { count: unknown })}
+          </p>
+        )}
       {companyFiltered && first.past_net !== null && (
         <p className="analytics-muted">{t("cashScope")}</p>
       )}

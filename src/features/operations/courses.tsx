@@ -33,6 +33,7 @@ import {
 import { useDeadlineClock } from "../../lib/deadline-clock";
 import {
   Link,
+  Navigate,
   useLocation,
   useNavigate,
   useSearchParams,
@@ -423,7 +424,7 @@ function TemplateDeletionRuns({
       <ul>
         {runs.data.map(({ id, course_sessions, time_zone }) => (
           <li key={id}>
-            <Link to={`/courses?run=${id}`} onClick={close}>
+            <Link to={`/courses?run=${id}&view=course`} onClick={close}>
               {course_sessions[0]
                 ? dateTime(
                     course_sessions[0].starts_at,
@@ -476,7 +477,7 @@ export function CoursesPage() {
     "courseJsonTransfer",
   ]);
   const { session } = useAuth();
-  const { search: routeSearch, hash } = useLocation();
+  const { search: routeSearch, hash, state: routeState } = useLocation();
   const actor = session!.user.id;
   const permissions = useQuery(permissionsQuery(actor));
   const manage = permissions.data?.includes("courses.manage") === true;
@@ -1010,6 +1011,23 @@ export function CoursesPage() {
     ...companyCourseAssignmentsQuery(actor, detail?.id ?? ""),
     enabled: online && companyOwnsDetail,
   });
+  const availableOrders = companyOwnsDetail
+    ? companyAssignments.isSuccess && companyAssignments.isFetchedAfterMount
+      ? companyAssignments.data
+      : []
+    : (detail?.jobs?.filter(({ status }) => status !== "archived") ?? []);
+  const primaryOrder =
+    scopeReady &&
+    detail &&
+    !detail.archived_at &&
+    !hash &&
+    !params.has("view") &&
+    !params.has("editSeries") &&
+    !offerRunId &&
+    availableOrders.length === 1 &&
+    (!("status" in availableOrders[0]) || availableOrders[0].status !== "draft")
+      ? availableOrders[0]
+      : undefined;
   const companyDraftAccess = useQuery({
     queryKey: [
       "operations",
@@ -1107,6 +1125,7 @@ export function CoursesPage() {
     detail?.jobs?.length === 1 ? detail.jobs[0].id : "";
   const checkTrainingBlock =
     online &&
+    !primaryOrder &&
     Boolean(possibleTrainingBlockJob) &&
     (canPrepareOffer || teachingCourseList);
   const trainingBlockReview = useQuery({
@@ -1174,6 +1193,7 @@ export function CoursesPage() {
     ...courseWorkspaceEntitlementQuery(actor, detail?.id ?? ""),
     enabled:
       online &&
+      !primaryOrder &&
       (allowLms || !canTransferJson) &&
       Boolean(detail && !detail.archived_at),
   });
@@ -1790,6 +1810,13 @@ export function CoursesPage() {
   ) => (
     <>
       <Button
+        type="button"
+        variant="ghost"
+        onClick={() => setCourseView({ run: run.id, view: "course" })}
+      >
+        {t("courseOpenOperations")}
+      </Button>
+      <Button
         variant="ghost"
         disabled={!online}
         onClick={() => {
@@ -1938,6 +1965,23 @@ export function CoursesPage() {
     }
     searchField.current?.focus();
   };
+  if (primaryOrder && detail) {
+    const returnParams = new URLSearchParams(routeSearch);
+    returnParams.delete("run");
+    return (
+      <Navigate
+        replace
+        to={`/jobs/${encodeURIComponent(primaryOrder.id)}`}
+        state={{
+          courseRunId: detail.id,
+          orderOrigin:
+            routeState?.orderOrigin?.pathname === "/calendar"
+              ? routeState.orderOrigin
+              : { pathname: "/courses", search: returnParams.toString() },
+        }}
+      />
+    );
+  }
   return (
     <>
       {canPrepareOffer && tab === "runs" && publishedOffer && (
@@ -3365,7 +3409,16 @@ export function CoursesPage() {
                 {!companyViewer &&
                   detail.jobs?.map((job, _, jobs) => (
                     <Button key={job.id} asChild variant="secondary">
-                      <Link to={`/jobs/${encodeURIComponent(job.id)}`}>
+                      <Link
+                        to={`/jobs/${encodeURIComponent(job.id)}`}
+                        state={{
+                          courseRunId: detail.id,
+                          orderOrigin: {
+                            pathname: "/courses",
+                            search: routeSearch,
+                          },
+                        }}
+                      >
                         {jobs.length === 1
                           ? t("courseOpenOrder")
                           : t("courseOpenNamedOrder", { title: job.title })}
@@ -3400,7 +3453,16 @@ export function CoursesPage() {
                         </Button>
                       )}
                       <Button asChild variant="secondary">
-                        <Link to={`/jobs/${encodeURIComponent(job.id)}`}>
+                        <Link
+                          to={`/jobs/${encodeURIComponent(job.id)}`}
+                          state={{
+                            courseRunId: detail.id,
+                            orderOrigin: {
+                              pathname: "/courses",
+                              search: routeSearch,
+                            },
+                          }}
+                        >
                           {jobs.length === 1
                             ? t("courseCompanyOrderDetails")
                             : t("courseCompanyNamedOrderDetails", {

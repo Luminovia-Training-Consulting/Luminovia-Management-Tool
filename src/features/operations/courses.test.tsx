@@ -137,8 +137,19 @@ const run: CourseRun = {
     },
   ],
 };
+async function openCourseOperations(
+  view = screen.getByRole("button", { name: "Kurs ansehen" }),
+) {
+  const actions = within(view.parentElement!);
+  const more = actions.getByText("Weitere Aktionen", { selector: "summary" });
+  if (!more.closest("details")?.open) await userEvent.click(more);
+  await userEvent.click(
+    actions.getByRole("button", { name: "Kursverwaltung öffnen" }),
+  );
+}
+
 async function openRunEditor() {
-  await userEvent.click(screen.getByRole("button", { name: "Kurs ansehen" }));
+  await openCourseOperations();
   const details = await screen.findByRole("dialog");
   await userEvent.click(
     within(details).getByRole("button", { name: "Bearbeiten" }),
@@ -2196,14 +2207,14 @@ it.each(["action", "bookmark"])(
         ? { abortSignal: async () => ({ data: [readiness], error: null }) }
         : otherRead(name, ...args),
     );
-    const href = `/courses?run=${runId}#course-preparation`;
+    const href = `/courses?run=${runId}&view=course#course-preparation`;
     renderCourses({
       runs: [
         { ...run, jobs: [{ ...job, own_claim: [{ lecturer_id: actor }] }] },
       ],
       roles: ["lecturer"],
       permissions: [],
-      path: entry === "bookmark" ? href : `/courses?run=${runId}`,
+      path: entry === "bookmark" ? href : `/courses?run=${runId}&view=course`,
     });
     const dialog = within(
       await screen.findByRole("dialog", { name: template.title }),
@@ -2296,6 +2307,21 @@ it("opens a saved offer draft for editing and publication review", async () => {
   expect(
     screen.queryByRole("link", { name: /Ausschreibung öffnen/ }),
   ).not.toBeInTheDocument();
+});
+
+it("opens the canonical assignment for a confirmed course from the course list", async () => {
+  renderCourses({
+    roles: ["management"],
+    permissions: ["courses.manage", "jobs.manage"],
+    runs: [{ ...run, jobs: [{ ...job, status: "filled" }] }],
+  });
+  await userEvent.click(screen.getByRole("button", { name: "Kurs ansehen" }));
+  await waitFor(() =>
+    expect(screen.getByTestId("course-route")).toHaveTextContent(
+      `/jobs/${jobId}`,
+    ),
+  );
+  expect(screen.queryByRole("dialog")).toBeNull();
 });
 
 it("keeps linked assignment JSON under that assignment's secondary actions", async () => {
@@ -2415,7 +2441,7 @@ it("corrects a linked confirmed order through its direct revision form without l
     permissions: ["courses.manage", "jobs.manage"],
     roles: ["management"],
     runs: [{ ...run, jobs: [{ ...job, status: "filled" }] }],
-    path: `/courses?run=${runId}`,
+    path: `/courses?run=${runId}&view=course`,
   });
   // The actual save refreshes permissions. The same fictional role must remain authorized.
   state.tables.user_roles = [{ role: "management" }];
@@ -2573,7 +2599,7 @@ it.each([true, false])(
           jobs: [],
         },
       ],
-      path: `/courses?run=${runId}`,
+      path: `/courses?run=${runId}&view=course`,
     });
     const order = within(
       await screen.findByRole("dialog", { name: template.title }),
@@ -2626,7 +2652,7 @@ it("keeps company amendments scoped when a company contact teaches another compa
         jobs: [{ ...job, status: "filled" }],
       },
     ],
-    path: `/courses?run=${runId}`,
+    path: `/courses?run=${runId}&view=course`,
   });
   const order = within(
     await screen.findByRole("dialog", { name: template.title }),
@@ -2673,7 +2699,7 @@ it.each([
       permissions: ["courses.manage", "jobs.manage"],
       roles: ["management"],
       runs: [{ ...run, jobs: [assignment] }],
-      path: `/courses?run=${runId}`,
+      path: `/courses?run=${runId}&view=course`,
     });
     const order = within(
       await screen.findByRole("dialog", { name: template.title }),
@@ -2831,7 +2857,7 @@ it("publishes a staffed draft from its row and shows the filled assignment", asy
   expect(
     published.queryByRole("button", { name: "Veröffentlichung prüfen" }),
   ).toBeNull();
-  await userEvent.click(
+  await openCourseOperations(
     published.getByRole("button", { name: "Kurs ansehen" }),
   );
   const order = within(
@@ -5121,7 +5147,7 @@ it("shows confirmed lecturers and filters course runs by current staffing", asyn
   expect(
     actions.getByRole("button", { name: "Sicher kopieren" }),
   ).toBeVisible();
-  await userEvent.click(openOrder);
+  await openCourseOperations(openOrder);
   const order = within(
     await screen.findByRole("dialog", { name: template.title }),
   );
@@ -5814,7 +5840,7 @@ it("assigns an internal lecturer without requesting unrelated offer pricing", as
     runs: [{ ...run, jobs: [{ ...job, company_internal: true }] }],
     lifecycle: { ...protectedLifecycle, confirmed_count: 0 },
   });
-  await userEvent.click(screen.getByRole("button", { name: "Kurs ansehen" }));
+  await openCourseOperations();
   const detail = within(
     await screen.findByRole("dialog", { name: template.title }),
   );
@@ -5940,12 +5966,12 @@ it("loads template links only for the current deletion blocker", async () => {
   ).toBeVisible();
   expect(deletion.getByRole("link")).toHaveAttribute(
     "href",
-    `/courses?run=${runId}`,
+    `/courses?run=${runId}&view=course`,
   );
   expect(state.select).toHaveBeenCalledWith(...projection);
   await userEvent.click(deletion.getByRole("link"));
   expect(screen.getByTestId("course-route")).toHaveTextContent(
-    `/courses?run=${runId}`,
+    `/courses?run=${runId}&view=course`,
   );
 });
 
