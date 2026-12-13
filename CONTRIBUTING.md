@@ -57,6 +57,14 @@ Run `npm run db:pack` to distribute the SQL history as one local ZIP. Its filena
 
 Before removing an active SQL object, check catalogue dependencies, triggers, scheduled jobs and application or external callers. Remove verified obsolete objects in a reviewed forward migration. Verify both a fresh replay and an upgrade from a retained-data fixture, including permissions and affected workflows. [SQL baseline roadmap](REVAMP_ROADMAP.md#14-sql-baseline-programme--design-early-activate-late)
 
+## Long-lived Rust branch
+
+Keep `codex/rust-revamp` after merging its work into `main`. It is a permanent
+integration branch. Exclude it from both manual cleanup and automated branch
+deletion. Keep the repository-wide auto-delete setting off while the scoped
+cleanup workflow handles temporary PR branches. Never reset this branch to
+`main` when it contains independent commits.
+
 ## Prepare the pull request
 
 Complete the English template with the concrete problem, resulting behavior, relevant issue, actual checks and material limits. Use `Closes #123` only when the PR fully resolves it. Attach fictional screenshots for meaningful UI changes and describe database/operational effects where applicable.

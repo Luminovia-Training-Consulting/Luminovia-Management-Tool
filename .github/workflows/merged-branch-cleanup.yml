@@ -11,7 +11,8 @@ jobs:
       github.event.pull_request.merged == true &&
       github.event.pull_request.head.repo.full_name == github.repository &&
       github.event.pull_request.head.ref != github.event.repository.default_branch &&
-      github.event.pull_request.head.ref != 'main'
+      github.event.pull_request.head.ref != 'main' &&
+      github.event.pull_request.head.ref != 'codex/rust-revamp'
     runs-on: ubuntu-latest
     timeout-minutes: 3
     steps:
@@ -23,6 +24,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          case "$SOURCE" in main|codex/rust-revamp) exit 0 ;; esac
           [[ "$EXPECTED" =~ ^[0-9a-f]{40}$ ]]
           git check-ref-format "refs/heads/$SOURCE"
           repo="repos/$GITHUB_REPOSITORY"
