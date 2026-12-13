@@ -19,6 +19,8 @@ async function listen(server) {
 export async function compareInvoiceHttp({
   binary,
   sessionIds,
+  legacy,
+  late,
   socket,
   database,
   role,
@@ -104,17 +106,21 @@ export async function compareInvoiceHttp({
       sessions.set(bearer, id);
       return bearer;
     }
-    async function check(authorization, all, status, report) {
-      const result = await fetch(
-        url + "/rest/v1/rpc/invoice_history_overview",
-        {
-          method: "POST",
-          headers: { authorization, "content-type": "application/json" },
-          body: JSON.stringify({ p_all: all }),
-          signal: AbortSignal.timeout(6500),
-        },
-      );
-      assert.equal(result.status, status);
+    async function check(
+      authorization,
+      all,
+      status,
+      report,
+      route = "invoice_history_overview",
+      extra = {},
+    ) {
+      const result = await fetch(url + "/rest/v1/rpc/" + route, {
+        method: "POST",
+        headers: { authorization, "content-type": "application/json" },
+        body: JSON.stringify({ p_all: all, ...extra }),
+        signal: AbortSignal.timeout(6500),
+      });
+      assert.equal(result.status, status, route + " status " + result.status);
       assert.equal(result.headers.get("cache-control"), "no-store");
       const body = await result.json();
       if (status === 200) assert.deepEqual(body, report);
@@ -127,9 +133,37 @@ export async function compareInvoiceHttp({
     await check(token(owner), false, 200, expected[2]);
     await check(privileged, false, 200, expected[3]);
     await check(token(owner, staff), true, 401);
+    const invoice = { p_invoice_id: late };
+    const receipt = legacy.filter((row) => row.id === late);
+    assert.equal(receipt.length, 1);
+    await check(token(owner), false, 200, receipt, "invoice_record", invoice);
+    await check(privileged, true, 200, receipt, "invoice_record", invoice);
+    await check(privileged, false, 200, [], "invoice_record", invoice);
+    await check(token(outsider), false, 200, [], "invoice_record", invoice);
+    await check(token(outsider), true, 403, null, "invoice_record", invoice);
+    await check(token(owner), false, 200, legacy, "invoice_records");
+    const cursor = legacy[39];
+    await check(
+      token(owner),
+      false,
+      200,
+      legacy.slice(40, 80),
+      "invoice_records",
+      {
+        p_page_limit: 40,
+        p_before_at: cursor.created_at,
+        p_before_id: cursor.id,
+      },
+    );
+    await check(token(owner), false, 400, null, "invoice_records", {
+      p_page_limit: 251,
+    });
+    await check(token(owner), false, 400, null, "invoice_record", {
+      p_invoice_id: "invalid",
+    });
     sessions.delete(privileged);
     await check(privileged, true, 401);
-    assert.deepEqual(requests, Array(7).fill("/backend/auth/v1/user"));
+    assert.deepEqual(requests, Array(14).fill("/backend/auth/v1/user"));
     console.log(
       "PASS HTTP to SQLx with simulated Auth, personal and staff scopes, mismatched and revoked sessions",
     );

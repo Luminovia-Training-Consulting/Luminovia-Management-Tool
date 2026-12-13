@@ -25,6 +25,10 @@ use repository::DashboardRepository;
 // that may outlive a disconnected client.
 const IN_FLIGHT: usize = 8;
 const FORECAST: &str = "/rest/v1/rpc/finance_forecast";
+#[cfg(feature = "finance-db")]
+const RECORD: &str = "/rest/v1/rpc/invoice_record";
+#[cfg(feature = "finance-db")]
+const RECORDS: &str = "/rest/v1/rpc/invoice_records";
 const OVERVIEW: &str = "/rest/v1/rpc/invoice_history_overview";
 const ROUTE: &str = "/rest/v1/rpc/dashboard_financial_summary";
 
@@ -70,7 +74,12 @@ pub(super) fn routes(
                 key.to_str().ok_or(invalid)?,
             )
             .ok_or(invalid)?;
-            Ok(Router::new()
+            let router = Router::new();
+            #[cfg(feature = "finance-db")]
+            let router = router
+                .route(RECORD, any(summary))
+                .route(RECORDS, any(summary));
+            Ok(router
                 .route(ROUTE, any(summary))
                 .route(OVERVIEW, any(summary))
                 .route(FORECAST, any(summary))
@@ -111,6 +120,10 @@ async fn summary(
     headers: HeaderMap,
     body: Bytes,
 ) -> Response {
+    #[cfg(feature = "finance-db")]
+    if matches!(uri.path(), RECORD | RECORDS) && direct_reader.is_none() {
+        return api_error(StatusCode::NOT_FOUND, "not_found", id);
+    }
     if method != Method::POST {
         let mut response = api_error(StatusCode::METHOD_NOT_ALLOWED, "method_not_allowed", id);
         response
@@ -147,6 +160,28 @@ async fn summary(
             Err(_) => api_error(StatusCode::INTERNAL_SERVER_ERROR, "finance_unavailable", id),
         };
     }
+    #[cfg(feature = "finance-db")]
+    if matches!(uri.path(), RECORD | RECORDS)
+        && let Some(Extension(reader)) = direct_reader.as_ref()
+    {
+        let Some(args) = luminovia_backend::invoice_repository::RecordRequest::parse(
+            &body,
+            uri.path() == RECORD,
+        )
+        .filter(|_| uri.query().is_none()) else {
+            return api_error(StatusCode::BAD_REQUEST, "invalid_arguments", id);
+        };
+        let Ok(_permit) = capacity.try_acquire_owned() else {
+            return api_error(StatusCode::SERVICE_UNAVAILABLE, "finance_busy", id);
+        };
+        return match repository
+            .direct_read(reader, authorization, direct::Query::Records(args))
+            .await
+        {
+            Ok(output) => ([(header::CONTENT_TYPE, "application/json")], output).into_response(),
+            Err(status) => api_error(status, "finance_unavailable", id),
+        };
+    }
     if uri.path() == OVERVIEW {
         #[derive(Default, serde::Deserialize)]
         #[serde(deny_unknown_fields)]
@@ -167,7 +202,11 @@ async fn summary(
         #[cfg(feature = "finance-db")]
         if let Some(Extension(reader)) = direct_reader {
             let result = repository
-                .direct_overview(&reader, authorization, args.p_all.unwrap_or_default())
+                .direct_read(
+                    &reader,
+                    authorization,
+                    direct::Query::Overview(args.p_all.unwrap_or_default()),
+                )
                 .await;
             return match result {
                 Ok(output) => {
