@@ -205,7 +205,7 @@ async fn ask(db: &mut PgConnection, q: Ask) -> Result<Value> {
         }
         return Ok(Value::String(id));
     }
-    let (job,status,invoiced):(String,String,bool)=sqlx::query_as("select job_id::text,status::text,invoiced from private.case_claims where id=$1::text::uuid and mine")
+    let (job,status,invoiced):(String,String,bool)=sqlx::query_as("select job_id::text,status::text,invoiced from private.case_claims where id=$1::text::uuid and mine and not company_internal")
         .bind(&claim).fetch_optional(&mut *db).await?.ok_or(DENIED)?;
     if invoiced {
         return Err(BAD);
@@ -234,6 +234,7 @@ async fn ask(db: &mut PgConnection, q: Ask) -> Result<Value> {
         json!({"claim_id":claim,"job_id":job,"reason":reason}),
     )
     .await?;
+    crate::invoice_repository::receipts::review(db, &id, false).await?;
     Ok(Value::String(id))
 }
 async fn close(db: &mut PgConnection, q: Close) -> Result<Value> {
@@ -260,4 +261,20 @@ async fn close(db: &mut PgConnection, q: Close) -> Result<Value> {
     }
     record(db,&id,"invoice.review_resolved",json!({"claim_id":row.try_get::<&str,_>("claim_id")?,"reason":row.try_get::<&str,_>("reason")?,"note":note})).await?;
     Ok(Value::Null)
+}
+
+pub(in crate::invoice_repository) async fn resolve(
+    db: &mut PgConnection,
+    id: String,
+    note: String,
+) -> Result<()> {
+    close(
+        db,
+        Close {
+            p_request_id: id,
+            p_note: note,
+        },
+    )
+    .await
+    .map(|_| ())
 }

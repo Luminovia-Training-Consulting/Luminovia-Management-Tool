@@ -9,6 +9,7 @@ mod editor;
 mod exchange;
 mod framework;
 mod preferences;
+mod receipts;
 pub use editor::{EDITOR_ROUTES, EditError};
 pub use exchange::intake::{Failure as ImportFailure, IMPORT_ROUTES};
 pub use exchange::{BATCH, EXCHANGE_ROUTES, ExchangeRequest};

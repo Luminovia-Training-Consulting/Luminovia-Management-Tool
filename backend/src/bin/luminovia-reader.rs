@@ -42,10 +42,14 @@ mod preferences;
 mod pricing;
 #[path = "reader/publication.rs"]
 mod publication;
+#[path = "reader/receipts.rs"]
+mod receipts;
 #[path = "reader/reconciliation.rs"]
 mod reconciliation;
 #[path = "reader/roster.rs"]
 mod roster;
+#[path = "reader/series.rs"]
+mod series;
 #[path = "reader/settlement.rs"]
 mod settlement;
 #[path = "reader/training.rs"]
@@ -185,6 +189,8 @@ fn main() -> io::Result<()> {
         .chain(preferences::PROJECTIONS)
         .chain(invitations::PROJECTIONS)
         .chain(invoice_cases::PROJECTIONS)
+        .chain(series::PROJECTIONS)
+        .chain(receipts::PROJECTIONS)
     {
         if view.name == "reader_identity" {
             identity::factors(&mut out, &login)?;
@@ -223,6 +229,11 @@ fn main() -> io::Result<()> {
     preferences::commands(&mut access)?;
     invitations::commands(&mut access)?;
     invoice_cases::commands(&mut access)?;
+    series::commands(&mut access)?;
+    receipts::commands(&mut access)?;
+    if let Some(writer) = writer.as_deref() {
+        receipts::separate_writers(&mut out, writer)?;
+    }
     writeln!(out, "commit;")?;
     out.flush()
 }

@@ -15,6 +15,7 @@ mod commercial;
 mod evaluation;
 mod feedback;
 mod invoice_cases;
+pub(super) use invoice_cases::resolve;
 mod lecturer;
 mod reviews;
 mod roster;

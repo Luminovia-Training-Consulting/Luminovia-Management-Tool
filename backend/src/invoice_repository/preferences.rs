@@ -8,6 +8,7 @@ use sqlx::{PgConnection, Row};
 use std::collections::BTreeMap;
 mod availability;
 mod invitations;
+mod series;
 type Result<T> = std::result::Result<T, ReadError>;
 const BAD: ReadError = ReadError::BadRequest;
 const STALE: ReadError = ReadError::Conflict;
@@ -57,6 +58,21 @@ macro_rules! routes{
     }
 }
 routes! {
+    Approve(series::write::Approve),"approve_invoice_exception",true,series::write::approve;
+    Entry(series::write::Entry),"approve_invoice_series_entry",true,series::write::entry;
+    Proposal(series::write::Proposal),"propose_invoice_series_correction",true,series::write::propose;
+    RevokeException(series::write::RevokeException),"revoke_invoice_exception",true,series::write::revoke_exception;
+    RevokeEntry(series::write::RevokeEntry),"revoke_invoice_series_entry",true,series::write::revoke_entry;
+    Withdraw(series::write::Withdraw),"withdraw_invoice_series_correction",true,series::write::withdraw;
+    Accept(series::write::Accept),"acknowledge_invoice_series_correction",true,series::write::accept;
+    Dispute(series::write::Dispute),"dispute_invoice_series_correction",true,series::write::dispute;
+    Payment(series::write::Payment),"record_invoice_series_repayment",true,series::write::repay;
+    Void(series::write::Void),"void_invoice_series_repayment",true,series::write::void;
+    ExceptionOptions(series::Exception),"invoice_exception_options",false,series::exception;
+    Exceptions(Empty),"my_invoice_exceptions",false,series::exceptions;
+    SeriesOptions(series::Claim),"invoice_series_options",false,series::options;
+    SeriesRecords(series::Scope),"invoice_series_records",false,series::records;
+    Corrections(series::Corrections),"invoice_series_corrections",false,series::corrections;
     Invitations(invitations::Page),"calendar_invitations",false,invitations::list;
     Recipients(invitations::Search),"calendar_invitation_recipients",false,invitations::recipients;
     Invite(invitations::Invite),"set_calendar_invitation",true,invitations::invite;

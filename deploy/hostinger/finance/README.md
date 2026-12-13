@@ -406,3 +406,15 @@ The invoicing review queue is restricted to finance management. The lecturer
 view reads the caller's own claims. Both request and list use the same reason
 for cancelled work, missing or mismatched dates, and partial delivery.
 Superseded sessions are excluded when comparing assignment and course dates.
+
+### Invoice decisions and corrections
+
+With the command login configured, the installer restricts five known
+invoice review, approval and correction notification triggers to legacy
+sessions. Rust emits receipts in the same transaction as the decision.
+The installer ignores missing, disabled and locally modified triggers.
+Check any customized notification hooks for overlapping recipients before
+enabling command traffic. Reapply the installer when rotating the login.
+Series eligibility uses the assignment, contract, latest amendment,
+session history and settled credits from one transaction. Internal
+assignments are excluded from new invoice approvals.
