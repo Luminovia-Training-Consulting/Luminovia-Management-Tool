@@ -275,6 +275,42 @@ const pagedInvoice = {
   credit_note_reference: null,
 };
 
+it("filters a complete company register locally by literal invoice number or organisation", async () => {
+  const { client } = show(true, true, false, true);
+  const items = [
+    {
+      ...pagedInvoice,
+      kind: "customer_invoice",
+      number: "INV-%_1",
+      organisation_name: "Nord GmbH",
+    },
+    {
+      ...pagedInvoice,
+      kind: "customer_invoice",
+      number: "INV-001",
+      organisation_name: "West GmbH",
+      id: "a6000000-0000-4000-8000-000000000007",
+    },
+  ];
+  client.setQueryData(accountingKeys.invoices("teacher", "company"), {
+    pages: [{ items, has_more: false }],
+    pageParams: [null],
+  });
+  await screen.findByRole("heading", { name: "INV-001" });
+  const field = screen.getByRole("searchbox", {
+    name: "Rechnungsnummer oder Unternehmen suchen",
+  });
+  fireEvent.change(field, { target: { value: " %_ " } });
+  expect(screen.getByRole("heading", { name: "INV-%_1" })).toBeVisible();
+  expect(screen.queryByRole("heading", { name: "INV-001" })).toBeNull();
+  fireEvent.change(field, { target: { value: "wEsT" } });
+  expect(screen.getByRole("heading", { name: "INV-001" })).toBeVisible();
+  expect(screen.queryByRole("heading", { name: "INV-%_1" })).toBeNull();
+  expect(
+    rpc.mock.calls.filter(([name]) => name === "accounting_invoice_search"),
+  ).toHaveLength(0);
+});
+
 it("searches the whole company scope with matching cursors and keeps explicit export selections", async () => {
   const companyInvoice = {
     ...pagedInvoice,

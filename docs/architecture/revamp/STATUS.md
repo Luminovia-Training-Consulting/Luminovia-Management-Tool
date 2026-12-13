@@ -562,3 +562,36 @@ hashes. Removing historical files leaves installed functions in place and
 breaks replay. Replacing that inventory requires both a verified bootstrap
 for new installations and an upgrade from the installed schema that preserves
 existing records and rollback capability.
+
+### Invoice calculation and the KVM upgrade rehearsal
+
+`backend/src/invoice_ledger.rs` accepts a complete actor-scoped invoice
+and payment snapshot. It excludes voided payments, retains cash on cancelled
+and rejected invoices, and keeps the twelve most recent populated months per
+currency. Its label order is bytewise. The live invoice RPC and permissions
+remain in place until the transactional reader and routing are verified.
+
+The standalone Rust tool under `scripts/revamp/migration-history` stages a
+pinned archive and later SQL files in a new directory. It preserves source
+bytes, version order and digest validation. It does not replace the live
+updater or bypass operator review. To reproduce the check from the repository
+root with Rust 1.100.1, the installed release commit available in Git and a
+disposable Portal test container configured as for the SQL suite, run
+
+```bash
+set -euo pipefail
+stage=$(mktemp -d)
+trap 'rm -rf -- "$stage"' EXIT
+git archive d9d0bed61cd7f353cf1437b9d63b106dcf0330d2 supabase/migrations | tar -xf - -C "$stage"
+cargo build --locked --release --manifest-path scripts/revamp/migration-history/Cargo.toml --target-dir "$stage/target"
+tool="$stage/target/release/migration-history"
+"$tool" pack "$stage/supabase/migrations" "$stage/base.gz"
+node scripts/revamp/check-staged-upgrade.mjs "$tool" "$stage/base.gz"
+```
+
+The check compares each restored file with its checkout counterpart before
+execution. It performs a clean replay and a second replay with fictional
+invoices, payments and document metadata inserted at the 784-file boundary.
+It verifies the records, actor access, existing reports and new financial
+inputs after upgrade. The fixture emulates Auth. It does not validate live
+Storage objects, SMTP or the VPS recovery procedure.

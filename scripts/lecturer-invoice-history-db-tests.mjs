@@ -3,7 +3,9 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { quoteSql as q, withTestDatabase } from "./testing/database.mjs";
 
-await withTestDatabase("lecturer_invoice_history", async ({ sql, actor }) => {
+// Exercise the installed d9d0bed6 boundary without slowing ordinary template runs.
+const upgrade = process.argv.includes("--from-kvm-baseline");
+await withTestDatabase("lecturer_invoice_history", async ({ sql, actor, upgradeToLatest }) => {
   const [owner, outsider, staff, document, version, otherDocument, otherVersion] =
     Array.from({ length: 7 }, randomUUID);
   const ownFile = [document, version];
@@ -52,6 +54,26 @@ await withTestDatabase("lecturer_invoice_history", async ({ sql, actor }) => {
   const rpc = (who, expression) => actor(who, `select ${expression}`).then(JSON.parse);
   const read = ({ who = owner, all = false, day = "2026-12-10", filters = {}, cursor = null, limit = 40 } = {}) =>
     rpc(who, `public.invoice_history(${all},${day ? q(day) : "null"},${q(JSON.stringify(filters))},${cursor ? q(JSON.stringify(cursor)) : "null"},${limit})`);
+
+  if (upgrade) {
+    const snapshot = () => Promise.all([
+      rpc(owner, "public.invoice_history_overview()"),
+      rpc(staff, "public.invoice_history_overview(true)"),
+      rpc(staff, "public.finance_forecast('2026-12-01','2027-01-01',0)"),
+      ...["invoices", "payment_records", "documents", "document_versions"].map(
+        (table) => sql(`select md5(jsonb_agg(t order by t.id)::text) from public.${table} t`),
+      ),
+    ]);
+    const before = await snapshot();
+    assert.equal(await sql("select to_regprocedure('public.dashboard_financial_summary(text)') is null"), "t");
+    await upgradeToLatest();
+    assert.deepEqual(await snapshot(), before);
+    assert.ok(Array.isArray(await rpc(owner, "public.dashboard_financial_summary('inputs')")));
+    await assert.rejects(rpc(owner, "public.finance_forecast('2026-12-01','2027-01-01','browser_payments',0)"), /42501/);
+    const payments = await rpc(staff, "public.finance_forecast('2026-12-01','2027-01-01','browser_payments',0)");
+    assert.equal(Number(payments.months.find(row => row.currency === "EUR").lecturer_invoice_payments), 100.05);
+    console.log("PASS populated upgrade from d9d0bed6 with unchanged invoice, payment and document records and role-scoped reports");
+  }
 
   const first = await read();
   assert.equal(first.items.length, 40);
@@ -112,4 +134,4 @@ await withTestDatabase("lecturer_invoice_history", async ({ sql, actor }) => {
   const overviewBytes = Buffer.byteLength(JSON.stringify(overview));
   assert.ok((pageBytes + overviewBytes) * 20 < legacyBytes);
   console.log(`PASS scoped due order, literal filters, full exports, exact cents and labels; first page ${first.items.length} invoices / ${pageBytes} bytes plus ${overviewBytes} overview bytes versus ${legacy.length} / ${legacyBytes} bytes legacy`);
-});
+}, upgrade ? { migrationsThrough: "20261213161000" } : undefined);
