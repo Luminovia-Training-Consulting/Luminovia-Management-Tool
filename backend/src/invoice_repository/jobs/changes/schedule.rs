@@ -1,0 +1,151 @@
+use super::*;
+use crate::invoice_repository::{canonical::canonical, training::receipts::fingerprint};
+use std::collections::BTreeMap;
+type Times = (Timestamp, Timestamp);
+#[derive(Default)]
+struct Offer {
+    status: String,
+    capacity: i32,
+    staff: usize,
+    issued: bool,
+    external: bool,
+    revision: Value,
+    times: BTreeMap<String, Times>,
+    invalid: bool,
+}
+#[derive(Default)]
+pub(super) struct Course {
+    active: bool,
+    enrolled: bool,
+    restricted: bool,
+    started: bool,
+    upcoming: bool,
+    protected: bool,
+    locked: BTreeSet<Times>,
+    foreign: bool,
+    slots: BTreeMap<String, Times>,
+    offers: BTreeMap<String, Offer>,
+}
+impl Course {
+    pub(super) fn group(&self) -> bool {
+        self.offers.len() > 1 || self.offers.values().any(|o| o.capacity > 1)
+    }
+    fn single(&self, key: &str) -> Option<&Offer> {
+        if !self.active
+            || self.enrolled
+            || self.started
+            || self.foreign
+            || self.slots.is_empty()
+            || self.offers.len() != 1
+        {
+            return None;
+        }
+        self.offers
+            .get(key)
+            .filter(|s| s.capacity == 1 && !s.invalid && s.times == self.slots)
+    }
+    pub(super) fn standalone(&self, key: &str) -> bool {
+        !self.protected && self.single(key).is_some_and(|o| !o.issued)
+    }
+    pub(super) fn retire(&self, key: &str, t: Times) -> bool {
+        self.slots.len() >= 2
+            && !self.locked.contains(&t)
+            && self.single(key).is_some_and(|o| {
+                !o.external && o.status == "filled" && o.times.values().any(|slot| *slot == t)
+            })
+    }
+
+    pub(super) fn token(&self) -> Option<String> {
+        if self.offers.is_empty() {
+            return None;
+        }
+        let ordered = self
+            .offers
+            .values()
+            .map(|j| &j.revision)
+            .collect::<Vec<_>>();
+        Some(fingerprint(&canonical(&json!(ordered))))
+    }
+    pub(super) fn shared(&self) -> bool {
+        if !self.active || self.restricted || !self.upcoming || self.foreign {
+            return false;
+        }
+        let capacity = self
+            .offers
+            .values()
+            .map(|s| i64::from(s.capacity))
+            .sum::<i64>();
+        (2..=20).contains(&capacity)
+            && self.offers.values().any(|s| s.staff > 0)
+            && self.offers.values().all(|s| {
+                let Ok(max) = usize::try_from(s.capacity) else {
+                    return false;
+                };
+                !s.external
+                    && !s.invalid
+                    && s.times == self.slots
+                    && s.staff <= max
+                    && if s.staff == max {
+                        s.status == "filled"
+                    } else {
+                        s.status == "published" && !self.started
+                    }
+            })
+    }
+}
+fn times(r: &PgRow) -> Result<Times> {
+    Ok((stamp(text(r, "starts_at")?)?, stamp(text(r, "ends_at")?)?))
+}
+pub(super) async fn load(
+    db: &mut PgConnection,
+    ids: Vec<String>,
+) -> Result<HashMap<String, Course>> {
+    let mut result = HashMap::new();
+    if ids.is_empty() {
+        return Ok(result);
+    }
+    for r in bounded(sqlx::query("select id::text,archived_at is null live,enrolled,active,completed,premium,certificates,attempts,documents,exam,ready from private.change_courses where id=any($1::text[]::uuid[]) limit 50001").bind(&ids).fetch_all(&mut *db).await?)?{
+ let complete=flag(&r,"certificates")?||flag(&r,"ready")?;
+ let c=Course{active:flag(&r,"live")?&&!complete,enrolled:flag(&r,"enrolled")?,
+ restricted:flag(&r,"completed")?||(flag(&r,"active")?&&!flag(&r,"premium")?)||flag(&r,"attempts")?||flag(&r,"documents")?||flag(&r,"exam")?,..Default::default()};
+ result.insert(text(&r,"id")?.to_owned(),c);
+ }
+    let now = Timestamp::now();
+    for r in bounded(sqlx::query("select course_run_id::text,id::text,starts_at::text,ends_at::text,attendance,history,evidence,delivery,foreign_job from private.change_slots where course_run_id=any($1::text[]::uuid[]) limit 50001").bind(&ids).fetch_all(&mut *db).await?)?{
+ let c=result.get_mut(text(&r,"course_run_id")?).ok_or(STALE)?;
+ let t=times(&r)?;
+ c.started|=t.0<=now;
+ c.upcoming|=t.0>now;
+ c.foreign|=flag(&r,"foreign_job")?;
+ let protected=flag(&r,"attendance")?||flag(&r,"history")?||flag(&r,"evidence")?;
+ c.protected|=protected;
+ if protected||flag(&r,"delivery")?{c.locked.insert(t);}
+ c.slots.insert(text(&r,"id")?.to_owned(),t);
+ }
+    let mut owners = HashMap::new();
+    for r in bounded(sqlx::query("select run_id::text,id::text,status::text,capacity::integer,lifecycle_version,terms_version,issued,requested,external_request from private.change_offers where run_id=any($1::text[]::uuid[]) limit 50001").bind(&ids).fetch_all(&mut *db).await?)?{
+ let course=text(&r,"run_id")?;
+ let key=text(&r,"id")?;
+ let status=text(&r,"status")?;
+ let capacity=r.try_get::<i32,_>("capacity")?;
+ let rev=json!([key,capacity,status,r.try_get::<i32,_>("lifecycle_version")?,r.try_get::<i32,_>("terms_version")?]);
+ let offer=Offer{status:status.into(),capacity,revision:rev,issued:flag(&r,"issued")?||flag(&r,"requested")?,external:flag(&r,"external_request")?,..Offer::default()};
+ owners.insert(key.to_owned(),course.to_owned());
+ result.get_mut(course).ok_or(STALE)?.offers.insert(key.into(),offer);
+ }
+    let jobs = owners.keys().cloned().collect::<Vec<_>>();
+    if jobs.is_empty() {
+        return Ok(result);
+    }
+    for job in bounded(sqlx::query_scalar::<_,String>("select job_id::text from private.change_staffing where job_id=any($1::text[]::uuid[]) limit 50001").bind(&jobs).fetch_all(&mut *db).await?)?{
+ result.get_mut(owners.get(&job).ok_or(STALE)?).and_then(|c|c.offers.get_mut(&job)).ok_or(STALE)?.staff+=1;
+ }
+    for r in bounded(sqlx::query("select job_id::text,course_session_id::text,starts_at::text,ends_at::text from private.change_offer_slots where job_id=any($1::text[]::uuid[]) limit 50001").bind(&jobs).fetch_all(&mut *db).await?)?{
+ let key=text(&r,"job_id")?;
+ let job=result.get_mut(owners.get(key).ok_or(STALE)?).and_then(|c|c.offers.get_mut(key)).ok_or(STALE)?;
+ if let Some(slot)=r.try_get::<Option<&str>,_>("course_session_id")?{
+ job.invalid|=job.times.insert(slot.into(),times(&r)?).is_some();
+ }else{job.invalid=true;}
+ }
+    Ok(result)
+}

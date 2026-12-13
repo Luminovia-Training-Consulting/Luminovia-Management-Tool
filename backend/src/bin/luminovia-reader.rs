@@ -12,6 +12,8 @@ mod audience;
 mod catalogue;
 #[path = "reader/catalogue_courses.rs"]
 mod catalogue_courses;
+#[path = "reader/changes.rs"]
+mod changes;
 #[path = "reader/channels.rs"]
 mod channels;
 #[path = "reader/chat.rs"]
@@ -257,6 +259,7 @@ fn main() -> io::Result<()> {
         .chain(creation::PROJECTIONS)
         .chain(catalogue::PROJECTIONS)
         .chain(catalogue_courses::PROJECTIONS)
+        .chain(changes::PROJECTIONS)
         .chain(correction::PROJECTIONS)
         .chain(replacements::PROJECTIONS)
     {

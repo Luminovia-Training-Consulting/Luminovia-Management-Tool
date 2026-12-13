@@ -7,6 +7,7 @@ use sqlx::{PgConnection, Row};
 mod allocate;
 mod briefing;
 mod candidates;
+mod changes;
 mod correction;
 mod creation;
 mod discovery;
@@ -35,6 +36,10 @@ struct Job {
 
 super::api_routes::api_routes! {
  JOB_ROUTES, JobRequest, jobs;
+ChangeCasesDetail(changes::Detail),"assignment_changes",false,changes::details;
+ Changeable(Empty),"changeable_assignments",false,changes::candidates;
+ ChangeableLink(changes::Link),"changeable_assignments_for_link",false,changes::linked;
+ChangeCases(changes::Page),"assignment_change_cases_page",false,changes::page;
  DirectSnapshot(Job),"job_direct_edit_snapshot",false,correction::read;
  DirectEdit(correction::Edit),"apply_job_direct_edit",true,correction::write;
  DraftChange(creation::draft::Change),"training_offer_creator_draft_action",true,creation::draft::action;
