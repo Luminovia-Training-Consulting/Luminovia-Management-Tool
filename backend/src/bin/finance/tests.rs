@@ -185,27 +185,61 @@ async fn rejects_an_oversized_snapshot_even_if_valid_json() {
 
 #[tokio::test]
 async fn invoice_snapshot_uses_exact_scope_and_refuses_partial_totals() {
-    let upstream=Router::new().route("/rest/v1/rpc/invoice_records",post(|headers:HeaderMap,uri:Uri,Json(args):Json<Value>|async move{
-        assert_eq!(headers["prefer"],"count=exact");
-        assert_eq!(headers["apikey"],KEY);
-        assert!(uri.query().unwrap().contains("paid_amount%3A%3Atext"));
-        assert_eq!(args,json!({"p_all":true}));
-        let range=match headers[header::AUTHORIZATION].to_str().unwrap(){
-            "Bearer staff"=>"0-1/2",
-            "Bearer capped"=>"0-1/3000",
-            _=>return StatusCode::FORBIDDEN.into_response(),
+    const OWNER: &str = "00000000-0000-0000-0000-000000000001";
+    const SECOND: &str = "00000000-0000-0000-0000-000000000002";
+    const THIRD: &str = "00000000-0000-0000-0000-000000000003";
+    async fn records(headers: HeaderMap, uri: Uri) -> Response {
+        assert_eq!(headers["prefer"], "count=exact");
+        assert_eq!(headers["apikey"], KEY);
+        let query = uri.query().unwrap();
+        for filter in [
+            "entries.voided_at=is.null",
+            "last_entry.voided_at=is.null",
+            "last_entry.limit=1",
+            "entries.order=id.asc",
+            "last_entry.order=id.desc",
+            "amount%3A%3Atext",
+        ] {
+            assert!(query.contains(filter));
+        }
+        let caller = headers[header::AUTHORIZATION].to_str().unwrap();
+        assert_eq!(
+            query.contains(&format!("user_id=eq.{OWNER}")),
+            caller == "Bearer own"
+        );
+        let range = match caller {
+            "Bearer staff" | "Bearer own" => "0-1/2",
+            "Bearer capped" => "0-1/3000",
+            _ => return StatusCode::FORBIDDEN.into_response(),
         };
-        let row=json!({"id":"00000000-0000-0000-0000-000000000001","status":"approved","issued_on":"2027-01-03","currency":"EUR","total_amount":"3000.10","paid_amount":"2000.09","labels":["A"]});
-        let mut other=row.clone();
-        other["id"]=json!("00000000-0000-0000-0000-000000000002");
-        other["status"]=json!("cancelled");
-        other["paid_amount"]=json!("0.01");
-        ([("content-range",range)],Json(json!([row,other]))).into_response()
-    })).route(OVERVIEW,post(|headers:HeaderMap,Json(args):Json<Value>|async move {
-        assert_eq!(headers[header::AUTHORIZATION],"Bearer capped");
-        assert_eq!(args,json!({"p_all":true}));
-        Json(json!({"labels":["complete"],"months":[],"totals":[]}))
-    }));
+        let row = json!({"id":OWNER,"user_id":OWNER,"status":"approved","issued_on":"2027-01-03","currency":"EUR","total_amount":"3000.10","entries":[{"id":OWNER,"amount":"2000.00"},{"id":SECOND,"amount":"0.09"}],"last_entry":[{"id":SECOND}],"labels":["A"]});
+        let mut other = row.clone();
+        other["id"] = json!(SECOND);
+        if caller != "Bearer own" {
+            other["user_id"] = json!(SECOND);
+        }
+        other["status"] = json!("cancelled");
+        other["entries"] = json!([{"id":THIRD,"amount":"0.01"}]);
+        other["last_entry"] = json!([{"id":THIRD}]);
+        ([("content-range", range)], Json(json!([row, other]))).into_response()
+    }
+    let upstream = Router::new()
+        .route(
+            "/auth/v1/user",
+            axum::routing::get(|headers: HeaderMap| async move {
+                assert_eq!(headers[header::AUTHORIZATION], "Bearer own");
+                Json(json!({"id":OWNER}))
+            }),
+        )
+        .route("/rest/v1/invoices", axum::routing::get(records))
+        .route(
+            OVERVIEW,
+            post(|headers: HeaderMap, Json(args): Json<Value>| async move {
+                assert_eq!(headers[header::AUTHORIZATION], "Bearer capped");
+                assert_eq!(args, json!({"p_all":true}));
+                Json(json!({"labels":["complete"],"months":[],"totals":[]}))
+            }),
+        );
     let (client, url) = start(upstream).await;
     let url = url.replace(ROUTE, OVERVIEW);
     let read = |token: &str| {
@@ -220,6 +254,16 @@ async fn invoice_snapshot_uses_exact_scope_and_refuses_partial_totals() {
         result["totals"],
         json!([{"currency":"EUR","invoiced":"3000.10","paid":"2000.10","outstanding":"1000.01"}])
     );
+    let own = client
+        .post(&url)
+        .bearer_auth("own")
+        .send()
+        .await
+        .unwrap()
+        .json::<Value>()
+        .await
+        .unwrap();
+    assert_eq!(own, result);
     assert_eq!(result["months"][0]["month"], "2027-01");
     assert_eq!(result["labels"], json!(["A"]));
     assert_eq!(
