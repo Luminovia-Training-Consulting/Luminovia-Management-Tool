@@ -7,8 +7,13 @@ retains the existing application stack and released migration history.
 
 ## Invoice history
 
-The browser ranks complete single-page refreshes using fresh authorised records.
-Initial and paged reads still require server ordering. For wider
+For unfiltered personal invoice histories, the browser reads up to 40 invoices
+with active payments, profile, document version and claim keys. It checks the
+full invoice count and final embedded keys before calculating payment sums,
+latest receipt timestamps and due order. Incomplete results restart at the
+first ranked page. This costs an extra request on a cold large history.
+Known paged histories go directly to the ranked RPC. Initial staff and
+remotely filtered lists still use server ordering. For wider
 overviews the browser now reads the same raw invoice and payment fields
 as the Rust reader, capped at 1,000 invoices and 32 entries per invoice.
 It uses the signed-in account ID for the personal filter and the existing
