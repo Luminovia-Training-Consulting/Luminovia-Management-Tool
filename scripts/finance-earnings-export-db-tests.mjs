@@ -1,9 +1,10 @@
 /** Prove complete earnings exports under real PostgreSQL roles with fictional data only. */
+import { compareEarnings } from "./testing/earnings-http-fixture.mjs";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { quoteSql as q, withTestDatabase } from "./testing/database.mjs";
 
-await withTestDatabase("finance_earnings_export", async ({ sql, actor }) => {
+async function verifyEarnings({ sql, actor, database, upgradeToLatest }) {
   const [owner, other, staff, company] = Array.from({ length: 4 }, randomUUID);
   await sql(`
     insert into auth.users(id,email) values
@@ -46,6 +47,10 @@ await withTestDatabase("finance_earnings_export", async ({ sql, actor }) => {
     from public.finance_earnings(false) with ordinality row`,
     ),
   );
+  if (upgradeToLatest) {
+    await upgradeToLatest();
+    assert.deepEqual(await snapshot(owner), old);
+  }
   const owned = await read(owner);
   assert.deepEqual(await snapshot(owner), old);
   assert.deepEqual(await snapshot(owner, false, old.at(-1).claim_id), [
@@ -96,14 +101,33 @@ await withTestDatabase("finance_earnings_export", async ({ sql, actor }) => {
       who,
       `select public.commission_report_snapshot(${organisation ? q(organisation) : "null"})`,
     ).then(JSON.parse);
-  const legacyCommission = JSON.parse(await actor(staff, `
+  const legacyCommission = JSON.parse(
+    await actor(
+      staff,
+      `
     select jsonb_agg(row order by row.job_id,row.claim_id)
     from public.commission_report(null) row
-  `));
+  `,
+    ),
+  );
   assert.equal(legacyCommission.length, 1202);
   assert.deepEqual(await commissionSnapshot(staff), legacyCommission);
   assert.deepEqual(await commissionSnapshot(staff, randomUUID()), []);
   await assert.rejects(commissionSnapshot(owner), /42501/);
+  if (process.env.PORTAL_INVOICE_HTTP_PROBE)
+    await compareEarnings({
+      database,
+      sql,
+      actor,
+      owner,
+      other,
+      staff,
+      company,
+      old,
+      owned,
+      read,
+      snapshot,
+    });
   await sql(`update public.profiles set active=false where id=${q(staff)}`);
   await assert.rejects(read(staff, true), /42501/);
   await assert.rejects(snapshot(staff, true, old.at(-1).claim_id), /42501/);
@@ -127,4 +151,11 @@ await withTestDatabase("finance_earnings_export", async ({ sql, actor }) => {
   console.log(
     `PASS ${owned.length} complete ordered earnings, exact original amounts, personal/staff isolation, revoked access, scalar response; compact ${exportBytes} bytes versus ${previousBytes} legacy bytes`,
   );
-});
+}
+await withTestDatabase(
+  "finance_earnings_export",
+  verifyEarnings,
+  process.argv.includes("--from-kvm-baseline")
+    ? { migrationsThrough: "20261213161000" }
+    : undefined,
+);

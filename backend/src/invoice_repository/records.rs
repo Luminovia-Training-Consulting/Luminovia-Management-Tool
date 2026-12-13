@@ -115,7 +115,7 @@ struct Activity {
     cents: i64,
     last: Option<String>,
 }
-fn instant(value: &str) -> Result<String, ReadError> {
+pub(super) fn instant(value: &str) -> Result<String, ReadError> {
     if matches!(value, "infinity" | "-infinity") {
         return Ok(value.into());
     }

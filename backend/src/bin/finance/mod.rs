@@ -26,6 +26,10 @@ use repository::DashboardRepository;
 const IN_FLIGHT: usize = 8;
 const FORECAST: &str = "/rest/v1/rpc/finance_forecast";
 #[cfg(feature = "finance-db")]
+const EARNINGS: &str = "/rest/v1/rpc/finance_earnings_snapshot";
+#[cfg(feature = "finance-db")]
+const EXPORT: &str = "/rest/v1/rpc/finance_earnings_export";
+#[cfg(feature = "finance-db")]
 const TIMELINE: &str = "/rest/v1/rpc/invoice_payments";
 #[cfg(feature = "finance-db")]
 const HISTORY: &str = "/rest/v1/rpc/invoice_history";
@@ -81,6 +85,8 @@ pub(super) fn routes(
             let router = Router::new();
             #[cfg(feature = "finance-db")]
             let router = router
+                .route(EARNINGS, any(summary))
+                .route(EXPORT, any(summary))
                 .route(TIMELINE, any(summary))
                 .route(HISTORY, any(summary))
                 .route(RECORD, any(summary))
@@ -127,7 +133,11 @@ async fn summary(
     body: Bytes,
 ) -> Response {
     #[cfg(feature = "finance-db")]
-    if matches!(uri.path(), TIMELINE | HISTORY | RECORD | RECORDS) && direct_reader.is_none() {
+    if matches!(
+        uri.path(),
+        EARNINGS | EXPORT | TIMELINE | HISTORY | RECORD | RECORDS
+    ) && direct_reader.is_none()
+    {
         return api_error(StatusCode::NOT_FOUND, "not_found", id);
     }
     if method != Method::POST {
@@ -167,11 +177,18 @@ async fn summary(
         };
     }
     #[cfg(feature = "finance-db")]
-    if matches!(uri.path(), TIMELINE | HISTORY | RECORD | RECORDS)
-        && let Some(Extension(reader)) = direct_reader.as_ref()
+    if matches!(
+        uri.path(),
+        EARNINGS | EXPORT | TIMELINE | HISTORY | RECORD | RECORDS
+    ) && let Some(Extension(reader)) = direct_reader.as_ref()
     {
-        use luminovia_backend::invoice_repository::{PaymentRequest, RecordRequest};
+        use luminovia_backend::invoice_repository::{
+            EarningsRequest, PaymentRequest, RecordRequest,
+        };
         let args = match uri.path() {
+            EARNINGS | EXPORT => {
+                EarningsRequest::parse(&body, uri.path() == EXPORT).map(direct::Query::Earnings)
+            }
             TIMELINE => PaymentRequest::parse(&body).map(direct::Query::Timeline),
             path => {
                 let request = if path == HISTORY {
