@@ -5,6 +5,17 @@ Reference revision: `9823c5aab6588d2a4e63e4ae0161b5288ab27e52` (2026-12-11).
 The Rust programme branch starts with a reviewed discovery handoff. The reference
 retains the existing application stack and released migration history.
 
+## Published calendar windows
+
+The browser reads published, unarchived `global_events` under existing row
+policies for standard visible ranges of up to 93 days. It requests up to
+50 overlapping rows ordered by update time and UUID, then constructs
+the continuation from the final row and the REST count. The timestamp
+retains its original precision. The management window, literal search,
+nonstandard ranges and missing count metadata still use
+`global_calendar_events`. A permission denial never starts a second read.
+No database upgrade or production proxy change is required.
+
 ## Invoice history
 
 For unfiltered personal invoice histories, the browser reads up to 40 invoices
