@@ -396,3 +396,32 @@ all-feature Clippy. The new rules have no live service adapters. At that revisio
 Retain the existing application handlers and all migration history until
 the full installer, retained-data upgrade, restore and compatibility gates
 pass. The later upstream teaching-time migration is outside this snapshot.
+
+## Platform split comparison
+
+The read-only Rust calculation covers fixed platform totals and daily shares
+for valid non-internal schedules. Its inputs are integer cents, distinct local
+teaching days and elapsed microseconds. The authenticated reader must derive
+these from a consistent authorised snapshot. Training supplements, actor
+eligibility, accepted-claim snapshots and persistence stay outside this calculation.
+No production route or writer changed.
+
+For the fixed-total comparison, run the following query in an isolated migrated
+database using psql with unaligned, tuples-only output and a single space as
+the separator. Pipe its output into
+`cargo run --locked --manifest-path backend/Cargo.toml --example platform_split_probe`.
+The probe compares all four returned values. The reference on main at d9d0bed
+matched all 25,000 synthetic rows. Daily pricing has unit coverage and needs
+a separate database comparison before routing.
+
+```sql
+with budgets as (
+ select 1 + (n*7919::bigint)%1000000 rate, 1 + (n*1523::bigint)%5000000 total
+ from generate_series(1,5000) n
+), fixtures as (
+ select rate,total,p,private.fixed_total_platform_split(rate/100.0,total/100.0,p/100.0) s
+ from budgets cross join lateral unnest(array[0,total/3,total/2,total-1,total]) p
+)
+select rate,total,p,((s->>'amount')::numeric*100)::bigint,((s->>'total_amount')::numeric*100)::bigint,
+((s->>'platform_total_amount')::numeric*100)::bigint,((s->>'platform_percent')::numeric*100)::integer from fixtures;
+```

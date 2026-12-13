@@ -13,6 +13,7 @@ pub mod identifiers;
 pub mod invoice_submission;
 pub mod job_source;
 pub mod lti_ags;
+pub mod platform_split;
 pub mod portal_route;
 pub mod qualification_passport;
 pub mod teaching_price;
