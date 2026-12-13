@@ -259,3 +259,18 @@ fixtures giving message construction time before the deliberate DATA stall.
 Both alarm tests still interrupt real operations and the completion test retains
 its separately bounded RPC expectation. The tests use fictional mail and
 loopback or mocked transports.
+
+## Internal course pricing cohort
+
+Cross-team review added four exact internal course pricing signatures to the
+[reviewed PostgreSQL 17.6 cohort](reviewed-routine-cohort.json). The two
+public compatibility wrappers and the private authorized read stay in SQL.
+The write is a split candidate for optional early input preparation in Rust.
+PostgreSQL remains authoritative for validation, authorization, ordered
+locking, conflict detection and atomic price and audit writes.
+
+The catalogue-bound checker passed with 14 reviewed records and 2,718
+unreviewed routines in this fixture. Equivalent textual UUID forms, claim
+cancellation during saving, and effective permissions in the supported
+Compose installation remain characterization work. The classification
+does not change any routine, grant or route.
