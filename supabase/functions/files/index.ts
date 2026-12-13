@@ -1109,6 +1109,61 @@ Deno.serve(withRequestLogging("files", async (request, diagnostic) => {
       });
     }
     // This branch never extends generic file discovery or gives out a Storage URL.
+    if (data.action === "contract_review_download") {
+      const owner = data.user_id, version = data.version_id;
+      if (!uuid(owner) || !uuid(version) || Object.keys(data).length !== 3) {
+        return json(400, { error: "invalid_request" });
+      }
+      const versionId = version.toLowerCase();
+      // Recheck the caller's staff grant, owner, current version and pending
+      // state before accessing storage and on both sides of the audit write.
+      const selection = async () => {
+        const candidates = await user.rpc("contract_registration_candidates", {
+          p_user_id: owner,
+        }).eq("version_id", versionId).maybeSingle<{version_id:string;file_name:string}>();
+        if (candidates.error || candidates.data?.version_id !== versionId) {
+          return null;
+        }
+        const { data: row, error } = await service.from("document_versions")
+          .select("document_id,sha256").eq("id", versionId).maybeSingle();
+        return error || !row ? null : {
+          document_id: row.document_id,
+          version_id: versionId,
+          sha256: row.sha256,
+          file_name: candidates.data.file_name,
+        };
+      };
+      const grant = await selection();
+      if (!grant) throw new Error("access_denied");
+      const selected = await organisationContractBytes(
+        grant.document_id, MAX_FILE_SIZE, {
+          selection,
+          version: async (id) => {
+            const r = await service.from("document_versions")
+              .select("id,document_id,object_path,status,mime_type,size_bytes,sha256")
+              .eq("id", id).maybeSingle();
+            return r.error ? null : r.data;
+          },
+          download: readCleanObjectStream,
+          recordDownload: async () => {
+            const audit = await service.from("audit_events").insert({
+              actor_id: actor,
+              action: "contract.review_downloaded",
+              resource_id: versionId,
+            });
+            return !audit.error;
+          },
+        },
+      );
+      return new Response(selected.bytes, {
+        headers: {
+          ...headers,
+          "Content-Type": "application/pdf",
+          "Content-Disposition": downloadDisposition(selected.name),
+          "Content-Security-Policy": "default-src 'none'; sandbox",
+        },
+      });
+    }
     if (data.action === "organisation_contract_download") {
       const company = data.organisation_id, id = data.id;
       if (!uuid(company) || !uuid(id) || Object.keys(data).length !== 3) {

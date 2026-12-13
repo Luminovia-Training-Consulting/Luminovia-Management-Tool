@@ -5,6 +5,7 @@ import {
   useMutation,
   useQueryClient,
 } from "@tanstack/react-query";
+import { commissionKeys } from "../commercial/commission-api";
 import { useTranslation } from "react-i18next";
 import { z } from "zod";
 import { ErrorState, Field, Loading, Notice } from "../../components/common";
@@ -24,9 +25,13 @@ const contractPage = z.object({
       id: z.uuid(),
       file_name: z.string(),
       created_at: z.string(),
+      approved: z.boolean().optional(),
+      active: z.boolean().optional(),
+      valid_until: z.iso.date().nullish(),
     }),
   ),
   has_more: z.boolean(),
+  can_review: z.boolean().optional(),
 });
 
 type Contract = z.infer<typeof contractPage>["items"][number];
@@ -75,6 +80,35 @@ export function ContractFiles({
     gcTime: 0,
     retry: false,
   });
+  const invalidateCompanies = () =>
+    cache.invalidateQueries({ queryKey: commissionKeys.organisations(actor) });
+  const review = useMutation({
+    mutationFn: async ({
+      id,
+      approved,
+      validUntil,
+    }: {
+      id: string;
+      approved: boolean;
+      validUntil: string | null;
+    }) => {
+      const { error } = await db().rpc("review_organisation_contract", {
+        p_organisation_id: organisationId,
+        p_document_id: id,
+        p_approved: approved,
+        p_valid_until: validUntil,
+      });
+      if (error) throw error;
+    },
+    gcTime: 0,
+    retry: false,
+    onSuccess: async () => {
+      await Promise.all([
+        cache.invalidateQueries({ queryKey, exact: true }),
+        invalidateCompanies(),
+      ]);
+    },
+  });
   const upload = useMutation({
     mutationFn: ({ file, requestId }: NonNullable<typeof selected>) =>
       uploadOrganisationContract(file, organisationId, requestId),
@@ -82,7 +116,10 @@ export function ContractFiles({
     onSuccess: async () => {
       if (field.current) field.current.value = "";
       setSelected(undefined);
-      await cache.resetQueries({ queryKey, exact: true });
+      await Promise.all([
+        cache.resetQueries({ queryKey, exact: true }),
+        invalidateCompanies(),
+      ]);
     },
   });
   const download = useMutation({
@@ -126,6 +163,7 @@ export function ContractFiles({
   return (
     <div className="section-stack">
       <p>{t("companyContractsIntro")}</p>
+      {!archived && <p>{t("companyFrameworkReview")}</p>}
       {archived ? (
         <Notice>{t("companyContractsArchived")}</Notice>
       ) : (
@@ -182,9 +220,9 @@ export function ContractFiles({
       ) : contracts.isError && !contracts.data ? (
         <ErrorState retry={() => void contracts.refetch()} />
       ) : items.length ? (
-        <ul>
+        <ul className="section-stack">
           {items.map((item) => (
-            <li key={item.id}>
+            <li key={item.id} className="form-stack">
               <Button
                 variant="secondary"
                 disabled={!online || download.isPending}
@@ -196,6 +234,88 @@ export function ContractFiles({
               >
                 {t("companyContractsDownload", { name: item.file_name })}
               </Button>
+              {item.active !== undefined && (
+                <p role="status">
+                  <strong>
+                    {t(
+                      item.active
+                        ? "companyFrameworkActive"
+                        : item.approved
+                          ? "companyFrameworkExpired"
+                          : "companyFrameworkPending",
+                    )}
+                  </strong>
+                  {item.valid_until && (
+                    <>
+                      {" "}
+                      · {t("companyFrameworkEnd", { date: item.valid_until })}
+                    </>
+                  )}
+                </p>
+              )}
+              {!archived &&
+                contracts.data?.pages.every((page) => page.can_review) && (
+                  <form
+                    key={item.valid_until ?? ""}
+                    className="form-actions"
+                    aria-label={item.file_name}
+                    onSubmit={(event) => {
+                      event.preventDefault();
+                      const date = new FormData(event.currentTarget).get(
+                        "until",
+                      );
+                      if (online && !review.isPending)
+                        review.mutate({
+                          id: item.id,
+                          approved: true,
+                          validUntil:
+                            typeof date === "string" && date ? date : null,
+                        });
+                    }}
+                  >
+                    <Field
+                      id={`contract-end-${item.id}`}
+                      label={t("companyFrameworkUntil")}
+                    >
+                      <input
+                        type="date"
+                        name="until"
+                        id={`contract-end-${item.id}`}
+                        defaultValue={item.valid_until ?? ""}
+                        disabled={!online || review.isPending}
+                      />
+                    </Field>
+                    <Button
+                      type="submit"
+                      disabled={!online || review.isPending}
+                    >
+                      {t(
+                        item.active
+                          ? "companyFrameworkSave"
+                          : "companyFrameworkApprove",
+                      )}
+                    </Button>
+                    {item.approved && (
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        disabled={!online || review.isPending}
+                        onClick={() =>
+                          review.mutate({
+                            id: item.id,
+                            approved: false,
+                            validUntil: null,
+                          })
+                        }
+                      >
+                        {t("companyFrameworkRevoke")}
+                      </Button>
+                    )}
+                    {review.isError && review.variables.id === item.id && (
+                      <Notice kind="error">{t("companyFrameworkError")}</Notice>
+                    )}
+                  </form>
+                )}
             </li>
           ))}
         </ul>

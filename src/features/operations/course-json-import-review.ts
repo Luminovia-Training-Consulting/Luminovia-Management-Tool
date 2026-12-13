@@ -149,6 +149,11 @@ export function getCourseJsonRejection(error: unknown) {
     return "batchReceiptUnavailable";
   if (error.code === "54000" && error.message === "Request rate limit reached")
     return "batchRequestLimit";
+  if (
+    error.code === "PT403" &&
+    error.message === "Company framework contract required"
+  )
+    return "batchFrameworkRequired";
   if (error.code === "42501" || error.code === "PGRST301")
     return "batchImportAccess";
   if (error.code === "PGRST202" || error.code === "42883")

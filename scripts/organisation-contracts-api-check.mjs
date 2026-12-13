@@ -64,7 +64,7 @@ await withApiFixture(async ({actor, checked, defer, recoveryEndpoints, service, 
         return send(who, form);
     };
     const list = (who) => who.client.rpc("organisation_contracts", {p_organisation_id: company});
-    assert.deepEqual(await checked(list(manager)), {items: [], has_more: false});
+    assert.deepEqual(await checked(list(manager)), {items: [], has_more: false, can_review: true});
     const memberUpload = await upload(client);
     assert.equal(memberUpload.status, 200, "An active company member can upload its own company PDF");
     const memberDocument = (await memberUpload.json()).document;
@@ -72,6 +72,30 @@ await withApiFixture(async ({actor, checked, defer, recoveryEndpoints, service, 
     assert.equal((await upload(client, otherCompany)).status, 403, "A member cannot upload into another tenant");
     assert.equal((await upload(outsider, otherCompany)).status, 200, "A different member can upload to its own company");
     assert.equal((await outsider.client.rpc("organisation_contracts", {p_organisation_id: company})).error?.code, "42501");
+    const ownContracts = await checked(list(client));
+    assert.equal(ownContracts.can_review, false);
+    assert.equal(ownContracts.items[0].active, false);
+    assert.equal(ownContracts.items[0].approved, false);
+    assert.equal(ownContracts.items[0].valid_until, null);
+    const review = (who, approve, until) => who.client.rpc("review_organisation_contract", {
+        p_organisation_id: company,
+        p_document_id: memberDocument.id,
+        p_approved: approve,
+        p_valid_until: until,
+    });
+    const ready = async () => (await checked(client.client.rpc("client_organisations")))
+        .find(({id}) => id === company).has_framework_contract;
+    assert.equal(await ready(), false);
+    assert.equal((await review(client, true)).error?.code, "42501");
+    assert.equal((await review(manager, false, "2099-12-31")).error?.code, "22023");
+    await checked(review(manager, true, "2099-12-31"));
+    assert.equal(await ready(), true);
+    const approved = (await checked(list(client))).items[0];
+    assert.equal(approved.approved, true);
+    assert.equal(approved.active, true);
+    assert.equal(approved.valid_until, "2099-12-31");
+    await checked(review(admin, false));
+    assert.equal(await ready(), false);
     const filed = await upload(manager);
     assert.equal(filed.status, 200, "Authorised company PDF passed the scanner");
     const {document} = await filed.json();
@@ -80,6 +104,8 @@ await withApiFixture(async ({actor, checked, defer, recoveryEndpoints, service, 
     assert.equal(replay.status, 200);
     assert.equal((await replay.json()).document.id, document.id);
     const page = await checked(list(admin));
+    assert.equal(page.can_review, true);
+    assert.equal(await ready(), true, "Internal staff filing activates planning without exposing the PDF");
     assert.deepEqual(new Set(page.items.map(({id}) => id)), new Set([document.id, memberDocument.id]));
     assert.deepEqual((await checked(list(client))).items.map(({id}) => id), [memberDocument.id]);
     const selection = JSON.stringify({action: "organisation_contract_download", organisation_id: company, id: document.id});

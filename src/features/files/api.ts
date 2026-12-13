@@ -606,6 +606,22 @@ export async function saveQualificationEvidence(
   saveBlob(blob, name);
 }
 
+/** Review one pending contract without granting general access to personal files. */
+export async function saveContractReview(
+  userId: string,
+  versionId: string,
+  name: string,
+) {
+  saveBlob(
+    await downloadFile({
+      action: "contract_review_download",
+      user_id: userId,
+      version_id: versionId,
+    }),
+    name,
+  );
+}
+
 /** Save only the company-specific PDF authorized by the authenticated file gateway. */
 export async function saveOrganisationContract(
   organisationId: string,

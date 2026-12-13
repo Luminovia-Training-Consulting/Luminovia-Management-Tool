@@ -76,6 +76,7 @@ import { courseCardAccents } from "../../components/course-card-accent";
 import "./styles.css";
 import { useAuth } from "../auth/auth-context";
 import { checkedMutationSession } from "../auth/mutation-session";
+import { CompanyContracts } from "./company-contract-trigger";
 import { clientOrganisationsQuery } from "../commercial/commission-api";
 import {
   permissionsQuery,
@@ -636,6 +637,19 @@ export function CoursesPage() {
       ? companyOrganisations[0]
       : undefined;
   const templateCompanyId = `${templateCompany?.id ?? ""}`;
+  const missingFramework = templateCompany?.has_framework_contract === false;
+  const frameworkNotice = (organisation: { id: string; name: string }) => (
+    <div className="form-actions">
+      <Notice kind="error">{t("companyFrameworkRequired")}</Notice>
+      <CompanyContracts
+        actor={actor}
+        organisationId={organisation.id}
+        organisationName={organisation.name}
+        archived={false}
+        showOrganisationName
+      />
+    </div>
+  );
   const canStartCompanyCourse = Boolean(
     companyViewer && companyOrganisations.length,
   );
@@ -853,7 +867,8 @@ export function CoursesPage() {
   const setTab = (next: "runs" | "templates") => {
     setCourseView(next === "templates" ? { tab: next } : {});
   };
-  const canCreateTemplate = manage || Boolean(templateCompany);
+  const canCreateTemplate =
+    manage || Boolean(templateCompany && !missingFramework);
   const templatesById = useMemo(
     () =>
       new Map(
@@ -985,9 +1000,10 @@ export function CoursesPage() {
   const detail = requestedRun ? listedRun || linkedRunData : undefined;
   const detailTemplate = detail ? findFullTemplate(detail) : undefined;
   // A compound company/lecturer account can also open a course it only teaches.
-  const companyOwnsDetail = Boolean(
-    companyOrganisations.some(({ id }) => id === detail?.organisation_id),
+  const detailCompany = companyOrganisations.find(
+    ({ id }) => id === detail?.organisation_id,
   );
+  const companyOwnsDetail = Boolean(detailCompany);
   const canOpenPreparation =
     detail &&
     !detail.archived_at &&
@@ -1059,6 +1075,7 @@ export function CoursesPage() {
   const canEditCompanyDraft = Boolean(
     companyOwnsDetail &&
     online &&
+    detailCompany?.has_framework_contract !== false &&
     companyDraftAccess.isSuccess &&
     companyDraftAccess.isFetchedAfterMount &&
     companyDraftAccess.data,
@@ -2133,6 +2150,9 @@ export function CoursesPage() {
           )
         }
       />
+      {missingFramework &&
+        !startingCompanyCourse &&
+        frameworkNotice(templateCompany)}
       {waitingForLinkedRun && <Loading />}
       {failedLinkedRun && <ErrorState retry={() => void linkedRun.refetch()} />}
       {platformTemplateRunId && online && platformTemplateRun.isPending && (
@@ -2733,7 +2753,7 @@ export function CoursesPage() {
                 </Button>
                 {!template.archived_at && (
                   <Button
-                    disabled={!online}
+                    disabled={!online || missingFramework}
                     onClick={() => planRun(template.id)}
                   >
                     {templateRunAction}
@@ -2742,7 +2762,7 @@ export function CoursesPage() {
                 {canEditTemplate(template) && (
                   <Button
                     variant="secondary"
-                    disabled={!online}
+                    disabled={!online || missingFramework}
                     onClick={() => setTemplateEdit(template)}
                   >
                     {t("edit")}
@@ -2753,7 +2773,7 @@ export function CoursesPage() {
                     {!template.archived_at && (
                       <Button
                         variant="secondary"
-                        disabled={!online}
+                        disabled={!online || missingFramework}
                         onClick={() => setSeriesTemplate(template)}
                       >
                         {t("courseSeries:title")}
@@ -2890,17 +2910,19 @@ export function CoursesPage() {
                 </select>
               </Field>
             )}
-            {templateCompany && (
-              <CompanyCourseSource
-                key={templateCompany.id}
-                templates={visibleTemplates.filter(
-                  (template) => !template.archived_at,
+            {missingFramework
+              ? frameworkNotice(templateCompany)
+              : templateCompany && (
+                  <CompanyCourseSource
+                    key={templateCompany.id}
+                    templates={visibleTemplates.filter(
+                      (template) => !template.archived_at,
+                    )}
+                    online={online}
+                    onChoose={planRun}
+                    onCreate={() => setTemplateEdit(null)}
+                  />
                 )}
-                online={online}
-                onChoose={planRun}
-                onCreate={() => setTemplateEdit(null)}
-              />
-            )}
           </div>
         )}
       </Dialog>
@@ -2976,6 +2998,9 @@ export function CoursesPage() {
             creatorRecord?.state === "editing" &&
             !recoveredCompany ? (
             <Notice kind="error">{t("courseRecordUnavailable")}</Notice>
+          ) : (recoveredCompany ?? templateCompany)?.has_framework_contract ===
+            false ? (
+            <Notice kind="error">{t("companyFrameworkRequired")}</Notice>
           ) : creatorRecord?.state === "editing" || creatorFresh ? (
             <Suspense fallback={<Loading />}>
               <RunForm
@@ -3141,11 +3166,16 @@ export function CoursesPage() {
       >
         {templateDetail && (
           <div className="course-record-detail" key={templateDetail.id}>
+            {missingFramework && frameworkNotice(templateCompany)}
             {canManageTemplate(templateDetail) && (
               <div className="course-record-actions">
                 <div className="course-record-primary">
                   <Button
-                    disabled={!online || Boolean(templateDetail.archived_at)}
+                    disabled={
+                      !online ||
+                      missingFramework ||
+                      Boolean(templateDetail.archived_at)
+                    }
                     onClick={() => planRun(templateDetail.id)}
                   >
                     {templateRunAction}
@@ -3153,7 +3183,7 @@ export function CoursesPage() {
                   {canEditTemplate(templateDetail) && (
                     <Button
                       variant="secondary"
-                      disabled={!online}
+                      disabled={!online || missingFramework}
                       onClick={() => {
                         setTab("templates");
                         setTemplateEdit(templateDetail);
@@ -3402,6 +3432,8 @@ export function CoursesPage() {
             </p>
             <div className="course-record-actions">
               <div className="course-record-primary">
+                {detailCompany?.has_framework_contract === false &&
+                  frameworkNotice(detailCompany)}
                 {!companyViewer &&
                   detail.jobs?.map((job, _, jobs) => (
                     <Button key={job.id} asChild variant="secondary">

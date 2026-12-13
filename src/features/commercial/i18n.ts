@@ -183,13 +183,18 @@ const pairs: Record<string, [string, string]> = {
   ownOnly: ["Meine Unterlagen", "My documents"],
   register: ["Ausgeführten Vertrag hinterlegen", "Register executed contract"],
   registerHint: [
-    "Lade den ausgeführten Vertrag für die ausgewählte Person hoch oder wähle eine bereits geprüfte Datei aus. Eine Empfangsbestätigung ersetzt keine rechtsverbindliche Unterzeichnung.",
-    "Upload the executed contract for the selected lecturer or choose an existing checked file. A portal receipt acknowledgement does not replace a legally binding signature.",
+    "Lade einen unterschriebenen Vertrag hoch oder prüfe eine vorhandene PDF. Mit der Freischaltung gilt der Vertrag für den angegebenen Zeitraum.",
+    "Upload a signed agreement or review a pending PDF. Approval activates the agreement for the specified period.",
   ],
   contractCandidate: ["Hochgeladene Vertragsdatei", "Uploaded contract file"],
+  pendingReview: [
+    "Vertragsdateien zur Prüfung · {{count}}",
+    "Contract files awaiting review · {{count}}",
+  ],
+  reviewPdf: ["PDF zur Prüfung herunterladen", "Download PDF for review"],
   contractCandidateHint: [
-    "Die Datei ist für die dozierende Person und die Person zugänglich, die sie berechtigt für sie hochgeladen hat.",
-    "The lecturer and the staff member who uploaded the file on their behalf can access it.",
+    "Hier stehen nur noch nicht freigeschaltete PDFs. Prüfe Unterschrift und Gültigkeit vor der Freischaltung.",
+    "Only pending PDFs appear here. Check the signature and validity period before approval.",
   ],
   selectContractCandidate: ["Datei auswählen", "Select a file"],
   person: ["Dozent:in", "Lecturer"],
@@ -226,11 +231,14 @@ const pairs: Record<string, [string, string]> = {
   contractHistory: ["Vertragsverlauf", "Contract history"],
   ownContractFiles: ["Eigene Vertragsdateien", "Your contract files"],
   ownContractFilesIntro: [
-    "Deine geprüften PDFs werden in deiner persönlichen Ablage gespeichert. Die Verwaltung registriert ausgeführte Verträge separat.",
-    "Your checked PDFs are saved in your personal files. Administration registers executed contracts separately.",
+    "Management oder Administration prüft deinen hochgeladenen Vertrag und schaltet ihn frei. Für die Auftragsübernahme brauchst du außerdem einen Lebenslauf im Profil und freie Termine.",
+    "Management or administration reviews and activates your uploaded agreement. To accept assignments, you also need a CV in your profile and availability on all dates.",
   ],
   ownContractUpload: ["Eigenen Vertrag hochladen", "Upload your contract"],
-  registerSave: ["Vertrag speichern", "Save contract"],
+  registerSave: [
+    "Vertrag prüfen und freischalten",
+    "Review and activate contract",
+  ],
   saved: ["Gespeichert.", "Saved."],
   failed: [
     "Die Änderung wurde nicht bestätigt. Bitte prüfe die Eingaben und versuche es erneut.",

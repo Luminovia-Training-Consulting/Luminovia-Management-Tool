@@ -60,8 +60,8 @@ await withTestDatabase("org_contract_members", async ({ sql, actor }) => {
   const pending = await reserve(member);
   const pendingIds = { document: pending.document_id, version: pending.version_id };
   assert.equal((await read(member, status(company, pendingIds.document, pendingIds.version))).document.id, pendingIds.document);
-  assert.deepEqual(await read(member, listing(company)), { items: [], has_more: false });
-  assert.deepEqual(await read(otherMember, listing(otherCompany)), { items: [], has_more: false });
+  assert.deepEqual(await read(member, listing(company)), { items: [], has_more: false, can_review: false });
+  assert.deepEqual(await read(otherMember, listing(otherCompany)), { items: [], has_more: false, can_review: false });
   for (const call of [
     status(company, pendingIds.document, pendingIds.version),
     listing(company),
@@ -75,9 +75,33 @@ await withTestDatabase("org_contract_members", async ({ sql, actor }) => {
 
   const lease = await beginScan(pendingIds.document, pendingIds.version);
   await finishScan(pendingIds.document, pendingIds.version, lease);
+  const review = (who, doc, approved, until = "null", org = company) =>
+    actor(who, `select public.review_organisation_contract(${q(org)},${q(doc)},${approved},${until})`);
+  const allowed = () => actor(member, `select has_framework_contract from public.client_organisations() where id=${q(company)}`);
+  const save = (id = null) =>
+    actor(member, `select public.save_course_template(${id ? q(id) : "null"}, jsonb_build_object('owner_organisation_id',${q(company)},'title','Test course'))`);
+  assert.equal(await allowed(), "f");
+  await assert.rejects(save(), sqlState("PT403"));
+  for (const who of [member, companyOnly, contractOnly]) {
+    await assert.rejects(review(who, pendingIds.document, true), sqlState("42501"));
+  }
+  await assert.rejects(review(manager, pendingIds.document, true, "null", otherCompany), sqlState("42501"));
+  assert.equal((await read(manager, listing(company))).can_review, true);
+  assert.equal((await read(member, listing(company))).items[0].approved, false);
+  await review(manager, pendingIds.document, true, "'2001-01-01'");
+  assert.equal(await allowed(), "f");
+  await review(manager, pendingIds.document, true);
+  assert.equal(await allowed(), "t");
+  assert.equal((await read(member, listing(company))).items[0].active, true);
+  const template = await save();
+  await review(manager, pendingIds.document, false);
+  assert.equal(await allowed(), "f");
+  await assert.rejects(save(template), sqlState("PT403"));
   const internal = await reserve(manager);
   const internalLease = await beginScan(internal.document_id, internal.version_id);
   await finishScan(internal.document_id, internal.version_id, internalLease);
+  assert.equal(await allowed(), "t");
+  assert.equal(await save(template), template);
   const ready = await read(member, listing(company));
   assert.equal(ready.items.length, 1);
   assert.equal(ready.items[0].id, pendingIds.document);

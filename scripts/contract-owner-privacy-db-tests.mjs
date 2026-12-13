@@ -261,6 +261,20 @@ try {
             assert.equal(onBehalfAudit, "1");
         },
     );
+    await check("Personal upload requires staff activation and leaves the queue exactly once", async () => {
+        const file = await reserve(otherOwner);
+        await sql(`update public.document_versions set status='clean',sha256='${"c".repeat(64)}' where id='${file.version_id}';update public.documents set status='clean' where id='${file.document_id}'`);
+        const activate = (key) => `select public.register_executed_contract('${otherOwner}','Reviewed agreement','${file.version_id}',timestamptz '2026-01-01 00:00:00+00',null,'master',null,'${key}')`;
+        const current = `select private.current_contract_for_interval('${otherOwner}',timestamptz '2027-01-01',timestamptz '2027-01-02') is not null`;
+        await assert.rejects(actor(otherOwner, activate(randomUUID())), /permission required/);
+        assert.equal(await sql(current), "f");
+        const key = randomUUID();
+        const id = await actor(manager2, activate(key));
+        assert.equal(await actor(manager2, activate(key)), id);
+        assert.equal(await sql(current), "t");
+        assert.equal(await actor(manager, `select count(*) from public.contract_registration_candidates('${otherOwner}') where version_id='${file.version_id}'`), "0");
+        await assert.rejects(actor(manager, activate(randomUUID())), /clean executed-contract PDF/);
+    });
     console.log(`\n${checks} contract privacy database checks passed.`);
 } finally {
     await sql(`drop database if exists ${database} with(force)`, "postgres");

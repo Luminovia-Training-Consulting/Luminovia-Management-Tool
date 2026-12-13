@@ -518,11 +518,13 @@ function TemplateFormFields({
       {save.isError && (
         <Notice kind="error">
           {t(
-            save.error.message === "course_locked"
-              ? companyOnly
-                ? "companyTemplateLocked"
-                : "locked"
-              : "error",
+            save.error.message === "Company framework contract required"
+              ? "companyFrameworkRequired"
+              : save.error.message === "course_locked"
+                ? companyOnly
+                  ? "companyTemplateLocked"
+                  : "locked"
+                : "error",
           )}
         </Notice>
       )}
@@ -1927,14 +1929,16 @@ export function RunForm({
             </>
           ) : (
             t(
-              save.error?.message === "course_company_locked"
-                ? "courseCompanyLocked"
-                : save.error?.message === "course_locked" ||
-                    (save.error &&
-                      "code" in save.error &&
-                      save.error.code === "40001")
-                  ? "linkedRunConflict"
-                  : "error",
+              save.error?.message === "Company framework contract required"
+                ? "companyFrameworkRequired"
+                : save.error?.message === "course_company_locked"
+                  ? "courseCompanyLocked"
+                  : save.error?.message === "course_locked" ||
+                      (save.error &&
+                        "code" in save.error &&
+                        save.error.code === "40001")
+                    ? "linkedRunConflict"
+                    : "error",
             )
           )}
         </Notice>
