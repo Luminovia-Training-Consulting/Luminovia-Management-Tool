@@ -11,7 +11,7 @@ pub(super) struct Quiet {
     end_time: String,
     time_zone: String,
 }
-fn minute(s: &str) -> Result<i32> {
+pub(super) fn minute(s: &str) -> Result<i32> {
     let [a, b, b':', c, d] = *s.as_bytes() else {
         return Err(BAD);
     };

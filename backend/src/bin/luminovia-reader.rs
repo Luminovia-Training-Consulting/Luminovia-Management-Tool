@@ -6,6 +6,8 @@ mod access;
 mod analytics;
 #[path = "reader/audience.rs"]
 mod audience;
+#[path = "reader/channels.rs"]
+mod channels;
 #[path = "reader/chat.rs"]
 mod chat;
 #[path = "reader/commands.rs"]
@@ -206,6 +208,7 @@ fn main() -> io::Result<()> {
         .chain(inbox::LEARNING)
         .chain(inbox::ASSIGNMENTS)
         .chain(inbox::REPLACEMENTS)
+        .chain(channels::PROJECTIONS)
     {
         if view.name == "reader_identity" {
             identity::factors(&mut out, &login)?;
@@ -260,8 +263,10 @@ fn main() -> io::Result<()> {
     series::commands(&mut access)?;
     receipts::commands(&mut access)?;
     inbox::commands(&mut access)?;
+    channels::commands(&mut access)?;
     if let Some(writer) = writer.as_deref() {
         receipts::separate_writers(&mut out, writer)?;
+        channels::separate_writers(&mut out, writer)?;
     }
     writeln!(out, "commit;")?;
     out.flush()

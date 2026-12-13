@@ -25,18 +25,24 @@ pub(super) async fn authorize(
         .fetch_optional(&mut *db)
         .await?
         .ok_or(ReadError::Denied)?;
-    let learner = matches!(
+    let academy_delivery = matches!(
         path,
-        "/rpc/notification_inbox"
-            | "/rpc/mark_notifications"
-            | "/rpc/training_delivery_view"
-            | "/rpc/reviewable_courses"
-            | "/rpc/submit_course_review"
-            | "/rpc/delete_course_review"
-            | "/rpc/course_evaluations"
-            | "/rpc/course_evaluation_comments"
-            | "/rpc/save_course_evaluation"
-    ) && !all
+        "/rpc/delivery_preferences" | "/rpc/save_delivery_preferences"
+    ) && r.try_get::<&str, _>("edition")? != "internal";
+    let learner = (academy_delivery
+        || matches!(
+            path,
+            "/rpc/notification_inbox"
+                | "/rpc/mark_notifications"
+                | "/rpc/training_delivery_view"
+                | "/rpc/reviewable_courses"
+                | "/rpc/submit_course_review"
+                | "/rpc/delete_course_review"
+                | "/rpc/course_evaluations"
+                | "/rpc/course_evaluation_comments"
+                | "/rpc/save_course_evaluation"
+        ))
+        && !all
         && r.try_get::<bool, _>("participant")?;
     if !(learner || r.try_get::<bool, _>("operational")?)
         || (all && !r.try_get::<bool, _>("finance")?)
@@ -82,13 +88,15 @@ fn check_edition(r: &sqlx::postgres::PgRow, path: &str) -> Result<(), ReadError>
     // Academy editions have a narrow allowlist. Grace permits reporting
     // reads only, never venue or delivery access on these POST routes.
     let grace_allowed = match path {
-        "/rpc/notification_inbox"
+        "/rpc/delivery_preferences"
+        | "/rpc/notification_inbox"
         | "/rpc/learning_analytics_report"
         | "/rpc/learning_analytics_access"
         | "/rpc/company_lecturer_blocks"
         | "/rpc/course_evaluations"
         | "/rpc/course_evaluation_comments" => true,
-        "/rpc/mark_notifications"
+        "/rpc/save_delivery_preferences"
+        | "/rpc/mark_notifications"
         | "/rpc/training_delivery_view"
         | "/rpc/training_venue_directory"
         | "/rpc/save_training_delivery"

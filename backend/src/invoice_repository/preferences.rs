@@ -8,6 +8,7 @@ use sqlx::{PgConnection, Row};
 use std::collections::BTreeMap;
 mod attention;
 mod availability;
+mod channels;
 mod inbox;
 mod invitations;
 mod series;
@@ -60,6 +61,12 @@ macro_rules! routes{
     }
 }
 routes! {
+    DeliveryOptions(Empty),"delivery_preferences",false,channels::preferences;
+    SaveDeliveryOptions(Update<channels::Settings>),"save_delivery_preferences",true,channels::save;
+    Devices(Empty),"my_push_devices",false,channels::devices::list;
+    Register(channels::devices::Registration),"register_push_device",true,channels::devices::register;
+    RemoveDevice(channels::devices::Removal),"remove_push_device",true,channels::devices::remove;
+    Refresh(Empty),"refresh_my_notifications",true,channels::reminders::refresh;
     Inbox(inbox::Page),"notification_inbox",false,inbox::page;
     Mark(inbox::Mark),"mark_notifications",true,inbox::mark;
     Quiet(Empty),"attention_preferences",false,attention::read;

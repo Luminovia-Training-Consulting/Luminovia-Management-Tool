@@ -430,3 +430,18 @@ A request containing even one inaccessible ID rolls back the entire change.
 Marking by time skips inaccessible records and preserves earlier read times.
 Academy grace permits viewing only. Recipient identity and deep links are
 resolved server-side. The inbox never returns chat bodies or exam scores.
+
+### Delivery settings, devices and reminders
+
+The Rust delivery routes use the same self-service API and DB logins.
+Registering a device validates the push host and encryption material.
+Renewal keeps the subscription ID. Changes in consent or keys invalidate
+queued messages for the earlier registration. Device responses never expose
+the subscription endpoint, encryption key or secret.
+
+The installer scopes legacy device consent and optional reminder hooks to
+avoid running them alongside the command writer. The Rust refresh handles
+session, contract, qualification and work reminders. It saves the notices
+and channel outbox entries atomically. Other notification kinds and gateway
+sessions continue to use their existing hooks. Delivery workers still
+recheck preferences and authorization before external delivery.
