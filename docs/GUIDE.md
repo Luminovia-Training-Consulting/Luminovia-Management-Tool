@@ -2653,7 +2653,7 @@ checks.
 Open **Kalenderfunktionen → Kurskalender / Calendar tools → Course calendar** to see published shared events and course runs within your permissions. The calendar uses your profile time zone and event details show the stored zone, description and any HTTPS link. From the details, download an individual ICS file with the title and exact times. The description and related link stay in the portal.
 
 Global events are queried only for the actually visible FullCalendar range. The start is inclusive and the end exclusive; an event must actually overlap the range. Switching month/week/day or navigating backwards/forwards changes the query through `datesSet` without remounting the calendar. A window is limited to 93 days. Pages of 50 results, an explicit **Load more events** action and `(updated_at,id)` as a unique descending cursor prevent a silent full-catalogue fetch or the former confusion
-of the global 1,000-row REST limit with a complete inventory. The displayed number counts loaded global events, excluding separately displayed course sessions.
+of the global 1,000-row REST limit with a complete inventory. The displayed number counts loaded global events, excluding separately displayed course sessions. The browser builds the next page cursor from the last published event received. Unpublished and archived events stay in the management view.
 
 Course sessions, confirmed assignments and private events retain their own read scopes. The calendar loads the visible range as you navigate.
 

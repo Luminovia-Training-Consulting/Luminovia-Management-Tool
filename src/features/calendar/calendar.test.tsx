@@ -1,3 +1,4 @@
+import { createClient } from "@supabase/supabase-js";
 /**
  * Calendar regressions for own assignment titles, authorised course links and
  * global-event detail lifetime across locale, query refresh and range changes.
@@ -81,7 +82,26 @@ const state = vi.hoisted(() => ({
   initialDate: undefined as string | undefined,
   displayedZone: undefined as string | undefined,
 }));
-const calendarCalls = () => state.rpc.mock.calls;
+const publishedRead = vi.fn();
+const globalClient = createClient("https://example.invalid", "fictional", {
+  accessToken: async () => "fictional",
+  global: {
+    fetch: async (url) => {
+      const rows = publishedRead(new URL(String(url))) ?? [];
+      return new Response(JSON.stringify(rows), {
+        headers: {
+          "content-range": rows.length
+            ? `0-${rows.length - 1}/${rows.length}`
+            : "*/0",
+        },
+      });
+    },
+  },
+});
+const calendarCalls = () => [
+  ...state.rpc.mock.calls,
+  ...publishedRead.mock.calls,
+];
 vi.mock("../auth/auth-context", () => ({
   useAuth: () => ({ session: { user: { id: "actor" } } }),
 }));
@@ -107,27 +127,30 @@ vi.mock("../../lib/supabase", () => ({
         });
       return state.rpc(...args);
     },
-    from: () => ({
-      select: () => ({ eq: async () => ({ data: [], error: null }) }),
-      insert: (payload: unknown) => ({
-        select: () => ({ single: () => state.saveEvent(payload) }),
-      }),
-      update: (payload: unknown) => {
-        const update = {
-          eq: (column: string, value: unknown) => {
-            state.filterEventUpdate(column, value);
-            return update;
+    from: (table: string) =>
+      table === "global_events"
+        ? globalClient.from(table)
+        : {
+            select: () => ({ eq: async () => ({ data: [], error: null }) }),
+            insert: (payload: unknown) => ({
+              select: () => ({ single: () => state.saveEvent(payload) }),
+            }),
+            update: (payload: unknown) => {
+              const update = {
+                eq: (column: string, value: unknown) => {
+                  state.filterEventUpdate(column, value);
+                  return update;
+                },
+                select: () => ({ maybeSingle: () => state.saveEvent(payload) }),
+              };
+              return update;
+            },
+            delete: () => ({
+              eq: () => ({
+                eq: () => ({ select: () => ({ single: state.deleteEvent }) }),
+              }),
+            }),
           },
-          select: () => ({ maybeSingle: () => state.saveEvent(payload) }),
-        };
-        return update;
-      },
-      delete: () => ({
-        eq: () => ({
-          eq: () => ({ select: () => ({ single: state.deleteEvent }) }),
-        }),
-      }),
-    }),
   }),
 }));
 vi.mock("../../lib/queries", () => ({
@@ -332,6 +355,7 @@ vi.mock("@fullcalendar/react", () => ({
   },
 }));
 beforeEach(async () => {
+  publishedRead.mockReset();
   await i18n.changeLanguage("de");
   state.datesSetOnLocale = false;
   state.reportInitialWindow = true;
@@ -571,6 +595,7 @@ it("retries a failed private calendar read without requesting global events or e
   await userEvent.click(retry);
   await screen.findByTestId("calendar-engine");
   expect(state.loadEvents).toHaveBeenCalledTimes(2);
+  expect(publishedRead).not.toHaveBeenCalled();
   expect(
     calendarCalls().some(([name]) =>
       ["global_calendar_events", "assignment_calendar_metadata"].includes(
@@ -603,39 +628,34 @@ it("filters loaded private, assignment, global and course titles without extra q
       ],
     },
   ];
+  publishedRead.mockReturnValue([
+    {
+      id: "c8000000-0000-4000-8000-000000000001",
+      title: "Global seminar",
+      description: "",
+      link_url: "",
+      time_zone: "UTC",
+      published: true,
+      archived_at: null,
+      version: 1,
+      updated_at: "2060-01-01T00:00:00Z",
+      starts_at: "2060-01-01T08:00:00Z",
+      ends_at: "2060-01-01T09:00:00Z",
+    },
+  ]);
   state.rpc.mockImplementation((name) => {
     const data =
       name === "my_calendar_subscriptions"
         ? []
-        : name === "global_calendar_events"
-          ? {
-              items: [
-                {
-                  id: "c8000000-0000-4000-8000-000000000001",
-                  title: "Global seminar",
-                  description: "",
-                  link_url: "",
-                  time_zone: "UTC",
-                  published: true,
-                  archived_at: null,
-                  version: 1,
-                  updated_at: "2060-01-01T00:00:00Z",
-                  starts_at: "2060-01-01T08:00:00Z",
-                  ends_at: "2060-01-01T09:00:00Z",
-                },
-              ],
-              has_more: false,
-              next_cursor: null,
-            }
-          : [
-              {
-                id: jobID,
-                title: "Teaching assignment",
-                organisation_id: null,
-                organisation_name: "Fictional Academy",
-                topics: [],
-              },
-            ];
+        : [
+            {
+              id: jobID,
+              title: "Teaching assignment",
+              organisation_id: null,
+              organisation_name: "Fictional Academy",
+              topics: [],
+            },
+          ];
     const result = Promise.resolve({ data, error: null });
     return Object.assign(result, { abortSignal: () => result });
   });
@@ -694,16 +714,7 @@ it("filters loaded private, assignment, global and course titles without extra q
 });
 
 it("global published session links open the precise authorised course detail rather than an unselected catalogue", async () => {
-  state.rpc.mockImplementation((name) => {
-    const response = Promise.resolve({
-      data:
-        name === "my_calendar_subscriptions"
-          ? []
-          : { items: [], has_more: false, next_cursor: null },
-      error: null,
-    });
-    return Object.assign(response, { abortSignal: () => response });
-  });
+  publishedRead.mockReturnValue([]);
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
@@ -730,10 +741,13 @@ it("global published session links open the precise authorised course detail rat
   );
   expect(calendarCalls()).toHaveLength(1);
   expect(state.rpc).not.toHaveBeenCalledWith("my_calendar_subscriptions");
-  expect(state.rpc).toHaveBeenCalledWith(
-    "global_calendar_events",
-    expect.objectContaining({ p_manage: false, p_limit: 50 }),
-  );
+  expect(
+    Object.fromEntries(publishedRead.mock.calls[0][0].searchParams),
+  ).toMatchObject({
+    published: "eq.true",
+    archived_at: "is.null",
+    limit: "50",
+  });
 });
 it.each([null, "e7000000-0000-4000-8000-000000000001"])(
   "opens the confirmed assignment directly for course %s",
@@ -896,16 +910,7 @@ it("keeps the calendar mounted while the private range changes", async () => {
 });
 
 it("queries only the visible global range on navigation, without remounting or crawling other months", async () => {
-  state.rpc.mockImplementation((name) => {
-    const result = Promise.resolve({
-      data:
-        name === "my_calendar_subscriptions"
-          ? []
-          : { items: [], has_more: false, next_cursor: null },
-      error: null,
-    });
-    return Object.assign(result, { abortSignal: () => result });
-  });
+  publishedRead.mockReturnValue([]);
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
@@ -935,14 +940,13 @@ it("queries only the visible global range on navigation, without remounting or c
   expect(screen.getByRole("button", { name: "Change visible range" })).toBe(
     navigate,
   );
-  expect(state.rpc).toHaveBeenLastCalledWith(
-    "global_calendar_events",
-    expect.objectContaining({
-      p_from: "2060-03-01T00:00:00.000Z",
-      p_to: "2060-04-10T00:00:00.000Z",
-      p_limit: 50,
-    }),
-  );
+  expect(
+    Object.fromEntries(publishedRead.mock.calls.at(-1)![0].searchParams),
+  ).toMatchObject({
+    ends_at: "gt.2060-03-01T00:00:00.000Z",
+    starts_at: "lt.2060-04-10T00:00:00.000Z",
+    limit: "50",
+  });
 });
 
 it("preserves the same global-event dialog/link across locale and equal-range signals/refetch, but closes it on real navigation", async () => {
@@ -960,16 +964,7 @@ it("preserves the same global-event dialog/link across locale and equal-range si
     updated_at: "2060-01-01T00:00:00Z",
   };
   state.datesSetOnLocale = true;
-  state.rpc.mockImplementation((name) => {
-    const result = Promise.resolve({
-      data:
-        name === "my_calendar_subscriptions"
-          ? []
-          : { items: [event], has_more: false, next_cursor: null },
-      error: null,
-    });
-    return Object.assign(result, { abortSignal: () => result });
-  });
+  publishedRead.mockReturnValue([event]);
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
@@ -1044,13 +1039,13 @@ it("preserves the same global-event dialog/link across locale and equal-range si
   });
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   expect(calendarCalls()).toHaveLength(3);
-  expect(state.rpc).toHaveBeenLastCalledWith(
-    "global_calendar_events",
-    expect.objectContaining({
-      p_from: "2060-04-10T00:00:00.000Z",
-      p_to: "2060-05-20T00:00:00.000Z",
-    }),
-  );
+  expect(
+    Object.fromEntries(publishedRead.mock.calls.at(-1)![0].searchParams),
+  ).toMatchObject({
+    ends_at: "gt.2060-04-10T00:00:00.000Z",
+    starts_at: "lt.2060-05-20T00:00:00.000Z",
+    limit: "50",
+  });
   expect(new Set(state.callbacks).size).toBe(1);
   client.clear();
 });
