@@ -292,15 +292,14 @@ passed 11 documentation and classification checks. Windows TypeScript
 typecheck and 273 targeted application tests in eight suites passed.
 The isolated Linux run passed all 47 notification mail-worker tests.
 
-Both archives match every preceding migration byte. The new Git blob
-IDs and source SHA-256 values are recorded here.
-
-| Migration | Git blob | SHA-256 |
-| --- | --- | --- |
-| `20261213090000_reconcile_confirmed_course_finance.sql` | `bf5a1b17d2275611e3ac5dc859001b2e8f0bf607` | `0724db14fe211e0870f20f1223aae02af089d5e74136d2a53740fadd1d63a91a` |
-| `20261213100000_use_sql_for_takeover_requirements.sql` | `86498ad15856090bf0bb541c40fafe7f9f3e57fa` | `48433cf747d015c37a41675c302d0401e125fbdd9efa7b8de56a220e67e0145f` |
-| `20261213103000_manage_peer_administrator_accounts.sql` | `a16b5f260b446c33bd1901c8efc055756f03f0f5` | `c644b3a02559547304ca0aa751c35b78f383506cc5c4cf429bd08741b8ca5377` |
-| `20261213104500_assignment_change_notification_email.sql` | `182e6d1ba68d55548cdfc638bfda82a83c0a815e` | `b54b1916038d71c744c185e2178b4ebe801ea6b890fc460cca99d8a415e07ba3` |
+Both archives match every preceding migration byte. The four new Git blob IDs
+and raw-source SHA-256 values are recorded in the [continuation manifest](main-d6a3422-migration-additions.tsv),
+along with their versions and paths. Together with the three prior manifests,
+it reconciles all 776 SQL migration paths at `d6a3422a7ef2df5f9bfc9454d090be7863957470`;
+the migration tree at pinned Rust revision `959bbd90d7d949ee71d9b8d5d5a5306a98cbec6f`
+is identical to that upstream revision. Versions are unique, and the blob IDs
+and raw-source SHA-256 values match at the pinned Rust revision. This records
+source integrity only.
 
 A new static scan of the 776-source revision found 748 call candidates
 and 12 Edge entry points. The dynamic source list retains 44 positions,
