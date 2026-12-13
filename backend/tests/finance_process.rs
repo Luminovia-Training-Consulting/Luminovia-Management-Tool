@@ -97,6 +97,8 @@ async fn kvm_gateway_process() {
         "invoice_record",
         "invoice_records",
         "invoice_payments",
+        "commission_report_snapshot",
+        "job_commission_report",
         "finance_earnings_snapshot",
         "finance_earnings_export",
     ] {

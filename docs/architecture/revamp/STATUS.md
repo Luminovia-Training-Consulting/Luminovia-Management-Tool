@@ -5,6 +5,20 @@ Reference revision: `9823c5aab6588d2a4e63e4ae0161b5288ab27e52` (2026-12-11).
 The Rust programme branch starts with a reviewed discovery handoff. The reference
 retains the existing application stack and released migration history.
 
+## SQLx commission reports
+
+The opt-in `finance-db` build adds Jiff 1.1.1 with bundled jiff-tzdb 1.0.0
+(MIT or Unlicense). The service uses the job's named zone without consulting
+the host's local settings. For open daily offers Rust resolves each occupied
+local date up to one microsecond before session end. The existing integer
+split calculator uses elapsed time for hourly rates. Accepted ledger entries
+and applicable amendments take precedence over the current offer. Legacy
+net-only records retain unknown gross and platform values.
+
+The earnings fixture below also checks the two commission endpoints,
+including organization isolation, the gross permission, an offer ending at
+local midnight and its accepted ledger. Production routing remains unchanged.
+
 ## SQLx earnings reader
 
 The optional Rust reader uses a single authorized snapshot for the detailed
