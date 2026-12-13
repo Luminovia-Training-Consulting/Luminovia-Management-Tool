@@ -37,13 +37,25 @@ No database upgrade or production proxy change is required.
 ## Invoice links and CSV
 
 Personal receipt links apply both owner and invoice ID filters with a one-row
-limit. They share the payment and document checks used for the personal list.
+limit. The unique key replaces an exact count on these single-record reads.
+They share the payment and document checks used for the personal list.
 Staff receipt links keep the explicit management RPC. CSV downloads reuse
 the bounded raw payment reader with a fresh session check at each end.
 They request the name and due date without document or claim details and
 load notes for text matching only. Missing profile fields, incomplete data
 and ambiguous management scope restart the export using the scoped cursor
 reader. A denied request propagates without a second read.
+
+## Payment history
+
+The browser reads one visible invoice with up to 128 payments, including
+reversals, ordered by creation time and ID. It compares the final ID with
+a reverse-order embed in the same response. A visible parent with no children
+means an empty history. A hidden parent, an unavailable recorder name or a
+truncated embed requires the existing scoped `invoice_payments` RPC. This
+can cost a second request for owners without access to the recorder profile.
+Permission errors terminate the read. The response contract is shared with
+the developer API. Both reads support cancellation.
 
 ## Invoice history
 

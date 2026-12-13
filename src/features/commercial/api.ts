@@ -24,6 +24,7 @@ import {
   invoiceHistoryFiltersSchema,
   invoiceHistoryOverviewSchema,
   invoiceRecordsSchema,
+  invoicePaymentsSchema,
 } from "../developer-api/commercial-records-contract";
 import { db } from "../../lib/supabase";
 import {
@@ -41,7 +42,6 @@ import type {
   CommercialPerson,
   ContractRecord,
   EarningRecord,
-  InvoicePayment,
   InvoiceRecord,
   InvoiceReviewCandidate,
   InvoiceReviewCase,
@@ -522,7 +522,7 @@ async function readInvoiceRecords(
     .from("invoices")
     .select(
       "id,user_id,number,status,currency,issued_on,due_on,created_at,note,labels,document_version_id,total_amount::text,profile:profiles!invoices_user_id_fkey(display_name),version:document_versions(document_id),claims:invoice_items(claim_id),last_claim:invoice_items(claim_id),entries:payment_records(id,amount::text,paid_at),last_entry:payment_records(id)",
-      { count: "exact" },
+      receipt ? {} : { count: "exact" },
     )
     .is("entries.voided_at", null)
     .is("last_entry.voided_at", null)
@@ -544,7 +544,7 @@ async function readInvoiceRecords(
   signal.throwIfAborted();
   if (
     !Array.isArray(data) ||
-    data.length !== count ||
+    (!receipt && data.length !== count) ||
     data.length > limit ||
     (receipt && data[0]?.id !== receipt)
   )
@@ -756,17 +756,72 @@ export async function collectInvoiceHistory(
   return [...rows.values()];
 }
 
-/** Read the invoice_payments server projection, propagate RPC errors and scope cached data to the actor and requested resource. */
+const paymentWindow = 128;
+const paymentTimeline = z
+  .array(
+    z.object({
+      id: z.uuid(),
+      payments: z
+        .array(
+          invoicePaymentsSchema.element
+            .omit({ recorded_by_name: true })
+            .extend({
+              recorder: z.object({ display_name: z.string() }),
+            }),
+        )
+        .max(paymentWindow),
+      last_payment: z.array(z.object({ id: z.uuid() })).max(1),
+    }),
+  )
+  .length(1);
+
+// The visible parent distinguishes an empty payment history from a hidden
+// invoice. Include reversals and preserve the original creation order.
+async function paymentRows(invoice: string, signal: AbortSignal) {
+  const { data, error, status } = await db()
+    .from("invoices")
+    .select(
+      "id,payments:payment_records(id,amount,currency,paid_at,reference,created_at,voided_at,void_reason,recorder:profiles!payment_records_recorded_by_fkey(display_name)),last_payment:payment_records(id)",
+    )
+    .eq("id", invoice)
+    .order("created_at", { referencedTable: "payments" })
+    .order("id", { referencedTable: "payments" })
+    .order("created_at", { referencedTable: "last_payment", ascending: false })
+    .order("id", { referencedTable: "last_payment", ascending: false })
+    .limit(paymentWindow, { referencedTable: "payments" })
+    .limit(1, { referencedTable: "last_payment" })
+    .limit(1)
+    .abortSignal(signal);
+  if (error) throwPagedReadError(error, status);
+  signal.throwIfAborted();
+  const result = paymentTimeline.safeParse(data);
+  if (!result.success) return null;
+  const [row] = result.data;
+  if (row.id !== invoice || row.payments.at(-1)?.id !== row.last_payment[0]?.id)
+    return null;
+  return row.payments.map(({ recorder, ...payment }) => ({
+    ...payment,
+    recorded_by_name: recorder.display_name,
+  }));
+}
+
 export const paymentsQuery = (actor: string, invoice: string) =>
   queryOptions({
     queryKey: [...commercialKeys.finance(actor), "payments", invoice],
-    queryFn: async () => {
-      const { data, error } = await db().rpc("invoice_payments", {
-        p_invoice_id: invoice,
-      });
+    queryFn: async ({ signal }) => {
+      if (z.uuid().safeParse(invoice).success) {
+        const rows = await paymentRows(invoice, signal);
+        if (rows) return rows;
+      }
+      const { data, error } = await db()
+        .rpc("invoice_payments", {
+          p_invoice_id: invoice,
+        })
+        .abortSignal(signal);
       if (error) throw error;
-      return (data ?? []) as InvoicePayment[];
+      return invoicePaymentsSchema.parse(data ?? []);
     },
+    retry: false,
   });
 
 export { csvCell, csvText, downloadCsv } from "../../lib/csv";

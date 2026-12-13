@@ -383,7 +383,9 @@ beforeEach(async () => {
         },
         error: null,
       });
-    if (name === "invoice_payments" || name === "company_invoice_reviews")
+    if (name === "invoice_payments")
+      return { abortSignal: async () => ({ data: [], error: null }) };
+    if (name === "company_invoice_reviews")
       return Promise.resolve({ data: [], error: null });
     return state.mutate(name, payload);
   });
@@ -2780,4 +2782,102 @@ it("focuses the requested own correction after the authorized list loads", async
     "correction-" + correctionId,
   );
   expect(item.closest("article")).toHaveFocus();
+});
+function paymentRow(id: string) {
+  return {
+    id,
+    amount: 10.01,
+    currency: "EUR",
+    paid_at: "2027-01-03T08:30:00Z",
+    created_at: "2027-01-03T09:00:00Z",
+    voided_at: null,
+    void_reason: null,
+    reference: "Partial",
+    recorder: { display_name: "Finance" },
+  };
+}
+it("reads the complete timeline including reversed receipts without an RPC", async () => {
+  const rows = [
+    paymentRow(actor),
+    {
+      ...paymentRow(secondOwner),
+      voided_at: "2027-01-04T10:00:00Z",
+      void_reason: "Reversed",
+    },
+  ];
+  rawRequest.mockResolvedValueOnce(
+    snapshotResponse([
+      { id: actor, payments: rows, last_payment: [{ id: secondOwner }] },
+    ]),
+  );
+  const payments = await new QueryClient().fetchQuery(
+    commercialApi.paymentsQuery(actor, actor),
+  );
+  expect(payments).toEqual(
+    rows.map(({ recorder, ...row }) => ({
+      ...row,
+      recorded_by_name: recorder.display_name,
+    })),
+  );
+  expect(
+    Object.fromEntries(rawRequest.mock.calls[0][0].searchParams),
+  ).toMatchObject({
+    id: "eq." + actor,
+    "payments.order": "created_at.asc,id.asc",
+    "last_payment.order": "created_at.desc,id.desc",
+    "last_payment.limit": "1",
+  });
+  expect(calls("invoice_payments")).toHaveLength(0);
+});
+it("distinguishes no payments from a hidden invoice", async () => {
+  rawRequest.mockResolvedValueOnce(
+    snapshotResponse([{ id: actor, payments: [], last_payment: [] }]),
+  );
+  expect(
+    await new QueryClient().fetchQuery(
+      commercialApi.paymentsQuery(actor, actor),
+    ),
+  ).toEqual([]);
+  expect(calls("invoice_payments")).toHaveLength(0);
+});
+it.each(
+  [
+    [],
+    [
+      {
+        id: actor,
+        payments: [paymentRow(actor)],
+        last_payment: [{ id: secondOwner }],
+      },
+    ],
+    [
+      {
+        id: actor,
+        payments: [{ ...paymentRow(actor), recorder: null }],
+        last_payment: [{ id: actor }],
+      },
+    ],
+  ].map((data) => ({ data })),
+)(
+  "requests an authorized timeline when the snapshot is incomplete",
+  async ({ data }) => {
+    rawRequest.mockResolvedValueOnce(snapshotResponse(data));
+    await new QueryClient().fetchQuery(
+      commercialApi.paymentsQuery(actor, actor),
+    );
+    expect(calls("invoice_payments")).toEqual([
+      ["invoice_payments", { p_invoice_id: actor }],
+    ]);
+  },
+);
+it("does not retry a denied payment read via another route", async () => {
+  rawRequest.mockResolvedValueOnce(
+    new Response(JSON.stringify({ code: "42501", message: "Denied" }), {
+      status: 403,
+    }),
+  );
+  await expect(
+    new QueryClient().fetchQuery(commercialApi.paymentsQuery(actor, actor)),
+  ).rejects.toMatchObject({ code: "42501" });
+  expect(calls("invoice_payments")).toHaveLength(0);
 });
