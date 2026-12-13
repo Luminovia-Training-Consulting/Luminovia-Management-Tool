@@ -226,3 +226,21 @@ async fn close_assignment(db: &mut PgConnection) -> Result<()> {
     sqlx::query("update private.release_write_slots set released_at=$1::text::timestamptz where released_at is null").bind(&now).execute(db).await?;
     Ok(())
 }
+
+pub(super) async fn cancel_amendment(
+    db: &mut PgConnection,
+    claim: &str,
+    reason: &str,
+    request: &str,
+) -> Result<()> {
+    cancel(
+        db,
+        Request {
+            p_claim_id: claim.into(),
+            p_reason: Some(reason.into()),
+            p_request_id: request.into(),
+        },
+    )
+    .await?;
+    Ok(())
+}

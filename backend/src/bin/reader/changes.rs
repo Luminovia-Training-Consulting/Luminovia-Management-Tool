@@ -102,7 +102,7 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  exists(select from public.assignment_sessions x where x.claim_id=c.id and x.released_at is not null and not exists(select from private.assignment_session_supersessions ss where ss.session_id=x.id)) released,
  exists(select from public.assignment_sessions x join private.delivery_records t on t.session_id=x.id where x.claim_id=c.id and t.latest_submission_id is not null) submitted,
  d.version readiness_version,d.meeting_url,
- l.gross_amount,l.gross_total_amount,l.currency gross_currency,
+ l.gross_amount,l.gross_total_amount,l.currency gross_currency,l.organisation_id ledger_company,
  exists(select from private.reader_customer_jobs x where x.id=j.id) disclosed,
  exists(select from public.job_claims x where x.job_id=j.id and x.status='confirmed' and x.id<>c.id) sibling,
  exists(select from public.invoice_items i where i.claim_id=c.id) invoiced,

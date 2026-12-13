@@ -31,7 +31,7 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  where sub.original_claim_id=c.id and sub.target_user_id=a.id and sub.id=nullif(current_setting('luminovia.substitution_id',true),'')::uuid and sub.status in ('pending','accepting')))
  or (current_setting('request.path',true)='/rpc/request_assignment_withdrawal' and c.own and a.teacher)
  or (current_setting('request.path',true)='/rpc/cancel_job_assignment' and (a.manager or (a.teacher and c.own)))
- or (a.manager and current_setting('request.path',true) in ('/rpc/review_assignment_withdrawal','/rpc/replace_job_lecturer')))"#,
+ or (a.manager and current_setting('request.path',true) in ('/rpc/review_assignment_withdrawal','/rpc/replace_job_lecturer','/rpc/assignment_change_action')))"#,
     ),
     Projection::new(
         "release_facts",

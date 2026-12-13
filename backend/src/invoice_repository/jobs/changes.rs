@@ -10,6 +10,7 @@ mod schedule;
 mod source;
 pub(super) use detail::{Detail, Link, candidates, details, linked};
 mod amounts;
+pub(super) mod consent;
 pub(super) mod draft;
 mod validation;
 use source::{Actor, Source};

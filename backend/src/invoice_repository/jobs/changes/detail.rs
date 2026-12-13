@@ -120,7 +120,13 @@ fn without(v: &Value, keys: &[&str]) -> Value {
     }
     value
 }
-fn direct_only(old: &Value, new: &Value, fee: bool, schedule: bool, money: bool) -> Result<bool> {
+pub(super) fn direct_only(
+    old: &Value,
+    new: &Value,
+    fee: bool,
+    schedule: bool,
+    money: bool,
+) -> Result<bool> {
     if new.get("retire_session_id").is_some()
         || schedule && new.get("direct_schedule_correction").is_some()
     {
