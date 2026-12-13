@@ -338,6 +338,38 @@ await withTestDatabase("course_json_offers", async ({ sql, actor }) => {
   assert.equal(await prices([customerPrice]), 0);
   assert.deepEqual((await rpc(admin, `internal_course_price(${q(historical.job_id)})`)).calculation, rate);
   assert.equal(await prices([{...priced,calculation:{...rate,units:2}}]), 1);
+  // The historical course runs 10:00–12:00 Berlin time. Breaks arrive
+  // out of order and are deducted once, in elapsed local teaching time.
+  const breaks = [
+    { index: 0, start: "11:00", end: "11:15" },
+    { index: 0, start: "10:30", end: "10:45" },
+  ];
+  const hourly = { mode: "per_hour", rate: 3500, breaks };
+  // An old empty editor must not silently report saving a different basis
+  // just because another operator recorded the same total.
+  await assert.rejects(prices([{ ...customerPrice, calculation: hourly }]), /PT409/);
+  assert.equal(await prices([{ ...priced, calculation: hourly }]), 1);
+  assert.deepEqual((await rpc(admin, `internal_course_price(${q(historical.job_id)})`)).calculation, hourly);
+  await assert.rejects(prices([{ ...priced, amount: 5250.01, calculation: hourly }]), /22023/);
+  const capped = { mode: "per_teaching_unit", rate: 5250, max_units: 1 };
+  // The proposed total also matches without any deduction, so these failures
+  // must be due to invalid windows or incompatible fields.
+  for (const invalid of [
+    { breaks: [] },
+    { breaks: [{ ...breaks[0], index: 1 }] },
+    { breaks: [{ ...breaks[0], start: "09:59" }] },
+    { breaks: [{ ...breaks[0], end: "12:01" }] },
+    { breaks: [{ ...breaks[0], start: "11:15" }] },
+    { breaks: [{ ...breaks[0], start: "10:69" }] },
+    { breaks: [...breaks, { index: 0, start: "10:40", end: "10:50" }] },
+    { breaks, pause: 0 },
+    { breaks, units: 2 },
+    { max_units: 32.01, units: 1 },
+    { mode: "per_hour", rate: 2625 },
+  ]) {
+    await assert.rejects(prices([{ ...priced, calculation: { ...capped, ...invalid } }]), /22023/);
+  }
+  assert.equal(await prices([{ ...priced, calculation: { ...capped, units: 2 } }]), 1);
   assert.equal(await prices([{...priced,calculation:{mode:"per_day",rate:5250}}]), 1);
   const pricedInternal = (await financeCourses("2020-09-11", "2020-09-11")).items[0];
   assert.deepEqual([pricedInternal.confirmed_fee,pricedInternal.gross,pricedInternal.platform], ["0.00","5250.00","5250.00"]);
@@ -364,6 +396,36 @@ await withTestDatabase("course_json_offers", async ({ sql, actor }) => {
   assert.deepEqual([ongoingFinanceCourse.state,ongoingFinanceCourse.fee_in_period],["in_progress",false]);
   assert.equal(await sql(`select private.job_subject_matches(${q(inProgress.job_id)},${q(lecturer)})`), "f");
   assert.equal(await sql(`select count(*) from public.job_sessions where job_id=${q(inProgress.job_id)}`), "2");
+
+  const block = structuredClone(recorded);
+  block.run.sessions = [
+    { starts_at: "2019-10-24T08:00:00Z", ends_at: "2019-10-24T09:30:00Z" },
+    { starts_at: "2019-10-24T11:00:00Z", ends_at: "2019-10-24T12:30:00Z" },
+    { starts_at: "2019-10-25T08:00:00Z", ends_at: "2019-10-25T08:45:00Z" },
+  ];
+  const splitDay = await load(block, { publish: true });
+  const splitPrice = {
+    job_id: splitDay.job_id, amount: 140, expected: null,
+    calculation: { mode: "per_teaching_unit", rate: 40, max_units: 2.5,
+      breaks: [{ index: 1, start: "13:15", end: "14:00" }] },
+  };
+  // (2 + 1) capped at 2.5, plus 1 UE on the following day.
+  await assert.rejects(prices([{ ...splitPrice, amount: 160 }]), /22023/);
+  assert.equal(await prices([splitPrice]), 1);
+  block.run.sessions = [{ starts_at: "2019-10-26T23:00:00Z", ends_at: "2019-10-27T03:00:00Z" }];
+  const fold = await load(block, { publish: true });
+  await assert.rejects(prices([{
+    job_id: fold.job_id, amount: 5250, expected: null, calculation: { ...capped, breaks: [
+      { index: 0, start: "02:10", end: "02:15" },
+    ] },
+  }]), /22023/);
+
+  block.run.sessions = [{ starts_at: "2019-10-28T21:00:00Z", ends_at: "2019-10-28T23:00:00Z" }];
+  const midnight = await load(block, { publish: true });
+  assert.equal(await prices([{ ...customerPrice, job_id: midnight.job_id, calculation: capped }]), 1);
+  block.run.sessions = [{ starts_at: "2019-10-29T21:00:00Z", ends_at: "2019-10-30T00:00:00Z" }];
+  const overnight = await load(block, { publish: true });
+  await assert.rejects(prices([{ ...customerPrice, job_id: overnight.job_id, calculation: capped }]), /22023/);
 
   // An explicit account distinguishes two active lecturers with the same name.
   await takeoverLecturerFixtures(sql, [duplicate]);

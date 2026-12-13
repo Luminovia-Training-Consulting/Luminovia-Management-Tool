@@ -1,6 +1,6 @@
 /** A keyboard-operable course exam disclosure that retains in-progress forms. */
 import { useId, useState, type ReactNode } from "react";
-import { ChevronDown } from "lucide-react";
+import { Minus, Plus } from "lucide-react";
 
 export function CourseExamCard({
   title,
@@ -20,6 +20,7 @@ export function CourseExamCard({
   const open =
     disclosure === "open" || (disclosure === "unopened" && initiallyOpen);
 
+  const Indicator = open ? Minus : Plus;
   return (
     <div className="panel learning-panel course-exam-card">
       <button
@@ -33,7 +34,7 @@ export function CourseExamCard({
           <span>{title}</span>
           <span className="muted">{description}</span>
         </span>
-        <ChevronDown size={20} aria-hidden="true" />
+        <Indicator size={20} aria-hidden="true" />
       </button>
       <div id={content} hidden={!open} className="course-exam-card-content">
         {(open || disclosure === "closed") && children}

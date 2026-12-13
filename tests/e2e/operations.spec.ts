@@ -161,21 +161,15 @@ test("admin persists private customer/contact, course template/run and safe unpu
         .getByRole("button", {name: "Kurs anlegen", exact: true})
         .click();
     dialog = page.getByRole("dialog");
-    const optionalContent = dialog.getByText(
-        "Beschreibung, Lehrplan und Voraussetzungen (optional)",
-        {exact: true},
-    );
-    await expect(dialog.getByLabel("Beschreibung", {exact: true})).toBeHidden();
+    await expect(dialog.getByLabel("Beschreibung", {exact: true})).toBeVisible();
     await dialog.getByRole("button", {name: "Weiter", exact: true}).click();
     await expect(dialog.getByLabel("Titel", {exact: true})).toBeFocused();
     await dialog.getByLabel("Titel", {exact: true}).fill(title);
     await dialog.getByRole("button", {name: "Weiter", exact: true}).click();
     await expect(dialog.getByRole("heading", {name: "Durchführung", exact: true})).toBeVisible();
     await dialog.getByRole("button", {name: "Zurück", exact: true}).click();
-    await optionalContent.press("Enter");
     const description = dialog.getByLabel("Beschreibung", {exact: true});
     await description.fill("a".repeat(12001));
-    await optionalContent.click();
     await dialog.getByRole("button", {name: "Weiter", exact: true}).click();
     await expect(description).toBeFocused();
     await expect(description).toHaveAttribute("aria-invalid", "true");
@@ -188,8 +182,7 @@ test("admin persists private customer/contact, course template/run and safe unpu
     await dialog
         .getByLabel("Voraussetzungen", {exact: true})
         .fill("Linux Grundlagen");
-    await optionalContent.click();
-    await expect(dialog.getByLabel("Lehrplan", {exact: true})).toBeHidden();
+    await expect(dialog.getByLabel("Lehrplan", {exact: true})).toBeVisible();
     await dialog.getByText(/Themen, Tools und Programmiersprachen/).press("Enter");
     await dialog.getByRole("searchbox").fill("Linux");
     await dialog.getByRole("checkbox", {name: "Linux", exact: true}).check();
@@ -257,8 +250,6 @@ test("admin persists private customer/contact, course template/run and safe unpu
     const syllabus = courseDescription.getByText("Shell, Rechte und Prozesse. <script>alert(1)</script>", {
         exact: true,
     });
-    await expect(syllabus).toBeHidden();
-    await courseDescription.locator("summary").filter({hasText: /^Lehrplan$/}).click();
     await expect(syllabus).toBeVisible();
     expect(await dialog.locator("script").count()).toBe(0);
     const timeline = dialog.getByRole("region", {name: "Kurszeitleiste"});

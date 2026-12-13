@@ -64,6 +64,7 @@ it("shows only confirmed archive results and restores after explicit confirmatio
   await user.click(
     screen.getByRole("button", { name: "Archivierte eigene Materialien" }),
   );
+  expect(screen.getByRole("dialog")).toHaveAttribute("data-wide", "true");
   await user.click(
     await screen.findByRole("button", {
       name: "Fictional.txt wiederherstellen",

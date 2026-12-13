@@ -58,10 +58,17 @@ export const offerDraftSnapshot = z.object({
         z.object({
           units: z.string().max(16),
           breakMinutes: z.string().max(16),
+          breaks: z
+            .array(
+              z.object({ start: z.string().max(5), end: z.string().max(5) }),
+            )
+            .max(12)
+            .optional(),
         }),
       )
       .max(60)
       .optional(),
+    max_units_per_day: z.string().max(16).optional(),
     time_zone: z.string(),
     claim_deadline_time_zone: z.string().refine(validZone).optional(),
     sessions: z

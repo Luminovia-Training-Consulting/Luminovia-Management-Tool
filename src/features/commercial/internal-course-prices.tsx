@@ -6,20 +6,31 @@ import { z } from "zod";
 import { Button } from "../../components/ui/button";
 import { ErrorState, Field, Loading, Notice } from "../../components/common";
 import { currencyCodes } from "../../lib/currencies";
-import { money } from "../../lib/dates";
+import { dateTimeRange, money } from "../../lib/dates";
 import { requireOnline, useOnline } from "../../lib/online";
 import { db } from "../../lib/supabase";
 import type { CourseRun } from "../operations/data";
 import type { Job } from "../../lib/types";
 import { countTeachingDays, scheduledRateQuote } from "./scheduled-rate";
+import { adjustedScheduleQuote } from "../admin/schedule-price-adjustments";
 import { templateTeachingUnitMinutes } from "../operations/course-building-block-schema";
 import "./i18n";
 
 const calculation = z.object({
-  mode: z.enum(["per_day", "per_teaching_unit"]),
+  mode: z.enum(["per_day", "per_hour", "per_teaching_unit"]),
   rate: z.number(),
   units: z.number().optional(),
   pause: z.number().optional(),
+  max_units: z.number().optional(),
+  breaks: z
+    .array(
+      z.object({
+        index: z.number().int().nonnegative(),
+        start: z.string(),
+        end: z.string(),
+      }),
+    )
+    .optional(),
 });
 const price = z.object({
   calculation: calculation.nullish(),
@@ -326,8 +337,12 @@ export function InternalCoursePrice({
   const [entered, setEntered] = useState<string>();
   const [pauseInput, setPauseInput] = useState<string>();
   const [unitInput, setUnitInput] = useState<string>();
+  const [maxInput, setMaxInput] = useState<string>();
+  const [targetSession, setTargetSession] = useState(0);
+  const [breakInput, setBreakInput] =
+    useState<{ index: number; start: string; end: string }[]>();
   const [chosenBasis, setBasis] = useState<
-    "fixed_total" | "per_day" | "per_teaching_unit"
+    "fixed_total" | "per_day" | "per_hour" | "per_teaching_unit"
   >();
   const key = ["internal-course-price", actor, jobId];
   const current = useQuery({
@@ -356,6 +371,8 @@ export function InternalCoursePrice({
       setBasis(undefined);
       setPauseInput(undefined);
       setUnitInput(undefined);
+      setMaxInput(undefined);
+      setBreakInput(undefined);
       void client.invalidateQueries({ queryKey: ["lecturer-finance", actor] });
       void client.invalidateQueries({ queryKey: ["finance-forecast", actor] });
     },
@@ -371,8 +388,30 @@ export function InternalCoursePrice({
   const units = Number(unitText);
   const rateText = entered ?? String(saved?.rate ?? current.data.amount ?? "");
   const rate = rateText.trim() ? Number(rateText) : NaN;
-  const sessions = job.job_sessions ?? [];
+  const sessions = [...(job.job_sessions ?? [])].sort(
+    (a, b) => Date.parse(a.starts_at) - Date.parse(b.starts_at),
+  );
+  const maxText = maxInput ?? String(saved?.max_units ?? "");
+  const max = Number(maxText);
+  const breaks = breakInput ?? saved?.breaks ?? [];
+  const selectedSession = sessions[targetSession] ? targetSession : 0;
+  const sessionTitle = (index: number) =>
+    t("internalBreakSession", {
+      number: index + 1,
+      date: dateTimeRange(
+        sessions[index].starts_at,
+        sessions[index].ends_at,
+        i18n.language,
+        job.time_zone,
+      ),
+    });
+  const validMax =
+    !maxText ||
+    (max > 0 &&
+      max <= 32 &&
+      z.number().multipleOf(0.01).safeParse(max).success);
   const byUnit = basis === "per_teaching_unit";
+  const timeBased = basis === "per_hour" || byUnit;
   const validPause =
     Number.isInteger(pause) &&
     pause >= 0 &&
@@ -386,7 +425,12 @@ export function InternalCoursePrice({
   const quote =
     basis === "fixed_total" ||
     !customerAmount.safeParse(rate).success ||
-    (byUnit && !validPause)
+    (timeBased &&
+      (!validPause ||
+        (byUnit && !validMax) ||
+        breaks.some(({ index }) => index >= sessions.length) ||
+        (breaks.length > 0 && (!!pause || !!unitText)) ||
+        (!!unitText && !!pause)))
       ? null
       : byUnit && unitText
         ? days &&
@@ -394,24 +438,39 @@ export function InternalCoursePrice({
           units <= 32 &&
           z.number().multipleOf(0.01).safeParse(units).success
           ? {
-              quantity: units * days,
+              quantity: Math.min(units, maxText ? max : units) * days,
               total:
                 Math.round(
-                  (Math.round(rate * 100) * Math.round(units * 100) * days) /
+                  (Math.round(rate * 100) *
+                    Math.round(Math.min(units, maxText ? max : units) * 100) *
+                    days) /
                     100,
                 ) / 100,
             }
           : null
-        : scheduledRateQuote(
-            rate,
-            basis,
-            sessions,
-            job.time_zone,
-            templateTeachingUnitMinutes,
-            byUnit && pause
-              ? sessions.map((slot) => ({ ...slot, minutes: pause }))
-              : undefined,
-          );
+        : basis === "per_day"
+          ? scheduledRateQuote(
+              rate,
+              basis,
+              sessions,
+              job.time_zone,
+              templateTeachingUnitMinutes,
+            )
+          : adjustedScheduleQuote(
+              rate,
+              basis,
+              sessions,
+              job.time_zone,
+              templateTeachingUnitMinutes,
+              sessions.map((_, index) => ({
+                units: "",
+                breakMinutes: breaks.length ? "" : pauseText || "",
+                breaks: breaks
+                  .filter((entry) => entry.index === index)
+                  .map(({ start, end }) => ({ start, end })),
+              })),
+              byUnit ? maxText : "",
+            );
   const amount = customerAmount.safeParse(
     basis === "fixed_total" ? rate : quote?.total,
   );
@@ -429,7 +488,7 @@ export function InternalCoursePrice({
       <h2>{t("internalCoursePriceTitle")}</h2>
       <div className="platform-split">
         <div>
-          <span>{t("internalPriceTotal")}</span>
+          <span>{t("internalSavedPrice")}</span>
           <strong>{formatted(current.data.amount)}</strong>
         </div>
         <div>
@@ -456,8 +515,10 @@ export function InternalCoursePrice({
                       calculation: {
                         mode: basis,
                         rate,
-                        ...(byUnit && pause ? { pause } : {}),
+                        ...(timeBased && pause ? { pause } : {}),
                         ...(byUnit && units ? { units } : {}),
+                        ...(byUnit && maxText ? { max_units: max } : {}),
+                        ...(timeBased && breaks.length ? { breaks } : {}),
                       },
                     }
                   : {}),
@@ -474,11 +535,16 @@ export function InternalCoursePrice({
               onChange={(event) => {
                 setBasis(event.target.value as typeof basis);
                 setEntered("");
+                setUnitInput("");
+                setPauseInput("");
+                setMaxInput("");
+                setBreakInput([]);
                 save.reset();
               }}
             >
               <option value="fixed_total">{t("internalPriceFixed")}</option>
               <option value="per_day">{t("internalPriceDay")}</option>
+              <option value="per_hour">{t("internalPriceHour")}</option>
               <option value="per_teaching_unit">
                 {t("internalPriceUnit")}
               </option>
@@ -522,13 +588,37 @@ export function InternalCoursePrice({
                 min="0.01"
                 max="32"
                 value={unitText}
-                disabled={!online || save.isPending}
+                disabled={
+                  !online ||
+                  save.isPending ||
+                  (!unitText && (!!pause || breaks.length > 0))
+                }
                 onChange={(event) => {
                   setUnitInput(event.target.value);
                   save.reset();
                 }}
               />
             </Field>
+            <Field id="internal-max-units" label={t("internalMaxUnits")}>
+              <input
+                id="internal-max-units"
+                type="number"
+                step="0.01"
+                min="0.01"
+                max="32"
+                value={maxText}
+                disabled={!online || save.isPending}
+                onChange={(event) => {
+                  setMaxInput(event.target.value);
+                  save.reset();
+                }}
+              />
+            </Field>
+          </div>
+        )}
+        {timeBased && (
+          <>
+            <p className="muted">{t("internalBreakHint")}</p>
             <Field id="internal-pause" label={t("internalPause")}>
               <input
                 type="number"
@@ -537,19 +627,151 @@ export function InternalCoursePrice({
                 min="0"
                 max="1439"
                 value={pauseText}
-                disabled={!online || save.isPending}
+                disabled={
+                  !online ||
+                  save.isPending ||
+                  (!pauseText && (!!unitText || breaks.length > 0))
+                }
                 onChange={(event) => {
                   setPauseInput(event.target.value);
                   save.reset();
                 }}
               />
             </Field>
-          </div>
+            {sessions.length > 0 && (
+              <div className="internal-break-picker">
+                <Field
+                  id="internal-break-target"
+                  label={t("internalBreakTarget", { zone: job.time_zone })}
+                >
+                  <select
+                    id="internal-break-target"
+                    disabled={!online || save.isPending}
+                    value={selectedSession}
+                    onChange={(event) =>
+                      setTargetSession(Number(event.target.value))
+                    }
+                  >
+                    {sessions.map((slot, index) => (
+                      <option key={slot.starts_at} value={index}>
+                        {sessionTitle(index)}
+                      </option>
+                    ))}
+                  </select>
+                </Field>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  disabled={
+                    !online ||
+                    save.isPending ||
+                    !!pause ||
+                    !!unitText ||
+                    breaks.filter((entry) => entry.index === selectedSession)
+                      .length >= 12
+                  }
+                  onClick={() => {
+                    setBreakInput([
+                      ...breaks,
+                      { index: selectedSession, start: "", end: "" },
+                    ]);
+                    save.reset();
+                  }}
+                >
+                  {t("internalBreakAdd")}
+                </Button>
+              </div>
+            )}
+            {sessions.map(
+              (slot, index) =>
+                breaks.some((entry) => entry.index === index) && (
+                  <fieldset
+                    key={slot.starts_at}
+                    className="internal-price-breaks"
+                  >
+                    <legend>{sessionTitle(index)}</legend>
+                    {breaks.map(
+                      (entry, row) =>
+                        entry.index === index && (
+                          <div className="form-row" key={row}>
+                            <Field
+                              id={`internal-break-start-${row}`}
+                              label={t("internalBreakStart")}
+                            >
+                              <input
+                                id={`internal-break-start-${row}`}
+                                type="time"
+                                value={entry.start}
+                                disabled={!online || save.isPending}
+                                onChange={(event) => {
+                                  setBreakInput(
+                                    breaks.map((item, i) =>
+                                      i === row
+                                        ? { ...item, start: event.target.value }
+                                        : item,
+                                    ),
+                                  );
+                                  save.reset();
+                                }}
+                              />
+                            </Field>
+                            <Field
+                              id={`internal-break-end-${row}`}
+                              label={t("internalBreakEnd")}
+                            >
+                              <input
+                                id={`internal-break-end-${row}`}
+                                type="time"
+                                value={entry.end}
+                                disabled={!online || save.isPending}
+                                onChange={(event) => {
+                                  setBreakInput(
+                                    breaks.map((item, i) =>
+                                      i === row
+                                        ? { ...item, end: event.target.value }
+                                        : item,
+                                    ),
+                                  );
+                                  save.reset();
+                                }}
+                              />
+                            </Field>
+                            <Button
+                              type="button"
+                              variant="secondary"
+                              disabled={save.isPending}
+                              onClick={() => {
+                                setBreakInput(
+                                  breaks.filter((_, i) => i !== row),
+                                );
+                                save.reset();
+                              }}
+                            >
+                              {t("internalBreakRemove")}
+                            </Button>
+                          </div>
+                        ),
+                    )}
+                  </fieldset>
+                ),
+            )}
+          </>
         )}
         {basis !== "fixed_total" && rateText && (
-          <p className="muted" aria-live="polite">
+          <p
+            className={quote ? "internal-price-preview" : "muted"}
+            aria-live="polite"
+          >
             {quote
               ? t("internalPriceCalculated", {
+                  unit: t(
+                    byUnit
+                      ? "internalQuantityUnit"
+                      : basis === "per_hour"
+                        ? "internalQuantityHour"
+                        : "internalQuantityDay",
+                    { count: quote.quantity },
+                  ),
                   quantity: quote.quantity.toLocaleString(i18n.language, {
                     maximumFractionDigits: 2,
                   }),

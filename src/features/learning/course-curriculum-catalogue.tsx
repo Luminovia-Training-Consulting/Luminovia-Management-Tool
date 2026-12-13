@@ -108,6 +108,7 @@ export function CourseCurriculumCatalogue({
 
   return (
     <Dialog
+      wide
       open
       onOpenChange={(open) => {
         if (!open) onClose();

@@ -14,7 +14,6 @@ import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import {
   ArrowLeft,
-  ArrowRight,
   BookOpen,
   CalendarDays,
   Clock,
@@ -122,9 +121,7 @@ function CourseCard({
       </div>
       <div className="course-card-actions">
         <Button asChild>
-          <Link to={workspace}>
-            {t("openWorkspace")} <ArrowRight size={16} aria-hidden="true" />
-          </Link>
+          <Link to={workspace}>{t("openWorkspace")}</Link>
         </Button>
         {course.lms_enabled ? (
           <Button asChild variant="secondary">

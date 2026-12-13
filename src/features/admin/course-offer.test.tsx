@@ -1824,6 +1824,110 @@ it("stores adjusted teaching quantities as a fixed total with schedule details i
   );
 });
 
+it("validates and saves break windows and a daily teaching unit cap", async () => {
+  const user = userEvent.setup();
+  const first = setup(`/courses?offer=${source.course_run_id}`);
+  await nextStep(user);
+  await user.selectOptions(
+    screen.getByLabelText("Einheit"),
+    "per_teaching_unit",
+  );
+  fireEvent.change(screen.getByLabelText("Voller Auftragspreis je Einheit"), {
+    target: { value: "100" },
+  });
+  fireEvent.change(
+    screen.getByLabelText("Maximale Unterrichtseinheiten pro Tag (optional)"),
+    { target: { value: "5" } },
+  );
+  const add = screen.getByRole("button", {
+    name: "Pausenfenster hinzufügen · Termin 1",
+  });
+  await user.click(add);
+  fireEvent.change(screen.getByLabelText("Pausenbeginn · 1.1"), {
+    target: { value: "10:00" },
+  });
+  fireEvent.change(screen.getByLabelText("Pausenende · 1.1"), {
+    target: { value: "10:30" },
+  });
+  await user.click(add);
+  fireEvent.change(screen.getByLabelText("Pausenbeginn · 1.2"), {
+    target: { value: "12:00" },
+  });
+  fireEvent.change(screen.getByLabelText("Pausenende · 1.2"), {
+    target: { value: "12:30" },
+  });
+  expect(screen.getByText(/Berechneter Gesamtbetrag/)).toHaveTextContent(
+    "500,00",
+  );
+  await waitFor(() =>
+    expect(mock.draftRpc).toHaveBeenCalledWith(
+      "training_offer_creator_draft_action",
+      expect.objectContaining({
+        p_action: "save",
+        p_payload: expect.objectContaining({
+          values: expect.objectContaining({
+            max_units_per_day: "5",
+            pricing_adjustments: [
+              expect.objectContaining({
+                breaks: [
+                  { start: "10:00", end: "10:30" },
+                  { start: "12:00", end: "12:30" },
+                ],
+              }),
+            ],
+          }),
+        }),
+      }),
+    ),
+  );
+  first.unmount();
+  setup(`/courses?offer=${source.course_run_id}`);
+  await user.click(
+    await screen.findByRole("button", {
+      name: "Gespeicherte Angebotsentwürfe",
+    }),
+  );
+  const dialog = within(
+    screen.getByRole("dialog", { name: "Gespeicherte Angebotsentwürfe" }),
+  );
+  await user.click(
+    await dialog.findByRole("button", { name: "Weiterbearbeiten" }),
+  );
+  await nextStep(user);
+  expect(
+    screen.getByLabelText("Maximale Unterrichtseinheiten pro Tag (optional)"),
+  ).toHaveValue(5);
+  expect(screen.getByLabelText("Pausenbeginn · 1.1")).toHaveValue("10:00");
+  expect(screen.getByLabelText("Pausenende · 1.2")).toHaveValue("12:30");
+  fireEvent.change(screen.getByLabelText("Pause in Minuten · Termin 1"), {
+    target: { value: "30" },
+  });
+  expect(screen.getByText(/nicht zusammen mit Pausenminuten/)).toBeVisible();
+  await nextStep(user);
+  expect(
+    screen.queryByRole("button", { name: "Auftragsentwurf speichern" }),
+  ).not.toBeInTheDocument();
+  fireEvent.change(screen.getByLabelText("Pause in Minuten · Termin 1"), {
+    target: { value: "" },
+  });
+  await nextStep(user);
+  await user.click(
+    screen.getByRole("button", { name: "Auftragsentwurf speichern" }),
+  );
+  await waitFor(() =>
+    expect(mock.rpc).toHaveBeenCalledWith(
+      "create_course_run_job",
+      expect.objectContaining({
+        p_payload: expect.objectContaining({
+          gross_total_amount: 500,
+          rate_unit: "fixed_total",
+          terms: expect.stringContaining("10:00–10:30, 12:00–12:30"),
+        }),
+      }),
+    ),
+  );
+});
+
 it("restores teaching units and breaks from a saved course offer draft", async () => {
   const user = userEvent.setup();
   const first = setup(`/courses?offer=${source.course_run_id}`);
