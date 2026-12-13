@@ -566,6 +566,21 @@ await runInDatabase(async () => {
             for (const who of [otherClient, management])
                 assert.deepEqual(await rows(who, "dashboard_financial_summary"), []);
             const report = await rows(peerAdmin, "commission_report");
+            for (const who of [peerAdmin, client, senior, lecturer, management, otherClient]) {
+                const expected = await rows(who,"dashboard_financial_summary");
+                const input = parseDashboardFinance(await value(who,"dashboard_financial_summary",["inputs"]));
+                const groups = new Map();
+                for (const row of input) {
+                    const key = [row.kind,row.organisation_id,row.currency].join(":");
+                    const total = groups.get(key) ?? {...row, amount: 0, accepted_gross: row.kind === "platform" ? 0 : null};
+                    total.amount = Math.round((total.amount + row.amount)*100)/100;
+                    if (row.kind==="platform") total.accepted_gross = Math.round((total.accepted_gross+row.accepted_gross)*100)/100;
+                    groups.set(key,total);
+                }
+                assert.deepEqual([...groups.values()], expected);
+                if (who===client) assert.deepEqual(input, expected);
+            }
+            await assert.rejects(value(peerAdmin,"dashboard_financial_summary",["invalid"]), /Unsupported dashboard projection/);
             const gross = parseDashboardFinance(JSON.stringify(await rows(peerAdmin, "dashboard_financial_summary")));
             assert.deepEqual(gross.map((row) => row.currency), [...new Set(report.map((r) => r.currency))].sort());
             for (const row of gross) {

@@ -12,6 +12,7 @@ import {
   invoiceHistoryCursorSchema,
   invoiceHistoryFiltersSchema,
   invoiceHistoryOverviewSchema,
+  invoiceRecordsSchema,
 } from "../developer-api/commercial-records-contract";
 import { db } from "../../lib/supabase";
 import {
@@ -267,6 +268,96 @@ export const invoiceHistoryQuery = (
     getNextPageParam: (page) => page.next_cursor ?? undefined,
     staleTime: 10000,
   });
+
+type InvoiceOverview = z.infer<typeof invoiceHistoryOverviewSchema>;
+
+const invoiceSummaryFields = invoiceRecordsSchema.element
+  .pick({
+    status: true,
+    currency: true,
+    issued_on: true,
+    labels: true,
+    total_amount: true,
+    paid_amount: true,
+  })
+  .strip();
+
+function invoiceCents(amount: number) {
+  const cents = Math.round(amount * 100);
+  return Number.isSafeInteger(cents) && cents >= 0 && cents / 100 === amount
+    ? cents
+    : null;
+}
+
+/** Mirror invoice_history_overview only for a complete unfiltered, single
+ * response. Multiple pages can come from different snapshots. Leave those,
+ * malformed rows and unsafe monetary values to the server projection.
+ */
+export function completeInvoiceOverview(
+  pages: InvoiceHistoryPage[],
+): InvoiceOverview | null {
+  if (pages.length !== 1 || pages[0].next_cursor !== null) return null;
+  type Amounts = { invoiced: number; paid: number; outstanding: number };
+  const labels = new Set<string>();
+  const byCurrency = new Map<CurrencyCode, Map<string, Amounts>>();
+  const ids = new Set<string>();
+  for (const invoice of pages[0].items) {
+    if (
+      !invoiceSummaryFields.safeParse(invoice).success ||
+      ids.has(invoice.id) ||
+      dateOrdinal(invoice.issued_on) === null
+    )
+      return null;
+    ids.add(invoice.id);
+    for (const label of invoice.labels) labels.add(label);
+    const total = invoiceCents(invoice.total_amount);
+    const paid = invoiceCents(invoice.paid_amount);
+    if (total === null || paid === null) return null;
+    const months =
+      byCurrency.get(invoice.currency) ?? new Map<string, Amounts>();
+    byCurrency.set(invoice.currency, months);
+    const month = invoice.issued_on.slice(0, 7);
+    const group = months.get(month) ?? { invoiced: 0, paid: 0, outstanding: 0 };
+    // Payments already exclude reversed entries. Cash remains visible even
+    // when the associated invoice has since been cancelled or rejected.
+    group.paid += paid;
+    if (invoice.status !== "cancelled" && invoice.status !== "rejected") {
+      group.invoiced += total;
+      group.outstanding += Math.max(0, total - paid);
+    }
+    months.set(month, group);
+  }
+  const units = (cents: number) =>
+    `${Math.trunc(cents / 100)}.${String(cents % 100).padStart(2, "0")}`;
+  const decimal = (amount: Amounts) => ({
+    invoiced: units(amount.invoiced),
+    paid: units(amount.paid),
+    outstanding: units(amount.outstanding),
+  });
+  const result: InvoiceOverview = {
+    labels: [...labels].sort(),
+    months: [],
+    totals: [],
+  };
+  for (const [currency, buckets] of [...byCurrency].sort(([a], [b]) =>
+    a.localeCompare(b),
+  )) {
+    const total = { invoiced: 0, paid: 0, outstanding: 0 };
+    for (const group of buckets.values()) {
+      total.invoiced += group.invoiced;
+      total.paid += group.paid;
+      total.outstanding += group.outstanding;
+    }
+    if (!Object.values(total).every(Number.isSafeInteger)) return null;
+    result.totals.push({ currency, ...decimal(total) });
+    for (const [month, group] of [...buckets]
+      .sort(([a], [b]) => a.localeCompare(b))
+      .slice(-12)) {
+      result.months.push({ currency, month, ...decimal(group) });
+    }
+  }
+  return invoiceHistoryOverviewSchema.safeParse(result).data ?? null;
+}
 
 /** Full-scope totals and label options stay separate from the selected page. */
 export const invoiceOverviewQuery = (actor: string, all: boolean) =>

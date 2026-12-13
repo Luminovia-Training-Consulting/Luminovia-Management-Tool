@@ -1297,7 +1297,9 @@ The next-assignment panel reads one checklist step for the nearest confirmed tea
 
 The header bell uses the signed-in account's notification data. Dashboard areas refresh through their current account-scoped queries when data changes or the browser reconnects. Open the full calendar, chat or file centre for their current records and history.
 
-The finance cards request `dashboard_financial_summary` once per dashboard visit. PostgreSQL selects the existing authorised platform, client or lecturer projection and returns only the card totals in their original currencies. It combines amounts before the REST row limit applies. The detailed finance and client pages still request their own data when opened.
+The dashboard requests `dashboard_financial_summary` with `p_projection: "inputs"` once per visit. A single authorised snapshot supplies amounts in their original currencies. The browser groups platform or personal amounts by currency in integer cents and caches only the totals. Company contacts continue to receive company totals. For more than 512 source records, the database returns the complete summary to bound transfer size. The no-argument request remains compatible with existing clients.
+
+The invoice list derives totals, the latest twelve populated months per currency and available labels locally when one unfiltered page contains the complete history. Filtered results, additional pages and incomplete amounts use the authorised overview. Exports still request current data.
 
 All previews remain in the existing in-memory cache. A failed optional area offers its own retry without hiding other dashboard sections. Retained old preview values are not displayed after an error. Switching accounts uses different actor keys; the existing Auth boundary also clears the cache and resets private local state.
 

@@ -68,6 +68,7 @@ import {
 } from "../../components/common";
 import {
   collectInvoiceHistory,
+  completeInvoiceOverview,
   commercialAccessQuery,
   commercialKeys,
   downloadCsv,
@@ -1393,10 +1394,40 @@ export function FinancePage({
         ? previous
         : undefined,
   });
-  const overview = useQuery({
+  const unfiltered = !(
+    needle ||
+    invoiceStatus ||
+    invoiceCurrency ||
+    invoiceLabel
+  );
+  const completePages =
+    mayRead &&
+    !focused &&
+    unfiltered &&
+    history.isSuccess &&
+    !history.isPlaceholderData
+      ? history.data.pages
+      : undefined;
+  const localOverview = useMemo(
+    () => (completePages ? completeInvoiceOverview(completePages) : null),
+    [completePages],
+  );
+  const serverOverview = useQuery({
     ...invoiceOverviewQuery(actor, effectiveAll),
-    enabled: mayRead && !focused,
+    enabled:
+      mayRead &&
+      !focused &&
+      !localOverview &&
+      (!unfiltered || history.isError || !!completePages),
   });
+  const overview = localOverview
+    ? {
+        data: localOverview,
+        isSuccess: true,
+        isError: false,
+        refetch: history.refetch,
+      }
+    : serverOverview;
   const retryNext = canRetryNextPage(history);
   const historyFailed = history.isError && !retryNext;
   const waitingForSearch =
