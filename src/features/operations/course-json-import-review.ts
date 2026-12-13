@@ -125,6 +125,16 @@ export function getCourseJsonRejection(error: unknown) {
     !("message" in error)
   )
     return undefined;
+  if (
+    error.code === "PT409" &&
+    error.message === "internal_course_price_conflict"
+  )
+    return "internalPriceConflict";
+  if (
+    error.code === "22023" &&
+    error.message === "course_json_internal_price_invalid"
+  )
+    return "internalPriceInvalid";
   if (error.code === "PT409" && error.message === "course_json_existing_match")
     return "batchExistingConflict";
   if (error.code === "PT410" && error.message === "course_json_targets_removed")

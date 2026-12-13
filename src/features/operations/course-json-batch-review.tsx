@@ -7,6 +7,7 @@ import {
   useState,
   type ComponentType,
 } from "react";
+import { useInternalCourseAccounts } from "./course-json-internal-accounts";
 import { useQueryClient } from "@tanstack/react-query";
 import type { Session } from "@supabase/supabase-js";
 import { useTranslation } from "react-i18next";
@@ -195,6 +196,7 @@ export function CourseJsonBatchReview({
   companyOnly,
   preferredOrganisationId,
   canManageOffers,
+  canImportInternalPrices,
   Preview,
   onBusyChange,
   onStarted,
@@ -207,6 +209,7 @@ export function CourseJsonBatchReview({
   companyOnly: boolean;
   preferredOrganisationId?: string;
   canManageOffers: boolean;
+  canImportInternalPrices: boolean;
   Preview: ComponentType<PreviewProps>;
   onBusyChange: (busy: boolean) => void;
   onStarted: (started: boolean) => void;
@@ -275,6 +278,22 @@ export function CourseJsonBatchReview({
     [organisations],
   );
   const mayPublish = canManageOffers && !companyOnly;
+  const names = useMemo(
+    () =>
+      (entries ?? []).flatMap((entry) =>
+        entry.status === "ready" &&
+        entry.packageData.offer?.internal_customer_price &&
+        entry.packageData.offer.assignee
+          ? [entry.packageData.offer.assignee.display_name]
+          : [],
+      ),
+    [entries],
+  );
+  const resolveAccount = useInternalCourseAccounts(
+    session.user.id,
+    names,
+    mayPublish && canImportInternalPrices && online,
+  );
   const reviewed = useMemo(
     () =>
       (entries ?? []).map((original) => {
@@ -288,7 +307,16 @@ export function CourseJsonBatchReview({
           preferredOrganisationId,
           destinations[original.key],
         );
-        const override = lecturerOverrides[original.key];
+        const accountMatch = resolveAccount(originalOffer);
+        const override =
+          lecturerOverrides[original.key] ?? accountMatch.account;
+        const internalIssue = !originalOffer?.internal_customer_price
+          ? undefined
+          : !canImportInternalPrices
+            ? "internalPricePermission"
+            : override
+              ? undefined
+              : accountMatch.issue;
         const entry =
           override && originalOffer
             ? {
@@ -309,6 +337,7 @@ export function CourseJsonBatchReview({
           : undefined;
         const rejection =
           companyRejection ??
+          internalIssue ??
           getCourseJsonTimingIssue(entry.packageData) ??
           (total && "issue" in total ? total.issue : undefined) ??
           (offer && !companyOnly && !canManageOffers
@@ -331,6 +360,8 @@ export function CourseJsonBatchReview({
       }),
     [
       activeCompanies,
+      resolveAccount,
+      canImportInternalPrices,
       canManageOffers,
       companyOnly,
       destinations,
@@ -394,7 +425,8 @@ export function CourseJsonBatchReview({
           observedMatches !== undefined &&
           observedMatches !== null &&
           !plan[entry.key] &&
-          (!existing?.matches.length ||
+          (entry.packageData.offer?.internal_customer_price ||
+            !existing?.matches.length ||
             additionalCopies[entry.key] === existing.confirmation)
         );
       }),
@@ -456,7 +488,9 @@ export function CourseJsonBatchReview({
     return () => request.abort();
   }, [matchFingerprint, matchRetry, online, session]);
   const draftable = available.filter(
-    ({ entry }) => entry.packageData.offer?.publication !== "recorded",
+    ({ entry }) =>
+      !entry.packageData.offer?.internal_customer_price &&
+      entry.packageData.offer?.publication !== "recorded",
   );
   const openRows = reviewed.filter(
     ({ entry }) => entry.status === "ready" && !plan[entry.key],
@@ -529,6 +563,25 @@ export function CourseJsonBatchReview({
         !entry.packageData.offer ||
         entry.packageData.offer.audience === "company",
     );
+  const pricedRows = withPublish.filter(
+    ({ entry }) => entry.packageData.offer?.internal_customer_price,
+  );
+  const pricedTotal =
+    pricedRows.reduce(
+      (cents, { entry }) =>
+        cents +
+        Math.round(
+          (entry.packageData.offer?.internal_customer_price ?? 0) * 100,
+        ),
+      0,
+    ) / 100;
+  const pricedLecturers = [
+    ...new Set(
+      pricedRows.map(
+        ({ entry }) => entry.packageData.offer?.assignee?.display_name,
+      ),
+    ),
+  ];
   const importedCount = Object.values(outcomes).filter(
     (entry) => entry.status === "imported",
   ).length;
@@ -667,9 +720,10 @@ export function CourseJsonBatchReview({
           Boolean(additionalCopies[entry.key]) &&
           additionalCopies[entry.key] ===
             matchedRows.get(entry.key)?.confirmation;
-        const parallelBaseKey = existingCopy
-          ? undefined
-          : parallelBases.get(entry.key);
+        const parallelBaseKey =
+          existingCopy || entry.packageData.offer?.internal_customer_price
+            ? undefined
+            : parallelBases.get(entry.key);
         return {
           entry,
           organisationId:
@@ -785,9 +839,11 @@ export function CourseJsonBatchReview({
           {t(
             companyOnly
               ? "batchCompanyHelp"
-              : mayPublish
-                ? "batchPublishHelp"
-                : "batchReviewHelp",
+              : names.length === entries.length && names.length > 0
+                ? "internalPriceHelp"
+                : mayPublish
+                  ? "batchPublishHelp"
+                  : "batchReviewHelp",
           )}
         </p>
         {!matching && (
@@ -805,20 +861,37 @@ export function CourseJsonBatchReview({
             {t("batchMissingLecturerDocuments", { count: prerequisites })}
           </Notice>
         )}
-        {publishCount > 0 && mayPublish && (
-          <p>
-            {t(
-              internalAssignmentsOnly
-                ? "batchStaffingImpact"
-                : "batchPublishingImpact",
-              {
-                published: publishCount,
-                assigned: assignCount,
-                drafts: withPublish.length - publishCount,
-              },
-            )}
-          </p>
+        {pricedRows.length > 0 && (
+          <div>
+            <strong>
+              {t("internalPriceTargets", {
+                count: pricedRows.length,
+                name: pricedLecturers.join(", "),
+              })}
+            </strong>
+            <p>
+              {t("internalPriceSummary", {
+                amount: money(pricedTotal, "EUR", locale),
+              })}
+            </p>
+          </div>
         )}
+        {publishCount > 0 &&
+          mayPublish &&
+          pricedRows.length !== withPublish.length && (
+            <p>
+              {t(
+                internalAssignmentsOnly
+                  ? "batchStaffingImpact"
+                  : "batchPublishingImpact",
+                {
+                  published: publishCount,
+                  assigned: assignCount,
+                  drafts: withPublish.length - publishCount,
+                },
+              )}
+            </p>
+          )}
         {matching && online && (
           <p role="status">{t("batchCheckingExisting")}</p>
         )}
@@ -994,7 +1067,13 @@ export function CourseJsonBatchReview({
               disabled={!online || running}
               onClick={() => importAvailable(true)}
             >
-              {t(internalAssignmentsOnly ? "batchAssign" : "batchPublish")}
+              {t(
+                pricedRows.length === withPublish.length
+                  ? "internalPriceApply"
+                  : internalAssignmentsOnly
+                    ? "batchAssign"
+                    : "batchPublish",
+              )}
             </Button>
           )}
           {draftable.length > 0 && (
@@ -1057,6 +1136,7 @@ export function CourseJsonBatchReview({
           const mayOmitLecturer =
             mayPublish &&
             attempt?.assign &&
+            !attempt.packageData.offer?.internal_customer_price &&
             attempt.packageData.offer?.publication !== "recorded" &&
             assignmentRejected;
           const expanded = key === expandedKey;
@@ -1095,6 +1175,17 @@ export function CourseJsonBatchReview({
                     {entry.packageData.offer?.title ??
                       entry.packageData.course.title}
                   </p>
+                  {entry.packageData.offer?.internal_customer_price && (
+                    <p>
+                      {t("internalPriceSummary", {
+                        amount: money(
+                          entry.packageData.offer.internal_customer_price,
+                          "EUR",
+                          locale,
+                        ),
+                      })}
+                    </p>
+                  )}
                   {review.total && "total" in review.total && (
                     <p>
                       {t(
@@ -1109,7 +1200,9 @@ export function CourseJsonBatchReview({
                   {entry.packageData.offer?.assignee && mayPublish && (
                     <p>
                       {t(
-                        lecturerOverrides[key]
+                        lecturerOverrides[key] ||
+                          (entry.packageData.offer.internal_customer_price &&
+                            entry.packageData.offer.assignee.account_id)
                           ? "batchSelectedAssignee"
                           : "batchFileAssignee",
                         {
@@ -1181,7 +1274,13 @@ export function CourseJsonBatchReview({
                       )}
                       {matches.length > 0 && (
                         <div className="course-json-batch-matches">
-                          <p>{t("batchExistingFound")}</p>
+                          <p>
+                            {t(
+                              entry.packageData.offer?.internal_customer_price
+                                ? "internalPriceExisting"
+                                : "batchExistingFound",
+                            )}
+                          </p>
                           <ul className="course-json-list">
                             {matches.map((match) => (
                               <li key={`${match.kind}:${match.id}`}>
@@ -1199,23 +1298,26 @@ export function CourseJsonBatchReview({
                               </li>
                             ))}
                           </ul>
-                          <label className="course-json-check">
-                            <input
-                              type="checkbox"
-                              disabled={running}
-                              checked={additionalCopies[key] === matchKey}
-                              onChange={(event) => {
-                                const value = event.target.checked
-                                  ? matchKey
-                                  : "";
-                                setAdditionalCopies((current) => ({
-                                  ...current,
-                                  [key]: value,
-                                }));
-                              }}
-                            />
-                            <span>{t("batchCreateCopy")}</span>
-                          </label>
+                          {!entry.packageData.offer
+                            ?.internal_customer_price && (
+                            <label className="course-json-check">
+                              <input
+                                type="checkbox"
+                                disabled={running}
+                                checked={additionalCopies[key] === matchKey}
+                                onChange={(event) => {
+                                  const value = event.target.checked
+                                    ? matchKey
+                                    : "";
+                                  setAdditionalCopies((current) => ({
+                                    ...current,
+                                    [key]: value,
+                                  }));
+                                }}
+                              />
+                              <span>{t("batchCreateCopy")}</span>
+                            </label>
+                          )}
                         </div>
                       )}
                     </>
@@ -1229,7 +1331,10 @@ export function CourseJsonBatchReview({
                             key={key}
                             id={`${rowId}-lecturer`}
                             actor={session.user.id}
-                            selected={lecturerOverrides[key]}
+                            selected={
+                              lecturerOverrides[key] ??
+                              resolveAccount(entry.packageData.offer).account
+                            }
                             hasSourceLecturer={Boolean(sourceAssignee)}
                             disabled={!online || running}
                             onSelect={(account) =>
@@ -1255,13 +1360,15 @@ export function CourseJsonBatchReview({
                     <div className="course-json-batch-result">
                       <p>
                         {t(
-                          outcome.receipt.client_request_id
-                            ? "submittedCompanyOffer"
-                            : outcome.receipt.published
-                              ? attempt?.assign
-                                ? "importedAssigned"
-                                : "importedPublished"
-                              : "imported",
+                          attempt?.packageData.offer?.internal_customer_price
+                            ? "internalPriceSaved"
+                            : outcome.receipt.client_request_id
+                              ? "submittedCompanyOffer"
+                              : outcome.receipt.published
+                                ? attempt?.assign
+                                  ? "importedAssigned"
+                                  : "importedPublished"
+                                : "imported",
                         )}
                       </p>
                       {!running && (

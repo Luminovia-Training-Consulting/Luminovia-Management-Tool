@@ -632,7 +632,7 @@
                       "maxLength": 200
                     },
                     "account_id": {
-                          "description": "Destination lecturer account ID for a reviewed direct assignment.",
+                      "description": "Destination lecturer account ID for a reviewed direct assignment.",
                       "type": "string",
                       "format": "uuid",
                       "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
@@ -647,6 +647,13 @@
                   "type": "null"
                 }
               ]
+            },
+            "internal_customer_price": {
+              "description": "Full internal assignment value in EUR. The platform retains 100% and the lecturer receives zero. Requires an assigned company course and finance permissions.",
+              "type": "number",
+              "minimum": 0.01,
+              "maximum": 1000000,
+              "multipleOf": 0.01
             },
             "pricing": {
               "anyOf": [
@@ -697,14 +704,14 @@
                       "maximum": 100,
                       "multipleOf": 0.01
                     },
-                    "platform_share_per_teaching_day": {
-                      "description": "Exact platform fee per distinct local teaching day in the original currency.",
+                    "platform_share_fixed_total": {
                       "type": "number",
                       "minimum": 0,
                       "maximum": 9999999999.99,
                       "multipleOf": 0.01
                     },
-                    "platform_share_fixed_total": {
+                    "platform_share_per_teaching_day": {
+                      "description": "Exact platform fee per distinct local teaching day in the original currency.",
                       "type": "number",
                       "minimum": 0,
                       "maximum": 9999999999.99,
@@ -819,6 +826,51 @@
   "title": "Luminovia course and assignment exchange v1",
   "description": "A template, scheduled course, or full assignment. Destination lookups, schedule and pricing checks, file hashes and publication are checked by the portal.",
   "allOf": [
+    {
+      "if": {
+        "required": [
+          "offer"
+        ],
+        "properties": {
+          "offer": {
+            "type": "object",
+            "required": [
+              "internal_customer_price"
+            ]
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "offer": {
+            "required": [
+              "assignee",
+              "publication"
+            ],
+            "properties": {
+              "assignee": {
+                "type": "object"
+              },
+              "publication": {
+                "enum": [
+                  "published",
+                  "recorded"
+                ]
+              },
+              "audience": {
+                "const": "company"
+              },
+              "linked_course": {
+                "const": true
+              },
+              "pricing": {
+                "type": "null"
+              }
+            }
+          }
+        }
+      }
+    },
     {
       "properties": {
         "offer": {

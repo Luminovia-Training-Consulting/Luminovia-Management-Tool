@@ -1282,12 +1282,12 @@ const companyMonthlySpendingResponse = {
 };
 
 const courseJsonAccountSelection =
-  "Use course_json_lecturer_candidates to find the account ID and current display name for the reviewed destinations. Marketplace-only clients can continue using course_json_marketplace_lecturer_candidates. Company-audience and recorded offers require membership in the destination company's lecturer roster. Send the ID as offer.assignee.account_id and the name as offer.assignee.display_name. A name without an ID must match exactly one active lecturer. The import checks the current agreement, schedule and applicable company restrictions.";
+  "Use course_json_lecturer_candidates to find the account ID and current display name for the reviewed destinations. Marketplace-only clients can continue using course_json_marketplace_lecturer_candidates. A reviewed staff account ID allows a course-specific assignment outside the company roster. An internal price in offer.internal_customer_price requires finance.manage, finance.gross.read, a linked company offer with a named lecturer, published or recorded status, p_publish=true and no lecturer pricing. Supply the total in EUR with up to two decimals (0.01 to 1000000). The confirmed fee is zero and the platform retains the full amount. A unique matching internal assignment with identical company, titles, schedule and confirmed account may receive a missing price. A different existing price, an ambiguous match or a requested parallel copy is rejected. Send the ID as offer.assignee.account_id and the name as offer.assignee.display_name. A name without an ID must match exactly one active lecturer. The import checks the current agreement, schedule and applicable company restrictions.";
 const courseJsonExport = rpc(
   "native_course_json_export",
   "Courses",
   "Prepare a portable course or job JSON export",
-  "Requires current internal admin or management access with courses.manage. Send one template, course run or job ID and null for the other two IDs. Jobs also require jobs.manage. Set both budget and material flags explicitly. Planning budgets and compensation follow current management and finance permissions. Authorised gross offer exports can include saved compensation components with exact interval references. A linked on-site offer can carry its own plain venue. organisation_name identifies the company associated with the selected source, where available. Requested material references support authorised downloads of their exact bytes. The optional assignee contains an exact display name only. The package excludes account identifiers, learner records, chat, attendance and financial transactions.",
+  "Requires current internal admin or management access with courses.manage. Send one template, course run or job ID and null for the other two IDs. Jobs also require jobs.manage. Set both budget and material flags explicitly. Planning budgets and compensation follow current management and finance permissions. Authorised gross offer exports can include saved compensation components with exact interval references. A linked on-site offer can carry its own plain venue. organisation_name identifies the company associated with the selected source, where available. Requested material references support authorised downloads of their exact bytes. The optional assignee contains an exact display name only. An assigned internal EUR export can include offer.internal_customer_price for authorised finance staff when the assignee is included. The package excludes account identifiers, learner records, chat, attendance and financial transactions.",
   courseJsonExportOptions,
   z.toJSONSchema(courseJsonExportResponseSchema),
 );
@@ -2618,7 +2618,7 @@ const nativePaths = {
     "native_import_course_json_batch_item",
     "Courses",
     "Import one reviewed course or assignment from a batch",
-    "Uses current course, publishing and assignment authority. The server calculates an omitted total_amount on unit-priced offers. An exact existing match returns a conflict. Supply p_create_copy only when the operator explicitly wants a new copy. " +
+    "Uses current course, publishing and assignment authority. The server calculates an omitted total_amount on unit-priced offers. For ordinary imports an exact existing match returns a conflict unless the operator explicitly requests a copy. For internal customer prices always set p_create_copy=false. " +
       courseJsonAccountSelection +
       " Retries reuse their original request UUID and reviewed package. Each successful item commits independently.",
     {
