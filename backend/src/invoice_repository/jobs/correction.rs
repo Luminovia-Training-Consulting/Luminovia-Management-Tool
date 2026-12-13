@@ -38,7 +38,7 @@ impl Snapshot {
         let job=sqlx::query("select id::text,course_run_id::text,status,title,description,time_zone,delivery_type,location,lifecycle_version,terms_version,terms,requires_contract,claim_deadline::text,capacity::int,company_internal,owned,
  amount::text,total_amount::text,currency,rate_unit,gross,finance,management,price_own,commissioned,gross_amount::text,gross_total_amount::text,platform_percent_override::text,platform_share_per_teaching_day::text,structured,sibling,history
  from private.correction_source").fetch_optional(&mut *db).await?.ok_or(DENIED)?;
-        let claims=sqlx::query("select id::text,lecturer_id::text,own,amount::text,total_amount::text,terms,rate_unit,currency,contract_id::text,ledger,gross_amount::text,gross_total_amount::text,organisation_id::text,accepted::text,version,first_start::text,invoiced,under_review,billed,reserved from private.correction_assignments c order by c.id limit 2").fetch_all(&mut *db).await?;
+        let claims=sqlx::query("select id::text,lecturer_id::text,own,amount::text,total_amount::text,terms,rate_unit,currency,contract_id::text,ledger,gross_amount::text,gross_total_amount::text,organisation_id::text,ledger_currency,accepted::text,version,first_start::text,invoiced,under_review,billed,reserved from private.correction_assignments c order by c.id limit 2").fetch_all(&mut *db).await?;
         let sessions=bounded(sqlx::query("select id::text,starts_at::text,ends_at::text,course_session_id::text from private.correction_sessions s order by s.starts_at,s.id limit 50001").fetch_all(&mut *db).await?)?;
         let topics=bounded(sqlx::query_scalar("select topic_id::text from private.correction_topics order by topic_id limit 50001").fetch_all(db).await?)?;
         Ok(Self {
@@ -160,4 +160,229 @@ impl Snapshot {
 }
 pub(super) async fn read(db: &mut PgConnection, p: Job) -> Result<Value> {
     Snapshot::load(db, &id(&p.p_job_id)?).await?.view()
+}
+
+use super::super::{
+    canonical::canonical, contracts::coverage, exchange::schedule, links::secure_url, period::utc,
+    pricing, training::receipts::fingerprint,
+};
+use sha2::{Digest, Sha256};
+use std::collections::{BTreeMap, BTreeSet};
+mod accepted;
+mod calendar;
+mod pending;
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Edit {
+    p_job_id: String,
+    p_expected_version: i32,
+    p_request_id: String,
+    p_payload: Value,
+    p_reason: Option<String>,
+}
+type Patch = serde_json::Map<String, Value>;
+const FINANCIAL: [&str; 5] = [
+    "amount",
+    "total_amount",
+    "gross_amount",
+    "gross_total_amount",
+    DAILY,
+];
+fn integer(v: &Value) -> Result<i64> {
+    let n = crate::dashboard::cents(v.as_number().ok_or(BAD)?).map_err(|_| BAD)?;
+    if !(0..=999_999_999_999).contains(&n) {
+        return Err(BAD);
+    }
+    Ok(n)
+}
+fn patch(input: &Value, snapshot: &Value) -> Result<Patch> {
+    let previous = &snapshot["fields"];
+    let mut delta = Patch::new();
+    for (k, v) in input.as_object().ok_or(BAD)? {
+        let valid = match k.as_str() {
+            "title" | "description" | "location" | "delivery_type" | "time_zone" | "status"
+            | "terms" | "rate_unit" | "currency" => v.as_str().is_some_and(|s| !s.contains('\0')),
+            "sessions" | "topic_ids" => v.is_array(),
+            "requires_contract" => v.is_boolean(),
+            "claim_deadline" => v.is_null() || publish::when(v.as_str())?.is_some(),
+            key if FINANCIAL.contains(&key) => v.is_null() || v.is_number(),
+            _ => false,
+        };
+        if !valid {
+            return Err(BAD);
+        }
+        if previous.get(k) == Some(v) {
+            continue;
+        }
+        if FINANCIAL.contains(&k.as_str()) {
+            let n = integer(v)?;
+            if previous[k].is_number() && integer(&previous[k])? == n {
+                continue;
+            }
+        }
+        if k == "claim_deadline"
+            && publish::when(v.as_str())?.is_some_and(|d| d <= Timestamp::now())
+        {
+            return Err(BAD);
+        }
+        if k == "status" && !matches!(v.as_str(), Some("draft" | "published" | "archived")) {
+            return Err(BAD);
+        }
+        delta.insert(k.clone(), v.clone());
+    }
+    if input.get("rate_unit").unwrap_or(&previous["rate_unit"]) == "fixed_total" {
+        for (a, b) in [
+            ("amount", "total_amount"),
+            ("gross_amount", "gross_total_amount"),
+        ] {
+            for (from, to) in [(a, b), (b, a)] {
+                if delta.contains_key(from) && input.get(to).is_none() {
+                    delta.insert(to.into(), input[from].clone());
+                }
+            }
+        }
+    }
+    Ok(delta)
+}
+async fn audit(db: &mut PgConnection, key: &str, action: &str, details: Value) -> Result<()> {
+    sqlx::query("insert into private.correct_audit(actor_id,action,resource_id,details) values(auth.uid(),$1,$2::text::uuid,$3::text::jsonb)").bind(action).bind(key).bind(details.to_string()).execute(db).await?;
+    Ok(())
+}
+async fn lock(db: &mut PgConnection, key: &str, version: i32) -> Result<Snapshot> {
+    let pending = sqlx::query_as::<_, (String, String)>(
+        "select id::text,lecturer_id::text from private.correct_claims order by id limit 1",
+    )
+    .fetch_optional(&mut *db)
+    .await?;
+    if let Some((_, who)) = &pending {
+        sqlx::query(
+            "select id from private.correct_people where id=$1::text::uuid and active for share",
+        )
+        .bind(who)
+        .fetch_optional(&mut *db)
+        .await?
+        .ok_or(DENIED)?;
+        for scope in [who.clone(), format!("invoice:{who}")] {
+            sqlx::query("select pg_advisory_xact_lock(hashtextextended($1,0))")
+                .bind(scope)
+                .execute(&mut *db)
+                .await?;
+        }
+        sqlx::query("select topic_id from private.correct_topics order by topic_id for share")
+            .fetch_all(&mut *db)
+            .await?;
+    }
+    let actual: i32 =
+        sqlx::query_scalar("select lifecycle_version from private.correct_jobs for update")
+            .fetch_optional(&mut *db)
+            .await?
+            .ok_or(DENIED)?;
+    if actual != version {
+        return Err(STALE);
+    }
+    let current=sqlx::query_as::<_,(String,String)>("select id::text,lecturer_id::text from private.correct_claims order by id limit 1 for update").fetch_optional(&mut *db).await?;
+    if pending != current {
+        return Err(STALE);
+    }
+    if pending.is_some()
+        && let Some(run) =
+            sqlx::query_scalar::<_, String>("select id::text from private.correct_runs for update")
+                .fetch_optional(&mut *db)
+                .await?
+    {
+        for ns in ["course-readiness", "training-delivery"] {
+            sqlx::query("select pg_advisory_xact_lock(hashtextextended($1,0))")
+                .bind(format!("{ns}:{run}"))
+                .execute(&mut *db)
+                .await?;
+        }
+    }
+    Snapshot::load(db, key).await
+}
+pub(super) async fn write(db: &mut PgConnection, p: Edit) -> Result<Value> {
+    let job = id(&p.p_job_id)?;
+    let req = id(&p.p_request_id)?;
+    let reason = p
+        .p_reason
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("Updated through the staff record editor");
+    if reason.contains('\0')
+        || !(5..=2000).contains(&reason.chars().count())
+        || p.p_expected_version < 1
+        || !p.p_payload.is_object()
+    {
+        return Err(BAD);
+    }
+    let digest = Sha256::digest(
+        canonical(&json!([job, p.p_expected_version, p.p_payload, reason])).as_bytes(),
+    )
+    .to_vec();
+    sqlx::query("select set_config('luminovia.edit_job',$1,true),pg_advisory_xact_lock(hashtextextended('staff-job-edit:'||auth.uid()::text||$2,0))")
+ .bind(&job).bind(&req).execute(&mut *db).await?;
+    authorize(db, Scope::Manager, true).await?;
+    if let Some((old,result,scope))=sqlx::query_as::<_,(Vec<u8>,String,Option<String>)>("select request_digest,result::text,money_scope from private.correct_receipts where request_id=$1::text::uuid").bind(&req).fetch_optional(&mut *db).await?{
+ let snapshot=Snapshot::load(db,&job).await?;
+ if !match scope.as_deref(){None=>true,Some("gross")=>flag(&snapshot.job,"gross")?,Some("net")=>flag(&snapshot.job,"finance")?,Some("daily_platform")=>snapshot.daily()?,_=>false}{return Err(DENIED)}
+ if old!=digest{return Err(BAD)}
+ return serde_json::from_str(&result).map_err(|_|INVALID)
+ }
+    let snap = lock(db, &job, p.p_expected_version).await?;
+    let view = snap.view()?;
+    let mut delta = patch(&p.p_payload, &view)?;
+    let keys: BTreeSet<_> = delta.keys().cloned().collect();
+    let desired = delta.remove("status");
+    let (scope, amendment) = if snap.claims.is_empty() {
+        (snap.pending(db, &delta, reason).await?, None)
+    } else {
+        let j = &snap.job;
+        if snap.claims.len() != 1
+            || flag(&snap.claims[0], "own")?
+            || flag(j, "sibling")?
+            || text(j, "status")? == "archived"
+            || j.try_get::<i32, _>("capacity")? != 1
+            || desired
+                .as_ref()
+                .is_some_and(|s| s != "published" || view["fields"]["status"] != "draft")
+        {
+            return Err(BAD);
+        }
+        if delta.is_empty() {
+            (None, None)
+        } else {
+            let (scope, key) = snap.accepted(db, &delta, reason).await?;
+            (scope, Some(key))
+        }
+    };
+    if let Some(state) = desired {
+        let mut action = state.as_str().ok_or(BAD)?;
+        if action == "published" && snap.claims.is_empty() && flag(&snap.job, "history")? {
+            action = "reopen"
+        }
+        lifecycle::staff_edit(
+            db,
+            &job,
+            action,
+            json!({"reason":reason.chars().take(1000).collect::<String>()}),
+        )
+        .await?;
+    }
+    let version: i32 = sqlx::query_scalar("select lifecycle_version from private.correct_jobs")
+        .fetch_one(&mut *db)
+        .await?;
+    let receipt = json!({"job_id":job,"version":version,"assignment_id":view["assignment_id"],"amendment_id":amendment});
+    sqlx::query("insert into private.correct_receipts(actor_id,request_id,request_digest,result,money_scope) values(auth.uid(),$1::text::uuid,$2,$3::text::jsonb,$4)")
+ .bind(req).bind(digest).bind(receipt.to_string()).bind(scope).execute(&mut *db).await?;
+    if !keys.is_empty() {
+        audit(
+            db,
+            &job,
+            "job.staff_direct_edit",
+            json!({"fields":keys,"amendment_id":amendment}),
+        )
+        .await?;
+    }
+    Ok(receipt)
 }

@@ -36,6 +36,7 @@ struct Job {
 super::api_routes::api_routes! {
  JOB_ROUTES, JobRequest, jobs;
  DirectSnapshot(Job),"job_direct_edit_snapshot",false,correction::read;
+ DirectEdit(correction::Edit),"apply_job_direct_edit",true,correction::write;
  DraftChange(creation::draft::Change),"training_offer_creator_draft_action",true,creation::draft::action;
  Defaults(creation::Run),"course_run_job_defaults",false,creation::defaults;
  FromRun(creation::Linked),"create_course_run_job",true,creation::linked;

@@ -315,6 +315,7 @@ fn main() -> io::Result<()> {
     dispatch::commands(&mut access)?;
     lifecycle::commands(&mut access)?;
     creation::commands(&mut access)?;
+    correction::commands(&mut access)?;
     orders::commands(&mut access)?;
     handoffs::commands(&mut access)?;
     replacements::commands(&mut access)?;
@@ -324,6 +325,7 @@ fn main() -> io::Result<()> {
         allocation::separate_writers(&mut out, writer)?;
         lifecycle::separate_writers(&mut out, writer)?;
         orders::separate_writers(&mut out, writer)?;
+        correction::separate_writers(&mut out, writer)?;
         handoffs::separate_writers(&mut out, writer)?;
     }
     writeln!(out, "commit;")?;

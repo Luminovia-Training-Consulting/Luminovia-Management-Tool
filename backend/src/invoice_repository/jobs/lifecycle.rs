@@ -320,3 +320,33 @@ pub(super) async fn set_status(db: &mut PgConnection, p: Status) -> Result<Value
     audit(db, &format!("job.status.{desired}"), &key, json!({})).await?;
     Ok(Value::Null)
 }
+
+/// A nested staff edit shares this transaction, validation and audit trail.
+pub(super) async fn staff_edit(
+    db: &mut PgConnection,
+    key: &str,
+    action: &str,
+    values: Value,
+) -> Result<()> {
+    let version: i32 = sqlx::query_scalar(
+        "select lifecycle_version from private.lifecycle_offer where id=$1::text::uuid",
+    )
+    .bind(key)
+    .fetch_one(&mut *db)
+    .await?;
+    let request = sqlx::query_scalar("select gen_random_uuid()::text")
+        .fetch_one(&mut *db)
+        .await?;
+    manage(
+        db,
+        Request {
+            p_job_id: key.into(),
+            p_action: action.into(),
+            p_request_id: request,
+            p_expected_version: version,
+            p_payload: values,
+        },
+    )
+    .await?;
+    Ok(())
+}
