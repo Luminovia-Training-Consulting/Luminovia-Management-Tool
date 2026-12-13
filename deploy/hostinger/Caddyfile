@@ -191,9 +191,53 @@
 				@rustFinance {
 					expression `"{$PORTAL_RUST_FINANCE:0}" == "1"`
 					method POST
-					path /rest/v1/rpc/dashboard_financial_summary /rest/v1/rpc/finance_forecast /rest/v1/rpc/staff_lecturer_finance_accounts /rest/v1/rpc/staff_lecturer_finance_assignments /rest/v1/rpc/staff_lecturer_finance_report /rest/v1/rpc/invoice_history_overview /rest/v1/rpc/invoice_history /rest/v1/rpc/invoice_record /rest/v1/rpc/invoice_records /rest/v1/rpc/invoice_payments /rest/v1/rpc/finance_earnings_snapshot /rest/v1/rpc/finance_earnings_export /rest/v1/rpc/commission_report_snapshot /rest/v1/rpc/job_commission_report
+					path /rest/v1/rpc/client_requests /rest/v1/rpc/company_monthly_spending_window /rest/v1/rpc/commercial_access /rest/v1/rpc/commercial_people /rest/v1/rpc/contract_records /rest/v1/rpc/client_spend_summary /rest/v1/rpc/contract_registration_candidates /rest/v1/rpc/company_course_draft_access /rest/v1/rpc/company_course_draft_snapshot /rest/v1/rpc/client_organisations /rest/v1/rpc/organisation_contracts /rest/v1/rpc/course_json_export /rest/v1/rpc/course_json_batch_existing /rest/v1/rpc/course_json_lecturer_candidates /rest/v1/rpc/dashboard_financial_summary /rest/v1/rpc/finance_forecast /rest/v1/rpc/learning_analytics_access /rest/v1/rpc/learning_analytics_report /rest/v1/rpc/course_card_readiness /rest/v1/rpc/course_readiness_overview /rest/v1/rpc/dashboard_next_course_preparation /rest/v1/rpc/work_tasks /rest/v1/rpc/training_escalation_assignees /rest/v1/rpc/training_escalation_detail /rest/v1/rpc/course_closeout_followup /rest/v1/rpc/training_venue_directory /rest/v1/rpc/training_operational_presets /rest/v1/rpc/training_offer_creator_drafts /rest/v1/rpc/training_delivery_view /rest/v1/rpc/training_offer_delivery /rest/v1/rpc/training_assignment_compensation /rest/v1/rpc/training_control_center /rest/v1/rpc/assignment_finance_export /rest/v1/rpc/assignment_finance_reconciliation /rest/v1/rpc/accounting_company_settlement /rest/v1/rpc/accounting_customer_settlement /rest/v1/rpc/control_center /rest/v1/rpc/finance_pending_invoice_exceptions /rest/v1/rpc/analytics_access /rest/v1/rpc/analytics_report /rest/v1/rpc/staff_lecturer_finance_accounts /rest/v1/rpc/staff_lecturer_finance_assignments /rest/v1/rpc/staff_lecturer_finance_report /rest/v1/rpc/invoice_history_overview /rest/v1/rpc/invoice_history /rest/v1/rpc/invoice_record /rest/v1/rpc/invoice_records /rest/v1/rpc/invoice_payments /rest/v1/rpc/finance_earnings_snapshot /rest/v1/rpc/finance_earnings_export /rest/v1/rpc/commission_report_snapshot /rest/v1/rpc/job_commission_report
 				}
 				reverse_proxy @rustFinance unix//srv/.platform-finance.sock {
+					header_up -Cookie
+					header_up -Referer
+					header_up -apikey
+					transport http {
+						dial_timeout 2s
+						response_header_timeout 12s
+					}
+				}
+				@rustPricing {
+					expression `"{$PORTAL_RUST_FINANCE:0}" == "1" && "{$PORTAL_RUST_PRICING:0}" == "1"`
+					method POST
+					path /rest/v1/rpc/acknowledge_contract /rest/v1/rpc/set_contract_status /rest/v1/rpc/register_executed_contract /rest/v1/rpc/review_organisation_contract /rest/v1/rpc/save_training_venue /rest/v1/rpc/save_training_delivery /rest/v1/rpc/configure_compensation_policy /rest/v1/rpc/set_job_commission /rest/v1/rpc/set_job_commission_daily /rest/v1/rpc/set_job_commission_fixed_total /rest/v1/rpc/commission_access /rest/v1/rpc/commission_offer_policy /rest/v1/rpc/lecturer_compensation /rest/v1/rpc/save_lecturer_compensation /rest/v1/rpc/internal_course_price /rest/v1/rpc/save_internal_course_prices /rest/v1/rpc/training_offer_compensation /rest/v1/rpc/training_commercial_presets
+				}
+				reverse_proxy @rustPricing unix//srv/.platform-finance.sock {
+					header_up -Cookie
+					header_up -Referer
+					header_up -apikey
+					transport http {
+						dial_timeout 2s
+						response_header_timeout 12s
+					}
+				}
+				@rustInternalImport {
+					expression `"{$PORTAL_RUST_FINANCE:0}" == "1" && "{$PORTAL_RUST_PRICING:0}" == "1"`
+					method POST
+					header X-Luminovia-Exchange internal-eur-v1
+					path /rest/v1/rpc/import_course_json /rest/v1/rpc/import_course_json_batch_item
+				}
+				reverse_proxy @rustInternalImport unix//srv/.platform-finance.sock {
+					header_up -Cookie
+					header_up -Referer
+					header_up -apikey
+					transport http {
+						dial_timeout 2s
+						response_header_timeout 12s
+					}
+				}
+				@rustCourseEditor {
+					expression `"{$PORTAL_RUST_FINANCE:0}" == "1" && "{$PORTAL_RUST_PRICING:0}" == "1"`
+					method POST
+					header X-Luminovia-Editor course-v1
+					path /rest/v1/rpc/save_course_template /rest/v1/rpc/save_course_run
+				}
+				reverse_proxy @rustCourseEditor unix//srv/.platform-finance.sock {
 					header_up -Cookie
 					header_up -Referer
 					header_up -apikey

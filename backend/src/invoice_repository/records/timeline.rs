@@ -47,7 +47,7 @@ impl InvoiceRepository {
             .ok_or(ReadError::Denied)?;
         if owner != session.actor.to_string() {
             let allowed: Option<bool> =
-                sqlx::query_scalar("select private.has_permission('finance.manage')")
+                sqlx::query_scalar("select exists(select from private.reader_grants where permission='finance.manage')")
                     .fetch_one(&mut *tx)
                     .await?;
             if allowed != Some(true) {

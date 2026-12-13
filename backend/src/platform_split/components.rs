@@ -66,6 +66,11 @@ impl Amounts {
 pub struct Quote {
     pub lines: Vec<Amounts>,
     pub total: Amounts,
+    /// Quantities for presentation only, rounded after pricing.
+    pub millionths: Vec<i64>,
+    pub teaching_days: i128,
+    pub physical_days: i128,
+    pub paid_micros: i128,
 }
 
 fn price(q: Decimal, cents: i64) -> Result<i64, PriceError> {
@@ -152,6 +157,15 @@ pub fn calculate(
         }
     };
     let mut lines = Vec::with_capacity(components.len());
+    let mut millionths = Vec::with_capacity(components.len());
+    let paid_micros = slots
+        .iter()
+        .map(|s| {
+            i128::from(s.time.end_micros)
+                - i128::from(s.time.start_micros)
+                - i128::from(s.unpaid_minutes) * 60_000_000
+        })
+        .sum();
     for c in components {
         use Basis::*;
         if c.on_site && !matches!(c.basis, Once | PhysicalDay | PhysicalSession) {
@@ -215,9 +229,24 @@ pub fn calculate(
             lecturer: total.lecturer + lecturer,
         }
         .validate()?;
+        let display = if q.1 > 6 {
+            round_positive_half_up(q.0, 10i128.checked_pow(q.1 - 6).ok_or(Overflow)?)?
+        } else {
+            q.0.checked_mul(10i128.pow(6 - q.1))
+                .and_then(|v| i64::try_from(v).ok())
+                .ok_or(Overflow)?
+        };
+        millionths.push(display);
         lines.push(amounts);
     }
-    Ok(Quote { lines, total })
+    Ok(Quote {
+        lines,
+        total,
+        millionths,
+        teaching_days: days,
+        physical_days,
+        paid_micros,
+    })
 }
 
 #[cfg(test)]

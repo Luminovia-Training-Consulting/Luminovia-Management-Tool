@@ -252,6 +252,14 @@ export async function importCourseJsonPackage({
           p_create_copy: createCopy,
         })
   ).setHeader("Authorization", `Bearer ${session.access_token}`);
+  // The marker selects the compatible command, never the actor or permissions.
+  if (
+    args.p_publish &&
+    args.p_payload.offer?.internal_customer_price &&
+    args.p_payload.offer.assignee
+  ) {
+    request.setHeader("X-Luminovia-Exchange", "internal-eur-v1");
+  }
   const { data, error } = await (signal
     ? request.abortSignal(signal)
     : request);

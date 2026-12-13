@@ -1,7 +1,8 @@
 //! Internal lecturer reports. All reads use one MFA and edition-checked snapshot.
 mod report;
 use super::{
-    InvoiceRepository, InvoiceSession, MAX_PAYMENTS, ReadError, parse_uuid_bytes, records::instant,
+    InvoiceRepository, InvoiceSession, MAX_PAYMENTS, ReadError, parse_uuid_bytes,
+    period::{bounded, date, midnight, stamp},
 };
 use jiff::{Timestamp, civil::Date, tz::TimeZone};
 use serde::Deserialize;
@@ -34,24 +35,16 @@ enum Request {
     },
 }
 pub struct StaffRequest(Request);
-fn date(s: &str) -> Option<Date> {
-    let d = s.parse::<Date>().ok()?;
-    (s == d.to_string() && ("1900-01-01"..="2200-01-01").contains(&s)).then_some(d)
-}
 impl StaffRequest {
     pub fn parse(body: &[u8], accounts: bool, assignments: bool) -> Option<Self> {
-        if body.iter().copied().find(|c| !c.is_ascii_whitespace()) != Some(b'{') {
-            return None;
-        }
         if accounts {
-            let s = serde_json::from_slice::<Search>(body)
-                .ok()?
+            let s = super::arguments::<Search>(body)?
                 .p_search
                 .unwrap_or_default();
             let term = s.trim_matches(' ').to_lowercase();
             return (term.chars().count() <= 100).then_some(Self(Request::Accounts(term)));
         }
-        let p = serde_json::from_slice::<Period>(body).ok()?;
+        let p = super::arguments::<Period>(body)?;
         parse_uuid_bytes(&p.p_lecturer_id).ok()?;
         let from = date(&p.p_from)?;
         let through = date(&p.p_until)?;
@@ -84,7 +77,8 @@ const CLAIMS: &str = "select c.claim_id::text,c.job_id::text,c.company_internal,
  cross join lateral (select s.ends_at from private.staff_finance_sessions s
  where s.claim_id=c.claim_id order by s.ends_at desc limit 1) last_slot
  where c.claim_id=any($1::text[]::uuid[]) and c.lecturer_id=$2::text::uuid limit $3";
-const FIRST: &str = "select f.job_id::text,f.claim_id::text from private.forecast_claim_inputs f
+pub(super) const FIRST: &str =
+    "select f.job_id::text,f.claim_id::text from private.forecast_claim_inputs f
  where f.job_id=any($1::text[]::uuid[]) order by f.starts_at,f.claim_id limit $2";
 const INVOICES: &str =
     "select id::text,issued_on::text,currency,total_amount::text from public.invoices
@@ -97,21 +91,6 @@ const PAYMENTS: &str = "select i.id::text,p.paid_at::text,p.currency,p.amount::t
 const REPAYMENTS: &str = "select received_on::text,currency,amount::text from private.staff_finance_repayments
  where lecturer_id=$1::text::uuid and received_on between $2::text::date and $3::text::date limit $4";
 
-fn bounded<T>(v: Vec<T>) -> Result<Vec<T>, ReadError> {
-    if v.len() > MAX_PAYMENTS {
-        Err(ReadError::TooLarge)
-    } else {
-        Ok(v)
-    }
-}
-fn stamp(value: &str) -> Result<Timestamp, ReadError> {
-    instant(value)?.parse().map_err(|_| ReadError::Invalid)
-}
-fn midnight(d: Date, zone: &TimeZone) -> Result<Timestamp, ReadError> {
-    zone.to_ambiguous_timestamp(d.at(0, 0, 0, 0))
-        .later()
-        .map_err(|_| ReadError::Invalid)
-}
 type Entry = (String, String, String, String);
 #[derive(Default)]
 struct Bills {
@@ -152,7 +131,7 @@ impl InvoiceRepository {
         };
         let mut tx = self.scoped(&session, true, path).await?;
         let (zone_name, gross): (String, bool) = sqlx::query_as(
-            "select time_zone,private.has_permission('finance.gross.read') from private.staff_finance_reader",
+            "select time_zone,exists(select from private.reader_grants where permission='finance.gross.read') from private.staff_finance_reader",
         )
         .fetch_optional(&mut *tx)
         .await?

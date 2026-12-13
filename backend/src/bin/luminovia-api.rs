@@ -81,11 +81,31 @@ async fn live() -> &'static str {
 /// Preserve request parts, including the server-owned ID, for downstream routing.
 async fn bounded_request(request: Request, next: Next, id: RequestId) -> Response {
     let (parts, body) = request.into_parts();
-    if body.size_hint().lower() > BODY_LIMIT as u64 {
+    let limit = BODY_LIMIT;
+    #[cfg(feature = "finance-db")]
+    let limit = if parts.method == axum::http::Method::POST {
+        match parts.uri.path() {
+            luminovia_backend::invoice_repository::BATCH => 2 * 1024 * 1024,
+            path if luminovia_backend::invoice_repository::IMPORT_ROUTES.contains(&path)
+                || luminovia_backend::invoice_repository::EDITOR_ROUTES.contains(&path) =>
+            {
+                256 * 1024
+            }
+            "/rest/v1/rpc/save_training_delivery" => 1024 * 1024,
+            "/rest/v1/rpc/save_training_venue"
+            | "/rest/v1/rpc/save_internal_course_prices"
+            | "/rest/v1/rpc/training_offer_compensation"
+            | "/rest/v1/rpc/training_commercial_presets" => 256 * 1024,
+            _ => limit,
+        }
+    } else {
+        limit
+    };
+    if body.size_hint().lower() > limit as u64 {
         return api_error(StatusCode::PAYLOAD_TOO_LARGE, "body_too_large", id);
     }
 
-    match to_bytes(body, BODY_LIMIT).await {
+    match to_bytes(body, limit).await {
         Ok(bytes) => {
             next.run(Request::from_parts(parts, Body::from(bytes)))
                 .await

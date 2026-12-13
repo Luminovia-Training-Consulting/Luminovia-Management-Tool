@@ -244,7 +244,7 @@ export const clientSpendQuery = (actor: string) =>
     },
   });
 
-/** Abort obsolete chart and export reads. PostgreSQL still checks current company membership. */
+/** Abort obsolete chart and export reads. The service checks current company membership. */
 export async function readCompanyMonthlySpending(
   organisation: string | null,
   signal: AbortSignal,

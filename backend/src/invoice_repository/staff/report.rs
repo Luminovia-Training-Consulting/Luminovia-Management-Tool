@@ -1,4 +1,5 @@
 //! Fee and cash dates are independent. Session durations use elapsed time.
+use super::super::period::{elapsed, minutes, utc};
 use super::{Bills, Cursor, Date, ReadError, Snapshot, Timestamp, midnight, stamp};
 use crate::invoice_repository::records::cents;
 use serde_json::{Value, json};
@@ -15,15 +16,6 @@ fn decimal(value: Money) -> String {
 }
 fn amount(value: &str) -> Result<Money, ReadError> {
     cents(value).map(Money::from)
-}
-fn minutes(micros: i64) -> f64 {
-    ((micros + 3000) / 6000) as f64 / 10000.0
-}
-fn elapsed(a: Timestamp, b: Timestamp) -> i64 {
-    b.as_microsecond() - a.as_microsecond()
-}
-fn utc(stamp: Timestamp) -> String {
-    stamp.to_string().replace('Z', "+00:00")
 }
 #[derive(Default)]
 struct MoneyRow {

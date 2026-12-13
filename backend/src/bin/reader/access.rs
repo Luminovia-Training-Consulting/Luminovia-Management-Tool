@@ -1,0 +1,270 @@
+//! Read-only facts shared by the direct finance repositories.
+use super::Projection;
+pub(super) const LOGIN: &[Projection] = &[Projection::new(
+    "dashboard_reader",
+    r#"select session_user = :'finance_reader'::name as authorized"#,
+)];
+pub(super) const MEMBERSHIPS: &[Projection] = &[
+    // Resolve the authenticated actor once per scope. The service login and
+    // account state gates are independent of any requested report filters.
+    Projection::new(
+        "reader_roles",
+        r#"select u.role from public.user_roles u
+ where u.user_id=(select auth.uid()) and (select operational from private.reader_identity)"#,
+    ),
+    Projection::new(
+        "reader_grants",
+        r#"select p.permission from public.role_permissions p
+ join private.reader_roles r on r.role=p.role"#,
+    ),
+    Projection::new(
+        "dashboard_memberships",
+        r#"select m.organisation_id
+from public.client_organisation_memberships m
+join public.organisations o on o.id=m.organisation_id
+where (select authorized from private.dashboard_reader)
+  and exists(select from private.reader_roles where role='client')
+  and m.user_id=(select auth.uid()) and m.removed_at is null and o.archived_at is null"#,
+    ),
+    Projection::new(
+        "reader_lms_clients",
+        r#"select m.organisation_id from private.dashboard_memberships m
+ where not exists(select from private.installation_identity where edition='internal')
+ or not exists(select from private.dashboard_memberships other where other.organisation_id<>m.organisation_id)"#,
+    ),
+];
+pub(super) const PROJECTIONS: &[Projection] = &[
+    Projection::new(
+        "dashboard_company_inputs",
+        r#"select o.id as organisation_id,o.name as organisation_name,entry.currency,
+       accepted.gross_total_amount,entry.own_only,entry.requested_total
+from (
+  select r.organisation_id,r.payload->>'currency' as currency,r.job_id,
+         r.payload ? 'own_lecturers_only' as own_only,r.payload->>'gross_total_amount' as requested_total
+  from private.client_course_requests r where r.status<>'cancelled'
+  union all
+  select f.organisation_id,f.currency,f.job_id,false,null::text
+  from private.job_commission_offers f
+  where not exists (select 1 from private.client_course_requests r where r.job_id=f.job_id)
+) entry
+join public.organisations o on o.id=entry.organisation_id
+left join (
+  select l.job_id,l.gross_total_amount
+  from private.claim_revenue_ledger l
+  join public.job_claims c on c.id=l.claim_id and c.status='confirmed'
+) accepted on accepted.job_id=entry.job_id
+where o.id in (select organisation_id from private.dashboard_memberships)"#,
+    ),
+    Projection::new(
+        "invoice_payment_recorders",
+        r#"select r.id as payment_id, p.display_name
+from public.payment_records r
+join public.profiles p on p.id = r.recorded_by
+join public.invoices i on i.id=r.invoice_id
+where (select operational from private.reader_identity) and (i.user_id=auth.uid()
+ or exists(select from private.reader_grants where permission='finance.manage'))"#,
+    ),
+    Projection::new(
+        "earning_claim_inputs",
+        r#"select c.id as claim_id, c.job_id, c.lecturer_id, p.display_name as lecturer_name,
+       j.title, customer.customer_name, c.created_at, c.status, c.amount,
+       c.rate_unit, c.total_amount, c.currency, amendment.amount as revised_amount,
+       amendment.rate_unit as revised_unit, amendment.total_amount as revised_total,
+       i.id as invoice_id, i.status as invoice_status, i.total_amount as invoice_total,
+       i.series_approval_id is not null as series, a.gross_amount,
+       i.exception_approval_id is not null as exceptional,
+       review.status as review_status, review.resolution_note
+from public.job_claims c
+join public.jobs j on j.id=c.job_id and not j.company_internal
+join public.profiles p on p.id=c.lecturer_id
+left join public.jobs customer on customer.id=j.id and exists(select from private.reader_customer_jobs cj where cj.id=j.id)
+left join public.invoice_items item on item.claim_id=c.id and item.active and not item.interim
+left join public.invoices i on i.id=item.invoice_id
+left join private.invoice_series_approvals a on a.id=i.series_approval_id
+left join lateral (
+  select accepted->>'amount' as amount, accepted->>'rate_unit' as rate_unit,
+         accepted->>'total_amount' as total_amount
+  from private.assignment_amendments where claim_id=c.id and c.status='confirmed'
+  order by version desc limit 1
+) amendment on true
+left join lateral (
+  select status, resolution_note from private.invoice_review_requests
+  where claim_id=c.id and requested_by=c.lecturer_id
+  order by requested_at desc,id desc limit 1
+) review on true
+where c.status in ('confirmed','cancelled') and (select operational from private.reader_identity)
+  and (exists(select from private.reader_grants where permission='finance.manage')
+       or (exists(select from private.reader_roles where role in ('lecturer','senior_lecturer')) and c.lecturer_id=(select auth.uid())))"#,
+    ),
+    Projection::new(
+        "earning_session_inputs",
+        r#"select c.id as claim_id, s.starts_at,s.ends_at,s.released_at,x.session_id as superseded
+from public.job_claims c
+join public.jobs j on j.id=c.job_id and not j.company_internal
+join public.assignment_sessions s on s.claim_id=c.id
+left join private.assignment_session_supersessions x on x.session_id=s.id
+where c.status in ('confirmed','cancelled') and (select operational from private.reader_identity)
+  and (exists(select from private.reader_grants where permission='finance.manage')
+       or (exists(select from private.reader_roles where role in ('lecturer','senior_lecturer')) and c.lecturer_id=(select auth.uid())))"#,
+    ),
+    Projection::new(
+        "earning_plan_inputs",
+        r#"select c.id as claim_id,s.id as session_id
+from public.job_claims c
+join public.jobs j on j.id=c.job_id and not j.company_internal
+join public.job_sessions s on s.job_id=c.job_id
+where c.status in ('confirmed','cancelled') and (select operational from private.reader_identity)
+  and (exists(select from private.reader_grants where permission='finance.manage')
+       or (exists(select from private.reader_roles where role in ('lecturer','senior_lecturer')) and c.lecturer_id=(select auth.uid())))"#,
+    ),
+    Projection::new(
+        "commission_claim_inputs",
+        r#"select j.id as job_id, j.title, j.status, j.capacity, j.time_zone, j.rate_unit,
+       j.currency as job_currency, j.amount as job_rate, j.total_amount as job_total,
+       f.job_id as offer_id, coalesce(f.organisation_id,r.organisation_id) as organisation_id,
+       coalesce(o.name,j.customer_name) as organisation_name,
+       f.currency as offer_currency, f.gross_amount as offer_rate, f.gross_total_amount as offer_total,
+       f.platform_percent as offer_percent, f.platform_total_amount as offer_platform,
+       f.lecturer_net_amount as offer_net, f.lecturer_net_total_amount as offer_net_total,
+       f.platform_share_per_teaching_day as daily,
+       c.id as claim_id,c.currency as claim_currency,c.amount as claim_rate,c.total_amount as claim_total,
+       coalesce(l.lecturer_id,c.lecturer_id) as lecturer_id,p.display_name as lecturer_name,
+       coalesce(l.accepted_at,c.created_at) as accepted_at,
+       l.currency as ledger_currency,l.gross_amount as ledger_rate,l.gross_total_amount as ledger_total,
+       l.platform_percent as ledger_percent,l.platform_total_amount as ledger_platform,
+       l.lecturer_net_amount as ledger_net,l.lecturer_net_total_amount as ledger_net_total,
+       revision.rate as revised_rate, revision.total as revised_total,
+       a.platform_percent as revised_percent,a.platform_total_amount as revised_platform,
+       a.lecturer_net_amount as revised_net,a.lecturer_net_total_amount as revised_net_total
+from public.jobs j
+left join private.job_commission_offers f on f.job_id=j.id
+left join public.course_runs r on r.id=j.course_run_id
+left join public.organisations o on o.id=coalesce(f.organisation_id,r.organisation_id)
+left join private.claim_revenue_ledger l on l.job_id=f.job_id and exists (
+  select 1 from public.job_claims active where active.id=l.claim_id and active.status='confirmed'
+)
+left join public.job_claims c on c.job_id=j.id and c.status='confirmed'
+  and (f.job_id is null or c.id=l.claim_id)
+left join public.profiles p on p.id=coalesce(l.lecturer_id,c.lecturer_id)
+left join lateral (
+  select accepted->>'amount' as rate, accepted->>'total_amount' as total
+  from private.assignment_amendments where claim_id=c.id order by version desc limit 1
+) revision on true
+left join lateral (
+  select m.platform_percent,m.platform_total_amount,m.lecturer_net_amount,m.lecturer_net_total_amount
+  from private.assignment_financial_amendments m
+  join private.assignment_amendments v on v.id=m.amendment_id
+  where m.claim_id=c.id order by v.version desc limit 1
+) a on true
+where not j.company_internal and exists(select from private.reader_grants where permission='finance.gross.read')"#,
+    ),
+    Projection::new(
+        "commission_slot_inputs",
+        r#"select s.job_id,s.id,s.starts_at,s.ends_at
+from public.job_sessions s join public.jobs j on j.id=s.job_id
+where not j.company_internal and exists(select from private.reader_grants where permission='finance.gross.read')"#,
+    ),
+    Projection::new(
+        "forecast_claim_inputs",
+        r#"select c.id as claim_id, c.job_id, j.course_run_id, j.company_internal, c.currency,
+       c.total_amount, a.revised_total, s.starts_at, l.gross_total_amount, i.amount as internal_amount
+from public.job_claims c
+join public.jobs j on j.id=c.job_id
+cross join lateral (
+  select starts_at from public.assignment_sessions
+  where claim_id=c.id and released_at is null order by starts_at limit 1
+) s
+left join lateral (
+  select accepted->>'total_amount' as revised_total from private.assignment_amendments
+  where claim_id=c.id order by version desc limit 1
+) a on true
+left join private.claim_revenue_ledger l on l.claim_id=c.id
+  and exists(select from private.reader_grants where permission='finance.gross.read')
+left join private.internal_course_revenue i on i.job_id=c.job_id and j.company_internal
+  and exists(select from private.reader_grants where permission='finance.gross.read')
+where c.status='confirmed' and (select authorized from private.dashboard_reader)
+  and exists(select from private.reader_grants where permission='finance.manage')"#,
+    ),
+    Projection::new(
+        "forecast_payment_inputs",
+        r#"select paid_at, currency, amount from public.payment_records
+where voided_at is null and (select authorized from private.dashboard_reader)
+  and exists(select from private.reader_grants where permission='finance.manage')"#,
+    ),
+    Projection::new(
+        "forecast_offer_inputs",
+        r#"select j.id as job_id, j.capacity, j.currency, j.rate_unit, j.total_amount, j.time_zone,
+       j.claim_deadline, first_slot.starts_at, f.pricing_mode, f.gross_amount as offer_rate,
+       f.gross_total_amount as offer_total, f.platform_share_fixed_total as fixed,
+       f.platform_share_per_teaching_day as daily, f.platform_percent_override, f.regular_percent
+from public.jobs j
+cross join lateral (select starts_at from public.job_sessions where job_id=j.id order by starts_at limit 1) first_slot
+left join private.job_commission_offers f on f.job_id=j.id
+where j.status='published' and (select authorized from private.dashboard_reader)
+  and exists(select from private.reader_grants where permission='finance.manage')"#,
+    ),
+    Projection::new(
+        "forecast_positions",
+        r#"select c.job_id from public.job_claims c where c.status='confirmed'
+  and (select authorized from private.dashboard_reader)
+  and exists(select from private.reader_grants where permission='finance.manage')"#,
+    ),
+    Projection::new(
+        "forecast_schedule",
+        r#"select s.job_id,s.starts_at,s.ends_at from public.job_sessions s
+where (select authorized from private.dashboard_reader)
+  and exists(select from private.reader_grants where permission='finance.manage')"#,
+    ),
+    Projection::new(
+        "forecast_request_inputs",
+        r#"select payload->>'currency' as currency, payload->>'gross_total_amount' as amount,
+       payload->'sessions' as sessions from private.client_course_requests
+where job_id is null and status='submitted' and (select authorized from private.dashboard_reader)
+  and exists(select from private.reader_grants where permission='finance.manage')
+  and exists(select from private.reader_grants where permission='finance.gross.read')"#,
+    ),
+    Projection::new(
+        "staff_finance_reader",
+        r#"select p.time_zone from public.profiles p
+where p.id=auth.uid() and (select authorized from private.dashboard_reader)
+ and exists(select from private.reader_roles where role in ('admin','management'))
+ and exists(select from private.reader_grants where permission='finance.manage')
+ and exists(select from private.installation_identity where singleton and edition='internal')"#,
+    ),
+    Projection::new(
+        "staff_finance_subjects",
+        r#"select p.id,p.display_name from public.profiles p
+where exists(select from private.staff_finance_reader)
+ and ((p.active and exists(select from public.user_roles u where u.user_id=p.id and u.role in ('lecturer','senior_lecturer')))
+ or exists(select from public.job_claims c where c.lecturer_id=p.id and c.status='confirmed')
+ or exists(select from public.invoices i where i.user_id=p.id and i.status in ('submitted','approved','paid')))"#,
+    ),
+    Projection::new(
+        "staff_finance_sessions",
+        r#"select c.lecturer_id,c.id as claim_id,s.starts_at,s.ends_at
+from public.job_claims c join public.assignment_sessions s on s.claim_id=c.id and s.lecturer_id=c.lecturer_id
+where c.status='confirmed' and s.released_at is null and exists(select from private.staff_finance_reader)"#,
+    ),
+    Projection::new(
+        "staff_finance_claims",
+        r#"select c.lecturer_id,f.claim_id,f.job_id,f.company_internal,f.currency,f.total_amount,f.revised_total,
+ f.starts_at,f.gross_total_amount,f.internal_amount,j.title,exists(select from private.reader_visible_jobs vj where vj.id=f.job_id) as visible,
+ l.currency as ledger_currency,l.platform_total_amount,a.revised_platform
+from private.forecast_claim_inputs f join public.job_claims c on c.id=f.claim_id
+join public.jobs j on j.id=f.job_id
+left join private.claim_revenue_ledger l on l.claim_id=c.id and exists(select from private.reader_grants where permission='finance.gross.read')
+left join lateral (
+ select m.platform_total_amount as revised_platform from private.assignment_financial_amendments m
+ join private.assignment_amendments v on v.id=m.amendment_id
+ where m.claim_id=l.claim_id and m.currency=l.currency order by v.version desc limit 1
+) a on true
+where exists(select from private.staff_finance_reader)"#,
+    ),
+    Projection::new(
+        "staff_finance_repayments",
+        r#"select c.lecturer_id,r.received_on,x.currency,r.amount
+from private.invoice_series_repayments r join private.invoice_series_corrections x on x.id=r.correction_id
+join public.job_claims c on c.id=x.claim_id
+where r.voided_at is null and exists(select from private.staff_finance_reader)"#,
+    ),
+];

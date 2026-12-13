@@ -12,7 +12,7 @@ use serde_json::{Value, json};
 use sqlx::{Row, postgres::PgRow};
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 
-const ACCESS: &str = "select authorized, private.has_permission('finance.gross.read'), p.time_zone
+const ACCESS: &str = "select authorized, exists(select from private.reader_grants where permission='finance.gross.read'), p.time_zone
  from private.dashboard_reader cross join public.profiles p where p.id=auth.uid()";
 const CLAIMS: &str = "select job_id::text,course_run_id::text,company_internal,
  currency,total_amount::text,revised_total,starts_at::text,gross_total_amount::text,internal_amount::text

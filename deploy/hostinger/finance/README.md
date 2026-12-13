@@ -32,9 +32,7 @@ LUMINOVIA_FINANCE_PUBLISHABLE_KEY=sb_publishable_REPLACE
 ```
 
 The existing gateway must strip the exact `/backend` prefix and forward to
-Supabase. Never point it back at this adapter. Confirm both the dashboard
-and browser finance input revisions are installed before authenticated
-comparisons. The executable also supports a direct Supabase origin.
+Supabase. Never point it back at this adapter. Use the installed d9d0bed6 RPC signatures for authenticated comparisons. The executable also supports a direct Supabase origin.
 
 ## Operator check and rollback
 
@@ -68,11 +66,93 @@ With the direct connection configured, all four forecast projections use
 SQLx. The API-only comparison build still forwards requests to the gateway.
 The dashboard can also use SQLx.
 
-### Direct forecast prerequisite
+### Install the direct reader
 
-Install [forecast-reader.sql](forecast-reader.sql) as the schema owner after
-dashboard-reader.sql and before starting the updated direct reader. The
-private views are restricted to the dedicated session login with an active
+Build the service and its projection installer from the same commit.
+
+```sh
+cd backend
+cargo build --release --locked --features finance-db --bin luminovia-reader --bin luminovia-api
+set -o pipefail
+./target/release/luminovia-reader "$LUMINOVIA_INVOICE_DB_LOGIN" | psql -X -v ON_ERROR_STOP=1
+```
+
+Run the pipeline as schema owner against the selected database after creating the
+restricted login described below. Keep owner credentials outside the API process.
+The installer emits one transaction with all projections in dependency order.
+Reapply before upgrading the service. No application data is rewritten.
+
+### Assignment reconciliation
+
+`assignment_finance_reconciliation` requires internal finance management access.
+The direct reader calculates time, expenses, amended compensation and paid
+shares of lecturer invoices. It omits gross figures without gross access and
+does not attribute a grouped customer invoice total to a single assignment.
+`assignment_finance_export` shares the same calculation with a batched reader.
+It selects at most 1,000 assignments overlapping up to 93 inclusive local days.
+Released sessions still count for historical selection. Only assignments with no
+recorded sessions use the acceptance date.
+
+### Customer receivables
+
+`accounting_company_settlement` requires active membership. The service
+returns totals without management events even to a dual-role user in this scope.
+`accounting_customer_settlement` includes the detailed payment, credit and
+refund ledgers only for users with gross finance access. Both calculate the
+balance in signed integer cents from the same transaction snapshot.
+
+### Operational tasks and planning
+
+The direct service reads `work_tasks`, `training_escalation_assignees`,
+`training_escalation_detail`, `course_closeout_followup`,
+`training_venue_directory`, `training_operational_presets` and
+`training_offer_creator_drafts`. Task access includes the source message
+and room visibility check. Lists omit the draft payload. Only the owner
+can load the editable payload for one selected draft. POST uses the Rust
+adapter when enabled. Existing public GET contracts remain on the gateway.
+
+### Course delivery
+
+`training_offer_delivery` exposes mode and public location only. A teacher's
+accepted delivery snapshot takes precedence over current planning data.
+`training_delivery_view` is the only direct route that accepts a participant-only
+account. It requires enrollment and current organization access. Managers can
+see the full configuration. Teacher access to meeting details is per session.
+
+### Course readiness
+
+The same checklist powers `course_card_readiness`, `course_readiness_overview`
+and `dashboard_next_course_preparation`. Cards preserve the requested order of
+up to 24 unique visible runs. The overview includes at most 250 runs. The
+personal dashboard requires a confirmed assignment and an unreleased future
+session on the selected job. No checklist response includes private receipts.
+
+### Training control center
+
+`training_control_center` requires an internal user with job management access.
+Course operations, shared availability and customer balances each have separate
+permission checks. Only the first 100 imminent runs receive detailed readiness
+checks. Existing acknowledgements retain the original fingerprint format.
+The installer uses psql conditional commands for the optional website registry.
+
+### Operational queues
+
+The direct service accepts `control_center` for staff with job management access.
+Contract, qualification and preparation lists each require their own permission.
+The date range is half-open and spans at most 93 days. The internal-only
+`finance_pending_invoice_exceptions` route requires finance management access.
+
+### Analytics
+
+The direct service also accepts `analytics_access`, `analytics_report`,
+`learning_analytics_access` and `learning_analytics_report`. Rust groups the
+authorized records by local calendar month. LMS totals cover the complete filter.
+Assessment metrics are restricted to staff and teaching scopes and suppress
+each population with fewer than three learners. Company responses omit assessments.
+
+### Forecast
+
+The forecast private views are restricted to the dedicated session login with an active
 finance manager. Gross access is checked separately. Keep this schema out of
 the exposed PostgREST schema list. No write permission is required.
 
@@ -87,9 +167,7 @@ fixture on a disposable database before enabling routing.
 
 ### Internal staff finance
 
-After dashboard-reader.sql and forecast-reader.sql, the schema owner must
-apply [staff-reader.sql](staff-reader.sql) before enabling the three
-`staff_lecturer_finance_*` routes. The reader requires the internal edition,
+The three `staff_lecturer_finance_*` routes use the same installation. The reader requires the internal edition,
 an active admin or management account with finance management permission
 and the existing MFA policy. Gross figures and job links are checked separately.
 Keep all reader views private.
@@ -108,8 +186,7 @@ revoked access, monthly totals, amendments, cash, repayments and pagination.
 
 ### Commission report prerequisite
 
-Have the schema owner install [`commission-reader.sql`](commission-reader.sql)
-once before routing these two gross reports. Keep the private schema outside
+Keep the private schema outside
 the exposed API. Both input views and the Rust service independently check
 `finance.gross.read`. Test with a real gross reader and a denied role.
 The organization filter is optional on the snapshot. The single-job route
@@ -125,8 +202,7 @@ before dropping `private.commission_claim_inputs` and
 
 ### Earnings prerequisite
 
-Before routing either earnings endpoint, have the schema owner install
-[`earnings-reader.sql`](earnings-reader.sql) once. Keep the private schema
+Keep the private schema
 outside the exposed API schemas. The three read-only views expose scoped
 claim, assignment and planned session fields. Existing account, finance
 and customer visibility checks still apply. The snapshot takes an optional
@@ -144,9 +220,7 @@ schema owner can drop the three private views `earning_claim_inputs`,
 
 ### Payment history prerequisite
 
-Before routing `invoice_payments`, have the schema owner provision
-[`payment-recorders.sql`](payment-recorders.sql) once on the same database.
-It adds a private read-only projection of payment IDs and recorder names
+The installer adds a private read-only projection of payment IDs and recorder names
 using the existing invoice access check. The Rust query also requires visible
 invoice and payment rows under the caller’s own row policies. Keep the private
 schema outside the exposed API schemas. Never open profile access to compensate
@@ -186,12 +260,7 @@ settings and restarting the comparison service. The history, receipt and overvie
 
 ## KVM 1 dashboard and routing
 
-Use the locked `finance-db` binary for the direct path. Install the three
-projections described above and run `psql -X -v ON_ERROR_STOP=1 -v finance_reader=LOGIN -f dashboard-reader.sql`
-as the schema owner against that same database. Replace LOGIN with the
-dedicated connection login. Reapply the script before upgrading an existing
-SQLx dashboard. It replaces the projections in one transaction and adds
-`private.dashboard_memberships`. The reader checks the session login for
+Use the locked `finance-db` binary for the direct path. Install the projections as described above. The reader checks the session login for
 every role even after switching locally to authenticated. Rust chooses gross
 access first, then an active client membership, then personal lecturer earnings.
 This also covers users whose last company has been archived or removed. The HTTP response contains
@@ -204,12 +273,12 @@ While routing is off, install both proxy units alongside the finance unit.
 Run systemd-analyze verify and daemon-reload. Start the reader and enable
 `luminovia-finance-proxy.socket` with --now. Its root-only socket uses the
 existing read-only /srv mount. Verify that the socket is reachable from Caddy.
-Check all fourteen routes with approved test accounts before switching traffic.
+Check all forty-one routes with approved test accounts before switching traffic.
 
 Only after these checks, set `PORTAL_RUST_FINANCE=1` in the web Compose
-environment and recreate the web service. Caddy sends the fourteen exact POST
+environment and recreate the web service. Caddy sends the forty-one exact POST
 paths in its finance matcher to the socket after the maintenance check.
-Other requests including authentication and writes retain the gateway.
+Authentication and all commands retain the gateway unless the separate pricing switch below is enabled.
 The match has no automatic SQL fallback. An unavailable reader returns an
 error. To reverse routing, set the flag to 0 and recreate web before stopping
 the socket or reader. The default is 0. No automatic release installs the
@@ -220,3 +289,82 @@ both modes on loopback. The SQLx earnings fixture compares the three role
 responses after dropping both dashboard RPCs and the public commission
 settings RPC in the disposable database. It also checks dual-role accounts
 before and after membership removal.
+
+## Optional pricing commands
+
+The personal compensation route only reads the signed-in lecturer's own
+settlement. Offer previews, edits, internal prices, commission policies, lecturer compensation and commercial presets require a second
+opt-in because these APIs also accept writes. Keep both flags off until the
+corresponding database and ingress checks pass. Provision a second dedicated
+login with the same NOINHERIT restrictions as the reader and a different
+private password file. Set `LUMINOVIA_COMMAND_DB_LOGIN` and
+`LUMINOVIA_COMMAND_DB_PASSWORD_FILE` in the protected service environment.
+Install the views as schema owner using both logins.
+
+```sh
+./target/release/luminovia-reader "$LUMINOVIA_INVOICE_DB_LOGIN" "$LUMINOVIA_COMMAND_DB_LOGIN" | psql -X -v ON_ERROR_STOP=1
+```
+
+The service opens a separate pool for serializable commands. Each view checks
+the database login and the authenticated actor's permissions. The command
+connection cannot change a claim or edit a locked offer through these views.
+A stale revision returns HTTP 409. Refresh before resubmitting. Only enable
+`PORTAL_RUST_PRICING=1` together with `PORTAL_RUST_FINANCE=1` and a configured
+command pool. Recreating web with pricing disabled leaves read routing intact.
+Installing the views again with just the reader disables the command guard.
+
+### Confirmed internal course imports
+
+With both switches enabled the gateway routes marked POSTs to
+`import_course_json` and `import_course_json_batch_item` to the same service.
+The browser sets `X-Luminovia-Exchange: internal-eur-v1` for direct, priced
+company assignments. The service authenticates every request independently.
+Only internal administrators or managers with course and job management,
+finance management and gross finance access can import these prices.
+
+A single transaction covers the template, run, sessions, exam setting,
+confirmed assignment, platform revenue, audit events and actor-bound receipt.
+A retry with an identical request returns its receipt. A conflicting saved
+price requires explicit correction in the price editor. Partial targets and
+deleted targets have distinct error codes. A parallel group requires the
+existing job ID or explicit copy confirmation. Copy consent does not override
+a scheduling conflict.
+
+The Rust service verifies reviewed file versions, audience and upload identity
+before associating any document with a job. Structured delivery uses destination
+venue names and exact session times. A missing required link blocks publication.
+The same writer configuration routes `save_training_delivery` and
+`save_training_venue`. These two commands require course management access
+and the current revision. Editing a directory entry leaves existing course
+snapshots intact.
+
+The browser continues to use the original gateway for other package types,
+including unpriced course drafts and marketplace offers. Do not remove their RPCs or existing
+constraint triggers while these callers are still in service.
+
+### Course editor and company agreements
+
+The direct internal reader supports the company directory (including the
+browser's ID filter), contract pages and the access and revision snapshot of
+an uncommitted company draft. A private company contract can qualify a company
+for planning without exposing its file name in the company dossier. A staff
+review requires both contract and organisation management permissions.
+The last valid day uses the organisation's local calendar.
+
+With the write switch enabled, the editor marks template and independent
+schedule saves with `X-Luminovia-Editor: course-v1`. The command derives
+permissions from the authenticated account, checks the time zone, keeps
+unchanged session IDs, validates the requested organisation and checks the
+current framework agreement for company users. A stale revision cannot
+overwrite another edit. Changes of company and amendments to linked offers
+continue to use the coordinated gateway workflow.
+
+### Commercial records and company spending
+
+Install the matching projections before enabling the Rust gateway. The reader
+serves commercial access, people, contract records, client requests and spending.
+Company monthly reports require current membership even for accounts with
+platform finance rights. The service applies local calendar boundaries, groups
+currencies separately and counts assigned jobs once across multiple positions.
+The optional command login handles receipt acknowledgements and contract
+status changes behind the write switch. Keep it separate from the read login.

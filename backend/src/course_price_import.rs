@@ -1,9 +1,7 @@
 //! Pure decision rules for importing internal customer prices on course JSON.
 //!
-//! PostgreSQL remains responsible for authorization sources, candidate locks,
-//! receipt/idempotency handling, row locks, schedule rechecks, writes, audit,
-//! and transaction atomicity. This module models only the input and decisions
-//! those protected commands make; it performs no I/O.
+//! The Rust command adapter provides actor permissions, schedule and assignment
+//! evidence within one serializable transaction. These decisions perform no I/O.
 
 /// JSON property state. A missing price is different from explicit JSON null:
 /// SQL's `offer->'internal_customer_price'` returns SQL NULL only when absent,
@@ -241,14 +239,14 @@ pub struct ImportInput<'a> {
 pub enum ImportDecision {
     /// The price property was omitted, so ordinary import behavior applies.
     Unpriced,
-    /// Create a new internal course job and save the price atomically in SQL.
+    /// Create a new internal course job and save the price atomically in the same transaction.
     CreateAndPrice {
         amount_cents: u32,
         create_copy: bool,
     },
-    /// Reuse the one qualifying unchanged target and save its price in SQL.
+    /// Reuse the one qualifying unchanged target and save its price in the same transaction.
     PriceExisting { amount_cents: u32 },
-    /// SQL must perform the normal assignment mutation and price atomically.
+    /// Persist the verified assignment and price atomically.
     AssignAndPriceExisting { amount_cents: u32 },
 }
 
@@ -294,7 +292,7 @@ fn null_or_missing<T>(property: Property<T>) -> bool {
 }
 
 /// Decide whether an import creates/copies a priced job or selects one exact
-/// existing target. This is advisory domain logic; SQL remains authoritative.
+/// existing target. The command must roll back if any check fails.
 pub fn decide_import(input: ImportInput<'_>) -> Result<ImportDecision, ImportError> {
     // The public wrapper routes unpriced batches through duplicate review
     // and calls the inner command with create_copy=false.

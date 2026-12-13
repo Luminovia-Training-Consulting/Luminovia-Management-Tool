@@ -412,6 +412,10 @@ const labels = {
     "Ein Lernort passt nicht eindeutig zu einem aktiven Standort des ausgewählten Unternehmens. Wähle das passende Unternehmen oder prüfe die Lernorte im Paket.",
     "A venue does not match exactly one active site of the selected company. Choose the correct company or review the package venues.",
   ],
+  invalidDeliveryPlan: [
+    "Prüfe für jeden Termin die Durchführungsart und den Standort. Online-Zugangsdaten werden beim Export entfernt. Ergänze sie vor der Veröffentlichung im Zielportal.",
+    "Review the delivery mode and venue for each session. Meeting credentials are removed on export. Add them in the destination portal before publishing.",
+  ],
   unmatchedDeliverySession: [
     "Eine abweichende Durchführung gehört zu keinem eindeutigen Termin im Paket. Prüfe Start und Ende des Termins und der Abweichung.",
     "A delivery override does not match exactly one scheduled session in the package. Check both the session and override dates.",

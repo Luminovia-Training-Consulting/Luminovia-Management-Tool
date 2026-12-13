@@ -9,7 +9,7 @@ export const dashboardFinancialSummaryQuery = (actor: string) =>
     queryKey: ["dashboard-financial-summary", actor],
     queryFn: async ({ signal }) => {
       const { data, error } = await db()
-        .rpc("dashboard_financial_summary", { p_projection: "inputs" })
+        .rpc("dashboard_financial_summary", {})
         .abortSignal(signal);
       if (error) throw error;
       return dashboardTotals(data);

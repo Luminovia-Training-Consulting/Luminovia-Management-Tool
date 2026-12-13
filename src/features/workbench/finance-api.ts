@@ -2,7 +2,7 @@
 import { queryOptions } from "@tanstack/react-query";
 import { DateTime } from "luxon";
 import { z } from "zod";
-import { browserForecast } from "./forecast-inputs";
+import { browserForecast, paymentProjection } from "./forecast-inputs";
 import { db } from "../../lib/supabase";
 import { controlSchema, forecastSchema } from "./finance-schema";
 export type { ControlCenter } from "./finance-schema";
@@ -46,15 +46,21 @@ export const forecastQuery = (
         p_until: period.until,
         p_pipeline_probability: probability,
       };
+      // Both the installed Supabase contract and SQLx accept these projections.
+      // Payment dates are independent of the assignment window.
       const call = projection
         ? db().rpc("finance_forecast", {
             ...request,
-            p_projection: `browser_${projection}`,
+            p_projection: projection === "payments" ? "full" : "confirmed",
+            p_pipeline_probability: 0,
           })
         : db().rpc("finance_forecast", request);
       const { data, error } = await call.abortSignal(signal);
       if (error) throw error;
-      return projection ? browserForecast(data) : forecastSchema.parse(data);
+      if (!projection) return forecastSchema.parse(data);
+      const report = browserForecast(data);
+      if (projection !== "payments") return report;
+      return paymentProjection(report);
     },
     staleTime: 15000,
     retry: false,

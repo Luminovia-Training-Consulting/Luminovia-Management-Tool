@@ -871,6 +871,7 @@ dependencies = [
  "http-body-util",
  "jiff",
  "libc",
+ "md-5",
  "reqwest",
  "serde",
  "serde_json",

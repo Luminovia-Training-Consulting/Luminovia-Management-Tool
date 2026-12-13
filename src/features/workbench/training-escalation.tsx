@@ -49,7 +49,7 @@ export default function TrainingEscalation({
     queryKey: ["training-escalation-assignees", actor],
     queryFn: async ({ signal }) => {
       const { data, error } = await db()
-        .rpc("training_escalation_assignees", {}, { get: true })
+        .rpc("training_escalation_assignees", {})
         .abortSignal(signal);
       if (error) throw error;
       return trainingEscalationAssignees.parse(data);

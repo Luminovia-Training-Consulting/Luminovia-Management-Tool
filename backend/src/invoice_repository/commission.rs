@@ -31,21 +31,10 @@ pub struct CommissionRequest {
 }
 impl CommissionRequest {
     pub fn parse(body: &[u8], exact: bool) -> Option<Self> {
-        if body.iter().copied().find(|c| !c.is_ascii_whitespace()) != Some(b'{') {
-            return None;
-        }
         let (job, organisation) = if exact {
-            (
-                Some(serde_json::from_slice::<Job>(body).ok()?.p_job_id),
-                None,
-            )
+            (Some(super::arguments::<Job>(body)?.p_job_id), None)
         } else {
-            (
-                None,
-                serde_json::from_slice::<Report>(body)
-                    .ok()?
-                    .p_organisation_id,
-            )
+            (None, super::arguments::<Report>(body)?.p_organisation_id)
         };
         if let Some(id) = job.as_ref().or(organisation.as_ref()) {
             parse_uuid_bytes(id).ok()?;
@@ -87,7 +76,7 @@ impl InvoiceRepository {
         };
         let mut tx = self.scoped(&session, false, path).await?;
         let permitted: Option<bool> =
-            sqlx::query_scalar("select private.has_permission('finance.gross.read')")
+            sqlx::query_scalar("select exists(select from private.reader_grants where permission='finance.gross.read')")
                 .fetch_one(&mut *tx)
                 .await?;
         if permitted != Some(true) {
@@ -145,6 +134,16 @@ fn session(zone: &TimeZone, start: &str, end: &str) -> Result<Session, ReadError
     };
     let start = parse(start)?;
     let end = parse(end)?;
+    window(zone, start, end)
+}
+pub(super) fn window(
+    zone: &TimeZone,
+    start: Timestamp,
+    end: Timestamp,
+) -> Result<Session, ReadError> {
+    if end <= start {
+        return Err(ReadError::Invalid);
+    }
     let last =
         Timestamp::from_microsecond(end.as_microsecond() - 1).map_err(|_| ReadError::Invalid)?;
     Ok(Session {
@@ -155,6 +154,19 @@ fn session(zone: &TimeZone, start: &str, end: &str) -> Result<Session, ReadError
     })
 }
 pub(super) fn daily(row: &PgRow, slots: &[(String, String)]) -> Result<Option<Split>, ReadError> {
+    let budget = Budget {
+        rate: cents(row.try_get("offer_rate")?)?,
+        total: cents(row.try_get("offer_total")?)?,
+    };
+    let daily = cents(row.try_get("daily")?)?;
+    daily_split(row, slots, budget, daily)
+}
+pub(super) fn daily_split(
+    row: &PgRow,
+    slots: &[(String, String)],
+    budget: Budget,
+    daily: i64,
+) -> Result<Option<Split>, ReadError> {
     if slots.is_empty() {
         return Ok(None);
     }
@@ -171,11 +183,6 @@ pub(super) fn daily(row: &PgRow, slots: &[(String, String)]) -> Result<Option<Sp
         "per_teaching_unit" => RateUnit::TeachingUnit,
         _ => return Ok(None),
     };
-    let budget = Budget {
-        rate: cents(row.try_get("offer_rate")?)?,
-        total: cents(row.try_get("offer_total")?)?,
-    };
-    let daily = cents(row.try_get("daily")?)?;
     if i128::from(daily) * i128::from(schedule.teaching_days) > i128::from(budget.total) {
         return Ok(None);
     }

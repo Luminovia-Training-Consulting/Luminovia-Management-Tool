@@ -26,6 +26,42 @@ use repository::DashboardRepository;
 const IN_FLIGHT: usize = 8;
 const FORECAST: &str = "/rest/v1/rpc/finance_forecast";
 #[cfg(feature = "finance-db")]
+const PREP_CARDS: &str = "/rest/v1/rpc/course_card_readiness";
+#[cfg(feature = "finance-db")]
+const PREP_OVERVIEW: &str = "/rest/v1/rpc/course_readiness_overview";
+#[cfg(feature = "finance-db")]
+const PREP_NEXT: &str = "/rest/v1/rpc/dashboard_next_course_preparation";
+#[cfg(feature = "finance-db")]
+const SAVE_DELIVERY: &str = "/rest/v1/rpc/save_training_delivery";
+#[cfg(feature = "finance-db")]
+const SAVE_VENUE: &str = "/rest/v1/rpc/save_training_venue";
+#[cfg(feature = "finance-db")]
+const DELIVERY: &str = "/rest/v1/rpc/training_delivery_view";
+#[cfg(feature = "finance-db")]
+const OFFER_DELIVERY: &str = "/rest/v1/rpc/training_offer_delivery";
+#[cfg(feature = "finance-db")]
+const TRAINING: &str = "/rest/v1/rpc/training_control_center";
+#[cfg(feature = "finance-db")]
+const ASSIGNMENT_EXPORT: &str = "/rest/v1/rpc/assignment_finance_export";
+#[cfg(feature = "finance-db")]
+const RECONCILE: &str = "/rest/v1/rpc/assignment_finance_reconciliation";
+#[cfg(feature = "finance-db")]
+const COMPANY_SETTLEMENT: &str = "/rest/v1/rpc/accounting_company_settlement";
+#[cfg(feature = "finance-db")]
+const EXCEPTIONS: &str = "/rest/v1/rpc/finance_pending_invoice_exceptions";
+#[cfg(feature = "finance-db")]
+const LEARNING_ACCESS: &str = "/rest/v1/rpc/learning_analytics_access";
+#[cfg(feature = "finance-db")]
+const ANALYTICS_ACCESS: &str = "/rest/v1/rpc/analytics_access";
+#[cfg(feature = "finance-db")]
+const CUSTOMER_SETTLEMENT: &str = "/rest/v1/rpc/accounting_customer_settlement";
+#[cfg(feature = "finance-db")]
+const CONTROL: &str = "/rest/v1/rpc/control_center";
+#[cfg(feature = "finance-db")]
+const LEARNING_REPORT: &str = "/rest/v1/rpc/learning_analytics_report";
+#[cfg(feature = "finance-db")]
+const ANALYTICS_REPORT: &str = "/rest/v1/rpc/analytics_report";
+#[cfg(feature = "finance-db")]
 const STAFF_ACCOUNTS: &str = "/rest/v1/rpc/staff_lecturer_finance_accounts";
 #[cfg(feature = "finance-db")]
 const STAFF_REPORT: &str = "/rest/v1/rpc/staff_lecturer_finance_report";
@@ -47,6 +83,43 @@ const HISTORY: &str = "/rest/v1/rpc/invoice_history";
 const RECORD: &str = "/rest/v1/rpc/invoice_record";
 #[cfg(feature = "finance-db")]
 const RECORDS: &str = "/rest/v1/rpc/invoice_records";
+#[cfg(feature = "finance-db")]
+use luminovia_backend::invoice_repository::{
+    EDITOR_ROUTES, EXCHANGE_ROUTES, ExchangeRequest, FRAMEWORK_ROUTES, FrameworkRequest,
+    IMPORT_ROUTES, PRICING_ROUTES, PricingRequest, WORK_ROUTES, WorkRequest,
+};
+#[cfg(feature = "finance-db")]
+const READER_ROUTES: &[&str] = &[
+    PREP_CARDS,
+    PREP_OVERVIEW,
+    PREP_NEXT,
+    DELIVERY,
+    OFFER_DELIVERY,
+    SAVE_DELIVERY,
+    SAVE_VENUE,
+    TRAINING,
+    ASSIGNMENT_EXPORT,
+    RECONCILE,
+    COMPANY_SETTLEMENT,
+    EXCEPTIONS,
+    LEARNING_ACCESS,
+    ANALYTICS_ACCESS,
+    CUSTOMER_SETTLEMENT,
+    CONTROL,
+    LEARNING_REPORT,
+    ANALYTICS_REPORT,
+    STAFF_ACCOUNTS,
+    STAFF_REPORT,
+    STAFF_ASSIGNMENTS,
+    COMMISSION,
+    JOB,
+    EARNINGS,
+    EXPORT,
+    TIMELINE,
+    HISTORY,
+    RECORD,
+    RECORDS,
+];
 const OVERVIEW: &str = "/rest/v1/rpc/invoice_history_overview";
 const ROUTE: &str = "/rest/v1/rpc/dashboard_financial_summary";
 
@@ -67,6 +140,18 @@ pub(super) async fn configured_routes(
         "LUMINOVIA_INVOICE_DB_PASSWORD_FILE",
     ];
     let config = names.map(std::env::var_os);
+    let command = [
+        "LUMINOVIA_COMMAND_DB_LOGIN",
+        "LUMINOVIA_COMMAND_DB_PASSWORD_FILE",
+    ]
+    .map(std::env::var_os);
+    if command.iter().any(Option::is_some)
+        && (command.iter().any(Option::is_none)
+            || config.iter().any(Option::is_none)
+            || config[2] == command[0])
+    {
+        return Err("Commands require a separate login and complete reader configuration");
+    }
     let summary = std::env::var_os("LUMINOVIA_DASHBOARD_SQLX");
     if let Some(value) = summary.as_ref()
         && (value != "1" || config.iter().any(Option::is_none))
@@ -81,7 +166,13 @@ pub(super) async fn configured_routes(
     }
     #[cfg(feature = "finance-db")]
     {
-        let router = router.layer(Extension(direct::connect(config).await?));
+        let mut repository = direct::connect(config.clone()).await?;
+        if let [Some(login), Some(secret)] = command {
+            let [socket, db, _, _] = config;
+            repository = repository
+                .with_commands(direct::connect([socket, db, Some(login), Some(secret)]).await?);
+        }
+        let router = router.layer(Extension(repository));
         Ok(if summary.is_some() {
             router.layer(Extension(DirectDashboard))
         } else {
@@ -109,18 +200,15 @@ pub(super) fn routes(
             .ok_or(invalid)?;
             let router = Router::new();
             #[cfg(feature = "finance-db")]
-            let router = router
-                .route(STAFF_ACCOUNTS, any(summary))
-                .route(STAFF_REPORT, any(summary))
-                .route(STAFF_ASSIGNMENTS, any(summary))
-                .route(COMMISSION, any(summary))
-                .route(JOB, any(summary))
-                .route(EARNINGS, any(summary))
-                .route(EXPORT, any(summary))
-                .route(TIMELINE, any(summary))
-                .route(HISTORY, any(summary))
-                .route(RECORD, any(summary))
-                .route(RECORDS, any(summary));
+            let router = READER_ROUTES
+                .iter()
+                .chain(WORK_ROUTES)
+                .chain(PRICING_ROUTES)
+                .chain(EXCHANGE_ROUTES)
+                .chain(IMPORT_ROUTES)
+                .chain(FRAMEWORK_ROUTES)
+                .chain(EDITOR_ROUTES)
+                .fold(router, |router, &path| router.route(path, any(summary)));
             Ok(router
                 .route(ROUTE, any(summary))
                 .route(OVERVIEW, any(summary))
@@ -163,20 +251,13 @@ async fn summary(
     body: Bytes,
 ) -> Response {
     #[cfg(feature = "finance-db")]
-    let requires_reader = matches!(
-        uri.path(),
-        STAFF_ACCOUNTS
-            | STAFF_REPORT
-            | STAFF_ASSIGNMENTS
-            | COMMISSION
-            | JOB
-            | EARNINGS
-            | EXPORT
-            | TIMELINE
-            | HISTORY
-            | RECORD
-            | RECORDS
-    );
+    let requires_reader = READER_ROUTES.contains(&uri.path())
+        || WORK_ROUTES.contains(&uri.path())
+        || PRICING_ROUTES.contains(&uri.path())
+        || EXCHANGE_ROUTES.contains(&uri.path())
+        || IMPORT_ROUTES.contains(&uri.path())
+        || FRAMEWORK_ROUTES.contains(&uri.path())
+        || EDITOR_ROUTES.contains(&uri.path());
     #[cfg(feature = "finance-db")]
     if requires_reader && direct_reader.is_none() {
         return api_error(StatusCode::NOT_FOUND, "not_found", id);
@@ -231,10 +312,102 @@ async fn summary(
     }
     #[cfg(feature = "finance-db")]
     if requires_reader && let Some(Extension(reader)) = direct_reader.as_ref() {
+        if IMPORT_ROUTES.contains(&uri.path()) || EDITOR_ROUTES.contains(&uri.path()) {
+            if uri.query().is_some() {
+                return api_error(StatusCode::BAD_REQUEST, "invalid_arguments", id);
+            }
+            let Ok(_permit) = capacity.try_acquire_owned() else {
+                return api_error(StatusCode::SERVICE_UNAVAILABLE, "import_busy", id);
+            };
+            let session = match repository.direct_session(authorization).await {
+                Ok(session) => session,
+                Err(status) => return api_error(status, "authentication_required", id),
+            };
+            if EDITOR_ROUTES.contains(&uri.path()) {
+                return match reader.edit_course(session, uri.path(), &body).await {
+                    Ok(data) => {
+                        ([(header::CONTENT_TYPE, "application/json")], data).into_response()
+                    }
+                    Err(error) => editor_failure(error, id),
+                };
+            }
+            return match reader.import_company(session, uri.path(), &body).await {
+                Ok(data) => ([(header::CONTENT_TYPE, "application/json")], data).into_response(),
+                Err(error) => import_failure(error, id),
+            };
+        }
         use luminovia_backend::invoice_repository::{
             CommissionRequest, EarningsRequest, PaymentRequest, RecordRequest,
         };
         let args = match uri.path() {
+            path if FRAMEWORK_ROUTES.contains(&path) => {
+                FrameworkRequest::parse(path, &body, uri.query()).map(direct::Query::Framework)
+            }
+            path if EXCHANGE_ROUTES.contains(&path) => {
+                ExchangeRequest::parse(path, &body).map(direct::Query::Exchange)
+            }
+            path if PRICING_ROUTES.contains(&path) => {
+                PricingRequest::parse(path, &body).map(direct::Query::Pricing)
+            }
+            path if WORK_ROUTES.contains(&path) => {
+                WorkRequest::parse(path, &body).map(direct::Query::Work)
+            }
+            PREP_CARDS => luminovia_backend::invoice_repository::PreparationRequest::cards(&body)
+                .map(direct::Query::Preparation),
+            PREP_OVERVIEW => {
+                luminovia_backend::invoice_repository::PreparationRequest::overview(&body)
+                    .map(direct::Query::Preparation)
+            }
+            PREP_NEXT => luminovia_backend::invoice_repository::PreparationRequest::next(&body)
+                .map(direct::Query::Preparation),
+            SAVE_DELIVERY | SAVE_VENUE => {
+                luminovia_backend::invoice_repository::DeliveryRequest::edit(
+                    &body,
+                    uri.path() == SAVE_VENUE,
+                )
+                .map(direct::Query::Delivery)
+            }
+            DELIVERY | OFFER_DELIVERY => {
+                luminovia_backend::invoice_repository::DeliveryRequest::parse(
+                    &body,
+                    uri.path() == OFFER_DELIVERY,
+                )
+                .map(direct::Query::Delivery)
+            }
+            TRAINING => luminovia_backend::invoice_repository::TrainingRequest::parse(&body)
+                .map(direct::Query::Training),
+            ASSIGNMENT_EXPORT => {
+                luminovia_backend::invoice_repository::AssignmentExport::parse(&body)
+                    .map(direct::Query::AssignmentExport)
+            }
+            RECONCILE => luminovia_backend::invoice_repository::ReconcileRequest::parse(&body)
+                .map(direct::Query::Reconcile),
+            COMPANY_SETTLEMENT | CUSTOMER_SETTLEMENT => {
+                luminovia_backend::invoice_repository::SettlementRequest::parse(
+                    &body,
+                    uri.path() == COMPANY_SETTLEMENT,
+                )
+                .map(direct::Query::Settlement)
+            }
+            EXCEPTIONS | CONTROL => luminovia_backend::invoice_repository::ControlRequest::parse(
+                &body,
+                uri.path() == EXCEPTIONS,
+            )
+            .map(direct::Query::Control),
+            LEARNING_ACCESS | LEARNING_REPORT => {
+                luminovia_backend::invoice_repository::LearningRequest::parse(
+                    &body,
+                    uri.path() == LEARNING_ACCESS,
+                )
+                .map(direct::Query::Learning)
+            }
+            ANALYTICS_ACCESS | ANALYTICS_REPORT => {
+                luminovia_backend::invoice_repository::AnalyticsRequest::parse(
+                    &body,
+                    uri.path() == ANALYTICS_ACCESS,
+                )
+                .map(direct::Query::Analytics)
+            }
             STAFF_ACCOUNTS | STAFF_REPORT | STAFF_ASSIGNMENTS => {
                 luminovia_backend::invoice_repository::StaffRequest::parse(
                     &body,
@@ -250,7 +423,7 @@ async fn summary(
                 EarningsRequest::parse(&body, uri.path() == EXPORT).map(direct::Query::Earnings)
             }
             TIMELINE => PaymentRequest::parse(&body).map(direct::Query::Timeline),
-            path => {
+            path @ (RECORD | RECORDS | HISTORY) => {
                 let request = if path == HISTORY {
                     RecordRequest::history(&body)
                 } else {
@@ -258,10 +431,12 @@ async fn summary(
                 };
                 request.map(Box::new).map(direct::Query::Records)
             }
+            _ => None,
         };
         // The browser explicitly orders the job report by claim ID.
         // SQLx already uses this order within a job.
         let supported = uri.query().is_none()
+            || FRAMEWORK_ROUTES.contains(&uri.path())
             || (uri.path() == JOB && uri.query() == Some("order=claim_id.asc"));
         let Some(args) = args.filter(|_| supported) else {
             return api_error(StatusCode::BAD_REQUEST, "invalid_arguments", id);
@@ -271,6 +446,10 @@ async fn summary(
         };
         return match repository.direct_read(reader, authorization, args).await {
             Ok(output) => ([(header::CONTENT_TYPE, "application/json")], output).into_response(),
+            Err(StatusCode::CONFLICT) => api_error(StatusCode::CONFLICT, "revision_conflict", id),
+            Err(StatusCode::BAD_REQUEST) => {
+                api_error(StatusCode::BAD_REQUEST, "invalid_arguments", id)
+            }
             Err(status) => api_error(status, "finance_unavailable", id),
         };
     }
@@ -352,4 +531,88 @@ async fn summary(
         Ok(Err(_)) => api_error(StatusCode::BAD_GATEWAY, "invalid_finance_inputs", id),
         Err(_) => api_error(StatusCode::INTERNAL_SERVER_ERROR, "finance_unavailable", id),
     }
+}
+
+#[cfg(feature = "finance-db")]
+fn import_failure(
+    error: luminovia_backend::invoice_repository::ImportFailure,
+    id: RequestId,
+) -> Response {
+    use luminovia_backend::invoice_repository::{ImportFailure as F, ReadError};
+    let (status, code, message, details) = match error {
+        F::Invalid(message) => (StatusCode::BAD_REQUEST, "22023", message, None),
+        F::Ineligible(reason) => (
+            StatusCode::BAD_REQUEST,
+            "22023",
+            "course_json_assignee_ineligible",
+            Some(reason),
+        ),
+        F::Conflict(message) => (StatusCode::CONFLICT, "PT409", message, None),
+        F::Gone => (
+            StatusCode::GONE,
+            "PT410",
+            "course_json_targets_removed",
+            None,
+        ),
+        F::Storage(ReadError::Denied) => (
+            StatusCode::FORBIDDEN,
+            "42501",
+            "Insufficient privileges",
+            None,
+        ),
+        F::Storage(ReadError::BadRequest) => (
+            StatusCode::BAD_REQUEST,
+            "22023",
+            "Invalid course exchange package",
+            None,
+        ),
+        F::Storage(ReadError::Conflict) => {
+            return api_error(StatusCode::CONFLICT, "revision_conflict", id);
+        }
+        F::Storage(_) => {
+            return api_error(StatusCode::SERVICE_UNAVAILABLE, "import_unavailable", id);
+        }
+    };
+    (
+        status,
+        axum::Json(
+            serde_json::json!({"code":code,"message":message,"details":details,"hint":null}),
+        ),
+    )
+        .into_response()
+}
+
+#[cfg(feature = "finance-db")]
+fn editor_failure(
+    error: luminovia_backend::invoice_repository::EditError,
+    id: RequestId,
+) -> Response {
+    use luminovia_backend::invoice_repository::{EditError as E, ReadError};
+    let (status, code, message) = match error {
+        E::Locked => (StatusCode::BAD_REQUEST, "22023", "course_locked"),
+        E::Framework => (
+            StatusCode::FORBIDDEN,
+            "PT403",
+            "Company framework contract required",
+        ),
+        E::Storage(ReadError::Conflict) => (
+            StatusCode::CONFLICT,
+            "PT409",
+            "Company course draft changed",
+        ),
+        E::Storage(ReadError::Denied) => {
+            (StatusCode::FORBIDDEN, "42501", "Insufficient privileges")
+        }
+        E::Storage(ReadError::BadRequest) => {
+            (StatusCode::BAD_REQUEST, "22023", "Invalid course input")
+        }
+        E::Storage(_) => {
+            return api_error(StatusCode::SERVICE_UNAVAILABLE, "course_unavailable", id);
+        }
+    };
+    (
+        status,
+        axum::Json(serde_json::json!({"code":code,"message":message,"details":null,"hint":null})),
+    )
+        .into_response()
 }

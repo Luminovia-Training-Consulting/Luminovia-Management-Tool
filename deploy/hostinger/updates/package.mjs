@@ -812,7 +812,7 @@ export function createRelease(options) {
             })
             .sort((a, b) => a.version.localeCompare(b.version));
         if (
-            !migrations.length ||
+            (!migrations.length && !incremental) ||
             new Set(migrations.map((item) => item.version)).size !== migrations.length
         )
             throw new Error("Invalid migration inventory.");

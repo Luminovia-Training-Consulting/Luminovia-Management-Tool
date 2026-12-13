@@ -1,8 +1,7 @@
-//! Shared request validation. In the API-only comparison path, translate only
-//! the confirmed zero-probability projection and preserve other upstream bytes.
+//! Translate browser-only projections at the API boundary for the installed schema.
 use crate::{
     dashboard::{cents, money},
-    forecast_inputs::{MarginInput, PgDate, finance_forecast_period, margin},
+    forecast_inputs::{PgDate, finance_forecast_period},
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -67,15 +66,11 @@ impl Forecast {
         )
     }
 
-    fn calculate(&self) -> bool {
-        self.p_projection == "confirmed" && self.p_pipeline_probability == 0.0
-    }
-
     pub fn arguments(&self) -> Value {
-        let projection = if self.calculate() {
-            "browser_confirmed"
-        } else {
-            self.p_projection.as_str()
+        let projection = match self.p_projection.as_str() {
+            "browser_confirmed" => "confirmed",
+            "browser_payments" => "full",
+            other => other,
         };
         json!({"p_from":self.p_from,"p_until":self.p_until,"p_projection":projection,
             "p_pipeline_probability":self.p_pipeline_probability})
@@ -113,26 +108,39 @@ impl Forecast {
             {
                 return None;
             }
-            if !self.calculate() {
+            if !self.p_projection.starts_with("browser_") {
                 continue;
             }
-            let paired = item.remove("priced_lecturer_cost")?;
-            if !item.get("accepted_margin_known")?.is_null() {
-                return None;
-            }
-            let gross = item.get("accepted_gross_known")?;
-            if authorized {
-                let income = cents(gross.as_number()?).ok()?;
-                let fees = cents(paired.as_number()?).ok()?;
-                let result =
-                    margin(Some(income), MarginInput::PricedLecturerCost(Some(fees))).ok()??;
-                item.insert(
-                    "accepted_margin_known".into(),
-                    Value::Number(money(result).ok()?),
-                );
+            let paired = if authorized {
+                let income = cents(item.get("accepted_gross_known")?.as_number()?).ok()?;
+                let margin = cents(item.get("accepted_margin_known")?.as_number()?).ok()?;
+                let cost = income.checked_sub(margin)?;
+                if cost < 0 {
+                    return None;
+                }
+                Value::Number(money(cost).ok()?)
+            } else {
+                Value::Null
+            };
+            item.insert("priced_lecturer_cost".into(), paired);
+            item.insert("accepted_margin_known".into(), Value::Null);
+            if self.p_projection == "browser_payments" {
+                for key in [
+                    "pipeline_cost_unknown_positions",
+                    "pipeline_lecturer_cost_known",
+                ] {
+                    item.insert(key.into(), json!(0));
+                }
+                for key in [
+                    "pipeline_gross_known",
+                    "pipeline_margin_known",
+                    "pipeline_margin_unknown_positions",
+                ] {
+                    item.insert(key.into(), json!(authorized.then_some(0)));
+                }
             }
         }
-        if self.calculate() {
+        if self.p_projection.starts_with("browser_") {
             serde_json::to_vec(&report).ok()
         } else {
             Some(bytes)

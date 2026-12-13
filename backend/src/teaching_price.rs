@@ -5,8 +5,8 @@
 //! resolved by a trusted timezone adapter. Each break is a half-open instant
 //! interval whose wall-clock endpoints round-trip uniquely, have the same
 //! elapsed and wall duration, and lie within one local day/session. This module
-//! deliberately does no timezone resolution. Authorization, version checks,
-//! persistence and audit remain database responsibilities.
+//! deliberately does no timezone resolution. The repository handles authorization,
+//! version checks, persistence and audit.
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Mode {

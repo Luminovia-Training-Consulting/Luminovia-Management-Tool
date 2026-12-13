@@ -1,0 +1,267 @@
+use super::{
+    BTreeSet, Deserialize, InvoiceRepository, InvoiceSession, LIMIT, PgConnection, ReadError, Row,
+    Timestamp, Value, bounded, json, parse_uuid_bytes,
+    readiness::delivery::{effective, parse},
+    stamp, utc,
+};
+use crate::invoice_repository::arguments;
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Job {
+    p_job_id: String,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Run {
+    p_course_run_id: String,
+}
+enum Operation {
+    View(String),
+    Offer(String),
+    Edit(super::delivery_plan::Edit),
+    Venue(super::venues::Save),
+}
+pub struct DeliveryRequest(Operation);
+impl DeliveryRequest {
+    pub fn parse(body: &[u8], offer: bool) -> Option<Self> {
+        let id = if offer {
+            arguments::<Job>(body)?.p_job_id
+        } else {
+            arguments::<Run>(body)?.p_course_run_id
+        };
+        parse_uuid_bytes(&id).ok()?;
+        Some(Self(if offer {
+            Operation::Offer(id)
+        } else {
+            Operation::View(id)
+        }))
+    }
+    pub fn edit(body: &[u8], venue: bool) -> Option<Self> {
+        Some(Self(if venue {
+            Operation::Venue(arguments(body)?)
+        } else {
+            Operation::Edit(arguments(body)?)
+        }))
+    }
+}
+#[derive(Default)]
+struct Modes(BTreeSet<String>);
+impl Modes {
+    fn add(&mut self, mode: Option<&str>) {
+        if let Some(mode) = mode {
+            self.0.insert(mode.into());
+        }
+    }
+    fn result(&self) -> Option<&str> {
+        if self.0.len() > 1 {
+            Some("mixed")
+        } else {
+            self.0.first().map(String::as_str)
+        }
+    }
+}
+#[derive(Default)]
+struct Summary {
+    modes: Modes,
+    locations: BTreeSet<(Option<String>, Option<String>)>,
+    count: usize,
+}
+impl Summary {
+    fn add(&mut self, mode: Option<&str>, city: Option<&str>, country: Option<&str>) {
+        self.count += 1;
+        self.modes.add(mode);
+        if matches!(mode, Some("onsite" | "hybrid")) {
+            self.locations
+                .insert((city.map(str::to_owned), country.map(str::to_owned)));
+        }
+    }
+    fn render(self) -> Value {
+        if self.count == 0 {
+            return Value::Null;
+        }
+        let locations: Vec<_> = self
+            .locations
+            .into_iter()
+            .map(|(city, country)| json!({"city":city,"country":country}))
+            .collect();
+        json!({"mode":self.modes.result(),"locations":locations})
+    }
+}
+const AGREEMENT: &str = "select a.sessions::text from private.delivery_offers o left join private.delivery_agreements a on a.id=o.id where o.id=$1::text::uuid";
+const PLACES: &str = "select mode,city,country,overrides_enabled,slot_mode,has_venue,slot_city,slot_country from private.delivery_places where id=$1::text::uuid limit $2";
+async fn offer(db: &mut PgConnection, id: &str) -> Result<Value, ReadError> {
+    let agreement: Option<String> = sqlx::query_scalar(AGREEMENT)
+        .bind(id)
+        .fetch_optional(&mut *db)
+        .await?
+        .ok_or(ReadError::Denied)?;
+    let mut summary = Summary::default();
+    if let Some(raw) = agreement {
+        let sessions: Vec<Value> = serde_json::from_str(&raw).map_err(|_| ReadError::Invalid)?;
+        for session in bounded(sessions)? {
+            let config = &session["config"];
+            summary.add(
+                config["mode"].as_str(),
+                config["venue"]["city"].as_str(),
+                config["venue"]["country"].as_str(),
+            );
+        }
+    } else {
+        for row in bounded(
+            sqlx::query(PLACES)
+                .bind(id)
+                .bind(LIMIT)
+                .fetch_all(db)
+                .await?,
+        )? {
+            let enabled: bool = row.try_get(3)?;
+            let fallback: Option<&str> = row.try_get(0)?;
+            let mode = if enabled {
+                row.try_get::<Option<&str>, _>(4)?.or(fallback)
+            } else {
+                fallback
+            };
+            let changed = enabled && row.try_get::<Option<bool>, _>(5)?.unwrap_or(false);
+            summary.add(
+                mode,
+                row.try_get(if changed { 6 } else { 1 })?,
+                row.try_get(if changed { 7 } else { 2 })?,
+            );
+        }
+    }
+    Ok(summary.render())
+}
+struct Slot {
+    id: String,
+    start: Timestamp,
+    end: Timestamp,
+    instructor: bool,
+    overrides: Option<String>,
+}
+struct Audience {
+    manager: bool,
+    learner: bool,
+    open: bool,
+}
+impl Audience {
+    fn filter(&self, config: &Value, instructor: bool) -> Value {
+        let visible = self.manager || self.learner || instructor;
+        let meeting = (self.manager || instructor || (self.learner && self.open))
+            && config["mode"] != "onsite";
+        let mut venue = Value::Null;
+        if visible && config["mode"] != "online" {
+            venue = config["venue"].clone();
+            if !self.manager
+                && let Some(fields) = venue.as_object_mut()
+            {
+                for key in ["notes", "contact_name", "contact_phone", "contact_email"] {
+                    fields.remove(key);
+                }
+            }
+        }
+        let show = |key: &str| meeting.then_some(&config[key]);
+        json!({"mode":config["mode"],"venue":venue,"meeting_platform":show("meeting_platform"),"meeting_url":show("meeting_url"),
+ "meeting_id":show("meeting_id"),"meeting_access":show("meeting_access"),"teaching_instructions":visible.then_some(&config["teaching_instructions"])})
+    }
+}
+const RUN:&str="select organisation_id::text,delivery_type,manager,learner,revision,defaults::text,overrides_enabled,company_platform,offered,enrolled
+ from private.delivery_runs where id=$1::text::uuid";
+const SLOTS:&str="select id::text,starts_at::text,ends_at::text,instructor,config::text from private.delivery_slots s
+ where run_id=$1::text::uuid order by s.starts_at,s.id limit $2";
+pub(super) async fn delivery(db: &mut PgConnection, id: &str) -> Result<Value, ReadError> {
+    let r = sqlx::query(RUN)
+        .bind(id)
+        .fetch_optional(&mut *db)
+        .await?
+        .ok_or(ReadError::Denied)?;
+    let manager: bool = r.try_get("manager")?;
+    let learner = r.try_get::<Option<bool>, _>("learner")?.unwrap_or_default();
+    let defaults = r
+        .try_get::<Option<&str>, _>("defaults")?
+        .map(parse)
+        .transpose()?;
+    if defaults.is_none() && !manager {
+        return Ok(Value::Null);
+    }
+    let enabled = r
+        .try_get::<Option<bool>, _>("overrides_enabled")?
+        .unwrap_or_default();
+    let company = r
+        .try_get::<Option<bool>, _>("company_platform")?
+        .unwrap_or_default();
+    let mut locked = r.try_get::<bool, _>("offered")? || r.try_get::<bool, _>("enrolled")?;
+    let now = Timestamp::now();
+    let mut slots = vec![];
+    for row in bounded(
+        sqlx::query(SLOTS)
+            .bind(id)
+            .bind(LIMIT)
+            .fetch_all(db)
+            .await?,
+    )? {
+        slots.push(Slot {
+            id: row.try_get(0)?,
+            start: stamp(row.try_get(1)?)?,
+            end: stamp(row.try_get(2)?)?,
+            instructor: row.try_get(3)?,
+            overrides: row.try_get(4)?,
+        });
+    }
+    let audience = Audience {
+        manager,
+        learner,
+        open: slots.iter().any(|s| s.end > now),
+    };
+    let mut modes = Modes::default();
+    let mut sessions = Vec::with_capacity(slots.len());
+    for slot in slots {
+        locked |= slot.start <= now;
+        let details = if let Some(base) = defaults.as_ref() {
+            let config = effective(base, slot.overrides.as_deref(), enabled, company)?;
+            modes.add(config["mode"].as_str());
+            audience.filter(&config, slot.instructor)
+        } else {
+            Value::Null
+        };
+        let custom = if manager {
+            slot.overrides.as_deref().map(parse).transpose()?
+        } else {
+            None
+        };
+        sessions.push(json!({"id":slot.id,"starts_at":utc(slot.start),"ends_at":utc(slot.end),"effective":details,"override":custom}));
+    }
+    let delivery_type: &str = r.try_get("delivery_type")?;
+    let base = defaults.unwrap_or_else(|| json!({"mode":delivery_type}));
+    let mode = modes
+        .result()
+        .or_else(|| base["mode"].as_str())
+        .unwrap_or(delivery_type);
+    Ok(
+        json!({"organisation_id":if manager{r.try_get::<Option<&str>,_>("organisation_id")?}else{None},
+ "revision":r.try_get::<Option<i32>,_>("revision")?.unwrap_or_default(),"mode":mode,"can_edit":manager&&!locked,
+ "overrides_enabled":enabled,"defaults":manager.then_some(&base),"sessions":sessions}),
+    )
+}
+impl InvoiceRepository {
+    pub async fn delivery(
+        &self,
+        session: InvoiceSession,
+        request: DeliveryRequest,
+    ) -> Result<Vec<u8>, ReadError> {
+        let (path, write) = match &request.0 {
+            Operation::Offer(_) => ("/rpc/training_offer_delivery", false),
+            Operation::View(_) => ("/rpc/training_delivery_view", false),
+            Operation::Edit(_) => ("/rpc/save_training_delivery", true),
+            Operation::Venue(_) => ("/rpc/save_training_venue", true),
+        };
+        let mut tx = self.transaction(&session, false, path, write).await?;
+        let response = match request.0 {
+            Operation::Offer(id) => offer(&mut tx, &id).await?,
+            Operation::View(id) => delivery(&mut tx, &id).await?,
+            Operation::Edit(req) => super::delivery_plan::save(&mut tx, req).await?,
+            Operation::Venue(req) => super::venues::save(&mut tx, req).await?,
+        };
+        tx.commit().await?;
+        serde_json::to_vec(&response).map_err(|_| ReadError::Invalid)
+    }
+}

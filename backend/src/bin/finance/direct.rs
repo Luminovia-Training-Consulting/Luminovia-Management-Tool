@@ -14,7 +14,20 @@ use std::{
 };
 
 pub(super) enum Query {
+    Framework(luminovia_backend::invoice_repository::FrameworkRequest),
     Overview(bool),
+    Preparation(luminovia_backend::invoice_repository::PreparationRequest),
+    Exchange(luminovia_backend::invoice_repository::ExchangeRequest),
+    Pricing(luminovia_backend::invoice_repository::PricingRequest),
+    Work(luminovia_backend::invoice_repository::WorkRequest),
+    Delivery(luminovia_backend::invoice_repository::DeliveryRequest),
+    Training(luminovia_backend::invoice_repository::TrainingRequest),
+    AssignmentExport(luminovia_backend::invoice_repository::AssignmentExport),
+    Reconcile(luminovia_backend::invoice_repository::ReconcileRequest),
+    Settlement(luminovia_backend::invoice_repository::SettlementRequest),
+    Control(luminovia_backend::invoice_repository::ControlRequest),
+    Learning(luminovia_backend::invoice_repository::LearningRequest),
+    Analytics(luminovia_backend::invoice_repository::AnalyticsRequest),
     Staff(luminovia_backend::invoice_repository::StaffRequest),
     Forecast(luminovia_backend::forecast_wire::Forecast),
     Summary,

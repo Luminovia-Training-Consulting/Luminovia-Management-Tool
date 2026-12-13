@@ -1,0 +1,379 @@
+//! Offer terms, immutable accepted compensation, and reusable company presets.
+//! The client can supply a plan, never the computed totals or the actor.
+mod components;
+mod defaults;
+mod edit;
+mod internal;
+mod policy;
+mod presets;
+use super::{
+    InvoiceRepository, InvoiceSession, MAX_PAYMENTS, ReadError, arguments, parse_uuid_bytes,
+    period::bounded,
+    records::{cents, instant},
+};
+use serde::Deserialize;
+use serde_json::{Value, json};
+use sqlx::{PgConnection, Row, postgres::PgRow};
+type Result<T> = std::result::Result<T, ReadError>;
+const BAD: ReadError = ReadError::BadRequest;
+const INVALID: ReadError = ReadError::Invalid;
+const LIMIT: i64 = MAX_PAYMENTS as i64 + 1;
+
+const OFFER: &str = "/rest/v1/rpc/training_offer_compensation";
+const PRESETS: &str = "/rest/v1/rpc/training_commercial_presets";
+const PERSONAL: &str = "/rest/v1/rpc/training_assignment_compensation";
+const DEFAULTS: &str = "/rest/v1/rpc/configure_compensation_policy";
+const ACCESS: &str = "/rest/v1/rpc/commission_access";
+const POLICY: &str = "/rest/v1/rpc/commission_offer_policy";
+const TEACHER: &str = "/rest/v1/rpc/lecturer_compensation";
+const SET_TEACHER: &str = "/rest/v1/rpc/save_lecturer_compensation";
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Teacher {
+    p_user_id: String,
+}
+const PERCENT: &str = "/rest/v1/rpc/set_job_commission";
+const DAILY: &str = "/rest/v1/rpc/set_job_commission_daily";
+const FIXED: &str = "/rest/v1/rpc/set_job_commission_fixed_total";
+const INTERNAL: &str = "/rest/v1/rpc/internal_course_price";
+const PRICES: &str = "/rest/v1/rpc/save_internal_course_prices";
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Job {
+    p_job_id: String,
+}
+pub const PRICING_ROUTES: &[&str] = &[
+    OFFER,
+    PRESETS,
+    PERSONAL,
+    INTERNAL,
+    PRICES,
+    ACCESS,
+    POLICY,
+    TEACHER,
+    SET_TEACHER,
+    DEFAULTS,
+    PERCENT,
+    DAILY,
+    FIXED,
+];
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Offer {
+    p_job_id: String,
+    p_action: String,
+    p_expected_version: Option<i32>,
+    p_payload: Option<Value>,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Preset {
+    p_organisation_id: String,
+    p_action: String,
+    p_preset_id: Option<String>,
+    p_expected_revision: Option<i32>,
+    p_payload: Option<Value>,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Claim {
+    p_claim_id: String,
+}
+enum Action {
+    Defaults(defaults::Defaults),
+    Commission(edit::Request),
+    Access,
+    Policy(String),
+    Teacher(String),
+    SetTeacher(policy::Payment),
+    Internal(String),
+    Prices(internal::Batch),
+    Offer(Offer),
+    Preset(Preset),
+    Own(String),
+}
+pub struct PricingRequest(Action);
+impl PricingRequest {
+    pub fn parse(path: &str, body: &[u8]) -> Option<Self> {
+        let action = match path {
+            PERCENT | DAILY | FIXED => Action::Commission(edit::Request::parse(path, body)?),
+            DEFAULTS => Action::Defaults(arguments(body)?),
+            ACCESS => {
+                if !body.is_empty() {
+                    super::no_arguments(body)?;
+                }
+                Action::Access
+            }
+            POLICY => {
+                let job: Job = arguments(body)?;
+                parse_uuid_bytes(&job.p_job_id).ok()?;
+                Action::Policy(job.p_job_id)
+            }
+            TEACHER => {
+                let t: Teacher = arguments(body)?;
+                parse_uuid_bytes(&t.p_user_id).ok()?;
+                Action::Teacher(t.p_user_id)
+            }
+            SET_TEACHER => {
+                let p: policy::Payment = arguments(body)?;
+                parse_uuid_bytes(&p.p_user_id).ok()?;
+                Action::SetTeacher(p)
+            }
+            INTERNAL => {
+                let job: Job = arguments(body)?;
+                parse_uuid_bytes(&job.p_job_id).ok()?;
+                Action::Internal(job.p_job_id)
+            }
+            PRICES => Action::Prices(arguments(body)?),
+            PERSONAL => {
+                let c: Claim = arguments(body)?;
+                parse_uuid_bytes(&c.p_claim_id).ok()?;
+                Action::Own(c.p_claim_id)
+            }
+            OFFER => {
+                let o: Offer = arguments(body)?;
+                parse_uuid_bytes(&o.p_job_id).ok()?;
+                if !matches!(o.p_action.as_str(), "read" | "preview" | "save") {
+                    return None;
+                }
+                Action::Offer(o)
+            }
+            PRESETS => {
+                let p: Preset = arguments(body)?;
+                parse_uuid_bytes(&p.p_organisation_id).ok()?;
+                if let Some(id) = &p.p_preset_id {
+                    parse_uuid_bytes(id).ok()?;
+                }
+                if !matches!(p.p_action.as_str(), "list" | "save" | "archive") {
+                    return None;
+                }
+                Action::Preset(p)
+            }
+            _ => return None,
+        };
+        Some(Self(action))
+    }
+}
+pub(super) fn money(cents: i128) -> Result<Value> {
+    Ok(Value::Number(
+        crate::dashboard::money(cents.try_into().map_err(|_| INVALID)?).map_err(|_| INVALID)?,
+    ))
+}
+fn text<'a>(row: &'a PgRow, name: &str) -> Result<&'a str> {
+    Ok(row.try_get(name)?)
+}
+fn parse(s: &str) -> Result<Value> {
+    serde_json::from_str(s).map_err(|_| INVALID)
+}
+fn number(v: &Value) -> Result<Value> {
+    if v.is_number() {
+        return Ok(v.clone());
+    }
+    v.as_str()
+        .ok_or(INVALID)?
+        .parse::<serde_json::Number>()
+        .map(Value::Number)
+        .map_err(|_| INVALID)
+}
+async fn personal(db: &mut PgConnection, id: &str) -> Result<Value> {
+    let Some(row)=sqlx::query("select currency,lecturer_net_total_amount::text,training_snapshot::text from private.pricing_personal where id=$1::text::uuid")
+        .bind(id).fetch_optional(db).await? else{return Ok(Value::Null)};
+    let snapshot = parse(text(&row, "training_snapshot")?)?;
+    // Deliberately allowlist only the teacher's own amounts.
+    let mut lines = Vec::new();
+    for v in snapshot["components"].as_array().ok_or(INVALID)? {
+        lines.push(json!({"kind":v["kind"],"label":v["label"],"basis":v["basis"],"units":number(&v["units"])?,"amount":number(&v["lecturer_amount"])?}));
+    }
+    Ok(
+        json!({"currency":text(&row,"currency")?,"base_amount":number(&snapshot["base_lecturer"])?,
+        "total_amount":money(cents(text(&row,"lecturer_net_total_amount")?)?.into())?,"components":lines}),
+    )
+}
+async fn audit(db: &mut PgConnection, event: &str, id: &str, details: Value) -> Result<()> {
+    sqlx::query("insert into private.price_audit(actor_id,action,resource_id,details) values(auth.uid(),$1,$2::text::uuid,$3::text::jsonb)")
+        .bind(event).bind(id).bind(details.to_string()).execute(db).await?;
+    Ok(())
+}
+pub(super) async fn schedule(db: &mut PgConnection, id: &str, onsite: bool) -> Result<Vec<Value>> {
+    let slots=bounded(sqlx::query("select id::text,starts_at::text,ends_at::text,mode,overrides_enabled,override_mode from private.pricing_slots where job_id=$1::text::uuid order by starts_at,id limit $2")
+        .bind(id).bind(LIMIT).fetch_all(db).await?)?;
+    slots.iter().map(|s|{
+        let default=s.try_get::<Option<&str>,_>("mode")?;
+        let mode=if s.try_get::<Option<bool>,_>("overrides_enabled")?==Some(true){s.try_get::<Option<&str>,_>("override_mode")?.or(default)}else{default};
+        Ok(json!({"id":text(s,"id")?,"starts_at":instant(text(s,"starts_at")?)?,"ends_at":instant(text(s,"ends_at")?)?,
+            "physical":mode.map_or(onsite,|m|matches!(m,"hybrid"|"onsite"))}))
+    }).collect()
+}
+async fn accepted(db: &mut PgConnection, id: &str) -> Result<Vec<Value>> {
+    let data=bounded(sqlx::query("select claim_id::text,training_snapshot::text from private.pricing_accepted where job_id=$1::text::uuid order by claim_id limit $2")
+        .bind(id).bind(LIMIT).fetch_all(db).await?)?;
+    data.iter().map(|r|Ok(json!({"claim_id":text(r,"claim_id")?,"snapshot":parse(text(r,"training_snapshot")?)?}))).collect()
+}
+
+async fn save(db: &mut PgConnection, id: &str, version: i32, plan: &Value) -> Result<i32> {
+    let next = version.checked_add(1).ok_or(INVALID)?;
+    // Claim acceptance locks this same job. Recheck the version before any
+    // change and roll the whole transaction back on conflict.
+    let locked: Option<i32> = sqlx::query_scalar(
+        "select terms_version from private.price_job where id=$1::text::uuid for update",
+    )
+    .bind(id)
+    .fetch_optional(&mut *db)
+    .await?;
+    if locked != Some(version) {
+        return Err(ReadError::Conflict);
+    }
+    let changed=sqlx::query("update private.price_offer set training_components=$2::text::jsonb,updated_at=$3::text::timestamptz where job_id=$1::text::uuid")
+        .bind(id).bind((!plan.is_null()).then(||plan.to_string())).bind(jiff::Timestamp::now().to_string()).execute(&mut *db).await?;
+    if changed.rows_affected() != 1 {
+        return Err(ReadError::Conflict);
+    }
+    let updated=sqlx::query("update private.price_job set terms_version=$3 where id=$1::text::uuid and terms_version=$2")
+        .bind(id).bind(version).bind(next).execute(&mut *db).await?;
+    if updated.rows_affected() != 1 {
+        return Err(ReadError::Conflict);
+    }
+    audit(
+        db,
+        "job.commercial_components_saved",
+        id,
+        json!({"terms_version":next}),
+    )
+    .await?;
+    Ok(next)
+}
+async fn offer(db: &mut PgConnection, o: Offer) -> Result<Value> {
+    let Some(row)=sqlx::query("select id::text,capacity,currency,time_zone,status,rate_unit,terms_version,delivery_type,organisation_id::text,gross_amount::text,gross_total_amount::text,regular_percent::text,training_components::text,claimed from private.pricing_jobs where id=$1::text::uuid")
+        .bind(o.p_job_id).fetch_optional(&mut *db).await? else{return Ok(Value::Null)};
+    let id = text(&row, "id")?;
+    let mut version: i32 = row.try_get("terms_version")?;
+    let editable = matches!(text(&row, "status")?, "draft" | "published")
+        && !row.try_get::<bool, _>("claimed")?;
+    let reading = o.p_action == "read";
+    if !reading && (!editable || o.p_expected_version != Some(version)) {
+        return Err(ReadError::Conflict);
+    }
+    let sessions = schedule(db, id, text(&row, "delivery_type")? == "onsite").await?;
+    let mut plan = row
+        .try_get::<Option<&str>, _>("training_components")?
+        .map(parse)
+        .transpose()?
+        .unwrap_or(Value::Null);
+    let mut preview = None;
+    if editable && (!reading || !plan.is_null()) {
+        let gross = i128::from(cents(text(&row, "gross_total_amount")?)?);
+        let percent = i128::from(cents(
+            row.try_get::<Option<&str>, _>("regular_percent")?
+                .unwrap_or("50"),
+        )?);
+        let terms = components::Terms {
+            gross,
+            net: components::round(gross * percent, 10_000),
+            slots: &sessions,
+            zone: text(&row, "time_zone")?,
+            capacity: row.try_get("capacity")?,
+            currency: text(&row, "currency")?,
+        };
+        if reading {
+            preview = match components::calculate(&terms, &plan) {
+                Err(ReadError::BadRequest) => None, // Stale timetable. Keep the saved plan editable.
+                result => result?,
+            };
+        } else {
+            let mut proposed = o.p_payload.ok_or(BAD)?;
+            preview = components::calculate(&terms, &proposed)?;
+            if preview.is_none() {
+                proposed = Value::Null;
+            } else if proposed.get("unpaid_breaks").is_none() {
+                proposed["unpaid_breaks"] = json!({});
+            }
+            if proposed != plan && o.p_action == "save" {
+                version = save(db, id, version, &proposed).await?;
+            }
+            plan = proposed;
+        }
+    }
+    Ok(
+        json!({"job_id":id,"organisation_id":text(&row,"organisation_id")?,"currency":text(&row,"currency")?,
+        "terms_version":version,"editable":editable,"base_rate":text(&row,"gross_amount")?,"rate_unit":text(&row,"rate_unit")?,
+        "plan":plan,"preview":preview,"accepted":accepted(db,id).await?,"sessions":sessions}),
+    )
+}
+
+impl InvoiceRepository {
+    pub async fn pricing(
+        &self,
+        session: InvoiceSession,
+        request: PricingRequest,
+    ) -> Result<Vec<u8>> {
+        let (path, write) = match &request.0 {
+            Action::Offer(o) => ("/rpc/training_offer_compensation", o.p_action == "save"),
+            Action::Preset(p) => ("/rpc/training_commercial_presets", p.p_action != "list"),
+            Action::Commission(c) => (c.path, true),
+            Action::Defaults(_) => ("/rpc/configure_compensation_policy", true),
+            Action::Access => ("/rpc/commission_access", false),
+            Action::Policy(_) => ("/rpc/commission_offer_policy", false),
+            Action::Teacher(_) => ("/rpc/lecturer_compensation", false),
+            Action::SetTeacher(_) => ("/rpc/save_lecturer_compensation", true),
+            Action::Internal(_) => ("/rpc/internal_course_price", false),
+            Action::Prices(_) => ("/rpc/save_internal_course_prices", true),
+            Action::Own(_) => ("/rpc/training_assignment_compensation", false),
+        };
+        let mut tx = self.transaction(&session, false, path, write).await?;
+        if !matches!(
+            request.0,
+            Action::Own(_) | Action::Access | Action::Policy(_)
+        ) {
+            let check = if matches!(request.0, Action::Commission(_)) {
+                "select allowed from private.commission_writer"
+            } else if write {
+                "select allowed from private.pricing_writer"
+            } else {
+                "select allowed from private.pricing_admin"
+            };
+            if sqlx::query_scalar::<_, bool>(check)
+                .fetch_optional(&mut *tx)
+                .await?
+                != Some(true)
+            {
+                return Err(ReadError::Denied);
+            }
+        }
+        let value = match request.0 {
+            Action::Commission(c) => edit::save(&mut tx, c).await?,
+            Action::Defaults(d) => defaults::save(&mut tx, d).await?,
+            Action::Access => policy::access(&mut tx).await?,
+            Action::Policy(id) => policy::offer(&mut tx, &id).await?,
+            Action::Teacher(id) => policy::teacher(&mut tx, &id, None).await?,
+            Action::SetTeacher(p) => policy::teacher(&mut tx, &p.p_user_id, Some(&p)).await?,
+            Action::Internal(id) => internal::read(&mut tx, &id).await?,
+            Action::Prices(batch) => internal::save(&mut tx, batch).await?,
+            Action::Own(id) => personal(&mut tx, &id).await?,
+            Action::Offer(o) => offer(&mut tx, o).await?,
+            Action::Preset(p) => presets::apply(&mut tx, p).await?,
+        };
+        let payload = serde_json::to_vec(&value).map_err(|_| INVALID)?;
+        tx.commit().await?;
+        Ok(payload)
+    }
+}
+
+pub(super) fn validate_configuration(raw: &Value) -> Result<()> {
+    components::validate(raw)
+}
+
+/// Imports are insert-only. A retry may recognise an identical price, but
+/// never replace a different negotiated amount or its calculation.
+pub(super) async fn import_revenue(
+    db: &mut sqlx::PgConnection,
+    job: &str,
+    cents: u32,
+) -> Result<()> {
+    let price = money(cents.into())?;
+    let batch = serde_json::from_value(
+        serde_json::json!({"p_prices":[{"job_id":job,"amount":price,"expected":null}]}),
+    )
+    .map_err(|_| INVALID)?;
+    internal::save(db, batch).await?;
+    Ok(())
+}

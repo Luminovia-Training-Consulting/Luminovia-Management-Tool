@@ -12,6 +12,7 @@ services:
       PORTAL_H5P_RUNTIME_DOMAIN: ${PORTAL_H5P_RUNTIME_DOMAIN:-h5p-disabled.invalid}
       PORTAL_CADDY_ALIAS_PROFILE: cms_legacy_aliases
       PORTAL_RUST_FINANCE: ${PORTAL_RUST_FINANCE:-0}
+      PORTAL_RUST_PRICING: ${PORTAL_RUST_PRICING:-0}
       PORTAL_CADDY_RESET_PROFILE: cms_hosted_reset
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro

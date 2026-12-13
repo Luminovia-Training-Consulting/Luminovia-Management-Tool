@@ -150,7 +150,7 @@ async function saveCourseTemplate(
   planningBudget?: CourseTemplatePlanningBudget | null,
 ) {
   requireOnline();
-  const { data, error } = await db().rpc("save_course_template", {
+  const request = db().rpc("save_course_template", {
     p_id: id,
     p_payload: {
       ...values,
@@ -160,6 +160,9 @@ async function saveCourseTemplate(
         : { planning_budget: planningBudget }),
     },
   });
+  if (__PORTAL_INTERNAL_EDITION__)
+    request.setHeader("X-Luminovia-Editor", "course-v1");
+  const { data, error } = await request;
   if (error) throw error;
   return z.uuid().parse(data);
 }
@@ -1107,9 +1110,20 @@ export function RunForm({
               expected_revision: companyDraftRevision,
             },
           })
+          .setHeader("X-Luminovia-Editor", "course-v1")
           .setHeader("Authorization", `Bearer ${current.access_token}`);
       } else {
-        response = await db().rpc("save_course_run", request);
+        const save = db().rpc("save_course_run", request);
+        // Company transfers and linked offers require their coordinated
+        // change workflows. Only independent schedules use the editor DAO.
+        if (
+          __PORTAL_INTERNAL_EDITION__ &&
+          !linked &&
+          (!original ||
+            (values.organisation_id || null) === original.organisation_id)
+        )
+          save.setHeader("X-Luminovia-Editor", "course-v1");
+        response = await save;
       }
       const { data, error } = response;
       if (error) throw error;

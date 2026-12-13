@@ -51,11 +51,8 @@ impl RecordRequest {
         if body.is_empty() && !exact {
             return Self::parse(b"{}", false);
         }
-        if body.iter().copied().find(|c| !c.is_ascii_whitespace()) != Some(b'{') {
-            return None;
-        }
         if exact {
-            let req: Exact = serde_json::from_slice(body).ok()?;
+            let req: Exact = super::arguments(body)?;
             parse_uuid_bytes(&req.p_invoice_id).ok()?;
             return Some(Self {
                 history: None,
@@ -64,7 +61,7 @@ impl RecordRequest {
                 page: Page::default(),
             });
         }
-        let page: Page = serde_json::from_slice(body).ok()?;
+        let page: Page = super::arguments(body)?;
         if page.p_page_limit.is_some_and(|n| !(1..=250).contains(&n)) {
             return None;
         }

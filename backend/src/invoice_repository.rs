@@ -1,5 +1,29 @@
-//! Optional SQLx read adapter. The caller authenticates the user first.
+//! Optional SQLx adapter with an isolated command pool. The caller authenticates the user first.
 //! No API request parameter may supply the actor or the connection settings.
+mod pricing;
+pub use pricing::{PRICING_ROUTES, PricingRequest};
+mod access;
+mod canonical;
+mod editor;
+mod exchange;
+mod framework;
+pub use editor::{EDITOR_ROUTES, EditError};
+pub use exchange::intake::{Failure as ImportFailure, IMPORT_ROUTES};
+pub use exchange::{BATCH, EXCHANGE_ROUTES, ExchangeRequest};
+pub use framework::{FRAMEWORK_ROUTES, FrameworkRequest};
+mod analytics;
+mod work;
+pub use work::{WORK_ROUTES, WorkRequest};
+mod training;
+pub use training::{DeliveryRequest, PreparationRequest, TrainingRequest};
+mod settlement;
+pub use settlement::{AssignmentExport, ReconcileRequest, SettlementRequest};
+mod control;
+pub use control::ControlRequest;
+mod learning;
+pub use learning::LearningRequest;
+mod period;
+pub use analytics::AnalyticsRequest;
 mod commission;
 mod forecast;
 mod staff;
@@ -40,6 +64,7 @@ pub struct InvoiceSession {
 #[derive(Debug, PartialEq, Eq)]
 pub enum ReadError {
     BadRequest,
+    Conflict,
     Denied,
     Unavailable,
     TooLarge,
@@ -47,21 +72,37 @@ pub enum ReadError {
 }
 impl From<sqlx::Error> for ReadError {
     fn from(error: sqlx::Error) -> Self {
-        if error.as_database_error().and_then(|e| e.code()).as_deref() == Some("42501") {
-            Self::Denied
-        } else {
-            Self::Unavailable
+        match error.as_database_error().and_then(|e| e.code()).as_deref() {
+            Some("42501") => Self::Denied,
+            Some("40001" | "40P01" | "23505") => Self::Conflict,
+            Some("22023" | "23514") => Self::BadRequest,
+            _ => Self::Unavailable,
         }
     }
 }
 #[derive(Clone)]
-pub struct InvoiceRepository(PgPool);
+pub struct InvoiceRepository(PgPool, Option<PgPool>);
 
 const MAX_INVOICES: usize = 10000;
 const MAX_PAYMENTS: usize = 50000;
 type Fact = (String, String, String, String, Vec<String>, String);
 
 // Keep the SQL limited to session setup, authorization and row selection.
+// Serde accepts positional sequences for derived structs. RPC requests
+// always require an object so a reordered body cannot change its meaning.
+fn arguments<'a, T: serde::Deserialize<'a>>(body: &'a [u8]) -> Option<T> {
+    if body.iter().copied().find(|c| !c.is_ascii_whitespace()) != Some(b'{') {
+        return None;
+    }
+    serde_json::from_slice(body).ok()
+}
+fn no_arguments(body: &[u8]) -> Option<()> {
+    #[derive(serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Empty {}
+    arguments::<Empty>(body).map(|_| ())
+}
+
 const READER_ROLE: &str = "
     select not (r.rolsuper or r.rolinherit or r.rolcreatedb or r.rolcreaterole
                 or r.rolreplication or r.rolbypassrls)
@@ -76,15 +117,9 @@ const READER_ROLE: &str = "
     from pg_catalog.pg_roles r where r.rolname = session_user";
 
 const REQUEST: &str = "
-    select set_config('request.jwt.claims', $1, true),
+    select set_config('TimeZone','UTC',true),set_config('request.jwt.claims', $1, true),
            set_config('request.path', $2, true),
            set_config('request.method', 'POST', true)";
-
-const ACCESS: &str = "
-    select current_user = 'authenticated' and auth.uid() = $1::uuid
-       and row_security_active('public.invoices'::regclass)
-       and row_security_active('public.payment_records'::regclass)
-       and private.actor_active() and (not $2 or private.has_permission('finance.manage'))";
 
 const INVOICES: &str = "
     select id::text, issued_on::text, currency, status::text, labels, total_amount::text
@@ -116,7 +151,12 @@ impl InvoiceRepository {
             })
             .connect_with(options)
             .await?;
-        Ok(Self(pool))
+        Ok(Self(pool, None))
+    }
+
+    pub fn with_commands(mut self, commands: Self) -> Self {
+        self.1 = Some(commands.0);
+        self
     }
 
     async fn scoped(
@@ -125,11 +165,30 @@ impl InvoiceRepository {
         all: bool,
         path: &'static str,
     ) -> Result<sqlx::Transaction<'static, sqlx::Postgres>, ReadError> {
+        self.transaction(session, all, path, false).await
+    }
+
+    async fn transaction(
+        &self,
+        session: &InvoiceSession,
+        all: bool,
+        path: &'static str,
+        write: bool,
+    ) -> Result<sqlx::Transaction<'static, sqlx::Postgres>, ReadError> {
         parse_uuid_bytes(&session.session_id).map_err(|_| ReadError::Denied)?;
-        let mut tx = self.0.begin().await?;
-        sqlx::query("set transaction isolation level repeatable read, read only")
-            .execute(&mut *tx)
-            .await?;
+        let (pool, isolation) = if write {
+            (
+                self.1.as_ref().ok_or(ReadError::Unavailable)?,
+                "set transaction isolation level serializable, read write",
+            )
+        } else {
+            (
+                &self.0,
+                "set transaction isolation level repeatable read, read only",
+            )
+        };
+        let mut tx = pool.begin().await?;
+        sqlx::query(isolation).execute(&mut *tx).await?;
         sqlx::query("set local role authenticated")
             .execute(&mut *tx)
             .await?;
@@ -146,17 +205,7 @@ impl InvoiceRepository {
             .bind(path)
             .execute(&mut *tx)
             .await?;
-        sqlx::query("select public.require_portal_access()")
-            .execute(&mut *tx)
-            .await?;
-        let allowed: Option<bool> = sqlx::query_scalar(ACCESS)
-            .bind(&id)
-            .bind(all)
-            .fetch_one(&mut *tx)
-            .await?;
-        if allowed != Some(true) {
-            return Err(ReadError::Denied);
-        }
+        access::authorize(&mut tx, &id, path, all).await?;
         Ok(tx)
     }
 
@@ -189,6 +238,9 @@ impl InvoiceRepository {
     }
     pub async fn close(&self) {
         self.0.close().await;
+        if let Some(writer) = &self.1 {
+            writer.close().await;
+        }
     }
 }
 

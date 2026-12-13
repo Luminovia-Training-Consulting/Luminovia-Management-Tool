@@ -1,0 +1,132 @@
+//! Authorization for the direct API's fixed operation set. The account and
+//! install facts come from the same transaction as the subsequent command.
+use super::{ReadError, period::stamp};
+use sqlx::{PgConnection, Row};
+
+const ACCESS:&str="select a.operational,a.participant,i.edition,i.enabled,i.starts_at::text,i.expires_at::text,
+    i.grace_until::text,i.licensed_release,i.installed_release,statement_timestamp()::text as observed,
+    exists(select from private.reader_roles where role in ('lecturer','senior_lecturer')) as teacher,
+    exists(select from private.reader_grants where permission='jobs.manage') as jobs,
+    exists(select from private.reader_grants where permission='finance.manage') as finance
+    from private.reader_identity a cross join private.reader_installation i
+    where current_user='authenticated' and a.id=$1::text::uuid and a.id=auth.uid()
+    and row_security_active('public.invoices'::regclass)
+    and row_security_active('public.payment_records'::regclass)";
+
+pub(super) async fn authorize(
+    db: &mut PgConnection,
+    id: &str,
+    path: &str,
+    all: bool,
+) -> Result<(), ReadError> {
+    let denied = ReadError::Denied;
+    let r = sqlx::query(ACCESS)
+        .bind(id)
+        .fetch_optional(&mut *db)
+        .await?
+        .ok_or(ReadError::Denied)?;
+    let learner =
+        path == "/rpc/training_delivery_view" && !all && r.try_get::<bool, _>("participant")?;
+    if !(learner || r.try_get::<bool, _>("operational")?)
+        || (all && !r.try_get::<bool, _>("finance")?)
+    {
+        return Err(denied);
+    }
+    check_edition(&r, path)?;
+    if !r.try_get::<bool, _>("jobs")?
+        && r.try_get::<bool, _>("teacher")?
+        && matches!(
+            path,
+            "/rpc/finance_earnings_snapshot"
+                | "/rpc/finance_earnings_export"
+                | "/rpc/learning_analytics_report"
+                | "/rpc/learning_analytics_access"
+                | "/rpc/training_delivery_view"
+                | "/rpc/course_card_readiness"
+                | "/rpc/course_readiness_overview"
+                | "/rpc/dashboard_next_course_preparation"
+                | "/rpc/training_control_center"
+        )
+    {
+        disclose(db, r.try_get("observed")?).await?;
+    }
+    Ok(())
+}
+fn check_edition(r: &sqlx::postgres::PgRow, path: &str) -> Result<(), ReadError> {
+    let denied = ReadError::Denied;
+    if r.try_get::<&str, _>("edition")? == "internal" {
+        return if matches!(
+            path,
+            "/rpc/course_closeout_followup" | "/rpc/learning_analytics_report"
+        ) && r.try_get::<Option<bool>, _>("enabled")? != Some(true)
+        {
+            Err(denied)
+        } else {
+            Ok(())
+        };
+    }
+    // Academy editions have a narrow allowlist. Grace permits analytics
+    // reads only, never venue or delivery access on these POST routes.
+    let grace_allowed = match path {
+        "/rpc/learning_analytics_report" | "/rpc/learning_analytics_access" => true,
+        "/rpc/training_delivery_view"
+        | "/rpc/training_venue_directory"
+        | "/rpc/save_training_delivery"
+        | "/rpc/save_training_venue" => false,
+        _ => return Err(denied),
+    };
+    let release = r.try_get::<Option<&str>, _>("licensed_release")?;
+    if release.is_none() || release != r.try_get::<Option<&str>, _>("installed_release")? {
+        return Err(denied);
+    }
+    let bound = |key: &str| {
+        stamp(
+            r.try_get::<Option<&str>, _>(key)?
+                .ok_or(ReadError::Denied)?,
+        )
+    };
+    let at = bound("observed")?;
+    if at < bound("starts_at")?
+        || (at >= bound("expires_at")? && (!grace_allowed || at >= bound("grace_until")?))
+    {
+        return Err(denied);
+    }
+    Ok(())
+}
+
+// Only confirmed, unblocked claims of this actor reach the repository. Scope
+// delayed disclosures to this transaction, never to the physical connection.
+async fn disclose(db: &mut PgConnection, observed: &str) -> Result<(), ReadError> {
+    let now = stamp(observed)?.as_microsecond();
+    let rows=super::period::bounded(sqlx::query("select id::text,starts_at::text,default_mode,default_hours,mode,lead_hours from private.reader_release_inputs limit $1")
+        .bind(super::MAX_PAYMENTS as i64+1).fetch_all(&mut *db).await?)?;
+    let mut ids = Vec::new();
+    for row in &rows {
+        let mode = row
+            .try_get::<Option<&str>, _>("mode")?
+            .filter(|m| *m != "inherit");
+        let allowed = match mode.unwrap_or(row.try_get("default_mode")?) {
+            "on_confirmation" => true,
+            "scheduled" => {
+                let Some(time) = row.try_get::<Option<&str>, _>("starts_at")? else {
+                    continue;
+                };
+                let hours = mode
+                    .and(row.try_get::<Option<i32>, _>("lead_hours")?)
+                    .or(row.try_get::<Option<i32>, _>("default_hours")?);
+                let Some(h) = hours else { continue };
+                i128::from(stamp(time)?.as_microsecond())
+                    <= i128::from(now) + i128::from(h) * 3_600_000_000
+            }
+            _ => false,
+        };
+        if allowed {
+            ids.push(row.try_get::<&str, _>("id")?);
+        }
+    }
+    sqlx::query("select set_config('luminovia.released_claims',$1,true)")
+        .bind(format!("{{{}}}", ids.join(",")))
+        .execute(db)
+        .await?;
+    Ok(())
+}

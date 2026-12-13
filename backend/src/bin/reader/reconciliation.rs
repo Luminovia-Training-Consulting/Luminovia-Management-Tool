@@ -1,0 +1,56 @@
+use super::Projection;
+pub(super) const PROJECTIONS: &[Projection] = &[
+    Projection::new(
+        "reconcile_claims",
+        r#"select c.id,c.currency,c.status,c.total_amount,c.created_at,c.job_id,j.title,j.customer_name,p.display_name,
+ amendment.accepted->>'total_amount' as revised,ledger.gross_total_amount,price.gross_total_amount as revised_gross,
+ approval.amount as compensation,a.gross
+ from public.job_claims c join private.analytics_actor a on a.finance join public.jobs j on j.id=c.job_id join public.profiles p on p.id=c.lecturer_id
+ left join lateral(select accepted from private.assignment_amendments where claim_id=c.id order by version desc limit 1) amendment on true
+ left join private.claim_revenue_ledger ledger on a.gross and ledger.claim_id=c.id
+ left join lateral(select gross_total_amount from private.assignment_financial_amendments
+ where claim_id=c.id order by created_at desc,amendment_id limit 1) price on a.gross
+ left join private.invoice_exception_approvals approval on approval.claim_id=c.id and approval.revoked_at is null and approval.currency=c.currency"#,
+    ),
+    Projection::new(
+        "reconcile_slots",
+        r#"select claim_id,starts_at,ends_at from public.assignment_sessions where exists(select from private.analytics_actor where finance)"#,
+    ),
+    Projection::new(
+        "reconcile_time",
+        r#"select s.claim_id,t.starts_at,t.ends_at,t.break_minutes,t.state
+ from private.teaching_timesheets t join public.assignment_sessions s on s.id=t.session_id
+ where t.state in ('approved','submitted') and exists(select from private.analytics_actor where finance)"#,
+    ),
+    Projection::new(
+        "reconcile_delivery",
+        r#"select s.claim_id,d.actual_start,d.actual_end from public.assignment_sessions s
+ join private.delivery_records r on r.session_id=s.id join private.delivery_submissions d on d.id=r.latest_submission_id
+ where r.status='confirmed' and exists(select from private.analytics_actor where finance)"#,
+    ),
+    Projection::new(
+        "reconcile_expenses",
+        r#"select claim_id,currency,approved_amount,state from private.lecturer_expenses
+ where state in ('approved','reimbursed') and exists(select from private.analytics_actor where finance)"#,
+    ),
+    Projection::new(
+        "reconcile_bills",
+        r#"select i.id,i.number,i.status,i.total_amount,i.currency,i.created_at,
+ i.exception_approval_id,i.series_approval_id,t.claim_id,c.total_amount as base_amount,a.accepted->>'total_amount' as amended
+ from public.invoice_items t join public.invoices i on i.id=t.invoice_id
+ join public.job_claims c on c.id=t.claim_id left join private.assignment_amendments a on a.id=t.amendment_id
+ where t.active and i.status not in ('rejected','cancelled') and exists(select from private.analytics_actor where finance)"#,
+    ),
+    Projection::new(
+        "reconcile_payments",
+        r#"select invoice_id,amount from public.payment_records
+ where voided_at is null and exists(select from private.analytics_actor where finance)"#,
+    ),
+    Projection::new(
+        "reconcile_customer",
+        r#"select item.claim_id,i.id,i.number,i.total_amount,i.currency,
+ exists(select from private.accounting_customer_items other where other.invoice_id=i.id and other.claim_id<>item.claim_id) as grouped
+ from private.accounting_customer_items item join private.settlement_invoices i on i.id=item.invoice_id
+ where i.gross and exists(select from private.analytics_actor where finance)"#,
+    ),
+];

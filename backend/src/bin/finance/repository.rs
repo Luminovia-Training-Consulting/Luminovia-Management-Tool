@@ -95,13 +95,9 @@ impl DashboardRepository {
     }
 
     pub(super) async fn inputs(&self, authorization: HeaderValue) -> Result<Vec<u8>, StatusCode> {
-        self.read(
-            authorization,
-            super::ROUTE,
-            serde_json::json!({"p_projection":"inputs"}),
-        )
-        .await
-        .map(|(_, bytes)| bytes)
+        self.read(authorization, super::ROUTE, serde_json::json!({}))
+            .await
+            .map(|(_, bytes)| bytes)
     }
 
     pub(super) async fn forecast(
@@ -115,13 +111,10 @@ impl DashboardRepository {
     }
 
     #[cfg(feature = "finance-db")]
-    pub(super) async fn direct_read(
+    pub(super) async fn direct_session(
         &self,
-        reader: &luminovia_backend::invoice_repository::InvoiceRepository,
         authorization: HeaderValue,
-        query: super::direct::Query,
-    ) -> Result<Vec<u8>, StatusCode> {
-        use luminovia_backend::invoice_repository::ReadError;
+    ) -> Result<luminovia_backend::invoice_repository::InvoiceSession, StatusCode> {
         let issuer = self.resource("/auth/v1");
         // Auth validates the exact bearer. Neither the request body nor
         // a caller-supplied identity header can populate the SQL context.
@@ -132,19 +125,45 @@ impl DashboardRepository {
                 false,
             )
             .await?;
-        let session = super::direct::verified_session(&authorization, &body, issuer.as_str())
-            .ok_or(StatusCode::UNAUTHORIZED)?;
+        super::direct::verified_session(&authorization, &body, issuer.as_str())
+            .ok_or(StatusCode::UNAUTHORIZED)
+    }
+    #[cfg(feature = "finance-db")]
+    pub(super) async fn direct_read(
+        &self,
+        reader: &luminovia_backend::invoice_repository::InvoiceRepository,
+        authorization: HeaderValue,
+        query: super::direct::Query,
+    ) -> Result<Vec<u8>, StatusCode> {
+        use luminovia_backend::invoice_repository::ReadError;
+        let session = self.direct_session(authorization).await?;
         match query {
             super::direct::Query::Overview(all) => reader.overview(session, all).await,
             super::direct::Query::Timeline(args) => reader.timeline(session, args).await,
             super::direct::Query::Earnings(args) => reader.earnings(session, args).await,
             super::direct::Query::Commission(args) => reader.commission(session, args).await,
             super::direct::Query::Forecast(args) => reader.forecast(session, args).await,
+            super::direct::Query::Preparation(args) => reader.preparation(session, args).await,
+            super::direct::Query::Exchange(args) => reader.exchange(session, args).await,
+            super::direct::Query::Framework(args) => reader.framework(session, args).await,
+            super::direct::Query::Pricing(args) => reader.pricing(session, args).await,
+            super::direct::Query::Work(args) => reader.work(session, args).await,
+            super::direct::Query::Delivery(args) => reader.delivery(session, args).await,
+            super::direct::Query::Training(args) => reader.training(session, args).await,
+            super::direct::Query::AssignmentExport(args) => {
+                reader.assignment_export(session, args).await
+            }
+            super::direct::Query::Reconcile(args) => reader.reconcile(session, args).await,
+            super::direct::Query::Settlement(args) => reader.settlement(session, args).await,
+            super::direct::Query::Control(args) => reader.control(session, args).await,
+            super::direct::Query::Learning(args) => reader.learning(session, args).await,
+            super::direct::Query::Analytics(args) => reader.analytics(session, args).await,
             super::direct::Query::Staff(args) => reader.staff(session, args).await,
             super::direct::Query::Summary => reader.summary(session).await,
             super::direct::Query::Records(request) => reader.records(session, *request).await,
         }
         .map_err(|error| match error {
+            ReadError::Conflict => StatusCode::CONFLICT,
             ReadError::BadRequest => StatusCode::BAD_REQUEST,
             ReadError::Denied => StatusCode::FORBIDDEN,
             ReadError::Invalid => StatusCode::BAD_GATEWAY,

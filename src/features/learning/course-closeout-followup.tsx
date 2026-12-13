@@ -158,7 +158,6 @@ function Followup({
             ? "training_escalation_detail"
             : "course_closeout_followup",
           { p_task_id: taskId },
-          { get: true },
         )
         .abortSignal(signal);
       if (error) throw error;

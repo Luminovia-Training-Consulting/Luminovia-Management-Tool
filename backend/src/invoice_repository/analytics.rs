@@ -1,0 +1,291 @@
+//! All analytics windows are half-open in the selected scope's time zone.
+mod project;
+use super::{
+    InvoiceRepository, InvoiceSession, MAX_PAYMENTS, ReadError, parse_uuid_bytes,
+    period::{bounded, date, midnight},
+};
+use jiff::{Timestamp, civil::Date, tz::TimeZone};
+use serde::Deserialize;
+use serde_json::json;
+use sqlx::{Row, postgres::PgRow};
+
+#[derive(Clone, Copy, PartialEq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub(super) enum Scope {
+    Personal,
+    Company,
+    Staff,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Args {
+    p_scope: Scope,
+    p_from: String,
+    p_until: String,
+    p_organisation_id: Option<String>,
+}
+struct Period {
+    scope: Scope,
+    from: Date,
+    until: Date,
+    org: Option<String>,
+}
+pub struct AnalyticsRequest(Option<Period>);
+impl AnalyticsRequest {
+    pub fn parse(body: &[u8], access: bool) -> Option<Self> {
+        if access {
+            return super::no_arguments(body).map(|_| Self(None));
+        }
+        let args: Args = super::arguments(body)?;
+        let from = date(&args.p_from)?;
+        let until = date(&args.p_until)?;
+        if until <= from || from.duration_until(until).as_secs() > 731 * 86400 {
+            return None;
+        }
+        if let Some(id) = &args.p_organisation_id {
+            parse_uuid_bytes(id).ok()?;
+            if args.p_scope == Scope::Personal {
+                return None;
+            }
+        }
+        Some(Self(Some(Period {
+            scope: args.p_scope,
+            from,
+            until,
+            org: args.p_organisation_id.map(|x| x.to_ascii_lowercase()),
+        })))
+    }
+}
+struct Context {
+    scope: Scope,
+    name: String,
+    zone: TimeZone,
+    begin: Timestamp,
+    end: Timestamp,
+    now: Timestamp,
+    from: Date,
+    until: Date,
+    jobs: bool,
+    net: bool,
+    gross: bool,
+    lecturer_cash: bool,
+}
+impl Context {
+    fn margin(&self) -> bool {
+        self.scope == Scope::Staff && self.net && self.gross
+    }
+}
+type Pair = (String, String);
+type Cash = (String, String, String);
+#[derive(Default)]
+struct Facts {
+    sessions: Vec<Pair>,
+    claims: Vec<PgRow>,
+    anchors: Vec<Pair>,
+    jobs: Vec<(String, String, i64)>,
+    occupied: Vec<String>,
+    payments: Vec<Cash>,
+    repayments: Vec<Cash>,
+    receipts: Vec<(String, String, String, bool)>,
+    refunds: Vec<(Option<String>, String, String, String, bool)>,
+}
+const SESSIONS:&str="select starts_at::text,ends_at::text from private.analytics_sessions
+ where starts_at < $2::text::timestamptz and ends_at > $1::text::timestamptz
+ and ($3::text::uuid is null or lecturer_id=$3::text::uuid) and ($4::text::uuid is null or organisation_id=$4::text::uuid) limit $5";
+const CLAIMS:&str="select id::text,job_id::text,currency,company_internal,starts_at::text,total_amount::text,
+ revised_total,gross_total_amount::text,internal_amount::text from private.analytics_claims
+ where starts_at >= $1::text::timestamptz and starts_at < $2::text::timestamptz
+ and ($3::text::uuid is null or lecturer_id=$3::text::uuid) and ($4::text::uuid is null or organisation_id=$4::text::uuid) limit $5";
+const JOBS: &str = "select id::text,starts_at::text,capacity::bigint from private.analytics_jobs
+ where starts_at >= $1::text::timestamptz and starts_at < $2::text::timestamptz
+ and ($3::text::uuid is null or organisation_id=$3::text::uuid)
+ and (claim_deadline is null or claim_deadline > $4::text::timestamptz) limit $5";
+const PAYMENTS: &str = "select paid_at::text,currency,amount::text from private.analytics_payments
+ where paid_at >= $1::text::timestamptz and paid_at < $2::text::timestamptz
+ and ($3::text::uuid is null or user_id=$3::text::uuid) limit $4";
+const REPAYMENTS: &str =
+    "select received_on::text,currency,amount::text from private.analytics_repayments
+ where received_on >= $1::text::date and received_on < $2::text::date
+ and ($3::text::uuid is null or lecturer_id=$3::text::uuid) limit $4";
+const RECEIPTS:&str="select paid_at::text,currency,amount::text,reverses_id is not null from private.analytics_receipts
+ where paid_at >= $1::text::timestamptz and paid_at < $2::text::timestamptz
+ and ($3::text::uuid is null or organisation_id=$3::text::uuid) limit $4";
+const REFUNDS:&str="select refunded_at::text,created_at::text,currency,amount::text,reverses_id is not null from private.analytics_refunds
+ where ((refunded_at >= $1::text::timestamptz and refunded_at < $2::text::timestamptz)
+ or (refunded_at is null and created_at >= $1::text::timestamptz and created_at < $2::text::timestamptz))
+ and ($3::text::uuid is null or organisation_id=$3::text::uuid) limit $4";
+
+impl InvoiceRepository {
+    pub async fn analytics(
+        &self,
+        session: InvoiceSession,
+        request: AnalyticsRequest,
+    ) -> Result<Vec<u8>, ReadError> {
+        let mut tx = self
+            .scoped(
+                &session,
+                false,
+                if request.0.is_none() {
+                    "/rpc/analytics_access"
+                } else {
+                    "/rpc/analytics_report"
+                },
+            )
+            .await?;
+        let limit = MAX_PAYMENTS as i64 + 1;
+        let actor: Option<(String, bool, bool, bool, bool)> = sqlx::query_as(
+            "select time_zone,personal,jobs,finance,gross from private.analytics_actor",
+        )
+        .fetch_optional(&mut *tx)
+        .await?;
+        let Some((mut name, personal, jobs, finance, gross)) = actor else {
+            if request.0.is_some() {
+                return Err(ReadError::Denied);
+            }
+            return Ok(
+                br#"{"personal":false,"staff":false,"time_zone":null,"organisations":[]}"#.to_vec(),
+            );
+        };
+        let Some(period) = request.0 else {
+            let rows:Vec<(String,String,String,bool)>=bounded(sqlx::query_as("select id::text,name,time_zone,membership is not null from private.analytics_organisations order by name,id limit $1").bind(limit).fetch_all(&mut *tx).await?)?;
+            tx.commit().await?;
+            let organisations:Vec<_>=rows.into_iter().map(|(id,name,zone,member)|json!({"id":id,"name":name,"time_zone":zone,"company":member})).collect();
+            return serde_json::to_vec(&json!({"personal":personal,"staff":jobs||finance,"time_zone":name,"organisations":organisations})).map_err(|_|ReadError::Invalid);
+        };
+        let Period {
+            scope,
+            from,
+            until,
+            org,
+        } = period;
+        match scope {
+            Scope::Personal if !personal => return Err(ReadError::Denied),
+            Scope::Staff if !jobs && !finance => return Err(ReadError::Denied),
+            Scope::Company => {
+                name=sqlx::query_scalar("select time_zone from private.analytics_organisations where membership=$1::text::uuid")
+ .bind(org.as_deref().ok_or(ReadError::Denied)?).fetch_optional(&mut *tx).await?.ok_or(ReadError::Denied)?;
+            }
+            _ => {}
+        }
+        let zone = TimeZone::get(&name).map_err(|_| ReadError::Invalid)?;
+        let begin = midnight(from, &zone)?;
+        let end = midnight(until, &zone)?;
+        let now = Timestamp::now();
+        let net = scope == Scope::Personal || scope == Scope::Staff && finance;
+        let ctx = Context {
+            scope,
+            name,
+            zone,
+            begin,
+            end,
+            now,
+            from,
+            until,
+            jobs: scope == Scope::Staff && jobs,
+            net,
+            gross: scope == Scope::Company || scope == Scope::Staff && gross,
+            lecturer_cash: net && org.is_none(),
+        };
+        let owner = (scope == Scope::Personal).then(|| session.actor.to_string());
+        let mut facts = Facts::default();
+        let start = begin.to_string();
+        let stop = end.to_string();
+        facts.sessions = bounded(
+            sqlx::query_as(SESSIONS)
+                .bind(&start)
+                .bind(&stop)
+                .bind(&owner)
+                .bind(&org)
+                .bind(limit)
+                .fetch_all(&mut *tx)
+                .await?,
+        )?;
+        facts.claims = bounded(
+            sqlx::query(CLAIMS)
+                .bind(&start)
+                .bind(&stop)
+                .bind(&owner)
+                .bind(&org)
+                .bind(limit)
+                .fetch_all(&mut *tx)
+                .await?,
+        )?;
+        if ctx.margin() {
+            let mut internal = vec![];
+            for row in &facts.claims {
+                if row.try_get::<bool, _>("company_internal")? {
+                    internal.push(row.try_get::<String, _>("job_id")?);
+                }
+            }
+            if !internal.is_empty() {
+                facts.anchors = bounded(
+                    sqlx::query_as(super::staff::FIRST)
+                        .bind(internal)
+                        .bind(limit)
+                        .fetch_all(&mut *tx)
+                        .await?,
+                )?;
+            }
+        }
+        if ctx.jobs && now < end {
+            facts.jobs = bounded(
+                sqlx::query_as(JOBS)
+                    .bind(begin.max(now).to_string())
+                    .bind(&stop)
+                    .bind(&org)
+                    .bind(now.to_string())
+                    .bind(limit)
+                    .fetch_all(&mut *tx)
+                    .await?,
+            )?;
+            let ids: Vec<_> = facts.jobs.iter().map(|(id, ..)| id.clone()).collect();
+            if !ids.is_empty() {
+                facts.occupied=bounded(sqlx::query_scalar("select job_id::text from private.analytics_taken where job_id=any($1::text[]::uuid[]) limit $2").bind(ids).bind(limit).fetch_all(&mut *tx).await?)?;
+            }
+        }
+        if ctx.lecturer_cash && begin <= now {
+            facts.payments = bounded(
+                sqlx::query_as(PAYMENTS)
+                    .bind(&start)
+                    .bind(&stop)
+                    .bind(&owner)
+                    .bind(limit)
+                    .fetch_all(&mut *tx)
+                    .await?,
+            )?;
+            facts.repayments = bounded(
+                sqlx::query_as(REPAYMENTS)
+                    .bind(from.to_string())
+                    .bind(until.to_string())
+                    .bind(&owner)
+                    .bind(limit)
+                    .fetch_all(&mut *tx)
+                    .await?,
+            )?;
+        }
+        if ctx.gross && begin <= now {
+            facts.receipts = bounded(
+                sqlx::query_as(RECEIPTS)
+                    .bind(&start)
+                    .bind(&stop)
+                    .bind(&org)
+                    .bind(limit)
+                    .fetch_all(&mut *tx)
+                    .await?,
+            )?;
+            facts.refunds = bounded(
+                sqlx::query_as(REFUNDS)
+                    .bind(&start)
+                    .bind(&stop)
+                    .bind(&org)
+                    .bind(limit)
+                    .fetch_all(&mut *tx)
+                    .await?,
+            )?;
+        }
+        tx.commit().await?;
+        tokio::task::spawn_blocking(move || project::render(ctx, facts))
+            .await
+            .map_err(|_| ReadError::Unavailable)?
+    }
+}

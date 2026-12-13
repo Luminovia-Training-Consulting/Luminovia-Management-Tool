@@ -6,8 +6,8 @@ use sqlx::{Row, postgres::PgRow};
 
 // A current membership selects company scope even before its first request.
 // The reader always returns one row, including when the login is wrong.
-const ACCESS: &str = "select r.authorized, private.has_permission('finance.gross.read'),
- m.organisation_id::text, private.lecturer_actor()
+const ACCESS: &str = "select r.authorized, exists(select from private.reader_grants where permission='finance.gross.read'),
+ m.organisation_id::text, exists(select from private.reader_roles where role in ('lecturer','senior_lecturer'))
  from private.dashboard_reader r left join private.dashboard_memberships m on true limit 1";
 const PLATFORM: &str = "select claim_id::text,job_currency,claim_currency,offer_currency,
  ledger_currency,ledger_total::text,offer_total::text,revised_platform::text,

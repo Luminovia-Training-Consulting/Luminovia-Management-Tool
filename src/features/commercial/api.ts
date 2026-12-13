@@ -86,10 +86,10 @@ export const commercialPersonEligibleQuery = (
         .rpc("commercial_people")
         .select("id")
         .eq("id", personId)
-        .abortSignal(signal)
-        .maybeSingle<{ id: string }>();
+        .limit(1)
+        .abortSignal(signal);
       if (error) throw error;
-      return data?.id === personId;
+      return data?.[0]?.id === personId;
     },
   });
 /** Read the complete contract register within the selected native scope. */

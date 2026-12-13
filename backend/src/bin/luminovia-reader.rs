@@ -1,0 +1,202 @@
+//! Emit an atomic, dependency-ordered set of read projections. The schema
+//! owner pipes this into psql. The API process has no installation privilege.
+#[path = "reader/access.rs"]
+mod access;
+#[path = "reader/analytics.rs"]
+mod analytics;
+#[path = "reader/audience.rs"]
+mod audience;
+#[path = "reader/chat.rs"]
+mod chat;
+#[path = "reader/commands.rs"]
+mod commands;
+#[path = "reader/commercial.rs"]
+mod commercial;
+#[path = "reader/control.rs"]
+mod control;
+#[path = "reader/delivery.rs"]
+mod delivery;
+#[path = "reader/editor.rs"]
+mod editor;
+#[path = "reader/exchange.rs"]
+mod exchange;
+#[path = "reader/framework.rs"]
+mod framework;
+#[path = "reader/identity.rs"]
+mod identity;
+#[path = "reader/learning.rs"]
+mod learning;
+#[path = "reader/portable.rs"]
+mod portable;
+#[path = "reader/pricing.rs"]
+mod pricing;
+#[path = "reader/reconciliation.rs"]
+mod reconciliation;
+#[path = "reader/settlement.rs"]
+mod settlement;
+#[path = "reader/training.rs"]
+mod training;
+#[path = "reader/work.rs"]
+mod work;
+use std::io::{self, Write};
+
+struct Projection {
+    name: &'static str,
+    rows: &'static str,
+}
+impl Projection {
+    const fn new(name: &'static str, rows: &'static str) -> Self {
+        Self { name, rows }
+    }
+    fn emit(&self, out: &mut impl Write, login: &str) -> io::Result<()> {
+        self.emit_rows(out, login, self.rows)
+    }
+    fn emit_rows(&self, out: &mut impl Write, login: &str, rows: &str) -> io::Result<()> {
+        let name = self.name;
+        writeln!(
+            out,
+            "create or replace view private.{name} with (security_barrier=true) as"
+        )?;
+        // Never allow an ordinary authenticated gateway connection to use the
+        // internal projections, including those installed on earlier releases.
+        if name == "dashboard_reader" {
+            writeln!(
+                out,
+                "{};",
+                rows.replace(":'finance_reader'", &format!("'{login}'"))
+            )?;
+        } else {
+            writeln!(
+                out,
+                "select source.* from ({}) source where (select authorized from private.dashboard_reader);",
+                rows
+            )?;
+        }
+        writeln!(
+            out,
+            "revoke all on private.{name} from public, anon, service_role, authenticated;"
+        )?;
+        // These intermediates are only consumed through narrower views.
+        if name.starts_with("reader_chat_")
+            || matches!(
+                name,
+                "learning_organisations"
+                    | "learning_teachers"
+                    | "delivery_scope"
+                    | "framework_evidence"
+                    | "reader_job_links"
+                    | "reader_job_owners"
+                    | "reader_blocked_jobs"
+                    | "reader_company_blocks"
+                    | "reader_teacher_jobs"
+                    | "reader_task_rooms"
+                    | "reader_unblocked_jobs"
+                    | "reader_visible_jobs"
+                    | "reader_customer_jobs"
+                    | "reader_customer_runs"
+                    | "reader_mfa"
+                    | "portable_clean_files"
+            )
+        {
+            return Ok(());
+        }
+        writeln!(out, "grant select on private.{name} to authenticated;")
+    }
+}
+fn main() -> io::Result<()> {
+    let mut args = std::env::args().skip(1);
+    let valid = |v: &String| {
+        !v.is_empty()
+            && v.len() <= 63
+            && v.starts_with(|c: char| c.is_ascii_lowercase())
+            && v.bytes()
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
+            && !matches!(
+                v.as_str(),
+                "anon"
+                    | "postgres"
+                    | "supabase_admin"
+                    | "authenticated"
+                    | "authenticator"
+                    | "service_role"
+            )
+    };
+    let reader = args.next().filter(valid);
+    let writer = args.next();
+    let Some(login) = reader
+        .filter(|r| writer.as_ref().is_none_or(|w| valid(w) && w != r) && args.next().is_none())
+    else {
+        eprintln!("Usage: luminovia-reader dedicated_login [command_login]");
+        std::process::exit(2)
+    };
+    let mut out = io::BufWriter::new(io::stdout().lock());
+    writeln!(
+        out,
+        "begin;\nset local lock_timeout='5s';\nset local search_path=pg_catalog;"
+    )?;
+    // Casting to regrole fails before any change for a missing login.
+    for login in std::iter::once(&login).chain(writer.iter()) {
+        writeln!(out, "select '{login}'::regrole;")?;
+        writeln!(out, "select (case when exists(select from pg_roles r where r.rolname='{login}'
+      and r.rolcanlogin and not (r.rolsuper or r.rolinherit or r.rolcreatedb or r.rolcreaterole or r.rolreplication or r.rolbypassrls)
+      and pg_has_role(r.oid,'authenticated','SET')
+      and not exists(select from pg_auth_members m where m.member=r.oid and
+      (m.roleid<>'authenticated'::regrole or m.admin_option or m.inherit_option))) then '{login}' else '' end)::regrole;")?;
+    }
+    for view in access::LOGIN
+        .iter()
+        .chain(identity::PROJECTIONS)
+        .chain(access::MEMBERSHIPS)
+        .chain(audience::PROJECTIONS)
+        .chain(chat::PROJECTIONS)
+        .chain(exchange::PROJECTIONS)
+        .chain(framework::PROJECTIONS)
+        .chain(commercial::PROJECTIONS)
+        .chain(portable::PROJECTIONS)
+        .chain(access::PROJECTIONS)
+        .chain(analytics::PROJECTIONS)
+        .chain(settlement::PROJECTIONS)
+        .chain(reconciliation::PROJECTIONS)
+        .chain(learning::PROJECTIONS)
+        .chain(work::PROJECTIONS)
+        .chain(editor::PROJECTIONS)
+        .chain(delivery::PROJECTIONS)
+        .chain(control::PROJECTIONS)
+        .chain(training::PROJECTIONS)
+        .chain(pricing::PROJECTIONS)
+    {
+        if view.name == "reader_identity" {
+            identity::factors(&mut out, &login)?;
+        }
+        if view.name == "dashboard_reader"
+            && let Some(writer) = &writer
+        {
+            view.emit_rows(
+                &mut out,
+                &login,
+                &format!("select session_user in ('{login}'::name,'{writer}'::name) as authorized"),
+            )?;
+        } else if matches!(view.name, "training_outlines" | "portable_clean_files") {
+            writeln!(
+                out,
+                r"select to_regclass('private.website_enquiry_attachments') is not null as website_registry \gset
+\if :website_registry"
+            )?;
+            view.emit_rows(&mut out,&login,&format!("{} and not exists(select from private.website_enquiry_attachments where document_id=d.id)",view.rows))?;
+            writeln!(out, r"\else")?;
+            view.emit(&mut out, &login)?;
+            writeln!(out, r"\endif")?;
+        } else {
+            view.emit(&mut out, &login)?;
+        }
+    }
+    let mut access = commands::Commands::new(&mut out, writer.as_deref());
+    pricing::commands(&mut access)?;
+    delivery::commands(&mut access)?;
+    exchange::commands(&mut access)?;
+    editor::commands(&mut access)?;
+    framework::commands(&mut access)?;
+    commercial::commands(&mut access)?;
+    writeln!(out, "commit;")?;
+    out.flush()
+}

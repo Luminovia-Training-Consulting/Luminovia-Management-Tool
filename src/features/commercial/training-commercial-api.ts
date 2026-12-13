@@ -77,7 +77,6 @@ export async function trainingAssignmentCompensation(claimId: string) {
     {
       p_claim_id: claimId,
     },
-    { get: true },
   );
   if (error) throw error;
   return trainingAssignmentCompensationSchema.nullable().parse(data);

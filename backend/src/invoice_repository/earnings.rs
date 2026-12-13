@@ -23,10 +23,7 @@ pub struct EarningsRequest {
 }
 impl EarningsRequest {
     pub fn parse(body: &[u8], compact: bool) -> Option<Self> {
-        if body.iter().copied().find(|c| !c.is_ascii_whitespace()) != Some(b'{') {
-            return None;
-        }
-        let args: Args = serde_json::from_slice(body).ok()?;
+        let args: Args = super::arguments(body)?;
         if compact
             && serde_json::from_slice::<serde_json::Value>(body)
                 .ok()?
@@ -106,7 +103,7 @@ pub(super) async fn read(
     .map_err(|_| ReadError::Unavailable)?;
 
     let permitted: Option<bool> = sqlx::query_scalar(
-        "select private.lecturer_actor() or private.has_permission('finance.manage')",
+        "select exists(select from private.reader_roles where role in ('lecturer','senior_lecturer')) or exists(select from private.reader_grants where permission='finance.manage')",
     )
     .fetch_one(&mut *tx)
     .await?;

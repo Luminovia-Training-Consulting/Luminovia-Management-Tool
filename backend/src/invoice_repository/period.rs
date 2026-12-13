@@ -1,0 +1,31 @@
+//! Shared civil-date and elapsed-time semantics for direct readers.
+use super::{MAX_PAYMENTS, ReadError, records::instant};
+use jiff::{Timestamp, civil::Date, tz::TimeZone};
+pub(super) fn date(s: &str) -> Option<Date> {
+    let d = s.parse::<Date>().ok()?;
+    (s == d.to_string() && ("1900-01-01"..="2200-01-01").contains(&s)).then_some(d)
+}
+pub(super) fn bounded<T>(v: Vec<T>) -> Result<Vec<T>, ReadError> {
+    if v.len() > MAX_PAYMENTS {
+        Err(ReadError::TooLarge)
+    } else {
+        Ok(v)
+    }
+}
+pub(super) fn stamp(value: &str) -> Result<Timestamp, ReadError> {
+    instant(value)?.parse().map_err(|_| ReadError::Invalid)
+}
+pub(super) fn midnight(d: Date, zone: &TimeZone) -> Result<Timestamp, ReadError> {
+    zone.to_ambiguous_timestamp(d.at(0, 0, 0, 0))
+        .later()
+        .map_err(|_| ReadError::Invalid)
+}
+pub(super) fn minutes(micros: i64) -> f64 {
+    ((micros + 3000) / 6000) as f64 / 10000.0
+}
+pub(super) fn elapsed(a: Timestamp, b: Timestamp) -> i64 {
+    b.as_microsecond() - a.as_microsecond()
+}
+pub(super) fn utc(stamp: Timestamp) -> String {
+    stamp.to_string().replace('Z', "+00:00")
+}
