@@ -1,12 +1,27 @@
-# Luminovia — Backend Revamp Roadmap
+# Luminovia — Full-Stack Rust-First Modernization Roadmap
 
 **Status:** Proposed engineering programme; execution requires repository-grounded verification.  
 **Repository:** https://github.com/Luminovia-Training-Consulting/Luminovia-Management-Tool  
 **Audience:** Human maintainers and autonomous coding agents.  
 **Language:** English.  
-**Primary objective:** Replace the custom application backend incrementally with Rust, consolidate database history safely, preserve all CMS/LMS/Academy capabilities and customer data, and establish measurable security, correctness and operational acceptance.
+**Primary objective:** Replace all first-party non-browser application and operational implementation with Rust wherever technically feasible, retain native Supabase infrastructure, consolidate database history safely, modernize the browser with selective Rust/WASM, preserve every capability and establish measurable acceptance.
 
 ## 0. Read this first — binding execution rules
+
+### 0.1 Mandatory Rust-first policy (owner scope expansion, 2026-12-13)
+
+This policy supersedes earlier narrower language-scope statements in this roadmap and AGENTS.md. All existing safety, review, compatibility and deployment restrictions remain binding.
+
+- Rust is the sole permitted first-party backend application language at final acceptance. No custom Python, Node.js, Deno, JavaScript or TypeScript backend services, functions, workers or business-rule execution paths may remain.
+- Rust is also the mandatory default for first-party CLI, development orchestration, build automation, code generation, migration tooling, deployment orchestration, backup, restore, monitoring utilities, maintenance and test harnesses. Existing scripts are migration targets, not permanent exceptions.
+- Retain Supabase's upstream PostgreSQL, Auth, Storage, Realtime and required supporting infrastructure without rewriting upstream products. Native SQL, database constraints, RLS, transactional invariants and efficient relational queries remain mandatory. Custom Deno Edge Functions must be replaced, not excused merely because they run inside Supabase.
+- Retain HTML/CSS, browser APIs and the minimum React/TypeScript presentation and integration code needed for the existing web/PWA ecosystem. Move authoritative domain rules to Rust; use shared Rust/WASM for suitable browser computation. Do not rewrite React solely to increase Rust line count.
+- Node/npm/Vite, browser test drivers, shell bootstrap, Docker, Caddy, systemd, YAML/TOML/JSON and upstream LMS runtimes are not blanket exemptions. Retain only required external tools, declarative configuration or minimal compatibility adapters with explicit evidence. No first-party operational logic in shell, JS or Python when a viable Rust implementation exists.
+- Distinguish source ownership, executable runtime, build-time dependencies, generated artifacts and upstream dependencies. A dependency implemented in another language is not automatically a first-party policy violation. Never claim literal 100% Rust across PostgreSQL, browsers or upstream infrastructure.
+- Each exception requires an ADR, exact path/process, necessity, evaluated Rust alternatives, security/maintenance cost, owner, review date and removal condition. Convenience, existing implementation or agent familiarity alone is insufficient. Unapproved exceptions block final acceptance.
+- All new work must follow this policy immediately; temporary legacy code is permitted only under a tracked migration task with cutover and retirement gates. Do not delete functioning legacy paths before replacement parity is independently proven.
+
+
 
 This document is a roadmap, not evidence that any work has been completed. Read `AGENTS.md`, `CONTRIBUTING.md`, `README.md`, `API_REFERENCE.md`, `docs/PRODUCT.md`, `docs/FEATURES.md`, `docs/PRODUCTION-READINESS.md`, relevant deployment guides and owning source before making changes. Existing repository governance and explicit human decisions take precedence. Resolve conflicts explicitly; never silently reinterpret a requirement.
 
@@ -56,8 +71,8 @@ Do not infer production readiness from historical security reports. Pin the exac
 | Storage/realtime | Supabase Storage/Realtime | Retain and preserve security semantics |
 | Malware scanning | ClamAV where configured | Preserve quarantine and scanning guarantees |
 | Observability | Tracing, metrics; OpenTelemetry where justified | No confidential payload logging |
-| Deployment | Caddy, Docker Compose, existing release tooling | Retain supported installation variants |
-| Verification | Cargo, rustfmt, Clippy, nextest, llvm-cov, proptest, fuzzing, audit/deny, existing SQL/Vitest/Playwright | Pin and verify compatible versions |
+| Deployment | Caddy, Docker Compose, Rust orchestration CLI | Retain supported installation variants; replace custom legacy scripts |
+| Verification | Cargo, rustfmt, Clippy, nextest, llvm-cov, proptest, fuzzing, audit/deny, Rust browser/system harnesses | Preserve SQL/browser coverage; retain existing suites until verified replacement; narrowly approve indispensable external drivers |
 
 Dependencies are proposed, not pre-approved versions. Review maintenance, licenses, MSRV, feature flags, vulnerabilities and deployment compatibility. Commit lockfiles; use reproducible builds. Avoid Redis, Kubernetes and microservices unless a documented need warrants them.
 
@@ -90,7 +105,7 @@ Prefer a modular monolith with separately executable API and worker processes sh
 
 **Shared boundary:** database-enforced invariants are not redundant business implementations. Rust may validate early while PostgreSQL independently rejects invalid writes. Move mixed SQL functions only after identifying locks, triggers, transaction scope, privileges, callers and side effects. Keep efficient SQL aggregation in SQL. Never replace a set query with N+1 application queries. Never trust a client-supplied price, tenant ID or role.
 
-**Runtime scope:** retire first-party Deno/Node/Python application services after verified replacement. Node frontend builds, test tools, shell/systemd, backup/recovery tooling and third-party Supabase components may remain with documented justification. Browser SCORM/H5P JavaScript is not a Rust server migration target. Audit server-side SCORM/H5P components separately; preserve sandboxing, origins, package compatibility and licensing.
+**Runtime scope:** retire first-party Deno/Node/Python application services after verified replacement. First-party development, test, backup/recovery and operational tooling must also migrate to Rust under Phase R. Only necessary external tools, minimal browser/build adapters, declarative configuration and approved upstream dependencies may remain under section 0.1. Browser SCORM/H5P JavaScript is not a Rust server migration target. Audit server-side SCORM/H5P components separately; preserve sandboxing, origins, package compatibility and licensing.
 
 ## 3. Agent operating model
 
@@ -490,4 +505,103 @@ Keep large machine-generated inventories separate from concise human/agent summa
 
 ## 23. Definition of done
 
+Full programme completion additionally requires gates GR, GF and GX defined in sections 24–26. G11 alone is not final completion under the expanded scope. No language exception, performance regression, lost test coverage or unresolved migration obligation may be silently waived.
+
+
 The programme is complete only when all supported application operations have an accepted target owner; custom server business logic and workers are implemented in Rust except explicitly approved exceptions; SQL retains native integrity/security/relational responsibilities; legacy application routes and workers are retired safely; customer data and supported upgrade paths are verified; baseline strategy is proven or its limitation explicitly accepted; API/UI contracts and all editions are preserved; tests, security, performance and recovery evidence are linked to exact integrated SHA; and human maintainers approve release. No agent may declare completion based on file counts, code generation, compiler success or self-reported test results alone.
+
+
+## 24. Phase R — Rust-first development, operations and verification
+
+### R0 — Inventory and architecture
+
+- [ ] R0-01: Enumerate all tracked executable sources and generated files by extension, owner, runtime, entry point, invocation chain and supported edition. Include scripts/, deploy/, portal launchers, CI, backup/recovery, SCORM server components, Supabase functions, scheduled jobs and hidden tooling. Inspect container images and process manifests, not just filenames.
+- [ ] R0-02: Produce a machine-readable runtime and language inventory with categories: migrate, native SQL/config, browser-required, upstream-required, generated, temporary legacy, approved exception. Track every executable entry point and consumer.
+- [ ] R0-03: Design a Cargo workspace with domain/application/API/worker crates, shared test support, a Rust CLI (e.g. clap), and an xtask or equivalent orchestration crate. Avoid unnecessary crate fragmentation. Pin compiler, targets, dependencies and lockfiles.
+- [ ] R0-04: Establish compatibility contracts for ./portal commands, environment variables, exit codes, logs, output schemas, service ownership, ports, credentials and recovery artifacts. Existing operator workflows must remain supported.
+- [ ] R0-05: Record baseline test coverage, installation/upgrade time, backup/restore time, resource use and supported platform matrix. Do not use production data.
+
+### R1 — Developer experience and build
+
+- [ ] R1-01: Implement Rust commands for start, stop, restart, status, check, test, preview, credentials, migration packing and development setup, matching current contracts. Use explicit ownership, locks, bounded waits and cancellation; never stop another checkout's services.
+- [ ] R1-02: Replace first-party Node/Python/shell orchestration, code generation, fixture generation, schema inventory, bundle checks and release scripts with Rust. Invoke external tools directly with structured arguments, never interpolate untrusted shell strings.
+- [ ] R1-03: Evaluate Rust-native build and lint tooling for the browser (e.g. compatible Rust-based bundlers, formatters and linters). Keep TypeScript semantic checks and Vite/npm only as needed for verified ecosystem compatibility; do not assume a Rust-based tool replaces TypeScript type checking.
+- [ ] R1-04: Provide reproducible, locked builds, isolated caches, deterministic generation, offline-capable development where practical, and clear diagnostics. Preserve frontend asset hashing, source maps, PWA manifests, service workers and edition-specific builds.
+- [ ] R1-05: Migrate CI orchestration to Rust commands invoked by minimal declarative workflows. Preserve exact-SHA checks, review/merge controls, security scanning and independent acceptance.
+
+### R2 — Deployment and operational utilities
+
+- [ ] R2-01: Replace custom deployment, provisioning, health probes, maintenance, upgrade and rollback scripts in deploy/hostinger and deploy/academy with Rust. Preserve configuration compatibility, least privilege and atomic recovery.
+- [ ] R2-02: Replace backup, restore, encryption orchestration, integrity manifests, recovery readers, replication witnesses and offboarding utilities. Use reviewed cryptography or existing audited tools; never invent cryptographic protocols. Preserve legacy backup readability and recovery keys.
+- [ ] R2-03: Verify full backup/restore, PITR where supported, interrupted operations, corruption detection, disk exhaustion, wrong credentials, failed upgrades and recovery from prior supported versions. Compare restored records and private file versions, not merely exit codes.
+- [ ] R2-04: Replace custom SCORM server-side Node components with Rust where feasible. Preserve browser SCORM APIs, package execution isolation, origin policy, content compatibility and H5P integration. Upstream third-party runtimes require scoped exceptions if unavoidable.
+- [ ] R2-05: Ensure final first-party production images need no Python, Node or Deno runtime for custom backend or operational services. Verify actual process tree, image contents, scheduled commands and dependency graph. Separate build-only browser dependencies from deployed runtime.
+
+### R3 — Rust-first testing and quality
+
+- [ ] R3-01: Use Rust unit/integration tests, nextest, property testing, fuzzing, SQLx integration fixtures and deterministic clock/random abstractions. Cover money, DST, concurrency, retries, authorization, file limits and malformed input.
+- [ ] R3-02: Migrate first-party system, API, CLI, deployment, backup and recovery tests to Rust. Preserve every existing behavioral assertion and failure case in a test-equivalence ledger.
+- [ ] R3-03: Evaluate Rust WebDriver/browser automation and WASM browser test tooling. Preserve real Chromium, Firefox, WebKit and physical-device coverage as applicable. Retain indispensable Playwright or native browser adapters only under approved exceptions; do not replace browser evidence with HTTP tests.
+- [ ] R3-04: Preserve React component, accessibility, keyboard, screen-reader, PWA, offline, i18n and visual regression coverage. Migrate harnesses where viable; keep necessary TSX fixtures and browser-native tests when Rust alternatives cannot demonstrate parity.
+- [ ] R3-05: Run old and new test suites together until independent reviewers establish coverage and behavior equivalence. Never remove a test solely because it fails after migration.
+- [ ] R3-06: Enforce rustfmt, Clippy with reviewed lint policy, dependency/license/advisory checks, unsafe-code prohibition by default, coverage floors, mutation/property tests where valuable, and bounded resource use.
+
+**Gate GR:** All first-party non-browser executable paths use Rust or have explicitly approved necessity exceptions. No custom legacy backend runtime remains. Every operational and test replacement has parity evidence; supported installations, upgrades and recovery pass on the integrated SHA.
+
+## 25. Phase F — Frontend modernization and selective Rust/WASM
+
+### F0 — Baseline and dependency audit
+
+- [ ] F0-01: Profile representative CMS/LMS/Academy journeys: login, dashboard, job search/claim, calendar, finance, course workspace, chat, file upload, imports and offline recovery.
+- [ ] F0-02: Record LCP, INP, CLS, route startup, JS/WASM compressed bytes, parse/compile cost, main-thread long tasks, memory, request count, transferred bytes, API p50/p95/p99 and DB query counts. Test cold/warm caches, low-end mobile and constrained networks.
+- [ ] F0-03: Inventory frontend business rules, direct RPC/REST consumers, duplicate types, dependencies, state stores, polling, realtime subscriptions and offline caches. Classify presentation, domain, data access, browser integration and compute.
+
+### F1 — Thin typed frontend
+
+- [ ] F1-01: Generate versioned TypeScript API contracts from Rust OpenAPI; verify reproducibility and breaking-change compatibility in CI. Use explicit wire types for decimals, IDs, timestamps and errors.
+- [ ] F1-02: Migrate business queries/mutations to task-oriented Rust endpoints where beneficial. Preserve Supabase Auth/Storage/Realtime integration and justified native reads. Avoid extra network hops for simple operations.
+- [ ] F1-03: Centralize authoritative pricing, compensation, scheduling, assignment state, permissions and validation in Rust. Browser previews are non-authoritative; server revalidates every mutation. PostgreSQL retains independent integrity constraints.
+- [ ] F1-04: Optimize dashboard, analytics and finance read models using bounded projections, cursor pagination, SQL set operations and batching. Avoid N+1, overfetching and unbounded result sets.
+- [ ] F1-05: Preserve actor/tenant cache isolation, cancellation, idempotency, stale-data handling, reconnect behavior, current permissions and immutable accepted terms. Never cache sensitive data across users.
+
+### F2 — Shared Rust domain and WASM
+
+- [ ] F2-01: Extract pure deterministic domain functions into a crate without server-only dependencies. Build native and wasm32 targets from the same source; use wasm-bindgen or a reviewed equivalent with typed, narrow interfaces.
+- [ ] F2-02: Evaluate src/lib/dates.ts and recurrence.ts for shared time-zone, DST, interval and recurrence logic. Preserve microsecond precision, ambiguous/nonexistent time rejection, IANA timezone data versioning and existing tests.
+- [ ] F2-03: Evaluate src/components/table-import.tsx and attendance/training import modules for large CSV/spreadsheet parsing, normalization, validation and preview. Preserve row diagnostics, session binding, retry receipts and idempotency. Bound input size, archive expansion and CPU/memory.
+- [ ] F2-04: Evaluate scheduling conflict detection, lecturer matching, JSON planning, financial previews, analytics simulation, search indexing and document preprocessing. Prioritize measured CPU-heavy tasks or shared correctness rules; leave ordinary form and DOM operations in TypeScript.
+- [ ] F2-05: Run large computations in Web Workers where useful. Batch JS/WASM calls; minimize copies and serialization, lazy-load modules, bound memory and support cancellation. Avoid unnecessary WASM startup overhead on ordinary routes.
+- [ ] F2-06: Use identical golden fixtures and differential tests for native Rust, WASM and existing behavior. Never maintain divergent authoritative financial or scheduling implementations. Use exact decimal/minor-unit wire formats, not JS floating-point money.
+- [ ] F2-07: Verify WASM CSP, MIME types, cache invalidation, PWA offline behavior, browser support, failure handling and accessibility. No unsafe fallback that bypasses server validation. Keep secrets and privileged rules off the client.
+- [ ] F2-08: Benchmark optimized JS versus WASM including download, compilation, marshaling, execution and memory. Adopt WASM only for demonstrated end-to-end benefit or documented correctness reuse without unacceptable regression. Record rejected candidates too.
+
+### F3 — React and browser optimization
+
+- [ ] F3-01: Profile React renders; isolate state and context updates, use stable selectors and memoization only where evidence warrants. Preserve keyboard focus and accessibility.
+- [ ] F3-02: Virtualize large tables/lists and calendar windows where useful; retain pagination, sorting, filtering, selection and screen-reader semantics.
+- [ ] F3-03: Improve route-level code splitting, lazy imports, prefetching, asset compression, font/image loading and cache policy. Do not load WASM or heavy editor/calendar libraries on unrelated routes.
+- [ ] F3-04: Tune TanStack Query cache lifetimes and invalidation, deduplicate requests, reduce unnecessary polling, scope realtime subscriptions and preserve current-resource authorization.
+- [ ] F3-05: Remove dead code, unused dependencies, redundant adapters, duplicated schemas and obsolete styles only after usage analysis and regression verification. Keep German/English parity and all supported editions.
+- [ ] F3-06: Evaluate frontend framework replacement only via separate owner-approved ADR if measurable evidence justifies it. No mandatory Yew/Leptos/Dioxus rewrite; React remains the default presentation layer.
+
+**Gate GF:** Browser modernization is complete when typed API boundaries, domain ownership, measured bottleneck remediation, WASM candidate decisions and full UI acceptance are documented. No mandatory WASM line-count target; unnecessary WASM is a defect, not progress.
+
+## 26. Integrated Rust-first completion and enforcement
+
+### Dependency and scheduling
+
+R0 and F0 begin alongside existing P0/P1. R1/R3 foundation may run alongside P3; R2 follows relevant operational contracts and accepted replacements. F1 follows P4 and migrates with vertical slices P5–P8. F2 follows shared domain contracts and F0; F3 may run independently on isolated UI slices. GR and GF are mandatory before final programme acceptance GX; G11 remains mandatory. Do not block safe incremental releases on unrelated future work or declare the entire programme complete prematurely.
+
+Sol owns the unified task DAG and exception register. Terra A leads application/domain and frontend/WASM; Terra B leads operations, tooling, data/security and test equivalence. Reallocate the existing twenty-worker ceiling according to dependencies; do not assume additional concurrency. Reserve shared Cargo manifests, generated contracts, CI and deployment files centrally.
+
+### Final acceptance GX
+
+- [ ] GX-01: Machine-readable language/runtime policy check fails on unapproved first-party non-Rust server/tooling files and executable entry points. Detect renamed scripts, generated wrappers and container/runtime dependencies. Explicitly classify browser and upstream exceptions.
+- [ ] GX-02: No custom Python, Node, Deno, JS or TS backend service, worker, Edge Function or business execution path remains. No unexplained first-party non-Rust development, operations or test tooling remains.
+- [ ] GX-03: All temporary legacy writers and timers retired; no duplicate authoritative rules; all API consumers and supported upgrade paths verified.
+- [ ] GX-04: GR, GF, G11 and applicable database baseline gates accepted on exact integrated revision. Existing security, privacy, RLS, recovery, edition, localization and accessibility requirements preserved.
+- [ ] GX-05: Compare baseline and final performance under identical conditions. Proposed acceptance budgets (ratify after baseline): no unexplained >5% regression in critical p95 latency or browser interaction metrics; target at least 20% improvement in selected measured bottlenecks where feasible. These are engineering targets, not promised results. Record confidence, sample size, variance and trade-offs; obtain owner approval for exceptions.
+- [ ] GX-06: Publish before/after inventory, process/image manifests, dependency/SBOM reports, test-equivalence ledger, performance report, architecture diagram, approved exceptions and remaining risks. Report first-party Rust adoption separately from browser/config/upstream code; do not manipulate line counts.
+- [ ] GX-07: Update AGENTS.md, README, contributor instructions, API docs, installation and recovery runbooks to reflect verified final architecture. Preserve archived migration and recovery history. Do not deploy or merge without applicable authorization.
+
+**Final definition:** Rust is the exclusive first-party backend implementation and default for every other executable responsibility; Supabase/PostgreSQL retain native platform duties; the browser is a minimal, optimized React/TypeScript interface with justified shared Rust/WASM. Every non-Rust exception is necessary, narrowly scoped, reviewed and tracked. All capabilities, security guarantees and operational recovery paths remain intact.
