@@ -159,7 +159,7 @@ unchanged when the preview flag is supplied.
 
 ### Historical access comparison for pending forwarders
 
-Of the 710 absent records, 708 have byte-equivalent public and private
+Of the 710 absent records, 708 have matching public and private
 routine records and the same declared ACLs in the 770- and 772-migration
 PostgreSQL 17.6 fixture exports. The two changed pairs are
 `finance_forecast(date, date, text, numeric)` and
