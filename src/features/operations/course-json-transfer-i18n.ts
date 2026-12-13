@@ -115,6 +115,37 @@ const labels = {
     "Ein Bestandsauftrag benötigt mindestens einen bereits begonnenen Termin.",
     "An existing assignment record needs at least one session that has already started.",
   ],
+  internalExistingTarget: [
+    "Vorhandenen Auftrag auswählen",
+    "Choose existing assignment",
+  ],
+  internalAutomaticTarget: [
+    "Automatisch nach Dozentenkonto abgleichen",
+    "Match by lecturer account automatically",
+  ],
+  internalParallelCopy: [
+    "Als eigene parallele Durchführung importieren",
+    "Import as a separate parallel course",
+  ],
+  batchReviewDuplicate: [
+    "Als separaten Kurs prüfen",
+    "Review as a separate course",
+  ],
+  batchSkipFile: ["Diese Datei überspringen", "Skip this file"],
+  batchMatchedFiles_one: [
+    "1 Datei mit vorhandenen Treffern",
+    "1 file with existing matches",
+  ],
+  batchMatchedFiles: [
+    "{{count}} Dateien mit vorhandenen Treffern",
+    "{{count}} files with existing matches",
+  ],
+  batchSkipMatches: ["Alle Treffer überspringen", "Skip all matches"],
+  batchResetMatches: ["Trefferauswahl zurücksetzen", "Reset match choices"],
+  batchRepeatedTarget: [
+    "Dieser Auftrag ist bereits für eine andere Datei ausgewählt. Wähle einen anderen Auftrag oder überspringe eine Datei.",
+    "Another file already targets this assignment. Choose another assignment or skip one file.",
+  ],
   batchParallelGroups: [
     "{{count}} Gruppen in dieser Auswahl haben denselben Namen, dasselbe Zielunternehmen und dieselben Termine. Prüfe, ob es getrennte Durchführungen sind.",
     "{{count}} groups in this selection have the same name, destination company and dates. Check whether they represent separate deliveries.",
@@ -225,8 +256,8 @@ const labels = {
     "Order value {{amount}} · 100% platform · personal fee €0",
   ],
   internalPriceExisting: [
-    "Vorhandener Eintrag. Der Import ergänzt nur einen fehlenden Preis, wenn Unternehmen, Kurs, Termine und Konto übereinstimmen. Es wird keine Kopie erstellt.",
-    "Existing record. Only a missing price can be added when company, course, schedule and account match. No copy will be created.",
+    "Bei gleichem Unternehmen, Kurs, Terminen und Konto wird ein fehlender Preis ergänzt. Wähle einen freien künftigen Auftrag aus, um ihn zu besetzen. Bestehende Zuweisungen bleiben geschützt.",
+    "Only a missing price can be added when company, course, schedule and account match. Select a vacant upcoming assignment to staff it. Existing assignments are protected.",
   ],
   internalPriceConflict: [
     "Für diesen Auftrag ist bereits ein anderer Preis gespeichert. Der bestehende Preis bleibt erhalten.",
@@ -248,6 +279,7 @@ const labels = {
     "Zuweisung und Preise bestätigen und importieren",
     "Confirm assignment and prices and import",
   ],
+  internalPriceTargets_one: ["1 Auftrag · {{name}}", "1 order · {{name}}"],
   internalPriceTargets: [
     "{{count}} Aufträge · {{name}}",
     "{{count}} orders · {{name}}",

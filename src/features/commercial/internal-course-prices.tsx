@@ -1,6 +1,12 @@
+/** Staff editors for internal course revenue with no personal lecturer payout. */
 import { useState } from "react";
 import { DateTime } from "luxon";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  type QueryClient,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { z } from "zod";
 import { Button } from "../../components/ui/button";
@@ -9,6 +15,7 @@ import { currencyCodes } from "../../lib/currencies";
 import { dateTimeRange, money } from "../../lib/dates";
 import { requireOnline, useOnline } from "../../lib/online";
 import { db } from "../../lib/supabase";
+import { matchesFinanceReport } from "../analytics/report-cache";
 import type { CourseRun } from "../operations/data";
 import type { Job } from "../../lib/types";
 import { countTeachingDays, scheduledRateQuote } from "./scheduled-rate";
@@ -104,6 +111,25 @@ async function saveInternalPrices(changes: Change[]) {
   return z.number().int().nonnegative().parse(data);
 }
 
+/** Refresh financial projections after a confirmed write. A single price editor
+ * already patches its own detail. A period import can update several jobs. */
+function refreshInternalRevenue(
+  client: QueryClient,
+  actor: string,
+  imported?: readonly Change[],
+) {
+  const changedJobs = new Set(imported?.map(({ job_id }) => job_id));
+  return client.invalidateQueries({
+    predicate: ({ queryKey }) =>
+      queryKey[1] === actor &&
+      (queryKey[0] === "finance-forecast" ||
+        matchesFinanceReport(queryKey) ||
+        (queryKey[0] === "internal-course-price" &&
+          typeof queryKey[2] === "string" &&
+          changedJobs.has(queryKey[2]))),
+  });
+}
+
 export function InternalCoursePriceImport({
   actor,
   rows,
@@ -140,12 +166,8 @@ export function InternalCoursePriceImport({
       : null;
   const save = useMutation({
     mutationFn: saveInternalPrices,
-    onSuccess: () => {
-      void client.invalidateQueries({
-        queryKey: ["internal-course-price", actor],
-      });
-      void client.invalidateQueries({ queryKey: ["lecturer-finance", actor] });
-      void client.invalidateQueries({ queryKey: ["finance-forecast", actor] });
+    onSuccess: (_, submitted) => {
+      void refreshInternalRevenue(client, actor, submitted);
     },
   });
   return (
@@ -373,8 +395,7 @@ export function InternalCoursePrice({
       setUnitInput(undefined);
       setMaxInput(undefined);
       setBreakInput(undefined);
-      void client.invalidateQueries({ queryKey: ["lecturer-finance", actor] });
-      void client.invalidateQueries({ queryKey: ["finance-forecast", actor] });
+      void refreshInternalRevenue(client, actor);
     },
   });
   if (current.isPending) return <Loading />;

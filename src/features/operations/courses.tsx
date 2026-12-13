@@ -119,6 +119,7 @@ import { courseOfferSaveKey } from "./building-blocks-api";
 import { CourseCardProgress } from "../readiness/course-card-progress";
 import { courseCardReadinessQuery } from "../readiness/api";
 import { courseCardReadinessLimit } from "../readiness/schema";
+import { courseListSections, type CourseSection } from "./course-list-sections";
 import { CourseOfferTable } from "./course-offer-table";
 import {
   classifyCourseOffer,
@@ -239,7 +240,9 @@ function courseRunStatus(run: CourseRun) {
       (job) =>
         job.status === "published" ||
         job.status === "filled" ||
-        job.job_claims?.some(({ status }) => status === "confirmed"),
+        (job.status !== "draft" &&
+          (job.own_claim?.length ||
+            job.job_claims?.some(({ status }) => status === "confirmed"))),
     )
   )
     return "published";
@@ -840,12 +843,13 @@ export function CoursesPage() {
       ? [actor, tab, needle, company, phase, selectedRunStatus, lecturer]
       : [actor, tab, needle, templateCompanyId],
   );
-  const [visibleList, setVisibleList] = useState({
-    key: listKey,
-    count: batchSize,
-  });
+  const [visibleList, setVisibleList] = useState<{
+    key: string;
+    count: number;
+    limits: Partial<Record<CourseSection, number>>;
+  }>({ key: listKey, count: batchSize, limits: {} });
   if (visibleList.key !== listKey)
-    setVisibleList({ key: listKey, count: batchSize });
+    setVisibleList({ key: listKey, count: batchSize, limits: {} });
   const setTab = (next: "runs" | "templates") => {
     setCourseView(next === "templates" ? { tab: next } : {});
   };
@@ -1379,6 +1383,7 @@ export function CoursesPage() {
       indexedRuns.push({
         run,
         status: courseRunStatus(run),
+        createdAt: Date.parse(run.created_at ?? "") || 0,
         offerGroup: classifyCourseOffer(run, courseNow),
         ...schedule,
       });
@@ -1452,7 +1457,16 @@ export function CoursesPage() {
         continue;
       matches.push(entry);
     }
-    return { filteredRuns: matches.sort(compareCourseSchedules), draftCount };
+    return {
+      filteredRuns: matches.sort((a, b) => {
+        if (a.status === "planning" || b.status === "planning") {
+          if (a.status !== b.status) return a.status === "planning" ? -1 : 1;
+          return b.createdAt - a.createdAt || compareCourseSchedules(a, b);
+        }
+        return compareCourseSchedules(a, b);
+      }),
+      draftCount,
+    };
   }, [
     tab,
     indexedRuns,
@@ -1507,12 +1521,16 @@ export function CoursesPage() {
         : visibleTemplates,
     [tab, needle, visibleTemplates, blockCodes],
   );
-  // Render, select and request readiness for the same chronological slice.
+  // Select across all matches, but only load readiness for visible cards.
   const total = tab === "runs" ? filteredRuns.length : filteredTemplates.length;
   const shownCount = Math.min(visibleList.count, total);
+  const sections = useMemo(
+    () => courseListSections(filteredRuns, visibleList.limits, batchSize),
+    [filteredRuns, visibleList.limits],
+  );
   const visibleRuns = useMemo(
-    () => filteredRuns.slice(0, shownCount),
-    [filteredRuns, shownCount],
+    () => sections.flatMap(({ entries }) => entries),
+    [sections],
   );
   const selectionScopes = useMemo(
     () =>
@@ -1899,18 +1917,21 @@ export function CoursesPage() {
         Number(canPrepareOffer && Boolean(lecturer)) +
         Number(selectedRunStatus !== "all")
       : 0);
-  const resetList = () => {
+  const clearRunFilters = () => {
     setSearch("");
+    setPhase("all");
+    setLecturerSelection(undefined);
+    setRunStatus("all");
+  };
+  const resetList = () => {
     if (tab === "runs") {
-      setPhase("all");
-      setLecturerSelection(undefined);
-      setRunStatus("all");
+      clearRunFilters();
       if (manage && company) {
         const next = new URLSearchParams(params);
         next.delete("company");
         setParams(next, { replace: true });
       }
-    }
+    } else setSearch("");
     searchField.current?.focus();
   };
   if (primaryOrder && detail) {
@@ -1930,6 +1951,158 @@ export function CoursesPage() {
       />
     );
   }
+  const renderRun = (entry: (typeof indexedRuns)[number]) => {
+    const { run, status, first, phase: runPhase } = entry;
+    const template = findTemplate(run);
+    const offers = courseOfferState(run, courseNow);
+    const { liveOffers, closedReason } = offers;
+    const firstLabel =
+      first && validZone(run.time_zone)
+        ? dateTimeOrNull(first.instant, i18n.language, run.time_zone, "short")
+        : null;
+    const customer =
+      organisationName(run.organisation_id) ??
+      t(
+        optionalRunDirectories && run.organisation_id && orgs.isPending
+          ? "courseOrganisationLoading"
+          : optionalRunDirectories && run.organisation_id && orgs.isError
+            ? "courseOrganisationUnavailable"
+            : "noCustomer",
+      );
+    const stateTone =
+      status === "archived"
+        ? "coral"
+        : status === "planning"
+          ? "amber"
+          : "mint";
+    const cardTone =
+      status === "published" ? coursePhaseTone[runPhase] : stateTone;
+    const companyListing = liveOffers.every(
+      (offer) => offer.company_internal || run.own_lecturers_only,
+    );
+    return (
+      <article
+        className="panel operations-course course-card-surface"
+        style={runAccents.get(run.id)}
+        data-tone={cardTone}
+        key={run.id}
+        onClick={manage ? toggleCourseTileSelection : undefined}
+      >
+        {manage && (
+          <CourseBulkArchiveSelection
+            tile
+            item={bulkItem(run)}
+            controls={bulkArchive}
+          />
+        )}
+
+        <header className="course-card-header">
+          <span className="course-card-symbol" aria-hidden="true">
+            <BookOpen size={20} />
+          </span>
+          <div className="course-card-identity">
+            <div className="tags course-run-badges">
+              <span className="badge course-state-chip" data-tone={stateTone}>
+                {t(
+                  status === "archived"
+                    ? "archive"
+                    : status === "published"
+                      ? "published"
+                      : "draft",
+                )}
+              </span>
+              {status === "published" && (
+                <span className="badge course-state-chip">
+                  {t(`learning:phaseLabel.${runPhase}`)}
+                </span>
+              )}
+              {status !== "archived" && liveOffers.length > 0 && (
+                <span
+                  className="badge course-state-chip"
+                  data-tone={companyListing ? "violet" : "blue"}
+                >
+                  {t(companyListing ? "listedCompany" : "listedMarketplace")}
+                </span>
+              )}
+              {!manage &&
+                status === "published" &&
+                closedReason === "marketplaceAssigned" && (
+                  <span className="badge course-state-chip" data-tone="mint">
+                    {t("courseRunAssigned")}
+                  </span>
+                )}
+              {status !== "archived" &&
+                liveOffers.length === 0 &&
+                (closedReason === "marketplaceExpired" ||
+                  closedReason === "marketplaceStarted" ||
+                  closedReason === "marketplaceClosed") && (
+                  <span className="badge course-state-chip" data-tone="coral">
+                    {t("closedCourseOffer")}
+                  </span>
+                )}
+            </div>
+            <h3>{template?.title ?? t("template")}</h3>
+            <p className="muted course-card-meta">
+              {customer} · {t(run.delivery_type)}
+            </p>
+            {manage && (
+              <p className="muted course-card-meta">
+                {t(`courseCreationOrigin.${run.creation_origin ?? "unknown"}`)}
+              </p>
+            )}
+          </div>
+        </header>
+        {manage && offerStatus(run, offers)}
+        {template?.description && (
+          <p className="course-card-description">{template.description}</p>
+        )}
+        {template && template.course_template_topics.length > 0 && (
+          <div className="tags">
+            {template.course_template_topics.map((item) => {
+              const topic = topicsById.get(item.topic_id);
+              return topic ? (
+                <span className="badge course-topic-chip" key={topic.id}>
+                  {i18n.language.startsWith("de")
+                    ? topic.label_de
+                    : topic.label_en}
+                </span>
+              ) : null;
+            })}
+          </div>
+        )}
+        <p className="operations-session-summary">
+          <CalendarDays size={17} aria-hidden="true" />
+          <span>
+            {first && firstLabel && (
+              <>
+                <time dateTime={first.iso}>{firstLabel}</time>
+                {" · "}
+              </>
+            )}
+            {t("courseSessionCount", {
+              count: run.course_sessions.length,
+            })}
+            {first && ` · ${run.time_zone}`}
+          </span>
+        </p>
+        {coursePreparation(run)}
+        <div className="course-card-actions">
+          <Button
+            variant="secondary"
+            onClick={() => setCourseView({ run: run.id })}
+          >
+            {t("viewCourseRun")}
+            <ArrowUpRight size={16} aria-hidden="true" />
+          </Button>
+          {manage && (
+            <CourseActionDisclosure>
+              {manageRunActions(run, template)}
+            </CourseActionDisclosure>
+          )}
+        </div>
+      </article>
+    );
+  };
   return (
     <>
       {canPrepareOffer && tab === "runs" && publishedOffer && (
@@ -2144,7 +2317,9 @@ export function CoursesPage() {
                   )}
                 </div>
                 {!openingCatalogueTool &&
-                  (manage ? tab === "runs" : Boolean(templateCompanyId)) && (
+                  !manage &&
+                  tab === "templates" &&
+                  templateCompanyId && (
                     <Suspense fallback={null}>
                       <CourseCreatorDraftLibrary
                         actor={actor}
@@ -2159,6 +2334,20 @@ export function CoursesPage() {
             )}
           </section>
         )}
+        {tab === "runs" &&
+          !openingCatalogueTool &&
+          (manage || canStartCompanyCourse) && (
+            <Suspense fallback={null}>
+              <CourseCreatorDraftLibrary
+                actor={actor}
+                courseOnly={!manage}
+                hideWhenEmpty
+                unfinished
+                onOpen={openCreator}
+                onContinue={continueCreator}
+              />
+            </Suspense>
+          )}
         <div className="result-tools course-search-row">
           {companyViewer &&
             tab === "templates" &&
@@ -2432,192 +2621,59 @@ export function CoursesPage() {
             </Button>
           )}
         </div>
-      ) : canPrepareOffer && tab === "runs" ? (
-        <div className="course-offer-tables">
-          <CourseOfferTable
-            heading={t("courses")}
-            rows={visibleRuns.map(offerRow)}
-          />
-        </div>
       ) : tab === "runs" ? (
-        <div className="operations-courses-grid">
-          {visibleRuns.map((entry) => {
-            const { run, status, first, phase: runPhase } = entry;
-            const template = findTemplate(run);
-            const offers = courseOfferState(run, courseNow);
-            const { liveOffers, closedReason } = offers;
-            const firstLabel =
-              first && validZone(run.time_zone)
-                ? dateTimeOrNull(
-                    first.instant,
-                    i18n.language,
-                    run.time_zone,
-                    "short",
-                  )
-                : null;
-            const customer =
-              organisationName(run.organisation_id) ??
-              t(
-                optionalRunDirectories && run.organisation_id && orgs.isPending
-                  ? "courseOrganisationLoading"
-                  : optionalRunDirectories &&
-                      run.organisation_id &&
-                      orgs.isError
-                    ? "courseOrganisationUnavailable"
-                    : "noCustomer",
-              );
-            const stateTone =
-              status === "archived"
-                ? "coral"
-                : status === "planning"
-                  ? "amber"
-                  : "mint";
-            const cardTone =
-              status === "published" ? coursePhaseTone[runPhase] : stateTone;
-            const companyListing = liveOffers.every(
-              (offer) => offer.company_internal || run.own_lecturers_only,
-            );
+        <div className="course-offer-tables">
+          {sections.map(({ key, entries, total: sectionTotal }) => {
+            const heading = t(`courseSection_${key}`);
+            const titleId = `course-section-${key}`;
             return (
-              <article
-                className="panel operations-course course-card-surface"
-                style={runAccents.get(run.id)}
-                data-tone={cardTone}
-                key={run.id}
-                onClick={manage ? toggleCourseTileSelection : undefined}
+              <section
+                key={key}
+                aria-labelledby={titleId}
+                className="course-offer-section"
               >
-                {manage && (
-                  <CourseBulkArchiveSelection
-                    tile
-                    item={bulkItem(run)}
-                    controls={bulkArchive}
-                  />
-                )}
-
-                <header className="course-card-header">
-                  <span className="course-card-symbol" aria-hidden="true">
-                    <BookOpen size={20} />
-                  </span>
-                  <div className="course-card-identity">
-                    <div className="tags course-run-badges">
-                      <span
-                        className="badge course-state-chip"
-                        data-tone={stateTone}
-                      >
-                        {t(
-                          status === "archived"
-                            ? "archive"
-                            : status === "published"
-                              ? "published"
-                              : "draft",
-                        )}
-                      </span>
-                      {status === "published" && (
-                        <span className="badge course-state-chip">
-                          {t(`learning:phaseLabel.${runPhase}`)}
-                        </span>
-                      )}
-                      {status !== "archived" && liveOffers.length > 0 && (
-                        <span
-                          className="badge course-state-chip"
-                          data-tone={companyListing ? "violet" : "blue"}
-                        >
-                          {t(
-                            companyListing
-                              ? "listedCompany"
-                              : "listedMarketplace",
-                          )}
-                        </span>
-                      )}
-                      {!manage &&
-                        status === "published" &&
-                        closedReason === "marketplaceAssigned" && (
-                          <span
-                            className="badge course-state-chip"
-                            data-tone="mint"
-                          >
-                            {t("courseRunAssigned")}
-                          </span>
-                        )}
-                      {status !== "archived" &&
-                        liveOffers.length === 0 &&
-                        (closedReason === "marketplaceExpired" ||
-                          closedReason === "marketplaceStarted" ||
-                          closedReason === "marketplaceClosed") && (
-                          <span
-                            className="badge course-state-chip"
-                            data-tone="coral"
-                          >
-                            {t("closedCourseOffer")}
-                          </span>
-                        )}
-                    </div>
-                    <h2>{template?.title ?? t("template")}</h2>
-                    <p className="muted course-card-meta">
-                      {customer} · {t(run.delivery_type)}
-                    </p>
-                    {manage && (
-                      <p className="muted course-card-meta">
-                        {t(
-                          `courseCreationOrigin.${run.creation_origin ?? "unknown"}`,
-                        )}
-                      </p>
-                    )}
-                  </div>
+                <header className="course-section-header">
+                  <h2 id={titleId}>{heading}</h2>
+                  <span className="badge">{sectionTotal}</span>
                 </header>
-                {manage && offerStatus(run, offers)}
-                {template?.description && (
-                  <p className="course-card-description">
-                    {template.description}
-                  </p>
-                )}
-                {template && template.course_template_topics.length > 0 && (
-                  <div className="tags">
-                    {template.course_template_topics.map((item) => {
-                      const topic = topicsById.get(item.topic_id);
-                      return topic ? (
-                        <span
-                          className="badge course-topic-chip"
-                          key={topic.id}
-                        >
-                          {i18n.language.startsWith("de")
-                            ? topic.label_de
-                            : topic.label_en}
-                        </span>
-                      ) : null;
-                    })}
+                {canPrepareOffer ? (
+                  <CourseOfferTable
+                    heading={heading}
+                    rows={entries.map(offerRow)}
+                  />
+                ) : (
+                  <div className="operations-courses-grid">
+                    {entries.map(renderRun)}
                   </div>
                 )}
-                <p className="operations-session-summary">
-                  <CalendarDays size={17} aria-hidden="true" />
-                  <span>
-                    {first && firstLabel && (
-                      <>
-                        <time dateTime={first.iso}>{firstLabel}</time>
-                        {" · "}
-                      </>
+                {sectionTotal > batchSize && (
+                  <div className="page-actions course-list-footer">
+                    <p role="status">
+                      {t("courseListCount", {
+                        count: entries.length,
+                        total: sectionTotal,
+                      })}
+                    </p>
+                    {entries.length < sectionTotal && (
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        onClick={() =>
+                          setVisibleList((previous) => ({
+                            ...previous,
+                            limits: {
+                              ...previous.limits,
+                              [key]: entries.length + batchSize,
+                            },
+                          }))
+                        }
+                      >
+                        {t("loadMoreRuns")}
+                      </Button>
                     )}
-                    {t("courseSessionCount", {
-                      count: run.course_sessions.length,
-                    })}
-                    {first && ` · ${run.time_zone}`}
-                  </span>
-                </p>
-                {coursePreparation(run)}
-                <div className="course-card-actions">
-                  <Button
-                    variant="secondary"
-                    onClick={() => setCourseView({ run: run.id })}
-                  >
-                    {t("viewCourseRun")}
-                    <ArrowUpRight size={16} aria-hidden="true" />
-                  </Button>
-                  {manage && (
-                    <CourseActionDisclosure>
-                      {manageRunActions(run, template)}
-                    </CourseActionDisclosure>
-                  )}
-                </div>
-              </article>
+                  </div>
+                )}
+              </section>
             );
           })}
         </div>
@@ -2732,7 +2788,8 @@ export function CoursesPage() {
       )}
       {!catalogueError &&
         !cataloguePending &&
-        (shownCount < total || total > batchSize) && (
+        tab === "templates" &&
+        total > batchSize && (
           <div className="page-actions course-list-footer">
             <p role="status">
               {t("courseListCount", { count: shownCount, total })}
@@ -2744,10 +2801,11 @@ export function CoursesPage() {
                   setVisibleList({
                     key: listKey,
                     count: visibleList.count + batchSize,
+                    limits: {},
                   })
                 }
               >
-                {t(tab === "runs" ? "loadMoreRuns" : "loadMoreTemplates")}
+                {t("loadMoreTemplates")}
               </LoadMore>
             )}
           </div>
@@ -2789,8 +2847,7 @@ export function CoursesPage() {
             onOpen={() => {
               setSeriesTemplate(undefined);
               setSeriesResults([]);
-              setSearch("");
-              setPhase("all");
+              clearRunFilters();
             }}
             onBusy={setSeriesBusy}
           />
@@ -2951,7 +3008,10 @@ export function CoursesPage() {
                       queryKey: ["enquiry-inbox", actor],
                     });
                   }
-                  if (run) setSavedRun(run);
+                  if (run) {
+                    setSavedRun(run);
+                    clearRunFilters();
+                  }
                   leaveDraft(() =>
                     setCourseView(
                       offer
@@ -3041,6 +3101,7 @@ export function CoursesPage() {
               setRunEdit(undefined);
               setCompanyDraftRevision(undefined);
               setSavedRun(savedId);
+              if (!editedRun && savedId) clearRunFilters();
               leaveDraft(() => {
                 if (offerRun) {
                   navigate(`/courses?offer=${encodeURIComponent(offerRun)}`);
@@ -3202,6 +3263,7 @@ export function CoursesPage() {
               run={copy.run}
               onSaved={(runId) => {
                 setCopy(undefined);
+                clearRunFilters();
                 setMessage(t("copied"));
                 setCourseView({ editRun: runId });
                 void client.invalidateQueries({ queryKey: ["operations"] });

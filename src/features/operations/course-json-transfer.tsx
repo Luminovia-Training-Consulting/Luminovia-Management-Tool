@@ -80,6 +80,7 @@ type ImportAttempt = {
   publish: boolean;
   assign: boolean;
   createCopy: boolean;
+  existingJobId?: string;
   requestId: string;
 };
 
@@ -141,6 +142,10 @@ function CourseJsonImportDialog({
     matches: CourseJsonExistingMatch[] | null;
   }>();
   const [matchRetry, setMatchRetry] = useState(0);
+  const [jobChoice, setJobChoice] = useState<{
+    confirmation: string;
+    id: string;
+  }>();
   const [copyChoice, setCopyChoice] = useState<string>();
   const [trigger, setTrigger] = useState<HTMLButtonElement | null>(null);
   const [batch, setBatch] = useState<BatchSelection>();
@@ -292,8 +297,18 @@ function CourseJsonImportDialog({
     ? JSON.stringify([fingerprint, matches.map(({ kind, id }) => [kind, id])])
     : undefined;
   const createCopy = Boolean(
-    !internalPrice && copyConfirmation && copyChoice === copyConfirmation,
+    copyConfirmation && copyChoice === copyConfirmation,
   );
+
+  const matchingJobs = matches?.filter(({ kind }) => kind === "job") ?? [];
+  const existingJobId =
+    internalPrice &&
+    !createCopy &&
+    jobChoice &&
+    jobChoice.confirmation === copyConfirmation &&
+    matchingJobs.some(({ id }) => id === jobChoice.id)
+      ? jobChoice.id
+      : undefined;
 
   // Ignore responses for a superseded destination or a closed dialog. The import
   // transaction also checks matches, including records that appear after review.
@@ -376,6 +391,7 @@ function CourseJsonImportDialog({
     setAttempt(undefined);
     setExisting(undefined);
     setCopyChoice(undefined);
+    setJobChoice(undefined);
     setBatch(undefined);
     setBatchBusy(false);
     setBatchStarted(false);
@@ -405,6 +421,7 @@ function CourseJsonImportDialog({
   function recheckExisting() {
     setExisting(undefined);
     setCopyChoice(undefined);
+    setJobChoice(undefined);
     setMatchRetry((revision) => revision + 1);
   }
 
@@ -426,6 +443,7 @@ function CourseJsonImportDialog({
       publish: Boolean(internalPrice) || recorded || publish,
       assign: Boolean(internalPrice) || recorded || (publish && assign),
       createCopy,
+      ...(existingJobId ? { existingJobId } : {}),
       requestId: crypto.randomUUID(),
     };
     setAttempt(input);
@@ -680,6 +698,7 @@ function CourseJsonImportDialog({
                       setDestination(event.target.value);
                       setConfirmedCompany(undefined);
                       setCopyChoice(undefined);
+                      setJobChoice(undefined);
                       setAssign(false);
                     }}
                     disabled={busy || Boolean(attempt)}
@@ -747,22 +766,56 @@ function CourseJsonImportDialog({
                         </li>
                       ))}
                     </ul>
-                    {!internalPrice && (
-                      <label className="course-json-check">
-                        <input
-                          type="checkbox"
-                          checked={createCopy}
-                          onChange={(event) =>
-                            setCopyChoice(
-                              event.target.checked
-                                ? copyConfirmation
-                                : undefined,
-                            )
-                          }
-                        />
-                        <span>{t("batchCreateCopy")}</span>
-                      </label>
-                    )}
+                    {internalPrice &&
+                      matchingJobs.length > 0 &&
+                      !createCopy && (
+                        <Field
+                          id={`${prefix}-existing`}
+                          label={t("internalExistingTarget")}
+                        >
+                          <select
+                            value={existingJobId ?? ""}
+                            disabled={busy}
+                            onChange={(event) => {
+                              setJobChoice({
+                                confirmation: copyConfirmation,
+                                id: event.target.value,
+                              });
+                              setConfirmedCompany(undefined);
+                            }}
+                          >
+                            <option value="">
+                              {t("internalAutomaticTarget")}
+                            </option>
+                            {matchingJobs.map((match) => (
+                              <option key={match.id} value={match.id}>
+                                {match.label} · {match.id.slice(0, 8)}
+                              </option>
+                            ))}
+                          </select>
+                        </Field>
+                      )}
+                    <label className="course-json-check">
+                      <input
+                        type="checkbox"
+                        checked={createCopy}
+                        disabled={busy}
+                        onChange={(event) => {
+                          setCopyChoice(
+                            event.target.checked ? copyConfirmation : undefined,
+                          );
+                          setJobChoice(undefined);
+                          if (internalPrice) setConfirmedCompany(undefined);
+                        }}
+                      />
+                      <span>
+                        {t(
+                          internalPrice
+                            ? "internalParallelCopy"
+                            : "batchCreateCopy",
+                        )}
+                      </span>
+                    </label>
                   </div>
                 )}
                 {canChooseLecturer && (
@@ -774,6 +827,8 @@ function CourseJsonImportDialog({
                     disabled={!online || busy || Boolean(attempt)}
                     onSelect={(account) => {
                       setLecturerOverride(account);
+                      setJobChoice(undefined);
+                      if (internalPrice) setCopyChoice(undefined);
                       setConfirmedCompany(undefined);
                       setAssign(false);
                     }}

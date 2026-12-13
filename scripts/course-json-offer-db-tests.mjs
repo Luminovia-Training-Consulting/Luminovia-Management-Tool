@@ -587,6 +587,48 @@ await withTestDatabase("course_json_offers", async ({ sql, actor }) => {
   assert.equal(await sql("select count(*) from public.jobs"), beforeBackfill);
   console.log("PASS Internal course import, confirmed revenue, zero personal fee and exact-account price recovery");
 
+  // Parallel delivery is an explicit new command. Repeating that command
+  // returns its receipt. A different lecturer can use the same time slot.
+  const second = randomUUID();
+  await sql(`insert into auth.users(id,email_confirmed_at) values (${q(second)},now());
+    insert into public.user_roles(user_id,role) values(${q(second)},'lecturer');
+    update public.profiles set display_name='Second lecturer' where id=${q(second)}`);
+  await takeoverLecturerFixtures(sql, [second]);
+  const parallel = withAccount(pricedUpcoming, second, "Second lecturer");
+  const explicitCopy = (value, request) =>
+    rpc(admin, `import_course_json_batch_item(${q(request)},${q(company)},${q(JSON.stringify(value))}::jsonb,true,true)`);
+  const selectJob = (pkg, id) => ({...pkg, offer: {...pkg.offer, existing_job_id: id}});
+  const original = await accountBatch(pricedUpcoming);
+  await assert.rejects(accountBatch(parallel), /PT409/);
+  const copyRequest = randomUUID();
+  const copy = await explicitCopy(parallel, copyRequest);
+  assert.notEqual(copy.course_run_id, original.course_run_id);
+  assert.notEqual(copy.job_id, original.job_id);
+  assert.deepEqual(await explicitCopy(parallel, copyRequest), copy);
+  await assert.rejects(accountBatch(parallel, {request: copyRequest}), /PT409/);
+  assert.deepEqual(await accountBatch(pricedUpcoming), original);
+  assert.deepEqual(await accountBatch(parallel), copy);
+  assert.deepEqual(await accountBatch(selectJob(parallel, copy.job_id)), copy);
+  await assert.rejects(accountBatch(selectJob(parallel, original.job_id)), /PT409/);
+  await assert.rejects(explicitCopy(selectJob(parallel, copy.job_id), randomUUID()), /22023/);
+  await assert.rejects(explicitCopy(parallel, randomUUID()), /course_json_assignee_ineligible|23P01/);
+  assert.equal(Number(await sql("select count(*) from public.jobs")), Number(beforeBackfill) + 1);
+
+  const vacant = structuredClone(upcoming);
+  vacant.run.sessions = [{ starts_at: "2064-12-19T08:00:00Z", ends_at: "2064-12-19T10:00:00Z" }];
+  delete vacant.offer.assignee;
+  const open = await accountBatch(vacant);
+  const reviewed = withAccount(pricedInternalPackage(vacant, 5500), lecturer);
+  await assert.rejects(accountBatch(reviewed), /PT409/);
+  await assert.rejects(accountBatch(selectJob(reviewed, randomUUID())), /PT409/);
+  assert.equal(await state(open.job_id), "published");
+  const staffedExisting = await accountBatch(selectJob(reviewed, open.job_id));
+  assert.equal(staffedExisting.job_id, open.job_id);
+  assert.equal(await state(open.job_id), "filled");
+  assert.equal(await sql(`select lecturer_id from public.job_claims where job_id=${q(open.job_id)} and status='confirmed'`), lecturer);
+  assert.equal((await rpc(admin, `internal_course_price(${q(open.job_id)})`)).amount, 5500);
+  console.log("PASS Reviewed parallel runs, explicit open assignment and safe receipt retries");
+
   // Both administrative roles can complete a staff batch beyond the customer quota.
   await sql(`insert into private.client_course_requests(organisation_id, requested_by, client_id, payload)
     select ${q(company)}, actor_id, gen_random_uuid(), '{}'::jsonb

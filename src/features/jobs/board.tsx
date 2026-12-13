@@ -20,7 +20,7 @@ import { useOnline } from "../../lib/online";
 import { useAuth } from "../auth/auth-context";
 import { Button } from "../../components/ui/button";
 import { ErrorState, Field, Loading, Notice } from "../../components/common";
-import { manageOffer } from "./lifecycle-api";
+import { manageOffer, refreshJobState } from "./lifecycle-api";
 import { PublicationReviewDialog } from "./publication-review-dialog";
 import "./lifecycle-i18n";
 import "./board.css";
@@ -235,9 +235,9 @@ export function OfferBoard() {
       setReview(null);
       // The confirmed receipt closes the review. The board remains locked
       // while its current version is loading, independently of other views.
-      void client.invalidateQueries({ queryKey: ["job-board"] });
-      void client.invalidateQueries({ queryKey: ["jobs"] });
-      void client.invalidateQueries({ queryKey: ["job-lifecycle"] });
+      // Publishing from the board also changes the course's draft status,
+      // available positions and forecast, just like publishing in the editor.
+      void refreshJobState(client);
       setLastMoved(input.offer.id);
       setFocusAfterChange(input);
     },

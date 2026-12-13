@@ -100,7 +100,11 @@ export function CourseOfferTable({
                       className="badge course-state-chip"
                       data-tone={state.tone}
                     >
-                      {t(state.label)}
+                      {t(
+                        group === "noOffer" && run.published
+                          ? "marketplaceMissing"
+                          : state.label,
+                      )}
                     </strong>
                     <span
                       className="badge course-state-chip"

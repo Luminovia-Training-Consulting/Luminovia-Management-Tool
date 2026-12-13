@@ -212,6 +212,14 @@ function embeddedRuns(
 }
 
 /** Mount the production page with actor-scoped query data and real form/dialog state. */
+// The catalogue loads the private draft index on mount, before any form action.
+function courseCalls() {
+  return state.rpc.mock.calls.filter(
+    ([name, args]) =>
+      name !== "course_creator_drafts" || args?.p_draft_id !== null,
+  );
+}
+
 function renderCourses({
   permissions = ["courses.manage"],
   roles = [] as string[],
@@ -602,16 +610,13 @@ it("recovers a server-saved creator draft and confirms the course with its recor
   client.clear();
 
   renderCourses();
-  await userEvent.click(
-    screen.getByRole("button", { name: "Planung und Import" }),
-  );
-  await userEvent.click(
+  expect(
     await screen.findByText(
       "Kurs- und Auftragsentwürfe",
-      { selector: "summary" },
+      {},
       { timeout: 5000 },
     ),
-  );
+  ).toBeVisible();
   await userEvent.click(
     await screen.findByRole("button", { name: "Weiterbearbeiten" }),
   );
@@ -2824,6 +2829,7 @@ it("publishes a staffed draft from its row and shows the filled assignment", asy
     permissions: ["courses.manage", "jobs.manage"],
     runs: [currentRun],
   });
+  expect(screen.getByRole("list", { name: "Entwürfe" })).toBeVisible();
   const row = within(
     screen.getByRole("article", { name: new RegExp(template.title) }),
   );
@@ -2860,7 +2866,7 @@ it("publishes a staffed draft from its row and shows the filled assignment", asy
   ).toBeVisible();
   const published = within(
     await screen.findByRole("list", {
-      name: "Kurse und Aufträge",
+      name: "Kommende Kurse",
     }),
   );
   expect(published.getByText("Besetzt", { exact: true })).toBeVisible();
@@ -3134,7 +3140,7 @@ it("saves only reusable fields from the shared form without requiring dates", as
     within(dialog).getByRole("button", { name: "Als Vorlage speichern" }),
   );
   await waitFor(() => expect(dialog).not.toBeInTheDocument());
-  expect(state.rpc.mock.calls).toEqual([
+  expect(courseCalls()).toEqual([
     [
       "save_course_template",
       {
@@ -3187,7 +3193,7 @@ it.each(["Titel", "Beschreibung"])(
     await waitFor(() => expect(invalid).toHaveFocus());
     expect(invalid).toHaveAttribute("aria-invalid", "true");
     expect(invalid).toHaveAccessibleDescription();
-    expect(state.rpc).not.toHaveBeenCalled();
+    expect(courseCalls()).toHaveLength(0);
     await courseStep(dialog, "Termine");
     expect(dialog.getByLabelText("Beginn 1")).toHaveValue("2030-04-01T09:00");
     expect(dialog.getByLabelText("Ende 1")).toHaveValue("2030-04-01T10:00");
@@ -3218,12 +3224,12 @@ it("saves a new run as a draft and retries a failed run without duplicating the 
   );
   await userEvent.click(saveDraft);
   await waitFor(() => expect(dialog).not.toBeInTheDocument());
-  expect(state.rpc.mock.calls.map(([name]) => name)).toEqual([
+  expect(courseCalls().map(([name]) => name)).toEqual([
     "save_course_template",
     "save_course_run",
     "save_course_run",
   ]);
-  expect(state.rpc.mock.calls[2][1]).toMatchObject({
+  expect(courseCalls()[2][1]).toMatchObject({
     p_id: null,
     p_payload: { template_id: templateId, published: false },
   });
@@ -3249,7 +3255,7 @@ it("adds editable session rows by hand and preserves the local time over DST", a
   expect(form.getByLabelText("Beginn 2")).toHaveValue("2030-03-24T09:00");
   expect(form.getByLabelText("Beginn 3")).toHaveValue("2030-03-31T09:00");
   expect(form.getByLabelText("Beginn 3")).toHaveFocus();
-  expect(state.rpc).not.toHaveBeenCalled();
+  expect(courseCalls()).toHaveLength(0);
   fireEvent.change(form.getByLabelText("Ende 3"), {
     target: { value: "2030-03-31T10:15" },
   });
@@ -3513,7 +3519,7 @@ describe("course form failure and confirmation boundaries", () => {
       expect(
         screen.queryByText("Gespeichert.", { exact: true }),
       ).not.toBeInTheDocument();
-      expect(state.rpc).not.toHaveBeenCalled();
+      expect(courseCalls()).toHaveLength(0);
     },
   );
 
@@ -3533,7 +3539,7 @@ describe("course form failure and confirmation boundaries", () => {
     await courseStep(within(dialog), "Prüfen und speichern");
     await userEvent.click(runSaveButton(dialog));
     await within(dialog).findByRole("alert");
-    expect(state.rpc).not.toHaveBeenCalled();
+    expect(courseCalls()).toHaveLength(0);
     expect(
       within(dialog).getByLabelText("Beginn 1", { exact: true }),
     ).toHaveValue("2030-03-30T09:00");
@@ -3541,7 +3547,8 @@ describe("course form failure and confirmation boundaries", () => {
     await courseStep(within(dialog), "Prüfen und speichern");
     await userEvent.click(runSaveButton(dialog));
     await screen.findByText("Gespeichert.", { exact: true });
-    expect(state.rpc).toHaveBeenCalledExactlyOnceWith("save_course_run", {
+    expect(courseCalls()).toHaveLength(1);
+    expect(state.rpc).toHaveBeenCalledWith("save_course_run", {
       p_id: null,
       p_payload: {
         template_id: templateId,
@@ -3612,7 +3619,7 @@ describe("course form failure and confirmation boundaries", () => {
     expect(
       screen.queryByText("Gespeichert.", { exact: true }),
     ).not.toBeInTheDocument();
-    expect(state.rpc).not.toHaveBeenCalled();
+    expect(courseCalls()).toHaveLength(0);
   });
 
   it.each([
@@ -3661,7 +3668,7 @@ describe("course form failure and confirmation boundaries", () => {
       ).not.toBeInTheDocument();
       expect(state.from).not.toHaveBeenCalled();
       const rejected = structuredClone(
-        state.rpc.mock.calls.find(([name]) => name === "save_course_run"),
+        courseCalls().find(([name]) => name === "save_course_run"),
       );
       state.rpc.mockImplementation((name: string) => {
         if (name === "job_lifecycle")
@@ -3681,7 +3688,7 @@ describe("course form failure and confirmation boundaries", () => {
       await userEvent.click(runSaveButton(dialog));
       await screen.findByText("Gespeichert.", { exact: true });
       expect(
-        state.rpc.mock.calls.filter(([name]) => name === "save_course_run"),
+        courseCalls().filter(([name]) => name === "save_course_run"),
       ).toEqual([rejected, rejected]);
       expect(rejected).toEqual([
         "save_course_run",
@@ -3711,7 +3718,7 @@ describe("course form failure and confirmation boundaries", () => {
       screen.queryByText("Gespeichert.", { exact: true }),
     ).not.toBeInTheDocument();
     await userEvent.click(save);
-    expect(state.rpc).toHaveBeenCalledTimes(1);
+    expect(courseCalls()).toHaveLength(1);
     await act(async () => reject(new Error("Fictional disconnected response")));
     expect(await within(dialog).findByRole("alert")).toHaveTextContent(
       "Die Änderung konnte nicht gespeichert werden.",
@@ -3734,7 +3741,7 @@ describe("course form failure and confirmation boundaries", () => {
     const save = runSaveButton(dialog);
     expect(save).toBeDisabled();
     await userEvent.click(save);
-    expect(state.rpc).not.toHaveBeenCalled();
+    expect(courseCalls()).toHaveLength(0);
     act(() => {
       state.online = true;
       window.dispatchEvent(new Event("online"));
@@ -3766,7 +3773,7 @@ describe("course form failure and confirmation boundaries", () => {
         name: "Auftrag erstellen",
       }),
     ).not.toBeInTheDocument();
-    expect(state.rpc).not.toHaveBeenCalled();
+    expect(courseCalls()).toHaveLength(0);
   });
 
   it("refuses an empty template title and retains a server-rejected authored template", async () => {
@@ -3780,7 +3787,7 @@ describe("course form failure and confirmation boundaries", () => {
         within(dialog).getByLabelText("Titel", { exact: true }),
       ).toHaveAttribute("aria-invalid", "true"),
     );
-    expect(state.rpc).not.toHaveBeenCalled();
+    expect(courseCalls()).toHaveLength(0);
     fireEvent.change(within(dialog).getByLabelText("Titel", { exact: true }), {
       target: { value: "  Authored course draft  " },
     });
@@ -4838,7 +4845,7 @@ it("appends batches and still searches the entire course catalogue", async () =>
   expect(parsedSessionStarts()).toBe(1001);
 });
 
-it("prioritizes published courses and makes dated drafts separately filterable", async () => {
+it("keeps drafts ahead of published courses and makes dated drafts separately filterable", async () => {
   const past = {
     ...template,
     id: "past-template",
@@ -4876,9 +4883,9 @@ it("prioritizes published courses and makes dated drafts separately filterable",
     screen
       .getAllByRole("article")
       .map(
-        (entry) => within(entry).getByRole("heading", { level: 2 }).textContent,
+        (entry) => within(entry).getByRole("heading", { level: 3 }).textContent,
       );
-  expect(headings()).toEqual([live.title, template.title, past.title]);
+  expect(headings()).toEqual([template.title, past.title, live.title]);
   await userEvent.click(screen.getByText("Filter", { selector: "summary" }));
   expect(screen.getByRole("option", { name: "Entwürfe (2)" })).toBeVisible();
   await userEvent.selectOptions(
@@ -5119,12 +5126,14 @@ it("groups by linked offer and never shows a published assignment for a bare run
     })),
   });
 
-  const group = () =>
-    within(screen.getByRole("list", { name: "Kurse und Aufträge" }));
+  const group = (name = "Kommende Kurse") =>
+    within(screen.getByRole("list", { name }));
   const row = (index: number) =>
     within(screen.getByRole("article", { name: new RegExp(titles[index]) }));
   expect(group().getByRole("heading", { name: titles[0] })).toBeVisible();
-  expect(group().getByRole("heading", { name: titles[1] })).toBeVisible();
+  expect(
+    group("Entwürfe").getByRole("heading", { name: titles[1] }),
+  ).toBeVisible();
   for (const index of [2, 3, 4]) {
     expect(
       group().getByRole("heading", {
@@ -5135,7 +5144,9 @@ it("groups by linked offer and never shows a published assignment for a bare run
   expect(
     screen.queryByRole("list", { name: "Archivierte Durchführungen" }),
   ).toBeNull();
-  expect(row(0).getByText("Entwurf", { exact: true })).toBeVisible();
+  expect(
+    row(0).getByText("Keine Ausschreibung angelegt", { exact: true }),
+  ).toBeVisible();
   expect(row(0).getByText(organisation.name, { exact: true })).toBeVisible();
   expect(row(0).getByText("Von Admin oder Management erstellt")).toBeVisible();
   expect(row(1).getByText("Vom Unternehmen erstellt")).toBeVisible();
@@ -5168,14 +5179,12 @@ it("groups by linked offer and never shows a published assignment for a bare run
   await user.selectOptions(filter, "unpublished");
   expect(row(0).getByRole("heading", { name: titles[0] })).toBeVisible();
   expect(row(1).getByRole("heading", { name: titles[1] })).toBeVisible();
-  expect(
-    screen.queryByRole("list", { name: "Aktive und abgeschlossene Aufträge" }),
-  ).toBeNull();
+  expect(screen.queryByRole("heading", { name: titles[2] })).toBeNull();
   await user.selectOptions(filter, "archivedRun");
   expect(row(5).getByText("Archiviert", { exact: true })).toBeVisible();
   expect(row(5).getByText("Herkunft unbekannt")).toBeVisible();
   expect(
-    group().getByRole("heading", {
+    group("Archivierte Durchführungen").getByRole("heading", {
       name: titles[5],
     }),
   ).toBeVisible();
@@ -5199,12 +5208,27 @@ it("paginates long offer groups without hiding the other groups", async () => {
         published: true,
         jobs: [{ ...job, id: `paged-offer-${index}` }],
       })),
-      { ...run, published: true },
+      {
+        ...run,
+        published: true,
+        course_sessions: [
+          {
+            id: "past",
+            starts_at: "2020-01-02T07:00:00Z",
+            ends_at: "2020-01-02T09:00:00Z",
+          },
+        ],
+      },
     ],
   });
+  const completed = () =>
+    within(
+      screen.getByRole("list", { name: "Abgeschlossene Kurse" }),
+    ).getByRole("heading", { name: template.title });
+  expect(completed()).toBeVisible();
 
   const published = within(
-    screen.getByRole("list", { name: "Kurse und Aufträge" }),
+    screen.getByRole("list", { name: "Kommende Kurse" }),
   );
   const initialCount = published.getAllByRole("heading").length;
   expect(initialCount).toBeGreaterThan(0);
@@ -5213,6 +5237,7 @@ it("paginates long offer groups without hiding the other groups", async () => {
   expect(published.getAllByRole("heading").length).toBeGreaterThan(
     initialCount,
   );
+  expect(completed()).toBeVisible();
 });
 
 it("previews a keyboard-selected course batch before submitting the reviewed states", async () => {

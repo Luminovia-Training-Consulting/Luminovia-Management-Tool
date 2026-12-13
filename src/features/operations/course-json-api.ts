@@ -168,6 +168,7 @@ type ImportInput = {
   requestId: string;
   publish: boolean;
   assign: boolean;
+  existingJobId?: string;
   createCopy?: boolean;
   signal?: AbortSignal;
 };
@@ -179,6 +180,7 @@ export async function importCourseJsonPackage({
   requestId,
   publish,
   assign,
+  existingJobId,
   createCopy,
   signal,
 }: ImportInput): Promise<CourseJsonImportReceipt> {
@@ -186,6 +188,15 @@ export async function importCourseJsonPackage({
   const target = z.uuid().nullable().parse(organisationId);
   const { materials: embedded = [], ...json } =
     courseJsonPackageSchema.parse(packageData);
+  if (
+    existingJobId !== undefined &&
+    (createCopy ||
+      !assign ||
+      !publish ||
+      !json.offer?.internal_customer_price ||
+      !z.uuid().safeParse(existingJobId).success)
+  )
+    throw new Error("course_json_existing_match");
   const actor = initial.user.id;
   await checkedMutationSession(actor, initial);
   // Check all declared bytes before preparing any private uploads.
@@ -224,7 +235,13 @@ export async function importCourseJsonPackage({
   const args = {
     p_request_id: requestKey,
     p_organisation_id: target,
-    p_payload: courseJsonImportPayloadSchema.parse({ ...json, materials }),
+    p_payload: courseJsonImportPayloadSchema.parse({
+      ...json,
+      materials,
+      ...(existingJobId
+        ? { offer: { ...json.offer, existing_job_id: existingJobId } }
+        : {}),
+    }),
     p_publish: publish,
   };
   const request = (

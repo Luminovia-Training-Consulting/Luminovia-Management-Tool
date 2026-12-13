@@ -71,6 +71,7 @@ import { courseTemplatePlanningBudgetSchema } from "../operations/course-buildin
 import {
   courseJsonExportResponseSchema,
   courseJsonImportPayloadSchema,
+  companyCourseJsonImportPayloadSchema,
   courseJsonImportReceiptSchema,
 } from "../operations/course-json-package.ts";
 import {
@@ -1282,7 +1283,7 @@ const companyMonthlySpendingResponse = {
 };
 
 const courseJsonAccountSelection =
-  "Use course_json_lecturer_candidates to find the account ID and current display name for the reviewed destinations. Marketplace-only clients can continue using course_json_marketplace_lecturer_candidates. A reviewed staff account ID allows a course-specific assignment outside the company roster. An internal price in offer.internal_customer_price requires finance.manage, finance.gross.read, a linked company offer with a named lecturer, published or recorded status, p_publish=true and no lecturer pricing. Supply the total in EUR with up to two decimals (0.01 to 1000000). The confirmed fee is zero and the platform retains the full amount. A unique matching internal assignment with identical company, titles, schedule and confirmed account may receive a missing price. A different existing price, an ambiguous match or a requested parallel copy is rejected. Send the ID as offer.assignee.account_id and the name as offer.assignee.display_name. A name without an ID must match exactly one active lecturer. The import checks the current agreement, schedule and applicable company restrictions.";
+  "Use course_json_lecturer_candidates to find the account ID and current display name for the reviewed destinations. Marketplace-only clients can continue using course_json_marketplace_lecturer_candidates. A reviewed staff account ID allows a course-specific assignment outside the company roster. An internal price in offer.internal_customer_price requires finance.manage, finance.gross.read, a linked company offer with a named lecturer, published or recorded status, p_publish=true and no lecturer pricing. Supply the total in EUR with up to two decimals (0.01 to 1000000). The confirmed fee is zero and the platform retains the full amount. A unique matching internal assignment with identical company, titles, schedule and confirmed account may receive a missing price. Select a specific matching job using offer.existing_job_id for a reviewed assignment or missing price. A different existing price or incompatible assignment is rejected. Send the ID as offer.assignee.account_id and the name as offer.assignee.display_name. A name without an ID must match exactly one active lecturer. The import checks the current agreement, schedule and applicable company restrictions.";
 const courseJsonExport = rpc(
   "native_course_json_export",
   "Courses",
@@ -2459,7 +2460,9 @@ const nativePaths = {
     {
       ...idempotency,
       p_organisation_id: uuid,
-      p_payload: z.toJSONSchema(courseJsonImportPayloadSchema, { io: "input" }),
+      p_payload: z.toJSONSchema(companyCourseJsonImportPayloadSchema, {
+        io: "input",
+      }),
     },
     object({
       template_id: nullableUuid,
@@ -2618,7 +2621,7 @@ const nativePaths = {
     "native_import_course_json_batch_item",
     "Courses",
     "Import one reviewed course or assignment from a batch",
-    "Uses current course, publishing and assignment authority. The server calculates an omitted total_amount on unit-priced offers. For ordinary imports an exact existing match returns a conflict unless the operator explicitly requests a copy. For internal customer prices always set p_create_copy=false. " +
+    "Uses current course, publishing and assignment authority. The server calculates an omitted total_amount on unit-priced offers. For ordinary imports an exact existing match returns a conflict unless the operator explicitly requests a copy. Set p_create_copy=true only for a separately confirmed parallel run with a fresh request ID and no existing_job_id. Schedule conflicts still apply. " +
       courseJsonAccountSelection +
       " Retries reuse their original request UUID and reviewed package. Each successful item commits independently.",
     {
@@ -2638,7 +2641,9 @@ const nativePaths = {
     {
       ...idempotency,
       p_organisation_id: uuid,
-      p_payload: z.toJSONSchema(courseJsonImportPayloadSchema, { io: "input" }),
+      p_payload: z.toJSONSchema(companyCourseJsonImportPayloadSchema, {
+        io: "input",
+      }),
       p_create_copy: boolean,
     },
     object({

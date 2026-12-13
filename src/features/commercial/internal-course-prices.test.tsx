@@ -1,3 +1,4 @@
+/** Internal course pricing tests use synthetic schedules and a controlled finance RPC. */
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   cleanup,
@@ -44,6 +45,19 @@ it("uses the first local teaching day and saves only the matched internal course
     course_sessions: dates,
   };
   const queryClient = new QueryClient();
+  const affected = [
+    ["analytics", "lecturer", "staff"],
+    ["lecturer-finance", "lecturer", "details"],
+    ["finance-forecast", "lecturer"],
+    ["internal-course-price", "lecturer", "job"],
+  ];
+  const unrelated = [
+    ["lecturer-finance", "lecturer", "accounts", ""],
+    ["internal-course-price", "lecturer", "other-job"],
+    ["analytics", "other-actor", "staff"],
+  ];
+  for (const key of [...affected, ...unrelated])
+    queryClient.setQueryData(key, "cached");
   render(
     <QueryClientProvider client={queryClient}>
       <InternalCoursePriceImport actor="lecturer" rows={[{ job, run }]} />
@@ -69,6 +83,10 @@ it("uses the first local teaching day and saves only the matched internal course
       p_prices: [{ job_id: "job", expected: null, amount: 5250 }],
     }),
   );
+  for (const key of affected)
+    expect(queryClient.getQueryState(key)?.isInvalidated).toBe(true);
+  for (const key of unrelated)
+    expect(queryClient.getQueryState(key)?.isInvalidated).toBe(false);
 });
 
 it("calculates and saves a daily customer total while keeping the personal fee at zero", async () => {
