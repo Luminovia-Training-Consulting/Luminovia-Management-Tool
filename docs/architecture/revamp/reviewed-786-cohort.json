@@ -2,7 +2,7 @@
   "format_version": 1,
   "catalogue_sha256": "eb8cf18a7a75f989cdd842370bb753668d71a711562194de553cc5eb46a9d335",
   "coverage": "reviewed_subset",
-  "scope": "778 to 786 changed and added definitions in the emulated Auth fixture. EXECUTE covers anon, authenticated and service_role only. Test references indicate coverage to exercise, not a pass claim.",
+  "scope": "All 23 changed and added definitions from 778 to 786, plus five account API functions in the emulated Auth fixture. EXECUTE covers anon, authenticated and service_role only. Test references indicate coverage to exercise, not a pass claim.",
   "records": [
     {
       "schema": "private",
@@ -231,6 +231,56 @@
       "classification": "SQL_KEEP",
       "evidence": [
         "20261213161000:33–68. Preserve the RPC and review transaction including scope, finite expiry, deletion lock, live document validation and changed-only audit. See organisation-contract-members-db-tests.mjs:78–115.",
+        "SECURITY INVOKER. Effective EXECUTE among sampled roles: authenticated."
+      ]
+    },
+    {
+      "schema": "private",
+      "name": "normalise_account_api_scopes",
+      "identity_args": "p_scopes text[]",
+      "classification": "RUST_MOVE",
+      "evidence": [
+        "20261210180100:66–78. Pure validation and ordering of a nullable scope array. backend/src/account_scopes.rs reproduces the input rules. Both SQL callers still need the helper until the adapters and transaction boundaries are verified. See scripts/account-api-tokens-db-tests.mjs:50–66.",
+        "SECURITY INVOKER. Effective EXECUTE among sampled roles: none."
+      ]
+    },
+    {
+      "schema": "private",
+      "name": "issue_account_api_token",
+      "identity_args": "p_user_id uuid, p_label text, p_scopes text[], p_days integer",
+      "classification": "SQL_KEEP",
+      "evidence": [
+        "20261210180100:135–166,194–195. Keep the public RPC and transactional administration checks, profile lock, approved scopes, issuance limit and audit together. See account-api-access-api.ts:74. See scripts/account-api-tokens-db-tests.mjs:50–66.",
+        "SECURITY DEFINER. Effective EXECUTE among sampled roles: authenticated."
+      ]
+    },
+    {
+      "schema": "public",
+      "name": "issue_account_api_token",
+      "identity_args": "p_user_id uuid, p_label text, p_scopes text[], p_days integer",
+      "classification": "SQL_KEEP",
+      "evidence": [
+        "20261210180100:135–166,194–195. Keep the public RPC and transactional administration checks, profile lock, approved scopes, issuance limit and audit together. See account-api-access-api.ts:74. See scripts/account-api-tokens-db-tests.mjs:50–66.",
+        "SECURITY INVOKER. Effective EXECUTE among sampled roles: authenticated."
+      ]
+    },
+    {
+      "schema": "private",
+      "name": "set_account_api_access",
+      "identity_args": "p_user_id uuid, p_scopes text[], p_expected_scopes text[]",
+      "classification": "SQL_KEEP",
+      "evidence": [
+        "20261210180100:102–133,192–193. Keep the public RPC, admin recheck under row lock, expected-state comparison, revocation and audit together. See account-api-access-api.ts:57. See scripts/account-api-tokens-db-tests.mjs:50–66.",
+        "SECURITY DEFINER. Effective EXECUTE among sampled roles: authenticated."
+      ]
+    },
+    {
+      "schema": "public",
+      "name": "set_account_api_access",
+      "identity_args": "p_user_id uuid, p_scopes text[], p_expected_scopes text[]",
+      "classification": "SQL_KEEP",
+      "evidence": [
+        "20261210180100:102–133,192–193. Keep the public RPC, admin recheck under row lock, expected-state comparison, revocation and audit together. See account-api-access-api.ts:57. See scripts/account-api-tokens-db-tests.mjs:50–66.",
         "SECURITY INVOKER. Effective EXECUTE among sampled roles: authenticated."
       ]
     }

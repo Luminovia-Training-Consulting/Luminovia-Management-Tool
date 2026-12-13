@@ -3,6 +3,7 @@
 //! The browser and PostgreSQL continue to own the current invoice flow. The
 //! Rust functions can be compared to its contract before any routing changes.
 
+pub mod account_scopes;
 pub mod attendance_csv;
 pub mod calendar_feed;
 pub mod company_integration;

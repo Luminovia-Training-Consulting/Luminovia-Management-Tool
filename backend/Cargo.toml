@@ -31,6 +31,10 @@ required-features = ["revamp-tools"]
 name = "reconcile_inventory"
 required-features = ["revamp-tools"]
 
+[[example]]
+name = "routine_classification"
+required-features = ["revamp-tools"]
+
 [dependencies]
 # Calendar and finance adapters use their own fixed Supabase RPCs over HTTP.
 time = { version = "0.3", default-features = false, features = ["parsing"], optional = true }
