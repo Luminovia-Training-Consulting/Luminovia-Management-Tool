@@ -84,6 +84,8 @@ const en = {
   meetingRoom: "Open meeting room",
   refreshDispatchDefaults: "Apply current company contact and meeting room",
   description: "Offer description",
+  descriptionHint:
+    "Include the learning objectives and content of the assignment here.",
   location: "Location or meeting link",
   terms: "Assignment terms",
   deadline: "Claim deadline",
@@ -192,6 +194,8 @@ const de: typeof en = {
   refreshDispatchDefaults:
     "Aktuellen Firmenkontakt und Besprechungsraum übernehmen",
   description: "Auftragsbeschreibung",
+  descriptionHint:
+    "Beschreibe hier auch die Lernziele und Inhalte des Auftrags.",
   location: "Ort oder Besprechungslink",
   terms: "Auftragsbedingungen",
   deadline: "Übernahmefrist",

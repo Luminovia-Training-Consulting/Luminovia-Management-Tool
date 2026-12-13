@@ -392,6 +392,18 @@ const pairs: Record<string, [string, string]> = {
     "Kurse löschen · {{done}} von {{total}} abgeschlossen",
     "Deleting courses · {{done}} of {{total}} complete",
   ],
+  bulkChanged: [
+    "Auswahl geändert · Prüfung verwerfen",
+    "Selection changed · Discard review",
+  ],
+  bulkChecking: [
+    "Löschprüfung · {{done}} von {{total}} geprüft",
+    "Deletion check · {{done}} of {{total}} reviewed",
+  ],
+  bulkOpenReview: [
+    "Löschprüfung öffnen ({{total}})",
+    "Open deletion review ({{total}})",
+  ],
   bulkMinimize: ["Verkleinern und weiterarbeiten", "Minimize and keep working"],
   bulkStay: [
     "Bleibe auf dieser Seite und behalte die Auswahl. Beim Verlassen werden keine weiteren Löschungen gestartet.",

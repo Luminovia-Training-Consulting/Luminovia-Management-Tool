@@ -316,7 +316,7 @@ it("offers no delete action without the course-run capability", async () => {
   expect(confirmations()).toHaveLength(0);
 });
 
-it("reviews 50 courses in five calls and allows minimizing while preserving the confirmed selection", async () => {
+it("keeps the page interactive during the five checks and confirmed deletion of 50 courses", async () => {
   const selection = Array.from({ length: 50 }, (_, i) => ({
     id: "run-" + i,
     title: "Course " + i,
@@ -340,15 +340,28 @@ it("reviews 50 courses in five calls and allows minimizing while preserving the 
     if (args[0] === "deletions/confirm") await wait;
     return original(...args);
   });
-  const dialog = await review(user);
+  await user.click(
+    await screen.findByRole("button", { name: "Delete selected" }),
+  );
+  const open = await screen.findByRole("button", {
+    name: "Open deletion review (50)",
+  });
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(confirmations()).toHaveLength(0);
+  await user.click(open);
+  const dialog = within(await screen.findByRole("dialog"));
   await dialog.findByRole("checkbox");
   expect(rpc).toHaveBeenCalledTimes(5);
   expect(
     accountRequest.mock.calls.some(([path]) => path === "deletions/preview"),
   ).toBe(false);
   await confirm(user, dialog);
+  expect(screen.queryByRole("dialog")).toBeNull();
   await user.click(
-    await dialog.findByRole("button", { name: "Minimize and keep working" }),
+    await screen.findByRole("button", { name: /Deleting courses/ }),
+  );
+  await user.click(
+    await screen.findByRole("button", { name: "Minimize and keep working" }),
   );
   expect(screen.queryByRole("dialog")).toBeNull();
   expect(confirmations()).toHaveLength(1);
@@ -358,4 +371,33 @@ it("reviews 50 courses in five calls and allows minimizing while preserving the 
   );
   await user.click(await screen.findByText("Close", { selector: "button" }));
   expect(onCompleted).toHaveBeenCalledWith(selection.map((c) => c.id));
+});
+
+it("can cancel a stalled 50-course preview without a modal or a single confirmation", async () => {
+  const selection = Array.from({ length: 50 }, (_, i) => ({
+    id: "run-" + i,
+    title: "Course " + i,
+    organisation_name: "Example",
+  }));
+  const { user } = setup({ selection });
+  const signals: AbortSignal[] = [];
+  rpc.mockImplementation(() => ({
+    abortSignal: (signal: AbortSignal) => {
+      signals.push(signal);
+      return new Promise((_, reject) =>
+        signal.addEventListener("abort", () => reject(signal.reason), {
+          once: true,
+        }),
+      );
+    },
+  }));
+  await user.click(
+    await screen.findByRole("button", { name: "Delete selected" }),
+  );
+  await waitFor(() => expect(signals).toHaveLength(4));
+  expect(screen.queryByRole("dialog")).toBeNull();
+  await user.click(screen.getByRole("button", { name: "Cancel" }));
+  expect(signals.every((signal) => signal.aborted)).toBe(true);
+  expect(screen.getByRole("button", { name: "Delete selected" })).toBeEnabled();
+  expect(confirmations()).toHaveLength(0);
 });

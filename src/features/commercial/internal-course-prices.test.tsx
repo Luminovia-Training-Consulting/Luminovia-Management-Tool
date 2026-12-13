@@ -1,9 +1,17 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { expect, it, vi } from "vitest";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
+import { afterEach, expect, it, vi } from "vitest";
 import i18n from "../../lib/i18n";
 import type { CourseRun } from "../operations/data";
 import { InternalCoursePriceImport } from "./internal-course-prices";
+
+afterEach(cleanup);
 
 const rpc = vi.hoisted(() => vi.fn());
 vi.mock("../../lib/supabase", () => ({ db: () => ({ rpc }) }));
@@ -41,6 +49,8 @@ it("uses the first local teaching day and saves only the matched internal course
       <InternalCoursePriceImport actor="lecturer" rows={[{ job, run }]} />
     </QueryClientProvider>,
   );
+  expect(screen.queryByLabelText("Preiszeiträume als JSON")).toBeNull();
+  fireEvent.click(screen.getByText("JSON einfügen"));
   const pricePeriods = screen.getByLabelText("Preiszeiträume als JSON");
   fireEvent.change(pricePeriods, {
     target: {
@@ -50,7 +60,10 @@ it("uses the first local teaching day and saves only the matched internal course
       ]),
     },
   });
-  fireEvent.click(screen.getByText("Kundenpreise für 1 Aufträge speichern"));
+  fireEvent.click(screen.getByText("Zeiträume im Formular eingeben"));
+  expect(screen.queryByText("Preis für einen Auftrag speichern")).toBeNull();
+  fireEvent.click(screen.getByText("JSON einfügen"));
+  fireEvent.click(screen.getByText("Preis für einen Auftrag speichern"));
   await waitFor(() =>
     expect(rpc).toHaveBeenCalledExactlyOnceWith("save_internal_course_prices", {
       p_prices: [{ job_id: "job", expected: null, amount: 5250 }],
@@ -148,7 +161,7 @@ it("applies customer prices entered in date and amount fields", async () => {
   });
   fireEvent.click(
     screen.getByRole("button", {
-      name: "Save customer prices for 1 assignments",
+      name: "Save price for one assignment",
     }),
   );
   await waitFor(() =>
