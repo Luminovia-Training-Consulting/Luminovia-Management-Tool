@@ -191,7 +191,7 @@
 				@rustFinance {
 					expression `"{$PORTAL_RUST_FINANCE:0}" == "1"`
 					method POST
-					path /rest/v1/rpc/dashboard_financial_summary /rest/v1/rpc/finance_forecast /rest/v1/rpc/invoice_history_overview /rest/v1/rpc/invoice_history /rest/v1/rpc/invoice_record /rest/v1/rpc/invoice_records /rest/v1/rpc/invoice_payments /rest/v1/rpc/finance_earnings_snapshot /rest/v1/rpc/finance_earnings_export /rest/v1/rpc/commission_report_snapshot /rest/v1/rpc/job_commission_report
+					path /rest/v1/rpc/dashboard_financial_summary /rest/v1/rpc/finance_forecast /rest/v1/rpc/staff_lecturer_finance_accounts /rest/v1/rpc/staff_lecturer_finance_assignments /rest/v1/rpc/staff_lecturer_finance_report /rest/v1/rpc/invoice_history_overview /rest/v1/rpc/invoice_history /rest/v1/rpc/invoice_record /rest/v1/rpc/invoice_records /rest/v1/rpc/invoice_payments /rest/v1/rpc/finance_earnings_snapshot /rest/v1/rpc/finance_earnings_export /rest/v1/rpc/commission_report_snapshot /rest/v1/rpc/job_commission_report
 				}
 				reverse_proxy @rustFinance unix//srv/.platform-finance.sock {
 					header_up -Cookie

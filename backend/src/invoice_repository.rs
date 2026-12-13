@@ -2,8 +2,10 @@
 //! No API request parameter may supply the actor or the connection settings.
 mod commission;
 mod forecast;
+mod staff;
 mod summary;
 pub use commission::CommissionRequest;
+pub use staff::StaffRequest;
 mod earnings;
 pub use earnings::EarningsRequest;
 mod records;
@@ -37,6 +39,7 @@ pub struct InvoiceSession {
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum ReadError {
+    BadRequest,
     Denied,
     Unavailable,
     TooLarge,

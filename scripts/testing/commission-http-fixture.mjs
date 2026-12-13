@@ -293,6 +293,38 @@ async function compareForecast({
         (${q(secondClaim)},${q(other)},'2042-07-12T08:00:00Z','2042-07-12T10:00:00Z');
     insert into private.internal_course_revenue(job_id,amount) values (${q(internalJob)},5250);
     commit;`);
+  await sql(
+    readFileSync(
+      new URL(
+        "../../deploy/hostinger/finance/staff-reader.sql",
+        import.meta.url,
+      ),
+      "utf8",
+    ),
+  );
+  const staffSamples = [];
+  for (const id of [owner, other]) {
+    for (const kind of ["report", "assignments"]) {
+      const route = "staff_lecturer_finance_" + kind;
+      const args = {
+        p_lecturer_id: id,
+        p_from: "2042-06-01",
+        p_until: "2042-07-31",
+      };
+      const expected = JSON.parse(
+        await actor(
+          staff,
+          `select public.${route}(${q(id)},'2042-06-01','2042-07-31')`,
+        ),
+      );
+      staffSamples.push([route, args, expected]);
+    }
+  }
+  await sql(
+    "drop function public.staff_lecturer_finance_report(uuid,date,date);drop function public.staff_lecturer_finance_assignments(uuid,date,date,timestamptz,uuid);drop function public.staff_lecturer_finance_accounts(text)",
+  );
+  for (const [route, args, expected] of staffSamples)
+    await check(admin, undefined, 200, expected, route, args);
   const route = "finance_forecast";
   const samples = [];
   for (const projection of [

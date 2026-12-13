@@ -26,6 +26,12 @@ use repository::DashboardRepository;
 const IN_FLIGHT: usize = 8;
 const FORECAST: &str = "/rest/v1/rpc/finance_forecast";
 #[cfg(feature = "finance-db")]
+const STAFF_ACCOUNTS: &str = "/rest/v1/rpc/staff_lecturer_finance_accounts";
+#[cfg(feature = "finance-db")]
+const STAFF_REPORT: &str = "/rest/v1/rpc/staff_lecturer_finance_report";
+#[cfg(feature = "finance-db")]
+const STAFF_ASSIGNMENTS: &str = "/rest/v1/rpc/staff_lecturer_finance_assignments";
+#[cfg(feature = "finance-db")]
 const COMMISSION: &str = "/rest/v1/rpc/commission_report_snapshot";
 #[cfg(feature = "finance-db")]
 const JOB: &str = "/rest/v1/rpc/job_commission_report";
@@ -104,6 +110,9 @@ pub(super) fn routes(
             let router = Router::new();
             #[cfg(feature = "finance-db")]
             let router = router
+                .route(STAFF_ACCOUNTS, any(summary))
+                .route(STAFF_REPORT, any(summary))
+                .route(STAFF_ASSIGNMENTS, any(summary))
                 .route(COMMISSION, any(summary))
                 .route(JOB, any(summary))
                 .route(EARNINGS, any(summary))
@@ -154,11 +163,22 @@ async fn summary(
     body: Bytes,
 ) -> Response {
     #[cfg(feature = "finance-db")]
-    if matches!(
+    let requires_reader = matches!(
         uri.path(),
-        COMMISSION | JOB | EARNINGS | EXPORT | TIMELINE | HISTORY | RECORD | RECORDS
-    ) && direct_reader.is_none()
-    {
+        STAFF_ACCOUNTS
+            | STAFF_REPORT
+            | STAFF_ASSIGNMENTS
+            | COMMISSION
+            | JOB
+            | EARNINGS
+            | EXPORT
+            | TIMELINE
+            | HISTORY
+            | RECORD
+            | RECORDS
+    );
+    #[cfg(feature = "finance-db")]
+    if requires_reader && direct_reader.is_none() {
         return api_error(StatusCode::NOT_FOUND, "not_found", id);
     }
     if method != Method::POST {
@@ -210,15 +230,19 @@ async fn summary(
         };
     }
     #[cfg(feature = "finance-db")]
-    if matches!(
-        uri.path(),
-        COMMISSION | JOB | EARNINGS | EXPORT | TIMELINE | HISTORY | RECORD | RECORDS
-    ) && let Some(Extension(reader)) = direct_reader.as_ref()
-    {
+    if requires_reader && let Some(Extension(reader)) = direct_reader.as_ref() {
         use luminovia_backend::invoice_repository::{
             CommissionRequest, EarningsRequest, PaymentRequest, RecordRequest,
         };
         let args = match uri.path() {
+            STAFF_ACCOUNTS | STAFF_REPORT | STAFF_ASSIGNMENTS => {
+                luminovia_backend::invoice_repository::StaffRequest::parse(
+                    &body,
+                    uri.path() == STAFF_ACCOUNTS,
+                    uri.path() == STAFF_ASSIGNMENTS,
+                )
+                .map(direct::Query::Staff)
+            }
             COMMISSION | JOB => {
                 CommissionRequest::parse(&body, uri.path() == JOB).map(direct::Query::Commission)
             }

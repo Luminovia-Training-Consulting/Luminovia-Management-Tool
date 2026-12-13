@@ -35,7 +35,7 @@ export async function compareInvoiceHttp({
 }) {
   assert.match(
     database,
-    /^(?:lecturer_invoice_history|finance_earnings_export)_[0-9a-f]{32}$/,
+    /^(?:lecturer_invoice_history|finance_earnings_export|staff_lecturer_finance)_[0-9a-f]{32}$/,
   );
   const credentials = await mkdtemp(join(tmpdir(), "invoice-http-"));
   const sessions = new Map();

@@ -85,6 +85,27 @@ Each input set is bounded at 50,000 rows. Requests over the limit fail without
 returning partial totals. Confirm the direct path with the earnings HTTP
 fixture on a disposable database before enabling routing.
 
+### Internal staff finance
+
+After dashboard-reader.sql and forecast-reader.sql, the schema owner must
+apply [staff-reader.sql](staff-reader.sql) before enabling the three
+`staff_lecturer_finance_*` routes. The reader requires the internal edition,
+an active admin or management account with finance management permission
+and the existing MFA policy. Gross figures and job links are checked separately.
+Keep all reader views private.
+
+The staff report uses inclusive local dates. Teaching duration is clipped at
+the selected dates and month boundaries. The fee belongs to the first active
+session. Assignment pages include every overlapping commitment and show the
+full fee, even for an earlier start. Only the first page carries the summary.
+Further pages load financial details for up to 60 claims. The account picker
+returns up to 50 literal name matches. Inputs above 50,000 rows per query fail
+without a partial report.
+
+Run `node scripts/staff-lecturer-finance-db-tests.mjs` with the same disposable
+database and HTTP probe environment used for earnings. It checks both roles,
+revoked access, monthly totals, amendments, cash, repayments and pagination.
+
 ### Commission report prerequisite
 
 Have the schema owner install [`commission-reader.sql`](commission-reader.sql)
@@ -177,16 +198,16 @@ This also covers users whose last company has been archived or removed. The HTTP
 only per-organization currency totals. Keep all private views outside PostgREST.
 
 Set `LUMINOVIA_DASHBOARD_SQLX=1` in the protected service environment together
-with the four direct settings. Install the forecast views described above. Verify
+with the four direct settings. Install the forecast and staff views described above. Verify
 the dashboard for each role and all four forecast projections on loopback.
 While routing is off, install both proxy units alongside the finance unit.
 Run systemd-analyze verify and daemon-reload. Start the reader and enable
 `luminovia-finance-proxy.socket` with --now. Its root-only socket uses the
 existing read-only /srv mount. Verify that the socket is reachable from Caddy.
-Check all eleven routes with approved test accounts before switching traffic.
+Check all fourteen routes with approved test accounts before switching traffic.
 
 Only after these checks, set `PORTAL_RUST_FINANCE=1` in the web Compose
-environment and recreate the web service. Caddy sends the eleven exact POST
+environment and recreate the web service. Caddy sends the fourteen exact POST
 paths in its finance matcher to the socket after the maintenance check.
 Other requests including authentication and writes retain the gateway.
 The match has no automatic SQL fallback. An unavailable reader returns an

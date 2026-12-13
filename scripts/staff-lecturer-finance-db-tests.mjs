@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { quoteSql as q, withTestDatabase } from "./testing/database.mjs";
 
-await withTestDatabase("staff_lecturer_finance", async ({ sql, actor }) => {
+await withTestDatabase("staff_lecturer_finance", async ({ sql, actor, database }) => {
   const [admin, manager, lecturer, other, inactive, customer, organisation, contract, correction] =
     Array.from({ length: 9 }, randomUUID);
   const roles = [
@@ -292,6 +292,10 @@ await withTestDatabase("staff_lecturer_finance", async ({ sql, actor }) => {
   }
   for (const row of managerCourses.summary.currencies) {
     assert.deepEqual([row.gross,row.platform,row.missing_gross],[null,null,null]);
+  }
+  if (process.env.PORTAL_INVOICE_HTTP_PROBE) {
+    const { compareStaff } = await import("./testing/staff-http-fixture.mjs");
+    await compareStaff({database,sql,admin,manager,lecturer,other,accounts,report,courses,first,last});
   }
   await sql("delete from public.role_permissions where role='management' and permission='finance.manage'");
   await assert.rejects(() => accounts(manager), /42501/);

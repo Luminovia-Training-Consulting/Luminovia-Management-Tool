@@ -140,10 +140,12 @@ impl DashboardRepository {
             super::direct::Query::Earnings(args) => reader.earnings(session, args).await,
             super::direct::Query::Commission(args) => reader.commission(session, args).await,
             super::direct::Query::Forecast(args) => reader.forecast(session, args).await,
+            super::direct::Query::Staff(args) => reader.staff(session, args).await,
             super::direct::Query::Summary => reader.summary(session).await,
             super::direct::Query::Records(request) => reader.records(session, *request).await,
         }
         .map_err(|error| match error {
+            ReadError::BadRequest => StatusCode::BAD_REQUEST,
             ReadError::Denied => StatusCode::FORBIDDEN,
             ReadError::Invalid => StatusCode::BAD_GATEWAY,
             ReadError::Unavailable | ReadError::TooLarge => StatusCode::SERVICE_UNAVAILABLE,
