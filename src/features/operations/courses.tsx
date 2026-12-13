@@ -9,7 +9,6 @@ import {
 } from "./use-course-bulk-archive";
 import { LoadMore } from "../../components/load-more";
 import { CourseTimeline } from "../../components/course-timeline";
-import { DescriptionText } from "../../components/description-text";
 import { PermanentDeleteAction } from "../deletions/deletions";
 import { ResultFilter } from "../../components/result-filter";
 /**
@@ -3152,21 +3151,21 @@ export function CoursesPage() {
               >
                 <h3 id="template-course-description">{t("description")}</h3>
                 {templateDetail.description.trim() && (
-                  <DescriptionText text={templateDetail.description} />
+                  <p className="preserve-text">{templateDetail.description}</p>
                 )}
                 {templateDetail.syllabus.trim() && (
-                  <details>
-                    <summary>{t("syllabus")}</summary>
+                  <section className="course-description-section">
+                    <h4>{t("syllabus")}</h4>
                     <p className="preserve-text">{templateDetail.syllabus}</p>
-                  </details>
+                  </section>
                 )}
                 {templateDetail.prerequisites.trim() && (
-                  <details>
-                    <summary>{t("prerequisites")}</summary>
+                  <section className="course-description-section">
+                    <h4>{t("prerequisites")}</h4>
                     <p className="preserve-text">
                       {templateDetail.prerequisites}
                     </p>
-                  </details>
+                  </section>
                 )}
               </section>
             )}
@@ -3537,10 +3536,9 @@ export function CoursesPage() {
                     {t("courseOrderCourseDetails")}
                   </h3>
                   {detailTemplate?.description?.trim() && (
-                    <DescriptionText
-                      key={detail.id}
-                      text={detailTemplate.description}
-                    />
+                    <p className="preserve-text">
+                      {detailTemplate.description}
+                    </p>
                   )}
                   {detail.teaching_language && (
                     <p>
@@ -3553,18 +3551,18 @@ export function CoursesPage() {
                     </p>
                   )}
                   {detailTemplate?.syllabus?.trim() && (
-                    <details>
-                      <summary>{t("syllabus")}</summary>
+                    <section className="course-description-section">
+                      <h4>{t("syllabus")}</h4>
                       <p className="preserve-text">{detailTemplate.syllabus}</p>
-                    </details>
+                    </section>
                   )}
                   {detailTemplate?.prerequisites?.trim() && (
-                    <details>
-                      <summary>{t("prerequisites")}</summary>
+                    <section className="course-description-section">
+                      <h4>{t("prerequisites")}</h4>
                       <p className="preserve-text">
                         {detailTemplate.prerequisites}
                       </p>
-                    </details>
+                    </section>
                   )}
                 </section>
               )}

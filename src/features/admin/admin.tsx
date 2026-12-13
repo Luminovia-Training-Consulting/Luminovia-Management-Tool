@@ -222,6 +222,9 @@ function JobForm({
   const [fixedShareInput, setFixedShareInput] = useState<string | null>(
     draft.restored?.values.platform_fixed_amount ?? null,
   );
+  const [lecturerDailyInput, setLecturerDailyInput] = useState<string | null>(
+    draft.restored?.values.lecturer_daily_amount ?? null,
+  );
   const legacyBlankShare =
     draft.restored?.commission === "" &&
     dailyShareInput === null &&
@@ -354,6 +357,9 @@ function JobForm({
   >(draft.restored?.values.pricing_adjustments ?? []);
   const hasAdjustments = pricingAdjustments.some(
     (entry) => entry && (entry.units !== "" || entry.breakMinutes !== ""),
+  );
+  const presetAdjustmentConflict = Boolean(
+    appliedPreset && hasAdjustments && !internalOnly,
   );
   function withSchedulePrice(values: Values): Values {
     if (internalOnly) return values;
@@ -509,10 +515,22 @@ function JobForm({
     usesDailyShare && dailyShareAvailable
       ? fixedDailyPlatformSplit(watchedTotal, dailyShareAmount, teachingDays)
       : null;
-  const fixedAmount =
-    fixedShareInput !== null && /^\d+(?:\.\d{1,2})?$/.test(fixedShareInput)
-      ? Number(fixedShareInput)
+  const lecturerDailyCents =
+    lecturerDailyInput !== null &&
+    /^\d+(?:\.\d{1,2})?$/.test(lecturerDailyInput)
+      ? Math.round(Number(lecturerDailyInput) * 100)
       : Number.NaN;
+  const fixedAmount =
+    lecturerDailyInput !== null
+      ? teachingDays &&
+        Number.isSafeInteger(lecturerDailyCents) &&
+        Number.isFinite(watchedTotal)
+        ? (Math.round(watchedTotal * 100) - lecturerDailyCents * teachingDays) /
+          100
+        : Number.NaN
+      : fixedShareInput !== null && /^\d+(?:\.\d{1,2})?$/.test(fixedShareInput)
+        ? Number(fixedShareInput)
+        : Number.NaN;
   const fixedSplit =
     usesFixedShare && dailyShareAvailable && watchedTotal > 0
       ? fixedDailyPlatformSplit(watchedTotal, fixedAmount, 1)
@@ -586,6 +604,7 @@ function JobForm({
         capacity: 1,
         platform_daily_amount: usesDailyShare ? dailyShareInput : undefined,
         platform_fixed_amount: usesFixedShare ? fixedShareInput : undefined,
+        lecturer_daily_amount: usesFixedShare ? lecturerDailyInput : undefined,
         pricing_adjustments: Array.from(
           pricingAdjustments,
           (entry) => entry ?? { units: "", breakMinutes: "" },
@@ -615,6 +634,7 @@ function JobForm({
         Number.isNaN(percent) ||
         invalidDailyShare ||
         invalidFixedShare ||
+        presetAdjustmentConflict ||
         (appliedPreset &&
           !internalOnly &&
           appliedPreset.currency !== values.currency)
@@ -767,6 +787,7 @@ function JobForm({
     !Number.isNaN(percent) &&
     !invalidDailyShare &&
     !invalidFixedShare &&
+    !presetAdjustmentConflict &&
     !create.isPending &&
     !done;
   const draftConflict =
@@ -878,7 +899,8 @@ function JobForm({
         internalOfferBlocked ||
         Number.isNaN(percent) ||
         invalidDailyShare ||
-        invalidFixedShare
+        invalidFixedShare ||
+        presetAdjustmentConflict
       )
         return;
     }
@@ -906,6 +928,7 @@ function JobForm({
                 if (!selected) return;
                 setDailyShareInput(null);
                 setFixedShareInput(null);
+                setLecturerDailyInput(null);
                 setValue("currency", selected.currency, {
                   shouldDirty: true,
                   shouldValidate: true,
@@ -1019,7 +1042,10 @@ function JobForm({
             id="job-course-share-mode"
             daily={usesDailyShare}
             fixed={usesFixedShare}
-            onFixed={(fixed) => setFixedShareInput(fixed ? "" : null)}
+            onFixed={(fixed) => {
+              setLecturerDailyInput(null);
+              setFixedShareInput(fixed ? "" : null);
+            }}
             enableDaily={dailyShareAvailable}
             onChange={(daily) => {
               setDailyShareInput(daily ? "" : null);
@@ -1042,8 +1068,15 @@ function JobForm({
               min="0"
               max={Number.isFinite(watchedTotal) ? watchedTotal : 1000000}
               step="0.01"
-              value={fixedShareInput ?? ""}
-              onChange={(event) => setFixedShareInput(event.target.value)}
+              value={
+                Number.isFinite(fixedAmount)
+                  ? fixedAmount
+                  : (fixedShareInput ?? "")
+              }
+              onChange={(event) => {
+                setLecturerDailyInput(null);
+                setFixedShareInput(event.target.value);
+              }}
             />
           </Field>
         )}
@@ -1066,6 +1099,7 @@ function JobForm({
                   event.currentTarget.valueAsNumber * 100,
                 );
                 const limit = Math.round(watchedTotal * 100);
+                setLecturerDailyInput(null);
                 if (!raw) setFixedShareInput("");
                 else if (cents >= 0 && cents <= limit)
                   setFixedShareInput(((limit - cents) / 100).toFixed(2));
@@ -1077,7 +1111,14 @@ function JobForm({
           <Field
             id="job-course-daily-lecturer"
             label={courseText("lecturerPerDay")}
-            hint={courseText("lecturerPerDayHint")}
+            error={lecturerDailyInput !== null && invalidFixedShare}
+            hint={
+              lecturerDailyInput !== null && invalidFixedShare
+                ? i18n.language.startsWith("de")
+                  ? "Gib einen gültigen Betrag ein, dessen Gesamtwert den Auftragspreis nicht übersteigt."
+                  : "Enter a valid amount whose total does not exceed the customer price."
+                : courseText("lecturerPerDayHint")
+            }
           >
             <input
               id="job-course-daily-lecturer"
@@ -1088,29 +1129,16 @@ function JobForm({
                 !dailyShareAvailable || !teachingDays || !(watchedTotal > 0)
               }
               value={
-                fixedSplit &&
+                lecturerDailyInput ??
+                (fixedSplit &&
                 teachingDays &&
                 Math.round(fixedSplit.lecturer * 100) % teachingDays === 0
                   ? fixedSplit.lecturer / teachingDays
-                  : ""
+                  : "")
               }
-              onChange={(event) => {
-                const raw = event.currentTarget.value;
-                const amount = event.currentTarget.valueAsNumber;
-                const cents = Math.round(amount * 100);
-                const limit = Math.round(watchedTotal * 100);
-                if (!raw) setFixedShareInput("");
-                else if (
-                  teachingDays &&
-                  Number.isSafeInteger(cents) &&
-                  cents >= 0 &&
-                  cents / 100 === amount &&
-                  cents * teachingDays <= limit
-                )
-                  setFixedShareInput(
-                    ((limit - cents * teachingDays) / 100).toFixed(2),
-                  );
-              }}
+              onChange={(event) =>
+                setLecturerDailyInput(event.currentTarget.value)
+              }
             />
           </Field>
         )}
@@ -1190,6 +1218,22 @@ function JobForm({
           </Field>
         )}
       </div>
+      {presetAdjustmentConflict && (
+        <Notice kind="error">
+          {i18n.language.startsWith("de")
+            ? "Entferne die Preisvorlage oder die Angaben zu Unterrichtseinheiten und Pausen. Die Vorlage kann eigene Vergütungsregeln enthalten."
+            : "Remove the pricing preset or the teaching-unit and break entries. The preset may contain its own compensation rules."}
+          <Button
+            type="button"
+            variant="secondary"
+            onClick={() => setPricingAdjustments([])}
+          >
+            {i18n.language.startsWith("de")
+              ? "Einheiten und Pausen entfernen"
+              : "Clear units and breaks"}
+          </Button>
+        </Notice>
+      )}
       {showUnitRate && rateUnit !== "per_day" && pricingSessions && (
         <fieldset>
           <legend>

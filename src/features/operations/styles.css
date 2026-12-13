@@ -156,8 +156,8 @@
 :is(.company-operation-sections, .company-contacts) > details > summary {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 1rem;
+  justify-content: flex-start;
+  gap: 0.25rem;
   min-block-size: 3.25rem;
   padding: 0.75rem var(--company-inset);
   border-radius: inherit;
@@ -171,17 +171,6 @@
   display: none;
 }
 
-:is(.company-operation-sections, .company-contacts) > details > summary::after {
-  width: 0.55rem;
-  height: 0.55rem;
-  margin-inline-end: 0.15rem;
-  flex-shrink: 0;
-  border: solid var(--muted);
-  border-width: 0 2px 2px 0;
-  content: "";
-  transform: rotate(45deg);
-}
-
 :is(.company-operation-sections, .company-contacts) > details > summary:hover {
   background: var(--surface);
 }
@@ -191,12 +180,6 @@
   border-end-start-radius: 0;
   border-end-end-radius: 0;
   margin-block-end: var(--company-inset);
-}
-
-:is(.company-operation-sections, .company-contacts)
-  > details[open]
-  > summary::after {
-  transform: rotate(225deg);
 }
 
 :is(.company-operation-sections, .company-contacts) > details > :not(summary) {
@@ -1082,22 +1065,22 @@
 }
 
 .course-description-panel > :is(h3, p),
-.course-description-panel > details > p {
+.course-description-section > p {
   max-inline-size: 78ch;
   margin: 0;
 }
 
-.course-description-panel > details {
+.course-description-section {
   padding-block-start: 0.625rem;
   border-block-start: 1px solid var(--line);
 }
 
-.course-description-panel > details > summary {
-  cursor: pointer;
+.course-description-section > h4 {
+  margin: 0;
   font-weight: 700;
 }
 
-.course-description-panel > details > p {
+.course-description-section > p {
   margin-block-start: 0.625rem;
 }
 

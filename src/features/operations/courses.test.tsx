@@ -826,9 +826,7 @@ it("keeps the reviewed company draft revision until the editor is closed and ope
   const course = within(
     await screen.findByRole("dialog", { name: template.title }),
   );
-  await userEvent.click(course.getByText("Lehrplan", { exact: true }));
   expect(course.getByText(source.syllabus)).toBeVisible();
-  await userEvent.click(course.getByText("Voraussetzungen", { exact: true }));
   expect(course.getByText(source.prerequisites)).toBeVisible();
   await userEvent.click(
     await course.findByRole("button", { name: "Bearbeiten" }),
@@ -3386,13 +3384,7 @@ it("opens a wide template preview with readable sections without fetching deleti
   expect(
     dialog.getByRole("button", { name: "Aus Vorlage erstellen" }),
   ).toBeVisible();
-  expect(dialog.getByText(template.syllabus)).not.toBeVisible();
-  await userEvent.click(dialog.getByText("Lehrplan", { exact: true }));
   expect(dialog.getByText(template.syllabus)).toBeVisible();
-  expect(dialog.queryByText(description)).not.toBeInTheDocument();
-  await userEvent.click(
-    dialog.getByRole("button", { name: "Gesamte Beschreibung anzeigen" }),
-  );
   expect(dialog.getByText(description)).toBeVisible();
   expect(state.select).not.toHaveBeenCalledWith(
     "course_runs",
@@ -4485,8 +4477,6 @@ it("opens a company template without fetching course pages, taxonomy or the orga
   ).toBeVisible();
   expect(data.queryByRole("button", { name: "Planung per JSON" })).toBeNull();
   await userEvent.click(more);
-  expect(dialog.getByText(source.syllabus)).not.toBeVisible();
-  await userEvent.click(dialog.getByText("Lehrplan", { exact: true }));
   expect(dialog.getByText(source.syllabus)).toBeVisible();
   expect(state.from.mock.calls.map(([table]) => table)).toEqual([
     "course_templates",
@@ -5551,6 +5541,9 @@ it("selects all 51 courses and reviews only the exact next operation batch", asy
     await screen.findByRole("button", {
       name: "Erste 50 Kurse zum Löschen prüfen",
     }),
+  );
+  await user.click(
+    await screen.findByRole("button", { name: "Löschprüfung öffnen (50)" }),
   );
   const deletion = within(
     await screen.findByRole("dialog", { name: "Ausgewählte Kurse löschen" }),

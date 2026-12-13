@@ -398,6 +398,11 @@ it("opens description and keeps a filled course schedule with its allocation", a
   expect(
     dialog.getByRole("textbox", { name: "Auftragsbeschreibung" }),
   ).toHaveValue("Example");
+  expect(
+    dialog.getByText(
+      "Beschreibe hier auch die Lernziele und Inhalte des Auftrags.",
+    ),
+  ).toBeVisible();
   expect(dialog.queryByLabelText("Beginn 1")).not.toBeInTheDocument();
   expect(
     dialog.getByText(/Termine sind bereits mit einem Kursplan/),

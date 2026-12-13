@@ -3811,6 +3811,7 @@ summary:focus-visible {
   :where(details:not(.more-actions, .result-filter))
   > summary:not([class]):not(:has(svg))::before {
   content: "" / "";
+  flex-shrink: 0;
   display: inline-block;
   vertical-align: middle;
   width: 1.375rem;
@@ -3823,6 +3824,10 @@ summary:focus-visible {
     linear-gradient(currentColor 0 0) center / 2px var(--toggle-height, 10px)
       no-repeat,
     var(--blue-soft);
+}
+
+:where(main, .dialog-body) details:not([open]) > summary {
+  --toggle-height: 10px;
 }
 
 :where(main, .dialog-body) details[open] > summary {
