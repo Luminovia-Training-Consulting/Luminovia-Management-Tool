@@ -4,7 +4,9 @@
 //! Rust functions can be compared to its contract before any routing changes.
 
 pub mod calendar_feed;
+pub mod company_integration;
 pub mod framework_payment;
 pub mod identifiers;
 pub mod invoice_submission;
 pub mod portal_route;
+pub mod website_enquiry;
