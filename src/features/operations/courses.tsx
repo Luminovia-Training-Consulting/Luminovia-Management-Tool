@@ -49,6 +49,7 @@ import { CourseJsonViewButton } from "./course-json-view";
 import { CoursePhaseFilter } from "../learning/course-phase-filter";
 import {
   coursePhaseTone,
+  compareCourseSchedules,
   scheduledCourseSummary,
   type CoursePhaseSelection,
 } from "../learning/course-phase";
@@ -1427,7 +1428,7 @@ export function CoursesPage() {
   const { filteredRuns, draftCount } = useMemo(() => {
     if (tab !== "runs") return { filteredRuns: [], draftCount: 0 };
     let draftCount = 0;
-    const groups: (typeof indexedRuns)[] = [[], [], [], []];
+    const matches: typeof indexedRuns = [];
     for (const entry of indexedRuns) {
       const { run, status, offerGroup } = entry;
       const assignments = assignmentsByRun.get(run.id) ?? [];
@@ -1450,17 +1451,9 @@ export function CoursesPage() {
           : selectedRunStatus !== "all" && status !== selectedRunStatus
       )
         continue;
-      const rank =
-        status === "published"
-          ? 0
-          : status === "archived"
-            ? 3
-            : entry.phase === "completed"
-              ? 2
-              : 1;
-      groups[rank].push(entry);
+      matches.push(entry);
     }
-    return { filteredRuns: groups.flat(), draftCount };
+    return { filteredRuns: matches.sort(compareCourseSchedules), draftCount };
   }, [
     tab,
     indexedRuns,
@@ -1515,59 +1508,12 @@ export function CoursesPage() {
         : visibleTemplates,
     [tab, needle, visibleTemplates, blockCodes],
   );
-  // Give every nonempty group a share of the initial rows. A long published
-  // list must not hide the unpublished runs that need action, or vice versa.
-  const offerTables = useMemo(
-    () =>
-      canPrepareOffer && tab === "runs"
-        ? [
-            {
-              label: "courseOfferDrafts",
-              section: "courseOffersUnpublished",
-              groups: unpublishedGroups,
-            },
-            {
-              label: "coursePublishedAssignments",
-              section: "coursePublishedAssignments",
-              groups: publishedGroups,
-            },
-            {
-              label: "courseArchivedRuns",
-              section: "courseArchivedRuns",
-              groups: ["archivedRun"],
-            },
-          ]
-            .map(({ label, section, groups }) => ({
-              label,
-              section,
-              entries: filteredRuns.filter(({ offerGroup }) =>
-                groups.includes(offerGroup),
-              ),
-            }))
-            .filter(({ entries }) => entries.length)
-        : [],
-    [canPrepareOffer, tab, filteredRuns],
-  );
+  // Render, select and request readiness for the same chronological slice.
   const total = tab === "runs" ? filteredRuns.length : filteredTemplates.length;
-  const offerTableLimit =
-    total <= batchSize
-      ? total
-      : Math.ceil(visibleList.count / Math.max(1, offerTables.length));
-  const shownCount = offerTables.length
-    ? offerTables.reduce(
-        (count, { entries }) =>
-          count + Math.min(offerTableLimit, entries.length),
-        0,
-      )
-    : Math.min(visibleList.count, total);
+  const shownCount = Math.min(visibleList.count, total);
   const visibleRuns = useMemo(
-    () =>
-      offerTables.length
-        ? offerTables.flatMap(({ entries }) =>
-            entries.slice(0, offerTableLimit),
-          )
-        : filteredRuns.slice(0, shownCount),
-    [offerTables, offerTableLimit, filteredRuns, shownCount],
+    () => filteredRuns.slice(0, shownCount),
+    [filteredRuns, shownCount],
   );
   const selectionScopes = useMemo(
     () =>
@@ -1859,6 +1805,7 @@ export function CoursesPage() {
   const offerRow = ({
     run,
     first,
+    phase,
     offerGroup,
   }: (typeof indexedRuns)[number]) => {
     const item = bulkItem(run);
@@ -1892,6 +1839,7 @@ export function CoursesPage() {
     return {
       run,
       first,
+      phase,
       group: offerGroup,
       accentStyle: runAccents.get(run.id),
       preparation: coursePreparation(run),
@@ -2483,32 +2431,14 @@ export function CoursesPage() {
         </div>
       ) : canPrepareOffer && tab === "runs" ? (
         <div className="course-offer-tables">
-          {[
-            "courseOffersUnpublished",
-            "coursePublishedAssignments",
-            "courseArchivedRuns",
-          ].map((section) => {
-            const tables = offerTables.filter(
-              (table) => table.section === section,
-            );
-            if (!tables.length) return null;
-            return (
-              <section className="course-offer-section" key={section}>
-                <h2>{t(section)}</h2>
-                {tables.map(({ label, entries }) => (
-                  <CourseOfferTable
-                    key={label}
-                    heading={t(label)}
-                    rows={entries.slice(0, offerTableLimit).map(offerRow)}
-                  />
-                ))}
-              </section>
-            );
-          })}
+          <CourseOfferTable
+            heading={t("courses")}
+            rows={visibleRuns.map(offerRow)}
+          />
         </div>
       ) : tab === "runs" ? (
         <div className="operations-courses-grid">
-          {filteredRuns.slice(0, shownCount).map((entry) => {
+          {visibleRuns.map((entry) => {
             const { run, status, first, phase: runPhase } = entry;
             const template = findTemplate(run);
             const offers = courseOfferState(run, courseNow);

@@ -127,6 +127,9 @@ export function Shell() {
   );
   const jobsPath = useMatch("/jobs/*");
   const jobDetailPath = useMatch("/jobs/:id");
+  const courseJob = Boolean(
+    jobDetailPath && location.state?.orderOrigin?.pathname === "/courses",
+  );
   const replacementsPath = useMatch("/replacements");
   // The protected route is keyed by actor; only its current search lives in memory.
   const [search, setSearch] = useState<SearchSession[0]>({ q: "", kind: "" });
@@ -267,12 +270,20 @@ export function Shell() {
       : [
           { to: "/", icon: Home, label: "home" },
           ...(staff
-            ? [{ to: "/jobs", icon: BriefcaseBusiness, label: "jobs" }]
+            ? [
+                {
+                  to: "/jobs",
+                  icon: BriefcaseBusiness,
+                  label: "jobs",
+                  suppressActive: courseJob,
+                },
+              ]
             : []),
           { to: "/calendar", icon: CalendarDays, label: "calendar" },
           {
             to: "/courses",
             end: true,
+            sectionActive: courseJob,
             icon: GraduationCap,
             label: permissions.data?.includes("courses.manage")
               ? "coursesManage"

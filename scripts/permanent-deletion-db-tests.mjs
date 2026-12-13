@@ -248,7 +248,9 @@ await withTestDatabase("permanent_deletion", async ({sql, actor}) => {
         const stale = await plan("course_run", run, manager);
         await sql(`update public.course_sessions set ends_at='2044-01-05 11:00+00' where id=${q(session)}`);
         await expectCode(confirm(stale, manager), "40001");
-        const preview = await plan("course_run", run, manager);
+        const [preview, second] = await call(manager, "preview_course_deletions", `array[${q(run)},${q(sibling)}]::uuid[]`);
+        assert.equal(second.id, sibling);
+        await expectCode(call(manager, "preview_course_deletions", `array[${q(run)},${q(run)}]::uuid[]`), "22023");
         assert.equal(preview.can_confirm, true);
         assert.equal(preview.counts["public.course_sessions"], 1);
         const dateSelector = await sql(`
@@ -267,8 +269,10 @@ await withTestDatabase("permanent_deletion", async ({sql, actor}) => {
         await expectCode(permit(operation, manager), "42501");
         await sql(`insert into public.user_roles(user_id,role) values(${q(manager)},'management')`);
         const execution = await permit(operation, manager);
-        await worker("apply", key(operation, execution));
-        assert.equal((await worker("complete", `${key(operation, execution)},true,true`)).status, "completed");
+        await expectCode(call(manager, "_deletion_work_or_finish_course", key(operation, execution)), "42501");
+        assert.equal((await worker("work_or_finish_course", key(operation, execution))).status, "completed");
+        assert.equal(await sql(`select count(*) from private.deletion_plans where target_id=${q(run)}`), "0");
+        assert.equal(await sql(`select scope from private.deletion_operations where id=${q(operation.operation_id)}`), "[]");
         assert.equal(await sql(`select count(*) from public.course_runs where id=${q(run)}`), "0");
         assert.equal(await sql(`select count(*) from public.course_sessions where id=${q(session)}`), "0");
         assert.equal(await sql(`select count(*) from public.course_sessions where id=${q(siblingSession)}`), "1");

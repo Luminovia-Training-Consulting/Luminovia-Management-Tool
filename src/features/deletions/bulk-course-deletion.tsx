@@ -5,12 +5,13 @@ import { useTranslation } from "react-i18next";
 import { SessionScroll } from "../../components/session-scroll";
 import { Button } from "../../components/ui/button";
 import { Dialog } from "../../components/ui/dialog";
-import { Field, Loading, Notice } from "../../components/common";
+import { Field, Notice } from "../../components/common";
 import { useOnline } from "../../lib/online";
 import { useAuth } from "../auth/auth-context";
 import {
   deletionAccessQuery,
   fetchDeletionPreview,
+  fetchCoursePreviews,
   type DeletionPreview,
 } from "./api";
 import { executeBulkCourseDeletion } from "./bulk-course-deletion-api";
@@ -23,23 +24,41 @@ type CourseReview = { course: Course; plan: DeletionPreview | null };
 async function reviewCourses(courses: readonly Course[], signal: AbortSignal) {
   const reviews = new Array<CourseReview>(courses.length);
   let next = 0;
-  // Bound short-lived server plans to four concurrent previews. Fill each
-  // free slot immediately and retain the original review order.
+  // Large selections use at most four concurrent requests of up to ten plans.
+  // Fall back to the same individual reviews during rolling server upgrades.
+  const size = courses.length > 10 ? 10 : 1;
   async function reviewNext() {
     while (next < courses.length) {
       signal.throwIfAborted();
-      const index = next++;
-      const course = courses[index];
-      try {
-        const plan = await fetchDeletionPreview(
-          "course_run",
-          course.id,
-          signal,
-        );
-        reviews[index] = { course, plan };
-      } catch {
-        signal.throwIfAborted();
-        reviews[index] = { course, plan: null };
+      const start = next;
+      next += size;
+      const batch = courses.slice(start, next);
+      if (batch.length > 1) {
+        try {
+          const plans = await fetchCoursePreviews(
+            batch.map((course) => course.id),
+            signal,
+          );
+          batch.forEach((course, i) => {
+            reviews[start + i] = { course, plan: plans[i] };
+          });
+          continue;
+        } catch {
+          signal.throwIfAborted();
+        }
+      }
+      for (const [i, course] of batch.entries()) {
+        try {
+          const plan = await fetchDeletionPreview(
+            "course_run",
+            course.id,
+            signal,
+          );
+          reviews[start + i] = { course, plan };
+        } catch {
+          signal.throwIfAborted();
+          reviews[start + i] = { course, plan: null };
+        }
       }
     }
   }
@@ -73,7 +92,8 @@ export function BulkCourseDeleteAction({
       <Button
         type="button"
         variant="danger"
-        disabled={!online || !selection.length}
+        hidden={!!review}
+        disabled={!online || !selection.length || !!review}
         onClick={() => setReview({ actor, courses: [...selection] })}
       >
         {triggerLabel ?? t("bulkCourseReview")}
@@ -107,6 +127,9 @@ function BulkCourseDeletionDialog({
   const { t: common } = useTranslation();
   const online = useOnline();
   const client = useQueryClient();
+  const { session } = useAuth();
+  const [minimized, setMinimized] = useState(false);
+  const [progress, setProgress] = useState(0);
   const fieldId = useId();
   const [currentCourses, setCurrentCourses] = useState(courses);
   const [text, setText] = useState("");
@@ -126,6 +149,7 @@ function BulkCourseDeletionDialog({
     queryFn: ({ signal }) => reviewCourses(currentCourses, signal),
     enabled: online,
     retry: false,
+    gcTime: 0,
     refetchOnMount: "always",
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
@@ -143,12 +167,15 @@ function BulkCourseDeletionDialog({
     mutationFn: async (reviewedPlans: readonly DeletionPreview[]) => {
       const controller = new AbortController();
       running.current = controller;
+      setProgress(0);
       try {
         return await executeBulkCourseDeletion(
           client,
           actor,
           reviewedPlans,
           controller.signal,
+          setProgress,
+          session ?? undefined,
         );
       } finally {
         running.current = null;
@@ -175,8 +202,38 @@ function BulkCourseDeletionDialog({
     setCurrentCourses(currentCourses.filter(({ id }) => eligible.has(id)));
   };
 
+  const status = save.isPending
+    ? t("bulkCourseRunning", { done: progress, total: plans.length })
+    : save.data
+      ? t("bulkResult", {
+          done: completed.length,
+          total: currentCourses.length,
+        })
+      : review.isFetching
+        ? t("previewLoading")
+        : t("bulkCourseTitle");
+  if (minimized)
+    return (
+      <Button
+        type="button"
+        variant="secondary"
+        onClick={() => setMinimized(false)}
+      >
+        <span role="status">{status}</span>
+      </Button>
+    );
+  const minimize = (
+    <Button
+      type="button"
+      variant="secondary"
+      onClick={() => setMinimized(true)}
+    >
+      {t("bulkMinimize")}
+    </Button>
+  );
   return (
     <Dialog
+      wide
       open
       title={t("bulkCourseTitle")}
       description={t("irreversible")}
@@ -214,11 +271,19 @@ function BulkCourseDeletionDialog({
             </Button>
           </>
         ) : save.isPending ? (
-          <p role="status">{t("bulkCourseRunning")}</p>
+          <>
+            <p role="status">{status}</p>
+            <progress value={progress} max={plans.length} aria-label={status} />
+            <small>{t("bulkStay")}</small>
+            {minimize}
+          </>
         ) : !online ? (
           <Notice>{common("offline")}</Notice>
         ) : review.isPending || review.isFetching ? (
-          <Loading />
+          <>
+            <p role="status">{status}</p>
+            {minimize}
+          </>
         ) : (
           <>
             {review.data && (

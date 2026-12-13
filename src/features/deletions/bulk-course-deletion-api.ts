@@ -30,8 +30,18 @@ export function executeBulkCourseDeletion(
   actor: string,
   plans: readonly DeletionPreview[],
   signal?: AbortSignal,
+  onProgress?: (completed: number) => void,
+  session?: Session,
 ) {
-  return executeBulkDeletion(client, actor, "course_run", plans, signal);
+  return executeBulkDeletion(
+    client,
+    actor,
+    "course_run",
+    plans,
+    signal,
+    session,
+    onProgress,
+  );
 }
 
 /** Validate every plan, then submit each exact target through its own worker. */
@@ -42,6 +52,7 @@ export async function executeBulkDeletion(
   plans: readonly DeletionPreview[],
   signal?: AbortSignal,
   expectedSession?: Session,
+  onProgress?: (completed: number) => void,
 ): Promise<BulkDeletionResult> {
   const completed: string[] = [];
   const stop = (
@@ -97,6 +108,7 @@ export async function executeBulkDeletion(
       const receipt = getReceipt(plan);
       if (receipt?.status === "completed") {
         completed.push(plan.id);
+        onProgress?.(completed.length);
         continue;
       }
       if (receipt) return stop(plan.id, receipt.status);
@@ -155,6 +167,7 @@ export async function executeBulkDeletion(
       // let the existing resume flow handle it before starting another target.
       if (result.status !== "completed") return stop(plan.id, result.status);
       completed.push(plan.id);
+      onProgress?.(completed.length);
     }
     return { completed };
   } finally {

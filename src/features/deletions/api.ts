@@ -130,6 +130,28 @@ export const deletionResourcesQuery = (
       ),
     retry: false,
   });
+/** Batch only the reads. Every confirmation still requires its own live plan. */
+export async function fetchCoursePreviews(ids: string[], signal: AbortSignal) {
+  requireOnline();
+  signal.throwIfAborted();
+  const { data, error } = await db()
+    .rpc("preview_course_deletions", { p_ids: ids })
+    .abortSignal(signal);
+  signal.throwIfAborted();
+  if (error) throw error;
+  const plans = z
+    .array(deletionPreviewSchema.nullable())
+    .length(ids.length)
+    .parse(data);
+  if (
+    plans.some(
+      (plan, i) => plan && (plan.kind !== "course_run" || plan.id !== ids[i]),
+    )
+  )
+    throw new Error("preview_target_mismatch");
+  return plans;
+}
+
 /** Preview the exact target without authorizing a deletion. */
 export async function fetchDeletionPreview(
   kind: string,

@@ -38,3 +38,23 @@ it("treats a multi-session course as ongoing between dated sessions", () => {
   ).toBe("completed");
   expect(scheduledCourseSummary([], Date.parse(end)).phase).toBe("unscheduled");
 });
+
+it("sorts ongoing, upcoming, completed newest first, then undated courses", async () => {
+  const { compareCourseSchedules } = await import("./course-phase");
+  const now = Date.parse("2026-06-15T00:00:00Z");
+  const schedule = (start: string, end: string) =>
+    scheduledCourseSummary([{ starts_at: start, ends_at: end }], now);
+  const entries = [
+    ["old", schedule("2025-01-01", "2025-02-01")],
+    ["later", schedule("2027-01-01", "2027-02-01")],
+    ["undated", scheduledCourseSummary([], now)],
+    ["recent", schedule("2026-05-01", "2026-06-01")],
+    ["near", schedule("2026-07-01", "2026-08-01")],
+    ["current", schedule("2026-06-01", "2026-06-30")],
+  ] as const;
+  expect(
+    [...entries]
+      .sort((a, b) => compareCourseSchedules(a[1], b[1]))
+      .map(([name]) => name),
+  ).toEqual(["current", "near", "later", "recent", "old", "undated"]);
+});

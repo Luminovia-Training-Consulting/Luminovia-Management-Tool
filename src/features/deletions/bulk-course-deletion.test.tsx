@@ -15,7 +15,11 @@ import i18n from "../../lib/i18n";
 import { deletionAccessQuery, deletionReceiptsQuery } from "./api";
 import { BulkCourseDeleteAction } from "./bulk-course-deletion";
 
-const { accountRequest } = vi.hoisted(() => ({ accountRequest: vi.fn() }));
+const { accountRequest, rpc } = vi.hoisted(() => ({
+  accountRequest: vi.fn(),
+  rpc: vi.fn(),
+}));
+vi.mock("../../lib/supabase", () => ({ db: () => ({ rpc }) }));
 vi.mock("../accounts/api", () => ({ accountRequest }));
 vi.mock("../auth/auth-context", () => ({
   useAuth: () => ({ session: { user: { id: "manager" } } }),
@@ -215,6 +219,8 @@ it("reviews both selected courses and uses one confirmation for their existing d
         request_id: expect.any(String),
         confirmation: "DELETE",
       },
+      undefined,
+      expect.objectContaining({ user: { id: "manager" } }),
     ]),
   );
   expect(confirmations()[0][2].request_id).not.toBe(
@@ -308,4 +314,48 @@ it("offers no delete action without the course-run capability", async () => {
   );
   expect(screen.queryByRole("button", { name: "Delete selected" })).toBeNull();
   expect(confirmations()).toHaveLength(0);
+});
+
+it("reviews 50 courses in five calls and allows minimizing while preserving the confirmed selection", async () => {
+  const selection = Array.from({ length: 50 }, (_, i) => ({
+    id: "run-" + i,
+    title: "Course " + i,
+    organisation_name: "Example",
+  }));
+  const { user, onCompleted } = setup({ selection });
+  const original = accountRequest.getMockImplementation()!;
+  rpc.mockImplementation((_name, { p_ids }: { p_ids: string[] }) => ({
+    abortSignal: async () => ({
+      data: await Promise.all(
+        p_ids.map((id) => original("deletions/preview", "POST", { id })),
+      ),
+      error: null,
+    }),
+  }));
+  let resume!: () => void;
+  const wait = new Promise<void>((resolve) => {
+    resume = resolve;
+  });
+  accountRequest.mockImplementation(async (...args) => {
+    if (args[0] === "deletions/confirm") await wait;
+    return original(...args);
+  });
+  const dialog = await review(user);
+  await dialog.findByRole("checkbox");
+  expect(rpc).toHaveBeenCalledTimes(5);
+  expect(
+    accountRequest.mock.calls.some(([path]) => path === "deletions/preview"),
+  ).toBe(false);
+  await confirm(user, dialog);
+  await user.click(
+    await dialog.findByRole("button", { name: "Minimize and keep working" }),
+  );
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(confirmations()).toHaveLength(1);
+  await act(async () => resume());
+  await user.click(
+    await screen.findByText("Deletion report · 50 of 50 deleted"),
+  );
+  await user.click(await screen.findByText("Close", { selector: "button" }));
+  expect(onCompleted).toHaveBeenCalledWith(selection.map((c) => c.id));
 });

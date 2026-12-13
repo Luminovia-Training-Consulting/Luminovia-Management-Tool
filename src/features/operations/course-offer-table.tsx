@@ -6,7 +6,10 @@ import { useTranslation } from "react-i18next";
 import { dateTimeOrNull, validZone } from "../../lib/dates";
 import type { CourseRun } from "./data";
 import type { CourseOfferGroup } from "./course-offer-status";
-import type { scheduledCourseSummary } from "../learning/course-phase";
+import {
+  coursePhaseTone,
+  type scheduledCourseSummary,
+} from "../learning/course-phase";
 
 const offerGroupPresentation = {
   noOffer: { label: "draft", tone: "amber" },
@@ -22,6 +25,7 @@ type CourseOfferRow = {
   name: string;
   company: string;
   first: ReturnType<typeof scheduledCourseSummary>["first"];
+  phase: ReturnType<typeof scheduledCourseSummary>["phase"];
   group: CourseOfferGroup;
   statusDetail:
     | "listedCompany"
@@ -55,6 +59,7 @@ export function CourseOfferTable({
             name,
             company,
             first,
+            phase,
             group,
             statusDetail,
             lecturers,
@@ -97,6 +102,12 @@ export function CourseOfferTable({
                     >
                       {t(state.label)}
                     </strong>
+                    <span
+                      className="badge course-state-chip"
+                      data-tone={coursePhaseTone[phase]}
+                    >
+                      {t(`learning:phaseLabel.${phase}`)}
+                    </span>
                     {statusDetail && <small>{t(statusDetail)}</small>}
                   </div>
                   <dl className="management-course-facts">

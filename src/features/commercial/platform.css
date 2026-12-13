@@ -403,3 +403,32 @@
   overflow-wrap: anywhere;
   max-width: 100%;
 }
+
+.internal-price-form {
+  display: grid;
+  gap: 1rem;
+}
+
+.internal-price-form > .button {
+  justify-self: start;
+}
+
+.internal-price-panel {
+  gap: 1rem;
+}
+
+.internal-price-panel > :is(h2, .platform-split),
+.internal-price-form :is(.field, p) {
+  margin: 0;
+}
+
+.internal-price-form > .form-row {
+  gap: 1rem;
+  align-items: start;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+}
+
+.internal-price-form > .button {
+  align-self: start;
+  min-height: 44px;
+}

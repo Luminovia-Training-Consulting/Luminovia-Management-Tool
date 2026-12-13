@@ -123,8 +123,6 @@ test("a sick day returns only that day's sessions to the top of normal job disco
 
   await login(page, lecturer.email);
   await page.goto(`/jobs/${original}`);
-  // The confirmed lecturer opens their own assignment before reporting a day.
-  await page.getByText("Mein Auftrag", { exact: true }).click();
   await page
     .getByRole("region", { name: "Mein Auftrag", exact: true })
     .getByRole("button", {

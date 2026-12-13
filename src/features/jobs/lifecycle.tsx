@@ -9,6 +9,7 @@ import { deletionAccessQuery } from "../deletions/api";
 import {
   lazy,
   Suspense,
+  type ReactNode,
   type FormEvent,
   type MouseEvent,
   useState,
@@ -78,10 +79,12 @@ export function JobLifecyclePanel({
   job,
   dispatchOnly = false,
   editButtonTarget,
+  correctionAction,
 }: {
   job: Job;
   dispatchOnly?: boolean;
   editButtonTarget?: HTMLElement | null;
+  correctionAction?: ReactNode;
 }) {
   const { session } = useAuth();
   const { t, i18n } = useTranslation("jobLifecycle");
@@ -99,7 +102,8 @@ export function JobLifecyclePanel({
   const pricing = useQuery({
     ...commissionAccessQuery(session!.user.id),
     enabled: Boolean(
-      editButtonTarget && !job.company_internal && state.data?.can_edit,
+      editButtonTarget &&
+      (state.data?.can_edit || state.data?.can_edit_metadata),
     ),
   });
   const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
@@ -333,10 +337,13 @@ export function JobLifecyclePanel({
                 {t("manageAllocation")}
               </a>
             </Button>
-            {info.can_edit &&
-              pricing.isSuccess &&
-              (pricing.data.can_manage_gross ||
-                pricing.data.can_manage_own_course_pricing) && (
+            {correctionAction}
+            {pricing.isSuccess &&
+              (job.company_internal
+                ? job.status === "filled" && pricing.data.can_manage_gross
+                : pricing.data.can_manage_gross ||
+                  (info.can_edit &&
+                    pricing.data.can_manage_own_course_pricing)) && (
                 <Button asChild variant="secondary">
                   <a href="#job-pricing" onClick={openRelatedSection}>
                     {t("editPricing")}
@@ -945,6 +952,7 @@ function EditOfferMetadata({
       <Field id="offer-description" label={t("description")}>
         <textarea
           id="offer-description"
+          rows={8}
           value={description}
           maxLength={12000}
           onChange={(event) => setDescription(event.target.value)}
@@ -1165,6 +1173,7 @@ function EditOffer({
       <Field id="offer-description" label={t("description")}>
         <textarea
           id="offer-description"
+          rows={8}
           value={description}
           maxLength={12000}
           onChange={(event) => setDescription(event.target.value)}
