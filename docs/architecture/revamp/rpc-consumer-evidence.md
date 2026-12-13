@@ -284,3 +284,45 @@ exhaustive name sets.
 The verified call shapes inform the compatibility matrix. Installed
 dispatch, exact overload resolution, effective grants and active external
 clients need separate evidence.
+
+## Caller reconciliation at `758ac23a53b094347ab55492a2e0a5e6c7189b66`
+
+The source scan includes tests under `src` and `supabase/functions`.
+It returned 752 sites and 12 Edge entry points. The 652 browser RPC sites
+include 24 dynamic names (10 application sites and 14 tests). The 91 Edge
+RPC sites include 20 dynamic names. Seven Edge invocations and two Realtime
+channels make up the remainder. The additional literal browser call since
+the 786-source preview is `invoice_records`. A named site does not establish
+the selected overload or the actor's effective access.
+
+| Boundary | Caller and evidence | Compatibility obligation |
+| --- | --- | --- |
+| Invoice history | `src/features/commercial/finance.tsx` and `api.ts` | Bind the viewer, effective all-user scope and local day. Local filters require a complete, unfiltered history response. Never combine pages to infer full totals. |
+| Wider invoice summary | `invoiceOverviewQuery` in the same API module | Request seven projected fields and an exact count from `invoice_records`. Fewer than 250 rows and a matching count are necessary. Incomplete results fall back to `invoice_history_overview`. Propagate RPC errors and cancellation. |
+| Dashboard | `backend/src/bin/finance/repository.rs`, `src/features/commercial/dashboard-totals.ts`, migration 20261213180000 | Preserve the caller bearer and the literal inputs projection. Platform, company and lecturer scopes are distinct. Preserve the no-argument aggregate and the server fallback above 512 input rows. |
+| Workbench | `src/features/workbench/finance-api.ts`, migration 20261213170000 | Preserve browser confirmed and payment variants, the separate gross permission, and the original full forecast and export path. |
+| Staff contract review | `src/features/commercial/contracts.tsx`, `src/features/files/api.ts`, `supabase/functions/files/index.ts`, migration 20261213160000 | Bind owner and version to the caller's current staff grant. Recheck registration candidates around the download audit. Organisation contract downloads use a separate action. |
+| Company contract decision | `src/features/operations/company-contracts.tsx`, migration 20261213161000 | Keep the organisation, document, approval and expiry arguments, the organisation and contract permissions, and the locked framework checks for course authors. |
+
+The SDK scan excludes the Rust calendar and finance repositories, including
+`calendar_subscription_snapshot`. It also misses raw HTTP dispatch in
+`supabase/functions/portal-api/handler.ts`. Preserve the distinction between
+account-token dispatch and native bearer requests. The portal GET aliases in
+`supabase/functions/_shared/portal-http-methods.ts` are separate from the
+native POST contracts in `src/features/developer-api/contract.ts`.
+`scripts/commercial-api-check.mjs`, `scripts/organisation-contracts-api-check.mjs`
+and `deploy/hostinger/maintenance/candidate-upgrade-probe.mjs` are test
+clients. Neither their presence nor the absence of an SDK call settles usage
+by installed partner integrations. External deployment and traffic evidence
+remain outstanding.
+
+For a matching source scan and trusted catalogue export, run the offline
+Rust comparison from the repository root.
+
+```sh
+cargo run --locked --manifest-path backend/Cargo.toml --features revamp-tools --example reconcile_inventory -- --source "$SOURCE" --catalogue "$CATALOGUE"
+```
+
+The decoded output matched the complete JavaScript reference for the older
+778-source fixture. Reconciliation is by exact public name. Overloaded names
+remain ambiguous and routines without visible callers remain protected.
