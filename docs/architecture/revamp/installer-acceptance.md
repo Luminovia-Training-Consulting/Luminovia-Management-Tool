@@ -144,9 +144,10 @@ the tracked contents of any SQL file.
 The repository generator created isolated credentials, and
 `docker compose config --quiet` passed separately for both the self-host
 backend and web configurations. The broader validator's first attempt
-stopped at its ten-second generator subprocess timeout under software
-emulation. Rendering both configurations separately establishes configuration
-validity. Full service startup needs a separate receipt.
+failed on a null generator subprocess status. It configures a ten-second
+timeout but the assertion output did not report the cause of the null
+status. Both configuration renders passed on a separate attempt. Full
+service startup needs a separate receipt.
 
 The actual updater's read-only `--plan-migrations` accepted the verified,
 immutable prerelease packages for `c6619fa` and `c83799ef`. Their archive
@@ -156,3 +157,9 @@ and manifest SHA-256 values matched the public release metadata, and the
 review. It used the older release bytes as offline history. Successful
 planning is separate from application against a live fixture ledger, data
 retention, rollback and complete recovery.
+
+The Linux updater unit and policy run completed 82 of 85 tests successfully.
+The three failures were five-second `--installed` subprocess timeouts. All
+three unmodified tests passed in a targeted higher-priority rerun in the
+guest. These runs exercise controlled update fixtures, not a live Compose
+promotion.
