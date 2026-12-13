@@ -15,6 +15,7 @@ use std::{
 
 pub(super) enum Query {
     Overview(bool),
+    Timeline(luminovia_backend::invoice_repository::PaymentRequest),
     Records(Box<luminovia_backend::invoice_repository::RecordRequest>),
 }
 

@@ -57,10 +57,26 @@ No database rollback is needed.
 Build with `--features finance-db` to include the SQLx reader. The normal
 `finance-api` build and existing unit require no changes. The direct path
 serves POST requests under `/rest/v1/rpc/` for `invoice_history_overview`,
-`invoice_history`, `invoice_record` and `invoice_records`. The latter three require the configured
-reader. Without it, leave these endpoints routed to PostgREST. Rust calculates
+`invoice_history`, `invoice_record`, `invoice_records` and `invoice_payments`.
+The last four require the configured reader. Without it, leave these endpoints routed to PostgREST. Rust calculates
 due priorities, filtered pages, the report, receipt payment totals, last payment dates and claim lists.
+Payment history includes reversed entries with the original correction reason.
+Only the owner or a caller with finance management access can read it.
 Dashboard and forecast requests keep their existing upstreams.
+
+### Payment history prerequisite
+
+Before routing `invoice_payments`, have the schema owner provision
+[`payment-recorders.sql`](payment-recorders.sql) once on the same database.
+It adds a private read-only projection of payment IDs and recorder names
+using the existing invoice access check. The Rust query also requires visible
+invoice and payment rows under the caller’s own row policies. Keep the private
+schema outside the exposed API schemas. Never open profile access to compensate
+for a missing recorder name. Leave this endpoint on PostgREST until the
+projection exists. After reverting traffic and stopping all readers, the
+schema owner can remove it with `drop view private.invoice_payment_recorders`.
+
+### Connection and rollback
 
 Before enabling it, verify that Auth and the database belong to the same
 installation. The token issuer must equal the configured Supabase URL plus
@@ -88,4 +104,4 @@ directory and login are provisioned. Never mount the database data directory
 or use the gateway's privileged credentials. The pool uses at most two
 connections. Check personal and management results and a revoked session
 using real Auth before considering traffic. Roll back by removing all four
-settings and restarting the comparison service. No schema change is required.
+settings and restarting the comparison service. The other reads need no additional schema objects.

@@ -2,6 +2,7 @@
 //! page and its children. Each receipt appears once, even with multiple claims
 //! and payments. No payment amounts or dates are aggregated in PostgreSQL.
 mod history;
+mod timeline;
 use super::{
     InvoiceRepository, InvoiceSession, MAX_INVOICES, MAX_PAYMENTS, ReadError, invoice_cents,
     parse_uuid_bytes,
@@ -12,6 +13,7 @@ use serde_json::json;
 use sqlx::Row;
 use std::collections::HashMap;
 use time::{OffsetDateTime, format_description::well_known::Rfc3339};
+pub use timeline::PaymentRequest;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]

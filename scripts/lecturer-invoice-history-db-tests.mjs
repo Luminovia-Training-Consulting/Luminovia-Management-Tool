@@ -1,6 +1,7 @@
 /** Exercise the additive invoice history contract against disposable PostgreSQL data only. */
 import { invoicesDueFirst } from "../src/features/commercial/invoice-due.ts";
 import { compareInvoiceHttp } from "./testing/invoice-http-fixture.mjs";
+import { readFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -370,6 +371,41 @@ await withTestDatabase(
             await read({ filters: { label: "Inherited" } }),
             await read({ who: staff, all: true }),
           ];
+          const timeline = await rpc(
+            owner,
+            `(select jsonb_agg(p order by created_at,id) from public.invoice_payments(${q(late)}) p)`,
+          );
+          assert.equal(timeline.length, 2);
+          assert.equal(timeline.filter((p) => p.voided_at).length, 1);
+          await sql(
+            readFileSync(
+              new URL(
+                "../deploy/hostinger/finance/payment-recorders.sql",
+                import.meta.url,
+              ),
+              "utf8",
+            ),
+          );
+          const visibleRecorders = (who) =>
+            rpc(
+              who,
+              `(select count(*) from private.invoice_payment_recorders where payment_id=${q(timeline[0].id)})`,
+            );
+          assert.equal(await visibleRecorders(owner), 1);
+          assert.equal(await visibleRecorders(outsider), 0);
+          assert.equal(
+            await rpc(
+              owner,
+              `(select count(*) from public.profiles where id=${q(staff)})`,
+            ),
+            0,
+          );
+          assert.equal(
+            await sql(
+              "select has_table_privilege('anon','private.invoice_payment_recorders','select')",
+            ),
+            "f",
+          );
           const sessions = Object.fromEntries(
             [owner, staff, outsider].map((id) => [id, randomUUID()]),
           );
@@ -382,6 +418,8 @@ await withTestDatabase(
             )`);
           await compareInvoiceHttp({
             sessionIds: sessions,
+            timeline,
+            soon,
             history,
             legacy,
             late,

@@ -1,7 +1,7 @@
 //! Optional SQLx read adapter. The caller authenticates the user first.
 //! No API request parameter may supply the actor or the connection settings.
 mod records;
-pub use records::RecordRequest;
+pub use records::{PaymentRequest, RecordRequest};
 
 use crate::{
     identifiers::{UserId, parse_uuid_bytes},

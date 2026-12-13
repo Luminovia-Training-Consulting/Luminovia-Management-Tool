@@ -26,6 +26,8 @@ use repository::DashboardRepository;
 const IN_FLIGHT: usize = 8;
 const FORECAST: &str = "/rest/v1/rpc/finance_forecast";
 #[cfg(feature = "finance-db")]
+const TIMELINE: &str = "/rest/v1/rpc/invoice_payments";
+#[cfg(feature = "finance-db")]
 const HISTORY: &str = "/rest/v1/rpc/invoice_history";
 #[cfg(feature = "finance-db")]
 const RECORD: &str = "/rest/v1/rpc/invoice_record";
@@ -79,6 +81,7 @@ pub(super) fn routes(
             let router = Router::new();
             #[cfg(feature = "finance-db")]
             let router = router
+                .route(TIMELINE, any(summary))
                 .route(HISTORY, any(summary))
                 .route(RECORD, any(summary))
                 .route(RECORDS, any(summary));
@@ -124,7 +127,7 @@ async fn summary(
     body: Bytes,
 ) -> Response {
     #[cfg(feature = "finance-db")]
-    if matches!(uri.path(), HISTORY | RECORD | RECORDS) && direct_reader.is_none() {
+    if matches!(uri.path(), TIMELINE | HISTORY | RECORD | RECORDS) && direct_reader.is_none() {
         return api_error(StatusCode::NOT_FOUND, "not_found", id);
     }
     if method != Method::POST {
@@ -164,14 +167,20 @@ async fn summary(
         };
     }
     #[cfg(feature = "finance-db")]
-    if matches!(uri.path(), HISTORY | RECORD | RECORDS)
+    if matches!(uri.path(), TIMELINE | HISTORY | RECORD | RECORDS)
         && let Some(Extension(reader)) = direct_reader.as_ref()
     {
-        use luminovia_backend::invoice_repository::RecordRequest;
-        let args = if uri.path() == HISTORY {
-            RecordRequest::history(&body)
-        } else {
-            RecordRequest::parse(&body, uri.path() == RECORD)
+        use luminovia_backend::invoice_repository::{PaymentRequest, RecordRequest};
+        let args = match uri.path() {
+            TIMELINE => PaymentRequest::parse(&body).map(direct::Query::Timeline),
+            path => {
+                let request = if path == HISTORY {
+                    RecordRequest::history(&body)
+                } else {
+                    RecordRequest::parse(&body, path == RECORD)
+                };
+                request.map(Box::new).map(direct::Query::Records)
+            }
         };
         let Some(args) = args.filter(|_| uri.query().is_none()) else {
             return api_error(StatusCode::BAD_REQUEST, "invalid_arguments", id);
@@ -179,14 +188,7 @@ async fn summary(
         let Ok(_permit) = capacity.try_acquire_owned() else {
             return api_error(StatusCode::SERVICE_UNAVAILABLE, "finance_busy", id);
         };
-        return match repository
-            .direct_read(
-                reader,
-                authorization,
-                direct::Query::Records(Box::new(args)),
-            )
-            .await
-        {
+        return match repository.direct_read(reader, authorization, args).await {
             Ok(output) => ([(header::CONTENT_TYPE, "application/json")], output).into_response(),
             Err(status) => api_error(status, "finance_unavailable", id),
         };
