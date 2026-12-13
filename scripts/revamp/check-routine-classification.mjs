@@ -18,27 +18,39 @@ const ROUTINE_KINDS = new Set(["f", "p", "a", "w"]);
 const CLASSES = new Set([
   "SQL_KEEP", "RUST_MOVE", "SPLIT", "RETIRE_CANDIDATE", "UNKNOWN",
 ]);
+const DIRECT_WRAPPER_ARGUMENT_TYPES = new Set([
+  "bigint", "boolean", "date", "integer", "jsonb", "numeric", "text",
+  "timestamp with time zone", "uuid",
+]);
 const REQUIRED_OPTIONS = ["--catalogue", "--classifications"];
 const OWNER_OPTION = "--unreviewed-owner";
-const OPTIONS = new Set([...REQUIRED_OPTIONS, OWNER_OPTION]);
+const VALUE_OPTIONS = new Set([...REQUIRED_OPTIONS, OWNER_OPTION]);
+const DIRECT_WRAPPER_OPTION = "--direct-wrapper-candidates";
 const USAGE =
-  "Usage: node scripts/revamp/check-routine-classification.mjs --catalogue <catalogue.json> --classifications <classifications.json> [--unreviewed-owner <review owner>]";
+  "Usage: node scripts/revamp/check-routine-classification.mjs --catalogue <catalogue.json> --classifications <classifications.json> [--unreviewed-owner <review owner>] [--direct-wrapper-candidates]";
 
 // Parse pairs so path values are passed to the filesystem verbatim.
 function parseArgs(argv) {
-  if (argv.length !== 4 && argv.length !== 6) throw new Error(USAGE);
   const paths = new Map();
-  for (let index = 0; index < argv.length; index += 2) {
-    const [option, path] = argv.slice(index, index + 2);
-    if (!OPTIONS.has(option) || paths.has(option) || !path) {
+  let directWrapperCandidates = false;
+  for (let index = 0; index < argv.length; index += 1) {
+    const option = argv[index];
+    if (option === DIRECT_WRAPPER_OPTION) {
+      if (directWrapperCandidates) throw new Error(USAGE);
+      directWrapperCandidates = true;
+      continue;
+    }
+    const path = argv[index + 1];
+    if (!VALUE_OPTIONS.has(option) || paths.has(option) || !path) {
       throw new Error(USAGE);
     }
     paths.set(option, path);
+    index += 1;
   }
   if (!REQUIRED_OPTIONS.every((option) => paths.has(option))) throw new Error(USAGE);
   const owner = paths.get(OWNER_OPTION);
   if (owner !== undefined && !hasContent(owner)) throw new Error(USAGE);
-  return paths;
+  return { paths, directWrapperCandidates };
 }
 
 // Check the opened descriptor as well as the path. On POSIX, nonblocking
@@ -244,6 +256,119 @@ function buildReport(document, digest, routineKeys, unreviewedOwner) {
   };
 }
 
+// Split only the simple identity syntax supported by the preview. Complex
+// type forms contain punctuation that will fail the full-part type allowlist.
+function splitIdentityArguments(identityArgs) {
+  if (identityArgs === "") return [];
+  const parts = identityArgs.split(",").map((part) => part.trim());
+  if (parts.some((part) => part.length === 0)) return null;
+  return parts;
+}
+
+// Read a named argument only when its complete unquoted type is in the reviewed
+// allowlist. This keeps unnamed multiword types from being mistaken for names.
+function identityArgumentName(argument) {
+  const match = /^([A-Za-z_][A-Za-z_0-9]*)\s+(.+)$/u.exec(argument);
+  if (!match) return null;
+  const argumentType = match[2].trim();
+  const baseType = argumentType.endsWith("[]")
+    ? argumentType.slice(0, -2)
+    : argumentType;
+  if (!DIRECT_WRAPPER_ARGUMENT_TYPES.has(baseType)) return null;
+  return match[1];
+}
+
+// Accept only a scalar SELECT of the same private routine with each public
+// named argument forwarded unchanged and in order.
+function directScalarCall(definition, routineName, argumentNames) {
+  const body = /\bAS\s+(\$[A-Za-z_0-9]*\$)([\s\S]*?)\1\s*$/u.exec(definition);
+  if (!body) return false;
+  const call = /^\s*SELECT\s+private\.([a-z_][a-z_0-9]*)\s*\(([^()]*)\)\s*;?\s*$/iu.exec(body[2]);
+  if (!call || call[1] !== routineName) return false;
+  const forwarded = call[2].trim() === "" ? [] : call[2].split(",").map((name) => name.trim());
+  if (forwarded.some((name) => !/^[A-Za-z_][A-Za-z_0-9]*$/u.test(name))) return false;
+  return forwarded.length === argumentNames.length &&
+    forwarded.every((name, index) => name === argumentNames[index]);
+}
+
+// Build an evidence-only preview from validated catalogue and classification
+// inputs. Presence in this list does not establish exposure or runtime use.
+function buildDirectWrapperCandidates(catalogue, document, digest) {
+  const routines = catalogue.objects.filter((row) => row.kind === "routine");
+  const declaredAcls = new Map(
+    (Array.isArray(catalogue.grants) ? catalogue.grants : [])
+      .filter((row) => row.kind === "routine")
+      .map((row) => [routineKey(row.schema, row.name, row.detail, "catalogue.grants"), row.data.entries]),
+  );
+  const privateRoutines = new Map(
+    routines.filter((row) => row.schema === "private")
+      .map((row) => [routineKey(row.schema, row.name, row.detail, "catalogue"), row]),
+  );
+  const reviewed = new Map(
+    document.records.map((row) => [
+      routineKey(row.schema, row.name, row.identity_args, "classifications"),
+      row,
+    ]),
+  );
+  const candidates = [];
+
+  for (const row of routines) {
+    const data = row.data;
+    if (row.schema !== "public" || data.kind !== "f" || data.language !== "sql" ||
+        data.security_definer !== false || data.extension !== null || data.returns_set !== false ||
+        data.volatility !== "s" && data.volatility !== "v" ||
+        JSON.stringify(data.configuration) !== JSON.stringify(['search_path=""'])) continue;
+
+    const signature = routineKey(row.schema, row.name, row.detail, "catalogue");
+    const privateKey = routineKey("private", row.name, row.detail, "catalogue");
+    const privateRoutine = privateRoutines.get(privateKey);
+    if (!privateRoutine || privateRoutine.data.kind !== "f" ||
+        privateRoutine.data.extension !== null || privateRoutine.data.returns_set !== false ||
+        privateRoutine.data.result !== data.result || privateRoutine.data.volatility !== data.volatility) continue;
+
+    const identityParts = splitIdentityArguments(row.detail);
+    if (identityParts === null) continue;
+    const argumentNames = identityParts.map(identityArgumentName);
+    if (argumentNames.some((name) => name === null) ||
+        !directScalarCall(data.definition ?? "", row.name, argumentNames)) continue;
+
+    const priorClassification = reviewed.get(signature);
+    candidates.push({
+      schema: row.schema,
+      name: row.name,
+      identity_args: row.detail,
+      result: data.result,
+      volatility: data.volatility,
+      security: {
+        language: data.language,
+        security_definer: data.security_definer,
+        owner: data.owner,
+        configuration: data.configuration,
+        extension: data.extension,
+        declared_acl: declaredAcls.get(signature) ?? null,
+      },
+      private_target: {
+        schema: privateRoutine.schema,
+        name: privateRoutine.name,
+        identity_args: privateRoutine.detail,
+        result: privateRoutine.data.result,
+        volatility: privateRoutine.data.volatility,
+        security_definer: privateRoutine.data.security_definer,
+        owner: privateRoutine.data.owner,
+        configuration: privateRoutine.data.configuration,
+      },
+      review_status: priorClassification ? "explicit_classification" : "unreviewed_absent",
+      ...(priorClassification ? { classification: priorClassification.classification } : {}),
+    });
+  }
+
+  candidates.sort((left, right) =>
+    compareText(left.schema, right.schema) || compareText(left.name, right.name) ||
+    compareText(left.identity_args, right.identity_args),
+  );
+  return { catalogue_sha256: digest, count: candidates.length, candidates };
+}
+
 // A valid report exits successfully with or without UNKNOWN rows. Errors go
 // only to stderr, so a failed run cannot be mistaken for a JSON report.
 function main(argv) {
@@ -251,12 +376,15 @@ function main(argv) {
     process.stdout.write(`${USAGE}\n`);
     return;
   }
-  const paths = parseArgs(argv);
+  const { paths, directWrapperCandidates } = parseArgs(argv);
   const catalogue = readDocument(paths.get("--catalogue"), "catalogue");
   const digest = createHash("sha256").update(catalogue.bytes).digest("hex");
   const routineKeys = readRoutineKeys(catalogue.value);
   const { value } = readDocument(paths.get("--classifications"), "classifications");
   const report = buildReport(value, digest, routineKeys, paths.get(OWNER_OPTION));
+  if (directWrapperCandidates) {
+    report.direct_wrapper_candidates = buildDirectWrapperCandidates(catalogue.value, value, digest);
+  }
   process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
 }
 
