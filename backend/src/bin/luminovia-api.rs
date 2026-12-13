@@ -94,6 +94,7 @@ async fn bounded_request(request: Request, next: Next, id: RequestId) -> Respons
                 256 * 1024
             }
             "/rest/v1/rpc/save_job_briefing" => 64 * 1024,
+            "/rest/v1/rpc/manage_job_offer" => 256 * 1024,
             "/rest/v1/rpc/assignment_calendar_metadata" => 64 * 1024,
             "/rest/v1/rpc/apply_json_calendar_commands" => 2 * 1024 * 1024,
             "/rest/v1/rpc/import_my_calendar" => 8 * 1024 * 1024,

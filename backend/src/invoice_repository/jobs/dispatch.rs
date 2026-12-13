@@ -13,7 +13,7 @@ use jiff::Timestamp;
 use sqlx::postgres::PgRow;
 use std::collections::{BTreeMap, BTreeSet};
 mod history;
-mod rights;
+pub(super) mod rights;
 pub(super) use history::lifecycle;
 
 #[derive(Deserialize)]
@@ -138,23 +138,34 @@ pub(super) async fn save(db: &mut PgConnection, p: Save) -> Result<Value> {
     if version != p.p_expected_version {
         return Err(STALE);
     }
-    let s = scope(db, &key).await?;
+    attach(db, &key, class_id.as_deref()).await?;
+    let saved:i32=sqlx::query_scalar("update private.dispatch_write_jobs set lifecycle_version=$2 where id=$1::text::uuid and lifecycle_version=$3 returning lifecycle_version")
+ .bind(&key).bind(version.checked_add(1).ok_or(STALE)?).bind(version).fetch_optional(&mut *db).await?.ok_or(STALE)?;
+    if saved != version + 1 {
+        return Err(STALE);
+    }
+    audit(db, &key, "job.dispatch_saved", json!({"class_id":class_id})).await?;
+    Ok(Value::String(key))
+}
+
+pub(super) async fn attach(db: &mut PgConnection, key: &str, class_id: Option<&str>) -> Result<()> {
+    let s = scope(db, key).await?;
     let org = text(&s, "organisation_id").map_err(|_| DENIED)?;
     if !editable(&s)? || !flag(&s, "active")? {
         return Err(DENIED);
     }
-    let selected = if let Some(id) = &class_id {
+    let selected = if let Some(id) = class_id {
         let r=sqlx::query("select id::text,name,meeting_url from private.dispatch_write_classes where id=$1::text::uuid and organisation_id=$2::text::uuid for share")
  .bind(id).bind(org).fetch_optional(&mut *db).await?.ok_or(DENIED)?;
         class(&r)?
     } else {
         Value::Null
     };
-    let snapshot = contact(db, &key, &s, Some(org), true).await?;
+    let snapshot = contact(db, key, &s, Some(org), true).await?;
     let exists = sqlx::query(
         "select job_id from private.dispatch_write_details where job_id=$1::text::uuid for update",
     )
-    .bind(&key)
+    .bind(key)
     .fetch_optional(&mut *db)
     .await?
     .is_some();
@@ -164,19 +175,13 @@ pub(super) async fn save(db: &mut PgConnection, p: Save) -> Result<Value> {
         "insert into private.dispatch_write_details(job_id,organisation_id,class_id,class_name,meeting_url,contact) values($1::text::uuid,$2::text::uuid,$3::text::uuid,$4,$5,$6::text::jsonb)"
     };
     sqlx::query(stmt)
-        .bind(&key)
+        .bind(key)
         .bind(org)
-        .bind(&class_id)
+        .bind(class_id)
         .bind(selected["name"].as_str())
         .bind(selected["meeting_url"].as_str())
         .bind((!snapshot.is_null()).then(|| snapshot.to_string()))
         .execute(&mut *db)
         .await?;
-    let saved:i32=sqlx::query_scalar("update private.dispatch_write_jobs set lifecycle_version=$2 where id=$1::text::uuid and lifecycle_version=$3 returning lifecycle_version")
- .bind(&key).bind(version.checked_add(1).ok_or(STALE)?).bind(version).fetch_optional(&mut *db).await?.ok_or(STALE)?;
-    if saved != version + 1 {
-        return Err(STALE);
-    }
-    audit(db, &key, "job.dispatch_saved", json!({"class_id":class_id})).await?;
-    Ok(Value::String(key))
+    Ok(())
 }

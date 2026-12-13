@@ -9,6 +9,7 @@ mod briefing;
 mod candidates;
 mod discovery;
 mod dispatch;
+mod lifecycle;
 mod matching;
 mod picker;
 mod publish;
@@ -30,6 +31,8 @@ struct Job {
 
 super::api_routes::api_routes! {
  JOB_ROUTES, JobRequest, jobs;
+ Manage(lifecycle::Request),"manage_job_offer",true,lifecycle::manage;
+ CloneRun(lifecycle::CopyRun),"duplicate_course_run",true,lifecycle::copy_run;
  Picker(picker::Request),"job_picker",false,picker::list;
  Navigation(Job),"job_related_navigation",false,picker::navigation;
  Dashboard(Empty),"job_dashboard",false,discovery::dashboard;

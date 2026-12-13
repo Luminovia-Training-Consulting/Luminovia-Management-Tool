@@ -31,7 +31,7 @@ struct Target {
 fn time(row: &PgRow, key: &str) -> Result<Option<Timestamp>> {
     row.try_get::<Option<&str>, _>(key)?.map(stamp).transpose()
 }
-fn when(raw: Option<&str>) -> Result<Option<Timestamp>> {
+pub(super) fn when(raw: Option<&str>) -> Result<Option<Timestamp>> {
     raw.map(|s| {
         let explicit = s.ends_with('Z')
             || s.as_bytes()

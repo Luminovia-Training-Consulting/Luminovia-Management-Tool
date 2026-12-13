@@ -48,6 +48,8 @@ mod invoice_cases;
 mod jobs;
 #[path = "reader/learning.rs"]
 mod learning;
+#[path = "reader/lifecycle.rs"]
+mod lifecycle;
 #[path = "reader/planner.rs"]
 mod planner;
 #[path = "reader/portable.rs"]
@@ -297,10 +299,12 @@ fn main() -> io::Result<()> {
     allocation::commands(&mut access)?;
     release::commands(&mut access)?;
     dispatch::commands(&mut access)?;
+    lifecycle::commands(&mut access)?;
     if let Some(writer) = writer.as_deref() {
         receipts::separate_writers(&mut out, writer)?;
         channels::separate_writers(&mut out, writer)?;
         allocation::separate_writers(&mut out, writer)?;
+        lifecycle::separate_writers(&mut out, writer)?;
     }
     writeln!(out, "commit;")?;
     out.flush()

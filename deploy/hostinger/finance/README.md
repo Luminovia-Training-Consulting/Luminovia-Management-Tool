@@ -564,3 +564,10 @@ latest agreed amendment. Subject matching shares the inbox profile rules
 and ranks suggestions independently of acceptance. job_related_navigation
 only exposes authorized course and room references. job_picker checks the
 permission for its purpose and resolves the selected ID outside pagination.
+
+manage_job_offer and duplicate_course_run use the command connection.
+The installer scopes the existing terms and lifecycle revision triggers to
+other writers while a Rust lifecycle revision is being applied. This keeps
+old clients compatible during cutover. The Rust command locks the offer,
+retains unchanged session IDs, saves the new revision once and records
+the response for retries. Copying a commissioned job requires gross access.

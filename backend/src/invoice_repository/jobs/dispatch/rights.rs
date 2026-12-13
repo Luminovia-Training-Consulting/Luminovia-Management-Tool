@@ -1,13 +1,17 @@
 use super::*;
 #[derive(Default)]
-pub(super) struct Rights {
+pub(in crate::invoice_repository::jobs) struct Rights {
     pub company: bool,
     pub schedule: bool,
     pub details: bool,
     pub duplicate: bool,
     pub edit: bool,
 }
-pub(super) async fn load(db: &mut PgConnection, key: &str, s: &PgRow) -> Result<Rights> {
+pub(in crate::invoice_repository::jobs) async fn load(
+    db: &mut PgConnection,
+    key: &str,
+    s: &PgRow,
+) -> Result<Rights> {
     if !flag(s, "manager")? {
         return Ok(Rights::default());
     }
@@ -30,7 +34,8 @@ pub(super) async fn load(db: &mut PgConnection, key: &str, s: &PgRow) -> Result<
     }
     let edit = !flag(&r, "history")?;
     let commission = flag(&r, "commissioned")?;
-    let duplicate = courses && upcoming && (!commission || flag(s, "gross")?);
+    let duplicate =
+        linked && !jobs.is_empty() && courses && upcoming && (!commission || flag(s, "gross")?);
     let changeable = matches!(text(s, "status")?, "draft" | "published") && edit && upcoming;
     let dedicated = !flag(&r, "sibling")? && !flag(&r, "enrolled")?;
     let mut schedule = changeable && (!linked || courses && dedicated);
