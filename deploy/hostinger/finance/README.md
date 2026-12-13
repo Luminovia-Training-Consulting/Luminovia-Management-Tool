@@ -387,3 +387,11 @@ comment and expected version returns the saved evaluation. A different payload
 on a stale revision produces a conflict. An expired academy licence in its
 grace period permits evaluation reads only. The standard LMS licence excludes
 advanced evaluation features.
+
+### Personal preferences and availability
+
+Notification categories and email/push settings have separate version counters.
+The calendar palette also has an independent revision. Availability windows
+are half-open intervals. Own reads include notes while the management route
+only returns explicitly shared intervals without notes. Reuse the original
+availability ID when retrying a create after a lost response.

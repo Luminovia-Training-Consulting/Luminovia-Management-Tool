@@ -32,6 +32,8 @@ mod identity;
 mod learning;
 #[path = "reader/portable.rs"]
 mod portable;
+#[path = "reader/preferences.rs"]
+mod preferences;
 #[path = "reader/pricing.rs"]
 mod pricing;
 #[path = "reader/publication.rs"]
@@ -176,6 +178,7 @@ fn main() -> io::Result<()> {
         .chain(roster::PROJECTIONS)
         .chain(feedback::PROJECTIONS)
         .chain(evaluation::PROJECTIONS)
+        .chain(preferences::PROJECTIONS)
     {
         if view.name == "reader_identity" {
             identity::factors(&mut out, &login)?;
@@ -211,6 +214,7 @@ fn main() -> io::Result<()> {
     commercial::commands(&mut access)?;
     roster::commands(&mut access)?;
     evaluation::commands(&mut access)?;
+    preferences::commands(&mut access)?;
     writeln!(out, "commit;")?;
     out.flush()
 }

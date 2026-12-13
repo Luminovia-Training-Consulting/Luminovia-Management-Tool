@@ -14,6 +14,7 @@ use std::{
 };
 
 pub(super) enum Query {
+    Personal(luminovia_backend::invoice_repository::PersonalRequest),
     Framework(luminovia_backend::invoice_repository::FrameworkRequest),
     Overview(bool),
     Preparation(luminovia_backend::invoice_repository::PreparationRequest),
