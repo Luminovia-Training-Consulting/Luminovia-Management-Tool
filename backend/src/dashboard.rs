@@ -71,7 +71,7 @@ fn safe_cents(value: i64) -> Result<i64, InvalidSummary> {
         .ok_or(InvalidSummary)
 }
 
-fn cents(amount: &Number) -> Result<i64, InvalidSummary> {
+pub(crate) fn cents(amount: &Number) -> Result<i64, InvalidSummary> {
     let text = amount.to_string();
     let (whole, decimal) = text
         .trim_start_matches('-')
@@ -88,7 +88,7 @@ fn cents(amount: &Number) -> Result<i64, InvalidSummary> {
     );
     safe_cents(raw.parse().map_err(|_| InvalidSummary)?)
 }
-fn money(value: i64) -> Result<Number, InvalidSummary> {
+pub(crate) fn money(value: i64) -> Result<Number, InvalidSummary> {
     safe_cents(value)?;
     let number = Number::from_f64(value as f64 / 100.0).ok_or(InvalidSummary)?;
     if cents(&number)? != value {

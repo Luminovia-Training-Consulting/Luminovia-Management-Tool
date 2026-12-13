@@ -5,6 +5,24 @@ Reference revision: `9823c5aab6588d2a4e63e4ae0161b5288ab27e52` (2026-12-11).
 The Rust programme branch starts with a reviewed discovery handoff. The reference
 retains the existing application stack and released migration history.
 
+## Confirmed forecast adapter
+
+The optional Rust finance router accepts POST requests to
+`/rest/v1/rpc/finance_forecast` with the workbench JSON fields `p_from`,
+`p_until`, optional `p_projection` (default `full`) and numeric
+`p_pipeline_probability` (default zero). Dates are ISO calendar dates with
+an exclusive upper bound up to 367 days later. The same finance environment
+variables and caller token apply as for the dashboard. Install the existing
+browser finance inputs revision before routing traffic here.
+
+For `confirmed` at zero probability, Rust requests `browser_confirmed` once,
+then subtracts the paired lecturer costs in integer cents. This leaves costs
+without known revenue visible in expenses. The adapter removes the intermediate
+field and rejects inconsistent scope, period or amounts. Other scenarios and
+both browser input modes retain the upstream response. PostgreSQL still
+authorizes and groups the monthly inputs and handles explicit scenarios.
+Production routing is unchanged.
+
 ## Published calendar windows
 
 The browser reads published, unarchived `global_events` under existing row

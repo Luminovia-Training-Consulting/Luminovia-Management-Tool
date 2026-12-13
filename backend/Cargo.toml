@@ -10,7 +10,7 @@ publish = false
 default = []
 contract-review = ["dep:sha2"]
 revamp-tools = ["dep:serde_json", "dep:sha2", "dep:libc"]
-finance-api = ["http-server", "dep:reqwest", "dep:serde_json"]
+finance-api = ["http-server", "dep:time", "dep:reqwest", "dep:serde_json"]
 calendar-api = ["http-server", "dep:time", "dep:form_urlencoded", "dep:reqwest", "dep:serde_json", "dep:sha2"]
 http-server = ["dep:axum", "dep:http-body-util", "dep:serde", "dep:tokio"]
 

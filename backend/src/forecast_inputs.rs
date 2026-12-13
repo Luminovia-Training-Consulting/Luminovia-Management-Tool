@@ -184,7 +184,7 @@ fn safe_cents(value: i64) -> Option<i64> {
 }
 
 /// Only fees paired with known income may reduce the known margin.
-fn margin(gross: Option<i64>, input: MarginInput) -> Result<Option<i64>, ForecastError> {
+pub(crate) fn margin(gross: Option<i64>, input: MarginInput) -> Result<Option<i64>, ForecastError> {
     let fees = match input {
         MarginInput::ServerMargin(value) => return Ok(value),
         MarginInput::PricedLecturerCost(value) => value,

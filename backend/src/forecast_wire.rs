@@ -1,0 +1,205 @@
+//! Translate only the confirmed, zero-probability projection. Explicit scenarios
+//! and browser inputs keep their original upstream response bytes.
+use crate::{
+    dashboard::{cents, money},
+    forecast_inputs::{MarginInput, PgDate, finance_forecast_period, margin},
+};
+use serde::Deserialize;
+use serde_json::{Value, json};
+use time::Date;
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Forecast {
+    p_from: String,
+    p_until: String,
+    #[serde(default = "full")]
+    p_projection: String,
+    #[serde(default)]
+    p_pipeline_probability: f64,
+}
+
+fn full() -> String {
+    "full".into()
+}
+
+fn date(value: &str) -> Option<PgDate> {
+    if value.len() != 10
+        || value.starts_with("0000")
+        || value.as_bytes()[4] != b'-'
+        || value.as_bytes()[7] != b'-'
+    {
+        return None;
+    }
+    let parsed = Date::parse(
+        value,
+        &time::format_description::well_known::Iso8601::DEFAULT,
+    )
+    .ok()?;
+    PgDate::from_binary_days(parsed.to_julian_day() - 2_451_545).ok()
+}
+
+impl Forecast {
+    pub fn parse(body: &[u8]) -> Option<Self> {
+        if body.iter().copied().find(|c| !c.is_ascii_whitespace()) != Some(b'{') {
+            return None;
+        }
+        let args: Self = serde_json::from_slice(body).ok()?;
+        finance_forecast_period(date(&args.p_from), date(&args.p_until)).ok()?;
+        match args.p_projection.as_str() {
+            "confirmed" | "full" if (0.0..=1.0).contains(&args.p_pipeline_probability) => {
+                Some(args)
+            }
+            "browser_confirmed" | "browser_payments" if args.p_pipeline_probability == 0.0 => {
+                Some(args)
+            }
+            _ => None,
+        }
+    }
+
+    fn calculate(&self) -> bool {
+        self.p_projection == "confirmed" && self.p_pipeline_probability == 0.0
+    }
+
+    pub fn arguments(&self) -> Value {
+        let projection = if self.calculate() {
+            "browser_confirmed"
+        } else {
+            self.p_projection.as_str()
+        };
+        json!({"p_from":self.p_from,"p_until":self.p_until,"p_projection":projection,
+            "p_pipeline_probability":self.p_pipeline_probability})
+    }
+
+    pub fn report(&self, bytes: Vec<u8>) -> Option<Vec<u8>> {
+        let mut report: Value = serde_json::from_slice(&bytes).ok()?;
+        if report["from"] != self.p_from
+            || report["until"] != self.p_until
+            || report["pipeline_probability"].as_f64()? != self.p_pipeline_probability
+            || report["payment_basis"] != "lecturer_invoice_payment_records"
+        {
+            return None;
+        }
+        let authorized = report["gross_authorized"].as_bool()?;
+        let rows = report.get_mut("months")?.as_array_mut()?;
+        if rows.len() > 56 {
+            return None;
+        }
+        for row in rows {
+            let item = row.as_object_mut()?;
+            if !authorized
+                && [
+                    "accepted_gross_known",
+                    "accepted_margin_known",
+                    "priced_lecturer_cost",
+                    "pipeline_gross_known",
+                    "pipeline_margin_known",
+                    "unknown_gross_claims",
+                    "unpriced_internal_count",
+                    "pipeline_margin_unknown_positions",
+                ]
+                .iter()
+                .any(|key| item.get(*key).is_some_and(|v| !v.is_null()))
+            {
+                return None;
+            }
+            if !self.calculate() {
+                continue;
+            }
+            let paired = item.remove("priced_lecturer_cost")?;
+            if !item.get("accepted_margin_known")?.is_null() {
+                return None;
+            }
+            let gross = item.get("accepted_gross_known")?;
+            if authorized {
+                let income = cents(gross.as_number()?).ok()?;
+                let fees = cents(paired.as_number()?).ok()?;
+                let result =
+                    margin(Some(income), MarginInput::PricedLecturerCost(Some(fees))).ok()??;
+                item.insert(
+                    "accepted_margin_known".into(),
+                    Value::Number(money(result).ok()?),
+                );
+            }
+        }
+        if self.calculate() {
+            serde_json::to_vec(&report).ok()
+        } else {
+            Some(bytes)
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn request(projection: &str, probability: f64) -> Value {
+        json!({"p_from":"2027-01-01","p_until":"2027-02-01","p_projection":projection,"p_pipeline_probability":probability})
+    }
+
+    fn parse(value: Value) -> Option<Forecast> {
+        Forecast::parse(&serde_json::to_vec(&value).unwrap())
+    }
+
+    fn response() -> Value {
+        json!({"from":"2027-01-01","until":"2027-02-01","gross_authorized":true,
+            "payment_basis":"lecturer_invoice_payment_records","pipeline_probability":0,
+            "months":[{"accepted_margin_known":null,"priced_lecturer_cost":0.0,"accepted_gross_known":5500,"accepted_lecturer_cost":250}]})
+    }
+
+    #[test]
+    fn only_confirmed_without_pipeline_is_translated() {
+        for (projection, probability) in [
+            ("browser_confirmed", 0.),
+            ("browser_payments", 0.),
+            ("full", 0.5),
+            ("confirmed", 0.2),
+        ] {
+            let args = parse(request(projection, probability)).unwrap();
+            assert_eq!(args.arguments(), request(projection, probability));
+            let mut input = response();
+            input["pipeline_probability"] = json!(probability);
+            let bytes = serde_json::to_vec_pretty(&input).unwrap();
+            assert_eq!(args.report(bytes.clone()), Some(bytes));
+        }
+        let args = parse(request("confirmed", 0.)).unwrap();
+        let reply: Value = serde_json::from_slice(
+            &args
+                .report(serde_json::to_vec(&response()).unwrap())
+                .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(
+            reply["months"][0]["accepted_margin_known"].as_f64(),
+            Some(5500.)
+        );
+        assert_eq!(reply["months"][0]["accepted_lecturer_cost"], 250);
+    }
+
+    #[test]
+    fn refuse_bad_scopes_and_inconsistent_data() {
+        let mut extra = request("confirmed", 0.);
+        extra["user_id"] = json!("another");
+        for bad in [
+            extra,
+            request("browser_payments", 0.1),
+            request("full", -0.1),
+            request("confirmed", 1.01),
+            request("other", 0.),
+        ] {
+            assert!(parse(bad).is_none());
+        }
+        let args = parse(request("confirmed", 0.)).unwrap();
+        for (path, value) in [
+            ("/until", json!("2027-02-02")),
+            ("/gross_authorized", json!(false)),
+            ("/months/0/priced_lecturer_cost", json!(0.001)),
+            ("/months/0/accepted_margin_known", json!(100)),
+            ("/months/0/accepted_gross_known", Value::Null),
+        ] {
+            let mut data = response();
+            *data.pointer_mut(path).unwrap() = value;
+            assert!(args.report(serde_json::to_vec(&data).unwrap()).is_none());
+        }
+    }
+}
