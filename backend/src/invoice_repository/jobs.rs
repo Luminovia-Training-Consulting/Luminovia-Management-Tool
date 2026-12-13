@@ -5,7 +5,9 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use sqlx::{PgConnection, Row};
 mod allocate;
+mod briefing;
 mod candidates;
+mod dispatch;
 mod matching;
 mod publish;
 mod release;
@@ -26,6 +28,11 @@ struct Job {
 
 super::api_routes::api_routes! {
  JOB_ROUTES, JobRequest, jobs;
+ Options(dispatch::Options),"job_dispatch_options",false,dispatch::options;
+ Dispatch(dispatch::Save),"save_job_dispatch",true,dispatch::save;
+ Lifecycle(Job),"job_lifecycle",false,dispatch::lifecycle;
+ Briefing(Job),"job_briefing",false,briefing::read;
+ SaveBriefing(briefing::Save),"save_job_briefing",true,briefing::save;
  Replacements(release::handover::Search),"job_replacement_candidates",false,release::handover::list;
  Replace(release::handover::Command),"replace_job_lecturer",true,release::handover::replace;
  Withdrawals(release::Page),"assignment_withdrawals",false,release::list;

@@ -20,6 +20,8 @@ mod commercial;
 mod control;
 #[path = "reader/delivery.rs"]
 mod delivery;
+#[path = "reader/dispatch.rs"]
+mod dispatch;
 #[path = "reader/editor.rs"]
 mod editor;
 #[path = "reader/evaluation.rs"]
@@ -231,6 +233,7 @@ fn main() -> io::Result<()> {
         .chain(channels::PROJECTIONS)
         .chain(planner::PROJECTIONS)
         .chain(allocation::PROJECTIONS)
+        .chain(dispatch::PROJECTIONS)
     {
         if view.name == "reader_identity" {
             identity::factors(&mut out, &login)?;
@@ -290,6 +293,7 @@ fn main() -> io::Result<()> {
     jobs::commands(&mut access)?;
     allocation::commands(&mut access)?;
     release::commands(&mut access)?;
+    dispatch::commands(&mut access)?;
     if let Some(writer) = writer.as_deref() {
         receipts::separate_writers(&mut out, writer)?;
         channels::separate_writers(&mut out, writer)?;

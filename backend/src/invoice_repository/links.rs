@@ -32,3 +32,25 @@ pub(super) fn secure_url(s: &str) -> bool {
             .bytes()
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'.' | b'-'))
 }
+
+pub(super) fn reachable(name: &str, email: &str, phone: &str) -> bool {
+    if name.trim_matches(' ').is_empty() {
+        return false;
+    }
+    if !email.contains('\\')
+        && !email.chars().any(char::is_whitespace)
+        && let Some((local, domain)) = email.split_once('@')
+        && !local.is_empty()
+        && !domain.contains('@')
+        && domain.len() > 2
+        && domain.as_bytes()[1..domain.len() - 1].contains(&b'.')
+    {
+        return true;
+    }
+    if !(3..=50).contains(&phone.len()) {
+        return false;
+    }
+    let digits: String = phone.chars().filter(|c| !" ()./-".contains(*c)).collect();
+    let number = digits.strip_prefix('+').unwrap_or(&digits);
+    (3..=20).contains(&number.len()) && number.bytes().all(|c| c.is_ascii_digit())
+}

@@ -16,7 +16,7 @@ impl Contact {
     fn add(&mut self, row: &PgRow) -> Result<(), ReadError> {
         let field = |key: &str| row.try_get::<Option<&str>, _>(key);
         let id = field("id")?;
-        let usable = delivery::reachable(
+        let usable = crate::invoice_repository::links::reachable(
             field("name")?.unwrap_or_default(),
             field("email")?.unwrap_or_default(),
             field("phone")?.unwrap_or_default(),

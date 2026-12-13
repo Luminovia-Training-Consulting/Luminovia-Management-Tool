@@ -55,7 +55,9 @@ pub(super) async fn authorize(
         && r.try_get::<bool, _>("teacher")?
         && matches!(
             path,
-            "/rpc/assignment_calendar_metadata"
+            "/rpc/job_lifecycle"
+                | "/rpc/job_briefing"
+                | "/rpc/assignment_calendar_metadata"
                 | "/rpc/calendar_course_runs"
                 | "/rpc/finance_earnings_snapshot"
                 | "/rpc/finance_earnings_export"

@@ -537,3 +537,14 @@ block permissions, session equality, qualifications and invoice state. The
 writer locks both lecturers in UUID order and reuses the release and acceptance
 commands in a single transaction. An unsuccessful handover discards the
 cancellation, room changes, notifications and provisional assignment together.
+
+### Dispatch, briefing and assignment history
+
+The direct job lifecycle reader returns class, contact, capacity, budget,
+reviewed edit capabilities, sessions and claim history under separate
+organization, lecturer and manager permissions. Customer release timing
+applies to the lecturer view. Dispatch changes use the current job revision.
+Briefing changes have a separate version and an actor-scoped request key.
+Retrying an earlier save returns the current authorized data without
+overwriting a newer edit. General audit records do not include contact text
+or web references.
