@@ -997,13 +997,26 @@ it("reviews a saved offer before publication and uses a fresh save key for a sec
   const user = userEvent.setup();
   setup();
   for (let attempt = 0; attempt < 2; attempt++) {
+    mock.preview.eligible = attempt === 0;
     await completeCourseDetails(user);
     await user.click(
       await screen.findByRole("button", {
         name: "Veröffentlichung prüfen",
       }),
     );
-    await screen.findByRole("dialog", { name: "Ausschreibung prüfen" });
+    const preview = within(
+      await screen.findByRole("dialog", { name: "Ausschreibung prüfen" }),
+    );
+    expect(
+      await preview.findByText("Der Auftrag kann veröffentlicht werden."),
+    ).toBeVisible();
+    expect(
+      preview.getByText(
+        attempt === 0
+          ? /Mindestens eine geeignete Lehrkraft/
+          : /Die Vorschau hat für den gesamten Zeitraum/,
+      ),
+    ).toBeVisible();
     await user.click(
       await screen.findByRole("button", {
         name: "In der Stellenbörse veröffentlichen",
@@ -1406,7 +1419,10 @@ it("saves a roster-only draft without prices and requires reviewing its eligibil
   await user.click(
     screen.getByRole("button", { name: "Veröffentlichung prüfen" }),
   );
-  await screen.findByText(/Aktuell erfüllt keine Lehrkraft/);
+  await screen.findByText(/Die Vorschau hat für den gesamten Zeitraum/);
+  expect(
+    screen.getByText("Der Auftrag kann veröffentlicht werden."),
+  ).toBeVisible();
   expect(
     within(screen.getByRole("dialog")).getByText(
       "Kein Honorar und keine Rechnung im Portal",

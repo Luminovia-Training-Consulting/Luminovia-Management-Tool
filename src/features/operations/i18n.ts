@@ -5,6 +5,12 @@
 import i18n, { accountIdentifierLabels } from "../../lib/i18n";
 
 const pairs: Record<string, [string, string]> = {
+  courseSection_current: ["Aktuelle Kurse", "Current courses"],
+  courseSection_upcoming: ["Kommende Kurse", "Upcoming courses"],
+  courseSection_planning: ["Entwürfe", "Drafts"],
+  courseSection_unscheduled: ["Kurse ohne Termine", "Unscheduled courses"],
+  courseSection_completed: ["Abgeschlossene Kurse", "Completed courses"],
+  courseSection_archived: ["Archivierte Durchführungen", "Archived runs"],
   courseListCount: [
     "{{count}} von {{total}} Einträgen angezeigt",
     "{{count}} of {{total}} entries shown",

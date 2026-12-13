@@ -593,3 +593,42 @@ describe("batch native import requests", () => {
     expect(importer).toHaveBeenCalledTimes(1);
   });
 });
+
+it("keeps a stable distinct receipt for each explicitly reviewed existing job", async () => {
+  const base = courseJsonExample("company");
+  const entry = {
+    key: "0",
+    name: "priced.json",
+    status: "ready" as const,
+    packageData: {
+      ...base,
+      offer: {
+        ...base.offer!,
+        publication: "published" as const,
+        internal_customer_price: 5500,
+        assignee: { account_id: actor, display_name: "Test" },
+      },
+    },
+  };
+  const selection = {
+    entry,
+    organisationId: company,
+    publish: true,
+    assign: true,
+  };
+  const plan = (existingJobId?: string) =>
+    createCourseJsonBatchPlan([{ ...selection, existingJobId }], actor).then(
+      ([row]) => row,
+    );
+  const a = await plan(otherCompany);
+  expect(a.existingJobId).toBe(otherCompany);
+  expect((await plan(otherCompany)).requestId).toBe(a.requestId);
+  expect((await plan(otherActor)).requestId).not.toBe(a.requestId);
+  expect((await plan()).requestId).not.toBe(a.requestId);
+  await expect(
+    createCourseJsonBatchPlan(
+      [{ ...selection, createCopy: true, existingJobId: otherActor }],
+      actor,
+    ),
+  ).rejects.toThrow("course_json_existing_match");
+});

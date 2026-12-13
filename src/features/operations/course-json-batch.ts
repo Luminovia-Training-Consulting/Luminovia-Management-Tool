@@ -88,12 +88,17 @@ export type CourseJsonBatchReadyEntry = BatchFile & {
 export type CourseJsonBatchEntry =
   | CourseJsonBatchReadyEntry
   | (BatchFile & { status: "invalid"; error: unknown })
-  | (BatchFile & { status: "duplicate"; firstFilename: string });
+  | (BatchFile & {
+      status: "duplicate";
+      firstFilename: string;
+      packageData: CourseJsonPackage;
+    });
 
 type BatchDestination = {
   organisationId: string | null;
   publish: boolean;
   assign: boolean;
+  existingJobId?: string;
 };
 
 type BatchScope = "staff" | "company";
@@ -148,6 +153,9 @@ async function batchRequestId(
       publish,
       assign,
       packageHash,
+      ...(destination.existingJobId
+        ? ["target", destination.existingJobId]
+        : []),
       ...(createCopy ? [crypto.randomUUID()] : []),
     ]),
   );
@@ -199,7 +207,12 @@ export async function readCourseJsonBatch(
       );
       const firstFilename = firstFiles.get(hash);
       if (firstFilename !== undefined) {
-        entries.push({ ...identity, status: "duplicate", firstFilename });
+        entries.push({
+          ...identity,
+          status: "duplicate",
+          firstFilename,
+          packageData,
+        });
       } else {
         firstFiles.set(hash, name);
         entries.push({ ...identity, status: "ready", packageData });
@@ -334,7 +347,18 @@ export async function createCourseJsonBatchPlan(
     const hash = await courseJsonSha256(
       encoder.encode(JSON.stringify(packageData)),
     );
+    const target = selection.existingJobId;
+    if (
+      target !== undefined &&
+      (scope !== "staff" ||
+        !assign ||
+        createCopy ||
+        !packageData.offer?.internal_customer_price ||
+        !z.uuid().safeParse(target).success)
+    )
+      throw new Error("course_json_existing_match");
     const destination = {
+      ...(target ? { existingJobId: target.toLowerCase() } : {}),
       organisationId: organisationId?.toLowerCase() ?? null,
       publish,
       assign,

@@ -14,7 +14,7 @@ import { useTranslation } from "react-i18next";
 import { Link } from "react-router-dom";
 import { Field, Notice } from "../../components/common";
 import { Button } from "../../components/ui/button";
-import { money } from "../../lib/dates";
+import { dateTimeRange, money } from "../../lib/dates";
 import { requireOnline, useOnline } from "../../lib/online";
 import {
   applyCourseJsonBatch,
@@ -71,6 +71,11 @@ function lecturerGroupKey(assignee: SourceAssignee | null) {
 }
 
 type Company = { id: string; name: string; archived_at?: string | null };
+type MatchChoice = {
+  confirmation: string;
+  action: "copy" | "skip" | "target";
+  existingJobId?: string;
+};
 type Outcome = CourseJsonBatchOutcome<CourseJsonImportResult>;
 type PreviewProps = { name: string; packageData: CourseJsonPackage };
 type ExistingMatches = Awaited<
@@ -235,9 +240,7 @@ export function CourseJsonBatchReview({
   const [plan, setPlan] = useState<Record<string, CourseJsonBatchAttempt>>({});
   const [outcomes, setOutcomes] = useState<Record<string, Outcome>>({});
   const [parallelApproval, setParallelApproval] = useState<string>();
-  const [additionalCopies, setAdditionalCopies] = useState<
-    Record<string, string>
-  >({});
+  const [choices, setChoices] = useState<Record<string, MatchChoice>>({});
   const [matchLookup, setMatchLookup] = useState<{
     fingerprint: string;
     matches: ExistingMatches | null;
@@ -277,6 +280,24 @@ export function CourseJsonBatchReview({
     () => organisations.filter(({ archived_at }) => !archived_at),
     [organisations],
   );
+  // File times are invariant while matching, selecting accounts or receiving results.
+  const periods = useMemo(() => {
+    const ranges = new Map<string, string>();
+    for (const entry of entries ?? []) {
+      if (entry.status !== "ready") continue;
+      const run = entry.packageData.run;
+      if (!run?.sessions.length) continue;
+      let first = run.sessions[0].starts_at;
+      let last = run.sessions[0].ends_at;
+      for (const slot of run.sessions) {
+        if (Date.parse(slot.starts_at) < Date.parse(first))
+          first = slot.starts_at;
+        if (Date.parse(slot.ends_at) > Date.parse(last)) last = slot.ends_at;
+      }
+      ranges.set(entry.key, dateTimeRange(first, last, locale, run.time_zone));
+    }
+    return ranges;
+  }, [entries, locale]);
   const mayPublish = canManageOffers && !companyOnly;
   const names = useMemo(
     () =>
@@ -410,35 +431,89 @@ export function CourseJsonBatchReview({
           );
           const confirmation = JSON.stringify([
             candidates,
+            entry.packageData.offer?.assignee,
             matches.map(({ kind, id }) => [kind, id]),
           ]);
-          return [entry.key, { matches, confirmation }];
+          // A choice belongs to the reviewed destination, lecturer and exact matches.
+          const choice =
+            choices[entry.key]?.action === "skip" ||
+            choices[entry.key]?.confirmation === confirmation
+              ? choices[entry.key]
+              : undefined;
+          return [entry.key, { matches, confirmation, choice }];
         }),
       ),
-    [candidateRows, observedMatches],
+    [candidateRows, observedMatches, choices],
   );
-  const availableBeforeParallel = useMemo(
-    () =>
-      candidateRows.filter(({ entry }) => {
-        const existing = matchedRows.get(entry.key);
-        return (
-          observedMatches !== undefined &&
-          observedMatches !== null &&
-          !plan[entry.key] &&
-          (entry.packageData.offer?.internal_customer_price ||
-            !existing?.matches.length ||
-            additionalCopies[entry.key] === existing.confirmation)
-        );
-      }),
-    [candidateRows, matchedRows, observedMatches, plan, additionalCopies],
+  const existingRows = candidateRows.filter(
+    ({ entry }) =>
+      !plan[entry.key] && matchedRows.get(entry.key)?.matches.length,
   );
+  const allMatchesSkipped = existingRows.every(
+    ({ entry }) => matchedRows.get(entry.key)?.choice?.action === "skip",
+  );
+
+  function choose(
+    keys: string[],
+    action?: MatchChoice["action"],
+    existingJobId?: string,
+  ) {
+    if (running) return;
+    setChoices((current) => {
+      const next = { ...current };
+      for (const key of keys) {
+        const match = matchedRows.get(key);
+        if (!action || !match) delete next[key];
+        else
+          next[key] = {
+            confirmation: match.confirmation,
+            action,
+            existingJobId,
+          };
+      }
+      return next;
+    });
+  }
+
+  const { availableBeforeParallel, repeatedTargets } = useMemo(() => {
+    const targets = new Set<string>();
+    const repeatedTargets = new Set<string>();
+    const availableBeforeParallel = candidateRows.filter(({ entry }) => {
+      const existing = matchedRows.get(entry.key);
+      const choice = existing?.choice;
+      if (!observedMatches || plan[entry.key] || choice?.action === "skip")
+        return false;
+      if (choice?.existingJobId) {
+        if (targets.has(choice.existingJobId))
+          repeatedTargets.add(choice.existingJobId);
+        targets.add(choice.existingJobId);
+      }
+      return Boolean(
+        entry.packageData.offer?.internal_customer_price ||
+        !existing?.matches.length ||
+        choice?.action === "copy",
+      );
+    });
+    return {
+      availableBeforeParallel: availableBeforeParallel.filter(
+        ({ entry }) =>
+          !repeatedTargets.has(
+            matchedRows.get(entry.key)?.choice?.existingJobId ?? "",
+          ),
+      ),
+      repeatedTargets,
+    };
+  }, [candidateRows, matchedRows, observedMatches, plan]);
   const { availableByKey, parallelGroups, parallelKeys, parallelFingerprint } =
     useMemo(() => {
       const groups = courseJsonParallelGroups(
-        availableBeforeParallel.map(({ entry, candidates }) => ({
-          key: entry.key,
-          candidates,
-        })),
+        // An explicitly selected assignment or copy is already disambiguated.
+        availableBeforeParallel
+          .filter(({ entry }) => !matchedRows.get(entry.key)?.choice)
+          .map(({ entry, candidates }) => ({
+            key: entry.key,
+            candidates,
+          })),
       );
       const rowsByKey = new Map(
         availableBeforeParallel.map((row) => [row.entry.key, row]),
@@ -604,13 +679,17 @@ export function CourseJsonBatchReview({
   const retryable = Object.values(plan).filter(
     ({ key }) => !outcomes[key] || isRetryable(outcomes[key]),
   );
-  const removedTargets = Object.values(plan).filter(({ key }) => {
-    const outcome = outcomes[key];
-    return (
-      outcome?.status === "failed" &&
-      getCourseJsonRejection(outcome.error) === "batchTargetsRemoved"
-    );
-  });
+  const removedTargets = Object.values(plan).filter(
+    ({ key, existingJobId }) => {
+      // A selected job cannot be silently replaced with a new one.
+      if (existingJobId) return false;
+      const outcome = outcomes[key];
+      return (
+        outcome?.status === "failed" &&
+        getCourseJsonRejection(outcome.error) === "batchTargetsRemoved"
+      );
+    },
+  );
 
   function restoreRemovedTargets() {
     void run({
@@ -716,14 +795,13 @@ export function CourseJsonBatchReview({
       }
     void run({
       selections: selected.map(({ entry, review }) => {
-        const existingCopy =
-          Boolean(additionalCopies[entry.key]) &&
-          additionalCopies[entry.key] ===
-            matchedRows.get(entry.key)?.confirmation;
-        const parallelBaseKey =
-          existingCopy || entry.packageData.offer?.internal_customer_price
-            ? undefined
-            : parallelBases.get(entry.key);
+        const existing = matchedRows.get(entry.key);
+        const existingCopy = existing?.choice?.action === "copy";
+        const existingJobId = existing?.choice?.existingJobId;
+        // Never silently duplicate an existing priced order after a group confirmation.
+        const parallelBaseKey = existing?.matches.length
+          ? undefined
+          : parallelBases.get(entry.key);
         return {
           entry,
           organisationId:
@@ -732,6 +810,7 @@ export function CourseJsonBatchReview({
           assign:
             publish && mayPublish && Boolean(entry.packageData.offer?.assignee),
           createCopy: existingCopy || parallelBaseKey !== undefined,
+          ...(existingJobId ? { existingJobId } : {}),
           parallelBaseKey,
         };
       }),
@@ -806,7 +885,7 @@ export function CourseJsonBatchReview({
       for (const key of keys) delete next[key];
       return next;
     });
-    setAdditionalCopies((current) => {
+    setChoices((current) => {
       const next = { ...current };
       for (const key of keys) delete next[key];
       return next;
@@ -855,6 +934,26 @@ export function CourseJsonBatchReview({
               skipped: skippedCount,
             })}
           </p>
+        )}
+        {existingRows.length > 0 && (
+          <div className="page-actions">
+            <strong>
+              {t("batchMatchedFiles", { count: existingRows.length })}
+            </strong>
+            <Button
+              type="button"
+              variant="secondary"
+              disabled={running}
+              onClick={() =>
+                choose(
+                  existingRows.map(({ entry }) => entry.key),
+                  allMatchesSkipped ? undefined : "skip",
+                )
+              }
+            >
+              {t(allMatchesSkipped ? "batchResetMatches" : "batchSkipMatches")}
+            </Button>
+          </div>
         )}
         {prerequisites > 0 && (
           <Notice kind="error">
@@ -1144,12 +1243,41 @@ export function CourseJsonBatchReview({
           const rowTitle = `${rowId}-title`;
           const existing = matchedRows.get(key);
           const matches = existing?.matches ?? [];
-          const matchKey = existing?.confirmation ?? "";
+          const choice = existing?.choice;
+          const jobs = matches.filter((match) => match.kind === "job");
+          const priced =
+            entry.status === "ready" &&
+            entry.packageData.offer?.internal_customer_price;
           return (
             <li key={key} aria-labelledby={rowTitle}>
               <h4 id={rowTitle}>{name}</h4>
               {entry.status === "duplicate" && (
-                <p>{t("batchDuplicate", { filename: entry.firstFilename })}</p>
+                <>
+                  <p>
+                    {t("batchDuplicate", { filename: entry.firstFilename })}
+                  </p>
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    disabled={running}
+                    onClick={() =>
+                      setEntries((current) =>
+                        current?.map((row) =>
+                          row.key === key
+                            ? {
+                                status: "ready",
+                                key,
+                                name,
+                                packageData: entry.packageData,
+                              }
+                            : row,
+                        ),
+                      )
+                    }
+                  >
+                    {t("batchReviewDuplicate")}
+                  </Button>
+                </>
               )}
               {entry.status === "invalid" && (
                 <div>
@@ -1175,6 +1303,26 @@ export function CourseJsonBatchReview({
                     {entry.packageData.offer?.title ??
                       entry.packageData.course.title}
                   </p>
+                  {periods.get(key) && <p>{periods.get(key)}</p>}
+                  {!attempt &&
+                  existing &&
+                  observedMatches &&
+                  (priced || !matches.length) ? (
+                    <label className="course-json-check">
+                      <input
+                        type="checkbox"
+                        disabled={running}
+                        checked={choice?.action === "skip"}
+                        onChange={(event) =>
+                          choose(
+                            [key],
+                            event.target.checked ? "skip" : undefined,
+                          )
+                        }
+                      />
+                      <span>{t("batchSkipFile")}</span>
+                    </label>
+                  ) : null}
                   {entry.packageData.offer?.internal_customer_price && (
                     <p>
                       {t("internalPriceSummary", {
@@ -1295,29 +1443,72 @@ export function CourseJsonBatchReview({
                                 ) : (
                                   match.label
                                 )}
+                                {match.kind === "job" && (
+                                  <small> · {match.id.slice(0, 8)}</small>
+                                )}
                               </li>
                             ))}
                           </ul>
-                          {!entry.packageData.offer
-                            ?.internal_customer_price && (
-                            <label className="course-json-check">
-                              <input
-                                type="checkbox"
-                                disabled={running}
-                                checked={additionalCopies[key] === matchKey}
-                                onChange={(event) => {
-                                  const value = event.target.checked
-                                    ? matchKey
-                                    : "";
-                                  setAdditionalCopies((current) => ({
-                                    ...current,
-                                    [key]: value,
-                                  }));
-                                }}
-                              />
-                              <span>{t("batchCreateCopy")}</span>
-                            </label>
-                          )}
+                          {priced && jobs.length > 0 ? (
+                            <Field
+                              id={rowId + "-target"}
+                              label={t("internalExistingTarget")}
+                            >
+                              <select
+                                disabled={
+                                  running ||
+                                  choice?.action === "skip" ||
+                                  choice?.action === "copy"
+                                }
+                                value={choice?.existingJobId ?? ""}
+                                onChange={(event) =>
+                                  choose(
+                                    [key],
+                                    event.target.value ? "target" : undefined,
+                                    event.target.value,
+                                  )
+                                }
+                              >
+                                <option value="">
+                                  {t("internalAutomaticTarget")}
+                                </option>
+                                {jobs.map((job) => (
+                                  <option key={job.id} value={job.id}>
+                                    {job.label} · {job.id.slice(0, 8)}
+                                  </option>
+                                ))}
+                              </select>
+                            </Field>
+                          ) : null}
+                          {choice?.existingJobId &&
+                            repeatedTargets.has(choice.existingJobId) && (
+                              <p className="course-json-batch-error">
+                                {t("batchRepeatedTarget")}
+                              </p>
+                            )}
+                          <label className="course-json-check">
+                            <input
+                              type="checkbox"
+                              disabled={
+                                running ||
+                                (Boolean(priced) && choice?.action === "skip")
+                              }
+                              checked={choice?.action === "copy"}
+                              onChange={(event) =>
+                                choose(
+                                  [key],
+                                  event.target.checked ? "copy" : undefined,
+                                )
+                              }
+                            />
+                            <span>
+                              {t(
+                                priced
+                                  ? "internalParallelCopy"
+                                  : "batchCreateCopy",
+                              )}
+                            </span>
+                          </label>
                         </div>
                       )}
                     </>
@@ -1393,7 +1584,10 @@ export function CourseJsonBatchReview({
                         ` ${t("batchSupportCode", { code: outcome.error.code })}`}
                     </p>
                   )}
-                  {(rejection === "batchExistingConflict" ||
+                  {(rejection === "internalPriceConflict" ||
+                    rejection === "batchExistingConflict" ||
+                    (rejection === "batchTargetsRemoved" &&
+                      attempt?.existingJobId) ||
                     rejection === "batchTargetsPartial" ||
                     rejection === "batchParallelBasePending") && (
                     <Button

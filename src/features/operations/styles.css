@@ -352,7 +352,7 @@
   gap: 0.35rem;
 }
 
-.course-card-identity h2 {
+.course-card-identity :is(h2, h3) {
   margin: 0;
   font-size: clamp(1.125rem, 2.4vw, 1.375rem);
   line-height: 1.28;
@@ -896,7 +896,7 @@
   margin: 0;
 }
 
-/* Separate each management listing by publication status. */
+/* Separate the filtered catalogue into independently paged groups. */
 .course-offer-tables,
 .course-offer-section,
 .course-offer-group {
@@ -916,17 +916,21 @@
   gap: 0.55rem;
 }
 
-.course-offer-section > h2,
-.course-offer-group > h3 {
+.course-section-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.625rem;
+}
+
+.course-section-header h2 {
   margin: 0;
+  font-size: clamp(1.125rem, 2vw, 1.375rem);
 }
 
-.course-offer-section > h2 {
-  font-size: 1.25rem;
-}
-
-.course-offer-group > h3 {
-  font-size: 0.95rem;
+.course-offer-section + .course-offer-section {
+  border-block-start: 1px solid var(--line);
+  padding-block-start: 1.25rem;
 }
 
 .course-offer-row-actions {
