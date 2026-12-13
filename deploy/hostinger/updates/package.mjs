@@ -3,6 +3,7 @@
  * allowed paths, exact file/migration hashes, public build values and pinned
  * images; worker artifacts retain locked dependencies and license evidence.
  */
+import {migrationSources} from "../../../scripts/migration-history.mjs";
 import {execFileSync} from "node:child_process";
 import {createHash} from "node:crypto";
 import {closeSync, constants, existsSync, fchmodSync, fstatSync, fsyncSync, linkSync, lstatSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, readSync, realpathSync, rmSync, writeFileSync,} from "node:fs";
@@ -609,12 +610,10 @@ export function createRelease(options) {
         collected,
         true,
     );
-    collectTree(
-        sourceRoot,
-        "supabase/migrations",
-        "supabase/migrations",
-        collected,
-    );
+    const history = migrationSources(sourceRoot, tracked);
+    if (history.loose.length) {
+        collectTree(sourceRoot, "supabase/migrations", "supabase/migrations", collected);
+    }
     collectTree(
         sourceRoot,
         "deploy/hostinger/selfhost/runtime",
@@ -733,6 +732,12 @@ export function createRelease(options) {
             join(sourceRoot, "scripts/notification-mail-worker.py"),
         );
         const generated = workerArtifacts(sourceRoot, tracked);
+        // Keep the installed updater's exact paths, digests and approval rules.
+        for (const [file, bytes] of history.archived) {
+            const path = "supabase/migrations/" + file;
+            if (generated.has(path) || collected.has(path)) throw new Error("Duplicate release path.");
+            generated.set(path, bytes);
+        }
         for (const [name, path] of [
             ...collected,
             ...[...generated.keys()].map((name) => [name, null]),

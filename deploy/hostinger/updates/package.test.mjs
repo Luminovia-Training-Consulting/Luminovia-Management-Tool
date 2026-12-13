@@ -1404,3 +1404,36 @@ test("known short mailbox secrets are excluded from mapped worker artifacts", (t
     );
     assert.equal(existsSync(join(child.root, "out/cms-release.tar.gz")), false);
 });
+
+test("the pinned compact history reaches the updater and Academy as the same original sources", async (t) => {
+    const {packedHistory} = await import("../../../scripts/testing/packed-history.mjs");
+    const {archivePath, migrationSources} = await import("../../../scripts/migration-history.mjs");
+    const {loadAcademyMigrations} = await import("../../../scripts/academy-migrations.mjs");
+    const {migrationDigest} = await import("../../../scripts/runtime-lib.mjs");
+    const {root, put, release} = fixture(t);
+    const archive = packedHistory(repositoryRoot);
+    put(archivePath, archive);
+    assert.throws(() => migrationSources(root, new Set()), /untracked/);
+    assert.throws(() => migrationSources(root), /overlaps/);
+    rmSync(join(root, "supabase/migrations"), {recursive:true});
+    const {archived} = migrationSources(root, new Set([archivePath]));
+    assert.equal(archived.size, 784);
+    for (const file of migrationSources(repositoryRoot).loose) {
+        if (file.slice(0,14) > "20261213161000") {
+            const path = "supabase/migrations/" + file;
+            put(path, readFileSync(join(repositoryRoot, path)));
+        }
+    }
+    const original = await loadAcademyMigrations(repositoryRoot);
+    assert.deepEqual(await loadAcademyMigrations(root), original);
+    assert.equal(migrationDigest(root), migrationDigest(repositoryRoot));
+    const {manifest} = release();
+    assert.equal(manifest.files.some((f) => f.path === archivePath), false);
+    assert.deepEqual(manifest.migrations, original.map(({version,name,source})=>({
+        version, path: "supabase/migrations/" + version + "_" + name + ".sql", sha256:digest(source),
+    })));
+    put(archivePath, (await import("node:zlib")).gzipSync(Buffer.from("untrusted")));
+    assert.throws(() => migrationSources(root), /reviewed release/);
+    rmSync(join(root, archivePath));
+    assert.throws(() => migrationSources(root, new Set([archivePath])), /Missing tracked/);
+});

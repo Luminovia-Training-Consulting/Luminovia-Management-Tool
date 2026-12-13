@@ -4,13 +4,16 @@
 import assert from "node:assert/strict";
 import {spawnSync} from "node:child_process";
 import {EventEmitter} from "node:events";
-import fs, {existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync} from "node:fs";
+import fs, {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync} from "node:fs";
 import {syncBuiltinESMExports} from "node:module";
 import {tmpdir} from "node:os";
 import {createServer} from "node:net";
 import {basename, join, resolve} from "node:path";
 import {pathToFileURL} from "node:url";
 import test from "node:test";
+import {packedHistory} from "../../../scripts/testing/packed-history.mjs";
+import {archivePath} from "../../../scripts/migration-history.mjs";
+import {maintenanceMigrations, migrationInventory} from "./daily-updates.mjs";
 import {acceptedBaselineMigrations, adaptCandidateApiFixture, adaptStagedCandidateApiFixture, allocateCandidatePorts, assertCandidateConfiguration, baselineFixtureMigrations, candidateApiSuites, candidateCommandFailure, candidateContainerHealthDiagnostics, candidateDatabaseCommand, candidateDatabaseMemoryDiagnostics, candidateDatabaseOptions, candidateServiceDiagnostics, changedRuntimeServices, checkCandidate, financialProbeReceipt, migrationWithHistory, ownershipLabel, stageCandidateSource,} from "./selfhost-candidate-check.mjs";
 
 test("only exact unaccepted migrations are deferred from the previous deployment baseline", () => {
@@ -693,13 +696,10 @@ test("the remaining batch duration can shorten a migration and a spent budget is
 test("every actual application migration can be atomically replayed with its exact history source", () => {
     // A fresh CLI replay can accept a source that the retained-data path rejects.
     // Keep the real migration inventory bound to that stricter upgrade contract.
-    const directory = resolve("supabase/migrations");
-    const names = readdirSync(directory)
-        .filter((name) => /^\d{14}_[a-z0-9_]+\.sql$/.test(name))
-        .sort();
-    assert(names.length >= 24);
-    for (const name of names) {
-        const source = readFileSync(join(directory, name), "utf8");
+    const migrations = maintenanceMigrations();
+    assert(migrations.size >= 784);
+    for (const [name, bytes] of migrations) {
+        const source = bytes.toString("utf8");
         const replay = migrationWithHistory(name, source);
         assert(
             replay.includes(
@@ -712,11 +712,12 @@ test("every actual application migration can be atomically replayed with its exa
 });
 
 test("released migrations without envelopes are wrapped only with their exact source", () => {
+    const migrations = maintenanceMigrations();
     for (const name of [
         "20261123021230_job_material_archiving.sql",
         "20261126205000_lms_portfolio_lifecycle.sql",
     ]) {
-        const source = readFileSync(join("supabase/migrations", name), "utf8");
+        const source = migrations.get(name).toString("utf8");
         const replay = migrationWithHistory(name, source);
         assert(replay.startsWith("BEGIN;\nSET LOCAL lock_timeout"));
         assert(replay.includes(source));
@@ -729,9 +730,7 @@ test("released migrations without envelopes are wrapped only with their exact so
 test("job briefing upgrade follows the accepted enquiry migration", () => {
     // An empty database accepts interleaving, but a retained installation cannot
     // replay a newly introduced version older than its applied migration history.
-    const names = readdirSync(resolve("supabase/migrations"))
-        .filter((name) => /^\d{14}_.+\.sql$/.test(name))
-        .sort();
+    const names = [...maintenanceMigrations().keys()];
     const enquiry = names.find((name) =>
         name.endsWith("_website_enquiry_intake.sql"),
     );
@@ -746,6 +745,22 @@ test("job briefing upgrade follows the accepted enquiry migration", () => {
     );
 });
 
+test("archived native upgrade and loose checkout produce identical PostgreSQL proof inventories", (t) => {
+    const directory = mkdtempSync(join(tmpdir(), "candidate-migrations-"));
+    t.after(() => rmSync(directory, {recursive: true, force: true}));
+    const baseline = join(directory, "baseline"), scratch = join(directory, "scratch");
+    stageCandidateSource(resolve("."), baseline);
+    const expected = migrationInventory(baseline);
+    writeFileSync(join(baseline, archivePath), packedHistory(baseline));
+    for (const {path} of expected.slice(0, 784)) rmSync(join(baseline, path));
+    assert.deepEqual(migrationInventory(baseline), expected);
+    stageCandidateSource(baseline, scratch);
+    assert.deepEqual(migrationInventory(scratch), expected);
+    assert(!existsSync(join(scratch, archivePath)));
+    writeFileSync(join(baseline, expected[0].path), "select 1;");
+    assert.throws(() => stageCandidateSource(baseline, scratch), /overlaps/);
+});
+
 test("candidate source stages the actual API contract and catalogue without copying private files or replacing retained runtime data", (t) => {
     const directory = mkdtempSync(join(tmpdir(), "candidate-source-fixture-"));
     t.after(() => rmSync(directory, {recursive: true, force: true}));
@@ -753,6 +768,7 @@ test("candidate source stages the actual API contract and catalogue without copy
         baseline = join(directory, "baseline"),
         scratch = join(directory, "scratch");
     stageCandidateSource(source, baseline);
+    assert.deepEqual(migrationInventory(baseline), migrationInventory(source));
     rmSync(join(baseline, "data"), {recursive: true});
     mkdirSync(join(scratch, "runtime-data"), {recursive: true});
     writeFileSync(join(scratch, "runtime-data/retained-fixture"), "keep bytes");
@@ -788,7 +804,10 @@ test("candidate source stages the actual API contract and catalogue without copy
         join(baseline, "deploy/hostinger/clamd.conf"),
         "Fictional historical scanner configuration\n",
     );
+    const extra = "20990101000000_baseline_only.sql";
+    writeFileSync(join(baseline, "supabase/migrations", extra), "select 1;");
     stageCandidateSource(baseline, scratch);
+    assert(existsSync(join(scratch, "supabase/migrations", extra)));
     assert.equal(
         readFileSync(join(scratch, "deploy/hostinger/clamd.conf"), "utf8"),
         "Fictional historical scanner configuration\n",
@@ -803,6 +822,8 @@ test("candidate source stages the actual API contract and catalogue without copy
     );
     stageCandidateSource(source, scratch);
     assert(!existsSync(join(scratch, "deploy/hostinger/clamd.conf")));
+    assert(!existsSync(join(scratch, "supabase/migrations", extra)));
+    assert.deepEqual(migrationInventory(scratch), migrationInventory(source));
 });
 
 /** Create only owned filesystem fixtures; adaptation never executes their source. */

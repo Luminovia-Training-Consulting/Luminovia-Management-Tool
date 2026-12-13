@@ -6,11 +6,10 @@
 import assert from "node:assert/strict";
 import {execFileSync} from "node:child_process";
 import {createHash, randomUUID} from "node:crypto";
-import {readdirSync, readFileSync} from "node:fs";
 import {readFile, writeFile} from "node:fs/promises";
 import {resolve} from "node:path";
 import {fileURLToPath} from "node:url";
-import {ALLOWED_FILES, compareVersions, composeImages, FILE_TYPE_SOURCE, IMAGE_POLICIES, JOSE_SOURCE, NODE_VERSION, PG_POLICY, PG_PROOF, REPOSITORY, ROOT, SDK_FILES, sha, stableVersion, validatePgProof,} from "./daily-updates.mjs";
+import {ALLOWED_FILES, compareVersions, composeImages, FILE_TYPE_SOURCE, IMAGE_POLICIES, JOSE_SOURCE, migrationInventory, NODE_VERSION, PG_POLICY, PG_PROOF, REPOSITORY, ROOT, SDK_FILES, sha, stableVersion, validatePgProof,} from "./daily-updates.mjs";
 
 // Limit one candidate diff to allowed files and their permitted update values.
 export function validateFileChange(
@@ -203,15 +202,7 @@ export function validatePatch(patch, root = ROOT) {
         assert.equal(proof.sourceImage, oldDb);
         assert.equal(proof.targetImage, newDb);
         assert.equal(proof.sourceCommit, patch.baseCommit);
-        const migrations = resolve(root, "supabase/migrations");
-        const inventory = readdirSync(migrations)
-            .filter((name) => /^\d{14}_[a-z0-9_]+\.sql$/.test(name))
-            .sort()
-            .map((name) => ({
-                path: "supabase/migrations/" + name,
-                sha256: sha(readFileSync(resolve(migrations, name))),
-            }));
-        assert(inventory.length > 0);
+        const inventory = migrationInventory(root);
         assert.equal(
             proof.migrationInventorySha256,
             sha(JSON.stringify(inventory)),

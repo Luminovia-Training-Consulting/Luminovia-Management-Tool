@@ -31,3 +31,10 @@ The caller must prevent all application writes and explicitly pass `--quiescent`
 An authorised operator can publish the exact commit from a clean local `main` checkout with the pinned Node version, working isolated Docker runtime and the two public CMS build variables. Set `GH_REPO` to this repository's full name, set `TARGET_SHA` to `git rev-parse HEAD`, and run `bash scripts/reconcile-cms-release.sh --local`. The command runs `./portal test` before building and uploading. This path uses local acceptance and checks the public `main` head again before every write. It keeps existing assets and resumes only a matching workflow-owned draft. Investigate a foreign draft, incomplete upload record or mismatched digest before changing any release. The final check verifies the immutable release, actual Git tag and both assets.
 
 If publishing through the GitHub web interface, save the release as a draft. Attach `cms-release.tar.gz` and `cms-release.json` from the exact selected commit, then check both uploaded files and their SHA-256 digests before publishing the prerelease. The automatically generated source archives do not satisfy the updater. GitHub locks the tag and assets when an immutable release is published. If either asset is missing at publication, use the next reviewed `main` commit and its own release tag.
+
+### Historical source compatibility
+
+Release packaging accepts the optional pinned `supabase/migration-history.gz`
+prefix plus later migrations. The release still contains individual SQL files
+under their original paths. Existing KVM ledgers and operator review gates
+remain in force. Do not copy the archive into a live migration directory.

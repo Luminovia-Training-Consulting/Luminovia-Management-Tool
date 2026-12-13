@@ -140,6 +140,7 @@ test("valid installed dependency metadata does not write a legacy runtime checkp
         mkdirSync(join(checkout, path));
     const helper = join(checkout, "scripts", "runtime-lib.mjs");
     copyFileSync(new URL("./runtime-lib.mjs", import.meta.url), helper);
+    copyFileSync(new URL("./migration-history.mjs", import.meta.url), join(checkout, "scripts", "migration-history.mjs"));
     const lock = '{"lockfileVersion":3,"packages":{}}';
     writeFileSync(join(checkout, "package.json"), "{}");
     writeFileSync(join(checkout, "package-lock.json"), lock);

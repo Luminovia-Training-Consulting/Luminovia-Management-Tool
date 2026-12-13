@@ -308,14 +308,15 @@ function invoiceTotals(rows: InvoiceInput[]): InvoiceOverview | null {
   const byCurrency = new Map<CurrencyCode, Map<string, Amounts>>();
   const ids = new Set<string>();
   for (const invoice of rows) {
-    if (
-      !invoiceSummaryFields.safeParse(invoice).success ||
-      ids.has(invoice.id) ||
-      dateOrdinal(invoice.issued_on) === null
-    )
+    if (!invoiceSummaryFields.safeParse(invoice).success || ids.has(invoice.id))
       return null;
     ids.add(invoice.id);
     for (const label of invoice.labels) labels.add(label);
+    // SQL retains labels for unbounded dates but excludes their payments
+    // and face values from both monthly and all-time amounts.
+    if (invoice.issued_on === "infinity" || invoice.issued_on === "-infinity")
+      continue;
+    if (dateOrdinal(invoice.issued_on) === null) return null;
     const total = invoiceCents(invoice.total_amount);
     const paid = invoiceCents(invoice.paid_amount);
     if (total === null || paid === null) return null;
@@ -370,24 +371,24 @@ export const invoiceOverviewQuery = (actor: string, all: boolean) =>
   queryOptions({
     queryKey: [...commercialKeys.finance(actor), "invoice-overview", all],
     queryFn: async ({ signal }) => {
-      // A single authorised read avoids mixing invoices and payments from
-      // different snapshots. The last row is a sentinel for larger ledgers.
-      const limit = 250;
+      // The paged overload limits rows before counting. Request the entire
+      // authorised scope and cap the response only at the REST boundary.
+      const limit = 1000;
       const snapshot = await db()
-        .rpc(
-          "invoice_records",
-          { p_all: all, p_page_limit: limit },
-          { count: "exact" },
-        )
+        .rpc("invoice_records", { p_all: all }, { count: "exact" })
         .select("id,status,currency,issued_on,labels,total_amount,paid_amount")
+        .limit(limit)
         .abortSignal(signal);
       if (snapshot.error) throw snapshot.error;
       signal.throwIfAborted();
       if (
         Array.isArray(snapshot.data) &&
         snapshot.data.length === snapshot.count &&
-        snapshot.data.length < limit &&
-        snapshot.data.every((row) => typeof row?.id === "string")
+        snapshot.data.length <= limit &&
+        snapshot.data.every(
+          (row) =>
+            invoiceRecordsSchema.element.shape.id.safeParse(row?.id).success,
+        )
       ) {
         const overview = invoiceTotals(snapshot.data);
         if (overview) return overview;

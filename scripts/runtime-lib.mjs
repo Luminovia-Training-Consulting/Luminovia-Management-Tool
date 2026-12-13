@@ -2,8 +2,9 @@
  * Shared local process, configuration and persistence helpers for the portal CLI.
  * Private files, sanitised environments and confirmed process termination define the runtime boundaries.
  */
+import {migrationSources} from "./migration-history.mjs";
 import {execFileSync, spawn} from "node:child_process";
-import {chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync,} from "node:fs";
+import {chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync,} from "node:fs";
 import {join, resolve} from "node:path";
 import {release} from "node:os";
 import {createHash} from "node:crypto";
@@ -422,10 +423,9 @@ export async function assertLocalDocker({startService = false} = {}) {
 export function migrationDigest(cwd = root) {
     const path = join(cwd, "supabase/migrations");
     const hash = createHash("sha256");
-    for (const name of readdirSync(path)
-        .filter((name) => name.endsWith(".sql"))
-        .sort()) {
-        const source = readFileSync(join(path, name), "utf8");
+    const {archived, loose} = migrationSources(cwd);
+    for (const name of [...archived.keys(), ...loose.filter((name) => name.endsWith(".sql"))]) {
+        const source = archived.get(name)?.toString("utf8") ?? readFileSync(join(path, name), "utf8");
         if (
             !source
                 .replace(/\/\*[\s\S]*?\*\//g, "")
