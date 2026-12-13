@@ -127,6 +127,7 @@ export function AcademyCourseDraft({ actor }: { actor: string }) {
         }}
       />
       <Dialog
+        wide
         open={Boolean(draftId)}
         title={t("academyCreateDraft")}
         description={t("courseCreator:courseDraftDescription")}

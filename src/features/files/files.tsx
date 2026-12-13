@@ -25,6 +25,7 @@ import { useTranslation } from "react-i18next";
 import { z } from "zod";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import {
+  Ellipsis,
   FileDown,
   FileUp,
   FolderOpen,
@@ -860,7 +861,7 @@ const DocumentList = memo(function DocumentList({
                       );
                     }}
                   >
-                    ···
+                    <Ellipsis size={20} aria-hidden="true" />
                   </summary>
                   <div className="file-more">
                     {file.owner_id === session!.user.id && (
@@ -958,6 +959,7 @@ const DocumentList = memo(function DocumentList({
               </Suspense>
             ) : (
               <Dialog
+                wide={mode === "versions" || mode === "details"}
                 open
                 onOpenChange={(open) => {
                   if (!open)

@@ -1,7 +1,7 @@
 /** Keep secondary controls out of the primary toolbar while preserving native disclosure focus. */
 import { useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { ChevronDown } from "lucide-react";
+import { Ellipsis } from "lucide-react";
 import "./more-actions.css";
 
 export function MoreActions({ children }: { children: ReactNode }) {
@@ -33,7 +33,7 @@ export function MoreActions({ children }: { children: ReactNode }) {
     >
       <summary className="button button-ghost">
         {t("moreActions")}
-        <ChevronDown size={16} aria-hidden="true" />
+        <Ellipsis size={16} aria-hidden="true" />
       </summary>
       {opened && <div className="more-actions-content">{children}</div>}
     </details>

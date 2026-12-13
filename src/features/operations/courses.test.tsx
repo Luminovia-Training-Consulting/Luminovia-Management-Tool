@@ -3153,22 +3153,19 @@ it.each(["Titel", "Beschreibung"])(
     const editor = await newRun(false);
     const dialog = within(editor);
     if (label === "Beschreibung") {
-      await userEvent.click(
-        dialog.getByText(
-          "Beschreibung, Lehrplan und Voraussetzungen (optional)",
-        ),
-      );
+      expect(
+        dialog.getByLabelText("Beschreibung", { exact: true }),
+      ).toBeVisible();
+      expect(dialog.getByLabelText("Lehrplan", { exact: true })).toBeVisible();
+      expect(
+        dialog.getByLabelText("Voraussetzungen", { exact: true }),
+      ).toBeVisible();
       fireEvent.change(dialog.getByLabelText("Titel", { exact: true }), {
         target: { value: "Fictional training" },
       });
       fireEvent.change(dialog.getByLabelText(label, { exact: true }), {
         target: { value: "x".repeat(12001) },
       });
-      await userEvent.click(
-        dialog.getByText(
-          "Beschreibung, Lehrplan und Voraussetzungen (optional)",
-        ),
-      );
     }
     await courseStep(dialog, "Termine");
     interval(editor, "2030-04-01T09:00", "2030-04-01T10:00");

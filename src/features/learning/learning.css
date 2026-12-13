@@ -1,6 +1,9 @@
 .learning-grid {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(
+    auto-fit,
+    minmax(min(100%, max(25rem, 50% - 12px)), 1fr)
+  );
   gap: 24px;
   margin-top: 24px;
 }
@@ -119,7 +122,7 @@
 
 .material-metadata-form {
   margin-block-start: 0.75rem;
-  max-inline-size: 38rem;
+  min-inline-size: 0;
 }
 
 .material-metadata-form fieldset {
@@ -640,8 +643,11 @@ nav.course-room-navigation .course-room-nav-group a[aria-current="location"] {
   font-weight: 400;
 }
 
-.course-exam-card-trigger[aria-expanded="true"] svg {
-  transform: rotate(180deg);
+.course-exam-card-trigger svg {
+  color: var(--brand);
+  background: var(--blue-soft);
+  border-radius: 50%;
+  padding: 0.125rem;
 }
 
 .course-exam-card-content:not([hidden]) {
@@ -852,6 +858,7 @@ nav.course-room-navigation .course-room-nav-group a[aria-current="location"] {
 }
 
 .course-authoring {
+  container: authoring / inline-size;
   display: grid;
   gap: 1rem;
 }
@@ -923,6 +930,7 @@ nav.course-room-navigation .course-room-nav-group a[aria-current="location"] {
 .course-authoring-order,
 .course-authoring-migration {
   display: flex;
+  flex-wrap: wrap;
   align-items: end;
   gap: 0.5rem;
 }
@@ -976,7 +984,7 @@ nav.course-room-navigation .course-room-nav-group a[aria-current="location"] {
   flex: 1;
 }
 
-@media (max-width: 760px) {
+@container authoring (max-width: 48rem) {
   .course-authoring-layout {
     grid-template-columns: minmax(0, 1fr);
   }

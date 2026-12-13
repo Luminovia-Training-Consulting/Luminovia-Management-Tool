@@ -43,7 +43,21 @@ export function Dialog({
         <DialogPrimitive.Content
           className="dialog-content"
           data-wide={wide || undefined}
-          onEscapeKeyDown={onEscapeKeyDown}
+          onEscapeKeyDown={(event) => {
+            // Radix receives Escape before the inner menu's bubbling handler.
+            const menu =
+              event.target instanceof Element &&
+              event.target.closest(
+                "details.more-actions[open], details.result-filter[open]",
+              );
+            if (menu instanceof HTMLDetailsElement) {
+              event.preventDefault();
+              menu.open = false;
+              menu.querySelector("summary")?.focus();
+              return;
+            }
+            onEscapeKeyDown?.(event);
+          }}
           onOpenAutoFocus={() => {
             const focused = document.activeElement;
             opener.current = focused instanceof HTMLElement ? focused : null;

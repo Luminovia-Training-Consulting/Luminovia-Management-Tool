@@ -185,6 +185,27 @@ describe("internal operation documentation", () => {
       },
     });
     expect(save.description).toMatch(/1 to 120 entries with distinct job IDs/);
+    const hourly = {
+      mode: "per_hour",
+      rate: 80,
+      breaks: [{ index: 0, start: "11:00", end: "11:15" }],
+    };
+    const withRate = (calculation: unknown) =>
+      saveInput.safeParse({ p_prices: [{ ...valid.p_prices[0], calculation }] })
+        .success;
+    expect(withRate(hourly)).toBe(true);
+    expect(
+      withRate({ ...hourly, mode: "per_teaching_unit", max_units: 6 }),
+    ).toBe(true);
+    expect(
+      withRate({
+        ...hourly,
+        breaks: [{ index: 0, start: "25:00", end: "11:00" }],
+      }),
+    ).toBe(false);
+    expect(
+      withRate({ mode: "per_teaching_unit", rate: 80, max_units: 0 }),
+    ).toBe(false);
     expect(save.responses["409"].description).toMatch(/SQLSTATE PT409/);
     expect(save.responses["200"].content).toMatchObject({
       "application/json": {

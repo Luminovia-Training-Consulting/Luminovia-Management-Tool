@@ -824,10 +824,6 @@ const pairs: Record<string, [string, string]> = {
   ],
   courseUploadMaterials: ["Kursmaterial hochladen", "Upload course material"],
   newCourseContent: ["Neue Kursinhalte eingeben", "Enter new course content"],
-  optionalCourseContent: [
-    "Beschreibung, Lehrplan und Voraussetzungen (optional)",
-    "Description, syllabus and prerequisites (optional)",
-  ],
   "courseCatalogueKind.topic": ["Themen", "Topics"],
   "courseCatalogueKind.tool": ["Tools", "Tools"],
   "courseCatalogueKind.language": [
