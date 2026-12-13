@@ -72,6 +72,7 @@ jobs:
       - name: Typecheck and build the current main release
         if: steps.gate.outputs.publish == 'true'
         env:
+          PORTAL_KVM_BASELINE: ${{ vars.CMS_INSTALLED_BASELINE }}
           VITE_SUPABASE_URL: ${{ vars.CMS_SUPABASE_URL }}
           VITE_SUPABASE_PUBLISHABLE_KEY: ${{ vars.CMS_SUPABASE_PUBLISHABLE_KEY }}
         run: |

@@ -150,6 +150,21 @@ def allowed_path(name):
 
 
 # Validate the release contract: commit, file sizes, checksums and pinned runtime.
+KVM_PREFIX = {
+    "count": 784,
+    "through": "20261213161000",
+    "sha256": "c2024add8f4ad4d00782487dba8aa62aadd6a9ec53df74dedc50f05004b71110",
+}
+
+
+def check_prefix(manifest, versions):
+    if "installedMigrationPrefix" not in manifest:
+        return False
+    if manifest["installedMigrationPrefix"] != KVM_PREFIX or any(v <= KVM_PREFIX["through"] for v in versions):
+        raise UpdateError("invalid_installed_migration_prefix")
+    return True
+
+
 def validate_manifest(value):
     if not isinstance(value, dict) or value.get("schemaVersion") != 1:
         raise UpdateError("invalid_release_manifest")
@@ -210,6 +225,7 @@ def validate_manifest(value):
         if migration.get("sha256") != by_path[path]["sha256"]:
             raise UpdateError("mismatched_migration_hash")
         versions.add(migration["version"])
+    check_prefix(value, versions)
     expected = {path for path in by_path if path.startswith("supabase/migrations/")}
     if expected != {item["path"] for item in migrations}:
         raise UpdateError("incomplete_migration_inventory")
@@ -627,7 +643,12 @@ class Updater:
     def migration_inventory(self, tree, manifest, applied, *, operator_reviewed=False):
         """Review can permit exact new SQL, never reorder or rewrite history."""
         candidates = {item["version"]: item for item in manifest["migrations"]}
-        if set(applied) - set(candidates):
+        prefix = {}
+        if check_prefix(manifest, candidates):
+            prefix = {v: source for v, source in applied.items() if v <= KVM_PREFIX["through"]}
+            if len(prefix) != KVM_PREFIX["count"] or canonical_digest(history_inventory(prefix)) != KVM_PREFIX["sha256"]:
+                raise UpdateError("installed_migration_prefix_mismatch")
+        if set(applied) - set(candidates) - set(prefix):
             raise UpdateError("release_would_remove_applied_migration")
         pending = []
         for version in sorted(candidates):

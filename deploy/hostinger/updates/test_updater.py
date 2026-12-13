@@ -272,8 +272,47 @@ class ArchiveTests(unittest.TestCase):
 
 # Check exact historical source, SQL quoting and conservative automatic migration limits.
 class MigrationTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.sources = json.loads(subprocess.check_output([
+            "node", "--input-type=module", "--eval",
+            "import {migrationSources} from './scripts/migration-history.mjs';"
+            "console.log(JSON.stringify(Object.fromEntries([...migrationSources('.').archived]"
+            ".map(([file, bytes]) => [file, bytes.toString('utf8')]))));",
+        ], cwd=Path(__file__).resolve().parents[3]))
+
+    def test_forward_release_requires_every_exact_installed_source(self):
+        history = {file[:14]: source for file, source in self.sources.items()}
+        manifest = {"installedMigrationPrefix": dict(u.KVM_PREFIX), "migrations": []}
+        with tempfile.TemporaryDirectory() as directory:
+            updater = u.Updater(instance(directory))
+            def plan(applied):
+                return updater.migration_inventory(directory, manifest, applied)
+            self.assertEqual(plan(history), [])
+            later = "20261213170000"
+            source = "BEGIN;\nCREATE TABLE example(id integer);\nCOMMIT;\n"
+            path = f"{later}_example.sql"
+            (Path(directory) / path).write_text(source)
+            manifest["migrations"] = [{"version": later, "path": path}]
+            self.assertEqual(plan(history), [(later, "example", source)])
+            self.assertEqual(plan({**history, later: source}), [])
+            with self.assertRaisesRegex(u.UpdateError, "applied_migration_source_drift"):
+                plan({**history, later: source + " "})
+            manifest["migrations"] = []
+            version = next(iter(history))
+            with self.assertRaisesRegex(u.UpdateError, "installed_migration_prefix_mismatch"):
+                plan({**history, version: history[version] + " "})
+            with self.assertRaisesRegex(u.UpdateError, "installed_migration_prefix_mismatch"):
+                plan({})
+            with self.assertRaisesRegex(u.UpdateError, "release_would_remove_applied_migration"):
+                plan({**history, "20261213170000": "later"})
+            with self.assertRaisesRegex(u.UpdateError, "invalid_installed_migration_prefix"):
+                u.check_prefix(manifest, [version])
+            manifest["installedMigrationPrefix"]["count"] -= 1
+            with self.assertRaisesRegex(u.UpdateError, "invalid_installed_migration_prefix"):
+                plan(history)
+
     def test_released_unwrapped_migrations_keep_exact_history(self):
-        directory = Path(__file__).resolve().parents[3] / "supabase/migrations"
         for version, name in (
             ("20261123021230", "job_material_archiving"),
             ("20261126205000", "lms_portfolio_lifecycle"),
@@ -282,7 +321,7 @@ class MigrationTests(unittest.TestCase):
             ("20261203143100", "exact_company_request_read"),
         ):
             with self.subTest(name=name):
-                source = (directory / f"{version}_{name}.sql").read_bytes().decode("utf-8")
+                source = self.sources[f"{version}_{name}.sql"]
                 command = u.migration_sql(source, version, name, operator_reviewed=True)
                 self.assertTrue(command.startswith("BEGIN;\nSET LOCAL lock_timeout"))
                 self.assertEqual(command.count(source), 2)
@@ -290,14 +329,13 @@ class MigrationTests(unittest.TestCase):
                 with self.assertRaisesRegex(u.UpdateError, "migration_requires_single_transaction"):
                     u.migration_sql(source + "\n-- altered", version, name, operator_reviewed=True)
     def test_wrapping_keeps_required_operator_review(self):
-        directory = Path(__file__).resolve().parents[3] / "supabase/migrations"
         for name in (
             "20261202120839_delivery_details_for_standard_learners.sql",
             "20261203143000_english_default_profile_locale.sql",
         ):
             with self.subTest(name=name):
                 with self.assertRaisesRegex(u.UpdateError, "migration_requires_operator_review"):
-                    u.compatible_migration((directory / name).read_bytes().decode("utf-8"))
+                    u.compatible_migration(self.sources[name])
 
 
     def test_sql_quoting_history_and_advisory_lock_preserve_exact_source(self):

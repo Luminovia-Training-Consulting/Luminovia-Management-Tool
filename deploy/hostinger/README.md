@@ -35,6 +35,17 @@ If publishing through the GitHub web interface, save the release as a draft. Att
 ### Historical source compatibility
 
 Release packaging reads the pinned `supabase/migration-history.gz`
-prefix plus later migrations. The release still contains individual SQL files
-under their original paths. Existing KVM ledgers and operator review gates
+prefix plus later migrations. By default the package includes all SQL sources
+under their original paths for first installs and older updaters.
+
+Once KVM 1 has the prefix-aware controller installed and all 784 sources
+through `20261213161000` applied, the repository variable
+`CMS_INSTALLED_BASELINE=d9d0bed6` selects forward-only releases
+(local packager option `PORTAL_KVM_BASELINE=d9d0bed6`). Change this only
+between releases. The archive then carries only later SQL. The controller
+checks the entire installed prefix against a pinned digest before planning
+any changes. A missing or altered entry stops the update. A forward package
+cannot bootstrap a fresh installation. Leave the variable unset until the
+controller version and installed history have been verified.
+ Existing KVM ledgers and operator review gates
 remain in force. Do not copy the archive into a live migration directory.

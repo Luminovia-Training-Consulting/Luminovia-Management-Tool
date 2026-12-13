@@ -611,6 +611,22 @@ export function createRelease(options) {
         true,
     );
     const history = migrationSources(sourceRoot, tracked);
+    const incremental = options.installedBaseline !== undefined;
+    const prefix = [];
+    let installedMigrationPrefix;
+    if (incremental) {
+        for (const [file, bytes] of history.archived) {
+            prefix.push({path: "supabase/migrations/" + file, version: file.slice(0, 14), sha256: hash(bytes)});
+        }
+        // Match the updater's canonical, key-sorted inventory of applied sources.
+        const sha256 = hash(JSON.stringify(prefix.map(({version, sha256}) => ({sha256, version}))));
+        if (options.installedBaseline !== "d9d0bed6" || prefix.length !== 784 ||
+            prefix.at(-1).version !== "20261213161000" ||
+            sha256 !== "c2024add8f4ad4d00782487dba8aa62aadd6a9ec53df74dedc50f05004b71110") {
+            throw new Error("Unverified installed migration baseline.");
+        }
+        installedMigrationPrefix = {count: prefix.length, through: prefix.at(-1).version, sha256};
+    }
     if (history.loose.length) {
         collectTree(sourceRoot, "supabase/migrations", "supabase/migrations", collected);
     }
@@ -733,7 +749,7 @@ export function createRelease(options) {
         );
         const generated = workerArtifacts(sourceRoot, tracked);
         // Keep the installed updater's exact paths, digests and approval rules.
-        for (const [file, bytes] of history.archived) {
+        for (const [file, bytes] of incremental ? [] : history.archived) {
             const path = "supabase/migrations/" + file;
             if (generated.has(path) || collected.has(path)) throw new Error("Duplicate release path.");
             generated.set(path, bytes);
@@ -801,7 +817,7 @@ export function createRelease(options) {
         )
             throw new Error("Invalid migration inventory.");
         // Verify proof inventories against the exact staged bytes entering the tar.
-        const runtime = runtimeMetadata(stage, migrations);
+        const runtime = runtimeMetadata(stage, [...prefix, ...migrations]);
         const list = join(stage, "release-files.list");
         writeFileSync(list, files.map((file) => file.path).join("\0") + "\0", {
             mode: 0o600,
@@ -847,6 +863,7 @@ export function createRelease(options) {
             publicBuild: {apiUrl: API_URL, publishableKeySha256: hash(publicKey)},
             files,
             migrations,
+            ...(incremental ? {installedMigrationPrefix} : {}),
             runtime,
         };
         closeSync(archiveDescriptor);
@@ -918,6 +935,7 @@ if (
             .map((key) => process.env[key])
             .filter(Boolean);
         createRelease({
+            installedBaseline: process.env.PORTAL_KVM_BASELINE || undefined,
             commit: flags["--commit"],
             sourceRoot: flags["--source-root"] ?? ".",
             outputDirectory: flags["--output"],
