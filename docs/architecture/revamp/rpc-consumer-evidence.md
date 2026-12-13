@@ -275,7 +275,7 @@ exhaustive name sets.
 
 | Scope | Sites | Verified source observations |
 | --- | ---: | --- |
-| Browser application | 10 | The accounting and chat helpers forward checked-in names and credentials in their existing API clients. Invoice intake has five traced operations. Finance, manual assignment, course actions, closeout and H5P use explicit branches. The generic `src/lib/rpc.ts:8` wrapper has 13 traced literal-name calls in the comments and people modules. |
+| Browser application | 10 | The accounting and chat helpers forward checked-in names and argument objects. Invoice intake has five traced operations. Finance, manual assignment, course actions, closeout and H5P use explicit branches. The generic `src/lib/rpc.ts:8` wrapper has 13 traced literal-name calls in the comments and people modules. |
 | Browser tests | 14 | Five mock sites have finite name sets within the traced fixtures. Nine remain test forwarders. |
 | Accounts Edge | 5 | The caller adapter at `supabase/functions/accounts/index.ts:88` has 23 traced names. Its service adapter at line 92 has six. The invitation branch adds `p_class_id` only for the class reservation path. |
 | Course documents Edge | 4 | Validated kinds select 11 names for preparation and journaling. The final download recheck can call six names with the original arguments. |
