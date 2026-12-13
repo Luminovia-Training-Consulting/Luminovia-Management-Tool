@@ -156,3 +156,20 @@ produces 713 preview entries with the current cohort, including three
 explicitly reviewed identities and 710 absent records. An independent
 enumeration matched the exact signature set. The acceptance counts are
 unchanged when the preview flag is supplied.
+
+### Historical access comparison for pending forwarders
+
+Of the 710 absent records, 708 have matching public and private
+routine records and the same declared ACLs in the 770- and 772-migration
+PostgreSQL 17.6 fixture exports. The two changed pairs are
+`finance_forecast(date, date, text, numeric)` and
+`prepare_notification_email(uuid, uuid)`. In each pair the private
+definition changed while the public wrapper and declared ACLs remained
+equal.
+
+The older access export recorded effective EXECUTE plus schema USAGE for
+the authenticated role on both sides of 655 unchanged pairs and for the
+service role on both sides of 53. The corresponding anonymous checks
+were false. This join associates separately verified historical exports.
+Current effective access, actor authorization and installed gateway
+exposure still need evidence. The 710 pending classifications stay open.
