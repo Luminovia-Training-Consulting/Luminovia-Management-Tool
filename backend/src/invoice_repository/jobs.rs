@@ -36,6 +36,7 @@ struct Job {
 
 super::api_routes::api_routes! {
  JOB_ROUTES, JobRequest, jobs;
+ChangeSave(changes::draft::Save),"save_assignment_change",true,changes::draft::save;
 ChangeCasesDetail(changes::Detail),"assignment_changes",false,changes::details;
  Changeable(Empty),"changeable_assignments",false,changes::candidates;
  ChangeableLink(changes::Link),"changeable_assignments_for_link",false,changes::linked;

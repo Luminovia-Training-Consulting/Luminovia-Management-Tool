@@ -10,6 +10,8 @@ mod schedule;
 mod source;
 pub(super) use detail::{Detail, Link, candidates, details, linked};
 mod amounts;
+pub(super) mod draft;
+mod validation;
 use source::{Actor, Source};
 fn text<'a>(r: &'a PgRow, k: &str) -> Result<&'a str> {
     Ok(r.try_get(k)?)

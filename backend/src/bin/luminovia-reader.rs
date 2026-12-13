@@ -326,6 +326,7 @@ fn main() -> io::Result<()> {
     creation::commands(&mut access)?;
     catalogue::commands(&mut access)?;
     catalogue_courses::commands(&mut access)?;
+    changes::commands(&mut access)?;
     correction::commands(&mut access)?;
     orders::commands(&mut access)?;
     handoffs::commands(&mut access)?;

@@ -230,7 +230,7 @@ pub(super) async fn load(
     let mut jobs = BTreeSet::new();
     for r in bounded(sqlx::query("select id::text,job_id::text,lecturer_id::text,course_run_id::text,staff,commissioned,
  claim_status::text,title,time_zone,delivery_type,location,description,lifecycle_version,job_status::text,capacity::integer,company_internal,
- amount::text,total_amount::text,currency,rate_unit,terms,display_name,version,accepted::text,readiness_version,meeting_url,
+ amount::text,total_amount::text,currency,rate_unit,terms,display_name,version,accepted::text,effective_rate,effective_total,requires_contract,teacher,replacement,released,submitted,readiness_version,meeting_url,
  gross_amount::text,gross_total_amount::text,gross_currency,disclosed,sibling,invoiced,billed,under_review,reserved,external_request,evidence
  from private.change_source where id=any($1::text[]::uuid[]) limit 50001").bind(claims).fetch_all(&mut *db).await?)?{
  jobs.insert(text(&r,"job_id")?.to_owned());
@@ -263,4 +263,39 @@ pub(super) async fn load(
             && source.future()?;
     }
     Ok(sources)
+}
+
+impl Source {
+    // Keep the accepted numeric scale when fingerprinting a pre-existing claim.
+    // The former editor hashed the JSONB representation, including trailing zeros.
+    pub fn encoded(&self) -> Result<String> {
+        use crate::invoice_repository::canonical::canonical;
+        let mut entries = self
+            .snapshot
+            .as_object()
+            .ok_or(INVALID)?
+            .iter()
+            .collect::<Vec<_>>();
+        entries.sort_unstable_by_key(|(k, _)| (k.len(), k.as_str()));
+        let mut pieces = Vec::with_capacity(entries.len());
+        for (k, v) in entries {
+            let encoded = match k.as_str() {
+                "amount" | "total_amount" => {
+                    let effective = if k == "amount" {
+                        "effective_rate"
+                    } else {
+                        "effective_total"
+                    };
+                    let decimal = optional(&self.row, effective)?.unwrap_or(text(&self.row, k)?);
+                    if cents(decimal)? != amounts::amount(v)? {
+                        return Err(INVALID);
+                    }
+                    decimal.to_owned()
+                }
+                _ => canonical(v),
+            };
+            pieces.push(format!("{}: {encoded}", json!(k)));
+        }
+        Ok(format!("{{{}}}", pieces.join(", ")))
+    }
 }

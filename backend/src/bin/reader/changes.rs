@@ -96,7 +96,12 @@ pub(super) const PROJECTIONS: &[Projection] = &[
         r#"select c.id,c.job_id,c.lecturer_id,c.course_run_id,c.staff,c.customer_id,c.commissioned,c.created_at,
  c.status claim_status,j.title,j.time_zone,j.delivery_type,j.location,j.description,j.lifecycle_version,j.status job_status,j.capacity,j.company_internal,
  b.amount,b.total_amount,b.currency,b.rate_unit,b.terms,p.display_name,
- m.version,m.accepted,d.version readiness_version,d.meeting_url,
+ m.version,m.accepted,m.accepted->>'amount' effective_rate,m.accepted->>'total_amount' effective_total,
+ j.requires_contract,p.active and exists(select from public.user_roles u where u.user_id=p.id and u.role in ('lecturer','senior_lecturer')) teacher,
+ exists(select from private.replacement_offers t where t.original_claim_id=c.id and t.status='open') replacement,
+ exists(select from public.assignment_sessions x where x.claim_id=c.id and x.released_at is not null and not exists(select from private.assignment_session_supersessions ss where ss.session_id=x.id)) released,
+ exists(select from public.assignment_sessions x join private.delivery_records t on t.session_id=x.id where x.claim_id=c.id and t.latest_submission_id is not null) submitted,
+ d.version readiness_version,d.meeting_url,
  l.gross_amount,l.gross_total_amount,l.currency gross_currency,
  exists(select from private.reader_customer_jobs x where x.id=j.id) disclosed,
  exists(select from public.job_claims x where x.job_id=j.id and x.status='confirmed' and x.id<>c.id) sibling,
@@ -143,4 +148,35 @@ pub(super) const PROJECTIONS: &[Projection] = &[
         r#"select e.id,e.change_id,e.action,e.created_at,e.actor_id,e.note,p.display_name
  from private.assignment_change_events e join private.change_visible v on v.id=e.change_id join public.profiles p on p.id=e.actor_id"#,
     ),
+    Projection::new(
+        "change_offer_terms",
+        r#"select j.course_run_id run_id,j.rate_unit,j.time_zone,j.status,j.claim_deadline
+ from public.jobs j join private.change_courses c on c.id=j.course_run_id"#,
+    ),
+    Projection::new(
+        "change_pinned",
+        r#"select j.course_run_id run_id,x.starts_at,x.ends_at from public.assignment_sessions x
+ join public.job_claims c on c.id=x.claim_id and c.status='confirmed' join public.jobs j on j.id=c.job_id
+ join private.change_courses r on r.id=j.course_run_id where x.released_at is null and
+ (exists(select from private.delivery_records t where t.session_id=x.id) or exists(select from private.teaching_timesheets t where t.session_id=x.id))"#,
+    ),
 ];
+
+pub(super) fn commands(
+    c: &mut super::commands::Commands<'_, impl std::io::Write>,
+) -> std::io::Result<()> {
+    c.install("amend_","exists(select from private.change_actor) and current_setting('request.path',true) in ('/rpc/save_assignment_change','/rpc/assignment_change_action')",&[
+ ("profile","id","public.profiles","id=auth.uid() and active","select,update(id)"),
+ ("company","id","public.organisations","id in(select customer_id from private.change_claims where id=nullif(current_setting('luminovia.amend_claim',true),'')::uuid) and archived_at is null","select,update(id)"),
+ ("claims","id,job_id,lecturer_id","public.job_claims","id=nullif(current_setting('luminovia.amend_claim',true),'')::uuid and id in(select id from private.change_claims)","select,update(id)"),
+ ("agreements","id,parent_contract_id,version,effective_from,expires_at,status,revoked_at","public.contracts","user_id in(select lecturer_id from private.amend_claims)","select"),
+ ("other","starts_at,ends_at","public.assignment_sessions","lecturer_id in(select lecturer_id from private.amend_claims) and claim_id not in(select id from private.amend_claims) and released_at is null","select"),
+ ("calendar","starts_at,ends_at","public.personal_events","user_id in(select lecturer_id from private.amend_claims)","select"),
+ ("blocked","starts_at,ends_at","public.lecturer_availability","user_id in(select lecturer_id from private.amend_claims) and kind='unavailable'","select"),
+ ("requests","id,claim_id,requester_id,lecturer_id,reason,status,version,original,proposed,source_hash,manager_approved_by,manager_approved_at,lecturer_approved_at,created_at,updated_at,applied_at,requested_by_customer,shared_schedule_group_id,shared_schedule_offer_hash,requires_coordination,staff_direct,company_review_patch,company_review_organisation_id,company_review_price","private.assignment_change_requests",
+ "requester_id=auth.uid() and company_review_patch is null and exists(select from private.amend_claims c where c.id=assignment_change_requests.claim_id and c.lecturer_id=assignment_change_requests.lecturer_id)",
+ "select,insert(claim_id,requester_id,lecturer_id,reason,original,proposed,source_hash,requested_by_customer,requires_coordination),update(reason,proposed,requires_coordination,version,updated_at)"),
+ ("events","change_id,actor_id,action,previous_version,snapshot","private.assignment_change_events","actor_id=auth.uid() and action='saved' and change_id in(select id from private.amend_requests)","insert"),
+ ("operations","actor_id,request_id,payload,result","private.assignment_change_operations","actor_id=auth.uid()","select,insert")
+ ])
+}

@@ -22,30 +22,38 @@ pub(super) fn total(original: &Value, target: &Value) -> Result<i64> {
     if unit == "fixed_total" {
         return Ok(total);
     }
-    let zone =
-        TimeZone::get(original["time_zone"].as_str().ok_or(INVALID)?).map_err(|_| INVALID)?;
+    let zone = original["time_zone"].as_str().ok_or(INVALID)?;
     let rate = i128::from(amount(&original["amount"])?);
     let nominal = |v: &Value| -> Result<i128> {
-        let slots = schedule(v, true)?
-            .into_iter()
-            .map(|(a, b)| {
-                window(
-                    &zone,
-                    Timestamp::from_microsecond(a).map_err(|_| BAD)?,
-                    Timestamp::from_microsecond(b).map_err(|_| BAD)?,
-                )
-            })
-            .collect::<Result<Vec<_>>>()?;
-        let plan = Schedule::from_sessions(&slots).map_err(|_| BAD)?;
-        let (qty, d) = match unit {
-            "per_hour" => (i128::from(plan.elapsed_micros), 3_600_000_000i128),
-            "per_teaching_unit" => (i128::from(plan.elapsed_micros), 2_700_000_000),
-            "per_day" => (i128::from(plan.teaching_days), 1),
-            _ => return Err(INVALID),
-        };
+        let (qty, d) = quantity(v, zone, unit)?;
         Ok((qty * rate + d / 2) / d)
     };
     // Keep the agreed difference from list price, including historical premiums.
     i64::try_from(i128::from(total) - nominal(&original["sessions"])? + nominal(target)?)
         .map_err(|_| BAD)
+}
+
+pub(super) fn quantity(v: &Value, zone: &str, unit: &str) -> Result<(i128, i128)> {
+    if unit == "fixed_total" {
+        return Ok((0, 1));
+    }
+    let zone = TimeZone::get(zone).map_err(|_| INVALID)?;
+    let slots = schedule(v, true)?
+        .into_iter()
+        .map(|(a, b)| {
+            window(
+                &zone,
+                Timestamp::from_microsecond(a).map_err(|_| BAD)?,
+                Timestamp::from_microsecond(b).map_err(|_| BAD)?,
+            )
+        })
+        .collect::<Result<Vec<_>>>()?;
+    let plan = Schedule::from_sessions(&slots).map_err(|_| BAD)?;
+    let (qty, d) = match unit {
+        "per_hour" => (i128::from(plan.elapsed_micros), 3_600_000_000i128),
+        "per_teaching_unit" => (i128::from(plan.elapsed_micros), 2_700_000_000),
+        "per_day" => (i128::from(plan.teaching_days), 1),
+        _ => return Err(INVALID),
+    };
+    Ok((qty, d))
 }
