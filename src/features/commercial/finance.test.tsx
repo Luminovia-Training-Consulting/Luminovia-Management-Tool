@@ -831,6 +831,7 @@ it("limits mounted invoices while searches and exports span the REST response ca
   await region.findByRole("heading", { name: "FICT-INVOICE-0001" });
   expect(region.getAllByRole("article")).toHaveLength(40);
   expect(calls("invoice_history")).toHaveLength(1);
+  expect(calls("invoice_history_overview")).toHaveLength(1);
   expect(region.queryByText("FICT-INVOICE-1001")).not.toBeInTheDocument();
   expect(
     screen.queryByRole("button", { name: "Rechnungen als CSV" }),
@@ -1011,6 +1012,7 @@ it("keeps invoice search and recovery visible when advanced filters are closed",
   expect(search).toBeVisible();
 
   const user = userEvent.setup();
+  expect(calls("invoice_history_overview")).toHaveLength(0);
   await user.type(search, "  fictional-001  ");
   expect(
     await screen.findByText("1 Rechnung", { selector: "p[role=status]" }),
@@ -1019,6 +1021,7 @@ it("keeps invoice search and recovery visible when advanced filters are closed",
     screen.queryByRole("heading", { name: "FICTIONAL-002" }),
   ).not.toBeInTheDocument();
 
+  expect(calls("invoice_history_overview")).toHaveLength(1);
   await user.click(filters);
   const status = screen.getByRole("combobox", { name: "Rechnungsstatus" });
   await user.selectOptions(status, "submitted");
@@ -1739,6 +1742,7 @@ describe("finance capability and connection boundaries", () => {
     expect(calls("finance_earnings_snapshot")).toEqual([
       ["finance_earnings_snapshot", { p_all: false }],
     ]);
+    expect(calls("invoice_history_overview")).toHaveLength(0);
     expect(calls("invoice_history")).toEqual([
       [
         "invoice_history",

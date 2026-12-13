@@ -5,6 +5,7 @@
  */
 import { describe, expect, it } from "vitest";
 import {
+  completeInvoiceOverview,
   csvCell,
   csvText,
   groupedEarnings,
@@ -209,6 +210,78 @@ describe("scoped commercial exports and totals", () => {
         paid: 50,
       },
     ]);
+  });
+  it("mirrors complete invoice balances without mixing currencies, inactive face values or labels", () => {
+    const result = completeInvoiceOverview([
+      {
+        next_cursor: null,
+        items: [
+          invoice("a", {
+            total_amount: 0.3,
+            paid_amount: 0.1,
+            labels: ["red", "green"],
+          }),
+          invoice("b", {
+            total_amount: 0.4,
+            paid_amount: 0.2,
+            labels: ["red"],
+          }),
+          invoice("c", {
+            total_amount: 500,
+            paid_amount: 2,
+            status: "cancelled",
+          }),
+          invoice("d", {
+            currency: "AUD",
+            total_amount: 55,
+            paid_amount: 0,
+            status: "rejected",
+          }),
+        ],
+      },
+    ]);
+    expect(result?.totals).toEqual([
+      { currency: "AUD", invoiced: "0.00", paid: "0.00", outstanding: "0.00" },
+      { currency: "EUR", invoiced: "0.70", paid: "2.30", outstanding: "0.40" },
+    ]);
+    expect(result?.labels).toEqual(["green", "red"]);
+  });
+  it("retains all totals but limits the trend to the latest 12 active issue months", () => {
+    const result = completeInvoiceOverview([
+      {
+        next_cursor: null,
+        items: Array.from({ length: 13 }, (_, i) =>
+          invoice(String(i), { issued_on: `${2000 + i}-01-01` }),
+        ),
+      },
+    ]);
+    expect(result?.totals[0].invoiced).toBe("1300.00");
+    expect(result?.months).toHaveLength(12);
+    expect(result?.months[0].month).toBe("2001-01");
+  });
+  it("leaves incomplete, duplicate, malformed and imprecise projections to the server", () => {
+    const page = { items: [invoice("one")], next_cursor: null };
+    expect(completeInvoiceOverview([page, page])).toBeNull();
+    expect(
+      completeInvoiceOverview([
+        { ...page, items: [invoice("one"), invoice("one")] },
+      ]),
+    ).toBeNull();
+    expect(
+      completeInvoiceOverview([
+        { ...page, items: [invoice("fraction", { paid_amount: 0.001 })] },
+      ]),
+    ).toBeNull();
+    expect(
+      completeInvoiceOverview([
+        { ...page, items: [invoice("bad-date", { issued_on: "infinity" })] },
+      ]),
+    ).toBeNull();
+    expect(completeInvoiceOverview([{ ...page, items: [] }])).toEqual({
+      labels: [],
+      totals: [],
+      months: [],
+    });
   });
   it("sums invoice trend amounts in cents before converting to currency units", () => {
     expect(
