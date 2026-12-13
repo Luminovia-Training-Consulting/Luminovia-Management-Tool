@@ -1,6 +1,6 @@
 # Daily verified maintenance
 
-The authorised KVM1 development instance checks official stable application and runtime dependencies daily. It never deploys an untested `latest` tag or rebuilds software on the small VPS. CI tests candidates on GitHub runners; the VPS pulls bounded immutable releases.
+The authorised KVM 1 production instance checks official stable application and runtime dependencies daily. It never deploys an untested `latest` tag or rebuilds software on the small VPS. CI tests candidates on GitHub runners; the VPS pulls bounded immutable releases.
 
 ## Update sequence
 
@@ -107,7 +107,7 @@ Daily encrypted sets are local to the VPS unless separately configured off-site;
 
 ## Operations
 
-To identify the recorded installed release on a CMS development host, run as an authorised host administrator:
+To identify the recorded installed release on the live CMS host, run as an authorised host administrator:
 
 ```bash
 sudo /usr/bin/python3 /opt/luminovia-portal/control/updater.py --installed
