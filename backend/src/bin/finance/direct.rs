@@ -6,10 +6,9 @@ use luminovia_backend::{
     identifiers::UserId,
     invoice_repository::{Assurance, InvoiceRepository, InvoiceSession},
 };
-use sqlx::postgres::PgConnectOptions;
+
 use std::{
     ffi::OsString,
-    path::PathBuf,
     time::{SystemTime, UNIX_EPOCH},
 };
 
@@ -41,48 +40,7 @@ pub(super) enum Query {
 pub(super) async fn connect(
     config: [Option<OsString>; 4],
 ) -> Result<InvoiceRepository, &'static str> {
-    let invalid = "Invalid invoice database configuration";
-    let [Some(socket), Some(database), Some(login), Some(file)] = config else {
-        return Err(invalid);
-    };
-    let socket = PathBuf::from(socket);
-    let file = PathBuf::from(file);
-    let db = database.to_str().ok_or(invalid)?;
-    let user = login.to_str().ok_or(invalid)?;
-    if !socket.is_absolute()
-        || !socket.is_dir()
-        || !file.is_absolute()
-        || !file.is_file()
-        || [db, user].iter().any(|name| {
-            name.is_empty()
-                || name.len() > 63
-                || !name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
-        })
-    {
-        return Err(invalid);
-    }
-    let metadata = file.metadata().map_err(|_| invalid)?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        if metadata.permissions().mode() & 0o077 != 0 {
-            return Err(invalid);
-        }
-    }
-    if metadata.len() > 4098 {
-        return Err(invalid);
-    }
-    let pwd = std::fs::read_to_string(file).map_err(|_| invalid)?;
-    let password = pwd.trim_end_matches(['\n', '\r']);
-    if password.is_empty() || password.len() > 4096 || password.contains(['\n', '\r', '\0']) {
-        return Err(invalid);
-    }
-    let options = PgConnectOptions::new_without_pgpass()
-        .socket(socket)
-        .port(5432)
-        .username(user)
-        .database(db)
-        .password(password);
+    let options = crate::storage::options(config, "Invalid invoice database configuration")?;
     InvoiceRepository::connect(options, 2)
         .await
         .map_err(|_| "Could not initialize invoice database reader")

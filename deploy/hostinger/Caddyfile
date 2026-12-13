@@ -188,6 +188,20 @@
 				header @maintenance Retry-After "60"
 				respond @maintenance "Kurze Wartung. Bitte gleich erneut versuchen. / Brief maintenance. Please try again shortly." 503
 				# Enable only after the private Rust socket and scoped readers pass parity checks.
+				@rustCalendar {
+					expression `"{$PORTAL_RUST_CALENDAR:0}" == "1"`
+					path /functions/v1/calendar-feed
+				}
+				reverse_proxy @rustCalendar unix//srv/.platform-finance.sock {
+					header_up -Authorization
+					header_up -Cookie
+					header_up -Referer
+					header_up -apikey
+					transport http {
+						dial_timeout 2s
+						response_header_timeout 12s
+					}
+				}
 				@rustFinance {
 					expression `"{$PORTAL_RUST_FINANCE:0}" == "1"`
 					method POST

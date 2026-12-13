@@ -24,6 +24,8 @@ mod editor;
 mod evaluation;
 #[path = "reader/exchange.rs"]
 mod exchange;
+#[path = "reader/feed.rs"]
+mod feed;
 #[path = "reader/feedback.rs"]
 mod feedback;
 #[path = "reader/framework.rs"]
@@ -153,7 +155,15 @@ fn main() -> io::Result<()> {
                     | "service_role"
             )
     };
-    let reader = args.next().filter(valid);
+    let first = args.next();
+    if first.as_deref() == Some("--calendar") {
+        if let Some(login) = args.next().filter(valid).filter(|_| args.next().is_none()) {
+            return feed::emit(&mut io::stdout().lock(), &login);
+        }
+        eprintln!("Usage: luminovia-reader --calendar feed_login");
+        std::process::exit(2)
+    }
+    let reader = first.filter(valid);
     let writer = args.next();
     let Some(login) = reader
         .filter(|r| writer.as_ref().is_none_or(|w| valid(w) && w != r) && args.next().is_none())

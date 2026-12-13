@@ -466,3 +466,22 @@ The writer processes manage_global_event and apply_json_calendar_commands.
 The personal editor now reads edit_version and sends one versioned command
 through the same API as the JSON editor. A stale revision rolls back the
 entire package. Reuse the same request ID only for the same package.
+
+### Read-only calendar subscriptions
+
+Build the API with `--features finance-db,calendar-api`. Provision a separate
+LOGIN NOINHERIT role with no memberships, table grants or administrative flags.
+As schema owner, pipe `luminovia-reader --calendar feed_login` into
+`psql -X -v ON_ERROR_STOP=1` for the application database. The login can read
+three projections bound to one hashed subscription per transaction. Keep the
+password in an owner-only file. Configure the API process with
+`LUMINOVIA_CALENDAR_DB_SOCKET` (absolute Unix socket directory),
+`LUMINOVIA_CALENDAR_DB_DATABASE`, `LUMINOVIA_CALENDAR_DB_LOGIN` and
+`LUMINOVIA_CALENDAR_DB_PASSWORD_FILE`. Remove both calendar HTTP adapter
+variables before enabling this mode. Partial or mixed configurations fail startup.
+
+After verifying the private socket, enable `PORTAL_RUST_CALENDAR=1` for web.
+The switch covers only the subscription feed. Never log query strings.
+Rust selects a 30-day history and 365-day horizon, rejects more than 2,000
+entries and compares two independent authorized snapshots around rendering.
+Errors never cause a retry through another identity or the gateway.

@@ -11,7 +11,7 @@ use serde::{
 use std::fmt;
 use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 
-const MAX_ITEMS: usize = 2_000;
+pub(super) const MAX_ITEMS: usize = 2_000;
 const MAX_LABEL_UTF16: usize = 80;
 
 /// One validated RPC event, including raw timestamp spellings used for exact equality.
@@ -41,13 +41,13 @@ struct WireSnapshot {
 }
 
 #[derive(Deserialize)]
-struct WireItem {
-    id: String,
-    kind: String,
-    title: String,
-    starts_at: String,
-    ends_at: String,
-    time_zone: String,
+pub(super) struct WireItem {
+    pub(super) id: String,
+    pub(super) kind: String,
+    pub(super) title: String,
+    pub(super) starts_at: String,
+    pub(super) ends_at: String,
+    pub(super) time_zone: String,
 }
 
 /// Require a JSON object while letting the wrapped struct stream map fields directly.
@@ -108,15 +108,18 @@ pub(super) fn decode(bytes: &[u8]) -> Option<Snapshot> {
     let wire: WireSnapshot = serde_json::from_slice::<Object<WireSnapshot>>(bytes)
         .ok()?
         .0;
-    if wire.items.len() > MAX_ITEMS || wire.label.encode_utf16().count() > MAX_LABEL_UTF16 {
+    from_items(wire.label, wire.items.into_iter().map(|item| item.0))
+}
+pub(super) fn from_items(
+    label: String,
+    items: impl ExactSizeIterator<Item = WireItem>,
+) -> Option<Snapshot> {
+    if items.len() > MAX_ITEMS || label.encode_utf16().count() > MAX_LABEL_UTF16 {
         return None;
     }
 
-    let items = wire
-        .items
-        .into_iter()
+    let items = items
         .map(|item| {
-            let item = item.0;
             let kind = match item.kind.as_str() {
                 "assignment" => EventKind::Assignment,
                 "private" => EventKind::Private,
@@ -148,10 +151,7 @@ pub(super) fn decode(bytes: &[u8]) -> Option<Snapshot> {
         })
         .collect::<Option<Vec<_>>>()?;
 
-    Some(Snapshot {
-        label: wire.label,
-        items,
-    })
+    Some(Snapshot { label, items })
 }
 
 impl Snapshot {

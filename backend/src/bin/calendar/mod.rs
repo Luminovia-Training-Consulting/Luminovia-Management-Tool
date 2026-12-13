@@ -1,5 +1,14 @@
+#[cfg(feature = "finance-db")]
+pub(crate) mod direct;
 pub(crate) mod rpc;
 mod wire;
+
+#[derive(Clone)]
+enum Source {
+    Gateway(rpc::CalendarRpc),
+    #[cfg(feature = "finance-db")]
+    Storage(sqlx::PgPool),
+}
 
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -18,12 +27,15 @@ const ROUTE: &str = "/functions/v1/calendar-feed";
 const REQUEST_BUDGET: Duration = Duration::from_secs(10);
 
 pub(crate) fn routes(client: rpc::CalendarRpc) -> Router {
+    router(Source::Gateway(client))
+}
+fn router(client: Source) -> Router {
     Router::new()
         .route(ROUTE, any(calendar_feed))
         .with_state(client)
 }
 
-async fn calendar_feed(State(client): State<rpc::CalendarRpc>, request: Request) -> Response {
+async fn calendar_feed(State(client): State<Source>, request: Request) -> Response {
     if request.method() != axum::http::Method::GET {
         let mut headers = privacy_headers();
         headers.insert(header::ALLOW, HeaderValue::from_static("GET"));
@@ -41,10 +53,7 @@ async fn calendar_feed(State(client): State<rpc::CalendarRpc>, request: Request)
     let deadline = Instant::now() + REQUEST_BUDGET;
 
     // Both independent reads, decoding and synchronous rendering share one deadline.
-    let Some(first_bytes) = snapshot_before(&client, &hash, deadline).await else {
-        return unavailable();
-    };
-    let Some(first) = wire::decode(&first_bytes) else {
+    let Some(first) = snapshot_before(&client, &hash, deadline).await else {
         return unavailable();
     };
     if Instant::now() >= deadline {
@@ -60,10 +69,7 @@ async fn calendar_feed(State(client): State<rpc::CalendarRpc>, request: Request)
         return unavailable();
     }
 
-    let Some(second_bytes) = snapshot_before(&client, &hash, deadline).await else {
-        return unavailable();
-    };
-    let Some(second) = wire::decode(&second_bytes) else {
+    let Some(second) = snapshot_before(&client, &hash, deadline).await else {
         return unavailable();
     };
     if first != second || Instant::now() >= deadline {
@@ -82,16 +88,20 @@ async fn calendar_feed(State(client): State<rpc::CalendarRpc>, request: Request)
     response(StatusCode::OK, body, headers)
 }
 
-async fn snapshot_before(
-    client: &rpc::CalendarRpc,
-    hash: &str,
-    deadline: Instant,
-) -> Option<Vec<u8>> {
+async fn snapshot_before(client: &Source, hash: &str, deadline: Instant) -> Option<wire::Snapshot> {
     if Instant::now() >= deadline {
         return None;
     }
-    let bytes = timeout_at(deadline, client.snapshot(hash)).await.ok()??;
-    (Instant::now() < deadline).then_some(bytes)
+    let result = timeout_at(deadline, async {
+        match client {
+            Source::Gateway(rpc) => wire::decode(&rpc.snapshot(hash).await?),
+            #[cfg(feature = "finance-db")]
+            Source::Storage(pool) => direct::snapshot(pool, hash).await,
+        }
+    })
+    .await
+    .ok()??;
+    (Instant::now() < deadline).then_some(result)
 }
 
 fn parse_token(query: Option<&str>) -> Option<String> {

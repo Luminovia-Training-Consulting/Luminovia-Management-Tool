@@ -5,6 +5,8 @@
 mod calendar;
 #[cfg(feature = "finance-api")]
 mod finance;
+#[cfg(feature = "finance-db")]
+mod storage;
 
 use std::{
     error::Error as _,
@@ -267,6 +269,8 @@ async fn run() -> Result<(), &'static str> {
         std::env::var_os("LUMINOVIA_CALENDAR_SUPABASE_URL"),
         std::env::var_os("LUMINOVIA_CALENDAR_SERVICE_ROLE_KEY"),
     )?;
+    #[cfg(all(feature = "calendar-api", feature = "finance-db"))]
+    let application = calendar::direct::configured(application).await?;
     #[cfg(not(feature = "calendar-api"))]
     let application = Router::new();
     #[cfg(feature = "finance-api")]
