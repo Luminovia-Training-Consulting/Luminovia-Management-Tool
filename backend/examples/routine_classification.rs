@@ -1,7 +1,10 @@
 //! Validate an offline routine classification cohort against the exact
 //! catalogue bytes. The optional owner queues missing identities for review.
-//! This checks coverage and evidence presence only. The separate scalar
-//! wrapper preview remains in scripts/revamp/check-routine-classification.mjs.
+//! This checks coverage and evidence presence only. The optional scalar
+//! wrapper preview does not establish exposure, use or cutover readiness.
+
+#[path = "routine_classification/wrappers.rs"]
+mod wrappers;
 
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -13,7 +16,7 @@ use std::io::{self, Read, Write};
 use std::path::Path;
 use std::process::ExitCode;
 
-const USAGE: &str = "Usage: routine_classification --catalogue <catalogue.json> --classifications <classifications.json> [--unreviewed-owner <review owner>]";
+const USAGE: &str = "Usage: routine_classification --catalogue <catalogue.json> --classifications <classifications.json> [--unreviewed-owner <review owner>] [--direct-wrapper-candidates]";
 const MAX_BYTES: u64 = 16 * 1024 * 1024;
 const OBJECT_KINDS: &[&str] = &[
     "schema",
@@ -40,25 +43,33 @@ struct Options<'a> {
     catalogue: &'a Path,
     classifications: &'a Path,
     owner: Option<&'a str>,
+    direct_wrappers: bool,
 }
 
 // ECMAScript trim includes the BOM and excludes Unicode NEXT LINE. Keep the
 // original strings, including whitespace, when reporting accepted input.
+fn js_whitespace(c: char) -> bool {
+    (c.is_whitespace() && c != '\u{85}') || c == '\u{feff}'
+}
+
 fn has_content(value: &str) -> bool {
-    !value.contains('\0')
-        && value
-            .chars()
-            .any(|c| (c == '\u{85}' || !c.is_whitespace()) && c != '\u{feff}')
+    !value.contains('\0') && !value.trim_matches(js_whitespace).is_empty()
 }
 
 fn options(args: &[OsString]) -> Checked<Options<'_>> {
     let (mut catalogue, mut classifications, mut owner) = (None, None, None);
-    for pair in args.chunks(2) {
-        if pair[0] == "--direct-wrapper-candidates" {
-            return Err("--direct-wrapper-candidates is unsupported by this validator".into());
+    let mut direct_wrappers = false;
+    let mut args = args.iter();
+    while let Some(flag) = args.next() {
+        if flag == "--direct-wrapper-candidates" {
+            if direct_wrappers {
+                return Err(USAGE.into());
+            }
+            direct_wrappers = true;
+            continue;
         }
-        let value = pair.get(1).filter(|v| !v.is_empty()).ok_or(USAGE)?;
-        match pair[0].to_str() {
+        let value = args.next().filter(|v| !v.is_empty()).ok_or(USAGE)?;
+        match flag.to_str() {
             Some("--catalogue") if catalogue.is_none() => catalogue = Some(Path::new(value)),
             Some("--classifications") if classifications.is_none() => {
                 classifications = Some(Path::new(value));
@@ -73,6 +84,7 @@ fn options(args: &[OsString]) -> Checked<Options<'_>> {
         catalogue: catalogue.ok_or(USAGE)?,
         classifications: classifications.ok_or(USAGE)?,
         owner,
+        direct_wrappers,
     })
 }
 
@@ -141,6 +153,15 @@ struct Identity<'a> {
     schema: &'a str,
     name: &'a str,
     args: &'a str,
+}
+
+impl Identity<'_> {
+    fn js_cmp(&self, other: &Self) -> std::cmp::Ordering {
+        self.schema
+            .cmp(other.schema)
+            .then_with(|| self.name.encode_utf16().cmp(other.name.encode_utf16()))
+            .then_with(|| self.args.encode_utf16().cmp(other.args.encode_utf16()))
+    }
 }
 
 fn identity<'a>(row: &'a Value, arguments: &str, label: &str) -> Checked<Identity<'a>> {
@@ -297,13 +318,7 @@ fn classify<'a>(
         return Err(format!("Missing classifications for {missing} routine(s)"));
     }
     // Case-sensitive JavaScript string comparison uses UTF-16 code units.
-    unknowns.sort_unstable_by(|a, b| {
-        let (a, b) = (a.key, b.key);
-        a.schema
-            .cmp(b.schema)
-            .then_with(|| a.name.encode_utf16().cmp(b.name.encode_utf16()))
-            .then_with(|| a.args.encode_utf16().cmp(b.args.encode_utf16()))
-    });
+    unknowns.sort_unstable_by(|a, b| a.key.js_cmp(&b.key));
     Ok(Report {
         sha256,
         routine_count: keys.len(),
@@ -317,7 +332,7 @@ impl Report<'_> {
     // Preserve JSON.stringify's field order and indentation. The owner is
     // borrowed once, even if an entire catalogue needs review. Encode all
     // strings with serde_json and stream only after both inputs validate.
-    fn write(&self, out: &mut impl Write) -> io::Result<()> {
+    fn write(&self, out: &mut impl Write, preview: Option<&Value>) -> io::Result<()> {
         writeln!(out, "{{")?;
         writeln!(out, "  \"format_version\": 1,")?;
         writeln!(out, "  \"catalogue_sha256\": {},", json!(self.sha256))?;
@@ -348,7 +363,11 @@ impl Report<'_> {
             write!(out, "\n  ")?;
         }
         writeln!(out, "],")?;
-        writeln!(out, "  \"cutover_readiness\": \"not_assessed\"")?;
+        write!(out, "  \"cutover_readiness\": \"not_assessed\"")?;
+        if let Some(preview) = preview {
+            write!(out, ",\n  \"direct_wrapper_candidates\": {preview}")?;
+        }
+        writeln!(out)?;
         writeln!(out, "}}")
     }
 }
@@ -369,9 +388,13 @@ fn run() -> Checked<()> {
         .and_then(|bytes| decode(&bytes))
         .map_err(|e| format!("classifications: {e}"))?;
     let report = classify(&records, &sha256, &keys, opts.owner)?;
+    let preview = opts
+        .direct_wrappers
+        .then(|| wrappers::preview(&catalogue, &records, &sha256))
+        .transpose()?;
     let mut out = io::BufWriter::new(io::stdout().lock());
     report
-        .write(&mut out)
+        .write(&mut out, preview.as_ref())
         .and_then(|_| out.flush())
         .map_err(|e| e.to_string())
 }
@@ -427,8 +450,33 @@ mod tests {
         let sha256 = digest(c.to_string().as_bytes());
         let report = classify(doc, &sha256, &keys, owner)?;
         let mut bytes = vec![];
-        report.write(&mut bytes).unwrap();
+        report.write(&mut bytes, None).unwrap();
         Ok(String::from_utf8(bytes).unwrap())
+    }
+
+    #[test]
+    fn preview_adds_one_field_after_complete_validation() {
+        let c = catalogue();
+        let doc = cohort(&c);
+        let keys = routine_keys(&c).unwrap();
+        let sha256 = digest(c.to_string().as_bytes());
+        let report = classify(&doc, &sha256, &keys, Some("DB")).unwrap();
+        let mut bytes = vec![];
+        let preview = wrappers::preview(&c, &doc, &sha256).unwrap();
+        report.write(&mut bytes, Some(&preview)).unwrap();
+        let mut actual = decode(&bytes).unwrap();
+        let extra = actual
+            .as_object_mut()
+            .unwrap()
+            .remove("direct_wrapper_candidates");
+        assert_eq!(
+            extra,
+            Some(json!({"catalogue_sha256":sha256,"count":0,"candidates":[]}))
+        );
+        assert_eq!(
+            actual,
+            decode(check(&c, &doc, Some("DB")).unwrap().as_bytes()).unwrap()
+        );
     }
 
     #[test]
@@ -588,12 +636,18 @@ mod tests {
         let parsed = options(&args).unwrap();
         assert_eq!(parsed.catalogue, Path::new(r"C:\my files\cat.json"));
         assert!(parsed.owner.is_none());
+        assert!(!parsed.direct_wrappers);
+        for index in [0, 2, 4] {
+            let mut good = args.to_vec();
+            good.insert(index, "--direct-wrapper-candidates".into());
+            assert!(options(&good).unwrap().direct_wrappers);
+        }
         for extra in [
             vec!["--unreviewed-owner", "\u{feff}\t"],
             vec!["--unreviewed-owner"],
             vec!["--catalogue", "again"],
             vec!["--unreviewed-owner", "A", "--unreviewed-owner", "B"],
-            vec!["--direct-wrapper-candidates"],
+            vec!["--direct-wrapper-candidates", "--direct-wrapper-candidates"],
             vec!["--unknown", "a"],
         ] {
             let mut bad = args.to_vec();
