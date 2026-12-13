@@ -2115,7 +2115,7 @@ const organisationPayload = {
     premium_request_id: {
       ...uuid,
       description:
-        "An active admin may include a fresh request UUID to enable Premium atomically when creating an unarchived organisation. Reuse the same UUID to retry that creation.",
+        "Internal administrators or management with organisation-management permission may include a fresh request UUID to enable Premium atomically when creating an unarchived organisation. Reuse the same UUID to retry that creation.",
     },
   },
 };
@@ -7608,7 +7608,7 @@ const nativePaths = {
     "setCompanyPremium",
     "Administration",
     "Change the company Premium entitlement",
-    "Requires the active admin role and a current version. Review the requested change before submitting. Reuse the request ID only with the same company, version and requested state. A 200 result with status conflict means the setting was unchanged and contains the current state and version.",
+    "Requires internal Administration or Management with current organisation-management permission and a current version. Review the requested change before submitting. Reuse the request ID only with the same company, version and requested state. A 200 result with status conflict means the setting was unchanged and contains the current state and version.",
     {
       ...organisation,
       p_enabled: boolean,

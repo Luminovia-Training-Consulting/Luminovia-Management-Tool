@@ -1,4 +1,4 @@
-/** Admin-only per-company Premium controls with audited confirmations and retained-course summaries. */
+/** Per-company Premium controls with audited confirmations and retained-course summaries. */
 import { useLayoutEffect, useRef, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
@@ -17,17 +17,19 @@ import { RetainedCourseAttendancePanel } from "./retained-course-attendance";
 import { RetainedCourseFilesPanel } from "./retained-course-files";
 import "./i18n";
 
-/** Keep every role's status readable while only a current admin receives mutation controls. */
+/** Show the entitlement controls separately from the administrator-only retained data. */
 export function CompanyPremiumControl({
   actor,
   setting,
   isAdmin,
+  canManageEntitlement,
   archived = false,
   zone,
 }: {
   actor: string;
   setting: CompanyPremiumSetting;
   isAdmin: boolean;
+  canManageEntitlement: boolean;
   archived?: boolean;
   zone?: string;
 }) {
@@ -90,7 +92,7 @@ export function CompanyPremiumControl({
   return (
     <section className="company-premium-control">
       <div className="company-premium-status">
-        {isAdmin && !archived ? (
+        {canManageEntitlement && !archived ? (
           <Button
             type="button"
             variant="secondary"
@@ -128,8 +130,8 @@ export function CompanyPremiumControl({
         </small>
       </div>
       <div className="form-actions">
-        {!isAdmin && !archived && (
-          <span className="muted">{t("premiumAdminOnly")}</span>
+        {!canManageEntitlement && !archived && (
+          <span className="muted">{t("premiumStaffOnly")}</span>
         )}
         {isAdmin &&
           (online ? (

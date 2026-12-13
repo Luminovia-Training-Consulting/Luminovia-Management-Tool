@@ -154,14 +154,14 @@ export const profileContracts: Record<string, ProfileContract> = {
   managed_profile: {
     summary: "Read a subordinate's manageable profile fields",
     description:
-      "Requires current users.manage permission and a subordinate account. Returns the display name, locale and time zone used for optimistic concurrency.",
+      "Requires users.manage and current account authority. Administrators may manage another administrator. Returns the display name, locale and time zone used for optimistic concurrency.",
     request: user,
     result: managedProfile,
   },
   save_managed_profile: {
     summary: "Update a subordinate's manageable profile fields",
     description:
-      "Requires current users.manage permission and a subordinate account. Send all three fields and the complete previous result. The new display name must have 1–120 characters after trimming, and the time zone must be an IANA zone recognised by the database.",
+      "Requires users.manage and current account authority. Administrators may manage another administrator. Send all three fields and the complete previous result. The new display name must have 1–120 characters after trimming, and the time zone must be an IANA zone recognised by the database.",
     request: {
       ...user,
       p_payload: jsonSchema(managedProfileInput),
@@ -173,7 +173,7 @@ export const profileContracts: Record<string, ProfileContract> = {
   company_participant_profile: {
     summary: "Read manageable profile fields for a company participant",
     description:
-      "Requires current Premium and an active association. Company staff can manage a participant-only account exclusively associated with their company. Portal staff with current subordinate account authority can manage a shared account.",
+      "Requires current Premium and an active association. Company staff can manage a participant-only account exclusively associated with their company. Portal staff with current authority over the target account can manage a shared account.",
     request: companyParticipant,
     result: managedProfile,
   },
@@ -192,7 +192,7 @@ export const profileContracts: Record<string, ProfileContract> = {
   set_lecturer_expertise: {
     summary: "Add or remove a topic for a subordinate lecturer",
     description:
-      "Requires qualification verification and subordinate account authority. Adding a topic does not attest the qualification. Revoke an existing verification before removing the topic.",
+      "Requires qualification verification and current authority over the target account. Adding a topic does not attest the qualification. Revoke an existing verification before removing the topic.",
     request: {
       ...user,
       p_topic_id: jsonSchema(uuid),

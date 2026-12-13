@@ -86,8 +86,13 @@ await withTestDatabase("platform_json_catalogue", async ({ sql }) => {
     /PT409/,
   );
 
-  const standard = await elevated("read", "company_lms", company.id);
-  const premium = await elevated(
+  const standard = await staff("read", "company_lms", company.id);
+  assert.ok(standard.editable.includes("entitled"));
+  await assert.rejects(
+    delegate(participant, "update", "company_lms", company.id, standard.revision, {entitled: true}),
+    /42501/,
+  );
+  const premium = await staff(
     "update",
     "company_lms",
     company.id,

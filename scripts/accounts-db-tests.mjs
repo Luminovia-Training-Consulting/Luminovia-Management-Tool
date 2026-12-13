@@ -177,7 +177,7 @@ await withTestDatabase("accounts_test", async ({sql, actor}) => {
             assert.equal(rows.length, fixtureAccounts.length);
             const peerAuthority = rows.find((row) => row.id === peerAdmin);
             assert.equal(peerAuthority.can_assign_roles, true);
-            assert.equal(peerAuthority.can_change_active, false);
+            assert.equal(peerAuthority.can_change_active, true);
             const publicIds = rows.map((row) => row.luminovia_user_id);
             assert.equal(new Set(publicIds).size, fixtureAccounts.length);
             for (const id of publicIds)
@@ -417,6 +417,36 @@ await withTestDatabase("accounts_test", async ({sql, actor}) => {
             );
         },
     );
+    await check("An administrator can manage a peer profile, company and activation while Management cannot", async () => {
+        const baseline = await rpc(admin, "managed_profile", [peerAdmin]);
+        const changes = {...baseline, display_name: "Fictional peer administrator"};
+        assert.deepEqual(await rpc(admin, "save_managed_profile", [
+            peerAdmin, JSON.stringify(changes), JSON.stringify(baseline),
+        ]), changes);
+        await rpc(admin, "set_account_roles", [peerAdmin, "{admin}"]);
+        assert.deepEqual(await rpc(admin, "set_account_roles_checked", [
+            peerAdmin, "{admin,client}", "{admin}", org,
+        ]), {id: peerAdmin, roles: ["admin", "client"]});
+        await rpc(admin, "manage_client_organisation", [peerAdmin, org, true]);
+        await rpc(admin, "set_user_active", [peerAdmin, false]);
+        const peerAccount = (await rpc(admin, "account_users", [changes.display_name, 25, 0]))
+            .items.find(({id}) => id === peerAdmin);
+        assert.equal(peerAccount.active, false);
+        assert.equal(peerAccount.can_change_active, true);
+        await rpc(admin, "set_user_active", [peerAdmin, true]);
+        for (const [operation, args] of [
+            ["set_account_roles", [peerAdmin, "{lecturer}"]],
+            ["managed_profile", [peerAdmin]],
+            ["save_managed_profile", [peerAdmin, JSON.stringify(baseline), JSON.stringify(changes)]],
+            ["manage_client_organisation", [peerAdmin, org, false]],
+            ["set_user_active", [peerAdmin, false]],
+        ]) {
+            await assert.rejects(rpc(manager, operation, args), /42501/);
+        }
+        assert.equal((await rpc(manager, "account_users", [changes.display_name, 25, 0]))
+            .items.find(({id}) => id === peerAdmin).can_change_active, false);
+        await rpc(admin, "set_account_roles", [peerAdmin, "{admin}"]);
+    });
     await check(
         "Role removal and suspension use the same lock and cannot race into zero active administrators",
         async () => {

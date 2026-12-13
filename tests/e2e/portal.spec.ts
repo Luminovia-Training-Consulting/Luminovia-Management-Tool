@@ -862,7 +862,7 @@ test("admin uses password-only access and publishes a five-session job through t
 
     // Account invitations live on their own current-authority administration page.
     await page.goto("/admin/accounts");
-    await page.getByText("Konto einladen", {exact: true}).click();
+    await page.getByRole("button", {name: "Benutzerkonto erstellen", exact: true}).click();
     const email = `ui-invite-${randomUUID()}@example.invalid`;
     await page.getByLabel("E-Mail", {exact: true}).fill(email);
     await page
@@ -897,6 +897,8 @@ test("admin uses password-only access and publishes a five-session job through t
         .delete()
         .eq("email", email);
     expect(cleanup.error).toBeNull();
+    await page.getByRole("dialog", {name: "Benutzerkonto erstellen", exact: true})
+        .getByRole("button", {name: "Schließen", exact: true}).click();
     await a11y(page);
     await page.screenshot({
         path: `.local/screenshots/${testInfo.project.name}-admin.png`,

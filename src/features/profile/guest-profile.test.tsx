@@ -83,6 +83,13 @@ it("keeps a guest's own profile usable without loading expertise, permissions or
   expect(
     screen.getByText("guest@example.invalid", { exact: true }),
   ).toBeVisible();
+  const access = screen.getByRole("region", { name: "Gastzugang" });
+  expect(
+    within(access).getByRole("link", { name: "Hilfe & Support" }),
+  ).toHaveAttribute("href", "/help?topic=profile");
+  expect(
+    within(access).getByRole("link", { name: "Persönliche Einstellungen" }),
+  ).toHaveAttribute("href", "/settings");
   expect(screen.queryByText("Fachgebiete & Expertise")).not.toBeInTheDocument();
   expect(document.querySelector(".profile-privacy-grid")).toBeNull();
   expect(fake.from).not.toHaveBeenCalled();

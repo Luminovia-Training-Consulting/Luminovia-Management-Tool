@@ -855,7 +855,7 @@ legend {
   position: relative;
 }
 
-.notification-menu summary {
+.notification-menu > summary {
   display: flex;
   align-items: center;
   justify-content: center;
@@ -866,7 +866,7 @@ legend {
   color: var(--muted);
 }
 
-.notification-menu summary::-webkit-details-marker {
+.notification-menu > summary::-webkit-details-marker {
   display: none;
 }
 
@@ -874,35 +874,14 @@ legend {
   position: absolute;
   right: -40px;
   top: 48px;
-  width: 310px;
-  max-width: 85vw;
+  width: min(30rem, calc(100vw - 1.5rem));
   border: 1px solid var(--line);
   border-radius: 16px;
   background: var(--surface);
   box-shadow: 0 16px 50px #0002;
   z-index: 30;
-  padding: 22px;
-}
-
-.notification-popover h2 {
-  font-size: 18px;
-}
-
-.notification-popover li {
-  padding: 12px 0;
-  border-top: 1px solid var(--line);
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  font-size: 12px;
-}
-
-.notification-popover small {
-  color: var(--muted);
-}
-
-.notification-popover p {
-  font-size: 13px;
+  padding: clamp(0.75rem, 3vw, 1.25rem);
+  overscroll-behavior: contain;
 }
 
 /* Global network/update notices above the current feature view. */
@@ -2745,25 +2724,6 @@ legend {
   }
 }
 
-.account-roles {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
-  gap: 12px;
-  border: 1px solid var(--line);
-  padding: 16px;
-  margin: 16px 0;
-}
-
-.account-roles label {
-  display: flex;
-  gap: 8px;
-  align-items: center;
-}
-
-.account-roles input {
-  width: auto;
-}
-
 /* Keep public help reachable alongside the sign-in form on narrow screens. */
 .login-learning-links {
   display: flex;
@@ -2847,7 +2807,7 @@ legend {
 
 @media (max-width: 760px) {
   .topbar-actions .mobile-more summary,
-  .topbar-actions .notification-menu summary {
+  .topbar-actions .notification-menu > summary {
     min-width: 44px;
     min-height: 44px;
   }

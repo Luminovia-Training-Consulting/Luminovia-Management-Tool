@@ -61,13 +61,18 @@ beforeEach(() => {
   );
 });
 
-function control(isAdmin: boolean, setting = initial) {
+function control(
+  isAdmin: boolean,
+  setting = initial,
+  canManageEntitlement = isAdmin,
+) {
   return (
     <QueryClientProvider client={client}>
       <CompanyPremiumControl
         actor="fictional-admin"
         setting={setting}
         isAdmin={isAdmin}
+        canManageEntitlement={canManageEntitlement}
       />
     </QueryClientProvider>
   );
@@ -107,12 +112,36 @@ it("requires both confirmations before an admin command and sends no command on 
   );
 });
 
-it("shows status without toggle or retained-data access for management", async () => {
+it("lets management grant Premium after both confirmations without retained-data access", async () => {
+  render(control(false, initial, true));
+  const user = userEvent.setup();
+  expect(
+    screen.queryByRole("button", { name: "Beibehaltene Kursdaten ansehen" }),
+  ).not.toBeInTheDocument();
+  await user.click(screen.getByRole("switch", { name: "Premium LMS" }));
+  await user.click(screen.getByRole("button", { name: "Weiter" }));
+  expect(fake.rpc).not.toHaveBeenCalled();
+  await user.click(
+    screen.getByRole("button", { name: "Premium-Zugang freigeben" }),
+  );
+  expect(
+    await screen.findByText("Premium-Einstellung wurde gespeichert."),
+  ).toBeVisible();
+  expect(fake.rpc).toHaveBeenCalledWith(
+    "set_company_premium",
+    expect.objectContaining({
+      p_organisation_id: initial.organisation_id,
+      p_enabled: true,
+    }),
+  );
+});
+
+it("shows status without write access or retained data for an unprivileged user", async () => {
   mount(false);
   expect(await screen.findByText("Premium nicht freigegeben")).toBeVisible();
   expect(
     screen.getByText(
-      "Nur die Administration kann die Premium-Freigabe erteilen oder entziehen.",
+      "Administration und Management können die Premium-Freigabe erteilen oder entziehen.",
     ),
   ).toBeVisible();
   expect(

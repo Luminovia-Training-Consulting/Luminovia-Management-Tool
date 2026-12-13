@@ -319,7 +319,23 @@ export function ProfilePage() {
           <code>{profile.data.luminovia_user_id}</code>
         </p>
         <div className="section-stack profile-sections">
-          {guestOnly && <ProfileForm profile={profile.data} />}
+          {guestOnly && (
+            <>
+              <section className="panel" aria-labelledby="guest-account-access">
+                <h2 id="guest-account-access">{t("guestAccountAccess")}</h2>
+                <p>{t("guestAccountAccessHelp")}</p>
+                <div className="form-actions">
+                  <Button asChild variant="secondary">
+                    <Link to="/settings">{t("personalSettings")}</Link>
+                  </Button>
+                  <Button asChild variant="secondary">
+                    <Link to="/help?topic=profile">{t("helpSupport")}</Link>
+                  </Button>
+                </div>
+              </section>
+              <ProfileForm profile={profile.data} />
+            </>
+          )}
           {participantOnly && (
             <DisplayNameEditor
               key={`name:${session!.user.id}`}

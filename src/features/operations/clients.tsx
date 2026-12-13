@@ -643,6 +643,7 @@ function ClientWorkspace({
                         zone={organisation.time_zone}
                         setting={premiumSetting}
                         isAdmin={isAdmin}
+                        canManageEntitlement={canManageLms}
                       />
                     )
                   }
@@ -654,6 +655,7 @@ function ClientWorkspace({
                     zone={organisation.time_zone}
                     setting={premiumSetting}
                     isAdmin={isAdmin}
+                    canManageEntitlement={canManageLms}
                     archived={Boolean(organisation.archived_at)}
                   />
                 )
@@ -879,7 +881,7 @@ function ClientWorkspace({
           <OrganisationForm
             key={orgEdit?.id ?? "new"}
             original={orgEdit ?? undefined}
-            canEnablePremium={isAdmin && lmsAvailable}
+            canEnablePremium={canManageLms && lmsAvailable}
             notes={orgEdit ? (editNotes.data ?? "") : ""}
             onDone={(id) => {
               setOrgEdit(undefined);

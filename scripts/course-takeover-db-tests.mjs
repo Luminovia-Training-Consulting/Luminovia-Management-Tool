@@ -342,6 +342,21 @@ await withTestDatabase("course_takeover", async ({ sql, actor }) => {
     ),
     "f",
   );
+  const existingOrder = JSON.parse(
+    await actor(unqualified, `select public.job_detail(${q(privateDraft)})`),
+  );
+  assert.equal(existingOrder.id, privateDraft);
+  const existingCalendar = JSON.parse(
+    await actor(
+      unqualified,
+      `select public.assignment_calendar_metadata(array[${q(privateDraft)}::uuid])`,
+    ),
+  );
+  assert.deepEqual(existingCalendar.map(({ id }) => id), [privateDraft]);
+  await assert.rejects(
+    () => actor(lecturer, `select public.job_detail(${q(privateDraft)})`),
+    /42501|insufficient_privilege/,
+  );
   await assert.rejects(() =>
     actor(
       unqualified,

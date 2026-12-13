@@ -384,6 +384,25 @@ class DeliveryTests(unittest.TestCase):
                 self.assertIn(f"https://portal.example.invalid/client?request={TOKEN}", accepted.get_content())
                 self.assertEqual(http.requests[-1][1]["p_outcome"], "accepted")
 
+    def test_actual_loopback_smtp_names_rescheduled_course(self):
+        server, connect = self.captured_smtp("accepted")
+        http = ThreadingHTTPServer(("127.0.0.1", 0), CaptureRpcHandler)
+        http.requests = []
+        http.delivery = {
+            **DELIVERY,
+            "kind": "assignment_change",
+            "assignment_change": {"id": TOKEN, "state": "rescheduled"},
+            "course_heading": "Netzwerke Grundlagen",
+            "body": "PRIVATE schedule and fee",
+        }
+        config = replace(self.config, api_url=f"http://127.0.0.1:{http.server_port}")
+        with server_context(server), server_context(http), patch.object(smtplib, "SMTP", connect):
+            self.assertEqual(worker.run(config)["accepted"], 1)
+        accepted, = (BytesParser(policy=policy.default).parsebytes(raw) for raw in server.messages)
+        self.assertEqual(accepted["Subject"], "Luminovia: Kurstermine umgebucht – Netzwerke Grundlagen")
+        self.assertIn(f"https://portal.example.invalid/changes/{TOKEN}", accepted.get_content())
+        self.assertNotIn("PRIVATE", accepted.get_content())
+
     def test_actual_temporary_recipient_failure_is_safe_retry(self):
         server, connect = self.captured_smtp("temporary_recipient")
         with server_context(server), patch.object(smtplib, "SMTP", connect):
@@ -631,6 +650,7 @@ class DeliveryTests(unittest.TestCase):
         cases = (
             ("calendar_invitation", "de", "Luminovia: Neue Kalendereinladung"),
             ("chat_message", "en", "Luminovia: New chat message"),
+            ("chat_message", "de", "Luminovia: Neue Chatnachricht"),
             ("invoice_received_for_review", "en", "Luminovia: New invoice to review"),
         )
         for kind, locale, subject in cases:
@@ -650,6 +670,38 @@ class DeliveryTests(unittest.TestCase):
             self.assertIn("/notifications", message.get_content())
             self.assertIn("Luminovia:", message["Subject"])
 
+    def test_assignment_change_copy_uses_state_and_localization(self):
+        cases = {
+            "submitted": ("Neuer Änderungsantrag zum Auftrag", "New assignment change request"),
+            "awaiting_response": ("Auftragsänderung wartet auf Antwort", "Assignment change awaiting a response"),
+            "accepted": ("Auftragsänderung angenommen", "Assignment change accepted"),
+            "rejected": ("Auftragsänderung abgelehnt", "Assignment change rejected"),
+            "withdrawn": ("Auftragsänderung zurückgezogen", "Assignment change withdrawn"),
+            "applied": ("Auftragsänderung übernommen", "Assignment change applied"),
+            "rescheduled": ("Kurstermine umgebucht", "Course rescheduled"),
+            "cancelled": ("Kursauftrag abgesagt", "Course assignment cancelled"),
+        }
+        for state, subjects in cases.items():
+            for locale, subject in zip(("de", "en"), subjects):
+                with self.subTest(state=state, locale=locale):
+                    delivery = {
+                        **DELIVERY, "kind": "assignment_change", "locale": locale,
+                        "assignment_change": {"id": TOKEN, "state": state, "note": "PRIVATE"},
+                    }
+                    self.assertTrue(worker.prepared_valid(delivery, LEASE))
+                    message = worker.make_message(self.config, delivery)
+                    self.assertEqual(message["Subject"], f"Luminovia: {subject}")
+                    self.assertIn(f"/changes/{TOKEN}", message.get_content())
+                    self.assertNotIn("PRIVATE", message.get_content())
+        for kind, change in (
+            ("assignment_change", {"id": "/untrusted", "state": "submitted"}),
+            ("assignment_change", {"id": TOKEN, "state": ["submitted"]}),
+            ("assignment_change", {"id": TOKEN, "state": "unrecognized"}),
+            ("chat_message", {"id": TOKEN, "state": "submitted"}),
+        ):
+            with self.subTest(kind=kind, change=change):
+                self.assertFalse(worker.prepared_valid({**DELIVERY, "kind": kind, "assignment_change": change}, LEASE))
+
     def test_schedule_notice_names_the_course_without_including_private_body(self):
         message = worker.make_message(self.config, {
             **DELIVERY, "locale": "de", "kind": "course_schedule_changed",
@@ -657,6 +709,7 @@ class DeliveryTests(unittest.TestCase):
         })
         self.assertEqual(message["Subject"], "Luminovia: Kurstermine wurden geändert – Netzwerke Grundlagen")
         self.assertIn("Netzwerke Grundlagen", message.get_content())
+        self.assertIn("Die aktuellen Termine und Uhrzeiten findest du im Portal.", message.get_content())
         self.assertNotIn("PRIVATE", message.get_content())
 
 

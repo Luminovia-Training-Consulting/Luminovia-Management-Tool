@@ -260,7 +260,7 @@ export const operationsRpcDocumentation = {
   set_account_roles_with_organisation: {
     summary: "Save account roles with a company",
     description:
-      "Confirms the requested role set and company membership in one transaction. Include the client role and select an active organisation. Internal company management can link an organisation for a manageable subordinate account. Internal administrators can update their own roles within the self-service boundary.",
+      "Confirms the requested role set and company membership in one transaction. Include the client role and select an active organisation. Internal company management can link an organisation for an account below its current authority. Internal administrators can link another administrator and update their own roles within the self-service boundary.",
     parameters: {
       p_user_id: id,
       p_roles: { type: "array", minItems: 1, maxItems: 8, items: accountRole },
@@ -274,9 +274,9 @@ export const operationsRpcDocumentation = {
     },
   },
   set_user_active: {
-    summary: "Suspend or reactivate a subordinate internal account",
+    summary: "Suspend or reactivate a managed internal account",
     description:
-      "Requires users.manage and users.roles.manage with strictly greater account authority than the target. Self-service activation changes and disabling the last active administrator are blocked. The target's roles and retained records are preserved. An unchanged state has no additional audit event.",
+      "Requires users.manage and users.roles.manage. Administrators may manage another administrator. Other callers require higher account authority than the target. Self-service activation changes and disabling the last active administrator are blocked. The target's roles and retained records are preserved. An unchanged state has no additional audit event.",
     parameters: { p_user_id: id, p_active: { type: "boolean" } },
     errors: {
       "400":

@@ -76,9 +76,9 @@ vi.mock("../../lib/supabase", () => ({
 let client: QueryClient;
 
 /** Render the real page in its router/query context for the interaction checks below. */
-function page() {
+function page(entry = "/admin/accounts") {
   render(
-    <MemoryRouter>
+    <MemoryRouter initialEntries={[entry]}>
       <QueryClientProvider client={client}>
         <AccountsPage />
       </QueryClientProvider>
@@ -235,61 +235,74 @@ describe("Account administration", () => {
     });
   });
 
-  it("opens the person-bound contracts dialog in the selected lecturer's account details", async () => {
-    fake.capabilities = ["users.manage", "contracts.manage"];
-    const previous = fake.rpc.getMockImplementation()!;
-    const contractPage = {
-      order: () => contractPage,
-      range: () => contractPage,
-      abortSignal: async () => ({ data: [], error: null }),
-    };
-    const filter = vi.fn(() => contractPage);
-    fake.rpc.mockImplementation((name: string) => {
-      if (name === "commercial_access")
-        return { data: { can_manage_contracts: true }, error: null };
-      if (name === "commercial_people")
-        return {
-          select: () => ({
-            eq: (_column: string, id: string) => ({
-              abortSignal: () => ({
-                maybeSingle: async () => ({
-                  data: id === "teacher-id" ? { id } : null,
-                  error: null,
+  it.each(["lecturer", "admin"] as const)(
+    "opens the person-bound contracts dialog in account details for a %s",
+    async (role) => {
+      fake.capabilities = ["users.manage", "contracts.manage"];
+      const originalInvoke = fake.invoke.getMockImplementation()!;
+      fake.invoke.mockImplementation(async (path: string) => {
+        const result = await originalInvoke(path);
+        if (path.includes("/users?")) result.data.items[0].roles = [role];
+        return result;
+      });
+      const previous = fake.rpc.getMockImplementation()!;
+      const contractPage = {
+        order: () => contractPage,
+        range: () => contractPage,
+        abortSignal: async () => ({ data: [], error: null }),
+      };
+      const filter = vi.fn(() => contractPage);
+      fake.rpc.mockImplementation((name: string) => {
+        if (name === "commercial_access")
+          return { data: { can_manage_contracts: true }, error: null };
+        if (name === "commercial_people")
+          return {
+            select: () => ({
+              eq: (_column: string, id: string) => ({
+                abortSignal: () => ({
+                  maybeSingle: async () => ({
+                    data: id === "teacher-id" ? { id } : null,
+                    error: null,
+                  }),
                 }),
               }),
             }),
-          }),
-        };
-      if (name === "contract_records") return { eq: filter };
-      return previous(name);
-    });
-    page();
-    const user = userEvent.setup();
-    const account = await screen.findByRole("button", { name: "Anna" });
-    expect(
-      screen.queryByRole("button", { name: "Verträge verwalten: Anna" }),
-    ).not.toBeInTheDocument();
-    expect(fake.rpc).not.toHaveBeenCalledWith("commercial_people");
-    await user.click(account);
-    const details = await screen.findByRole("dialog", { name: "Kontodetails" });
-    const contracts = await within(details).findByRole("button", {
-      name: "Verträge verwalten: Anna",
-    });
-    await user.click(contracts);
-    const dialog = await screen.findByRole("dialog", {
-      name: "Verträge verwalten",
-    });
-    expect(dialog).toHaveAccessibleDescription("Anna");
-    expect(
-      await within(dialog).findByRole("button", {
-        name: "Ausgeführten Vertrag hinterlegen",
-      }),
-    ).toBeVisible();
-    expect(fake.rpc).toHaveBeenCalledWith("contract_records", { p_all: true });
-    expect(filter).toHaveBeenCalledWith("user_id", "teacher-id");
-    await user.keyboard("{Escape}");
-    expect(contracts).toHaveFocus();
-  });
+          };
+        if (name === "contract_records") return { eq: filter };
+        return previous(name);
+      });
+      page();
+      const user = userEvent.setup();
+      const account = await screen.findByRole("button", { name: "Anna" });
+      expect(
+        screen.queryByRole("button", { name: "Verträge verwalten: Anna" }),
+      ).not.toBeInTheDocument();
+      expect(fake.rpc).not.toHaveBeenCalledWith("commercial_people");
+      await user.click(account);
+      const details = await screen.findByRole("dialog", {
+        name: "Kontodetails",
+      });
+      const contracts = await within(details).findByRole("button", {
+        name: "Verträge verwalten: Anna",
+      });
+      await user.click(contracts);
+      const dialog = await screen.findByRole("dialog", {
+        name: "Verträge verwalten",
+      });
+      expect(dialog).toHaveAccessibleDescription("Anna");
+      expect(
+        await within(dialog).findByRole("button", {
+          name: "Ausgeführten Vertrag hinterlegen",
+        }),
+      ).toBeVisible();
+      expect(fake.rpc).toHaveBeenCalledWith("contract_records", {
+        p_all: true,
+      });
+      expect(filter).toHaveBeenCalledWith("user_id", "teacher-id");
+      await user.keyboard("{Escape}");
+      expect(contracts).toHaveFocus();
+    },
+  );
 
   it("opens profile and expertise for the selected account and preserves profile drafts across views", async () => {
     fake.capabilities = ["users.manage", "qualifications.verify"];
@@ -440,6 +453,114 @@ describe("Account administration", () => {
     expect(await screen.findByText("anna@example.invalid")).toBeVisible();
   });
 
+  it("opens one invitation workflow and preserves a pending draft until email delivery is confirmed", async () => {
+    fake.capabilities = ["users.manage", "users.roles.manage"];
+    const previous = fake.invoke.getMockImplementation()!;
+    let deliver!: (value: { data: { status: "sent" }; error: null }) => void;
+    const delivery = new Promise((resolve) => {
+      deliver = resolve;
+    });
+    fake.invoke.mockImplementation((path: string) =>
+      path.endsWith("/invitations") ? delivery : previous(path),
+    );
+    page();
+    const user = userEvent.setup();
+    const entry = await screen.findByRole("button", {
+      name: "Benutzerkonto erstellen",
+    });
+    expect(screen.queryByText("Konto einladen")).not.toBeInTheDocument();
+    await user.click(entry);
+    const dialog = within(
+      await screen.findByRole("dialog", { name: "Benutzerkonto erstellen" }),
+    );
+    const role = dialog.getByLabelText("Kontorolle");
+    await dialog.findByRole("option", { name: "Gast" });
+    expect(
+      dialog.queryByRole("option", { name: "Administration" }),
+    ).not.toBeInTheDocument();
+    await user.selectOptions(role, "guest");
+    expect(role).toHaveAccessibleDescription(
+      /Eigenes Profil und Einstellungen/,
+    );
+    await user.type(dialog.getByLabelText("E-Mail"), "Guest@EXAMPLE.INVALID");
+    await user.click(dialog.getByRole("button", { name: "Einladung senden" }));
+    await waitFor(() =>
+      expect(fake.invoke).toHaveBeenCalledWith("accounts/v1/invitations", {
+        method: "POST",
+        body: {
+          email: "guest@example.invalid",
+          display_name: "",
+          role: "guest",
+          organisation_id: null,
+          idempotency_key: expect.any(String),
+        },
+      }),
+    );
+    await user.keyboard("{Escape}");
+    expect(dialog.getByRole("button", { name: "Schließen" })).toBeDisabled();
+    await act(async () => deliver({ data: { status: "sent" }, error: null }));
+    expect(await dialog.findByText(/Einladung wurde versandt/)).toBeVisible();
+  });
+
+  it("shows a confirmed invitation limit and retains the email and role", async () => {
+    fake.capabilities = ["users.manage", "users.roles.manage"];
+    const previous = fake.invoke.getMockImplementation()!;
+    fake.invoke.mockImplementation((path: string) =>
+      path.endsWith("/invitations")
+        ? Promise.resolve({
+            data: null,
+            error: new FunctionsHttpError(
+              Response.json({ status: "throttled" }, { status: 429 }),
+            ),
+          })
+        : previous(path),
+    );
+    page();
+    const user = userEvent.setup();
+    await user.click(
+      await screen.findByRole("button", { name: "Benutzerkonto erstellen" }),
+    );
+    const dialog = within(
+      await screen.findByRole("dialog", { name: "Benutzerkonto erstellen" }),
+    );
+    const email = dialog.getByLabelText("E-Mail");
+    const role = dialog.getByLabelText("Kontorolle");
+    await dialog.findByRole("option", { name: "Gast" });
+    await user.type(email, "guest@example.invalid");
+    await user.selectOptions(role, "guest");
+    await user.click(dialog.getByRole("button", { name: "Einladung senden" }));
+    expect(await dialog.findByRole("alert")).toHaveTextContent(
+      "Das Einladungslimit ist erreicht",
+    );
+    expect(email).toHaveValue("guest@example.invalid");
+    expect(role).toHaveValue("guest");
+  });
+
+  it("opens the same invitation with inline company creation selected from the company directory", async () => {
+    fake.capabilities = [
+      "users.manage",
+      "users.roles.manage",
+      "organisations.manage",
+    ];
+    fake.companyAccess = true;
+    page("/admin/accounts?company=new");
+    const user = userEvent.setup();
+    const dialog = within(
+      await screen.findByRole("dialog", { name: "Benutzerkonto erstellen" }),
+    );
+    await dialog.findByRole("option", { name: "Unternehmen" });
+    expect(dialog.getByLabelText("Kontorolle")).toHaveValue("client");
+    expect(await dialog.findByLabelText("Name der Organisation")).toBeVisible();
+    await user.keyboard("{Escape}");
+    await user.click(
+      screen.getByRole("button", { name: "Benutzerkonto erstellen" }),
+    );
+    expect(screen.getByLabelText("Kontorolle")).toHaveValue("");
+    expect(
+      screen.queryByLabelText("Name der Organisation"),
+    ).not.toBeInTheDocument();
+  });
+
   it("offers only server-approved subordinate roles in editing and invitations", async () => {
     fake.capabilities = ["users.manage", "users.roles.manage"];
     page();
@@ -451,7 +572,9 @@ describe("Account administration", () => {
     expect(
       await screen.findByRole("checkbox", { name: "Senior-Dozent:in" }),
     ).toBeVisible();
-    expect(screen.getByRole("checkbox", { name: "Gast" })).toBeVisible();
+    expect(
+      screen.getByRole("checkbox", { name: "Gast" }),
+    ).toHaveAccessibleDescription(/Eigenes Profil und Einstellungen/);
 
     expect(
       screen.getByRole("checkbox", { name: "Kursteilnehmer:in" }),
@@ -466,7 +589,7 @@ describe("Account administration", () => {
       screen.queryByRole("option", { name: "Plattformmanagement" }),
     ).not.toBeInTheDocument();
   });
-  it("lets administrators edit a peer's roles while keeping the peer's account protected", async () => {
+  it("lets administrators edit a peer's roles and profile and offers reviewed deletion", async () => {
     fake.capabilities = ["users.manage", "users.roles.manage"];
     fake.adminCatalog = true;
     client.setQueryData(["deletions", "access", "own-actor"], {
@@ -479,21 +602,45 @@ describe("Account administration", () => {
       if (path.includes("/users?"))
         Object.assign(result.data.items[0], {
           roles: ["admin"],
-          can_change_active: false,
+          can_change_active: true,
         });
       return result;
     });
+    const rpc = fake.rpc.getMockImplementation()!;
+    fake.rpc.mockImplementation(async (name: string) =>
+      name === "managed_profile"
+        ? {
+            data: {
+              display_name: "Anna",
+              locale: "de",
+              time_zone: "Europe/Berlin",
+            },
+            error: null,
+          }
+        : rpc(name),
+    );
     page();
     const edit = await screen.findByRole("button", {
       name: "Rollen bearbeiten",
     });
     await waitFor(() => expect(edit).toBeEnabled());
     expect(
-      screen.queryByRole("button", { name: "Endgültig löschen: Anna" }),
-    ).not.toBeInTheDocument();
+      screen.getByRole("button", { name: "Endgültig löschen: Anna" }),
+    ).toBeVisible();
     await userEvent.click(screen.getByRole("button", { name: "Anna" }));
     const details = within(await screen.findByRole("dialog"));
-    expect(details.getByRole("link", { name: "Profil ansehen" })).toBeVisible();
+    expect(await details.findByLabelText("Anzeigename")).toHaveValue("Anna");
+    await userEvent.click(
+      details.getByRole("button", { name: "Zugang sperren" }),
+    );
+    expect(
+      await screen.findByRole("dialog", { name: "Zugang sperren" }),
+    ).toBeVisible();
+    expect(fake.rpc).not.toHaveBeenCalledWith(
+      "set_user_active",
+      expect.anything(),
+    );
+    await userEvent.keyboard("{Escape}");
     await userEvent.keyboard("{Escape}");
     await userEvent.click(edit);
     expect(

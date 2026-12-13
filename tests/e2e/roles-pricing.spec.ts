@@ -109,9 +109,9 @@ test("management assigns only subordinate roles while only administration sees a
             "lecturer",
             "senior_lecturer",
         ]);
-        const inviteToggle = page.getByText("Konto einladen", {exact: true});
-        await inviteToggle.click();
-        const invite = page.getByRole("form", {name: "Konto einladen", exact: true});
+        await page.getByRole("button", {name: "Benutzerkonto erstellen", exact: true}).click();
+        const inviteDialog = page.getByRole("dialog", {name: "Benutzerkonto erstellen", exact: true});
+        const invite = inviteDialog.getByRole("form", {name: "Konto einladen", exact: true});
         await expect(invite).toBeVisible();
         // Management may read active companies for a client invitation, once that role is selected.
         expect(orgRequests).toEqual([]);
@@ -125,7 +125,7 @@ test("management assigns only subordinate roles while only administration sees a
         await expect(
             page.getByRole("button", {name: "Organisation zuordnen", exact: true}),
         ).toHaveCount(0);
-        await inviteToggle.click();
+        await inviteDialog.getByRole("button", {name: "Schließen"}).click();
         await expect(invite).toBeHidden();
         const managerApi = api(process.env.SUPABASE_ANON_KEY!);
         await checked(
