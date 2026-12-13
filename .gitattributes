@@ -1,0 +1,4 @@
+# Preserve release migration bytes and Linux launcher inputs.
+/supabase/migrations/*.sql text eol=lf
+/.node-version text eol=lf
+/portal text eol=lf
