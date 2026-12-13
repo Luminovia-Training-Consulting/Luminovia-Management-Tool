@@ -1,5 +1,6 @@
 /** Exercise the additive invoice history contract against disposable PostgreSQL data only. */
 import { invoicesDueFirst } from "../src/features/commercial/invoice-due.ts";
+import { compareInvoiceHttp } from "./testing/invoice-http-fixture.mjs";
 import { execFileSync } from "node:child_process";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -359,6 +360,30 @@ await withTestDatabase(
           ),
         );
         assert.deepEqual(actual, comparable(expected));
+        const binary = process.env.PORTAL_INVOICE_HTTP_PROBE;
+        if (binary) {
+          const sessions = Object.fromEntries(
+            [owner, staff, outsider].map((id) => [id, randomUUID()]),
+          );
+          // Bind each test identity to its expected session and assurance.
+          // An adapter that passes only the subject would silently lose rows.
+          await sql(`create policy fixture_verify_session on public.invoices
+            as restrictive for select to authenticated using (
+              (auth.jwt()->>'session_id') = (${q(JSON.stringify(sessions))}::jsonb ->> (auth.uid()::text))
+              and (auth.jwt()->>'aal') = (case when auth.uid()=${q(staff)} then 'aal2' else 'aal1' end)
+            )`);
+          await compareInvoiceHttp({
+            sessionIds: sessions,
+            binary,
+            socket,
+            database,
+            role,
+            owner,
+            staff,
+            outsider,
+            expected: actual,
+          });
+        }
         console.log(
           "PASS SQLx invoice report, empty owner, denied and inactive actors, one pooled connection",
         );

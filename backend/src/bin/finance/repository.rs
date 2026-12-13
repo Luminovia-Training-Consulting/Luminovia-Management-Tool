@@ -114,6 +114,36 @@ impl DashboardRepository {
             .map(|(_, bytes)| bytes)
     }
 
+    #[cfg(feature = "finance-db")]
+    pub(super) async fn direct_overview(
+        &self,
+        reader: &luminovia_backend::invoice_repository::InvoiceRepository,
+        authorization: HeaderValue,
+        all: bool,
+    ) -> Result<Vec<u8>, StatusCode> {
+        use luminovia_backend::invoice_repository::ReadError;
+        let issuer = self.resource("/auth/v1");
+        // Auth validates the exact bearer. Neither the request body nor
+        // a caller-supplied identity header can populate the SQL context.
+        let (_, body) = self
+            .send(
+                self.client.get(self.resource("/auth/v1/user")),
+                authorization.clone(),
+                false,
+            )
+            .await?;
+        let session = super::direct::verified_session(&authorization, &body, issuer.as_str())
+            .ok_or(StatusCode::UNAUTHORIZED)?;
+        reader
+            .overview(session, all)
+            .await
+            .map_err(|error| match error {
+                ReadError::Denied => StatusCode::FORBIDDEN,
+                ReadError::Invalid => StatusCode::BAD_GATEWAY,
+                ReadError::Unavailable | ReadError::TooLarge => StatusCode::SERVICE_UNAVAILABLE,
+            })
+    }
+
     pub(super) async fn overview(
         &self,
         authorization: HeaderValue,

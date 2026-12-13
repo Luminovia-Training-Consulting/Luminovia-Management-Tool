@@ -2,7 +2,7 @@
 //! Run all reads through one physical connection, including denied requests.
 use luminovia_backend::{
     identifiers::UserId,
-    invoice_repository::{InvoiceRepository, ReadError},
+    invoice_repository::{Assurance, InvoiceRepository, InvoiceSession, ReadError},
 };
 use serde_json::Value;
 use sqlx::postgres::PgConnectOptions;
@@ -25,7 +25,16 @@ async fn main() {
         let (scope, user) = arg.split_once(':').unwrap();
         let actor = user.parse::<UserId>().unwrap();
         assert!(matches!(scope, "own" | "all" | "deny"));
-        let result = reader.overview(actor, scope != "own").await;
+        let result = reader
+            .overview(
+                InvoiceSession {
+                    actor,
+                    session_id: "00000000-0000-4000-8000-000000000001".into(),
+                    assurance: Assurance::Aal1,
+                },
+                scope != "own",
+            )
+            .await;
         if scope == "deny" {
             assert_eq!(result, Err(ReadError::Denied));
             continue;

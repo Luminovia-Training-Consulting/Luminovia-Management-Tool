@@ -5,7 +5,7 @@ Reference revision: `9823c5aab6588d2a4e63e4ae0161b5288ab27e52` (2026-12-11).
 The Rust programme branch starts with a reviewed discovery handoff. The reference
 retains the existing application stack and released migration history.
 
-## SQLx invoice comparison
+## SQLx invoice reader
 
 The optional `finance-db` feature adds SQLx 0.9.1 (MIT or Apache-2.0,
 Rust 1.94 minimum) with the PostgreSQL driver, Tokio and native TLS.
@@ -14,7 +14,7 @@ The comparison uses fixed parameterized queries with runtime decoding.
 It does not provide compile-time SQLx metadata or enable a production pool.
 
 The adapter opens a read-only repeatable-read transaction, switches locally
-to `authenticated`, binds the fixture identity at AAL1 and runs the portal
+to `authenticated`, binds the identity, session and assurance, then runs the portal
 access hook. It requires active row security on both tables, an active actor
 and finance management permission for all-owner requests. SQL retrieves
 invoice facts and non-voided payment rows. The same Rust ledger used by the
@@ -28,17 +28,25 @@ authenticated role and removes the login in cleanup. A single physical
 connection alternates scopes and actors after successful and denied reads.
 
 ```sh
-cargo build --manifest-path backend/Cargo.toml --locked --features finance-db --example invoice_db_probe
+cargo build --manifest-path backend/Cargo.toml --locked --features finance-db --bin luminovia-api --example invoice_db_probe
 export PORTAL_INVOICE_DB_PROBE="${CARGO_TARGET_DIR:-backend/target}/debug/examples/invoice_db_probe"
+export PORTAL_INVOICE_HTTP_PROBE="${CARGO_TARGET_DIR:-backend/target}/debug/luminovia-api"
 export PORTAL_INVOICE_DB_SOCKET=/path/to/isolated/test/socket-directory
 node scripts/lecturer-invoice-history-db-tests.mjs
 node scripts/lecturer-invoice-history-db-tests.mjs --from-kvm-baseline
 ```
 
 The fixture binary accepts synthetic identities and must never serve traffic.
-Production use requires trusted Auth session and assurance propagation,
-a dedicated restricted pool identity, verified connectivity and a separate
-routing decision. The HTTP adapter continues to use the configured gateway.
+The HTTP test runs the real binary and a local Auth stub. A temporary
+restrictive policy requires the expected session ID and assurance per actor.
+Build other feature combinations in separate target directories or run them
+after the comparison to avoid replacing its executable.
+
+The optional [direct HTTP configuration](../../../deploy/hostinger/finance/README.md)
+verifies the supplied bearer through the configured Supabase Auth endpoint
+on every overview request. The deployment still requires a dedicated pool
+identity, an accessible socket and verification against the actual Auth
+issuer. The default gateway path and public routing are unchanged.
 
 ## Confirmed forecast adapter
 
