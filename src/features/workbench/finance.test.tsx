@@ -417,6 +417,66 @@ it("makes the forecast table a bilingual keyboard-reachable scroll group", async
   expect(within(scroll).getByRole("table")).toBe(table);
 });
 
+it.each([true, false])(
+  "exports confirmed finances with current gross permission %s",
+  async (allowed) => {
+    const user = userEvent.setup();
+    const period = { from: "2020-01-01", until: "2020-02-01" };
+    const forecast = fake.responses.finance_forecast as {
+      gross_authorized: boolean;
+      months: Array<Record<string, unknown>>;
+    };
+    forecast.gross_authorized = true;
+    Object.assign(forecast.months[0], {
+      accepted_gross_known: 5500,
+      priced_lecturer_cost: 0,
+      unknown_gross_claims: 1,
+      lecturer_invoice_payments: 123.45,
+    });
+    fake.responses.get_my_permissions = [
+      "jobs.manage",
+      "finance.manage",
+      ...(allowed ? ["finance.gross.read"] : []),
+    ];
+    mount(
+      <ForecastExport
+        actor={teacher}
+        boundary={null}
+        period={period}
+        probability={0}
+        hasRows
+      />,
+    );
+    await user.click(
+      screen.getByRole("button", {
+        name: "Finanzübersicht als CSV herunterladen",
+      }),
+    );
+    await waitFor(() => expect(fake.download).toHaveBeenCalledTimes(1));
+    expect(fake.rpc).toHaveBeenCalledWith("finance_forecast", {
+      p_from: period.from,
+      p_until: period.until,
+      p_pipeline_probability: 0,
+      p_projection: "browser_payments",
+    });
+    const [file, [header, row]] = fake.download.mock.calls[0]!;
+    expect(file).toBe("luminovia-confirmed-2020-01-01-2020-02-01.csv");
+    expect(header).not.toContain("Angenommene Wahrscheinlichkeit (%)");
+    expect(header).not.toContain("Gewichtete Marge bepreister Angebote");
+    expect(row).toHaveLength(header.length);
+    expect(row[header.indexOf("Erfasste Dozentenzahlungen")]).toBe(123.45);
+    if (allowed) {
+      expect(row[header.indexOf("Bekannte Marge")]).toBe(5500);
+      expect(row[header.indexOf("Zuweisungen ohne bekannten Bruttowert")]).toBe(
+        1,
+      );
+    } else {
+      expect(header).not.toContain("Bekannte Marge");
+      expect(row).not.toContain(5500);
+    }
+  },
+);
+
 it("keeps the existing CSV shape and verifies the current gross permission", async () => {
   const user = userEvent.setup();
   const period = { from: "2020-01-01", until: "2020-02-01" };
@@ -446,6 +506,7 @@ it("keeps the existing CSV shape and verifies the current gross permission", asy
   const button = screen.getByRole("button", {
     name: "Finanzübersicht als CSV herunterladen",
   });
+  await user.click(screen.getByRole("checkbox", { name: /Offene Angebote/ }));
   await user.click(button);
   await waitFor(() => expect(fake.download).toHaveBeenCalledTimes(1));
   const [filename, [header, row]] = fake.download.mock.calls[0]!;

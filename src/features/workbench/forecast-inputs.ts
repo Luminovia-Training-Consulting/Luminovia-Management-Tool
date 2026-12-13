@@ -12,7 +12,7 @@ function margin(gross: number | null, paired: number | null) {
   return difference / 100;
 }
 
-/** Consume only authorised inputs. The full scenario/export contract stays server-calculated. */
+/** Consume only authorised inputs. The optional full scenario stays server-calculated. */
 export function browserForecast(input: unknown) {
   const report = forecastSchema.parse(input);
   return {

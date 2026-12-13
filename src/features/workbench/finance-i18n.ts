@@ -53,6 +53,7 @@ const de = {
   rating: "Durchschnitt {{value}} von 5",
   periodTotal: "Gesamt im Zeitraum",
   forecast: "Finanzen bestätigter Aufträge",
+  includeOpenOffers: "Offene Angebote und Anfragen im CSV ergänzen",
   forecastExport: "Finanzübersicht als CSV herunterladen",
   forecastExportError:
     "Die aktuelle Finanzübersicht konnte nicht geladen werden.",
@@ -131,6 +132,7 @@ const en: Record<keyof typeof de, string> = {
   rating: "Average {{value}} out of 5",
   periodTotal: "Period total",
   forecast: "Confirmed assignment finances",
+  includeOpenOffers: "Include open offers and requests in CSV",
   forecastExport: "Download financial overview as CSV",
   forecastExportError: "The current financial overview could not be retrieved.",
   forecastExportOffline: "Go online to download the financial overview.",

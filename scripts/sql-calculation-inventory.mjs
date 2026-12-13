@@ -85,7 +85,7 @@ export async function inspectCalculations(sql) {
 /** Pin identities AND content, so unrelated removals cannot hide added formulas. */
 export function calculationBaseline(inventory) {
     return Object.fromEntries(inventory
-        .filter(({signals}) => signals.arithmetic || signals.numeric)
+        .filter(({signals}) => signals.arithmetic || signals.numeric || signals.aggregate)
         .map(({kind, identity, sha256}) => [kind + " " + identity, sha256]));
 }
 
@@ -95,4 +95,21 @@ export function compareCalculations(previous, current) {
         changed: Object.keys(current).filter((key) => Object.hasOwn(previous, key) && previous[key] !== current[key]),
         removed: Object.keys(previous).filter((key) => !Object.hasOwn(current, key)),
     };
+}
+
+/** Triage by catalogue metadata. No category authorises bypassing scope checks. */
+export function calculationReview(inventory) {
+    const groups = {formula: {}, aggregateOnly: {}};
+    for (const {kind, identity, volatility, signals} of inventory) {
+        const group = signals.arithmetic || signals.numeric
+            ? groups.formula
+            : signals.aggregate ? groups.aggregateOnly : null;
+        if (!group) continue;
+        const bucket = kind !== "function" || signals.dynamic || signals.locks || signals.writes
+            ? "needsContext"
+            : volatility === "i" ? "immutable"
+            : volatility === "s" ? "stable" : "needsContext";
+        (group[bucket] ??= []).push(kind + " " + identity);
+    }
+    return groups;
 }
