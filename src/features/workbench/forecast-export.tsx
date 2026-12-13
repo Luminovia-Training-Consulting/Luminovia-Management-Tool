@@ -29,13 +29,21 @@ export function ForecastExport({
   const queryClient = useQueryClient();
   const online = useOnline();
   const [notice, setNotice] = useState<"downloaded" | "noItems" | null>(null);
+  const [includeOpen, setIncludeOpen] = useState(false);
+  const full = probability !== 0 || includeOpen;
   const report = useMutation({
     gcTime: 0,
     networkMode: "always",
     mutationFn: async () => {
       requireOnline();
       const forecast = await queryClient.fetchQuery({
-        ...forecastQuery(actor, period, probability, true),
+        ...forecastQuery(
+          actor,
+          period,
+          probability,
+          true,
+          full ? undefined : "payments",
+        ),
         staleTime: 0,
       });
       const permissions = permissionsQuery(actor);
@@ -76,26 +84,30 @@ export function ForecastExport({
           return;
         }
         downloadCsv(
-          `luminovia-forecast-${forecast.from}-${forecast.until}.csv`,
+          `luminovia-${full ? "forecast" : "confirmed"}-${forecast.from}-${forecast.until}.csv`,
           [
             [
               t("from"),
               t("until"),
               t("forecastZone"),
-              t("appliedProbability"),
+              ...(full ? [t("appliedProbability")] : []),
               t("month"),
               t("currency"),
               t("acceptedCost"),
               ...(gross
                 ? [t("knownGross"), t("unknownGrossCount"), t("knownMargin")]
                 : []),
-              t("pipelineCost"),
-              t("unknownPipelineCostCount"),
-              ...(gross
+              ...(full
                 ? [
-                    t("pipelineGross"),
-                    t("pipelineMargin"),
-                    t("unknownPipelineMarginCount"),
+                    t("pipelineCost"),
+                    t("unknownPipelineCostCount"),
+                    ...(gross
+                      ? [
+                          t("pipelineGross"),
+                          t("pipelineMargin"),
+                          t("unknownPipelineMarginCount"),
+                        ]
+                      : []),
                   ]
                 : []),
               t("payments"),
@@ -104,7 +116,9 @@ export function ForecastExport({
               forecast.from,
               forecast.until,
               forecast.time_zone,
-              Math.round(forecast.pipeline_probability * 100),
+              ...(full
+                ? [Math.round(forecast.pipeline_probability * 100)]
+                : []),
               row.month,
               row.currency,
               row.accepted_lecturer_cost,
@@ -115,13 +129,17 @@ export function ForecastExport({
                     row.accepted_margin_known,
                   ]
                 : []),
-              row.pipeline_lecturer_cost_known,
-              row.pipeline_cost_unknown_positions,
-              ...(gross
+              ...(full
                 ? [
-                    row.pipeline_gross_known,
-                    row.pipeline_margin_known ?? null,
-                    row.pipeline_margin_unknown_positions ?? null,
+                    row.pipeline_lecturer_cost_known,
+                    row.pipeline_cost_unknown_positions,
+                    ...(gross
+                      ? [
+                          row.pipeline_gross_known,
+                          row.pipeline_margin_known ?? null,
+                          row.pipeline_margin_unknown_positions ?? null,
+                        ]
+                      : []),
                   ]
                 : []),
               row.lecturer_invoice_payments,
@@ -135,14 +153,31 @@ export function ForecastExport({
 
   return (
     <>
-      <Button
-        variant="secondary"
-        disabled={!online || !hasRows || report.isPending}
-        aria-busy={report.isPending}
-        onClick={download}
-      >
-        {t("forecastExport")}
-      </Button>
+      <div className="forecast-export-actions">
+        {probability === 0 && (
+          <label>
+            <input
+              type="checkbox"
+              checked={includeOpen}
+              disabled={report.isPending}
+              onChange={(event) => {
+                setIncludeOpen(event.currentTarget.checked);
+                setNotice(null);
+                report.reset();
+              }}
+            />
+            {t("includeOpenOffers")}
+          </label>
+        )}
+        <Button
+          variant="secondary"
+          disabled={!online || !hasRows || report.isPending}
+          aria-busy={report.isPending}
+          onClick={download}
+        >
+          {t("forecastExport")}
+        </Button>
+      </div>
       {!online ? (
         <Notice kind="error">{t("forecastExportOffline")}</Notice>
       ) : report.isError ? (

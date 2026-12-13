@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import {test} from "node:test";
 import {
+    calculationReview,
     calculationBaseline,
     compareCalculations,
     inspectCalculations,
@@ -37,7 +38,7 @@ test("replay metadata keeps overloads, redacts SQL and detects same-count change
     assert.equal(rows.length, 3);
     assert.doesNotMatch(JSON.stringify(rows), /secret|select|definition/);
     const previous = calculationBaseline(rows);
-    assert.equal(Object.keys(previous).length, 2);
+    assert.equal(Object.keys(previous).length, 3);
     const current = calculationBaseline(await inspectCalculations(catalogue(2, "bigint")));
     assert.deepEqual(compareCalculations(previous, current), {
         added: ["function public.total(bigint)"],
@@ -45,4 +46,20 @@ test("replay metadata keeps overloads, redacts SQL and detects same-count change
         removed: ["function public.total(numeric)"],
     });
     await assert.rejects(inspectCalculations(async () => ""), /Empty application catalogue/);
+});
+
+test("aggregate-only payment totals cannot change unnoticed or count twice", async () => {
+    const rows = await inspectCalculations(async () => [
+        {kind: "function", identity: "private.payment()", definition: "select sum(amount) from items", metadata:{volatility:"s"}},
+        {kind: "function", identity: "private.share()", definition: "select sum(amount) / 2", metadata:{volatility:"i"}},
+        {kind: "function", identity: "private.dynamic()", definition: "execute sql; select count(*)", metadata:{volatility:"s"}},
+        {kind: "function", identity: "private.scope()", definition: "select user_id from users"},
+    ].map(row => JSON.stringify(row)).join("\n"));
+    assert.deepEqual(calculationReview(rows), {
+        formula: {immutable:["function private.share()"]},
+        aggregateOnly: {stable:["function private.payment()"], needsContext:["function private.dynamic()"]},
+    });
+    const previous = calculationBaseline(rows);
+    assert.deepEqual(compareCalculations(previous, calculationBaseline(rows.slice(1))).removed,
+        ["function private.payment()"]);
 });

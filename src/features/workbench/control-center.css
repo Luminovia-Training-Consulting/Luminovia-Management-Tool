@@ -387,3 +387,27 @@
     margin-block-start: 0.35rem;
   }
 }
+
+.forecast-export-actions,
+.forecast-export-actions label {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+}
+
+.forecast-export-actions {
+  flex-wrap: wrap;
+  gap: 0.75rem 1.25rem;
+  margin-block: 1rem;
+}
+
+.forecast-export-actions label {
+  min-height: 2.75rem;
+  cursor: pointer;
+}
+
+.forecast-export-actions input[type="checkbox"] {
+  flex: none;
+  width: 1.125rem;
+  height: 1.125rem;
+}

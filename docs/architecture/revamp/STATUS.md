@@ -548,9 +548,30 @@ routines, views and generated columns in public and private. Metadata
 includes trigger bindings and access information. No customer rows are
 included. Run without options to verify the recorded fingerprints.
 
-The initial replay through 20261213180000 identifies 553 candidate definitions
-among 2,752 active objects. Arithmetic includes counters and date differences.
-Review pure aggregates, dynamic calls and dependencies separately. An empty
+The replay through 20261213180000 covers 2,752 active objects. The fingerprint
+check tracks 553 arithmetic or numeric candidates plus 130 additional definitions
+with aggregates. The latter include the payment sums in private.invoice_records.
+Run `node scripts/sql-calculation-db-tests.mjs --review` in the disposable
+database test environment to list each candidate once.
+
+| Signal | Immutable | Stable | Needs context | Total |
+| --- | ---: | ---: | ---: | ---: |
+| Arithmetic or numeric | 19 | 199 | 335 | 553 |
+| Additional aggregate | 3 | 91 | 36 | 130 |
+
+Only functions without detected writes, locks or dynamic execution enter the
+first two columns. These are PostgreSQL volatility declarations. They cannot
+establish that a function is safe to run on the client. The immutable set
+includes fee splits and period validation alongside document validators.
+Check write dependencies, delegated calls and access rules individually.
+Counters, date differences and row counts can all produce technical matches.
+
+The Control Center default CSV now consumes the same browser payment inputs
+as its table. It calculates margins from priced fees after a fresh scoped read.
+The full forecast remains available for legacy spreadsheets. Both first-stage
+monthly grouping and the optional full scenario still use SQL.
+
+An empty
 candidate set alone cannot demonstrate removal of all business calculations.
 Compare outputs and permissions against the running implementation before
 switching callers. After a reviewed retirement, inspect the diff produced by
