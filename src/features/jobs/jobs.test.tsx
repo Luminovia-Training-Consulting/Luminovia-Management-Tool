@@ -645,15 +645,10 @@ describe("safe marketplace interactions", () => {
           "/finance?claim=my-accepted-claim",
         );
       expect(
-        screen.queryByText("Für einen Unterrichtstag krankmelden"),
-      ).not.toBeInTheDocument();
-      expect(rpc).not.toHaveBeenCalledWith(
-        "assignment_change_cases_page",
-        expect.anything(),
-      );
-      await userEvent.click(
-        screen.getByText("Auftragsänderungen", { selector: "summary" }),
-      );
+        screen.getByRole("button", {
+          name: "Für einen Unterrichtstag krankmelden",
+        }),
+      ).toBeVisible();
       expect(
         await screen.findByRole("heading", { name: "Änderungsanträge" }),
       ).toBeVisible();
@@ -664,14 +659,13 @@ describe("safe marketplace interactions", () => {
     },
   );
 
-  it("mounts export tools only when the assignment data disclosure is opened", async () => {
+  it("shows assignment export tools directly", async () => {
     setup();
-    const name = "Auftragsansicht exportieren";
-    expect(screen.queryByText(name)).not.toBeInTheDocument();
-    await userEvent.click(
-      screen.getByText("Auftragsdaten", { selector: "summary" }),
-    );
-    expect(await screen.findByRole("button", { name })).toBeVisible();
+    expect(
+      await screen.findByRole("button", {
+        name: "Auftragsansicht exportieren",
+      }),
+    ).toBeVisible();
   });
 
   it.each(["filled", "archived"] as const)(

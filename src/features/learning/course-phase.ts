@@ -65,5 +65,18 @@ export function scheduledCourseSummary(
   return {
     ...phaseWindowFromInstants(first, last, now),
     first: firstIso === null ? null : { iso: firstIso, instant: first },
+    last: Number.isFinite(last) ? last : null,
   };
+}
+
+/** Order all scheduled courses by their temporal relevance, leaving undated ones last. */
+export function compareCourseSchedules(
+  a: ReturnType<typeof scheduledCourseSummary>,
+  b: ReturnType<typeof scheduledCourseSummary>,
+) {
+  const rank = { current: 0, upcoming: 1, completed: 2, unscheduled: 3 };
+  const phaseDifference = rank[a.phase] - rank[b.phase];
+  if (phaseDifference) return phaseDifference;
+  if (a.phase === "completed") return (b.last ?? 0) - (a.last ?? 0);
+  return (a.first?.instant ?? 0) - (b.first?.instant ?? 0);
 }

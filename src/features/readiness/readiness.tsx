@@ -82,6 +82,7 @@ import {
 import "./i18n";
 import { CourseStartPanel } from "./course-start";
 import { TeachingOutlinePreparation } from "./teaching-outline";
+import { readinessRingTone } from "./readiness-ring";
 import "./readiness.css";
 
 const settingsFormSchema = z.object({
@@ -143,7 +144,7 @@ function CourseProgressRing({
   const { t } = useTranslation("readiness");
   return (
     <ProgressRing
-      className="readiness-ring"
+      className={`readiness-ring ${readinessRingTone(course.percentage)}`}
       label={t("checklist")}
       value={course.percentage}
       valueText={`${t("percent", { value: course.percentage })}. ${t(

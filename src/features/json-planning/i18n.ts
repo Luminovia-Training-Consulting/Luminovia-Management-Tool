@@ -5,6 +5,20 @@ const labels = {
   json: ["Planung per JSON", "JSON planning"],
   lmsJson: ["LMS-Einstellungen per JSON", "LMS settings with JSON"],
   editJob: ["Auftrag bearbeiten", "Edit assignment"],
+  feeBasis: ["Honorar berechnen", "Calculate fee"],
+  feePercentage: ["Dozierendenanteil (%)", "Lecturer share (%)"],
+  feeSavedTotal: [
+    "Die Korrektur speichert das berechnete Gesamthonorar als Pauschale.",
+    "The correction saves the calculated fee as a fixed total.",
+  ],
+  feeUnitHint: [
+    "Eine UE entspricht 45 Minuten Termindauer inklusive Pausen.",
+    "One unit equals 45 scheduled minutes including breaks.",
+  ],
+  feeInvalid: [
+    "Prüfe den Satz, die vereinbarte Preisgrenze und die Termine.",
+    "Check the rate, agreed price limit and schedule.",
+  ],
   acceptedBudgetLimit: [
     "Vereinbarter Höchstbetrag: {{amount}} je Einheit · {{total}} gesamt",
     "Agreed limit: {{amount}} per unit · {{total}} total",

@@ -3788,3 +3788,43 @@ summary:focus-visible {
 .route-load-fallback .page-actions {
   margin: 0;
 }
+
+/* Plain content disclosures use a consistent open/close control. Menus,
+   filters and other custom triggers retain their own icons and focus logic. */
+:where(main, .dialog-body)
+  :where(details:not(.more-actions, .result-filter))
+  > summary:not([class]):not(:has(svg)) {
+  list-style: none;
+  padding-block: 0.625rem;
+  line-height: 1.5;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+:where(main, .dialog-body)
+  :where(details:not(.more-actions, .result-filter))
+  > summary:not([class]):not(:has(svg))::-webkit-details-marker {
+  display: none;
+}
+
+:where(main, .dialog-body)
+  :where(details:not(.more-actions, .result-filter))
+  > summary:not([class]):not(:has(svg))::before {
+  content: "" / "";
+  display: inline-block;
+  vertical-align: middle;
+  width: 1.375rem;
+  height: 1.375rem;
+  margin-inline-end: 0.5rem;
+  border-radius: 50%;
+  color: var(--brand);
+  background:
+    linear-gradient(currentColor 0 0) center / 10px 2px no-repeat,
+    linear-gradient(currentColor 0 0) center / 2px var(--toggle-height, 10px)
+      no-repeat,
+    var(--blue-soft);
+}
+
+:where(main, .dialog-body) details[open] > summary {
+  --toggle-height: 0px;
+}

@@ -253,15 +253,8 @@ export function JobWithdrawalPanel({
       </Dialog>
     </>
   );
-  // Keep decisions and pending requests visible even in the compact action block.
   return compact ? (
-    <details
-      className="job-withdrawal-details"
-      open={query.data.items.length > 0 || undefined}
-    >
-      <summary>{t("heading")}</summary>
-      {content}
-    </details>
+    <div className="job-withdrawal-details">{content}</div>
   ) : (
     <section className="panel job-lifecycle" aria-label={t("heading")}>
       <h2>{t("heading")}</h2>

@@ -461,7 +461,7 @@ test("client full-fee request becomes a net-only lecturer assignment with immuta
         });
         await ownerPage.goto(`/jobs/${linked.job_id}`);
         const priceSplit = ownerPage.locator("#job-pricing");
-        await expect(priceSplit).toHaveAttribute("open", "");
+        await expect(priceSplit).toBeVisible();
         await expect(
             priceSplit.getByText(
                 "Die angenommene Preisaufteilung ist unveränderlich.",

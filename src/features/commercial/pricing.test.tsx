@@ -100,7 +100,7 @@ function renderPrice(
   });
   return render(
     <QueryClientProvider client={client}>
-      <JobPricingPanel job={{ ...job, ...jobOptions }} openOnLink />
+      <JobPricingPanel job={{ ...job, ...jobOptions }} />
     </QueryClientProvider>,
   );
 }
@@ -141,7 +141,7 @@ it("keeps pricing and its allowance disclosure visible when there are no configu
   renderPrice([fee()]);
 
   const pricing = screen.getByText("Auftragspreis & Aufteilung", {
-    selector: "summary",
+    selector: "h2",
   });
   const allowances = await screen.findByText("Zuschläge und Zusatzhonorare", {
     selector: "summary",
@@ -152,7 +152,7 @@ it("keeps pricing and its allowance disclosure visible when there are no configu
     await screen.findByText(/Die Preise und Honorare stehen oben/),
   ).toBeVisible();
   expect(allowances.closest("details")).toHaveAttribute("open");
-  expect(pricing.closest("details")).toHaveAttribute("open");
+  expect(pricing).toBeVisible();
   expect(trainingOfferCompensation).toHaveBeenCalledWith(job.id, "read");
   await user.click(allowances);
   expect(allowances.closest("details")).not.toHaveAttribute("open");
@@ -429,11 +429,8 @@ it("shows only the internal customer price and zero personal fee when billable r
   renderPrice([fee()], {
     jobOptions: { company_internal: true },
   });
-  expect(
-    await screen.findByText(
-      /Customer price €5,250.00 · platform share €5,250.00 · personal fee €0.00/,
-    ),
-  ).toBeVisible();
+  expect(await screen.findAllByText("€5,250.00")).toHaveLength(2);
+  expect(screen.getByText("€0.00")).toBeVisible();
   expect(screen.queryByText("Fictional lecturer A")).not.toBeInTheDocument();
 });
 

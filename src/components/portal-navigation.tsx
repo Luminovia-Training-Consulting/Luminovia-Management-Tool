@@ -9,6 +9,7 @@ export type PortalNavigationItem = {
   icon: LucideIcon;
   end?: boolean;
   sectionActive?: boolean;
+  suppressActive?: boolean;
 };
 
 /** Render only the caller-supplied entries; authorization stays with the caller. */
@@ -44,26 +45,31 @@ export function PortalNavigation({
       aria-label={ariaLabel}
       aria-describedby={collapsed ? ariaDescribedBy : undefined}
     >
-      {items.map(({ to, icon: Icon, label, end, sectionActive }) => (
-        <NavLink
-          key={to}
-          to={to}
-          end={end ?? to === "/"}
-          className={({ isActive }) =>
-            isActive || sectionActive ? "active" : ""
-          }
-          aria-label={collapsed ? renderLabel(label) : undefined}
-          aria-describedby={collapsed ? ariaDescribedBy : undefined}
-          onMouseEnter={(event) => onItemFocus?.(label, event.currentTarget)}
-          onMouseLeave={(event) => onItemMouseLeave?.(event, label)}
-          onFocus={(event) => onItemFocus?.(label, event.currentTarget)}
-          onBlur={(event) => onItemBlur?.(event, label)}
-          onClick={onItemClick}
-        >
-          <Icon size={20} aria-hidden="true" />
-          <span className="sidebar-link-label">{renderLabel(label)}</span>
-        </NavLink>
-      ))}
+      {items.map(
+        ({ to, icon: Icon, label, end, sectionActive, suppressActive }) => (
+          <NavLink
+            key={to}
+            to={to}
+            end={end ?? to === "/"}
+            className={({ isActive }) =>
+              (isActive && !suppressActive) || sectionActive ? "active" : ""
+            }
+            aria-current={
+              suppressActive ? false : sectionActive ? "page" : undefined
+            }
+            aria-label={collapsed ? renderLabel(label) : undefined}
+            aria-describedby={collapsed ? ariaDescribedBy : undefined}
+            onMouseEnter={(event) => onItemFocus?.(label, event.currentTarget)}
+            onMouseLeave={(event) => onItemMouseLeave?.(event, label)}
+            onFocus={(event) => onItemFocus?.(label, event.currentTarget)}
+            onBlur={(event) => onItemBlur?.(event, label)}
+            onClick={onItemClick}
+          >
+            <Icon size={20} aria-hidden="true" />
+            <span className="sidebar-link-label">{renderLabel(label)}</span>
+          </NavLink>
+        ),
+      )}
     </nav>
   );
 }

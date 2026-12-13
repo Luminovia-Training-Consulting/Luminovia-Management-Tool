@@ -255,3 +255,43 @@ it("uses an existing assignment ID from an edit file opened on the job board", a
   ).toHaveAttribute("href", `/jobs/${id}`);
   expect(api.readPlanningRecord).not.toHaveBeenCalled();
 });
+
+it("calculates a confirmed flat fee from the permitted share and saves only the amount", async () => {
+  api.readPlanningRecord.mockResolvedValueOnce({
+    kind: "job",
+    data: {
+      job_id: id,
+      version: 3,
+      assignment_id: "32561f3d-af00-4779-bbef-ba75504d263b",
+      can_edit_compensation: true,
+      can_edit_gross: false,
+      compensation_cap: { amount: 4000, total_amount: 4000, currency: "EUR" },
+      fields: {
+        title: "Excel",
+        amount: 80,
+        total_amount: 80,
+        rate_unit: "fixed_total",
+        status: "filled",
+      },
+    },
+  });
+  mount(true);
+  fireEvent.click(screen.getByRole("button", { name: "Auftrag bearbeiten" }));
+  fireEvent.change(await screen.findByLabelText("Honorar berechnen"), {
+    target: { value: "percentage" },
+  });
+  fireEvent.change(screen.getByLabelText("Dozierendenanteil (%)"), {
+    target: { value: "62.5" },
+  });
+  expect(screen.getByLabelText("Honorar gesamt")).toHaveValue(2500);
+  fireEvent.click(
+    screen.getByRole("button", { name: "Änderungen übernehmen" }),
+  );
+  await waitFor(() =>
+    expect(api.applyPlanningRecord).toHaveBeenCalledWith(
+      session,
+      expect.objectContaining({ changes: { total_amount: 2500 } }),
+      expect.any(String),
+    ),
+  );
+});

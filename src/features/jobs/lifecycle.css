@@ -320,9 +320,20 @@
   gap: 0.875rem;
 }
 
-/* Compact summaries share one surface and expand inline on touch and keyboard. */
-.job-detail-disclosures {
-  padding: 0 1rem;
+.job-detail-disclosures,
+section.job-data-tools {
+  padding: clamp(1rem, 2vw, 1.5rem);
+}
+.job-detail-disclosures h2,
+.job-personal-assignment > h2,
+.job-data-tools > h2 {
+  margin-block: 0 0.875rem;
+}
+.job-detail-disclosures .job-disclosure-content {
+  padding-block-end: 0;
+}
+.job-amendments > .changes-linked {
+  margin-block: 0;
 }
 
 .job-detail-disclosure + .job-detail-disclosure {
@@ -376,14 +387,6 @@
 
 .job-disclosure-content > .platform-split:first-child {
   margin-block-start: 0.25rem;
-}
-
-.job-disclosure-content > .changes-linked {
-  margin: 0;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  box-shadow: none;
 }
 
 .job-personal-assignment > .form-actions {

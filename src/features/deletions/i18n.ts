@@ -389,8 +389,17 @@ const pairs: Record<string, [string, string]> = {
     "Bulk deletion stopped at “{{name}}”. Review the remaining selection again.",
   ],
   bulkCourseRunning: [
-    "Ausgewählte Kurse werden gelöscht …",
-    "Deleting selected courses …",
+    "Kurse löschen · {{done}} von {{total}} abgeschlossen",
+    "Deleting courses · {{done}} of {{total}} complete",
+  ],
+  bulkMinimize: ["Verkleinern und weiterarbeiten", "Minimize and keep working"],
+  bulkStay: [
+    "Bleibe auf dieser Seite und behalte die Auswahl. Beim Verlassen werden keine weiteren Löschungen gestartet.",
+    "Stay on this page and keep the selection. Leaving stops further deletions.",
+  ],
+  bulkResult: [
+    "Löschbericht · {{done}} von {{total}} gelöscht",
+    "Deletion report · {{done}} of {{total}} deleted",
   ],
   bulkCourseResume: [
     "Eine ausstehende Löschung kannst du unter „Unvollständige Löschvorgänge“ fortsetzen.",

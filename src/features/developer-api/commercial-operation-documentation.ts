@@ -12,6 +12,17 @@ import { financeEarningsSnapshotSchema } from "./commercial-records-contract.ts"
 const text = { type: "string" };
 const uuid = { ...text, format: "uuid" };
 const currency = { type: "string", enum: [...currencyCodes] };
+const calculation = {
+  type: "object",
+  additionalProperties: false,
+  required: ["mode", "rate"],
+  properties: {
+    mode: { type: "string", enum: ["per_day", "per_teaching_unit"] },
+    rate: { type: "number", minimum: 0.01, maximum: 1000000, multipleOf: 0.01 },
+    pause: { type: "integer", minimum: 0, maximum: 1439 },
+    units: { type: "number", minimum: 0.01, maximum: 32, multipleOf: 0.01 },
+  },
+};
 const reportDate = { ...text, format: "date" };
 const lecturerFinanceAccess =
   "Requires an active Internal administrator or management account with finance.manage.";
@@ -79,6 +90,7 @@ export const commercialOperationDocumentation = {
               multipleOf: 0.01,
             },
             currency,
+            calculation: { anyOf: [calculation, { type: "null" }] },
           },
         },
         { type: "null" },
@@ -92,7 +104,7 @@ export const commercialOperationDocumentation = {
   save_internal_course_prices: {
     summary: "Save reviewed prices for confirmed internal courses",
     description:
-      "Requires finance.manage and finance.gross.read, and current access to every job. Send 1 to 120 entries with distinct job IDs. Each job must be an internal company course with a confirmed claim. The proposed amount must be from 0.01 to 1,000,000 in the job currency, with at most two decimal places. Set expected to the last-read amount, or null when no price is recorded; unchanged amounts are idempotent and do not increment the returned changed count. A successful change is audited.",
+      "Requires finance.manage and finance.gross.read, and current access to every job. Send 1 to 120 entries with distinct job IDs. Each job must be an internal company course with a confirmed claim. The proposed amount must be from 0.01 to 1,000,000 in the job currency, with at most two decimal places. Set expected to the last-read amount, or null when no price is recorded; unchanged entries are idempotent. For an optional calculation, day rates count distinct local dates. Only teaching-unit rates accept pause (minutes per session) and units (net units per day). Omit units to calculate from duration less pauses at 45 minutes per unit. The total must match. A successful change is audited.",
     parameters: {
       p_prices: {
         type: "array",
@@ -113,6 +125,7 @@ export const commercialOperationDocumentation = {
               multipleOf: 0.01,
             },
             expected: { type: ["number", "null"] },
+            calculation,
           },
         },
       },

@@ -678,13 +678,7 @@ function EditPrice({
 }
 
 /** Load the authorized price projection and offer the dialog only for editable offers. */
-export function JobPricingPanel({
-  job,
-  openOnLink,
-}: {
-  job: Job;
-  openOnLink: boolean;
-}) {
+export function JobPricingPanel({ job }: { job: Job }) {
   const { t, i18n } = useTranslation("platform");
   const { session } = useAuth();
   const actor = session!.user.id;
@@ -710,7 +704,7 @@ export function JobPricingPanel({
   const [editing, setEditing] = useState(false);
   if (!billable)
     return fullFinance && job.status === "filled" ? (
-      <InternalCoursePrice key={job.id} actor={actor} jobId={job.id} />
+      <InternalCoursePrice key={job.id} actor={actor} job={job} />
     ) : null;
   if (!access.data || !canPrice) return null;
   const rows = fullFinance ? (report.data ?? []) : [];
@@ -776,13 +770,8 @@ export function JobPricingPanel({
   const grossBudget =
     fullFinance && perPosition ? lifecycle.data?.gross_budget : null;
   return (
-    <details
-      className="job-detail-disclosure"
-      id="job-pricing"
-      tabIndex={-1}
-      open={openOnLink || undefined}
-    >
-      <summary>{t("pricingTitle")}</summary>
+    <section id="job-pricing" tabIndex={-1}>
+      <h2>{t("pricingTitle")}</h2>
       <div className="job-disclosure-content">
         {grossBudget != null && (
           <p>
@@ -887,7 +876,7 @@ export function JobPricingPanel({
           )}
         </Dialog>
       </div>
-    </details>
+    </section>
   );
 }
 

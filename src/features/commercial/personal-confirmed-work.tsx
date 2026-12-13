@@ -6,6 +6,10 @@ import { Link } from "react-router-dom";
 import { ErrorState, Field, Loading } from "../../components/common";
 import { Button } from "../../components/ui/button";
 import { dateTime, money } from "../../lib/dates";
+import {
+  compareCourseSchedules,
+  scheduledCourseSummary,
+} from "../learning/course-phase";
 import { forecastPeriod } from "../analytics/period";
 import { runsQuery } from "../operations/data";
 import { groupedEarnings } from "./api";
@@ -65,6 +69,7 @@ export function PersonalConfirmedWork({
     enabled: internal.length > 0,
   });
   const result = useMemo(() => {
+    const now = courses.dataUpdatedAt;
     const matchesDate = (startsAt: string | null | undefined) => {
       if (period === "all") return true;
       if (!startsAt || !from || !until) return false;
@@ -80,12 +85,17 @@ export function PersonalConfirmedWork({
     return {
       fees: groupedEarnings(accepted),
       count: new Set(accepted.map(({ job_id }) => job_id)).size,
-      matchingInternal: internal.filter(({ run }) =>
-        matchesDate(run.course_sessions[0]?.starts_at),
-      ),
+      matchingInternal: internal
+        .map((row) => ({
+          ...row,
+          schedule: scheduledCourseSummary(row.run.course_sessions, now),
+        }))
+        .filter(({ schedule }) => matchesDate(schedule.first?.iso))
+        .sort((a, b) => compareCourseSchedules(a.schedule, b.schedule)),
     };
   }, [
     actor,
+    courses.dataUpdatedAt,
     earnings.data,
     earnings.isSuccess,
     from,
@@ -168,14 +178,17 @@ export function PersonalConfirmedWork({
         ))}
       </dl>
       {courses.isError && <ErrorState retry={() => void courses.refetch()} />}
-      {internal.length > 0 &&
+      {result.matchingInternal.length > 0 &&
         prices.isSuccess &&
         prices.data.can_manage_gross && (
-          <InternalCoursePriceImport actor={actor} rows={internal} />
+          <InternalCoursePriceImport
+            actor={actor}
+            rows={result.matchingInternal}
+          />
         )}
       {result.matchingInternal.length > 0 && (
-        <details>
-          <summary>{t("personalInternalWorkDetails")}</summary>
+        <section className="personal-internal-work">
+          <h3>{t("personalInternalWorkDetails")}</h3>
           <p className="muted">{t("internalFinanceAssignmentsHint")}</p>
           <FinanceRows
             label={t("internalFinanceAssignments")}
@@ -192,37 +205,41 @@ export function PersonalConfirmedWork({
                       </Link>
                     </Button>
                     {run.course_sessions.length > 0 && (
-                      <details>
-                        <summary>
+                      <div className="personal-internal-work-dates">
+                        <strong>
                           {t("financeCourseDates")} · {run.time_zone}
-                        </summary>
+                        </strong>
                         <ul>
                           {run.course_sessions.map(
                             ({ id, starts_at, ends_at }) => (
                               <li key={id}>
-                                {dateTime(
-                                  starts_at,
-                                  i18n.language,
-                                  run.time_zone,
-                                )}{" "}
-                                –{" "}
-                                {dateTime(
-                                  ends_at,
-                                  i18n.language,
-                                  run.time_zone,
-                                )}
+                                <time dateTime={starts_at}>
+                                  {dateTime(
+                                    starts_at,
+                                    i18n.language,
+                                    run.time_zone,
+                                  )}
+                                </time>
+                                <span aria-hidden="true">–</span>
+                                <time dateTime={ends_at}>
+                                  {dateTime(
+                                    ends_at,
+                                    i18n.language,
+                                    run.time_zone,
+                                  )}
+                                </time>
                               </li>
                             ),
                           )}
                         </ul>
-                      </details>
+                      </div>
                     )}
                   </li>
                 ))}
               </ul>
             )}
           </FinanceRows>
-        </details>
+        </section>
       )}
     </section>
   );

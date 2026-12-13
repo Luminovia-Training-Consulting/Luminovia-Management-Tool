@@ -231,9 +231,6 @@ export function JobDetail() {
   const client = useQueryClient();
   const [editButtonTarget, setEditButtonTarget] =
     useState<HTMLDivElement | null>(null);
-  const [openedAssignmentData, setOpenedAssignmentData] = useState(false);
-  const [openedPersonalActions, setOpenedPersonalActions] = useState(false);
-  const [assignmentChangesOpen, setAssignmentChangesOpen] = useState(false);
   const [openedOfferDiscussion, setOpenedOfferDiscussion] = useState(false);
   const [accepted, setAccepted] = useState<string | null>(null);
   // Network uncertainty preserves the same operation; only a confirmed claim
@@ -418,6 +415,17 @@ export function JobDetail() {
   // Training-block eligibility only governs normal assignment editing.
   const canExportJson =
     canManageStaffJob && permissions.data?.includes("courses.manage");
+  const correctionAction = online && canCorrectAssignment && (
+    <Suspense fallback={null}>
+      <RecordPlanningTool
+        session={session!}
+        kind="job"
+        id={job.id}
+        label={lifeText("correctAssignment")}
+        showForm
+      />
+    </Suspense>
+  );
   const personalAssignment =
     !companyDispatchOnly && teaching && ownClaim?.status === "confirmed"
       ? ownClaim
@@ -528,71 +536,48 @@ export function JobDetail() {
                       </Link>
                     </Button>
                   )}
-                  {online && canCorrectAssignment && (
-                    <Suspense fallback={null}>
-                      <RecordPlanningTool
-                        session={session!}
-                        kind="job"
-                        id={job.id}
-                        label={lifeText("correctAssignment")}
-                        showForm
-                      />
-                    </Suspense>
-                  )}
+                  {correctionAction}
                 </>
               }
             />
           )}
         </header>
         {personalAssignment && (
-          <div className="page-actions">
-            <Button asChild variant="secondary">
-              <Link to={`/calendar?assignment=${encodeURIComponent(job.id)}`}>
-                {t("viewCalendar")}
-              </Link>
-            </Button>
-            {!job.company_internal && (
+          <section
+            className="panel job-personal-assignment"
+            aria-label={t("jobRelated:personalAssignment")}
+          >
+            <h2>{t("jobRelated:personalAssignment")}</h2>
+            <div className="page-actions">
               <Button asChild variant="secondary">
-                <Link
-                  to={`/finance?claim=${encodeURIComponent(personalAssignment.id)}`}
-                >
-                  {t("jobRelated:assignmentBilling")}
+                <Link to={`/calendar?assignment=${encodeURIComponent(job.id)}`}>
+                  {t("viewCalendar")}
                 </Link>
               </Button>
-            )}
-          </div>
-        )}
-        {personalAssignment && (
-          <div className="panel job-detail-disclosures">
-            <details
-              className="job-detail-disclosure"
-              onToggle={({ currentTarget }) => {
-                if (currentTarget.open) setOpenedPersonalActions(true);
-              }}
-            >
-              <summary>{t("jobRelated:personalAssignment")}</summary>
-              {openedPersonalActions && (
-                <section
-                  className="job-personal-assignment job-disclosure-content"
-                  aria-label={t("jobRelated:personalAssignment")}
-                >
-                  <div className="form-actions">
-                    <JobSickDay
-                      key={personalAssignment.id}
-                      claim={personalAssignment}
-                      zone={job.time_zone}
-                    />
-                  </div>
-                  <JobWithdrawalPanel
-                    key={job.id}
-                    jobId={job.id}
-                    zone={job.time_zone}
-                    compact
-                  />
-                </section>
+              {!job.company_internal && (
+                <Button asChild variant="secondary">
+                  <Link
+                    to={`/finance?claim=${encodeURIComponent(personalAssignment.id)}`}
+                  >
+                    {t("jobRelated:assignmentBilling")}
+                  </Link>
+                </Button>
               )}
-            </details>
-          </div>
+            </div>
+            <div className="form-actions">
+              <JobSickDay
+                key={personalAssignment.id}
+                claim={personalAssignment}
+                zone={job.time_zone}
+              />
+            </div>
+            <JobWithdrawalPanel
+              key={job.id}
+              jobId={job.id}
+              zone={job.time_zone}
+              compact
+            />
+          </section>
         )}
         {showTermsPanel && !personalAssignment && !claimDetail.isPending && (
           <JobWithdrawalPanel
@@ -849,7 +834,7 @@ export function JobDetail() {
         <div className="section-stack job-detail-sections">
           {ordinaryJob && permissions.data?.includes("jobs.manage") && (
             <div className="panel job-detail-disclosures">
-              <JobPricingPanel job={job} openOnLink />
+              <JobPricingPanel job={job} />
             </div>
           )}
           {(description.trim() || trainingBlock || !companyDispatchOnly) && (
@@ -896,45 +881,38 @@ export function JobDetail() {
               )}
             </section>
           )}
-          <details
-            className="panel job-detail-disclosure job-data-tools"
-            id="assignment-data"
-            onToggle={({ currentTarget }) => {
-              if (currentTarget.open) setOpenedAssignmentData(true);
-            }}
-          >
-            <summary>{t("assignmentData")}</summary>
-            {openedAssignmentData && (
-              <div className="job-disclosure-content page-actions">
-                <AssignmentViewExport session={session!} jobId={job.id} />
-                {online && (canEditStaffJob || canExportJson) && (
-                  <Suspense fallback={<Loading />}>
-                    {canEditStaffJob && (
-                      <RecordPlanningTool
-                        session={session!}
-                        kind="job"
-                        id={job.id}
-                        showNewAssignmentLink={canExportJson}
-                      />
-                    )}
-                    {canExportJson && (
-                      <CourseJsonExport
-                        session={session!}
-                        title={job.title}
-                        jobId={job.id}
-                      />
-                    )}
-                  </Suspense>
-                )}
-              </div>
-            )}
-          </details>
+          <section className="panel job-data-tools" id="assignment-data">
+            <h2>{t("assignmentData")}</h2>
+            <div className="page-actions">
+              <AssignmentViewExport session={session!} jobId={job.id} />
+              {online && (canEditStaffJob || canExportJson) && (
+                <Suspense fallback={<Loading />}>
+                  {canEditStaffJob && (
+                    <RecordPlanningTool
+                      session={session!}
+                      kind="job"
+                      id={job.id}
+                      showNewAssignmentLink={canExportJson}
+                    />
+                  )}
+                  {canExportJson && (
+                    <CourseJsonExport
+                      session={session!}
+                      title={job.title}
+                      jobId={job.id}
+                    />
+                  )}
+                </Suspense>
+              )}
+            </div>
+          </section>
           {ordinaryJob && (
             <JobLifecyclePanel
               key={job.id}
               job={job}
               dispatchOnly={companyDispatchOnly}
               editButtonTarget={editButtonTarget}
+              correctionAction={correctionAction}
             />
           )}
           {trainingBlock && (
@@ -983,24 +961,17 @@ export function JobDetail() {
                 <ResourceComments kind="job" resourceId={job.id} />
               )}
               {ownClaim && (
-                <details
-                  className="panel job-detail-disclosure job-data-tools"
-                  onToggle={({ currentTarget }) =>
-                    setAssignmentChangesOpen(currentTarget.open)
-                  }
+                <section
+                  className="job-amendments"
+                  aria-label={t("assignmentChanges")}
                 >
-                  <summary>{t("assignmentChanges")}</summary>
-                  {assignmentChangesOpen && (
-                    <div className="job-disclosure-content">
-                      <Suspense fallback={<Loading />}>
-                        <AssignmentAmendments
-                          actor={session!.user.id}
-                          claimId={ownClaim.id}
-                        />
-                      </Suspense>
-                    </div>
-                  )}
-                </details>
+                  <Suspense fallback={<Loading />}>
+                    <AssignmentAmendments
+                      actor={session!.user.id}
+                      claimId={ownClaim.id}
+                    />
+                  </Suspense>
+                </section>
               )}
             </>
           )}
