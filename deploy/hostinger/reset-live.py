@@ -30,6 +30,7 @@ MOUNTS = {
 NETWORK = "luminovia-portal-backend"
 WEB_PATH = "/__portal/hosted-reset"
 WEB_CONFIRMATION = "RESET CONFIRM"
+STORAGE_ONLY = "PORTAL_RUST_STORAGE_ONLY"
 MAX_REQUEST = 24 * 1024
 
 
@@ -139,6 +140,20 @@ def installed_migrations(updater):
     return [found[version] for version in sorted(found)]
 
 
+def require_legacy_reset(updater, env):
+    # Recreating this backend replays the legacy schema, including its
+    # schedules. Reject strict or conflicting settings before moving data.
+    reason = "storage_only_reset_unavailable"
+    require(env.get(STORAGE_ONLY, "0") == os.environ.get(STORAGE_ONLY, "0") == "0", reason)
+    web = updater.private / "web.env"
+    if os.path.lexists(web):
+        info = web.lstat()
+        require(stat.S_ISREG(info.st_mode) and info.st_uid == 0 and not info.st_mode & 0o022,
+                "unsafe_private_environment")
+        if re.search(r"(?m)^\s*(?:export\s+)?PORTAL_RUST_STORAGE_ONLY\b", web.read_text(encoding="utf-8")):
+            require(read_environment(web, unique=(STORAGE_ONLY,)).get(STORAGE_ONLY) == "0", reason)
+
+
 def instance_environment(updater):
     require(os.geteuid() == 0, "host_root_required")
     for path in (ROOT, ROOT / "source", ROOT / "private", ROOT / "data", ROOT / "www"):
@@ -149,7 +164,8 @@ def instance_environment(updater):
     info = env_path.lstat()
     require(stat.S_ISREG(info.st_mode) and info.st_uid == 0 and info.st_nlink == 1
             and not info.st_mode & 0o077, "unsafe_private_environment")
-    env = read_environment(env_path)
+    env = read_environment(env_path, unique=(STORAGE_ONLY,))
+    require_legacy_reset(updater, env)
     data = ROOT / "data"
     require(env.get("PORTAL_APP_ORIGIN") == ORIGIN and env.get("SUPABASE_PUBLIC_URL") == ORIGIN + "/backend"
             and env.get("PORTAL_DATA_DIR") == str(data), "unexpected_portal_instance")
@@ -169,6 +185,14 @@ def preflight(updater):
         matches = [item for item in mounts if item["Destination"] == destination]
         require(len(matches) == 1 and matches[0]["Type"] == "bind"
                 and matches[0]["Source"] == str(data / name), "docker_data_mount_mismatch")
+    # A service can still run with its previous environment after an edit.
+    # Ask Docker for the mode only, never the rest of the container secrets.
+    probe = ('{{range .Config.Env}}{{if eq (index (split . "=") 0) "PORTAL_RUST_STORAGE_ONLY"}}'
+             '{{println .}}{{end}}{{end}}')
+    for service in ("db", "functions"):
+        flags = updater.command(["docker", "inspect", "--type=container", "--format", probe,
+                                 f"luminovia-supabase-{service}-1"]).decode().strip().splitlines()
+        require(flags in ([], [STORAGE_ONLY + "=0"]), "storage_only_reset_unavailable")
     updater.require_fresh_complete_backup(updater.source)
     return env, data, active, installed_migrations(updater)
 
@@ -209,6 +233,7 @@ def recreate(updater, env, migrations, email, password):
 
 
 def reset(updater, env, data, migrations, actor, email, password):
+    require_legacy_reset(updater, env)
     journal = updater.private / "reset-state.json"
     if journal.exists():
         require(json.loads(journal.read_text()).get("status") in {"complete", "rolled_back"},
@@ -281,6 +306,7 @@ def apply_web_reset(token, current_password, new_password):
             require(actor[0] == user, "password_session_identity_mismatch")
         except (UpdateError, KeyError, TypeError, ValueError) as error:
             raise PermissionError("reset_authorization_failed") from error
+        require(instance_environment(updater) == env, "reset_environment_changed")
         reset(updater, env, data, migrations, actor, email, new_password)
 
 
@@ -389,6 +415,7 @@ def main():
             require(input(f"Type {signature} to irreversibly replace all active data: ") == signature,
                     "reset_confirmation_failed")
             actor = authenticate(updater, env, email, current_password)
+            require(instance_environment(updater) == env, "reset_environment_changed")
             reset(updater, env, data, migrations, actor, email, password)
             print("Verified fresh portal and new administrator. Reset complete.")
             return 0

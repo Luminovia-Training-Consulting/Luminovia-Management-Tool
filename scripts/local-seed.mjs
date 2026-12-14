@@ -6,8 +6,10 @@ import {createClient} from "@supabase/supabase-js";
 import {createHash} from "node:crypto";
 import {execFileSync} from "node:child_process";
 import {readFileSync} from "node:fs";
+import {requireLegacyStartup} from "./runtime-lib.mjs";
 
 process.loadEnvFile(".env.test.local");
+requireLegacyStartup();
 const url = process.env.SUPABASE_URL;
 if (
     !url ||

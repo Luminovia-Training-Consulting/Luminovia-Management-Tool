@@ -61,3 +61,24 @@ activation states, auth audit trigger status and publication columns to
 `luminovia-maintenance --verify-schedule-owners` before each update and
 before restarting timers. Missing, stale or concurrent ownership stops the
 update. Correct the affected handoff under operator supervision.
+
+### Fixed storage baseline
+
+Use a verified build with `PORTAL_RUST_PACKAGE=1` and
+`CMS_INSTALLED_BASELINE=d9d0bed6` before enabling storage-only operation.
+The installed updater must already understand the storage-only contract.
+The manifest must include the exact installed prefix and zero migration
+files. The updater rejects ordinary SQL additions, reviewed SQL plans and
+packages intended for a fresh installation.
+
+The approved candidate's isolated `luminovia-maintenance` executable reads
+one history record at a time over stdin. It verifies the 784 version and
+source fingerprints ending at 20261213161000. No statements are executed
+from that history. Missing versions, duplicate versions, changed sources
+or extra versions prevent promotion. Existing access projections, database
+policies and data must be preserved. The history hash identifies an
+installation baseline and does not prove the absence of database functions.
+
+The CLI launchers and hosted reset endpoint also refuse storage-only mode.
+This prevents a reset or local preview from replaying the historical
+bootstrap on an installation that already uses native workers.

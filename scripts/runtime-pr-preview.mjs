@@ -150,6 +150,11 @@ export async function runPackagedPreview({
         throw new Error(
             "Use node preview.mjs start|restart|stop|status|credentials|prepare.",
         );
+    // Packaged previews have their own credential filter. Reject before
+    // creating a checkout or invoking a potentially older runtime CLI.
+    if ((action === "start" || action === "restart") &&
+        (process.env.PORTAL_RUST_STORAGE_ONLY ?? "0") !== "0")
+        throw new Error("The packaged Supabase preview requires legacy mode.");
     const preview = preparePackagedPreview(packageDirectory);
     if (action === "prepare") {
         console.log(

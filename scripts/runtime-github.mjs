@@ -9,7 +9,7 @@ import {chmodSync, closeSync, constants, existsSync, fstatSync, lstatSync, mkdir
 import {join, resolve} from "node:path";
 import {tmpdir} from "node:os";
 import {fileURLToPath} from "node:url";
-import {cleanEnvironment, command, privateWrite, root,} from "./runtime-lib.mjs";
+import {cleanEnvironment, command, privateWrite, requireLegacyStartup, root,} from "./runtime-lib.mjs";
 import {acquireTestLock} from "./runtime-test-lock.mjs";
 import {githubPreviewConfig} from "./runtime-github-config.mjs";
 
@@ -462,6 +462,7 @@ export class GitHubPreview {
 
     /** Checks private preview files recursively before starting that source's CLI with a sanitised environment. */
     async runtime(action, directory = this.source) {
+        if (["start", "up", "restart"].includes(action)) requireLegacyStartup();
         for (const name of [".env.local", ".env.test.local"])
             if (existsSync(join(directory, name))) regularFile(join(directory, name));
         /** Checks ownership and absence of symlinks throughout the private runtime tree. */
@@ -488,6 +489,7 @@ export class GitHubPreview {
 
     /** Requires the exact plan digest for reviewed migrations and records the source transition so it can resume. */
     async apply(plan, accepted) {
+        requireLegacyStartup();
         if (plan.review.length && accepted !== plan.digest)
             throw new Error(
                 `New migrations require review. Run ./portal github plan, inspect its files, then explicitly use ./portal github update --accept-migration-plan ${plan.digest}`,
@@ -622,6 +624,7 @@ export async function githubPreviewCommand(args = []) {
         throw new Error(
             "Usage: ./portal github [start|update|test|plan|status|stop|credentials]; only update accepts --accept-migration-plan SHA256.",
         );
+    if (action === "start" || action === "update") requireLegacyStartup();
     const preview = new GitHubPreview();
     if (action === "status") return preview.status();
     return await preview.locked(async () => {

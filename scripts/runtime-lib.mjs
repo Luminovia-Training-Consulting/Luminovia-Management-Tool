@@ -87,6 +87,15 @@ export function processIsOurs(state) {
     }
 }
 
+/** Check the caller before cleanEnvironment strips private PORTAL_* values.
+ * The local Supabase stack installs the legacy schema and schedules on start.
+ * Keep inspection and shutdown available even when the mode is invalid.
+ */
+export function requireLegacyStartup() {
+    if ((process.env.PORTAL_RUST_STORAGE_ONLY ?? "0") !== "0")
+        throw new Error("This local Supabase launcher requires legacy mode. Use the native host with Rust workers for storage-only mode.");
+}
+
 /** Removes inherited service/cloud credentials before local subprocesses and preserves the pinned CLI's image selector. */
 export function cleanEnvironment(extra = {}) {
     const env = Object.fromEntries(

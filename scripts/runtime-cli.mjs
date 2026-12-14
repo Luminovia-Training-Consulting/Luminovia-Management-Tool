@@ -7,7 +7,7 @@ import {closeSync, existsSync, mkdirSync, openSync, readFileSync, rmSync, statSy
 import {join} from "node:path";
 import {randomUUID} from "node:crypto";
 import {setTimeout as delay} from "node:timers/promises";
-import {assertLocalDocker, cleanEnvironment, command, ensureDependencies, migrationDigest, privateDirectory, processIsOurs, projectConfig, readState, root, runtimeDir, runtimeVersion, supabase, writeState,} from "./runtime-lib.mjs";
+import {assertLocalDocker, cleanEnvironment, command, ensureDependencies, migrationDigest, privateDirectory, processIsOurs, projectConfig, readState, requireLegacyStartup, root, runtimeDir, runtimeVersion, supabase, writeState,} from "./runtime-lib.mjs";
 import {assertLocalPortalPortAvailable, assertNoRunningProject, removeLoopbackNetwork, verifyLoopbackBindings,} from "./runtime-network.mjs";
 
 const action = process.argv[2] ?? "start";
@@ -201,6 +201,8 @@ async function stop({ report = true } = {}) {
 }
 
 try {
+    // In particular, reject a restart before stopping the current instance.
+    if (["start", "up", "restart"].includes(action)) requireLegacyStartup();
     switch (action) {
         case "github":
             await (

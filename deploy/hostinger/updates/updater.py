@@ -1194,6 +1194,9 @@ class NativeRelease:
             host.verify_forward_retry_identity(manifest)
         else:
             host.verify_reviewed_release_identity(manifest)
+        if release.strict and release.strict.storage_only:
+            release.verification_stage = stage
+            release.verify_baseline(stage, manifest)
         if release.socket_logins:
             release.verify_socket_release(stage, manifest)
         if not recovering:
@@ -1357,6 +1360,8 @@ class NativeRelease:
             raise UpdateError("native_projection_inventory_required")
         if self.strict and self.strict.storage_only and build.get("scheduleOwner") != "native-schedules-v1":
             raise UpdateError("native_scheduler_upgrade_required")
+        if self.strict and self.strict.storage_only and build.get("storageBaseline") != "storage-d9d0bed6-v1":
+            raise UpdateError("native_baseline_verifier_required")
         if self.auth_events and build.get("authEvents") != "auth-audit-v1":
             raise UpdateError("native_auth_event_projection_required")
         if self.reserved_profiles and build.get("profileHandoff") != "reserved-identity-v1":
@@ -1467,6 +1472,49 @@ class NativeRelease:
             time.sleep(0.5)
         raise UpdateError("native_process_health_failed")
 
+    def verify_storage_facts(self, tree, facts, *args):
+        # Use only the hash-bound candidate, after validating the release
+        # identity. A previously installed verifier may predate this protocol.
+        name = self.PREFIX + "luminovia-maintenance"
+        verifier = Path(tree) / name
+        item = next((item for item in self.binaries if item["path"] == name), None)
+        info = verifier.lstat()
+        if (not item or not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_uid != 0
+                or info.st_mode & 0o022 or digest(verifier) != item["sha256"]):
+            raise UpdateError("invalid_storage_verifier")
+        if not info.st_mode & 0o001:
+            verifier.chmod(0o755)
+        return self.host.command([
+            "systemd-run", "--wait", "--pipe", "--quiet", "--collect",
+            "-p", "DynamicUser=yes", "-p", "PrivateNetwork=yes", "-p", "NoNewPrivileges=yes",
+            "-p", "ProtectSystem=strict", "-p", "ProtectHome=yes", "-p", "CapabilityBoundingSet=",
+            "-p", "PrivateTmp=yes", "-p", "MemoryMax=128M", "-p", "RuntimeMaxSec=15",
+            "-p", "InaccessiblePaths=/opt/luminovia-portal/private",
+            "-p", "BindReadOnlyPaths=" + str(verifier) + ":/run/luminovia-storage-verifier",
+            "/run/luminovia-storage-verifier", *args,
+        ], data=facts.encode(), timeout=25)
+
+    def verify_baseline(self, stage, manifest):
+        if manifest["migrations"] or not check_prefix(manifest, ()):
+            raise UpdateError("storage_only_requires_migration_free_release")
+        # Storage-only upgrades neither parse nor execute historic SQL. Read
+        # signed source bytes as data and hash one record at a time in Rust.
+        facts = self.host.sql("""
+begin read only;
+set local search_path=pg_catalog;
+set local statement_timeout='10s';
+select row_to_json(history_row) from (
+ select version, statements[1] as source from supabase_migrations.schema_migrations
+ order by version limit 785
+) as history_row;
+commit;
+""")
+        if not facts or len(facts) > 64 * 1024 * 1024:
+            raise UpdateError("storage_history_missing")
+        result = self.verify_storage_facts(stage, facts, "--verify-storage-history")
+        if result.strip() != b"storage-d9d0bed6-v1":
+            raise UpdateError("installed_migration_prefix_mismatch")
+
     def verify_schedules(self):
         if not self.strict or not self.strict.storage_only:
             return
@@ -1494,16 +1542,10 @@ commit;
 """, user="supabase_admin")
         if not facts or len(facts) > 8192:
             raise UpdateError("native_schedule_state_missing")
-        directory = self.host.source / self.PREFIX
-        result = self.host.command([
-            "systemd-run", "--wait", "--pipe", "--quiet", "--collect",
-            "-p", "DynamicUser=yes", "-p", "PrivateNetwork=yes", "-p", "NoNewPrivileges=yes",
-            "-p", "ProtectSystem=strict", "-p", "ProtectHome=yes", "-p", "CapabilityBoundingSet=",
-            "-p", "PrivateTmp=yes", "-p", "MemoryMax=128M", "-p", "RuntimeMaxSec=10",
-            "-p", "InaccessiblePaths=/opt/luminovia-portal/private",
-            "-p", "BindReadOnlyPaths=" + str(directory) + ":/run/luminovia-install",
-            "/run/luminovia-install/luminovia-maintenance", "--verify-schedule-owners", self.strict.installation,
-        ], data=facts.encode(), timeout=20)
+        # The staged candidate verifier remains available while the updater
+        # fences traffic, even when resuming a previous runtime on failure.
+        result = self.verify_storage_facts(self.verification_stage, facts,
+                                           "--verify-schedule-owners", self.strict.installation)
         if result.strip() != b"native-schedules-v1":
             raise UpdateError("native_schedule_conflict")
 
@@ -2091,6 +2133,8 @@ class Updater:
     def apply_pending_migrations(self, pending, *, operator_reviewed=False):
         if not pending:
             return
+        if self.native_only and self.native_only.storage_only:
+            raise UpdateError("storage_only_disallows_migration_execution")
         deadline = time.monotonic() + MIGRATION_BATCH_TIMEOUT_SECONDS
         for version, name, source in pending:
             self.require_migration_headroom()
@@ -2355,7 +2399,11 @@ class Updater:
         try:
             unpack_verified(archive, manifest, stage)
             native = NativeRelease.prepare(self, env, stage, manifest, recovering)
-            if reviewed_migration_plan is not None:
+            if self.native_only and self.native_only.storage_only:
+                if not native or reviewed_migration_plan is not None:
+                    raise UpdateError("storage_only_disallows_migration_plan")
+                pending = []
+            elif reviewed_migration_plan is not None:
                 reviewed, pending = self.validate_reviewed_migration_plan(reviewed_migration_plan, stage, manifest)
                 self.require_fresh_complete_backup(stage)
             else:
@@ -2416,7 +2464,8 @@ class Updater:
                     native.check_socket()
                 # Inspect actual catalog versions, not filesystem ICU guesses or image tags.
                 self.collation_guard(manifest)
-                self.apply_pending_migrations(pending, operator_reviewed=reviewed is not None)
+                if pending:
+                    self.apply_pending_migrations(pending, operator_reviewed=reviewed is not None)
                 if native:
                     native.install()
                     native.start()

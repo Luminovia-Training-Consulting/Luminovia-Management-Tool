@@ -48,6 +48,12 @@
 	handle /__portal/hosted-reset {
 		route {
 			header >Cache-Control "no-store"
+			# This reset rebuilds the legacy database. Keep the endpoint
+			# undiscoverable before accepting any credentials in strict mode.
+			@legacyResetUnavailable {
+				expression `"{$PORTAL_RUST_STORAGE_ONLY:0}" != "0"`
+			}
+			respond @legacyResetUnavailable 404
 			@discovery method GET
 			reverse_proxy @discovery unix//srv/.platform-reset.sock {
 				header_up -Cookie

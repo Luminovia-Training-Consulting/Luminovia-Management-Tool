@@ -6,7 +6,7 @@ import {withMigrationWorkspace} from "./migration-history.mjs";
 import {spawn} from "node:child_process";
 import {appendFileSync} from "node:fs";
 import {join} from "node:path";
-import {cleanEnvironment, command, localEdgeOrigins, migrationDigest, privateDirectory, privateWrite, projectConfig, readEnvFile, redact, root, runtimeDir, runtimeVersion, supabase, waitForHttp, writeState,} from "./runtime-lib.mjs";
+import {cleanEnvironment, command, localEdgeOrigins, migrationDigest, privateDirectory, privateWrite, projectConfig, readEnvFile, redact, requireLegacyStartup, root, runtimeDir, runtimeVersion, supabase, waitForHttp, writeState,} from "./runtime-lib.mjs";
 import {assertLocalPortalPortAvailable, assertNoRunningProject, ensureLoopbackNetwork, removeLoopbackNetwork, stackNeedsNetworkMigration, verifyLoopbackBindings,} from "./runtime-network.mjs";
 import {ensureLocalAccounts} from "./local-bootstrap.mjs";
 
@@ -133,10 +133,7 @@ function background(file, args, env) {
 }
 
 try {
-    // The CLI stack always boots the legacy database and Edge workers.
-    // Never let a storage-only host apply those migrations or schedules.
-    if ((process.env.PORTAL_RUST_STORAGE_ONLY ?? "0") !== "0")
-        throw new Error("This local Supabase launcher requires legacy mode. Use the native host with Rust workers for storage-only mode.");
+    requireLegacyStartup();
     state({message: "Starting local Supabase services …"});
     await assertLocalPortalPortAvailable(config.site);
     await assertNoRunningProject(config.id);
