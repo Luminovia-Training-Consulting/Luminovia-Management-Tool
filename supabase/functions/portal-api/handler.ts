@@ -2,19 +2,31 @@
 import { boundedBytes, RequestBodyTooLarge } from "../_shared/bounded-body.ts";
 import type { RequestDiagnostic } from "../_shared/request-logging.ts";
 
-import {
-  portalHttpActions,
-  type PortalHttpMethod,
-} from "../_shared/portal-http-methods.ts";
+import type { PortalHttpMethod } from "../_shared/portal-http-methods.ts";
+
+export interface Route {
+  operation: string | null;
+  allowed: string[];
+  token: boolean;
+  fields: string[];
+  error: string | null;
+}
+type Resolver = (
+  path: string,
+  method: string,
+  origin: boolean,
+  fields?: Record<string, unknown>,
+) => Promise<Route>;
 
 interface PortalHttpDependencies {
   backend: string;
   publicKey: string;
   serviceKey?: string;
   origins: readonly string[];
-  operations: Readonly<Record<string, PortalHttpMethod>>;
-  putTargets: Readonly<Record<string, string>>;
-  putVersions: Readonly<Record<string, string>>;
+  resolveRoute?: Resolver;
+  operations?: Readonly<Record<string, PortalHttpMethod>>;
+  putTargets?: Readonly<Record<string, string>>;
+  putVersions?: Readonly<Record<string, string>>;
   transport?: typeof fetch;
   nativeAccount?: (raw: string) => Promise<Response>;
   nativeCaller?: (
@@ -30,11 +42,6 @@ const queryLimit = 16 * 1024;
 const upstreamErrorLimit = 16 * 1024;
 const nativeCodePattern = /^(?:[A-Z0-9]{5}|PGRST[0-9]{3})$/;
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const pathPattern = /^\/(?:functions\/v1\/)?portal-api\/v1\/([a-z][a-z0-9_]*)$/;
-const accountTokenMethods = {
-  token_planning_targets: "GET",
-  token_planning_plan: "PATCH",
-} as const;
 const accountTokenPattern =
   /^Bearer lvp_([0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12})_([0-9a-f]{64})$/;
 
@@ -115,6 +122,19 @@ async function upstreamErrorCode(
 
 /** Send native sessions and restricted account credentials through separate authorization paths. */
 export function createPortalHttpHandler(deps: PortalHttpDependencies) {
+  const resolve: Resolver = deps.resolveRoute ??
+    (async (path, method, origin, fields) => {
+      const { legacyRoute } = await import("./legacy-route.ts");
+      return legacyRoute(
+        path,
+        method,
+        origin,
+        deps.operations ?? {},
+        deps.putTargets ?? {},
+        deps.putVersions ?? {},
+        fields,
+      );
+    });
   const transport = deps.transport ?? fetch;
   const backend = deps.backend.replace(/\/+$/, "");
   return async (
@@ -150,38 +170,37 @@ export function createPortalHttpHandler(deps: PortalHttpDependencies) {
     }
 
     const url = new URL(request.url);
-    const operation = pathPattern.exec(url.pathname)?.[1];
-    if (!operation) return respondError(404, "not_found");
-    const tokenMethod = Object.hasOwn(accountTokenMethods, operation)
-      ? accountTokenMethods[operation as keyof typeof accountTokenMethods]
-      : undefined;
-    const actions = Object.hasOwn(portalHttpActions, operation)
-      ? portalHttpActions[operation]
-      : undefined;
-    const allowed = tokenMethod
-      ? [tokenMethod]
-      : actions
-      ? Object.keys(actions)
-      : Object.hasOwn(deps.operations, operation)
-      ? [deps.operations[operation]]
-      : [];
-    if (!allowed.length) return respondError(404, "not_found");
-    // Operation names enter diagnostics only after matching the server's registry.
+    const method = request.method;
+    const route = (fields?: Record<string, unknown>) =>
+      resolve(url.pathname, method, origin !== null, fields);
+    let decision: Route;
+    try {
+      decision = await route();
+    } catch {
+      return respondError(503, "service_unavailable");
+    }
+    const { operation, token: tokenMethod, allowed } = decision;
+    if (!operation || decision.error === "not_found") {
+      return respondError(404, "not_found");
+    }
     const error = (status: number, code: string) =>
       respondError(status, code, operation);
-    if (tokenMethod && origin !== null) {
+    if (
+      decision.error === "browser_origin_denied" ||
+      (tokenMethod && origin !== null)
+    ) {
       return error(403, "browser_origin_denied");
     }
-    const method = request.method as PortalHttpMethod;
-    const allow = [...allowed, "OPTIONS"].join(", ");
+    const allow = allowed.join(", ");
     headers.set("Allow", allow);
-    if (origin !== null) {
-      headers.set("Access-Control-Allow-Methods", allow);
+    if (origin !== null) headers.set("Access-Control-Allow-Methods", allow);
+    if (decision.error === "method_not_allowed" || !allowed.includes(method)) {
+      return error(405, "method_not_allowed");
     }
-    if (request.method === "OPTIONS") {
+    if (decision.error) return error(503, "service_unavailable");
+    if (method === "OPTIONS") {
       return new Response(null, { status: 204, headers });
     }
-    if (!allowed.includes(method)) return error(405, "method_not_allowed");
 
     const bearer = request.headers.get("authorization");
     if (!bearer || !/^Bearer [^\s,]+$/i.test(bearer)) {
@@ -208,32 +227,37 @@ export function createPortalHttpHandler(deps: PortalHttpDependencies) {
       return error(400, "invalid_request");
     }
 
-    const action = method === "GET" ? undefined : actions?.[method];
-    if (
-      action &&
-      !action.values.some((value) => input.args[action.argument] === value)
-    ) {
-      return error(400, "action_not_allowed");
-    }
-
-    const targetField = action?.target ??
-      (method === "PUT" ? deps.putTargets[operation] : undefined);
-    if (targetField) {
-      const target = input.args[targetField];
-      if (typeof target !== "string" || !uuid.test(target)) {
-        return error(400, "existing_record_id_required");
+    if (decision.fields.length) {
+      // Only dispatch selectors cross the socket. The authenticated request
+      // still receives the original JSON bytes, including decimal literals.
+      const fields: Record<string, unknown> = Object.create(null);
+      for (const key of decision.fields) {
+        const value = input.args[key];
+        fields[key] = typeof value === "boolean" || typeof value === "number" ||
+            (typeof value === "string" && value.length <= 512)
+          ? value
+          : null;
       }
-    }
-
-    const versionField = action?.version ??
-      (method === "PUT" ? deps.putVersions[operation] : undefined);
-    if (versionField) {
-      const version = input.args[versionField];
-      if (
-        typeof version !== "number" || !Number.isSafeInteger(version) ||
-        version < 1
-      ) {
-        return error(400, "existing_record_version_required");
+      try {
+        const checked = await route(fields);
+        if (
+          checked.operation !== operation || checked.token !== tokenMethod ||
+          checked.allowed.join(", ") !== allow ||
+          checked.fields.join(",") !== decision.fields.join(",")
+        ) {
+          return error(503, "service_unavailable");
+        }
+        if (checked.error) {
+          return [
+              "action_not_allowed",
+              "existing_record_id_required",
+              "existing_record_version_required",
+            ].includes(checked.error)
+            ? error(400, checked.error)
+            : error(503, "service_unavailable");
+        }
+      } catch {
+        return error(503, "service_unavailable");
       }
     }
 

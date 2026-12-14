@@ -21,6 +21,7 @@ legacy RPC path could duplicate an enrolment or consume a second login attempt.
 
 | Capability | Rust owner | Remaining boundary |
 | --- | --- | --- |
+| Portal HTTP aliases | The platform worker resolves the operation, method and credential class and checks action, record ID and version selectors | Edge enforces allowed origins and body limits, authenticates the bearer and forwards original request bytes |
 | Company integrations | Integration worker validates the route, bearer, query and enrolment fields and returns a restricted response | Edge bounds the body and applies response headers |
 | Sign-in | Entry worker normalizes the identifier and reserves the attempt budget | Supabase Auth receives the password and issues the session |
 | LTI protocol | The private launch worker validates tool registration, browser authorization and deep-link selection before any write | Edge authenticates signed requests, handles HTTP and distinguishes cancellation from rejected input |
@@ -35,6 +36,12 @@ legacy RPC path could duplicate an enrolment or consume a second login attempt.
 | Qualification and organisation contract downloads | Files worker matches the caller grant against the clean version, owner or organisation document, size and digest | Edge verifies streamed bytes and rechecks the grant before and after the audit receipt |
 | Retired recovery alias | Storage-only Caddy returns 410 locally | Existing profiles keep the old ingress |
 | Calendar subscriptions | Rust calendar reader handles the public feed through Caddy | Direct Edge calls in storage-only mode return 503 |
+
+After editing the reviewed portal method registry, run
+`node scripts/revamp/generate-portal-registry.mjs` and commit the generated Rust
+table with the change. Storage-only packaging compares the source and table
+before building the release. GET route metadata can be reused for 30 seconds.
+This cache excludes token routes, credentials, permissions and response data.
 
 The storage-only archive excludes the legacy handlers for these branches.
 Keep the source for installations that still use the legacy profile. The

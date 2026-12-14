@@ -128,6 +128,9 @@ impl Worker {
     }
     pub async fn call(&self, name: &str, body: &[u8]) -> Reply {
         let tenant = &self.installation;
+        if self.family == "platform" && name == "portal_route" {
+            return Ok(luminovia_backend::portal_route::resolve(body));
+        }
         if self.family == "launch" && name == "project_lti_protocol" {
             return Ok(launch_worker::project_protocol(body));
         }

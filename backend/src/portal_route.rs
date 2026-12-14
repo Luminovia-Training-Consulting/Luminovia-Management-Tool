@@ -6,6 +6,13 @@
 
 use std::collections::BTreeMap;
 
+#[cfg(feature = "finance-db")]
+mod generated;
+#[cfg(feature = "finance-db")]
+mod wire;
+#[cfg(feature = "finance-db")]
+pub use wire::resolve;
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Method {
     Get,

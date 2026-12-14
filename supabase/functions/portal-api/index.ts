@@ -1,20 +1,30 @@
-import { cmsRequest, nativeEnabled, workerRequest } from "../_shared/native.ts";
-import { withRequestLogging } from "../_shared/request-logging.ts";
 import {
-  portalHttpMethods,
-  portalHttpPutTargets,
-  portalHttpPutVersions,
-} from "../_shared/portal-http-methods.ts";
+  cmsRequest,
+  nativeEnabled,
+  storageOnly,
+  workerRequest,
+} from "../_shared/native.ts";
+import { withRequestLogging } from "../_shared/request-logging.ts";
 import { createPortalHttpHandler } from "./handler.ts";
 
 const nativeAccount = nativeEnabled("PORTAL_RUST_PLATFORM_WORKER");
+
+const routing = storageOnly
+  ? { resolveRoute: (await import("./native-route.ts")).nativeRoute }
+  : await import("../_shared/portal-http-methods.ts").then((registry) => ({
+    operations: registry.portalHttpMethods,
+    putTargets: registry.portalHttpPutTargets,
+    putVersions: registry.portalHttpPutVersions,
+  }));
 
 Deno.serve(withRequestLogging(
   "portal-api",
   createPortalHttpHandler({
     backend: Deno.env.get("SUPABASE_URL") ?? "",
     publicKey: Deno.env.get("SUPABASE_ANON_KEY") ?? "",
-    serviceKey: nativeAccount ? "" : Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "",
+    serviceKey: nativeAccount
+      ? ""
+      : Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "",
     origins: (Deno.env.get("PORTAL_ALLOWED_ORIGINS") ?? "")
       .split(",").map((origin) => origin.trim()).filter(Boolean),
     nativeCaller: nativeEnabled("PORTAL_RUST_EDGE_USERS")
@@ -31,8 +41,6 @@ Deno.serve(withRequestLogging(
         return Response.json(result.data);
       }
       : undefined,
-    operations: portalHttpMethods,
-    putTargets: portalHttpPutTargets,
-    putVersions: portalHttpPutVersions,
+    ...routing,
   }),
 ));

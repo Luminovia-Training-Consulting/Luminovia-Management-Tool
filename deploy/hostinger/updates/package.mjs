@@ -3,6 +3,7 @@
  * allowed paths, exact file/migration hashes, public build values and pinned
  * images; worker artifacts retain locked dependencies and license evidence.
  */
+import {portalRegistrySource} from "../../../scripts/revamp/generate-portal-registry.mjs";
 import {requirePortalRoutes} from "../../../scripts/revamp/portal-routes.mjs";
 import {installedHistory, matchesInstalledInventory, migrationSources, storageOnlyHistory, storageOnlyMode} from "../../../scripts/migration-history.mjs";
 import {execFileSync} from "node:child_process";
@@ -827,6 +828,10 @@ export function createRelease(options) {
         const gateway = join(sourceRoot, "deploy/hostinger/Caddyfile");
         plainFile(gateway, sourceRoot);
         requirePortalRoutes(readWorkerInput(gateway));
+        const registry = join(sourceRoot, "backend/src/portal_route/generated.rs");
+        plainFile(registry, sourceRoot);
+        if (readWorkerInput(registry).toString("utf8") !== portalRegistrySource())
+            throw new Error("Refresh the native portal registry with node scripts/revamp/generate-portal-registry.mjs");
     }
     const tracked =
         options.verifyGit === false
@@ -862,6 +867,8 @@ export function createRelease(options) {
         collected.delete("supabase/functions/course-documents/passport.ts");
         collected.delete("supabase/functions/course-documents/pdf.ts");
         collected.delete("supabase/functions/files/qualification-download.ts");
+        collected.delete("supabase/functions/portal-api/legacy-route.ts");
+        collected.delete("supabase/functions/_shared/portal-http-methods.ts");
         collected.delete("supabase/functions/accounts/roles-legacy.ts");
         collected.delete("supabase/functions/files/upload-legacy.ts");
         collected.delete("supabase/functions/files/academy-material.ts");
