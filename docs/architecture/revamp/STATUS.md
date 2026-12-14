@@ -25,6 +25,7 @@ legacy RPC path could duplicate an enrolment or consume a second login attempt.
 | Sign-in | Entry worker normalizes the identifier and reserves the attempt budget | Supabase Auth receives the password and issues the session |
 | Website enquiries | Entry worker checks the form, consent, privacy version and submission ID | Edge checks the integration token, origin and request size |
 | Attendance exports | API renders CSV from the authorized single-session roster and fingerprints the source facts | Edge rechecks access and records delivery |
+| Assignment confirmations, earnings, attendance and completion PDFs | Rust formats authorized facts, applying locale and time zone where applicable | Edge embeds the text, rechecks access and audits delivery |
 | Qualification passports | API produces localized lines from the same signed facts | Edge embeds the text and font into the PDF |
 | Calendar subscriptions | Rust calendar reader handles the public feed through Caddy | Direct Edge calls in storage-only mode return 503 |
 

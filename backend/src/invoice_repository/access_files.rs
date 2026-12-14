@@ -27,6 +27,8 @@ struct Course {
     p_kind: String,
     p_id: String,
     p_format: Option<String>,
+    #[serde(default)]
+    p_render_lines: bool,
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -115,6 +117,11 @@ async fn course(db: &mut PgConnection, p: Course) -> Result<Value> {
         return Err(BAD);
     }
     let csv = p.p_format.as_deref() == Some("csv");
+    if p.p_render_lines
+        && (csv || !matches!(kind, "attendance" | "attendance_session" | "completion"))
+    {
+        return Err(BAD);
+    }
     if csv && !matches!(kind, "attendance" | "attendance_session") {
         return Err(BAD);
     }
@@ -142,7 +149,7 @@ async fn course(db: &mut PgConnection, p: Course) -> Result<Value> {
         .fetch_optional(&mut *db)
         .await?
         .ok_or(DENIED)?;
-    match kind{
+    let mut result=match kind{
  "resource"=>document(db,"select id::text,document_id::text,original_name,object_path,mime_type,sha256 from private.access_file_material").await,
  "exam"=>{
     use super::exams::window;
@@ -155,7 +162,12 @@ async fn course(db: &mut PgConnection, p: Course) -> Result<Value> {
  "attendance_session" if internal=>reports::attendance(db,true,csv).await,
  _ if internal=>Err(BAD),
  _=>Err(DENIED)
- }
+ }?;
+    if p.p_render_lines {
+        let lines = crate::document_lines::course(&result, kind == "completion").ok_or(INVALID)?;
+        result["render_lines"] = Value::Array(lines.into_iter().map(Value::String).collect());
+    }
+    Ok(result)
 }
 async fn brief(db: &mut PgConnection, p: Brief) -> Result<Value> {
     bind(

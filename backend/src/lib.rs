@@ -25,6 +25,8 @@ pub mod course_price_import;
 #[cfg(feature = "finance-db")]
 pub mod dashboard;
 pub mod deletion_worker;
+#[cfg(feature = "finance-db")]
+mod document_lines;
 pub mod file_verification;
 pub mod forecast_inputs;
 #[cfg(feature = "finance-db")]

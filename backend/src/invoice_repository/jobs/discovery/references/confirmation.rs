@@ -6,6 +6,9 @@ use sha2::{Digest, Sha256};
 #[serde(deny_unknown_fields)]
 pub(in crate::invoice_repository::jobs) struct Confirmation {
     p_claim_id: String,
+    #[serde(default)]
+    p_render_lines: bool,
+    p_render_locale: Option<String>,
 }
 
 fn optional<'a>(row: &'a PgRow, name: &str) -> Result<Option<&'a str>> {
@@ -62,6 +65,12 @@ pub(in crate::invoice_repository::jobs) async fn confirmation(
     db: &mut PgConnection,
     p: Confirmation,
 ) -> Result<Value> {
+    if p.p_render_locale
+        .as_deref()
+        .is_some_and(|locale| !p.p_render_lines || !matches!(locale, "de" | "en"))
+    {
+        return Err(crate::invoice_repository::ReadError::BadRequest);
+    }
     let key = id(&p.p_claim_id)?;
     let r=sqlx::query("select c.status,c.created_at::text,c.amended::text,c.version,c.display_name,c.title,c.description,c.time_zone,c.delivery_type,
  c.accepted_title,c.accepted_scope,c.accepted_zone,c.accepted_mode,c.terms_version,c.contract_version,
@@ -103,5 +112,13 @@ pub(in crate::invoice_repository::jobs) async fn confirmation(
  fees(&row,&mut data,amended.is_some())?
  }
     let hash = format!("{:x}", Sha256::digest(canonical(&data).as_bytes()));
-    Ok(json!({"data":data,"hash":hash}))
+    let lines = p
+        .p_render_lines
+        .then(|| crate::document_lines::assignment(&data, &hash, p.p_render_locale.as_deref()));
+    let mut result = json!({"hash":hash});
+    result["data"] = data;
+    if let Some(lines) = lines {
+        result["render_lines"] = Value::Array(lines.into_iter().map(Value::String).collect());
+    }
+    Ok(result)
 }

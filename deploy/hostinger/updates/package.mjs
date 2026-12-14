@@ -857,6 +857,7 @@ export function createRelease(options) {
         collected.delete("supabase/functions/website-enquiries/legacy.ts");
         collected.delete("supabase/functions/course-documents/attendance-csv.ts");
         collected.delete("supabase/functions/course-documents/passport.ts");
+        collected.delete("supabase/functions/course-documents/pdf.ts");
         for (const service of ["calendar-feed", "company-integration"]) {
             collected.delete(`supabase/functions/${service}/legacy.ts`);
             collected.delete(`supabase/functions/${service}/handler.ts`);

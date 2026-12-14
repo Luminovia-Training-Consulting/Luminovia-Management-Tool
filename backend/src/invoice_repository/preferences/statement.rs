@@ -21,6 +21,8 @@ pub(super) struct Input {
     p_until: String,
     #[serde(default)]
     p_all: bool,
+    #[serde(default)]
+    p_render_lines: bool,
 }
 const LIMIT: i64 = MAX_PAYMENTS as i64 + 1;
 type Dates = BTreeMap<String, (Timestamp, Timestamp)>;
@@ -228,5 +230,13 @@ pub(super) async fn read(db: &mut PgConnection, args: Input) -> Result<Value> {
     let totals=totals.into_iter().map(|(currency,t)|Ok(json!({"currency":currency,"expected":money(t.expected)?,"completed":money(t.completed)?,"invoiced":money(t.invoiced)?,"paid":money(t.paid)?}))).collect::<Result<Vec<_>>>()?;
     let data = json!({"type":"finance_statement","from":args.p_from,"until":args.p_until,"time_zone":name,"scope":if args.p_all{"management"}else{"own"},"account_name":me.try_get::<&str,_>(2)?,"period_basis":"assignment_start","claims":entries.into_values().collect::<Vec<_>>(),"totals":totals,"approved_minutes":minutes(db,&keys,args.p_all).await?});
     let hash = format!("{:x}", Sha256::digest(canonical(&data).as_bytes()));
-    Ok(json!({"data":data,"hash":hash}))
+    let lines = args
+        .p_render_lines
+        .then(|| crate::document_lines::statement(&data, &hash));
+    let mut result = json!({"hash":hash});
+    result["data"] = data;
+    if let Some(lines) = lines {
+        result["render_lines"] = Value::Array(lines.into_iter().map(Value::String).collect());
+    }
+    Ok(result)
 }

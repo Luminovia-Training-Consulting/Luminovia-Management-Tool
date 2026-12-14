@@ -20,6 +20,7 @@ interface Dependencies {
     submissionPath?: (course: string, version: string) => Promise<string | null>;
     render: (kind: string, facts: Record<string, unknown>) => Promise<Uint8Array>;
     nativeDocumentRendering?: boolean;
+    nativeFinanceRendering?: boolean;
 }
 
 const uuid = (value: unknown): value is string =>
@@ -104,7 +105,6 @@ export function createCourseDocumentHandler(dependencies: Dependencies) {
                 // same snapshot label; the database still evaluates current expiry.
                 args = {
                     p_locale: body.locale, p_as_of: new Date().toISOString(),
-                    ...(dependencies.nativeDocumentRendering ? {p_render_lines: true} : {}),
                 };
             } else if (
                 attendance && uuid(body.id) &&
@@ -230,6 +230,14 @@ export function createCourseDocumentHandler(dependencies: Dependencies) {
                     p_all: body.all ?? false,
                 };
             } else return json(400, "invalid_request");
+            const nativeLines = kind === "assignment_confirmation" || kind === "earnings_statement"
+                ? dependencies.nativeFinanceRendering
+                : dependencies.nativeDocumentRendering && (kind === "completion" ||
+                    kind === "qualification_passport" || (attendance && body.format !== "csv"));
+            if (nativeLines) {
+                args.p_render_lines = true;
+                if (kind === "assignment_confirmation" && body.locale) args.p_render_locale = body.locale;
+            }
             const first = await dependencies.rpc(token, name, args);
             if (first.error || !first.data) return json(403, "document_unavailable");
             if (kind === "attendance_session" &&
@@ -238,10 +246,14 @@ export function createCourseDocumentHandler(dependencies: Dependencies) {
                     first.data.sessions[0]?.id !== String(body.id).toLowerCase())) {
                 return json(403, "document_unavailable");
             }
+            if (nativeLines ? (!Array.isArray(first.data.render_lines) || !first.data.render_lines.length ||
+                !first.data.render_lines.every((line) => typeof line === "string"))
+                : Object.hasOwn(first.data, "render_lines")) {
+                return json(403, "document_unavailable");
+            }
             const passport = first.data.data as Record<string, unknown> | undefined;
             if (kind === "qualification_passport" && dependencies.nativeDocumentRendering &&
-                (!Array.isArray(first.data.render_lines) || !first.data.render_lines.length ||
-                    passport?.type !== "qualification_passport" ||
+                (passport?.type !== "qualification_passport" ||
                     passport?.locale !== body.locale || typeof first.data.hash !== "string" ||
                     !/^[a-f0-9]{64}$/.test(first.data.hash))) {
                 return json(403, "document_unavailable");

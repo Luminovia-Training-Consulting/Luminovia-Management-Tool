@@ -21,7 +21,7 @@ export async function documentFacts(token: string, name: "assignment_confirmatio
         await response.body?.cancel();
         return {data: null, error: "document_unavailable"};
     }
-    const raw = await boundedBytes(response, 2 * 1024 * 1024);
+    const raw = await boundedBytes(response, (args.p_render_lines === true ? 4 : 2) * 1024 * 1024);
     const data = JSON.parse(new TextDecoder().decode(raw));
     const sheet = data?.data;
     const matches = name === "assignment_confirmation"

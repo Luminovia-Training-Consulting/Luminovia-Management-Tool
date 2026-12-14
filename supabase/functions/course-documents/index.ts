@@ -19,10 +19,12 @@ const caller = (token: string) =>
     });
 const workerRpc = (name:string, args:Record<string,unknown>)=>
   nativeService("files",name,args,()=>service.rpc(name,args));
+const nativeFinanceRendering = storageOnly || Deno.env.get("PORTAL_RUST_FINANCE") === "1";
 const nativeDocumentRendering = nativeEnabled("PORTAL_RUST_EDGE_USERS");
 Deno.serve(withRequestLogging("course-documents",
     createCourseDocumentHandler({
         nativeDocumentRendering,
+        nativeFinanceRendering,
         origins: (Deno.env.get("PORTAL_ALLOWED_ORIGINS") ?? "")
             .split(",")
             .map((item) => item.trim())
@@ -43,7 +45,7 @@ Deno.serve(withRequestLogging("course-documents",
         },
         rpc: async (token, name, args) => {
             if ((name === "assignment_confirmation" || name === "finance_statement") &&
-                (storageOnly || Deno.env.get("PORTAL_RUST_FINANCE") === "1")) {
+                nativeFinanceRendering) {
                 return await documentFacts(token, name, args);
             }
             const {data, error} = await nativeUser(token,name,args,()=>caller(token).rpc(name, args));
@@ -88,7 +90,7 @@ Deno.serve(withRequestLogging("course-documents",
         },
         render: async (kind, facts) => {
             // Attachment downloads and CSV requests do not need the PDF runtime.
-            const {renderPackagedFactPdf} = await import("./pdf.ts");
+            const {renderPackagedFactPdf} = await import("./pdf-render.ts");
             return await renderPackagedFactPdf(kind, facts);
         },
     }),
