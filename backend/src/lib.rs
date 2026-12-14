@@ -36,6 +36,8 @@ pub mod invoice_snapshot;
 pub mod invoice_submission;
 pub mod job_source;
 pub mod lti_ags;
+#[cfg(feature = "finance-db")]
+pub mod mail_notice_assembly;
 pub mod mail_notice_copy;
 #[cfg(feature = "finance-db")]
 pub mod mail_notice_message;
