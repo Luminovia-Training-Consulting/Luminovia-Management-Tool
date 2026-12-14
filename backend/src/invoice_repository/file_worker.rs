@@ -16,6 +16,7 @@ pub const FILE_WORKER_ROUTES: &[&str] = &[
     "/rest/v1/rpc/start_document_upload_scan",
     "/rest/v1/rpc/complete_document_upload",
     "/rest/v1/rpc/record_document_upload_scan_failure",
+    "/rest/v1/rpc/record_document_download",
     "/rest/v1/rpc/record_job_source_download",
     "/rest/v1/rpc/record_admin_file_download",
     "/rest/v1/rpc/learning_file_storage_path",
@@ -114,6 +115,7 @@ pub async fn execute(
             };
             lifecycle::scan(db, p.target, scan, &edition, active).await
         }
+        "record_document_download" => paths::document_download(db, input(body)?).await,
         "record_job_source_download" => paths::source_download(db, input(body)?).await,
         "record_admin_file_download" => paths::audit(db, input(body)?).await,
         "learning_file_storage_path" => paths::learning(db, input(body)?, readable).await,

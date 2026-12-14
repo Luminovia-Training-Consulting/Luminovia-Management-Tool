@@ -5,6 +5,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use sqlx::PgConnection;
 mod course;
+mod delivery;
 mod personal;
 type Result<T> = std::result::Result<T, ReadError>;
 const INVALID: ReadError = ReadError::Invalid;
@@ -13,6 +14,7 @@ const DENIED: ReadError = ReadError::Denied;
 const STALE: ReadError = ReadError::Conflict;
 super::api_routes::api_routes! {
  FILES_ADMIN_ROUTES,FilesAdminRequest,files_admin;
+ Delivery(delivery::Lookup),"file_delivery_metadata",false,delivery::lookup;
  Search(personal::Search),"document_discovery",false,personal::discover;
  Rename(personal::Rename),"rename_document",true,personal::rename;
  Annotate(personal::Organise),"save_document_organisation",true,personal::organise;

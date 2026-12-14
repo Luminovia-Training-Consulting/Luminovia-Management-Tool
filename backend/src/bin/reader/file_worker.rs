@@ -259,6 +259,15 @@ const WRITES:&[(&str,&str,&str,&str,&str)]=&[
      "archived_at is null and exists(select from private.file_worker_contract where organisation_id=organisations.id)
      and not exists(select from private.deletion_operations op where op.target_id=organisations.id and op.kind='organisation')",
      "select,update(id)"),
+    ("file_audit","actor_id,action,resource_id","public.audit_events",
+     r#"action='document.downloaded' and exists(
+       select from private.file_worker_request a
+       join public.profiles p on p.id=a.actor_id and p.active
+       join public.documents d on d.id=a.document_id and d.deleted_at is null
+       join public.document_versions v on v.document_id=d.id and v.id=a.version_id and v.status='clean'
+       where a.route='record_document_download' and audit_events.actor_id=a.actor_id
+       and audit_events.resource_id=d.id and v.sha256 is not distinct from nullif(a.digest,'')
+       and not (d.scope in ('personal','job_before','job_after') and d.kind in ('material','invoice','participant_submission')))"#,"insert"),
     ("source_audit","actor_id,action,resource_id,details","public.audit_events",
      r#"action='job.source_downloaded' and exists(
        select from private.file_worker_request a

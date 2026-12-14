@@ -320,18 +320,39 @@ Deno.serve(withRequestLogging("files", async (request, diagnostic) => {
     if ((scopedIntake && !multipart) || (learningReadAction && multipart)) {
       return json(400, { error: "invalid_request" });
     }
-    if (scopedIntake || learningReadAction) {
+    if (scopedIntake || learningReadAction || nativeEnabled("PORTAL_RUST_EDGE_USERS")) {
       const access = await userRpc("portal_access");
       if (access.error || access.data !== true) {
         throw new Error("access_denied");
       }
     } else await requireProfile();
     const visible = async (id: string) => {
-      const r = await user.from("documents").select("*").eq("id", id)
-        .maybeSingle();
+      const r = await nativeUser<Document>(
+        token,
+        "file_delivery_metadata",
+        { p_document_id: id },
+        () => user.from("documents").select("*").eq("id", id).maybeSingle(),
+      );
       if (r.error || !r.data) throw new Error("access_denied");
       return r.data as Document;
     };
+    const fileVersion = (documentId: string, versionId: string) =>
+      nativeUser<{
+        id: string;
+        object_path: string;
+        status: string;
+        original_name: string;
+        mime_type: string;
+        size_bytes: number;
+        sha256: string | null;
+      }>(
+        token,
+        "file_delivery_metadata",
+        { p_document_id: documentId, p_version_id: versionId },
+        () => user.from("document_versions").select(
+          "id,object_path,status,original_name,mime_type,size_bytes,sha256",
+        ).eq("id", versionId).eq("document_id", documentId).maybeSingle(),
+      );
     // Upload flow validates bounded actual bytes/formats before reserving a database-authorized version.
     if (multipart) {
       const form = await boundedFormData(
@@ -657,11 +678,7 @@ Deno.serve(withRequestLogging("files", async (request, diagnostic) => {
       }
       const currentDocument = async () =>
         scopedStatus ? (await scopedStatus()).document : visible(doc.id);
-      const requestedVersion = () =>
-        user.from("document_versions").select("sha256,status").eq(
-          "id",
-          reservation.version_id,
-        ).eq("document_id", doc.id).maybeSingle();
+      const requestedVersion = () => fileVersion(doc.id, reservation.version_id);
       const finishClean = async () => {
         // This deletion is monotonic. A committed clean version never writes
         // to the same quarantine path again, even if the response is lost.
@@ -1463,11 +1480,9 @@ Deno.serve(withRequestLogging("files", async (request, diagnostic) => {
     // Bind the requested version to the currently visible document and require clean status.
     const versionId = data.version_id ?? doc.current_version_id;
     if (!versionId) return json(409, { error: "file_not_clean" });
-    const version = await user.from("document_versions").select(
-      "id,object_path,status,original_name,mime_type,size_bytes,sha256",
-    ).eq("id", versionId).eq("document_id", doc.id).maybeSingle();
+    const version = await fileVersion(doc.id, versionId);
     if (version.error) return json(503, { error: "download_unavailable" });
-    if (!version.data || version.data.status !== "clean") {
+    if (!version.data || version.data.status !== "clean" || !version.data.object_path) {
       return json(409, { error: "file_not_clean" });
     }
     const file = await standardDownloadBytes(
@@ -1485,6 +1500,20 @@ Deno.serve(withRequestLogging("files", async (request, diagnostic) => {
         p_resource_id: doc.id,
       });
       if (receipt.error) return json(503, { error: "download_unavailable" });
+    } else if (nativeEnabled("PORTAL_RUST_FILES_WORKER")) {
+      const result = await workerRequest<boolean>(
+        "files",
+        "record_document_download",
+        JSON.stringify({
+          p_actor_id: actor,
+          p_document_id: doc.id,
+          p_version_id: versionId,
+          p_sha256: version.data.sha256,
+        }),
+      );
+      if (result.error || result.data !== true) {
+        return json(503, { error: "download_unavailable" });
+      }
     } else {
       const audit = await service.from("audit_events").insert({
         actor_id: actor,
@@ -1495,15 +1524,11 @@ Deno.serve(withRequestLogging("files", async (request, diagnostic) => {
     }
     // The receipt itself is another network round trip. Recheck the exact
     // version after it, since access or scan status may have changed.
-    const latest = await user.from("document_versions")
-      .select("id,object_path,size_bytes,sha256,original_name,mime_type").eq(
-        "id",
-        versionId,
-      )
-      .eq("document_id", doc.id).eq("status", "clean").maybeSingle();
+    const latest = await fileVersion(doc.id, versionId);
     if (latest.error) return json(503, { error: "download_unavailable" });
     if (
-      !latest.data || latest.data.object_path !== version.data.object_path ||
+      !latest.data || latest.data.status !== "clean" ||
+      latest.data.object_path !== version.data.object_path ||
       latest.data.size_bytes !== version.data.size_bytes ||
       latest.data.sha256 !== version.data.sha256 ||
       latest.data.original_name !== version.data.original_name ||

@@ -161,3 +161,47 @@ pub(super) async fn wiki(db: &mut PgConnection, input: Wiki) -> Result<Value> {
         _ => Value::Null,
     })
 }
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct DocumentDownload {
+    p_actor_id: String,
+    p_document_id: String,
+    p_version_id: String,
+    p_sha256: Option<String>,
+}
+
+pub(super) async fn document_download(
+    db: &mut PgConnection,
+    input: DocumentDownload,
+) -> Result<Value> {
+    let actor = id(&input.p_actor_id)?;
+    let document = id(&input.p_document_id)?;
+    if input.p_sha256.as_deref().is_some_and(|sha| !digest(sha)) {
+        return Err(BAD);
+    }
+    sqlx::query(
+        "select set_config('luminovia.file_worker_actor',$1,true),
+        set_config('luminovia.file_worker_document',$2,true),
+        set_config('luminovia.file_worker_version',$3,true),
+        set_config('luminovia.file_worker_hash',$4,true)",
+    )
+    .bind(&actor)
+    .bind(&document)
+    .bind(id(&input.p_version_id)?)
+    .bind(input.p_sha256.unwrap_or_default())
+    .execute(&mut *db)
+    .await?;
+    let result = sqlx::query(
+        "insert into private.file_worker_file_audit(actor_id,action,resource_id)
+        values ($1::text::uuid,'document.downloaded',$2::text::uuid)",
+    )
+    .bind(actor)
+    .bind(document)
+    .execute(db)
+    .await?;
+    if result.rows_affected() != 1 {
+        return Err(STATE);
+    }
+    Ok(Value::Bool(true))
+}

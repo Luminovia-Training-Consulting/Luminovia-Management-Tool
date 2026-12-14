@@ -243,7 +243,8 @@ fn check_edition(r: &sqlx::postgres::PgRow, path: &str) -> Result<(), ReadError>
         }
     }
     let grace_allowed = match path {
-        "/rpc/course_submission_access"
+        "/rpc/file_delivery_metadata"
+        | "/rpc/course_submission_access"
         | "/rpc/course_document_access"
         | "/rpc/course_chat_attachment_access"
         | "/rpc/learning_portfolio_evidence_access"

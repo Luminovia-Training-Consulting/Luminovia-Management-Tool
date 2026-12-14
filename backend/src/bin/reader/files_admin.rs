@@ -16,7 +16,7 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  from private.reader_identity a cross join private.reader_installation i where a.operational
  and ((i.edition='internal' and current_setting('request.path',true) in ('/rpc/document_discovery','/rpc/unified_search','/rpc/export_chat_archive','/rpc/read_chat_archive','/rpc/rename_document',
  '/rpc/save_document_organisation','/rpc/save_course_teaching_outline'))
- or current_setting('request.path',true)='/rpc/attach_course_session_evidence')"#,
+ or current_setting('request.path',true) in ('/rpc/attach_course_session_evidence','/rpc/file_delivery_metadata'))"#,
     ),
     // An admin may manage any other account. Management can only manage
     // lower roles, and lecturers cannot outrank a lecturer target.
@@ -37,7 +37,7 @@ pub(super) const PROJECTIONS: &[Projection] = &[
         r#"select d.id,d.owner_id,d.uploaded_by,d.scope,d.kind,d.room_id,d.job_id,d.original_name,
  d.mime_type,d.size_bytes,d.status,d.current_version_id,d.created_at,d.deleted_at,d.client_id,d.message_only
  from private.filing_actor a cross join public.documents d
- where a.internal and (a.route in ('/rpc/document_discovery','/rpc/unified_search','/rpc/export_chat_archive','/rpc/read_chat_archive') or (a.route in ('/rpc/rename_document','/rpc/save_document_organisation') and d.id=a.target))
+ where (a.internal or a.route='/rpc/file_delivery_metadata') and (a.route in ('/rpc/document_discovery','/rpc/unified_search','/rpc/export_chat_archive','/rpc/read_chat_archive') or (a.route in ('/rpc/rename_document','/rpc/save_document_organisation','/rpc/file_delivery_metadata') and d.id=a.target))
  and d.deleted_at is null and d.kind in ('material','chat','cv','certificate','contract','invoice','avatar')
  and not exists(select from private.learning_file_fences f where f.id=d.id)
  and case
@@ -71,6 +71,27 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  else a.jobs or exists(select from public.job_claims c where c.job_id=d.job_id and c.lecturer_id=a.id and c.status='confirmed')
  or (d.scope='job_before' and a.teacher and exists(select from public.jobs j where j.id=d.job_id and j.status='published'))
  end end"#,
+    ),
+    Projection::new(
+        "filing_delivery",
+        r#"select coalesce(v.id,d.id) as id,d.owner_id,d.scope,d.kind,d.room_id,d.job_id,d.current_version_id,
+ coalesce(v.original_name,d.original_name) original_name,coalesce(v.mime_type,d.mime_type) mime_type,
+ coalesce(v.size_bytes,d.size_bytes) size_bytes,coalesce(v.status,d.status) status,v.object_path,v.sha256
+ from private.filing_actor a join public.documents d on d.id=a.target
+ left join public.document_versions v on v.document_id=d.id and v.id=a.version_key
+ where a.route='/rpc/file_delivery_metadata' and (a.version_key is null or v.id is not null)
+ and d.deleted_at is null and not exists(select from private.learning_file_fences f where f.id=d.id)
+ and (exists(select from private.filing_visible x where x.id=d.id)
+ or (a.internal and d.scope='personal' and d.kind='material' and d.status='clean'
+ and exists(select from public.document_versions cur where cur.id=d.current_version_id and cur.document_id=d.id
+ and (a.version_key is null or a.version_key=cur.id) and cur.status='clean'
+ and ((a.jobs and exists(select from private.reader_grants where permission='courses.manage')
+ and (exists(select from private.training_block_internal_documents n where n.document_version_id=cur.id and n.sha256=cur.sha256)
+ or exists(select from private.training_block_document_links l where l.document_version_id=cur.id and l.sha256=cur.sha256)))
+ or (a.teacher and exists(select from private.training_block_document_links l
+ join private.reader_visible_jobs j on j.id=l.job_id
+ join public.job_claims c on c.job_id=l.job_id and c.lecturer_id=a.id and c.status='confirmed'
+ where l.document_version_id=cur.id and l.sha256=cur.sha256 and l.release_to_lecturers))))))"#,
     ),
     Projection::new(
         "filing_search",
@@ -122,7 +143,7 @@ pub(super) const PROJECTIONS: &[Projection] = &[
     ),
 ];
 pub(super) fn commands(c: &mut Commands<'_, impl std::io::Write>) -> std::io::Result<()> {
-    c.install("filing_","exists(select from private.filing_actor where route not in ('/rpc/document_discovery','/rpc/unified_search','/rpc/export_chat_archive','/rpc/read_chat_archive'))",&[
+    c.install("filing_","exists(select from private.filing_actor where route not in ('/rpc/file_delivery_metadata','/rpc/document_discovery','/rpc/unified_search','/rpc/export_chat_archive','/rpc/read_chat_archive'))",&[
  ("actor_lock","id","public.profiles","id=auth.uid() and active","select,update(id)"),
  ("audit","actor_id,action,resource_id,details","public.audit_events","actor_id=auth.uid() and exists(select from private.filing_actor a where (a.route='/rpc/rename_document' and resource_id=a.target and action in ('document.deleted','document.renamed')) or (a.route='/rpc/save_document_organisation' and resource_id=a.target and action='document.personal_organisation_changed') or (a.route='/rpc/save_course_teaching_outline' and resource_id=a.target and action='course.teaching_outline_saved') or (a.route='/rpc/attach_course_session_evidence' and resource_id=a.session_key and action='course.attendance_evidence_attached'))","insert"),
  ])?;
