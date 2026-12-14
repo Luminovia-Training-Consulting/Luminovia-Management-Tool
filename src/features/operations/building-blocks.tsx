@@ -1,3 +1,4 @@
+import { nativeRead } from "../../lib/native-read";
 /**
  * Readable course provenance and template-based course planning entry points. Display source
  * hashes/references without publishing original teaching PDFs.
@@ -48,6 +49,17 @@ export function BuildingBlockReference({
     ],
     enabled: Boolean(templateId),
     queryFn: async ({ signal }) => {
+      type Reference = {
+        building_block_id: string | null;
+        building_block_source_id: string | null;
+      };
+      const ref = await nativeRead<Reference | null>(
+        "course_library",
+        { p_lookup: "reference", template: templateId! },
+        signal,
+      );
+      if (import.meta.env.PORTAL_STORAGE_ONLY || ref !== undefined)
+        return ref as Reference | null;
       const { data, error } = await db()
         .from("course_templates")
         .select("building_block_id,building_block_source_id")

@@ -13,6 +13,7 @@ mod controls;
 pub(super) mod courses;
 mod creator;
 mod directory;
+mod library;
 mod enquiries;
 mod grants;
 mod knowledge;
@@ -101,6 +102,7 @@ VisibilityRun(courses::Visibility),"set_course_visibility",true,courses::visibil
  Exam(courses::Exam),"set_course_exam_required",true,courses::exam;
 Record(records::Target),"course_catalogue_json_read",false,records::read;
  Patch(records::Patch),"course_catalogue_json_apply",true,records::apply;
+ Library(library::Query),"course_library",false,library::read;
  Directory(directory::Query),"organisation_directory",false,directory::read;
  SaveCompany(company::Save),"save_organisation",true,company::save;
  Visibility(Organisation),"organisation_assignment_customer_settings",false,company::settings;

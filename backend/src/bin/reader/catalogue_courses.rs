@@ -3,6 +3,57 @@
 use super::{Projection, commands::Commands};
 pub(super) const PROJECTIONS: &[Projection] = &[
     Projection::new(
+        "library_templates",
+        r#"select t.id,t.title,t.description,t.syllabus,t.prerequisites,t.exam_required,t.archived_at,
+ t.owner_organisation_id,t.building_block_id,t.building_block_source_id
+ from public.course_templates t where current_setting('request.path',true)='/rpc/course_library'
+ and exists(select from private.reader_identity where operational)
+ and (exists(select from private.reader_grants where permission='courses.manage')
+ or exists(select from private.reader_lms_clients x where x.organisation_id=t.owner_organisation_id)
+ or (t.owner_organisation_id is null and exists(
+ select from private.reader_lms_clients x join public.course_runs r on r.organisation_id=x.organisation_id
+ where r.template_id=t.id and not exists(select from public.course_runs other
+ where other.template_id=t.id and other.organisation_id is distinct from x.organisation_id)))
+ or exists(select from public.course_runs r join private.delivery_scope s on s.id=r.id and s.teacher
+ join private.reader_customer_runs v on v.id=r.id
+ where r.template_id=t.id and (t.owner_organisation_id is null or t.owner_organisation_id=r.organisation_id)))"#,
+    ),
+    Projection::new(
+        "library_topics",
+        r#"select x.template_id,x.topic_id from public.course_template_topics x
+ join private.library_templates t on t.id=x.template_id"#,
+    ),
+    Projection::new(
+        "library_blocks",
+        r#"select b.id,b.code,b.duration_days,b.duration_hours,b.notes from public.building_blocks b
+ where current_setting('request.path',true)='/rpc/course_library'
+ and exists(select from private.reader_identity where operational)
+ and (exists(select from private.reader_grants where permission='courses.manage')
+ or ((not exists(select from private.reader_roles where role='client')
+ or exists(select from private.reader_installation where edition<>'internal'))
+ and exists(select from public.course_templates t join public.course_runs r on r.template_id=t.id
+ where t.building_block_id=b.id and (
+ exists(select from private.delivery_scope s where s.id=r.id and (s.client or s.teacher))
+ or exists(select from public.jobs j join private.dispatch_scope d on d.id=j.id and d.visible
+ where j.course_run_id=r.id and exists(select from private.reader_roles where role in ('lecturer','senior_lecturer')))))))"#,
+    ),
+    Projection::new(
+        "library_sources",
+        r#"select s.id,s.building_block_id,s.file_name,s.sha256,s.page_count,s.content_pages,s.created_on,s.revision_on,s.is_primary
+ from public.building_block_sources s join private.library_blocks b on b.id=s.building_block_id"#,
+    ),
+    Projection::new(
+        "library_linked_runs",
+        r#"select r.id,r.template_id,r.created_at,r.time_zone from public.course_runs r
+ where current_setting('request.path',true)='/rpc/course_library'
+ and exists(select from private.reader_grants where permission='courses.manage')"#,
+    ),
+    Projection::new(
+        "library_linked_sessions",
+        r#"select s.course_run_id,s.starts_at from public.course_sessions s
+ join private.library_linked_runs r on r.id=s.course_run_id"#,
+    ),
+    Projection::new(
         "catalogue_template",
         r#"select t.id,t.title,t.description,t.syllabus,t.prerequisites,t.exam_required,t.archived_at,t.owner_organisation_id,
  t.building_block_id,t.building_block_source_id,b.amount,b.currency,b.rate_unit,

@@ -23,13 +23,21 @@ export function directoryProfile(
   );
 }
 
-async function paged<T>(
+export async function paged<T>(
   args: Record<string, unknown>,
   key: (row: T) => string,
   signal: AbortSignal,
-  route: "session_directory" | "organisation_directory" = "session_directory",
+  route:
+    | "session_directory"
+    | "organisation_directory"
+    | "course_library" = "session_directory",
 ) {
-  const limit = route === "organisation_directory" ? 250 : 500;
+  const limit =
+    route === "session_directory"
+      ? 500
+      : route === "course_library" && args.p_lookup === "templates"
+        ? 50
+        : 250;
   const rows: T[] = [];
   let after: string | undefined;
   for (;;) {

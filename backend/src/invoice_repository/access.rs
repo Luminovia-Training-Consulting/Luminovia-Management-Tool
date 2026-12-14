@@ -193,6 +193,7 @@ pub(super) async fn authorize(
                 | "/rpc/job_substitutions"
                 | "/rpc/job_offers"
                 | "/rpc/recommended_jobs"
+                | "/rpc/course_library"
                 | "/rpc/organisation_directory"
                 | "/rpc/assignment_case_rows"
                 | "/rpc/assignment_confirmation"
@@ -248,7 +249,8 @@ fn check_edition(r: &sqlx::postgres::PgRow, path: &str) -> Result<(), ReadError>
         }
     }
     let grace_allowed = match path {
-        "/rpc/organisation_directory"
+        "/rpc/course_library"
+        | "/rpc/organisation_directory"
         | "/rpc/session_directory"
         | "/rpc/document_index"
         | "/rpc/file_delivery_metadata"

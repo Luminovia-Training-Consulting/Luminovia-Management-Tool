@@ -1,4 +1,4 @@
-import { companyDirectory } from "../../lib/session-directory";
+import { paged, companyDirectory } from "../../lib/session-directory";
 import { nativeRead } from "../../lib/native-read";
 /**
  * DTOs and actor-scoped reads for organizations, contacts, course sources, templates and course
@@ -130,16 +130,28 @@ export interface BuildingBlock {
 export const buildingBlockCodesQuery = (actor: string) =>
   queryOptions({
     queryKey: ["operations", "building-block-codes", actor],
-    queryFn: ({ signal }) =>
-      readDirectoryPages<Pick<BuildingBlock, "id" | "code">>((from, to) =>
-        db()
-          .from("building_blocks")
-          .select("id,code")
-          .order("code")
-          .order("id")
-          .range(from, to)
-          .abortSignal(signal),
-      ),
+    queryFn: async ({ signal }) => {
+      const rows = await paged<Pick<BuildingBlock, "id" | "code">>(
+        { p_lookup: "codes" },
+        (r) => r.id,
+        signal,
+        "course_library",
+      );
+      if (import.meta.env.PORTAL_STORAGE_ONLY || rows !== undefined) {
+        const names = new Intl.Collator("de");
+        return rows!.sort((a, b) => names.compare(a.code, b.code));
+      }
+      return readDirectoryPages<Pick<BuildingBlock, "id" | "code">>(
+        (from, to) =>
+          db()
+            .from("building_blocks")
+            .select("id,code")
+            .order("code")
+            .order("id")
+            .range(from, to)
+            .abortSignal(signal),
+      );
+    },
   });
 
 /** Read provenance only for the requested course source. */
@@ -148,6 +160,13 @@ export const buildingBlockQuery = (actor: string, id: string | undefined) =>
     queryKey: ["operations", "building-block", actor, id],
     enabled: Boolean(id),
     queryFn: async ({ signal }) => {
+      const block = await nativeRead<BuildingBlock | null>(
+        "course_library",
+        { p_lookup: "block", block: id! },
+        signal,
+      );
+      if (import.meta.env.PORTAL_STORAGE_ONLY || block !== undefined)
+        return block as BuildingBlock | null;
       const { data, error } = await db()
         .from("building_blocks")
         .select(
@@ -274,8 +293,18 @@ export const templatesQuery = (actor: string, company?: string) =>
     queryKey: company
       ? ["operations", "templates", actor, company]
       : ["operations", "templates", actor],
-    queryFn: ({ signal }) =>
-      readDirectoryPages<Template>((from, to) => {
+    queryFn: async ({ signal }) => {
+      const rows = await paged<Template>(
+        { p_lookup: "templates", company },
+        (r) => r.id,
+        signal,
+        "course_library",
+      );
+      if (import.meta.env.PORTAL_STORAGE_ONLY || rows !== undefined) {
+        const names = new Intl.Collator("de");
+        return rows!.sort((a, b) => names.compare(a.title, b.title));
+      }
+      return readDirectoryPages<Template>((from, to) => {
         const query = db()
           .from("course_templates")
           .select("*,course_template_topics(topic_id)");
@@ -285,29 +314,58 @@ export const templatesQuery = (actor: string, company?: string) =>
           .order("id")
           .range(from, to)
           .abortSignal(signal);
-      }),
+      });
+    },
   });
 /** Read the first date of each linked course for the template deletion preview. */
 export const templateLinkedRunsQuery = (actor: string, templateId: string) =>
   queryOptions({
     queryKey: ["operations", "template-linked-runs", actor, templateId],
-    queryFn: ({ signal }) =>
-      readDirectoryPages<{
+    queryFn: async ({ signal }) => {
+      type Linked = {
         id: string;
         time_zone: string;
         course_sessions: { starts_at: string }[];
-      }>((from, to) =>
-        db()
-          .from("course_runs")
-          .select("id,time_zone,course_sessions(starts_at)")
-          .eq("template_id", templateId)
-          .order("created_at", { ascending: false })
-          .order("id")
-          .order("starts_at", { referencedTable: "course_sessions" })
-          .limit(1, { referencedTable: "course_sessions" })
-          .range(from, to)
-          .abortSignal(signal),
-      ),
+      };
+      const runs: Linked[] = [];
+      const seen = new Set<string>();
+      let before_at: string | undefined, before_id: string | undefined;
+      for (;;) {
+        const page = await nativeRead<(Linked & { created_at: string })[]>(
+          "course_library",
+          { p_lookup: "linked", template: templateId, before_at, before_id },
+          signal,
+        );
+        if (
+          !import.meta.env.PORTAL_STORAGE_ONLY &&
+          page === undefined &&
+          !runs.length
+        )
+          return readDirectoryPages<Linked>((from, to) =>
+            db()
+              .from("course_runs")
+              .select("id,time_zone,course_sessions(starts_at)")
+              .eq("template_id", templateId)
+              .order("created_at", { ascending: false })
+              .order("id")
+              .order("starts_at", { referencedTable: "course_sessions" })
+              .limit(1, { referencedTable: "course_sessions" })
+              .range(from, to)
+              .abortSignal(signal),
+          );
+        if (!Array.isArray(page) || page.length > 250)
+          throw new Error("invalid_directory_page");
+        for (const { created_at, ...row } of page) {
+          if (!created_at || !row.id || seen.has(row.id))
+            throw new Error("invalid_directory_cursor");
+          seen.add(row.id);
+          runs.push(row);
+          before_at = created_at;
+          before_id = row.id;
+        }
+        if (page.length < 250) return runs;
+      }
+    },
   });
 
 /** Read a selected private planning estimate without exposing it in the public course catalogue. */
