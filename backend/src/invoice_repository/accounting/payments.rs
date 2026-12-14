@@ -178,14 +178,21 @@ pub(super) async fn review(db: &mut PgConnection, p: Review) -> Result<Value> {
     }
     if invoice.status=="paid"&&(!invoice.credited||approved)||sqlx::query("select id from private.billing_payments where invoice_id=$1::text::uuid and voided_at is null limit 1")
   .bind(&invoice.key).fetch_optional(&mut *db).await?.is_some(){return Err(BAD);}
-    if approved {
-        approval::validate(db, &invoice.key).await?;
+    let expected = if approved {
+        Some(approval::validate(db, &invoice.key).await?)
+    } else {
+        None
+    };
+    let touched =
+        sqlx::query(crate::invoice_repository::business_activity::REVIEWED_UPDATED_BILLING_LINES)
+            .bind(approved)
+            .bind(&invoice.key)
+            .execute(&mut *db)
+            .await?
+            .rows_affected();
+    if expected.is_some_and(|count| count as u64 != touched) {
+        return Err(STALE);
     }
-    sqlx::query(crate::invoice_repository::business_activity::REVIEWED_UPDATED_BILLING_LINES)
-        .bind(approved)
-        .bind(&invoice.key)
-        .execute(&mut *db)
-        .await?;
     invoice.status(db, next, Some(&p.p_note)).await?;
     audit(db, "invoice.reviewed", &invoice.key, json!({"status":next})).await?;
     Ok(Value::Null)

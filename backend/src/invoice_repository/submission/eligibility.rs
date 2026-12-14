@@ -1,4 +1,5 @@
 use super::*;
+use crate::invoice_repository::invoice_item::Authority;
 pub(super) async fn ordinary(db: &mut PgConnection, ids: &[String], due: &str) -> Result<Invoice> {
     let locked=sqlx::query("select id from private.submission_lock_claim where id=any($1::text[]::uuid[]) order by id for update")
  .bind(ids).fetch_all(&mut *db).await?;
@@ -6,7 +7,7 @@ pub(super) async fn ordinary(db: &mut PgConnection, ids: &[String], due: &str) -
         return Err(DENIED);
     }
     // Read after locking so a concurrent reassignment cannot produce stale terms.
-    let rows=sqlx::query("select c.id::text,c.job_id::text,c.status,c.invoiced,s.currency::text,
+    let rows=sqlx::query("select c.id::text,c.job_id::text,c.status,c.invoiced,c.company_internal,s.currency::text,
  s.amended,s.total_amount::text,s.amendment::text from private.case_claims c
  join private.series_claims_v2 s on s.id=c.id where c.mine and c.id=any($1::text[]::uuid[]) order by c.id")
  .bind(ids).fetch_all(&mut *db).await?;
@@ -15,21 +16,24 @@ pub(super) async fn ordinary(db: &mut PgConnection, ids: &[String], due: &str) -
     }
     let mut jobs = Vec::new();
     for r in &rows {
+        if r.try_get::<bool, _>("company_internal")? {
+            return Err(BAD);
+        }
         match r.try_get::<&str, _>("status")? {
             "cancelled" => return Err(ReadError::InvoiceReviewRequired),
             "confirmed" => jobs.push(r.try_get::<&str, _>("job_id")?),
             _ => return Err(DENIED),
         }
     }
-    if sqlx::query(
+    let reserved = sqlx::query(
         "select 1 from private.series_approvals
          where mine and claim_id=any($1::text[]::uuid[]) and revoked_at is null limit 1",
     )
     .bind(ids)
     .fetch_optional(&mut *db)
     .await?
-    .is_some()
-    {
+    .is_some();
+    if reserved {
         return Err(STALE);
     }
     let claim_ids = ids.iter().map(String::as_str).collect::<Vec<_>>();
@@ -70,6 +74,10 @@ pub(super) async fn ordinary(db: &mut PgConnection, ids: &[String], due: &str) -
             claim: text(&r, "id")?,
             amendment: r.try_get("amendment")?,
             interim: false,
+            authority: Authority::Ordinary {
+                confirmed: r.try_get::<&str, _>("status")? == "confirmed",
+                reserved,
+            },
         });
     }
     if amount <= 0 {
@@ -120,7 +128,12 @@ pub(super) async fn approved(
     if !facts.mine {
         return Err(DENIED);
     }
-    let (amount, interim, credits, audit) = if is_series {
+    if facts.internal {
+        return Err(BAD);
+    }
+    let currency = text(&row, "currency")?;
+    let due = text(&row, "due_on")?;
+    let (amount, interim, credits, audit, authority) = if is_series {
         if !series::usable(&row, &facts)? {
             return Err(STALE);
         }
@@ -132,6 +145,13 @@ pub(super) async fn approved(
             kind == "interim",
             row.try_get::<Vec<String>, _>("credits")?,
             json!({"series_approval_id":approval,"kind":kind,"credit_amount":money(credit)?}),
+            Authority::Series {
+                kind,
+                gross,
+                credited: credit,
+                currency: currency.clone(),
+                due: due.clone(),
+            },
         )
     } else {
         let mature = (facts.status == "cancelled"
@@ -145,21 +165,29 @@ pub(super) async fn approved(
         {
             return Err(STALE);
         }
+        let amount = i128::from(cents(row.try_get("amount")?)?);
         (
-            i128::from(cents(row.try_get("amount")?)?),
+            amount,
             false,
             vec![],
             json!({"exception_approval_id":approval}),
+            Authority::Exception {
+                amount,
+                currency: currency.clone(),
+                due: due.clone(),
+                reserved: facts.reserved,
+            },
         )
     };
     Ok(Invoice {
         amount,
-        currency: text(&row, "currency")?,
-        due: text(&row, "due_on")?,
+        currency,
+        due,
         items: vec![Item {
             claim,
             amendment: row.try_get("amendment")?,
             interim,
+            authority,
         }],
         credits,
         audit,

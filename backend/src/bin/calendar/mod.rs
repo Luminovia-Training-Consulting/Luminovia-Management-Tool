@@ -1,14 +1,12 @@
-#[cfg(feature = "finance-db")]
 pub(crate) mod direct;
-#[cfg(any(not(feature = "finance-db"), test))]
+#[cfg(test)]
 pub(crate) mod rpc;
 mod wire;
 
 #[derive(Clone)]
 enum Source {
-    #[cfg(any(not(feature = "finance-db"), test))]
+    #[cfg(test)]
     Gateway(rpc::CalendarRpc),
-    #[cfg(feature = "finance-db")]
     Storage(sqlx::PgPool),
 }
 
@@ -28,7 +26,7 @@ use tokio::time::{Instant, timeout_at};
 const ROUTE: &str = "/functions/v1/calendar-feed";
 const REQUEST_BUDGET: Duration = Duration::from_secs(10);
 
-#[cfg(any(not(feature = "finance-db"), test))]
+#[cfg(test)]
 pub(crate) fn routes(client: rpc::CalendarRpc) -> Router {
     router(Source::Gateway(client))
 }
@@ -97,9 +95,8 @@ async fn snapshot_before(client: &Source, hash: &str, deadline: Instant) -> Opti
     }
     let result = timeout_at(deadline, async {
         match client {
-            #[cfg(any(not(feature = "finance-db"), test))]
+            #[cfg(test)]
             Source::Gateway(rpc) => wire::decode(&rpc.snapshot(hash).await?),
-            #[cfg(feature = "finance-db")]
             Source::Storage(pool) => direct::snapshot(pool, hash).await,
         }
     })

@@ -197,14 +197,21 @@ pub(super) async fn scan(
     if !valid {
         return Err(STATE);
     }
-    // Exact scan retries returned above. Once retained, no later verdict
-    // may mutate this document or *any* version attached to it.
-    if sqlx::query("select document_id from private.file_worker_retained limit 1")
-        .fetch_optional(&mut *db)
-        .await?
-        .is_some()
-    {
+    // Exact scan retries returned above. An organisation contract protects
+    // the entire history. Commercial records freeze only the linked version
+    // and permit a retry that leaves every field unchanged.
+    let (retained, linked): (bool, bool) =
+        sqlx::query_as("select retained,linked from private.file_worker_version_guards")
+            .fetch_optional(&mut *db)
+            .await?
+            .ok_or(DENIED)?;
+    if retained {
         return Err(STALE);
+    }
+    let changed = version_state != state
+        || (!matches!(operation, Scan::Start) && (prior_hash != hash || prior_scanner != scanner));
+    if linked && changed {
+        return Err(BAD);
     }
     let updated = if matches!(operation, Scan::Start) {
         sqlx::query("update private.file_worker_scan_version set status=$1")

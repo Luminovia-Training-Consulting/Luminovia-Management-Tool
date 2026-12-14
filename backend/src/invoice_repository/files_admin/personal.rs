@@ -90,6 +90,20 @@ pub(super) struct Rename {
     p_name: Value,
     p_delete: Option<bool>,
 }
+// Run after the document lock. A name-only update is allowed even on a
+// commercial document. Organisation contracts never enter filing_visible.
+async fn deletable(db: &mut PgConnection) -> Result<()> {
+    if sqlx::query("select id from private.filing_protected")
+        .fetch_optional(db)
+        .await?
+        .is_some()
+    {
+        // Match the former check constraint without identifying the reference.
+        return Err(BAD);
+    }
+    Ok(())
+}
+
 pub(super) async fn rename(db: &mut PgConnection, p: Rename) -> Result<Value> {
     let key = id(&p.p_id)?;
     let delete = p.p_delete.unwrap_or_default();
@@ -109,6 +123,7 @@ pub(super) async fn rename(db: &mut PgConnection, p: Rename) -> Result<Value> {
             return Err(BAD);
         }
         if delete {
+            deletable(db).await?;
             sqlx::query(crate::invoice_repository::business_activity::REVIEWED_UPDATED_FILING_OWNED)
                 .execute(&mut *db)
                 .await?
@@ -125,6 +140,7 @@ pub(super) async fn rename(db: &mut PgConnection, p: Rename) -> Result<Value> {
             return Err(DENIED);
         }
         require(db, "select id from private.filing_archive for update").await?;
+        deletable(db).await?;
         sqlx::query(crate::invoice_repository::business_activity::REVIEWED_UPDATED_FILING_ARCHIVE)
             .execute(&mut *db)
             .await?

@@ -1,12 +1,13 @@
 //! Recheck the original authority for every active item. Approving again
 //! must never revive a rejected series or a subsequently revoked exception.
 use super::*;
+use crate::invoice_repository::invoice_item::{Activation, Authority};
 const STALE: ReadError = ReadError::Conflict;
 
 /// Lock in a deterministic order under the existing invoice owner lock.
 /// An inner join dropping an orphan or an incomplete projection must fail
 /// the entire review, not just remove that item from validation.
-pub(super) async fn validate(db: &mut PgConnection, key: &str) -> Result<()> {
+pub(super) async fn validate(db: &mut PgConnection, key: &str) -> Result<usize> {
     let locked = bounded(
         sqlx::query_scalar::<_, String>(
             "select claim_id::text from private.billing_lines l where l.invoice_id=$1::text::uuid
@@ -45,7 +46,7 @@ pub(super) async fn validate(db: &mut PgConnection, key: &str) -> Result<()> {
         }
         line(row)?;
     }
-    Ok(())
+    Ok(rows.len())
 }
 
 fn line(r: &PgRow) -> Result<()> {
@@ -56,45 +57,40 @@ fn line(r: &PgRow) -> Result<()> {
     let exception = r
         .try_get::<Option<&str>, _>("exception_approval_id")?
         .is_some();
-    if !series && interim {
-        return Err(BAD);
-    }
-    if !series && r.try_get::<bool, _>("reserved")? {
-        return Err(STALE);
-    }
-    if !series && !exception {
-        return if r.try_get::<&str, _>("claim_status")? == "confirmed" {
-            Ok(())
-        } else {
-            Err(BAD)
-        };
-    }
-    let amount =
-        |name: &str| -> Result<i64> { cents(r.try_get::<Option<&str>, _>(name)?.ok_or(STALE)?) };
-    let (approved, currency, due) = if series {
-        let kind = r.try_get::<Option<&str>, _>("kind")?.ok_or(STALE)?;
-        if exception || !r.try_get::<bool, _>("active")? || (kind == "interim") != interim {
-            return Err(STALE);
-        }
-        (
-            amount("gross_amount")?
-                .checked_sub(amount("credit_amount")?)
-                .ok_or(INVALID)?,
-            "series_currency",
-            "series_due",
-        )
-    } else {
-        (
-            amount("exception_amount")?,
-            "exception_currency",
-            "exception_due",
-        )
+    let required =
+        |name: &str| -> Result<String> { r.try_get::<Option<String>, _>(name)?.ok_or(STALE) };
+    let amount = |name: &str| -> Result<i128> { Ok(i128::from(cents(&required(name)?)?)) };
+    let reserved: bool = r.try_get("reserved")?;
+    // Missing owner matches, revoked approvals and stale claim links all
+    // produce NULL terms in the restricted projection. Never fall back
+    // from an approved invoice to ordinary eligibility in those cases.
+    let authority = match (series, exception) {
+        (true, true) => return Err(STALE),
+        (true, false) => Authority::Series {
+            kind: required("kind")?,
+            gross: amount("gross_amount")?,
+            credited: amount("credit_amount")?,
+            currency: required("series_currency")?,
+            due: required("series_due")?,
+        },
+        (false, true) => Authority::Exception {
+            amount: amount("exception_amount")?,
+            currency: required("exception_currency")?,
+            due: required("exception_due")?,
+            reserved,
+        },
+        (false, false) => Authority::Ordinary {
+            confirmed: r.try_get::<&str, _>("claim_status")? == "confirmed",
+            reserved,
+        },
     };
-    if amount("total_amount")? != approved
-        || r.try_get::<Option<&str>, _>(currency)? != Some(r.try_get("currency")?)
-        || r.try_get::<Option<&str>, _>(due)? != Some(r.try_get("due_on")?)
-    {
-        return Err(STALE);
-    }
-    Ok(())
+    authority.validate(
+        Activation::Review {
+            was_active: r.try_get("active")?,
+        },
+        interim,
+        amount("total_amount")?,
+        r.try_get("currency")?,
+        r.try_get("due_on")?,
+    )
 }

@@ -83,6 +83,7 @@ struct Item {
     claim: String,
     amendment: Option<String>,
     interim: bool,
+    authority: super::invoice_item::Authority,
 }
 struct Invoice {
     amount: i128,
@@ -195,8 +196,22 @@ async fn submit(
         Source::Exception(approval) => eligibility::approved(db, approval, false).await?,
         Source::Series(approval) => eligibility::approved(db, approval, true).await?,
     };
-    sqlx::query("select v.id from private.submission_lock_version v join private.submission_lock_pdf d on d.id=v.document_id for share of d,v")
- .fetch_optional(&mut *db).await?.ok_or(DENIED)?;
+    // Match customer registration's document-before-version lock order.
+    // Materialize the single owned PDF before taking its version lock,
+    // independent of the planner's join order and without an extra trip.
+    sqlx::query(
+        "with locked_pdf as materialized (
+             select d.id from private.submission_lock_pdf d
+             join private.submission_lock_version requested on requested.document_id=d.id
+             for share of d
+         )
+         select v.id from locked_pdf d
+         join private.submission_lock_version v on v.document_id=d.id
+         for share of v",
+    )
+    .fetch_optional(&mut *db)
+    .await?
+    .ok_or(DENIED)?;
     // Only the exact, owned PDF is visible here. Never expose another
     // organisation's invoice number, amount, intake identifier or reason.
     let use_state = sqlx::query(

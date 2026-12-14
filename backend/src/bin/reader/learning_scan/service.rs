@@ -81,7 +81,11 @@ pub(crate) fn service_views(out: &mut impl Write, login: &str) -> io::Result<()>
  grant {permissions} on private.learning_worker_{name} to service_role;"
         )?;
     }
-    Ok(())
+    super::super::file_worker::version_guards(
+        out,
+        "learning_worker_version",
+        "learning_worker_version_guards",
+    )
 }
 
 const FACTS: &str = r#"select w.*,r.organisation_id,

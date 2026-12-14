@@ -1,28 +1,27 @@
-# Optional KVM 1 finance comparison
+# Native KVM 1 finance and calendar service
 
-This unit runs a loopback-only process on the host. It is intentionally outside
-the CMS updater and has no boot target. Starting it does not redirect web
-traffic. Keep the existing Supabase gateway and SQL contracts available.
-
-## Build and rehearse
-
-From the reviewed checkout on a compatible Linux builder with the repository
-toolchain, run the following commands. The test starts the real binary with a
-clean environment, a local fixture gateway and a fictional session. It verifies
-all three finance routes, missing authentication, cache headers and SIGTERM.
-It needs no database credentials.
+The managed deployment uses the [native-only preflight](../../../docs/architecture/revamp/native-only-preflight.md).
+This section also covers an isolated loopback rehearsal. Starting the standalone
+unit leaves gateway routing unchanged. Use a compatible Linux builder and
+the repository toolchain.
 
 ```sh
 cd backend
-cargo test --locked --features finance-api --test finance_process
-cargo build --release --locked --features finance-api --bin luminovia-api
+cargo build --release --locked --features finance-db,calendar-api --bins
 ```
+
+The `finance-api` feature is a compatibility alias for `finance-db`.
+The calendar feature also pulls in the scoped database transport. The
+former HTTP comparison settings alone are insufficient for either service.
+Remove calendar service keys and provision separate private database logins
+before switching builds. Keep the existing gateway routing in place until
+the new reader, writer and process are configured and verified together.
 
 Record the exact commit, binary digest and linked OpenSSL runtime. Verify the
 digest on the host before staging the root-owned executable at
 `/opt/luminovia-portal/finance/luminovia-api`. Use a separate root-owned
-`/etc/luminovia/finance.env` with mode 0600 containing only the two settings
-below. Substitute the current publishable key from the existing public client
+`/etc/luminovia/finance.env` with mode 0600 containing the authentication settings
+below and the direct database settings described under the reader setup. Substitute the current publishable key from the existing public client
 configuration. Never supply the self-host environment file, a user session,
 an anonymous JWT or a service key.
 
@@ -50,21 +49,19 @@ tokens or financial responses. Stop the comparison with
 `systemctl stop luminovia-finance.service` and confirm the socket closes.
 No database rollback is needed.
 
-## Optional direct invoice reads
+## Direct invoice reads
 
-Build with `--features finance-db` to include the SQLx reader. The normal
-`finance-api` build and existing unit require no changes. The direct path
+Build with `--features finance-db` to include the SQLx reader. The direct path
 serves POST requests under `/rest/v1/rpc/` for `invoice_history_overview`,
 `invoice_history`, `invoice_record`, `invoice_records`, `invoice_payments`,
 `finance_earnings_snapshot`, `finance_earnings_export`,
 `commission_report_snapshot` and `job_commission_report`.
-Only the overview has an API-only implementation in this binary. Without it, leave these endpoints routed to PostgREST. Rust calculates
+Rust calculates
 due priorities, filtered pages, the report, receipt payment totals, last payment dates and claim lists.
 Payment history includes reversed entries with the original correction reason.
 Only the owner or a caller with finance management access can read it.
-With the direct connection configured, all four forecast projections use
-SQLx. The API-only comparison build still forwards requests to the gateway.
-The dashboard can also use SQLx.
+All four forecast projections and the dashboard use SQLx. Supabase Auth
+validates the session. No failed request can fall through to an HTTP RPC.
 
 ### Install the direct reader
 

@@ -130,6 +130,17 @@ pub(super) fn commands(c: &mut Commands<'_, impl std::io::Write>) -> std::io::Re
  ("owned","id,original_name,deleted_at","public.documents","id in(select id from private.filing_visible) and owner_id=auth.uid()","select,update(original_name,deleted_at)"),
  ("archive","id,deleted_at","public.documents","id in(select id from private.filing_visible) and owner_id<>auth.uid() and scope in ('job_before','job_after') and kind='material' and job_id is not null and (select jobs from private.filing_actor)","select,update(deleted_at)")
  ])?;
+    // Only the current mutation target, through its existing write scope.
+    // A reference to any historical version protects the document. Never
+    // expose contract or invoice IDs, dates, counts or counterparties.
+    c.install("filing_", "current_setting('request.path',true)='/rpc/rename_document'", &[
+        ("protected","id","public.documents",
+        "id in(select id from private.filing_owned union all select id from private.filing_archive)
+         and exists(select from public.document_versions v where v.document_id=documents.id
+             and (exists(select from public.contracts c where c.document_version_id=v.id)
+                 or exists(select from public.invoices i where i.document_version_id=v.id)))",
+        "select(id)")
+    ])?;
     c.install("filing_","current_setting('request.path',true)='/rpc/save_document_organisation'",&[
  ("label_lock","id","public.documents","id in(select id from private.filing_visible) and deleted_at is null","select,update(id)"),
  ("labels","user_id,document_id,tags,folder,version,updated_at","private.document_organisation","user_id=auth.uid() and document_id in(select id from private.filing_visible)","select,insert(user_id,document_id,tags,folder),update(tags,folder,version,updated_at)")

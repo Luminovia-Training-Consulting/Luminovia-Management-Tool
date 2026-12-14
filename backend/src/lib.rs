@@ -1,7 +1,5 @@
-//! Pure application rules staged alongside the existing portal.
-//!
-//! The browser and PostgreSQL continue to own the current invoice flow. The
-//! Rust functions can be compared to its contract before any routing changes.
+//! Application rules and typed data access for the native portal.
+//! Optional transports use separate scoped logins for reads and commands.
 
 pub mod account_scopes;
 #[cfg(feature = "finance-db")]
@@ -20,12 +18,12 @@ pub mod company_integration;
 #[cfg(feature = "contract-review")]
 pub mod contract_review;
 pub mod course_price_import;
-#[cfg(feature = "finance-api")]
+#[cfg(feature = "finance-db")]
 pub mod dashboard;
 pub mod deletion_worker;
 pub mod file_verification;
 pub mod forecast_inputs;
-#[cfg(feature = "finance-api")]
+#[cfg(feature = "finance-db")]
 pub mod forecast_wire;
 pub mod framework_payment;
 pub mod identifiers;
@@ -33,7 +31,7 @@ pub mod invoice_ledger;
 pub mod invoice_overview;
 #[cfg(feature = "finance-db")]
 pub mod invoice_repository;
-#[cfg(feature = "finance-api")]
+#[cfg(feature = "finance-db")]
 pub mod invoice_snapshot;
 pub mod invoice_submission;
 pub mod job_source;

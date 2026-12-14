@@ -218,9 +218,25 @@ async fn run(tx: &mut Transaction<'_, Postgres>, s: Scan<'_>, scope: Scope) -> R
             return Err(DENIED);
         }
     }
+    // Read protection only after authorization, lease acquisition and both
+    // row locks. Exact retries above have no pending mutation to protect.
+    let (retained, linked): (bool, bool) =
+        sqlx::query_as("select retained,linked from private.learning_worker_version_guards")
+            .fetch_optional(&mut *db)
+            .await?
+            .ok_or(DENIED)?;
+    if retained {
+        return Err(ReadError::Conflict);
+    }
+    let next_hash = hash.filter(|_| scanner.is_some());
+    if linked
+        && (previous != state || stored.as_deref() != next_hash || receipt.as_deref() != scanner)
+    {
+        return Err(BAD);
+    }
     let ver = sqlx::query(crate::admin_activity::LEARNING)
         .bind(state)
-        .bind(hash.filter(|_| scanner.is_some()))
+        .bind(next_hash)
         .bind(scanner)
         .bind(previous)
         .execute(&mut *db)

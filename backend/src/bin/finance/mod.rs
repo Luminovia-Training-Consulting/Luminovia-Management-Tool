@@ -1,7 +1,6 @@
 //! In the database-backed binary Supabase verifies the session. All business
 //! requests use the scoped Rust repository, even when a connection fails.
 
-#[cfg(feature = "finance-db")]
 mod direct;
 mod repository;
 #[cfg(test)]
@@ -24,121 +23,12 @@ use repository::DashboardRepository;
 // Limit simultaneously buffered snapshots per router, including CPU work
 // that may outlive a disconnected client.
 const IN_FLIGHT: usize = 8;
-const FORECAST: &str = "/rest/v1/rpc/finance_forecast";
-#[cfg(feature = "finance-db")]
-const PREP_CARDS: &str = "/rest/v1/rpc/course_card_readiness";
-#[cfg(feature = "finance-db")]
-const PREP_OVERVIEW: &str = "/rest/v1/rpc/course_readiness_overview";
-#[cfg(feature = "finance-db")]
-const PREP_NEXT: &str = "/rest/v1/rpc/dashboard_next_course_preparation";
-#[cfg(feature = "finance-db")]
-const SAVE_DELIVERY: &str = "/rest/v1/rpc/save_training_delivery";
-#[cfg(feature = "finance-db")]
-const SAVE_VENUE: &str = "/rest/v1/rpc/save_training_venue";
-#[cfg(feature = "finance-db")]
-const DELIVERY: &str = "/rest/v1/rpc/training_delivery_view";
-#[cfg(feature = "finance-db")]
-const OFFER_DELIVERY: &str = "/rest/v1/rpc/training_offer_delivery";
-#[cfg(feature = "finance-db")]
-const TRAINING: &str = "/rest/v1/rpc/training_control_center";
-#[cfg(feature = "finance-db")]
-const ASSIGNMENT_EXPORT: &str = "/rest/v1/rpc/assignment_finance_export";
-#[cfg(feature = "finance-db")]
-const RECONCILE: &str = "/rest/v1/rpc/assignment_finance_reconciliation";
-#[cfg(feature = "finance-db")]
-const COMPANY_SETTLEMENT: &str = "/rest/v1/rpc/accounting_company_settlement";
-#[cfg(feature = "finance-db")]
-const EXCEPTIONS: &str = "/rest/v1/rpc/finance_pending_invoice_exceptions";
-#[cfg(feature = "finance-db")]
-const LEARNING_ACCESS: &str = "/rest/v1/rpc/learning_analytics_access";
-#[cfg(feature = "finance-db")]
-const ANALYTICS_ACCESS: &str = "/rest/v1/rpc/analytics_access";
-#[cfg(feature = "finance-db")]
-const CUSTOMER_SETTLEMENT: &str = "/rest/v1/rpc/accounting_customer_settlement";
-#[cfg(feature = "finance-db")]
-const CONTROL: &str = "/rest/v1/rpc/control_center";
-#[cfg(feature = "finance-db")]
-const LEARNING_REPORT: &str = "/rest/v1/rpc/learning_analytics_report";
-#[cfg(feature = "finance-db")]
-const ANALYTICS_REPORT: &str = "/rest/v1/rpc/analytics_report";
-#[cfg(feature = "finance-db")]
-const STAFF_ACCOUNTS: &str = "/rest/v1/rpc/staff_lecturer_finance_accounts";
-#[cfg(feature = "finance-db")]
-const STAFF_REPORT: &str = "/rest/v1/rpc/staff_lecturer_finance_report";
-#[cfg(feature = "finance-db")]
-const STAFF_ASSIGNMENTS: &str = "/rest/v1/rpc/staff_lecturer_finance_assignments";
-#[cfg(feature = "finance-db")]
-const COMMISSION: &str = "/rest/v1/rpc/commission_report_snapshot";
-#[cfg(feature = "finance-db")]
-const JOB: &str = "/rest/v1/rpc/job_commission_report";
-#[cfg(feature = "finance-db")]
-const EARNINGS: &str = "/rest/v1/rpc/finance_earnings_snapshot";
-#[cfg(feature = "finance-db")]
-const EXPORT: &str = "/rest/v1/rpc/finance_earnings_export";
-#[cfg(feature = "finance-db")]
-const TIMELINE: &str = "/rest/v1/rpc/invoice_payments";
-#[cfg(feature = "finance-db")]
-const HISTORY: &str = "/rest/v1/rpc/invoice_history";
-#[cfg(feature = "finance-db")]
-const RECORD: &str = "/rest/v1/rpc/invoice_record";
-#[cfg(feature = "finance-db")]
-const RECORDS: &str = "/rest/v1/rpc/invoice_records";
-#[cfg(feature = "finance-db")]
+use luminovia_backend::invoice_repository::routes::*;
 use luminovia_backend::invoice_repository::{
     CATALOGUE_ROUTES, EDITOR_ROUTES, EXCHANGE_ROUTES, ExchangeRequest, FRAMEWORK_ROUTES,
     FrameworkRequest, IMPORT_ROUTES, PRICING_ROUTES, PortalRequest, PricingRequest, WORK_ROUTES,
     WorkRequest,
 };
-#[cfg(feature = "finance-db")]
-fn fixed_routes() -> impl Iterator<Item = &'static &'static str> {
-    READER_ROUTES
-        .iter()
-        .chain(WORK_ROUTES)
-        .chain(PRICING_ROUTES)
-        .chain(EXCHANGE_ROUTES)
-        .chain(IMPORT_ROUTES)
-        .chain(FRAMEWORK_ROUTES)
-        .chain(EDITOR_ROUTES)
-}
-#[cfg(feature = "finance-db")]
-fn direct_routes() -> impl Iterator<Item = &'static &'static str> {
-    fixed_routes().chain(PortalRequest::paths())
-}
-#[cfg(feature = "finance-db")]
-const READER_ROUTES: &[&str] = &[
-    PREP_CARDS,
-    PREP_OVERVIEW,
-    PREP_NEXT,
-    DELIVERY,
-    OFFER_DELIVERY,
-    SAVE_DELIVERY,
-    SAVE_VENUE,
-    TRAINING,
-    ASSIGNMENT_EXPORT,
-    RECONCILE,
-    COMPANY_SETTLEMENT,
-    EXCEPTIONS,
-    LEARNING_ACCESS,
-    ANALYTICS_ACCESS,
-    CUSTOMER_SETTLEMENT,
-    CONTROL,
-    LEARNING_REPORT,
-    ANALYTICS_REPORT,
-    STAFF_ACCOUNTS,
-    STAFF_REPORT,
-    STAFF_ASSIGNMENTS,
-    COMMISSION,
-    JOB,
-    EARNINGS,
-    EXPORT,
-    TIMELINE,
-    HISTORY,
-    RECORD,
-    RECORDS,
-];
-const OVERVIEW: &str = "/rest/v1/rpc/invoice_history_overview";
-const ROUTE: &str = "/rest/v1/rpc/dashboard_financial_summary";
-
 pub(super) async fn configured_routes(
     base: Option<OsString>,
     key: Option<OsString>,
@@ -200,7 +90,6 @@ pub(super) async fn configured_routes(
         return Err("Direct dashboard requires value 1 and complete invoice database settings");
     }
     if config.iter().all(Option::is_none) {
-        #[cfg(feature = "finance-db")]
         if enabled {
             return Err("The native backend requires dedicated invoice database settings");
         }
@@ -209,53 +98,46 @@ pub(super) async fn configured_routes(
     if !enabled {
         return Err("Invoice database requires finance authentication");
     }
-    #[cfg(feature = "finance-db")]
-    {
-        let mut repository = direct::connect(config.clone()).await?;
-        if let [Some(login), Some(secret)] = xapi {
-            let [socket, db, _, _] = config.clone();
-            let options = crate::storage::options(
-                [socket, db, Some(login), Some(secret)],
-                "Invalid xAPI identity configuration",
-            )?;
-            repository = repository
-                .with_xapi_key(options)
-                .await
-                .map_err(|_| "Could not initialize xAPI identity storage")?;
-        }
-        if let [Some(login), Some(secret)] = review {
-            let [socket, db, _, _] = config.clone();
-            let options = crate::storage::options(
-                [socket, db, Some(login), Some(secret)],
-                "Invalid dependency review configuration",
-            )?;
-            repository = repository
-                .with_deletion(options)
-                .await
-                .map_err(|_| "Could not initialize dependency review")?;
-        }
-        if let [Some(login), Some(secret)] = keys {
-            let [socket, db, _, _] = config.clone();
-            let options = crate::storage::options(
-                [socket, db, Some(login), Some(secret)],
-                "Invalid content key configuration",
-            )?;
-            repository = repository
-                .with_chat_keys(options)
-                .await
-                .map_err(|_| "Could not initialize content key storage")?;
-        }
-        if let [Some(login), Some(secret)] = command {
-            let [socket, db, _, _] = config;
-            repository = repository
-                .with_commands(direct::connect([socket, db, Some(login), Some(secret)]).await?);
-        }
-        Ok(router.layer(Extension(repository)))
+    let mut repository = direct::connect(config.clone()).await?;
+    if let [Some(login), Some(secret)] = xapi {
+        let [socket, db, _, _] = config.clone();
+        let options = crate::storage::options(
+            [socket, db, Some(login), Some(secret)],
+            "Invalid xAPI identity configuration",
+        )?;
+        repository = repository
+            .with_xapi_key(options)
+            .await
+            .map_err(|_| "Could not initialize xAPI identity storage")?;
     }
-    #[cfg(not(feature = "finance-db"))]
-    {
-        Err("Invoice database configuration requires finance-db")
+    if let [Some(login), Some(secret)] = review {
+        let [socket, db, _, _] = config.clone();
+        let options = crate::storage::options(
+            [socket, db, Some(login), Some(secret)],
+            "Invalid dependency review configuration",
+        )?;
+        repository = repository
+            .with_deletion(options)
+            .await
+            .map_err(|_| "Could not initialize dependency review")?;
     }
+    if let [Some(login), Some(secret)] = keys {
+        let [socket, db, _, _] = config.clone();
+        let options = crate::storage::options(
+            [socket, db, Some(login), Some(secret)],
+            "Invalid content key configuration",
+        )?;
+        repository = repository
+            .with_chat_keys(options)
+            .await
+            .map_err(|_| "Could not initialize content key storage")?;
+    }
+    if let [Some(login), Some(secret)] = command {
+        let [socket, db, _, _] = config;
+        repository = repository
+            .with_commands(direct::connect([socket, db, Some(login), Some(secret)]).await?);
+    }
+    Ok(router.layer(Extension(repository)))
 }
 
 pub(super) fn routes(
@@ -271,15 +153,10 @@ pub(super) fn routes(
                 key.to_str().ok_or(invalid)?,
             )
             .ok_or(invalid)?;
-            let router = Router::new();
-            #[cfg(feature = "finance-db")]
-            let router =
-                direct_routes().fold(router, |router, &path| router.route(path, any(summary)));
-            Ok(router
-                .route(ROUTE, any(summary))
-                .route(OVERVIEW, any(summary))
-                .route(FORECAST, any(summary))
-                .with_state((repository, Arc::new(Semaphore::new(IN_FLIGHT)))))
+            let router = all().iter().fold(Router::new(), |router, &path| {
+                router.route(path, any(summary))
+            });
+            Ok(router.with_state((repository, Arc::new(Semaphore::new(IN_FLIGHT)))))
         }
         _ => Err(invalid),
     }
@@ -305,7 +182,6 @@ fn bearer(headers: &HeaderMap) -> Option<HeaderValue> {
     Some(value)
 }
 
-#[cfg(feature = "finance-db")]
 fn rpc_failure(status: StatusCode, code: &str, message: &str) -> Response {
     (
         status,
@@ -313,7 +189,6 @@ fn rpc_failure(status: StatusCode, code: &str, message: &str) -> Response {
     )
         .into_response()
 }
-#[cfg(feature = "finance-db")]
 fn no_content(path: &str) -> bool {
     matches!(
         path.strip_prefix("/rest/v1/rpc/"),
@@ -329,7 +204,6 @@ fn no_content(path: &str) -> bool {
         )
     )
 }
-#[cfg(feature = "finance-db")]
 fn operation_failure(
     path: &str,
     error: luminovia_backend::invoice_repository::ReadError,
@@ -389,26 +263,57 @@ fn operation_failure(
     };
     rpc_failure(status, code, message)
 }
+// These three endpoints share the finance error contract. Their wire
+// formats differ, but all requests go through the same authenticated reader.
+fn finance_query(path: &str, body: &[u8]) -> Option<direct::Query> {
+    match path {
+        FORECAST => {
+            luminovia_backend::forecast_wire::Forecast::parse(body).map(direct::Query::Forecast)
+        }
+        OVERVIEW => {
+            #[derive(Default, serde::Deserialize)]
+            #[serde(deny_unknown_fields)]
+            struct Args {
+                p_all: Option<bool>,
+            }
+            let args = if body.is_empty() {
+                Args::default()
+            } else {
+                serde_json::from_slice::<Args>(body).ok()?
+            };
+            Some(direct::Query::Overview(args.p_all.unwrap_or_default()))
+        }
+        ROUTE => {
+            if !body.is_empty() {
+                let serde_json::Value::Object(args) = serde_json::from_slice(body).ok()? else {
+                    return None;
+                };
+                if !(args.is_empty()
+                    || (args.len() == 1
+                        && args.get("p_projection").and_then(|v| v.as_str()) == Some("inputs")))
+                {
+                    return None;
+                }
+            }
+            Some(direct::Query::Summary)
+        }
+        _ => None,
+    }
+}
+
 async fn summary(
     State((repository, capacity)): State<(DashboardRepository, Arc<Semaphore>)>,
     Extension(id): Extension<RequestId>,
-    #[cfg(feature = "finance-db")] direct_reader: Option<
-        Extension<luminovia_backend::invoice_repository::InvoiceRepository>,
-    >,
+    direct_reader: Option<Extension<luminovia_backend::invoice_repository::InvoiceRepository>>,
     (method, uri): (Method, Uri),
     headers: HeaderMap,
     body: Bytes,
 ) -> Response {
-    #[cfg(feature = "finance-db")]
     let requires_reader =
         PortalRequest::contains(uri.path()) || fixed_routes().any(|&p| p == uri.path());
-    #[cfg(feature = "finance-db")]
-    if direct_reader.is_none() {
+    let Some(Extension(reader)) = direct_reader.as_ref() else {
         return api_error(StatusCode::NOT_FOUND, "not_found", id);
-    }
-    #[cfg(not(feature = "finance-db"))]
-    let mail_read = false;
-    #[cfg(feature = "finance-db")]
+    };
     let mail_read = requires_reader
         && uri.path() == "/rest/v1/rpc/mail_delivery_failures"
         && method == Method::GET
@@ -433,12 +338,10 @@ async fn summary(
                 | "/rest/v1/rpc/portal_access"
                 | "/rest/v1/rpc/get_my_permissions"
         );
-    let probe_read = cfg!(feature = "finance-db")
-        && bootstrap
+    let probe_read = bootstrap
         && matches!(method, Method::GET | Method::HEAD)
         && body.is_empty()
         && (pwa || uri.query().is_none());
-    #[cfg(feature = "finance-db")]
     let body = if pwa && probe_read {
         let Some(json) =
             luminovia_backend::invoice_repository::PwaRequest::get_body(uri.path(), uri.query())
@@ -465,10 +368,8 @@ async fn summary(
         );
         return response;
     }
-    #[cfg(feature = "finance-db")]
     if (brand || pwa || uri.path() == "/rest/v1/rpc/installation_capabilities")
         && repository.public_probe(&headers)
-        && let Some(Extension(reader)) = direct_reader.as_ref()
     {
         if !pwa
             && (uri.query().is_some()
@@ -503,51 +404,7 @@ async fn summary(
     let Some(authorization) = bearer(&headers) else {
         return api_error(StatusCode::UNAUTHORIZED, "authentication_required", id);
     };
-    if uri.path() == FORECAST {
-        let Some(args) = luminovia_backend::forecast_wire::Forecast::parse(&body)
-            .filter(|_| uri.query().is_none())
-        else {
-            return api_error(StatusCode::BAD_REQUEST, "invalid_arguments", id);
-        };
-        let Ok(_permit) = capacity.try_acquire_owned() else {
-            return api_error(StatusCode::SERVICE_UNAVAILABLE, "finance_busy", id);
-        };
-        #[cfg(feature = "finance-db")]
-        if let Some(Extension(reader)) = direct_reader.as_ref() {
-            return match repository
-                .direct_read(reader, authorization, direct::Query::Forecast(args))
-                .await
-            {
-                Ok(output) => {
-                    ([(header::CONTENT_TYPE, "application/json")], output).into_response()
-                }
-                Err(status) => api_error(status, "finance_unavailable", id),
-            };
-        }
-        #[cfg(feature = "finance-db")]
-        return api_error(StatusCode::SERVICE_UNAVAILABLE, "finance_unavailable", id);
-        #[cfg(not(feature = "finance-db"))]
-        {
-            let input = match repository.forecast(authorization, args.arguments()).await {
-                Ok(bytes) => bytes,
-                Err(status) => return api_error(status, "finance_unavailable", id),
-            };
-            return match tokio::task::spawn_blocking(move || {
-                let _hold = _permit;
-                args.report(input)
-            })
-            .await
-            {
-                Ok(Some(output)) => {
-                    ([(header::CONTENT_TYPE, "application/json")], output).into_response()
-                }
-                Ok(None) => api_error(StatusCode::BAD_GATEWAY, "invalid_finance_inputs", id),
-                Err(_) => api_error(StatusCode::INTERNAL_SERVER_ERROR, "finance_unavailable", id),
-            };
-        }
-    }
-    #[cfg(feature = "finance-db")]
-    if requires_reader && let Some(Extension(reader)) = direct_reader.as_ref() {
+    if requires_reader && uri.path() != FORECAST {
         if IMPORT_ROUTES.contains(&uri.path()) || EDITOR_ROUTES.contains(&uri.path()) {
             if uri.query().is_some() {
                 return api_error(StatusCode::BAD_REQUEST, "invalid_arguments", id);
@@ -702,99 +559,21 @@ async fn summary(
             Err(error) => operation_failure(uri.path(), error, id),
         };
     }
-    if uri.path() == OVERVIEW {
-        #[derive(Default, serde::Deserialize)]
-        #[serde(deny_unknown_fields)]
-        struct Args {
-            p_all: Option<bool>,
-        }
-        let args = if body.is_empty() {
-            Some(Args::default())
-        } else {
-            serde_json::from_slice::<Args>(&body).ok()
-        };
-        let Some(args) = args.filter(|_| uri.query().is_none()) else {
-            return api_error(StatusCode::BAD_REQUEST, "invalid_arguments", id);
-        };
-        let Ok(_permit) = capacity.try_acquire_owned() else {
-            return api_error(StatusCode::SERVICE_UNAVAILABLE, "finance_busy", id);
-        };
-        #[cfg(feature = "finance-db")]
-        if let Some(Extension(reader)) = direct_reader {
-            let result = repository
-                .direct_read(
-                    &reader,
-                    authorization,
-                    direct::Query::Overview(args.p_all.unwrap_or_default()),
-                )
-                .await;
-            return match result {
-                Ok(output) => {
-                    ([(header::CONTENT_TYPE, "application/json")], output).into_response()
-                }
-                Err(status) => api_error(status, "finance_unavailable", id),
-            };
-        }
-        #[cfg(feature = "finance-db")]
-        return api_error(StatusCode::SERVICE_UNAVAILABLE, "finance_unavailable", id);
-        #[cfg(not(feature = "finance-db"))]
-        {
-            return match repository
-                .overview(authorization, args.p_all.unwrap_or_default(), _permit)
-                .await
-            {
-                Ok(output) => {
-                    ([(header::CONTENT_TYPE, "application/json")], output).into_response()
-                }
-                Err(status) => api_error(status, "finance_unavailable", id),
-            };
-        }
-    }
-    if uri.query().is_some()
-        || !(body.is_empty()
-            || matches!(serde_json::from_slice::<serde_json::Value>(&body), Ok(serde_json::Value::Object(args)) if args.is_empty() || (args.len() == 1 && args.get("p_projection").and_then(|v|v.as_str())==Some("inputs"))))
-    {
+    if uri.query().is_some() {
         return api_error(StatusCode::BAD_REQUEST, "invalid_arguments", id);
     }
+    let Some(query) = finance_query(uri.path(), &body) else {
+        return api_error(StatusCode::BAD_REQUEST, "invalid_arguments", id);
+    };
     let Ok(_permit) = capacity.try_acquire_owned() else {
         return api_error(StatusCode::SERVICE_UNAVAILABLE, "finance_busy", id);
     };
-    #[cfg(feature = "finance-db")]
-    {
-        let Some(Extension(reader)) = direct_reader else {
-            return api_error(StatusCode::SERVICE_UNAVAILABLE, "finance_unavailable", id);
-        };
-        return match repository
-            .direct_read(&reader, authorization, direct::Query::Summary)
-            .await
-        {
-            Ok(output) => ([(header::CONTENT_TYPE, "application/json")], output).into_response(),
-            Err(status) => api_error(status, "finance_unavailable", id),
-        };
-    }
-    #[cfg(not(feature = "finance-db"))]
-    {
-        let input = match repository.inputs(authorization).await {
-            Ok(input) => input,
-            Err(status) => return api_error(status, "finance_unavailable", id),
-        };
-        // Do not block the HTTP runtime while parsing and grouping large reports.
-        match tokio::task::spawn_blocking(move || {
-            let _hold = _permit;
-            luminovia_backend::dashboard::summarize(&input)
-        })
-        .await
-        {
-            Ok(Ok(output)) => {
-                ([(header::CONTENT_TYPE, "application/json")], output).into_response()
-            }
-            Ok(Err(_)) => api_error(StatusCode::BAD_GATEWAY, "invalid_finance_inputs", id),
-            Err(_) => api_error(StatusCode::INTERNAL_SERVER_ERROR, "finance_unavailable", id),
-        }
+    match repository.direct_read(reader, authorization, query).await {
+        Ok(output) => ([(header::CONTENT_TYPE, "application/json")], output).into_response(),
+        Err(status) => api_error(status, "finance_unavailable", id),
     }
 }
 
-#[cfg(feature = "finance-db")]
 fn import_failure(
     error: luminovia_backend::invoice_repository::ImportFailure,
     id: RequestId,
@@ -843,7 +622,6 @@ fn import_failure(
         .into_response()
 }
 
-#[cfg(feature = "finance-db")]
 fn editor_failure(
     error: luminovia_backend::invoice_repository::EditError,
     id: RequestId,

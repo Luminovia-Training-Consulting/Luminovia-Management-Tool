@@ -10,9 +10,11 @@ publish = false
 default = []
 contract-review = ["dep:sha2"]
 revamp-tools = ["dep:serde_json", "dep:sha2", "dep:libc"]
-finance-api = ["http-server", "dep:time", "dep:reqwest", "dep:serde_json"]
-finance-db = ["dep:hyper", "dep:hyper-util", "dep:libc", "dep:pgp", "dep:rand", "dep:hmac", "dep:zeroize", "dep:getrandom", "dep:form_urlencoded", "dep:sha2", "dep:sha1", "dep:md-5", "dep:jiff", "finance-api", "dep:sqlx", "dep:base64"]
-calendar-api = ["http-server", "dep:time", "dep:form_urlencoded", "dep:reqwest", "dep:serde_json", "dep:sha2"]
+# Preserve both build entry points. A runtime with business routes always
+# uses scoped storage and may only contact Supabase Auth for identity.
+finance-api = ["finance-db"]
+calendar-api = ["finance-db"]
+finance-db = ["dep:hyper", "dep:hyper-util", "dep:libc", "dep:pgp", "dep:rand", "dep:hmac", "dep:zeroize", "dep:getrandom", "dep:form_urlencoded", "dep:sha2", "dep:sha1", "dep:md-5", "dep:jiff", "http-server", "dep:time", "dep:reqwest", "dep:serde_json", "dep:sqlx", "dep:base64"]
 http-server = ["dep:axum", "dep:http-body-util", "dep:serde", "dep:tokio"]
 
 [[bin]]
@@ -51,7 +53,7 @@ jiff = { version = "1.1.1", default-features = false, features = ["std", "tzdb-b
 base64 = { version = "=0.22.1", optional = true }
 getrandom = { version = "=0.4.4", optional = true }
 sqlx = { version = "=0.9.1", default-features = false, features = ["postgres", "runtime-tokio", "tls-native-tls"], optional = true }
-# Calendar and finance adapters use their own fixed Supabase RPCs over HTTP.
+# Supabase Auth transport and date parsing for native requests.
 time = { version = "0.3", default-features = false, features = ["parsing"], optional = true }
 form_urlencoded = { version = "1.2", optional = true }
 reqwest = { version = "0.12", default-features = false, features = ["native-tls", "json"], optional = true }

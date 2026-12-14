@@ -1,4 +1,5 @@
 use super::*;
+use crate::invoice_repository::invoice_item::{Activation, Authority};
 pub(super) async fn previous(db: &mut PgConnection, req: &Request) -> Result<Option<String>> {
     let Some(row)=sqlx::query("select id::text,number,document_version_id::text,issued_on::text,due_on::text,series_approval_id::text,exception_approval_id::text from private.submission_previous")
  .fetch_optional(&mut *db).await? else{return Ok(None)};
@@ -56,11 +57,52 @@ pub(super) async fn insert(
     req: &Request,
     mut invoice: Invoice,
 ) -> Result<Value> {
+    // Compare the exact values about to be written with the original
+    // locked authority before creating the invoice, audit or credit rows.
     let (exception, series) = match &req.source {
-        Source::Claims { .. } => (None, None),
-        Source::Exception(id) => (Some(id), None),
-        Source::Series(id) => (None, Some(id)),
+        Source::Claims { ids, due }
+            if due == &invoice.due
+                && ids.len() == invoice.items.len()
+                && !ids.is_empty()
+                && ids.iter().zip(&invoice.items).all(|(id, item)| {
+                    id == &item.claim && matches!(item.authority, Authority::Ordinary { .. })
+                }) =>
+        {
+            (None, None)
+        }
+        Source::Exception(id)
+            if matches!(
+                invoice.items.as_slice(),
+                [Item {
+                    authority: Authority::Exception { .. },
+                    ..
+                }]
+            ) =>
+        {
+            (Some(id), None)
+        }
+        Source::Series(id)
+            if matches!(
+                invoice.items.as_slice(),
+                [Item {
+                    authority: Authority::Series { .. },
+                    ..
+                }]
+            ) =>
+        {
+            (None, Some(id))
+        }
+        _ => return Err(STALE),
     };
+    for item in &invoice.items {
+        item.authority.validate(
+            Activation::Insert,
+            item.interim,
+            invoice.amount,
+            &invoice.currency,
+            &invoice.due,
+        )?;
+    }
     let key: String = sqlx::query_scalar(
         crate::invoice_repository::business_activity::CREATED_SUBMISSION_WRITE_INVOICE,
     )

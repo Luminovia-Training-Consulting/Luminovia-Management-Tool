@@ -1,7 +1,7 @@
 //! Read-only inventory for operators. A queue contains names, never DDL or
 //! approvals. Request a fresh, bounded catalogue before reviewing each batch.
 use super::{retirement as public, retirement_private as private};
-use luminovia_backend::invoice_repository::PortalRequest;
+use luminovia_backend::invoice_repository::routes;
 use public::{reject, require};
 use serde::{Deserialize, Serialize};
 use std::{
@@ -13,7 +13,8 @@ const LIMIT: u64 = 12 * 1024 * 1024;
 type Names = Vec<&'static str>;
 
 fn names() -> io::Result<(Names, Names)> {
-    let mut routes = PortalRequest::paths()
+    let mut routes = routes::all()
+        .iter()
         .map(|r| r.strip_prefix("/rest/v1/rpc/").ok_or_else(reject))
         .collect::<io::Result<Names>>()?;
     let mut pinned = private::PINS

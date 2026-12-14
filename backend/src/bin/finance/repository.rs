@@ -1,16 +1,10 @@
-//! Read only fixed finance projections. Never forward cookies, client-supplied
-//! API keys, URL parameters, role headers or an arbitrary request body.
+//! Supabase authenticates the caller. Finance reads and commands execute
+//! through the session-scoped Rust repository.
 use crate::account_auth;
-
-#[cfg(not(feature = "finance-db"))]
-use luminovia_backend::identifiers::UserId;
 use reqwest::{
     Client, StatusCode, Url,
     header::{AUTHORIZATION, HeaderValue},
 };
-
-#[cfg(not(feature = "finance-db"))]
-const MAX_INPUT_BYTES: usize = 8 * 1024 * 1024;
 
 #[derive(Clone)]
 pub(super) struct DashboardRepository {
@@ -21,7 +15,6 @@ pub(super) struct DashboardRepository {
 
 impl DashboardRepository {
     // A bad or duplicate bearer must never be treated as an anonymous probe.
-    #[cfg(feature = "finance-db")]
     pub(super) fn public_probe(&self, headers: &axum::http::HeaderMap) -> bool {
         let mut keys = headers.get_all("apikey").iter();
         if keys.next() != Some(&self.key) || keys.next().is_some() {
@@ -42,30 +35,6 @@ impl DashboardRepository {
         })
     }
 
-    #[cfg(not(feature = "finance-db"))]
-    fn resource(&self, path: &'static str) -> Url {
-        account_auth::resource(&self.endpoint, path)
-    }
-
-    #[cfg(not(feature = "finance-db"))]
-    pub(super) async fn inputs(&self, authorization: HeaderValue) -> Result<Vec<u8>, StatusCode> {
-        self.read(authorization, super::ROUTE, serde_json::json!({}))
-            .await
-            .map(|(_, bytes)| bytes)
-    }
-
-    #[cfg(not(feature = "finance-db"))]
-    pub(super) async fn forecast(
-        &self,
-        authorization: HeaderValue,
-        args: serde_json::Value,
-    ) -> Result<Vec<u8>, StatusCode> {
-        self.read(authorization, super::FORECAST, args)
-            .await
-            .map(|(_, bytes)| bytes)
-    }
-
-    #[cfg(feature = "finance-db")]
     pub(super) async fn direct_session(
         &self,
         authorization: HeaderValue,
@@ -73,7 +42,6 @@ impl DashboardRepository {
         account_auth::authenticate(&self.client, &self.endpoint, &self.key, authorization).await
     }
 
-    #[cfg(feature = "finance-db")]
     pub(super) async fn direct_read(
         &self,
         reader: &luminovia_backend::invoice_repository::InvoiceRepository,
@@ -85,7 +53,6 @@ impl DashboardRepository {
             .await
             .map_err(Self::status)
     }
-    #[cfg(feature = "finance-db")]
     pub(super) async fn run(
         reader: &luminovia_backend::invoice_repository::InvoiceRepository,
         session: luminovia_backend::invoice_repository::InvoiceSession,
@@ -118,7 +85,6 @@ impl DashboardRepository {
             super::direct::Query::Records(request) => reader.records(session, *request).await,
         }
     }
-    #[cfg(feature = "finance-db")]
     pub(super) fn status(error: luminovia_backend::invoice_repository::ReadError) -> StatusCode {
         use luminovia_backend::invoice_repository::ReadError;
         match error {
@@ -140,137 +106,5 @@ impl DashboardRepository {
             ReadError::Invalid => StatusCode::BAD_GATEWAY,
             ReadError::Unavailable | ReadError::TooLarge => StatusCode::SERVICE_UNAVAILABLE,
         }
-    }
-
-    #[cfg(not(feature = "finance-db"))]
-    pub(super) async fn overview(
-        &self,
-        authorization: HeaderValue,
-        all: bool,
-        permit: tokio::sync::OwnedSemaphorePermit,
-    ) -> Result<Vec<u8>, StatusCode> {
-        let args = serde_json::json!({"p_all":all});
-        let owner = if all {
-            None
-        } else {
-            // Derive the filter exclusively from the authenticated upstream,
-            // even for finance managers opening their own invoices.
-            let url = self.resource("/auth/v1/user");
-            let (_, body) = self
-                .send(self.client.get(url), authorization.clone(), false)
-                .await?;
-            #[derive(serde::Deserialize)]
-            struct Identity {
-                id: String,
-            }
-            let identity =
-                serde_json::from_slice::<Identity>(&body).map_err(|_| StatusCode::BAD_GATEWAY)?;
-            Some(
-                identity
-                    .id
-                    .parse::<UserId>()
-                    .map_err(|_| StatusCode::BAD_GATEWAY)?,
-            )
-        };
-        let mut url = self.resource("/rest/v1/invoices");
-        let projection = concat!(
-            "id,user_id,issued_on,currency,status,labels,total_amount::text,",
-            "entries:payment_records(id,amount::text),last_entry:payment_records(id)"
-        );
-        url.query_pairs_mut()
-            .append_pair("select", projection)
-            .append_pair("order", "id.asc")
-            .append_pair("limit", "10000")
-            .append_pair("entries.voided_at", "is.null")
-            .append_pair("last_entry.voided_at", "is.null")
-            .append_pair("entries.order", "id.asc")
-            .append_pair("last_entry.order", "id.desc")
-            .append_pair("last_entry.limit", "1");
-        if let Some(user) = owner {
-            url.query_pairs_mut()
-                .append_pair("user_id", &format!("eq.{user}"));
-        }
-        let request = self.client.get(url).header("Prefer", "count=exact");
-        let (range, bytes) = self.send(request, authorization.clone(), true).await?;
-        let (_hold, report) = tokio::task::spawn_blocking(move || {
-            let report = range.and_then(|range| {
-                luminovia_backend::invoice_snapshot::overview(&bytes, &range, owner)
-            });
-            (permit, report)
-        })
-        .await
-        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-        if let Some(output) = report {
-            return Ok(output);
-        }
-        // Never expose invoice rows or combine pages when PostgREST caps a report.
-        let (_, output) = self.read(authorization, super::OVERVIEW, args).await?;
-        let valid = serde_json::from_slice::<serde_json::Value>(&output)
-            .ok()
-            .is_some_and(|value| {
-                value.as_object().is_some_and(|map| {
-                    map.len() == 3
-                        && ["months", "totals", "labels"]
-                            .iter()
-                            .all(|key| map.get(*key).is_some_and(serde_json::Value::is_array))
-                })
-            });
-        if !valid {
-            return Err(StatusCode::BAD_GATEWAY);
-        }
-        Ok(output)
-    }
-
-    #[cfg(not(feature = "finance-db"))]
-    async fn read(
-        &self,
-        authorization: HeaderValue,
-        path: &'static str,
-        args: serde_json::Value,
-    ) -> Result<(Option<String>, Vec<u8>), StatusCode> {
-        let url = self.resource(path);
-        self.send(self.client.post(url).json(&args), authorization, false)
-            .await
-    }
-
-    #[cfg(not(feature = "finance-db"))]
-    async fn send(
-        &self,
-        request: reqwest::RequestBuilder,
-        authorization: HeaderValue,
-        records: bool,
-    ) -> Result<(Option<String>, Vec<u8>), StatusCode> {
-        let request = request
-            .header("apikey", self.key.clone())
-            .header(AUTHORIZATION, authorization);
-        let mut response = request.send().await.map_err(|_| StatusCode::BAD_GATEWAY)?;
-        match response.status() {
-            StatusCode::OK => {}
-            StatusCode::PARTIAL_CONTENT if records => return Ok((None, Vec::new())),
-            status @ (StatusCode::UNAUTHORIZED
-            | StatusCode::FORBIDDEN
-            | StatusCode::TOO_MANY_REQUESTS) => return Err(status),
-            _ => return Err(StatusCode::BAD_GATEWAY),
-        }
-        let range = response
-            .headers()
-            .get("content-range")
-            .and_then(|v| v.to_str().ok())
-            .map(str::to_owned);
-        let mut input = Vec::new();
-        while let Some(chunk) = response
-            .chunk()
-            .await
-            .map_err(|_| StatusCode::BAD_GATEWAY)?
-        {
-            if chunk.len() > MAX_INPUT_BYTES - input.len() {
-                if records {
-                    return Ok((None, Vec::new()));
-                }
-                return Err(StatusCode::BAD_GATEWAY);
-            }
-            input.extend_from_slice(&chunk);
-        }
-        Ok((range, input))
     }
 }

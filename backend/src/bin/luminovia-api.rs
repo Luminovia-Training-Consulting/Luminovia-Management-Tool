@@ -1,12 +1,12 @@
 //! Opt-in loopback HTTP transport for the Rust backend.
 //! Optional application routes require explicit operator configuration.
 
-#[cfg(feature = "finance-api")]
+#[cfg(feature = "finance-db")]
 #[path = "common/account_auth.rs"]
 mod account_auth;
 #[cfg(feature = "calendar-api")]
 mod calendar;
-#[cfg(feature = "finance-api")]
+#[cfg(feature = "finance-db")]
 mod finance;
 #[cfg(feature = "finance-db")]
 mod storage;
@@ -219,7 +219,7 @@ async fn transport(mut request: Request, next: Next) -> Response {
     request.headers_mut().remove("x-request-id");
     request.extensions_mut().insert(id);
 
-    // The calendar handler has its own ten-second deadline across both RPCs.
+    // The calendar handler has its own ten-second deadline across both authorized snapshots.
     // Keep the existing transport limit for every other route.
     let budget = if cfg!(feature = "calendar-api")
         && request.uri().path() == "/functions/v1/calendar-feed"
@@ -253,7 +253,7 @@ fn router(application: Router) -> Router {
 }
 
 /// No implicit use of credentials from other Supabase applications.
-#[cfg(all(feature = "calendar-api", any(not(feature = "finance-db"), test)))]
+#[cfg(all(feature = "calendar-api", test))]
 fn calendar_routes(
     base: Option<std::ffi::OsString>,
     key: Option<std::ffi::OsString>,
@@ -347,16 +347,11 @@ async fn run() -> Result<(), &'static str> {
     let bind = std::env::var("LUMINOVIA_API_BIND")
         .map_err(|_| "Set LUMINOVIA_API_BIND to an explicit loopback socket address")?;
     let address = parse_bind(&bind)?;
-    #[cfg(all(feature = "calendar-api", not(feature = "finance-db")))]
-    let application = calendar_routes(
-        std::env::var_os("LUMINOVIA_CALENDAR_SUPABASE_URL"),
-        std::env::var_os("LUMINOVIA_CALENDAR_SERVICE_ROLE_KEY"),
-    )?;
-    #[cfg(all(feature = "calendar-api", feature = "finance-db"))]
+    #[cfg(feature = "calendar-api")]
     let application = calendar::direct::configured(Router::new()).await?;
     #[cfg(not(feature = "calendar-api"))]
     let application = Router::new();
-    #[cfg(feature = "finance-api")]
+    #[cfg(feature = "finance-db")]
     let application = application.merge(
         finance::configured_routes(
             std::env::var_os("LUMINOVIA_FINANCE_SUPABASE_URL"),

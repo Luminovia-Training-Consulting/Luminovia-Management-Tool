@@ -69,7 +69,27 @@ revoke all on private.file_worker_website_attachments from public,anon,authentic
         grant {grants} on private.file_worker_{name} to service_role;"
         )?;
     }
-    Ok(())
+    version_guards(
+        out,
+        "file_worker_scan_version",
+        "file_worker_version_guards",
+    )
+}
+
+/// The source is the worker's existing, lease-bound write view. Expose
+/// exactly two facts about that version and no commercial record contents.
+pub(super) fn version_guards(out: &mut impl Write, source: &str, name: &str) -> io::Result<()> {
+    writeln!(
+        out,
+        "create or replace view private.{name} with (security_barrier=true) as
+        select exists(select from private.organisation_contract_files f
+                 where f.document_id=v.document_id and f.retained_at is not null) retained,
+               (exists(select from public.contracts c where c.document_version_id=v.id)
+                 or exists(select from public.invoices i where i.document_version_id=v.id)) linked
+        from private.{source} target join public.document_versions v on v.id=target.id;
+        revoke all on private.{name} from public,anon,authenticated,service_role;
+        grant select on private.{name} to service_role;"
+    )
 }
 
 const READS: &[(&str, &str)] = &[

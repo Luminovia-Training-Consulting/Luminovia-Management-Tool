@@ -1,7 +1,7 @@
 //! Offline, operator-only RPC retirement planner. Never connect, execute,
 //! infer approvals from route coverage or widen a grant. All inputs are
 //! checked before emitting even the first byte of a retirement script.
-use luminovia_backend::invoice_repository::PortalRequest;
+use luminovia_backend::invoice_repository::routes;
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use std::{
@@ -43,9 +43,7 @@ pub(super) fn read(path: &str) -> io::Result<Vec<u8>> {
     Ok(bytes)
 }
 pub(super) fn registry() -> String {
-    let mut routes = PortalRequest::paths().copied().collect::<Vec<_>>();
-    routes.sort_unstable();
-    sha(routes.join("\n").as_bytes())
+    sha(routes::all().join("\n").as_bytes())
 }
 pub(super) fn names_ok(names: &[&str]) -> io::Result<()> {
     require((1..=MAX_BATCH).contains(&names.len()) && names.windows(2).all(|p| p[0] < p[1]))?;
@@ -56,7 +54,9 @@ pub(super) fn names_ok(names: &[&str]) -> io::Result<()> {
                 && name
                     .bytes()
                     .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
-                && PortalRequest::contains(&format!("/rest/v1/rpc/{name}")),
+                && routes::all()
+                    .binary_search(&format!("/rest/v1/rpc/{name}").as_str())
+                    .is_ok(),
         )?;
     }
     Ok(())
