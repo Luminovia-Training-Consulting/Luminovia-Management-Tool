@@ -139,6 +139,7 @@ pub(super) fn requires_full_licence(path: &str) -> bool {
     matches!(
         path,
         "/rpc/academy_student_exam_pdf_options"
+            | "/rpc/course_attendance_summary"
             | "/rpc/configure_course_lti_advantage"
             | "/rpc/configure_course_lti_ags"
             | "/rpc/configure_course_lti_deep_link"

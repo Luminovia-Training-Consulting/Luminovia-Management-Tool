@@ -685,3 +685,5 @@ Messaging uses room-scoped access for read state, pins, archives and mention can
 Rust now handles forum authoring and moderation, support cases and bulletins, programme reports and rules, participant assignments, direct chat room settings, activation and takeover waivers. General messaging excludes learner-only sessions. The Rust access layer checks platform LMS availability and Academy module entitlements before dispatch; an LMS standard licence excludes advanced assessment operations.
 
 Academy administration, organisation, delegation, scheduled classes, archive, instructor candidates and publication details use Academy-scoped projections. Draft mutations and delegation require an active licence; reporting follows its individual access window.
+
+Role changes use the reviewed role set, last-admin protection, company membership and learner placement in one transaction. Group chat invitations and ownership now use room-specific commands. The register, attendance import, lesson signatures and session confirmation use scoped Rust handlers.

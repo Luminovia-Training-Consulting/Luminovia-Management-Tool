@@ -18,6 +18,8 @@ mod appeals;
 mod archive;
 #[path = "reader/assistance.rs"]
 mod assistance;
+#[path = "reader/attendance.rs"]
+mod attendance;
 #[path = "reader/audience.rs"]
 mod audience;
 #[path = "reader/catalogue.rs"]
@@ -134,6 +136,8 @@ mod roster;
 mod series;
 #[path = "reader/settlement.rs"]
 mod settlement;
+#[path = "reader/topics.rs"]
+mod topics;
 #[path = "reader/training.rs"]
 mod training;
 #[path = "reader/work.rs"]
@@ -323,12 +327,14 @@ fn main() -> io::Result<()> {
         .chain(changes::PROJECTIONS)
         .chain(correction::PROJECTIONS)
         .chain(replacements::PROJECTIONS)
+        .chain(attendance::PROJECTIONS)
         .chain(academy::PROJECTIONS)
         .chain(pathways::PROJECTIONS)
         .chain(assistance::PROJECTIONS)
         .chain(forum::PROJECTIONS)
         .chain(participants::PROJECTIONS)
         .chain(messaging::PROJECTIONS)
+        .chain(topics::PROJECTIONS)
     {
         if view.name == "reader_identity" {
             identity::factors(&mut out, &login)?;
@@ -403,6 +409,8 @@ fn main() -> io::Result<()> {
     catalogue::commands(&mut access)?;
     classes::commands(&mut access)?;
     creator::commands(&mut access)?;
+    attendance::commands(&mut access)?;
+    topics::commands(&mut access)?;
     academy::commands(&mut access)?;
     pathways::commands(&mut access)?;
     assistance::commands(&mut access)?;

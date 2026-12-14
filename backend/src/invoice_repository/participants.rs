@@ -152,3 +152,13 @@ async fn employees(db: &mut PgConnection, p: Page) -> Result<Value> {
     }
     Ok(page(items, c.limit))
 }
+/// Caller already owns the target account lock. Reuse the participant
+/// membership and company lock order when granting a role and a class.
+pub(super) async fn lock_placement(db: &mut PgConnection, org: &str, user: &str) -> Result<()> {
+    scope(db, org, Some(user)).await?;
+    changes::membership_lock(db, user).await?;
+    if !changes::company_lock(db).await? {
+        return Err(DENIED);
+    }
+    Ok(())
+}

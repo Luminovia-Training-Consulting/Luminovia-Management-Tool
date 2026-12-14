@@ -71,6 +71,20 @@ pub(super) const PROJECTIONS: &[Projection] = &[
     ),
 ];
 pub(super) fn commands(c: &mut Commands<'_, impl std::io::Write>) -> std::io::Result<()> {
+    c.install("grant_edit_","current_setting('request.path',true)='/rpc/set_account_roles_checked' and (select roles from private.catalogue_actor)", &[
+ ("profiles","id,active,luminovia_user_id","public.profiles","id=(select target from private.catalogue_actor)","select,update(id)"),
+ ("roles","user_id,role","public.user_roles","user_id=(select target from private.catalogue_actor)","select,insert,delete"),
+ ("memberships","user_id,organisation_id,removed_at","public.client_organisation_memberships","user_id=(select target from private.catalogue_actor)","select,insert,update(removed_at)"),
+ ("companies","id","public.organisations","archived_at is null and ((select companies or courses from private.catalogue_actor) or exists(select from private.reader_grants where permission='finance.gross.read') or id in(select organisation_id from private.grant_edit_memberships where removed_at is null))","select,update(id)"),
+ ("slots","claim_id,ends_at","public.assignment_sessions","released_at is null and claim_id in(select id from public.job_claims where lecturer_id=auth.uid() and status='confirmed')","select")
+ ])?;
+    c.install("grant_place_","current_setting('request.path',true)='/rpc/set_account_roles_checked' and (select roles and courses and id<>target from private.catalogue_actor) and (select enabled from private.reader_installation)", &[
+ ("company","id","public.organisations","id::text=current_setting('luminovia.participant_org',true) and archived_at is null","select,update(id)"),
+ ("options","id","private.course_classes","organisation_id in(select id from private.grant_place_company)","select,update(id)"),
+ ("membership","organisation_id,user_id,version,status,joined_at,removed_at,invited_by,invitation_id,link_request_id,class_id","private.company_participant_memberships","organisation_id in(select id from private.grant_place_company) and user_id=(select target from private.catalogue_actor)","select,insert,update(version,status,joined_at,removed_at,invited_by,invitation_id,link_request_id,class_id)"),
+ ("pending","id,status,requested_role,created_at","public.invitation_requests","id in(select invitation_id from private.grant_place_membership)","select"),
+ ("links","id,organisation_id,requested_by,request_id,luminovia_user_id,target_user_id,status,expires_at","private.company_participant_link_requests","organisation_id in(select id from private.grant_place_company) and target_user_id=(select target from private.catalogue_actor) and (requested_by=auth.uid() or id in(select link_request_id from private.grant_place_membership))","select,insert")
+ ])?;
     c.install("takeover_write_","current_setting('request.path',true)='/rpc/set_takeover_exemption' and (select admin or owner from private.catalogue_actor)",&[
  ("profiles","id","public.profiles","id in(select id from private.takeover_people)","select,update(id)"),
  ("companies","id","public.organisations","id in(select id from private.takeover_companies)","select,update(id)"),
@@ -83,7 +97,7 @@ pub(super) fn commands(c: &mut Commands<'_, impl std::io::Write>) -> std::io::Re
     c.install("catalogue_lock_","exists(select from private.catalogue_actor)",&[
  ("profile","id","public.profiles","id=auth.uid() and active","select,update(id)"),
  ("roles","role","public.user_roles","user_id=auth.uid()","select,update(role)"),
- ("audit","actor_id,action,resource_id,details","public.audit_events","actor_id=auth.uid() and action in ('user.activated','user.deactivated','assignment.takeover_exemption_changed','course.visibility.changed','catalogue.json.saved','qualification.expertise_selection_changed','account.profile_updated','organisation.saved','organisation.contact.saved','assignment.customer_visibility_changed','company.lms_activation','company.lms_delegation','company.premium.updated','company.premium.conflict','company.premium.unchanged')","insert"),
+ ("audit","actor_id,action,resource_id,details","public.audit_events","actor_id=auth.uid() and action in ('account.roles_changed','company.participant_placement_saved','client.membership_added','user.activated','user.deactivated','assignment.takeover_exemption_changed','course.visibility.changed','catalogue.json.saved','qualification.expertise_selection_changed','account.profile_updated','organisation.saved','organisation.contact.saved','assignment.customer_visibility_changed','company.lms_activation','company.lms_delegation','company.premium.updated','company.premium.conflict','company.premium.unchanged')","insert"),
  ("receipts","actor_id,request_id,request_digest","private.course_catalogue_json_receipts","actor_id=auth.uid()","select,insert"),
  ])?;
     c.install("catalogue_org_","(select companies from private.catalogue_actor)",&[

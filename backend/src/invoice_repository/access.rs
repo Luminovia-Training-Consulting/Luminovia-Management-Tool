@@ -70,6 +70,7 @@ pub(super) async fn authorize(
         && matches!(
             path,
             "/rpc/job_lifecycle"
+                | "/rpc/course_attendance_summary"
                 | "/rpc/chat_directory_filters"
                 | "/rpc/job_briefing"
                 | "/rpc/job_detail"
@@ -129,7 +130,9 @@ fn check_edition(r: &sqlx::postgres::PgRow, path: &str) -> Result<(), ReadError>
         }
     }
     let grace_allowed = match path {
-        "/rpc/academy_administration"
+        "/rpc/course_session_register"
+        | "/rpc/course_attendance_summary"
+        | "/rpc/academy_administration"
         | "/rpc/academy_member_roles"
         | "/rpc/academy_course_archive_runs"
         | "/rpc/academy_course_publication"
@@ -148,7 +151,9 @@ fn check_edition(r: &sqlx::postgres::PgRow, path: &str) -> Result<(), ReadError>
         | "/rpc/course_class_options"
         | "/rpc/course_evaluation_comments"
         | "/rpc/authenticator_settings_available" => true,
-        "/rpc/academy_set_management"
+        "/rpc/save_course_session_attendance"
+        | "/rpc/import_course_session_attendance"
+        | "/rpc/academy_set_management"
         | "/rpc/academy_create_organisation"
         | "/rpc/academy_course_draft_options"
         | "/rpc/academy_draft_schedule"

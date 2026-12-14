@@ -147,7 +147,7 @@ pub(super) const PROJECTIONS: &[Projection] = &[
     Projection::new(
         "participant_writer",
         r#"select a.id,a.org,a.target,a.edition from private.participant_manager a
-        where current_setting('request.path',true) in ('/rpc/request_company_participant_link',
+        where current_setting('request.path',true) in ('/rpc/set_account_roles_checked','/rpc/request_company_participant_link',
         '/rpc/remove_company_participant','/rpc/set_company_participant_class',
         '/rpc/assign_company_participant_courses','/rpc/save_company_participant_profile')
         union all select l.id,nullif(current_setting('luminovia.participant_org',true),'')::uuid,l.id,i.edition

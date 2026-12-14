@@ -13,6 +13,7 @@ mod controls;
 pub(super) mod courses;
 mod creator;
 mod enquiries;
+mod grants;
 mod operational;
 mod placement;
 mod premium;
@@ -37,6 +38,7 @@ super::api_routes::api_routes! {
  SaveVisibility(settings::Edit),"save_contact_visibility_preferences",true,settings::save_visibility;
  Takeover(controls::Target),"takeover_exemption",false,controls::exemption;
  SetTakeover(controls::Decision),"set_takeover_exemption",true,controls::change;
+ GrantRoles(grants::Apply),"set_account_roles_checked",true,grants::apply;
  Activate(controls::Activation),"set_user_active",true,controls::activate;
  EnquiryContext(account::Empty),"enquiry_context",false,enquiries::options;
  EnquiryPage(enquiries::Page),"enquiry_inbox",false,enquiries::inbox;

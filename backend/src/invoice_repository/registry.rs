@@ -35,6 +35,8 @@ macro_rules! modules {
  }
 }
 modules! {
+    attendance, ATTENDANCE_ROUTES,AttendanceRequest,attendance;
+    topics, TOPICS_ROUTES,TopicsRequest,topics;
     academy, ACADEMY_ROUTES,AcademyRequest,academy;
     pathways, PATHWAYS_ROUTES,PathwaysRequest,pathways;
     assistance, ASSISTANCE_ROUTES,AssistanceRequest,assistance;
