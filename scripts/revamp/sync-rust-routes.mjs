@@ -1,60 +1,58 @@
-/** Keep the optional Rust ingress synchronized with the RPC dispatcher.
- * Only explicit POST paths are emitted. Never proxy arbitrary Supabase RPCs.
+/** Regenerate the reviewed path lists from the same Rust registry Axum uses.
+ * Cargo diagnostics stay on stderr. Only a complete candidate can replace
+ * the current file. The renderer also validates the immutable matcher shape.
  */
-import { readFileSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import {
+  closeSync,
+  lstatSync,
+  openSync,
+  readFileSync,
+  renameSync,
+  unlinkSync,
+  writeFileSync,
+} from "node:fs";
+import { randomUUID } from "node:crypto";
+import { fileURLToPath } from "node:url";
 
 const root = new URL("../../", import.meta.url);
-const file = new URL("deploy/hostinger/Caddyfile", root);
-const names = new Map();
-const protectedModules = new Set(["chat_write", "chat_history", "discussions", "archives", "search"]);
-const registry = readFileSync(
-  new URL("backend/src/invoice_repository/registry.rs", root),
-  "utf8",
-).match(/modules!\s*\{([^}]+)\}/)?.[1];
-if (!registry) throw new Error("Missing Rust module registry");
-for (const entry of registry.split(";")) {
-  if (!entry.trim()) continue;
-  const module = entry.trim().split(",")[0].trim();
-  if (!/^[a-z_]+$/.test(module)) throw new Error("Invalid Rust module name");
-  const source = readFileSync(
-    new URL(`backend/src/invoice_repository/${module}.rs`, root),
-    "utf8",
-  );
-  if (module === "deletion_review" || module === "handover") {
-    const paths = module === "deletion_review" ? ["company_jobs_for_deletion","preview_course_deletions"] :
-      ["reassign_organisation_contact","organisation_contract_download","company_monthly_accepted_spending"];
-    for(const name of paths) {
-      if(names.has(name) || !source.includes(`"/rest/v1/rpc/${name}"`)) throw new Error("Review route mismatch");
-      names.set(name, ["preview_course_deletions", "reassign_organisation_contact"].includes(name) ? "rustDeletion" : "rustFinance");
+const target = fileURLToPath(new URL("deploy/hostinger/Caddyfile", root));
+const file = lstatSync(target);
+if (!file.isFile() || file.nlink !== 1 || file.size > 512 * 1024)
+  throw new Error("Expected a regular managed Caddyfile");
+const input = readFileSync(target);
+const output = execFileSync("cargo", [
+  "run", "--locked", "--quiet", "--features", "finance-db,calendar-api",
+  "--bin", "luminovia-maintenance", "--", "--render-storage-routes",
+], {
+  cwd: new URL("backend/", root),
+  input,
+  stdio: ["pipe", "pipe", "inherit"],
+  maxBuffer: 512 * 1024,
+});
+if (!output.length) throw new Error("Missing native gateway configuration");
+if (!input.equals(output)) {
+  const next = target + "." + randomUUID();
+  const fd = openSync(next, "wx", file.mode & 0o777);
+  try {
+    try {
+      writeFileSync(fd, output);
+    } finally {
+      closeSync(fd);
     }
-    continue;
-  }
-  const routes = source.match(/api_routes!\s*\{([^}]+)\}/)?.[1];
-  if (!routes) throw new Error(`Missing route table in ${module}`);
-  for (const entry of routes.split(";").slice(1)) {
-    if (!entry.trim()) continue;
-    const match = entry.match(/\)\s*,\s*"([a-z0-9_]+)"\s*,\s*(true|false)\s*,/);
-    if (!match || names.has(match[1])) throw new Error(`Invalid RPC entry ${entry}`);
-    if (module === "pwa") continue; // GET/HEAD + POST with public apikey via rustBootstrap
-    const write = match[2] === "true";
-    const label = match[1] === "course_xapi_statements" ? "rustXapi" : module === "mail_settings" ? "rustMailWriter" : module === "plan" ? "rustPlans" : protectedModules.has(module)
-      ? write ? "rustChatWrite" : "rustChatRead"
-      : write ? "rustPricing" : "rustFinance";
-    names.set(match[1], label);
+    const current = lstatSync(target);
+    if (
+      file.dev !== current.dev ||
+      file.ino !== current.ino ||
+      file.mode !== current.mode ||
+      current.nlink !== 1 ||
+      current.size !== input.length ||
+      !input.equals(readFileSync(target))
+    )
+      throw new Error("Gateway changed while generating route lists");
+    renameSync(next, target);
+  } catch (error) {
+    unlinkSync(next);
+    throw error;
   }
 }
-
-let source = readFileSync(file, "utf8");
-for (const label of ["rustFinance", "rustXapi", "rustPricing", "rustChatRead", "rustChatWrite", "rustPlans", "rustDeletion", "rustMailWriter"]) {
-  const section = new RegExp(`(@${label} \\{[^\\n]*\\n[^\\n]*\\n[^\\n]*\\n\\s+path )([^\\n]+)`);
-  if (!section.test(source)) throw new Error(`Missing @${label} matcher`);
-  source = source.replace(section, (_, prefix, paths) => {
-    const rest = paths.split(/\s+/).filter((path) => !names.has(path.split("/").at(-1)));
-    const owned = Array.from(names)
-      .filter(([, group]) => group === label)
-      .map(([name]) => `/rest/v1/rpc/${name}`)
-      .sort();
-    return prefix + [...owned, ...rest].join(" ");
-  });
-}
-writeFileSync(file, source);

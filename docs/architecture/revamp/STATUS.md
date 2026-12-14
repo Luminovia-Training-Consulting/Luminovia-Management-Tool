@@ -1,5 +1,20 @@
 # Backend revamp status
 
+## Native backend on main
+
+The Rust request registry now supplies the HTTP routes, generated gateway
+paths and the list of RPCs eligible for retirement. The storage-only
+profile runs application commands in Rust. SQLx handles data access,
+transactions and row locks. PostgreSQL retains access controls and
+integrity constraints.
+
+See the [service installation guide](../../../deploy/hostinger/finance/README.md)
+and [host requirements](native-only-preflight.md). Building the binaries
+does not activate this profile or remove installed routines. The sections
+below describe earlier migration stages.
+
+## Historical baseline
+
 Reference revision: `9823c5aab6588d2a4e63e4ae0161b5288ab27e52` (2026-12-11).
 
 The Rust programme branch starts with a reviewed discovery handoff. The reference

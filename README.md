@@ -81,7 +81,7 @@ The lifecycle and notification client APIs have 100% file-specific coverage gate
 
 For a frontend build, set the public `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` values. Synthetic values verify compilation only.
 
-The frontend uses React, TypeScript, Vite, Tailwind/shadcn-style primitives, Router, TanStack Query, React Hook Form/Zod and i18next. Supabase supplies Auth, PostgreSQL, Storage, Realtime and Edge Functions; no separate business application server is required.
+The frontend uses React, TypeScript, Vite, Tailwind/shadcn-style primitives, Router, TanStack Query, React Hook Form/Zod and i18next. Supabase supplies Auth, PostgreSQL, Storage, Realtime and Edge Functions. The [native deployment](deploy/hostinger/finance/README.md) runs business commands and reporting in Rust. The [storage-only profile](docs/architecture/revamp/native-only-preflight.md) requires the native services and an explicit host handoff.
 
 ## Documentation
 

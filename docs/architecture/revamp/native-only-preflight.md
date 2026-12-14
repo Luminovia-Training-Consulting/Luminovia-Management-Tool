@@ -111,6 +111,14 @@ checks still apply to the rest of the file.
 
 When adding an endpoint, declare its transaction mode in the Rust request
 module. Regenerate the explicit gateway paths with
-`node scripts/revamp/sync-rust-routes.mjs`. Special-purpose endpoint groups
+`node scripts/revamp/sync-rust-routes.mjs` from the repository root.
+This uses Cargo with the locked backend dependencies. The compiled
+`luminovia-maintenance --render-storage-routes` reads the existing file
+from stdin and emits a complete validated candidate. The wrapper replaces
+the original only when its contents change and rejects concurrent edits.
+Commit the generated Caddyfile with the handler. Generation requires no
+database connection and leaves the host switches unchanged.
+
+Special-purpose endpoint groups
 also require a corresponding change to the fixed route inventory. No
 unregistered path is forwarded to PostgreSQL to compensate for a mismatch.

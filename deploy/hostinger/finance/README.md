@@ -601,8 +601,10 @@ old clients compatible during cutover. The Rust command locks the offer,
 retains unchanged session IDs, saves the new revision once and records
 the response for retries. Copying a commissioned job requires gross access.
 
-Generate the marketplace and personal Caddy paths from their Rust dispatch
-tables with `node scripts/revamp/sync-rust-routes.mjs` after adding handlers.
+Regenerate all managed Caddy path groups from the compiled Rust registry
+with `node scripts/revamp/sync-rust-routes.mjs` after adding handlers.
+Run this from the repository root with Cargo available. The command only
+updates the checked-in Caddyfile. See [gateway coverage](../../../docs/architecture/revamp/native-only-preflight.md#gateway-coverage).
 Reads stay in the finance matcher and mutations in the pricing matcher.
 This also covers the full offer list, recommended jobs, confirmed assignment
 titles and building block references.

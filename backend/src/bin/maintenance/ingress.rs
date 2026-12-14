@@ -76,7 +76,7 @@ fn prefix(group: &str) -> Result<Vec<String>, &'static str> {
     Ok(lines)
 }
 
-pub(crate) fn verify() -> Result<(), &'static str> {
+fn input() -> Result<String, &'static str> {
     let mut raw = String::new();
     io::stdin()
         .take(LIMIT + 1)
@@ -85,6 +85,63 @@ pub(crate) fn verify() -> Result<(), &'static str> {
     if raw.len() as u64 > LIMIT {
         return Err(BAD);
     }
+    Ok(raw)
+}
+
+pub(crate) fn verify() -> Result<(), &'static str> {
+    validate(&input()?)?;
+    println!("native-ingress-v1");
+    Ok(())
+}
+
+/// Development code generation. Rewrite path lists only. Keep reviewed
+/// methods, feature switches, headers, transport and ordering byte-for-byte.
+/// Produce no output at all if another part of a managed matcher changed.
+pub(crate) fn render() -> Result<(), &'static str> {
+    let raw = input()?;
+    let mut pending = expected()?;
+    let mut generated = String::with_capacity(raw.len());
+    let mut group = None;
+    for line in raw.split_inclusive('\n') {
+        let trimmed = line.trim();
+        if trimmed.starts_with("@rust") {
+            if group.is_some() {
+                return Err(BAD);
+            }
+            group = Some(
+                trimmed
+                    .strip_prefix('@')
+                    .and_then(|name| name.strip_suffix(" {"))
+                    .ok_or(BAD)?,
+            );
+        }
+        if trimmed.starts_with("path ")
+            && let Some(name) = group.take()
+        {
+            let entries = pending.remove(name).ok_or(BAD)?;
+            generated.push_str(&line[..line.len() - line.trim_start().len()]);
+            generated.push_str("path");
+            for entry in entries {
+                generated.push(' ');
+                generated.push_str(entry);
+            }
+            generated.push_str(if line.ends_with("\r\n") { "\r\n" } else { "\n" });
+        } else {
+            generated.push_str(line);
+        }
+    }
+    if group.is_some() || !pending.is_empty() || generated.len() as u64 > LIMIT {
+        return Err(BAD);
+    }
+    validate(&generated)?;
+    use std::io::Write;
+    io::stdout()
+        .lock()
+        .write_all(generated.as_bytes())
+        .map_err(|_| BAD)
+}
+
+fn validate(raw: &str) -> Result<(), &'static str> {
     let mut pending = expected()?;
     let mut lines = raw.lines().map(str::trim);
     let mut closed = false;
@@ -125,6 +182,5 @@ pub(crate) fn verify() -> Result<(), &'static str> {
     if !closed || !pending.is_empty() {
         return Err(BAD);
     }
-    println!("native-ingress-v1");
     Ok(())
 }
