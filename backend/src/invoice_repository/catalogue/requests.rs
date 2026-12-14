@@ -5,6 +5,7 @@ use super::{
     *,
 };
 use std::collections::{BTreeMap, BTreeSet};
+pub(super) mod entry;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -146,14 +147,7 @@ impl Request {
             let keys: Vec<_> = ids.into_iter().collect();
             let hashes:Vec<Option<String>>=sqlx::query_scalar("select sha256 from private.request_materials where id=any($1::text[]::uuid[]) and scope='personal'").bind(&keys).fetch_all(db).await?;
             if hashes.len() != keys.len()
-                || hashes.iter().any(|h| {
-                    h.as_deref().is_none_or(|s| {
-                        s.len() != 64
-                            || !s
-                                .bytes()
-                                .all(|c| c.is_ascii_digit() || matches!(c, b'a'..=b'f'))
-                    })
-                })
+                || hashes.iter().any(|h| !h.as_deref().is_some_and(valid_hash))
             {
                 return Err(DENIED);
             }
@@ -232,4 +226,9 @@ pub(super) async fn history(db: &mut PgConnection, args: Page) -> Result<Value> 
   data.push(json!({"id":r.try_get::<i64,_>(0)?,"event":r.try_get::<&str,_>(1)?,"snapshot":parse(r.try_get(2)?)?,"created_at":utc(stamp(r.try_get(3)?)?)}));
  }
     Ok(Value::Array(data))
+}
+fn valid_hash(s: &str) -> bool {
+    s.len() == 64
+        && s.bytes()
+            .all(|c| c.is_ascii_digit() || matches!(c, b'a'..=b'f'))
 }

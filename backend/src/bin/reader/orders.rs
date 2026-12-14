@@ -6,7 +6,7 @@ use std::io::{self, Write};
 pub(super) fn commands(c: &mut Commands<'_, impl Write>) -> io::Result<()> {
     c.install("order_","exists(select from private.reader_installation where edition='internal')",&[
  ("claims","id,job_id","public.job_claims","status='confirmed' and id=nullif(current_setting('luminovia.order_event',true),'')::uuid and (id in(select id from private.allocate_claims) or id in(select id from private.import_claims))","select"),
- ("request","id,requested_by,organisation_id,job_id","private.client_course_requests","id in(select id from private.create_job_requests where id=nullif(current_setting('luminovia.order_event',true),'')::uuid) or job_id in(select job_id from private.order_claims)","select"),
+ ("request","id,requested_by,organisation_id,job_id","private.client_course_requests","id in(select id from private.request_write_submissions where id=nullif(current_setting('luminovia.order_event',true),'')::uuid) or id in(select id from private.create_job_requests where id=nullif(current_setting('luminovia.order_event',true),'')::uuid) or job_id in(select job_id from private.order_claims)","select"),
  ("commission","job_id,organisation_id","private.job_commission_offers","job_id in(select job_id from private.order_claims)","select"),
  ("course","id,organisation_id","public.course_runs","id in(select j.course_run_id from public.jobs j join private.order_claims c on c.job_id=j.id)","select"),
  ("revisions","request_id,actor_id,event,snapshot","private.client_request_revisions","actor_id=auth.uid() and event in ('submitted','published') and request_id in(select id from private.order_request where requested_by=auth.uid())","insert"),

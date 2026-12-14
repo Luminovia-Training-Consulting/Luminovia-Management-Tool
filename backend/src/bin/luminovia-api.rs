@@ -102,6 +102,9 @@ async fn bounded_request(request: Request, next: Next, id: RequestId) -> Respons
             "/rest/v1/rpc/training_offer_creator_draft_action" => 256 * 1024,
             "/rest/v1/rpc/create_job"
             | "/rest/v1/rpc/create_capacity_job"
+            | "/rest/v1/rpc/create_client_request"
+            | "/rest/v1/rpc/create_client_request_with_brief"
+            | "/rest/v1/rpc/repeat_client_request"
             | "/rest/v1/rpc/create_commission_job"
             | "/rest/v1/rpc/create_course_run_job"
             | "/rest/v1/rpc/create_training_offer_from_preset"

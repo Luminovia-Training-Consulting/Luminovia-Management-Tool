@@ -18,6 +18,9 @@ const STALE: ReadError = ReadError::Conflict;
 const DENIED: ReadError = ReadError::Denied;
 super::api_routes::api_routes! {
  CATALOGUE_ROUTES,CatalogueRequest,catalogue;
+ RequestNew(requests::entry::Input),"create_client_request",true,requests::entry::create;
+ RequestFull(requests::entry::Full),"create_client_request_with_brief",true,requests::entry::full;
+ RequestRepeat(requests::entry::Repeat),"repeat_client_request",true,requests::entry::repeat;
  RequestBrief(requests::Key),"client_request_brief",false,requests::read;
  RequestHistory(requests::Page),"client_request_history",false,requests::history;
  RequestCancel(requests::Key),"cancel_client_request",true,requests::cancel;

@@ -31,10 +31,16 @@ pub(super) const PROJECTIONS: &[Projection] = &[
     ),
 ];
 pub(super) fn commands(c: &mut Commands<'_, impl std::io::Write>) -> std::io::Result<()> {
-    c.install("request_write_","current_setting('request.path',true) in ('/rpc/cancel_client_request','/rpc/save_client_request_brief','/rpc/create_client_request_with_brief','/rpc/repeat_client_request','/rpc/publish_client_request')",&[
+    c.install("request_write_","current_setting('request.path',true) in ('/rpc/cancel_client_request','/rpc/save_client_request_brief','/rpc/create_client_request','/rpc/create_client_request_with_brief','/rpc/repeat_client_request','/rpc/publish_client_request')",&[
+ ("submissions","id,organisation_id,requested_by,client_id,payload,created_at","private.client_course_requests","requested_by=auth.uid() and organisation_id in(select id from private.request_customers)","select,insert(organisation_id,requested_by,client_id,payload)"),
+ ("recent","id,client_id,created_at","private.client_course_requests","requested_by=auth.uid()","select"),
+ ("companies","id","public.organisations","archived_at is null and id in(select id from private.request_customers)","select,update(id)"),
+ ("topics","id","public.topics","true","select"),
+ ("roster","organisation_id","private.company_lecturers","organisation_id in(select id from private.request_customers) and exists(select from public.profiles p join public.user_roles u on u.user_id=p.id and u.role in ('lecturer','senior_lecturer') where p.id=company_lecturers.lecturer_id and p.active)","select"),
+ ("slots","ends_at","public.job_sessions","job_id in(select job_id from private.request_selection where member)","select"),
  ("requests","id,status,job_id","private.client_course_requests","id=nullif(current_setting('luminovia.request_id',true),'')::uuid and organisation_id in(select id from private.request_customers)","select,update(status)"),
  ("briefs","request_id,content,version,updated_at","private.client_request_briefs","request_id in(select id from private.request_selection where status='submitted' and job_id is null)","select,insert,update(content,version,updated_at)"),
  ("history","request_id,actor_id,event,snapshot","private.client_request_revisions","request_id in(select id from private.request_selection) and actor_id=auth.uid() and event in ('brief_saved','cancelled','published')","insert"),
- ("audit","resource_id,actor_id,action","public.audit_events","resource_id in(select id from private.request_selection) and actor_id=auth.uid() and action='client.request_cancelled'","insert")
+ ("audit","resource_id,actor_id,action","public.audit_events","resource_id in(select id from private.request_selection) and actor_id=auth.uid() and action in ('client.request_cancelled','client.request_submitted','client.request_published')","insert")
  ])
 }
