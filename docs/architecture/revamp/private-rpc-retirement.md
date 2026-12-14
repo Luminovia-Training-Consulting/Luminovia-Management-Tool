@@ -69,3 +69,19 @@ private implementation. Preserve the invoice writer guards and independently
 check accounting exports, webhook consumers and the invoice approval paths.
 Overloaded forecasts, shared permission checks, worker credentials and
 trigger functions remain outside this group.
+
+## Academy scope
+
+The Academy entries cover 31 PostgreSQL 17 identities with matching public
+signatures and registered Rust routes. Course reads, enrolment and teaching
+commands live under `backend/src/invoice_repository/academy`. Profile,
+upload, draft, invitation and subscription commands also use the Rust
+repositories. Check the [route flags](native-api.md) for each operation.
+
+Keep the shared implementations of `academy_draft_schedule`,
+`academy_learning_action` and `academy_member_roles` outside this cohort.
+Other private routines call them. A matching name on a view, for example
+the organisation creation write projection, does not identify a function.
+The review must retain those relations and their write permissions. A new
+pin set invalidates earlier inventory and approval digests. Collect fresh
+evidence for the deployed version before planning any removal.
