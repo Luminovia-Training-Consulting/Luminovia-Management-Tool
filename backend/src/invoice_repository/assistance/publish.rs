@@ -43,14 +43,7 @@ async fn save(db: &mut PgConnection, key: &str, version: i32, payload: Value) ->
     }
     let starts = d.starts_at.parse::<jiff::Timestamp>().map_err(|_| BAD)?;
     let ends = d.ends_at.parse::<jiff::Timestamp>().map_err(|_| BAD)?;
-    if starts >= ends
-        || !sqlx::query_scalar::<_, bool>(
-            "select exists(select from pg_catalog.pg_timezone_names where name=$1)",
-        )
-        .bind(&d.time_zone)
-        .fetch_one(&mut *db)
-        .await?
-    {
+    if starts >= ends || !crate::invoice_repository::period::known_zone(&d.time_zone) {
         return Err(BAD);
     }
     let revision: String = sqlx::query_scalar(

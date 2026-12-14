@@ -1,21 +1,12 @@
 use super::*;
 use crate::invoice_repository::assessments::layout;
 use std::collections::HashMap;
-pub(super) async fn rows(db: &mut PgConnection, query: &'static str) -> Result<Vec<Value>> {
-    sqlx::query_scalar::<_, String>(query)
-        .fetch_all(db)
-        .await?
-        .into_iter()
-        .map(decode)
-        .collect()
-}
-pub(super) async fn one(db: &mut PgConnection, query: &'static str) -> Result<Value> {
-    Ok(sqlx::query_scalar::<_, String>(query)
+pub(super) async fn snapshot(db: &mut PgConnection) -> Result<jiff::Timestamp> {
+    let observed: String = sqlx::query_scalar("select snapshot::text from private.ws_details")
         .fetch_optional(db)
         .await?
-        .map(decode)
-        .transpose()?
-        .unwrap_or(Value::Null))
+        .ok_or(INVALID)?;
+    crate::invoice_repository::period::stamp(&observed)
 }
 pub(super) fn time(v: &Value) -> Result<jiff::Timestamp> {
     v.as_str().ok_or(INVALID)?.parse().map_err(|_| INVALID)
@@ -35,7 +26,7 @@ pub(super) async fn load(db: &mut PgConnection, p: Detail) -> Result<Value> {
         _ => return Err(BAD),
     };
     let c = context(db, &run).await?;
-    let w = one(db, "select to_jsonb(d)::text from private.ws_details d").await?;
+    let w = projection::DETAILS.one(db).await?;
     let premium = flag(&c, "premium");
     let internal = flag(&c, "internal");
     let learner = flag(&c, "learner");
@@ -61,11 +52,7 @@ pub(super) async fn load(db: &mut PgConnection, p: Detail) -> Result<Value> {
     }
     contacts(db, &c, &w, &mut out).await?;
     let now = time(&w["snapshot"])?;
-    let mut sessions = rows(
-        db,
-        "select to_jsonb(s)::text from private.ws_session_facts s order by starts_at,id",
-    )
-    .await?;
+    let mut sessions = projection::SESSIONS.rows(db).await?;
     for s in &mut sessions {
         if s["version"].is_null() {
             s["version"] = json!(0);
@@ -83,27 +70,16 @@ pub(super) async fn load(db: &mut PgConnection, p: Detail) -> Result<Value> {
         );
         s["can_verify"] = json!(premium && flag(&c, "staff") && time(&s["ends_at"])? <= now);
     }
-    let mut files = rows(
-        db,
-        "select to_jsonb(f)::text from private.ws_files f order by hidden,created_at,id",
-    )
-    .await?;
+    let mut files = projection::FILES.rows(db).await?;
     for f in &mut files {
         let obj = f.as_object_mut().ok_or(INVALID)?;
-        obj.remove("created_at");
         if obj.remove("hidden") == Some(Value::Bool(true)) {
             f["can_download"] = json!(false);
         }
     }
     out["resources"] = Value::Array(files);
     out["share_options"] = if mode != "browser_compact" && flag(&c, "manager") {
-        Value::Array(
-            rows(
-                db,
-                "select to_jsonb(f)::text from private.ws_share f order by name,id",
-            )
-            .await?,
-        )
+        Value::Array(projection::SHARE.rows(db).await?)
     } else {
         json!([])
     };
@@ -122,71 +98,51 @@ pub(super) async fn load(db: &mut PgConnection, p: Detail) -> Result<Value> {
     out["notebook"] = json!({"body":"","version":0});
     out["exams"] = json!({"required":false,"version":null,"can_edit":false,"documents":[]});
     if premium {
-        out["preparation"] = Value::Array(
-            rows(
-                db,
-                "select to_jsonb(p)::text from private.ws_preparation p order by id",
-            )
-            .await?,
-        );
+        out["preparation"] = Value::Array(projection::PREPARATION.rows(db).await?);
         if legacy || !internal {
-            out["questions"]=Value::Array(rows(db,"select (to_jsonb(q)-'created_at')::text from private.ws_questions q order by created_at").await?);
+            out["questions"] = Value::Array(projection::QUESTIONS.rows(db).await?);
         }
-        let note = one(db, "select to_jsonb(n)::text from private.ws_notebook n").await?;
+        let note = projection::NOTEBOOK.one(db).await?;
         if !note.is_null() {
             out["notebook"] = note;
         }
-        out["feedback"] = one(db, "select to_jsonb(f)::text from private.ws_feedback f").await?;
+        out["feedback"] = projection::FEEDBACK.one(db).await?;
         if editor {
             out["feedback_summary"] = feedback_summary(db).await?;
             out["roster"] = roster(db, &sessions, legacy).await?;
         }
         if legacy && flag(&c, "staff") {
-            out["attendance_history"] = Value::Array(
-                rows(
-                    db,
-                    "select to_jsonb(a)::text from private.ws_audit a order by created_at desc",
-                )
-                .await?,
-            );
+            out["attendance_history"] = Value::Array(projection::AUDIT.rows(db).await?);
         }
-        out["completion"] =
-            one(db, "select to_jsonb(x)::text from private.ws_completion x").await?;
-        out["repeat_request"] =
-            one(db, "select to_jsonb(x)::text from private.ws_repeat x").await?;
+        out["completion"] = projection::COMPLETION.one(db).await?;
+        out["repeat_request"] = projection::REPEAT.one(db).await?;
         out["quiz"] = quiz(db, &c).await?;
         if !flag(&c, "staff") && !flag(&c, "client") {
             use crate::invoice_repository::exams::window;
             window::bind(db, window::Source::Workspace).await?;
         }
-        let docs = rows(
-            db,
-            "select to_jsonb(d)::text from private.ws_exam_files d order by created_at,id",
-        )
-        .await?
-        .iter()
-        .map(|d| {
-            fields(
-                d,
-                if internal {
-                    "id name version_id version audience"
-                } else {
-                    "id name version_id version audience can_remove"
-                },
-            )
-        })
-        .collect::<Vec<_>>();
+        let docs = projection::EXAMS
+            .rows(db)
+            .await?
+            .iter()
+            .map(|d| {
+                fields(
+                    d,
+                    if internal {
+                        "id name version_id version audience"
+                    } else {
+                        "id name version_id version audience can_remove"
+                    },
+                )
+            })
+            .collect::<Vec<_>>();
         out["exams"] = json!({"required":flag(&c,"exam_required")&&(editor||flag(&w,"visible")),"version":editor.then(||number(&w["exam_version"])),"can_edit":editor&&flag(&c,"writable"),"documents":docs});
     }
     out["sessions"] = Value::Array(sessions);
     Ok(out)
 }
 async fn contacts(db: &mut PgConnection, c: &Value, w: &Value, out: &mut Value) -> Result<()> {
-    let contacts = rows(
-        db,
-        "select to_jsonb(x)::text from private.ws_contact_facts x",
-    )
-    .await?;
+    let contacts = projection::CONTACTS.rows(db).await?;
     let selected = contacts.iter().find(|x| flag(x, "selected"));
     let premium = flag(c, "premium");
     let manager = flag(c, "manager");
@@ -240,10 +196,10 @@ async fn contacts(db: &mut PgConnection, c: &Value, w: &Value, out: &mut Value) 
     Ok(())
 }
 async fn roster(db: &mut PgConnection, sessions: &[Value], legacy: bool) -> Result<Value> {
-    let mut people = rows(db, "select to_jsonb(r)::text from private.ws_roster r").await?;
+    let mut people = projection::ROSTER.rows(db).await?;
     let mut marks = HashMap::new();
     if legacy {
-        for a in rows(db, "select to_jsonb(a)::text from private.ws_register a").await? {
+        for a in projection::REGISTER.rows(db).await? {
             marks.insert((a["user_id"].clone(), a["session_id"].clone()), a);
         }
     }
@@ -293,23 +249,20 @@ async fn feedback_summary(db: &mut PgConnection) -> Result<Value> {
 pub(super) async fn quiz_state(db: &mut PgConnection) -> Result<Value> {
     // One snapshot for the current quiz and all of this actor's attempts.
     // Do not re-read or expose question bodies when validating a submission.
-    let rows = sqlx::query_as::<_, (String, Option<i32>, Option<bool>)>(
-        "select to_jsonb(q)::text,a.score::int,a.passed from private.ws_quiz_settings q
-         left join private.ws_quiz_attempt_facts a on true order by a.created_at desc limit 11",
-    )
-    .fetch_all(db)
-    .await?;
-    let Some((settings, _, _)) = rows.first() else {
+    let rows = sqlx::query(projection::QUIZ.query).fetch_all(db).await?;
+    let Some(first) = rows.first() else {
         return Ok(Value::Null);
     };
     if rows.len() > 10 {
         return Err(INVALID);
     }
-    let mut settings = decode(settings.clone())?;
+    let mut settings = projection::QUIZ.build(first)?;
     let mut count = 0;
     let mut passed = false;
     let mut last_score = None;
-    for (_, score, success) in rows {
+    for row in rows {
+        let score: Option<i32> = row.try_get("score")?;
+        let success: Option<bool> = row.try_get("passed")?;
         match (score, success) {
             (Some(value), Some(ok)) => {
                 count += 1;
@@ -339,18 +292,25 @@ async fn quiz(db: &mut PgConnection, c: &Value) -> Result<Value> {
     let participant = flag(c, "learner") && !staff;
     let pooled = !q["draw_count"].is_null();
     let (draft, request, positions) = if participant {
-        sqlx::query_as::<_, (Option<String>, Option<String>, Option<Vec<i32>>)>(
-            "select to_jsonb(d)::text,p.request_id::text,p.positions::int[]
+        let row=sqlx::query(
+            "select d.request_id::text draft_id,d.revision,d.answers::text,p.request_id::text,p.positions::int[]
              from (values (1)) seed(n) left join private.ws_draft d on true
              left join private.ws_draw p on $1",
+        ).bind(pooled).fetch_one(&mut *db).await?;
+        let draft = match row.try_get::<Option<&str>, _>("draft_id")? {
+            Some(id) => json!({"request_id":id,"revision":row.try_get::<i32,_>("revision")?,
+                "answers":decode(row.try_get("answers")?)?}),
+            None => Value::Null,
+        };
+        (
+            draft,
+            row.try_get::<Option<String>, _>("request_id")?,
+            row.try_get::<Option<Vec<i32>>, _>("positions")?,
         )
-        .bind(pooled)
-        .fetch_one(&mut *db)
-        .await?
     } else {
-        (None, None, None)
+        (Value::Null, None, None)
     };
-    out["draft"] = draft.map(decode).transpose()?.unwrap_or(Value::Null);
+    out["draft"] = draft;
     out["pool"] = if pooled {
         json!({"draw_count":q["draw_count"],"request_id":request})
     } else {
@@ -363,11 +323,7 @@ async fn quiz(db: &mut PgConnection, c: &Value) -> Result<Value> {
         out["questions"] = json!([]);
         return Ok(out);
     }
-    let prompts = rows(
-        db,
-        "select to_jsonb(x)::text from private.ws_prompt_facts x limit 21",
-    )
-    .await?;
+    let prompts = projection::PROMPTS.rows(db).await?;
     if prompts.len() > layout::MAX_QUESTIONS {
         return Err(INVALID);
     }

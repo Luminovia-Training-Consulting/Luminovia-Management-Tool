@@ -50,6 +50,7 @@ mod import_orders;
 pub mod integration_worker;
 mod integrations;
 mod job_effects;
+mod json_budget;
 mod launches;
 mod learning_files;
 mod learning_notices;

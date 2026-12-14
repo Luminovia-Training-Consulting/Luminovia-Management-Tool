@@ -214,7 +214,7 @@ async fn personal_event(
     db: &mut PgConnection,
     op: &Operation,
     values: &Value,
-    zones: &mut calendar_effects::Validation,
+    calendar: &mut calendar_effects::Validation,
 ) -> Result<(String, Option<i32>)> {
     if op.action == "delete" {
         let id = op.id.clone().ok_or(BAD)?;
@@ -238,9 +238,9 @@ async fn personal_event(
         get("time_zone")?,
     );
     personal::validate(title, description, meeting)?;
-    zones.check(db, tz).await?;
+    calendar_effects::check_zone(tz)?;
     let (a, b) = span(get("starts_at")?, get("ends_at")?)?;
-    zones.available(db, false, a, b).await?;
+    calendar.available(db, false, a, b).await?;
     let next = op.expected.checked_add(1).ok_or(STALE)?;
     let sql = if op.id.is_some() {
         crate::calendar_effects_sql::EDIT
@@ -270,7 +270,7 @@ async fn apply_one(
     actor: &str,
     request: &str,
     position: usize,
-    zones: &mut calendar_effects::Validation,
+    calendar: &mut calendar_effects::Validation,
 ) -> Result<(String, Option<i32>)> {
     let write = matches!(op.action.as_str(), "create" | "update");
     let values = if write {
@@ -290,7 +290,7 @@ async fn apply_one(
         json!({})
     };
     match scope {
-        Scope::Personal => personal_event(db, op, &values, zones).await,
+        Scope::Personal => personal_event(db, op, &values, calendar).await,
         Scope::Global => {
             // Preserve existing replay keys for operations already recorded by Supabase.
             let id = crate::invoice_repository::request_keys::stable(&format!(
@@ -337,8 +337,12 @@ async fn apply_one(
                 return Ok((id, None));
             }
             input["p_payload"] = values;
-            availability::save_locked(db, serde_json::from_value(input).map_err(|_| BAD)?, zones)
-                .await?;
+            availability::save_locked(
+                db,
+                serde_json::from_value(input).map_err(|_| BAD)?,
+                calendar,
+            )
+            .await?;
             Ok((id, Some(op.expected.checked_add(1).ok_or(STALE)?)))
         }
     }
@@ -406,7 +410,7 @@ pub(in super::super) async fn apply(db: &mut PgConnection, p: Request) -> Result
         };
         sqlx::query(lock).bind(ids).fetch_all(&mut *db).await?;
     }
-    let mut zones = calendar_effects::Validation::default();
+    let mut calendar = calendar_effects::Validation::default();
     if scope == Scope::Personal {
         calendar_effects::actor_mutex(db).await?;
     }
@@ -422,7 +426,7 @@ pub(in super::super) async fn apply(db: &mut PgConnection, p: Request) -> Result
             }
         }
         if let Some((start, end)) = bounds {
-            zones
+            calendar
                 .preload(db, scope == Scope::Availability, start, end)
                 .await?;
         }
@@ -430,7 +434,7 @@ pub(in super::super) async fn apply(db: &mut PgConnection, p: Request) -> Result
     let mut results = Vec::with_capacity(operations.len());
     for (index, op) in operations.iter().enumerate() {
         let (id, version) =
-            apply_one(db, scope, op, &actor, &request, index + 1, &mut zones).await?;
+            apply_one(db, scope, op, &actor, &request, index + 1, &mut calendar).await?;
         results.push(json!({"action":op.action,"id":id,"version":version}));
     }
     let result = json!({"scope":scope,"results":results});

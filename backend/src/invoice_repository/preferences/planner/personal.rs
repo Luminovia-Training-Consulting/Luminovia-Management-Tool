@@ -87,9 +87,7 @@ pub(in super::super) async fn create(db: &mut PgConnection, c: Create) -> Result
     if !(1..=52).contains(&c.p_occurrences.len()) {
         return Err(BAD);
     }
-    calendar_effects::Validation::default()
-        .check(db, &c.p_time_zone)
-        .await?;
+    calendar_effects::check_zone(&c.p_time_zone)?;
     let mut slots = vec![];
     for item in &c.p_occurrences {
         if !precise(&item.starts_at) || !precise(&item.ends_at) {
@@ -165,14 +163,13 @@ pub(in super::super) async fn import(db: &mut PgConnection, batch: Import) -> Re
     }
     let mut seen = BTreeSet::new();
     let mut pending = Vec::new();
-    let mut zones = calendar_effects::Validation::default();
     for item in batch.p_events {
         if !(1..=1024).contains(&item.uid.chars().count()) {
             return Err(BAD);
         }
         let description = item.description.unwrap_or_default();
         validate(&item.title, &description, "")?;
-        zones.check(db, &item.time_zone).await?;
+        calendar_effects::check_zone(&item.time_zone)?;
         let slot = span(&item.starts_at, &item.ends_at)?;
         let uid = digest(&item.uid);
         if seen.insert(uid.clone()) {

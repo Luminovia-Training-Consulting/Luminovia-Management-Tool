@@ -12,6 +12,7 @@ use serde_json::{Value, json};
 use sqlx::{PgConnection, Row, postgres::PgRow};
 mod lessons;
 mod marks;
+pub(super) use marks::AttendanceSnapshot;
 mod readiness;
 mod register;
 type Result<T> = std::result::Result<T, ReadError>;

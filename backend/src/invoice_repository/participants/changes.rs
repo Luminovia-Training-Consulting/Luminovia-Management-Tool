@@ -163,15 +163,10 @@ pub(super) async fn save(db: &mut PgConnection, p: Profile) -> Result<Value> {
     if !(1..=120).contains(&name.chars().count())
         || !matches!(data.locale.as_str(), "de" | "en")
         || name.contains('\0')
-        || data.time_zone.contains('\0')
+        || !crate::invoice_repository::period::known_zone(&data.time_zone)
     {
         return Err(BAD);
     }
-    sqlx::query("select name from pg_catalog.pg_timezone_names where name=$1")
-        .bind(&data.time_zone)
-        .fetch_optional(&mut *db)
-        .await?
-        .ok_or(BAD)?;
     let changed = sqlx::query(
         crate::invoice_repository::business_activity::REVIEWED_UPDATED_PARTICIPANT_PROFILE_WRITE,
     )

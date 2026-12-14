@@ -168,15 +168,10 @@ pub(super) async fn create_organisation(
     let request_id = uuid(input.p_request_id.as_deref().ok_or(BAD)?)?;
     let name = input.p_name.as_deref().ok_or(BAD)?.trim_matches(' ');
     let zone = input.p_time_zone.as_deref().ok_or(BAD)?;
-    if !(1..=200).contains(&name.chars().count()) || name.chars().any(char::is_control) {
-        return Err(BAD);
-    }
-    let known_zone: bool =
-        sqlx::query_scalar("select exists(select from pg_catalog.pg_timezone_names where name=$1)")
-            .bind(zone)
-            .fetch_one(&mut *db)
-            .await?;
-    if !known_zone {
+    if !(1..=200).contains(&name.chars().count())
+        || name.chars().any(char::is_control)
+        || !crate::invoice_repository::period::known_zone(zone)
+    {
         return Err(BAD);
     }
     sqlx::query("select pg_advisory_xact_lock(hashtextextended('academy-local-organisation',0))")

@@ -34,6 +34,53 @@ struct Mark {
     reason: String,
     expected_version: i32,
 }
+// Both writers record the same audit contract. The initial state is an
+// object with ten nulls, never SQL NULL or an empty object.
+#[derive(Default, serde::Serialize)]
+pub(in crate::invoice_repository) struct AttendanceSnapshot {
+    session_id: Option<String>,
+    user_id: Option<String>,
+    pub(in crate::invoice_repository) state: Option<String>,
+    pub(in crate::invoice_repository) minutes: Option<i32>,
+    pub(in crate::invoice_repository) version: Option<i32>,
+    updated_at: Option<String>,
+    pub(in crate::invoice_repository) register_status: Option<String>,
+    arrival_at: Option<String>,
+    departure_at: Option<String>,
+    staff_note: Option<String>,
+}
+impl AttendanceSnapshot {
+    pub(in crate::invoice_repository) fn read(row: Option<PgRow>) -> Result<Self> {
+        let Some(row) = row else {
+            return Ok(Self::default());
+        };
+        let instant = crate::invoice_repository::records::instant;
+        Ok(Self {
+            session_id: Some(row.try_get("session_id")?),
+            user_id: Some(row.try_get("user_id")?),
+            state: Some(row.try_get("state")?),
+            minutes: Some(row.try_get("minutes")?),
+            version: Some(row.try_get("version")?),
+            updated_at: Some(instant(text(&row, "updated_at")?)?),
+            register_status: row.try_get("register_status")?,
+            arrival_at: row
+                .try_get::<Option<&str>, _>("arrival_at")?
+                .map(instant)
+                .transpose()?,
+            departure_at: row
+                .try_get::<Option<&str>, _>("departure_at")?
+                .map(instant)
+                .transpose()?,
+            staff_note: Some(row.try_get("staff_note")?),
+        })
+    }
+    pub(in crate::invoice_repository) fn audit(&self) -> Result<String> {
+        serde_json::to_string(self).map_err(|_| INVALID)
+    }
+    pub(in crate::invoice_repository) fn changed(&self, state: &str, minutes: i32) -> bool {
+        self.state.as_deref() != Some(state) || self.minutes != Some(minutes)
+    }
+}
 struct Session {
     run: String,
     key: String,
@@ -44,11 +91,12 @@ struct Session {
 impl Session {
     async fn lock(db: &mut PgConnection, run: &str, key: String) -> Result<Self> {
         context(db, run, &key).await?;
-        let (internal, manager): (bool, bool) =
-            sqlx::query_as("select edition='internal',manager from private.att_session")
+        let (edition, manager): (String, bool) =
+            sqlx::query_as("select edition::text,manager from private.att_session")
                 .fetch_optional(&mut *db)
                 .await?
                 .ok_or(DENIED)?;
+        let internal = edition == "internal";
         if !internal {
             sqlx::query("select singleton from private.att_write_install for share")
                 .fetch_optional(&mut *db)
@@ -200,12 +248,16 @@ impl Mark {
             return Err(BAD);
         }
         advisory(db, &format!("attendance:{}:{}", session.key, self.user_id)).await?;
-        let old: Option<(i32, String, String, Option<i32>, Option<String>)> = sqlx::query_as(
-            "select m.version,to_jsonb(m)::text,m.state,m.minutes::integer,m.register_status from private.att_write_mark m for update",
-        )
-        .fetch_optional(&mut *db)
-        .await?;
-        let previous = old.as_ref().map_or(0, |x| x.0);
+        let old = AttendanceSnapshot::read(
+            sqlx::query(
+                "select session_id::text,user_id::text,state,minutes,version,updated_at::text,
+             register_status,arrival_at::text,departure_at::text,staff_note
+             from private.att_write_mark for update",
+            )
+            .fetch_optional(&mut *db)
+            .await?,
+        )?;
+        let previous = old.version.unwrap_or_default();
         if previous != self.expected_version {
             return Err(STALE);
         }
@@ -229,42 +281,23 @@ impl Mark {
         let arrival = arrival.map(utc);
         let departure = departure.map(utc);
         let new = json!({"state":state,"minutes":duration,"register_status":self.status,"arrival_at":arrival,"departure_at":departure,"staff_note":note});
-        let notice = old
-            .as_ref()
-            .is_none_or(|(_, _, prior_state, prior_minutes, _)| {
-                prior_state != state || *prior_minutes != Some(duration)
-            })
-            .then_some(Notice::Attendance {
-                session: &session.key,
-                learner: &self.user_id,
-            });
-        let register = old.as_ref().map_or(
-            Some(self.status.as_str()),
-            |(_, _, previous_state, _, previous_register)| {
-                attendance_register_status(
-                    previous_state,
-                    previous_register.as_deref(),
-                    state,
-                    Some(self.status.as_str()),
-                )
-            },
-        );
-        let old_state = match old {
-            Some((_, value, _, _, _)) => value,
-            // The released writer serializes an empty typed row for a first mark.
-            None => {
-                sqlx::query_scalar(
-                    "select to_jsonb(blank)::text from
- (select m.* from (values (1)) seed(n) left join private.att_write_mark m on false) blank",
-                )
-                .fetch_one(&mut *db)
-                .await?
-            }
+        let notice = old.changed(state, duration).then_some(Notice::Attendance {
+            session: &session.key,
+            learner: &self.user_id,
+        });
+        let register = match old.state.as_deref() {
+            Some(previous_state) => attendance_register_status(
+                previous_state,
+                old.register_status.as_deref(),
+                state,
+                Some(self.status.as_str()),
+            ),
+            None => Some(self.status.as_str()),
         };
         sqlx::query(crate::activity_facts_sql::MARK)
             .bind(&session.key)
             .bind(&self.user_id)
-            .bind(old_state)
+            .bind(old.audit()?)
             .bind(new.to_string())
             .bind(if previous == 0 {
                 "Initial marking"
@@ -343,12 +376,7 @@ pub(super) async fn import(db: &mut PgConnection, input: Import) -> Result<Value
             return Err(BAD);
         }
     }
-    let wire = serde_json::to_string(&input.p_rows).map_err(|_| BAD)?;
-    let size: i32 = sqlx::query_scalar("select pg_column_size($1::text::jsonb)")
-        .bind(wire)
-        .fetch_one(&mut *db)
-        .await?;
-    if size > 350000 {
+    if !crate::invoice_repository::json_budget::array_fits(&input.p_rows, 350_000) {
         return Err(BAD);
     }
     for entry in entries.into_values() {

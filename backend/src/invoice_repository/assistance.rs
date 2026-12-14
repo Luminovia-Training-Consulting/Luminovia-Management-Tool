@@ -10,6 +10,7 @@ use sqlx::{PgConnection, Row};
 mod bulletins;
 mod changes;
 mod publish;
+mod rows;
 pub(super) mod tickets;
 mod topics;
 

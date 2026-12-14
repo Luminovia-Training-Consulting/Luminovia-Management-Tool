@@ -1,6 +1,6 @@
 use super::*;
 use crate::invoice_repository::learning_notices::Notice;
-use detail::{one, time};
+use detail::{snapshot, time};
 mod attendance;
 mod grades;
 mod quiz;
@@ -297,11 +297,8 @@ impl Change<'_> {
         let feedback = self.kind == "feedback";
         let (tag, query) = if feedback {
             require(self.has("learner") || self.has("client"))?;
-            let observed = one(db, "select to_jsonb(d)::text from private.ws_details d").await?;
-            require(
-                !self.scope["ends_at"].is_null()
-                    && time(&self.scope["ends_at"])? <= time(&observed["snapshot"])?,
-            )?;
+            let observed = snapshot(db).await?;
+            require(!self.scope["ends_at"].is_null() && time(&self.scope["ends_at"])? <= observed)?;
             (
                 "course-feedback",
                 "select version from private.ws_edit_feedback",

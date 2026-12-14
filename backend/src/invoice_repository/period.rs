@@ -1,6 +1,25 @@
 //! Shared civil-date and elapsed-time semantics for direct readers.
 use super::{MAX_PAYMENTS, ReadError, records::instant};
-use jiff::{Timestamp, civil::Date, tz::TimeZone};
+use jiff::{
+    Timestamp,
+    civil::Date,
+    tz::{TimeZone, TimeZoneDatabase},
+};
+use std::{collections::HashSet, sync::LazyLock};
+
+/// Keep IANA link names (e.g. US/Eastern) and UTC exactly as supplied.
+/// Jiff's lookup ignores case and also accepts the special Etc/Unknown.
+/// Index the bundled identifiers once instead of normalizing user input.
+pub(super) fn known_zone(name: &str) -> bool {
+    static NAMES: LazyLock<HashSet<String>> = LazyLock::new(|| {
+        TimeZoneDatabase::bundled()
+            .available()
+            .map(|zone| zone.to_string())
+            .collect()
+    });
+    name.len() <= 100 && NAMES.contains(name)
+}
+
 pub(super) fn date(s: &str) -> Option<Date> {
     let d = s.parse::<Date>().ok()?;
     (s == d.to_string() && ("1900-01-01"..="2200-01-01").contains(&s)).then_some(d)

@@ -4,11 +4,12 @@ use super::{
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
-use sqlx::PgConnection;
+use sqlx::{PgConnection, Row};
 use std::collections::HashMap;
 pub(super) mod action;
 mod detail;
 pub(super) mod facts;
+mod projection;
 type Result<T> = std::result::Result<T, ReadError>;
 const INVALID: ReadError = ReadError::Invalid;
 const BAD: ReadError = ReadError::BadRequest;
@@ -129,7 +130,8 @@ async fn catalogue(db: &mut PgConnection, p: Catalogue) -> Result<Value> {
     if search.contains('\0') {
         return Err(BAD);
     }
-    let rows = sqlx::query_as::<_, (String, String)>(facts::catalogue(compact))
+    let projection = facts::catalogue(compact);
+    let rows = sqlx::query(projection.query)
         .bind(at)
         .bind(key)
         .bind(search.trim_matches(' '))
@@ -139,12 +141,13 @@ async fn catalogue(db: &mut PgConnection, p: Catalogue) -> Result<Value> {
     let more = compact && rows.len() > 40;
     let observed = rows
         .first()
-        .map(|(_, time)| time.clone())
+        .map(|row| row.try_get::<String, _>("observed"))
+        .transpose()?
         .unwrap_or_default();
     let courses = rows
         .into_iter()
         .take(if compact { 40 } else { 200 })
-        .map(|(row, _)| decode(row))
+        .map(|row| projection.build(&row))
         .collect::<Result<Vec<_>>>()?;
     let ids = courses
         .iter()

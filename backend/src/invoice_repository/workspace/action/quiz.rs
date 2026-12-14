@@ -51,26 +51,24 @@ pub(super) async fn configure(db: &mut PgConnection, c: &Change<'_>) -> Result<(
 }
 pub(super) async fn submit(db: &mut PgConnection, c: &Change<'_>) -> Result<Value> {
     require(c.has("learner"))?;
-    let now =
-        time(&one(db, "select to_jsonb(d)::text from private.ws_details d").await?["snapshot"])?;
+    let now = snapshot(db).await?;
     if c.scope["starts_at"].is_null() || time(&c.scope["starts_at"])? > now {
         return Err(BAD);
     }
     let request = key(&c.data["request_id"])?;
     let answers = &c.data["answers"];
     serial(db, format!("quiz-attempt:{}:{}", c.run, c.actor)).await?;
-    if let Some(row) = sqlx::query_scalar::<_, String>(
-        "select to_jsonb(a)::text from private.ws_edit_attempt a where request_id=$1::text::uuid",
+    if let Some((id, score, passed, prior_answers, version)) = sqlx::query_as::<_,(String,i32,bool,String,i32)>(
+        "select id::text,score,passed,answers::text,quiz_version from private.ws_edit_attempt where request_id=$1::text::uuid",
     )
     .bind(&request)
     .fetch_optional(&mut *db)
     .await?
     {
-        let old = decode(row)?;
-        if old["answers"] != *answers || old["quiz_version"] != c.expected {
+        if version != c.expected || decode(prior_answers)? != *answers {
             return Err(BAD);
         }
-        return Ok(fields(&old, "id score passed"));
+        return Ok(json!({"id":id,"score":score,"passed":passed}));
     }
     let q = super::super::detail::quiz_state(db).await?;
     if !flag(&q, "published")

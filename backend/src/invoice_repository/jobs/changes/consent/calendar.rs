@@ -10,6 +10,16 @@ fn span(r: &PgRow) -> Result<Span> {
     ))
 }
 
+// Keep the shape and UTC representation of existing amendment evidence.
+// Explicit fields prevent future additions to either view from leaking into
+// the historical snapshot.
+fn session(r: &PgRow) -> Result<Value> {
+    use crate::invoice_repository::records::instant;
+    Ok(json!({"id":text(r,"id")?,
+        "starts_at":instant(text(r,"starts_at")?)?,
+        "ends_at":instant(text(r,"ends_at")?)?}))
+}
+
 // Reuse linked session identities when moving dates. Choose a free target
 // on every step so even a chain of adjacent moves respects exclusion rules.
 async fn shift(
@@ -95,7 +105,7 @@ pub(super) async fn plan(db: &mut PgConnection, c: &Case) -> Result<()> {
         }
         return Ok(());
     };
-    let rows=sqlx::query("select id::text,starts_at::text,ends_at::text,to_jsonb(s)::text as slot from private.replan_courses s order by s.starts_at,s.id limit 61").fetch_all(&mut *db).await?;
+    let rows=sqlx::query("select id::text,course_run_id::text,starts_at::text,ends_at::text from private.replan_courses s order by s.starts_at,s.id limit 61").fetch_all(&mut *db).await?;
     if rows.is_empty() || rows.len() > 60 {
         return Err(STALE);
     }
@@ -106,9 +116,23 @@ pub(super) async fn plan(db: &mut PgConnection, c: &Case) -> Result<()> {
     let mut remove = Vec::new();
     let mut retained = BTreeSet::new();
     let mut offer_data = BTreeMap::<String, Vec<Value>>::new();
-    for row in bounded(sqlx::query("select course_session_id::text,to_jsonb(s)::text as slot from private.replan_offers s order by s.id limit 50001").fetch_all(&mut *db).await?)?{
- offer_data.entry(text(&row,"course_session_id")?.to_owned()).or_default().push(serde_json::from_str(text(&row,"slot")?).map_err(|_|INVALID)?);
- }
+    let offer_rows = bounded(
+        sqlx::query(
+            "select id::text,job_id::text,course_session_id::text,starts_at::text,ends_at::text
+         from private.replan_offers s order by s.id limit 50001",
+        )
+        .fetch_all(&mut *db)
+        .await?,
+    )?;
+    for row in &offer_rows {
+        let course = optional(row, "course_session_id")?.ok_or(STALE)?;
+        let mut item = session(row)?;
+        item["job_id"] = json!(text(row, "job_id")?);
+        item["course_session_id"] = json!(course);
+        offer_data.entry(course.to_owned()).or_default().push(item);
+    }
+    let mut courses = Vec::new();
+    let mut snapshots = Vec::new();
     for row in &rows {
         let t = span(row)?;
         if next.contains(&t) {
@@ -117,12 +141,34 @@ pub(super) async fn plan(db: &mut PgConnection, c: &Case) -> Result<()> {
         }
         let id = text(row, "id")?;
         let offers = offer_data.get(id).ok_or(STALE)?;
-        if offers.len() != jobs.len() {
+        let covered = offers
+            .iter()
+            .filter_map(|v| v["job_id"].as_str())
+            .collect::<BTreeSet<_>>();
+        if !text(row, "course_run_id")?.eq_ignore_ascii_case(run)
+            || offers.len() != jobs.len()
+            || covered.len() != jobs.len()
+            || !jobs.iter().all(|j| covered.contains(j.as_str()))
+        {
             return Err(STALE);
         }
-        sqlx::query("insert into private.replan_retired(course_session_id,group_id,course_session,offer_sessions) values($1::text::uuid,$2::text::uuid,$3::text::jsonb,$4::text::jsonb)")
- .bind(id).bind(group).bind(text(row,"slot")?).bind(json!(offers).to_string()).execute(&mut *db).await?;
+        let mut course = session(row)?;
+        course["course_run_id"] = json!(text(row, "course_run_id")?);
+        courses.push(course.to_string());
+        snapshots.push(serde_json::to_string(offers).map_err(|_| INVALID)?);
         remove.push(id);
+    }
+    // One statement for the complete group. All per-row scope checks remain
+    // on the same restricted view as the original individual inserts.
+    if !remove.is_empty() {
+        let written=sqlx::query("insert into private.replan_retired(course_session_id,group_id,course_session,offer_sessions)
+            select s.id,$2::text::uuid,s.course::jsonb,s.offers::jsonb
+            from unnest($1::text[]::uuid[],$3::text[],$4::text[]) s(id,course,offers)")
+            .bind(&remove).bind(group).bind(courses).bind(snapshots)
+            .execute(&mut *db).await?.rows_affected();
+        if written != remove.len() as u64 {
+            return Err(STALE);
+        }
     }
     webhooks::arm(db, webhooks::Write::Sessions).await?;
     if !remove.is_empty() {
@@ -170,10 +216,18 @@ pub(super) async fn assign(db: &mut PgConnection, c: &Case, amendment: &str) -> 
     let desired = spans(&c.proposed["sessions"], true)?;
     let mut keep = BTreeSet::new();
     let mut release = Vec::new();
-    for r in sqlx::query("select id::text,starts_at::text,ends_at::text from private.replan_slots where claim_id=$1::text::uuid and released_at is null order by id limit 61").bind(&c.claim).fetch_all(&mut *db).await?{
- let t=span(&r)?;
- if desired.contains(&t){keep.insert(t);}else{release.push(text(&r,"id")?.to_owned());}
- }
+    let active=sqlx::query("select id::text,starts_at::text,ends_at::text from private.replan_slots where claim_id=$1::text::uuid and released_at is null order by id limit 61").bind(&c.claim).fetch_all(&mut *db).await?;
+    if active.len() > 60 {
+        return Err(STALE);
+    }
+    for r in &active {
+        let t = span(r)?;
+        if desired.contains(&t) {
+            keep.insert(t);
+        } else {
+            release.push(text(r, "id")?.to_owned());
+        }
+    }
     if !release.is_empty() {
         let n=sqlx::query("update private.replan_slots set released_at=$1::text::timestamptz where id=any($2::text[]::uuid[]) and released_at is null").bind(utc(Timestamp::now())).bind(&release).execute(&mut *db).await?.rows_affected();
         if n != release.len() as u64 {

@@ -7,20 +7,20 @@ pub(in crate::invoice_repository) async fn course(
     db: &mut PgConnection,
     academy_write: bool,
 ) -> Result<Value> {
-    let query = if academy_write {
-        "select to_jsonb(c)::text,now()::text from private.ws_course_facts c
-         where not internal and standard and writable"
+    let source = if academy_write {
+        &projection::ACADEMY
     } else {
-        "select to_jsonb(c)::text,now()::text from private.ws_course_facts c"
+        &projection::COURSE
     };
-    let (raw, observed) = sqlx::query_as::<_, (String, String)>(query)
+    let row = sqlx::query(source.query)
         .fetch_optional(db)
         .await?
         .ok_or(DENIED)?;
-    let mut course = decode(raw)?;
+    let mut course = source.build(&row)?;
+    let observed: &str = row.try_get("observed")?;
     course["ended"] = json!(
         !course["ends_at"].is_null()
-            && detail::time(&course["ends_at"])? < period::stamp(&observed)?
+            && detail::time(&course["ends_at"])? < period::stamp(observed)?
     );
     if !flag(&course, "disclosed") {
         course["venue"] = json!("");
@@ -30,27 +30,11 @@ pub(in crate::invoice_repository) async fn course(
 
 // Select one of two fixed statement shapes. Compact requests neither read
 // nor serialize the long course description and syllabus.
-pub(super) fn catalogue(compact: bool) -> &'static str {
-    macro_rules! projection {
-        ($extra:literal) => {
-            concat!(
-                "select to_jsonb(item)::text,statement_timestamp()::text from (
-                 select c.id,c.title,c.time_zone,c.organisation_name,c.starts_at,c.ends_at,
-                 c.instructor_names,c.premium",
-                $extra,
-                " from private.ws_catalogue_facts c
-                 where ($2::text is null or (c.starts_at is null and ($1::text is not null or c.id>$2::text::uuid))
-                 or c.starts_at<$1::text::timestamptz or (c.starts_at=$1::text::timestamptz and c.id>$2::text::uuid))
-                 and ($3='' or strpos(lower(c.title),lower($3))>0 or strpos(lower(c.organisation_name),lower($3))>0
-                 or exists(select from unnest(c.instructor_names) n where strpos(lower(n),lower($3))>0))
-                 ) item order by item.starts_at desc nulls last,item.id limit $4"
-            )
-        };
-    }
+pub(super) fn catalogue(compact: bool) -> &'static projection::Shape {
     if compact {
-        projection!("")
+        &projection::CARDS
     } else {
-        projection!(",c.learner,c.description,c.syllabus,c.venue,c.delivery_type")
+        &projection::CATALOGUE
     }
 }
 

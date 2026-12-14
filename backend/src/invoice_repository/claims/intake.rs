@@ -125,11 +125,7 @@ pub(super) async fn submit(db: &mut PgConnection, p: Submit) -> Result<Value> {
     )
     .await?;
     let bill = register::Bill::parse(&p.p_payload)?;
-    let size: i32 = sqlx::query_scalar("select pg_column_size($1::text::jsonb)")
-        .bind(p.p_payload.to_string())
-        .fetch_one(&mut *db)
-        .await?;
-    if size > 16000 {
+    if !crate::invoice_repository::json_budget::fits(&p.p_payload, 16_000) {
         return Err(BAD);
     }
     let hash = digest(&json!({"organisation_id":org,"payload":p.p_payload}));

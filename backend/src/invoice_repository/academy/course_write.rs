@@ -279,16 +279,8 @@ pub(super) async fn schedule(db: &mut PgConnection, input: Schedule) -> Result<V
     if !(1..=60).contains(&plan.sessions.len())
         || !matches!(plan.delivery_type.as_str(), "online" | "onsite")
         || plan.venue.chars().count() > 500
+        || !crate::invoice_repository::period::known_zone(&plan.time_zone)
     {
-        return Err(BAD);
-    }
-    let known_zone = sqlx::query_scalar::<_, bool>(
-        "select exists(select from pg_catalog.pg_timezone_names where name=$1)",
-    )
-    .bind(&plan.time_zone)
-    .fetch_one(&mut *db)
-    .await?;
-    if !known_zone {
         return Err(BAD);
     }
     let mut appointments = plan

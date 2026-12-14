@@ -1,12 +1,9 @@
 //! Calendar checks use the same transaction-scoped actor lock as claims.
 //! Do not reuse the calendar snapshot outside that transaction.
 use super::*;
-use jiff::tz::TimeZone;
-use std::collections::BTreeSet;
 
 #[derive(Default)]
 pub(super) struct Validation {
-    zones: Option<BTreeSet<String>>,
     busy: Option<Busy>,
 }
 struct Busy {
@@ -17,30 +14,11 @@ struct Busy {
     spans: Vec<(Timestamp, Timestamp)>,
 }
 
-impl Validation {
-    // Jiff resolves names case-insensitively. A persisted name must also
-    // exist verbatim in the server's zone database. Read its inventory at
-    // most once per command, even for an import or a mixed calendar batch.
-    pub(super) async fn check(&mut self, db: &mut PgConnection, name: &str) -> Result<()> {
-        if name.len() > 100 || TimeZone::get(name).is_err() {
-            return Err(BAD);
-        }
-        if self.zones.is_none() {
-            let names =
-                sqlx::query_scalar::<_, String>("select name from pg_catalog.pg_timezone_names")
-                    .fetch_all(db)
-                    .await?;
-            self.zones = Some(names.into_iter().collect());
-        }
-        if !self
-            .zones
-            .as_ref()
-            .is_some_and(|names| names.contains(name))
-        {
-            return Err(BAD);
-        }
-        Ok(())
+pub(super) fn check_zone(name: &str) -> Result<()> {
+    if !crate::invoice_repository::period::known_zone(name) {
+        return Err(BAD);
     }
+    Ok(())
 }
 
 pub(super) async fn profile(db: &mut PgConnection) -> Result<()> {

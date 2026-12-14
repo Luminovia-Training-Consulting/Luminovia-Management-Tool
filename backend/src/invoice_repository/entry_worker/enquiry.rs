@@ -90,11 +90,9 @@ pub async fn receive_website_enquiry(
         Some(sender),
     )
     .await?;
-    sqlx::query("select name from pg_catalog.pg_timezone_names where name=$1")
-        .bind(zone)
-        .fetch_optional(&mut *db)
-        .await?
-        .ok_or(Invalid)?;
+    if !crate::invoice_repository::period::known_zone(zone) {
+        return Err(Invalid);
+    }
     sqlx::query("select pg_advisory_xact_lock(hashtextextended('website-enquiry:'||$1,0))")
         .bind(sender)
         .execute(&mut *db)

@@ -25,6 +25,22 @@ pub(super) struct Key {
     p_ticket_id: String,
 }
 
+fn summary(row: &sqlx::postgres::PgRow) -> Result<Value> {
+    Ok(json!({
+        "id":row.try_get::<&str,_>("id")?,
+        "title":row.try_get::<&str,_>("title")?,
+        "category":row.try_get::<&str,_>("category")?,
+        "status":row.try_get::<&str,_>("status")?,
+        "priority":row.try_get::<&str,_>("priority")?,
+        "version":row.try_get::<i32,_>("version")?,
+        "created_at":instant(row.try_get("created_at")?)?,
+        "updated_at":instant(row.try_get("updated_at")?)?,
+        "requester_name":row.try_get::<Option<&str>,_>("requester_name")?,
+        "assigned_name":row.try_get::<Option<&str>,_>("assigned_name")?,
+        "mine":row.try_get::<bool,_>("mine")?,
+    }))
+}
+
 pub(in crate::invoice_repository) async fn inbox(db: &mut PgConnection, p: Inbox) -> Result<Value> {
     let manager = actor(db).await?.0;
     let own = match p.p_scope.as_str() {
@@ -34,64 +50,107 @@ pub(in crate::invoice_repository) async fn inbox(db: &mut PgConnection, p: Inbox
         _ => return Err(BAD),
     };
     let filters = match p.p_status.as_str() {
-        "" => vec![],
-        "active" if p.p_scope != "visible" => vec!["open", "in_progress"],
-        "finished" if p.p_scope != "visible" => vec!["resolved", "closed"],
-        s @ ("open" | "in_progress" | "waiting_for_user" | "resolved" | "closed") => vec![s],
+        "" => None,
+        "active" if p.p_scope != "visible" => Some(vec!["open", "in_progress"]),
+        "finished" if p.p_scope != "visible" => Some(vec!["resolved", "closed"]),
+        s @ ("open" | "in_progress" | "waiting_for_user" | "resolved" | "closed") => Some(vec![s]),
         _ => return Err(BAD),
     };
     search(&p.p_search, 200)?;
     let cursor = Cursor::new(p.p_before_at, p.p_before_id, p.p_limit, 100)?;
-    let rows:Vec<String>=sqlx::query_scalar("select to_jsonb(v)::text from (select id,title,category,status,priority,version,created_at,updated_at,requester_name,assigned_name,mine
- from private.assist_tickets where (not $1 or mine) and (cardinality($2::text[])=0 or status=any($2))
- and strpos(lower(title||' '||description),lower($3))>0 and ($4::text is null or (updated_at,id)<($4::text::timestamptz,$5::text::uuid))
- order by updated_at desc,id desc limit $6) v order by v.updated_at desc,v.id desc")
- .bind(own).bind(filters).bind(p.p_search.trim_matches(' ')).bind(cursor.at).bind(cursor.key).bind(cursor.limit+1).fetch_all(db).await?;
-    Ok(page(
-        rows.iter().map(|s| decode(s)).collect::<Result<_>>()?,
-        cursor.limit,
-        "updated_at",
-    ))
+    let mut pager = rows::Page::new(cursor, "updated_at", p.p_search.trim_matches(' '));
+    let sql = rows::projection!(
+        pager,
+        "id::text,title,category,status,priority,version,created_at::text,updated_at::text,requester_name,assigned_name,mine",
+        "description",
+        "from private.assist_tickets t where (not $1 or mine) and ($2::text[] is null or status=any($2))
+         and ($3::text is null or (t.updated_at,t.id)<($3::text::timestamptz,$4::text::uuid))
+         order by t.updated_at desc,t.id desc limit $5"
+    );
+    loop {
+        let batch = sqlx::query(sql)
+            .bind(own)
+            .bind(filters.as_deref())
+            .bind(&pager.cursor.at)
+            .bind(&pager.cursor.key)
+            .bind(pager.batch())
+            .fetch_all(&mut *db)
+            .await?;
+        if pager.complete(batch, &["title", "description"], summary)? {
+            return Ok(pager.finish());
+        }
+    }
 }
+
 pub(super) async fn detail(db: &mut PgConnection, p: Key) -> Result<Value> {
     let key = id(&p.p_ticket_id)?;
     topics::scope(db).await?;
-    let (raw,closed,at):(String,Option<String>,String)=sqlx::query_as("select to_jsonb(t)::text,closed_at::text,now()::text from private.assist_tickets t where id=$1::text::uuid").bind(&key).fetch_optional(&mut *db).await?.ok_or(DENIED)?;
-    let cutoff = clock::shift(clock::stamp(&at)?, -30 * 86400)?;
-    let mut ticket = decode(&raw)?;
+    let row=sqlx::query(
+        "select id::text,title,category,status,priority,version,created_at::text,updated_at::text,
+         requester_name,assigned_name,mine,description,closed_at::text,resolved_at::text,assigned_to::text,
+         can_manage,course_run_id::text,claim_id::text,organisation_id::text,now()::text as observed
+         from private.assist_tickets where id=$1::text::uuid"
+    ).bind(&key).fetch_optional(&mut *db).await?.ok_or(DENIED)?;
+    let cutoff = clock::shift(stamp(row.try_get("observed")?)?, -30 * 86400)?;
+    let mut ticket = summary(&row)?;
+    for field in [
+        "description",
+        "assigned_to",
+        "course_run_id",
+        "claim_id",
+        "organisation_id",
+    ] {
+        ticket[field] = json!(row.try_get::<Option<&str>, _>(field)?);
+    }
+    ticket["resolved_at"] = json!(rows::at(&row, "resolved_at")?);
+    ticket["closed_at"] = json!(rows::at(&row, "closed_at")?);
+    ticket["can_manage"] = json!(row.try_get::<bool, _>("can_manage")?);
     ticket["can_reopen"] = json!(
         matches!(ticket["status"].as_str(), Some("resolved" | "closed"))
             && (ticket["can_manage"] == true
-                || closed
-                    .as_deref()
-                    .map(clock::stamp)
+                || row
+                    .try_get::<Option<&str>, _>("closed_at")?
+                    .map(stamp)
                     .transpose()?
                     .is_none_or(|t| t > cutoff))
     );
-    for (name, query) in [
+    for (name, query, strings) in [
         (
             "messages",
-            "select to_jsonb(m)::text from private.assist_messages m where ticket_id=$1::text::uuid order by created_at,id limit 50001",
+            "select id::text,author_name,body,internal,created_at::text from private.assist_messages m
+             where ticket_id=$1::text::uuid order by m.created_at,m.id limit 50001",
+            &["author_name","body"][..],
         ),
         (
             "events",
-            "select to_jsonb(e)::text from private.assist_events e where ticket_id=$1::text::uuid order by created_at,id limit 50001",
+            "select id::text,actor_name,action,reason,previous_status,new_status,created_at::text from private.assist_events e
+             where ticket_id=$1::text::uuid order by e.created_at,e.id limit 50001",
+            &["actor_name","action","reason","previous_status","new_status"][..],
         ),
         (
             "attachments",
-            "select to_jsonb(f)::text from private.assist_files f where ticket_id=$1::text::uuid order by created_at,id limit 50001",
+            "select id::text,document_id::text,version_id::text,name,internal,created_at::text from private.assist_files f
+             where ticket_id=$1::text::uuid order by f.created_at,f.id limit 50001",
+            &["document_id","version_id","name"][..],
         ),
     ] {
-        let rows: Vec<String> = bounded(
-            sqlx::query_scalar(query)
-                .bind(&key)
-                .fetch_all(&mut *db)
-                .await?,
-        )?;
+        let mut stream = sqlx::query(query).bind(&key).fetch(&mut *db);
         let mut values = Vec::new();
-        for raw in rows {
-            let mut item = decode(&raw)?;
-            item.as_object_mut().ok_or(INVALID)?.remove("ticket_id");
+        while let Some(row) = std::future::poll_fn(|cx|stream.as_mut().poll_next(cx)).await {
+            if values.len() == crate::invoice_repository::MAX_PAYMENTS {
+                return Err(ReadError::TooLarge);
+            }
+            let row = row?;
+            let mut item = json!({
+                "id":row.try_get::<&str,_>("id")?,
+                "created_at":instant(row.try_get("created_at")?)?,
+            });
+            for &field in strings {
+                item[field] = json!(row.try_get::<Option<&str>,_>(field)?);
+            }
+            if name != "events" {
+                item["internal"] = json!(row.try_get::<bool,_>("internal")?);
+            }
             values.push(item);
         }
         ticket[name] = Value::Array(values);
@@ -107,8 +166,16 @@ struct Category {
 }
 async fn report(db: &mut PgConnection) -> Result<Vec<Value>> {
     let mut categories = BTreeMap::<String, Category>::new();
-    let rows=bounded(sqlx::query("select category,status,created_at::text,resolved_at::text from private.assist_report limit 50001").fetch_all(db).await?)?;
-    for row in rows {
+    let mut stream = sqlx::query(
+        "select category,status,created_at::text,resolved_at::text from private.assist_report limit 50001",
+    ).fetch(db);
+    let mut seen = 0;
+    while let Some(row) = std::future::poll_fn(|cx| stream.as_mut().poll_next(cx)).await {
+        let row = row?;
+        seen += 1;
+        if seen > crate::invoice_repository::MAX_PAYMENTS {
+            return Err(ReadError::TooLarge);
+        }
         let cat = categories.entry(row.try_get(0)?).or_default();
         cat.total += 1;
         if !matches!(row.try_get::<&str, _>(1)?, "resolved" | "closed") {

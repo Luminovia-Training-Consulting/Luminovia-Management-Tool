@@ -171,12 +171,7 @@ async fn invoke(
     input: Value,
 ) -> std::result::Result<Value, &'static str> {
     let args = input.as_object().ok_or("22023")?;
-    let size = sqlx::query_scalar::<_, i32>("select pg_column_size($1::text::jsonb)")
-        .bind(input.to_string())
-        .fetch_one(&mut *db)
-        .await
-        .map_err(|_| "22023")?;
-    if size > 524288 {
+    if !crate::invoice_repository::json_budget::fits(&input, 524_288) {
         return Err("22023");
     }
     let readable = scopes.iter().any(|s| s == "planning.read");

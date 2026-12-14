@@ -1,4 +1,5 @@
 use super::*;
+use sqlx::Row;
 use std::collections::{BTreeMap, HashSet};
 fn bands(p: &Value) -> Result<Value> {
     let input = p["bands"].as_array().ok_or(BAD)?;
@@ -40,12 +41,10 @@ pub(super) async fn execute(db: &mut PgConnection, c: &Change<'_>) -> Result<Val
         return Err(BAD);
     }
     serial(db, format!("course-gradebook:{}", c.run)).await?;
-    let policy = one(
-        db,
-        "select to_jsonb(p)::text from private.ws_edit_policies p order by version desc limit 1",
-    )
-    .await?;
-    if policy["version"].as_i64().unwrap_or_default() != i64::from(c.expected) {
+    let policy = sqlx::query_as::<_,(i32,String,String)>(
+        "select version,scheme,bands::text from private.ws_edit_policies order by version desc limit 1",
+    ).fetch_optional(&mut *db).await?;
+    if policy.as_ref().map_or(0, |p| p.0) != c.expected {
         return Err(STALE);
     }
     let p = c.data;
@@ -62,7 +61,8 @@ pub(super) async fn execute(db: &mut PgConnection, c: &Change<'_>) -> Result<Val
         .await?;
         return Ok(json!({"version":next}));
     }
-    if policy.is_null() || p.as_object().ok_or(BAD)?.len() != 4 {
+    let (_, scheme, bands_json) = policy.ok_or(BAD)?;
+    if p.as_object().ok_or(BAD)?.len() != 4 {
         return Err(BAD);
     }
     let user = key(&p["user_id"])?;
@@ -77,32 +77,35 @@ pub(super) async fn execute(db: &mut PgConnection, c: &Change<'_>) -> Result<Val
         .await?;
     lock(db, "select user_id from private.ws_lock_enrolled for share").await?;
     let publish = c.kind == "gradebook_publish";
-    let best = if publish {
-        let chosen = key(&p["attempt_id"])?;
-        serial(db, format!("quiz-attempt:{}:{user}", c.run)).await?;
-        sqlx::query("select version from private.ws_edit_quiz for share")
-            .fetch_optional(&mut *db)
-            .await?;
-        let best = one(db, "select to_jsonb(b)::text from private.ws_best b").await?;
-        if best["attempt_id"] != chosen {
-            return Err(STALE);
-        }
-        best
-    } else {
-        Value::Null
-    };
-    let prior = one(
-        db,
-        "select to_jsonb(g)::text from private.ws_edit_grades g order by revision desc limit 1",
-    )
-    .await?;
-    if prior["revision"].as_u64().unwrap_or_default() != expected {
+    let best =
+        if publish {
+            let chosen = key(&p["attempt_id"])?;
+            serial(db, format!("quiz-attempt:{}:{user}", c.run)).await?;
+            sqlx::query("select version from private.ws_edit_quiz for share")
+                .fetch_optional(&mut *db)
+                .await?;
+            let best = sqlx::query(
+            "select attempt_id::text,quiz_version,source_score,source_passed from private.ws_best",
+        ).fetch_optional(&mut *db).await?.ok_or(STALE)?;
+            if best.try_get::<&str, _>("attempt_id")? != chosen {
+                return Err(STALE);
+            }
+            Some(best)
+        } else {
+            None
+        };
+    let prior = sqlx::query(
+        "select revision,attempt_id::text,quiz_version,source_score,source_passed from private.ws_edit_grades order by revision desc limit 1",
+    ).fetch_optional(&mut *db).await?;
+    let prior_revision = prior
+        .as_ref()
+        .map(|r| r.try_get::<i32, _>("revision"))
+        .transpose()?
+        .unwrap_or_default();
+    if i64::from(prior_revision) != i64::try_from(expected).map_err(|_| BAD)? {
         return Err(STALE);
     }
-    if !publish && prior.is_null() {
-        return Err(BAD);
-    }
-    let reason = if !prior.is_null() {
+    let reason = if prior.is_some() {
         if !(3..=500).contains(&reason.chars().count()) {
             return Err(BAD);
         }
@@ -110,11 +113,16 @@ pub(super) async fn execute(db: &mut PgConnection, c: &Change<'_>) -> Result<Val
     } else {
         None
     };
-    let basis = if publish { &best } else { &prior };
+    let basis = best.or(prior).ok_or(BAD)?;
     let revision = i32::try_from(expected + 1).map_err(|_| BAD)?;
-    let score = integer(&basis["source_score"])?;
+    let score: i32 = basis.try_get("source_score")?;
+    let attempt: &str = basis.try_get("attempt_id")?;
+    let quiz_version: i32 = basis.try_get("quiz_version")?;
+    let passed: bool = basis.try_get("source_passed")?;
+    let thresholds = decode(bands_json)?;
     let (percent, label) = mark(
-        &policy,
+        &scheme,
+        &thresholds,
         score,
         if publish {
             None
@@ -123,21 +131,22 @@ pub(super) async fn execute(db: &mut PgConnection, c: &Change<'_>) -> Result<Val
         },
     )?;
     sqlx::query("insert into private.ws_edit_grades(run_id,user_id,revision,attempt_id,quiz_version,source_score,source_passed,policy_version,grade_percent,grade_label,correction_reason,created_by) values($1::text::uuid,$2::text::uuid,$3,$4::text::uuid,$5,$6,$7,$8,$9,$10,$11,auth.uid())")
-.bind(c.run).bind(&user).bind(revision).bind(string(&basis["attempt_id"])?).bind(integer(&basis["quiz_version"])?).bind(score).bind(flag(basis,"source_passed")).bind(c.expected).bind(percent).bind(label).bind(reason).execute(&mut *db).await?;
+.bind(c.run).bind(&user).bind(revision).bind(attempt).bind(quiz_version).bind(score).bind(passed).bind(c.expected).bind(percent).bind(label).bind(reason).execute(&mut *db).await?;
     let event = if publish {
         "course.gradebook_grade_published"
     } else {
         "course.gradebook_grade_corrected"
     };
-    audit(db,event,c.run,json!({"user_id":user,"revision":revision,"attempt_id":basis["attempt_id"],"policy_version":c.expected})).await?;
+    audit(db,event,c.run,json!({"user_id":user,"revision":revision,"attempt_id":attempt,"policy_version":c.expected})).await?;
     Ok(json!({"revision":revision}))
 }
 fn mark<'a>(
-    policy: &'a Value,
+    scheme: &str,
+    thresholds: &'a Value,
     score: i32,
     correction: Option<&str>,
 ) -> Result<(Option<i32>, Option<&'a str>)> {
-    if policy["scheme"] == "percentage" {
+    if scheme == "percentage" {
         let number = match correction {
             None => score,
             Some(s)
@@ -150,7 +159,7 @@ fn mark<'a>(
         };
         return Ok((Some(number), None));
     }
-    for band in policy["bands"].as_array().ok_or(INVALID)? {
+    for band in thresholds.as_array().ok_or(INVALID)? {
         let label = string(&band["label"])?;
         if match correction {
             Some(s) => label == s,

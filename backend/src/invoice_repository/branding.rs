@@ -43,31 +43,43 @@ async fn read(db: &mut PgConnection, path: &str) -> Result<Value> {
         return Ok(Value::Null);
     }
     let source = match path {
-        NAME => "select to_jsonb(b)::text from private.branding_name b",
-        LINKS => "select to_jsonb(b)::text from private.branding_links b",
-        ICON => "select to_jsonb(b)::text from private.branding_icon b",
+        NAME => {
+            "select installation_id::text,version,name,short_name,theme_color from private.branding_name"
+        }
+        LINKS => {
+            "select installation_id::text,version,support_url,privacy_url,legal_url,terms_url from private.branding_links"
+        }
+        ICON => "select installation_id::text,version,custom from private.branding_icon",
+        LOGO => "select installation_id::text,version,png from private.branding_logo",
+        _ => return Err(DENIED),
+    };
+    let Some(row) = sqlx::query(source).fetch_optional(db).await? else {
+        return Ok(Value::Null);
+    };
+    // Keep each public response an explicit allowlist. The icon probe must
+    // never include the underlying icon bytes or scanner metadata.
+    let mut output = json!({
+        "installation_id":row.try_get::<&str,_>("installation_id")?,
+        "version":row.try_get::<i32,_>("version")?,
+    });
+    let fields: &[&str] = match path {
+        NAME => &["name", "short_name", "theme_color"],
+        LINKS => &["support_url", "privacy_url", "legal_url", "terms_url"],
+        ICON => {
+            output["custom"] = json!(row.try_get::<bool, _>("custom")?);
+            &[]
+        }
         LOGO => {
-            let Some(row) =
-                sqlx::query("select installation_id::text,version,png from private.branding_logo")
-                    .fetch_optional(db)
-                    .await?
-            else {
-                return Ok(Value::Null);
-            };
             let bytes: Option<Vec<u8>> = row.try_get("png")?;
-            return Ok(
-                json!({"installation_id":row.try_get::<String,_>("installation_id")?,"version":row.try_get::<i32,_>("version")?,"png_base64":bytes.map(|png|STANDARD.encode(png))}),
-            );
+            output["png_base64"] = json!(bytes.map(|png| STANDARD.encode(png)));
+            &[]
         }
         _ => return Err(DENIED),
     };
-    let Some(data) = sqlx::query_scalar::<_, String>(source)
-        .fetch_optional(db)
-        .await?
-    else {
-        return Ok(Value::Null);
-    };
-    serde_json::from_str(&data).map_err(|_| INVALID)
+    for &field in fields {
+        output[field] = json!(row.try_get::<Option<&str>, _>(field)?);
+    }
+    Ok(output)
 }
 async fn name(db: &mut PgConnection, _: Empty) -> Result<Value> {
     read(db, NAME).await

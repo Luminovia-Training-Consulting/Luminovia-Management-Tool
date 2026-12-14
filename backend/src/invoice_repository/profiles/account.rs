@@ -60,14 +60,10 @@ pub(super) async fn save(db: &mut PgConnection, q: Save) -> Result<Value> {
             .any(|s| s.as_deref().is_some_and(|s| s.chars().count() > 4000))
         || phone.as_deref().is_some_and(|s| s.chars().count() > 50)
         || !matches!(locale.as_str(), "de" | "en")
+        || !crate::invoice_repository::period::known_zone(&zone)
     {
         return Err(BAD);
     }
-    sqlx::query("select name from pg_catalog.pg_timezone_names where name=$1")
-        .bind(&zone)
-        .fetch_optional(&mut *db)
-        .await?
-        .ok_or(BAD)?;
     let result = sqlx::query(
         crate::invoice_repository::business_activity::REVIEWED_UPDATED_PROFILES_WRITE_ACCOUNT,
     )

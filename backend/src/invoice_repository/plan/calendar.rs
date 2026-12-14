@@ -41,15 +41,12 @@ impl Scope {
 
     async fn entry(self, db: &mut PgConnection, key: &str) -> Result<Value> {
         let query = match self {
-            Self::Personal => "select edit_version version,to_jsonb(starts_at)#>>'{}' starts_at,
-                to_jsonb(ends_at)#>>'{}' ends_at,time_zone,title,description,meeting_url
+            Self::Personal => "select edit_version version,starts_at::text,ends_at::text,time_zone,title,description,meeting_url
                 from private.planner_personal where id=$1::text::uuid",
-            Self::Availability => "select version,to_jsonb(starts_at)#>>'{}' starts_at,
-                to_jsonb(ends_at)#>>'{}' ends_at,time_zone,kind::text,notes,share_with_management
+            Self::Availability => "select version,starts_at::text,ends_at::text,time_zone,kind::text,notes,share_with_management
                 from private.personal_availability where id=$1::text::uuid",
-            Self::Global => "select version,to_jsonb(starts_at)#>>'{}' starts_at,
-                to_jsonb(ends_at)#>>'{}' ends_at,time_zone,title,description,link_url,published,
-                archived_at is not null archived from private.planner_global where id=$1::text::uuid",
+            Self::Global => "select version,starts_at::text,ends_at::text,time_zone,title,description,link_url,published,
+                archived_at::text from private.planner_global where id=$1::text::uuid",
         };
         let row = sqlx::query(query)
             .bind(key)
@@ -57,9 +54,15 @@ impl Scope {
             .await?
             .ok_or(DENIED)?;
         let version: i32 = row.try_get("version")?;
+        // Match the window snapshot's UTC offset and fractional precision.
+        let instant = |field: &str| -> Result<Option<String>> {
+            row.try_get::<Option<&str>, _>(field)?
+                .map(crate::invoice_repository::records::instant)
+                .transpose()
+        };
         let mut values = json!({
-            "starts_at": row.try_get::<Option<&str>, _>("starts_at")?,
-            "ends_at": row.try_get::<Option<&str>, _>("ends_at")?,
+            "starts_at": instant("starts_at")?,
+            "ends_at": instant("ends_at")?,
             "time_zone": row.try_get::<Option<&str>, _>("time_zone")?,
         });
         let text_fields: &[&str] = match self {
@@ -75,7 +78,7 @@ impl Scope {
                 json!(row.try_get::<Option<bool>, _>("share_with_management")?);
         } else if self == Self::Global {
             values["published"] = json!(row.try_get::<bool, _>("published")?);
-            values["archived"] = json!(row.try_get::<bool, _>("archived")?);
+            values["archived"] = json!(row.try_get::<Option<&str>, _>("archived_at")?.is_some());
         }
         Ok(json!({"id": key, "revision": version.to_string(), "values": values}))
     }

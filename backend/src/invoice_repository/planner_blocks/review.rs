@@ -19,20 +19,24 @@ pub(super) struct Edit {
 }
 #[derive(Default)]
 struct Slots {
+    count: usize,
     items: Vec<Value>,
     micros: i128,
     first: Option<Timestamp>,
     last: Option<Timestamp>,
 }
 impl Slots {
-    fn add(&mut self, starts: &str, ends: &str) -> Result<()> {
+    fn add(&mut self, starts: &str, ends: &str, detail: bool) -> Result<()> {
         let a = stamp(starts)?;
         let b = stamp(ends)?;
         self.first = Some(self.first.map_or(a, |t| t.min(a)));
         self.last = Some(self.last.map_or(b, |t| t.max(b)));
         self.micros += i128::from(b.as_microsecond()) - i128::from(a.as_microsecond());
-        self.items
-            .push(json!({"starts_at":utc(a),"ends_at":utc(b)}));
+        self.count += 1;
+        if detail {
+            self.items
+                .push(json!({"starts_at":utc(a),"ends_at":utc(b)}));
+        }
         Ok(())
     }
     fn minutes(&self) -> Value {
@@ -43,31 +47,56 @@ impl Slots {
         }
     }
 }
-async fn sessions(db: &mut PgConnection, keys: &[String]) -> Result<HashMap<String, Slots>> {
+async fn sessions(
+    db: &mut PgConnection,
+    keys: &[String],
+    detail: bool,
+) -> Result<HashMap<String, Slots>> {
     let mut result = HashMap::<String, Slots>::new();
     if keys.is_empty() {
         return Ok(result);
     }
-    let times=bounded(sqlx::query("select job_id::text,starts_at::text,ends_at::text from private.block_slots where job_id=any($1::text[]::uuid[]) order by starts_at,id limit 50001").bind(keys).fetch_all(db).await?)?;
+    let times=bounded(sqlx::query("select job_id::text,starts_at::text,ends_at::text from private.block_slots s where job_id=any($1::text[]::uuid[]) order by s.starts_at,s.id limit 50001").bind(keys).fetch_all(db).await?)?;
     for row in times {
         result
             .entry(row.try_get(0)?)
             .or_default()
-            .add(row.try_get(1)?, row.try_get(2)?)?;
+            .add(row.try_get(1)?, row.try_get(2)?, detail)?;
     }
     Ok(result)
+}
+// Only serialize fields shared by public offers and staff listings. A new
+// column on an underlying view must never silently appear in an offer.
+fn summary(row: &PgRow) -> Result<Value> {
+    Ok(json!({
+        "job_id": row.try_get::<&str,_>("job_id")?,
+        "code": row.try_get::<Option<&str>,_>("code")?,
+        "department": row.try_get::<Option<&str>,_>("department")?,
+        "status": row.try_get::<&str,_>("status")?,
+        "provisional": row.try_get::<bool,_>("provisional")?,
+    }))
 }
 async fn list(db: &mut PgConnection, rows: Vec<PgRow>, staff: bool) -> Result<Value> {
     let keys = rows
         .iter()
         .map(|r| r.try_get::<String, _>("job_id"))
         .collect::<std::result::Result<Vec<_>, _>>()?;
-    let mut times = sessions(db, &keys).await?;
-    let mut items = Vec::new();
+    let mut times = sessions(db, &keys, false).await?;
+    let mut items = Vec::with_capacity(rows.len());
     for (r, key) in rows.iter().zip(keys) {
         let slots = times.remove(&key).unwrap_or_default();
-        let mut item = decode(r.try_get("data")?)?;
-        item["session_count"] = json!(slots.items.len());
+        let mut item = summary(r)?;
+        if staff {
+            item["external_id"] = json!(r.try_get::<&str, _>("external_id")?);
+            item["title"] = json!(
+                r.try_get::<Option<&str>, _>("reviewed_title")?
+                    .unwrap_or(r.try_get("title")?)
+            );
+            if item["code"].is_null() {
+                item["code"] = json!(r.try_get::<Option<&str>, _>("original_code")?);
+            }
+        }
+        item["session_count"] = json!(slots.count);
         item["scheduled_minutes"] = slots.minutes();
         item["starts_at"] = json!(slots.first.map(utc));
         item["ends_at"] = json!(slots.last.map(utc));
@@ -80,7 +109,16 @@ async fn list(db: &mut PgConnection, rows: Vec<PgRow>, staff: bool) -> Result<Va
 pub(super) async fn imports(db: &mut PgConnection, p: Company) -> Result<Value> {
     manager(db).await?;
     let org = id(&p.p_organisation_id)?;
-    let data=rows(db,"select x.job_id::text,to_jsonb(x)::text data from (select b.job_id,b.external_id,coalesce(b.reviewed->>'title',j.title) title,coalesce(b.reviewed->>'code',b.source->>'code') code,b.source->>'department' department,j.status,b.provisional from private.block_originals b join private.block_jobs j on j.job_id=b.job_id where b.organisation_id=$1::text::uuid limit 50001) x",&org).await?;
+    let data = rows(
+        db,
+        "select b.job_id::text,b.external_id,b.reviewed->>'title' reviewed_title,j.title,
+                b.reviewed->>'code' code,b.source->>'code' original_code,
+                b.source->>'department' department,j.status,b.provisional
+         from private.block_originals b join private.block_jobs j on j.job_id=b.job_id
+         where b.organisation_id=$1::text::uuid limit 50001",
+        &org,
+    )
+    .await?;
     list(db, data, true).await
 }
 pub(super) async fn offers(db: &mut PgConnection, p: Offers) -> Result<Value> {
@@ -93,7 +131,13 @@ pub(super) async fn offers(db: &mut PgConnection, p: Offers) -> Result<Value> {
         .iter()
         .map(|s| id(s))
         .collect::<Result<Vec<_>>>()?;
-    let data=sqlx::query("select x.job_id::text,to_jsonb(x)::text data from private.block_offers x where x.job_id=any($1::text[]::uuid[])").bind(keys).fetch_all(&mut *db).await?;
+    let data = sqlx::query(
+        "select x.job_id::text,x.code,x.department,x.status,x.provisional
+         from private.block_offers x where x.job_id=any($1::text[]::uuid[])",
+    )
+    .bind(keys)
+    .fetch_all(&mut *db)
+    .await?;
     list(db, data, false).await
 }
 
@@ -118,14 +162,36 @@ pub(super) async fn read(db: &mut PgConnection, p: Job) -> Result<Value> {
 pub(super) async fn detail(db: &mut PgConnection, key: &str) -> Result<Value> {
     let (_, manager, _) = actor(db).await?;
     target(db, key).await?;
-    let entry:Option<(String,String,String)>=sqlx::query_as("select to_jsonb(j)::text,j.total_amount::text,statement_timestamp()::text from private.block_jobs j where job_id=$1::text::uuid")
- .bind(key).fetch_optional(&mut *db).await?;
-    let Some((raw, amount, now)) = entry else {
+    let entry = sqlx::query(
+        "select j.job_id::text,j.version,j.status,j.title,j.code,j.department,j.description,
+                j.terms,j.provisional,j.total_amount::text,j.currency,j.rate_unit,j.response,
+                j.delivery_type,j.location
+         from private.block_jobs j where job_id=$1::text::uuid",
+    )
+    .bind(key)
+    .fetch_optional(&mut *db)
+    .await?;
+    let Some(row) = entry else {
         return Ok(Value::Null);
     };
-    let mut value = decode(&raw)?;
-    value.as_object_mut().ok_or(INVALID)?.remove("total_amount");
-    let mut times = sessions(db, &[key.to_owned()]).await?;
+    let mut value = summary(&row)?;
+    for name in [
+        "title",
+        "description",
+        "terms",
+        "currency",
+        "rate_unit",
+        "delivery_type",
+        "location",
+    ] {
+        value[name] = json!(row.try_get::<Option<&str>, _>(name)?);
+    }
+    value["version"] = json!(row.try_get::<i32, _>("version")?);
+    value["response"] = json!(
+        row.try_get::<Option<&str>, _>("response")?
+            .unwrap_or("none")
+    );
+    let mut times = sessions(db, &[key.to_owned()], true).await?;
     let slots = times.remove(key).unwrap_or_default();
     value["scheduled_minutes"] = slots.minutes();
     value["sessions"] = Value::Array(slots.items);
@@ -133,9 +199,6 @@ pub(super) async fn detail(db: &mut PgConnection, key: &str) -> Result<Value> {
     value["management"] = json!(manager);
     value["contact"] = json!("Luminovia Management");
     value["course_assistance"] = Value::Null;
-    if value["response"].is_null() {
-        value["response"] = json!("none")
-    }
     if manager {
         let b=sqlx::query("select external_id,source_version,module_key,source::text,reviewed::text from private.block_originals where job_id=$1::text::uuid").bind(key).fetch_one(&mut *db).await?;
         let source = decode(b.try_get(3)?)?;
@@ -180,7 +243,7 @@ pub(super) async fn detail(db: &mut PgConnection, key: &str) -> Result<Value> {
             &reviewed,
             value["provisional"] == true,
             slots.first,
-            stamp(&now)?
+            Timestamp::now()
         ));
         value["documents"] = Value::Array(documents::files(db, key, Some(&source)).await?);
         let mut responses = Vec::new();
@@ -196,7 +259,7 @@ pub(super) async fn detail(db: &mut PgConnection, key: &str) -> Result<Value> {
             "released"
         });
         value["documents"] = Value::Array(docs);
-        value["lecturer_fee_cents"] = json!(cents(&amount)?);
+        value["lecturer_fee_cents"] = json!(cents(row.try_get("total_amount")?)?);
     }
     Ok(value)
 }
@@ -253,17 +316,25 @@ fn apply(
     Ok(())
 }
 async fn lifecycle(db: &mut PgConnection, key: &str, action: &str, values: Value) -> Result<()> {
-    let (version,request):(i32,String)=sqlx::query_as("select lifecycle_version,gen_random_uuid()::text from private.block_edit_jobs where id=$1::text::uuid").bind(key).fetch_one(&mut *db).await?;
+    let version: i32 = sqlx::query_scalar(
+        "select lifecycle_version from private.block_edit_jobs where id=$1::text::uuid",
+    )
+    .bind(key)
+    .fetch_one(&mut *db)
+    .await?;
+    let request = crate::invoice_repository::request_keys::fresh()?;
     jobs::block_lifecycle(db,json!({"p_job_id":key,"p_expected_version":version,"p_action":action,"p_request_id":request,"p_payload":values})).await?;
     Ok(())
 }
 async fn publish(db: &mut PgConnection, key: &str, data: &Value, provisional: bool) -> Result<()> {
-    let (starts,now):(Option<String>,String)=sqlx::query_as("select (select starts_at::text from private.block_slots s where job_id=$1::text::uuid order by s.starts_at limit 1),statement_timestamp()::text").bind(key).fetch_one(&mut *db).await?;
+    let starts:Option<String>=sqlx::query_scalar(
+        "select starts_at::text from private.block_slots s where job_id=$1::text::uuid order by s.starts_at limit 1"
+    ).bind(key).fetch_optional(&mut *db).await?;
     if !ready(
         data,
         provisional,
         starts.as_deref().map(stamp).transpose()?,
-        stamp(&now)?,
+        Timestamp::now(),
     ) {
         return Err(BAD);
     }

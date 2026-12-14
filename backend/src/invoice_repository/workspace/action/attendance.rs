@@ -1,7 +1,9 @@
 use super::*;
+use crate::invoice_repository::attendance::AttendanceSnapshot;
 use crate::invoice_repository::learning_remaining::{
     attendance_register_status, completion_pdf_brand,
 };
+use crate::invoice_repository::period::stamp;
 pub(super) async fn mark(db: &mut PgConnection, c: &Change<'_>) -> Result<Option<String>> {
     let report = c.kind == "attendance_report";
     require(c.has(if report { "learner" } else { "staff" }))?;
@@ -18,19 +20,16 @@ pub(super) async fn mark(db: &mut PgConnection, c: &Change<'_>) -> Result<Option
     .bind(&session)
     .execute(&mut *db)
     .await?;
-    let row = decode(
-        sqlx::query_scalar(
-            "select to_jsonb(s)::text from private.ws_session_facts s where s.id=$1::text::uuid",
+    let (starts_at,ends_at) = sqlx::query_as::<_,(String,String)>(
+            "select starts_at::text,ends_at::text from private.ws_session_facts where id=$1::text::uuid",
         )
         .bind(&session)
         .fetch_optional(&mut *db)
         .await?
-        .ok_or(if report { BAD } else { DENIED })?,
-    )?;
-    let now =
-        time(&one(db, "select to_jsonb(d)::text from private.ws_details d").await?["snapshot"])?;
-    let start = time(&row["starts_at"])?;
-    let end = time(&row["ends_at"])?;
+        .ok_or(if report { BAD } else { DENIED })?;
+    let now = snapshot(db).await?;
+    let start = stamp(&starts_at)?;
+    let end = stamp(&ends_at)?;
     if report {
         if !facts::check_in_window(now, start, end) {
             return Err(BAD);
@@ -52,20 +51,16 @@ pub(super) async fn mark(db: &mut PgConnection, c: &Change<'_>) -> Result<Option
         return Err(BAD);
     }
     serial(db, format!("attendance:{session}:{user}")).await?;
-    let old = sqlx::query_scalar::<_, String>(
-        "select to_jsonb(a)::text from private.ws_edit_attendance a where a.user_id=$1::text::uuid",
+    let old = AttendanceSnapshot::read(sqlx::query(
+        "select session_id::text,user_id::text,state,minutes,version,updated_at::text,
+         register_status,arrival_at::text,departure_at::text,staff_note
+         from private.ws_edit_attendance where user_id=$1::text::uuid and session_id=$2::text::uuid",
     )
     .bind(&user)
+    .bind(&session)
     .fetch_optional(&mut *db)
-    .await?
-    .map(decode)
-    .transpose()?;
-    if old
-        .as_ref()
-        .and_then(|v| v["version"].as_i64())
-        .unwrap_or_default()
-        != i64::from(c.expected)
-    {
+    .await?)?;
+    if old.version.unwrap_or_default() != c.expected {
         return Err(STALE);
     }
     if sqlx::query(
@@ -78,41 +73,28 @@ pub(super) async fn mark(db: &mut PgConnection, c: &Change<'_>) -> Result<Option
     {
         return Err(BAD);
     }
-    let before = match &old {
-      Some(existing) => existing.to_string(),
-      None => sqlx::query_scalar("select to_jsonb(blank)::text from
-        (select m.* from (values (1)) seed(n) left join private.ws_edit_attendance m on false) blank")
-        .fetch_one(&mut *db).await?,
-    };
     sqlx::query(crate::activity_facts_sql::WORKSPACE_ATTENDANCE)
         .bind(&session)
         .bind(&user)
-        .bind(before)
+        .bind(old.audit()?)
         .bind(json!({"state":state,"minutes":minutes}).to_string())
         .bind(reason)
         .execute(&mut *db)
         .await?;
-    let notice = old
-        .as_ref()
-        .is_none_or(|row| row["state"] != state || row["minutes"] != minutes)
-        .then_some(Notice::Attendance {
-            session: &session,
-            learner: &user,
-        });
+    let notice = old.changed(state, minutes).then_some(Notice::Attendance {
+        session: &session,
+        learner: &user,
+    });
     if let Some(notice) = notice {
         notice.arm(db, c.run).await?;
     }
     let milestone = crate::invoice_repository::course_hooks::Milestone::Attendance
         .arm(db, true)
         .await?;
-    if let Some(old) = old.as_ref() {
-        let prior_register = old["register_status"].as_str();
-        let register = attendance_register_status(
-            string(&old["state"])?,
-            prior_register,
-            state,
-            prior_register,
-        );
+    if let Some(previous_state) = old.state.as_deref() {
+        let prior_register = old.register_status.as_deref();
+        let register =
+            attendance_register_status(previous_state, prior_register, state, prior_register);
         sqlx::query("update private.ws_edit_attendance set state=$1,minutes=$2,register_status=$3,version=$6,updated_at=now() where user_id=$4::text::uuid and session_id=$5::text::uuid and version=$7 returning version")
             .bind(state).bind(minutes).bind(register).bind(&user).bind(&session)
             .bind(next_version(c.expected)?).bind(c.expected).fetch_optional(&mut *db).await?.ok_or(STALE)?;

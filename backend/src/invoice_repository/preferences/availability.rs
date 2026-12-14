@@ -120,7 +120,7 @@ pub(super) async fn save(db: &mut PgConnection, input: Input) -> Result<Value> {
 pub(super) async fn save_locked(
     db: &mut PgConnection,
     input: Input,
-    zones: &mut calendar_effects::Validation,
+    calendar: &mut calendar_effects::Validation,
 ) -> Result<Value> {
     let id = input.p_id.to_ascii_lowercase();
     parse_uuid_bytes(&id).map_err(|_| BAD)?;
@@ -139,7 +139,7 @@ pub(super) async fn save_locked(
         .fetch_optional(&mut *db)
         .await?
         .ok_or(ReadError::Denied)?;
-    zones.check(db, &entry.time_zone).await?;
+    calendar_effects::check_zone(&entry.time_zone)?;
     let before = sqlx::query(
         "select version,kind,starts_at::text,ends_at::text,time_zone,notes,share_with_management
         from private.personal_write_availability where id=$1::text::uuid for update",
@@ -177,7 +177,7 @@ pub(super) async fn save_locked(
         )
     };
     if entry.kind == "unavailable" {
-        zones.available(db, true, start, end).await?;
+        calendar.available(db, true, start, end).await?;
     }
     let mut cmd = sqlx::query(query)
         .bind(&id)

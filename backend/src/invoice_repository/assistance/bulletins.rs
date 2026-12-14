@@ -38,19 +38,66 @@ pub(super) struct Key {
     p_id: String,
 }
 
+use sqlx::postgres::PgRow;
+
+fn content(row: &PgRow) -> Result<Value> {
+    Ok(json!({
+        "id":row.try_get::<&str,_>("id")?,
+        "announcement_id":row.try_get::<&str,_>("announcement_id")?,
+        "revision":row.try_get::<i32,_>("revision")?,
+        "title_de":row.try_get::<&str,_>("title_de")?,
+        "title_en":row.try_get::<&str,_>("title_en")?,
+        "body_de":row.try_get::<&str,_>("body_de")?,
+        "body_en":row.try_get::<&str,_>("body_en")?,
+        "important":row.try_get::<bool,_>("important")?,
+        "starts_at":instant(row.try_get("starts_at")?)?,
+        "ends_at":instant(row.try_get("ends_at")?)?,
+        "time_zone":row.try_get::<&str,_>("time_zone")?,
+    }))
+}
+fn notice(row: &PgRow) -> Result<Value> {
+    let mut item = content(row)?;
+    item["published_at"] = json!(instant(row.try_get("published_at")?)?);
+    item["acknowledged_at"] = json!(rows::at(row, "acknowledged_at")?);
+    Ok(item)
+}
+
+// Use the same audience-limited projection for a list and a direct link.
+// Authors and targeting roles are only available to the admin view.
+macro_rules! notices {
+    ($tail:literal) => {
+        concat!("select id::text,announcement_id::text,revision,title_de,title_en,body_de,body_en,important,
+                 starts_at::text,ends_at::text,time_zone,published_at::text,acknowledged_at::text
+                 from private.assist_notices v where ", $tail)
+    };
+}
+
 pub(super) async fn list(db: &mut PgConnection, p: List) -> Result<Value> {
     actor(db).await?;
     search(&p.p_search, 160)?;
     let cursor = Cursor::new(p.p_before_at, p.p_before_id, p.p_limit, 50)?;
-    let items:Vec<String>=sqlx::query_scalar("select to_jsonb(v)::text from private.assist_notices v
- where (not $1 or acknowledged_at is null) and strpos(lower(title_de||' '||title_en||' '||body_de||' '||body_en),lower($2))>0
- and ($3::text is null or (published_at,id)<($3::text::timestamptz,$4::text::uuid)) order by published_at desc,id desc limit $5")
- .bind(p.p_unacknowledged).bind(p.p_search).bind(cursor.at).bind(cursor.key).bind(cursor.limit+1).fetch_all(&mut *db).await?;
-    let mut result = page(
-        items.iter().map(|s| decode(s)).collect::<Result<_>>()?,
-        cursor.limit,
-        "published_at",
-    );
+    let mut pager = rows::Page::new(cursor, "published_at", &p.p_search);
+    loop {
+        let batch = sqlx::query(notices!(
+            "(not $1 or acknowledged_at is null)
+             and ($2::text is null or (v.published_at,v.id)<($2::text::timestamptz,$3::text::uuid))
+             order by v.published_at desc,v.id desc limit $4"
+        ))
+        .bind(p.p_unacknowledged)
+        .bind(&pager.cursor.at)
+        .bind(&pager.cursor.key)
+        .bind(pager.batch())
+        .fetch_all(&mut *db)
+        .await?;
+        if pager.complete(
+            batch,
+            &["title_de", "title_en", "body_de", "body_en"],
+            notice,
+        )? {
+            break;
+        }
+    }
+    let mut result = pager.finish();
     let now: String = sqlx::query_scalar("select now()::text")
         .fetch_one(db)
         .await?;
@@ -58,14 +105,12 @@ pub(super) async fn list(db: &mut PgConnection, p: List) -> Result<Value> {
     Ok(result)
 }
 pub(super) async fn one(db: &mut PgConnection, p: Revision) -> Result<Value> {
-    let raw: String = sqlx::query_scalar(
-        "select to_jsonb(v)::text from private.assist_notices v where id=$1::text::uuid",
-    )
-    .bind(id(&p.p_revision_id)?)
-    .fetch_optional(db)
-    .await?
-    .ok_or(DENIED)?;
-    decode(&raw)
+    let row = sqlx::query(notices!("v.id=$1::text::uuid"))
+        .bind(id(&p.p_revision_id)?)
+        .fetch_optional(db)
+        .await?
+        .ok_or(DENIED)?;
+    notice(&row)
 }
 pub(super) async fn acknowledge(db: &mut PgConnection, p: Revision) -> Result<Value> {
     let key = id(&p.p_revision_id)?;
@@ -80,19 +125,69 @@ pub(super) async fn admin(db: &mut PgConnection, p: Key) -> Result<Value> {
     record(db, &id(&p.p_id)?).await
 }
 pub(super) async fn record(db: &mut PgConnection, key: &str) -> Result<Value> {
-    let row=sqlx::query("select a.id::text,a.version,a.archived_at::text,a.updated_at::text,to_jsonb(d)::text,to_jsonb(r)::text,p.published_at::text
- from private.assist_admin a left join private.assist_revisions d on d.id=a.draft_revision_id
- left join private.assist_publications p on p.revision_id=a.published_revision_id
- left join private.assist_revisions r on r.id=p.revision_id where a.id=$1::text::uuid")
- .bind(key).fetch_optional(db).await?.ok_or(DENIED)?;
-    let draft = row.try_get::<Option<&str>, _>(4)?.map(decode).transpose()?;
-    let mut published = row.try_get::<Option<&str>, _>(5)?.map(decode).transpose()?;
-    if let Some(rev) = published.as_mut() {
-        rev["published_at"] = json!(instant(row.try_get(6)?)?);
+    let records=sqlx::query(
+        "select a.version,a.archived_at::text,a.updated_at::text,a.draft_revision_id::text,
+         r.id::text,r.announcement_id::text,r.revision,r.title_de,r.title_en,r.body_de,r.body_en,
+         r.important,r.starts_at::text,r.ends_at::text,r.time_zone,r.audience_roles,r.created_by::text,
+         r.created_at::text,p.published_at::text
+         from private.assist_admin a
+         left join private.assist_revisions r on r.announcement_id=a.id and r.id in (a.draft_revision_id,a.published_revision_id)
+         left join private.assist_publications p on p.revision_id=r.id and p.revision_id=a.published_revision_id
+         where a.id=$1::text::uuid"
+    ).bind(key).fetch_all(db).await?;
+    let row = records.first().ok_or(DENIED)?;
+    let mut result = json!({
+        "id":key,
+        "version":row.try_get::<i32,_>("version")?,
+        "archived_at":rows::at(row,"archived_at")?,
+        "updated_at":instant(row.try_get("updated_at")?)?,
+        "draft":null,
+        "published":null
+    });
+    for row in records {
+        let Some(revision) = row.try_get::<Option<&str>, _>("id")? else {
+            continue;
+        };
+        let mut entry = content(&row)?;
+        entry["audience_roles"] = json!(row.try_get::<Vec<String>, _>("audience_roles")?);
+        entry["created_by"] = json!(row.try_get::<&str, _>("created_by")?);
+        entry["created_at"] = json!(instant(row.try_get("created_at")?)?);
+        // Immediately after publishing both references can point to one
+        // revision. Only the publication carries the publication time.
+        if row.try_get::<Option<&str>, _>("draft_revision_id")? == Some(revision) {
+            result["draft"] = entry.clone();
+        }
+        if let Some(at) = rows::at(&row, "published_at")? {
+            entry["published_at"] = json!(at);
+            result["published"] = entry;
+        }
     }
-    Ok(
-        json!({"id":key,"version":row.try_get::<i32,_>(1)?,"archived_at":row.try_get::<Option<&str>,_>(2)?.map(instant).transpose()?,"updated_at":instant(row.try_get(3)?)?,"draft":draft,"published":published}),
-    )
+    Ok(result)
+}
+
+fn admin_summary(row: &PgRow) -> Result<Value> {
+    let archived = rows::at(row, "archived_at")?;
+    let published = row.try_get::<Option<&str>, _>("published_revision_id")?;
+    let draft = row.try_get::<&str, _>("draft_revision_id")?;
+    let state = if archived.is_some() {
+        "archived"
+    } else if published.is_none() {
+        "draft"
+    } else {
+        "published"
+    };
+    Ok(json!({
+        "id":row.try_get::<&str,_>("id")?,
+        "version":row.try_get::<i32,_>("version")?,
+        "archived_at":archived,
+        "updated_at":instant(row.try_get("updated_at")?)?,
+        "draft_revision_id":draft,
+        "published_revision_id":published,
+        "title_de":row.try_get::<&str,_>("title_de")?,
+        "title_en":row.try_get::<&str,_>("title_en")?,
+        "has_draft":Some(draft) != published,
+        "state":state
+    }))
 }
 pub(super) async fn admin_list(db: &mut PgConnection, p: AdminList) -> Result<Value> {
     if !actor(db).await?.1 {
@@ -107,24 +202,41 @@ pub(super) async fn admin_list(db: &mut PgConnection, p: AdminList) -> Result<Va
         "archived" => (Some(true), None),
         _ => return Err(BAD),
     };
-    let rows:Vec<String>=sqlx::query_scalar("select to_jsonb(v)::text from (select a.id,a.version,a.archived_at,a.updated_at,a.draft_revision_id,a.published_revision_id,d.title_de,d.title_en
- from private.assist_admin a join private.assist_revisions d on d.id=a.draft_revision_id left join private.assist_revisions r on r.id=a.published_revision_id
- where ($1::bool is null or (a.archived_at is not null)=$1) and ($2::bool is null or (a.published_revision_id is not null)=$2)
- and strpos(lower(d.title_de||' '||d.title_en||' '||d.body_de||' '||d.body_en||' '||coalesce(r.title_de,'')||' '||coalesce(r.title_en,'')||' '||coalesce(r.body_de,'')||' '||coalesce(r.body_en,'')),lower($3))>0
- and ($4::text is null or (a.updated_at,a.id)<($4::text::timestamptz,$5::text::uuid)) order by a.updated_at desc,a.id desc limit $6) v order by v.updated_at desc,v.id desc")
- .bind(archived).bind(published).bind(p.p_search).bind(cursor.at).bind(cursor.key).bind(cursor.limit+1).fetch_all(db).await?;
-    let mut items = Vec::new();
-    for raw in rows {
-        let mut entry = decode(&raw)?;
-        entry["has_draft"] = json!(entry["draft_revision_id"] != entry["published_revision_id"]);
-        entry["state"] = json!(if !entry["archived_at"].is_null() {
-            "archived"
-        } else if entry["published_revision_id"].is_null() {
-            "draft"
-        } else {
-            "published"
-        });
-        items.push(entry)
+    let mut pager = rows::Page::new(cursor, "updated_at", &p.p_search);
+    let sql = rows::projection!(
+        pager,
+        "a.id::text,a.version,a.archived_at::text,a.updated_at::text,a.draft_revision_id::text,a.published_revision_id::text,d.title_de,d.title_en",
+        "d.body_de,d.body_en,r.title_de as public_title_de,r.title_en as public_title_en,r.body_de as public_body_de,r.body_en as public_body_en",
+        "from private.assist_admin a join private.assist_revisions d on d.id=a.draft_revision_id and d.announcement_id=a.id
+         left join private.assist_revisions r on r.id=a.published_revision_id and r.announcement_id=a.id
+         where ($1::bool is null or (a.archived_at is not null)=$1) and ($2::bool is null or (a.published_revision_id is not null)=$2)
+         and ($3::text is null or (a.updated_at,a.id)<($3::text::timestamptz,$4::text::uuid))
+         order by a.updated_at desc,a.id desc limit $5"
+    );
+    loop {
+        let batch = sqlx::query(sql)
+            .bind(archived)
+            .bind(published)
+            .bind(&pager.cursor.at)
+            .bind(&pager.cursor.key)
+            .bind(pager.batch())
+            .fetch_all(&mut *db)
+            .await?;
+        if pager.complete(
+            batch,
+            &[
+                "title_de",
+                "title_en",
+                "body_de",
+                "body_en",
+                "public_title_de",
+                "public_title_en",
+                "public_body_de",
+                "public_body_en",
+            ],
+            admin_summary,
+        )? {
+            return Ok(pager.finish());
+        }
     }
-    Ok(page(items, cursor.limit, "updated_at"))
 }
