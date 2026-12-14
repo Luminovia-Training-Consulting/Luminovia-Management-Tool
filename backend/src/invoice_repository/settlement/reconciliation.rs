@@ -89,14 +89,14 @@ fn item_amount(r: &PgRow) -> Result<i128, ReadError> {
         )
     }
 }
-struct Bill {
-    total: i128,
-    paid: i128,
-    items: Vec<(String, i128)>,
+pub(in crate::invoice_repository) struct Bill {
+    pub total: i128,
+    pub paid: i128,
+    pub items: Vec<(String, i128)>,
 }
 impl Bill {
     // Largest remainder allocation with UUID tie-breaking, no floating-point division.
-    fn distribute(&self, facts: &mut HashMap<String, Facts>) -> Result<(), ReadError> {
+    pub fn distribute(&self, mut credit: impl FnMut(&str, i128)) -> Result<(), ReadError> {
         if self.total == 0 || self.paid == 0 {
             return Ok(());
         }
@@ -111,9 +111,7 @@ impl Bill {
         shares.sort_unstable();
 
         for (index, (_, id, base)) in shares.into_iter().enumerate() {
-            if let Some(claim) = facts.get_mut(id) {
-                claim.paid += base + i128::from((index as i128) < left);
-            }
+            credit(id, base + i128::from((index as i128) < left));
         }
         Ok(())
     }
@@ -290,7 +288,11 @@ async fn payments(
             .paid += amount(r.try_get(1)?)?;
     }
     for bill in bills.into_values() {
-        bill.distribute(facts)?;
+        bill.distribute(|id, n| {
+            if let Some(claim) = facts.get_mut(id) {
+                claim.paid += n;
+            }
+        })?;
     }
     Ok(())
 }

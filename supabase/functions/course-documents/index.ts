@@ -1,4 +1,4 @@
-import {assignmentFacts} from "./rust-facts.ts";
+import {documentFacts} from "./rust-facts.ts";
 import {withRequestLogging} from "../_shared/request-logging.ts";
 import {createClient} from "npm:@supabase/supabase-js@2.119.0";
 import {createCourseDocumentHandler} from "./handler.ts";
@@ -36,8 +36,8 @@ Deno.serve(withRequestLogging("course-documents",
             if (error) throw new Error("document_unavailable");
         },
         rpc: async (token, name, args) => {
-            if (name === "assignment_confirmation" && Deno.env.get("PORTAL_RUST_FINANCE") === "1") {
-                return await assignmentFacts(token, args);
+            if ((name === "assignment_confirmation" || name === "finance_statement") && Deno.env.get("PORTAL_RUST_FINANCE") === "1") {
+                return await documentFacts(token, name, args);
             }
             const {data, error} = await caller(token).rpc(name, args);
             return {data, error};

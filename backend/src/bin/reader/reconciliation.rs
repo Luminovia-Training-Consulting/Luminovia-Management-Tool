@@ -1,6 +1,33 @@
 use super::Projection;
 pub(super) const PROJECTIONS: &[Projection] = &[
     Projection::new(
+        "statement_invoices",
+        r#"select i.id,i.number,i.status,i.total_amount,i.created_at,i.due_on,i.series_approval_id,i.exception_approval_id,
+ t.claim_id,t.interim,c.total_amount as base_amount,a.accepted->>'total_amount' as amended,series.kind,series.gross_amount
+ from public.invoice_items t join public.invoices i on i.id=t.invoice_id
+ join public.job_claims c on c.id=t.claim_id left join private.assignment_amendments a on a.id=t.amendment_id
+ left join private.invoice_series_approvals series on series.id=i.series_approval_id cross join private.analytics_actor actor
+ where t.active and (actor.finance or (actor.personal and i.user_id=actor.id and c.lecturer_id=actor.id))"#,
+    ),
+    Projection::new(
+        "statement_payments",
+        r#"select p.invoice_id,p.amount from public.payment_records p
+ join public.invoices i on i.id=p.invoice_id cross join private.analytics_actor a
+ where p.voided_at is null and (a.finance or (a.personal and i.user_id=a.id))"#,
+    ),
+    Projection::new(
+        "statement_time",
+        r#"select s.claim_id,t.lecturer_id,t.starts_at,t.ends_at,t.break_minutes
+ from private.teaching_timesheets t join public.assignment_sessions s on s.id=t.session_id cross join private.analytics_actor a
+ where t.state='approved' and (a.finance or (a.personal and t.lecturer_id=a.id))"#,
+    ),
+    Projection::new(
+        "statement_reservations",
+        r#"select r.claim_id from private.invoice_series_approvals r
+ join public.job_claims c on c.id=r.claim_id cross join private.analytics_actor a
+ where r.revoked_at is null and (a.finance or (a.personal and c.lecturer_id=a.id))"#,
+    ),
+    Projection::new(
         "reconcile_claims",
         r#"select c.id,c.currency,c.status,c.total_amount,c.created_at,c.job_id,j.title,j.customer_name,p.display_name,
  amendment.accepted->>'total_amount' as revised,ledger.gross_total_amount,price.gross_total_amount as revised_gross,

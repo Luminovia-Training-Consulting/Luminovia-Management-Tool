@@ -67,6 +67,7 @@ pub(super) async fn authorize(
                 | "/rpc/assignment_calendar_metadata"
                 | "/rpc/calendar_course_runs"
                 | "/rpc/finance_earnings_snapshot"
+                | "/rpc/finance_statement"
                 | "/rpc/finance_earnings_export"
                 | "/rpc/learning_analytics_report"
                 | "/rpc/learning_analytics_access"

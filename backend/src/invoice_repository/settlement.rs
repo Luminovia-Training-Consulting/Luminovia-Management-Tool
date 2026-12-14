@@ -6,8 +6,8 @@ use super::{
     period::bounded,
     records::{cents, instant},
 };
-pub(super) use reconciliation::load_balances;
 pub use reconciliation::{AssignmentExport, ReconcileRequest};
+pub(super) use reconciliation::{Bill, load_balances};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sqlx::{Row, postgres::PgRow};

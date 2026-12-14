@@ -13,6 +13,7 @@ pub(super) mod inbox;
 mod invitations;
 mod planner;
 mod series;
+mod statement;
 type Result<T> = std::result::Result<T, ReadError>;
 const BAD: ReadError = ReadError::BadRequest;
 const STALE: ReadError = ReadError::Conflict;
@@ -37,6 +38,7 @@ struct Palette {
 }
 super::api_routes::api_routes! {
     PERSONAL_ROUTES, PersonalRequest, personal;
+    Statement(statement::Input),"finance_statement",false,statement::read;
     CalendarCourses(planner::schedule::Window),"calendar_course_runs",false,planner::schedule::courses;
     CalendarAssignments(planner::schedule::Metadata),"assignment_calendar_metadata",false,planner::schedule::metadata;
     CalendarSnapshot(planner::batch::Snapshot),"json_calendar_snapshot",false,planner::batch::snapshot;
