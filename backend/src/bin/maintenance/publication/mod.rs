@@ -5,7 +5,7 @@ mod job;
 mod job_views;
 mod matching;
 mod provision;
-pub(crate) use provision::emit;
+pub(crate) use provision::{emit, refresh_job_views};
 
 use super::{
     Connection, Duration, PgConnectOptions, PgConnection, Result, env, refused, timestamp,

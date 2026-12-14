@@ -234,3 +234,47 @@ pub(super) fn view(w: &mut impl Write, name: &str, body: &str, rights: &str) -> 
     }
     Ok(())
 }
+
+/// Print an atomic update for an existing, paused scheduler. Never recreate
+/// the schema, schedule, cursor, grants on unrelated views or journal.
+pub(crate) fn refresh_job_views(w: &mut impl Write) -> io::Result<()> {
+    writeln!(
+        w,
+        r#"begin;
+set local search_path=pg_catalog;
+set local lock_timeout='3s';
+select pg_advisory_xact_lock(hashtextextended('luminovia:publication-cutover',0));
+lock table portal_publication.schedule in access exclusive mode nowait;
+select (case when current_user=session_user and exists(select from pg_roles where rolname=session_user and rolsuper)
+ and current_database()=current_setting('cron.database_name',true)
+ and exists(select from pg_namespace where nspname='portal_publication' and nspowner=session_user::regrole)
+ and exists(select from pg_roles r where r.rolname='{LOGIN}' and r.rolcanlogin
+ and not (r.rolinherit or r.rolsuper or r.rolcreatedb or r.rolcreaterole or r.rolreplication or r.rolbypassrls)
+ and not exists(select from pg_auth_members m where m.member=r.oid or m.roleid=r.oid))
+ and not exists(select from pg_stat_activity where datname=current_database() and usename='{LOGIN}')
+ and not exists(select from portal_publication.schedule where enabled)
+ and exists(select from portal_publication.schedule where family='job')
+ and exists(select from portal_publication.schedule where family='course')
+ and not exists(select from pg_class where relnamespace='portal_publication'::regnamespace and relowner<>session_user::regrole)
+ then '{LOGIN}' else '' end)::regrole;"#
+    )?;
+    for view in [
+        "notices",
+        "credentials",
+        "contract_facts",
+        "candidates",
+        "topics",
+        "claims",
+        "slots",
+        "offer",
+        "job",
+        "receipts",
+        "publish",
+        "permitted",
+        "plan",
+    ] {
+        writeln!(w, "drop view if exists portal_publication.{view} restrict;")?;
+    }
+    super::job_views::install(w)?;
+    writeln!(w, "commit;")
+}

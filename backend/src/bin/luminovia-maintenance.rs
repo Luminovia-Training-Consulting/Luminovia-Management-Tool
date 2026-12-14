@@ -25,12 +25,16 @@ async fn main() -> std::process::ExitCode {
                 .map_err(|_| "cannot emit course alert views")
         }
         [arg] if arg == "--publication-tick" => maintenance::publication::tick().await,
+        [arg] if arg == "--refresh-publication-views" => {
+            maintenance::publication::refresh_job_views(&mut std::io::stdout().lock())
+                .map_err(|_| "cannot emit publication refresh")
+        }
         [arg] if arg == "--emit-publication-views" => {
             maintenance::publication::emit(&mut std::io::stdout().lock())
                 .map_err(|_| "cannot emit publication views")
         }
         _ => Err(
-            "expected --tick, --emit-views, --alerts-tick, --emit-alerts-views, --publication-tick, --emit-publication-views, --auth-events-tick, --emit-auth-events-views or --emit-auth-events-handoff",
+            "expected --tick, --emit-views, --alerts-tick, --emit-alerts-views, --publication-tick, --emit-publication-views, --refresh-publication-views, --auth-events-tick, --emit-auth-events-views or --emit-auth-events-handoff",
         ),
     };
     if let Err(message) = result {

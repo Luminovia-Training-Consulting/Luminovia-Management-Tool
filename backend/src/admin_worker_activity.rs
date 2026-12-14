@@ -79,3 +79,7 @@ pub const STAGED: &str = "insert into private.lw_audit(actor_id,action,resource_
 pub const FILE_SCAN: &str = "insert into private.file_worker_scan_audit(actor_id,action,resource_id) values($1::text::uuid,$2,$3::text::uuid)";
 pub const LEARNING_SCAN: &str = "insert into private.learning_worker_audit(actor_id,action,resource_id) values($1::text::uuid,$2,$3::text::uuid)";
 pub const BILLING_SCAN: &str = "insert into private.billing_worker_audit(actor_id,action,resource_id) values($1::text::uuid,$2,$3::text::uuid)";
+
+/// Publication is also an offer revision. The maintenance writer and the
+/// command-side trigger fence must agree on the exact, single-row statement.
+pub const SCHEDULED_OFFER_UPDATE:&str="update portal_publication.publish set status=$1,lifecycle_version=$3 where lifecycle_version=$2 and status='draft'";

@@ -220,6 +220,19 @@ pub(super) fn guard_retaining(
         "clear_role_offer_public_rate" => super::commission_hooks::cleared_rate(),
         _ => super::activity_guard(handled),
     };
+    let scheduled = if *name == "job_lifecycle_revision" {
+        format!(
+            "or (session_user='luminovia_publication'::name and current_user=session_user
+            and pg_trigger_depth()=0 and old.status='draft' and new.status in ('published','filled')
+            and new.id=old.id and new.lifecycle_version::bigint=old.lifecycle_version::bigint+1
+            and old.id::text=current_setting('luminovia.publication_target',true)
+            and current_setting('luminovia.publication_stage',true)='open'
+            and current_query()=$scheduled${}$scheduled$)",
+            luminovia_backend::admin_activity::SCHEDULED_OFFER_UPDATE
+        )
+    } else {
+        String::new()
+    };
     let shape = format!("CREATE TRIGGER {name} {event} ON {table} FOR EACH ROW");
     let call = format!("EXECUTE FUNCTION private.{function}()");
     let old=legacy.map(|(flag,marker)|format!(
@@ -240,8 +253,8 @@ pub(super) fn guard_retaining(
  and obj_description(t.oid,'pg_trigger')=({seal}))))
  then '{login}' else '' end)::regrole;
 create or replace trigger {name} {event} on {table} for each row
- when ({retained}(session_user='{login}'::name and current_user='authenticated'::name
- and pg_trigger_depth()=0 and ({handled})) is not true)
+ when ({retained}((session_user='{login}'::name and current_user='authenticated'::name
+ and pg_trigger_depth()=0 and ({handled})) {scheduled}) is not true)
  {call};
 select format('comment on trigger {name} on {table} is %L',{seal})
  from pg_trigger t where t.tgrelid='{table}'::regclass and t.tgname='{name}'

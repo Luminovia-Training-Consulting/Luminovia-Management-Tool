@@ -111,9 +111,16 @@ async fn publish(db: &mut PgConnection, id: &str, actor: Option<&str>) -> Attemp
             if job.try_get::<i32, _>("lifecycle_version")? != version {
                 return Err(Blocked("40001"));
             }
-            let state = validate(db, &job).await?;
-            one(sqlx::query("update portal_publication.publish set status=$1 where lifecycle_version=$2 and status='draft'")
-                .bind(state).bind(version).execute(&mut *db).await?)?;
+            let state = validate(db, id, &job).await?;
+            let revision = version.checked_add(1).ok_or(Blocked("22003"))?;
+            one(
+                sqlx::query(luminovia_backend::admin_activity::SCHEDULED_OFFER_UPDATE)
+                    .bind(state)
+                    .bind(version)
+                    .bind(revision)
+                    .execute(&mut *db)
+                    .await?,
+            )?;
             audit(
                 db,
                 Some(actor),
@@ -141,29 +148,70 @@ async fn publish(db: &mut PgConnection, id: &str, actor: Option<&str>) -> Attemp
     Ok(())
 }
 
-async fn validate(db: &mut PgConnection, job: &PgRow) -> Attempt<&'static str> {
+/// Use the same evidence rules as the interactive publication preview.
+/// The view limits the evidence to this run, audience and clean materials.
+/// Neither the digest nor the category is copied to a receipt or audit.
+async fn content(db: &mut PgConnection, id: &str, job: &PgRow) -> Attempt<bool> {
+    if job.try_get::<Option<&str>, _>("creation_origin")? != Some("company")
+        || job.try_get::<bool, _>("has_block")?
+        || job.try_get::<bool, _>("has_source")?
+    {
+        return Ok(true);
+    }
+    for k in ["description", "template_description", "syllabus"] {
+        if job
+            .try_get::<Option<&str>, _>(k)?
+            .is_some_and(|s| !s.trim().is_empty())
+        {
+            return Ok(true);
+        }
+    }
+    sqlx::query("select set_config('luminovia.publication_materials',$1,true)")
+        .bind(id)
+        .execute(&mut *db)
+        .await?;
+    let facts = sqlx::query_as::<_, (String, String)>(
+        "select category,sha256 from portal_publication.offer
+         where category is not null and sha256 is not null limit 50001",
+    )
+    .fetch_all(&mut *db)
+    .await?;
+    // A database error aborts the enclosing savepoint, including its scope.
+    sqlx::query("select set_config('luminovia.publication_materials','',true)")
+        .execute(db)
+        .await?;
+    if facts.len() > 50000 {
+        return Err(Blocked("22023"));
+    }
+    Ok(facts.into_iter().any(|(category, digest)| {
+        category == "material"
+            && digest.len() == 64
+            && digest.bytes().all(|c| matches!(c,b'0'..=b'9'|b'a'..=b'f'))
+    }))
+}
+
+async fn validate(db: &mut PgConnection, id: &str, job: &PgRow) -> Attempt<&'static str> {
+    if job.try_get::<&str, _>("status")? != "draft" {
+        return Err(Blocked("22023"));
+    }
+    let capacity = usize::try_from(job.try_get::<i32, _>("capacity")?)
+        .ok()
+        .filter(|n| *n > 0)
+        .ok_or(Blocked("22023"))?;
     let claims = matching::claims(db).await?;
     let staffed = claims.iter().filter(|s| s.as_str() == "confirmed").count();
     if staffed == 0 && !claims.is_empty() {
         return Err(Blocked("22023"));
     }
     if staffed > 0 {
-        if job.try_get::<&str, _>("status")? != "draft" || !job.try_get::<bool, _>("linked")? {
+        if !job.try_get::<bool, _>("linked")? {
             return Err(Blocked("22023"));
         }
         if !job.try_get::<bool, _>("course_access")? {
             return Err(Blocked("42501"));
         }
-        if job.try_get::<bool, _>("company_origin")? && !job.try_get::<bool, _>("building_block")? {
-            let mut described = false;
-            for k in ["description", "template_description", "syllabus"] {
-                described |= job
-                    .try_get::<Option<&str>, _>(k)?
-                    .is_some_and(|s| !s.trim().is_empty());
-            }
-            if !described && !job.try_get::<bool, _>("material")? {
-                return Err(Blocked("22023"));
-            }
+        if !content(db, id, job).await? {
+            return Err(Blocked("22023"));
         }
         if job.try_get::<bool, _>("company_internal")? {
             if sqlx::query("select id from portal_publication.company for share")
@@ -189,7 +237,7 @@ async fn validate(db: &mut PgConnection, job: &PgRow) -> Attempt<&'static str> {
             return Err(Blocked("22023"));
         }
     }
-    Ok(if staffed >= job.try_get::<i32, _>("capacity")? as usize {
+    Ok(if staffed >= capacity {
         "filled"
     } else {
         "published"

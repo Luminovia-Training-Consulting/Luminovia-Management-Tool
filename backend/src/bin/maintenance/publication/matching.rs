@@ -57,15 +57,19 @@ pub(super) async fn recipients(db: &mut PgConnection, id: &str, opening: bool) -
     {
         return Ok(false);
     }
-    let topics=sqlx::query_as("select id::text,parent_id::text,active,required from portal_publication.topics limit 50001")
-        .fetch_all(&mut *db).await?;
+    let topics = if opening {
+        Vec::new()
+    } else {
+        sqlx::query_as("select id::text,parent_id::text,active,required from portal_publication.topics limit 50001")
+        .fetch_all(&mut *db).await?
+    };
     if topics.len() > 50000 {
         return Err(refused());
     }
     let audience = Audience::new(&offer, &slots, end, topics).map_err(|_| refused())?;
     let mut cursor: Option<String> = None;
     loop {
-        let people=sqlx::query("select id::text,senior,mode,percent::text,daily_rate::text,currency,exempt,
+        let people=sqlx::query("select id::text,senior,mode,percent::text,daily_rate::text,currency,exempt,cv,
           languages,required,qualifications,evidence,teaching_language from portal_publication.candidates p
           where ($1::text is null or p.id>$1::text::uuid) order by p.id limit 100").bind(&cursor).fetch_all(&mut *db).await?;
         if people.is_empty() {
@@ -75,25 +79,58 @@ pub(super) async fn recipients(db: &mut PgConnection, id: &str, opening: bool) -
             .iter()
             .map(|p| p.try_get::<String, _>(0))
             .collect::<std::result::Result<Vec<_>, _>>()?;
-        let mut credentials = BTreeMap::<String, Vec<_>>::new();
-        let data=sqlx::query("select user_id::text,topic_id::text,verified,valid_until::text,evidence from portal_publication.credentials
-          where user_id=any($1::text[]::uuid[]) limit 50001").bind(&ids).fetch_all(&mut *db).await?;
-        if data.len() > 50000 {
+        let mut contracts = BTreeMap::<String, Vec<_>>::new();
+        let facts = sqlx::query(
+            "select user_id::text,id::text,parent_contract_id::text,status::text,
+             effective_from::text,expires_at::text,revoked from portal_publication.contract_facts
+             where user_id=any($1::text[]::uuid[]) order by user_id,version desc limit 50001",
+        )
+        .bind(&ids)
+        .fetch_all(&mut *db)
+        .await?;
+        if facts.len() > 50000 {
             return Err(refused());
         }
-        for row in data {
-            credentials.entry(row.try_get(0)?).or_default().push(row);
+        for row in facts {
+            contracts.entry(row.try_get(0)?).or_default().push(row);
         }
-        let mut notify = Vec::new();
+        let mut eligible = Vec::new();
         for (person, key) in people.iter().zip(&ids) {
             if audience
-                .matches(person, credentials.remove(key).unwrap_or_default())
+                .can_take(
+                    person,
+                    contracts.get(key).map(Vec::as_slice).unwrap_or_default(),
+                )
                 .map_err(|_| refused())?
             {
                 if opening {
                     return Ok(true);
                 }
-                notify.push(key.clone());
+                eligible.push((person, key));
+            }
+        }
+        let mut notify = Vec::new();
+        if !eligible.is_empty() {
+            let keys = eligible
+                .iter()
+                .map(|(_, key)| key.as_str())
+                .collect::<Vec<_>>();
+            let mut credentials = BTreeMap::<String, Vec<_>>::new();
+            let data=sqlx::query("select user_id::text,topic_id::text,verified,valid_until::text,evidence from portal_publication.credentials
+              where user_id=any($1::text[]::uuid[]) limit 50001").bind(&keys).fetch_all(&mut *db).await?;
+            if data.len() > 50000 {
+                return Err(refused());
+            }
+            for row in data {
+                credentials.entry(row.try_get(0)?).or_default().push(row);
+            }
+            for (person, key) in eligible {
+                if audience
+                    .recommended(person, credentials.remove(key).unwrap_or_default())
+                    .map_err(|_| refused())?
+                {
+                    notify.push(key.clone());
+                }
             }
         }
         if !notify.is_empty() {

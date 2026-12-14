@@ -14,6 +14,7 @@ pub struct Audience<'a> {
     topics: BTreeMap<String, Option<String>>,
     active: BTreeSet<String>,
     areas: BTreeSet<u8>,
+    start: Timestamp,
     end: Timestamp,
 }
 impl<'a> Audience<'a> {
@@ -41,10 +42,32 @@ impl<'a> Audience<'a> {
             topics: tree,
             active,
             areas,
+            start: super::period::stamp(
+                slots
+                    .first()
+                    .ok_or(ReadError::Invalid)?
+                    .try_get("starts_at")?,
+            )?,
             end,
         })
     }
-    pub fn matches(&self, person: &PgRow, credentials: Vec<PgRow>) -> Result<bool, ReadError> {
+    /// Publication uses the same uninterrupted contract chain as the manual
+    /// preview. An explicit invitation never depends on ranking hints.
+    pub fn can_take(&self, person: &PgRow, contracts: &[PgRow]) -> Result<bool, ReadError> {
+        if !person.try_get::<bool, _>("exempt")?
+            && (!person.try_get::<bool, _>("cv")?
+                || super::contracts::coverage(
+                    contracts,
+                    self.start.as_microsecond(),
+                    self.end.as_microsecond(),
+                )?
+                .is_none())
+        {
+            return Ok(false);
+        }
+        Ok(self.offer.for_teacher(person)?.is_some())
+    }
+    pub fn recommended(&self, person: &PgRow, credentials: Vec<PgRow>) -> Result<bool, ReadError> {
         let mut facts = BTreeMap::new();
         let mut areas = BTreeSet::new();
         for row in credentials {
@@ -55,7 +78,6 @@ impl<'a> Audience<'a> {
             facts.insert(topic, row);
         }
         let profile = subject::Profile::candidate("scheduled", facts, areas, &self.areas);
-        Ok(profile.matches("scheduled", person, self.end)?
-            && self.offer.for_teacher(person)?.is_some())
+        profile.matches("scheduled", person, self.end)
     }
 }

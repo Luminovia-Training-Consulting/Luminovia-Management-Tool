@@ -35,7 +35,7 @@ pub(super) fn install(w: &mut impl Write) -> io::Result<()> {
  where t.target=j.id and t.family='job' and t.stage='open' and p.state in ('active','released')
  and j.status in('draft','published','filled') and j.lifecycle_version::bigint in(p.job_version,p.job_version::bigint+1))
  with local check option"#,
-        "select,update(status)",
+        "select,update(status,lifecycle_version)",
     )?;
     view(
         w,
@@ -58,28 +58,47 @@ pub(super) fn install(w: &mut impl Write) -> io::Result<()> {
  where p.job_id=j.id and p.audience='priority' and p.state='released' and p.selection_ends_at<=clock_timestamp()))"#,
         "",
     )?;
+    // Retain retired booleans in their original positions for in-place view
+    // refresh. The native publisher reads the appended facts instead. Only
+    // the reviewer of this exact pending publication can request evidence.
     view(
         w,
         "offer",
         r#"select j.status,j.lifecycle_version,j.company_internal,j.capacity::integer capacity,
- j.course_run_id is not null linked,coalesce(j.creation_origin='company',false) company_origin,
+ j.course_run_id is not null linked,null::boolean company_origin,
  j.archived_at is null and j.template_id is not null and exists(select from public.role_permissions p
  where p.permission='courses.manage' and p.role in(select role from portal_publication.roles)) course_access,
- j.description,t.description template_description,t.syllabus,t.building_block_id is not null or t.building_block_source_id is not null building_block,
- exists(select from private.course_resources r join public.document_versions v on v.id=r.version_id
- join public.documents d on d.id=v.document_id where r.run_id=j.course_run_id and r.removed_at is null
- and r.audience in('staff','all') and r.category='material' and v.status='clean' and v.sha256 ~ '^[0-9a-f]{64}$'
- and d.deleted_at is null and d.kind='material') or exists(select from public.documents d
- join public.document_versions v on v.id=d.current_version_id where d.job_id=j.id and d.scope='job_before' and d.deleted_at is null
- and d.kind='material' and d.status='clean' and v.status='clean' and v.sha256 ~ '^[0-9a-f]{64}$') material,
+ j.description,t.description template_description,t.syllabus,null::boolean building_block,null::boolean material,
  exists(select from private.company_lecturers l join public.profiles p on p.id=l.lecturer_id and p.active
  join public.user_roles u on u.user_id=p.id and u.role in('lecturer','senior_lecturer') where l.organisation_id=j.organisation_id) roster,
  j.time_zone,j.rate_unit,j.delivery_type,j.amount::text,j.total_amount::text,j.currency,
  o.pricing_mode,o.gross_amount::text,o.gross_total_amount::text,o.regular_percent::text,o.senior_percent::text,
  o.platform_percent_override::text,o.platform_share_fixed_total::text,o.platform_share_per_teaching_day::text,o.training_components::text,
- j.claim_deadline::text deadline,clock_timestamp()::text observed
+ j.claim_deadline::text deadline,clock_timestamp()::text observed,
+ j.creation_origin,t.building_block_id is not null has_block,t.building_block_source_id is not null has_source,
+ proof.category,proof.sha256
  from portal_publication.job j left join public.course_templates t on t.id=j.template_id
- left join private.job_commission_offers o on o.job_id=j.id"#,
+ left join private.job_commission_offers o on o.job_id=j.id
+ left join lateral (
+   select evidence.category,evidence.sha256 from (
+   select r.category,v.sha256 from private.course_resources r
+   join public.document_versions v on v.id=r.version_id and v.status='clean'
+   join public.documents d on d.id=v.document_id and d.deleted_at is null and d.kind='material'
+   where r.run_id=j.course_run_id and r.removed_at is null and r.audience in('staff','all')
+   union all
+   select d.kind::text,v.sha256 from public.documents d
+   join public.document_versions v on v.id=d.current_version_id and v.status='clean'
+   where d.job_id=j.id and d.scope='job_before' and d.deleted_at is null
+     and d.kind='material' and d.status='clean'
+   ) evidence
+   where nullif(current_setting('luminovia.publication_materials',true),'')::uuid=j.id
+   and j.stage='open' and j.status='draft' and j.archived_at is null and j.template_id is not null
+   and exists(select from portal_publication.permitted a where a.id=j.actor)
+   and exists(select from private.job_publication_plans p where p.job_id=j.id
+     and p.reviewed_by=j.actor and p.state in ('active','released'))
+   and exists(select from public.role_permissions p where p.permission='courses.manage'
+     and p.role in(select role from portal_publication.roles))
+ ) proof on true"#,
         "select",
     )?;
     view(
@@ -124,8 +143,10 @@ fn audience(w: &mut impl Write) -> io::Result<()> {
  select p.id,exists(select from public.user_roles r where r.user_id=p.id and r.role='senior_lecturer') senior,
  c.mode,c.percent,c.daily_rate,c.currency,exists(select from private.lecturer_takeover_exemptions e where e.lecturer_id=p.id) exempt,
  prefs.teaching_languages languages,m.teaching_languages required,m.qualification_topics::text[] qualifications,
- coalesce(m.document_evidence_required,false) evidence,j.teaching_language
- from portal_publication.job j join public.profiles p on p.active and p.id is distinct from j.created_by
+ coalesce(m.document_evidence_required,false) evidence,j.teaching_language,
+ exists(select from public.documents d join public.document_versions v on v.id=d.current_version_id and v.document_id=d.id
+   where d.owner_id=p.id and d.kind='cv' and d.scope='personal' and d.deleted_at is null and d.status='clean' and v.status='clean') cv
+ from portal_publication.job j join public.profiles p on p.active and (j.stage='open' or p.id is distinct from j.created_by)
  left join private.lecturer_compensation c on c.user_id=p.id
  left join private.lecturer_matching_preferences prefs on prefs.user_id=p.id
  left join private.job_matching_requirements m on m.job_id=j.id
@@ -135,18 +156,21 @@ fn audience(w: &mut impl Write) -> io::Result<()> {
  and (j.course_run_id is null or not(j.company_internal or j.own_lecturers_only) or exists(select from private.company_lecturers l
     where l.lecturer_id=p.id and l.organisation_id=j.organisation_id))
  and not exists(select from private.company_lecturer_blocks b join blocked_orgs o on o.id=b.organisation_id where b.blocked and b.lecturer_id=p.id)
- and (not j.requires_contract or exists(
-    with recursive latest as (select k.* from public.contracts k where k.user_id=p.id and
-        k.effective_from<=(select s.starts_at from portal_publication.slots s order by s.starts_at limit 1)
-        order by k.version desc limit 1),
-    chain as (select id,parent_contract_id,revoked_at from latest union
-        select k.id,k.parent_contract_id,k.revoked_at from public.contracts k join chain z on z.parent_contract_id=k.id)
-    select from latest where status='active' and (expires_at is null or expires_at>=(select s.ends_at from portal_publication.slots s order by s.ends_at desc limit 1))
-        and not exists(select from chain where revoked_at is not null)))
  and not exists(select from portal_publication.slots s where
     exists(select from public.personal_events e where e.user_id=p.id and e.starts_at<s.ends_at and s.starts_at<e.ends_at)
     or exists(select from public.assignment_sessions a where a.lecturer_id=p.id and a.released_at is null and a.starts_at<s.ends_at and s.starts_at<a.ends_at)
     or exists(select from public.lecturer_availability a where a.user_id=p.id and a.kind='unavailable' and a.starts_at<s.ends_at and s.starts_at<a.ends_at))"#,
+        "select",
+    )?;
+    // Expose only chain facts for the current page's eligible teachers.
+    // No contract content, signatures, contact details or calendar entries.
+    view(
+        w,
+        "contract_facts",
+        r#"select c.user_id,c.id,c.parent_contract_id,c.version,c.status,c.effective_from,c.expires_at,
+       c.revoked_at is not null revoked
+       from public.contracts c join portal_publication.candidates p on p.id=c.user_id
+       where p.cv and not p.exempt"#,
         "select",
     )?;
     view(

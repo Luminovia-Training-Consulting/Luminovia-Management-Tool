@@ -62,3 +62,26 @@ To revert, stop and disable the timer, remove the approval marker and
 restore the environment switch to 0. Drain service transactions first.
 Under the same advisory lock disable both publication rows and restore each
 original pg_cron schedule once. Check its owner, socket and database.
+
+## Update an existing job publisher
+
+The Rust publisher now owns the assignment prerequisite, contract version,
+material and capacity decisions. Explicitly invited teachers can take a job
+without a topic recommendation. A recommendation still filters ordinary
+matching notices. Only the publication account can read the current target's
+contract chain facts. It receives no CV contents, contract files or calendar
+details. The command install also recognises the publisher's exact checked
+job revision statement.
+
+During the reviewed maintenance window stop the publication timer, drain the
+service and disable both schedule rows under the cutover lock. Retain both
+last_slot values. Generate the change offline with
+`luminovia-maintenance --refresh-publication-views` from the new release.
+Review the output and apply it with the original schema owner through psql
+with ON_ERROR_STOP. It replaces only job views in one transaction. A live
+worker session, a different owner or an unexpected dependency aborts it.
+Never run the initial installer again against this schema.
+
+Use the same release for the command installer and service. Recheck the
+two minute cursors and all original cutover conditions before enabling the
+schedule and timer. Packaging a release does not activate this change.
