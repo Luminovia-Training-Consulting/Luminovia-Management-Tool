@@ -78,18 +78,22 @@ export function decodeMigrationHistory(buffer) {
 
 /** The returned buffers are consumed in memory, never extracted over a checkout. */
 export function migrationSources(root, tracked) {
+  const archived = prefix(root, tracked);
+  return { archived, loose: migrationTail(root, archived.size > 0) };
+}
+
+function migrationTail(root, hasBaseline) {
   const base = join(root, "supabase");
   const directory = join(base, "migrations");
   if (!lstatSync(base).isDirectory())
     throw new Error("Invalid migration source directory");
-  const archived = prefix(root, tracked);
   const dir = lstatSync(directory, { throwIfNoEntry: false });
-  if (!dir && archived.size) return { archived, loose: [] };
+  if (!dir && hasBaseline) return [];
   if (!dir?.isDirectory())
     throw new Error("Invalid migration source directory");
   const loose = readdirSync(directory).sort();
   if (
-    archived.size &&
+    hasBaseline &&
     loose.some(
       (name) =>
         !/^\d{14}_[a-z0-9_]+\.sql$/.test(name) ||
@@ -97,7 +101,32 @@ export function migrationSources(root, tracked) {
     )
   )
     throw new Error("Migration overlaps or predates the archived history");
-  return { archived, loose };
+  return loose;
+}
+
+// The installed controller verifies this same inventory against its own
+// applied rows. Ordinary KVM releases have no use for the historical SQL.
+// A database-image promotion still needs every original byte for its proof.
+export function installedHistory(root, tracked, build) {
+  if (build !== "d9d0bed6")
+    throw new Error("Unverified installed migration baseline.");
+  const info = lstatSync(join(root, archivePath), { throwIfNoEntry: false });
+  if (info || tracked?.has(archivePath)) {
+    if (!info?.isFile() || info.size > 4 * 1024 * 1024 ||
+        (tracked && !tracked.has(archivePath)) ||
+        digest(readFileSync(join(root, archivePath))) !==
+          "afdb96f29ec8011e1768913fc642983dc3828f56da44d0c51ce3254e98f48e3f")
+      throw new Error("Unverified installed migration baseline.");
+  }
+  return {
+    archived: new Map(),
+    loose: migrationTail(root, true),
+    installed: {
+      count: 784,
+      through: lastPrefixVersion,
+      sha256: "c2024add8f4ad4d00782487dba8aa62aadd6a9ec53df74dedc50f05004b71110",
+    },
+  };
 }
 
 /** Git identity for comparing packed bytes with the original tracked files. */

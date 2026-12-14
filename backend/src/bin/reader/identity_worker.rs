@@ -2,7 +2,11 @@
 //! deploying the accounts worker. Never use a PostgREST or portal login.
 use std::io::{self, Write};
 
-pub(crate) fn service_views(out: &mut impl Write, login: &str) -> io::Result<()> {
+pub(crate) fn service_views(
+    out: &mut impl Write,
+    login: &str,
+    provision_profiles: bool,
+) -> io::Result<()> {
     if login.len() > 63
         || !login.starts_with(|c: char| c.is_ascii_lowercase())
         || !login
@@ -39,7 +43,8 @@ select (case when (not exists(select from pg_trigger where tgrelid='private.acco
  nullif(current_setting('luminovia.identity_user',true),'')::uuid target,
  nullif(current_setting('luminovia.identity_org',true),'')::uuid org,
  nullif(current_setting('luminovia.identity_course',true),'')::uuid course,
- current_setting('luminovia.identity_mail',true) mail
+ current_setting('luminovia.identity_mail',true) mail,
+ {provision_profiles} as provision_profiles
  from private.installation_identity i where i.singleton
  and session_user='{login}'::name and current_user=session_user
  and current_setting('transaction_isolation')='serializable'

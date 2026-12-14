@@ -9,6 +9,7 @@ mod academy;
 mod execute;
 mod internal;
 mod placement;
+mod provision;
 mod reserve;
 pub use academy::{academy_reject_invitation_delivery, finish_academy_account};
 pub use execute::{IDENTITY_WORKER_ROUTES, execute};

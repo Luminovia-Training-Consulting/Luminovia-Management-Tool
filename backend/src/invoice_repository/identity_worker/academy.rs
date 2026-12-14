@@ -139,7 +139,7 @@ pub async fn finish_academy_account(
         return Err(DENIED);
     }
     context(db, actor, Some(id), org, email, course).await?;
-    let profile = sqlx::query(
+    let profile = sqlx::query_scalar::<_, bool>(
         "select active from private.identity_profile where id=$1::text::uuid for update",
     )
     .bind(id)
@@ -163,12 +163,15 @@ pub async fn finish_academy_account(
         return Ok(json!({"status":"cleanup","user_id":id}));
     }
     let mode = r.try_get::<&str, _>("mode")?;
-    if !profile.ok_or(DENIED)?.try_get::<bool, _>("active")?
+    if profile == Some(false)
         || (mode == "password" && !target.try_get::<bool, _>("confirmed")?)
         || !matches!(role, "client" | "participant" | "management" | "lecturer")
         || matches!(role, "client" | "participant") != org.is_some()
     {
         return Err(DENIED);
+    }
+    if profile.is_none() {
+        provision::create(db, id, DENIED).await?;
     }
     assign(db, id, r.try_get("display_name")?, role, org).await?;
     if role == "participant" {

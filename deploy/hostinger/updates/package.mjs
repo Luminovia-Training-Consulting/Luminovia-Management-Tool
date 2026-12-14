@@ -3,7 +3,7 @@
  * allowed paths, exact file/migration hashes, public build values and pinned
  * images; worker artifacts retain locked dependencies and license evidence.
  */
-import {migrationSources} from "../../../scripts/migration-history.mjs";
+import {installedHistory, migrationSources} from "../../../scripts/migration-history.mjs";
 import {execFileSync} from "node:child_process";
 import {createHash} from "node:crypto";
 import {closeSync, constants, existsSync, fchmodSync, fstatSync, fsyncSync, linkSync, lstatSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, readSync, realpathSync, rmSync, writeFileSync,} from "node:fs";
@@ -774,11 +774,13 @@ export function createRelease(options) {
         collected,
         true,
     );
-    const history = migrationSources(sourceRoot, tracked);
     const incremental = options.installedBaseline !== undefined;
+    const history = incremental && !existsSync(join(sourceRoot, PG_PROOF))
+        ? installedHistory(sourceRoot, tracked, options.installedBaseline)
+        : migrationSources(sourceRoot, tracked);
     const prefix = [];
-    let installedMigrationPrefix;
-    if (incremental) {
+    let installedMigrationPrefix = history.installed;
+    if (incremental && !installedMigrationPrefix) {
         for (const [file, bytes] of history.archived) {
             prefix.push({path: "supabase/migrations/" + file, version: file.slice(0, 14), sha256: hash(bytes)});
         }

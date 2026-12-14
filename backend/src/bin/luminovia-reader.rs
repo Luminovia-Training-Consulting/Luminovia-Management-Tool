@@ -142,6 +142,8 @@ mod handoffs;
 mod handover;
 #[path = "reader/identity.rs"]
 mod identity;
+#[path = "reader/identity_profiles.rs"]
+mod identity_profiles;
 #[path = "reader/identity_worker.rs"]
 mod identity_worker;
 #[path = "reader/import_orders.rs"]
@@ -512,7 +514,8 @@ fn main() -> io::Result<()> {
         | "--entry-worker"
         | "--integration-worker"
         | "--launch-worker"
-        | "--identity-worker"),
+        | "--identity-worker"
+        | "--identity-worker-profiles"),
     ) = first.as_deref()
     {
         let login = args
@@ -522,8 +525,12 @@ fn main() -> io::Result<()> {
             .ok_or_else(|| io::Error::other("Expected dedicated worker login"))?;
         let mut out = io::stdout().lock();
         writeln!(out, "begin; set local search_path=pg_catalog;")?;
-        if flag == "--identity-worker" {
-            identity_worker::service_views(&mut out, &login)?;
+        if matches!(flag, "--identity-worker" | "--identity-worker-profiles") {
+            let provision_profiles = flag == "--identity-worker-profiles";
+            identity_worker::service_views(&mut out, &login, provision_profiles)?;
+            if provision_profiles {
+                identity_profiles::install(&mut out, &login)?;
+            }
         } else {
             writeln!(out,"select (case when exists(select from pg_roles r where r.rolname='{login}' and r.rolcanlogin
              and not(r.rolsuper or r.rolinherit or r.rolcreaterole or r.rolcreatedb or r.rolreplication or r.rolbypassrls)

@@ -27,14 +27,15 @@ fn authorize(a: &Authority, role: &str, org: Option<&str>, existing: &[String]) 
     }
     Ok(())
 }
-async fn identity(db: &mut PgConnection, user: &str, email: &str) -> Result<Vec<String>> {
+async fn identity(db: &mut PgConnection, user: &str, email: &str) -> Result<(Vec<String>, bool)> {
     sqlx::query("select id from private.identity_users where id=$1::text::uuid and lower(email)=$2 for update").bind(user).bind(email).fetch_optional(&mut *db).await?.ok_or(BAD)?;
-    sqlx::query("select id from private.identity_profile where id=$1::text::uuid for update")
-        .bind(user)
-        .fetch_optional(&mut *db)
-        .await?
-        .ok_or(BAD)?;
-    roles(db, user).await
+    let has_profile =
+        sqlx::query("select id from private.identity_profile where id=$1::text::uuid for update")
+            .bind(user)
+            .fetch_optional(&mut *db)
+            .await?
+            .is_some();
+    Ok((roles(db, user).await?, has_profile))
 }
 pub async fn complete_account_creation(
     tx: &mut Tx<'_>,
@@ -61,8 +62,12 @@ pub async fn complete_account_creation(
     context(db, actor, Some(&user), org.or(placement), "", None).await?;
     let authority = Authority::lock(db, actor).await?;
     authorize(&authority, role, org, &[])?;
-    if !identity(db, &user, r.try_get("email")?).await?.is_empty() {
+    let (existing, has_profile) = identity(db, &user, r.try_get("email")?).await?;
+    if !existing.is_empty() {
         return Err(BAD);
+    }
+    if !has_profile {
+        provision::create(db, &user, BAD).await?;
     }
     assign(db, &user, r.try_get("display_name")?, role, org).await?;
     if let Some(company) = placement {
@@ -139,7 +144,7 @@ async fn complete(
     if success {
         let target = user.as_deref().ok_or(BAD)?;
         let a = Authority::lock(db, actor).await?;
-        let existing = identity(db, target, r.try_get("email")?).await?;
+        let (existing, has_profile) = identity(db, target, r.try_get("email")?).await?;
         let display = r
             .try_get::<Option<&str>, _>("display_name")?
             .filter(|s| !s.is_empty())
@@ -148,9 +153,8 @@ async fn complete(
             .chars()
             .take(120)
             .collect::<String>();
-        if role == "participant"
-            && let Some(company) = org
-        {
+        let participant_company = org.filter(|_| role == "participant");
+        if participant_company.is_some() {
             if existing.iter().any(|r| r != "participant") {
                 return Err(BAD);
             }
@@ -161,11 +165,15 @@ async fn complete(
             {
                 return Err(DENIED);
             }
-            assign(db, target, &display, role, org).await?;
-            placement::invited(db, actor, target, company, &id).await?;
         } else {
             authorize(&a, role, org, &existing)?;
-            assign(db, target, &display, role, org).await?;
+        }
+        if !has_profile {
+            provision::create(db, target, BAD).await?;
+        }
+        assign(db, target, &display, role, org).await?;
+        if let Some(company) = participant_company {
+            placement::invited(db, actor, target, company, &id).await?;
         }
     }
     if sqlx::query("update private.identity_invitation set status=$1,auth_user_id=$2::text::uuid,completed_at=now(),delivery_rejected=$3 where status='reserved'").bind(if success{"sent"}else{"failed"}).bind(user).bind(rejected).execute(&mut *db).await?.rows_affected()!=1{return Err(CONFLICT)}
