@@ -1,5 +1,7 @@
 //! Emit an atomic, dependency-ordered set of read projections. The schema
 //! owner pipes this into psql. The API process has no installation privilege.
+#[path = "reader/academy.rs"]
+mod academy;
 #[path = "reader/access.rs"]
 mod access;
 #[path = "reader/account.rs"]
@@ -321,6 +323,7 @@ fn main() -> io::Result<()> {
         .chain(changes::PROJECTIONS)
         .chain(correction::PROJECTIONS)
         .chain(replacements::PROJECTIONS)
+        .chain(academy::PROJECTIONS)
         .chain(pathways::PROJECTIONS)
         .chain(assistance::PROJECTIONS)
         .chain(forum::PROJECTIONS)
@@ -400,6 +403,7 @@ fn main() -> io::Result<()> {
     catalogue::commands(&mut access)?;
     classes::commands(&mut access)?;
     creator::commands(&mut access)?;
+    academy::commands(&mut access)?;
     pathways::commands(&mut access)?;
     assistance::commands(&mut access)?;
     forum::commands(&mut access)?;

@@ -683,3 +683,5 @@ The Rust portal registry supplies an indexed POST dispatcher and the route gener
 Messaging uses room-scoped access for read state, pins, archives and mention candidates. The participants adapter binds company context before listing employees, learners and history or updating references. Participant invitation reads are bound to the current identity.
 
 Rust now handles forum authoring and moderation, support cases and bulletins, programme reports and rules, participant assignments, direct chat room settings, activation and takeover waivers. General messaging excludes learner-only sessions. The Rust access layer checks platform LMS availability and Academy module entitlements before dispatch; an LMS standard licence excludes advanced assessment operations.
+
+Academy administration, organisation, delegation, scheduled classes, archive, instructor candidates and publication details use Academy-scoped projections. Draft mutations and delegation require an active licence; reporting follows its individual access window.

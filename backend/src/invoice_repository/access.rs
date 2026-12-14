@@ -37,7 +37,11 @@ pub(super) async fn authorize(
     let learner = (academy_delivery
         || matches!(
             path,
-            "/rpc/accept_company_participant_invitation"
+            "/rpc/academy_timetable"
+                | "/rpc/academy_course_draft_options"
+                | "/rpc/academy_administration"
+                | "/rpc/academy_lecturer_block_organisations"
+                | "/rpc/accept_company_participant_invitation"
                 | "/rpc/learning_programs"
                 | "/rpc/learning_program_grade_report"
                 | "/rpc/my_company_participant_invitations"
@@ -125,7 +129,13 @@ fn check_edition(r: &sqlx::postgres::PgRow, path: &str) -> Result<(), ReadError>
         }
     }
     let grace_allowed = match path {
-        "/rpc/learning_programs"
+        "/rpc/academy_administration"
+        | "/rpc/academy_member_roles"
+        | "/rpc/academy_course_archive_runs"
+        | "/rpc/academy_course_publication"
+        | "/rpc/academy_lecturer_block_organisations"
+        | "/rpc/academy_timetable"
+        | "/rpc/learning_programs"
         | "/rpc/learning_program_class_progress"
         | "/rpc/learning_program_grade_report"
         | "/rpc/learning_program_cohort_grades"
@@ -138,7 +148,12 @@ fn check_edition(r: &sqlx::postgres::PgRow, path: &str) -> Result<(), ReadError>
         | "/rpc/course_class_options"
         | "/rpc/course_evaluation_comments"
         | "/rpc/authenticator_settings_available" => true,
-        "/rpc/set_company_participant_class"
+        "/rpc/academy_set_management"
+        | "/rpc/academy_create_organisation"
+        | "/rpc/academy_course_draft_options"
+        | "/rpc/academy_draft_schedule"
+        | "/rpc/academy_course_instructor_candidates"
+        | "/rpc/set_company_participant_class"
         | "/rpc/save_learning_program"
         | "/rpc/configure_learning_program_curriculum"
         | "/rpc/set_learning_program_prerequisite"

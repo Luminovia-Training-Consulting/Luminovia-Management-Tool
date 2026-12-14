@@ -35,6 +35,7 @@ macro_rules! modules {
  }
 }
 modules! {
+    academy, ACADEMY_ROUTES,AcademyRequest,academy;
     pathways, PATHWAYS_ROUTES,PathwaysRequest,pathways;
     assistance, ASSISTANCE_ROUTES,AssistanceRequest,assistance;
     forum, FORUM_ROUTES,ForumRequest,forum;

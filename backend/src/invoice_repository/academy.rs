@@ -1,0 +1,103 @@
+//! Signed-in Academy operations. The reader views delimit the active actor's
+//! visibility. This module owns validation, state transitions and wire responses.
+use super::{InvoiceRepository, InvoiceSession, ReadError, arguments};
+use crate::identifiers::parse_uuid_bytes;
+use serde::Deserialize;
+use sqlx::{PgConnection, Row};
+
+mod administration;
+mod courses;
+mod timetable;
+
+type Result<T> = std::result::Result<T, ReadError>;
+const BAD: ReadError = ReadError::BadRequest;
+const INVALID: ReadError = ReadError::Invalid;
+const DENIED: ReadError = ReadError::Denied;
+const CONFLICT: ReadError = ReadError::Conflict;
+
+super::api_routes::api_routes! {
+    ACADEMY_ROUTES,AcademyRequest,academy;
+    Administration(Empty),"academy_administration",false,administration::read;
+    MemberRoles(administration::Member),"academy_member_roles",false,administration::roles;
+    SetManagement(administration::Delegation),"academy_set_management",true,administration::set_management;
+    CreateOrganisation(administration::Organisation),"academy_create_organisation",true,administration::create_organisation;
+    ArchiveCourses(courses::Archive),"academy_course_archive_runs",false,courses::archive;
+    DraftOptions(courses::Search),"academy_course_draft_options",false,courses::options;
+    DraftSchedule(Course),"academy_draft_schedule",false,courses::schedule;
+    CoursePublication(Course),"academy_course_publication",false,courses::publication;
+    InstructorCandidates(courses::CandidateSearch),"academy_course_instructor_candidates",false,courses::candidates;
+    BlockOrganisations(Empty),"academy_lecturer_block_organisations",false,courses::block_organisations;
+    Timetable(timetable::Window),"academy_timetable",false,timetable::read;
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Empty {}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Course {
+    p_course_id: Option<String>,
+}
+
+struct Actor {
+    id: String,
+    active_licence: bool,
+    operational: bool,
+    participant: bool,
+    courses: bool,
+    jobs: bool,
+    administrator: bool,
+    admin: bool,
+}
+
+impl Actor {
+    async fn read(db: &mut PgConnection) -> Result<Self> {
+        let row = sqlx::query(
+            "select id::text,statement_timestamp()<expires_at active_licence,
+             operational,participant,courses,jobs,administrator,admin from private.academy_actor",
+        )
+        .fetch_optional(db)
+        .await?
+        .ok_or(DENIED)?;
+        Ok(Self {
+            id: row.try_get("id")?,
+            active_licence: row.try_get("active_licence")?,
+            operational: row.try_get("operational")?,
+            participant: row.try_get("participant")?,
+            courses: row.try_get("courses")?,
+            jobs: row.try_get("jobs")?,
+            administrator: row.try_get("administrator")?,
+            admin: row.try_get("admin")?,
+        })
+    }
+
+    fn require(self, allowed: impl FnOnce(&Self) -> bool) -> Result<Self> {
+        allowed(&self).then_some(self).ok_or(DENIED)
+    }
+}
+
+fn uuid(value: &str) -> Result<String> {
+    parse_uuid_bytes(value).map_err(|_| BAD)?;
+    Ok(value.to_ascii_lowercase())
+}
+
+async fn target(db: &mut PgConnection, key: &'static str, id: &str) -> Result<()> {
+    sqlx::query("select set_config($1,$2,true)")
+        .bind(key)
+        .bind(id)
+        .execute(db)
+        .await?;
+    Ok(())
+}
+
+fn empty_search() -> Option<String> {
+    Some(String::new())
+}
+
+fn search(value: Option<String>, max_chars: usize) -> Result<String> {
+    let value = value.ok_or(BAD)?;
+    (value.chars().count() <= max_chars)
+        .then_some(value)
+        .ok_or(BAD)
+}

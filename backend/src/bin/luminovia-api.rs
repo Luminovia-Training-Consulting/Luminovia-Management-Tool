@@ -101,7 +101,6 @@ async fn bounded_request(request: Request, next: Next, id: RequestId) -> Respons
                             | "/rest/v1/rpc/create_support_ticket"
                             | "/rest/v1/rpc/update_support_ticket"
                             | "/rest/v1/rpc/save_learning_program"
-                            | "/rest/v1/rpc/configure_learning_program_curriculum"
                     )
                     || luminovia_backend::invoice_repository::EDITOR_ROUTES.contains(&path) =>
                 {

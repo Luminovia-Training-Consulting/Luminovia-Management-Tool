@@ -2,6 +2,7 @@
 //! No API request parameter may supply the actor or the connection settings.
 mod pricing;
 pub use pricing::{PRICING_ROUTES, PricingRequest};
+mod academy;
 mod access;
 mod accounting;
 mod api_routes;
