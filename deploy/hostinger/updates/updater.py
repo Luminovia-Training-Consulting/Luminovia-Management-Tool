@@ -87,6 +87,18 @@ RETIRED_EDGE_MODULES = frozenset([
     "supabase/functions/portal-api/legacy-route.ts",
     "supabase/functions/website-enquiries/legacy.ts"
 ])
+LEGACY_DELIVERY_ENTRYPOINTS = frozenset({
+    "deploy/hostinger/notification-mail/worker.py",
+    "deploy/hostinger/notification-push/worker.mjs",
+    "deploy/hostinger/company-course-webhook/worker.mjs",
+})
+LEGACY_DELIVERY_FILES = LEGACY_DELIVERY_ENTRYPOINTS | {
+    "deploy/hostinger/notification-push/provenance.json",
+    *(f"deploy/hostinger/notification-{family}/{filename}"
+      for family in ("mail", "push")
+      for filename in (f"luminovia-notification-{family}.service",
+                       f"luminovia-notification-{family}.timer", "worker.env.example")),
+}
 CONTROLLER = "deploy/hostinger/updates/updater.py"
 REBOOT_PENDING = Path("/run/luminovia-reboot-pending")
 MAINTENANCE_LOCK = Path("/run/lock/luminovia-maintenance.lock")
@@ -1300,6 +1312,9 @@ class NativeRelease:
         if required not in ("0", "1"):
             raise UpdateError("invalid_native_runtime_flag")
         if required == "0":
+            paths = {item["path"] for item in manifest["files"]}
+            if cls.PREFIX + "build.json" in paths and not paths.intersection(LEGACY_DELIVERY_ENTRYPOINTS):
+                raise UpdateError("native_delivery_requires_runtime")
             return None
         if host.root != Path("/opt/luminovia-portal") or os.uname().machine != "x86_64":
             raise UpdateError("unsupported_native_host")
@@ -1372,6 +1387,7 @@ class NativeRelease:
                 raise UpdateError("invalid_native_option")
             return value == "1"
 
+        self.delivery_only = False
         self.website_ingress = enabled("website_ingress")
         self.deliveries = {name for name, flag in (("notices", "notice_delivery"), ("webhook", "webhook_delivery"),
                                                    ("push", "push_delivery"))
@@ -1494,8 +1510,22 @@ class NativeRelease:
             build = json.loads((stage / meta).read_bytes())
         except (ValueError, UnicodeError) as error:
             raise UpdateError("invalid_native_build") from error
+        # Schema 2 retires delivery entry points. Older native controllers
+        # only accept schema 1 and must first take a compatibility update.
+        if not isinstance(build, dict) or type(build.get("schemaVersion")) is not int:
+            raise UpdateError("invalid_native_build")
+        self.delivery_only = build["schemaVersion"] == 2
+        incoming = {item["path"] for item in manifest["files"]}
+        if self.delivery_only:
+            if (build.get("deliveryOwner") != "native-delivery-v1" or not self.strict
+                    or not self.strict.storage_only or self.deliveries != {"notices", "webhook", "push"}
+                    or not {"mail", "webhook"}.issubset(self.workers)
+                    or incoming.intersection(LEGACY_DELIVERY_FILES)):
+                raise UpdateError("native_delivery_handoff_required")
+        elif "deliveryOwner" in build:
+            raise UpdateError("invalid_native_delivery_profile")
         expected = {
-            "schemaVersion": 1, "commit": manifest["commit"], "toolchain": "1.100.1",
+            "schemaVersion": 2 if self.delivery_only else 1, "commit": manifest["commit"], "toolchain": "1.100.1",
             "target": "x86_64-unknown-linux-gnu", "profile": "release",
             "features": ["calendar-api", "finance-db"],
             "binaries": [{k: files[p][k] for k in ("path", "size", "sha256")} for p in paths],
@@ -2498,15 +2528,24 @@ class Updater:
             raise UpdateError("collation_rebuild_not_confirmed")
 
     # Capture the complete rollback map before atomically replacing any runtime source.
-    def copy_runtime(self, tree, manifest, rollback, original):
+    def copy_runtime(self, tree, manifest, rollback, original, *, delivery_only=False):
         retirements = []
         if self.native_only and self.native_only.storage_only:
             previous = self.state.get("installedEdgeHashes", {})
             if not isinstance(previous, dict):
                 raise UpdateError("invalid_installed_edge_inventory")
             incoming = {item["path"] for item in manifest["files"]}
-            managed = RETIRED_EDGE_MODULES.intersection(self.state.get("installedRuntimeFiles", []))
-            for name in sorted(managed.intersection(previous) - incoming):
+            installed = set(self.state.get("installedRuntimeFiles", []))
+            candidates = {name: previous[name] for name in RETIRED_EDGE_MODULES.intersection(installed, previous)}
+            if delivery_only:
+                old_delivery = self.state.get("installedDeliveryHashes", {})
+                if not isinstance(old_delivery, dict):
+                    raise UpdateError("invalid_installed_delivery_inventory")
+                for name in LEGACY_DELIVERY_FILES.intersection(installed, old_delivery):
+                    if not HASH.fullmatch(str(old_delivery[name])):
+                        raise UpdateError("invalid_installed_delivery_inventory")
+                    candidates[name] = old_delivery[name]
+            for name in sorted(candidates.keys() - incoming):
                 target = self.source / name
                 if target.is_symlink() or any(parent.is_symlink() for parent in target.parents):
                     raise UpdateError("unsafe_existing_source_path")
@@ -2516,12 +2555,12 @@ class Updater:
                 if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_size > MAX_FILE:
                     raise UpdateError("unsafe_existing_source_path")
                 # Never remove a locally edited module or infer ownership from a filename.
-                if digest(target) != previous[name]:
+                if digest(target) != candidates[name]:
                     continue
                 saved = rollback / name
                 saved.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(target, saved)
-                if digest(saved) != previous[name]:
+                if digest(saved) != candidates[name]:
                     raise UpdateError("retired_edge_module_changed")
                 original[name] = True
                 retirements.append((target, info))
@@ -2788,7 +2827,8 @@ class Updater:
                 if self.native_only:
                     self.native_only.unchanged()
                 runtime_mutated = True
-                self.copy_runtime(stage, manifest, rollback, original)
+                self.copy_runtime(stage, manifest, rollback, original,
+                                  delivery_only=bool(native and native.delivery_only))
                 # Reconcile both services that remained running while writers
                 # stopped; normal up preserves unchanged containers.
                 self.compose("backend", ["up", "-d", "--wait", "db", "mailpit"])
@@ -2820,6 +2860,10 @@ class Updater:
             self.health(env, (stage / "site/index.html").read_bytes())
             if controller_changed:
                 self.install_controller(stage)
+            self.state["installedDeliveryHashes"] = {
+                item["path"]: item["sha256"] for item in manifest["files"]
+                if item["path"] in LEGACY_DELIVERY_FILES
+            }
             self.state["installedEdgeHashes"] = {
                 item["path"]: item["sha256"] for item in manifest["files"]
                 if item["path"].startswith("supabase/functions/") and item["path"].endswith(".ts")

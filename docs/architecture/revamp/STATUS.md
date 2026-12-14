@@ -55,6 +55,30 @@ a deliberate handover before the corresponding process can be retired.
 
 The optional website route uses `PORTAL_RUST_WEBSITE_INGRESS=1` in the storage-only profile. Keep the Edge sender disabled during native operation.
 
+### Rust-only notification delivery packages
+
+The default archive supports older installations. Set the build variable
+`PORTAL_RUST_DELIVERY_ONLY=1` only after all three consumers have switched.
+This storage-only profile skips the Node push and company webhook bundles,
+the Python mail worker, and their legacy unit templates. The SMTP relay and
+Supabase authentication remain available.
+
+1. Install a compatibility release containing the new updater. It records
+   hashes of the legacy delivery files. Earlier native controllers reject
+   schema 2 of the Rust build metadata.
+2. Provision the approved [mail](../../../deploy/hostinger/finance/native-notices.md),
+   [Web Push](../../../deploy/hostinger/finance/native-push.md) and
+   [webhook](../../../deploy/hostinger/finance/webhook-delivery.md) units.
+   Drain and disable the corresponding old consumers before activation.
+3. Enable `PORTAL_RUST_NOTICE_DELIVERY`, `PORTAL_RUST_PUSH_DELIVERY` and
+   `PORTAL_RUST_WEBHOOK_DELIVERY` on the storage-only host. Verify the two
+   active timers and the active webhook service before selecting the new
+   package profile. Check external webhook schedulers separately.
+4. Only then enable the delivery-only build variable. The updater removes
+   previously managed source files only when their recorded hashes match.
+   Locally modified files, untracked files, private settings and installed
+   systemd units are outside this cleanup.
+
 ## Historical baseline
 
 Reference revision: `9823c5aab6588d2a4e63e4ae0161b5288ab27e52` (2026-12-11).

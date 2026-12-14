@@ -420,7 +420,7 @@ function rustSources(sourceRoot, commit, workspace) {
     return {sourceTree, cargoLockSha256};
 }
 
-function rustArtifacts(sourceRoot, commit) {
+function rustArtifacts(sourceRoot, commit, deliveryOnly = false) {
     if (process.arch !== "x64") throw new Error("KVM1 requires x86-64.");
     const workspace = mkdtempSync("/tmp/luminovia-cargo-");
     try {
@@ -488,7 +488,7 @@ function rustArtifacts(sourceRoot, commit) {
             join(workspace, "backend/src/bin/reader/projection-inventory.json"),
         ).toString("utf8"));
         const metadata = Buffer.from(JSON.stringify({
-            schemaVersion: 1, commit, toolchain: RUST_TOOLCHAIN, target: RUST_TARGET, projections,
+            schemaVersion: deliveryOnly ? 2 : 1, commit, toolchain: RUST_TOOLCHAIN, target: RUST_TARGET, projections,
             authEvents: "auth-audit-v1",
             scheduleOwner: "native-schedules-v2",
             ingress: "native-ingress-v1",
@@ -496,6 +496,7 @@ function rustArtifacts(sourceRoot, commit) {
             profileHandoff: "reserved-identity-v1",
             xapiIdentity: "operator-xapi-key-v1",
             profile: "release", features: RUST_FEATURES, cargoLockSha256, sourceTree, binaries, ...financeTools,
+            ...(deliveryOnly ? {deliveryOwner: "native-delivery-v1"} : {}),
         }) + "\n");
         if (metadata.length > 16384) throw new Error("Oversized Rust build metadata.");
         artifacts.set("deploy/hostinger/rust/build.json", metadata);
@@ -803,6 +804,12 @@ export function createRelease(options) {
     const commit = options.commit;
     const rust = process.env.PORTAL_RUST_PACKAGE === "1";
     const storageOnly = storageOnlyMode();
+    const deliverySetting = process.env.PORTAL_RUST_DELIVERY_ONLY ?? "0";
+    if (deliverySetting !== "0" && deliverySetting !== "1")
+        throw new Error("PORTAL_RUST_DELIVERY_ONLY must be 0 or 1.");
+    const deliveryOnly = deliverySetting === "1";
+    if (deliveryOnly && !storageOnly)
+        throw new Error("Native delivery-only packaging requires storage-only mode.");
     if (storageOnly && (!rust || options.installedBaseline !== "d9d0bed6"))
         throw new Error("Storage-only packaging requires native binaries and the verified KVM baseline.");
     if (rust && (options.verifyGit === false || sourceRoot !== realpathSync(".")))
@@ -1008,17 +1015,19 @@ export function createRelease(options) {
         stage = `/proc/${process.pid}/fd/${stageDescriptor}`;
         const stagedArchive = join(stage, "cms-release.tar.gz");
         const stagedManifest = join(stage, "cms-release.json");
-        for (const file of WORKER_FILES) {
-            plainFile(join(sourceRoot, file), sourceRoot);
-            collected.set(file, join(sourceRoot, file));
+        if (!deliveryOnly) {
+            for (const file of WORKER_FILES) {
+                plainFile(join(sourceRoot, file), sourceRoot);
+                collected.set(file, join(sourceRoot, file));
+            }
+            collected.set(
+                "deploy/hostinger/notification-mail/worker.py",
+                join(sourceRoot, "scripts/notification-mail-worker.py"),
+            );
         }
-        collected.set(
-            "deploy/hostinger/notification-mail/worker.py",
-            join(sourceRoot, "scripts/notification-mail-worker.py"),
-        );
-        const generated = workerArtifacts(sourceRoot, tracked);
+        const generated = deliveryOnly ? new Map() : workerArtifacts(sourceRoot, tracked);
         if (rust) {
-            for (const [path, data] of rustArtifacts(sourceRoot, commit)) {
+            for (const [path, data] of rustArtifacts(sourceRoot, commit, deliveryOnly)) {
                 if (generated.has(path) || collected.has(path)) throw new Error("Duplicate release path.");
                 generated.set(path, data);
             }
