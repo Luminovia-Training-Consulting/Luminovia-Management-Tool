@@ -73,6 +73,7 @@ impl Entry {
         if state != self.state {
             return Err(STALE);
         }
+        let changed_at = jiff::Timestamp::now().to_string();
         if delete {
             if !self.archived || data["title"] != self.title {
                 return Err(BAD);
@@ -82,12 +83,12 @@ impl Entry {
                 .bind(&self.id)
                 .execute(&mut *db)
                 .await?;
-            sqlx::query("update private.path_port_entries set deleted_at=clock_timestamp(),archived_at=null,state_revision=$2 where id=$1::text::uuid").bind(&self.id).bind(state+1).execute(db).await?;
+            sqlx::query("update private.path_port_entries set deleted_at=$3::text::timestamptz,archived_at=null,state_revision=$2 where id=$1::text::uuid").bind(&self.id).bind(state+1).bind(&changed_at).execute(db).await?;
             return Ok(json!({"deleted":true}));
         }
         if archive && !self.archived {
-            sqlx::query("update private.path_port_entries set archived_at=clock_timestamp(),state_revision=$2 where id=$1::text::uuid").bind(&self.id).bind(state+1).execute(&mut *db).await?;
-            sqlx::query("update private.path_port_shares set revoked_at=clock_timestamp() where entry_id=$1::text::uuid and revoked_at is null").bind(&self.id).execute(db).await?;
+            sqlx::query("update private.path_port_entries set archived_at=$3::text::timestamptz,state_revision=$2 where id=$1::text::uuid").bind(&self.id).bind(state+1).bind(&changed_at).execute(&mut *db).await?;
+            sqlx::query("update private.path_port_shares set revoked_at=$2::text::timestamptz where entry_id=$1::text::uuid and revoked_at is null").bind(&self.id).bind(&changed_at).execute(db).await?;
         } else if !archive && self.archived {
             sqlx::query("update private.path_port_entries set archived_at=null,state_revision=$2 where id=$1::text::uuid").bind(&self.id).bind(state+1).execute(db).await?;
         }
@@ -265,7 +266,21 @@ pub(super) async fn command(db: &mut PgConnection, q: Command) -> Result<Value> 
         "revoke" => {
             fields(data, &["share_id"])?;
             let receipt = id(string(data, "share_id")?)?;
-            sqlx::query("update private.path_port_shares set revoked_at=coalesce(revoked_at,clock_timestamp()) where id=$1::text::uuid and entry_id=$2::text::uuid returning id").bind(&receipt).bind(&entry.id).fetch_optional(db).await?.ok_or(DENIED)?;
+            // The per-owner advisory lock serializes changes. Never rewrite a previously
+            // revoked share or change its original revocation timestamp.
+            let updated = sqlx::query(
+                "update private.path_port_shares set revoked_at=$3::text::timestamptz
+                where id=$1::text::uuid and entry_id=$2::text::uuid and revoked_at is null",
+            )
+            .bind(&receipt)
+            .bind(&entry.id)
+            .bind(jiff::Timestamp::now().to_string())
+            .execute(&mut *db)
+            .await?;
+            if updated.rows_affected() == 0 {
+                sqlx::query("select id from private.path_port_shares where id=$1::text::uuid and entry_id=$2::text::uuid and revoked_at is not null")
+                    .bind(&receipt).bind(&entry.id).fetch_optional(db).await?.ok_or(DENIED)?;
+            }
             Ok(json!({"share_id":receipt}))
         }
         _ => Err(BAD),

@@ -257,8 +257,15 @@ async fn deselect(
         ),
         Selection::Managed => (
             "delete from private.catalogue_edit_expertise where user_id=$1::text::uuid and topic_id=$2::text::uuid and not verified",
-            sqlx::query_scalar::<_, bool>("select coalesce(current_setting('request.path',true) in ('/rpc/course_catalogue_json_apply','/rpc/set_lecturer_expertise'),false)")
-                .fetch_one(&mut *db).await?,
+            matches!(
+                sqlx::query_scalar::<_, Option<String>>(
+                    "select current_setting('request.path',true)"
+                )
+                .fetch_one(&mut *db)
+                .await?
+                .as_deref(),
+                Some("/rpc/course_catalogue_json_apply" | "/rpc/set_lecturer_expertise")
+            ),
         ),
     };
     if native {

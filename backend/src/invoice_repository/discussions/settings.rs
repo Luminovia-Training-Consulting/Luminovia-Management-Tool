@@ -137,14 +137,13 @@ pub(super) async fn resolve(db: &mut PgConnection, p: Origin) -> Result<Value> {
     sqlx::query("select set_config('luminovia.discussion_room',$1,true),set_config('luminovia.discussion_user',$2,true)")
  .bind(&room).bind(&user).execute(&mut *db).await?;
     require(db, "select id from private.discussion_manage for update").await?;
-    let (owned, assigned, enrolled): (bool, bool, bool) = sqlx::query_as(
-        "select coalesce(owned,false),assigned,enrolled from private.discussion_assignment",
-    )
-    .fetch_optional(&mut *db)
-    .await?
-    .ok_or(BAD)?;
+    let (owned, assigned, enrolled): (Option<bool>, bool, bool) =
+        sqlx::query_as("select owned,assigned,enrolled from private.discussion_assignment")
+            .fetch_optional(&mut *db)
+            .await?
+            .ok_or(BAD)?;
     let related = assigned || enrolled;
-    if !p.p_independent && (owned || !related) {
+    if !p.p_independent && (owned.unwrap_or(false) || !related) {
         return Err(BAD);
     }
     let updated =
