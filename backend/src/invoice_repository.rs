@@ -120,6 +120,7 @@ mod catalogue;
 pub use catalogue::{CATALOGUE_ROUTES, CatalogueRequest};
 mod jobs;
 mod orders;
+mod publication_material;
 pub mod scheduled;
 mod subject;
 pub use jobs::{JOB_ROUTES, JobRequest};

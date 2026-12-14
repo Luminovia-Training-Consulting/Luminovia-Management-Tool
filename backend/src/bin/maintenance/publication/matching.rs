@@ -2,14 +2,26 @@ use super::*;
 use luminovia_backend::invoice_repository::scheduled::Audience;
 use std::collections::BTreeMap;
 
-pub(super) async fn claims(db: &mut PgConnection) -> Result<Vec<String>> {
-    let facts = sqlx::query_scalar("select status from portal_publication.claims limit 50001")
-        .fetch_all(db)
-        .await?;
-    if facts.len() > 50000 {
-        return Err(refused());
+#[derive(Default)]
+pub(super) struct Claims {
+    pub(super) total: usize,
+    pub(super) confirmed: usize,
+}
+
+pub(super) async fn claims(db: &mut PgConnection) -> Result<Claims> {
+    let mut rows =
+        sqlx::query("select status from portal_publication.claims limit 50001").fetch(db);
+    let mut counts = Claims::default();
+    while let Some(row) = std::future::poll_fn(|cx| rows.as_mut().poll_next(cx)).await {
+        counts.total += 1;
+        if counts.total > 50000 {
+            return Err(refused());
+        }
+        if row?.try_get::<&str, _>(0)? == "confirmed" {
+            counts.confirmed += 1;
+        }
     }
-    Ok(facts)
+    Ok(counts)
 }
 
 // An opening needs one eligible invitee. When a priority window expires,
@@ -48,13 +60,8 @@ pub(super) async fn recipients(db: &mut PgConnection, id: &str, opening: bool) -
     {
         return Ok(false);
     }
-    if claims(db)
-        .await?
-        .iter()
-        .filter(|s| s.as_str() == "confirmed")
-        .count()
-        >= offer.try_get::<i32, _>("capacity")? as usize
-    {
+    let capacity = usize::try_from(offer.try_get::<i32, _>("capacity")?).map_err(|_| refused())?;
+    if claims(db).await?.confirmed >= capacity {
         return Ok(false);
     }
     let topics = if opening {

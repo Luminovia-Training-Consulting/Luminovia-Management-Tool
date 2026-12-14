@@ -120,18 +120,11 @@ async fn content(db: &mut PgConnection, r: &PgRow) -> Result<()> {
             return Ok(());
         }
     }
-    let materials = bounded(
-        sqlx::query_scalar::<_, Option<String>>(
-            "select sha256 from private.authoring_material limit 50001",
-        )
-        .fetch_all(db)
-        .await?,
-    )?;
-    if !materials
-        .iter()
-        .flatten()
-        .any(|d| d.len() == 64 && d.bytes().all(|c| matches!(c,b'0'..=b'9'|b'a'..=b'f')))
-    {
+    use super::publication_material::{Source, evidence};
+    let found = evidence(db, Source::Authoring)
+        .await?
+        .ok_or(ReadError::TooLarge)?;
+    if !found {
         return Err(BAD);
     }
     Ok(())

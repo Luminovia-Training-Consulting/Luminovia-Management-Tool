@@ -1,9 +1,15 @@
-//! Shared calculations for the private publication process. No session or
+//! Shared rules for the private publication process. No session or
 //! connection is created here, and no caller-provided identity is accepted.
 use super::{ReadError, materials::validate, pricing::quote::Offer, subject};
 use jiff::Timestamp;
 use sqlx::{Row, postgres::PgRow};
 use std::collections::{BTreeMap, BTreeSet};
+
+/// The operator grants this login the scheduled offer projection only.
+pub async fn material_evidence(db: &mut sqlx::PgConnection) -> sqlx::Result<Option<bool>> {
+    use super::publication_material::{Source, evidence};
+    evidence(db, Source::Scheduled).await
+}
 
 pub fn curriculum(text: &str) -> Result<(), ReadError> {
     validate::curriculum(&serde_json::from_str(text).map_err(|_| ReadError::Invalid)?)

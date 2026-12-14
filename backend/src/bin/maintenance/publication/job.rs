@@ -170,24 +170,12 @@ async fn content(db: &mut PgConnection, id: &str, job: &PgRow) -> Attempt<bool> 
         .bind(id)
         .execute(&mut *db)
         .await?;
-    let facts = sqlx::query_as::<_, (String, String)>(
-        "select category,sha256 from portal_publication.offer
-         where category is not null and sha256 is not null limit 50001",
-    )
-    .fetch_all(&mut *db)
-    .await?;
+    let found = luminovia_backend::invoice_repository::scheduled::material_evidence(db).await?;
     // A database error aborts the enclosing savepoint, including its scope.
     sqlx::query("select set_config('luminovia.publication_materials','',true)")
         .execute(db)
         .await?;
-    if facts.len() > 50000 {
-        return Err(Blocked("22023"));
-    }
-    Ok(facts.into_iter().any(|(category, digest)| {
-        category == "material"
-            && digest.len() == 64
-            && digest.bytes().all(|c| matches!(c,b'0'..=b'9'|b'a'..=b'f'))
-    }))
+    found.ok_or(Blocked("22023"))
 }
 
 async fn validate(db: &mut PgConnection, id: &str, job: &PgRow) -> Attempt<&'static str> {
@@ -199,8 +187,8 @@ async fn validate(db: &mut PgConnection, id: &str, job: &PgRow) -> Attempt<&'sta
         .filter(|n| *n > 0)
         .ok_or(Blocked("22023"))?;
     let claims = matching::claims(db).await?;
-    let staffed = claims.iter().filter(|s| s.as_str() == "confirmed").count();
-    if staffed == 0 && !claims.is_empty() {
+    let staffed = claims.confirmed;
+    if staffed == 0 && claims.total > 0 {
         return Err(Blocked("22023"));
     }
     if staffed > 0 {

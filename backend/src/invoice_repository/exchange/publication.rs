@@ -23,18 +23,11 @@ async fn content(db: &mut PgConnection, job: &PgRow, key: &str) -> Result<bool> 
             return Ok(true);
         }
     }
-    let materials = bounded(
-        sqlx::query_scalar::<_, Option<String>>(
-            "select sha256 from private.publication_material where id=$1::text::uuid limit $2",
-        )
-        .bind(key)
-        .bind(LIMIT)
-        .fetch_all(db)
-        .await?,
-    )?;
-    Ok(materials.into_iter().flatten().any(|digest| {
-        digest.len() == 64 && digest.bytes().all(|c| matches!(c,b'0'..=b'9'|b'a'..=b'f'))
-    }))
+    use super::super::publication_material::{Source, evidence};
+    let found = evidence(db, Source::Review(key))
+        .await?
+        .ok_or(ReadError::TooLarge)?;
+    Ok(found)
 }
 #[derive(Default)]
 pub(in crate::invoice_repository) struct Staffing {
