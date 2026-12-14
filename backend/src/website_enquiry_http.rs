@@ -230,10 +230,7 @@ fn valid_origin(value: &str) -> bool {
     (scheme == "https" || local_http) && url.origin().ascii_serialization() == value
 }
 
-fn header_text<'a>(
-    headers: &'a HeaderMap,
-    name: impl axum::http::header::AsHeaderName,
-) -> Option<&'a str> {
+fn header_text(headers: &HeaderMap, name: impl axum::http::header::AsHeaderName) -> Option<&str> {
     let values = headers.get_all(name);
     let mut values = values.iter();
     let first = values.next()?;
@@ -440,7 +437,7 @@ mod tests {
                     enabled: false,
                     ..config()
                 }),
-                Arc::new(receive.clone()),
+                Arc::new(receive),
             )),
             request("GET", "".into()),
         )
@@ -453,7 +450,7 @@ mod tests {
             HeaderValue::from_static("https://other.invalid"),
         );
         assert_eq!(
-            handle(State((Arc::new(config()), Arc::new(receive.clone()))), req)
+            handle(State((Arc::new(config()), Arc::new(receive))), req)
                 .await
                 .status(),
             StatusCode::FORBIDDEN
@@ -465,7 +462,7 @@ mod tests {
             HeaderValue::from_static("https://example.invalid"),
         );
         assert_eq!(
-            handle(State((Arc::new(config()), Arc::new(receive.clone()))), req)
+            handle(State((Arc::new(config()), Arc::new(receive))), req)
                 .await
                 .status(),
             StatusCode::FORBIDDEN
@@ -475,7 +472,7 @@ mod tests {
         req.headers_mut()
             .insert(header::ORIGIN, HeaderValue::from_bytes(&[0xff]).unwrap());
         assert_eq!(
-            handle(State((Arc::new(config()), Arc::new(receive.clone()))), req)
+            handle(State((Arc::new(config()), Arc::new(receive))), req)
                 .await
                 .status(),
             StatusCode::FORBIDDEN
@@ -487,7 +484,7 @@ mod tests {
         req.headers_mut()
             .insert(header::CONTENT_TYPE, HeaderValue::from_static("text/plain"));
         assert_eq!(
-            handle(State((Arc::new(config()), Arc::new(receive.clone()))), req)
+            handle(State((Arc::new(config()), Arc::new(receive))), req)
                 .await
                 .status(),
             StatusCode::UNAUTHORIZED
@@ -658,7 +655,7 @@ mod tests {
     async fn accepts_text_decoder_bom_and_last_duplicate_json_property() {
         let calls = Arc::new(AtomicUsize::new(0));
         let observed = calls.clone();
-        let body = format!("{}", payload());
+        let body = payload();
         let body = format!(
             "{},\"email\":\"WRONG@EXAMPLE.INVALID\"}}",
             body.trim_end_matches('}')

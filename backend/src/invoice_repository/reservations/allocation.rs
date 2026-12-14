@@ -82,10 +82,7 @@ impl<'a> Input<'a> {
             "personal" if self.room.is_none() && self.job.is_none() => (),
             "room" if self.kind == "chat" && self.room.is_some() && self.job.is_none() => (),
             "job_before" | "job_after"
-                if self.kind == "material" && self.job.is_some() && self.room.is_none() =>
-            {
-                ()
-            }
+                if self.kind == "material" && self.job.is_some() && self.room.is_none() => {}
             "room" | "job_before" | "job_after" => return Err(DENIED),
             _ => return Err(BAD),
         }
