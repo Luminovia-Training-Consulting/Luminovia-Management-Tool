@@ -230,17 +230,13 @@ pub(super) fn render(mut s: Snapshot) -> Result<Vec<u8>, ReadError> {
     for &(start, end) in &s.schedule.spans {
         period.teaching(&s, start, end)?;
     }
-    let mut first = HashMap::new();
-    for (job, id) in &s.anchors {
-        first.entry(job.as_str()).or_insert(id.as_str());
-    }
     let mut states = [0usize; 3];
     for row in &s.claims {
         let id: &str = row.try_get("claim_id")?;
         let job: &str = row.try_get("job_id")?;
         let currency: &str = row.try_get("currency")?;
         let internal: bool = row.try_get("company_internal")?;
-        let anchor = first.get(job) == Some(&id);
+        let anchor = s.anchors.get(job).is_some_and(|(_, claim)| claim == id);
         let start = stamp(row.try_get("starts_at")?)?;
         let in_period = start >= s.begin && start < s.end;
         if !s.assignments && !in_period {

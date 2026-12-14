@@ -5,6 +5,7 @@
  * exact-version authorization context.
  */
 import { withRequestLogging } from "../_shared/request-logging.ts";
+import { nativePublic, nativeService, nativeUser } from "../_shared/native.ts";
 import {
   readMatchingFileBytes,
   sha256FileHex,
@@ -67,6 +68,13 @@ const secret = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
 const service = createClient(url, secret, {
   auth: { persistSession: false, autoRefreshToken: false },
 });
+const workerRpc = (
+  family: "files" | "platform",
+  name: string,
+  args: Record<string, unknown>,
+) => nativeService(family, name, args, () => service.rpc(name, args));
+const filesRpc = (name: string, args: Record<string, unknown>) =>
+  workerRpc("files", name, args);
 const origins = (Deno.env.get("PORTAL_ALLOWED_ORIGINS") ?? "").split(",").map(
   (v) => v.trim(),
 ).filter(Boolean);
@@ -112,17 +120,22 @@ Deno.serve(withRequestLogging("files", async (request, diagnostic) => {
     requestUrl.searchParams,
     {
       manifest: async () => {
-        const { data, error } = await service.rpc("academy_pwa_manifest", {}, {
-          get: true,
-        });
+        const { data, error } = await nativePublic(
+          "academy_pwa_manifest",
+          {},
+          () => service.rpc("academy_pwa_manifest", {}, { get: true }),
+        );
         if (error) throw error;
         return data;
       },
       image: async (variant, version) => {
-        const { data, error } = await service.rpc("read_academy_pwa_icon", {
-          p_variant: variant,
-          p_version: version,
-        });
+        const name = "read_academy_pwa_icon";
+        const args = { p_variant: variant, p_version: version };
+        const { data, error } = await nativePublic(
+          name,
+          args,
+          () => service.rpc(name, args),
+        );
         if (error) throw error;
         return data;
       },
@@ -167,6 +180,11 @@ Deno.serve(withRequestLogging("files", async (request, diagnostic) => {
     global: { headers: { Authorization: `Bearer ${token}` } },
     auth: { persistSession: false, autoRefreshToken: false },
   });
+  const userRpc = (
+    name: string,
+    args: Record<string, unknown> = {},
+    options?: { get?: boolean },
+  ) => nativeUser(token, name, args, () => user.rpc(name, args, options));
   try {
     const auth = await user.auth.getUser(token);
     if (auth.error || !auth.data.user) {
@@ -190,11 +208,11 @@ Deno.serve(withRequestLogging("files", async (request, diagnostic) => {
     if (requestUrl.searchParams.get("mode") === "academy-pwa-icon") {
       return await uploadAcademyPwaIcon(request, {
         check: (version) =>
-          user.rpc("check_academy_pwa_icon_write", {
+          userRpc("check_academy_pwa_icon_write", {
             p_expected_version: version,
           }),
         publish: (version, icons) =>
-          service.rpc("publish_academy_scanned_pwa_icon", {
+          workerRpc("platform", "publish_academy_scanned_pwa_icon", {
             p_actor: actor,
             p_expected_version: version,
             p_icon_192_base64: icons.icon_192,
@@ -212,7 +230,7 @@ Deno.serve(withRequestLogging("files", async (request, diagnostic) => {
           .toLowerCase() !== "image/png"
       ) return json(415, { error: "unsupported_type" });
       const check = () =>
-        user.rpc("check_academy_logo_write", { p_expected_version: version });
+        userRpc("check_academy_logo_write", { p_expected_version: version });
       const authorization = (error: { code: string }) =>
         error.code === "PT409"
           ? json(409, { error: "logo_changed" })
@@ -228,15 +246,19 @@ Deno.serve(withRequestLogging("files", async (request, diagnostic) => {
       }
       const after = await check();
       if (after.error) return authorization(after.error);
-      const published = await service.rpc("publish_academy_scanned_logo", {
-        p_actor: actor,
-        p_expected_version: version,
-        p_png_hex: Array.from(
-          bytes,
-          (byte) => byte.toString(16).padStart(2, "0"),
-        ).join(""),
-        p_scanner: verdict.version,
-      });
+      const published = await workerRpc(
+        "platform",
+        "publish_academy_scanned_logo",
+        {
+          p_actor: actor,
+          p_expected_version: version,
+          p_png_hex: Array.from(
+            bytes,
+            (byte) => byte.toString(16).padStart(2, "0"),
+          ).join(""),
+          p_scanner: verdict.version,
+        },
+      );
       if (published.error) {
         return ["PT409", "42501"].includes(published.error.code)
           ? authorization(published.error)
@@ -285,7 +307,7 @@ Deno.serve(withRequestLogging("files", async (request, diagnostic) => {
       return json(400, { error: "invalid_request" });
     }
     if (scopedIntake || learningReadAction) {
-      const access = await user.rpc("portal_access");
+      const access = await userRpc("portal_access");
       if (access.error || access.data !== true) {
         throw new Error("access_denied");
       }
@@ -400,7 +422,7 @@ Deno.serve(withRequestLogging("files", async (request, diagnostic) => {
       if (kind === "avatar") await validateAvatar(bytes);
       const incomingDigest = await sha256FileHex(bytes);
       const reserved = archiveRun
-        ? await user.rpc(
+        ? await userRpc(
           archiveFormat === "h5p"
             ? "reserve_course_h5p_package"
             : "reserve_course_scorm_package",
@@ -413,7 +435,7 @@ Deno.serve(withRequestLogging("files", async (request, diagnostic) => {
           },
         )
         : portfolioUpload || expenseUpload
-        ? await user.rpc(
+        ? await userRpc(
           expenseUpload
             ? "reserve_expense_receipt"
             : "reserve_learning_portfolio_evidence",
@@ -426,7 +448,7 @@ Deno.serve(withRequestLogging("files", async (request, diagnostic) => {
           },
         )
         : companyUpload
-        ? await user.rpc("reserve_organisation_contract", {
+        ? await userRpc("reserve_organisation_contract", {
           p_organisation_id: company,
           p_name: name,
           p_size: size,
@@ -434,7 +456,7 @@ Deno.serve(withRequestLogging("files", async (request, diagnostic) => {
           p_sha256: incomingDigest,
         })
         : submissionRun
-        ? await user.rpc(
+        ? await userRpc(
           assignmentSubmission
             ? "reserve_course_assignment_submission"
             : examSubmission
@@ -451,7 +473,7 @@ Deno.serve(withRequestLogging("files", async (request, diagnostic) => {
           },
         )
         : attendanceSession
-        ? await user.rpc("reserve_academy_attendance_pdf", {
+        ? await userRpc("reserve_academy_attendance_pdf", {
           p_session_id: attendanceSession,
           p_name: name,
           p_size: size,
@@ -459,7 +481,7 @@ Deno.serve(withRequestLogging("files", async (request, diagnostic) => {
           p_sha256: incomingDigest,
         })
         : chatRoom
-        ? await user.rpc("reserve_academy_course_chat_file", {
+        ? await userRpc("reserve_academy_course_chat_file", {
           p_room_id: chatRoom,
           p_name: name,
           p_mime: mime,
@@ -468,7 +490,7 @@ Deno.serve(withRequestLogging("files", async (request, diagnostic) => {
           p_sha256: incomingDigest,
         })
         : materialRun && examReservation
-        ? await user.rpc(examReservation, {
+        ? await userRpc(examReservation, {
           p_run_id: materialRun,
           p_name: name,
           p_size: size,
@@ -476,7 +498,7 @@ Deno.serve(withRequestLogging("files", async (request, diagnostic) => {
           p_sha256: incomingDigest,
         })
         : materialRun
-        ? await user.rpc("reserve_academy_course_material", {
+        ? await userRpc("reserve_academy_course_material", {
           p_run_id: materialRun,
           p_name: name,
           p_mime: mime,
@@ -485,7 +507,7 @@ Deno.serve(withRequestLogging("files", async (request, diagnostic) => {
           p_sha256: incomingDigest,
         })
         : messageOnly === "true"
-        ? await user.rpc(
+        ? await userRpc(
           courseChat === "true"
             ? "reserve_course_chat_document"
             : "reserve_message_document",
@@ -497,7 +519,7 @@ Deno.serve(withRequestLogging("files", async (request, diagnostic) => {
             p_client_id: clientId,
           },
         )
-        : await user.rpc("reserve_document", {
+        : await userRpc("reserve_document", {
           p_name: name,
           p_mime: mime,
           p_size: size,
@@ -520,7 +542,10 @@ Deno.serve(withRequestLogging("files", async (request, diagnostic) => {
         object_path: string;
         status: string;
       };
-      if (!uuid(reservation.document_id) || !uuid(reservation.version_id)) {
+      if (
+        !reservation || !uuid(reservation.document_id) ||
+        !uuid(reservation.version_id)
+      ) {
         return json(503, { error: "upload_failed" });
       }
       if (
@@ -548,7 +573,7 @@ Deno.serve(withRequestLogging("files", async (request, diagnostic) => {
           : materialRun
           ? "academy_course_material_status"
           : "course_chat_upload_status";
-        const status = await user.rpc(endpoint, {
+        const status = await userRpc(endpoint, {
           ...target,
           p_document_id: reservation.document_id,
           p_version_id: reservation.version_id,
@@ -560,7 +585,7 @@ Deno.serve(withRequestLogging("files", async (request, diagnostic) => {
       };
       const scopedStatus = archiveRun
         ? async () => {
-          const status = await user.rpc(
+          const status = await userRpc(
             archiveFormat === "h5p"
               ? "course_h5p_upload_status"
               : "course_scorm_upload_status",
@@ -579,7 +604,7 @@ Deno.serve(withRequestLogging("files", async (request, diagnostic) => {
         }
         : portfolioUpload || expenseUpload
         ? async () => {
-          const status = await user.rpc(
+          const status = await userRpc(
             expenseUpload
               ? "expense_receipt_upload_status"
               : "learning_portfolio_evidence_upload_status",
@@ -597,7 +622,7 @@ Deno.serve(withRequestLogging("files", async (request, diagnostic) => {
         }
         : companyUpload
         ? async () => {
-          const status = await user.rpc("organisation_contract_upload_status", {
+          const status = await userRpc("organisation_contract_upload_status", {
             p_organisation_id: company,
             p_document_id: reservation.document_id,
             p_version_id: reservation.version_id,
@@ -678,7 +703,7 @@ Deno.serve(withRequestLogging("files", async (request, diagnostic) => {
         sha256: string | null,
         scannerVersion: string | null,
       ) => {
-        const result = await service.rpc(
+        const result = await filesRpc(
           submissionRun
             ? "course_submission_scan"
             : portfolioUpload || archiveRun
@@ -709,7 +734,7 @@ Deno.serve(withRequestLogging("files", async (request, diagnostic) => {
           if (protectedUpload) {
             return await protectedScan("begin", null, incomingDigest, null);
           }
-          const r = await service.rpc("deletion_upload_begin", {
+          const r = await filesRpc("deletion_upload_begin", {
             p_document_id: doc.id,
             p_version_id: reservation.version_id,
           });
@@ -723,7 +748,7 @@ Deno.serve(withRequestLogging("files", async (request, diagnostic) => {
             await protectedScan("end", lease, null, null);
             return;
           }
-          const r = await service.rpc("deletion_upload_end", {
+          const r = await filesRpc("deletion_upload_end", {
             p_lease_id: lease,
           });
           if (r.error) throw new Error("deletion_unavailable");
@@ -779,7 +804,7 @@ Deno.serve(withRequestLogging("files", async (request, diagnostic) => {
         if (!storedBytes) return json(409, { error: "idempotency_conflict" });
         const digest = incomingDigest;
         if (!protectedUpload) {
-          const started = await service.rpc("start_document_upload_scan", {
+          const started = await filesRpc("start_document_upload_scan", {
             p_document_id: doc.id,
             p_version_id: reservation.version_id,
             p_lease_id: lease,
@@ -801,7 +826,7 @@ Deno.serve(withRequestLogging("files", async (request, diagnostic) => {
             await protectedScan(action, lease, hash, scannerVersion);
             return null;
           }
-          const failure = await service.rpc(
+          const failure = await filesRpc(
             "record_document_upload_scan_failure",
             {
               p_document_id: doc.id,
@@ -836,7 +861,7 @@ Deno.serve(withRequestLogging("files", async (request, diagnostic) => {
           });
         }
         if (doc.kind === "invoice") {
-          const permission = await user.rpc("can_finalize_invoice_upload", {
+          const permission = await userRpc("can_finalize_invoice_upload", {
             p_document_id: doc.id,
             p_version_id: reservation.version_id,
           });
@@ -897,7 +922,7 @@ Deno.serve(withRequestLogging("files", async (request, diagnostic) => {
           const action = doc.kind === "invoice"
             ? "complete_invoice_upload"
             : "complete_document_upload";
-          const completed = await service.rpc(action, {
+          const completed = await filesRpc(action, {
             p_document_id: doc.id,
             p_version_id: reservation.version_id,
             p_lease_id: lease,
@@ -930,7 +955,7 @@ Deno.serve(withRequestLogging("files", async (request, diagnostic) => {
       run: string,
       round: number | null,
     ) => {
-      const result = await service.rpc("learning_file_storage_path", {
+      const result = await filesRpc("learning_file_storage_path", {
         p_kind: kind,
         p_version_id: version,
         p_sha256: hash,
@@ -955,13 +980,13 @@ Deno.serve(withRequestLogging("files", async (request, diagnostic) => {
         data.action === "job_source_available",
         {
           select: async () => {
-            const reference = await user.rpc("job_building_block_reference", {
+            const reference = await userRpc("job_building_block_reference", {
               p_job_id: jobId,
             });
             if (
               reference.error || !reference.data?.building_block_id
             ) return null;
-            const permissions = await user.rpc("get_my_permissions");
+            const permissions = await userRpc("get_my_permissions");
             if (permissions.error) return null;
             if (
               !Array.isArray(permissions.data) ||
@@ -1028,7 +1053,7 @@ Deno.serve(withRequestLogging("files", async (request, diagnostic) => {
       ) return json(400, { error: "invalid_request" });
       const selected = await selectedAvatarBytes(data.user_id, {
         selection: async (target) => {
-          const result = await user.rpc("profile_avatar", {
+          const result = await userRpc("profile_avatar", {
             p_user_id: target,
           });
           if (result.error) throw new Error("access_denied");
@@ -1072,7 +1097,7 @@ Deno.serve(withRequestLogging("files", async (request, diagnostic) => {
       }
       const selected = await qualificationEvidenceBytes(data.evidence_id, {
         selection: async (id) => {
-          const r = await user.rpc("qualification_evidence_access", {
+          const r = await userRpc("qualification_evidence_access", {
             p_evidence_id: id,
           });
           return r.error ? null : r.data;
@@ -1118,29 +1143,49 @@ Deno.serve(withRequestLogging("files", async (request, diagnostic) => {
       // Recheck the caller's staff grant, owner, current version and pending
       // state before accessing storage and on both sides of the audit write.
       const selection = async () => {
-        const candidates = await user.rpc("contract_registration_candidates", {
-          p_user_id: owner,
-        }).eq("version_id", versionId).maybeSingle<{version_id:string;file_name:string}>();
-        if (candidates.error || candidates.data?.version_id !== versionId) {
-          return null;
-        }
+        type Candidate = { version_id: string; file_name: string };
+        const name = "contract_registration_candidates";
+        const args = { p_user_id: owner };
+        const candidates = await nativeUser<Candidate[]>(
+          token,
+          name,
+          args,
+          async () => {
+            const result = await user.rpc(name, args)
+              .eq("version_id", versionId).maybeSingle<Candidate>();
+            return {
+              data: result.data ? [result.data] : null,
+              error: result.error,
+            };
+          },
+        );
+        const matching = Array.isArray(candidates.data)
+          ? candidates.data.filter((candidate) =>
+            candidate.version_id === versionId
+          )
+          : [];
+        if (candidates.error || matching.length !== 1) return null;
         const { data: row, error } = await service.from("document_versions")
           .select("document_id,sha256").eq("id", versionId).maybeSingle();
         return error || !row ? null : {
           document_id: row.document_id,
           version_id: versionId,
           sha256: row.sha256,
-          file_name: candidates.data.file_name,
+          file_name: matching[0].file_name,
         };
       };
       const grant = await selection();
       if (!grant) throw new Error("access_denied");
       const selected = await organisationContractBytes(
-        grant.document_id, MAX_FILE_SIZE, {
+        grant.document_id,
+        MAX_FILE_SIZE,
+        {
           selection,
           version: async (id) => {
             const r = await service.from("document_versions")
-              .select("id,document_id,object_path,status,mime_type,size_bytes,sha256")
+              .select(
+                "id,document_id,object_path,status,mime_type,size_bytes,sha256",
+              )
               .eq("id", id).maybeSingle();
             return r.error ? null : r.data;
           },
@@ -1174,7 +1219,7 @@ Deno.serve(withRequestLogging("files", async (request, diagnostic) => {
         MAX_FILE_SIZE,
         {
           selection: async (documentId) => {
-            const r = await user.rpc("organisation_contract_download", {
+            const r = await userRpc("organisation_contract_download", {
               p_organisation_id: company,
               p_document_id: documentId,
             });
@@ -1217,7 +1262,7 @@ Deno.serve(withRequestLogging("files", async (request, diagnostic) => {
         return json(400, { error: "invalid_request" });
       }
       const authorize = () =>
-        user.rpc("course_peer_feedback_attachment", {
+        userRpc("course_peer_feedback_attachment", {
           p_run_id: run,
           p_round_number: round,
           p_version_id: id,
@@ -1269,7 +1314,7 @@ Deno.serve(withRequestLogging("files", async (request, diagnostic) => {
         return json(400, { error: "invalid_request" });
       }
       const authorize = () =>
-        user.rpc("expense_receipt_download", {
+        userRpc("expense_receipt_download", {
           p_expense_id: expense,
           p_version_id: id,
         });
@@ -1333,7 +1378,7 @@ Deno.serve(withRequestLogging("files", async (request, diagnostic) => {
         return json(400, { error: "invalid_request" });
       }
       const authorize = () =>
-        user.rpc(
+        userRpc(
           data.action === "course_h5p_download"
             ? "course_h5p_download"
             : "course_scorm_download",
@@ -1400,7 +1445,7 @@ Deno.serve(withRequestLogging("files", async (request, diagnostic) => {
       ["personal", "job_before", "job_after"].includes(current.scope) &&
       ["material", "invoice", "participant_submission"].includes(current.kind)
     ) {
-      const receipt = await service.rpc("record_admin_file_download", {
+      const receipt = await filesRpc("record_admin_file_download", {
         p_actor_id: actor,
         p_resource_id: doc.id,
       });

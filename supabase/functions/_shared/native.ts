@@ -1,0 +1,224 @@
+/** Service calls never accept the worker family, socket or key from HTTP.
+ * Once the native path is selected, its error is final. A lost response
+ * may mean the transaction has committed and must not trigger a replay. */
+import { boundedBytes } from "./bounded-body.ts";
+
+type Failure = {
+  code: string;
+  message?: string;
+  details?: string | null;
+  hint?: string | null;
+};
+type Result<T> = { data: T | null; error: Failure | null };
+type Legacy<T> = () => PromiseLike<Result<T>>;
+const unavailable = {
+  data: null,
+  error: { code: "08006", message: "Service unavailable" },
+};
+const encoder = new TextEncoder();
+const decoder = new TextDecoder("utf-8", { fatal: true });
+const families = new Set([
+  "identity",
+  "entry",
+  "integration",
+  "launch",
+  "files",
+  "platform",
+]);
+const valid = (name: string) => /^[a-z_][a-z0-9_]{0,79}$/.test(name);
+const field = (family: string) =>
+  "PORTAL_RUST_" + family.toUpperCase() + "_WORKER";
+function readSize(bytes: Uint8Array) {
+  return new DataView(bytes.buffer, bytes.byteOffset, 4).getUint32(0);
+}
+async function read(conn: Deno.Conn, length: number) {
+  const data = new Uint8Array(length);
+  for (let offset = 0; offset < length;) {
+    const count = await conn.read(data.subarray(offset));
+    if (!count) throw new Error("worker unavailable");
+    offset += count;
+  }
+  return data;
+}
+async function send(conn: Deno.Conn, bytes: Uint8Array) {
+  for (let offset = 0; offset < bytes.length;) {
+    const count = await conn.write(bytes.subarray(offset));
+    if (!count) throw new Error("worker unavailable");
+    offset += count;
+  }
+}
+function message(
+  direction: number,
+  family: string,
+  challenge: Uint8Array,
+  body: Uint8Array,
+) {
+  const bytes = new Uint8Array(
+    1 + family.length + challenge.length + body.length,
+  );
+  bytes[0] = direction;
+  bytes.set(encoder.encode(family), 1);
+  bytes.set(challenge, 1 + family.length);
+  bytes.set(body, 1 + family.length + challenge.length);
+  return bytes;
+}
+export async function workerRequest<T>(
+  family: string,
+  name: string,
+  json: string,
+): Promise<Result<T>> {
+  if (!families.has(family) || !valid(name) || !json.startsWith("{")) {
+    return unavailable;
+  }
+  const data = encoder.encode(name + "\0" + json);
+  if (data.length > 4 * 1024 * 1024) {
+    return { data: null, error: { code: "54000" } };
+  }
+  let conn: Deno.Conn | undefined;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const path = "/run/luminovia/" + family;
+    const raw = await Deno.readFile(path + ".key");
+    if (!/^[a-fA-F0-9]{64}\n?$/.test(decoder.decode(raw))) return unavailable;
+    const key = await crypto.subtle.importKey(
+      "raw",
+      raw.subarray(0, 64),
+      { name: "HMAC", hash: "SHA-256" },
+      false,
+      ["sign", "verify"],
+    );
+    raw.fill(0);
+    conn = await Deno.connect({ transport: "unix", path: path + ".sock" });
+    timer = setTimeout(() => conn?.close(), 13000);
+    const challenge = await read(conn, 32);
+    const header = new Uint8Array(36);
+    new DataView(header.buffer).setUint32(0, data.length);
+    const tag = await crypto.subtle.sign(
+      "HMAC",
+      key,
+      message(1, family, challenge, data),
+    );
+    header.set(new Uint8Array(tag), 4);
+    await send(conn, header);
+    await send(conn, data);
+    const response = await read(conn, 36);
+    const size = readSize(response);
+    if (!size || size > 8 * 1024 * 1024) return unavailable;
+    const body = await read(conn, size);
+    if (
+      !await crypto.subtle.verify(
+        "HMAC",
+        key,
+        response.subarray(4),
+        message(2, family, challenge, body),
+      )
+    ) return unavailable;
+    const result = JSON.parse(decoder.decode(body));
+    if (
+      !result || !Object.hasOwn(result, "data") ||
+      !(result.error === null || typeof result.error?.code === "string")
+    ) return unavailable;
+    return result;
+  } catch {
+    return unavailable;
+  } finally {
+    clearTimeout(timer);
+    try {
+      conn?.close();
+    } catch { /* timeout already closed the socket */ }
+  }
+}
+export async function nativeService<T>(
+  family: string,
+  name: string,
+  args: unknown,
+  legacy: Legacy<T>,
+): Promise<Result<T>> {
+  if (!families.has(family)) return unavailable;
+  if (Deno.env.get(field(family)) !== "1") return await legacy();
+  return workerRequest<T>(family, name, JSON.stringify(args ?? {}));
+}
+
+// User calls are restricted to the configured same-origin CMS. Never send
+// service credentials to Caddy, nor follow a redirect with a caller's token.
+export function cmsRequest(
+  token: string | null,
+  name: string,
+  json: string,
+  signal: AbortSignal,
+) {
+  const app = new URL(Deno.env.get("PORTAL_APP_ORIGIN") ?? "");
+  const base = new URL(Deno.env.get("SUPABASE_PUBLIC_URL") ?? "");
+  if (
+    !valid(name) || app.protocol !== "https:" || base.origin !== app.origin ||
+    app.username || app.password ||
+    base.username || base.password || base.search || base.hash ||
+    base.pathname.replace(/\/$/, "") !== "/backend"
+  ) throw new Error("invalid backend");
+  const headers = new Headers({ "content-type": "application/json" });
+  if (token === null) {
+    const key = Deno.env.get("LUMINOVIA_FINANCE_PUBLISHABLE_KEY") ?? "";
+    if (!key.startsWith("sb_publishable_")) {
+      throw new Error("missing public key");
+    }
+    headers.set("apikey", key);
+  } else {
+    if (!token || /\s/.test(token)) throw new Error("invalid session");
+    headers.set("authorization", "Bearer " + token);
+  }
+  return fetch(new URL("/backend/rest/v1/rpc/" + name, app.origin), {
+    method: "POST",
+    headers,
+    redirect: "error",
+    signal,
+    body: json,
+  });
+}
+async function cms<T>(
+  token: string | null,
+  name: string,
+  args: unknown,
+  legacy: Legacy<T>,
+): Promise<Result<T>> {
+  if (Deno.env.get("PORTAL_RUST_EDGE_USERS") !== "1") return await legacy();
+  try {
+    const response = await cmsRequest(
+      token,
+      name,
+      JSON.stringify(args ?? {}),
+      AbortSignal.timeout(12000),
+    );
+    if (response.status === 204) return { data: null, error: null };
+    const json = JSON.parse(
+      decoder.decode(await boundedBytes(response, 8 * 1024 * 1024)),
+    );
+    if (response.ok) return { data: json, error: null };
+    return typeof json?.code === "string"
+      ? { data: null, error: json }
+      : unavailable;
+  } catch {
+    return unavailable;
+  }
+}
+export function nativePublic<T>(
+  name: string,
+  args: unknown,
+  legacy: Legacy<T>,
+) {
+  if (
+    ![
+      "academy_pwa_manifest",
+      "read_academy_pwa_icon",
+      "installation_capabilities",
+    ].includes(name)
+  ) return Promise.resolve(unavailable);
+  return cms<T>(null, name, args, legacy);
+}
+export function nativeUser<T>(
+  token: string,
+  name: string,
+  args: unknown,
+  legacy: Legacy<T>,
+) {
+  return cms<T>(token, name, args, legacy);
+}

@@ -1,3 +1,4 @@
+import { nativeService } from "../_shared/native.ts";
 import {withRequestLogging} from "../_shared/request-logging.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.119.0";
 import { createHumanLoginHandler } from "./handler.ts";
@@ -7,12 +8,14 @@ const anon = Deno.env.get("SUPABASE_ANON_KEY") ?? "";
 const service = createClient(url, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "", {
   auth: { persistSession: false, autoRefreshToken: false },
 });
+const workerRpc = (name:string, args:Record<string,unknown>)=>
+  nativeService("entry",name,args,()=>service.rpc(name,args));
 const allowedOrigins = (Deno.env.get("PORTAL_ALLOWED_ORIGINS") ?? "")
   .split(",").map((item) => item.trim()).filter(Boolean);
 
 Deno.serve(withRequestLogging("human-login", createHumanLoginHandler({
   reserve: async (hash) => {
-    const result = await service.rpc("reserve_login_attempt", { p_identifier_hash: hash });
+    const result = await workerRpc("reserve_login_attempt", { p_identifier_hash: hash });
     if (result.error) throw new Error("rate_unavailable");
     return result.data === true;
   },
@@ -33,7 +36,7 @@ Deno.serve(withRequestLogging("human-login", createHumanLoginHandler({
     };
   },
   active: async (userId) => {
-    const result = await service.rpc("human_login_profile_active", { p_user_id: userId });
+    const result = await workerRpc("human_login_profile_active", { p_user_id: userId });
     if (result.error) throw new Error("profile_check_unavailable");
     return result.data === true;
   },

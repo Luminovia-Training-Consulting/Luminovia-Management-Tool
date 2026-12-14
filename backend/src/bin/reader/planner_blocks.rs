@@ -68,7 +68,7 @@ pub(super) const PROJECTIONS: &[Projection] = &[
     Projection::new(
         "block_eligibility",
         r#"select j.id job_id,j.status,b.authorized_publication,j.claim_deadline,
- (select min(s.starts_at) from public.job_sessions s where s.job_id=j.id) first_start,b.provisional,q.state qualification,
+ (select s.starts_at from public.job_sessions s where s.job_id=j.id order by s.starts_at limit 1) first_start,b.provisional,q.state qualification,
  case when focus.teacher_id=a.id then exists(select from private.reader_unblocked_jobs where id=j.id)
  else not exists(select from private.allocation_restrictions)
  and (exists(select from public.job_claims c where c.job_id=j.id and c.lecturer_id=focus.teacher_id and c.status='confirmed')
@@ -89,8 +89,8 @@ pub(super) const PROJECTIONS: &[Projection] = &[
         "block_prior",
         r#"select b.job_id,j.status,x.authorized_publication,j.claim_deadline,
  exists(select from private.training_block_responses z where z.job_id=x.job_id and z.lecturer_id=a.id and z.response='reserved') reserved,
- (select max(s.starts_at) from public.job_sessions s where s.job_id=j.id) last_start,
- (select max(s.ends_at) from public.job_claims c join public.assignment_sessions s on s.claim_id=c.id where c.lecturer_id=a.id and c.job_id=j.id and c.status='confirmed' and s.released_at is null) last_end
+ (select s.starts_at from public.job_sessions s where s.job_id=j.id order by s.starts_at desc nulls last limit 1) last_start,
+ (select s.ends_at from public.job_claims c join public.assignment_sessions s on s.claim_id=c.id where c.lecturer_id=a.id and c.job_id=j.id and c.status='confirmed' and s.released_at is null order by s.ends_at desc nulls last limit 1) last_end
  from private.block_actor a join private.training_block_imports b on b.job_id=a.target
  join private.training_block_imports x on x.organisation_id=b.organisation_id and x.module_key=b.module_key and x.job_id<>b.job_id join public.jobs j on j.id=x.job_id
  where a.teacher and current_setting('request.path',true)='/rpc/respond_to_training_block' and b.job_id in(select id from private.reader_visible_jobs)

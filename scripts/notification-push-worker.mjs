@@ -1,10 +1,12 @@
 /** Finite server-only standards Web Push worker. No server or browser secret. */
 import {lookup} from "node:dns/promises";
-import {BlockList, isIP} from "node:net";
+import {BlockList, createConnection, isIP} from "node:net";
 import https from "node:https";
 import {pathToFileURL} from "node:url";
 import * as webPush from "web-push";
-import {createECDH, randomUUID} from "node:crypto";
+import {closeSync, constants, fstatSync, openSync, readSync} from "node:fs";
+import {isAbsolute} from "node:path";
+import {createECDH, createHmac, randomUUID, timingSafeEqual} from "node:crypto";
 
 const providers = new Set([
     "fcm.googleapis.com",
@@ -81,6 +83,11 @@ function apiUrl(value) {
 }
 
 export function configuration(env) {
+    const flag = env.PORTAL_RUST_MAIL_WORKER ?? "0";
+    if (!["0", "1"].includes(flag)) throw new Error("push_config_invalid");
+    const nativeKeyFile = flag === "1" ? env.LUMINOVIA_MAIL_WORKER_KEY_FILE : null;
+    if (flag === "1" && (!nativeKeyFile || !isAbsolute(nativeKeyFile) || nativeKeyFile.includes("\0")))
+        throw new Error("push_config_invalid");
     const publicKey = env.PORTAL_PUSH_VAPID_PUBLIC_KEY,
         privateKey = env.PORTAL_PUSH_VAPID_PRIVATE_KEY,
         subject = env.PORTAL_PUSH_VAPID_SUBJECT ?? "mailto:info@luminovia.org";
@@ -88,8 +95,7 @@ export function configuration(env) {
         !/^[A-Za-z0-9_-]{87}$/.test(publicKey ?? "") ||
         !/^[A-Za-z0-9_-]{43}$/.test(privateKey ?? "") ||
         !/^mailto:[^\s@]+@[^\s@]+$/.test(subject) ||
-        !env.PORTAL_PUSH_SERVICE_KEY ||
-        /\s/.test(env.PORTAL_PUSH_SERVICE_KEY)
+        (!nativeKeyFile && (!env.PORTAL_PUSH_SERVICE_KEY || /\s/.test(env.PORTAL_PUSH_SERVICE_KEY)))
     )
         throw new Error("push_config_invalid");
     webPush.getVapidHeaders(
@@ -104,8 +110,7 @@ export function configuration(env) {
     if (curve.getPublicKey().toString("base64url") !== publicKey)
         throw new Error("push_key_pair_mismatch");
     return {
-        api: apiUrl(env.PORTAL_PUSH_API_URL),
-        key: env.PORTAL_PUSH_SERVICE_KEY,
+        ...(nativeKeyFile ? {nativeKeyFile} : {api: apiUrl(env.PORTAL_PUSH_API_URL), key: env.PORTAL_PUSH_SERVICE_KEY}),
         publicKey,
         privateKey,
         subject,
@@ -171,6 +176,83 @@ export async function readWorkerResponse(response, failureCode, allowEmpty = fal
     }
 }
 
+function nativeKey(path) {
+    const fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+    const bytes = Buffer.alloc(66);
+    try {
+        const meta = fstatSync(fd);
+        if (!meta.isFile() || (meta.mode & 0o077) || ![64, 65].includes(meta.size))
+            throw new Error("push_config_invalid");
+        const size = readSync(fd, bytes, 0, bytes.length, null);
+        if (size !== meta.size || (size === 65 && bytes[64] !== 10) ||
+            !bytes.subarray(0, 64).every(c =>
+                (c >= 48 && c <= 57) || (c >= 65 && c <= 70) || (c >= 97 && c <= 102)))
+            throw new Error("push_config_invalid");
+        return bytes.subarray(0, 64);
+    } finally {
+        closeSync(fd);
+    }
+}
+
+// One signed call per stream. An ambiguous finish never changes transports.
+async function nativeRpc(config, name, payload, signal) {
+    let key;
+    try {
+        key = nativeKey(config.nativeKeyFile);
+        const body = Buffer.from(name + "\0" + JSON.stringify(payload));
+        if (body.length > 8192) throw new Error("push_rpc_invalid");
+        const timeout = AbortSignal.any([signal, AbortSignal.timeout(15000)].filter(Boolean));
+        timeout.throwIfAborted();
+        return await new Promise((resolve, reject) => {
+            const stream = createConnection({path: "/run/luminovia/mail.sock"});
+            let challenge, header;
+            const sign = (tag, data) => createHmac("sha256", key)
+                .update(Buffer.from([tag])).update("mail").update(challenge).update(data).digest();
+            const failure = () => {
+                stream.destroy();
+                reject(new Error("push_rpc_failed"));
+            };
+            timeout.addEventListener("abort", failure, {once: true});
+            stream.once("error", failure);
+            stream.once("close", () => {
+                timeout.removeEventListener("abort", failure);
+                reject(new Error("push_rpc_failed"));
+            });
+            stream.on("readable", () => {
+                try {
+                    if (!challenge) {
+                        challenge = stream.read(32);
+                        if (!challenge) return;
+                        if (challenge.length !== 32) return failure();
+                        const length = Buffer.alloc(4);
+                        length.writeUInt32BE(body.length);
+                        stream.write(Buffer.concat([length, sign(1, body), body]));
+                    }
+                    header ??= stream.read(36);
+                    if (!header) return;
+                    const size = header.readUInt32BE();
+                    if (size < 1 || size > 65536) return failure();
+                    const reply = stream.read(size);
+                    if (!reply) return;
+                    if (reply.length !== size || !timingSafeEqual(header.subarray(4), sign(2, reply)))
+                        return failure();
+                    const envelope = JSON.parse(reply.toString("utf8"));
+                    if (envelope?.error !== null || !Object.hasOwn(envelope, "data") ||
+                        Object.keys(envelope).length !== 2) return failure();
+                    resolve(envelope.data);
+                    stream.destroy();
+                } catch {
+                    failure();
+                }
+            });
+        });
+    } catch {
+        throw new Error("push_rpc_failed");
+    } finally {
+        key?.fill(0);
+    }
+}
+
 export async function rpc(config, name, payload, signal) {
     if (
         ![
@@ -181,6 +263,7 @@ export async function rpc(config, name, payload, signal) {
         ].includes(name)
     )
         throw new Error("push_rpc_invalid");
+    if (config.nativeKeyFile) return nativeRpc(config, name, payload, signal);
     const response = await fetch(`${config.api}/rest/v1/rpc/${name}`, {
         method: "POST",
         redirect: "error",

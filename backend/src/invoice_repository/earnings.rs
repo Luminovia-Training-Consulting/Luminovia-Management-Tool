@@ -122,6 +122,10 @@ pub(super) async fn read(
     if rows.len() > MAX_INVOICES {
         return Err(ReadError::TooLarge);
     }
+    if rows.is_empty() {
+        tx.commit().await?;
+        return render(rows, vec![], vec![], output, now);
+    }
     let ids = rows
         .iter()
         .map(|row| row.try_get::<&str, _>("claim_id"))
@@ -131,12 +135,15 @@ pub(super) async fn read(
         .bind(MAX_PAYMENTS as i64 + 1)
         .fetch_all(&mut *tx)
         .await?;
+    if slots.len() > MAX_PAYMENTS {
+        return Err(ReadError::TooLarge);
+    }
     let plan: Vec<String> = sqlx::query_scalar(PLAN)
         .bind(&ids)
         .bind(MAX_PAYMENTS as i64 + 1)
         .fetch_all(&mut *tx)
         .await?;
-    if slots.len() > MAX_PAYMENTS || plan.len() > MAX_PAYMENTS {
+    if plan.len() > MAX_PAYMENTS {
         return Err(ReadError::TooLarge);
     }
     tx.commit().await?;

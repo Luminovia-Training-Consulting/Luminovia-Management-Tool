@@ -145,33 +145,7 @@ pub(super) async fn target(
     payload: &mut Value,
     push: bool,
 ) -> Result<bool> {
-    let snapshot: String = sqlx::query_scalar("select pg_export_snapshot()")
-        .fetch_one(db)
-        .await?;
-    if snapshot.len() > 64 || !snapshot.bytes().all(|c| c.is_ascii_hexdigit() || c == b'-') {
-        return Err(INVALID);
-    }
-    let mut tx = reader.reader.begin().await?;
-    sqlx::query("set transaction isolation level repeatable read,read only")
-        .execute(&mut *tx)
-        .await?;
-    sqlx::query(AssertSqlSafe(format!(
-        "set transaction snapshot '{snapshot}'"
-    )))
-    .persistent(false)
-    .execute(&mut *tx)
-    .await?;
-    sqlx::query("set local role authenticated")
-        .execute(&mut *tx)
-        .await?;
-    sqlx::query("set local statement_timeout='3s'")
-        .execute(&mut *tx)
-        .await?;
-    sqlx::query(super::super::REQUEST)
-        .bind(json!({"sub":text(n,"user_id")?,"role":"authenticated","aal":"aal1"}).to_string())
-        .bind("/rpc/notification_inbox")
-        .execute(&mut *tx)
-        .await?;
+    let mut tx = as_recipient(db, reader, text(n, "user_id")?).await?;
     let key = text(n, "id")?;
     let kind = text(n, "kind")?;
     let visible = if matches!(
@@ -241,4 +215,39 @@ async fn offer(db: &mut PgConnection, key: &str) -> Result<Option<Value>> {
  "period":{"starts_at":instant(first.try_get("starts_at")?)?,"ends_at":instant(&end)?,"time_zone":job.try_get::<&str,_>("time_zone")?},
  "internal":internal,"quote":quote}),
     ))
+}
+
+pub(super) async fn as_recipient(
+    db: &mut PgConnection,
+    reader: &InvoiceRepository,
+    user: &str,
+) -> Result<Tx<'static>> {
+    let snapshot: String = sqlx::query_scalar("select pg_export_snapshot()")
+        .fetch_one(db)
+        .await?;
+    if snapshot.len() > 64 || !snapshot.bytes().all(|c| c.is_ascii_hexdigit() || c == b'-') {
+        return Err(INVALID);
+    }
+    let mut tx = reader.reader.begin().await?;
+    sqlx::query("set transaction isolation level repeatable read,read only")
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query(AssertSqlSafe(format!(
+        "set transaction snapshot '{snapshot}'"
+    )))
+    .persistent(false)
+    .execute(&mut *tx)
+    .await?;
+    sqlx::query("set local role authenticated")
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query("set local statement_timeout='3s'")
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query(super::super::REQUEST)
+        .bind(json!({"sub":user,"role":"authenticated","aal":"aal1"}).to_string())
+        .bind("/rpc/notification_inbox")
+        .execute(&mut *tx)
+        .await?;
+    Ok(tx)
 }

@@ -147,15 +147,18 @@ impl Calendar {
 }
 pub(super) fn render(ctx: Context, f: Facts) -> Result<Vec<u8>, ReadError> {
     let mut cal = Calendar::new(&ctx)?;
-    let mut anchors = HashMap::new();
-    for (job, claim) in f.anchors {
-        anchors.entry(job).or_insert(claim);
-    }
-    for (start, end) in f.sessions {
-        cal.session(&ctx, stamp(&start)?, stamp(&end)?)?;
+    let mut first = HashMap::<String, Timestamp>::new();
+    for (id, start, end) in f.sessions {
+        let start = stamp(&start)?;
+        first
+            .entry(id)
+            .and_modify(|at| *at = (*at).min(start))
+            .or_insert(start);
+        cal.session(&ctx, start, stamp(&end)?)?;
     }
     for row in f.claims {
-        let at = stamp(row.try_get("starts_at")?)?;
+        let id: &str = row.try_get("id")?;
+        let at = first.remove(id).ok_or(ReadError::Invalid)?;
         let period = usize::from(at >= ctx.now);
         let month = cal.month(&ctx, at)?;
         month.assignments[period] += 1;
@@ -172,9 +175,8 @@ pub(super) fn render(ctx: Context, f: Facts) -> Result<Vec<u8>, ReadError> {
             0
         };
         if ctx.gross {
-            let id: &str = row.try_get("id")?;
             let job: &str = row.try_get("job_id")?;
-            let anchor = anchors.get(job).map(String::as_str);
+            let anchor = f.anchors.get(job).map(|(_, claim)| claim.as_str());
             let mut gross = text("gross_total_amount")?;
             if ctx.margin() && gross.is_none() && anchor == Some(id) {
                 gross = text("internal_amount")?;

@@ -258,7 +258,7 @@ async fn lifecycle(db: &mut PgConnection, key: &str, action: &str, values: Value
     Ok(())
 }
 async fn publish(db: &mut PgConnection, key: &str, data: &Value, provisional: bool) -> Result<()> {
-    let (starts,now):(Option<String>,String)=sqlx::query_as("select min(starts_at)::text,statement_timestamp()::text from private.block_slots where job_id=$1::text::uuid").bind(key).fetch_one(&mut *db).await?;
+    let (starts,now):(Option<String>,String)=sqlx::query_as("select (select starts_at::text from private.block_slots s where job_id=$1::text::uuid order by s.starts_at limit 1),statement_timestamp()::text").bind(key).fetch_one(&mut *db).await?;
     if !ready(
         data,
         provisional,

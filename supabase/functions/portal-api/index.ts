@@ -1,4 +1,5 @@
-import {withRequestLogging} from "../_shared/request-logging.ts";
+import { cmsRequest, workerRequest } from "../_shared/native.ts";
+import { withRequestLogging } from "../_shared/request-logging.ts";
 import {
   portalHttpMethods,
   portalHttpPutTargets,
@@ -6,13 +7,30 @@ import {
 } from "../_shared/portal-http-methods.ts";
 import { createPortalHttpHandler } from "./handler.ts";
 
-Deno.serve(withRequestLogging("portal-api", createPortalHttpHandler({
-  backend: Deno.env.get("SUPABASE_URL") ?? "",
-  publicKey: Deno.env.get("SUPABASE_ANON_KEY") ?? "",
-  serviceKey: Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "",
-  origins: (Deno.env.get("PORTAL_ALLOWED_ORIGINS") ?? "")
-    .split(",").map((origin) => origin.trim()).filter(Boolean),
-  operations: portalHttpMethods,
-  putTargets: portalHttpPutTargets,
-  putVersions: portalHttpPutVersions,
-})));
+Deno.serve(withRequestLogging(
+  "portal-api",
+  createPortalHttpHandler({
+    backend: Deno.env.get("SUPABASE_URL") ?? "",
+    publicKey: Deno.env.get("SUPABASE_ANON_KEY") ?? "",
+    serviceKey: Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "",
+    origins: (Deno.env.get("PORTAL_ALLOWED_ORIGINS") ?? "")
+      .split(",").map((origin) => origin.trim()).filter(Boolean),
+    nativeCaller: Deno.env.get("PORTAL_RUST_EDGE_USERS") === "1"
+      ? cmsRequest
+      : undefined,
+    nativeAccount: Deno.env.get("PORTAL_RUST_PLATFORM_WORKER") === "1"
+      ? async (body) => {
+        const result = await workerRequest(
+          "platform",
+          "use_account_api_token",
+          body,
+        );
+        if (result.error) return Response.json(result.error, { status: 503 });
+        return Response.json(result.data);
+      }
+      : undefined,
+    operations: portalHttpMethods,
+    putTargets: portalHttpPutTargets,
+    putVersions: portalHttpPutVersions,
+  }),
+));

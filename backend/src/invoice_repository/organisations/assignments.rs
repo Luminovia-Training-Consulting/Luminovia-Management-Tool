@@ -19,18 +19,33 @@ fn optional_flag(row: &PgRow, key: &str) -> Result<bool> {
     Ok(row.try_get::<Option<bool>, _>(key)?.unwrap_or(false))
 }
 
+fn confirmations(row: &PgRow) -> Result<usize> {
+    Ok(row.try_get::<Vec<String>, _>("confirmations")?.len())
+}
 async fn editable(db: &mut PgConnection) -> Result<bool> {
-    let source=sqlx::query("select archived,job_count,max_capacity::integer,total_capacity::bigint,staffed,started,upcoming,foreign_offer,
-        restricted_enrolment,completion,quizzes,exam_documents,exam_required,ready from private.organisation_schedule_course")
-        .fetch_optional(&mut *db).await?.ok_or(DENIED)?;
-    if source.try_get::<i64, _>("job_count")? <= 1 && source.try_get::<i32, _>("max_capacity")? <= 1
-    {
+    // Every position has positive capacity. One extra row distinguishes an
+    // overfull course without loading an unbounded list of related jobs.
+    let jobs=sqlx::query("select id::text,status::text,capacity::integer,confirmations,external_request from private.organisation_schedule_jobs limit 21")
+        .fetch_all(&mut *db).await?;
+    if jobs.len() > 20 {
+        return Ok(false);
+    }
+    let mut total = 0_i64;
+    let mut occupied = false;
+    for job in &jobs {
+        total += i64::from(job.try_get::<i32, _>("capacity")?);
+        occupied |= confirmations(job)? != 0;
+    }
+    if jobs.len() <= 1 && total <= 1 {
         return Ok(true);
     }
-    if !(2..=20).contains(&source.try_get::<i64, _>("total_capacity")?)
-        || !flag(&source, "staffed")?
-        || !flag(&source, "upcoming")?
-    {
+    if !(2..=20).contains(&total) || !occupied {
+        return Ok(false);
+    }
+    let source=sqlx::query("select archived,started,upcoming,foreign_offer,
+        restricted_enrolment,completion,quizzes,exam_documents,exam_required,ready from private.organisation_schedule_course")
+        .fetch_optional(&mut *db).await?.ok_or(DENIED)?;
+    if !flag(&source, "upcoming")? {
         return Ok(false);
     }
     for blocked in [
@@ -48,24 +63,51 @@ async fn editable(db: &mut PgConnection) -> Result<bool> {
         }
     }
     let started = flag(&source, "started")?;
-    let jobs=sqlx::query("select status::text,capacity::integer,staffed,external_request,offer_slots,course_slots,mismatched_slots
-        from private.organisation_schedule_jobs")
-        .fetch_all(db).await?;
     for job in &jobs {
-        let staffed = job.try_get::<i64, _>("staffed")?;
-        let capacity = i64::from(job.try_get::<i32, _>("capacity")?);
+        let staffed = confirmations(job)?;
+        let capacity =
+            usize::try_from(job.try_get::<i32, _>("capacity")?).map_err(|_| super::INVALID)?;
         let status = job.try_get::<&str, _>("status")?;
         if staffed > capacity
             || (staffed == capacity && status != "filled")
             || (staffed < capacity && (status != "published" || started))
             || flag(job, "external_request")?
-            || flag(job, "mismatched_slots")?
-            || job.try_get::<i64, _>("offer_slots")? != job.try_get::<i64, _>("course_slots")?
         {
             return Ok(false);
         }
     }
-    Ok(true)
+    // A one-to-one schedule requires one matching token per course slot
+    // for every job. Reject duplicates, missing rows and foreign references.
+    let mut course = std::collections::HashSet::new();
+    let mut offers = std::collections::HashMap::new();
+    for job in &jobs {
+        offers.insert(
+            job.try_get::<&str, _>("id")?,
+            std::collections::HashSet::new(),
+        );
+    }
+    let mut slots = sqlx::query_as::<_, (Option<String>, Option<String>)>(
+        "select job_id::text,slot::text from private.organisation_schedule_slots",
+    )
+    .fetch(db);
+    while let Some(row) = std::future::poll_fn(|cx| slots.as_mut().poll_next(cx)).await {
+        let (key, slot) = row?;
+        let Some(slot) = slot else { return Ok(false) };
+        match key {
+            Some(job) => {
+                let Some(ids) = offers.get_mut(job.as_str()) else {
+                    return Ok(false);
+                };
+                if !ids.insert(slot) {
+                    return Ok(false);
+                }
+            }
+            None => {
+                course.insert(slot);
+            }
+        }
+    }
+    Ok(offers.values().all(|ids| ids == &course))
 }
 
 pub(super) async fn read(db: &mut PgConnection, input: Course) -> Result<Value> {
@@ -77,7 +119,7 @@ pub(super) async fn read(db: &mut PgConnection, input: Course) -> Result<Value> 
             .await?
             .ok_or(DENIED)?;
     let rows = sqlx::query(
-        "select j.id::text,j.title,j.status::text,j.capacity::integer,j.confirmed,j.actor_jobs,
+        "select j.id::text,j.title,j.status::text,j.capacity::integer,j.confirmations,j.actor_jobs,
         j.company_match,j.actor_claim,j.slots,j.started from private.organisation_course_jobs j
         order by j.created_at desc,j.id",
     )
@@ -90,7 +132,7 @@ pub(super) async fn read(db: &mut PgConnection, input: Course) -> Result<Value> 
             let allowed = !archived
                 && matches!(status, "published" | "filled")
                 && row.try_get::<i32, _>("capacity")? == 1
-                && row.try_get::<i64, _>("confirmed")? == 1
+                && confirmations(row)? == 1
                 && !flag(row, "actor_jobs")?
                 && !optional_flag(row, "actor_claim")?
                 && optional_flag(row, "company_match")?

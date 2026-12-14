@@ -19,7 +19,9 @@ import re
 import smtplib
 import socket
 import ssl
+import stat
 import threading
+import time
 import urllib.error
 import urllib.request
 from contextlib import contextmanager
@@ -71,7 +73,81 @@ class AcademyScopeRejected(Exception):
     """A worker lease or its current recipient did not authorize delivery."""
 
 
-@dataclass(frozen=True)
+# These workers ship as individual scripts under python -I. The Unix client
+# must remain self-contained in each artifact. Never fall back after dispatch.
+def native_mail_key(env: dict[str, str]) -> str | None:
+    enabled = env.get("PORTAL_RUST_MAIL_WORKER", "0")
+    if enabled == "0":
+        return None
+    path = env.get("LUMINOVIA_MAIL_WORKER_KEY_FILE", "")
+    if enabled != "1" or not os.path.isabs(path) or "\0" in path:
+        raise RuntimeError("invalid_native_mail_configuration")
+    try:
+        read_native_key(path)
+    except (OSError, ValueError):
+        raise RuntimeError("invalid_native_mail_configuration") from None
+    return path
+
+
+def read_native_key(key_file: str) -> bytes:
+    fd = os.open(key_file, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    try:
+        meta = os.fstat(fd)
+        if not stat.S_ISREG(meta.st_mode) or meta.st_mode & 0o077 or meta.st_size not in (64, 65):
+            raise ValueError
+        raw = os.read(fd, 66)
+        if len(raw) != meta.st_size:
+            raise ValueError
+        key = raw.removesuffix(b"\n")
+    finally:
+        os.close(fd)
+    if not re.fullmatch(rb"[0-9a-fA-F]{64}", key):
+        raise ValueError
+    return key
+
+
+def native_mail_call(key_file: str, name: str, args: dict[str, Any], timeout: float, limit: int) -> Any:
+    deadline = time.monotonic() + timeout
+    key = read_native_key(key_file)
+    payload = name.encode("ascii") + b"\0" + json.dumps(args, separators=(",", ":"), allow_nan=False).encode()
+    if len(payload) > 8192:
+        raise ValueError
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as peer:
+        def bounded() -> None:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise TimeoutError
+            peer.settimeout(remaining)
+
+        def receive(count: int) -> bytes:
+            data = bytearray()
+            while len(data) < count:
+                bounded()
+                part = peer.recv(count - len(data))
+                if not part:
+                    raise ConnectionError
+                data.extend(part)
+            return bytes(data)
+
+        bounded()
+        peer.connect("/run/luminovia/mail.sock")
+        challenge = receive(32)
+        tag = hmac.digest(key, b"\x01mail" + challenge + payload, "sha256")
+        bounded()
+        peer.sendall(len(payload).to_bytes(4, "big") + tag + payload)
+        size = int.from_bytes(receive(4), "big")
+        if not 1 <= size <= limit:
+            raise ValueError
+        signature, reply = receive(32), receive(size)
+        if not hmac.compare_digest(signature, hmac.digest(key, b"\x02mail" + challenge + reply, "sha256")):
+            raise ValueError
+        response = json.loads(reply)
+        if not isinstance(response, dict) or set(response) != {"data", "error"} or response["error"] is not None:
+            raise ValueError
+        return response["data"]
+
+
+@dataclass(frozen=True, repr=False)
 class RelayConfig:
     """Internal network and relay authentication values loaded only from protected container env."""
 
@@ -87,25 +163,29 @@ class RelayConfig:
     command_timeout: float = 90.0
     capture_auth_while_unconfigured: bool = False
     academy_notifications: bool = False
+    native_key_file: str | None = None
 
     @classmethod
     def from_environment(cls) -> "RelayConfig":
         """Validate the fixed service URL and secrets before opening any listener."""
-        api_url = os.environ.get("PORTAL_MAIL_RELAY_API_URL", "").rstrip("/")
+        native = native_mail_key(os.environ)
+        api_url = "" if native else os.environ.get("PORTAL_MAIL_RELAY_API_URL", "").rstrip("/")
         parsed = urlparse(api_url)
-        if parsed.scheme != "http" or parsed.hostname != "api-gw" or parsed.port != 8000:
+        if not native and (parsed.scheme != "http" or parsed.hostname != "api-gw" or parsed.port != 8000):
             raise RuntimeError("Invalid internal mail API URL")
         values = {
-            "service_key": os.environ.get("PORTAL_MAIL_RELAY_SERVICE_KEY", ""),
             "username": os.environ.get("PORTAL_MAIL_RELAY_USERNAME", ""),
             "password": os.environ.get("PORTAL_MAIL_RELAY_PASSWORD", ""),
             "control_token": os.environ.get("PORTAL_MAIL_RELAY_CONTROL_TOKEN", ""),
         }
+        if not native:
+            values["service_key"] = os.environ.get("PORTAL_MAIL_RELAY_SERVICE_KEY", "")
         if any(not value or len(value) > 8192 for value in values.values()):
             raise RuntimeError("Incomplete mail relay configuration")
         if not MAILBOX_PATTERN.fullmatch(values["username"]):
             raise RuntimeError("Invalid internal SMTP username")
-        return cls(api_url=api_url, **values,
+        values.setdefault("service_key", "")
+        return cls(api_url=api_url, native_key_file=native, **values,
                    capture_auth_while_unconfigured=os.environ.get("PORTAL_MAIL_RELAY_CAPTURE_PENDING") == "true",
                    academy_notifications=os.environ.get("PORTAL_MAIL_RELAY_ACADEMY_NOTIFICATIONS") == "true")
 
@@ -217,7 +297,7 @@ class MailRelay:
         self.opener = urllib.request.build_opener(NoRedirect())
 
     def rpc(self, name: str, parameters: dict[str, Any]) -> Any:
-        """Call a fixed PostgREST RPC using the service credential without logging request or response bodies."""
+        """Call only the configured private transport, without logging bodies or credentials."""
         if name not in {
             "get_mail_delivery_transport",
             "claim_mail_connection_test",
@@ -226,6 +306,11 @@ class MailRelay:
             "record_auth_mail_activity",
         }:
             raise RelayFailure("configuration_unavailable")
+        if self.config.native_key_file:
+            try:
+                return native_mail_call(self.config.native_key_file, name, parameters, 10, 16384)
+            except (OSError, ValueError, RecursionError):
+                raise RelayFailure("configuration_unavailable") from None
         request = urllib.request.Request(
             f"{self.config.api_url}/rpc/{name}",
             data=json.dumps(parameters, separators=(",", ":")).encode(),

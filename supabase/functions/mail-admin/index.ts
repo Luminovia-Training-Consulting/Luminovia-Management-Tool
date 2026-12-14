@@ -1,3 +1,4 @@
+import { nativeUser } from "../_shared/native.ts";
 /** Deno entry point for caller-authorized, relay-only SMTP/IMAP connection tests. */
 import {withRequestLogging} from "../_shared/request-logging.ts";
 import {createClient} from "npm:@supabase/supabase-js@2.119.0";
@@ -37,15 +38,16 @@ const handler = createMailAdminHandler({
         Deno.env.get("PORTAL_INVITES_ENABLED"), appOrigin, allowedOrigins,
     ),
     authorizeStatus: async (token) => {
-        const result = await caller(token).rpc("get_mail_configuration");
+        const result = await nativeUser(token,"get_mail_configuration",{},()=>caller(token).rpc("get_mail_configuration"));
         if (result.error?.code === "42501") return false;
         if (result.error) throw new Error("mail_status_unavailable");
         return Boolean(result.data);
     },
     queueTest: async (userToken, protocol) => {
-        return await caller(userToken).rpc("queue_mail_connection_test", {
+        const args={
             p_protocol: protocol,
-        });
+        };
+        return await nativeUser(userToken,"queue_mail_connection_test",args,()=>caller(userToken).rpc("queue_mail_connection_test",args));
     },
     confirmedEmail: async (token) => {
         const {data, error} = await caller(token).auth.getUser(token);

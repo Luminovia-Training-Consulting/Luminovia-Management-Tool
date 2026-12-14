@@ -82,19 +82,32 @@ pub(super) async fn set(db: &mut PgConnection, input: Set) -> Result<Value> {
 pub(super) async fn retained(db: &mut PgConnection, input: Company) -> Result<Value> {
     let id = uuid(input.p_organisation_id.as_deref().ok_or(DENIED)?)?;
     context(db, "luminovia.organisation_target", &id).await?;
-    let source = sqlx::query(
-        "select premium_enabled,course_count from private.organisation_retained_company",
-    )
-    .fetch_optional(&mut *db)
-    .await?
-    .ok_or(DENIED)?;
-    let course_count: i64 = source.try_get("course_count")?;
+    let source = sqlx::query("select premium_enabled from private.organisation_retained_company")
+        .fetch_optional(&mut *db)
+        .await?
+        .ok_or(DENIED)?;
     let premium: bool = source.try_get("premium_enabled")?;
     let courses = sqlx::query(
-        "select r.id::text,r.title,r.archived_at::text,r.sessions,r.enrolments,r.attendance_entries,r.course_group_messages,
-         r.questions,r.quiz_attempts,r.completion_records
-         from private.organisation_retained_courses r order by r.title,r.id",
-    ).fetch_all(&mut *db).await?;
+        "select r.id::text,r.title,r.archived_at::text,r.has_template
+        from private.organisation_retained_courses r order by r.title,r.id",
+    )
+    .fetch_all(&mut *db)
+    .await?;
+    let course_count = courses.len();
+    let mut retained: HashMap<String, [u64; 7]> = HashMap::with_capacity(course_count);
+    if course_count > 0 {
+        // A single stream of anonymous facts bounds memory by the number
+        // of courses, independently of enrolment and message volume.
+        let mut rows = sqlx::query_as::<_, (String, i32)>(
+            "select run_id::text,kind from private.organisation_retained_facts",
+        )
+        .fetch(&mut *db);
+        while let Some(row) = std::future::poll_fn(|cx| rows.as_mut().poll_next(cx)).await {
+            let (run, kind) = row?;
+            let counts = retained.entry(run).or_default();
+            *counts.get_mut(kind as usize).ok_or(super::INVALID)? += 1;
+        }
+    }
     let mut resources: HashMap<String, Vec<Value>> = HashMap::new();
     if !courses.is_empty() {
         let files=sqlx::query(
@@ -113,22 +126,35 @@ pub(super) async fn retained(db: &mut PgConnection, input: Company) -> Result<Va
                 }));
         }
     }
-    let courses=courses.iter().map(|course|{
-        let run=course.try_get::<&str,_>("id")?;
-        Ok(json!({
+    let mut output = Vec::with_capacity(course_count);
+    for course in courses {
+        if !course.try_get::<bool, _>("has_template")? {
+            continue;
+        }
+        let run = course.try_get::<&str, _>("id")?;
+        let [
+            sessions,
+            enrolments,
+            attendance_entries,
+            course_group_messages,
+            questions,
+            quiz_attempts,
+            completion_records,
+        ] = retained.remove(run).unwrap_or_default();
+        output.push(json!({
             "run_id":run,
             "title":course.try_get::<&str,_>("title")?,
             "archived_at":course.try_get::<Option<&str>,_>("archived_at")?.map(instant).transpose()?,
-            "sessions":course.try_get::<i64,_>("sessions")?,
-            "enrolments":course.try_get::<i64,_>("enrolments")?,
+            "sessions":sessions,
+            "enrolments":enrolments,
             "resources":resources.remove(run).unwrap_or_default(),
-            "attendance_entries":course.try_get::<i64,_>("attendance_entries")?,
-            "course_group_messages":course.try_get::<i64,_>("course_group_messages")?,
-            "questions":course.try_get::<i64,_>("questions")?,
-            "quiz_attempts":course.try_get::<i64,_>("quiz_attempts")?,
-            "completion_records":course.try_get::<i64,_>("completion_records")?,
-        }))
-    }).collect::<Result<Vec<_>>>()?;
+            "attendance_entries":attendance_entries,
+            "course_group_messages":course_group_messages,
+            "questions":questions,
+            "quiz_attempts":quiz_attempts,
+            "completion_records":completion_records,
+        }));
+    }
     sqlx::query(
         "insert into private.organisation_retained_audit(actor_id,action,resource_id,details)
         values(auth.uid(),'company.premium_retained_data_viewed',$1::text::uuid,$2::text::jsonb)",
@@ -138,6 +164,6 @@ pub(super) async fn retained(db: &mut PgConnection, input: Company) -> Result<Va
     .execute(db)
     .await?;
     Ok(
-        json!({"organisation_id":id,"premium_enabled":premium,"course_count":course_count,"courses":courses}),
+        json!({"organisation_id":id,"premium_enabled":premium,"course_count":course_count,"courses":output}),
     )
 }

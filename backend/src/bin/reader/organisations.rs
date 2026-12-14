@@ -23,11 +23,13 @@ pub(super) const PROJECTIONS: &[Projection] = &[
         r#"select s.enabled,s.version from private.platform_lms_settings s cross join private.organisation_action_actor a
  where s.singleton and a.admin and current_setting('request.path',true)='/rpc/platform_lms_settings'"#,
     ),
+    // Keep retired columns typed for in-place upgrades of the existing views.
+    // The Rust reader counts scoped facts without exposing messages or identities.
     Projection::new(
         "organisation_retained_company",
         r#"select o.id,(o.archived_at is null and exists(select from private.company_premium_settings p
    where p.organisation_id=o.id and p.enabled and p.activation)) premium_enabled,
- (select count(*) from public.course_runs r where r.organisation_id=o.id) course_count
+ null::bigint course_count
  from public.organisations o join private.organisation_action_actor a on a.target=o.id and a.admin
  where current_setting('request.path',true)='/rpc/retained_company_lms'
  and exists(select from private.platform_lms_settings s where s.singleton and s.enabled)"#,
@@ -35,16 +37,25 @@ pub(super) const PROJECTIONS: &[Projection] = &[
     Projection::new(
         "organisation_retained_courses",
         r#"select r.id,t.title,r.archived_at,
- (select count(*) from public.course_sessions s where s.course_run_id=r.id) sessions,
- (select count(*) from public.course_enrolments e where e.course_run_id=r.id) enrolments,
- (select count(*) from private.course_attendance a join public.course_sessions s on s.id=a.session_id where s.course_run_id=r.id) attendance_entries,
- (select count(*) from public.messages m join public.chat_rooms room on room.id=m.room_id
-  where room.course_run_id=r.id and room.kind='participant_course' and m.deleted_at is null) course_group_messages,
- (select count(*) from private.course_questions q where q.run_id=r.id) questions,
- (select count(*) from private.course_quiz_attempts a where a.run_id=r.id) quiz_attempts,
- (select count(*) from private.course_completion_records c where c.run_id=r.id) completion_records
+ null::bigint sessions,null::bigint enrolments,null::bigint attendance_entries,
+ null::bigint course_group_messages,null::bigint questions,null::bigint quiz_attempts,null::bigint completion_records,
+ t.id is not null has_template
  from private.organisation_retained_company o join public.course_runs r on r.organisation_id=o.id
- join public.course_templates t on t.id=r.template_id"#,
+ left join public.course_templates t on t.id=r.template_id"#,
+    ),
+    Projection::new(
+        "organisation_retained_facts",
+        r#"select r.id run_id,f.kind
+ from private.organisation_retained_courses r cross join lateral (
+ select 0 kind from public.course_sessions s where s.course_run_id=r.id
+ union all select 1 from public.course_enrolments e where e.course_run_id=r.id
+ union all select 2 from private.course_attendance a join public.course_sessions s on s.id=a.session_id where s.course_run_id=r.id
+ union all select 3 from public.messages m join public.chat_rooms room on room.id=m.room_id
+  where room.course_run_id=r.id and room.kind='participant_course' and m.deleted_at is null
+ union all select 4 from private.course_questions q where q.run_id=r.id
+ union all select 5 from private.course_quiz_attempts a where a.run_id=r.id
+ union all select 6 from private.course_completion_records c where c.run_id=r.id
+ ) f where r.has_template"#,
     ),
     Projection::new(
         "organisation_retained_resources",
@@ -69,8 +80,7 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  join public.organisation_contacts c on c.organisation_id=p.organisation_id
  and c.archived_at is null and c.id<>p.target_id where p.authorised and not p.confirmed
  and (p.reassignment->>'compatible')::boolean is true
- and (coalesce((p.reassignment->>'course_count')::bigint,0)
-      +coalesce((p.reassignment->>'company_default_count')::bigint,0))>0"#,
+ and ((p.reassignment->>'course_count')::bigint>0 or (p.reassignment->>'company_default_count')::bigint>0)"#,
     ),
     Projection::new(
         "organisation_company_course",
@@ -82,8 +92,9 @@ pub(super) const PROJECTIONS: &[Projection] = &[
     Projection::new(
         "organisation_course_jobs",
         r#"select j.id,j.course_run_id,j.status,j.capacity,j.title,j.created_at,r.archived,r.jobs actor_jobs,
- (select count(*) from public.job_claims c where c.job_id=j.id and c.status='confirmed') confirmed,
- c.company_match,c.actor_claim,c.slots,c.started
+ null::bigint confirmed,
+ c.company_match,c.actor_claim,c.slots,c.started,
+ array(select claim.status::text from public.job_claims claim where claim.job_id=j.id and claim.status='confirmed' limit 2) confirmations
  from private.organisation_company_course r join public.jobs j on j.course_run_id=r.id
  join private.reader_job_owners owner on owner.job_id=j.id and owner.organisation_id=r.organisation_id
  left join lateral (
@@ -99,10 +110,7 @@ pub(super) const PROJECTIONS: &[Projection] = &[
     Projection::new(
         "organisation_schedule_course",
         r#"select r.id,r.archived,
- (select count(*) from public.jobs j where j.course_run_id=r.id) job_count,
- (select coalesce(max(j.capacity),0) from public.jobs j where j.course_run_id=r.id) max_capacity,
- (select coalesce(sum(j.capacity),0) from public.jobs j where j.course_run_id=r.id) total_capacity,
- exists(select from public.job_claims c join public.jobs j on j.id=c.job_id where j.course_run_id=r.id and c.status='confirmed') staffed,
+ null::bigint job_count,null::integer max_capacity,null::bigint total_capacity,null::boolean staffed,
  exists(select from public.course_sessions s where s.course_run_id=r.id and s.starts_at<=statement_timestamp()) started,
  exists(select from public.course_sessions s where s.course_run_id=r.id and s.starts_at>statement_timestamp()) upcoming,
  exists(select from public.course_sessions s join public.job_sessions offer on offer.course_session_id=s.id
@@ -121,16 +129,25 @@ pub(super) const PROJECTIONS: &[Projection] = &[
     Projection::new(
         "organisation_schedule_jobs",
         r#"select j.id,j.status,j.capacity,
- (select count(*) from public.job_claims c where c.job_id=j.id and c.status='confirmed') staffed,
+ null::bigint staffed,
  exists(select from private.client_course_requests q where q.job_id=j.id and
    (q.creation_options->>'kind' is distinct from 'course_run_job'
     or q.creation_options->>'course_run_id' is distinct from r.id::text)) external_request,
- (select count(*) from public.job_sessions offer where offer.job_id=j.id) offer_slots,
- (select count(*) from public.course_sessions s where s.course_run_id=r.id) course_slots,
- exists(select from public.course_sessions s where s.course_run_id=r.id and (
-  select count(*) from public.job_sessions offer where offer.job_id=j.id and offer.course_session_id=s.id
-   and (offer.starts_at,offer.ends_at)=(s.starts_at,s.ends_at))<>1) mismatched_slots
+ null::bigint offer_slots,null::bigint course_slots,null::boolean mismatched_slots,
+ array(select claim.status::text from public.job_claims claim where claim.job_id=j.id and claim.status='confirmed' limit 21) confirmations
  from private.organisation_company_course r join public.jobs j on j.course_run_id=r.id"#,
+    ),
+    // A non-matching offer slot yields a null token. Neither the identity of
+    // another course nor a teacher or their calendar crosses this boundary.
+    Projection::new(
+        "organisation_schedule_slots",
+        r#"select null::uuid job_id,s.id slot
+ from private.organisation_company_course r join public.course_sessions s on s.course_run_id=r.id
+ union all
+ select j.id job_id,s.id slot from private.organisation_company_course r
+ join public.jobs j on j.course_run_id=r.id join public.job_sessions o on o.job_id=j.id
+ left join public.course_sessions s on s.id=o.course_session_id and s.course_run_id=r.id
+ and s.starts_at=o.starts_at and s.ends_at=o.ends_at"#,
     ),
 ];
 

@@ -17,11 +17,14 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  left join private.dashboard_memberships m on m.organisation_id=o.id
  where a.jobs or a.finance or m.organisation_id is not null"#,
     ),
+    // Session visibility is independent of permission to read claim prices.
     Projection::new(
-        "analytics_claims",
-        r#"select c.id,c.lecturer_id,c.currency,c.job_id,j.company_internal,
+        "analytics_claim_scope",
+        r#"select c.id,c.lecturer_id,c.job_id,j.company_internal,
  coalesce(l.organisation_id,r.organisation_id,f.organisation_id,req.organisation_id) as organisation_id,
- first_slot.starts_at, net.total_amount,net.revised_total,price.gross_total_amount,internal.amount as internal_amount
+ a.finance or (a.personal and c.lecturer_id=a.id) as net,
+ ((a.finance or a.jobs) and a.gross) or m.organisation_id is not null as gross,
+ a.finance and a.gross as margin
  from public.job_claims c
  join public.jobs j on j.id=c.job_id
  cross join private.analytics_actor a
@@ -30,21 +33,28 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  left join private.job_commission_offers f on f.job_id=j.id
  left join private.client_course_requests req on req.job_id=j.id
  left join private.dashboard_memberships m on m.organisation_id=coalesce(l.organisation_id,r.organisation_id,f.organisation_id,req.organisation_id)
- cross join lateral (select s.starts_at from public.assignment_sessions s
-     where s.claim_id=c.id and s.released_at is null order by s.starts_at limit 1) first_slot
- left join lateral (select c.total_amount,am.accepted->>'total_amount' as revised_total
-     from (select 1) seed left join lateral (select accepted from private.assignment_amendments
-         where claim_id=c.id order by version desc limit 1) am on true
-     where a.finance or (a.personal and c.lecturer_id=a.id)) net on true
- left join private.claim_revenue_ledger price on price.claim_id=c.id
-     and (((a.finance or a.jobs) and a.gross) or m.organisation_id is not null)
- left join private.internal_course_revenue internal on j.company_internal and internal.job_id=j.id and a.finance and a.gross
- where c.status='confirmed' and (a.finance or a.jobs or m.organisation_id is not null or (a.personal and c.lecturer_id=a.id))"#,
+ where c.status='confirmed' and exists(select from public.assignment_sessions x where x.claim_id=c.id and x.released_at is null)
+ and (a.finance or a.jobs or m.organisation_id is not null or (a.personal and c.lecturer_id=a.id))"#,
     ),
     Projection::new(
         "analytics_sessions",
         r#"select c.id,c.lecturer_id,c.organisation_id,s.starts_at,s.ends_at
- from private.analytics_claims c join public.assignment_sessions s on s.claim_id=c.id where s.released_at is null"#,
+ from private.analytics_claim_scope c join public.assignment_sessions s on s.claim_id=c.id where s.released_at is null"#,
+    ),
+    // Retain the former starts_at column type and position for in-place upgrades.
+    // The Rust reader obtains the first instant from the same authorized slots
+    // it uses to measure attendance.
+    Projection::new(
+        "analytics_claims",
+        r#"select a.id,a.lecturer_id,c.currency,a.job_id,a.company_internal,a.organisation_id,
+ null::timestamptz as starts_at,net.total_amount,
+ am.accepted->>'total_amount' as revised_total,price.gross_total_amount,internal.amount as internal_amount
+ from private.analytics_claim_scope a join public.job_claims c on c.id=a.id
+ left join lateral (select c.total_amount where a.net) net on true
+ left join lateral (select accepted from private.assignment_amendments
+    where a.net and claim_id=a.id order by version desc limit 1) am on true
+ left join private.claim_revenue_ledger price on price.claim_id=a.id and a.gross
+ left join private.internal_course_revenue internal on a.company_internal and internal.job_id=a.job_id and a.margin"#,
     ),
     Projection::new(
         "analytics_jobs",

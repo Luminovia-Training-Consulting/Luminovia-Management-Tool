@@ -1,3 +1,4 @@
+import { nativeUser, nativeService } from "../_shared/native.ts";
 /** Bind LTI launch HTTP handling to the caller's live Supabase Auth session. */
 import {withRequestLogging} from "../_shared/request-logging.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.119.0";
@@ -23,11 +24,16 @@ const service = signing && serviceUrl && serviceKey
     auth: { persistSession: false, autoRefreshToken: false },
   })
   : null;
+const workerRpc=(name:string,args:Record<string,unknown>)=>{
+ if(!service)throw new Error("service unavailable");
+ return nativeService("launch",name,args,()=>service.rpc(name,args));
+};
 const registrationFor = async (
   client: string,
   deployment: string | null,
 ): Promise<ToolRegistration | null> => {
-  const result = await service?.rpc("lti_service_registration", {
+  if(!service)return null;
+  const result = await workerRpc("lti_service_registration", {
     p_client_id: client,
     p_deployment: deployment,
   });
@@ -36,7 +42,7 @@ const registrationFor = async (
 const advantage = service && serviceUrl
   ? createLtiAdvantage(serviceUrl, {
     ags: async (deployment, token, action, item, input) => {
-      const result = await service.rpc("lti_ags_service", {
+      const result = await workerRpc("lti_ags_service", {
         p_deployment: deployment,
         p_token: token,
         p_action: action,
@@ -47,7 +53,7 @@ const advantage = service && serviceUrl
     },
     registration: registrationFor,
     issueToken: async (registration, assertionId, assertionExpiry, scopes) => {
-      const result = await service.rpc("lti_issue_service_token", {
+      const result = await workerRpc("lti_issue_service_token", {
         p_deployment: registration.id,
         p_version: registration.version,
         p_assertion_id: assertionId,
@@ -64,7 +70,7 @@ const advantage = service && serviceUrl
       limit,
       resourceLink,
     ) => {
-      const result = await service.rpc("lti_resource_memberships", {
+      const result = await workerRpc("lti_resource_memberships", {
         p_deployment: deployment,
         p_token: token,
         p_role: role,
@@ -81,7 +87,7 @@ const deepLink = service && serviceUrl && signing
   ? createLtiDeepLink(serviceUrl, signing.issuer, origins, {
     registration: registrationFor,
     receive: async (registration, data, item) => {
-      const result = await service.rpc("receive_lti_deep_link", {
+      const result = await workerRpc("receive_lti_deep_link", {
         p_deployment: registration.id,
         p_version: registration.version,
         p_data: data,
@@ -98,7 +104,7 @@ const dynamicRegistration = service && serviceUrl && signing
     signing.issuer,
     origins,
     async (token, tool) => {
-      const result = await service.rpc("lti_complete_dynamic_registration", {
+      const result = await workerRpc("lti_complete_dynamic_registration", {
         p_token: token,
         p_input: tool,
       });
@@ -119,9 +125,10 @@ Deno.serve(withRequestLogging("learning-lti", createLtiHandler({
       global: { headers: { Authorization: authorization } },
     });
     if ((await client.auth.getUser(authorization.slice(7))).error) return null;
+    const userRpc=(name:string,args:Record<string,unknown>)=>nativeUser(authorization.slice(7),name,args,()=>client.rpc(name,args));
     return {
       register: async (grant) => {
-        const result = await client.rpc("lti_begin_dynamic_registration", {
+        const result = await userRpc("lti_begin_dynamic_registration", {
           p_run_id: grant.course,
           p_initiation_uri: grant.initiation,
           p_jwks_uri: grant.jwks,
@@ -134,16 +141,16 @@ Deno.serve(withRequestLogging("learning-lti", createLtiHandler({
       prepare: async (id, proof, placement) => {
         const args = { p_registration_id: id, p_browser_proof: proof };
         const result = placement?.portalOrigin || placement?.resource
-          ? await client.rpc("prepare_lti_placement", {
+          ? await userRpc("prepare_lti_placement", {
             ...args,
             p_resource_link_id: placement.resource ?? null,
             p_portal_origin: placement.portalOrigin ?? null,
           })
-          : await client.rpc("prepare_lti_launch", args);
+          : await userRpc("prepare_lti_launch", args);
         return result.error ? null : result.data;
       },
       consume: async (request, proof) => {
-        const result = await client.rpc("consume_lti_launch", {
+        const result = await userRpc("consume_lti_launch", {
           p_login_hint: request.login_hint,
           p_message_hint: request.lti_message_hint,
           p_browser_proof: proof,

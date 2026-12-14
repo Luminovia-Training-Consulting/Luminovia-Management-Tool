@@ -7,7 +7,7 @@ use super::{
 use jiff::{Timestamp, civil::Date, tz::TimeZone};
 use serde::Deserialize;
 use serde_json::json;
-use sqlx::{Row, postgres::PgRow};
+use sqlx::postgres::PgRow;
 
 #[derive(Clone, Copy, PartialEq, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -75,13 +75,13 @@ impl Context {
         self.scope == Scope::Staff && self.net && self.gross
     }
 }
-type Pair = (String, String);
+type Session = (String, String, String);
 type Cash = (String, String, String);
 #[derive(Default)]
 struct Facts {
-    sessions: Vec<Pair>,
+    sessions: Vec<Session>,
     claims: Vec<PgRow>,
-    anchors: Vec<Pair>,
+    anchors: super::staff::Anchors,
     jobs: Vec<(String, String, i64)>,
     occupied: Vec<String>,
     payments: Vec<Cash>,
@@ -89,13 +89,16 @@ struct Facts {
     receipts: Vec<(String, String, String, bool)>,
     refunds: Vec<(Option<String>, String, String, String, bool)>,
 }
-const SESSIONS:&str="select starts_at::text,ends_at::text from private.analytics_sessions
+const SESSIONS:&str="select id::text,starts_at::text,ends_at::text from private.analytics_sessions
  where starts_at < $2::text::timestamptz and ends_at > $1::text::timestamptz
  and ($3::text::uuid is null or lecturer_id=$3::text::uuid) and ($4::text::uuid is null or organisation_id=$4::text::uuid) limit $5";
-const CLAIMS:&str="select id::text,job_id::text,currency,company_internal,starts_at::text,total_amount::text,
- revised_total,gross_total_amount::text,internal_amount::text from private.analytics_claims
- where starts_at >= $1::text::timestamptz and starts_at < $2::text::timestamptz
- and ($3::text::uuid is null or lecturer_id=$3::text::uuid) and ($4::text::uuid is null or organisation_id=$4::text::uuid) limit $5";
+// A claim with an earlier active slot contributes elapsed time only. The
+// existence predicate restricts the row set without reading unbounded history.
+const CLAIMS:&str="select c.id::text,c.job_id::text,c.currency,c.company_internal,c.total_amount::text,
+ c.revised_total,c.gross_total_amount::text,c.internal_amount::text from private.analytics_claims c
+ where c.id=any($1::text[]::uuid[]) and ($3::text::uuid is null or c.lecturer_id=$3::text::uuid)
+ and ($4::text::uuid is null or c.organisation_id=$4::text::uuid) and not exists(select from private.analytics_sessions s
+ where s.id=c.id and s.starts_at<$2::text::timestamptz) limit $5";
 const JOBS: &str = "select id::text,starts_at::text,capacity::bigint from private.analytics_jobs
  where starts_at >= $1::text::timestamptz and starts_at < $2::text::timestamptz
  and ($3::text::uuid is null or organisation_id=$3::text::uuid)
@@ -200,31 +203,24 @@ impl InvoiceRepository {
                 .fetch_all(&mut *tx)
                 .await?,
         )?;
-        facts.claims = bounded(
-            sqlx::query(CLAIMS)
-                .bind(&start)
-                .bind(&stop)
-                .bind(&owner)
-                .bind(&org)
-                .bind(limit)
-                .fetch_all(&mut *tx)
-                .await?,
-        )?;
-        if ctx.margin() {
-            let mut internal = vec![];
-            for row in &facts.claims {
-                if row.try_get::<bool, _>("company_internal")? {
-                    internal.push(row.try_get::<String, _>("job_id")?);
-                }
-            }
-            if !internal.is_empty() {
-                facts.anchors = bounded(
-                    sqlx::query_as(super::staff::FIRST)
-                        .bind(internal)
-                        .bind(limit)
-                        .fetch_all(&mut *tx)
-                        .await?,
-                )?;
+        let ids = facts
+            .sessions
+            .iter()
+            .map(|(id, ..)| id.as_str())
+            .collect::<std::collections::BTreeSet<_>>();
+        if !ids.is_empty() {
+            facts.claims = bounded(
+                sqlx::query(CLAIMS)
+                    .bind(ids.into_iter().collect::<Vec<_>>())
+                    .bind(&start)
+                    .bind(&owner)
+                    .bind(&org)
+                    .bind(limit)
+                    .fetch_all(&mut *tx)
+                    .await?,
+            )?;
+            if ctx.margin() {
+                facts.anchors = super::staff::anchors(&mut tx, &facts.claims, limit).await?;
             }
         }
         if ctx.jobs && now < end {

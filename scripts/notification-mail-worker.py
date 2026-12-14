@@ -9,13 +9,16 @@ ambiguous DATA/finish failures are fenced as uncertain, never blindly resent.
 from __future__ import annotations
 
 import argparse
+import hmac
 import ipaddress
 import json
 import os
 import re
 import signal
 import smtplib
+import socket
 import ssl
+import stat
 import sys
 import time
 from dataclasses import dataclass
@@ -248,6 +251,80 @@ def integer(env: dict[str, str], key: str, default: int, minimum: int, maximum: 
     return value
 
 
+# These workers ship as individual scripts under python -I. The Unix client
+# must remain self-contained in each artifact. Never fall back after dispatch.
+def native_mail_key(env: dict[str, str]) -> str | None:
+    enabled = env.get("PORTAL_RUST_MAIL_WORKER", "0")
+    if enabled == "0":
+        return None
+    path = env.get("LUMINOVIA_MAIL_WORKER_KEY_FILE", "")
+    if enabled != "1" or not os.path.isabs(path) or "\0" in path:
+        raise ConfigurationError("invalid_native_mail_configuration")
+    try:
+        read_native_key(path)
+    except (OSError, ValueError):
+        raise ConfigurationError("invalid_native_mail_configuration") from None
+    return path
+
+
+def read_native_key(key_file: str) -> bytes:
+    fd = os.open(key_file, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    try:
+        meta = os.fstat(fd)
+        if not stat.S_ISREG(meta.st_mode) or meta.st_mode & 0o077 or meta.st_size not in (64, 65):
+            raise ValueError
+        raw = os.read(fd, 66)
+        if len(raw) != meta.st_size:
+            raise ValueError
+        key = raw.removesuffix(b"\n")
+    finally:
+        os.close(fd)
+    if not re.fullmatch(rb"[0-9a-fA-F]{64}", key):
+        raise ValueError
+    return key
+
+
+def native_mail_call(key_file: str, name: str, args: dict[str, Any], timeout: float, limit: int) -> Any:
+    deadline = time.monotonic() + timeout
+    key = read_native_key(key_file)
+    payload = name.encode("ascii") + b"\0" + json.dumps(args, separators=(",", ":"), allow_nan=False).encode()
+    if len(payload) > 8192:
+        raise ValueError
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as peer:
+        def bounded() -> None:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise TimeoutError
+            peer.settimeout(remaining)
+
+        def receive(count: int) -> bytes:
+            data = bytearray()
+            while len(data) < count:
+                bounded()
+                part = peer.recv(count - len(data))
+                if not part:
+                    raise ConnectionError
+                data.extend(part)
+            return bytes(data)
+
+        bounded()
+        peer.connect("/run/luminovia/mail.sock")
+        challenge = receive(32)
+        tag = hmac.digest(key, b"\x01mail" + challenge + payload, "sha256")
+        bounded()
+        peer.sendall(len(payload).to_bytes(4, "big") + tag + payload)
+        size = int.from_bytes(receive(4), "big")
+        if not 1 <= size <= limit:
+            raise ValueError
+        signature, reply = receive(32), receive(size)
+        if not hmac.compare_digest(signature, hmac.digest(key, b"\x02mail" + challenge + reply, "sha256")):
+            raise ValueError
+        response = json.loads(reply)
+        if not isinstance(response, dict) or set(response) != {"data", "error"} or response["error"] is not None:
+            raise ValueError
+        return response["data"]
+
+
 @dataclass(frozen=True, repr=False)
 class Config:
     api_url: str
@@ -260,14 +337,16 @@ class Config:
     batch: int = 10
     timeout: int = 15
     academy: bool = False
+    native_key_file: str | None = None
 
     @classmethod
     def from_env(cls, env: dict[str, str]) -> "Config":
-        service_key = env.get("PORTAL_NOTIFICATION_SERVICE_KEY", "")
+        native = native_mail_key(env)
+        service_key = "" if native else env.get("PORTAL_NOTIFICATION_SERVICE_KEY", "")
         username = env.get("PORTAL_NOTIFICATION_SMTP_USERNAME", "relay@example.invalid")
         password = env.get("PORTAL_NOTIFICATION_SMTP_PASSWORD", "")
         if (
-                not service_key
+                (not native and not service_key)
                 or len(service_key) > 8192
                 or any(char.isspace() for char in service_key)
                 or not valid_email(username)
@@ -280,11 +359,12 @@ class Config:
         if port != 2526:
             raise ConfigurationError("smtp_relay_port_required")
         mode = env.get("PORTAL_NOTIFICATION_EDITION", "internal")
-        api_url = env.get("PORTAL_NOTIFICATION_API_URL", "")
-        if mode not in {"academy", "internal"} or (mode == "academy" and api_url != "http://api-gw:8000"):
+        api_url = "" if native else env.get("PORTAL_NOTIFICATION_API_URL", "")
+        if mode not in {"academy", "internal"} or (not native and mode == "academy" and api_url != "http://api-gw:8000"):
             raise ConfigurationError("invalid_worker_route")
         return cls(
-            api_url=api_url if mode == "academy" else checked_url(api_url, allow_backend_path=True),
+            native_key_file=native,
+            api_url=api_url if native or mode == "academy" else checked_url(api_url, allow_backend_path=True),
             service_key=service_key,
             portal_url=checked_url(env.get("PORTAL_NOTIFICATION_APP_ORIGIN", "")),
             smtp_username=username,
@@ -306,6 +386,8 @@ class NoRedirect(HTTPRedirectHandler):
 class RpcClient:
     def __init__(self, config: Config):
         self.config = config
+        if config.native_key_file:
+            return
         local_rpc = urlsplit(config.api_url).hostname
         try:
             use_direct_route = config.academy or ipaddress.ip_address(local_rpc).is_loopback
@@ -322,6 +404,11 @@ class RpcClient:
             "finish_notification_email",
         }:
             raise RpcError("rpc_not_allowed")
+        if self.config.native_key_file:
+            try:
+                return native_mail_call(self.config.native_key_file, name, payload, self.config.timeout, 65536)
+            except (OSError, ValueError, RecursionError):
+                raise RpcError("rpc_unavailable") from None
         request = Request(
             f"{self.config.api_url}/rest/v1/rpc/{name}",
             data=json.dumps(payload, separators=(",", ":")).encode("utf-8"),

@@ -1,5 +1,7 @@
 #[path = "mail_worker/preparation.rs"]
 mod preparation;
+#[path = "mail_worker/reminders.rs"]
+mod reminders;
 // Dedicated relay/notification worker. No routes or authenticated grants.
 use std::io::{self, Write};
 pub(crate) fn service_views(out: &mut impl Write, login: &str) -> io::Result<()> {
@@ -165,5 +167,6 @@ pub(crate) fn service_views(out: &mut impl Write, login: &str) -> io::Result<()>
  grant {permissions} on private.relay_{name} to service_role;")?;
     }
     preparation::views(out)?;
+    reminders::views(out)?;
     writeln!(out, "commit;")
 }

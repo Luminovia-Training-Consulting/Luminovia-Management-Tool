@@ -77,9 +77,43 @@ const CLAIMS: &str = "select c.claim_id::text,c.job_id::text,c.company_internal,
  cross join lateral (select s.ends_at from private.staff_finance_sessions s
  where s.claim_id=c.claim_id order by s.ends_at desc limit 1) last_slot
  where c.claim_id=any($1::text[]::uuid[]) and c.lecturer_id=$2::text::uuid limit $3";
-pub(super) const FIRST: &str =
-    "select f.job_id::text,f.claim_id::text from private.forecast_claim_inputs f
- where f.job_id=any($1::text[]::uuid[]) order by f.starts_at,f.claim_id limit $2";
+// Internal revenue belongs to the earliest confirmed claim across the whole
+// job, including claims outside the report dates and by other lecturers.
+pub(super) type Anchors = std::collections::HashMap<String, (Timestamp, String)>;
+pub(super) async fn anchors(
+    db: &mut sqlx::PgConnection,
+    claims: &[PgRow],
+    limit: i64,
+) -> Result<Anchors, ReadError> {
+    let mut jobs = std::collections::BTreeSet::new();
+    for row in claims {
+        if row.try_get::<bool, _>("company_internal")? {
+            jobs.insert(row.try_get::<&str, _>("job_id")?);
+        }
+    }
+    let mut first = Anchors::new();
+    if jobs.is_empty() {
+        return Ok(first);
+    }
+    let rows: Vec<(String, String, String)> = bounded(
+        sqlx::query_as(
+            "select job_id::text,starts_at::text,claim_id::text from private.forecast_claim_inputs
+         where company_internal and job_id=any($1::text[]::uuid[]) limit $2",
+        )
+        .bind(jobs.into_iter().collect::<Vec<_>>())
+        .bind(limit)
+        .fetch_all(db)
+        .await?,
+    )?;
+    for (job, start, claim) in rows {
+        let candidate = (stamp(&start)?, claim);
+        let current = first.entry(job).or_insert_with(|| candidate.clone());
+        if candidate < *current {
+            *current = candidate;
+        }
+    }
+    Ok(first)
+}
 const INVOICES: &str =
     "select id::text,issued_on::text,currency,total_amount::text from public.invoices
  where user_id=$1::text::uuid and issued_on between $2::text::date and $3::text::date
@@ -113,7 +147,7 @@ struct Snapshot {
     cursor: Option<Cursor>,
     schedule: report::Schedule,
     claims: Vec<PgRow>,
-    anchors: Vec<(String, String)>,
+    anchors: Anchors,
     bills: Bills,
 }
 impl InvoiceRepository {
@@ -207,33 +241,25 @@ impl InvoiceRepository {
         .map_err(|_| ReadError::Unavailable)??;
         let ids = schedule.ids();
         let expected = ids.len();
-        let claims = bounded(
-            sqlx::query(CLAIMS)
-                .bind(ids)
-                .bind(&lecturer)
-                .bind(limit)
-                .fetch_all(&mut *tx)
-                .await?,
-        )?;
-        if claims.len() != expected {
-            return Err(ReadError::Invalid);
-        }
-        let mut jobs = vec![];
-        for row in &claims {
-            if gross && row.try_get::<bool, _>("company_internal")? {
-                jobs.push(row.try_get::<String, _>("job_id")?);
-            }
-        }
-        let anchors = if jobs.is_empty() {
+        let claims = if ids.is_empty() {
             vec![]
         } else {
             bounded(
-                sqlx::query_as(FIRST)
-                    .bind(jobs)
+                sqlx::query(CLAIMS)
+                    .bind(ids)
+                    .bind(&lecturer)
                     .bind(limit)
                     .fetch_all(&mut *tx)
                     .await?,
             )?
+        };
+        if claims.len() != expected {
+            return Err(ReadError::Invalid);
+        }
+        let anchors = if gross {
+            anchors(&mut tx, &claims, limit).await?
+        } else {
+            Anchors::new()
         };
         let mut bills = Bills::default();
         if !assignments {

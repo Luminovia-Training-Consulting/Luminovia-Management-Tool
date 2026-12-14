@@ -1,5 +1,6 @@
 //! Each process serves one explicit set of service operations and one
 //! installation. No request parameter can change the selected login.
+use luminovia_backend::invoice_repository::mail_worker;
 use luminovia_backend::invoice_repository::{
     InvoiceRepository, ReadError, billing_worker, entry_worker, file_worker, identity_worker,
     integration_worker, launch_worker, learning_worker,
@@ -44,6 +45,7 @@ fn db(prefix: &str) -> Result<PgConnectOptions, &'static str> {
 }
 enum Store {
     Queue(PgPool),
+    Mail(PgPool, InvoiceRepository),
     Portal(InvoiceRepository),
 }
 pub struct Worker {
@@ -79,7 +81,7 @@ impl Worker {
                     .map_err(|_| STORAGE)?;
                 Store::Portal(read.with_commands(command))
             }
-            "entry" | "integration" | "launch" | "files" | "identity" => {
+            "entry" | "integration" | "launch" | "files" | "identity" | "mail" => {
                 let role = family != "identity";
                 let pool = PgPoolOptions::new()
                     .max_connections(2)
@@ -99,7 +101,16 @@ impl Worker {
                     .connect_with(db("WORKER")?)
                     .await
                     .map_err(|_| STORAGE)?;
-                Store::Queue(pool)
+                if family == "mail" {
+                    Store::Mail(
+                        pool,
+                        InvoiceRepository::connect(db("INVOICE")?, 2)
+                            .await
+                            .map_err(|_| STORAGE)?,
+                    )
+                } else {
+                    Store::Queue(pool)
+                }
             }
             _ => return Err("invalid worker family"),
         };
@@ -126,7 +137,7 @@ impl Worker {
                 .map_err(code)?;
                 return serde_json::from_slice(&bytes).map_err(|_| STORAGE);
             }
-            Store::Queue(pool) => pool,
+            Store::Queue(pool) | Store::Mail(pool, _) => pool,
         };
         let mut tx = pool.begin().await.map_err(|_| STORAGE)?;
         let identity = self.family == "identity";
@@ -165,6 +176,14 @@ impl Worker {
  }};
  }
         let result = match self.family.as_str() {
+            "mail" => {
+                let Store::Mail(_, reader) = &self.store else {
+                    return Err(ACCESS);
+                };
+                mail_worker::execute(&mut tx, tenant, path, body, reader)
+                    .await
+                    .map_err(code)
+            }
             "entry" => {
                 invoke!(entry_worker:human_login_profile_active,reserve_login_attempt,receive_website_enquiry,_record_account_access_mail)
             }

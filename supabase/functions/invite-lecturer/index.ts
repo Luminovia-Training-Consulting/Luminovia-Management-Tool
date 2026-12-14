@@ -1,6 +1,7 @@
 /**
  * Deno lecturer-invitation entry point. Authorization/reservation use the actual user JWT; only delivery/completion use server-side Auth administration privileges.
  */
+import {nativeService, nativeUser} from "../_shared/native.ts";
 import {withRequestLogging} from "../_shared/request-logging.ts";
 import {createClient} from 'npm:@supabase/supabase-js@2.119.0';
 import {createHandler} from './handler.ts';
@@ -20,11 +21,15 @@ Deno.serve(withRequestLogging("invite-lecturer", createHandler({
         const user = client(token);
         const {data, error} = await user.auth.getUser(token);
         if (error || !data.user) return false;
-        const permissions = await user.rpc('get_my_permissions');
+        const permissions = await nativeUser(token, 'get_my_permissions', {}, () => user.rpc('get_my_permissions'));
         return !permissions.error && Array.isArray(permissions.data) && permissions.data.includes('users.manage');
     },
     reserve: async (token, body) => {
-        const {data, error} = await client(token).rpc('reserve_invitation', {p_email: body.email, p_idempotency_key: body.idempotency_key});
+        const args = {p_email: body.email, p_idempotency_key: body.idempotency_key};
+        // The legacy two-argument wrapper fixes the role and defers the name to completion.
+        const {data, error} = await nativeUser(token, 'reserve_account_invitation', {
+            ...args, p_role: 'lecturer', p_display_name: '', p_organisation_id: null,
+        }, () => client(token).rpc('reserve_invitation', args));
         if (error) throw error;
         return data;
     },
@@ -34,14 +39,18 @@ Deno.serve(withRequestLogging("invite-lecturer", createHandler({
         return data.user.id;
     },
     rejectDelivery: async (id, definite) => {
-        const {error} = await service.rpc("complete_invitation_delivery_failure", {
+        const args = {
             p_invitation_id: id,
             p_definite_rejection: definite,
-        });
+        };
+        const {error} = await nativeService("identity", "complete_invitation_delivery_failure", args,
+            () => service.rpc("complete_invitation_delivery_failure", args));
         if (error) throw error;
     },
     complete: async (id, userId, name, success) => {
-        const {error} = await service.rpc('complete_invitation', {p_invitation_id: id, p_user_id: userId, p_display_name: name, p_success: success});
+        const args = {p_invitation_id: id, p_user_id: userId, p_display_name: name, p_success: success};
+        const {error} = await nativeService("identity", "complete_invitation", args,
+            () => service.rpc("complete_invitation", args));
         if (error) throw error;
     },
 })));

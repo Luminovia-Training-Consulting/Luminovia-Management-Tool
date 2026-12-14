@@ -80,12 +80,16 @@ pub(super) async fn plan(db: &mut PgConnection, p: Input) -> Result<Value> {
             .to_vec();
     if let Some(request) = &key {
         sqlx::query("select pg_advisory_xact_lock(hashtextextended('course-series-request:'||auth.uid()::text||':'||$1::text,0))").bind(request).execute(&mut *db).await?;
-        let previous:Option<(Vec<u8>,String,bool)>=sqlx::query_as("select request_digest,to_jsonb(run_ids)::text,(select count(*) from private.calendar_runs r where r.id=any(q.run_ids) and r.organisation_id=$2::text::uuid)=cardinality(run_ids) from private.calendar_requests q where request_id=$1::text::uuid and actor_id=auth.uid()").bind(request).bind(&org).fetch_optional(&mut *db).await?;
+        let previous:Option<(Vec<u8>,Vec<String>,Vec<String>)>=sqlx::query_as(
+            "select request_digest,run_ids::text[],array(select r.id::text from private.calendar_runs r
+              where r.id=any(q.run_ids) and r.organisation_id=$2::text::uuid)
+             from private.calendar_requests q where request_id=$1::text::uuid and actor_id=auth.uid()")
+            .bind(request).bind(&org).fetch_optional(&mut *db).await?;
         if let Some((hash, ids, available)) = previous {
-            if hash != digest || !available {
+            if hash != digest || available.len() != ids.len() {
                 return Err(CONFLICT);
             }
-            return Ok(json!({"run_ids":decode(ids)?,"conflicts":[]}));
+            return Ok(json!({"run_ids":ids,"conflicts":[]}));
         }
     }
     let exam:bool=sqlx::query_scalar("select exam_required from private.calendar_templates where id=$1::text::uuid and archived_at is null and (owner_organisation_id=$2::text::uuid or ($3 and owner_organisation_id is null)) and ($3 or (building_block_id is null and building_block_source_id is null)) for share").bind(&template).bind(&org).bind(manager).fetch_optional(&mut *db).await?.ok_or(DENIED)?;

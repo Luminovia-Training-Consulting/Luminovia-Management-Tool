@@ -16,6 +16,13 @@ interface PortalHttpDependencies {
   putTargets: Readonly<Record<string, string>>;
   putVersions: Readonly<Record<string, string>>;
   transport?: typeof fetch;
+  nativeAccount?: (raw: string) => Promise<Response>;
+  nativeCaller?: (
+    token: string,
+    operation: string,
+    raw: string,
+    signal: AbortSignal,
+  ) => Promise<Response>;
 }
 
 const inputLimit = 1024 * 1024;
@@ -240,17 +247,19 @@ export function createPortalHttpHandler(deps: PortalHttpDependencies) {
     try {
       if (cancelRead) request.signal.throwIfAborted();
       const key = accountToken ? deps.serviceKey : deps.publicKey;
-      if (!backend || !key) return error(503, "service_unavailable");
+      if (!backend || (!key && !(accountToken && deps.nativeAccount))) {
+        return error(503, "service_unavailable");
+      }
       const upstreamHeaders = {
-        apikey: key,
+        apikey: key ?? "",
         Authorization: accountToken ? `Bearer ${key}` : bearer,
         Accept: "application/json",
       };
       let rpc = operation;
       let body = input.body;
       if (accountToken) {
-        // The service credential reaches exactly one RPC. PostgreSQL verifies the token
-        // and dispatches its own allowlist inside the same transaction.
+        // Only this operation receives a digest. The backend verifies the
+        // token and dispatches its own allowlist in the same transaction.
         rpc = "use_account_api_token";
         const dispatch = JSON.stringify({
           p_id: accountToken[1],
@@ -284,16 +293,20 @@ export function createPortalHttpHandler(deps: PortalHttpDependencies) {
       }
 
       if (cancelRead) request.signal.throwIfAborted();
-      const result = await transport(`${backend}/rest/v1/rpc/${rpc}`, {
-        method: "POST",
-        headers: {
-          ...upstreamHeaders,
-          "Content-Type": "application/json",
-        },
-        body,
-        redirect: "error",
-        signal: deadline(45_000),
-      });
+      const result = accountToken && deps.nativeAccount
+        ? await deps.nativeAccount(body)
+        : !accountToken && deps.nativeCaller
+        ? await deps.nativeCaller(bearer.slice(7), rpc, body, deadline(45_000))
+        : await transport(`${backend}/rest/v1/rpc/${rpc}`, {
+          method: "POST",
+          headers: {
+            ...upstreamHeaders,
+            "Content-Type": "application/json",
+          },
+          body,
+          redirect: "error",
+          signal: deadline(45_000),
+        });
       if (result.status === 204) {
         diagnostic?.("info", "rpc_completed", { operation, status: 204 });
         return new Response(null, { status: 204, headers });

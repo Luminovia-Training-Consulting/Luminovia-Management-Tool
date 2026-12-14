@@ -2,6 +2,7 @@
  * Deno account API connecting the handler to native Auth, caller-scoped RPCs,
  * reserved invitations and database-confirmed permanent deletion operations.
  */
+import {nativeService, nativeUser, nativePublic} from "../_shared/native.ts";
 import {withRequestLogging} from "../_shared/request-logging.ts";
 import {createClient} from "npm:@supabase/supabase-js@2.119.0";
 import {createAccountHandler} from "./handler.ts";
@@ -54,8 +55,8 @@ Deno.serve(withRequestLogging("accounts",
         canPublishOpenApi: async () => {
             // The static internal facade description is itself edition scoped.
             // Consult the trusted bootstrap read rather than a build variable.
-            const result = await service.rpc("installation_capabilities")
-                .abortSignal(AbortSignal.timeout(3000));
+            const result = await nativePublic("installation_capabilities", {}, () => service.rpc("installation_capabilities")
+                .abortSignal(AbortSignal.timeout(3000)));
             if (result.error || typeof result.data?.edition !== "string") {
                 throw new Error("installation_unavailable");
             }
@@ -74,23 +75,28 @@ Deno.serve(withRequestLogging("accounts",
             if (user.error || !user.data.user) return null;
             // The subsequent company invitation uses a service RPC, so verify
             // the actual caller session through the current portal access gate.
-            const access = await client.rpc("portal_access");
+            const access = await nativeUser(token, "portal_access", {}, () => client.rpc("portal_access"));
             return !access.error && access.data === true ? user.data.user.id : null;
         },
         authenticate: async (token) => {
             const client = caller(token);
             const user = await client.auth.getUser(token);
             if (user.error || !user.data.user) return false;
-            const active = await client.rpc("account_me");
+            const active = await nativeUser(token, "account_me", {}, () => client.rpc("account_me"));
             return !active.error;
         },
         rpc: async (token, name, args) => {
-            const result = await caller(token).rpc(name, args);
-            return {data: result.data, error: result.error};
+            const legacy = () => caller(token).rpc(name, args);
+            // Keep the entire deletion flow with the permit issuer.
+            if (name.startsWith("deletion_")) {
+                const {data, error} = await legacy();
+                return {data, error};
+            }
+            return nativeUser(token, name, args ?? {}, legacy);
         },
         privilegedRpc: async (name, args) => {
-            const result = await service.rpc(name, args);
-            return {data: result.data, error: result.error};
+            const family = name === "_record_account_access_mail" ? "entry" : "identity";
+            return nativeService(family, name, args ?? {}, () => service.rpc(name, args));
         },
         executeDeletion: (token, operationId) =>
             executeDeletion(token, operationId, {
@@ -186,11 +192,13 @@ Deno.serve(withRequestLogging("accounts",
             }
         },
         completeAccount: async (id, userId, success) => {
-            const result = await service.rpc("complete_account_creation", {
+            const args = {
                 p_creation_id: id,
                 p_user_id: userId,
                 p_success: success,
-            });
+            };
+            const result = await nativeService("identity", "complete_account_creation", args,
+                () => service.rpc("complete_account_creation", args));
             if (result.error) throw new Error("creation_failed");
         },
         removeCreatedAccount: async (id) => {
@@ -208,19 +216,23 @@ Deno.serve(withRequestLogging("accounts",
             return result.data.user.id;
         },
         rejectInvitationDelivery: async (id, definite) => {
-            const result = await service.rpc("complete_invitation_delivery_failure", {
+            const args = {
                 p_invitation_id: id,
                 p_definite_rejection: definite,
-            });
+            };
+            const result = await nativeService("identity", "complete_invitation_delivery_failure", args,
+                () => service.rpc("complete_invitation_delivery_failure", args));
             if (result.error) throw new Error("invitation_unavailable");
         },
         completeInvitation: async (id, userId, displayName, success) => {
-            const result = await service.rpc("complete_account_invitation", {
+            const args = {
                 p_invitation_id: id,
                 p_user_id: userId,
                 p_display_name: displayName,
                 p_success: success,
-            });
+            };
+            const result = await nativeService("identity", "complete_account_invitation", args,
+                () => service.rpc("complete_account_invitation", args));
             if (result.error) throw new Error("invitation_unavailable");
         },
     }),

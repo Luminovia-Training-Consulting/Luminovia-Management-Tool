@@ -1,3 +1,4 @@
+import { nativeUser, nativeService } from "../_shared/native.ts";
 import {documentFacts} from "./rust-facts.ts";
 import {withRequestLogging} from "../_shared/request-logging.ts";
 import {createClient} from "npm:@supabase/supabase-js@2.119.0";
@@ -15,6 +16,8 @@ const caller = (token: string) =>
         global: {headers: {Authorization: `Bearer ${token}`}},
         auth: {persistSession: false, autoRefreshToken: false},
     });
+const workerRpc = (name:string, args:Record<string,unknown>)=>
+  nativeService("files",name,args,()=>service.rpc(name,args));
 Deno.serve(withRequestLogging("course-documents",
     createCourseDocumentHandler({
         origins: (Deno.env.get("PORTAL_ALLOWED_ORIGINS") ?? "")
@@ -25,11 +28,11 @@ Deno.serve(withRequestLogging("course-documents",
             const user = caller(token);
             const result = await user.auth.getUser(token);
             if (result.error || !result.data.user) return false;
-            const active = await user.rpc("portal_access");
+            const active = await nativeUser(token,"portal_access",{},()=>user.rpc("portal_access"));
             return !active.error && active.data === true && result.data.user.id;
         },
         recordDownload: async (actor, resource) => {
-            const {error} = await service.rpc("record_admin_file_download", {
+            const {error} = await workerRpc("record_admin_file_download", {
                 p_actor_id: actor,
                 p_resource_id: resource,
             });
@@ -39,11 +42,11 @@ Deno.serve(withRequestLogging("course-documents",
             if ((name === "assignment_confirmation" || name === "finance_statement") && Deno.env.get("PORTAL_RUST_FINANCE") === "1") {
                 return await documentFacts(token, name, args);
             }
-            const {data, error} = await caller(token).rpc(name, args);
+            const {data, error} = await nativeUser(token,name,args,()=>caller(token).rpc(name, args));
             return {data, error};
         },
         wikiPath: async (id, version) => {
-            const result = await service.rpc("wiki_attachment_storage_path", {
+            const result = await workerRpc("wiki_attachment_storage_path", {
                 p_id: id,
                 p_version_id: version,
             });
@@ -59,14 +62,14 @@ Deno.serve(withRequestLogging("course-documents",
             return result.error ? null : result.data?.object_path ?? null;
         },
         portfolioPath: async (version, sha256) => {
-            const result = await service.rpc("learning_file_storage_path", {
+            const result = await workerRpc("learning_file_storage_path", {
                 p_kind: "portfolio_evidence", p_version_id: version,
                 p_sha256: sha256, p_run_id: null, p_round_number: null,
             });
             return result.error || typeof result.data !== "string" ? null : result.data;
         },
         submissionPath: async (course, version) => {
-            const result = await service.rpc("course_submission_storage_path", {
+            const result = await workerRpc("course_submission_storage_path", {
                 p_run_id: course,
                 p_version_id: version,
             });
