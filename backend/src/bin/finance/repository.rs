@@ -168,6 +168,7 @@ impl DashboardRepository {
         }
         .map_err(|error| match error {
             ReadError::Conflict => StatusCode::CONFLICT,
+            ReadError::FinancialReview => StatusCode::UNPROCESSABLE_ENTITY,
             ReadError::BadRequest => StatusCode::BAD_REQUEST,
             ReadError::Denied => StatusCode::FORBIDDEN,
             ReadError::Invalid => StatusCode::BAD_GATEWAY,

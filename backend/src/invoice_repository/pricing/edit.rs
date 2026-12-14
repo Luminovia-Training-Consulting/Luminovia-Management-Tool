@@ -104,7 +104,7 @@ impl Terms {
         )
     }
 }
-pub(super) fn percent_split(budget: Budget, regular: i64) -> Result<Split> {
+pub(in crate::invoice_repository) fn percent_split(budget: Budget, regular: i64) -> Result<Split> {
     let net = |n: i64| round(i128::from(n) * i128::from(regular), 10_000) as i64;
     let lecturer = Budget {
         rate: net(budget.rate),

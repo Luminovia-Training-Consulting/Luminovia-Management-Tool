@@ -50,6 +50,8 @@ mod discovery;
 mod dispatch;
 #[path = "reader/editor.rs"]
 mod editor;
+#[path = "reader/emergency.rs"]
+mod emergency;
 #[path = "reader/evaluation.rs"]
 mod evaluation;
 #[path = "reader/evidence.rs"]
@@ -268,6 +270,7 @@ fn main() -> io::Result<()> {
         .chain(pricing::PROJECTIONS)
         .chain(jobs::PROJECTIONS)
         .chain(release::PROJECTIONS)
+        .chain(emergency::PROJECTIONS)
         .chain(appeals::PROJECTIONS)
         .chain(publication::PROJECTIONS)
         .chain(roster::PROJECTIONS)
@@ -366,6 +369,7 @@ fn main() -> io::Result<()> {
     jobs::commands(&mut access)?;
     allocation::commands(&mut access)?;
     release::commands(&mut access)?;
+    emergency::commands(&mut access)?;
     appeals::commands(&mut access)?;
     dispatch::commands(&mut access)?;
     lifecycle::commands(&mut access)?;
@@ -393,6 +397,7 @@ fn main() -> io::Result<()> {
         orders::separate_writers(&mut out, writer)?;
         correction::separate_writers(&mut out, writer)?;
         handoffs::separate_writers(&mut out, writer)?;
+        emergency::separate_writers(&mut out, writer)?;
     }
     writeln!(out, "commit;")?;
     out.flush()

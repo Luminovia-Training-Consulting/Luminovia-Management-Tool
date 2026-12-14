@@ -79,7 +79,7 @@ pub(super) fn commands(c: &mut Commands<'_, impl std::io::Write>) -> std::io::Re
     c.install("handoff_close_","exists(select from private.release_target)",&[
  ("pending","id,status,resolved_at,target_user_id","private.job_substitutions","original_claim_id=(select id from private.release_target)","select,update(status,resolved_at)"),
  ("notice","user_id,kind,resource_id","public.notifications","kind='substitution_closed' and exists(select from private.handoff_close_pending x where x.id=notifications.resource_id and x.target_user_id=notifications.user_id)","select,insert"),
- ("market","id,status,version","private.replacement_offers","original_claim_id=(select id from private.release_target) and current_setting('request.path',true)='/rpc/respond_job_substitution'","select,update(status,version)"),
+ ("market","id,status,version","private.replacement_offers","original_claim_id=(select id from private.release_target) and current_setting('request.path',true) in ('/rpc/respond_job_substitution','/rpc/report_assignment_sick_day')","select,update(status,version)"),
  ("events","actor_id,action,resource_id,details","public.audit_events","actor_id=auth.uid() and action='replacement.superseded_by_directed_handover' and resource_id in (select id from private.handoff_close_market)","insert")
  ])?;
     c.install("handoff_write_","exists(select from private.market_actor) and current_setting('request.path',true) in ('/rpc/request_replacement','/rpc/claim_replacement','/rpc/propose_job_substitution','/rpc/respond_job_substitution')",&[

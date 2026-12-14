@@ -77,6 +77,7 @@ pub struct InvoiceSession {
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum ReadError {
+    FinancialReview,
     BadRequest,
     Conflict,
     Denied,

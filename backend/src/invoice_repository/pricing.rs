@@ -3,6 +3,7 @@
 mod components;
 mod defaults;
 mod edit;
+pub(super) use edit::percent_split;
 mod internal;
 mod policy;
 mod presets;

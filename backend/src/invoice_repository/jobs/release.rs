@@ -8,6 +8,7 @@ use sqlx::postgres::PgRow;
 pub(super) mod appeals;
 mod cancel;
 pub(super) mod decisions;
+pub(super) mod emergency;
 pub(super) mod handover;
 mod review;
 
@@ -106,6 +107,9 @@ struct Locked {
 }
 impl Locked {
     async fn load(db: &mut PgConnection, claim: String) -> Result<Self> {
+        Self::acquire(db, claim, false).await
+    }
+    async fn acquire(db: &mut PgConnection, claim: String, day: bool) -> Result<Self> {
         sqlx::query("select set_config('luminovia.release_id',$1,true)")
             .bind(&claim)
             .execute(&mut *db)
@@ -124,13 +128,15 @@ impl Locked {
             sqlx::query_scalar("select status from private.release_write_claims for update")
                 .fetch_one(&mut *db)
                 .await?;
-        if current != "confirmed" {
+        if current != "confirmed" && !day {
             return Err(STALE);
         }
         let row=sqlx::query("select first_start::text,own,invoiced,emergency from private.release_claims where id=$1::text::uuid")
  .bind(&claim).fetch_one(&mut *db).await?;
         let first = first(&row)?.ok_or(BAD)?;
-        if flag(&row, "invoiced")? || flag(&row, "emergency")? || first <= Timestamp::now() {
+        if !day
+            && (flag(&row, "invoiced")? || flag(&row, "emergency")? || first <= Timestamp::now())
+        {
             return Err(BAD);
         }
         Ok(Self {
@@ -197,7 +203,7 @@ pub(super) async fn transfer(db: &mut PgConnection, key: &str, directed: bool) -
     Ok(())
 }
 
-async fn close_assignment(db: &mut PgConnection) -> Result<()> {
+async fn retire_pending(db: &mut PgConnection) -> Result<()> {
     let now = Timestamp::now().to_string();
     sqlx::query("update private.release_write_items set status='superseded',resolved_at=$1::text::timestamptz where status='pending'")
  .bind(&now).execute(&mut *db).await?;
@@ -206,6 +212,11 @@ async fn close_assignment(db: &mut PgConnection) -> Result<()> {
  where not exists(select from private.handoff_close_notice where user_id=$1::text::uuid and resource_id=$2::text::uuid)")
  .bind(recipient).bind(offer).execute(&mut *db).await?;
  }
+    Ok(())
+}
+async fn close_assignment(db: &mut PgConnection) -> Result<()> {
+    retire_pending(db).await?;
+    let now = Timestamp::now().to_string();
     sqlx::query("select set_config('luminovia.handoff','rust-v1',true)")
         .execute(&mut *db)
         .await?;

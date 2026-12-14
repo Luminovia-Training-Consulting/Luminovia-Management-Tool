@@ -661,3 +661,5 @@ Class feedback uses the course evaluation revision protocol. Rust checks the con
 Class selection reuses course access and customer release facts. Academy grace allows viewing only. Rust checks the prior version, validated company membership and the shared organisation class limit. Setting the current class is idempotent and a real change writes one audit record.
 
 The Rust visibility command locks affected offers and course runs in stable order. Bulk archive and restore compare the whole reviewed set before one update and one audit insert. A stale selection or active offer aborts the transaction. Single course edits reuse the archive policy and milestone logic.
+
+The emergency day command groups future assignment sessions by local teaching date. Daily rates use the day count and the remaining duration within that date. Other amounts use the elapsed share of the original assignment. Exact integer calculations respect prior releases and invoice reservations. All writes, including pending handover retirement, are transactional. The installer separates legacy emergency and rate triggers only during the scoped Rust command.

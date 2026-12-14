@@ -36,6 +36,7 @@ struct Job {
 
 super::api_routes::api_routes! {
  JOB_ROUTES, JobRequest, jobs;
+ SickDay(release::emergency::Request),"report_assignment_sick_day",true,release::emergency::report;
 ProposeCompanyChange(changes::company::Proposal),"submit_company_assignment_change",true,changes::company::submit;
  DecideCompanyChange(changes::company::Decision),"decide_company_assignment_change",true,changes::company::decide;
 ChangeAction(changes::consent::Action),"assignment_change_action",true,changes::consent::act;
