@@ -7,7 +7,8 @@
     "node": ">=22.12"
   },
   "scripts": {
-    "build": "node build.mjs"
+    "build": "node build.mjs",
+    "build:native": "node build.mjs --native"
   },
   "dependencies": {
     "@zip.js/zip.js": "2.25.0",

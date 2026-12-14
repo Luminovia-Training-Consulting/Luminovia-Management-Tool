@@ -1522,6 +1522,7 @@ dependencies = [
  "getrandom 0.4.4",
  "hkdf 0.12.4",
  "hmac 0.12.1",
+ "http-body",
  "http-body-util",
  "httpdate",
  "hyper",
@@ -1530,6 +1531,7 @@ dependencies = [
  "libc",
  "md-5 0.11.0",
  "p256",
+ "percent-encoding",
  "pgp",
  "rand 0.8.6",
  "reqwest",
@@ -1540,6 +1542,7 @@ dependencies = [
  "sqlx",
  "time",
  "tokio",
+ "url",
  "zeroize",
 ]
 

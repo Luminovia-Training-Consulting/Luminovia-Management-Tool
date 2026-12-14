@@ -91,7 +91,7 @@ async function buildRuntime(output) {
     "launch.mjs",
     "virtual-files.js",
     "content-policy.mjs",
-    "serve.mjs",
+    ...(process.argv.includes("--native") ? [] : ["serve.mjs"]),
   ]) {
     await cp(join(root, name), join(output, name));
   }

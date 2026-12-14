@@ -20,6 +20,13 @@ and [host requirements](native-only-preflight.md). Building the binaries
 does not activate this profile or remove installed routines. The sections
 below describe earlier migration stages.
 
+## H5P runtime
+
+The isolated [H5P runtime](../../../deploy/lms-content/h5p/README.md) has a
+separate Rust binary and systemd service. Build its browser assets with
+`npm run build:native` to omit the Node listener. The portal update does
+not switch the independent wildcard host to the new service.
+
 ## Native worker contracts
 
 Deploy the Rust API and workers from the same commit as the Edge adapters.

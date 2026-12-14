@@ -1,0 +1,37 @@
+[Unit]
+Description=Luminovia isolated H5P content runtime
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=luminovia-h5p
+Group=luminovia-h5p
+WorkingDirectory=/opt/luminovia-h5p
+Environment=LUMINOVIA_H5P_ROOT=/opt/luminovia-h5p/dist
+Environment=LUMINOVIA_H5P_PORT=6212
+EnvironmentFile=/etc/luminovia/h5p/runtime.env
+ExecStart=/opt/luminovia-portal/finance/luminovia-h5p
+Restart=on-failure
+RestartSec=3
+UMask=0077
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+RestrictAddressFamilies=AF_INET AF_INET6
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+MemoryMax=128M
+TasksMax=16
+LimitCORE=0
+
+[Install]
+WantedBy=multi-user.target
