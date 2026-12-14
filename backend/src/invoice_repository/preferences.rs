@@ -40,6 +40,8 @@ struct Palette {
 super::api_routes::api_routes! {
     PERSONAL_ROUTES, PersonalRequest, personal;
     Statement(statement::Input),"finance_statement",false,statement::read;
+    CalendarWindow(planner::window::Page),"personal_calendar_window",false,planner::window::page;
+    CalendarStart(planner::window::First),"calendar_assignment_start",false,planner::window::first;
     CalendarCourses(planner::schedule::Window),"calendar_course_runs",false,planner::schedule::courses;
     CalendarAssignments(planner::schedule::Metadata),"assignment_calendar_metadata",false,planner::schedule::metadata;
     CalendarSnapshot(planner::batch::Snapshot),"json_calendar_snapshot",false,planner::batch::snapshot;

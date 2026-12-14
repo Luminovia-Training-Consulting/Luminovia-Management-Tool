@@ -12,6 +12,7 @@ pub(super) mod batch;
 pub(super) mod global;
 pub(super) mod schedule;
 pub(super) mod subscriptions;
+pub(super) mod window;
 
 const DENIED: ReadError = ReadError::Denied;
 fn key(id: &str) -> Result<String> {

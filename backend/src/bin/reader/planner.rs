@@ -40,8 +40,17 @@ pub(super) const PROJECTIONS: &[Projection] = &[
     ),
     Projection::new(
         "planner_personal",
-        r#"select id,title,description,starts_at,ends_at,time_zone,meeting_url,edit_version
+        r#"select id,title,description,starts_at,ends_at,time_zone,meeting_url,edit_version,user_id,recurrence_series_id
  from public.personal_events where user_id=(select id from private.planner_access)"#,
+    ),
+    Projection::new(
+        "planner_slots",
+        r#"select s.id,s.lecturer_id,s.starts_at,s.ends_at,c.job_id
+ from private.planner_access a join public.assignment_sessions s on s.lecturer_id=a.id
+ join public.job_claims c on c.id=s.claim_id and c.lecturer_id=a.id
+ join private.planner_metadata m on m.id=c.job_id
+ where c.status='confirmed' and s.released_at is null
+ and current_setting('request.path',true) in ('/rpc/personal_calendar_window','/rpc/calendar_assignment_start')"#,
     ),
     Projection::new(
         "planner_assigned",

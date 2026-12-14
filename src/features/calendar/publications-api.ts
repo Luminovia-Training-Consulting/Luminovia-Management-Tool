@@ -34,69 +34,6 @@ export function globalEventPayload(
 }
 
 const pageSize = 50;
-const timestamp = z.iso.datetime({ offset: true });
-const pageCursor = z.object({ at: timestamp, id: z.uuid() });
-const publishedRows = z
-  .array(
-    globalEventSchema.extend({
-      published: z.literal(true),
-      archived_at: z.null(),
-    }),
-  )
-  .max(pageSize);
-
-async function publishedPage(
-  from: string,
-  to: string,
-  before: z.infer<typeof pageCursor> | null,
-  signal: AbortSignal,
-) {
-  // Keep the 93-day range boundary. Only use the direct path for the
-  // calendar's millisecond precision windows.
-  const interval = Date.parse(to) - Date.parse(from);
-  if (
-    ![from, to].every(
-      (value) =>
-        timestamp.safeParse(value).success &&
-        value === new Date(value).toISOString(),
-    ) ||
-    !(interval > 0 && interval <= 93 * 86400000)
-  )
-    return null;
-  const query = db()
-    .from("global_events")
-    .select(
-      "id,title,description,link_url,starts_at,ends_at,time_zone,published,archived_at,version,updated_at",
-      { count: "exact" },
-    )
-    .eq("published", true)
-    .is("archived_at", null)
-    .lt("starts_at", to)
-    .gt("ends_at", from)
-    .order("updated_at", { ascending: false })
-    .order("id", { ascending: false })
-    .limit(pageSize);
-  if (before) {
-    // Validate both components before constructing a PostgREST expression.
-    const { at, id } = pageCursor.parse(before);
-    query.or(`updated_at.lt.${at},and(updated_at.eq.${at},id.lt.${id})`);
-  }
-  const { data, count, error, status } = await query.abortSignal(signal);
-  if (error) throwPagedReadError(error, status);
-  signal.throwIfAborted();
-  const items = publishedRows.parse(data);
-  // A low server row cap may return fewer than 50 records with more left.
-  if (count === null || count < items.length || (!items.length && count > 0))
-    return null;
-  const last = items.at(-1);
-  if (last && count > items.length)
-    return {
-      items,
-      has_more: true as const,
-      next_cursor: { at: last.updated_at, id: last.id },
-    };
-  return { items, has_more: false as const, next_cursor: null };
-}
 
 export const globalEventsQuery = (
   actor: string,
@@ -109,10 +46,6 @@ export const globalEventsQuery = (
     queryKey: ["global-events", actor, from, to, manage, search],
     initialPageParam: null as { at: string; id: string } | null,
     queryFn: async ({ pageParam, signal }) => {
-      if (!manage && search === "") {
-        const page = await publishedPage(from, to, pageParam, signal);
-        if (page) return page;
-      }
       const { data, error, status } = await db()
         .rpc("global_calendar_events", {
           p_from: from,
