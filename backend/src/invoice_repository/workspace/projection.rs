@@ -12,7 +12,6 @@ enum Kind {
     Integer,
     Time,
     Document,
-    Names,
 }
 pub(super) struct Shape {
     pub(super) query: &'static str,
@@ -35,7 +34,6 @@ impl Shape {
                     Some(s) => serde_json::from_str(s).map_err(|_| INVALID)?,
                     None => Value::Null,
                 },
-                Kind::Names => json!(row.try_get::<Vec<Option<String>>, _>(key)?),
             };
             output.insert(key.into(), value);
         }
@@ -66,9 +64,6 @@ macro_rules! cast {
     (Integer) => {
         "::bigint"
     };
-    (Names) => {
-        "::text[]"
-    };
     ($other:ident) => {
         "::text"
     };
@@ -98,10 +93,11 @@ macro_rules! catalogue {
          where ($2::text is null or (c.starts_at is null and ($1::text is not null or c.id>$2::text::uuid))
          or c.starts_at<$1::text::timestamptz or (c.starts_at=$1::text::timestamptz and c.id>$2::text::uuid))
          and ($3='' or strpos(lower(c.title),lower($3))>0 or strpos(lower(c.organisation_name),lower($3))>0
-         or exists(select from unnest(c.instructor_names) n where strpos(lower(n),lower($3))>0))
+         or exists(select from private.ws_catalogue_teachers t
+                   where t.course_id=c.id and strpos(lower(t.display_name),lower($3))>0))
          order by c.starts_at desc nulls last,c.id limit $4";
         id:Text,title:Text,time_zone:Text,organisation_name:Text,starts_at:Time,ends_at:Time,
-        instructor_names:Names,premium:Flag $(,$extra:$kind)*
+        premium:Flag $(,$extra:$kind)*
     )};
 }
 pub(super) const CARDS: Shape = catalogue!();

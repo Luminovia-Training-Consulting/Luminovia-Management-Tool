@@ -62,6 +62,54 @@ async fn latest(
         .map(|r| Ok((text(r, "user_id")?, grade(r, staff)?)))
         .collect()
 }
+// Assessor-only projection. Keep just one candidate per learner as rows
+// arrive. Highest score wins, then newest submission, then lowest UUID.
+async fn attempts(db: &mut PgConnection, users: &[String]) -> Result<HashMap<String, PgRow>> {
+    let mut best = HashMap::new();
+    if !users.is_empty() {
+        let mut rows = sqlx::query(
+            "select user_id::text,id::text,quiz_version::int,score::int,passed,created_at::text
+             from private.grading_attempts where user_id=any($1::text[]::uuid[])",
+        )
+        .bind(users)
+        .fetch(db);
+        while let Some(row) = std::future::poll_fn(|cx| rows.as_mut().poll_next(cx)).await {
+            let row = row?;
+            let user = text(&row, "user_id")?;
+            let rank = (
+                int(&row, "score")?,
+                crate::invoice_repository::period::stamp(row.try_get("created_at")?)?,
+                std::cmp::Reverse(text(&row, "id")?),
+            );
+            if best.get(&user).is_none_or(|(current, _)| current < &rank) {
+                best.insert(user, (rank, row));
+            }
+        }
+    }
+    Ok(best
+        .into_iter()
+        .map(|(user, (_, row))| (user, row))
+        .collect())
+}
+
+fn render_attempt(row: &PgRow, policy: &Value) -> Result<(Value, Value)> {
+    let score = int(row, "score")?;
+    let attempt = json!({
+        "id":text(row,"id")?, "quiz_version":int(row,"quiz_version")?,
+        "score":score,"passed":flag(row,"passed")?,"created_at":time(row,"created_at")?,
+    });
+    let preview = if policy.is_null() {
+        Value::Null
+    } else {
+        mark(
+            policy["scheme"].as_str().ok_or(INVALID)?,
+            &policy["bands"],
+            score,
+        )?
+    };
+    Ok((attempt, preview))
+}
+
 pub(super) async fn page(db: &mut PgConnection, q: Page) -> Result<Value> {
     if q.p_offset < 0 || !(1..=100).contains(&q.p_limit) {
         return Err(BAD);
@@ -86,16 +134,14 @@ pub(super) async fn page(db: &mut PgConnection, q: Page) -> Result<Value> {
  .bind(q.p_limit).bind(q.p_offset).fetch_all(&mut *db).await?;
         let users: Vec<_> = people.iter().map(|(id, _, _)| id.clone()).collect();
         let mut grades = latest(db, &users, true).await?;
-        let mut best = HashMap::new();
-        for r in sqlx::query("select distinct on(a.user_id) user_id::text,id::text,quiz_version::int,score::int,passed,created_at::text from private.grading_attempts a
- where user_id=any($1::text[]::uuid[]) order by a.user_id,a.score desc,a.created_at desc,a.id").bind(&users).fetch_all(db).await?{
- let score=int(&r,"score")?;
- let attempt=json!({"id":text(&r,"id")?,"quiz_version":int(&r,"quiz_version")?,"score":score,"passed":flag(&r,"passed")?,"created_at":time(&r,"created_at")?});
- let preview=if policy.is_null(){Value::Null}else{mark(policy["scheme"].as_str().ok_or(INVALID)?,&policy["bands"],score)?};
- best.insert(text(&r,"user_id")?,(attempt,preview));
- }
+        let mut best = attempts(db, &users).await?;
         for (user, name, status) in people {
-            let (attempt, preview) = best.remove(&user).unwrap_or_default();
+            let (attempt, preview) = best
+                .remove(&user)
+                .as_ref()
+                .map(|row| render_attempt(row, &policy))
+                .transpose()?
+                .unwrap_or_default();
             learners.push(json!({"user_id":user,"name":name,"status":status,"best_attempt":attempt,"preview":preview,"grade":grades.remove(&user)}));
         }
     } else {

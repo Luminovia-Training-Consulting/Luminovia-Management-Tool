@@ -5,8 +5,9 @@ pub(super) const PROJECTIONS: &[Projection] = &[
     Projection::new(
         "plan_tool_run",
         r#"select r.id,r.organisation_id,a.id actor,a.manager,
- exists(select from public.course_sessions s where s.course_run_id=r.id and s.ends_at>now()) future,
- (select revision from private.course_teaching_outlines o where o.course_run_id=r.id and o.lecturer_id=a.id) outline_revision
+ null::boolean future,
+ (select revision from private.course_teaching_outlines o where o.course_run_id=r.id and o.lecturer_id=a.id) outline_revision,
+ (select s.ends_at from public.course_sessions s where s.course_run_id=r.id order by s.ends_at desc limit 1) last_end
  from public.course_runs r cross join private.start_actor a where a.internal and r.archived_at is null
  and exists(select from private.reader_roles where role in ('owner','admin','management'))
  and current_setting('request.path',true)='/rpc/platform_json_plan'

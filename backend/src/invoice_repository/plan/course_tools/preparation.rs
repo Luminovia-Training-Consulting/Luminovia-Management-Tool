@@ -1,4 +1,5 @@
 use super::*;
+use crate::invoice_repository::period::stamp;
 const SETTINGS: [&str; 6] = [
     "materials_required",
     "customer_required",
@@ -9,22 +10,49 @@ const SETTINGS: [&str; 6] = [
 ];
 
 pub(super) async fn outline(db: &mut PgConnection, run: &str) -> Result<Value> {
-    let (manager, future, version): (bool, bool, Option<i32>) =
-        sqlx::query_as("select manager,future,outline_revision from private.plan_tool_run")
-            .fetch_optional(&mut *db)
-            .await?
-            .ok_or(DENIED)?;
+    let course = sqlx::query(
+        "select manager,outline_revision,last_end::text,now()::text as observed
+         from private.plan_tool_run",
+    )
+    .fetch_optional(&mut *db)
+    .await?
+    .ok_or(DENIED)?;
+    let manager: bool = course.try_get("manager")?;
+    let version: Option<i32> = course.try_get("outline_revision")?;
+    let observed = stamp(course.try_get("observed")?)?;
+    let future = course
+        .try_get::<Option<&str>, _>("last_end")?
+        .map(stamp)
+        .transpose()?
+        .is_some_and(|end| end > observed);
     let mut people = vec![];
     let mut assigned = false;
     let mut own_file = None;
-    for r in sqlx::query("select id::text,display_name,own,revision,file_id::text,original_name from private.plan_tool_staff order by display_name,id").fetch_all(db).await?{
- let own=r.try_get::<bool,_>("own")?;
- let file=r.try_get::<Option<&str>,_>("file_id")?;
- if own{assigned=true;own_file=file.map(str::to_owned);}
- let mut person=json!({"lecturer_id":r.try_get::<&str,_>("id")?,"display_name":r.try_get::<&str,_>("display_name")?,"revision":r.try_get::<Option<i32>,_>("revision")?.unwrap_or_default(),"can_upload":own&&future});
- if let Some(key)=file{person["document"]=json!({"version_id":key,"name":r.try_get::<&str,_>("original_name")?});}
- people.push(person);
- }
+    for r in sqlx::query(
+        "select id::text,display_name,own,revision,file_id::text,original_name
+         from private.plan_tool_staff order by display_name,id",
+    )
+    .fetch_all(db)
+    .await?
+    {
+        let own: bool = r.try_get("own")?;
+        let file = r.try_get::<Option<&str>, _>("file_id")?;
+        if own {
+            assigned = true;
+            own_file = file.map(str::to_owned);
+        }
+        let mut person = json!({
+            "lecturer_id":r.try_get::<&str,_>("id")?,
+            "display_name":r.try_get::<&str,_>("display_name")?,
+            "revision":r.try_get::<Option<i32>,_>("revision")?.unwrap_or_default(),
+            "can_upload":own&&future
+        });
+        if let Some(key) = file {
+            person["document"] =
+                json!({"version_id":key,"name":r.try_get::<&str,_>("original_name")?});
+        }
+        people.push(person);
+    }
     if !assigned && !manager {
         return Err(DENIED);
     }

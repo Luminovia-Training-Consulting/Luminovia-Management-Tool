@@ -94,7 +94,7 @@ pub(super) const PROJECTIONS: &[Projection] = &[
         r#"select j.id,j.course_run_id,j.status,j.capacity,j.title,j.created_at,r.archived,r.jobs actor_jobs,
  null::bigint confirmed,
  c.company_match,c.actor_claim,c.slots,c.started,
- array(select claim.status::text from public.job_claims claim where claim.job_id=j.id and claim.status='confirmed' limit 2) confirmations
+ null::text[] confirmations
  from private.organisation_company_course r join public.jobs j on j.course_run_id=r.id
  join private.reader_job_owners owner on owner.job_id=j.id and owner.organisation_id=r.organisation_id
  left join lateral (
@@ -111,8 +111,7 @@ pub(super) const PROJECTIONS: &[Projection] = &[
         "organisation_schedule_course",
         r#"select r.id,r.archived,
  null::bigint job_count,null::integer max_capacity,null::bigint total_capacity,null::boolean staffed,
- exists(select from public.course_sessions s where s.course_run_id=r.id and s.starts_at<=statement_timestamp()) started,
- exists(select from public.course_sessions s where s.course_run_id=r.id and s.starts_at>statement_timestamp()) upcoming,
+ null::boolean started,null::boolean upcoming,
  exists(select from public.course_sessions s join public.job_sessions offer on offer.course_session_id=s.id
    join public.jobs job on job.id=offer.job_id where s.course_run_id=r.id and job.course_run_id is distinct from r.id) foreign_offer,
  exists(select from public.course_enrolments e where e.course_run_id=r.id and (e.status='completed' or (
@@ -123,7 +122,9 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  exists(select from private.course_quiz_attempts q where q.run_id=r.id) quizzes,
  exists(select from private.course_exam_documents d where d.run_id=r.id) exam_documents,
  exists(select from private.course_exam_settings e where e.run_id=r.id and e.required) exam_required,
- exists(select from private.course_readiness_settings s where s.course_run_id=r.id and s.confirmed_at is not null) ready
+ exists(select from private.course_readiness_settings s where s.course_run_id=r.id and s.confirmed_at is not null) ready,
+ (select s.starts_at from public.course_sessions s where s.course_run_id=r.id order by s.starts_at limit 1) first_start,
+ (select s.starts_at from public.course_sessions s where s.course_run_id=r.id order by s.starts_at desc limit 1) last_start
  from private.organisation_company_course r"#,
     ),
     Projection::new(
@@ -134,8 +135,16 @@ pub(super) const PROJECTIONS: &[Projection] = &[
    (q.creation_options->>'kind' is distinct from 'course_run_job'
     or q.creation_options->>'course_run_id' is distinct from r.id::text)) external_request,
  null::bigint offer_slots,null::bigint course_slots,null::boolean mismatched_slots,
- array(select claim.status::text from public.job_claims claim where claim.job_id=j.id and claim.status='confirmed' limit 21) confirmations
+ null::text[] confirmations
  from private.organisation_company_course r join public.jobs j on j.course_run_id=r.id"#,
+    ),
+    // The same capped occupancy facts as the old confirmations arrays.
+    // Only the scoped job token leaves the view, never the claim or lecturer.
+    Projection::new(
+        "organisation_confirmed_slots",
+        r#"select j.id job_id from private.organisation_schedule_jobs j
+ cross join lateral(select from public.job_claims c
+  where c.job_id=j.id and c.status='confirmed' limit 21) occupied"#,
     ),
     // A non-matching offer slot yields a null token. Neither the identity of
     // another course nor a teacher or their calendar crosses this boundary.

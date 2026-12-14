@@ -46,12 +46,19 @@ pub(super) const PROJECTIONS: &[Projection] = &[
     ),
     Projection::new(
         "ws_catalogue_facts",
-        r#"select c.*,array(select p.display_name from public.profiles p where p.active
- and exists(select from public.job_claims claim join public.jobs j on j.id=claim.job_id
+        r#"select c.*,null::text[] instructor_names
+ from private.ws_course_facts c where current_setting('request.path',true)='/rpc/my_course_workspaces'"#,
+    ),
+    // One display name per active profile. The person identifier and
+    // claims stay private, even when several people share a name.
+    Projection::new(
+        "ws_catalogue_teachers",
+        r#"select c.id course_id,p.display_name from private.ws_catalogue_facts c
+ join public.profiles p on p.active and exists(
+ select from public.job_claims claim join public.jobs j on j.id=claim.job_id
  where claim.lecturer_id=p.id and j.course_run_id=c.id and claim.status='confirmed' and (c.internal or
  exists(select from private.academy_course_instructors t where t.course_id=c.id and t.claim_id=claim.id
- and t.instructor_id=p.id and t.released_at is null))) order by p.display_name,p.id) instructor_names
- from private.ws_course_facts c where current_setting('request.path',true)='/rpc/my_course_workspaces'"#,
+ and t.instructor_id=p.id and t.released_at is null)))"#,
     ),
     Projection::new(
         "ws_catalogue_sessions",

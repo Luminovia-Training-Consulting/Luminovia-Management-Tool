@@ -153,17 +153,17 @@ async fn catalogue(db: &mut PgConnection, p: Catalogue) -> Result<Value> {
         .iter()
         .map(|course| course["id"].as_str().ok_or(INVALID))
         .collect::<Result<Vec<_>>>()?;
-    let schedules = course_schedules(db, &ids, &observed, !compact).await?;
+    let mut schedules = course_schedules(db, &ids, &observed, !compact).await?;
     let mut items = Vec::with_capacity(courses.len());
     for c in courses {
-        let schedule = schedules.get(c["id"].as_str().ok_or(INVALID)?);
+        let schedule = schedules
+            .remove(c["id"].as_str().ok_or(INVALID)?)
+            .unwrap_or_default();
 
-        let mut item = fields(
-            &c,
-            "id title time_zone organisation_name starts_at ends_at instructor_names",
-        );
-        item["session_count"] = json!(schedule.map_or(0, |row| row.total));
-        item["elapsed_session_count"] = json!(schedule.map_or(0, |row| row.elapsed));
+        let mut item = fields(&c, "id title time_zone organisation_name starts_at ends_at");
+        item["instructor_names"] = Value::Array(schedule.instructors);
+        item["session_count"] = json!(schedule.total);
+        item["elapsed_session_count"] = json!(schedule.elapsed);
         item["lms_enabled"] = c["premium"].clone();
         if !compact {
             for k in ["description", "syllabus", "venue", "delivery_type"] {
@@ -172,9 +172,7 @@ async fn catalogue(db: &mut PgConnection, p: Catalogue) -> Result<Value> {
             if item["venue"].is_null() {
                 item["venue"] = json!("");
             }
-            item["next_start_at"] = schedule
-                .and_then(|row| row.next_start.as_ref())
-                .map_or(Value::Null, Clone::clone);
+            item["next_start_at"] = schedule.next_start.unwrap_or(Value::Null);
             item["participant"] = c["learner"].clone();
         }
         items.push(item);
@@ -191,6 +189,7 @@ async fn catalogue(db: &mut PgConnection, p: Catalogue) -> Result<Value> {
 
 #[derive(Default)]
 struct Schedule {
+    instructors: Vec<Value>,
     total: usize,
     elapsed: usize,
     next_start: Option<Value>,
@@ -208,6 +207,24 @@ async fn course_schedules(
     }
     let ids: Vec<String> = ids.iter().map(|id| (*id).to_owned()).collect();
     let at = super::period::stamp(observed)?;
+    // Only fetch names for this page. Filtering uses the same projection
+    // before pagination, and a matching name never hides co-instructors.
+    {
+        let mut names = sqlx::query_as::<_, (String, String)>(
+            "select course_id::text,display_name from private.ws_catalogue_teachers
+             where course_id=any($1::text[]::uuid[]) order by course_id,display_name",
+        )
+        .bind(&ids)
+        .fetch(&mut *db);
+        while let Some(row) = std::future::poll_fn(|cx| names.as_mut().poll_next(cx)).await {
+            let (course, name) = row?;
+            schedules
+                .entry(course)
+                .or_default()
+                .instructors
+                .push(Value::String(name));
+        }
+    }
     // The compact card does not use start times. Stream just the course
     // key and the end instant and avoid a server sort for that case.
     let query = if full {

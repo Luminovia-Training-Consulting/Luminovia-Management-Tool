@@ -1,9 +1,11 @@
 //! List the company's own linked positions with the same change prerequisites
 //! as the request desk. Confirmed staff identities and prices stay private.
 use super::{DENIED, Result, context, uuid};
+use crate::invoice_repository::period::stamp;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sqlx::{PgConnection, Row, postgres::PgRow};
+use std::collections::HashMap;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -19,34 +21,67 @@ fn optional_flag(row: &PgRow, key: &str) -> Result<bool> {
     Ok(row.try_get::<Option<bool>, _>(key)?.unwrap_or(false))
 }
 
-fn confirmations(row: &PgRow) -> Result<usize> {
-    Ok(row.try_get::<Vec<String>, _>("confirmations")?.len())
+// One extra job and one extra assignment detect over-capacity. Read only
+// the scoped tokens, so the same query supplies both staffing checks
+// without another round trip. At most 21 × 21 rows reach this stream.
+type Staffing = HashMap<String, usize>;
+fn confirmations(counts: &Staffing, row: &PgRow) -> Result<usize> {
+    Ok(counts
+        .get(row.try_get::<&str, _>("id")?)
+        .copied()
+        .unwrap_or_default())
 }
-async fn editable(db: &mut PgConnection) -> Result<bool> {
-    // Every position has positive capacity. One extra row distinguishes an
-    // overfull course without loading an unbounded list of related jobs.
-    let jobs=sqlx::query("select id::text,status::text,capacity::integer,confirmations,external_request from private.organisation_schedule_jobs limit 21")
-        .fetch_all(&mut *db).await?;
+async fn editable(db: &mut PgConnection) -> Result<Option<Staffing>> {
+    let mut counts = Staffing::new();
+    let mut jobs = Vec::new();
+    {
+        let mut stream = sqlx::query(
+            "select j.id::text,j.status::text,j.capacity::integer,j.external_request,
+             c.job_id::text confirmation
+             from (select id,status,capacity,external_request
+                   from private.organisation_schedule_jobs limit 21) j
+             left join private.organisation_confirmed_slots c on c.job_id=j.id",
+        )
+        .fetch(&mut *db);
+        while let Some(row) = std::future::poll_fn(|cx| stream.as_mut().poll_next(cx)).await {
+            let row = row?;
+            let id = row.try_get::<String, _>("id")?;
+            let filled = usize::from(row.try_get::<Option<&str>, _>("confirmation")?.is_some());
+            match counts.entry(id) {
+                std::collections::hash_map::Entry::Occupied(mut n) => *n.get_mut() += filled,
+                std::collections::hash_map::Entry::Vacant(n) => {
+                    n.insert(filled);
+                    jobs.push(row);
+                }
+            }
+        }
+    }
     if jobs.len() > 20 {
-        return Ok(false);
+        return Ok(None);
     }
     let mut total = 0_i64;
     let mut occupied = false;
     for job in &jobs {
         total += i64::from(job.try_get::<i32, _>("capacity")?);
-        occupied |= confirmations(job)? != 0;
+        occupied |= confirmations(&counts, job)? != 0;
     }
     if jobs.len() <= 1 && total <= 1 {
-        return Ok(true);
+        return Ok(Some(counts));
     }
     if !(2..=20).contains(&total) || !occupied {
-        return Ok(false);
+        return Ok(None);
     }
-    let source=sqlx::query("select archived,started,upcoming,foreign_offer,
-        restricted_enrolment,completion,quizzes,exam_documents,exam_required,ready from private.organisation_schedule_course")
-        .fetch_optional(&mut *db).await?.ok_or(DENIED)?;
-    if !flag(&source, "upcoming")? {
-        return Ok(false);
+    let source=sqlx::query(
+        "select archived,first_start::text,last_start::text,statement_timestamp()::text as observed,
+         foreign_offer,restricted_enrolment,completion,quizzes,exam_documents,exam_required,ready
+         from private.organisation_schedule_course",
+    ).fetch_optional(&mut *db).await?.ok_or(DENIED)?;
+    let observed = stamp(source.try_get("observed")?)?;
+    let Some(last) = source.try_get::<Option<&str>, _>("last_start")? else {
+        return Ok(None);
+    };
+    if stamp(last)? <= observed {
+        return Ok(None);
     }
     for blocked in [
         "archived",
@@ -59,12 +94,12 @@ async fn editable(db: &mut PgConnection) -> Result<bool> {
         "ready",
     ] {
         if flag(&source, blocked)? {
-            return Ok(false);
+            return Ok(None);
         }
     }
-    let started = flag(&source, "started")?;
+    let started = stamp(source.try_get("first_start")?)? <= observed;
     for job in &jobs {
-        let staffed = confirmations(job)?;
+        let staffed = confirmations(&counts, job)?;
         let capacity =
             usize::try_from(job.try_get::<i32, _>("capacity")?).map_err(|_| super::INVALID)?;
         let status = job.try_get::<&str, _>("status")?;
@@ -73,7 +108,7 @@ async fn editable(db: &mut PgConnection) -> Result<bool> {
             || (staffed < capacity && (status != "published" || started))
             || flag(job, "external_request")?
         {
-            return Ok(false);
+            return Ok(None);
         }
     }
     // A one-to-one schedule requires one matching token per course slot
@@ -92,14 +127,14 @@ async fn editable(db: &mut PgConnection) -> Result<bool> {
     .fetch(db);
     while let Some(row) = std::future::poll_fn(|cx| slots.as_mut().poll_next(cx)).await {
         let (key, slot) = row?;
-        let Some(slot) = slot else { return Ok(false) };
+        let Some(slot) = slot else { return Ok(None) };
         match key {
             Some(job) => {
                 let Some(ids) = offers.get_mut(job.as_str()) else {
-                    return Ok(false);
+                    return Ok(None);
                 };
                 if !ids.insert(slot) {
-                    return Ok(false);
+                    return Ok(None);
                 }
             }
             None => {
@@ -107,7 +142,7 @@ async fn editable(db: &mut PgConnection) -> Result<bool> {
             }
         }
     }
-    Ok(offers.values().all(|ids| ids == &course))
+    Ok(offers.values().all(|ids| ids == &course).then_some(counts))
 }
 
 pub(super) async fn read(db: &mut PgConnection, input: Course) -> Result<Value> {
@@ -119,20 +154,19 @@ pub(super) async fn read(db: &mut PgConnection, input: Course) -> Result<Value> 
             .await?
             .ok_or(DENIED)?;
     let rows = sqlx::query(
-        "select j.id::text,j.title,j.status::text,j.capacity::integer,j.confirmations,j.actor_jobs,
+        "select j.id::text,j.title,j.status::text,j.capacity::integer,j.actor_jobs,
         j.company_match,j.actor_claim,j.slots,j.started from private.organisation_course_jobs j
         order by j.created_at desc,j.id",
     )
     .fetch_all(&mut *db)
     .await?;
-    let mut visible = rows
+    let visible = rows
         .iter()
         .map(|row| {
             let status = row.try_get::<&str, _>("status")?;
             let allowed = !archived
                 && matches!(status, "published" | "filled")
                 && row.try_get::<i32, _>("capacity")? == 1
-                && confirmations(row)? == 1
                 && !flag(row, "actor_jobs")?
                 && !optional_flag(row, "actor_claim")?
                 && optional_flag(row, "company_match")?
@@ -141,17 +175,19 @@ pub(super) async fn read(db: &mut PgConnection, input: Course) -> Result<Value> 
             Ok((row, allowed))
         })
         .collect::<Result<Vec<_>>>()?;
-    let course_editable = if visible.iter().any(|(_, allowed)| *allowed) {
+    let counts = if visible.iter().any(|(_, allowed)| *allowed) {
         editable(db).await?
     } else {
-        false
+        None
     };
     let jobs = visible
-        .drain(..)
+        .into_iter()
         .map(|(row, allowed)| {
+            let id = row.try_get::<&str, _>("id")?;
+            let exactly_one = counts.as_ref().and_then(|counts| counts.get(id)) == Some(&1);
             Ok(json!({
-                "id":row.try_get::<&str,_>("id")?,"title":row.try_get::<&str,_>("title")?,
-                "can_request_change":allowed && course_editable,
+                "id":id,"title":row.try_get::<&str,_>("title")?,
+                "can_request_change":allowed && exactly_one,
             }))
         })
         .collect::<Result<Vec<_>>>()?;
