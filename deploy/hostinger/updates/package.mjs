@@ -281,6 +281,136 @@ function workerArtifacts(sourceRoot, tracked) {
     return artifacts;
 }
 
+// Fixed, opt-in KVM1 artifacts. Never accept a caller-supplied binary,
+// build directory, Cargo options, or artifacts from another Actions run.
+const RUST_TOOLCHAIN = "1.100.1";
+const RUST_TARGET = "x86_64-unknown-linux-gnu";
+const RUST_FEATURES = ["calendar-api", "finance-db"];
+const RUST_BINS = [
+    "luminovia-academy",
+    "luminovia-api",
+    "luminovia-maintenance",
+    "luminovia-reader",
+    "luminovia-worker",
+];
+const RUST_OPTIONAL_FILES = [
+    "deploy/hostinger/finance/luminovia-maintenance.service",
+    "deploy/hostinger/finance/luminovia-maintenance.timer",
+    "deploy/hostinger/finance/luminovia-finance.service",
+    "deploy/hostinger/finance/luminovia-finance-proxy.service",
+    "deploy/hostinger/finance/luminovia-finance-proxy.socket",
+    "deploy/hostinger/finance/luminovia-worker@.service",
+    "deploy/hostinger/finance/luminovia-worker@mail.service.d/isolation.conf",
+    "deploy/hostinger/finance/native-compose.yml",
+];
+
+// Use only regular files in this commit's backend tree. Even ignored Cargo
+// configuration, generated sources and previous target outputs stay outside.
+function rustSources(sourceRoot, commit, workspace) {
+    const git = (...args) => execFileSync("/usr/bin/git", ["--no-replace-objects", ...args], {
+        cwd: sourceRoot,
+        env: {PATH: "/usr/bin:/bin", GIT_CONFIG_NOSYSTEM: "1", HOME: workspace},
+        encoding: "utf8",
+        stdio: ["ignore", "pipe", "pipe"],
+        maxBuffer: 4 * 1024 * 1024,
+    });
+    const sourceTree = git("rev-parse", "--verify", commit + ":backend").trim();
+    if (!SHA.test(sourceTree)) throw new Error("Missing backend source tree.");
+    const entries = git("ls-tree", "-r", "-z", sourceTree, "--",
+        "Cargo.lock", "Cargo.toml", "rust-toolchain.toml", "src", "examples", "tests");
+    let cargoLockSha256;
+    let bytes = 0;
+    for (const entry of entries.split("\0")) {
+        if (!entry) continue;
+        const match = /^100(?:644|755) blob ([a-f0-9]{40})\t([a-zA-Z0-9_./-]+)$/.exec(entry);
+        if (!match) throw new Error("Unexpected backend source entry.");
+        const [, oid, name] = match;
+        safePath("deploy/hostinger/rust/" + name);
+        const input = join(sourceRoot, "backend", name);
+        plainFile(input, sourceRoot);
+        const data = readWorkerInput(input);
+        bytes += data.length;
+        const blob = createHash("sha1").update("blob " + data.length + "\0").update(data).digest("hex");
+        if (blob !== oid || bytes > MAX_FILE_BYTES)
+            throw new Error("Backend source does not match the release tree.");
+        if (name === "Cargo.lock") cargoLockSha256 = hash(data);
+        const output = join(workspace, "backend", name);
+        mkdirSync(dirname(output), {recursive: true, mode: 0o700});
+        writeFileSync(output, data, {flag: "wx", mode: 0o600});
+    }
+    const pin = readWorkerInput(join(workspace, "backend/rust-toolchain.toml")).toString("utf8");
+    if (!cargoLockSha256 || !pin.split("\n").includes('channel = "' + RUST_TOOLCHAIN + '"'))
+        throw new Error("Missing reviewed Rust toolchain or lock file.");
+    return {sourceTree, cargoLockSha256};
+}
+
+function rustArtifacts(sourceRoot, commit) {
+    if (process.arch !== "x64") throw new Error("KVM1 requires x86-64.");
+    const workspace = mkdtempSync("/tmp/luminovia-cargo-");
+    try {
+        const {sourceTree, cargoLockSha256} = rustSources(sourceRoot, commit, workspace);
+        const cargo = execFileSync("rustup", ["which", "--toolchain", RUST_TOOLCHAIN, "cargo"], {
+            cwd: workspace, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"],
+        }).trim();
+        if (!cargo.endsWith("/" + RUST_TOOLCHAIN + "-" + RUST_TARGET + "/bin/cargo"))
+            throw new Error("Unexpected Rust toolchain.");
+        const toolchain = dirname(cargo);
+        const build = {
+            cwd: join(workspace, "backend"),
+            env: {
+                PATH: toolchain + ":/usr/bin:/bin",
+                HOME: workspace,
+                CARGO_HOME: join(workspace, "cargo"),
+                CARGO_TARGET_DIR: join(workspace, "target"),
+                CARGO_PROFILE_RELEASE_STRIP: "symbols",
+                CARGO_PROFILE_RELEASE_OPT_LEVEL: "s",
+                CARGO_INCREMENTAL: "0",
+                RUSTFLAGS: "--remap-path-prefix=" + workspace + "=/build --remap-path-prefix=" +
+                    dirname(toolchain) + "=/rust -C link-arg=-Wl,--build-id=none",
+                SOURCE_DATE_EPOCH: "0",
+                LC_ALL: "C",
+                TZ: "UTC",
+            },
+            stdio: ["ignore", "pipe", "pipe"],
+            maxBuffer: 4 * 1024 * 1024,
+            timeout: 45 * 60 * 1000,
+        };
+        const version = execFileSync(join(toolchain, "rustc"), ["-vV"], build).toString().split("\n");
+        if (!version.includes("release: " + RUST_TOOLCHAIN) || !version.includes("host: " + RUST_TARGET))
+            throw new Error("Incompatible KVM1 Rust compiler.");
+        execFileSync(cargo, ["fetch", "--locked", "--target", RUST_TARGET], build);
+        execFileSync(cargo, [
+            "build", "--release", "--frozen", "--target", RUST_TARGET,
+            "--features", RUST_FEATURES.join(","),
+            ...RUST_BINS.flatMap((name) => ["--bin", name]),
+        ], build);
+
+        const artifacts = new Map();
+        const binaries = [];
+        for (const name of RUST_BINS) {
+            const input = join(workspace, "target", RUST_TARGET, "release", name);
+            plainFile(input, workspace);
+            const data = readWorkerInput(input);
+            if (data.length < 64 || data.readUInt32BE(0) !== 0x7f454c46 ||
+                data[4] !== 2 || data[5] !== 1 || data.readUInt16LE(16) !== 3 ||
+                data.readUInt16LE(18) !== 62)
+                throw new Error("Expected an x86-64 Linux PIE executable.");
+            const path = "deploy/hostinger/rust/" + name;
+            binaries.push({path, sha256: hash(data), size: data.length});
+            artifacts.set(path, data);
+        }
+        const metadata = Buffer.from(JSON.stringify({
+            schemaVersion: 1, commit, toolchain: RUST_TOOLCHAIN, target: RUST_TARGET,
+            profile: "release", features: RUST_FEATURES, cargoLockSha256, sourceTree, binaries,
+        }) + "\n");
+        if (metadata.length > 16384) throw new Error("Oversized Rust build metadata.");
+        artifacts.set("deploy/hostinger/rust/build.json", metadata);
+        return artifacts;
+    } finally {
+        rmSync(workspace, {recursive: true, force: true});
+    }
+}
+
 // Compute a stable SHA-256 digest for the source/artifact comparison.
 const hash = (data) => createHash("sha256").update(data).digest("hex");
 
@@ -561,6 +691,9 @@ export function createRelease(options) {
     const sourceRoot = realpathSync(resolve(options.sourceRoot ?? "."));
     const output = resolve(options.outputDirectory);
     const commit = options.commit;
+    const rust = process.env.PORTAL_RUST_PACKAGE === "1";
+    if (rust && (options.verifyGit === false || sourceRoot !== realpathSync(".")))
+        throw new Error("Native packaging requires the verified checkout.");
     const publicKey = options.publicConfig?.publishableKey;
     if (!SHA.test(commit ?? ""))
         throw new Error("Expected an exact lowercase 40-character source commit.");
@@ -660,7 +793,7 @@ export function createRelease(options) {
         safePath(file);
         collected.set(file, join(sourceRoot, file));
     }
-    for (const file of OPTIONAL_FILES) {
+    for (const file of rust ? [...OPTIONAL_FILES, ...RUST_OPTIONAL_FILES] : OPTIONAL_FILES) {
         if (!existsSync(join(sourceRoot, file))) continue;
         plainFile(join(sourceRoot, file), sourceRoot);
         safePath(file);
@@ -748,6 +881,12 @@ export function createRelease(options) {
             join(sourceRoot, "scripts/notification-mail-worker.py"),
         );
         const generated = workerArtifacts(sourceRoot, tracked);
+        if (rust) {
+            for (const [path, data] of rustArtifacts(sourceRoot, commit)) {
+                if (generated.has(path) || collected.has(path)) throw new Error("Duplicate release path.");
+                generated.set(path, data);
+            }
+        }
         // Keep the installed updater's exact paths, digests and approval rules.
         for (const [file, bytes] of incremental ? [] : history.archived) {
             const path = "supabase/migrations/" + file;
@@ -853,6 +992,8 @@ export function createRelease(options) {
             },
         );
         fsyncSync(archiveDescriptor);
+        if (rust && fstatSync(archiveDescriptor).size > 64 * 1024 * 1024)
+            throw new Error("Native CMS release exceeds the KVM1 archive limit.");
         const manifest = {
             schemaVersion: 1,
             repository: REPOSITORY,

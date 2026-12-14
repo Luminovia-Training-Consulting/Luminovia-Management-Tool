@@ -23,8 +23,9 @@ jobs:
       github.event.workflow_run.head_branch == 'main' &&
       github.event.workflow_run.head_repository.full_name == github.repository &&
       github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_sha == github.sha))
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
+    # Opt-in native artifacts target Debian 12-compatible glibc and OpenSSL 3.
+    runs-on: ${{ vars.PORTAL_RUST_PACKAGE == '1' && 'ubuntu-22.04' || 'ubuntu-latest' }}
+    timeout-minutes: ${{ vars.PORTAL_RUST_PACKAGE == '1' && 60 || 15 }}
     concurrency:
       group: cms-release-${{ github.sha }}
       cancel-in-progress: false
@@ -72,6 +73,7 @@ jobs:
       - name: Typecheck and build the current main release
         if: steps.gate.outputs.publish == 'true'
         env:
+          PORTAL_RUST_PACKAGE: ${{ vars.PORTAL_RUST_PACKAGE }}
           PORTAL_KVM_BASELINE: ${{ vars.CMS_INSTALLED_BASELINE }}
           VITE_SUPABASE_URL: ${{ vars.CMS_SUPABASE_URL }}
           VITE_SUPABASE_PUBLISHABLE_KEY: ${{ vars.CMS_SUPABASE_PUBLISHABLE_KEY }}
@@ -80,6 +82,9 @@ jobs:
           test "$(git rev-parse HEAD)" = "$TARGET_SHA"
           test -n "$VITE_SUPABASE_URL"
           test -n "$VITE_SUPABASE_PUBLISHABLE_KEY"
+          if [[ "$PORTAL_RUST_PACKAGE" == 1 ]]; then
+            rustup toolchain install 1.100.1 --profile minimal --no-self-update
+          fi
           npm run build
           node deploy/hostinger/updates/package.mjs --commit "$TARGET_SHA" --output "$RUNNER_TEMP/cms-release"
       - name: Publish immutable release for still-current main
