@@ -1,3 +1,4 @@
+import { nativeRead } from "../../lib/native-read";
 import {
   adjustedScheduleQuote,
   type SchedulePriceAdjustment,
@@ -302,6 +303,13 @@ function JobForm({
     queryKey: ["offer-company-zone", actor, courseCompanyId],
     enabled: Boolean(courseCompanyId),
     queryFn: async ({ signal }) => {
+      const zone = await nativeRead<string | null>(
+        "organisation_directory",
+        { p_lookup: "zone", company: courseCompanyId! },
+        signal,
+      );
+      if (import.meta.env.PORTAL_STORAGE_ONLY || zone !== undefined)
+        return zone as string | null;
       const { data, error } = await db()
         .from("organisations")
         .select("time_zone")

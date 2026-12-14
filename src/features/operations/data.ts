@@ -1,3 +1,5 @@
+import { companyDirectory } from "../../lib/session-directory";
+import { nativeRead } from "../../lib/native-read";
 /**
  * DTOs and actor-scoped reads for organizations, contacts, course sources, templates and course
  * runs. Relational references keep reusable content separate from scheduled teaching.
@@ -198,8 +200,14 @@ export interface CourseRun {
 export const orgQuery = (actor: string) =>
   queryOptions({
     queryKey: ["operations", "organisations", actor],
-    queryFn: ({ signal }) =>
-      readDirectoryPages<Organisation>((from, to) =>
+    queryFn: async ({ signal }) => {
+      const rows = await companyDirectory<Organisation>(
+        { p_lookup: "companies", active: false },
+        signal,
+      );
+      if (import.meta.env.PORTAL_STORAGE_ONLY || rows !== undefined)
+        return rows!;
+      return readDirectoryPages<Organisation>((from, to) =>
         db()
           .from("organisations")
           .select("*")
@@ -207,7 +215,8 @@ export const orgQuery = (actor: string) =>
           .order("id")
           .range(from, to)
           .abortSignal(signal),
-      ),
+      );
+    },
   });
 /** Read organisation_contacts through the native client, propagate access/read failures and scope cached data to the actor and requested resource. */
 export const contactsQuery = (
@@ -217,8 +226,14 @@ export const contactsQuery = (
   queryOptions({
     queryKey: ["operations", "contacts", actor, organisation],
     enabled: Boolean(organisation),
-    queryFn: ({ signal }) =>
-      readDirectoryPages<Contact>((from, to) =>
+    queryFn: async ({ signal }) => {
+      const rows = await companyDirectory<Contact>(
+        { p_lookup: "contacts", company: organisation! },
+        signal,
+      );
+      if (import.meta.env.PORTAL_STORAGE_ONLY || rows !== undefined)
+        return rows!;
+      return readDirectoryPages<Contact>((from, to) =>
         db()
           .from("organisation_contacts")
           .select("*")
@@ -227,7 +242,8 @@ export const contactsQuery = (
           .order("id")
           .range(from, to)
           .abortSignal(signal),
-      ),
+      );
+    },
   });
 /** Fetch only the selected organisation's private notes under the existing RLS policy. */
 export const notesQuery = (actor: string, organisation: string | undefined) =>
@@ -235,6 +251,13 @@ export const notesQuery = (actor: string, organisation: string | undefined) =>
     queryKey: ["operations", "notes", actor, organisation],
     enabled: Boolean(organisation),
     queryFn: async ({ signal }) => {
+      const notes = await nativeRead<string>(
+        "organisation_directory",
+        { p_lookup: "notes", company: organisation! },
+        signal,
+      );
+      if (import.meta.env.PORTAL_STORAGE_ONLY || notes !== undefined)
+        return notes!;
       const { data, error } = await db()
         .from("organisation_private_details")
         .select("private_notes")

@@ -1,3 +1,4 @@
+import { nativeRead } from "../../lib/native-read";
 /** Read and write a review row only under the native session that initiated it. */
 import type { Session } from "@supabase/supabase-js";
 import { z } from "zod";
@@ -55,6 +56,19 @@ async function intakeRequest<T>(
 /** Staff with an additional company role still select only their memberships here. */
 export async function intakeCompanies(session: Session, signal: AbortSignal) {
   const checked = await checkedMutationSession(session.user.id, session);
+  const companies = await nativeRead<unknown>(
+    "organisation_directory",
+    { p_lookup: "intake", user: session.user.id },
+    signal,
+    checked.session.access_token,
+  );
+  if (import.meta.env.PORTAL_STORAGE_ONLY || companies !== undefined) {
+    await checkedMutationSession(session.user.id, session);
+    signal.throwIfAborted();
+    return z
+      .array(z.object({ id: z.uuid(), name: z.string() }))
+      .parse(companies);
+  }
   const authorization = `Bearer ${checked.session.access_token}`;
   const memberships = await checked.client
     .from("client_organisation_memberships")

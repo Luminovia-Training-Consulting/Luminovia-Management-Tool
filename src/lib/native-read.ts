@@ -15,7 +15,11 @@ export async function nativeRead<T>(
   if (signal) request.abortSignal(signal);
   const { data, error } = await request;
   signal?.throwIfAborted();
-  if (error?.code === "PGRST202" && error.message.includes(route))
+  if (
+    !import.meta.env.PORTAL_STORAGE_ONLY &&
+    error?.code === "PGRST202" &&
+    error.message.includes(route)
+  )
     return undefined;
   if (error) throw error;
   return data as T;

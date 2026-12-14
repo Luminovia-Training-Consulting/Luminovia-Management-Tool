@@ -124,6 +124,9 @@ export default defineConfig(({ mode }) => {
       ),
     },
     define: {
+      "import.meta.env.PORTAL_STORAGE_ONLY": JSON.stringify(
+        process.env.PORTAL_RUST_STORAGE_ONLY === "1",
+      ),
       __PORTAL_BUILD_VERSION__: JSON.stringify(portalBuildVersion()),
       __PORTAL_INSTALLATION_BRAND__: JSON.stringify(brand),
       __PORTAL_INTERNAL_EDITION__: JSON.stringify(internal),

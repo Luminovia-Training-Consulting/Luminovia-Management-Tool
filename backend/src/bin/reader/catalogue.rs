@@ -17,6 +17,37 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  from private.market_actor a cross join private.reader_installation i where i.edition='internal'"#,
     ),
     Projection::new(
+        "company_directory",
+        r#"select o.id,o.name,o.country,o.time_zone,o.industry,o.city,o.tags,o.archived_at
+ from public.organisations o where current_setting('request.path',true)='/rpc/organisation_directory'
+ and exists(select from private.reader_identity where operational)
+ and (exists(select from private.reader_grants where permission='organisations.manage')
+ or exists(select from private.delivery_scope s join private.reader_customer_runs r on r.id=s.id
+   where s.organisation_id=o.id and (s.manager or s.client or s.teacher or s.learner))
+ or exists(select from public.course_runs r join private.reader_customer_runs released on released.id=r.id
+   where r.organisation_id=o.id and (exists(select from private.reader_grants where permission='courses.manage')
+     or exists(select from private.reader_lms_clients x where x.organisation_id=o.id))))"#,
+    ),
+    Projection::new(
+        "company_directory_memberships",
+        r#"select m.user_id,m.organisation_id from public.client_organisation_memberships m
+ join private.reader_identity a on a.operational
+ where current_setting('request.path',true)='/rpc/organisation_directory' and m.removed_at is null
+ and (a.id=m.user_id or exists(select from private.reader_grants where permission='users.roles.manage'))"#,
+    ),
+    Projection::new(
+        "company_directory_contacts",
+        r#"select c.id,c.organisation_id,c.name,c.position,c.email,c.phone,c.notes,c.archived_at
+ from public.organisation_contacts c where current_setting('request.path',true)='/rpc/organisation_directory'
+ and exists(select from private.reader_grants where permission='organisations.manage')"#,
+    ),
+    Projection::new(
+        "company_directory_notes",
+        r#"select organisation_id,private_notes from public.organisation_private_details
+ where current_setting('request.path',true)='/rpc/organisation_directory'
+ and exists(select from private.reader_grants where permission='organisations.manage')"#,
+    ),
+    Projection::new(
         "catalogue_people",
         r#"select p.id,p.display_name,p.locale,p.time_zone,p.active
  from public.profiles p join private.catalogue_actor a on a.target=p.id and p.id<>a.id

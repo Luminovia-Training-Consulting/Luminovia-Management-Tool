@@ -1,3 +1,5 @@
+import { companyDirectory } from "../../lib/session-directory";
+import { nativeRead } from "../../lib/native-read";
 /**
  * Typed accounts Edge HTTP adapter with paginated search. Actor IDs partition browser caches;
  * the Edge handler independently verifies the native JWT and current database permissions.
@@ -54,8 +56,14 @@ export const accountRoleCatalogQuery = (actor: string) =>
 export const accountOrganisationsQuery = (actor: string) =>
   queryOptions({
     queryKey: ["account-organisations", actor],
-    queryFn: ({ signal }) =>
-      readDirectoryPages<{ id: string; name: string }>((from, to) =>
+    queryFn: async ({ signal }) => {
+      const rows = await companyDirectory<{ id: string; name: string }>(
+        { p_lookup: "companies", active: true },
+        signal,
+      );
+      if (import.meta.env.PORTAL_STORAGE_ONLY || rows !== undefined)
+        return rows!;
+      return readDirectoryPages<{ id: string; name: string }>((from, to) =>
         db()
           .from("organisations")
           .select("id,name")
@@ -64,11 +72,17 @@ export const accountOrganisationsQuery = (actor: string) =>
           .order("id")
           .range(from, to)
           .abortSignal(signal),
-      ),
+      );
+    },
   });
 
 /** Read current company memberships through the authenticated portal policy. */
 export async function accountMemberships(userId: string) {
+  const rows = await nativeRead<{ organisation_id: string }[]>(
+    "organisation_directory",
+    { p_lookup: "memberships", user: userId },
+  );
+  if (import.meta.env.PORTAL_STORAGE_ONLY || rows !== undefined) return rows!;
   const { data, error } = await db()
     .from("client_organisation_memberships")
     .select("organisation_id")
