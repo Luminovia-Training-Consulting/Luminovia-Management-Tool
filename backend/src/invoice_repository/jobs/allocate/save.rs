@@ -181,7 +181,8 @@ impl Command {
             }
         }
         if prior.is_some() {
-            sqlx::query("update private.allocate_members set removed_at=null,joined_at=clock_timestamp() where room_id=$1::text::uuid").bind(room).execute(db).await?;
+            let joined_at = jiff::Timestamp::now().to_string();
+            sqlx::query("update private.allocate_members set removed_at=null,joined_at=$2::text::timestamptz where room_id=$1::text::uuid").bind(room).bind(joined_at).execute(db).await?;
         } else {
             sqlx::query("insert into private.allocate_members(room_id,user_id) values($1::text::uuid,$2::text::uuid)").bind(room).bind(&self.person).execute(db).await?;
         }

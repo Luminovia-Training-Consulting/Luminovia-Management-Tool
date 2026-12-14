@@ -79,10 +79,8 @@ async fn process(db: &mut PgConnection, p: Envelope) -> Result<Value> {
         return Ok(unauthorized);
     };
     let Some(token)=sqlx::query("select scopes,expires_at::text,revoked_at is not null revoked,window_started_at::text,window_requests::int from private.staff_token_meter where user_id=$1::text::uuid for update").bind(&user).fetch_optional(&mut *db).await? else{return Ok(unauthorized)};
-    let at: String = sqlx::query_scalar("select clock_timestamp()::text")
-        .fetch_one(&mut *db)
-        .await?;
-    let now = stamp(&at)?;
+    let now = jiff::Timestamp::now();
+    let action_at = now.to_string();
     if token.try_get::<bool, _>("revoked")? || stamp(token.try_get("expires_at")?)? <= now {
         return Ok(unauthorized);
     }
@@ -128,10 +126,12 @@ async fn process(db: &mut PgConnection, p: Envelope) -> Result<Value> {
     match outcome {
         Ok(value) => {
             sqlx::query("select set_config('request.path',$1,true),set_config('luminovia.service_digest',$2,true)").bind(PATH).bind(&p.p_secret_hash).execute(&mut *native).await?;
-            let touch =
-                sqlx::query("update private.staff_token_meter set last_used_at=clock_timestamp()")
-                    .execute(&mut *native)
-                    .await?;
+            let touch = sqlx::query(
+                "update private.staff_token_meter set last_used_at=$1::text::timestamptz",
+            )
+            .bind(&action_at)
+            .execute(&mut *native)
+            .await?;
             if touch.rows_affected() != 1 {
                 return Err(INVALID);
             }

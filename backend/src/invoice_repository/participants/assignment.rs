@@ -94,23 +94,21 @@ pub(super) async fn assign(db: &mut PgConnection, p: Selection) -> Result<Value>
         let first = starts.entry(run).or_insert(start);
         *first = (*first).min(start);
     }
-    let clock: String = sqlx::query_scalar("select clock_timestamp()::text")
-        .fetch_one(&mut *db)
-        .await?;
-    let now = stamp(&clock)?;
+    let now = jiff::Timestamp::now();
     if enrolled
         .iter()
         .any(|id| starts.get(id).is_none_or(|at| *at <= now))
     {
         return Err(CONFLICT);
     }
+    let action_at = now.to_string();
     for run in &enrolled {
-        store(db, &user, run).await?;
+        store(db, &user, run, &action_at).await?;
     }
     Ok(json!({"enrolled":enrolled,"unchanged":unchanged}))
 }
 
-async fn store(db: &mut PgConnection, user: &str, run: &str) -> Result<()> {
+async fn store(db: &mut PgConnection, user: &str, run: &str, action_at: &str) -> Result<()> {
     let prior:Option<(String,Option<i32>)>=sqlx::query_as("select status::text,course_content_version from private.participant_assign_enrolments where course_run_id=$1::text::uuid for update")
         .bind(run).fetch_optional(&mut *db).await?;
     let notice = (prior
@@ -148,12 +146,12 @@ async fn store(db: &mut PgConnection, user: &str, run: &str) -> Result<()> {
     let rooms:Vec<String>=bounded(sqlx::query_scalar("select id::text from private.participant_assign_rooms where course_run_id=$1::text::uuid order by id limit $2 for update")
         .bind(run).bind(LIMIT).fetch_all(&mut *db).await?)?;
     for room in rooms {
-        grant(db, &room, user).await?;
+        grant(db, &room, user, action_at).await?;
     }
     Ok(())
 }
 
-async fn grant(db: &mut PgConnection, room: &str, user: &str) -> Result<()> {
+async fn grant(db: &mut PgConnection, room: &str, user: &str, action_at: &str) -> Result<()> {
     let previous:Option<bool>=sqlx::query_scalar("select removed_at is null from private.participant_assign_members where room_id=$1::text::uuid for update")
         .bind(room).fetch_optional(&mut *db).await?;
     let active = previous == Some(true);
@@ -168,7 +166,7 @@ async fn grant(db: &mut PgConnection, room: &str, user: &str) -> Result<()> {
             .bind(room).bind(user).bind(active).execute(&mut *db).await?;
     }
     if previous.is_some() {
-        sqlx::query("update private.participant_assign_members set removed_at=null,joined_at=clock_timestamp() where room_id=$1::text::uuid").bind(room).execute(db).await?;
+        sqlx::query("update private.participant_assign_members set removed_at=null,joined_at=$2::text::timestamptz where room_id=$1::text::uuid").bind(room).bind(action_at).execute(db).await?;
     } else {
         sqlx::query("insert into private.participant_assign_members(room_id,user_id) values($1::text::uuid,$2::text::uuid)").bind(room).bind(user).execute(db).await?;
     }

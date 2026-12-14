@@ -115,7 +115,7 @@ async fn reserve(
         return Err(BAD);
     }
     if let Some(r)=sqlx::query(
-"select id::text,user_id::text,email,display_name,role requested_role,organisation_id::text,mode,status,company_invitation,retry_of::text,created_at::text,clock_timestamp()::text observed
+"select id::text,user_id::text,email,display_name,role requested_role,organisation_id::text,mode,status,company_invitation,retry_of::text,created_at::text
       from private.invite_academy_requests
       where actor_id=auth.uid()
       and request_id=$1::text::uuid for update",
@@ -167,7 +167,7 @@ async fn limits(db: &mut PgConnection, mode: &str) -> Result<()> {
 impl InvoiceRepository {
     pub(in crate::invoice_repository) fn reservation_stale(row: &PgRow) -> Result<bool> {
         use super::super::period::stamp;
-        let observed = stamp(row.try_get("observed")?)?;
+        let observed = jiff::Timestamp::now();
         let cutoff = observed
             .checked_sub(jiff::SignedDuration::from_secs(600))
             .map_err(|_| INVALID)?;

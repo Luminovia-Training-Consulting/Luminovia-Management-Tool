@@ -173,8 +173,8 @@ pub async fn _record_account_access_mail(
         "account.access_mail_failed"
     };
     let result=sqlx::query("insert into private.entry_worker_activity(id,actor_id,action,resource_id,created_at)
-        select gen_random_uuid(),actor_id,$1,auth_user_id,clock_timestamp() from private.entry_worker_creation where id=$2::text::uuid")
-        .bind(event).bind(&p.p_creation_id).execute(&mut **tx).await?;
+        select gen_random_uuid(),actor_id,$1,auth_user_id,$3::text::timestamptz from private.entry_worker_creation where id=$2::text::uuid")
+        .bind(event).bind(&p.p_creation_id).bind(jiff::Timestamp::now().to_string()).execute(&mut **tx).await?;
     if result.rows_affected() != 1 {
         return Err(WorkerError::Missing);
     }

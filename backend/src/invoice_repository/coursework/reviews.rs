@@ -108,9 +108,10 @@ pub(super) async fn review(
     sqlx::query("insert into private.cw_assign_reviews(attempt_id,version,state,scores,feedback,private_note) values($1::text::uuid,$2,$3,$4::text::jsonb,$5,$6)")
         .bind(&key).bind(version.checked_add(1).ok_or(STALE)?).bind(state).bind(v["scores"].to_string()).bind(feedback).bind(note).execute(&mut *db).await?;
     if state != "draft" {
+        let action_time = jiff::Timestamp::now().to_string();
         for recipient in subjects {
-            let change=sqlx::query("update private.cw_assign_notifications set created_at=clock_timestamp(),read_at=null where user_id=$1::text::uuid and resource_id=$2::text::uuid")
-                .bind(&recipient).bind(&key).execute(&mut *db).await?;
+            let change=sqlx::query("update private.cw_assign_notifications set created_at=$1::text::timestamptz,read_at=null where user_id=$2::text::uuid and resource_id=$3::text::uuid")
+                .bind(&action_time).bind(&recipient).bind(&key).execute(&mut *db).await?;
             if change.rows_affected() == 0 {
                 crate::invoice_repository::notification_create::Notice::Feedback {
                     user: &recipient,

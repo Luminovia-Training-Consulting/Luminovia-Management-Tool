@@ -99,14 +99,7 @@ async fn creation(
       from private.invite_creation
       where created_at>$1::text::timestamptz limit 30",
     )
-    .bind(clock::deadline(
-        clock::stamp(
-            &sqlx::query_scalar::<_, String>("select clock_timestamp()::text")
-                .fetch_one(&mut *db)
-                .await?,
-        )?,
-        -3600,
-    )?)
+    .bind(clock::deadline(jiff::Timestamp::now(), -3600)?)
     .fetch_all(&mut *db)
     .await?
     .len()
@@ -243,9 +236,10 @@ pub(super) async fn retry(db: &mut PgConnection, p: Retry) -> Result<Value> {
     // Restoring the previous address on non-success is part of the retry contract.
     let mut tx = db.begin().await?;
     if sqlx::query(
-        "update private.invite_source set superseded_at=clock_timestamp()
+        "update private.invite_source set superseded_at=$1::text::timestamptz
       where superseded_at is null",
     )
+    .bind(jiff::Timestamp::now().to_string())
     .execute(&mut *tx)
     .await?
     .rows_affected()

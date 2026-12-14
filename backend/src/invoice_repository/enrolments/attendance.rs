@@ -68,10 +68,7 @@ pub(super) async fn window(db: &mut PgConnection, q: Course) -> Result<Value> {
     } else {
         None
     };
-    let now: String = sqlx::query_scalar("select statement_timestamp()::text")
-        .fetch_one(db)
-        .await?;
-    let now = stamp(&now)?;
+    let now = jiff::Timestamp::now();
     Ok(
         json!({"deadline_at":end.map(super::super::period::utc),"can_withdraw":ctx.writable&&end.is_some_and(|t|t>=now)}),
     )
@@ -226,10 +223,7 @@ pub(super) async fn cancel(db: &mut PgConnection, q: Course) -> Result<Value> {
         return Err(DENIED);
     }
     let last = deadline(db).await?.ok_or(BAD)?;
-    let now: String = sqlx::query_scalar("select clock_timestamp()::text")
-        .fetch_one(&mut *db)
-        .await?;
-    if last < stamp(&now)? {
+    if last < jiff::Timestamp::now() {
         return Err(BAD);
     }
     let milestone = crate::invoice_repository::course_hooks::Milestone::Enrolment

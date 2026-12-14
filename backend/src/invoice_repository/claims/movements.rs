@@ -199,10 +199,7 @@ async fn cash(
             }
             let n = money(&raw)?;
             let at = time.parse::<Timestamp>().map_err(|_| BAD)?;
-            let now: String = sqlx::query_scalar("select clock_timestamp()::text")
-                .fetch_one(&mut *db)
-                .await?;
-            if at > stamp(&now)? {
+            if at > Timestamp::now() {
                 return Err(BAD);
             }
             (

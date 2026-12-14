@@ -151,14 +151,14 @@ pub(super) async fn extra(db: &mut PgConnection, input: Extra) -> Result<Value> 
         "select user_id from private.timed_extra_enrolment for share",
     )
     .await?;
-    let (start, now, published): (String, String, bool) = sqlx::query_as(
-        "select starts_at::text,clock_timestamp()::text,
+    let (start, published): (String, bool) = sqlx::query_as(
+        "select starts_at::text,
  published_at is not null from private.timed_extra_exam for update",
     )
     .fetch_optional(&mut *db)
     .await?
     .ok_or(STALE)?;
-    if published || stamp(&now)? >= stamp(&start)? {
+    if published || jiff::Timestamp::now() >= stamp(&start)? {
         return Err(STALE);
     }
     let (revision,old):(i32,i32)=sqlx::query_as("select revision,extra_minutes::integer from private.timed_extra_allowances order by revision desc limit 1")

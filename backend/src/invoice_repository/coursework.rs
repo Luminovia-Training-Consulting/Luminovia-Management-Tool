@@ -133,13 +133,6 @@ async fn audit(
     query.execute(db).await?;
     Ok(())
 }
-async fn now(db: &mut PgConnection) -> Result<Timestamp> {
-    stamp(
-        &sqlx::query_scalar::<_, String>("select clock_timestamp()::text")
-            .fetch_one(db)
-            .await?,
-    )
-}
 struct Scope {
     run: String,
     actor: String,

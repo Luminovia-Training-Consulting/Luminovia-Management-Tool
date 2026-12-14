@@ -173,7 +173,7 @@ macro_rules! task_record {
         concat!(
             "select id::text,course_run_id::text,title,responsible_user_id::text,required,
             due_at::text,completed_at::text,completed_by::text,archived_at::text,version,
-            created_at::text,clock_timestamp()::text as observed
+            created_at::text
             from private.start_edit_tasks where id=$1::text::uuid",
             $lock
         )
@@ -211,7 +211,7 @@ pub(super) async fn save(db: &mut PgConnection, p: Task) -> Result<Value> {
                 before["archived_at"]
                     .as_str()
                     .map(str::to_owned)
-                    .unwrap_or(instant(raw.try_get("observed")?)?),
+                    .unwrap_or_else(|| utc(Timestamp::now())),
             );
         }
         if before["version"] != p.p_expected_version {

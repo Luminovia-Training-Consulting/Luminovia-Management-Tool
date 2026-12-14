@@ -39,7 +39,7 @@ pub async fn reserve_academy_company_invitation(
         .execute(&mut *db)
         .await?;
     if let Some(r)=sqlx::query("select id::text,email,display_name,role,organisation_id::text,mode,company_invitation,status,user_id::text,delivery_course_bound,delivery_course_id::text,
- created_at::text,clock_timestamp()::text observed from private.identity_academy for update").fetch_optional(&mut *db).await?{
+ created_at::text from private.identity_academy for update").fetch_optional(&mut *db).await?{
  if r.try_get::<&str,_>("email")?!=email || r.try_get::<&str,_>("display_name")?!=name || r.try_get::<&str,_>("role")?!="participant" || r.try_get::<Option<&str>,_>("organisation_id")?!=Some(org.as_str()) || r.try_get::<&str,_>("mode")?!="invite" || !r.try_get::<bool,_>("company_invitation")? || (r.try_get::<bool,_>("delivery_course_bound")? && r.try_get::<Option<&str>,_>("delivery_course_id")?!=Some(course.as_str())){return Err(CONFLICT)}
  let status=match r.try_get::<&str,_>("status")?{"reserved" if super::super::InvoiceRepository::reservation_stale(&r)?=>"cleanup","reserved"=>"in_progress",s=>s};
  let user=if status=="created"{r.try_get::<Option<&str>,_>("user_id")?}else{None};

@@ -23,11 +23,12 @@ pub(super) async fn withdraw(db: &mut PgConnection, input: Withdraw) -> Result<V
         return Ok(Value::Null);
     }
     let next = version.checked_add(1).ok_or(STALE)?;
+    let at = jiff::Timestamp::now().to_string();
     sqlx::query("insert into private.workflow_comment_revision(comment_id,version,actor_id,previous_body,action)
         values($1::text::uuid,$2,auth.uid(),$3,'withdraw')")
         .bind(&key).bind(version).bind(row.try_get::<&str,_>("body")?).execute(&mut *db).await?;
-    sqlx::query("update private.workflow_comment_row set body='',deleted_at=clock_timestamp(),version=$1,updated_at=clock_timestamp()")
-        .bind(next).execute(&mut *db).await?;
+    sqlx::query("update private.workflow_comment_row set body='',deleted_at=$2::text::timestamptz,version=$1,updated_at=$2::text::timestamptz")
+        .bind(next).bind(at).execute(&mut *db).await?;
     sqlx::query(crate::admin_activity::WORKFLOW_COMMENT_AUDIT)
         .bind(&key)
         .execute(db)

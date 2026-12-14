@@ -77,9 +77,9 @@ async fn publish(
     version: i32,
     next: i32,
 ) -> Result<()> {
-    let (roles,important,starts,ends,now):(Vec<String>,bool,String,String,String)=sqlx::query_as("select audience_roles,important,starts_at::text,ends_at::text,clock_timestamp()::text from private.assist_revisions where id=$1::text::uuid and announcement_id=$2::text::uuid")
+    let (roles,important,starts,ends):(Vec<String>,bool,String,String)=sqlx::query_as("select audience_roles,important,starts_at::text,ends_at::text from private.assist_revisions where id=$1::text::uuid and announcement_id=$2::text::uuid")
  .bind(draft).bind(key).fetch_optional(&mut *db).await?.ok_or(BAD)?;
-    let now = crate::invoice_repository::period::stamp(&now)?;
+    let now = jiff::Timestamp::now();
     if roles.iter().any(|x| x == "owner")
         || crate::invoice_repository::period::stamp(&starts)? > now
         || crate::invoice_repository::period::stamp(&ends)? <= now
@@ -96,7 +96,7 @@ async fn publish(
             .bind(key)
             .bind(next)
             .bind(version)
-            .bind(jiff::Timestamp::now().to_string())
+            .bind(now.to_string())
             .execute(&mut *db)
             .await?;
     if updated.rows_affected() != 1 {

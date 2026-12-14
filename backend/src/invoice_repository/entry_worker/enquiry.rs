@@ -110,10 +110,7 @@ async fn persist_enquiry(
         }
         return Ok(Value::String(id));
     }
-    let observed: String = sqlx::query_scalar("select clock_timestamp()::text")
-        .fetch_one(&mut *db)
-        .await?;
-    let now = stamp(&observed).map_err(|_| Unavailable)?;
+    let now = jiff::Timestamp::now();
     let day = now
         .checked_sub(jiff::SignedDuration::from_hours(24))
         .map_err(|_| Unavailable)?;

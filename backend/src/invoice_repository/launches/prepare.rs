@@ -62,7 +62,7 @@ pub(super) async fn placement(db: &mut PgConnection, q: Placement) -> Result<Val
         .bind(&reg)
         .execute(&mut *db)
         .await?;
-    let expiry = expires(db, 5).await?;
+    let expiry = expires(5)?;
     let result=sqlx::query("insert into private.launch_prepare_hint(hint_hash,message_hash,browser_hash,registration_id,registration_version,actor,session_id,expires_at,resource_link_id,portal_origin)
  select $1,$2,$3,registration,version,auth.uid(),session_id,$4::text::timestamptz,$5::text::uuid,$6 from private.launch_scope")
  .bind(hash(&login)).bind(hash(&message)).bind(hash(&proof)).bind(expiry).bind(link).bind(q.p_portal_origin).execute(db).await?;
@@ -93,7 +93,7 @@ pub(super) async fn registration(db: &mut PgConnection, q: Registration) -> Resu
         .bind(run)
         .execute(&mut *db)
         .await?;
-    let expiry = expires(db, 15).await?;
+    let expiry = expires(15)?;
     let result=sqlx::query("insert into private.launch_begin_grant(token_hash,run_id,actor,session_id,provider_origin,jwks_uri,verification_key,allow_roster,allow_grades,expires_at)
  select $1,id,auth.uid(),session_id,$2,$3,$4::text::jsonb,$5,$6,$7::text::timestamptz from private.launch_scope where manager and premium")
  .bind(hash(&token)).bind(issuer).bind(q.p_jwks_uri).bind(verification_key).bind(q.p_roster).bind(q.p_grades).bind(expiry).execute(db).await?;

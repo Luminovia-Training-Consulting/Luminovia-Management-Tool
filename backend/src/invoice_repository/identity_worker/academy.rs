@@ -97,7 +97,7 @@ pub async fn finish_academy_account(
     let creation = begin(db, installation, "academy", creation).await?;
     let user = user.map(uuid).transpose()?;
     let r=sqlx::query("select actor_id::text,user_id::text,email,display_name,role,organisation_id::text,mode,status,company_invitation,delivery_course_bound,delivery_course_id::text,
- created_at::text,clock_timestamp()::text as observed from private.identity_academy for update").fetch_optional(&mut *db).await?.ok_or(DENIED)?;
+ created_at::text from private.identity_academy for update").fetch_optional(&mut *db).await?.ok_or(DENIED)?;
     let actor = r.try_get::<&str, _>("actor_id")?;
     let stored = r.try_get::<Option<&str>, _>("user_id")?;
     let role = r.try_get::<&str, _>("role")?;

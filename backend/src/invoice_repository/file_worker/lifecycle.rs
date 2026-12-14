@@ -253,8 +253,8 @@ pub(super) async fn scan(
         return Err(STATE);
     }
     if matches!(operation, Scan::Clean(..)) && kind == "organisation_contract" {
-        let result=sqlx::query("update private.file_worker_contract set retained_at=clock_timestamp() where retained_at is null")
-            .execute(&mut *db).await?;
+        let result=sqlx::query("update private.file_worker_contract set retained_at=$1::text::timestamptz where retained_at is null")
+            .bind(jiff::Timestamp::now().to_string()).execute(&mut *db).await?;
         if result.rows_affected() != 1 {
             return Err(STATE);
         }

@@ -61,10 +61,7 @@ async fn publication(
                 return Err(BAD);
             }
             let opening = text.parse::<jiff::Timestamp>().map_err(|_| BAD)?;
-            let now: String = sqlx::query_scalar("select clock_timestamp()::text")
-                .fetch_one(&mut *db)
-                .await?;
-            if opening <= crate::invoice_repository::period::stamp(&now)? {
+            if opening <= jiff::Timestamp::now() {
                 return Err(BAD);
             }
         }

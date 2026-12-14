@@ -114,11 +114,12 @@ pub(super) async fn one(db: &mut PgConnection, p: Revision) -> Result<Value> {
 }
 pub(super) async fn acknowledge(db: &mut PgConnection, p: Revision) -> Result<Value> {
     let key = id(&p.p_revision_id)?;
+    let action_at = jiff::Timestamp::now().to_string();
     lock(db).await?;
     sqlx::query("select published_revision_id from private.assist_ack_current where published_revision_id=$1::text::uuid for share").bind(&key).fetch_optional(&mut *db).await?.ok_or(DENIED)?;
     sqlx::query("insert into private.assist_ack_receipts(user_id,revision_id) values(auth.uid(),$1::text::uuid) on conflict do nothing").bind(&key).execute(&mut *db).await?;
     let at:String=sqlx::query_scalar("select acknowledged_at::text from private.assist_ack_receipts where revision_id=$1::text::uuid").bind(&key).fetch_one(&mut *db).await?;
-    sqlx::query("update private.assist_ack_messages set read_at=clock_timestamp() where resource_id=$1::text::uuid and read_at is null").bind(&key).execute(db).await?;
+    sqlx::query("update private.assist_ack_messages set read_at=$2::text::timestamptz where resource_id=$1::text::uuid and read_at is null").bind(&key).bind(action_at).execute(db).await?;
     Ok(json!(instant(&at)?))
 }
 pub(super) async fn admin(db: &mut PgConnection, p: Key) -> Result<Value> {

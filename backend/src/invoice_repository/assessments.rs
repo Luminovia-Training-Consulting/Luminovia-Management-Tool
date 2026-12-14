@@ -88,12 +88,6 @@ fn number(v: &Value, min: i32, max: i32) -> Result<i32> {
         .filter(|n| (min..=max).contains(n))
         .ok_or(BAD)
 }
-async fn now(db: &mut PgConnection) -> Result<Timestamp> {
-    let s: String = sqlx::query_scalar("select clock_timestamp()::text")
-        .fetch_one(db)
-        .await?;
-    stamp(&s)
-}
 fn deadline(base: Timestamp, minutes: i32) -> Result<Timestamp> {
     Timestamp::from_microsecond(base.as_microsecond() + i64::from(minutes) * 60000000)
         .map_err(|_| INVALID)
@@ -267,7 +261,7 @@ async fn submit(db: &mut PgConnection, p: Submission) -> Result<Value> {
  .fetch_optional(&mut *db).await?.ok_or(DENIED)?;
     let start = stamp(&start)?;
     let end = deadline(stamp(&end)?, extra.unwrap_or(0))?;
-    if !(start..end).contains(&now(db).await?) {
+    if !(start..end).contains(&jiff::Timestamp::now()) {
         return Err(DENIED);
     }
     sqlx::query("select id from private.assessment_papers limit 1")
@@ -281,7 +275,7 @@ async fn submit(db: &mut PgConnection, p: Submission) -> Result<Value> {
         .fetch_optional(&mut *db)
         .await?
         .ok_or(DENIED)?;
-    let at = now(db).await?;
+    let at = jiff::Timestamp::now();
     if !(start..end).contains(&at) {
         return Err(DENIED);
     }

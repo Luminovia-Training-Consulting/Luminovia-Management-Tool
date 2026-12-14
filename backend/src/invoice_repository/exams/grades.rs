@@ -35,10 +35,13 @@ async fn begin(db: &mut PgConnection, run: &str, version: i32, input: &Value) ->
     if !lock(db, run, false).await?.grader() {
         return Err(DENIED);
     }
-    let (end,now,current,published):(String,String,i32,bool)=sqlx::query_as(
- "select ends_at::text,clock_timestamp()::text,version,published from private.timed_schedule_facts where required")
- .fetch_optional(&mut *db).await?.ok_or(DENIED)?;
-    if stamp(&now)? < extend(stamp(&end)?, latest_allowance(db).await?)? {
+    let (end, current, published): (String, i32, bool) = sqlx::query_as(
+        "select ends_at::text,version,published from private.timed_schedule_facts where required",
+    )
+    .fetch_optional(&mut *db)
+    .await?
+    .ok_or(DENIED)?;
+    if jiff::Timestamp::now() < extend(stamp(&end)?, latest_allowance(db).await?)? {
         return Err(DENIED);
     }
     if current != version || published {

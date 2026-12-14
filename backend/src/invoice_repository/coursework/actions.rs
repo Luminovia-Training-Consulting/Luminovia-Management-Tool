@@ -135,7 +135,7 @@ pub(super) async fn execute(db: &mut PgConnection, p: Input) -> Result<Value> {
             if published == Some(version) {
                 return Ok(json!({"id":key}));
             }
-            if due(db, &key, version).await? <= now(db).await? {
+            if due(db, &key, version).await? <= jiff::Timestamp::now() {
                 return Err(BAD);
             }
             let notice = published.is_none().then_some(Notice::Assignment(&key));
@@ -157,7 +157,7 @@ pub(super) async fn execute(db: &mut PgConnection, p: Input) -> Result<Value> {
             let user = value_id(v, "user_id")?;
             let next = deadline(&v["due_at"])?;
             if user == s.actor
-                || next <= now(db).await?
+                || next <= jiff::Timestamp::now()
                 || next <= due(db, &key, published.ok_or(BAD)?).await?
             {
                 return Err(BAD);

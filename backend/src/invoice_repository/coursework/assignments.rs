@@ -103,7 +103,7 @@ pub(super) async fn eligibility(
         .flatten();
     state.attempt = number.unwrap_or(0);
     state.allowed = may_attempt(number, review, limit)
-        && now(db).await? < deadline(stamp(text(&published, "due_at")?)?);
+        && jiff::Timestamp::now() < deadline(stamp(text(&published, "due_at")?)?);
     Ok(state)
 }
 async fn extensions(db: &mut PgConnection) -> Result<Value> {

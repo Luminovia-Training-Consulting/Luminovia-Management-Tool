@@ -27,20 +27,14 @@ async fn check_rate(db: &mut PgConnection) -> Result<()> {
     )
     .execute(&mut *db)
     .await?;
-    let recent = sqlx::query_as::<_, (String, String)>(
-        "select created_at::text,clock_timestamp()::text from private.wiki_author_revisions r
- where created_at is not null order by r.created_at desc limit 20",
+    let nth: Option<String> = sqlx::query_scalar(
+        "select created_at::text from private.wiki_author_revisions r
+ where created_at is not null order by r.created_at desc offset 19 limit 1",
     )
-    .fetch_all(db)
+    .fetch_optional(db)
     .await?;
-    if let Some((at, now)) = recent.get(19) {
-        use crate::invoice_repository::period::stamp;
-        let cutoff = stamp(now)?
-            .checked_sub(jiff::SignedDuration::from_secs(60))
-            .map_err(|_| INVALID)?;
-        if stamp(at)? > cutoff {
-            return Err(ReadError::TooLarge);
-        }
+    if crate::invoice_repository::period::reached(jiff::Timestamp::now(), nth.as_deref(), 60)? {
+        return Err(ReadError::TooLarge);
     }
     Ok(())
 }

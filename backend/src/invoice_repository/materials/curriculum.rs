@@ -193,7 +193,7 @@ async fn publish(db: &mut PgConnection, run: &str, d: &Draft) -> Result<()> {
     Ok(())
 }
 
-async fn scheduled(db: &mut PgConnection, v: &Value) -> Result<String> {
+fn scheduled(v: &Value) -> Result<String> {
     let raw = str_key(v, "publish_at")?;
     let body = if let Some(date) = raw.strip_suffix('Z') {
         date
@@ -211,10 +211,8 @@ async fn scheduled(db: &mut PgConnection, v: &Value) -> Result<String> {
                 || ((21..=26).contains(&body.len()) && body.as_bytes().get(19) == Some(&b'.'))),
     )?;
     let planned = raw.parse::<jiff::Timestamp>().map_err(|_| BAD)?;
-    let now: String = sqlx::query_scalar("select clock_timestamp()::text")
-        .fetch_one(db)
-        .await?;
-    let delta = planned.as_microsecond() - stamp(&now)?.as_microsecond();
+    let now = jiff::Timestamp::now();
+    let delta = planned.as_microsecond() - now.as_microsecond();
     check((1..=365_i64 * 86400 * 1000000).contains(&delta))?;
     Ok(utc(planned))
 }
@@ -248,7 +246,7 @@ async fn review(
         _ => return Err(CONFLICT),
     };
     let planned = if state == "scheduled" {
-        Some(scheduled(db, v).await?)
+        Some(scheduled(v)?)
     } else {
         None
     };

@@ -48,16 +48,17 @@ pub(super) async fn ordinary(db: &mut PgConnection, p: File) -> Result<Value> {
 }
 
 async fn open(db: &mut PgConnection) -> Result<bool> {
-    let times:Option<(String,String,Option<i32>,String)>=sqlx::query_as("select starts_at::text,ends_at::text,extra::int,clock_timestamp()::text from private.assessment_timed where required and published_at is null").fetch_optional(db).await?;
-    let Some((start, end, extra, at)) = times else {
+    let times:Option<(String,String,Option<i32>)>=sqlx::query_as("select starts_at::text,ends_at::text,extra::int from private.assessment_timed where required and published_at is null").fetch_optional(db).await?;
+    let Some((start, end, extra)) = times else {
         return Ok(false);
     };
-    let deadline = stamp(&end)?
-        .as_microsecond()
-        .checked_add(i64::from(extra.unwrap_or_default()) * 60_000_000)
-        .ok_or(INVALID)?;
-    let at = stamp(&at)?;
-    Ok(stamp(&start)? <= at && at.as_microsecond() < deadline)
+    let allowance = extra.unwrap_or(0);
+    if !(0..=480).contains(&allowance) {
+        return Err(DENIED);
+    }
+    let deadline = super::super::exams::extend(stamp(&end)?, allowance)?;
+    let at = jiff::Timestamp::now();
+    Ok(stamp(&start)? <= at && at < deadline)
 }
 
 async fn eligible(

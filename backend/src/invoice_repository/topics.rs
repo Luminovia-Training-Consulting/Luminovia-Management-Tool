@@ -180,10 +180,12 @@ async fn leave(db: &mut PgConnection, p: Room) -> Result<Value> {
     if owner == Some(me) {
         return Err(BAD);
     }
+    let action_time = jiff::Timestamp::now().to_string();
     sqlx::query(
-        "update private.topics_write_leave set removed_at=clock_timestamp()
- where room_id=$1::text::uuid and removed_at is null returning user_id",
+        "update private.topics_write_leave set removed_at=$1::text::timestamptz
+ where room_id=$2::text::uuid and removed_at is null returning user_id",
     )
+    .bind(action_time)
     .bind(&room)
     .fetch_optional(&mut *db)
     .await?

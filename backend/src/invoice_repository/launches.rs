@@ -7,7 +7,6 @@ use super::{
         setup::{https, jwk},
     },
     parse_uuid_bytes,
-    period::{stamp, utc},
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -43,14 +42,11 @@ use super::request_keys::secret;
 fn hash(s: &str) -> Vec<u8> {
     Sha256::digest(s.as_bytes()).to_vec()
 }
-async fn expires(db: &mut PgConnection, minutes: i64) -> Result<String> {
-    let now: String = sqlx::query_scalar("select clock_timestamp()::text")
-        .fetch_one(db)
-        .await?;
-    let end = stamp(&now)?
-        .checked_add(jiff::SignedDuration::from_secs(minutes * 60))
-        .map_err(|_| INVALID)?;
-    Ok(utc(end))
+fn expires(minutes: i64) -> Result<String> {
+    super::period::deadline(
+        jiff::Timestamp::now(),
+        minutes.checked_mul(60).ok_or(INVALID)?,
+    )
 }
 fn provider(s: &str) -> Result<String> {
     origin(s).map(|host| format!("https://{host}")).ok_or(BAD)

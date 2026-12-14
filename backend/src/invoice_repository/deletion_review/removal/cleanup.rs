@@ -182,7 +182,7 @@ pub(super) async fn complete(db: &mut PgConnection, op: &Operation, p: &Permit<'
         .bind(p.operation_id()).bind(p.permit()).bind(format!("complete:{}:{}",p.operation_id(),p.permit()))
         .execute(&mut *db).await?;
     let changed = sqlx::query(
-        "update private.removal_completion set status='completed',completed_at=clock_timestamp(),
+        "update private.removal_completion set status='completed',completed_at=$5::text::timestamptz,
           objects='[]'::jsonb,scope='[]'::jsonb
          where id=$1::text::uuid and actor_id=auth.uid() and plan_id=$2::text::uuid
          and kind=$3 and target_id=$4::text::uuid and applied and status in ('pending','failed')",
@@ -191,7 +191,7 @@ pub(super) async fn complete(db: &mut PgConnection, op: &Operation, p: &Permit<'
     .bind(&plan)
     .bind(&op.result.kind)
     .bind(&op.result.id)
-    .execute(&mut *db)
+    .bind(jiff::Timestamp::now().to_string()).execute(&mut *db)
     .await?;
     if changed.rows_affected() != 1 {
         return Err(CHANGED);

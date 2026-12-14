@@ -254,10 +254,7 @@ async fn matching(db: &mut PgConnection, key: &str, course: bool) -> Result<Vec<
         }
     }
     if !course {
-        let clock: String = sqlx::query_scalar("select clock_timestamp()::text")
-            .fetch_one(db)
-            .await?;
-        if !open(stamp(&clock)?)? {
+        if !open(Timestamp::now())? {
             selected.clear();
         }
     }

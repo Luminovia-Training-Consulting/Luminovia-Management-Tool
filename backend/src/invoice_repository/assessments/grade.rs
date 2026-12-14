@@ -10,7 +10,7 @@ pub(super) async fn apply(
     expected: i32,
     v: &Value,
 ) -> Result<i32> {
-    if now(db).await? < e.deadline {
+    if jiff::Timestamp::now() < e.deadline {
         return Err(CONFLICT);
     }
     if action != "import_reviews" {
@@ -76,9 +76,10 @@ async fn review(
                 revision,
             };
             notice.arm(db, &a.run).await?;
-            sqlx::query("update private.assess_text_review set released_at=clock_timestamp(),released_by=auth.uid()
+            let now = jiff::Timestamp::now().to_string();
+            sqlx::query("update private.assess_text_review set released_at=$4::text::timestamptz,released_by=auth.uid()
  where exam_revision=$1 and learner_id=$2::text::uuid and revision=$3 and released_at is null returning revision")
- .bind(e.revision).bind(&target).bind(revision).fetch_optional(&mut *db).await?.ok_or(CONFLICT)?;
+ .bind(e.revision).bind(&target).bind(revision).bind(now).fetch_optional(&mut *db).await?.ok_or(CONFLICT)?;
             notice.emit(db, &a.run).await?;
         }
         return Ok(revision);

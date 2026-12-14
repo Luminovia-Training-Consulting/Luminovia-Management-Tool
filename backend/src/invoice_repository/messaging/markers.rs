@@ -45,10 +45,11 @@ pub(super) async fn unread(db: &mut PgConnection, p: Room) -> Result<Value> {
     let room = id(&p.p_room_id)?;
     lock(db, &room).await?;
     sqlx::query(
-        "update private.messaging_write_markers set manual_unread_at=clock_timestamp()
+        "update private.messaging_write_markers set manual_unread_at=$2::text::timestamptz
          where room_id=$1::text::uuid returning room_id",
     )
     .bind(room)
+    .bind(jiff::Timestamp::now().to_string())
     .fetch_optional(db)
     .await?
     .ok_or(DENIED)?;

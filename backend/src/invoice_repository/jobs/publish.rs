@@ -323,10 +323,11 @@ pub(super) async fn apply(db: &mut PgConnection, p: Action) -> Result<Value> {
             if state == Some("scheduled") && row.try_get::<i32, _>("job_version")? != version {
                 return Err(STALE);
             }
-            let n=sqlx::query("update private.market_write_guests set cancelled_at=clock_timestamp()
+            let cancelled_at = jiff::Timestamp::now().to_string();
+            let n=sqlx::query("update private.market_write_guests set cancelled_at=$3::text::timestamptz
  where job_id=$1::text::uuid and lecturer_id=$2::text::uuid and cancelled_at is null
  and not exists(select from private.publication_claims c where c.job_id=$1::text::uuid and c.lecturer_id=$2::text::uuid and c.status='confirmed')")
- .bind(&key).bind(target).execute(&mut *db).await?;
+ .bind(&key).bind(target).bind(cancelled_at).execute(&mut *db).await?;
             if n.rows_affected() != 1 {
                 return Err(BAD);
             }

@@ -81,7 +81,8 @@ pub(super) async fn respond(db: &mut PgConnection, p: Response) -> Result<Value>
     if desired == "reserved" && in_progress(db, &key).await? {
         return Err(BAD);
     }
-    let result=sqlx::query("insert into private.block_respond_answers as a(job_id,lecturer_id,response) values($1::text::uuid,auth.uid(),$2) on conflict(job_id,lecturer_id) do update set response=excluded.response,changed_at=clock_timestamp() where a.response is distinct from excluded.response").bind(&key).bind(desired).execute(&mut *db).await?;
+    let action_at = jiff::Timestamp::now().to_string();
+    let result=sqlx::query("insert into private.block_respond_answers as a(job_id,lecturer_id,response) values($1::text::uuid,auth.uid(),$2) on conflict(job_id,lecturer_id) do update set response=excluded.response,changed_at=$3::text::timestamptz where a.response is distinct from excluded.response").bind(&key).bind(desired).bind(action_at).execute(&mut *db).await?;
     if result.rows_affected() != 0 {
         audit(db, &key, desired, json!({})).await?
     }

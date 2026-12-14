@@ -120,8 +120,9 @@ pub(super) async fn prepare_exam(db: &mut PgConnection, input: Exam) -> Result<V
     match previous {
         Some(current) if current == version => {}
         Some(_) => {
-            sqlx::query("update private.comment_teaching_write_preparation set exam_version=$1,prepared_at=clock_timestamp()")
-                .bind(version).execute(db).await?;
+            let action_time = jiff::Timestamp::now().to_string();
+            sqlx::query("update private.comment_teaching_write_preparation set exam_version=$1,prepared_at=$2::text::timestamptz")
+                .bind(version).bind(action_time).execute(db).await?;
         }
         None => {
             sqlx::query("insert into private.comment_teaching_write_preparation(run_id,lecturer_id,exam_version)

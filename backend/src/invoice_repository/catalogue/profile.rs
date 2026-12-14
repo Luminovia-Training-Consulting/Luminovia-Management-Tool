@@ -294,7 +294,8 @@ async fn withdraw(db: &mut PgConnection, key: &str, topic: &str) -> Result<()> {
     if let Some(id) = proof.as_deref() {
         let active:bool=sqlx::query_scalar("select withdrawn_at is null from private.deselect_proof where id=$1::text::uuid for update").bind(id).fetch_optional(&mut *db).await?.ok_or(STALE)?;
         if active {
-            sqlx::query("update private.deselect_proof set withdrawn_at=clock_timestamp() where id=$1::text::uuid and withdrawn_at is null returning id").bind(id).fetch_one(&mut *db).await?;
+            let action_at = jiff::Timestamp::now().to_string();
+            sqlx::query("update private.deselect_proof set withdrawn_at=$2::text::timestamptz where id=$1::text::uuid and withdrawn_at is null returning id").bind(id).bind(&action_at).fetch_one(&mut *db).await?;
         }
     }
     sqlx::query(crate::invoice_repository::business_activity::REVIEWED_UPDATED_DESELECT_STATE)

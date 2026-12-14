@@ -40,8 +40,8 @@ pub(super) async fn outline(db: &mut PgConnection, p: Outline) -> Result<Value> 
         sqlx::query("insert into private.filing_outlines(course_run_id,lecturer_id,version_id,revision) values($1::text::uuid,auth.uid(),$2::text::uuid,$3) on conflict do nothing")
  .bind(&run).bind(&version).bind(next).execute(&mut *db).await?
     } else {
-        sqlx::query("update private.filing_outlines set version_id=$1::text::uuid,revision=$2,updated_at=clock_timestamp() where revision=$3")
- .bind(&version).bind(next).bind(current).execute(&mut *db).await?
+        sqlx::query("update private.filing_outlines set version_id=$1::text::uuid,revision=$2,updated_at=$4::text::timestamptz where revision=$3")
+ .bind(&version).bind(next).bind(current).bind(jiff::Timestamp::now().to_string()).execute(&mut *db).await?
     };
     if change.rows_affected() != 1 {
         return Err(STALE);

@@ -299,8 +299,9 @@ pub(super) async fn review(db: &mut PgConnection, p: Review) -> Result<Value> {
     } else {
         None
     };
+    let reviewed_at = jiff::Timestamp::now().to_string();
     let changed = sqlx::query(
-        "update private.receivable_review set status=$1,version=$9,reviewed_at=clock_timestamp(),
+        "update private.receivable_review set status=$1,version=$9,reviewed_at=$11::text::timestamptz,
          reviewed_by=auth.uid(),review_key=$2::text::uuid,review_fingerprint=$3,review_reason=$4,
          invoice_id=$5::text::uuid,document_id=$6::text::uuid,document_version_id=$7::text::uuid
          where version=$8 and status=$10",
@@ -315,6 +316,7 @@ pub(super) async fn review(db: &mut PgConnection, p: Review) -> Result<Value> {
     .bind(p.p_expected_version)
     .bind(next_version)
     .bind(if approve { "approving" } else { "pending" })
+    .bind(reviewed_at)
     .execute(&mut *db)
     .await?;
     if changed.rows_affected() != 1 {

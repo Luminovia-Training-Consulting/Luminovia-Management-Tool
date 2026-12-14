@@ -226,21 +226,22 @@ async fn progress(db: &mut PgConnection, p: &Package, v: &Value) -> Result<()> {
     };
     let save = match (&existing, done) {
         (Some((_, None)), true) => {
-            "update private.materials_do_score set updated_at=statement_timestamp(),completed_at=statement_timestamp(),best_score=$2::text::numeric where version_id=$1::text::uuid"
+            "update private.materials_do_score set updated_at=$3::text::timestamptz,completed_at=$3::text::timestamptz,best_score=$2::text::numeric where version_id=$1::text::uuid"
         }
         (Some(_), _) => {
-            "update private.materials_do_score set updated_at=statement_timestamp(),best_score=$2::text::numeric where version_id=$1::text::uuid"
+            "update private.materials_do_score set updated_at=$3::text::timestamptz,best_score=$2::text::numeric where version_id=$1::text::uuid"
         }
         (None, true) => {
-            "insert into private.materials_do_score(version_id,user_id,completed_at,best_score) values($1::text::uuid,auth.uid(),statement_timestamp(),$2::text::numeric)"
+            "insert into private.materials_do_score(version_id,user_id,completed_at,best_score,updated_at) values($1::text::uuid,auth.uid(),$3::text::timestamptz,$2::text::numeric,$3::text::timestamptz)"
         }
         (None, false) => {
-            "insert into private.materials_do_score(version_id,user_id,best_score) values($1::text::uuid,auth.uid(),$2::text::numeric)"
+            "insert into private.materials_do_score(version_id,user_id,best_score,updated_at) values($1::text::uuid,auth.uid(),$2::text::numeric,$3::text::timestamptz)"
         }
     };
     if sqlx::query(save)
         .bind(&p.id)
         .bind(best)
+        .bind(jiff::Timestamp::now().to_string())
         .execute(db)
         .await?
         .rows_affected()

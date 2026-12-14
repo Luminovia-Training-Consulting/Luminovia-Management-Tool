@@ -125,21 +125,24 @@ async fn save(db: &mut PgConnection, p: Save) -> Result<Value> {
         return Err(BAD);
     }
     let result = json!({"stars":stars,"comment":comment});
-    let query=match authored(db).await?{
+    let prior = authored(db).await?;
+    let updating = prior.is_some();
+    let query=match prior{
  Some((old,text)) if old==stars && text==comment=>return Ok(result),
- Some(_)=>"update private.people_write_ratings set stars=$1,comment=$2,updated_at=clock_timestamp()
+ Some(_)=>"update private.people_write_ratings set stars=$1,comment=$2,updated_at=$4::text::timestamptz
  where author_id=auth.uid() and person_id=$3::text::uuid",
  None=>"insert into private.people_write_ratings(stars,comment,person_id,author_id) values($1,$2,$3::text::uuid,auth.uid())"
  };
-    if sqlx::query(query)
+    let write = sqlx::query(query)
         .bind(stars)
         .bind(comment)
-        .bind(p.p_person_id)
-        .execute(db)
-        .await?
-        .rows_affected()
-        != 1
-    {
+        .bind(p.p_person_id);
+    let write = if updating {
+        write.bind(jiff::Timestamp::now().to_string())
+    } else {
+        write
+    };
+    if write.execute(db).await?.rows_affected() != 1 {
         return Err(DENIED);
     }
     Ok(result)

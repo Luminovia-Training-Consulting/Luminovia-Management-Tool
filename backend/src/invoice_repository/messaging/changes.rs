@@ -229,15 +229,7 @@ pub(super) async fn react(db: &mut PgConnection, p: Reaction) -> Result<Value> {
     if !matches!(p.p_emoji.as_str(), "👍" | "❤️" | "🎉" | "💡" | "👀" | "✅") {
         return Err(BAD);
     }
-    let removed: Option<String> = if p.p_remove {
-        Some(
-            sqlx::query_scalar("select clock_timestamp()::text")
-                .fetch_one(&mut *db)
-                .await?,
-        )
-    } else {
-        None
-    };
+    let removed = p.p_remove.then(|| jiff::Timestamp::now().to_string());
     let updated = sqlx::query(
         "update private.messaging_write_reaction set removed_at=$3::text::timestamptz
         where message_id=$1::text::uuid and emoji=$2",

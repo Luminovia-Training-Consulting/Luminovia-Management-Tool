@@ -77,13 +77,14 @@ async fn author(
         if e.published.is_some() {
             return Ok(expected);
         }
-        check(e.closes > now(db).await?)?;
+        check(e.closes > jiff::Timestamp::now())?;
         if e.overlaps(papers, e.closes) {
             return Err(CONFLICT);
         }
         let milestone = Milestone::TextExam.arm(db, true).await?;
-        sqlx::query("update private.assess_text_papers set published_at=clock_timestamp() where revision=$1 returning revision")
- .bind(expected).fetch_optional(&mut *db).await?.ok_or(CONFLICT)?;
+        let now = jiff::Timestamp::now().to_string();
+        sqlx::query("update private.assess_text_papers set published_at=$2::text::timestamptz where revision=$1 returning revision")
+ .bind(expected).bind(now).fetch_optional(&mut *db).await?.ok_or(CONFLICT)?;
         milestone.finish(db, run).await?;
         return Ok(expected);
     }
@@ -175,7 +176,7 @@ async fn answers(
     } else if expected != 0 {
         return Err(CONFLICT);
     }
-    let at = now(db).await?;
+    let at = jiff::Timestamp::now();
     if !(e.opens..e.personal).contains(&at) {
         return Err(CONFLICT);
     }
@@ -223,7 +224,7 @@ async fn extra(
     keys(v, &["learner_id", "extra_minutes"])?;
     let target = id(text(v, "learner_id")?)?;
     let minutes = number(&v["extra_minutes"], 0, 480)?;
-    if now(db).await? >= e.opens {
+    if jiff::Timestamp::now() >= e.opens {
         return Err(CONFLICT);
     }
     if !subject(db, &target, true).await? {
@@ -240,7 +241,7 @@ async fn extra(
     }
     if prior.map_or(0, |x| x.0) != expected
         || e.overlaps(papers, deadline(e.closes, minutes)?)
-        || now(db).await? >= e.opens
+        || jiff::Timestamp::now() >= e.opens
     {
         return Err(CONFLICT);
     }

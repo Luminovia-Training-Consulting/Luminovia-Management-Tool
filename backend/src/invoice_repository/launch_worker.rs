@@ -99,12 +99,11 @@ async fn scope(
         set_config('luminovia.lti_client',$5,true),set_config('luminovia.lti_item','',true),set_config('luminovia.lti_subject','',true),set_config('TimeZone','UTC',true)")
         .bind(id(installation)?).bind(operation).bind(deployment.map(id).transpose()?.unwrap_or_default())
         .bind(token.map(hash).unwrap_or_default()).bind(client.unwrap_or_default()).execute(&mut *db).await?;
-    let now: String =
-        sqlx::query_scalar("select clock_timestamp()::text from private.lw_identity for share")
-            .fetch_optional(db)
-            .await?
-            .ok_or(DENIED)?;
-    Ok(stamp(&now)?)
+    sqlx::query("select 1 from private.lw_identity for share")
+        .fetch_optional(db)
+        .await?
+        .ok_or(DENIED)?;
+    Ok(jiff::Timestamp::now())
 }
 async fn tool(db: &mut PgConnection) -> Result<PgRow> {
     sqlx::query("select id::text,version,context_id::text,target_uri,ags_enabled,nrps_enabled,deep_link_uri is not null picker from private.lw_tool for share")

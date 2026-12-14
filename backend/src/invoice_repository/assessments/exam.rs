@@ -153,7 +153,7 @@ pub(super) async fn read(db: &mut PgConnection, p: Read) -> Result<Value> {
         return Err(DENIED);
     }
     check((0..=1000000).contains(&p.p_offset) && p.p_revision.is_none_or(|n| n > 0))?;
-    let at = now(db).await?;
+    let at = jiff::Timestamp::now();
     let versions = papers(db, a.staff).await?;
     let list: Vec<_> = versions
         .iter()

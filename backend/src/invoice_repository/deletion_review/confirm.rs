@@ -184,11 +184,12 @@ async fn fence(db: &mut PgConnection, s: &Scope) -> Result<String> {
         }
     }
     if let Some(p) = s.selector("public.documents") {
-        let sql=format!("update public.documents x set deleted_at=clock_timestamp() where x.deleted_at is null and ({p})
+        let sql=format!("update public.documents x set deleted_at=$1::text::timestamptz where x.deleted_at is null and ({p})
  and not exists(select from public.document_versions v join public.contracts c on c.document_version_id=v.id where v.document_id=x.id)
  and not exists(select from public.document_versions v join public.invoices i on i.document_version_id=v.id where v.document_id=x.id)");
         sqlx::query(AssertSqlSafe(sql))
             .persistent(false)
+            .bind(jiff::Timestamp::now().to_string())
             .execute(db)
             .await?;
     }

@@ -103,13 +103,6 @@ impl Grant {
     }
 }
 
-async fn clock(db: &mut PgConnection) -> Result<Timestamp> {
-    let value: String = sqlx::query_scalar("select clock_timestamp()::text")
-        .fetch_one(db)
-        .await?;
-    stamp(&value)
-}
-
 pub(super) async fn execute(db: &mut PgConnection, input: Command) -> Result<Value> {
     let subject = Subject::read(db).await?;
     let payload = input.p_payload.as_object().ok_or(BAD)?;
@@ -147,7 +140,7 @@ pub(super) async fn execute(db: &mut PgConnection, input: Command) -> Result<Val
     .await?
     .ok_or(DENIED)?;
     let grant = Grant::from_row(&row)?;
-    let now = clock(db).await?;
+    let now = Timestamp::now();
     if action == "audit" {
         return audit(db, subject, grant, now).await;
     }
@@ -156,10 +149,7 @@ pub(super) async fn execute(db: &mut PgConnection, input: Command) -> Result<Val
 }
 
 async fn list(db: &mut PgConnection, subject: Subject) -> Result<Value> {
-    let now: String = sqlx::query_scalar("select statement_timestamp()::text")
-        .fetch_one(&mut *db)
-        .await?;
-    let now = stamp(&now)?;
+    let now = jiff::Timestamp::now();
     let grants = sqlx::query("select g.id::text,g.grantee_id::text,g.grantee_email,g.granted_by::text,g.scope,g.course_id::text,
         g.purpose,g.duration_minutes,g.granted_at::text,g.expires_at::text,g.revoked_at::text,g.revoked_by::text
         from private.academy_support_visible g order by g.granted_at desc,g.id limit 100")
@@ -243,7 +233,7 @@ async fn grant(db: &mut PgConnection, id: &str, payload: Value) -> Result<Value>
             .fetch_optional(&mut *db)
             .await?
             .ok_or(BAD)?;
-    let moment = clock(db).await?;
+    let moment = Timestamp::now();
     let expires = moment
         .checked_add(jiff::SignedDuration::from_secs(i64::from(minutes) * 60))
         .map_err(|_| INVALID)?;

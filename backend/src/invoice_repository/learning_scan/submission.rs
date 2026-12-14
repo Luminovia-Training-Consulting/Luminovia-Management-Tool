@@ -35,9 +35,9 @@ pub(super) async fn admit(db: &mut PgConnection) -> Result<()> {
     let row=sqlx::query("select w::text as snapshot,w.assignment_id is not null as graded,w.is_exam,
  w.base_due::text,w.team_due::text,w.extension::text,w.base_limit,w.team_limit,w.attempt_no,w.review_state,
  w.starts_at::text,w.ends_at::text,w.extra_minutes,w.required,w.published_at is not null as published,
- w.submitted,w.enabled,clock_timestamp()::text as observed from private.learning_worker_window w")
+ w.submitted,w.enabled from private.learning_worker_window w")
         .fetch_optional(&mut *db).await?.ok_or(DENIED)?;
-    let now = stamp(row.try_get("observed")?)?;
+    let now = jiff::Timestamp::now();
     let (start, end) = if row.try_get::<bool, _>("graded")? {
         (None, Some(assignment(&row)?))
     } else if row.try_get::<bool, _>("is_exam")? {

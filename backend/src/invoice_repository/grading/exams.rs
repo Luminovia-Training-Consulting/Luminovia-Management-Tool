@@ -40,20 +40,18 @@ pub(super) async fn export(db: &mut PgConnection, q: Page) -> Result<Value> {
         return Err(BAD);
     }
     let after = q.p_after.as_deref().map(id).transpose()?;
-    let now: String = sqlx::query_scalar("select statement_timestamp()::text")
-        .fetch_one(&mut *db)
-        .await?;
+    // Use one microsecond-precision cursor across all pages. No database
+    // round trip is needed to format the requested instant for the next page.
+    use super::super::period::{calendar_precision, utc};
+    let now = jiff::Timestamp::now();
     let cutoff = if let Some(date) = q.p_as_of {
         let supplied = date.parse::<jiff::Timestamp>().map_err(|_| BAD)?;
-        if supplied > super::super::period::stamp(&now)? {
+        if supplied > now {
             return Err(BAD);
         }
-        sqlx::query_scalar("select ($1::text::timestamptz)::text")
-            .bind(supplied.to_string())
-            .fetch_one(&mut *db)
-            .await?
+        utc(calendar_precision(supplied)?)
     } else {
-        now
+        utc(calendar_precision(now)?)
     };
     let (questions, threshold): (String, i32) = sqlx::query_as(
         "select questions::text,pass_percent::int from private.grading_exams where revision=$1",
@@ -80,5 +78,5 @@ pub(super) async fn export(db: &mut PgConnection, q: Page) -> Result<Value> {
  "grade_revision":int(&r,"revision")?,"score":score,"max_points":max,"passed":passed,"released_at":time(&r,"released_at")?}));
     }
     let next = rows.last().filter(|_| more).map(|r| &r["learner_id"]);
-    Ok(json!({"as_of":instant(&cutoff)?,"next":next,"rows":rows}))
+    Ok(json!({"as_of":cutoff,"next":next,"rows":rows}))
 }

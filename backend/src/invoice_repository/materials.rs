@@ -4,7 +4,7 @@ use super::{
     InvoiceRepository, InvoiceSession, MAX_PAYMENTS, ReadError, arguments,
     canonical::canonical,
     parse_uuid_bytes,
-    period::{bounded, stamp, utc},
+    period::{bounded, utc},
     records::instant,
 };
 use serde::Deserialize;

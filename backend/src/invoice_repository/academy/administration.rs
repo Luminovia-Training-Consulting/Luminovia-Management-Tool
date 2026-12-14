@@ -320,14 +320,16 @@ pub(super) async fn set_management(db: &mut PgConnection, input: Delegation) -> 
     };
     let revision = version.checked_add(1).ok_or(CONFLICT)?;
     if previous.is_some() {
+        let action_at = jiff::Timestamp::now().to_string();
         let changed = sqlx::query(
             "update private.academy_manage_delegation
-             set enabled=$1,version=$2,updated_by=$3::text::uuid,updated_at=clock_timestamp()
-             where user_id=$4::text::uuid and version=$5",
+             set enabled=$1,version=$2,updated_by=$3::text::uuid,updated_at=$4::text::timestamptz
+             where user_id=$5::text::uuid and version=$6",
         )
         .bind(enable)
         .bind(revision)
         .bind(&actor.id)
+        .bind(action_at)
         .bind(&member_id)
         .bind(version)
         .execute(&mut *db)

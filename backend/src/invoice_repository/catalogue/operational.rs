@@ -134,7 +134,8 @@ pub(super) async fn save(db: &mut PgConnection, p: Save) -> Result<Value> {
     }
     let target = if archive {
         let target = key.ok_or(BAD)?;
-        sqlx::query("update private.operational_presets set archived_at=clock_timestamp(),revision=$2 where id=$1::text::uuid returning id").bind(&target).bind(next).fetch_optional(&mut *db).await?.ok_or(STALE)?;
+        let action_at = jiff::Timestamp::now().to_string();
+        sqlx::query("update private.operational_presets set archived_at=$3::text::timestamptz,revision=$2 where id=$1::text::uuid returning id").bind(&target).bind(next).bind(&action_at).fetch_optional(&mut *db).await?.ok_or(STALE)?;
         target
     } else {
         let config = p.p_payload.config.ok_or(BAD)?;

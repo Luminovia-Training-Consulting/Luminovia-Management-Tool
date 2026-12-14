@@ -77,7 +77,7 @@ pub(super) async fn consume(db: &mut PgConnection, q: Authorization) -> Result<V
         .bind(reg)
         .execute(&mut *db)
         .await?;
-    let expiry = expires(db, 30).await?;
+    let expiry = expires(30)?;
     sqlx::query("insert into private.launch_consume_replay(registration_id,nonce_hash,state_hash,expires_at)
  values($1::text::uuid,$2,$3,$4::text::timestamptz)").bind(reg).bind(hash(&q.p_nonce)).bind(hash(&q.p_state)).bind(expiry).execute(&mut *db).await?;
     sqlx::query("insert into private.launch_consume_subject(registration_id,user_id) values($1::text::uuid,auth.uid())
@@ -97,7 +97,7 @@ pub(super) async fn consume(db: &mut PgConnection, q: Authorization) -> Result<V
         .execute(&mut *db)
         .await?;
         let data = secret()?;
-        let expiry = expires(db, 15).await?;
+        let expiry = expires(15)?;
         let result=sqlx::query("insert into private.launch_consume_selection(data_hash,registration_id,registration_version,actor,session_id,portal_origin,expires_at)
  select $1,registration,version,auth.uid(),session_id,portal_origin,$2::text::timestamptz from private.launch_scope")
  .bind(hash(&data)).bind(expiry).execute(&mut *db).await?;

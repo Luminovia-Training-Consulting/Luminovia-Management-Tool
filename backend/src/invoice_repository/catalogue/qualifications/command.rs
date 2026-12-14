@@ -136,7 +136,8 @@ pub(in crate::invoice_repository::catalogue) async fn save(
             None
         };
         if let Some(previous) = &old.evidence {
-            sqlx::query("update private.skill_write_proof set withdrawn_at=clock_timestamp() where id=$1::text::uuid and topic_id=$2::text::uuid returning id").bind(previous).bind(&c.topic).fetch_optional(&mut *db).await?.ok_or(STALE)?;
+            let action_at = jiff::Timestamp::now().to_string();
+            sqlx::query("update private.skill_write_proof set withdrawn_at=$3::text::timestamptz where id=$1::text::uuid and topic_id=$2::text::uuid returning id").bind(previous).bind(&c.topic).bind(&action_at).fetch_optional(&mut *db).await?.ok_or(STALE)?;
         }
         let proof: Option<String> = if let Some(key) = &version {
             Some(sqlx::query_scalar("insert into private.skill_write_proof(user_id,topic_id,document_version_id,sha256) values(auth.uid(),$1::text::uuid,$2::text::uuid,$3) returning id::text")

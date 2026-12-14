@@ -185,8 +185,9 @@ pub(super) async fn save(db: &mut PgConnection, p: Save) -> Result<Value> {
             return Err(STALE);
         }
         let next = p.p_expected_version.checked_add(1).ok_or(STALE)?;
-        let n=sqlx::query("update private.market_write_views set name=$2,filters=$3::text::jsonb,version=$4,updated_at=clock_timestamp()
- where id=$1::text::uuid and version=$5").bind(&key).bind(name).bind(filters.to_string()).bind(next).bind(p.p_expected_version).execute(&mut *db).await?;
+        let updated_at = jiff::Timestamp::now().to_string();
+        let n=sqlx::query("update private.market_write_views set name=$2,filters=$3::text::jsonb,version=$4,updated_at=$6::text::timestamptz
+ where id=$1::text::uuid and version=$5").bind(&key).bind(name).bind(filters.to_string()).bind(next).bind(p.p_expected_version).bind(updated_at).execute(&mut *db).await?;
         if n.rows_affected() != 1 {
             return Err(STALE);
         }
