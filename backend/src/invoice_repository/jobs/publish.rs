@@ -229,11 +229,11 @@ async fn schedule(
     }
     let version = bump(db, key, job.try_get("lifecycle_version")?).await?;
     let stmt = if exists {
-        "update private.market_write_plans set reviewed_by=auth.uid(),job_version=$2,state='scheduled',audience=$3,opens_at=$4::text::timestamptz,selection_ends_at=$5::text::timestamptz,worker_request_id=gen_random_uuid()
+        "update private.market_write_plans set reviewed_by=auth.uid(),job_version=$2,state='scheduled',audience=$3,opens_at=$4::text::timestamptz,selection_ends_at=$5::text::timestamptz,worker_request_id=$6::text::uuid
  where job_id=$1::text::uuid returning worker_request_id::text"
     } else {
         "insert into private.market_write_plans(job_id,reviewed_by,job_version,state,audience,opens_at,selection_ends_at,worker_request_id)
- values($1::text::uuid,auth.uid(),$2,'scheduled',$3,$4::text::timestamptz,$5::text::timestamptz,gen_random_uuid()) returning worker_request_id::text"
+ values($1::text::uuid,auth.uid(),$2,'scheduled',$3,$4::text::timestamptz,$5::text::timestamptz,$6::text::uuid) returning worker_request_id::text"
     };
     let worker: String = sqlx::query_scalar(stmt)
         .bind(key)
@@ -241,6 +241,7 @@ async fn schedule(
         .bind(s.audience)
         .bind(at.to_string())
         .bind(cutoff.map(|t| t.to_string()))
+        .bind(crate::invoice_repository::request_keys::fresh()?)
         .fetch_one(&mut *db)
         .await?;
     if exists {

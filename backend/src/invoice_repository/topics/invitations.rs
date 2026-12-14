@@ -86,9 +86,9 @@ pub(super) async fn invite(db: &mut PgConnection, p: Invite) -> Result<Value> {
     let action_at = jiff::Timestamp::now().to_string();
     let key:String=match prior {
  Some((key,true,status)) if status=="pending"=>key,
- Some((key,_,_))=>sqlx::query_scalar("update private.topics_write_invite set id=gen_random_uuid(),
+ Some((key,_,_))=>sqlx::query_scalar("update private.topics_write_invite set id=$3::text::uuid,
  inviter_id=auth.uid(),status='pending',created_at=$2::text::timestamptz,decided_at=null
- where id=$1::text::uuid returning id::text").bind(key).bind(&action_at).fetch_optional(db).await?.ok_or(CONFLICT)?,
+ where id=$1::text::uuid returning id::text").bind(key).bind(&action_at).bind(crate::invoice_repository::request_keys::fresh()?).fetch_optional(db).await?.ok_or(CONFLICT)?,
  None=>sqlx::query_scalar("insert into private.topics_write_invite(room_id,inviter_id,invitee_id,status,created_at,decided_at)
  values($1::text::uuid,auth.uid(),$2::text::uuid,'pending',$3::text::timestamptz,null) returning id::text")
  .bind(room).bind(peer).bind(&action_at).fetch_one(db).await?,

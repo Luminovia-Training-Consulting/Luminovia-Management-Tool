@@ -273,8 +273,8 @@ async fn place(
     } else {
         let expires = at.checked_add(WINDOW).map_err(|_| INVALID)?;
         let link=sqlx::query_scalar::<_,String>("insert into private.grant_place_links(organisation_id,requested_by,request_id,luminovia_user_id,target_user_id,status,expires_at)
- values($1::text::uuid,auth.uid(),gen_random_uuid(),$2,$3::text::uuid,'pending',$4::text::timestamptz) returning id::text")
- .bind(org).bind(code).bind(user).bind(utc(expires)).fetch_one(&mut *db).await?;
+ values($1::text::uuid,auth.uid(),$5::text::uuid,$2,$3::text::uuid,'pending',$4::text::timestamptz) returning id::text")
+ .bind(org).bind(code).bind(user).bind(utc(expires)).bind(crate::invoice_repository::request_keys::fresh()?).fetch_one(&mut *db).await?;
         if row.is_some() {
             sqlx::query(crate::invoice_repository::business_activity::REVIEWED_UPDATED_GRANT_PLACE_MEMBERSHIP_2).bind(next).bind(class).bind(link).fetch_one(&mut *db).await?;
         } else {

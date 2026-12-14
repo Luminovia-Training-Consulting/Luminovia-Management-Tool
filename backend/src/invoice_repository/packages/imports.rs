@@ -189,7 +189,7 @@ async fn import(db: &mut PgConnection, p: Input, group: bool) -> Result<Value> {
             }
             old.try_get(1)?
         } else {
-            let key:String=sqlx::query_scalar("insert into private.package_write_heads(id,organisation_id,author_id,revision) values(gen_random_uuid(),$1::text::uuid,auth.uid(),1) returning id::text").bind(&org).fetch_one(&mut *db).await?;
+            let key:String=sqlx::query_scalar("insert into private.package_write_heads(id,organisation_id,author_id,revision) values($2::text::uuid,$1::text::uuid,auth.uid(),1) returning id::text").bind(&org).bind(crate::invoice_repository::request_keys::fresh()?).fetch_one(&mut *db).await?;
             let title = topic.trim_matches(' ');
             ensure(!title.is_empty())?;
             sqlx::query("insert into private.package_write_revisions(question_id,revision,content,topic,difficulty,archived,created_by) values($1::text::uuid,1,$2::text::jsonb,$3,'introductory',false,auth.uid())").bind(&key).bind(question.to_string()).bind(title).execute(&mut *db).await?;

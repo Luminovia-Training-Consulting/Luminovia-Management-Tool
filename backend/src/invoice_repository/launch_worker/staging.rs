@@ -186,10 +186,10 @@ pub async fn lti_complete_dynamic_registration(
         .collect::<Vec<_>>();
     let row=sqlx::query("insert into private.lw_pending(id,run_id,title,client_id,login_uri,redirect_uri,target_uri,active,
  tool_public_key,nrps_enabled,ags_enabled,deep_link_uri,registration_scopes)
- select gen_random_uuid(),run_id,$1,gen_random_uuid()::text,$2,$3,$4,false,verification_key,$5,$6,$7,$8
+ select $9::text::uuid,run_id,$1,$10::text,$2,$3,$4,false,verification_key,$5,$6,$7,$8
  from private.lw_manager returning id::text,client_id")
         .bind(title).bind(input.login).bind(input.redirect).bind(input.target).bind(scopes.iter().any(|s|s==ROSTER))
-        .bind(scopes.iter().any(|s|s.starts_with(AGS))).bind(input.picker).bind(&scopes).fetch_optional(&mut *db).await?.ok_or(DENIED)?;
+        .bind(scopes.iter().any(|s|s.starts_with(AGS))).bind(input.picker).bind(&scopes).bind(crate::invoice_repository::request_keys::fresh()?).bind(crate::invoice_repository::request_keys::fresh()?).fetch_optional(&mut *db).await?.ok_or(DENIED)?;
     let deployment = text(&row, "id")?;
     if sqlx::query(crate::admin_activity::STAGED)
         .bind(json!({"registration":deployment,"active":false}).to_string())

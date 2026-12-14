@@ -170,7 +170,7 @@ pub(super) async fn managed(
     platform(db).await?;
     class(db, class_id).await?;
     let current = Membership::lock(db).await?;
-    let at = clock::transaction_at(db).await?;
+    let at = jiff::Timestamp::now();
     let keep = match current.as_ref().map(|m| m.status.as_str()) {
         Some("active") => true,
         Some("pending") => keep_pending(db, at).await?,
@@ -218,7 +218,7 @@ pub(super) async fn academy(
     creation: &str,
 ) -> Result<()> {
     company(db).await?;
-    let joined = clock::transaction_at(db).await?;
+    let joined = jiff::Timestamp::now();
     let link:String=sqlx::query_scalar("insert into private.identity_link(organisation_id,requested_by,request_id,luminovia_user_id,target_user_id,status,expires_at)
  select $1::text::uuid,$2::text::uuid,$3::text::uuid,luminovia_user_id,id,'accepted',$5::text::timestamptz from private.identity_profile where id=$4::text::uuid and active returning id::text")
  .bind(org).bind(actor).bind(creation).bind(user).bind(clock::deadline(joined,7*86400)?).fetch_optional(&mut *db).await?.ok_or(DENIED)?;

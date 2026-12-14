@@ -23,8 +23,8 @@ async fn begin(db: &mut PgConnection, key: &str) -> Result<Actor> {
     Ok(a)
 }
 async fn activity(db: &mut PgConnection, key: &str, action: &str, now: &str) -> Result<()> {
-    sqlx::query("insert into private.start_confirm_activity(id,actor_id,action,resource_id,created_at) values(gen_random_uuid(),auth.uid(),$1,$2::text::uuid,$3::text::timestamptz) on conflict do nothing")
- .bind(action).bind(key).bind(now).execute(db).await?;
+    sqlx::query("insert into private.start_confirm_activity(id,actor_id,action,resource_id,created_at) values($4::text::uuid,auth.uid(),$1,$2::text::uuid,$3::text::timestamptz) on conflict do nothing")
+ .bind(action).bind(key).bind(now).bind(crate::invoice_repository::request_keys::fresh()?).execute(db).await?;
     Ok(())
 }
 pub(super) async fn day(db: &mut PgConnection, p: Day) -> Result<Value> {

@@ -184,7 +184,7 @@ async fn reserve(db: &mut PgConnection, req: &Request, t: &Target) -> Result<Val
     if sqlx::query(
         "select 1 from private.invite_recent where created_at>$1::text::timestamptz limit 5",
     )
-    .bind(clock::deadline(clock::transaction_at(db).await?, -900)?)
+    .bind(clock::deadline(jiff::Timestamp::now(), -900)?)
     .fetch_all(&mut *db)
     .await?
     .len()

@@ -184,10 +184,10 @@ async fn grant_participant(db: &mut PgConnection, actor: &str) -> Result<()> {
     let link: String = sqlx::query_scalar(
         "insert into private.academy_role_participant_link
          (organisation_id,requested_by,request_id,luminovia_user_id,target_user_id,status,expires_at)
-         select organisation_id,$1::text::uuid,gen_random_uuid(),luminovia_user_id,id,'accepted',$2::text::timestamptz
+         select organisation_id,$1::text::uuid,$3::text::uuid,luminovia_user_id,id,'accepted',$2::text::timestamptz
          from private.academy_role_target returning id::text",
     )
-    .bind(actor).bind(clock::deadline(clock::transaction_at(db).await?,7*86400)?)
+    .bind(actor).bind(clock::deadline(jiff::Timestamp::now(),7*86400)?).bind(crate::invoice_repository::request_keys::fresh()?)
     .fetch_one(&mut *db)
     .await?;
     let current: Option<i32> =

@@ -101,7 +101,7 @@ async fn dispatch(
       from private.invite_dispatch
       where created_at>$1::text::timestamptz limit 5",
     )
-    .bind(clock::deadline(clock::transaction_at(db).await?, -900)?)
+    .bind(clock::deadline(jiff::Timestamp::now(), -900)?)
     .fetch_all(&mut *db)
     .await?
     .len()

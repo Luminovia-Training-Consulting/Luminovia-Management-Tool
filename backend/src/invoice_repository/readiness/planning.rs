@@ -69,7 +69,12 @@ macro_rules! planned {
         )
     };
 }
-async fn courses(db: &mut PgConnection, key: Option<&str>, planning: bool) -> Result<Vec<PgRow>> {
+async fn courses(
+    db: &mut PgConnection,
+    key: Option<&str>,
+    planning: bool,
+    at: Timestamp,
+) -> Result<Vec<PgRow>> {
     if let Some(key) = key {
         target(db, key).await?;
         let sql = if planning {
@@ -88,7 +93,6 @@ async fn courses(db: &mut PgConnection, key: Option<&str>, planning: bool) -> Re
         }
         return Ok(selected);
     }
-    let at = clock::transaction_at(db).await?;
     if planning {
         bounded(sqlx::query(planned!("where not r.company_only and r.offered and r.starts_at between $1::text::timestamptz
             and $2::text::timestamptz and r.ends_at>$1::text::timestamptz order by r.starts_at,r.id limit 50001"))
@@ -103,7 +107,7 @@ pub(super) async fn read(db: &mut PgConnection, p: Course) -> Result<Value> {
     let a = actor(db).await?;
     let key = p.p_course_run_id.as_deref().map(id).transpose()?;
     let mut result = Vec::new();
-    for raw in courses(db, key.as_deref(), false).await? {
+    for raw in courses(db, key.as_deref(), false, a.now).await? {
         let course = facts::run(&raw)?;
         result.push(checklist::snapshot(db, &a, &course, false).await?);
     }
@@ -130,7 +134,7 @@ pub(super) async fn planning(db: &mut PgConnection, p: Course) -> Result<Value> 
             .collect()
     }
     let mut items = Vec::new();
-    for raw in courses(db, key.as_deref(), true).await? {
+    for raw in courses(db, key.as_deref(), true, a.now).await? {
         let course = facts::run(&raw)?;
         let view = checklist::snapshot(db, &a, &course, true).await?;
         let ready = matches!(view["status"].as_str(), Some("ready" | "completed"));
