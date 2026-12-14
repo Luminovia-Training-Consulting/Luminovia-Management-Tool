@@ -11,6 +11,8 @@ use std::process::ExitCode;
 
 #[path = "release_check/installed.rs"]
 mod installed_release;
+#[path = "release_check/public_build.rs"]
+mod public_build;
 
 const MAX_INPUT: usize = 8 * 1024 * 1024;
 const MAX_ARCHIVE: u64 = 64 * 1024 * 1024;
@@ -297,9 +299,12 @@ fn run_with_args<R: Read>(args: &[std::ffi::OsString], reader: R) -> Check<()> {
     if args.len() == 1 && args[0] == "--migration-ledger" {
         return run_migration_ledger(reader);
     }
+    if args.len() == 1 && args[0] == "--verify-public-build" {
+        return public_build::run(reader);
+    }
     if args.len() != 2 || args[0] != "--archive-sha256" {
         return err(
-            "usage: luminovia-release-check [--archive-sha256 <64-lowercase-hex> | --migration-ledger]",
+            "usage: luminovia-release-check [--archive-sha256 <64-lowercase-hex> | --migration-ledger | --verify-public-build | --installed --root ABSOLUTE_PATH]",
         );
     }
     let Some(expected) = args[1].to_str() else {
@@ -720,7 +725,7 @@ mod tests {
         assert_eq!(
             run_with_args(&["--other".into()], Cursor::new(b"")),
             Err(
-                "usage: luminovia-release-check [--archive-sha256 <64-lowercase-hex> | --migration-ledger]"
+                "usage: luminovia-release-check [--archive-sha256 <64-lowercase-hex> | --migration-ledger | --verify-public-build | --installed --root ABSOLUTE_PATH]"
             )
         );
         assert_eq!(
