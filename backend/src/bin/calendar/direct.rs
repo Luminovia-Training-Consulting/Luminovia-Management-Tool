@@ -22,13 +22,13 @@ const SAFE_LOGIN: &str = r#"select exists(select from pg_roles r where r.rolname
 pub(crate) async fn configured(app: Router) -> Result<Router, &'static str> {
     let config = ["SOCKET", "DATABASE", "LOGIN", "PASSWORD_FILE"]
         .map(|key| std::env::var_os(format!("LUMINOVIA_CALENDAR_DB_{key}")));
-    if config.iter().all(Option::is_none) {
-        return Ok(app);
-    }
     if std::env::var_os("LUMINOVIA_CALENDAR_SUPABASE_URL").is_some()
         || std::env::var_os("LUMINOVIA_CALENDAR_SERVICE_ROLE_KEY").is_some()
     {
-        return Err("Configure only one calendar reader");
+        return Err("Use the dedicated calendar database reader in the native build");
+    }
+    if config.iter().all(Option::is_none) {
+        return Ok(app);
     }
     let invalid = "Invalid calendar database reader";
     let options = crate::storage::options(config, invalid)?;

@@ -172,7 +172,27 @@ try {
     await command("docker", [
         "exec", `supabase_db_${config.id}`, "psql", "-X", "-qAt", "-U", "supabase_admin",
         "-d", "postgres", "-v", "ON_ERROR_STOP=1", "-c",
-        "select private.ensure_course_curriculum_schedule(); select private.ensure_job_publication_schedule()",
+        `do $publication$
+begin
+  perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('luminovia:publication-cutover',0));
+  if pg_catalog.to_regnamespace('portal_publication') is not null then
+    if not exists (select from pg_catalog.pg_roles where rolname=current_user and rolsuper)
+       or not exists (select from portal_publication.schedule where family='course')
+       or not exists (select from portal_publication.schedule where family='job') then
+      raise exception 'Unexpected publication control state';
+    end if;
+    if exists (select from portal_publication.schedule where enabled) then
+      if exists (select from portal_publication.schedule where not enabled)
+         or exists (select from portal_publication.legacy) then
+        raise exception 'Conflicting publication schedules';
+      end if;
+      return;
+    end if;
+  end if;
+  perform private.ensure_course_curriculum_schedule();
+  perform private.ensure_job_publication_schedule();
+end;
+$publication$;`,
         // The maintenance installer leaves all four rows disabled. Serialize the
         // legacy bootstrap with an operator switching ownership of retention.
         "-c", `do $retention$

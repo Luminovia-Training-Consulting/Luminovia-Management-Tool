@@ -1,0 +1,61 @@
+//! Shared calculations for the private publication process. No session or
+//! connection is created here, and no caller-provided identity is accepted.
+use super::{ReadError, materials::validate, pricing::quote::Offer, subject};
+use jiff::Timestamp;
+use sqlx::{Row, postgres::PgRow};
+use std::collections::{BTreeMap, BTreeSet};
+
+pub fn curriculum(text: &str) -> Result<(), ReadError> {
+    validate::curriculum(&serde_json::from_str(text).map_err(|_| ReadError::Invalid)?)
+}
+
+pub struct Audience<'a> {
+    offer: Offer<'a>,
+    topics: BTreeMap<String, Option<String>>,
+    active: BTreeSet<String>,
+    areas: BTreeSet<u8>,
+    end: Timestamp,
+}
+impl<'a> Audience<'a> {
+    pub fn new(
+        job: &'a PgRow,
+        slots: &[PgRow],
+        end: Timestamp,
+        topics: Vec<(String, Option<String>, bool, bool)>,
+    ) -> Result<Self, ReadError> {
+        let mut tree = BTreeMap::new();
+        let mut active = BTreeSet::new();
+        let mut required = Vec::new();
+        for (id, parent, available, selected) in topics {
+            if available {
+                active.insert(id.clone());
+            }
+            if selected {
+                required.push(id.clone());
+            }
+            tree.insert(id, parent);
+        }
+        let areas = required.iter().map(|id| subject::area(&tree, id)).collect();
+        Ok(Self {
+            offer: Offer::new(job, slots)?,
+            topics: tree,
+            active,
+            areas,
+            end,
+        })
+    }
+    pub fn matches(&self, person: &PgRow, credentials: Vec<PgRow>) -> Result<bool, ReadError> {
+        let mut facts = BTreeMap::new();
+        let mut areas = BTreeSet::new();
+        for row in credentials {
+            let topic: String = row.try_get("topic_id")?;
+            if self.active.contains(&topic) {
+                areas.insert(subject::area(&self.topics, &topic));
+            }
+            facts.insert(topic, row);
+        }
+        let profile = subject::Profile::candidate("scheduled", facts, areas, &self.areas);
+        Ok(profile.matches("scheduled", person, self.end)?
+            && self.offer.for_teacher(person)?.is_some())
+    }
+}

@@ -2,6 +2,7 @@
 //! API keys, URL parameters, role headers or an arbitrary request body.
 use std::{net::IpAddr, time::Duration};
 
+#[cfg(not(feature = "finance-db"))]
 use luminovia_backend::identifiers::UserId;
 use reqwest::{
     Client, StatusCode, Url,
@@ -108,12 +109,14 @@ impl DashboardRepository {
         url
     }
 
+    #[cfg(not(feature = "finance-db"))]
     pub(super) async fn inputs(&self, authorization: HeaderValue) -> Result<Vec<u8>, StatusCode> {
         self.read(authorization, super::ROUTE, serde_json::json!({}))
             .await
             .map(|(_, bytes)| bytes)
     }
 
+    #[cfg(not(feature = "finance-db"))]
     pub(super) async fn forecast(
         &self,
         authorization: HeaderValue,
@@ -208,6 +211,7 @@ impl DashboardRepository {
         }
     }
 
+    #[cfg(not(feature = "finance-db"))]
     pub(super) async fn overview(
         &self,
         authorization: HeaderValue,
@@ -286,6 +290,7 @@ impl DashboardRepository {
         Ok(output)
     }
 
+    #[cfg(not(feature = "finance-db"))]
     async fn read(
         &self,
         authorization: HeaderValue,

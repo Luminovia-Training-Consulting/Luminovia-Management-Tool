@@ -100,6 +100,7 @@ mod catalogue;
 pub use catalogue::{CATALOGUE_ROUTES, CatalogueRequest};
 mod jobs;
 mod orders;
+pub mod scheduled;
 mod subject;
 pub use jobs::{JOB_ROUTES, JobRequest};
 mod canonical;

@@ -1,5 +1,5 @@
-//! Optional dashboard read through the caller's Supabase session. Both browser and
-//! legacy clients can consume an already grouped snapshot.
+//! In the database-backed binary Supabase verifies the session. All business
+//! requests use the scoped Rust repository, even when a connection fails.
 
 #[cfg(feature = "finance-db")]
 mod direct;
@@ -139,10 +139,6 @@ const READER_ROUTES: &[&str] = &[
 const OVERVIEW: &str = "/rest/v1/rpc/invoice_history_overview";
 const ROUTE: &str = "/rest/v1/rpc/dashboard_financial_summary";
 
-#[cfg(feature = "finance-db")]
-#[derive(Clone, Copy)]
-struct DirectDashboard;
-
 pub(super) async fn configured_routes(
     base: Option<OsString>,
     key: Option<OsString>,
@@ -196,6 +192,10 @@ pub(super) async fn configured_routes(
         return Err("Direct dashboard requires value 1 and complete invoice database settings");
     }
     if config.iter().all(Option::is_none) {
+        #[cfg(feature = "finance-db")]
+        if enabled {
+            return Err("The native backend requires dedicated invoice database settings");
+        }
         return Ok(router);
     }
     if !enabled {
@@ -231,12 +231,7 @@ pub(super) async fn configured_routes(
             repository = repository
                 .with_commands(direct::connect([socket, db, Some(login), Some(secret)]).await?);
         }
-        let router = router.layer(Extension(repository));
-        Ok(if summary.is_some() {
-            router.layer(Extension(DirectDashboard))
-        } else {
-            router
-        })
+        Ok(router.layer(Extension(repository)))
     }
     #[cfg(not(feature = "finance-db"))]
     {
@@ -379,7 +374,6 @@ async fn summary(
     #[cfg(feature = "finance-db")] direct_reader: Option<
         Extension<luminovia_backend::invoice_repository::InvoiceRepository>,
     >,
-    #[cfg(feature = "finance-db")] direct_dashboard: Option<Extension<DirectDashboard>>,
     (method, uri): (Method, Uri),
     headers: HeaderMap,
     body: Bytes,
@@ -388,7 +382,7 @@ async fn summary(
     let requires_reader =
         PortalRequest::contains(uri.path()) || fixed_routes().any(|&p| p == uri.path());
     #[cfg(feature = "finance-db")]
-    if requires_reader && direct_reader.is_none() {
+    if direct_reader.is_none() {
         return api_error(StatusCode::NOT_FOUND, "not_found", id);
     }
     #[cfg(not(feature = "finance-db"))]
@@ -494,7 +488,7 @@ async fn summary(
         else {
             return api_error(StatusCode::BAD_REQUEST, "invalid_arguments", id);
         };
-        let Ok(permit) = capacity.try_acquire_owned() else {
+        let Ok(_permit) = capacity.try_acquire_owned() else {
             return api_error(StatusCode::SERVICE_UNAVAILABLE, "finance_busy", id);
         };
         #[cfg(feature = "finance-db")]
@@ -509,22 +503,27 @@ async fn summary(
                 Err(status) => api_error(status, "finance_unavailable", id),
             };
         }
-        let input = match repository.forecast(authorization, args.arguments()).await {
-            Ok(bytes) => bytes,
-            Err(status) => return api_error(status, "finance_unavailable", id),
-        };
-        return match tokio::task::spawn_blocking(move || {
-            let _hold = permit;
-            args.report(input)
-        })
-        .await
+        #[cfg(feature = "finance-db")]
+        return api_error(StatusCode::SERVICE_UNAVAILABLE, "finance_unavailable", id);
+        #[cfg(not(feature = "finance-db"))]
         {
-            Ok(Some(output)) => {
-                ([(header::CONTENT_TYPE, "application/json")], output).into_response()
-            }
-            Ok(None) => api_error(StatusCode::BAD_GATEWAY, "invalid_finance_inputs", id),
-            Err(_) => api_error(StatusCode::INTERNAL_SERVER_ERROR, "finance_unavailable", id),
-        };
+            let input = match repository.forecast(authorization, args.arguments()).await {
+                Ok(bytes) => bytes,
+                Err(status) => return api_error(status, "finance_unavailable", id),
+            };
+            return match tokio::task::spawn_blocking(move || {
+                let _hold = _permit;
+                args.report(input)
+            })
+            .await
+            {
+                Ok(Some(output)) => {
+                    ([(header::CONTENT_TYPE, "application/json")], output).into_response()
+                }
+                Ok(None) => api_error(StatusCode::BAD_GATEWAY, "invalid_finance_inputs", id),
+                Err(_) => api_error(StatusCode::INTERNAL_SERVER_ERROR, "finance_unavailable", id),
+            };
+        }
     }
     #[cfg(feature = "finance-db")]
     if requires_reader && let Some(Extension(reader)) = direct_reader.as_ref() {
@@ -696,7 +695,7 @@ async fn summary(
         let Some(args) = args.filter(|_| uri.query().is_none()) else {
             return api_error(StatusCode::BAD_REQUEST, "invalid_arguments", id);
         };
-        let Ok(permit) = capacity.try_acquire_owned() else {
+        let Ok(_permit) = capacity.try_acquire_owned() else {
             return api_error(StatusCode::SERVICE_UNAVAILABLE, "finance_busy", id);
         };
         #[cfg(feature = "finance-db")]
@@ -715,13 +714,20 @@ async fn summary(
                 Err(status) => api_error(status, "finance_unavailable", id),
             };
         }
-        return match repository
-            .overview(authorization, args.p_all.unwrap_or_default(), permit)
-            .await
+        #[cfg(feature = "finance-db")]
+        return api_error(StatusCode::SERVICE_UNAVAILABLE, "finance_unavailable", id);
+        #[cfg(not(feature = "finance-db"))]
         {
-            Ok(output) => ([(header::CONTENT_TYPE, "application/json")], output).into_response(),
-            Err(status) => api_error(status, "finance_unavailable", id),
-        };
+            return match repository
+                .overview(authorization, args.p_all.unwrap_or_default(), _permit)
+                .await
+            {
+                Ok(output) => {
+                    ([(header::CONTENT_TYPE, "application/json")], output).into_response()
+                }
+                Err(status) => api_error(status, "finance_unavailable", id),
+            };
+        }
     }
     if uri.query().is_some()
         || !(body.is_empty()
@@ -729,11 +735,11 @@ async fn summary(
     {
         return api_error(StatusCode::BAD_REQUEST, "invalid_arguments", id);
     }
-    let Ok(permit) = capacity.try_acquire_owned() else {
+    let Ok(_permit) = capacity.try_acquire_owned() else {
         return api_error(StatusCode::SERVICE_UNAVAILABLE, "finance_busy", id);
     };
     #[cfg(feature = "finance-db")]
-    if direct_dashboard.is_some() {
+    {
         let Some(Extension(reader)) = direct_reader else {
             return api_error(StatusCode::SERVICE_UNAVAILABLE, "finance_unavailable", id);
         };
@@ -745,20 +751,25 @@ async fn summary(
             Err(status) => api_error(status, "finance_unavailable", id),
         };
     }
-    let input = match repository.inputs(authorization).await {
-        Ok(input) => input,
-        Err(status) => return api_error(status, "finance_unavailable", id),
-    };
-    // Do not block the HTTP runtime while parsing and grouping large reports.
-    match tokio::task::spawn_blocking(move || {
-        let _hold = permit;
-        luminovia_backend::dashboard::summarize(&input)
-    })
-    .await
+    #[cfg(not(feature = "finance-db"))]
     {
-        Ok(Ok(output)) => ([(header::CONTENT_TYPE, "application/json")], output).into_response(),
-        Ok(Err(_)) => api_error(StatusCode::BAD_GATEWAY, "invalid_finance_inputs", id),
-        Err(_) => api_error(StatusCode::INTERNAL_SERVER_ERROR, "finance_unavailable", id),
+        let input = match repository.inputs(authorization).await {
+            Ok(input) => input,
+            Err(status) => return api_error(status, "finance_unavailable", id),
+        };
+        // Do not block the HTTP runtime while parsing and grouping large reports.
+        match tokio::task::spawn_blocking(move || {
+            let _hold = _permit;
+            luminovia_backend::dashboard::summarize(&input)
+        })
+        .await
+        {
+            Ok(Ok(output)) => {
+                ([(header::CONTENT_TYPE, "application/json")], output).into_response()
+            }
+            Ok(Err(_)) => api_error(StatusCode::BAD_GATEWAY, "invalid_finance_inputs", id),
+            Err(_) => api_error(StatusCode::INTERNAL_SERVER_ERROR, "finance_unavailable", id),
+        }
     }
 }
 

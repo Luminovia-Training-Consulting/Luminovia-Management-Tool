@@ -4,10 +4,13 @@
 //! capability rechecks, and rejects malformed payloads before rendering private data.
 
 use luminovia_backend::calendar_feed::{Event, EventKind, Snapshot as RenderSnapshot, render};
+use serde::Deserialize;
+#[cfg(any(not(feature = "finance-db"), test))]
 use serde::{
-    Deserialize, Deserializer,
+    Deserializer,
     de::{MapAccess, Visitor, value::MapAccessDeserializer},
 };
+#[cfg(any(not(feature = "finance-db"), test))]
 use std::fmt;
 use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 
@@ -34,6 +37,7 @@ pub(super) struct Snapshot {
     items: Vec<Item>,
 }
 
+#[cfg(any(not(feature = "finance-db"), test))]
 #[derive(Deserialize)]
 struct WireSnapshot {
     label: String,
@@ -53,8 +57,10 @@ pub(super) struct WireItem {
 /// Require a JSON object while letting the wrapped struct stream map fields directly.
 /// Derived structs then reject duplicate known fields and skip unknown values without
 /// constructing an intermediate `serde_json::Value` tree.
+#[cfg(any(not(feature = "finance-db"), test))]
 struct Object<T>(T);
 
+#[cfg(any(not(feature = "finance-db"), test))]
 impl<'de, T> Deserialize<'de> for Object<T>
 where
     T: Deserialize<'de>,
@@ -104,6 +110,7 @@ fn instant(raw: &str) -> Option<i64> {
 
 /// Decode one JSON object. Serde rejects missing or wrongly typed required fields;
 /// unknown fields are ignored for additive RPC compatibility.
+#[cfg(any(not(feature = "finance-db"), test))]
 pub(super) fn decode(bytes: &[u8]) -> Option<Snapshot> {
     let wire: WireSnapshot = serde_json::from_slice::<Object<WireSnapshot>>(bytes)
         .ok()?

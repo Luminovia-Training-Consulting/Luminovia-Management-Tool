@@ -492,7 +492,7 @@ class NativeRelease:
     EDGE = ("entry", "files", "identity", "integration", "launch", "platform")
     API = "luminovia-finance.service"
     SOCKET = "luminovia-finance-proxy.socket"
-    TIMER = "luminovia-maintenance.timer"
+    SCHEDULES = ("maintenance", "publication")
 
     @classmethod
     def prepare(cls, host, env, stage, manifest, recovering):
@@ -543,9 +543,13 @@ class NativeRelease:
         if env.get("PORTAL_RUST_COMMAND_LOGIN"):
             installer.append(dedicated("command"))
         self.installers.append(installer)
-        for family, option in (("chat", "--chat-keys"), ("calendar", "--calendar"), ("deletion", "--deletion-all"), ("mail_writer", "--mail-writer")):
+        for family, option in (("chat", "--chat-keys"), ("calendar", "--calendar"), ("deletion", "--deletion-all")):
             if env.get("PORTAL_RUST_" + family.upper() + "_LOGIN"):
                 self.installers.append([option, dedicated(family)])
+        if env.get("PORTAL_RUST_MAIL_WRITER_LOGIN"):
+            if len(installer) != 2 or installer[1] != env["PORTAL_RUST_MAIL_WRITER_LOGIN"]:
+                raise UpdateError("mail_writer_requires_command_login")
+            self.installers.append(["--mail-writer", installer[1]])
         for family in (*self.EDGE, "mail"):
             if enabled(family + "_worker"):
                 if family == "platform":
@@ -555,8 +559,8 @@ class NativeRelease:
                     self.installers.append(["--" + family + "-worker", dedicated(family)])
                 self.units.append("luminovia-worker@" + family + ".service")
                 self.workers.append(family)
-        if enabled("maintenance"):
-            self.units.append(self.TIMER)
+        self.timers = ["luminovia-" + name + ".timer" for name in self.SCHEDULES if enabled(name)]
+        self.units.extend(self.timers)
 
     def inventory(self, stage, manifest):
         files = {f["path"]: f for f in manifest["files"] if f["path"].startswith(self.PREFIX)}
@@ -591,8 +595,7 @@ class NativeRelease:
 
     def stop(self):
         units = [*self.units, "luminovia-finance-proxy.service"]
-        if self.TIMER in self.units:
-            units.append("luminovia-maintenance.service")
+        units.extend(timer.removesuffix(".timer") + ".service" for timer in self.timers)
         self.host.command(["systemctl", "stop", *units], timeout=90)
 
     def install(self):
@@ -631,7 +634,7 @@ class NativeRelease:
             raise UpdateError("native_service_binary_mismatch")
 
     def start(self):
-        self.host.command(["systemctl", "start", *[u for u in self.units if u != self.TIMER]], timeout=90)
+        self.host.command(["systemctl", "start", *[u for u in self.units if u not in self.timers]], timeout=90)
         deadline = time.monotonic() + 30
         sockets = [self.host.www / ".platform-finance.sock"]
         for family in self.workers:
@@ -656,8 +659,8 @@ class NativeRelease:
         raise UpdateError("native_process_health_failed")
 
     def resume(self):
-        if self.TIMER in self.units:
-            self.host.command(["systemctl", "start", self.TIMER], timeout=30)
+        if self.timers:
+            self.host.command(["systemctl", "start", *self.timers], timeout=30)
         self.require_active()
 
 

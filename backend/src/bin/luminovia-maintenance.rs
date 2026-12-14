@@ -10,7 +10,12 @@ async fn main() -> std::process::ExitCode {
         [arg] if arg == "--emit-views" => maintenance::emit(&mut std::io::stdout().lock())
             .map_err(|_| "cannot emit maintenance views"),
         [arg] if arg == "--tick" => maintenance::tick().await,
-        _ => Err("expected --tick or --emit-views"),
+        [arg] if arg == "--publication-tick" => maintenance::publication::tick().await,
+        [arg] if arg == "--emit-publication-views" => {
+            maintenance::publication::emit(&mut std::io::stdout().lock())
+                .map_err(|_| "cannot emit publication views")
+        }
+        _ => Err("expected --tick, --emit-views, --publication-tick or --emit-publication-views"),
     };
     if let Err(message) = result {
         eprintln!("{message}");

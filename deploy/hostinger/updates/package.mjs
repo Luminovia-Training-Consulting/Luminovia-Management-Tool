@@ -297,6 +297,8 @@ const RUST_OPTIONAL_FILES = [
     "deploy/hostinger/finance/managed-runtime.conf",
     "deploy/hostinger/finance/luminovia-maintenance.service",
     "deploy/hostinger/finance/luminovia-maintenance.timer",
+    "deploy/hostinger/finance/luminovia-publication.service",
+    "deploy/hostinger/finance/luminovia-publication.timer",
     "deploy/hostinger/finance/luminovia-finance.service",
     "deploy/hostinger/finance/luminovia-finance-proxy.service",
     "deploy/hostinger/finance/luminovia-finance-proxy.socket",

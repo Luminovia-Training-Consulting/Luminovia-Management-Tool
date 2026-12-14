@@ -250,7 +250,7 @@ fn router(application: Router) -> Router {
 }
 
 /// No implicit use of credentials from other Supabase applications.
-#[cfg(feature = "calendar-api")]
+#[cfg(all(feature = "calendar-api", any(not(feature = "finance-db"), test)))]
 fn calendar_routes(
     base: Option<std::ffi::OsString>,
     key: Option<std::ffi::OsString>,
@@ -344,13 +344,13 @@ async fn run() -> Result<(), &'static str> {
     let bind = std::env::var("LUMINOVIA_API_BIND")
         .map_err(|_| "Set LUMINOVIA_API_BIND to an explicit loopback socket address")?;
     let address = parse_bind(&bind)?;
-    #[cfg(feature = "calendar-api")]
+    #[cfg(all(feature = "calendar-api", not(feature = "finance-db")))]
     let application = calendar_routes(
         std::env::var_os("LUMINOVIA_CALENDAR_SUPABASE_URL"),
         std::env::var_os("LUMINOVIA_CALENDAR_SERVICE_ROLE_KEY"),
     )?;
     #[cfg(all(feature = "calendar-api", feature = "finance-db"))]
-    let application = calendar::direct::configured(application).await?;
+    let application = calendar::direct::configured(Router::new()).await?;
     #[cfg(not(feature = "calendar-api"))]
     let application = Router::new();
     #[cfg(feature = "finance-api")]

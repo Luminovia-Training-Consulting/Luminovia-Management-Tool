@@ -1,5 +1,6 @@
 mod chat;
 mod provision;
+pub(crate) mod publication;
 pub(crate) use provision::emit;
 
 use jiff::{SignedDuration, Timestamp};
@@ -27,13 +28,13 @@ const ROLE:&str="select current_user=session_user and current_setting('role')='n
  and current_setting('session_replication_role')='origin' and r.rolcanlogin
  and not (r.rolinherit or r.rolsuper or r.rolcreaterole or r.rolcreatedb or r.rolreplication or r.rolbypassrls)
  and not exists(select from pg_catalog.pg_auth_members where member=r.oid or roleid=r.oid)
- and not exists(select from pg_catalog.pg_namespace n where n.nspname in ('private','public','maintenance','cron','auth')
+ and not exists(select from pg_catalog.pg_namespace n where n.nspname in ('private','public','maintenance','portal_publication','cron','auth')
   and has_schema_privilege(r.oid,n.oid,'CREATE'))
  and not exists(select from pg_catalog.pg_class c join pg_catalog.pg_namespace n on n.oid=c.relnamespace
   where n.nspname in ('private','public','auth','cron') and c.relkind in ('r','p')
   and (c.relowner=r.oid or has_table_privilege(r.oid,c.oid,'DELETE,TRUNCATE')
     or has_any_column_privilege(r.oid,c.oid,'UPDATE,INSERT')))
- from pg_catalog.pg_roles r where r.rolname=session_user and r.rolname='luminovia_maintenance'";
+ from pg_catalog.pg_roles r where r.rolname=session_user and r.rolname=$1";
 
 fn refused() -> sqlx::Error {
     sqlx::Error::Protocol("invalid maintenance state".into())
@@ -170,6 +171,7 @@ async fn run(
         sqlx::query(sql).execute(&mut *db).await?;
     }
     if !sqlx::query_scalar::<_, bool>(ROLE)
+        .bind(LOGIN)
         .fetch_one(&mut *db)
         .await?
     {
