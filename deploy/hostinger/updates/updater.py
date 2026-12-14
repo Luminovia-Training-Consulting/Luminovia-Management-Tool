@@ -779,6 +779,9 @@ class NativeOnly:
                     and env.get("PORTAL_RUST_NATIVE_ONLY", switch) == switch)
         RemovalAccounts.enabled(env)
         removal = cls.removal_enabled(env)
+        audit = env.get("PORTAL_RUST_AUTH_EVENTS", "0")
+        cls.require(audit in ("0", "1") and os.environ.get("PORTAL_RUST_AUTH_EVENTS", audit) == audit)
+        cls.require(audit == "0" or switch == "1")
         profiles = env.get("PORTAL_RUST_RESERVED_PROFILES", "0")
         cls.require(profiles in ("0", "1")
                     and os.environ.get("PORTAL_RUST_RESERVED_PROFILES", profiles) == profiles)
@@ -906,6 +909,19 @@ class NativeOnly:
             self.service(unit, values, {**db, "LUMINOVIA_INSTALLATION_ID": ident}, roles,
                          {"LUMINOVIA_WORKER": family,
                           "LUMINOVIA_WORKER_KEY_FILE": "/run/credentials/" + unit + "/ipc.key"})
+
+        if env.get("PORTAL_RUST_AUTH_EVENTS") == "1":
+            directory = self.ETC / "auth-events"
+            self.require(installation and self.settings(directory / "scheduled.env") == {
+                **db, "LUMINOVIA_INSTALLATION_ID": installation,
+                "LUMINOVIA_AUTH_EVENTS": "auth-audit-v1",
+            })
+            self.require(self.settings(directory / "auth-audit-v1.approved") == {
+                "LUMINOVIA_INSTALLATION_ID": installation,
+            })
+            password = (directory / "database.password").lstat()
+            self.require(stat.S_ISREG(password.st_mode) and password.st_uid == 0
+                         and not password.st_mode & 0o077 and 0 < password.st_size <= 4096)
 
     def service(self, unit, values, expected, roles, defaults):
         credentials = set()
@@ -1059,7 +1075,7 @@ class NativeRelease:
     EDGE = ("entry", "files", "identity", "integration", "launch", "platform")
     API = "luminovia-finance.service"
     SOCKET = "luminovia-finance-proxy.socket"
-    SCHEDULES = ("maintenance", "publication", "alerts")
+    SCHEDULES = ("maintenance", "publication", "alerts", "auth_events")
     # Capability check only. Never use an archive to construct argv or to
     # enable a worker. Old controllers run this same reader with old flags.
     PROJECTIONS = {
@@ -1208,7 +1224,11 @@ class NativeRelease:
             dedicated("removal")
             self.units.append(NativeOnly.REMOVAL_UNIT)
             self.workers.append("removal")
-        self.timers = ["luminovia-" + name + ".timer" for name in self.SCHEDULES if enabled(name)]
+        self.auth_events = enabled("auth_events")
+        if self.auth_events and "luminovia_auth_events" in roles:
+            raise UpdateError("native_dedicated_login_required")
+        self.timers = ["luminovia-" + name.replace("_", "-") + ".timer"
+                       for name in self.SCHEDULES if enabled(name)]
         self.units.extend(self.timers)
         self.socket_logins = ()
         if self.database_socket(env):
@@ -1291,6 +1311,8 @@ class NativeRelease:
         )
         if (protected or "projections" in build) and build.get("projections") != self.PROJECTIONS:
             raise UpdateError("native_projection_inventory_required")
+        if self.auth_events and build.get("authEvents") != "auth-audit-v1":
+            raise UpdateError("native_auth_event_projection_required")
         if self.reserved_profiles and build.get("profileHandoff") != "reserved-identity-v1":
             raise UpdateError("native_profile_handoff_required")
         if self.xapi and build.get("xapiIdentity") != "operator-xapi-key-v1":

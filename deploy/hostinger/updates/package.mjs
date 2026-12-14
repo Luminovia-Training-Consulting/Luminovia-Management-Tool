@@ -322,6 +322,8 @@ const RUST_OPTIONAL_FILES = [
     "deploy/hostinger/finance/luminovia-publication.timer",
     "deploy/hostinger/finance/luminovia-alerts.service",
     "deploy/hostinger/finance/luminovia-alerts.timer",
+    "deploy/hostinger/finance/luminovia-auth-events.service",
+    "deploy/hostinger/finance/luminovia-auth-events.timer",
     "deploy/hostinger/finance/course-start-alerts.md",
     "deploy/hostinger/finance/luminovia-finance.service",
     "deploy/hostinger/finance/luminovia-finance-proxy.service",
@@ -446,6 +448,7 @@ function rustArtifacts(sourceRoot, commit) {
         ).toString("utf8"));
         const metadata = Buffer.from(JSON.stringify({
             schemaVersion: 1, commit, toolchain: RUST_TOOLCHAIN, target: RUST_TARGET, projections,
+            authEvents: "auth-audit-v1",
             profileHandoff: "reserved-identity-v1",
             xapiIdentity: "operator-xapi-key-v1",
             profile: "release", features: RUST_FEATURES, cargoLockSha256, sourceTree, binaries, removalAuth,
