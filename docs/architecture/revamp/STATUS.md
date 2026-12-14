@@ -23,6 +23,7 @@ legacy RPC path could duplicate an enrolment or consume a second login attempt.
 | --- | --- | --- |
 | Company integrations | Integration worker validates the route, bearer, query and enrolment fields and returns a restricted response | Edge bounds the body and applies response headers |
 | Sign-in | Entry worker normalizes the identifier and reserves the attempt budget | Supabase Auth receives the password and issues the session |
+| LTI Advantage | Launch consumption derives roster access and relative grade service paths. The launch worker validates decoded list filters and pagination before reading grades | Edge supplies the configured HTTPS origin, signs the launch and returns protocol responses |
 | Account and course participant invitations | Identity worker normalizes roles, organisation and class fields, email and retry ID without a database transaction | Edge forwards invitation fields only. Authorization and durable reservation precede Auth delivery |
 | Website enquiries | Entry worker checks the form, consent, privacy version and submission ID | Edge checks the integration token, origin and request size |
 | Attendance exports | API renders CSV from the authorized single-session roster and fingerprints the source facts | Edge rechecks access and records delivery |

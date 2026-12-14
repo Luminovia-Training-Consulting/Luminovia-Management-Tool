@@ -19,6 +19,7 @@ struct Request {
     p_action: String,
     p_item: Option<String>,
     p_input: Value,
+    p_query: Option<Vec<(String, String)>>,
 }
 fn string<'a>(v: &'a Value, k: &str) -> Result<Option<&'a str>> {
     match &v[k] {
@@ -82,9 +83,40 @@ pub async fn lti_ags_service(
     installation: &str,
     body: &[u8],
 ) -> Result<Value> {
-    let s: Request = arguments(body).ok_or(BAD)?;
-    let v = &s.p_input;
+    let mut s: Request = arguments(body).ok_or(BAD)?;
     let action = s.p_action.as_str();
+    if let Some(pairs) = s.p_query.as_ref() {
+        if !matches!(action, "list" | "results")
+            || s.p_input.as_object().is_none_or(|o| !o.is_empty())
+        {
+            return Err(BAD);
+        }
+        let borrowed: Vec<(&str, &str)> = pairs
+            .iter()
+            .map(|(k, v)| (k.as_str(), v.as_str()))
+            .collect();
+        let parsed = crate::lti_ags::read_input(&borrowed, action == "results").ok_or(BAD)?;
+        let mut normalized = serde_json::Map::new();
+        for (key, value) in parsed {
+            let value = match value {
+                crate::lti_ags::InputValue::Text(v) => Value::String(v),
+                crate::lti_ags::InputValue::Limit(v) => Value::Number(v.into()),
+            };
+            normalized.insert(key.to_owned(), value);
+        }
+        s.p_input = Value::Object(normalized);
+    }
+    let response = |rows: Value| {
+        if s.p_query.is_some() {
+            Value::Object(serde_json::Map::from_iter([
+                ("rows".to_owned(), rows),
+                ("input".to_owned(), s.p_input.clone()),
+            ]))
+        } else {
+            rows
+        }
+    };
+    let v = &s.p_input;
     if !matches!(
         action,
         "list" | "read" | "update" | "create" | "delete" | "score" | "results"
@@ -114,7 +146,8 @@ pub async fn lti_ags_service(
  and ($4::text is null or resource_link_id=$4::text::uuid) order by id limit $5")
             .bind(after).bind(string(v,"resource_id")?).bind(string(v,"tag")?).bind(optional_id(v,"resource_link_id")?).bind(n)
             .fetch_all(db).await?;
-        return Ok(Value::Array(rows.iter().map(item).collect::<Result<_>>()?));
+        let result = Value::Array(rows.iter().map(item).collect::<Result<_>>()?);
+        return Ok(response(result));
     }
     if action == "create" {
         return write(db, deployment, None, v).await;
@@ -126,7 +159,7 @@ pub async fn lti_ags_service(
         .await?;
     let row=sqlx::query("select id::text,label,score_maximum::text,resource_link_id::text,resource_id,tag,starts_at::text,ends_at::text
  from private.lw_items where archived_at is null for no key update").fetch_optional(&mut *db).await?.ok_or(MISSING)?;
-    match action {
+    let result = match action {
         "read" => item(&row),
         "delete" => {
             if sqlx::query("update private.lw_retire_items set archived_at=statement_timestamp() where archived_at is null")
@@ -137,7 +170,8 @@ pub async fn lti_ags_service(
         "results" => results(db, number(&row, "score_maximum")?, v).await,
         "score" => score(db, deployment, &key, v, now).await,
         _ => Err(BAD),
-    }
+    }?;
+    Ok(response(result))
 }
 async fn write(
     db: &mut PgConnection,

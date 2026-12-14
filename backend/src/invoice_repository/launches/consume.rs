@@ -9,6 +9,8 @@ pub(super) struct Authorization {
     p_redirect_uri: String,
     p_nonce: String,
     p_state: String,
+    #[serde(default)]
+    p_service_claims: bool,
 }
 fn hint(s: &str) -> bool {
     s.len() == 64
@@ -91,7 +93,32 @@ pub(super) async fn consume(db: &mut PgConnection, q: Authorization) -> Result<V
     if flag(&tool, "nrps_enabled")? {
         out["nrps_enabled"] = Value::Bool(true)
     }
-    if let Some(scopes) = tool.try_get::<Option<Vec<String>>, _>("registration_scopes")? {
+    let registered = tool.try_get::<Option<Vec<String>>, _>("registration_scopes")?;
+    if q.p_service_claims {
+        const NRPS: &str =
+            "https://purl.imsglobal.org/spec/lti-nrps/scope/contextmembership.readonly";
+        let scopes = registered
+            .as_ref()
+            .map(|list| list.iter().map(String::as_str).collect::<Vec<_>>());
+        let roster =
+            out["nrps_enabled"] == true && scopes.as_ref().is_none_or(|s| s.contains(&NRPS));
+        let mut claims = json!({"roster": roster});
+        // Only relative paths leave the repository. The signing gateway owns the service origin.
+        let launch = crate::lti_ags::Launch {
+            id: reg,
+            ags_enabled: out["ags_enabled"] == true,
+            ags_lineitem: out["ags_lineitem"].as_str(),
+            registration_scopes: scopes.as_deref(),
+        };
+        if let Some(ags) = crate::lti_ags::ags_claims("", launch).endpoint {
+            claims["ags"] = json!({"scope":ags.scope,"lineitems":ags.lineitems});
+            if let Some(line) = ags.lineitem {
+                claims["ags"]["lineitem"] = Value::String(line);
+            }
+        }
+        out["service_claims"] = claims;
+    }
+    if let Some(scopes) = registered {
         out["registration_scopes"] = json!(scopes);
     }
     // All preceding writes depend on the still-live hint. Consume it last.

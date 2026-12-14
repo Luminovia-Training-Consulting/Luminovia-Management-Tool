@@ -1,5 +1,9 @@
 import { serviceRpc } from "../_shared/service-rpc.ts";
-import { nativeUser } from "../_shared/native.ts";
+import {
+  nativeEnabled,
+  nativeUser,
+  nativeWorkerEnabled,
+} from "../_shared/native.ts";
 /** Bind LTI launch HTTP handling to the caller's live Supabase Auth session. */
 import {withRequestLogging} from "../_shared/request-logging.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.119.0";
@@ -20,6 +24,8 @@ const signing = await importSigningKey(
 
 const serviceUrl = Deno.env.get("LTI_PLATFORM_SERVICE_URL");
 const workerRpc = signing && serviceUrl ? serviceRpc("launch") : null;
+const requestServiceClaims = !!serviceUrl && !!signing &&
+  nativeEnabled("PORTAL_RUST_EDGE_USERS");
 const registrationFor = async (
   client: string,
   deployment: string | null,
@@ -33,13 +39,15 @@ const registrationFor = async (
 };
 const advantage = workerRpc && serviceUrl
   ? createLtiAdvantage(serviceUrl, {
-    ags: async (deployment, token, action, item, input) => {
+    nativeQuery: nativeWorkerEnabled("launch"),
+    ags: async (deployment, token, action, item, input, query) => {
       const result = await workerRpc("lti_ags_service", {
         p_deployment: deployment,
         p_token: token,
         p_action: action,
         p_item: item,
         p_input: input,
+        ...(query === undefined ? {} : { p_query: query }),
       });
       return { data: result.data, code: result.error?.code };
     },
@@ -150,8 +158,17 @@ Deno.serve(withRequestLogging("learning-lti", createLtiHandler({
           p_redirect_uri: request.redirect_uri,
           p_nonce: request.nonce,
           p_state: request.state,
+          ...(requestServiceClaims ? { p_service_claims: true } : {}),
         });
-        return result.error ? null : result.data;
+        if (result.error || result.data == null) return null;
+        if (requestServiceClaims) {
+          const claims = result.data.service_claims;
+          if (
+            !claims || typeof claims !== "object" ||
+            typeof claims.roster !== "boolean"
+          ) return null;
+        }
+        return result.data;
       },
     };
   },

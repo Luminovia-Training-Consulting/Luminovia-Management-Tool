@@ -29,6 +29,7 @@ export type AgsBackend = (
   action: string,
   item: string | null,
   input: JsonObject,
+  query?: [string, string][],
 ) => Promise<ServiceResponse>;
 
 const object = (value: unknown): value is JsonObject =>
@@ -134,7 +135,11 @@ export function agsClaims(
   };
 }
 
-export function createAgsRoute(base: string, service: AgsBackend) {
+export function createAgsRoute(
+  base: string,
+  service: AgsBackend,
+  nativeQuery = false,
+) {
   return async (request: Request, path: string) => {
     const match = route.exec(path);
     if (!match) return null;
@@ -172,10 +177,16 @@ export function createAgsRoute(base: string, service: AgsBackend) {
     const collection = scopedUrl(base, deployment);
     const canonical = item ? `${collection}/${item}` : collection;
     let input: JsonObject = {};
+    let query: [string, string][] | undefined;
     if (action === "list" || action === "results") {
-      const parsed = readInput(new URL(request.url), action === "results");
-      if (parsed === null) return content(400, { error: "invalid_request" });
-      input = parsed;
+      if (nativeQuery) {
+        query = [...new URL(request.url).searchParams.entries()]
+          .map(([key, value]) => [key, value] as [string, string]);
+      } else {
+        const parsed = readInput(new URL(request.url), action === "results");
+        if (parsed === null) return content(400, { error: "invalid_request" });
+        input = parsed;
+      }
     } else if (
       action === "create" || action === "update" || action === "score"
     ) {
@@ -205,6 +216,7 @@ export function createAgsRoute(base: string, service: AgsBackend) {
       action,
       item ?? null,
       input,
+      query,
     );
     if (result.code) {
       if (result.code === "42501") return requiredError();
@@ -216,11 +228,26 @@ export function createAgsRoute(base: string, service: AgsBackend) {
     }
     if (action === "score" || action === "delete") return content(204, null);
     if (action === "list" || action === "results") {
-      if (!Array.isArray(result.data)) {
-        return content(503, { error: "temporarily_unavailable" });
+      let records = result.data;
+      if (nativeQuery) {
+        if (!object(records) || !object(records.input)) {
+          return content(503, { error: "temporarily_unavailable" });
+        }
+        input = records.input;
+        records = records.rows;
       }
       const limit = Number(input.limit ?? 100);
-      const page = result.data.slice(0, limit);
+      const cursorKey = action === "results" ? "userId" : "id";
+      if (
+        !Number.isInteger(limit) || limit < 1 || limit > 200 ||
+        !Array.isArray(records) || !records.every((row) =>
+          object(row) && typeof row[cursorKey] === "string" &&
+          uuid.test(row[cursorKey])
+        )
+      ) {
+        return content(503, { error: "temporarily_unavailable" });
+      }
+      const page = records.slice(0, limit);
       const url = new URL(
         action === "results" ? `${canonical}/results` : canonical,
       );
@@ -232,13 +259,13 @@ export function createAgsRoute(base: string, service: AgsBackend) {
         }))
         : page.map((row) => ({ ...row, id: `${collection}/${row.id}` }));
       const link: Record<string, string> = {};
-      if (result.data.length > limit) {
+      if (records.length > limit) {
         for (const [key, value] of Object.entries(input)) {
           url.searchParams.set(key, String(value));
         }
         url.searchParams.set(
           "after",
-          action === "results" ? page.at(-1).userId : page.at(-1).id,
+          page.at(-1)[cursorKey],
         );
         link.Link = `<${url.href}>; rel="next"`;
       }

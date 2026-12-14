@@ -35,6 +35,7 @@ type Memberships = {
 
 export type AdvantageBackend = {
   ags?: AgsBackend;
+  nativeQuery?: boolean;
   registration: (
     client: string,
     deployment: string | null,
@@ -77,7 +78,8 @@ export function createLtiAdvantage(base: string, backend: AdvantageBackend) {
   ) throw new Error("invalid_lti_service_url");
 
   const tokenEndpoint = `${endpoint.href}/token`;
-  const agsRoute = backend.ags && createAgsRoute(endpoint.href, backend.ags);
+  const agsRoute = backend.ags &&
+    createAgsRoute(endpoint.href, backend.ags, backend.nativeQuery);
   const offeredScopes = backend.ags ? [nrpsScope, ...agsScopes] : [nrpsScope];
 
   async function token(request: Request) {
@@ -220,9 +222,29 @@ export function createLtiAdvantage(base: string, backend: AdvantageBackend) {
         ags_enabled?: boolean;
         ags_lineitem?: string;
         registration_scopes?: string[];
+        service_claims?: {
+          roster: boolean;
+          ags?: { scope: string[]; lineitems: string; lineitem?: string };
+        };
       },
     ) {
-      const roster = launch.nrps_enabled &&
+      const projection = launch.service_claims;
+      const ags = projection?.ags;
+      const collection = `/ags/${launch.id}/lineitems`;
+      if (
+        ags && (!launch.ags_enabled || ags.lineitems !== collection ||
+          !Array.isArray(ags.scope) || !ags.scope.length ||
+          ags.scope.some((scope) =>
+            !agsScopes.includes(scope) ||
+            (launch.registration_scopes &&
+              !launch.registration_scopes.includes(scope))
+          ) ||
+          (ags.lineitem !== undefined && (!launch.ags_lineitem ||
+            ags.lineitem !== `${collection}/${launch.ags_lineitem}`)))
+      ) {
+        throw new Error("invalid_lti_projection");
+      }
+      const roster = (projection?.roster ?? true) && launch.nrps_enabled &&
           (!launch.registration_scopes ||
             launch.registration_scopes.includes(nrpsScope))
         ? {
@@ -235,7 +257,19 @@ export function createLtiAdvantage(base: string, backend: AdvantageBackend) {
         : {};
       return {
         ...roster,
-        ...(backend.ags ? agsClaims(endpoint.href, launch) : {}),
+        ...(backend.ags && ags
+          ? {
+            "https://purl.imsglobal.org/spec/lti-ags/claim/endpoint": {
+              scope: ags.scope,
+              lineitems: endpoint.href + ags.lineitems,
+              ...(ags.lineitem
+                ? { lineitem: endpoint.href + ags.lineitem }
+                : {}),
+            },
+          }
+          : backend.ags && !projection
+          ? agsClaims(endpoint.href, launch)
+          : {}),
       };
     },
     async route(request: Request, path: string) {
