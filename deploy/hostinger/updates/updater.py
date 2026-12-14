@@ -62,6 +62,7 @@ RETIRED_EDGE_MODULES = frozenset([
     "supabase/functions/accounts/deletion-worker.ts",
     "supabase/functions/accounts/roles-legacy.ts",
     "supabase/functions/calendar-feed/handler.ts",
+    "supabase/functions/calendar-feed/index.ts",
     "supabase/functions/calendar-feed/legacy.ts",
     "supabase/functions/company-integration/handler.ts",
     "supabase/functions/company-integration/legacy.ts",

@@ -35,18 +35,18 @@ const PORTAL_FUNCTIONS = new Set([
     "portal-api",
 ]);
 
-// Only the dedicated Rust listener may receive submissions after handover.
-if ((Deno.env.get("PORTAL_RUST_WEBSITE_INGRESS") ?? "0") !== "0") {
-    PORTAL_FUNCTIONS.delete("website-enquiries");
+// A disabled Edge handler must not load a source directory that the
+// installer has retired. Unknown switch values also close that path.
+for (const [service, flag] of [
+    ["website-enquiries", "WEBSITE"],
+    ["company-integration", "INTEGRATION"],
+    ["portal-api", "PORTAL"],
+    ["human-login", "LOGIN"],
+]) {
+    if ((Deno.env.get(`PORTAL_RUST_${flag}_INGRESS`) ?? "0") !== "0")
+        PORTAL_FUNCTIONS.delete(service);
 }
-if ((Deno.env.get("PORTAL_RUST_INTEGRATION_INGRESS") ?? "0") !== "0") {
-    PORTAL_FUNCTIONS.delete("company-integration");
-}
-const directPortalIngress =
-    (Deno.env.get("PORTAL_RUST_PORTAL_INGRESS") ?? "0") !== "0";
-if ((Deno.env.get("PORTAL_RUST_LOGIN_INGRESS") ?? "0") !== "0") {
-    PORTAL_FUNCTIONS.delete("human-login");
-}
+const storageOnly = (Deno.env.get("PORTAL_RUST_STORAGE_ONLY") ?? "0") !== "0";
 
 const legacyJwtSigningKey = Deno.env.get("JWT_SECRET");
 const SUPABASE_JWKS = parseJwks(Deno.env.get("SUPABASE_JWKS"));
@@ -373,8 +373,20 @@ Deno.serve({onError}, async (req: Request) => {
     const {pathname} = url;
     const path_parts = pathname.split("/");
     const service_name = path_parts[1];
-    if (directPortalIngress && service_name === "portal-api") {
+    if (!PORTAL_FUNCTIONS.has(service_name)) {
         return Response.json({error: "not_found"}, {status: 404, headers: {"cache-control": "no-store"}});
+    }
+    // Caddy handles these routes before forwarding to Edge. A misdirected
+    // request cannot fall back to a legacy service-role calendar reader.
+    if (storageOnly && service_name === "calendar-feed") {
+        return new Response(null, {status: 503, headers: {
+            "cache-control": "private, no-store", "referrer-policy": "no-referrer",
+        }});
+    }
+    if (storageOnly && service_name === "human-recovery") {
+        return Response.json({error: "email_recovery_required"}, {
+            status: 410, headers: {"cache-control": "no-store"},
+        });
     }
     // The login handler enforces online rate checks. The former recovery route
     // returns 410. The calendar GET uses an owner-issued revocable capability.
@@ -437,14 +449,6 @@ Deno.serve({onError}, async (req: Request) => {
         if (authFailure) {
             return getAuthErrorResponse(authFailure);
         }
-    }
-
-    if (!PORTAL_FUNCTIONS.has(service_name)) {
-        return getFunctionErrorResponse({
-            code: RequestErrors.NotFound,
-            message: "Requested function was not found",
-            status: 404,
-        });
     }
 
     const servicePath = `/home/deno/functions/${service_name}`;
