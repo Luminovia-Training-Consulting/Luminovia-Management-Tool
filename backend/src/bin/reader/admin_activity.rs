@@ -24,7 +24,7 @@ fn gate<'a>(login: &str, role: &str, queries: impl Iterator<Item = &'a str>) -> 
 }
 
 /// Preserve the original insert-only interface. The sibling can use RETURNING
-/// for generated IDs, timestamps and redaction inputs only inside the approved
+/// for generated IDs and timestamps only inside the approved
 /// SQL. Reinstalling in reader-only mode also disables the sibling.
 pub(super) fn source(
     out: &mut impl Write,
@@ -58,7 +58,8 @@ pub(super) fn source(
     if enabled {
         writeln!(
             out,
-            "grant {expected},select(id,actor_id,action,resource_id,details,created_at)
+            "revoke select(details) on private.journal_{name} from authenticated;
+ grant {expected},select(id,actor_id,action,resource_id,created_at)
  on private.journal_{name} to authenticated;"
         )?;
     }
@@ -92,7 +93,10 @@ pub(super) fn commands(out: &mut impl Write, login: &str) -> io::Result<()> {
  grant select on private.journal_actions to authenticated;
  create or replace view private.journal_event with (security_barrier=true) as
  select id,actor_id,action,resource_id,created_at,changed_fields from private.administration_activity
- where {signed} and case when {publisher} then actor_id in(select id from private.pwa_publisher)
+ where {signed}
+ and (changed_fields is null or (action='academy.white_label.changed'
+ and changed_fields <@ array['name','short_name','theme_color','support_url','privacy_url','legal_url','terms_url']::text[]))
+ and case when {publisher} then actor_id in(select id from private.pwa_publisher)
  else actor_id=auth.uid() end with local check option;
  revoke all on private.journal_event from public,anon,authenticated,service_role;
  grant insert(id,actor_id,action,resource_id,created_at,changed_fields) on private.journal_event to authenticated;")?;

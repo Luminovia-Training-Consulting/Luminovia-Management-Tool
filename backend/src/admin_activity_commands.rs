@@ -3,17 +3,25 @@
 // the generated keys internally preserves the audit ID and creation time.
 // Only setup field names may leave details. Other payloads stay private.
 // Deletion receipts belong to separate logins and keep their own hook.
+// Only the branding command supplies reviewed field names. All other
+// writers omit changed_fields, even if their private payload has a fields key.
+macro_rules! journal_fields {
+    (ACADEMY_BRAND_MUTATE_AUDIT) => {
+        "$5::text[]"
+    };
+    ($other:ident) => {
+        "null::text[]"
+    };
+}
+
 macro_rules! audits {
     ($($view:literal => { $($key:ident => $tail:literal,)+ })+) => {
         $($(
             pub const $key: &str = concat!(
                 "with recorded as (insert into private.journal_", $view, $tail,
-                " returning id,actor_id,action,resource_id,created_at,details),
+                " returning id,actor_id,action,resource_id,created_at),
  receipt as (insert into private.journal_event(id,actor_id,action,resource_id,created_at,changed_fields)
- select id,actor_id,action,resource_id,created_at,
- case when action='academy.white_label.changed' and jsonb_typeof(details->'fields')='array' then
- (select array_agg(distinct field order by field) from jsonb_array_elements_text(details->'fields') item(field)
- where field in ('name','short_name','theme_color','support_url','privacy_url','legal_url','terms_url')) end
+ select id,actor_id,action,resource_id,created_at,", journal_fields!($key), "
  from recorded where created_at>statement_timestamp()-interval '720 hours'
  and action in(select action from private.journal_actions)
  on conflict do nothing)

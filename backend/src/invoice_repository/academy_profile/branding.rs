@@ -77,11 +77,40 @@ async fn audit(
     installation: bool,
     details: Value,
 ) -> Result<()> {
+    // The private audit retains the original field order. The activity feed
+    // receives only deduplicated setup keys, never values or arbitrary JSON.
+    let fields = if action == "academy.white_label.changed" {
+        let mut names: Vec<&str> = details
+            .get("fields")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .filter(|key| {
+                matches!(
+                    *key,
+                    "name"
+                        | "short_name"
+                        | "theme_color"
+                        | "support_url"
+                        | "privacy_url"
+                        | "legal_url"
+                        | "terms_url"
+                )
+            })
+            .collect();
+        names.sort_unstable();
+        names.dedup();
+        (!names.is_empty()).then_some(names)
+    } else {
+        None
+    };
     sqlx::query(crate::admin_activity::ACADEMY_BRAND_MUTATE_AUDIT)
         .bind(&actor.id)
         .bind(action)
         .bind(installation.then_some(actor.installation.as_str()))
         .bind(details.to_string())
+        .bind(fields)
         .execute(db)
         .await?;
     Ok(())

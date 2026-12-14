@@ -41,3 +41,14 @@ With [native removal](edge-removal.md), a standalone review refresh would overwr
 The reader schedules registered private views by dependency and retains declaration order when dependencies allow. Duplicate registered read or command names, identifiers beyond the PostgreSQL name limit and cycles abort the installer. Always require a successful generator exit before supplying the complete transaction to psql. Refresh the reader and writer as one fenced change with their matching binaries. Legacy change, series, correction and target label views lose their direct grants when the new shapes are installed. This keeps existing stored data and dependent objects intact.
 
 For installations with account removal enabled, renew the reviewed removal views and fence pin under the separate operator procedure before starting new binaries. Review and execution now retrieve only the authorized target's creation instant from Auth. They derive the existing identity digest in Rust, using the same function as the isolated GoTrue bridge. The legacy fingerprint column deliberately cannot approve a present identity. No direct Auth table privileges are granted.
+
+## Administration journal
+
+Keep the command projections and API on the same revision. The compiled
+audit statement signatures now bind the approved Academy setup keys as a
+separate text array. The source views no longer grant the authenticated role
+read access to audit payloads. Rust keeps the original field order in the
+private record and emits sorted, unique field names to the activity feed.
+The journal view constrains that column to the allowed keys and action.
+Reinstall the command projections while writes are fenced before admitting
+traffic to this revision. Historical records require no rewrite.

@@ -82,19 +82,39 @@ async fn kind(db: &mut PgConnection, room: &str) -> Result<String> {
 }
 
 async fn contacts(db: &mut PgConnection, _: Empty) -> Result<Value> {
-    let rows: Vec<(String, String, Vec<String>)> = sqlx::query_as(
-        "select id::text,display_name,array_agg(distinct role order by role)
-         from private.messaging_contacts group by display_name,id order by display_name,id limit $1",
+    // Stream one role per row in the database's display order. The
+    // response limit counts people, so a row LIMIT could truncate the
+    // final contact's roles or reject a valid multi-role directory.
+    let mut rows = sqlx::query_as::<_, (String, String, String)>(
+        "select c.id::text,c.display_name,c.role::text from private.messaging_contacts c
+         order by c.display_name,c.id,c.role",
     )
-    .bind(LIMIT)
-    .fetch_all(db)
-    .await?;
-    Ok(Value::Array(
-        bounded(rows)?
-            .into_iter()
-            .map(|(id, name, roles)| json!({"id":id,"display_name":name,"roles":roles}))
-            .collect(),
-    ))
+    .fetch(db);
+    let mut result = Vec::new();
+    let mut current: Option<(String, String, Vec<String>)> = None;
+    let contact = |(id, name, roles): (String, String, Vec<String>)| json!({"id":id,"display_name":name,"roles":roles});
+    while let Some(row) = std::future::poll_fn(|cx| rows.as_mut().poll_next(cx)).await {
+        let (id, name, role) = row?;
+        if let Some((previous, _, roles)) = current.as_mut()
+            && *previous == id
+        {
+            if roles.last() != Some(&role) {
+                roles.push(role);
+            }
+            continue;
+        }
+        if let Some(previous) = current.take() {
+            result.push(contact(previous));
+            if result.len() == MAX_PAYMENTS {
+                return Err(ReadError::TooLarge);
+            }
+        }
+        current = Some((id, name, vec![role]));
+    }
+    if let Some(last) = current {
+        result.push(contact(last));
+    }
+    Ok(Value::Array(result))
 }
 
 async fn members(db: &mut PgConnection, p: Room) -> Result<Value> {
