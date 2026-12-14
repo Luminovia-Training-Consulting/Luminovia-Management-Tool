@@ -58,6 +58,8 @@ pub mod upload_policy;
 pub mod website_enquiry;
 #[cfg(feature = "finance-db")]
 pub mod website_enquiry_http;
+#[cfg(all(feature = "finance-db", target_os = "linux"))]
+pub mod website_enquiry_listener;
 #[cfg(feature = "finance-db")]
 pub mod website_enquiry_worker;
 #[cfg(feature = "finance-db")]
