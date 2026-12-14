@@ -333,6 +333,62 @@
         "Definition SHA-256 55d980f1fb2a21f8e16bed62ecb3e57c4e9a6f88f1392cd608e5dd62c9154362. Four fixture accounting triggers invoke this definer to enqueue scoped, internal-edition events in the source transaction.",
         "Compare each event type, reversals, unmatched subscriptions, and rollback of the source write."
       ]
+    },
+    {
+      "schema": "private",
+      "name": "guard_permanent_deletion",
+      "identity_args": "",
+      "classification": "SQL_KEEP",
+      "evidence": [
+        "Definition SHA-256 c52d5b471e963503e679e0fcf67f156eb3bef5aa2f82599c33fe53b43c2b8e81. Fixture records 201 enabled bindings: 198 BEFORE ROW INSERT OR DELETE OR UPDATE and 3 BEFORE ROW INSERT on course_weighted_exemptions, course_weighted_policies, and course_weighted_reviews. Checks deletion_row_fenced for applicable OLD/NEW rows and raises SQLSTATE 55000.",
+        "Fixture source revision 9a96b5a29ac5176963ac4abefe77e1832230810d; paired pinned inventory catalogue b466ccd68f9aa560f4aab8eb591afd597098931b8ccbc562cff9ef0b913384c5. Fixture ACL grants EXECUTE to postgres only; effective fixture role observations anon/authenticated/service_role are false. Deployed grants/callers remain unverified.",
+        "Keep hooks and effects in PostgreSQL transaction. No claim that callers are fully inventoried or that hooks may move/delete.",
+        "Proposed fixture verification (not executed): for each attached operation, compare a fenced row write that raises 55000 with an unfenced row write that succeeds; cover OLD and NEW fence checks for update, insert and delete."
+      ],
+      "owner": "Terra B",
+      "open_question": "Verify deployed trigger bindings, effective privileges and caller behavior before implementation changes."
+    },
+    {
+      "schema": "private",
+      "name": "capture_business_activity",
+      "identity_args": "",
+      "classification": "SQL_KEEP",
+      "evidence": [
+        "Definition SHA-256 8adbaf14208f72bd3c14361cbe71bab8928ad7dff51eaeb2b80a0c8fc766a157. Fixture records 68 enabled AFTER ROW INSERT OR DELETE OR UPDATE bindings. Writes activity in the source transaction, suppresses UPDATEs differing only in updated_at/last_seen_at, and filters job_material, operations_task, and shared_template events by their corresponding item predicates.",
+        "Fixture source revision 9a96b5a29ac5176963ac4abefe77e1832230810d; paired pinned inventory catalogue b466ccd68f9aa560f4aab8eb591afd597098931b8ccbc562cff9ef0b913384c5. Fixture ACL grants EXECUTE to postgres only; effective fixture role observations anon/authenticated/service_role are false. Deployed grants/callers remain unverified.",
+        "Keep hooks and effects in PostgreSQL transaction. No claim that callers are fully inventoried or that hooks may move/delete.",
+        "Proposed fixture verification (not executed): assert activity rows for qualifying INSERT/UPDATE/DELETE; suppress UPDATE differing only in updated_at/last_seen_at; exercise job_material, operations_task and shared_template filter accepts/rejects; verify activity insertion rolls back with source write."
+      ],
+      "owner": "Terra B",
+      "open_question": "Verify deployed trigger bindings, effective privileges and caller behavior before implementation changes."
+    },
+    {
+      "schema": "private",
+      "name": "immutable_substitution_quote",
+      "identity_args": "",
+      "classification": "SQL_KEEP",
+      "evidence": [
+        "Definition SHA-256 ed58df9d91b618aeb782eeb47f931ac4d570b80a0328e28627305da965bb020f. Trigger handler; fixture records 1 enabled binding(s), event scope BEFORE ROW UPDATE. Rejects changes outside status/acceptance/resolution fields with SQLSTATE 23514. Preserve database-enforced immutable quote fields.",
+        "Fixture source revision 9a96b5a29ac5176963ac4abefe77e1832230810d; paired pinned inventory catalogue b466ccd68f9aa560f4aab8eb591afd597098931b8ccbc562cff9ef0b913384c5. Fixture ACL grants EXECUTE to postgres only; effective fixture role observations anon/authenticated/service_role are false. Deployed grants/callers remain unverified.",
+        "Keep hooks and effects in PostgreSQL transaction. No claim that callers are fully inventoried or that hooks may move/delete.",
+        "Proposed fixture verification (not executed): allow updates limited to status, accepted_claim_id, accept_request_id, resolved_at and no-op updates; reject protected-field changes with SQLSTATE 23514."
+      ],
+      "owner": "Terra B",
+      "open_question": "Verify deployed trigger bindings, effective privileges and caller behavior before implementation changes."
+    },
+    {
+      "schema": "private",
+      "name": "immutable_contract_receipt",
+      "identity_args": "",
+      "classification": "SQL_KEEP",
+      "evidence": [
+        "Definition SHA-256 81788b8fa71135deee43e2a8ec74e8d6bd1acfd215a70b8711690a722503bb2d. Fixture binding is BEFORE ROW UPDATE on public.contract_acceptances. Rejects changed rows (no-op updates pass) with SQLSTATE 23514.",
+        "Fixture source revision 9a96b5a29ac5176963ac4abefe77e1832230810d; paired pinned inventory catalogue b466ccd68f9aa560f4aab8eb591afd597098931b8ccbc562cff9ef0b913384c5. Fixture ACL grants EXECUTE to postgres only; effective fixture role observations anon/authenticated/service_role are false. Deployed grants/callers remain unverified.",
+        "Keep hooks and effects in PostgreSQL transaction. No claim that callers are fully inventoried or that hooks may move/delete.",
+        "Proposed fixture verification (not executed): allow no-op UPDATE; reject changed contract_acceptances row with SQLSTATE 23514."
+      ],
+      "owner": "Terra B",
+      "open_question": "Verify deployed trigger bindings, effective privileges and caller behavior before implementation changes."
     }
   ]
 }
