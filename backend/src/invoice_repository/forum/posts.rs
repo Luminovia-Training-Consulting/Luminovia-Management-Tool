@@ -63,7 +63,7 @@ pub(super) async fn create(db: &mut PgConnection, input: Create) -> Result<Value
     let title = bounded(&input.p_title, 1, 200)?;
     let cat = id(&input.p_category_id)?;
     category(db, &cat).await?;
-    let doc = document::validate(db, input.p_content).await?;
+    let doc = document::validate(&input.p_content)?;
     author_lock(db).await?;
     rate(db).await?;
     let thread: String =
@@ -100,7 +100,7 @@ pub(super) async fn add(db: &mut PgConnection, input: Add) -> Result<Value> {
     context(db, &thread, "").await?;
     readable(db, &thread).await?;
     let client = id(&input.p_client_id)?;
-    let doc = document::validate(db, input.p_content).await?;
+    let doc = document::validate(&input.p_content)?;
     author_lock(db).await?;
     // A committed retry remains valid after a thread lock or a post edit.
     let previous: Option<(String, String, String)> = sqlx::query_as(
@@ -196,7 +196,7 @@ async fn save_revision(db: &mut PgConnection, key: &str, revision: &Revision) ->
 pub(super) async fn edit(db: &mut PgConnection, input: Edit) -> Result<Value> {
     let post = id(&input.p_post_id)?;
     target(db, &post, false).await?;
-    let doc = document::validate(db, input.p_content).await?;
+    let doc = document::validate(&input.p_content)?;
     author_lock(db).await?;
     if lock(db).await?.closed {
         return Err(DENIED);

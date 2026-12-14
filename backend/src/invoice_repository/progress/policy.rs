@@ -203,13 +203,7 @@ pub(super) async fn change(db: &mut PgConnection, input: Change) -> Result<Value
     if encoded.len() > 4096 || encoded.contains("\\u0000") {
         return Err(BAD);
     }
-    let bytes: i32 = sqlx::query_scalar("select octet_length($1::text::jsonb::text)")
-        .bind(encoded)
-        .fetch_one(&mut *db)
-        .await?;
-    if bytes > 4096 {
-        return Err(BAD);
-    }
+    crate::invoice_repository::canonical::jsonb(p, 4096).ok_or(BAD)?;
     if action != "verify" && !ctx.try_get::<bool, _>("manager")? {
         return Err(DENIED);
     }

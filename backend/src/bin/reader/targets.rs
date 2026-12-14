@@ -31,7 +31,7 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  union all
  select j.id,j.title,null,null from public.jobs j cross join private.target_catalogue_actor a where a.kind='job' and a.jobs
  union all
- select p.id,coalesce(nullif(btrim(p.display_name),''),p.id::text),null,null
+ select p.id,p.display_name::text,null,null
  from public.profiles p cross join private.target_catalogue_actor a
  where a.kind='lecturer' and a.users and a.roles and p.active and p.id<>a.id
  and exists(select from public.user_roles u where u.user_id=p.id and u.role in ('lecturer','senior_lecturer'))

@@ -107,6 +107,7 @@ mod staff_api;
 mod submission;
 mod targets;
 mod taxonomy;
+mod text_case;
 mod topics;
 mod wiki;
 mod workflow;

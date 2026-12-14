@@ -103,17 +103,10 @@ pub(super) async fn save(db: &mut PgConnection, p: Save) -> Result<Value> {
     if text.contains('\0') || published && text.trim_matches(' ').is_empty() {
         return Err(BAD);
     }
-    let wire = p.p_content.to_string();
-    if wire.len() > 200_000 {
+    if p.p_content.to_string().len() > 200_000 {
         return Err(BAD);
     }
-    let source: String = sqlx::query_scalar("select $1::text::jsonb::text")
-        .bind(wire)
-        .fetch_one(&mut *db)
-        .await?;
-    if source.len() > 200_000 {
-        return Err(BAD);
-    }
+    let source = crate::invoice_repository::canonical::jsonb(&p.p_content, 200_000).ok_or(BAD)?;
     check_rate(db).await?;
     let (key, next, previous) = head(db, optional(p.p_id)?, p.p_expected_version).await?;
     sqlx::query("select set_config('luminovia.wiki_revision_effect','rust-v1',true),

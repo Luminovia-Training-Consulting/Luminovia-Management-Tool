@@ -22,11 +22,12 @@ struct Search {
     p_limit: Option<i32>,
 }
 async fn search(db: &mut PgConnection, p: Search) -> Result<Value> {
-    let enabled: bool =
-        sqlx::query_scalar("select coalesce(lms,false) from private.target_catalogue_actor")
+    let enabled =
+        sqlx::query_scalar::<_, Option<bool>>("select lms from private.target_catalogue_actor")
             .fetch_optional(&mut *db)
             .await?
-            .ok_or(DENIED)?;
+            .ok_or(DENIED)?
+            .unwrap_or(false);
     match p.p_kind.as_str() {
         "company_lms" | "company_class" | "learning_program" if !enabled => return Err(DENIED),
         "company"
@@ -55,13 +56,12 @@ async fn search(db: &mut PgConnection, p: Search) -> Result<Value> {
     if let Some(after) = p.p_after_id.as_deref() {
         parse_uuid_bytes(after).map_err(|_| BAD)?;
     }
-    let needle: String =
-        sqlx::query_scalar("select lower($2::text),set_config('luminovia.target_kind',$1,true)")
-            .bind(&p.p_kind)
-            .bind(search.trim_matches(' '))
-            .fetch_one(&mut *db)
-            .await?;
-    let mut rows = candidates(db, &p.p_kind, &needle, p.p_after_id, limit).await?;
+    sqlx::query("select set_config('luminovia.target_kind',$1,true)")
+        .bind(&p.p_kind)
+        .execute(&mut *db)
+        .await?;
+    let needle = search.trim_matches(' ');
+    let mut rows = candidates(db, &p.p_kind, needle, p.p_after_id, limit).await?;
     let next = if rows.len() > limit as usize {
         rows.pop();
         Some(rows.last().ok_or(INVALID)?.0.clone())
@@ -90,35 +90,21 @@ fn label(primary: Option<&str>, secondary: Option<&str>, day: Option<&str>) -> S
     }
 }
 
-/// Common ISO prefixes are exact timestamp ranges. A substring like "08-01"
-/// can occur in different years, so it needs the general candidate path.
-fn date_range(needle: &str) -> Option<(String, String)> {
-    use super::period::{date, midnight, utc};
-    use jiff::{ToSpan, tz::TimeZone};
-    let (first, end) = match needle.len() {
-        4 => {
-            let start = date(&format!("{needle}-01-01"))?;
-            (start, start.checked_add(12.months()).ok()?)
+/// Use a literal lookup for ordinary searches. Composite labels and dates
+/// are assembled in Rust and can match across the stored field boundaries.
+fn literal_pattern(term: &str) -> String {
+    let mut pattern = String::with_capacity(term.len() + 2);
+    pattern.push('%');
+    for c in term.chars() {
+        if matches!(c, '%' | '_' | '!') {
+            pattern.push('!');
         }
-        7 => {
-            let start = date(&format!("{needle}-01"))?;
-            (start, start.checked_add(1.month()).ok()?)
-        }
-        10 => {
-            let start = date(needle)?;
-            (start, start.tomorrow().ok()?)
-        }
-        _ => return None,
-    };
-    Some((
-        utc(midnight(first, &TimeZone::UTC).ok()?),
-        utc(midnight(end, &TimeZone::UTC).ok()?),
-    ))
+        pattern.push(c);
+    }
+    pattern.push('%');
+    pattern
 }
 
-/// Usually one index-ordered page suffices. Search terms that can span two
-/// labels or include the generated UTC date need a post-filter. In that case
-/// continue by the last candidate, never truncate the public page early.
 async fn candidates(
     db: &mut PgConnection,
     kind: &str,
@@ -135,33 +121,43 @@ async fn candidates(
         || (kind == "course_run"
             && !needle.is_empty()
             && (needle.contains('·') || needle.bytes().all(|c| c.is_ascii_digit() || c == b'-')));
-    let dates = if kind == "course_run" {
-        date_range(needle)
+    let case = if composite {
+        Some(super::text_case::Case::load(db).await?)
     } else {
         None
     };
-    let composite = composite && dates.is_none();
+    let folded = case.map(|policy| policy.lower(needle));
+    let pattern = (!composite && !needle.is_empty()).then(|| literal_pattern(needle));
     let batch = if composite { 256 } else { limit + 1 };
     let mut found = Vec::with_capacity((limit + 1) as usize);
     loop {
-        // Preserve the database's Unicode case folding and literal search
-        // semantics. Ordinary searches retain the indexed ID cursor and limit.
         let page = sqlx::query(
-          "select t.id::text as id,t.label,t.secondary,t.starts_at::text as first_at,
-             case when $3 then lower(t.label) end as folded,
-             case when $3 then lower(t.secondary) end as translated
+            "select t.id::text as id,t.label,t.secondary,t.starts_at::text as first_at
            from private.target_catalogue_fields_v2 t
-           where ($1::text is null or t.id>$1::text::uuid) and (t.label is not null or $5)
-             and ($2::text='' or $3 or (t.starts_at >= $6::text::timestamptz and t.starts_at < $7::text::timestamptz)
-                  or strpos(lower(t.label),$2)>0 or strpos(lower(t.secondary),$2)>0 or strpos(t.id::text,$2)>0)
-           order by t.id limit $4")
-           .bind(after.as_deref()).bind(needle).bind(composite).bind(batch).bind(bilingual)
-           .bind(dates.as_ref().map(|range|range.0.as_str()))
-           .bind(dates.as_ref().map(|range|range.1.as_str()))
-           .fetch_all(&mut *db).await?;
+           where ($1::text is null or t.id>$1::text::uuid) and (t.label is not null or $2)
+             and ($3::text is null or t.label ilike $3 escape '!' or t.secondary ilike $3 escape '!'
+                  or t.id::text ilike $3 escape '!')
+           order by t.id limit $4",
+        )
+        .bind(after.as_deref())
+        .bind(bilingual || kind == "lecturer")
+        .bind(pattern.as_deref())
+        .bind(batch)
+        .fetch_all(&mut *db)
+        .await?;
         for row in &page {
             let key: &str = row.try_get("id")?;
             let primary: Option<&str> = row.try_get("label")?;
+            let primary = if kind == "lecturer" {
+                Some(
+                    primary
+                        .map(|v| v.trim_matches(' '))
+                        .filter(|v| !v.is_empty())
+                        .unwrap_or(key),
+                )
+            } else {
+                primary
+            };
             let secondary: Option<&str> = row.try_get("secondary")?;
             let secondary = secondary.filter(|s| Some(*s) != primary);
             let date = row
@@ -169,18 +165,14 @@ async fn candidates(
                 .map(super::period::stamp)
                 .transpose()?
                 .map(|at| jiff::tz::TimeZone::UTC.to_datetime(at).date().to_string());
-            if composite && !key.contains(needle) {
-                let folded = row.try_get("folded")?;
-                let translated = if secondary.is_some() {
-                    row.try_get("translated")?
-                } else {
-                    None
-                };
-                if !label(folded, translated, date.as_deref()).contains(needle) {
-                    continue;
-                }
+            let display = label(primary, secondary, date.as_deref());
+            if let (Some(policy), Some(term)) = (case, folded.as_deref())
+                && !key.contains(term)
+                && !policy.lower(&display).contains(term)
+            {
+                continue;
             }
-            found.push((key.to_owned(), label(primary, secondary, date.as_deref())));
+            found.push((key.to_owned(), display));
             if found.len() > limit as usize {
                 return Ok(found);
             }

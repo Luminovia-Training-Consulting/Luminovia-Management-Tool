@@ -48,11 +48,9 @@ async fn begin(db: &mut PgConnection, run: &str, version: i32, input: &Value) ->
     if wire.len() > 50000 || wire.contains("\\u0000") {
         return Err(BAD);
     }
-    let length: i32 = sqlx::query_scalar("select length($1::text::jsonb::text)")
-        .bind(wire)
-        .fetch_one(db)
-        .await?;
-    if length > 50000 {
+    // Compact input is bounded in bytes, normalized JSONB text in characters.
+    let source = crate::invoice_repository::canonical::jsonb(input, 4 * 50_000).ok_or(BAD)?;
+    if source.chars().count() > 50_000 {
         return Err(BAD);
     }
     Ok(())

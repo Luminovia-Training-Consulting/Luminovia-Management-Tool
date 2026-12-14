@@ -1,0 +1,57 @@
+//! Case policy for existing search cursors and shared import lock identities.
+//! PostgreSQL's C locale folds ASCII only. UTF-8 libc locales use one scalar
+//! per character, unlike Unicode full lowercasing (e.g. dotted I, final sigma).
+use super::ReadError;
+use sqlx::PgConnection;
+
+#[derive(Clone, Copy)]
+pub(super) enum Case {
+    Ascii,
+    Simple,
+    Full,
+    Turkic,
+}
+
+impl Case {
+    pub(super) async fn load(db: &mut PgConnection) -> Result<Self, ReadError> {
+        // PG 17 renamed daticulocale to datlocale. Read either catalog shape.
+        let (provider, ctype, locale, icu): (String, String, Option<String>, Option<String>) =
+            sqlx::query_as(
+                "select d.datlocprovider::text,d.datctype,
+                to_jsonb(d)->>'datlocale',to_jsonb(d)->>'daticulocale'
+                from pg_catalog.pg_database d where d.datname=current_database()",
+            )
+            .fetch_one(db)
+            .await?;
+        let locale = locale.or(icu).unwrap_or(ctype);
+        if provider != "i" && matches!(locale.as_str(), "C" | "POSIX") {
+            return Ok(Self::Ascii);
+        }
+        let language = locale
+            .split(['_', '-', '.', '@'])
+            .next()
+            .unwrap_or_default();
+        Ok(if matches!(language, "tr" | "az") {
+            Self::Turkic
+        } else if provider == "i" || locale == "PG_UNICODE_FAST" {
+            Self::Full
+        } else {
+            Self::Simple
+        })
+    }
+
+    pub(super) fn lower(self, raw: &str) -> String {
+        match self {
+            Self::Ascii => raw.to_ascii_lowercase(),
+            Self::Full => raw.to_lowercase(),
+            _ if raw.is_ascii() && !matches!(self, Self::Turkic) => raw.to_ascii_lowercase(),
+            _ => raw
+                .chars()
+                .map(|c| match c {
+                    'I' if matches!(self, Self::Turkic) => 'ı',
+                    _ => c.to_lowercase().next().unwrap_or(c),
+                })
+                .collect(),
+        }
+    }
+}

@@ -18,7 +18,7 @@ from zipfile import ZIP_DEFLATED, ZipFile
 import recovery
 
 FORMAT = "luminovia-academy-export/1"
-SQL = Path(__file__).with_suffix(".sql")
+OPERATOR = "/usr/local/libexec/luminovia/luminovia-academy"
 BUFFER_SIZE = 64 * 1024
 LINE_LIMIT = 16 * 1024 * 1024
 MAX_FILE_SIZE = 104_857_600
@@ -95,16 +95,51 @@ class ExportDocker(recovery.Docker):
     @staticmethod
     @contextmanager
     def database(container):
-        with SQL.open("rb") as script:
+        # One repeatable read and two pipes. Neither the private evidence
+        # rows nor any intermediate export are written as plaintext files.
+        binary = operator_binary()
+        with operator_stream(binary, "--offboard-read") as script:
             with docker_stream([
                 "exec", "-i", "--user", "postgres", container,
                 "psql", "-wXqAt", "-U", "postgres", "-d", "postgres",
-            ], stdin=script) as output:
-                yield output
+            ], stdin=script) as facts:
+                with operator_stream(binary, "--offboard-filter", facts) as output:
+                    yield output
 
     @staticmethod
     def file(container, name):
         return docker_stream(["exec", container, "node", "-e", DOWNLOAD, name])
+
+
+def operator_binary():
+    """Run the same private release binary for both halves of the protocol."""
+    path = Path(os.environ.get("PORTAL_ACADEMY_OPERATOR_BIN", OPERATOR))
+    if not path.is_absolute() or ".." in path.parts:
+        recovery.fail("an absolute Academy operator path is required")
+    for entry in (*reversed(path.parents), path):
+        info = entry.lstat()
+        regular = stat.S_ISREG(info.st_mode) if entry == path else stat.S_ISDIR(info.st_mode)
+        if not regular or info.st_uid != 0 or info.st_mode & 0o022:
+            recovery.fail("the Academy operator must be a protected root-owned release binary")
+    if not os.access(path, os.X_OK):
+        recovery.fail("the Academy operator is not executable")
+    return path
+
+
+@contextmanager
+def operator_stream(binary, action, stdin=subprocess.DEVNULL):
+    with subprocess.Popen(
+        [binary, action], stdin=stdin, stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL, env=recovery.COMMAND_ENV,
+    ) as process:
+        try:
+            yield process.stdout
+            if process.wait(timeout=30) != 0:
+                recovery.fail("Academy export could not verify the private snapshot")
+        except BaseException:
+            if process.poll() is None:
+                process.kill()
+            raise
 
 
 @contextmanager

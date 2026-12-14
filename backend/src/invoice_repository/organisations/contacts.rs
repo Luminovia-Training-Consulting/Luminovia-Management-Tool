@@ -12,10 +12,21 @@ pub(super) struct Page {
 }
 
 pub(super) async fn choices(db: &mut PgConnection, input: Page) -> Result<Value> {
-    let term: String = sqlx::query_scalar("select lower(btrim($1))")
-        .bind(input.p_search.as_deref().unwrap_or(""))
-        .fetch_one(&mut *db)
-        .await?;
+    let search = input
+        .p_search
+        .as_deref()
+        .unwrap_or_default()
+        .trim_matches(' ');
+    if search.contains('\0') || search.chars().count() > 120 {
+        return Err(BAD);
+    }
+    // Keep the existing database-collated (sort_name, id) cursor. Changing
+    // the ordering to byte order would skip names under localized collations.
+    let term = if search.is_empty() {
+        String::new()
+    } else {
+        super::super::text_case::Case::load(db).await?.lower(search)
+    };
     if term.chars().count() > 120 {
         return Err(BAD);
     }

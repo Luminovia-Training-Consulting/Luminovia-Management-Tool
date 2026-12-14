@@ -1,7 +1,7 @@
 //! Validate the editor's restricted document tree and reproduce the plain-text
 //! search index. Existing request identities hash PostgreSQL's JSONB encoding.
 use super::super::training::receipts::fingerprint;
-use super::{BAD, PgConnection, Result, Value};
+use super::{BAD, Result, Value};
 
 pub(super) struct Document {
     pub(super) source: String,
@@ -14,36 +14,20 @@ pub(in crate::invoice_repository) fn plain(value: &Value) -> Result<String> {
     tree.visit(value, 0)?;
     Ok(tree.text)
 }
-pub(super) async fn validate(db: &mut PgConnection, value: Value) -> Result<Document> {
-    let text = plain(&value)?;
+pub(super) fn validate(value: &Value) -> Result<Document> {
+    let text = plain(value)?;
     if text.trim_matches(' ').is_empty() {
         return Err(BAD);
     }
-    let wire = value.to_string();
-    if wire.len() > 200_000 || wire.contains("\\u0000") && has_nul(&value) {
+    if value.to_string().len() > 200_000 {
         return Err(BAD);
     }
-    let source: String = sqlx::query_scalar("select $1::text::jsonb::text")
-        .bind(wire)
-        .fetch_one(db)
-        .await?;
-    if source.len() > 200_000 {
-        return Err(BAD);
-    }
+    let source = crate::invoice_repository::canonical::jsonb(value, 200_000).ok_or(BAD)?;
     Ok(Document {
         hash: fingerprint(&source),
         source,
         text,
     })
-}
-
-fn has_nul(value: &Value) -> bool {
-    match value {
-        Value::String(s) => s.contains('\0'),
-        Value::Object(o) => o.values().any(has_nul),
-        Value::Array(a) => a.iter().any(has_nul),
-        _ => false,
-    }
 }
 
 fn keys(v: &Value, allowed: &[&str]) -> Result<()> {

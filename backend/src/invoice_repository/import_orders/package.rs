@@ -134,6 +134,34 @@ pub(super) fn validate(p: &mut Value) -> Result<()> {
     exchange::schedule(&r["sessions"], true)?;
     Ok(())
 }
+// The previous writer serialized [start, end) ranges in ISO UTC. PostgreSQL
+// quotes the endpoints and omits trailing zeroes from fractional seconds.
+// Keep the old lock namespace so an in-flight legacy writer still conflicts.
+fn lock_time(micros: i64) -> Result<String> {
+    let stamp = Timestamp::from_microsecond(micros).map_err(|_| BAD)?;
+    let text = stamp.to_string();
+    let text = text.strip_suffix('Z').ok_or(INVALID)?.replace('T', " ");
+    if let Some(rest) = text.strip_prefix("0000-") {
+        return Ok(format!("0001-{rest}+00 BC"));
+    }
+    Ok(format!("{text}+00"))
+}
+
+fn batch_key(company: &str, kind: &str, title: &str, slots: &[(i64, i64)]) -> Result<String> {
+    let ranges = slots
+        .iter()
+        .map(|&(start, end)| {
+            Ok(format!(
+                r#"["{}","{}")"#,
+                lock_time(start)?,
+                lock_time(end)?
+            ))
+        })
+        .collect::<Result<Vec<_>>>()?;
+    let identity = canonical(&json!([company, kind, title, ranges]));
+    Ok(format!("course-json-batch:{identity}"))
+}
+
 pub(super) async fn batch_lock(db: &mut PgConnection, company: &str, p: &Value) -> Result<Value> {
     let course = &p["course"];
     let offer = &p["offer"];
@@ -161,12 +189,15 @@ pub(super) async fn batch_lock(db: &mut PgConnection, company: &str, p: &Value) 
     {
         return Err(BAD);
     }
-    // Keep the advisory key byte-compatible with PostgreSQL's UTC range
-    // rendering while both generations of the importer share the receipts.
-    sqlx::query("select pg_advisory_xact_lock(hashtextextended('course-json-batch:'||jsonb_build_array(
- $1::text::uuid,$2::text,lower(btrim($3::text)),array(select tstzrange(starts_at,ends_at,'[)')
- from jsonb_to_recordset($4::text::jsonb) slot(starts_at timestamptz,ends_at timestamptz) order by starts_at,ends_at))::text,0))")
-.bind(company).bind(kind).bind(title).bind(sessions.to_string()).execute(db).await?;
+    // schedule() already produced sorted microsecond pairs. Do not normalize
+    // the request or its receipt digest when deriving this separate lock key.
+    let policy = super::super::text_case::Case::load(db).await?;
+    let normalized = policy.lower(title.trim_matches(' '));
+    let key = batch_key(company, kind, &normalized, &slots)?;
+    sqlx::query("select pg_advisory_xact_lock(hashtextextended($1::text,0))")
+        .bind(key)
+        .execute(db)
+        .await?;
     Ok(
         json!({"key":"item","kind":kind,"organisation_id":company,"title":title,"sessions":sessions}),
     )
