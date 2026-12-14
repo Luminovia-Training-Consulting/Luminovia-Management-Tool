@@ -2,7 +2,8 @@
  * Account HTTP cases inject Auth/RPC/delivery with fictional UUIDs. Exercise methods, input, caller propagation and reservation; native Auth/RLS is checked separately.
  */
 import assert from "node:assert/strict";
-import {type AccountDependencies, createAccountHandler, parseCompanyParticipantInvitation, parseInvitation,} from "./handler.ts";
+import {type AccountDependencies, createAccountHandler} from "./handler.ts";
+import {parseCompanyParticipantInvitation, parseInvitation} from "./invitation-legacy.ts";
 import {accountOpenApi} from "./openapi.ts";
 
 const id = "44444444-4444-4444-8444-444444444444";

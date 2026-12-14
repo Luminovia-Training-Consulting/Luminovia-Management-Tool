@@ -886,3 +886,18 @@ The repository still ships loose history. Full Docker startup, backup,
 CI and remaining direct file consumers must
 support the same inputs before removing those files. Packing the original
 source does not retire any PostgreSQL functions.
+
+### Native Edge boundaries and update inventory
+
+The identity worker accepts `mail_test_input` for SMTP and IMAP requests.
+The caller cannot provide a recipient. Auth supplies the confirmed address and
+the queue operation checks administrator access. The native LTI score writer
+validates subject and timestamp before persistence.
+
+Storage-only packages omit the legacy invitation parsers and file evidence
+queries. The standalone updater's `RETIRED_EDGE_MODULES` list also drives
+package exclusions. A successful update records the verified Edge hashes
+in local update state. A subsequent full storage-only update removes an absent
+listed module only when its path and digest match the previous installation.
+Untracked or locally edited files and files from a pre-inventory installation
+remain in place. The compatibility profile still ships the legacy adapters.

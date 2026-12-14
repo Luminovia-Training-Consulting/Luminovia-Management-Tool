@@ -53,6 +53,32 @@ MIGRATION_LOCK_TIMEOUT_MS = 5_000
 MIGRATION_STATEMENT_TIMEOUT_MS = 180_000
 MIGRATION_TRANSACTION_TIMEOUT_MS = 240_000
 MIGRATION_BATCH_TIMEOUT_SECONDS = 900
+# Shared with package.mjs. Keep the list JSON-compatible for the release builder.
+RETIRED_EDGE_MODULES = frozenset([
+    "supabase/functions/_shared/portal-http-methods.ts",
+    "supabase/functions/accounts/invitation-legacy.ts",
+    "supabase/functions/accounts/deletion-legacy.ts",
+    "supabase/functions/accounts/deletion-worker.ts",
+    "supabase/functions/accounts/roles-legacy.ts",
+    "supabase/functions/calendar-feed/handler.ts",
+    "supabase/functions/calendar-feed/legacy.ts",
+    "supabase/functions/company-integration/handler.ts",
+    "supabase/functions/company-integration/legacy.ts",
+    "supabase/functions/course-documents/attendance-csv.ts",
+    "supabase/functions/course-documents/passport.ts",
+    "supabase/functions/course-documents/pdf.ts",
+    "supabase/functions/files/evidence-legacy.ts",
+    "supabase/functions/files/academy-material.ts",
+    "supabase/functions/files/qualification-download.ts",
+    "supabase/functions/files/upload-legacy.ts",
+    "supabase/functions/human-login/legacy.ts",
+    "supabase/functions/human-recovery/index.ts",
+    "supabase/functions/learning-lti/authorization-legacy.ts",
+    "supabase/functions/learning-lti/deep-link-legacy.ts",
+    "supabase/functions/learning-lti/registration-legacy.ts",
+    "supabase/functions/portal-api/legacy-route.ts",
+    "supabase/functions/website-enquiries/legacy.ts"
+])
 CONTROLLER = "deploy/hostinger/updates/updater.py"
 REBOOT_PENDING = Path("/run/luminovia-reboot-pending")
 MAINTENANCE_LOCK = Path("/run/lock/luminovia-maintenance.lock")
@@ -2253,6 +2279,32 @@ class Updater:
 
     # Capture the complete rollback map before atomically replacing any runtime source.
     def copy_runtime(self, tree, manifest, rollback, original):
+        retirements = []
+        if self.native_only and self.native_only.storage_only:
+            previous = self.state.get("installedEdgeHashes", {})
+            if not isinstance(previous, dict):
+                raise UpdateError("invalid_installed_edge_inventory")
+            incoming = {item["path"] for item in manifest["files"]}
+            managed = RETIRED_EDGE_MODULES.intersection(self.state.get("installedRuntimeFiles", []))
+            for name in sorted(managed.intersection(previous) - incoming):
+                target = self.source / name
+                if target.is_symlink() or any(parent.is_symlink() for parent in target.parents):
+                    raise UpdateError("unsafe_existing_source_path")
+                if not target.exists():
+                    continue
+                info = target.lstat()
+                if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_size > MAX_FILE:
+                    raise UpdateError("unsafe_existing_source_path")
+                # Never remove a locally edited module or infer ownership from a filename.
+                if digest(target) != previous[name]:
+                    continue
+                saved = rollback / name
+                saved.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(target, saved)
+                if digest(saved) != previous[name]:
+                    raise UpdateError("retired_edge_module_changed")
+                original[name] = True
+                retirements.append((target, info))
         replacements = []
         for item in manifest["files"]:
             name = item["path"]
@@ -2275,6 +2327,11 @@ class Updater:
             "sourceRoot": str(self.source),
             "files": original,
         })
+        for target, info in retirements:
+            current = target.lstat()
+            if not os.path.samestat(info, current) or current.st_ctime_ns != info.st_ctime_ns:
+                raise UpdateError("retired_edge_module_changed")
+            target.unlink()
         for source, target in replacements:
             target.parent.mkdir(parents=True, exist_ok=True)
             temporary = target.with_name(target.name + ".cms-update-" + uuid.uuid4().hex)
@@ -2541,6 +2598,10 @@ class Updater:
             self.health(env, (stage / "site/index.html").read_bytes())
             if controller_changed:
                 self.install_controller(stage)
+            self.state["installedEdgeHashes"] = {
+                item["path"]: item["sha256"] for item in manifest["files"]
+                if item["path"].startswith("supabase/functions/") and item["path"].endswith(".ts")
+            }
             self.state.update(
                 {"status": "updated", "currentCommit": commit, "previousCommit": self.state.get("currentCommit"), "lastSuccessAt": now(), "failedCommit": None, "failureCode": None, "manualRecoveryRequired": False, "forwardRetryAvailable": False, "bootstrapApproved": False, "appliedMigrationVersions": [item[0] for item in pending], "lastUpdateMode": mode, "lastAttemptMode": mode, "backupCreatedForCurrentUpdate": mode == "full", "installedRuntimeFiles": runtime_files, "networkRetryAttempts": 0, "nextNetworkRetryAt": None})
             atomic_json(self.state_file, self.state)

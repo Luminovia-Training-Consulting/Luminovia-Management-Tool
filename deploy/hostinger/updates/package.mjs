@@ -856,30 +856,14 @@ export function createRelease(options) {
     // build-only imports belong to the checkout.
     collected.delete("supabase/functions/course-documents/vendor-source.ts");
     if (storageOnly) {
-        // The native gateway handles calendar feeds and the integration
-        // worker owns routing, credential validation and response mapping.
-        // The gateway answers the retired recovery route locally. Keep
-        // its Edge fallback only in the legacy profile.
-        collected.delete("supabase/functions/human-recovery/index.ts");
-        collected.delete("supabase/functions/human-login/legacy.ts");
-        collected.delete("supabase/functions/website-enquiries/legacy.ts");
-        collected.delete("supabase/functions/course-documents/attendance-csv.ts");
-        collected.delete("supabase/functions/course-documents/passport.ts");
-        collected.delete("supabase/functions/course-documents/pdf.ts");
-        collected.delete("supabase/functions/files/qualification-download.ts");
-        collected.delete("supabase/functions/portal-api/legacy-route.ts");
-        collected.delete("supabase/functions/_shared/portal-http-methods.ts");
-        collected.delete("supabase/functions/accounts/roles-legacy.ts");
-        collected.delete("supabase/functions/accounts/deletion-legacy.ts");
-        collected.delete("supabase/functions/accounts/deletion-worker.ts");
-        collected.delete("supabase/functions/files/upload-legacy.ts");
-        collected.delete("supabase/functions/files/academy-material.ts");
-        for (const projection of ["authorization", "registration", "deep-link"]) {
-            collected.delete(`supabase/functions/learning-lti/${projection}-legacy.ts`);
-        }
-        for (const service of ["calendar-feed", "company-integration"]) {
-            collected.delete(`supabase/functions/${service}/legacy.ts`);
-            collected.delete(`supabase/functions/${service}/handler.ts`);
+        // The standalone updater must recognize precisely the same retired modules.
+        const controller = readWorkerInput(join(sourceRoot, "deploy/hostinger/updates/updater.py")).toString("utf8");
+        const inventory = controller.match(/^RETIRED_EDGE_MODULES = frozenset\((\[[^\]]+\])\)$/m);
+        if (!inventory) throw new Error("Missing native Edge retirement inventory.");
+        for (const path of JSON.parse(inventory[1])) {
+            if (!/^supabase\/functions\/[a-z_-]+\/[a-z_-]+\.ts$/.test(path))
+                throw new Error("Invalid retired Edge path.");
+            collected.delete(path);
         }
     }
     const incremental = options.installedBaseline !== undefined;

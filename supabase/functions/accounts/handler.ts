@@ -88,13 +88,16 @@ async function normalizedInvitation<T>(
     deps: AccountDependencies,
     kind: "account" | "participant",
     value: unknown,
-    legacy: (input: unknown) => T | null,
 ): Promise<T | null> {
     // Password-bearing payloads are never sent through the identity worker.
     if (object(value) && Object.hasOwn(value, "password")) return null;
-    return deps.normalizeInvitation
-        ? await deps.normalizeInvitation<T>(kind, value)
-        : legacy(value);
+    if (deps.normalizeInvitation) {
+        return await deps.normalizeInvitation<T>(kind, value);
+    }
+    const legacy = await import("./invitation-legacy.ts");
+    return (kind === "account"
+        ? legacy.parseInvitation(value)
+        : legacy.parseCompanyParticipantInvitation(value)) as T | null;
 }
 
 // Validate an input UUID's format; a valid identifier grants no access.
@@ -112,87 +115,6 @@ function validAccountPassword(value: unknown): value is string {
         value.length >= 8 && value.length <= 128 &&
         /[A-Z]/.test(value) && /[a-z]/.test(value) && /[0-9]/.test(value) &&
         /[!@#$%^&*()_+\-=\[\]{}|;:,.<>?\/]/.test(value) && !/[\x00-\x1f\x7f]/.test(value);
-}
-
-// Normalize the allowed invitation payload and bind client accounts to one valid organization.
-export function parseInvitation(value: unknown): Invitation | null {
-    if (
-        !object(value) ||
-        Object.keys(value).some(
-            (key) =>
-                ![
-                    "email",
-                    "display_name",
-                    "role",
-                    "organisation_id",
-                    "idempotency_key",
-                ].includes(key),
-        )
-    ) {
-        return null;
-    }
-    const {
-        email,
-        display_name = "",
-        role = "lecturer",
-        organisation_id = null,
-        idempotency_key,
-    } = value;
-    if (
-        typeof email !== "string" ||
-        email.trim().length > 254 ||
-        !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim()) ||
-        typeof display_name !== "string" ||
-        display_name.length > 120 ||
-        !roles.includes(role as AccountRole) ||
-        !uuid(idempotency_key) ||
-        (organisation_id !== null && !uuid(organisation_id)) ||
-        (role !== "client" && organisation_id !== null)
-    ) {
-        return null;
-    }
-    return {
-        email: email.trim().toLowerCase(),
-        display_name: display_name.trim(),
-        role: role as AccountRole,
-        organisation_id: organisation_id as string | null,
-        idempotency_key,
-    };
-}
-
-/** Accept only the company-scoped participant invitation contract; role is fixed server-side. */
-export function parseCompanyParticipantInvitation(
-    value: unknown,
-): (Invitation<"participant"> & {class_id?: string}) | null {
-    if (
-        !object(value) ||
-        Object.keys(value).some(
-            (key) =>
-                !["email", "display_name", "organisation_id", "class_id", "idempotency_key"].includes(key),
-        )
-    )
-        return null;
-    const {email, display_name, organisation_id, class_id, idempotency_key} = value;
-    if (
-        typeof email !== "string" ||
-        email.trim().length > 254 ||
-        !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim()) ||
-        typeof display_name !== "string" ||
-        display_name.trim().length < 1 ||
-        display_name.trim().length > 120 ||
-        !uuid(organisation_id) ||
-        (class_id !== undefined && !uuid(class_id)) ||
-        !uuid(idempotency_key)
-    )
-        return null;
-    return {
-        email: email.trim().toLowerCase(),
-        display_name: display_name.trim(),
-        role: "participant",
-        organisation_id,
-        ...(class_id === undefined ? {} : {class_id}),
-        idempotency_key,
-    };
 }
 
 // Require the JSON media type before reading at most 16 KiB of account input.
@@ -379,7 +301,7 @@ export function createAccountHandler(deps: AccountDependencies) {
                     account = {email, display_name, idempotency_key, mode: "invite", role: "participant", organisation_id: course_id};
                 }
                 const {mode, password, role, organisation_id, ...metadata} = account;
-                const base = await normalizedInvitation<Invitation>(deps, "account", metadata, parseInvitation);
+                const base = await normalizedInvitation<Invitation>(deps, "account", metadata);
                 if (!base || (!academyRetry && !base.display_name) ||
                     (role !== "lecturer" && role !== "participant" && role !== "management" && role !== "client") ||
                     (role === "participant" || role === "client" ? !uuid(organisation_id) : organisation_id !== null) ||
@@ -428,7 +350,7 @@ export function createAccountHandler(deps: AccountDependencies) {
                 if (academyRetry) {
                     const recovered = await normalizedInvitation<Invitation>(deps, "account", {
                         email: record.email, display_name: record.display_name, idempotency_key: invitation.idempotency_key,
-                    }, parseInvitation);
+                    });
                     const storedRole = record.role;
                     if (!recovered?.display_name ||
                         (storedRole !== "lecturer" && storedRole !== "participant" && storedRole !== "management" && storedRole !== "client") ||
@@ -705,7 +627,7 @@ export function createAccountHandler(deps: AccountDependencies) {
                 const creation = await normalizedInvitation<Invitation>(deps, "account", {
                     ...metadata,
                     organisation_id: payload.role === "participant" ? null : organisation_id,
-                }, parseInvitation);
+                });
                 if (
                     !creation ||
                     !creation.display_name ||
@@ -855,7 +777,7 @@ export function createAccountHandler(deps: AccountDependencies) {
                 )
                     return response(503, {error: "invitations_disabled"});
                 const invitation = await normalizedInvitation<Invitation<"participant"> & {class_id?: string}>(
-                    deps, "participant", await body(request), parseCompanyParticipantInvitation,
+                    deps, "participant", await body(request),
                 );
                 if (!invitation) return response(400, {error: "invalid_request"});
                 const reservation = await deps.rpc(
@@ -902,7 +824,7 @@ export function createAccountHandler(deps: AccountDependencies) {
                     return response(503, {error: "invitations_disabled"});
                 }
                 const input = await body(request);
-                let invitation = await normalizedInvitation<Invitation>(deps, "account", input, parseInvitation);
+                let invitation = await normalizedInvitation<Invitation>(deps, "account", input);
                 if (!invitation ||
                     (retryInvitation && (!uuid(retryInvitation[1]) ||
                         !object(input) || Object.keys(input).some((key) => key !== "email" && key !== "idempotency_key")))) {
@@ -951,7 +873,7 @@ export function createAccountHandler(deps: AccountDependencies) {
                         role: reserved.data.role,
                         organisation_id: reserved.data.organisation_id,
                         idempotency_key: invitation.idempotency_key,
-                    }, parseInvitation);
+                    });
                 }
                 if (!uuid(invitationId) || !invitation) {
                     return response(503, {error: "service_unavailable"});
