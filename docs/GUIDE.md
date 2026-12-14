@@ -1059,6 +1059,24 @@ Add currently permitted customer/topic favourites and review explainable recomme
 
 The former `/timesheets` route now redirects to `/finance`; the separate time-record editor is retired from the current interface. Versioned timesheet RPCs and retained records remain in the backend, but an API client must still obey current assignment, finance and version checks. Recorded time does not reprice accepted compensation.
 
+On the native internal installation, `timesheets` and `timesheet_history` use the
+finance reader. Enable the pricing writer for `save_timesheet` and
+`manage_timesheet` after installing the matching reader and writer projections.
+The account-token API does not gain access to these operations.
+
+* Lecturers and senior lecturers save completed intervals inside their own
+  confirmed session. Use explicit UTC offsets, whole break minutes and the
+  current version. A new draft starts with expected version zero.
+* Submit a draft with a fresh request UUID. Reviewers with `finance.manage`
+  can approve or reject submitted time and request corrections to approved
+  time. Rejection and correction require a reason. Edit a rejected entry
+  before submitting it again.
+* Retry a management action with the original request UUID and unchanged
+  payload. A different payload requires a new request. On a version conflict,
+  reload the entry before making another edit. Invoiced work is frozen.
+* History is visible only to the lecturer and finance reviewers. It records
+  the original and updated states. A successful retry creates no extra event.
+
 The lecturer profile shows verified teaching time in hours. Current management-confirmed delivery is counted, including the actual duration of partial or interrupted teaching. A matching approved timesheet supplies the break deduction. Sessions without a delivery record can count through an approved timesheet. A cancelled delivery contributes zero. The profile exposes the aggregate only.
 
 Choose a finite period using its displayed zone and exclusive end date, at most 93 days. Your protected period statement contains own accepted compensation, invoice state and approved minutes in original currencies; an assignment confirmation preserves its accepted terms. Export errors or changed/revoked facts do not produce a successful PDF. These are printable facts, not bank transfers, tax calculations or legal signatures.

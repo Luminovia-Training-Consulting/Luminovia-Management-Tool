@@ -61,6 +61,18 @@ macro_rules! commands {
 include!("business_activity_remaining.rs");
 
 commands! {
+    ("private", "teaching_timesheets", "id", "all") {
+        UPDATED_TEACHING_TIME: "updated",
+            "update private.staff_clock_rows set starts_at=$1::text::timestamptz,ends_at=$2::text::timestamptz,
+            break_minutes=$3,note=$4,state='draft',version=$5,updated_at=clock_timestamp(),reviewed_by=null,reviewed_at=null,review_note=''
+            where id=$6::text::uuid and version=$7", "id";
+        CREATED_TEACHING_TIME: "created",
+            "insert into private.staff_clock_rows(id,session_id,lecturer_id,starts_at,ends_at,break_minutes,note)
+            values($1::text::uuid,$2::text::uuid,auth.uid(),$3::text::timestamptz,$4::text::timestamptz,$5,$6)", "id";
+        REVIEWED_TEACHING_TIME: "updated",
+            "update private.staff_clock_rows set state=$1,version=$2,reviewed_by=$3::text::uuid,
+        reviewed_at=$4::text::timestamptz,review_note=$5,updated_at=$6::text::timestamptz where id=$7::text::uuid and version=$8", "id";
+    }
     ("private", "academy_course_instructors", "course_id", "all") {
         CREATED_ACADEMY_STAFF_ALLOCATION: "created",
             "insert into private.academy_staff_allocation(course_id,instructor_id,claim_id,assigned_by,request_id)

@@ -35,6 +35,9 @@ macro_rules! audits {
 }
 
 audits! {
+    "staff_clock_audit" => {
+        STAFF_CLOCK_AUDIT => "(actor_id,action,resource_id) values(auth.uid(),$1,$2::text::uuid)",
+    }
     "academy_activation_audit" => {
         ACADEMY_ACTIVATION_AUDIT => "(actor_id,action,resource_id,details) values($1::text::uuid,$2,$3::text::uuid,$4::text::jsonb)",
     }

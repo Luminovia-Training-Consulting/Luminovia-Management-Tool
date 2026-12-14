@@ -6,7 +6,7 @@ use serde::Serialize;
 use sqlx::postgres::PgRow;
 
 #[derive(Serialize)]
-struct Timesheet {
+pub(super) struct Timesheet {
     id: String,
     session_id: String,
     lecturer_id: String,
@@ -30,7 +30,7 @@ struct Timesheet {
 }
 
 impl Timesheet {
-    fn read(row: PgRow) -> Result<Self> {
+    pub(super) fn read(row: PgRow) -> Result<Self> {
         let starts: &str = row.try_get("starts_at")?;
         let ends: &str = row.try_get("ends_at")?;
         let break_minutes: i32 = row.try_get("break_minutes")?;

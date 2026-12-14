@@ -4,7 +4,8 @@ pub(super) const PROJECTIONS: &[Projection] = &[
         "staff_time_actor",
         r#"select p.id,p.time_zone,exists(select from private.reader_grants where permission='finance.manage') review
  from private.reader_identity i join public.profiles p on p.id=i.id cross join private.reader_installation a
- where i.operational and a.edition='internal' and current_setting('request.path',true)='/rpc/timesheets'"#,
+ where i.operational and a.edition='internal' and current_setting('request.path',true) in
+ ('/rpc/timesheets','/rpc/timesheet_history','/rpc/save_timesheet','/rpc/manage_timesheet')"#,
     ),
     // Preserve the old positions for in-place view upgrades. Do not make
     // future private columns part of the API by serialising the entire row.
@@ -14,7 +15,16 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  t.session_id,t.lecturer_id,t.note,t.state,t.version,t.reviewed_by,t.reviewed_at,t.review_note,t.created_at,t.updated_at
  from private.staff_time_actor a join private.teaching_timesheets t on a.review or t.lecturer_id=a.id
  join public.assignment_sessions s on s.id=t.session_id join public.job_claims c on c.id=s.claim_id
- join public.jobs j on j.id=c.job_id join public.profiles p on p.id=t.lecturer_id"#,
+ join public.jobs j on j.id=c.job_id join public.profiles p on p.id=t.lecturer_id
+ where current_setting('request.path',true)='/rpc/timesheets'
+ or (t.id=nullif(current_setting('luminovia.time_id',true),'')::uuid
+ and (t.lecturer_id=a.id or current_setting('request.path',true)<>'/rpc/save_timesheet'))"#,
+    ),
+    Projection::new(
+        "staff_time_history",
+        r#"select h.id,h.timesheet_id,h.actor_id,h.action,h.before_state,h.after_state,h.created_at
+ from private.teaching_timesheet_history h join private.staff_time_items t on t.id=h.timesheet_id
+ where current_setting('request.path',true)='/rpc/timesheet_history'"#,
     ),
     Projection::new(
         "staff_time_sessions",
@@ -26,6 +36,7 @@ pub(super) const PROJECTIONS: &[Projection] = &[
     ),
 ];
 pub(super) fn commands(c: &mut Commands<'_, impl std::io::Write>) -> std::io::Result<()> {
+    clock_commands(c)?;
     c.install("staff_mail_","current_setting('request.path',true)='/rpc/queue_mail_connection_test' and exists(select from private.oversight_actor where mail and writable)",&[
  ("installation","singleton","private.installation_identity","singleton and edition<>'internal'","select,update(singleton)"),
  ("profile","id","public.profiles","id=auth.uid() and active","select,update(id)"),
@@ -43,4 +54,36 @@ pub(super) fn commands(c: &mut Commands<'_, impl std::io::Write>) -> std::io::Re
  ("rights","user_id,role","public.user_roles","user_id in(select id from private.staff_token_profile) and role in ('admin','management')","select"),
  ("permissions","role,permission","public.role_permissions","role in(select role from private.staff_token_rights) and permission in ('courses.manage','jobs.manage')","select"),
  ])
+}
+
+// These are single-table write projections, restricted to the authenticated
+// actor and the one timesheet selected inside this transaction.
+fn clock_commands(c: &mut Commands<'_, impl std::io::Write>) -> std::io::Result<()> {
+    c.install("staff_clock_",r#"exists(select from private.staff_time_actor a where
+      (current_setting('request.path',true)='/rpc/save_timesheet'
+        and exists(select from private.reader_roles where role in ('lecturer','senior_lecturer')))
+      or (current_setting('request.path',true)='/rpc/manage_timesheet'
+        and (a.review or exists(select from private.reader_roles where role in ('lecturer','senior_lecturer')))))"#,&[
+        ("profiles","id,active","public.profiles",
+         "id=auth.uid() or id in(select lecturer_id from private.staff_time_items)","select,update(id)"),
+        ("sessions","id,claim_id,lecturer_id,starts_at,ends_at,released_at","public.assignment_sessions",
+         "id=nullif(current_setting('luminovia.time_session',true),'')::uuid and (lecturer_id=auth.uid() or (id,lecturer_id) in(select session_id,lecturer_id from private.staff_time_items))","select"),
+        ("claims","id,status,lecturer_id","public.job_claims",
+         "(id,lecturer_id) in(select claim_id,lecturer_id from private.staff_clock_sessions)","select,update(id)"),
+        ("billed","claim_id","public.invoice_items","claim_id in(select id from private.staff_clock_claims)","select"),
+        ("rows","id,session_id,lecturer_id,starts_at,ends_at,break_minutes,note,state,version,reviewed_by,reviewed_at,review_note,created_at,updated_at","private.teaching_timesheets",
+         r#"id=nullif(current_setting('luminovia.time_id',true),'')::uuid
+         and (session_id,lecturer_id) in (select id,lecturer_id from private.staff_clock_sessions)
+         and (lecturer_id=auth.uid() or (current_setting('request.path',true)='/rpc/manage_timesheet' and exists(select from private.staff_time_actor where review)))"#,
+         "select,insert(id,session_id,lecturer_id,starts_at,ends_at,break_minutes,note),update(starts_at,ends_at,break_minutes,note,state,version,reviewed_by,reviewed_at,review_note,updated_at)"),
+        ("events","timesheet_id,actor_id,action,before_state,after_state","private.teaching_timesheet_history",
+         "actor_id=auth.uid() and timesheet_id in(select id from private.staff_time_items) and action in('saved','submit','approve','reject','request_correction')","insert"),
+        ("requests","actor_id,request_id,payload,result","private.teaching_timesheet_requests",
+         "current_setting('request.path',true)='/rpc/manage_timesheet' and actor_id=auth.uid() and request_id=nullif(current_setting('luminovia.time_request',true),'')::uuid","select,insert"),
+        ("audit","actor_id,action,resource_id","public.audit_events",
+         "actor_id=auth.uid() and resource_id in(select id from private.staff_time_items) and action in('timesheet.saved','timesheet.submit','timesheet.approve','timesheet.reject','timesheet.request_correction')","insert"),
+        ("notice","user_id,kind,resource_id,created_at,read_at","public.notifications",
+         "current_setting('request.path',true)='/rpc/manage_timesheet' and exists(select from private.staff_time_actor where review) and kind='timesheet_reviewed' and (user_id,resource_id) in(select lecturer_id,id from private.staff_time_items)",
+         "select,insert(user_id,kind,resource_id),update(read_at,created_at)"),
+    ])
 }
