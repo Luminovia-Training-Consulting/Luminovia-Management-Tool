@@ -173,9 +173,9 @@ pub(super) const PROJECTIONS: &[Projection] = &[
 ];
 
 pub(super) fn commands(c: &mut Commands<'_, impl std::io::Write>) -> std::io::Result<()> {
-    c.install("start_lock_","exists(select from private.start_actor) and current_setting('request.path',true) in('/rpc/save_readiness_task','/rpc/save_readiness_settings','/rpc/complete_readiness_task','/rpc/mark_course_day_prepared','/rpc/set_course_access_prepared','/rpc/set_course_meeting_link','/rpc/set_course_company_platform')",&[
+    c.install("start_lock_","exists(select from private.start_actor) and current_setting('request.path',true) in('/rpc/acknowledge_course_instructions','/rpc/save_readiness_task','/rpc/save_readiness_settings','/rpc/complete_readiness_task','/rpc/mark_course_day_prepared','/rpc/set_course_access_prepared','/rpc/set_course_meeting_link','/rpc/set_course_company_platform')",&[
  ("profile","id","public.profiles","id=auth.uid() and active","select,update(id)"),
- ("audit","actor_id,action,resource_id,details","public.audit_events","actor_id=auth.uid() and resource_id=(select target from private.start_actor) and ((action='course.meeting_link.updated' and resource_id in(select id from private.start_meeting_scope)) or (action in('course.preparation.settings_saved','course.preparation.task_saved','course.preparation.task_completed') and resource_id in(select id from private.start_allowed)))","insert")
+ ("audit","actor_id,action,resource_id,details","public.audit_events","actor_id=auth.uid() and resource_id=(select target from private.start_actor) and ((action='course.meeting_link.updated' and resource_id in(select id from private.start_meeting_scope)) or (action in('course.preparation.settings_saved','course.preparation.task_saved','course.preparation.task_completed','course.preparation.instructions_acknowledged') and resource_id in(select id from private.start_allowed)))","insert")
  ])?;
     c.install("start_link_","current_setting('request.path',true) in('/rpc/set_course_meeting_link','/rpc/set_course_company_platform') and exists(select from private.start_meeting_scope)",&[
  ("installation","singleton","private.installation_identity","singleton","select,update(singleton)"),
@@ -199,10 +199,19 @@ pub(super) fn commands(c: &mut Commands<'_, impl std::io::Write>) -> std::io::Re
  ("run","id","public.course_runs","id=(select target from private.start_actor) and archived_at is null","select,update(id)"),
  ("policy","course_run_id,responsible_user_id,backup_user_id,version,checked_at","private.course_start_policies","course_run_id in(select id from private.start_assign_run)","select,insert(course_run_id,responsible_user_id,backup_user_id,version),update(responsible_user_id,backup_user_id,version,checked_at)")
  ])?;
-    c.install("start_task_","current_setting('request.path',true) in('/rpc/save_readiness_task','/rpc/save_readiness_settings','/rpc/complete_readiness_task') and exists(select from private.start_actor a join private.start_allowed r on r.id=a.target)",&[
+    c.install("start_task_","current_setting('request.path',true) in('/rpc/acknowledge_course_instructions','/rpc/save_readiness_task','/rpc/save_readiness_settings','/rpc/complete_readiness_task') and exists(select from private.start_actor a join private.start_allowed r on r.id=a.target)",&[
  ("run","id","public.course_runs","id=(select target from private.start_actor)","select,update(id)"),
  ("requests","actor_id,request_id,payload,result","private.course_readiness_requests","actor_id=auth.uid()","select,insert"),
- ("events","course_run_id,actor_id,action,details","private.course_readiness_events","course_run_id=(select target from private.start_actor) and actor_id=auth.uid() and action in('task_saved','settings_saved','task_completed')","insert")
+ ("events","course_run_id,actor_id,action,details","private.course_readiness_events","course_run_id=(select target from private.start_actor) and actor_id=auth.uid() and action in('task_saved','settings_saved','task_completed','instructions_acknowledged')","insert")
+ ])?;
+    c.install("start_ack_","current_setting('request.path',true)='/rpc/acknowledge_course_instructions' and exists(select from private.start_actor a join private.start_allowed r on r.id=a.target join private.start_allocations x on x.run_id=r.id and x.lecturer_id=a.id where a.lecturer)",&[
+ ("instructions","course_run_id,instruction_version,instructions","private.course_readiness_settings","course_run_id=(select target from private.start_actor)","select,update(course_run_id)"),
+ ("receipts","id,course_run_id,instruction_version,user_id","private.course_instruction_receipts","course_run_id=(select target from private.start_actor) and user_id=auth.uid()","select,insert(course_run_id,instruction_version,user_id)")
+ ])?;
+    c.install("training_check_","current_setting('request.path',true) in('/rpc/acknowledge_training_issue','/rpc/escalate_training_issue') and exists(select from private.work_actor where internal and jobs and courses)",&[
+ ("run","id","public.course_runs","id=(select target from private.start_actor) and archived_at is null","select,update(id)"),
+ ("receipts","run_id,actor_id,issue,fingerprint,acknowledged_at","private.training_control_acknowledgements","actor_id=auth.uid() and run_id in(select id from private.training_check_run)","select,insert,update(fingerprint,acknowledged_at),delete"),
+ ("tasks","run_id,issue,fingerprint,task_id","private.training_control_escalations","run_id in(select id from private.training_check_run)","select,insert,update(task_id)")
  ])?;
     c.install("start_done_","current_setting('request.path',true)='/rpc/complete_readiness_task'",&[
  ("tasks","id,course_run_id,version,archived_at,completed_at,completed_by","private.course_readiness_tasks","course_run_id in(select id from private.start_allowed) and (responsible_user_id=auth.uid() or (select manager from private.start_actor))","select,update(completed_at,completed_by,version)")

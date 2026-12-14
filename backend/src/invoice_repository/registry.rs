@@ -35,6 +35,9 @@ macro_rules! modules {
  }
 }
 modules! {
+    integrations, INTEGRATIONS_ROUTES,IntegrationsRequest,integrations;
+    assessments, ASSESSMENTS_ROUTES,AssessmentsRequest,assessments;
+    enrolments, ENROLMENTS_ROUTES,EnrolmentsRequest,enrolments;
     exams, EXAMS_ROUTES,ExamsRequest,exams;
     coursework, COURSEWORK_ROUTES,CourseworkRequest,coursework;
     planner_blocks, PLANNER_BLOCKS_ROUTES,PlannerBlocksRequest,planner_blocks;

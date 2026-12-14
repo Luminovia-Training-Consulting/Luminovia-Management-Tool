@@ -232,3 +232,113 @@ pub(super) async fn complete(db: &mut PgConnection, p: Complete) -> Result<Value
     sqlx::query(sql).bind(&key).execute(&mut *db).await?;
     req.record(db,&key,"task_completed",json!({"task_id":key,"completed":p.p_completed,"previous_completed_at":previous.as_deref().map(instant).transpose()?})).await
 }
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Instructions {
+    p_course_run_id: String,
+    p_instruction_version: i32,
+    p_request_id: String,
+}
+pub(super) async fn acknowledge(db: &mut PgConnection, p: Instructions) -> Result<Value> {
+    let who = account(db).await?;
+    if !who.lecturer {
+        return Err(DENIED);
+    }
+    let run = id(&p.p_course_run_id)?;
+    let version = p.p_instruction_version;
+    let req = Request::begin(
+        db,
+        &run,
+        &p.p_request_id,
+        json!({"action":"instructions_acknowledged","run":run,"version":version}),
+    )
+    .await?;
+    sqlx::query("select id from private.start_allocations where run_id=$1::text::uuid and lecturer_id=auth.uid() limit 1")
+ .bind(&run).fetch_optional(&mut *db).await?.ok_or(DENIED)?;
+    if let Some(result) = req.prior(db).await? {
+        return Ok(result);
+    }
+    let instructions=sqlx::query_scalar::<_,String>("select instructions from private.start_ack_instructions where instruction_version=$1 for share")
+ .bind(version).fetch_optional(&mut *db).await?.ok_or(ReadError::Conflict)?;
+    if instructions.trim().is_empty() {
+        return Err(ReadError::Conflict);
+    }
+    let key = if let Some(row) = sqlx::query_scalar::<_, String>(
+        "select id::text from private.start_ack_receipts where instruction_version=$1",
+    )
+    .bind(version)
+    .fetch_optional(&mut *db)
+    .await?
+    {
+        row
+    } else {
+        sqlx::query_scalar::<_,String>("insert into private.start_ack_receipts(course_run_id,instruction_version,user_id) values($1::text::uuid,$2,auth.uid()) returning id::text")
+ .bind(&run).bind(version).fetch_one(&mut *db).await?
+    };
+    req.record(
+        db,
+        &key,
+        "instructions_acknowledged",
+        json!({"instruction_version":version}),
+    )
+    .await
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Issue {
+    p_run_id: String,
+    p_issue: String,
+    p_fingerprint: String,
+    p_acknowledged: bool,
+}
+pub(super) async fn check_issue(
+    db: &mut PgConnection,
+    run: &str,
+    issue: &str,
+    fingerprint: &str,
+) -> Result<()> {
+    if !matches!(
+        issue,
+        "staffing" | "delivery" | "agreement" | "qualification" | "preparation"
+    ) || fingerprint.len() != 32
+        || !fingerprint
+            .bytes()
+            .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
+    {
+        return Err(BAD);
+    }
+    target(db, run).await?;
+    sqlx::query("select id from private.training_check_run for no key update")
+        .fetch_optional(db)
+        .await?
+        .ok_or(DENIED)?;
+    Ok(())
+}
+pub(super) async fn issue(db: &mut PgConnection, p: Issue) -> Result<Value> {
+    let run = id(&p.p_run_id)?;
+    check_issue(db, &run, &p.p_issue, &p.p_fingerprint).await?;
+    if p.p_acknowledged {
+        let existing = sqlx::query_scalar::<_, String>(
+            "select fingerprint from private.training_check_receipts where issue=$1 for update",
+        )
+        .bind(&p.p_issue)
+        .fetch_optional(&mut *db)
+        .await?;
+        if let Some(saved) = existing {
+            if saved != p.p_fingerprint {
+                sqlx::query("update private.training_check_receipts set fingerprint=$1,acknowledged_at=$2::text::timestamptz where issue=$3").bind(p.p_fingerprint).bind(utc(Timestamp::now())).bind(p.p_issue).execute(db).await?;
+            }
+        } else {
+            sqlx::query("insert into private.training_check_receipts(actor_id,run_id,issue,fingerprint) values(auth.uid(),$1::text::uuid,$2,$3)").bind(run).bind(p.p_issue).bind(p.p_fingerprint).execute(db).await?;
+        }
+    } else {
+        sqlx::query(
+            "delete from private.training_check_receipts where issue=$1 and fingerprint=$2",
+        )
+        .bind(p.p_issue)
+        .bind(p.p_fingerprint)
+        .execute(db)
+        .await?;
+    }
+    Ok(json!(true))
+}

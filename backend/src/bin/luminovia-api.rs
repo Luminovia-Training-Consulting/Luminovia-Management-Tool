@@ -103,6 +103,9 @@ async fn bounded_request(request: Request, next: Next, id: RequestId) -> Respons
                 "/rest/v1/rpc/course_assignment_action" => 96 * 1024,
                 "/rest/v1/rpc/save_course_exam_grades"
                 | "/rest/v1/rpc/import_course_exam_grades" => 64 * 1024,
+                "/rest/v1/rpc/publish_course_welcome_content"
+                | "/rest/v1/rpc/course_question_bank_action" => 256 * 1024,
+                "/rest/v1/rpc/course_text_exam_action" => 512 * 1024,
                 luminovia_backend::invoice_repository::BATCH => 2 * 1024 * 1024,
                 "/rest/v1/rpc/configure_learning_program_curriculum" => 512 * 1024,
                 "/rest/v1/rpc/import_course_session_attendance"

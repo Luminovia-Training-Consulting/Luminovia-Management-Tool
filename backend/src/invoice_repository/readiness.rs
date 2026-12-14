@@ -27,6 +27,8 @@ const DENIED: ReadError = ReadError::Denied;
 const STALE: ReadError = ReadError::Conflict;
 super::api_routes::api_routes! {
  READINESS_ROUTES,ReadinessRequest,readiness;
+ Instructions(tasks::Instructions),"acknowledge_course_instructions",true,tasks::acknowledge;
+ Issue(tasks::Issue),"acknowledge_training_issue",true,tasks::issue;
  Readiness(Course),"course_readiness",false,planning::read;
  Planning(Course),"course_start_planning",false,planning::planning;
  Responsibility(planning::Assign),"set_course_start_responsibility",true,planning::assign;

@@ -18,6 +18,8 @@ mod api_access;
 mod appeals;
 #[path = "reader/archive.rs"]
 mod archive;
+#[path = "reader/assessments.rs"]
+mod assessments;
 #[path = "reader/assistance.rs"]
 mod assistance;
 #[path = "reader/attendance.rs"]
@@ -66,6 +68,8 @@ mod editor;
 mod emergency;
 #[path = "reader/enquiries.rs"]
 mod enquiries;
+#[path = "reader/enrolments.rs"]
+mod enrolments;
 #[path = "reader/evaluation.rs"]
 mod evaluation;
 #[path = "reader/evidence.rs"]
@@ -92,6 +96,8 @@ mod handoffs;
 mod identity;
 #[path = "reader/inbox.rs"]
 mod inbox;
+#[path = "reader/integrations.rs"]
+mod integrations;
 #[path = "reader/invitations.rs"]
 mod invitations;
 #[path = "reader/invoice_cases.rs"]
@@ -226,6 +232,9 @@ impl Projection {
                     | "reader_materials_scope"
                     | "coursework_roster"
                     | "coursework_attachments"
+                    | "integration_authorities"
+                    | "integration_hook_facts"
+                    | "integration_key_facts"
                     | "reader_job_links"
                     | "reader_job_owners"
                     | "reader_blocked_jobs"
@@ -355,9 +364,11 @@ fn main() -> io::Result<()> {
         .chain(changes::PROJECTIONS)
         .chain(correction::PROJECTIONS)
         .chain(replacements::PROJECTIONS)
+        .chain(integrations::PROJECTIONS)
         .chain(planner_blocks::PROJECTIONS)
         .chain(progress::PROJECTIONS)
         .chain(materials::PROJECTIONS)
+        .chain(assessments::PROJECTIONS)
         .chain(readiness::PROJECTIONS)
         .chain(learning_files::PROJECTIONS)
         .chain(exams::PROJECTIONS)
@@ -366,6 +377,7 @@ fn main() -> io::Result<()> {
         .chain(attendance::PROJECTIONS)
         .chain(academy::PROJECTIONS)
         .chain(pathways::PROJECTIONS)
+        .chain(enrolments::PROJECTIONS)
         .chain(grading::PROJECTIONS)
         .chain(assistance::PROJECTIONS)
         .chain(forum::PROJECTIONS)
@@ -401,6 +413,7 @@ fn main() -> io::Result<()> {
                 | "learning_file_documents"
                 | "materials_resources"
                 | "timed_exam_source"
+                | "enrol_welcome_files"
                 | "notice_course_files"
         ) {
             writeln!(
@@ -454,6 +467,9 @@ fn main() -> io::Result<()> {
     knowledge::commands(&mut access)?;
     classes::commands(&mut access)?;
     creator::commands(&mut access)?;
+    integrations::commands(&mut access)?;
+    assessments::commands(&mut access)?;
+    enrolments::commands(&mut access)?;
     exams::commands(&mut access)?;
     coursework::commands(&mut access)?;
     planner_blocks::commands(&mut access)?;

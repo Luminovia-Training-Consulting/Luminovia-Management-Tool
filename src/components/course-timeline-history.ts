@@ -34,7 +34,7 @@ export async function readCourseMilestones(
   signal: AbortSignal,
 ) {
   const { data, error } = await db()
-    .rpc("course_timeline", { p_run_id: courseId }, { get: true })
+    .rpc("course_timeline", { p_run_id: courseId })
     .abortSignal(signal);
   if (error) throw error;
   if (!Array.isArray(data)) throw new Error("invalid_course_timeline");

@@ -1,0 +1,146 @@
+use super::*;
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Draw {
+    p_run_id: String,
+    p_quiz_version: i32,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Draft {
+    p_run_id: String,
+    p_quiz_version: i32,
+    p_attempt_number: i32,
+    p_request_id: String,
+    p_expected_revision: i32,
+    p_answers: Value,
+}
+struct Attempt {
+    run: String,
+    number: i32,
+    counts: Vec<i32>,
+    draw: Option<i32>,
+    selection: Option<(String, Vec<i32>)>,
+}
+
+pub(super) fn shuffle<T>(values: &mut [T]) -> Result<()> {
+    for i in (1..values.len()).rev() {
+        let width = (i + 1) as u32;
+        let high = u32::MAX - u32::MAX % width;
+        loop {
+            let mut bytes = [0u8; 4];
+            getrandom::fill(&mut bytes).map_err(|_| INVALID)?;
+            let n = u32::from_ne_bytes(bytes);
+            if n < high {
+                values.swap(i, (n % width) as usize);
+                break;
+            }
+        }
+    }
+    Ok(())
+}
+
+async fn attempt(db: &mut PgConnection, run: &str, version: i32) -> Result<Attempt> {
+    check(version > 0)?;
+    let a = lock(db, run, false).await?;
+    sqlx::query("select pg_advisory_xact_lock(hashtextextended('quiz-attempt:'||$1||':'||auth.uid()::text,0))")
+ .bind(&a.run).execute(&mut *db).await?;
+    let (max,draw,counts,started):(i32,Option<i32>,Vec<i32>,bool)=sqlx::query_as(
+ "select max_attempts::int,draw_count::int,counts,started from private.assessment_quiz where version=$1")
+ .bind(version).fetch_optional(&mut *db).await?.ok_or(CONFLICT)?;
+    check(started)?;
+    let past: Vec<bool> = sqlx::query_scalar(
+        "select passed from private.assessment_accepted where quiz_version=$1 limit 11",
+    )
+    .bind(version)
+    .fetch_all(&mut *db)
+    .await?;
+    if past.len() >= max as usize || past.contains(&true) {
+        return Err(CONFLICT);
+    }
+    let number = past.len() as i32 + 1;
+    let selection=sqlx::query_as("select request_id::text,positions::int[] from private.assess_own_draw where quiz_version=$1 and attempt_number=$2")
+ .bind(version).bind(number).fetch_optional(db).await?;
+    Ok(Attempt {
+        run: a.run,
+        number,
+        counts,
+        draw,
+        selection,
+    })
+}
+
+pub(super) async fn start(db: &mut PgConnection, p: Draw) -> Result<Value> {
+    let a = attempt(db, &p.p_run_id, p.p_quiz_version).await?;
+    let count = a.draw.ok_or(BAD)?;
+    let request = if let Some((key, _)) = a.selection {
+        key
+    } else {
+        let mut positions: Vec<i32> = (0..a.counts.len() as i32).collect();
+        shuffle(&mut positions)?;
+        positions.truncate(count as usize);
+        sqlx::query_scalar("insert into private.assess_own_draw(run_id,quiz_version,user_id,attempt_number,positions)
+ values($1::text::uuid,$2,auth.uid(),$3,$4::int[]) returning request_id::text")
+ .bind(a.run).bind(p.p_quiz_version).bind(a.number).bind(positions).fetch_one(db).await?
+    };
+    Ok(json!({"request_id":request,"attempt_number":a.number}))
+}
+
+pub(super) async fn draft(db: &mut PgConnection, p: Draft) -> Result<Value> {
+    check((1..=10).contains(&p.p_attempt_number) && p.p_expected_revision >= 0)?;
+    let request = id(&p.p_request_id)?;
+    let answers = p.p_answers.as_array().ok_or(BAD)?;
+    let a = attempt(db, &p.p_run_id, p.p_quiz_version).await?;
+    if a.number != p.p_attempt_number {
+        return Err(CONFLICT);
+    }
+    let counts = if a.draw.is_some() {
+        let (key, positions) = a.selection.ok_or(CONFLICT)?;
+        if key != request {
+            return Err(CONFLICT);
+        }
+        positions
+            .iter()
+            .map(|pos| a.counts.get(*pos as usize).copied().ok_or(INVALID))
+            .collect::<Result<Vec<_>>>()?
+    } else {
+        a.counts
+    };
+    check(answers.len() == counts.len())?;
+    for (value, count) in answers.iter().zip(counts) {
+        if !value.is_null() {
+            number(value, 0, (count - 1).min(5))?;
+        }
+    }
+    let prior: Option<(i32, String, i32, String)> = sqlx::query_as(
+        "select attempt_number::int,request_id::text,revision,answers::text
+ from private.assess_own_draft where quiz_version=$1 for update",
+    )
+    .bind(p.p_quiz_version)
+    .fetch_optional(&mut *db)
+    .await?;
+    let expected = p.p_expected_revision;
+    let next = expected.checked_add(1).ok_or(BAD)?;
+    if let Some((attempt, key, revision, saved)) = prior {
+        if attempt != a.number || key != request {
+            return Err(CONFLICT);
+        }
+        if (expected..=next).contains(&revision) && decode(&saved)? == p.p_answers {
+            return Ok(json!(revision));
+        }
+        if revision != expected {
+            return Err(CONFLICT);
+        }
+        sqlx::query("update private.assess_own_draft set revision=$2,answers=$3::text::jsonb where quiz_version=$1")
+ .bind(p.p_quiz_version).bind(next).bind(p.p_answers.to_string()).execute(db).await?;
+    } else {
+        if expected != 0 {
+            return Err(CONFLICT);
+        }
+        sqlx::query("insert into private.assess_own_draft(run_id,quiz_version,user_id,attempt_number,revision,request_id,answers)
+ values($1::text::uuid,$2,auth.uid(),$3,1,$4::text::uuid,$5::text::jsonb)")
+ .bind(a.run).bind(p.p_quiz_version).bind(a.number).bind(request).bind(p.p_answers.to_string()).execute(db).await?;
+    }
+    Ok(json!(next))
+}
