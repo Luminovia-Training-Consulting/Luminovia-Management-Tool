@@ -7,6 +7,11 @@ mod storage;
 async fn main() -> std::process::ExitCode {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
     let result = match &args[..] {
+        [arg] if arg == "--emit-push-views" => {
+            maintenance::push::emit(&mut std::io::stdout().lock())
+                .map_err(|_| "cannot emit push operator views")
+        }
+        [arg] if arg == "--configure-web-push" => maintenance::push::configure().await,
         [arg] if arg == "--emit-views" => maintenance::emit(&mut std::io::stdout().lock())
             .map_err(|_| "cannot emit maintenance views"),
         [arg] if arg == "--render-storage-reference" => maintenance::ingress::reference(),
@@ -42,7 +47,7 @@ async fn main() -> std::process::ExitCode {
                 .map_err(|_| "cannot emit publication views")
         }
         _ => Err(
-            "expected --render-storage-reference, --render-storage-routes, --verify-storage-routes, --verify-storage-history, --verify-schedule-owners INSTALLATION, --tick, --emit-views, --alerts-tick, --emit-alerts-views, --publication-tick, --emit-publication-views, --refresh-publication-views, --auth-events-tick, --emit-auth-events-views or --emit-auth-events-handoff",
+            "expected --emit-push-views, --configure-web-push, --render-storage-reference, --render-storage-routes, --verify-storage-routes, --verify-storage-history, --verify-schedule-owners INSTALLATION, --tick, --emit-views, --alerts-tick, --emit-alerts-views, --publication-tick, --emit-publication-views, --refresh-publication-views, --auth-events-tick, --emit-auth-events-views or --emit-auth-events-handoff",
         ),
     };
     if let Err(message) = result {

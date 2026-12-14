@@ -6,6 +6,7 @@ pub(crate) mod ingress;
 pub(crate) mod ownership;
 mod provision;
 pub(crate) mod publication;
+pub(crate) mod push;
 pub(crate) use provision::emit;
 
 use jiff::{SignedDuration, Timestamp};

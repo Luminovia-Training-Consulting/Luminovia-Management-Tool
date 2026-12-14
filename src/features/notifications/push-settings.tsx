@@ -141,6 +141,7 @@ export function PushSettings({ actor }: { actor: string }) {
           subscription.toJSON(),
           deviceToken,
           t("current"),
+          key,
         );
         if (liveActor.current !== actor) throw new Error("push_actor_changed");
         await bindPushDevice(actor, deviceToken);
@@ -154,8 +155,10 @@ export function PushSettings({ actor }: { actor: string }) {
     },
     onSuccess: () => {
       if (liveActor.current === actor) setRemovalCleanupFailed(false);
-      return client.invalidateQueries({ queryKey: pushKey(actor) });
     },
+    // A VAPID rotation or an expired consent can invalidate a cached key.
+    // Refresh before the next explicit registration, never auto-subscribe.
+    onSettled: () => client.invalidateQueries({ queryKey: pushKey(actor) }),
   });
   const remove = useMutation({
     mutationFn: async ({ id }: { id: string; current: boolean }) => {

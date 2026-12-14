@@ -13,6 +13,7 @@ pub(in super::super) struct Registration {
 #[derive(Deserialize)]
 struct Subscription {
     endpoint: String,
+    application_server_key: Option<String>,
     keys: Keys,
 }
 #[derive(Deserialize)]
@@ -84,12 +85,31 @@ pub(in super::super) async fn register(
     {
         return Err(BAD);
     }
-    if !sqlx::query_scalar::<_, bool>("select enabled from private.notice_push")
-        .fetch_optional(&mut *db)
-        .await?
-        .unwrap_or(false)
-    {
+    // A public-key rotation must never split registration and consent.
+    sqlx::query("select pg_advisory_xact_lock_shared(hashtextextended('portal:push-key',0))")
+        .execute(&mut *db)
+        .await?;
+    // Serialize the per-account device limit and the endpoint separately.
+    // Key rotation takes the exclusive lock before reading any active devices.
+    sqlx::query(
+        "select pg_advisory_xact_lock(hashtextextended('push-devices:'||auth.uid()::text,0))",
+    )
+    .execute(&mut *db)
+    .await?;
+    sqlx::query("select pg_advisory_xact_lock(hashtextextended($1,0))")
+        .bind(format!("push-subscription:{}", subscription.endpoint))
+        .execute(&mut *db)
+        .await?;
+    let (enabled, key): (bool, Option<String>) =
+        sqlx::query_as("select enabled,public_key from private.notice_push")
+            .fetch_optional(&mut *db)
+            .await?
+            .ok_or(ReadError::Unavailable)?;
+    if !enabled || key.is_none() {
         return Err(ReadError::Unavailable);
+    }
+    if subscription.application_server_key.is_some() && subscription.application_server_key != key {
+        return Err(STALE);
     }
     let clock: String = sqlx::query_scalar("select transaction_timestamp()::text")
         .fetch_one(&mut *db)

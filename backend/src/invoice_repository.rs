@@ -347,7 +347,8 @@ impl InvoiceRepository {
                 if locked_import
                     || matches!(
                         path,
-                        "/rpc/clear_administration_activity"
+                        "/rpc/register_push_device"
+                            | "/rpc/clear_administration_activity"
                             | "/rpc/save_taxonomy_topic"
                             | "/rpc/set_taxonomy_topic_archived"
                             | "/rpc/manage_course_enrolment"

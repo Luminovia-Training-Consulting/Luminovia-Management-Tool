@@ -80,3 +80,47 @@ same advisory lock, disable all four schedule rows together and restore the
 reviewed pg_cron schedules once. Confirm exactly one active job per routine,
 its owner and the expected database and socket. The guarded bootstraps resume
 legacy scheduling when every row is disabled. Preserve the cursor history.
+
+## Web Push key administration on the internal installation
+
+Use the one-shot Rust operator for initial setup, enablement and public key
+rotation. It replaces the former `configure_web_push` service RPC. It does
+not run on the maintenance timer. Neither the delivery worker nor a browser
+receives this login.
+
+1. Provision a separate `luminovia_push_operator` PostgreSQL login with
+   NOINHERIT, no memberships, no administrative rights and no application
+   table grants. Restrict its use to the local Unix socket. Keep its password
+   file outside the release, accessible only to the local operator.
+2. Review the output of `luminovia-maintenance --emit-push-views` and install
+   it once with the existing privileged provisioning procedure. It creates
+   the isolated `portal_push` schema. The views expose the public key,
+   enablement, device IDs, activation and consent versions. They exclude
+   device endpoints, encryption keys, message bodies and private VAPID keys.
+   Refresh the matching Rust reader/writer and mail projections first.
+3. Set `LUMINOVIA_INSTALLATION_ID`, `LUMINOVIA_INVOICE_DB_SOCKET`,
+   `LUMINOVIA_INVOICE_DB_DATABASE` and the absolute path
+   `LUMINOVIA_PUSH_OPERATOR_DB_PASSWORD_FILE`. Verify that the delivery
+   worker has the corresponding key pair. Drain delivery and pause device
+   registrations by legacy writers for a rotation. Native registrations
+   and rotations share a transactional lock.
+4. Send one JSON object on standard input to
+   `luminovia-maintenance --configure-web-push`. Replace the placeholder
+   below with the actual base64url uncompressed P-256 **public** key.
+
+```json
+{
+  "expected_public_key": "unconfigured",
+  "expected_enabled": false,
+  "p_public_key": "<public VAPID key>",
+  "p_enabled": true
+}
+```
+
+Use `unconfigured` only for an empty initial configuration. Subsequently
+supply the currently installed public key and enabled state as the expected
+values. A different key deactivates every active device and advances consent
+versions in the same transaction. Users must opt in on their devices again.
+Changing only the enabled state preserves device consent. Repeating an
+already applied request reports zero deactivations. A conflicting prior
+state aborts the transaction. Only restart delivery with a matching key pair.

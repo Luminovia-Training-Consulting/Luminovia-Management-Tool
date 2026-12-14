@@ -24,9 +24,12 @@ export async function registerPushDevice(
   subscription: PushSubscriptionJSON,
   token: string,
   label: string,
+  publicKey?: string,
 ) {
   const { data, error } = await db().rpc("register_push_device", {
-    p_subscription: subscription,
+    p_subscription: publicKey
+      ? { ...subscription, application_server_key: publicKey }
+      : subscription,
     p_device_token: token,
     p_label: label,
   });

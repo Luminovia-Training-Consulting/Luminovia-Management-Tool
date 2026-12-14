@@ -27,6 +27,7 @@ pub(super) fn install(out: &mut impl Write, login: &str) -> io::Result<()> {
     let writer = format!(
         "session_user='{login}'::name and current_user='authenticated' and current_setting('request.method',true)='POST'"
     );
+    let rotation = super::participant_hooks::fingerprint(&[luminovia_backend::PUSH_KEY_ROTATION]);
     let relay = super::participant_hooks::fingerprint(&[
         luminovia_backend::invoice_repository::mail_worker::DISABLE_GONE,
     ]);
@@ -37,6 +38,8 @@ pub(super) fn install(out: &mut impl Write, login: &str) -> io::Result<()> {
          "private.push_subscriptions","advance_push_device_consent","","",
          format!("(({writer} and new.user_id=auth.uid() and old.id=new.id and new.id::text=current_setting('luminovia.push_generation',true)
            and current_setting('request.path',true) in ('/rpc/register_push_device','/rpc/remove_push_device'))
+           or (session_user='luminovia_push_operator'::name and current_user=session_user
+               and inet_server_addr() is null and {rotation} and new.id=old.id and old.active and not new.active)
            or (case when current_user='service_role'::name and current_setting('role',true)='service_role' then
            obj_description(to_regclass('private.relay_subscriptions'),'pg_class') collate \"C\"='Luminovia Rust push relay v1 '||session_user::text
            and {relay} and old.id=new.id and old.active and not new.active
