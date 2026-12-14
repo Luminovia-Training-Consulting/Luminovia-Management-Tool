@@ -821,6 +821,9 @@ export function createRelease(options) {
         collected,
         true,
     );
+    // The pinned PDF bundle and its notices ship with the worker. Its
+    // build-only imports belong to the checkout.
+    collected.delete("supabase/functions/course-documents/vendor-source.ts");
     const incremental = options.installedBaseline !== undefined;
     const history = releaseHistory(sourceRoot, tracked, options.installedBaseline, storageOnly);
     const prefix = [];
