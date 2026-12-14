@@ -93,16 +93,11 @@ async fn requirements(db: &mut PgConnection, rules: &Value) -> Result<Value> {
 pub(super) async fn read(db: &mut PgConnection, input: Key) -> Result<Value> {
     let user = input.p_user_id.as_deref().map(id).transpose()?;
     context(db, &id(&input.p_run_id)?, user.as_deref()).await?;
-    let facts=sqlx::query("select s.status::text,row_to_json(p)::text as policy,now()::text as observed
- from private.progress_subject s left join private.progress_policies p on p.version=s.policy_version")
+    let facts=sqlx::query(policy_fields!("select s.status::text,now()::text as observed,","from private.progress_subject s left join private.progress_policies p on p.version=s.policy_version"))
  .fetch_optional(&mut *db).await?.ok_or(DENIED)?;
     let completed = text(&facts, "status")? == "completed";
     let now = stamp(text(&facts, "observed")?)?;
-    let rules = facts
-        .try_get::<Option<&str>, _>("policy")?
-        .map(parse)
-        .transpose()?
-        .unwrap_or(Value::Null);
+    let rules = policy_record(&facts)?;
     let percent = rules["attendance_percent"].as_i64().unwrap_or(80);
     let policy = requirements(db, &rules).await?;
     let sessions=sqlx::query("select s.starts_at::text,s.ends_at::text,a.state,a.minutes::bigint,a.updated_at::text

@@ -63,7 +63,7 @@ async fn load(
         .iter()
         .map(|r| text(r, "id").map(str::to_owned))
         .collect::<Result<Vec<_>>>()?;
-    let versions=sqlx::query("select k.id::text,row_to_json(item)::text as item from unnest($1::text[]::uuid[]) k(id)
+    let versions=sqlx::query("select k.id::text,item.revision,item.lecturer_name,item.scheduled_start::text,item.scheduled_end::text,item.time_zone,item.topic,item.description,item.signed_at::text from unnest($1::text[]::uuid[]) k(id)
  cross join lateral (select revision,lecturer_name,scheduled_start,scheduled_end,time_zone,topic,description,signed_at
  from private.att_lesson_versions v where v.session_id=k.id order by v.revision desc limit $2) item
  order by k.id,item.revision desc").bind(&keys).bind(if detail{25_i64}else{1}).fetch_all(db).await?;
@@ -72,7 +72,7 @@ async fn load(
         grouped
             .entry(text(&r, "id")?.into())
             .or_default()
-            .push(parse(text(&r, "item")?)?);
+            .push(receipt(&r)?);
     }
     let mut items = vec![];
     for s in slots {
@@ -148,7 +148,7 @@ pub(super) async fn sign(db: &mut PgConnection, input: Sign) -> Result<Value> {
     let rev = expected.checked_add(1).ok_or(STALE)?;
     let existing = sqlx::query(
         "select session_id::text,course_run_id::text,organisation_id::text,revision,
- scheduled_start::text,scheduled_end::text,topic,description,row_to_json(v)::text as signed
+ scheduled_start::text,scheduled_end::text,topic,description,lecturer_name,time_zone,signed_at::text
  from private.att_sign_versions v where request_id=$1::text::uuid",
     )
     .bind(&req)
@@ -166,7 +166,7 @@ pub(super) async fn sign(db: &mut PgConnection, input: Sign) -> Result<Value> {
         {
             return Err(BAD);
         }
-        return receipt(text(&row, "signed")?);
+        return receipt(&row);
     }
     if current.try_get::<bool, _>("blocked")? {
         return Err(DENIED);
@@ -180,10 +180,10 @@ pub(super) async fn sign(db: &mut PgConnection, input: Sign) -> Result<Value> {
     if end > stamp(text(&current, "observed")?)? {
         return Err(BAD);
     }
-    let signed:String=sqlx::query_scalar("insert into private.att_sign_entry as v
+    let signed=sqlx::query("insert into private.att_sign_entry
  (session_id,revision,course_run_id,organisation_id,lecturer_id,lecturer_name,scheduled_start,scheduled_end,time_zone,topic,description,request_id)
  values($1::text::uuid,$2,$3::text::uuid,$4::text::uuid,auth.uid(),$5,$6::text::timestamptz,$7::text::timestamptz,$8,$9,$10,$11::text::uuid)
- returning row_to_json(v)::text")
+ returning revision,lecturer_name,scheduled_start::text,scheduled_end::text,time_zone,topic,description,signed_at::text")
  .bind(&key).bind(rev).bind(run).bind(org).bind(name).bind(utc(start)).bind(utc(end)).bind(text(&current,"time_zone")?)
  .bind(topic).bind(description).bind(req).fetch_one(&mut *db).await?;
     audit(
@@ -195,20 +195,12 @@ pub(super) async fn sign(db: &mut PgConnection, input: Sign) -> Result<Value> {
     .await?;
     receipt(&signed)
 }
-fn receipt(source: &str) -> Result<Value> {
-    let mut value = parse(source)?;
-    value.as_object_mut().ok_or(INVALID)?.retain(|k, _| {
-        matches!(
-            k.as_str(),
-            "revision"
-                | "lecturer_name"
-                | "scheduled_start"
-                | "scheduled_end"
-                | "time_zone"
-                | "topic"
-                | "description"
-                | "signed_at"
-        )
-    });
-    Ok(value)
+fn receipt(row: &PgRow) -> Result<Value> {
+    use super::super::records::instant;
+    Ok(
+        json!({"revision":row.try_get::<i32,_>("revision")?,"lecturer_name":text(row,"lecturer_name")?,
+    "scheduled_start":instant(text(row,"scheduled_start")?)?,"scheduled_end":instant(text(row,"scheduled_end")?)?,
+    "time_zone":text(row,"time_zone")?,"topic":text(row,"topic")?,"description":text(row,"description")?,
+    "signed_at":instant(text(row,"signed_at")?)?}),
+    )
 }

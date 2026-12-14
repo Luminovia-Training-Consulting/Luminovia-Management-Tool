@@ -38,12 +38,27 @@ fn text<'a>(r: &'a PgRow, k: &str) -> Result<&'a str> {
 fn parse(s: &str) -> Result<Value> {
     serde_json::from_str(s).map_err(|_| INVALID)
 }
-fn array(values: Vec<String>) -> Result<Value> {
-    values
-        .into_iter()
-        .map(|s| parse(&s))
-        .collect::<Result<Vec<_>>>()
-        .map(Value::Array)
+// The completion view and policy editor share this closed field list.
+macro_rules! policy_fields {
+    ($head:literal,$tail:literal)=>{concat!($head," p.version,p.attendance_percent,p.assignment_id::text,p.competency_pin,
+    p.competency_id::text,p.minimum_level_id::text,p.lecturer_verification,p.target_at::text,p.created_at::text ",$tail)};
+}
+use policy_fields;
+fn policy_record(row: &PgRow) -> Result<Value> {
+    use super::records::instant;
+    let Some(version) = row.try_get::<Option<i32>, _>("version")? else {
+        return Ok(Value::Null);
+    };
+    Ok(
+        json!({"version":version,"attendance_percent":row.try_get::<i32,_>("attendance_percent")?,
+    "assignment_id":row.try_get::<Option<&str>,_>("assignment_id")?,
+    "competency_pin":row.try_get::<Option<i32>,_>("competency_pin")?,
+    "competency_id":row.try_get::<Option<&str>,_>("competency_id")?,
+    "minimum_level_id":row.try_get::<Option<&str>,_>("minimum_level_id")?,
+    "lecturer_verification":row.try_get::<bool,_>("lecturer_verification")?,
+    "target_at":row.try_get::<Option<&str>,_>("target_at")?.map(instant).transpose()?,
+    "created_at":instant(text(row,"created_at")?)?}),
+    )
 }
 async fn context(db: &mut PgConnection, run: &str, user: Option<&str>) -> Result<PgRow> {
     sqlx::query("select set_config('luminovia.progress_run',$1,true),set_config('luminovia.progress_user',coalesce($2::text,auth.uid()::text),true)")

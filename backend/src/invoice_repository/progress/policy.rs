@@ -39,36 +39,32 @@ pub(super) async fn framework(db: &mut PgConnection, pin: Option<i32>) -> Result
     )
 }
 async fn policy(db: &mut PgConnection, version: Option<i32>) -> Result<Value> {
-    let row: Option<String> = sqlx::query_scalar(
-        "select row_to_json(p)::text from private.progress_policies p
- where $1::integer is null or p.version=$1 order by p.version desc limit 1",
-    )
+    let row = sqlx::query(policy_fields!(
+        "select",
+        "from private.progress_policies p
+ where $1::integer is null or p.version=$1 order by p.version desc limit 1"
+    ))
     .bind(version)
     .fetch_optional(db)
     .await?;
-    let mut value = row
-        .as_deref()
-        .map(parse)
-        .transpose()?
-        .unwrap_or(Value::Null);
-    if let Some(fields) = value.as_object_mut() {
-        fields.remove("run_id");
-        fields.remove("created_by");
-    }
-    Ok(value)
+    row.as_ref()
+        .map(policy_record)
+        .transpose()
+        .map(|r| r.unwrap_or(Value::Null))
 }
 pub(super) async fn read(db: &mut PgConnection, input: Key) -> Result<Value> {
     let ctx = context(db, &id(&input.p_run_id)?, None).await?;
     let manage = ctx.try_get::<bool, _>("manager")? && ctx.try_get::<bool, _>("writable")?;
     let latest = policy(db, None).await?;
     let framework = framework(db, None).await?;
-    let assignments = array(
-        sqlx::query_scalar(
-            "select row_to_json(a)::text from private.progress_assignments a order by title,id",
-        )
-        .fetch_all(db)
-        .await?,
-    )?;
+    let assignments = sqlx::query_as::<_, (String, String)>(
+        "select id::text,title from private.progress_assignments a order by title,a.id",
+    )
+    .fetch_all(db)
+    .await?
+    .into_iter()
+    .map(|(id, title)| json!({"id":id,"title":title}))
+    .collect::<Vec<_>>();
     Ok(json!({"head":latest,"framework":framework,"assignments":assignments,"can_manage":manage}))
 }
 fn optional_id(value: &Value) -> Result<Option<String>> {

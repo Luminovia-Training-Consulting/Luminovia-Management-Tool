@@ -24,56 +24,74 @@ pub(super) struct Inspection {
     p_after_user_id: Option<String>,
 }
 
-fn normalize(item: &mut Value, retained: bool) -> Result<()> {
-    let fields = item.as_object_mut().ok_or(INVALID)?;
-    let state = fields.remove("state").ok_or(INVALID)?;
-    let mut status = fields.remove("register_status").ok_or(INVALID)?;
-    if status.is_null() {
-        status = match state.as_str() {
-            Some("attended") => json!("present"),
-            Some("absent") => json!("absent"),
-            _ if retained => json!("reported"),
-            _ => Value::Null,
-        };
+fn mark(row: &PgRow, retained: bool) -> Result<Value> {
+    let state = row.try_get::<Option<&str>, _>("state")?;
+    let status = row
+        .try_get::<Option<&str>, _>("register_status")?
+        .or(match state {
+            Some("attended") => Some("present"),
+            Some("absent") => Some("absent"),
+            _ if retained => Some("reported"),
+            _ => None,
+        });
+    let time = |key: &str| -> Result<Option<String>> {
+        row.try_get::<Option<&str>, _>(key)?
+            .map(super::super::records::instant)
+            .transpose()
+    };
+    let mut item = json!({"status":status,"user_id":text(row,"user_id")?,"name":text(row,"name")?,
+    "arrival_at":time("arrival_at")?,"departure_at":time("departure_at")?});
+    let note = row.try_get::<Option<&str>, _>("note")?;
+    if retained {
+        item["note"] = json!(note);
+        item["session_id"] = json!(text(row, "session_id")?);
+        item["starts_at"] = json!(time("starts_at")?);
+        item["ends_at"] = json!(time("ends_at")?);
+    } else {
+        item["version"] = json!(
+            row.try_get::<Option<i32>, _>("version")?
+                .unwrap_or_default()
+        );
+        item["note"] = json!(note.unwrap_or_default());
     }
-    fields.insert("status".into(), status);
-    Ok(())
-}
-fn rows(raw: Vec<String>) -> Result<Vec<Value>> {
-    raw.iter().map(|s| parse(s)).collect()
+    Ok(item)
 }
 
 pub(super) async fn read(db: &mut PgConnection, input: Session) -> Result<Value> {
+    use super::super::records::instant;
     context(db, &id(&input.p_run_id)?, &id(&input.p_session_id)?).await?;
-    let source: String = sqlx::query_scalar(
-        "select row_to_json(t)::text from
- (select id session_id,starts_at,ends_at,time_zone from private.att_session) t",
+    let slot = sqlx::query(
+        "select id::text,starts_at::text,ends_at::text,time_zone from private.att_session",
     )
     .fetch_optional(&mut *db)
     .await?
     .ok_or(DENIED)?;
-    let mut result = parse(&source)?;
-    let mut members=rows(sqlx::query_scalar("select row_to_json(t)::text from (
- select m.user_id,m.name,a.state,a.register_status,a.arrival_at,a.departure_at,
- coalesce(a.staff_note,'') note,coalesce(a.version,0) version
- from private.att_members m left join private.att_marks a on a.user_id=m.user_id and a.run_id=m.run_id
- ) t order by t.name,t.user_id").fetch_all(&mut *db).await?)?;
-    for member in &mut members {
-        normalize(member, false)?;
+    let members=sqlx::query("select m.user_id::text,m.name,a.state,a.register_status,a.arrival_at::text,a.departure_at::text,
+    a.staff_note note,a.version from private.att_members m left join private.att_marks a on a.user_id=m.user_id and a.run_id=m.run_id
+    order by m.name,m.user_id").fetch_all(&mut *db).await?;
+    let items = members
+        .iter()
+        .map(|m| mark(m, false))
+        .collect::<Result<Vec<_>>>()?;
+    let mut history = Vec::new();
+    for r in sqlx::query("select id::text,user_id::text,actor_id::text,old_state::text,new_state::text,reason,created_at::text
+    from private.att_audit x order by x.created_at desc,x.id desc").fetch_all(&mut *db).await?{
+        let state=|key:&str|->Result<Option<Value>>{r.try_get::<Option<&str>,_>(key)?.map(parse).transpose()};
+        history.push(json!({"id":text(&r,"id")?,"user_id":r.try_get::<Option<&str>,_>("user_id")?,
+        "actor_id":r.try_get::<Option<&str>,_>("actor_id")?,"old_state":state("old_state")?,
+        "new_state":state("new_state")?,"reason":r.try_get::<Option<&str>,_>("reason")?,"created_at":instant(text(&r,"created_at")?)?}));
     }
-    let history=rows(sqlx::query_scalar("select row_to_json(x)::text from private.att_audit x order by x.created_at desc,x.id desc")
- .fetch_all(&mut *db).await?)?;
-    let evidence = rows(
-        sqlx::query_scalar(
-            "select row_to_json(x)::text from private.att_evidence x order by x.attached_at,x.id",
-        )
-        .fetch_all(db)
-        .await?,
-    )?;
-    result["rows"] = Value::Array(members);
-    result["history"] = Value::Array(history);
-    result["evidence"] = Value::Array(evidence);
-    Ok(result)
+    let mut evidence = Vec::new();
+    for r in sqlx::query("select id::text,resource_id::text,version_id::text,name,attached_at::text from private.att_evidence x
+    order by x.attached_at,x.id").fetch_all(db).await?{
+        evidence.push(json!({"id":text(&r,"id")?,"resource_id":r.try_get::<Option<&str>,_>("resource_id")?,
+        "version_id":text(&r,"version_id")?,"name":text(&r,"name")?,"attached_at":instant(text(&r,"attached_at")?)?}));
+    }
+    Ok(
+        json!({"session_id":text(&slot,"id")?,"time_zone":text(&slot,"time_zone")?,
+    "starts_at":instant(text(&slot,"starts_at")?)?,"ends_at":instant(text(&slot,"ends_at")?)?,
+    "rows":items,"history":history,"evidence":evidence}),
+    )
 }
 
 #[derive(Default)]
@@ -177,15 +195,16 @@ pub(super) async fn inspect(db: &mut PgConnection, input: Inspection) -> Result<
     if cursor.at.is_some() != user.is_some() {
         return Err(BAD);
     }
-    let mut items=rows(sqlx::query_scalar("select row_to_json(m)::text from private.att_retained_marks m
- where $1::text is null or (m.starts_at,m.session_id,m.user_id)>($1::text::timestamptz,$2::text::uuid,$3::text::uuid)
+    let rows=sqlx::query("select session_id::text,starts_at::text,ends_at::text,user_id::text,name,state,register_status,arrival_at::text,departure_at::text,note
+ from private.att_retained_marks m where $1::text is null or (m.starts_at,m.session_id,m.user_id)>($1::text::timestamptz,$2::text::uuid,$3::text::uuid)
  order by m.starts_at,m.session_id,m.user_id limit 51")
- .bind(cursor.at).bind(cursor.key).bind(user).fetch_all(&mut *db).await?)?;
-    let more = items.len() > 50;
-    items.truncate(50);
-    for item in &mut items {
-        normalize(item, true)?
-    }
+ .bind(cursor.at).bind(cursor.key).bind(user).fetch_all(&mut *db).await?;
+    let more = rows.len() > 50;
+    let items = rows
+        .iter()
+        .take(50)
+        .map(|row| mark(row, true))
+        .collect::<Result<Vec<_>>>()?;
     let next=items.last().filter(|_|more).map(|item|json!({"starts_at":item["starts_at"],"session_id":item["session_id"],"user_id":item["user_id"]}));
     audit(
         db,

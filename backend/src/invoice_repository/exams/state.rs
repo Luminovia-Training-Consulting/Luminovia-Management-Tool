@@ -35,24 +35,17 @@ pub(super) async fn results(db: &mut PgConnection, input: Results) -> Result<Val
     .bind(user)
     .execute(&mut *db)
     .await?;
-    let rows:Vec<String>=sqlx::query_scalar("select row_to_json(item)::text from
- (select run_id,course,title,score,pass_percent,published_at from private.timed_results
- where ($1::text is null or organisation_id=$1::text::uuid) and ($2::text is null or run_id=$2::text::uuid)) item
- order by item.published_at desc,item.run_id").bind(org).bind(run).fetch_all(db).await?;
-    let mut list = vec![];
+    let rows=sqlx::query("select run_id::text,course,title,score,pass_percent,published_at::text from private.timed_results r
+ where ($1::text is null or organisation_id=$1::text::uuid) and ($2::text is null or r.run_id=$2::text::uuid)
+ order by r.published_at desc,r.run_id").bind(org).bind(run).fetch_all(db).await?;
+    let mut list = Vec::with_capacity(rows.len());
     let mut sum = 0_i64;
-    for source in rows {
-        let mut item = parse(&source)?;
-        let score = item["score"].as_i64().ok_or(INVALID)?;
-        let threshold = item
-            .as_object_mut()
-            .ok_or(INVALID)?
-            .remove("pass_percent")
-            .and_then(|v| v.as_i64())
-            .ok_or(INVALID)?;
-        item["passed"] = json!(score >= threshold);
-        sum += score;
-        list.push(item);
+    for r in rows {
+        let score = r.try_get::<i32, _>("score")?;
+        let threshold = r.try_get::<i32, _>("pass_percent")?;
+        sum += i64::from(score);
+        list.push(json!({"run_id":text(&r,"run_id")?,"course":text(&r,"course")?,"title":text(&r,"title")?,
+ "score":score,"published_at":instant(text(&r,"published_at")?)?,"passed":score>=threshold}));
     }
     let count = list.len() as i64;
     let average = if count == 0 {
@@ -117,18 +110,19 @@ pub(super) async fn read(db: &mut PgConnection, input: Request) -> Result<Value>
     }
     let mut rows = vec![];
     if required && (grader || client) {
-        let roster:Vec<String>=sqlx::query_scalar("select row_to_json(r)::text from private.timed_roster r order by r.name,r.participant_id")
- .fetch_all(&mut *db).await?;
-        for source in roster {
-            let person = parse(&source)?;
-            let allowance = if manager && person["enrolled"] == true {
-                json!({"extra_minutes":person["extra_minutes"],"revision":person["revision"]})
+        let roster=sqlx::query("select participant_id::text,name,enrolled,submitted_at::text,score,version_id::text,file_name,eligible,extra_minutes,revision
+ from private.timed_roster r order by r.name,r.participant_id").fetch_all(&mut *db).await?;
+        for p in roster {
+            let allowance = if manager && p.try_get::<bool, _>("enrolled")? {
+                json!({"extra_minutes":p.try_get::<i32,_>("extra_minutes")?,"revision":p.try_get::<i32,_>("revision")?})
             } else {
                 Value::Null
             };
-            rows.push(json!({"participant_id":person["participant_id"],"name":person["name"],"submitted_at":person["submitted_at"],
- "score":person["score"],"version_id":person["version_id"],"file_name":person["file_name"],
- "grade_import_eligible":person["eligible"],"time_allowance":allowance}));
+            rows.push(json!({"participant_id":text(&p,"participant_id")?,"name":text(&p,"name")?,
+ "submitted_at":p.try_get::<Option<&str>,_>("submitted_at")?.map(instant).transpose()?,
+ "score":p.try_get::<Option<i32>,_>("score")?,"version_id":p.try_get::<Option<&str>,_>("version_id")?,
+ "file_name":p.try_get::<Option<&str>,_>("file_name")?,"grade_import_eligible":p.try_get::<Option<bool>,_>("eligible")?,
+ "time_allowance":allowance}));
         }
     }
     let paper = if learner && open {

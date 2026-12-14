@@ -164,17 +164,17 @@ with roster as materialized (
  nullif(current_setting('luminovia.xapi_start',true),'')::timestamptz lo,
  nullif(current_setting('luminovia.xapi_end',true),'')::timestamptz hi
  from private.placement_roster where route='/rpc/course_xapi_statements'
- and current_query() collate "C"=$facts$select happened::text,kind,version::text,data::text,source_id::text,user_id::text,organisation_id::text,part from private.placement_statement_facts limit 2001$facts$
+ and current_query() collate "C"=$facts$select happened::text,kind,version::text,data::text,source_id::text,user_id::text,organisation_id::text,part,score,passed,option_count,correct::text,maximums::text,threshold from private.placement_statement_facts limit 2001$facts$
 ), attempts as materialized (
  select a.id,a.user_id,a.run_id,a.created_at,a.quiz_version,a.request_id,a.score,a.passed,a.answers
  from roster r join private.course_quiz_attempts a using(run_id,user_id)
  where a.created_at>=r.lo and a.created_at<r.hi limit 2001
-), facts(id,user_id,happened,kind,part,version,data) as (
- select id,user_id,created_at,'attempt'::text,''::text,quiz_version,jsonb_build_array(score,passed)
+), facts(id,user_id,happened,kind,part,version,data,score,passed,option_count,correct,maximums,threshold) as (
+ select id,user_id,created_at,'attempt'::text,''::text,quiz_version,null::jsonb,score::text,passed::text,null::integer,null::jsonb,null::jsonb,null::integer
  from attempts
  union all
  select a.id,a.user_id,a.created_at,'h5p-answer',s.position::text,a.quiz_version,
- jsonb_build_array(s.position,answer.value,jsonb_array_length(q.questions->s.position->'options'),q.questions->s.position->'correct')
+ answer.value,null,null,jsonb_array_length(q.questions->s.position->'options'),q.questions->s.position->'correct',null,null
  from attempts a join private.course_quiz_versions q on (q.run_id,q.version)=(a.run_id,a.quiz_version)
  left join private.course_quiz_pool_draws d on (d.run_id,d.quiz_version,d.user_id,d.request_id)=(a.run_id,a.quiz_version,a.user_id,a.request_id)
  cross join lateral jsonb_array_elements(a.answers) with ordinality answer(value,idx)
@@ -183,34 +183,35 @@ with roster as materialized (
  join private.lms_h5p_question_imports h on h.question_id=s.question_id
  where jsonb_typeof(answer.value)='number'
  union all
- select c.id,c.user_id,c.created_at,'completion','',null,null
+ select c.id,c.user_id,c.created_at,'completion','',null,null,null,null,null,null,null,null
  from roster r join private.course_completion_records c using(run_id,user_id) where c.created_at>=r.lo and c.created_at<r.hi
  union all
- select c.id,c.user_id,c.revoked_at,'revocation','',null,null
+ select c.id,c.user_id,c.revoked_at,'revocation','',null,null,null,null,null,null,null,null
  from roster r join private.course_completion_records c using(run_id,user_id) where c.revoked_at>=r.lo and c.revoked_at<r.hi
  union all
  select g.run_id,g.user_id,g.released_at,'weighted-grade',g.revision::text,null,
- jsonb_build_array(v.snapshot->'percent',v.snapshot->'passed')
+ null,v.snapshot->>'percent',v.snapshot->>'passed',null,null,null,null
  from roster r join private.course_weighted_releases g using(run_id,user_id)
  join private.course_weighted_reviews v on (v.run_id,v.user_id,v.revision)=(g.run_id,g.user_id,g.review_revision)
  where g.released_at>=r.lo and g.released_at<r.hi
  union all
  select v.run_id,v.learner_id,v.released_at,'text-exam',v.revision::text,v.exam_revision,
- jsonb_build_array(v.points,jsonb_path_query_array(e.questions,'$[*].max_points'),e.pass_percent)
+ v.points,null,null,null,null,jsonb_path_query_array(e.questions,'$[*].max_points'),e.pass_percent
  from roster r join private.course_text_exam_reviews v on (v.run_id,v.learner_id)=(r.run_id,r.user_id)
  join private.course_text_exam_versions e on (e.run_id,e.revision)=(v.run_id,v.exam_revision)
  where v.released_at>=r.lo and v.released_at<r.hi
  union all
- select p.version_id,p.user_id,p.completed_at,'h5p-playback','',null,null
+ select p.version_id,p.user_id,p.completed_at,'h5p-playback','',null,null,null,null,null,null,null,null
  from roster r join private.course_h5p_packages h on h.run_id=r.run_id and not h.practice and h.published_at is not null
  join private.course_h5p_progress p on p.version_id=h.version_id and p.user_id=r.user_id
  where p.completed_at>=r.lo and p.completed_at<r.hi
  union all
- select p.version_id,p.user_id,p.completed_at,'scorm-playback',p.item_id::text,null,null
+ select p.version_id,p.user_id,p.completed_at,'scorm-playback',p.item_id::text,null,null,null,null,null,null,null,null
  from roster r join private.course_scorm_packages h on h.run_id=r.run_id and h.published_at is not null
  join private.course_scorm_progress p on p.version_id=h.version_id and p.user_id=r.user_id and p.reportable
  where p.completed_at>=r.lo and p.completed_at<r.hi
 )
- select b.happened,b.kind,b.version,b.data,b.id source_id,b.user_id,r.organisation_id,b.part
+ select b.happened,b.kind,b.version,b.data,b.id source_id,b.user_id,r.organisation_id,b.part,
+ b.score,b.passed,b.option_count,b.correct,b.maximums,b.threshold
  from facts b join roster r using(user_id)"#,
 );

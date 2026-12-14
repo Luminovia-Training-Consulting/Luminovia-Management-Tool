@@ -30,7 +30,7 @@ pub(super) async fn statements(db: &mut PgConnection, p: Window) -> Result<Value
         return Err(BAD);
     }
     sqlx::query("select set_config('luminovia.xapi_start',$1,true),set_config('luminovia.xapi_end',$2,true)").bind(start.to_string()).bind(end.to_string()).execute(&mut *db).await?;
-    let facts=sqlx::query("select happened::text,kind,version::text,data::text,source_id::text,user_id::text,organisation_id::text,part from private.placement_statement_facts limit 2001").fetch_all(db).await?;
+    let facts=sqlx::query("select happened::text,kind,version::text,data::text,source_id::text,user_id::text,organisation_id::text,part,score,passed,option_count,correct::text,maximums::text,threshold from private.placement_statement_facts limit 2001").fetch_all(db).await?;
     if facts.len() > 2000 {
         return Err(ReadError::TooLarge);
     }
@@ -121,44 +121,60 @@ fn statement(row: &PgRow, key: &identity::Key, course: &str, suffix: &str) -> Re
         _ => course,
     };
     result["object"] = json!({"objectType":"Activity","id":activity});
-    let data = parse(row.try_get::<Option<&str>, _>("data")?.unwrap_or("null"))?;
+
     result["result"] = match kind {
         "attempt" | "weighted-grade" | "text-exam" => {
-            let (score, passed) = if kind == "text-exam" {
-                let actual = total(&data[0])?;
-                let maximum = total(&data[1])?;
-                if maximum <= 0.0 {
-                    return Err(INVALID);
+            let (score, passed, raw) = match kind {
+                "text-exam" => {
+                    let actual = total(&parse(text(row, "data")?)?)?;
+                    let maximum = total(&parse(text(row, "maximums")?)?)?;
+                    if maximum <= 0.0 || !actual.is_finite() || !maximum.is_finite() {
+                        return Err(INVALID);
+                    }
+                    let score = actual * 100.0 / maximum;
+                    let threshold = f64::from(row.try_get::<i32, _>("threshold")?);
+                    (score, actual * 100.0 >= maximum * threshold, json!(score))
                 }
-                (
-                    actual * 100.0 / maximum,
-                    actual * 100.0 >= maximum * number(&data[2])?,
-                )
-            } else {
-                (number(&data[0])?, data[1].as_bool().ok_or(INVALID)?)
+                "attempt" => {
+                    let value = text(row, "score")?.parse::<i32>().map_err(|_| INVALID)?;
+                    (
+                        f64::from(value),
+                        text(row, "passed")?.parse::<bool>().map_err(|_| INVALID)?,
+                        json!(value),
+                    )
+                }
+                _ => {
+                    let score = text(row, "score")?.parse::<f64>().map_err(|_| INVALID)?;
+                    (
+                        score,
+                        text(row, "passed")?.parse::<bool>().map_err(|_| INVALID)?,
+                        json!(score),
+                    )
+                }
             };
-            let raw = if kind == "attempt" {
-                data[0].clone()
-            } else {
-                json!(score)
-            };
+            if !score.is_finite() {
+                return Err(INVALID);
+            }
             json!({"score":{"scaled":score/100.0,"raw":raw,"min":0,"max":100},"success":passed})
         }
         "h5p-answer" => {
-            let position = data[0]
+            let position = text(row, "part")?
+                .parse::<u64>()
+                .map_err(|_| INVALID)?
+                .checked_add(1)
+                .ok_or(INVALID)?;
+            let answer = parse(text(row, "data")?)?;
+            let response = answer
                 .as_u64()
                 .ok_or(INVALID)?
                 .checked_add(1)
                 .ok_or(INVALID)?;
-            let response = data[1]
-                .as_u64()
-                .ok_or(INVALID)?
-                .checked_add(1)
-                .ok_or(INVALID)?;
-            let count = data[2].as_u64().ok_or(INVALID)?;
-            if !(2..=6).contains(&count) {
+            let count =
+                u64::try_from(row.try_get::<i32, _>("option_count")?).map_err(|_| INVALID)?;
+            if !(2..=6).contains(&count) || response > count {
                 return Err(INVALID);
             }
+            let correct = parse(text(row, "correct")?)?;
             let choices = (1..=count)
                 .map(|i| json!({"id":format!("choice-{i}")}))
                 .collect::<Vec<_>>();
@@ -166,7 +182,7 @@ fn statement(row: &PgRow, key: &identity::Key, course: &str, suffix: &str) -> Re
                 json!({"contextActivities":{"parent":[{"objectType":"Activity","id":activity}]}});
             result["object"] = json!({"objectType":"Activity","id":format!("{activity}/h5p/{position}"),
  "definition":{"type":"http://adlnet.gov/expapi/activities/cmi.interaction","interactionType":"choice","choices":choices}});
-            json!({"completion":true,"response":format!("choice-{response}"),"success":data[1]==data[3]})
+            json!({"completion":true,"response":format!("choice-{response}"),"success":answer==correct})
         }
         _ => json!({"completion":true}),
     };
