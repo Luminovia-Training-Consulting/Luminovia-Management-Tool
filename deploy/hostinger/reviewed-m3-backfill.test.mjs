@@ -9,10 +9,10 @@ import {tmpdir} from "node:os";
 import {resolve} from "node:path";
 import test from "node:test";
 import {backupRoot, databaseImage, fileDigest, repository} from "./backup.mjs";
-import {applyReviewedBackfill, buildBackfillSQL, loadReviewedSources, reviewedMigrations,} from "./reviewed-m3-backfill.mjs";
+import {applyReviewedBackfill, buildBackfillSQL, loadReviewedSources, reviewedMigrations,} from "../../scripts/testing/fixtures/legacy/reviewed-m3-backfill.mjs";
 import {archivePath} from "../../scripts/migration-history.mjs";
 import {packedHistory} from "../../scripts/testing/packed-history.mjs";
-import {loadM4ReviewContext} from "./reviewed-m4-plan.mjs";
+import {loadM4ReviewContext} from "../../scripts/testing/fixtures/legacy/reviewed-m4-plan.mjs";
 import {inspectBackup, restoreCheck, reviewedMigrationFiles, verifyRestoredMigrations} from "./restore-check.mjs";
 
 // Build the exact historical state for the successful or deliberately corrupted plan case.
@@ -309,7 +309,7 @@ test("later M4 history does not broaden the original operator-only backfill", as
 
 test("retired development commands fail explicitly without opening a connection", () => {
     for (const [file, ...args] of [
-        ["reviewed-m3-backfill.mjs"],
+        ["../../scripts/testing/fixtures/legacy/reviewed-m3-backfill.mjs"],
         ["backup.mjs"],
         ["restore-check.mjs"],
     ]) {

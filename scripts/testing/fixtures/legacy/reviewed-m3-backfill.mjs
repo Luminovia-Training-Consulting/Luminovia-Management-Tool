@@ -4,9 +4,9 @@
 import {pathToFileURL} from "node:url";
 import assert from "node:assert/strict";
 import {createHash} from "node:crypto";
-import {requireReplayMode} from "../../scripts/migration-history.mjs";
-import {repository} from "./backup.mjs";
-import {reviewedMigrationFiles} from "./restore-check.mjs";
+import {requireReplayMode} from "../../../migration-history.mjs";
+import {repository} from "../../../../deploy/hostinger/backup.mjs";
+import {reviewedMigrationFiles} from "../../../../deploy/hostinger/restore-check.mjs";
 
 // One reviewed exception for PR#3, which arrived after the development VPS's
 // capacity migration. The ordinary updater must still reject backdated SQL.

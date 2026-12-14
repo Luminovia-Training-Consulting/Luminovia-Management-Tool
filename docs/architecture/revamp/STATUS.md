@@ -684,7 +684,7 @@ write ownership changes are implied.
 On a disposable migrated fixture with pipefail enabled, run
 
 ```sh
-psql -XqAt -v ON_ERROR_STOP=1 -f backend/examples/platform_split_daily.sql | cargo run --locked --manifest-path backend/Cargo.toml --example platform_split_probe
+psql -XqAt -v ON_ERROR_STOP=1 -f scripts/testing/fixtures/legacy/platform_split_daily.sql | cargo run --locked --manifest-path backend/Cargo.toml --example platform_split_probe
 ```
 
 All 5,768 daily cases matched PostgreSQL 17, including 16 invalid budgets.

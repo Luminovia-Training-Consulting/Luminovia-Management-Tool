@@ -8,10 +8,10 @@ import {createHash} from "node:crypto";
 import {readdir, readFile} from "node:fs/promises";
 import {dirname, relative, resolve} from "node:path";
 import {fileURLToPath} from "node:url";
-import {reviewedMigrationFiles} from "./restore-check.mjs";
+import {reviewedMigrationFiles} from "../../../../deploy/hostinger/restore-check.mjs";
 import {reviewedMigrations as m3} from "./reviewed-m3-backfill.mjs";
 
-const repository = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
+const repository = resolve(dirname(fileURLToPath(import.meta.url)), "../../../..");
 // Compute the digest used for source-bound comparison and verification.
 const digest = (value) => createHash("sha256").update(value).digest("hex");
 // Normalize an expected migration file and its SHA-256 for source comparison.

@@ -8,7 +8,7 @@ import {tmpdir} from "node:os";
 import {dirname, resolve} from "node:path";
 import {fileURLToPath} from "node:url";
 import test from "node:test";
-import {createM4ReviewPlan, loadM4ReviewContext, reviewedM4,} from "./reviewed-m4-plan.mjs";
+import {createM4ReviewPlan, loadM4ReviewContext, reviewedM4,} from "../../scripts/testing/fixtures/legacy/reviewed-m4-plan.mjs";
 
 const repository = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const context = await loadM4ReviewContext();
@@ -160,7 +160,7 @@ test("CLI accepts no apply or implicit hosted mode", () => {
                 execFileSync(
                     process.execPath,
                     [
-                        resolve(repository, "deploy/hostinger/reviewed-m4-plan.mjs"),
+                        resolve(repository, "scripts/testing/fixtures/legacy/reviewed-m4-plan.mjs"),
                         ...args,
                     ],
                     {stdio: "pipe"},

@@ -5,7 +5,7 @@ import { readFile } from "node:fs/promises";
 import { quoteSql as q, withTestDatabase } from "./testing/database.mjs";
 
 const exportSql = await readFile(
-  new URL("../deploy/academy/offboard.sql", import.meta.url),
+  new URL("./testing/fixtures/legacy/offboard.sql", import.meta.url),
   "utf8",
 );
 

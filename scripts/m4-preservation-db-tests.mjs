@@ -2,7 +2,7 @@
  * not a live backup, native password/permission or Storage-binary preservation claim. */
 import assert from "node:assert/strict";
 import {quoteSql, withTestDatabase} from "./testing/database.mjs";
-import {loadM4ReviewContext, validateM4History,} from "../deploy/hostinger/reviewed-m4-plan.mjs";
+import {loadM4ReviewContext, validateM4History,} from "./testing/fixtures/legacy/reviewed-m4-plan.mjs";
 
 const context = await loadM4ReviewContext();
 const historyQuery =

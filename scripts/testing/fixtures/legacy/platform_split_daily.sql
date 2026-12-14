@@ -1,6 +1,6 @@
 -- Only in a disposable, fully migrated PostgreSQL fixture. No permanent records.
 -- From backend/ with PGDATABASE pointing at that isolated clone:
--- psql -XqAt -v ON_ERROR_STOP=1 -f examples/platform_split_daily.sql |
+-- psql -XqAt -v ON_ERROR_STOP=1 -f ../scripts/testing/fixtures/legacy/platform_split_daily.sql |
 --   cargo run --locked --example platform_split_probe
 begin;
 create temporary table schedules (
