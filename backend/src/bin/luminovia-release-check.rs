@@ -1,4 +1,6 @@
-//! Offline, bounded validation of a CMS release manifest or archive digest from standard input.
+//! Offline, bounded validation of a CMS release manifest, archive digest, or imported migration
+//! history snapshot from standard input. Migration snapshots use a deterministic 8 MiB UTF-8 JSON
+//! input bound and serde_json parsing, which rejects invalid UTF-8 and malformed JSON Unicode.
 //! Archive bytes are hashed as-is; this tool does not extract or apply archives, inspect installed
 //! state or contact services.
 
@@ -289,8 +291,13 @@ fn run_with_args<R: Read>(args: &[std::ffi::OsString], reader: R) -> Check<()> {
     if args.is_empty() {
         return run_manifest(reader);
     }
+    if args.len() == 1 && args[0] == "--migration-ledger" {
+        return run_migration_ledger(reader);
+    }
     if args.len() != 2 || args[0] != "--archive-sha256" {
-        return err("usage: luminovia-release-check [--archive-sha256 <64-lowercase-hex>]");
+        return err(
+            "usage: luminovia-release-check [--archive-sha256 <64-lowercase-hex> | --migration-ledger]",
+        );
     }
     let Some(expected) = args[1].to_str() else {
         return err("invalid archive SHA-256 argument: expected 64 lowercase hex characters");
@@ -299,6 +306,66 @@ fn run_with_args<R: Read>(args: &[std::ffi::OsString], reader: R) -> Check<()> {
         return err("invalid archive SHA-256 argument: expected 64 lowercase hex characters");
     }
     validate_archive(reader, expected)
+}
+
+fn run_migration_ledger<R: Read>(reader: R) -> Check<()> {
+    let mut bytes = Vec::new();
+    reader
+        .take((MAX_INPUT + 1) as u64)
+        .read_to_end(&mut bytes)
+        .map_err(|_| "invalid_reviewed_plan_history_input")?;
+    if bytes.len() > MAX_INPUT {
+        return err("invalid_reviewed_plan_history_input");
+    }
+    let value: Value =
+        serde_json::from_slice(&bytes).map_err(|_| "invalid_reviewed_plan_history_input")?;
+    let result = migration_ledger(&value)?;
+    println!("{result}");
+    Ok(())
+}
+
+fn migration_ledger(value: &Value) -> Check<Value> {
+    let Some(rows) = value.as_array() else {
+        return err("invalid_reviewed_plan_history_input");
+    };
+    if rows.is_empty() || rows.len() > 4096 {
+        return err("invalid_reviewed_plan_history_input");
+    }
+    let mut history = std::collections::BTreeMap::<&str, &str>::new();
+    for row in rows {
+        let Some(fields) = row.as_object() else {
+            return err("invalid_reviewed_plan_history_input");
+        };
+        if fields.len() != 2 {
+            return err("invalid_reviewed_plan_history_input");
+        }
+        let (Some(version), Some(source)) = (
+            row.get("version").and_then(Value::as_str),
+            row.get("source").and_then(Value::as_str),
+        ) else {
+            return err("invalid_reviewed_plan_history_input");
+        };
+        if version.len() != 14
+            || !version.bytes().all(|b| b.is_ascii_digit())
+            || history.insert(version, source).is_some()
+        {
+            return err("invalid_reviewed_plan_history_input");
+        }
+    }
+    let inventory: Vec<Value> = history
+        .iter()
+        .map(|(version, source)| {
+            serde_json::json!({
+                "sha256": format!("{:x}", Sha256::digest(source.as_bytes())),
+                "version": version
+            })
+        })
+        .collect();
+    let canonical =
+        serde_json::to_vec(&inventory).map_err(|_| "invalid_reviewed_plan_history_input")?;
+    let digest = format!("{:x}", Sha256::digest(canonical));
+    let through = history.keys().next_back().copied().unwrap_or("");
+    Ok(serde_json::json!({"count": history.len(), "through": through, "sha256": digest}))
 }
 
 fn run_manifest<R: Read>(reader: R) -> Check<()> {
@@ -581,10 +648,65 @@ mod tests {
     }
 
     #[test]
+    fn migration_ledger_matches_sorted_canonical_inventory_and_preserves_source_bytes() {
+        let value: Value = serde_json::from_str(
+            r#"[{"version":"20261214120001","source":"SELECT 2;"},{"version":"20261214120000","source":"SELECT 1;\r\n-- ä\n"}]"#,
+        )
+        .unwrap();
+        let result = migration_ledger(&value).unwrap();
+        assert_eq!(result["count"], 2);
+        assert_eq!(result["through"], "20261214120001");
+        assert_eq!(
+            result["sha256"],
+            "88c7b525b4632043f8daf3dbb8bc72786d15dd7278fb1049c8498d1e2bc88f3b"
+        );
+        assert!(
+            run_with_args(
+                &["--migration-ledger".into()],
+                Cursor::new(serde_json::to_vec(&value).unwrap())
+            )
+            .is_ok()
+        );
+    }
+
+    #[test]
+    fn migration_ledger_rejects_invalid_snapshots_with_import_reason() {
+        for bytes in [
+            b"".as_slice(),
+            b"{}",
+            b"[]",
+            b"[{\"version\":\"20261214120000\",\"source\":1}]",
+            b"[{\"version\":\"2026121412000x\",\"source\":\"x\"}]",
+            b"[{\"version\":\"20261214120000\",\"source\":\"x\",\"extra\":1}]",
+            b"[{\"version\":\"20261214120000\",\"src\":\"x\"}]",
+            b"[{\"version\":\"20261214120000\",\"source\":\"x\"},{\"version\":\"20261214120000\",\"source\":\"y\"}]",
+            b"[{\"version\":\"20261214120000\",\"source\":\"x\"},]",
+        ] {
+            assert_eq!(
+                run_with_args(&["--migration-ledger".into()], Cursor::new(bytes)),
+                Err("invalid_reviewed_plan_history_input")
+            );
+        }
+        let invalid_utf8 = [b'[', 0xff, b']'];
+        assert_eq!(
+            run_with_args(&["--migration-ledger".into()], Cursor::new(invalid_utf8)),
+            Err("invalid_reviewed_plan_history_input")
+        );
+        let too_many =
+            serde_json::Value::Array(vec![json!({"version":"20261214120000","source":"x"}); 4097]);
+        assert_eq!(
+            migration_ledger(&too_many),
+            Err("invalid_reviewed_plan_history_input")
+        );
+    }
+
+    #[test]
     fn argument_errors_and_manifest_mode_remain_stable() {
         assert_eq!(
             run_with_args(&["--other".into()], Cursor::new(b"")),
-            Err("usage: luminovia-release-check [--archive-sha256 <64-lowercase-hex>]")
+            Err(
+                "usage: luminovia-release-check [--archive-sha256 <64-lowercase-hex> | --migration-ledger]"
+            )
         );
         assert_eq!(
             run_with_args(
