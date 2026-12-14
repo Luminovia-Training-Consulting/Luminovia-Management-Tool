@@ -86,6 +86,9 @@ async fn email_recovery_required() -> Response {
         HeaderValue::from_static("application/json"),
     );
     response
+        .headers_mut()
+        .insert(header::VARY, HeaderValue::from_static("Accept-Encoding"));
+    response
 }
 
 /// Confirm that the process can receive and answer a local request.
@@ -514,13 +517,14 @@ mod tests {
 
         for method in ["GET", "POST", "PUT", "DELETE", "OPTIONS"] {
             let request = format!(
-                "{method} /functions/v1/human-recovery?email=private%40example.invalid HTTP/1.1\r\nHost: localhost\r\nContent-Length: 20\r\nConnection: close\r\n\r\nprivate request body"
+                "{method} /functions/v1/human-recovery?email=private%40example.invalid HTTP/1.1\r\nHost: localhost\r\nAccept-Encoding: identity\r\nContent-Length: 20\r\nConnection: close\r\n\r\nprivate request body"
             );
             let response = exchange(address, request.as_bytes()).await;
             let (headers, body) = response.split_once("\r\n\r\n").unwrap();
             assert!(headers.starts_with("HTTP/1.1 410 "), "{headers}");
             assert_eq!(header_value(headers, "cache-control"), "no-store");
             assert_eq!(header_value(headers, "content-type"), "application/json");
+            assert_eq!(header_value(headers, "vary"), "Accept-Encoding");
             assert_eq!(body, r#"{"error":"email_recovery_required"}"#);
             assert!(!response.contains("private@example.invalid"));
             assert!(!response.contains("private request body"));
