@@ -2,7 +2,6 @@
 import { boundedBytes, RequestBodyTooLarge } from "../_shared/bounded-body.ts";
 import {
   bounded,
-  ltiClaim,
   toolJwt,
   type ToolRegistration,
   uuid,
@@ -29,6 +28,8 @@ type Member = { user_id: string; status: "Active"; roles: string[] };
 type Memberships = {
   context_id: string;
   members: Member[];
+  next_after?: string | null;
+  message?: Record<string, unknown>[];
   resource_custom?: Record<string, string>;
 };
 export type RosterInput = {
@@ -215,12 +216,20 @@ export function createLtiAdvantage(base: string, backend: AdvantageBackend) {
     const canonical = new URL(`${endpoint.href}/memberships/${deployment}`);
     if (roleName !== null) canonical.searchParams.set("role", roleName);
     if (rlid !== null) canonical.searchParams.set("rlid", rlid);
-    const page = roster.members.slice(0, limit);
+    const { page, cursor, message } = backend.nativeQuery
+      ? { page: roster.members, cursor: roster.next_after, message: roster.message }
+      : (await import("./advantage-legacy.ts")).rosterPage(roster, limit, rlid);
+    if (
+      page.length > limit || cursor === undefined ||
+      (cursor !== null && (page.length !== limit || !uuid.test(cursor) ||
+        cursor !== page.at(-1)?.user_id)) ||
+      (rlid !== null && (!Array.isArray(message) || message.length !== 1))
+    ) return response(503, { error: "service_unavailable" });
     const headers = new Headers({ "Content-Type": membershipType });
-    if (roster.members.length > page.length) {
+    if (cursor !== null) {
       const next = new URL(canonical);
       next.searchParams.set("limit", String(limit));
-      next.searchParams.set("after", page.at(-1)!.user_id);
+      next.searchParams.set("after", cursor);
       headers.set("Link", `<${next.href}>; rel="next"`);
     }
     return response(200, {
@@ -228,13 +237,7 @@ export function createLtiAdvantage(base: string, backend: AdvantageBackend) {
       context: { id: roster.context_id },
       members: rlid === null ? page : page.map((member) => ({
         ...member,
-        message: [{
-          [ltiClaim + "message_type"]: "LtiResourceLinkRequest",
-          ...(roster.resource_custom &&
-              Object.keys(roster.resource_custom).length > 0
-            ? { [ltiClaim + "custom"]: roster.resource_custom }
-            : {}),
-        }],
+        message,
       })),
     }, headers);
   }

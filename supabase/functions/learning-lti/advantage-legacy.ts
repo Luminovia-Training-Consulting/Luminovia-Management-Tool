@@ -1,3 +1,4 @@
+import { ltiClaim } from "./tool-jwt.ts";
 import type { RosterInput } from "./advantage.ts";
 const roles = ["Instructor", "Learner"];
 const rolePrefix = "http://purl.imsglobal.org/vocab/lis/v2/membership#";
@@ -27,4 +28,23 @@ export function parseRosterInput(input: URLSearchParams): RosterInput | null {
   } catch {
     return null;
   }
+}
+
+export function rosterPage<T extends { user_id: string }>(
+  roster: { members: T[]; resource_custom?: Record<string, string> },
+  limit: number,
+  rlid: string | null,
+) {
+  const page = roster.members.slice(0, limit);
+  return {
+    page,
+    cursor: roster.members.length > page.length ? page.at(-1)!.user_id : null,
+    message: rlid === null ? undefined : [{
+      [ltiClaim + "message_type"]: "LtiResourceLinkRequest",
+      ...(roster.resource_custom &&
+          Object.keys(roster.resource_custom).length > 0
+        ? { [ltiClaim + "custom"]: roster.resource_custom }
+        : {}),
+    }],
+  };
 }

@@ -10,6 +10,8 @@ struct Members {
     p_after: Option<String>,
     p_limit: usize,
     p_link: Option<String>,
+    #[serde(default)]
+    p_page: bool,
 }
 pub async fn lti_course_memberships(
     tx: &mut Transaction<'_, Postgres>,
@@ -46,6 +48,21 @@ async fn memberships(db: &mut PgConnection, installation: &str, s: Members) -> R
     .await?;
     let t = tool(db).await?;
     let deployment = text(&t, "id")?;
+    let mut result = json!({"context_id":text(&t,"context_id")?});
+    if let Some(link) = s
+        .p_link
+        .as_deref()
+        .map(id)
+        .transpose()?
+        .filter(|l| l != deployment)
+    {
+        let Some(row)=sqlx::query("select custom::text,target_uri from private.lw_links where id=$1::text::uuid for share").bind(link).fetch_optional(&mut *db).await? else{return Ok(Value::Null)};
+        let base = origin(text(&t, "target_uri")?);
+        if base.is_none() || origin(text(&row, "target_uri")?) != base {
+            return Ok(Value::Null);
+        }
+        result["resource_custom"] = parse(text(&row, "custom")?)?;
+    }
     let mut roster = BTreeMap::<String, (bool, bool)>::new();
     for u in sqlx::query_scalar::<_, String>("select user_id::text from private.lw_learners")
         .fetch_all(&mut *db)
@@ -68,8 +85,14 @@ async fn memberships(db: &mut PgConnection, installation: &str, s: Members) -> R
     let rows=sqlx::query("select user_id::text,subject_id::text from private.lw_subjects where user_id=any($1::text[]::uuid[])
         and ($2::text is null or subject_id>$2::text::uuid) order by subject_id limit $3")
         .bind(people).bind(after).bind(s.p_limit as i64+1).fetch_all(&mut *db).await?;
-    let mut members = vec![];
-    for r in rows {
+    let has_more = rows.len() > s.p_limit;
+    let count = if s.p_page {
+        rows.len().min(s.p_limit)
+    } else {
+        rows.len()
+    };
+    let mut members = Vec::with_capacity(count);
+    for r in rows.into_iter().take(count) {
         let &(learner, teacher) = roster.get(text(&r, "user_id")?).ok_or(INVALID)?;
         let mut roles = vec![];
         if teacher {
@@ -80,21 +103,27 @@ async fn memberships(db: &mut PgConnection, installation: &str, s: Members) -> R
         }
         members.push(json!({"user_id":text(&r,"subject_id")?,"roles":roles,"status":"Active"}));
     }
-    let mut result = json!({"context_id":text(&t,"context_id")?,"members":members});
-    if let Some(link) = s
-        .p_link
-        .as_deref()
-        .map(id)
-        .transpose()?
-        .filter(|l| l != deployment)
-    {
-        let Some(row)=sqlx::query("select custom::text,target_uri from private.lw_links where id=$1::text::uuid for share").bind(link).fetch_optional(&mut *db).await? else{return Ok(Value::Null)};
-        let base = origin(text(&t, "target_uri")?);
-        if base.is_none() || origin(text(&row, "target_uri")?) != base {
-            return Ok(Value::Null);
+    if s.p_page {
+        result["next_after"] = if has_more {
+            members.last().ok_or(INVALID)?["user_id"].clone()
+        } else {
+            Value::Null
+        };
+        // One template per page keeps custom claims out of repeated IPC payloads.
+        if s.p_link.is_some() {
+            let mut message = json!({"https://purl.imsglobal.org/spec/lti/claim/message_type":"LtiResourceLinkRequest"});
+            if let Some(custom) = result
+                .as_object_mut()
+                .ok_or(INVALID)?
+                .remove("resource_custom")
+                .filter(|value| value.as_object().is_some_and(|obj| !obj.is_empty()))
+            {
+                message["https://purl.imsglobal.org/spec/lti/claim/custom"] = custom;
+            }
+            result["message"] = json!([message]);
         }
-        result["resource_custom"] = parse(text(&row, "custom")?)?;
     }
+    result["members"] = Value::Array(members);
     tool(db).await?;
     Ok(result)
 }

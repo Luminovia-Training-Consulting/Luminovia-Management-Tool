@@ -24,8 +24,9 @@ const signing = await importSigningKey(
 
 const serviceUrl = Deno.env.get("LTI_PLATFORM_SERVICE_URL");
 const workerRpc = signing && serviceUrl ? serviceRpc("launch") : null;
-const requestServiceClaims = !!serviceUrl && !!signing &&
-  nativeEnabled("PORTAL_RUST_EDGE_USERS");
+const nativeRoster = nativeWorkerEnabled("launch");
+const nativeLaunch = nativeEnabled("PORTAL_RUST_EDGE_USERS");
+const requestServiceClaims = !!serviceUrl && !!signing && nativeLaunch;
 const registrationFor = async (
   client: string,
   deployment: string | null,
@@ -39,8 +40,8 @@ const registrationFor = async (
 };
 const advantage = workerRpc && serviceUrl
   ? createLtiAdvantage(serviceUrl, {
-    nativeQuery: nativeWorkerEnabled("launch"),
-    normalizeRosterInput: nativeWorkerEnabled("launch")
+    nativeQuery: nativeRoster,
+    normalizeRosterInput: nativeRoster
       ? async (query) => {
         const result = await workerRpc("roster_input", {query});
         if (result.error) throw new Error("roster_input_unavailable");
@@ -85,6 +86,7 @@ const advantage = workerRpc && serviceUrl
         p_after: after,
         p_limit: limit,
         p_link: resourceLink,
+        ...(nativeRoster ? { p_page: true } : {}),
       });
       return result.error ? null : result.data ?? false;
     },
@@ -166,9 +168,17 @@ Deno.serve(withRequestLogging("learning-lti", createLtiHandler({
           p_redirect_uri: request.redirect_uri,
           p_nonce: request.nonce,
           p_state: request.state,
+          ...(nativeLaunch ? { p_message_claims: true } : {}),
           ...(requestServiceClaims ? { p_service_claims: true } : {}),
         });
         if (result.error || result.data == null) return null;
+        if (nativeLaunch) {
+          const claims = result.data.message_claims;
+          if (!claims || claims.deployment_id !== result.data.id ||
+              claims.target_link_uri !== result.data.target_uri ||
+              claims.version !== "1.3.0" || !claims.roles?.length ||
+              claims.context?.id !== result.data.context_id) return null;
+        }
         if (requestServiceClaims) {
           const claims = result.data.service_claims;
           if (

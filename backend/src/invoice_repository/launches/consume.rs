@@ -11,6 +11,35 @@ pub(super) struct Authorization {
     p_state: String,
     #[serde(default)]
     p_service_claims: bool,
+    #[serde(default)]
+    p_message_claims: bool,
+}
+// Only emit claims derived from the locked deployment and the authorised placement.
+// The signing service owns issuer, nonce, service origins and short-lived JWT metadata.
+fn message_claims(launch: &Value, role: &str) -> Value {
+    let deep = launch["deep_link_data"].is_string();
+    let mut claims = json!({
+        "message_type": if deep { "LtiDeepLinkingRequest" } else { "LtiResourceLinkRequest" },
+        "version": "1.3.0",
+        "deployment_id": launch["id"],
+        "target_link_uri": launch["target_uri"],
+        "roles": [format!("http://purl.imsglobal.org/vocab/lis/v2/membership#{}", role)],
+        "context": {
+            "id": launch["context_id"],
+            "type": ["http://purl.imsglobal.org/vocab/lis/v2/course#CourseOffering"]
+        }
+    });
+    if !deep {
+        claims["resource_link"] =
+            json!({"id": launch.get("resource_link_id").unwrap_or(&launch["id"])});
+        if let Some(custom) = launch["resource_custom"]
+            .as_object()
+            .filter(|map| !map.is_empty())
+        {
+            claims["custom"] = Value::Object(custom.clone());
+        }
+    }
+    claims
 }
 fn hint(s: &str) -> bool {
     s.len() == 64
@@ -94,6 +123,9 @@ pub(super) async fn consume(db: &mut PgConnection, q: Authorization) -> Result<V
         out["nrps_enabled"] = Value::Bool(true)
     }
     let registered = tool.try_get::<Option<Vec<String>>, _>("registration_scopes")?;
+    if q.p_message_claims {
+        out["message_claims"] = message_claims(&out, selection.role);
+    }
     if q.p_service_claims {
         const NRPS: &str =
             "https://purl.imsglobal.org/spec/lti-nrps/scope/contextmembership.readonly";
