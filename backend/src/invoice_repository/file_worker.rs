@@ -17,6 +17,7 @@ mod upload_input;
 
 pub use academy_asset_input::academy_asset_input;
 pub use academy_public_asset::academy_public_asset;
+pub(super) use academy_public_asset::academy_public_asset_value;
 pub use document_input::document_input;
 pub use upload_input::upload_input;
 

@@ -1,77 +1,59 @@
+use serde::Deserialize;
 use serde_json::{Value, json};
 
-fn brand_valid(value: &Value) -> bool {
-    let Some(brand) = value.as_object() else {
-        return false;
-    };
-    let (Some(version), Some(name), Some(short), Some(color)) = (
-        brand.get("version").and_then(Value::as_f64),
-        brand.get("name").and_then(Value::as_str),
-        brand.get("short_name").and_then(Value::as_str),
-        brand.get("theme_color").and_then(Value::as_str),
-    ) else {
-        return false;
-    };
-    version.is_finite()
-        && version.fract() == 0.0
-        && version > 0.0
-        && version <= i32::MAX as f64
-        && !name.is_empty()
-        && name.encode_utf16().count() <= 144
-        && !short.is_empty()
-        && short.encode_utf16().count() <= 40
-        && color.len() == 7
-        && color.starts_with('#')
-        && color.as_bytes()[1..]
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Brand {
+    version: i64,
+    name: String,
+    short_name: String,
+    theme_color: String,
+}
+
+fn brand_valid(value: &Value) -> Option<Brand> {
+    let brand: Brand = serde_json::from_value(value.clone()).ok()?;
+    if brand.version <= 0
+        || brand.version > i32::MAX as i64
+        || brand.name.is_empty()
+        || brand.name.encode_utf16().count() > 144
+        || brand.short_name.is_empty()
+        || brand.short_name.encode_utf16().count() > 40
+        || brand.theme_color.len() != 7
+        || !brand.theme_color.starts_with('#')
+        || !brand.theme_color.as_bytes()[1..]
             .iter()
             .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(b))
+    {
+        return None;
+    }
+    Some(brand)
 }
-fn first<'a>(query: &'a [Value], name: &str) -> Option<&'a str> {
-    query.iter().find_map(|pair| {
-        let pair = pair.as_array()?;
-        (pair.len() == 2 && pair[0].as_str() == Some(name))
-            .then(|| pair[1].as_str())
-            .flatten()
-    })
+fn first<'a>(query: &'a [(String, String)], name: &str) -> Option<&'a str> {
+    query
+        .iter()
+        .find(|(key, _)| key == name)
+        .map(|(_, value)| value.as_str())
 }
 fn variant(value: &str) -> bool {
     matches!(value, "icon_192" | "icon_512" | "maskable_512")
 }
 
-/// Project the query and optional authorized brand facts needed for one public PWA asset.
-pub fn academy_public_asset(body: &[u8]) -> Value {
-    let Ok(value) = serde_json::from_slice::<Value>(body) else {
-        return Value::Null;
-    };
-    let Some(input) = value.as_object() else {
-        return Value::Null;
-    };
-    if input.keys().any(|key| key != "query" && key != "brand") {
-        return Value::Null;
-    }
-    let Some(query) = input.get("query").and_then(Value::as_array) else {
-        return Value::Null;
-    };
-    if query.iter().any(|pair| {
-        pair.as_array()
-            .is_none_or(|v| v.len() != 2 || v[0].as_str().is_none() || v[1].as_str().is_none())
-    }) {
-        return Value::Null;
-    }
+/// Project a query and optional authorized brand facts into the stable public asset contract.
+pub fn academy_public_asset_value(query: &[(String, String)], brand: Option<&Value>) -> Value {
     let Some(mode) = first(query, "mode") else {
         return Value::Null;
     };
     if mode == "academy-pwa-manifest" {
-        let Some(brand) = input.get("brand") else {
-            return Value::Null;
-        };
-        if query.len() != 1 || !brand_valid(brand) {
+        if query.len() != 1 {
             return Value::Null;
         }
-        let version = brand["version"].as_f64().unwrap() as i64;
-        let name = brand["name"].as_str().unwrap();
-        let short = brand["short_name"].as_str().unwrap();
-        let color = brand["theme_color"].as_str().unwrap();
+        let Some(brand) = brand.and_then(brand_valid) else {
+            return Value::Null;
+        };
+        let version = brand.version;
+        let name = brand.name;
+        let short = brand.short_name;
+        let color = brand.theme_color;
         return json!({"manifest":{
             "id":"/","start_url":"/","scope":"/","display":"standalone",
             "name":name,"short_name":short,"description":name,"theme_color":color,"background_color":"#f8f5ee",
@@ -85,7 +67,7 @@ pub fn academy_public_asset(body: &[u8]) -> Value {
     if mode != "academy-pwa-image" {
         return Value::Null;
     }
-    let Some(asset) = first(query, "variant").filter(|v| variant(v)) else {
+    let Some(asset) = first(query, "variant").filter(|value| variant(value)) else {
         return Value::Null;
     };
     let revision = first(query, "version");
@@ -112,4 +94,18 @@ pub fn academy_public_asset(body: &[u8]) -> Value {
         }
     };
     json!({"variant":asset,"version":version})
+}
+
+/// IPC adapter for callers that already supply a JSON request body.
+pub fn academy_public_asset(body: &[u8]) -> Value {
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Input {
+        query: Vec<(String, String)>,
+        brand: Option<Value>,
+    }
+    let Ok(input) = serde_json::from_slice::<Input>(body) else {
+        return Value::Null;
+    };
+    academy_public_asset_value(&input.query, input.brand.as_ref())
 }

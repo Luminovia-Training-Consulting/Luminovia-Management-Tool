@@ -68,6 +68,14 @@ async fn manifest(db: &mut PgConnection, _: Empty) -> Result<Value> {
         "theme_color":value("theme_color","release_theme_color","#172b4b")?}))
 }
 async fn icon(db: &mut PgConnection, input: Variant) -> Result<Value> {
+    Ok(json!(
+        icon_bytes(db, input)
+            .await?
+            .map(|bytes| STANDARD.encode(bytes))
+    ))
+}
+
+async fn icon_bytes(db: &mut PgConnection, input: Variant) -> Result<Option<Vec<u8>>> {
     let query = match input.p_variant.as_str() {
         "icon_192" => {
             "select icon_192 from private.pwa_icons where ($1::int is null or version=$1)"
@@ -78,14 +86,14 @@ async fn icon(db: &mut PgConnection, input: Variant) -> Result<Value> {
         "maskable_512" => {
             "select maskable_512 from private.pwa_icons where ($1::int is null or version=$1)"
         }
-        _ => return Ok(Value::Null),
+        _ => return Ok(None),
     };
     let png = sqlx::query_scalar::<_, Option<Vec<u8>>>(query)
         .bind(input.p_version)
         .fetch_optional(db)
         .await?
         .flatten();
-    Ok(json!(png.map(|bytes| STANDARD.encode(bytes))))
+    Ok(png)
 }
 impl InvoiceRepository {
     pub async fn public_pwa(&self, path: &str, body: &[u8]) -> Result<Vec<u8>> {
@@ -95,6 +103,19 @@ impl InvoiceRepository {
             _ => return Err(DENIED),
         };
         let request = PwaRequest::parse(path, body).ok_or(BAD)?;
+        let mut tx = self.public_asset_reader(route).await?;
+        let result = request.invoke(&mut tx).await?;
+        tx.commit().await?;
+        serde_json::to_vec(&result).map_err(|_| INVALID)
+    }
+}
+
+impl InvoiceRepository {
+    // The JSON API and the public asset gateway share a read-only anonymous scope.
+    async fn public_asset_reader(
+        &self,
+        route: &'static str,
+    ) -> Result<sqlx::Transaction<'_, sqlx::Postgres>> {
         let mut tx = self.reader.begin().await?;
         sqlx::query("set transaction isolation level repeatable read, read only")
             .execute(&mut *tx)
@@ -114,8 +135,44 @@ impl InvoiceRepository {
             .fetch_optional(&mut *tx)
             .await?
             .ok_or(DENIED)?;
-        let result = request.invoke(&mut tx).await?;
+        Ok(tx)
+    }
+
+    /// Avoid the RPC base64 and JSON roundtrip when serving raw PNGs.
+    pub async fn public_academy_asset(
+        &self,
+        query: &str,
+    ) -> Result<Option<(&'static str, Vec<u8>)>> {
+        use super::file_worker::academy_public_asset_value;
+        let pairs = form_urlencoded::parse(query.as_bytes())
+            .into_owned()
+            .take(4)
+            .collect::<Vec<_>>();
+        if pairs.len() == 1 && pairs[0].0 == "mode" && pairs[0].1 == "academy-pwa-manifest" {
+            let mut tx = self.public_asset_reader(MANIFEST).await?;
+            let brand = manifest(&mut tx, Empty {}).await?;
+            tx.commit().await?;
+            let asset = academy_public_asset_value(&pairs, Some(&brand));
+            let Some(data) = asset.get("manifest") else {
+                return Ok(None);
+            };
+            let bytes = serde_json::to_vec(data).map_err(|_| INVALID)?;
+            return Ok(Some(("application/manifest+json; charset=utf-8", bytes)));
+        }
+        let asset = academy_public_asset_value(&pairs, None);
+        let Some(variant) = asset.get("variant").and_then(Value::as_str) else {
+            return Ok(None);
+        };
+        let input = Variant {
+            p_variant: variant.to_owned(),
+            p_version: serde_json::from_value(asset["version"].clone()).map_err(|_| INVALID)?,
+        };
+        let mut tx = self.public_asset_reader(ICON).await?;
+        let png = icon_bytes(&mut tx, input).await?;
         tx.commit().await?;
-        serde_json::to_vec(&result).map_err(|_| INVALID)
+        // Same bounds as 76..=1_333_336 characters in the encoded RPC.
+        Ok(png
+            .filter(|data| (55..=1_000_002).contains(&data.len()))
+            .map(|data| ("image/png", data)))
     }
 }

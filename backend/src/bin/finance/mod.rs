@@ -156,7 +156,9 @@ pub(super) fn routes(
             let router = all().iter().fold(Router::new(), |router, &path| {
                 router.route(path, any(summary))
             });
-            Ok(router.with_state((repository, Arc::new(Semaphore::new(IN_FLIGHT)))))
+            Ok(router
+                .route("/functions/v1/files", axum::routing::get(academy_asset))
+                .with_state((repository, Arc::new(Semaphore::new(IN_FLIGHT)))))
         }
         _ => Err(invalid),
     }
@@ -312,6 +314,32 @@ fn finance_query(path: &str, body: &[u8]) -> Option<direct::Query> {
             Some(direct::Query::Summary { inputs })
         }
         _ => None,
+    }
+}
+
+/// The ingress admits public PWA reads here. Never forward a bearer token
+/// or fall through to a private document operation, even for malformed queries.
+async fn academy_asset(
+    State((_, capacity)): State<(DashboardRepository, Arc<Semaphore>)>,
+    reader: Option<Extension<luminovia_backend::invoice_repository::InvoiceRepository>>,
+    uri: Uri,
+) -> Response {
+    let headers = [
+        (header::CACHE_CONTROL, "no-store"),
+        (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+        (header::REFERRER_POLICY, "no-referrer"),
+    ];
+    let Some(query) = uri.query() else {
+        return (StatusCode::NOT_FOUND, headers).into_response();
+    };
+    let (Some(Extension(reader)), Ok(_permit)) = (reader, capacity.try_acquire_owned()) else {
+        return (StatusCode::SERVICE_UNAVAILABLE, headers).into_response();
+    };
+    // Axum automatically suppresses the GET response body on HEAD.
+    match reader.public_academy_asset(query).await {
+        Ok(Some((mime, bytes))) => (headers, [(header::CONTENT_TYPE, mime)], bytes).into_response(),
+        Ok(None) => (StatusCode::NOT_FOUND, headers).into_response(),
+        Err(_) => (StatusCode::SERVICE_UNAVAILABLE, headers).into_response(),
     }
 }
 

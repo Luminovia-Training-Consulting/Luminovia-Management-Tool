@@ -99,6 +99,28 @@
 		file_server @academyPwaMaintenance {
 			root /srv/current
 		}
+		@nativeAcademyOverlay expression `"{$PORTAL_RUST_STORAGE_ONLY:0}" == "1"`
+		reverse_proxy @nativeAcademyOverlay unix//srv/.platform-finance.sock {
+			header_up -apikey
+			header_up -sb-api-key
+			header_down -X-Request-Id
+			transport http {
+				dial_timeout 2s
+				response_header_timeout 12s
+			}
+			rewrite {args[0]}
+			header_up -Cookie
+			header_up -Authorization
+			header_up -Referer
+			header_up -If-None-Match
+			header_up -If-Modified-Since
+			@packageFallback status 404 429 5xx
+			handle_response @packageFallback {
+				file_server {
+					root /srv/current
+				}
+			}
+		}
 		reverse_proxy {$PORTAL_API_UPSTREAM:api:8000} {
 			rewrite {args[0]}
 			header_up -Cookie
@@ -251,6 +273,24 @@
 					header_up -apikey
 					header_up -Cookie
 					header_up -Referer
+					header_up -sb-api-key
+					header_down -X-Request-Id
+					transport http {
+						dial_timeout 2s
+						response_header_timeout 12s
+					}
+				}
+				# Public Academy reads only. Uploads and other file operations stay authenticated.
+				@nativeAcademyRead {
+					expression `"{$PORTAL_RUST_STORAGE_ONLY:0}" == "1" && {http.request.orig_uri}.matches("^/backend/functions/v1/files[?].*$") && ({query.mode} == "academy-pwa-manifest" || {query.mode} == "academy-pwa-image")`
+					method GET HEAD
+					path /functions/v1/files
+				}
+				reverse_proxy @nativeAcademyRead unix//srv/.platform-finance.sock {
+					header_up -Authorization
+					header_up -Cookie
+					header_up -Referer
+					header_up -apikey
 					header_up -sb-api-key
 					header_down -X-Request-Id
 					transport http {

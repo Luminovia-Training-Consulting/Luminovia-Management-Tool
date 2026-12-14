@@ -927,3 +927,10 @@ on either side of the audit write.
 The launch worker validates LTI registration grants before the Edge adapter
 imports the public verification key. The public Academy manifest and image
 query are projected by the files worker from public branding metadata.
+
+In the storage-only profile, the Academy manifest, Apple icon and public
+versioned icon requests now go directly from Caddy to the Rust API. The
+native image reader returns the stored PNG bytes without converting
+the image to a base64 JSON value. The private file gateway remains
+responsible for authenticated writes and downloads. Compatibility profiles
+continue using the Edge adapter for public PWA reads.
