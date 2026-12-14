@@ -130,6 +130,9 @@ impl Worker {
         let tenant = &self.installation;
         // Pure request projections never acquire a database connection.
         match (self.family.as_str(), name) {
+            ("files", "academy_public_asset") => {
+                return Ok(file_worker::academy_public_asset(body));
+            }
             ("files", "academy_asset_input") => return Ok(file_worker::academy_asset_input(body)),
             ("files", "document_input") => return Ok(file_worker::document_input(body)),
             ("files", "upload_input") => return Ok(file_worker::upload_input(body)),

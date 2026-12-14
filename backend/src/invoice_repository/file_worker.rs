@@ -7,6 +7,7 @@ use serde_json::{Value, json};
 use sqlx::{PgConnection, Postgres, Row, Transaction};
 
 mod academy_asset_input;
+mod academy_public_asset;
 mod document_input;
 mod evidence;
 mod licence;
@@ -15,6 +16,7 @@ mod paths;
 mod upload_input;
 
 pub use academy_asset_input::academy_asset_input;
+pub use academy_public_asset::academy_public_asset;
 pub use document_input::document_input;
 pub use upload_input::upload_input;
 

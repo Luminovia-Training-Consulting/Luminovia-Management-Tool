@@ -2,6 +2,7 @@
 //! distinct from a valid empty selection, which cancels resource selection.
 use serde_json::{Value, json};
 mod authorization;
+mod grant;
 mod registration;
 mod selection;
 
@@ -38,6 +39,7 @@ pub fn project_protocol(body: &[u8]) -> Value {
         Some("selection") => selection::project(input),
         Some("registration") => registration::project(input),
         Some("authorization") => authorization::project(input),
+        Some("grant") => grant::project(input),
         _ => None,
     };
     result.map_or(Value::Null, |value| json!({"value":value}))

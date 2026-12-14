@@ -34,10 +34,7 @@ import { createClient } from "npm:@supabase/supabase-js@2.119.0";
 import { fileVerification } from "./file-validation-receipt.ts";
 import { validateAvatar } from "./avatar.ts";
 import { uploadAcademyPwaIcon } from "./academy-pwa-icon.ts";
-import {
-  logoMaxBytes,
-  verifyAcademyLogo,
-} from "./academy-logo.ts";
+import { logoMaxBytes, verifyAcademyLogo } from "./academy-logo.ts";
 import { serveAcademyPwaAsset } from "./academy-pwa-assets.ts";
 import { selectedAvatarBytes } from "./avatar-download.ts";
 import { standardDownloadBytes } from "./standard-download.ts";
@@ -133,6 +130,15 @@ Deno.serve(withRequestLogging("files", async (request, diagnostic) => {
     request.method,
     requestUrl.searchParams,
     {
+      project: nativeEnabled("PORTAL_RUST_FILES_WORKER")
+        ? async (query, brand) => {
+          const result = await workerRequest<
+            import("./academy-pwa-assets.ts").Asset
+          >("files", "academy_public_asset", JSON.stringify({ query, brand }));
+          if (result.error) throw new Error("asset_unavailable");
+          return result.data;
+        }
+        : undefined,
       manifest: async () => {
         const { data, error } = await nativePublic(
           "academy_pwa_manifest",
@@ -229,14 +235,22 @@ Deno.serve(withRequestLogging("files", async (request, diagnostic) => {
     };
     const assetVersion = async (mode: "academy-logo" | "academy-pwa-icon") => {
       if (!nativeEnabled("PORTAL_RUST_FILES_WORKER")) {
-        return (await import("./asset-query-legacy.ts")).academyAssetVersion(requestUrl.searchParams, mode);
+        return (await import("./asset-query-legacy.ts")).academyAssetVersion(
+          requestUrl.searchParams,
+          mode,
+        );
       }
-      const result = await workerRequest<number>("files", "academy_asset_input",
-        JSON.stringify({mode, query: [...requestUrl.searchParams]}));
+      const result = await workerRequest<number>(
+        "files",
+        "academy_asset_input",
+        JSON.stringify({ mode, query: [...requestUrl.searchParams] }),
+      );
       if (result.error) throw new Error("upload_failed");
       const version = result.data;
       if (version === null) return null;
-      if (!Number.isInteger(version) || version < 0 || version > 2_147_483_647) {
+      if (
+        !Number.isInteger(version) || version < 0 || version > 2_147_483_647
+      ) {
         throw new Error("upload_failed");
       }
       return version;
@@ -357,8 +371,10 @@ Deno.serve(withRequestLogging("files", async (request, diagnostic) => {
         token,
         "file_delivery_metadata",
         { p_document_id: id },
-        () => import("./evidence-legacy.ts").then(({legacyVisibleDocument}) =>
-          legacyVisibleDocument(user, id)),
+        () =>
+          import("./evidence-legacy.ts").then(({ legacyVisibleDocument }) =>
+            legacyVisibleDocument(user, id)
+          ),
       );
       if (r.error || !r.data) throw new Error("access_denied");
       return r.data as Document;
@@ -376,8 +392,10 @@ Deno.serve(withRequestLogging("files", async (request, diagnostic) => {
         token,
         "file_delivery_metadata",
         { p_document_id: documentId, p_version_id: versionId },
-        () => import("./evidence-legacy.ts").then(({legacyVersionMetadata}) =>
-          legacyVersionMetadata(user, documentId, versionId)),
+        () =>
+          import("./evidence-legacy.ts").then(({ legacyVersionMetadata }) =>
+            legacyVersionMetadata(user, documentId, versionId)
+          ),
       );
     // Upload flow validates bounded actual bytes/formats before reserving a database-authorized version.
     if (multipart) {
@@ -1078,7 +1096,8 @@ Deno.serve(withRequestLogging("files", async (request, diagnostic) => {
           return result.data;
         },
         version: async (id) => (evidence ?? await legacyEvidence()).version(id),
-        document: async (id) => (evidence ?? await legacyEvidence()).document(id),
+        document: async (id) =>
+          (evidence ?? await legacyEvidence()).document(id),
         download: async (path) => {
           const result = await service.storage.from("portal-clean").download(
             path,
@@ -1122,9 +1141,11 @@ Deno.serve(withRequestLogging("files", async (request, diagnostic) => {
             selection,
             ...await legacyEvidence(),
             download: readCleanObjectStream,
-            recordDownload: async () => (await legacyEvidence()).audit(
-              "qualification.evidence_downloaded", data.evidence_id as string,
-            ),
+            recordDownload: async () =>
+              (await legacyEvidence()).audit(
+                "qualification.evidence_downloaded",
+                data.evidence_id as string,
+              ),
           });
       return new Response(webFileBytes(selected.bytes), {
         headers: {
@@ -1145,52 +1166,46 @@ Deno.serve(withRequestLogging("files", async (request, diagnostic) => {
       // Recheck the caller's staff grant, owner, current version and pending
       // state before accessing storage and on both sides of the audit write.
       const evidence = evidenceReader("contract", versionId, actor);
-      const selection = async () => {
-        type Candidate = { version_id: string; file_name: string };
-        const name = "contract_registration_candidates";
-        const args = { p_user_id: owner };
-        const candidates = await nativeUser<Candidate[]>(
+      const selected = await (async () => {
+        if (evidence && nativeEnabled("PORTAL_RUST_EDGE_USERS")) {
+          // Fetch only the requested pending version. Each call independently
+          // checks staff authority, ownership and current registration state.
+          const selection = async () => {
+            const result = await userRpc("contract_registration_candidates", {
+              p_user_id: owner,
+              p_version_id: versionId,
+            });
+            if (
+              result.error || !Array.isArray(result.data) ||
+              result.data.length !== 1
+            ) return null;
+            const candidate = result.data[0];
+            if (
+              candidate?.user_id !== owner.toLowerCase() ||
+              candidate.version_id !== versionId
+            ) return null;
+            return candidate;
+          };
+          return nativeEvidenceBytes(
+            "contract",
+            evidence,
+            selection,
+            readCleanObjectStream,
+          );
+        }
+        const { reviewContract } = await import("./evidence-legacy.ts");
+        return reviewContract(
+          user,
+          service,
+          actor,
           token,
-          name,
-          args,
-          async () => {
-            const result = await user.rpc(name, args)
-              .eq("version_id", versionId).maybeSingle<Candidate>();
-            return {
-              data: result.data ? [result.data] : null,
-              error: result.error,
-            };
-          },
+          owner,
+          versionId,
+          evidence,
+          readCleanObjectStream,
         );
-        const matching = Array.isArray(candidates.data)
-          ? candidates.data.filter((candidate) =>
-            candidate.version_id === versionId
-          )
-          : [];
-        if (candidates.error || matching.length !== 1) return null;
-        const row = await (evidence ?? await legacyEvidence()).version(versionId);
-        return !row ? null : {
-          document_id: row.document_id,
-          version_id: versionId,
-          sha256: row.sha256,
-          file_name: matching[0].file_name,
-        };
-      };
-      const grant = await selection();
-      if (!grant) throw new Error("access_denied");
-      const selected = await organisationContractBytes(
-        grant.document_id,
-        MAX_FILE_SIZE,
-        {
-          selection,
-          version: async (id) => (evidence ?? await legacyEvidence()).version(id),
-          download: readCleanObjectStream,
-          recordDownload: async () => evidence
-            ? evidence.recordDownload()
-            : (await legacyEvidence()).audit("contract.review_downloaded", versionId),
-        },
-      );
-      return new Response(selected.bytes, {
+      })();
+      return new Response(webFileBytes(selected.bytes), {
         headers: {
           ...headers,
           "Content-Type": "application/pdf",
@@ -1223,9 +1238,11 @@ Deno.serve(withRequestLogging("files", async (request, diagnostic) => {
           selection,
           version: (await legacyEvidence()).version,
           download: readCleanObjectStream,
-          recordDownload: async () => (await legacyEvidence()).audit(
-            "organisation.contract_downloaded", id,
-          ),
+          recordDownload: async () =>
+            (await legacyEvidence()).audit(
+              "organisation.contract_downloaded",
+              id,
+            ),
         });
       return new Response(webFileBytes(selected.bytes), {
         headers: {
@@ -1335,7 +1352,11 @@ Deno.serve(withRequestLogging("files", async (request, diagnostic) => {
         },
         async () => {
           if (evidence) return evidence.recordDownload();
-          return (await legacyEvidence()).audit("expense.receipt_downloaded", expense, id);
+          return (await legacyEvidence()).audit(
+            "expense.receipt_downloaded",
+            expense,
+            id,
+          );
         },
       );
       return new Response(webFileBytes(bytes), {

@@ -916,3 +916,14 @@ operations run before a database connection is acquired. The account gateway
 passes only allowlisted scalar metadata to the identity worker and keeps the
 password in the Auth flow. The launch worker receives ordered query pairs to
 detect duplicate role, limit, resource and cursor parameters.
+
+Contract reviewers can request a specific pending PDF through the native
+`contract_registration_candidates` route by passing `p_user_id` and
+`p_version_id`. The filtered response includes the owner, document, version,
+SHA-256 and filename for the file worker to verify. Omitting the version
+preserves the original list response. The download checks this grant again
+on either side of the audit write.
+
+The launch worker validates LTI registration grants before the Edge adapter
+imports the public verification key. The public Academy manifest and image
+query are projected by the files worker from public branding metadata.

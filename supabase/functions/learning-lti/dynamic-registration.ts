@@ -45,18 +45,6 @@ function https(value: unknown) {
     : null;
 }
 
-function validKey(key: Json) {
-  return key.kty === "RSA" && bounded(key.kid, 80) &&
-    /^[A-Za-z0-9._-]+$/.test(key.kid) &&
-    typeof key.n === "string" && /^[A-Za-z0-9_-]{342,683}$/.test(key.n) &&
-    typeof key.e === "string" && /^[A-Za-z0-9_-]{2,8}$/.test(key.e) &&
-    (key.alg === undefined || key.alg === "RS256") &&
-    (key.use === undefined || key.use === "sig") &&
-    Object.keys(key).every((name) =>
-      ["kty", "kid", "n", "e", "alg", "use"].includes(name)
-    );
-}
-
 type Registration = { id: string; client_id: string; scopes: string[] };
 type Completion = (
   token: string,
@@ -92,21 +80,50 @@ export function createDynamicRegistration(
       origin: string,
       issue: (grant: RegistrationGrant) => Promise<string | null>,
     ) {
+      if (origin !== identity.origin) return null;
+      let grant: RegistrationGrant | null;
+      if (nativeProtocol) {
+        // A private key or an unexpected nested value must never reach IPC.
+        if (
+          !object(input.key) ||
+          Object.entries(input.key).some(([field, value]) =>
+            !["kty", "kid", "n", "e", "alg", "use"].includes(field) ||
+            typeof value !== "string"
+          ) || typeof input.course !== "string" ||
+          typeof input.initiation !== "string" ||
+          typeof input.jwks !== "string" ||
+          typeof input.roster !== "boolean" || typeof input.grades !== "boolean"
+        ) return null;
+        const publicFields = {
+          course: input.course,
+          initiation: input.initiation,
+          jwks: input.jwks,
+          key: input.key,
+          roster: input.roster,
+          grades: input.grades,
+        };
+        grant = await projectProtocol<RegistrationGrant>("grant", publicFields);
+      } else {
+        grant = await (await import("./registration-legacy.ts")).normalizeGrant(
+          input,
+          https,
+          uuid,
+        );
+      }
       if (
-        origin !== identity.origin || typeof input.course !== "string" ||
-        !uuid.test(input.course) ||
-        typeof input.roster !== "boolean" ||
-        typeof input.grades !== "boolean" ||
-        !object(input.key) || !validKey(input.key)
+        !grant || !uuid.test(grant.course) ||
+        typeof grant.roster !== "boolean" ||
+        typeof grant.grades !== "boolean" ||
+        !object(grant.key)
       ) return null;
-      const initiation = https(input.initiation);
-      const jwks = https(input.jwks);
+      const initiation = https(grant.initiation);
+      const jwks = https(grant.jwks);
       if (!initiation || !jwks || initiation.origin !== jwks.origin) {
         return null;
       }
       const key = await crypto.subtle.importKey(
         "jwk",
-        input.key as JsonWebKey,
+        grant.key as JsonWebKey,
         { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" },
         false,
         ["verify"],
@@ -115,14 +132,7 @@ export function createDynamicRegistration(
       if (algorithm.modulusLength < 2048 || algorithm.modulusLength > 4096) {
         return null;
       }
-      const token = await issue({
-        course: input.course,
-        initiation: input.initiation as string,
-        jwks: input.jwks as string,
-        key: input.key,
-        roster: input.roster,
-        grades: input.grades,
-      });
+      const token = await issue(grant);
       if (!token || !/^[a-f0-9]{64}$/.test(token)) return null;
       initiation.searchParams.set("openid_configuration", discoveryEndpoint);
       initiation.searchParams.set("registration_token", token);

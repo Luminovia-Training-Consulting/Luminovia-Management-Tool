@@ -30,6 +30,14 @@ pub(super) fn validate(
                 && document["scope"] == "personal"
                 && document["kind"] == "certificate"
         }
+        Kind::Contract => {
+            version == target
+                && grant["user_id"] == document["owner_id"]
+                && grant["file_name"] == metadata["original_name"]
+                && metadata["mime_type"] == "application/pdf"
+                && document["scope"] == "personal"
+                && document["kind"] == "contract"
+        }
         Kind::OrganisationContract => {
             grant["document_id"] == target
                 && grant["file_name"] == metadata["original_name"]

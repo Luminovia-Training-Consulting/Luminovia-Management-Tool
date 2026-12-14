@@ -4,7 +4,7 @@ import { verifiedDownloadBytes } from "./organisation-contract-download.ts";
 import type { evidenceReader } from "../_shared/file-evidence.ts";
 
 export async function nativeEvidenceBytes(
-  kind: "certificate" | "organisation_contract",
+  kind: "certificate" | "contract" | "organisation_contract",
   reader: NonNullable<ReturnType<typeof evidenceReader>>,
   selection: () => Promise<Record<string, unknown> | null>,
   download: (path: string) => Promise<ReadableStream<Uint8Array> | null>,
@@ -28,6 +28,8 @@ export async function nativeEvidenceBytes(
   ) throw new Error("access_denied");
   const keys = kind === "certificate"
     ? ["id", "user_id", "document_id", "version_id", "sha256", "name"]
+    : kind === "contract"
+    ? ["user_id", "document_id", "version_id", "sha256", "file_name"]
     : ["document_id", "version_id", "sha256", "file_name"];
   const bytes = await verifiedDownloadBytes(
     await download(version.object_path),

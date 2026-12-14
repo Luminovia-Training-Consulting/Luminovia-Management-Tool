@@ -60,7 +60,11 @@ pub(super) async fn execute(
         return Err(DENIED);
     }
     if (p.p_grant.is_some()
-        && (record || !matches!(p.p_kind, Kind::Certificate | Kind::OrganisationContract)))
+        && (record
+            || !matches!(
+                p.p_kind,
+                Kind::Certificate | Kind::Contract | Kind::OrganisationContract
+            )))
         || record != actor.is_some()
         || matches!(p.p_kind, Kind::Course) != target.is_none()
         || matches!(p.p_kind, Kind::Expense | Kind::Course) != p.p_sha256.is_some()

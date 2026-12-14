@@ -6,6 +6,7 @@ use super::{
 #[serde(deny_unknown_fields)]
 pub(super) struct Candidate {
     p_user_id: String,
+    p_version_id: Option<String>,
 }
 fn master() -> String {
     "master".into()
@@ -35,6 +36,27 @@ async fn authorized(db: &mut PgConnection) -> Result<()> {
 pub(super) async fn candidates(db: &mut PgConnection, input: Candidate) -> Result<Value> {
     parse_uuid_bytes(&input.p_user_id).map_err(|_| BAD)?;
     authorized(db).await?;
+    // A reviewer opening a PDF needs one current, unregistered version.
+    // Keep the existing list shape and avoid enumerating unrelated files.
+    if let Some(version) = input.p_version_id {
+        parse_uuid_bytes(&version).map_err(|_| BAD)?;
+        let row = sqlx::query_as::<_, (String, String, String, String, String)>(
+            "select owner_id::text,document_id::text,version_id::text,original_name,sha256
+             from private.contract_candidates
+             where owner_id=$1::text::uuid and version_id=$2::text::uuid",
+        )
+        .bind(input.p_user_id)
+        .bind(version)
+        .fetch_optional(db)
+        .await?;
+        return Ok(match row {
+            Some((owner, document, version, name, sha)) => json!([{
+                "user_id":owner,"document_id":document,"version_id":version,
+                "file_name":name,"sha256":sha
+            }]),
+            None => json!([]),
+        });
+    }
     let rows = bounded(
         sqlx::query_as::<_, (String, String)>(
             "select version_id::text,original_name from private.contract_candidates

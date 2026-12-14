@@ -1,8 +1,47 @@
 import { bounded } from "./tool-jwt.ts";
-import type { ToolConfiguration } from "./dynamic-registration.ts";
+import type {
+  RegistrationGrant,
+  ToolConfiguration,
+} from "./dynamic-registration.ts";
 type Json = Record<string, unknown>;
 const object = (value: unknown): value is Json =>
   !!value && typeof value === "object" && !Array.isArray(value);
+
+function validKey(key: Json) {
+  return key.kty === "RSA" && bounded(key.kid, 80) &&
+    /^[A-Za-z0-9._-]+$/.test(key.kid) &&
+    typeof key.n === "string" && /^[A-Za-z0-9_-]{342,683}$/.test(key.n) &&
+    typeof key.e === "string" && /^[A-Za-z0-9_-]{2,8}$/.test(key.e) &&
+    (key.alg === undefined || key.alg === "RS256") &&
+    (key.use === undefined || key.use === "sig") &&
+    Object.keys(key).every((name) =>
+      ["kty", "kid", "n", "e", "alg", "use"].includes(name)
+    );
+}
+
+export function normalizeGrant(
+  input: unknown,
+  https: (value: unknown) => URL | null,
+  uuid: RegExp,
+): RegistrationGrant | null {
+  if (
+    !object(input) || typeof input.course !== "string" ||
+    !uuid.test(input.course) || typeof input.roster !== "boolean" ||
+    typeof input.grades !== "boolean" || !object(input.key) ||
+    !validKey(input.key)
+  ) return null;
+  const initiation = https(input.initiation);
+  const jwks = https(input.jwks);
+  if (!initiation || !jwks || initiation.origin !== jwks.origin) return null;
+  return {
+    course: input.course,
+    initiation: input.initiation as string,
+    jwks: input.jwks as string,
+    key: input.key,
+    roster: input.roster,
+    grades: input.grades,
+  };
+}
 export function requestedTool(
   value: unknown,
   toolConfiguration: string,
