@@ -85,11 +85,25 @@ const RECORD: &str = "/rest/v1/rpc/invoice_record";
 const RECORDS: &str = "/rest/v1/rpc/invoice_records";
 #[cfg(feature = "finance-db")]
 use luminovia_backend::invoice_repository::{
-    ACCOUNTING_ROUTES, AccountingRequest, CATALOGUE_ROUTES, CatalogueRequest, EDITOR_ROUTES,
-    EXCHANGE_ROUTES, ExchangeRequest, FRAMEWORK_ROUTES, FrameworkRequest, IMPORT_ROUTES,
-    JOB_ROUTES, JobRequest, PERSONAL_ROUTES, PRICING_ROUTES, PersonalRequest, PricingRequest,
-    WORK_ROUTES, WorkRequest,
+    CATALOGUE_ROUTES, EDITOR_ROUTES, EXCHANGE_ROUTES, ExchangeRequest, FRAMEWORK_ROUTES,
+    FrameworkRequest, IMPORT_ROUTES, PRICING_ROUTES, PortalRequest, PricingRequest, WORK_ROUTES,
+    WorkRequest,
 };
+#[cfg(feature = "finance-db")]
+fn fixed_routes() -> impl Iterator<Item = &'static &'static str> {
+    READER_ROUTES
+        .iter()
+        .chain(WORK_ROUTES)
+        .chain(PRICING_ROUTES)
+        .chain(EXCHANGE_ROUTES)
+        .chain(IMPORT_ROUTES)
+        .chain(FRAMEWORK_ROUTES)
+        .chain(EDITOR_ROUTES)
+}
+#[cfg(feature = "finance-db")]
+fn direct_routes() -> impl Iterator<Item = &'static &'static str> {
+    fixed_routes().chain(PortalRequest::paths())
+}
 #[cfg(feature = "finance-db")]
 const READER_ROUTES: &[&str] = &[
     PREP_CARDS,
@@ -202,19 +216,8 @@ pub(super) fn routes(
             .ok_or(invalid)?;
             let router = Router::new();
             #[cfg(feature = "finance-db")]
-            let router = READER_ROUTES
-                .iter()
-                .chain(WORK_ROUTES)
-                .chain(PRICING_ROUTES)
-                .chain(EXCHANGE_ROUTES)
-                .chain(IMPORT_ROUTES)
-                .chain(FRAMEWORK_ROUTES)
-                .chain(ACCOUNTING_ROUTES)
-                .chain(CATALOGUE_ROUTES)
-                .chain(JOB_ROUTES)
-                .chain(PERSONAL_ROUTES)
-                .chain(EDITOR_ROUTES)
-                .fold(router, |router, &path| router.route(path, any(summary)));
+            let router =
+                direct_routes().fold(router, |router, &path| router.route(path, any(summary)));
             Ok(router
                 .route(ROUTE, any(summary))
                 .route(OVERVIEW, any(summary))
@@ -257,17 +260,8 @@ async fn summary(
     body: Bytes,
 ) -> Response {
     #[cfg(feature = "finance-db")]
-    let requires_reader = READER_ROUTES.contains(&uri.path())
-        || ACCOUNTING_ROUTES.contains(&uri.path())
-        || CATALOGUE_ROUTES.contains(&uri.path())
-        || JOB_ROUTES.contains(&uri.path())
-        || PERSONAL_ROUTES.contains(&uri.path())
-        || WORK_ROUTES.contains(&uri.path())
-        || PRICING_ROUTES.contains(&uri.path())
-        || EXCHANGE_ROUTES.contains(&uri.path())
-        || IMPORT_ROUTES.contains(&uri.path())
-        || FRAMEWORK_ROUTES.contains(&uri.path())
-        || EDITOR_ROUTES.contains(&uri.path());
+    let requires_reader =
+        PortalRequest::contains(uri.path()) || fixed_routes().any(|&p| p == uri.path());
     #[cfg(feature = "finance-db")]
     if requires_reader && direct_reader.is_none() {
         return api_error(StatusCode::NOT_FOUND, "not_found", id);
@@ -350,17 +344,8 @@ async fn summary(
             CommissionRequest, EarningsRequest, PaymentRequest, RecordRequest,
         };
         let args = match uri.path() {
-            path if ACCOUNTING_ROUTES.contains(&path) => {
-                AccountingRequest::parse(path, &body).map(direct::Query::Accounting)
-            }
-            path if CATALOGUE_ROUTES.contains(&path) => {
-                CatalogueRequest::parse(path, &body).map(direct::Query::Catalogue)
-            }
-            path if JOB_ROUTES.contains(&path) => {
-                JobRequest::parse(path, &body).map(direct::Query::Jobs)
-            }
-            path if PERSONAL_ROUTES.contains(&path) => {
-                PersonalRequest::parse(path, &body).map(direct::Query::Personal)
+            path if PortalRequest::contains(path) => {
+                PortalRequest::parse(path, &body).map(direct::Query::Portal)
             }
             path if FRAMEWORK_ROUTES.contains(&path) => {
                 FrameworkRequest::parse(path, &body, uri.query()).map(direct::Query::Framework)

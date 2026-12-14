@@ -677,3 +677,5 @@ The manage_enquiry route now shares the organisation, contact, template and run 
 Course drafts support save, copy, discard, enquiry intake and single-transaction creation. Course managers and company authors use the same editor. Company authors remain restricted to owned templates and a valid framework for creation. A retry of a closed revision returns its receipt. Programme defaults are revision checked on application.
 
 Personal language, colour mode and navigation updates merge per account. Dashboard layout and contact sharing have independent expected versions. Guest and participant settings do not grant contact access.
+
+The Rust portal registry supplies an indexed POST dispatcher and the route generator. Each module declares its request, method and constant paths once. All other paths retain their dedicated route checks and request limits.

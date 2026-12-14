@@ -1,0 +1,42 @@
+//! Single inventory for authenticated Rust POST methods, also consumed by
+//! scripts/revamp/sync-rust-routes.mjs. Never route arbitrary RPC names.
+use super::{InvoiceRepository, InvoiceSession, ReadError};
+use std::{collections::HashMap, sync::OnceLock};
+
+type Parse = fn(&str, &[u8]) -> Option<PortalRequest>;
+type Index = HashMap<&'static str, Parse>;
+
+macro_rules! modules {
+ ($($module:ident,$paths:ident,$request:ident,$execute:ident);+ $(;)?)=>{
+  pub enum PortalRequest{
+   $($request(Box<super::$module::$request>)),+
+  }
+  impl PortalRequest{
+   fn index()->&'static Index{
+    static INDEX:OnceLock<Index>=OnceLock::new();
+    INDEX.get_or_init(||{
+     let mut index=Index::new();
+     $(for &path in super::$module::$paths{
+       let parse:Parse=|path,bytes|super::$module::$request::parse(path,bytes).map(Box::new).map(PortalRequest::$request);
+       assert!(index.insert(path,parse).is_none(),"duplicate portal method {path}");
+     })+
+     index
+    })
+   }
+   pub fn paths()->impl Iterator<Item=&'static &'static str>{Self::index().keys()}
+   pub fn contains(path:&str)->bool{Self::index().contains_key(path)}
+   pub fn parse(path:&str,body:&[u8])->Option<Self>{
+    Self::index().get(path)?(path,body)
+   }
+   pub async fn execute(self,reader:&InvoiceRepository,session:InvoiceSession)->Result<Vec<u8>,ReadError>{
+    match self{$(Self::$request(args)=>reader.$execute(session,*args).await),+}
+   }
+  }
+ }
+}
+modules! {
+    jobs, JOB_ROUTES, JobRequest, jobs;
+    preferences, PERSONAL_ROUTES, PersonalRequest, personal;
+    catalogue, CATALOGUE_ROUTES, CatalogueRequest, catalogue;
+    accounting, ACCOUNTING_ROUTES, AccountingRequest, accounting;
+}

@@ -13,10 +13,7 @@ use std::{
 };
 
 pub(super) enum Query {
-    Accounting(luminovia_backend::invoice_repository::AccountingRequest),
-    Catalogue(luminovia_backend::invoice_repository::CatalogueRequest),
-    Jobs(luminovia_backend::invoice_repository::JobRequest),
-    Personal(luminovia_backend::invoice_repository::PersonalRequest),
+    Portal(luminovia_backend::invoice_repository::PortalRequest),
     Framework(luminovia_backend::invoice_repository::FrameworkRequest),
     Overview(bool),
     Preparation(luminovia_backend::invoice_repository::PreparationRequest),

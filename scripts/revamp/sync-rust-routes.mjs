@@ -6,7 +6,15 @@ import { readFileSync, writeFileSync } from "node:fs";
 const root = new URL("../../", import.meta.url);
 const file = new URL("deploy/hostinger/Caddyfile", root);
 const names = new Map();
-for (const module of ["jobs", "preferences", "catalogue", "accounting"]) {
+const registry = readFileSync(
+  new URL("backend/src/invoice_repository/registry.rs", root),
+  "utf8",
+).match(/modules!\s*\{([^}]+)\}/)?.[1];
+if (!registry) throw new Error("Missing Rust module registry");
+for (const entry of registry.split(";")) {
+  if (!entry.trim()) continue;
+  const module = entry.trim().split(",")[0].trim();
+  if (!/^[a-z_]+$/.test(module)) throw new Error("Invalid Rust module name");
   const source = readFileSync(
     new URL(`backend/src/invoice_repository/${module}.rs`, root),
     "utf8",
