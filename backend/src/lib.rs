@@ -43,6 +43,8 @@ pub mod mail_notice_copy;
 pub mod mail_notice_message;
 #[cfg(feature = "finance-db")]
 pub mod mail_notice_offer;
+#[cfg(all(feature = "finance-db", target_os = "linux"))]
+pub mod mail_notice_queue;
 #[cfg(feature = "finance-db")]
 pub mod mail_notice_round;
 #[cfg(feature = "finance-db")]
