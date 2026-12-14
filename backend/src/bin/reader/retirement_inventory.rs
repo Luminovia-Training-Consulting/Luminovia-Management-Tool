@@ -34,26 +34,182 @@ fn names() -> io::Result<(Names, Names)> {
 
 pub(super) fn query(out: &mut impl Write) -> io::Result<()> {
     let (routes, pinned) = names()?;
-    let rpc = public::inventory_query(&routes)?;
-    let implementation = private::inventory_query(&pinned)?;
+    for name in &pinned {
+        private::pin(name)?;
+    }
+    // Names come exclusively from the validated binary registry. Stream
+    // individual fingerprints instead of constructing two catalogue-wide
+    // aggregates. Routine source and ACL contents never leave PostgreSQL.
     writeln!(
         out,
         r#"\set ON_ERROR_STOP on
 begin isolation level repeatable read read only;
 {}
-{rpc};
-{implementation};
-select json_build_object('schema',n.nspname,'name',p.proname,'oid',p.oid::bigint,
- 'language',l.lanname,'kind',p.prokind,'trigger',p.prorettype in ('trigger'::regtype,'event_trigger'::regtype))
+select json_build_object('format',2,'registry','{}','pins','{}',
+ 'system',(select system_identifier::text from pg_control_system()),
+ 'database',current_database(),'oid',(select oid::bigint from pg_database where datname=current_database()),
+ 'version',current_setting('server_version_num')::integer);
+select json_build_object('oid',p.oid::bigint,'application',p.pronamespace in ('public'::regnamespace,'private'::regnamespace),'digest',encode(sha256(convert_to(to_jsonb(p)::text,'UTF8')),'hex'))
+ from pg_proc p order by p.oid;
+select 'inventory-entries-v2';
+with sources as materialized (
+ select oid,regexp_replace(lower(prosrc collate "C"),'[^a-z0-9_]+','','g') body from pg_proc
+)
+select json_build_object('item',json_build_object(
+ 'schema',n.nspname,'name',p.proname,'oid',p.oid::bigint,
+ 'language',l.lanname,'kind',p.prokind,'trigger',p.prorettype in ('trigger'::regtype,'event_trigger'::regtype)),
+ 'facts',case when (n.nspname='public' and p.proname::text in ('{}'))
+ or (n.nspname='private' and p.proname::text in ('{}')) then json_build_object(
+ 'inputs',p.proargtypes::oid[]::bigint[], 'names',p.proargnames,
+ 'modes',p.proargmodes is not null,'variadic',p.provariadic<>0,
+ 'definer',p.prosecdef,'support',p.prosupport<>0,
+ 'builtin',t.typnamespace='pg_catalog'::regnamespace,'pseudo',t.typtype='p','void',t.oid='void'::regtype,
+ 'definition',case when p.prokind='f' then encode(sha256(convert_to(pg_get_functiondef(p.oid),'UTF8')),'hex') else '' end,
+ 'dependency',exists(select from pg_depend d
+  where (d.refclassid='pg_proc'::regclass and d.refobjid=p.oid)
+  or (d.classid='pg_proc'::regclass and d.objid=p.oid and d.deptype<>'n')),
+ 'referenced',exists(select from sources s where s.oid<>p.oid and strpos(s.body,p.proname::text)>0),
+ 'postgres_owner',p.proowner='postgres'::regrole,
+ 'api_owner',p.proowner in ('authenticated'::regrole,'anon'::regrole,'service_role'::regrole),
+ 'usage',has_schema_privilege('authenticated',p.pronamespace,'USAGE'),
+ 'authenticated',has_function_privilege('authenticated',p.oid,'EXECUTE'),
+ 'anonymous',has_function_privilege('anon',p.oid,'EXECUTE'),
+ 'service',has_function_privilege('service_role',p.oid,'EXECUTE'),
+ 'explicit_acl',p.proacl is not null,
+ 'direct',exists(select from aclexplode(p.proacl) a where a.grantee='authenticated'::regrole
+  and a.privilege_type='EXECUTE' and not a.is_grantable),
+ 'extra',exists(select from aclexplode(p.proacl) a where a.grantee<>p.proowner and
+  (a.grantee<>'authenticated'::regrole or a.is_grantable or a.privilege_type<>'EXECUTE'))) end)
 from pg_proc p join pg_namespace n on n.oid=p.pronamespace
-join pg_language l on l.oid=p.prolang
+join pg_language l on l.oid=p.prolang join pg_type t on t.oid=p.prorettype
 where n.nspname in ('public','private') order by p.oid;
-select 'end-of-inventory-v1';
+select 'end-of-inventory-v2';
 commit;"#,
-        public::SETTINGS
+        public::SETTINGS,
+        public::registry(),
+        public::sha(private::PINS.as_bytes()),
+        routes.join("','"),
+        pinned.join("','")
     )
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Header {
+    format: u8,
+    registry: String,
+    pins: String,
+    system: String,
+    database: String,
+    oid: u32,
+    version: u32,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Fingerprint {
+    application: bool,
+    oid: u32,
+    digest: String,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Entry {
+    item: Item,
+    facts: Option<Facts>,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Facts {
+    inputs: Vec<u32>,
+    names: Option<Vec<Option<String>>>,
+    modes: bool,
+    variadic: bool,
+    definer: bool,
+    support: bool,
+    builtin: bool,
+    pseudo: bool,
+    void: bool,
+    definition: String,
+    dependency: bool,
+    referenced: bool,
+    postgres_owner: bool,
+    api_owner: bool,
+    usage: bool,
+    authenticated: bool,
+    anonymous: bool,
+    service: bool,
+    explicit_acl: bool,
+    direct: bool,
+    extra: bool,
+}
+impl Facts {
+    fn exclusions(
+        &self,
+        item: &Item,
+        public_names: &BTreeSet<String>,
+    ) -> io::Result<Vec<&'static str>> {
+        let mut blocks = Vec::new();
+        let private = item.schema == "private";
+        if self.dependency {
+            blocks.push("dependency");
+        }
+        if self.referenced {
+            blocks.push("source-reference");
+        }
+        if self.inputs.len() > 100 || self.inputs.iter().any(|&v| public::input_type(v).is_err()) {
+            blocks.push("input-type");
+        }
+        if !public::digest(&self.definition) {
+            blocks.push("definition");
+        }
+        let ordinary = item.kind == "f"
+            && !self.modes
+            && !self.variadic
+            && matches!(item.language.as_str(), "sql" | "plpgsql");
+        let access = self.explicit_acl && !self.anonymous && !self.service && !self.extra;
+        if private {
+            if public_names.contains(&item.name) {
+                blocks.push("public-entry");
+            }
+            if !ordinary
+                || !self.definer
+                || self.support
+                || !self.builtin
+                || (self.pseudo && !self.void)
+            {
+                blocks.push("routine-kind");
+            }
+            if !access || !self.postgres_owner {
+                blocks.push("access");
+            }
+            let (args, hash) = private::pin(&item.name)?;
+            let inputs = self
+                .inputs
+                .iter()
+                .map(u32::to_string)
+                .collect::<Vec<_>>()
+                .join(" ");
+            if args != inputs || hash != self.definition {
+                blocks.push("baseline");
+            }
+        } else {
+            let named = self.inputs.is_empty()
+                || self.names.as_ref().is_some_and(|names| {
+                    names.len() == self.inputs.len()
+                        && names
+                            .iter()
+                            .all(|n| n.as_ref().is_some_and(|name| !name.is_empty()))
+                });
+            if !ordinary || !named || self.pseudo {
+                blocks.push("routine-kind");
+            }
+            if !access || !self.usage || !self.authenticated || !self.direct || self.api_owner {
+                blocks.push("access");
+            }
+        }
+        Ok(blocks)
+    }
+}
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 struct Item {
@@ -70,54 +226,11 @@ struct Queue {
     blocked: BTreeMap<String, BTreeSet<&'static str>>,
     absent: Vec<String>,
 }
-struct Identity(String, String, u32, u32, String);
 #[derive(Default)]
-pub(super) struct Report {
-    identity: Option<Identity>,
+struct Report {
     candidates: BTreeMap<u32, (&'static str, String, Vec<&'static str>)>,
 }
 impl Report {
-    pub(super) fn source(
-        &mut self,
-        id: &str,
-        db: &str,
-        oid: u32,
-        version: u32,
-        fingerprint: &str,
-    ) -> io::Result<()> {
-        require(
-            id.parse::<u64>().is_ok_and(|v| v != 0)
-                && !db.is_empty()
-                && oid != 0
-                && version / 10000 == 17
-                && public::digest(fingerprint),
-        )?;
-        if let Some(Identity(a, b, c, d, e)) = &self.identity {
-            require(a == id && b == db && *c == oid && *d == version && e == fingerprint)?;
-        } else {
-            self.identity = Some(Identity(
-                id.into(),
-                db.into(),
-                oid,
-                version,
-                fingerprint.into(),
-            ));
-        }
-        Ok(())
-    }
-    pub(super) fn record(
-        &mut self,
-        schema: &'static str,
-        name: String,
-        oid: u32,
-        blocks: Vec<&'static str>,
-    ) -> io::Result<()> {
-        require(
-            self.candidates
-                .insert(oid, (schema, name, blocks))
-                .is_none(),
-        )
-    }
     fn group(&self, schema: &str, names: &[&str], limit: usize) -> Queue {
         let mut summary = Queue::default();
         let mut groups = BTreeMap::<&str, Vec<_>>::new();
@@ -150,44 +263,81 @@ impl Report {
     }
 }
 
+fn decode<T: serde::de::DeserializeOwned>(line: &str) -> io::Result<T> {
+    require(line.starts_with('{'))?;
+    serde_json::from_str(line).map_err(|_| reject())
+}
+
 pub(super) fn queue(out: &mut impl Write) -> io::Result<()> {
+    use sha2::{Digest, Sha256};
     let mut raw = String::new();
     io::stdin().take(LIMIT + 1).read_to_string(&mut raw)?;
     require(raw.len() as u64 <= LIMIT)?;
     let (routes, pinned) = names()?;
     let mut lines = raw.lines();
-    require(lines.next_back() == Some("end-of-inventory-v1"))?;
-    let mut report = Report::default();
-    public::inventory(lines.next().ok_or_else(reject)?, &routes, &mut report)?;
-    private::inventory(lines.next().ok_or_else(reject)?, &pinned, &mut report)?;
-    let mut other = Vec::new();
-    let mut seen = BTreeSet::new();
-    for line in lines {
-        let item: Item = serde_json::from_str(line).map_err(|_| reject())?;
-        require(
-            item.oid != 0
-                && seen.insert(item.oid)
-                && !item.name.is_empty()
-                && item.name.len() <= 63,
-        )?;
-        let expected = match item.schema.as_str() {
-            "public" => &routes,
-            "private" => &pinned,
-            _ => return Err(reject()),
-        };
-        if expected.binary_search(&item.name.as_str()).is_ok() {
-            let (schema, name, _) = report.candidates.get(&item.oid).ok_or_else(reject)?;
-            require(*schema == item.schema && *name == item.name)?;
-        } else if matches!(item.language.as_str(), "sql" | "plpgsql") {
-            other.push(item);
+    require(lines.next_back() == Some("end-of-inventory-v2"))?;
+    let header: Header = decode(lines.next().ok_or_else(reject)?)?;
+    require(
+        header.format == 2
+            && header.system.parse::<u64>().is_ok_and(|v| v != 0)
+            && header.oid != 0
+            && !header.database.is_empty()
+            && header.version / 10000 == 17
+            && header.registry == public::registry()
+            && header.pins == public::sha(private::PINS.as_bytes()),
+    )?;
+    let mut fingerprint = Sha256::new();
+    let mut last = 0;
+    let mut expected = BTreeSet::new();
+    loop {
+        let line = lines.next().ok_or_else(reject)?;
+        if line == "inventory-entries-v2" {
+            break;
+        }
+        let f: Fingerprint = decode(line)?;
+        require(f.oid > last && public::digest(&f.digest))?;
+        last = f.oid;
+        fingerprint.update(f.digest.as_bytes());
+        if f.application {
+            expected.insert(f.oid);
         }
     }
-    require(report.candidates.keys().all(|id| seen.contains(id)))?;
-    let identity = report.identity.as_ref().ok_or_else(reject)?;
+    require(last != 0 && !expected.is_empty())?;
+    let mut report = Report::default();
+    let mut other = Vec::new();
+    let mut public_names = BTreeSet::new();
+    let mut pending = Vec::new();
+    for line in lines {
+        let Entry { item, facts } = decode(line)?;
+        require(expected.remove(&item.oid) && !item.name.is_empty() && item.name.len() <= 63)?;
+        let (schema, registered) = match item.schema.as_str() {
+            "public" => {
+                public_names.insert(item.name.clone());
+                ("public", &routes)
+            }
+            "private" => ("private", &pinned),
+            _ => return Err(reject()),
+        };
+        if registered.binary_search(&item.name.as_str()).is_ok() {
+            pending.push((schema, item, facts.ok_or_else(reject)?));
+        } else {
+            require(facts.is_none())?;
+            if matches!(item.language.as_str(), "sql" | "plpgsql") {
+                other.push(item);
+            }
+        }
+    }
+    require(expected.is_empty())?;
+    for (schema, item, facts) in pending {
+        let blocks = facts.exclusions(&item, &public_names)?;
+        report
+            .candidates
+            .insert(item.oid, (schema, item.name, blocks));
+    }
     let data = serde_json::json!({
         "format":"review-queue-v1",
         "registry_sha256":public::registry(),
-        "routine_set_sha256":identity.4,
+        "routine_set_sha256":format!("{:x}",fingerprint.finalize()),
         "public":report.group("public",&routes,public::MAX_BATCH),
         "private":report.group("private",&pinned,private::BATCH),
         "outside_review_scope":other

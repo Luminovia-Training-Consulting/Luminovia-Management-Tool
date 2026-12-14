@@ -78,11 +78,15 @@ luminovia-reader --retirement-inventory |
   luminovia-reader --retirement-queue > review-queue.json
 ```
 
-Discard the result on any failure. Both route and implementation catalogues
-come from the same repeatable-read snapshot. Rust checks the registry,
-private pins, installation identity, metadata digest and coverage against
-the routine list before reporting any group. No function body is exported.
-The report is limited to the public and private application schemas.
+Discard the result on any failure. Generate and consume the version 2
+stream with the same reader build. PostgreSQL returns ordered fingerprints
+and per-routine metadata from one read-only snapshot. Routine bodies and
+grant lists stay on the host. Rust checks the installation and registry,
+accounts for each application OID exactly once, hashes the complete ordered
+set, detects overloads and compares private definitions with the compiled
+baseline. An incomplete stream or a stale reader stops the operation.
+The review queue keeps its existing JSON format. It cannot replace a fresh
+catalogue and does not authorize removal.
 
 * `review_batches` groups names for the existing catalogue commands. The
   names still require independent evidence and approval. Never pipe this
