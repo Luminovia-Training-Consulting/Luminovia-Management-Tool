@@ -18,10 +18,14 @@ import { fileURLToPath } from "node:url";
 
 const root = new URL("../../", import.meta.url);
 const target = fileURLToPath(new URL("deploy/hostinger/Caddyfile", root));
-const file = lstatSync(target);
-if (!file.isFile() || file.nlink !== 1 || file.size > 512 * 1024)
-  throw new Error("Expected a regular managed Caddyfile");
-const input = readFileSync(target);
+function readManaged(path) {
+  const file = lstatSync(path);
+  if (!file.isFile() || file.nlink !== 1 || file.size > 512 * 1024)
+    throw new Error("Expected a regular managed file");
+  return { file, input: readFileSync(path) };
+}
+const gateway = readManaged(target);
+const { input } = gateway;
 const output = execFileSync("cargo", [
   "run", "--locked", "--quiet", "--features", "finance-db,calendar-api",
   "--bin", "luminovia-maintenance", "--", "--render-storage-routes",
@@ -33,7 +37,21 @@ const output = execFileSync("cargo", [
 });
 if (!output.length) throw new Error("Missing native gateway configuration");
 requirePortalRoutes(output);
-if (!input.equals(output)) {
+const reference = fileURLToPath(new URL("docs/architecture/revamp/native-api.md", root));
+const catalogue = execFileSync("cargo", [
+  "run", "--locked", "--quiet", "--features", "finance-db,calendar-api",
+  "--bin", "luminovia-maintenance", "--", "--render-storage-reference",
+], {
+  cwd: new URL("backend/", root),
+  stdio: ["ignore", "pipe", "inherit"],
+  maxBuffer: 512 * 1024,
+});
+if (!catalogue.length) throw new Error("Missing native reference");
+publish(target, gateway, output);
+publish(reference, readManaged(reference), catalogue);
+
+function publish(target, { file, input }, output) {
+  if (input.equals(output)) return;
   const next = target + "." + randomUUID();
   const fd = openSync(next, "wx", file.mode & 0o777);
   try {
@@ -51,7 +69,7 @@ if (!input.equals(output)) {
       current.size !== input.length ||
       !input.equals(readFileSync(target))
     )
-      throw new Error("Gateway changed while generating route lists");
+      throw new Error("Managed file changed during generation");
     renameSync(next, target);
   } catch (error) {
     unlinkSync(next);
