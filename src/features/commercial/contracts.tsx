@@ -2,6 +2,7 @@
  * Register executed contract PDFs, view own versions and acknowledge receipt. Contracts
  * reference exact clean versions; acknowledgement is not an electronic signature.
  */
+import { documentIndex } from "../files/document-index";
 import { useRequestKey } from "../../lib/request-key";
 import { useLocation, useSearchParams } from "react-router-dom";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
@@ -613,6 +614,17 @@ function ContractCards({
       const allowed = new Map<string, string>();
       const batchSize = 50;
       for (let from = 0; from < versionIds.length; from += batchSize) {
+        const indexed = await documentIndex(
+          "pdfs",
+          {
+            ids: versionIds.slice(from, from + batchSize),
+          },
+          signal,
+        );
+        if (indexed !== undefined) {
+          for (const row of indexed) allowed.set(row.id, row.document_id);
+          continue;
+        }
         const { data, error } = await db()
           .from("document_versions")
           .select("id,document_id")

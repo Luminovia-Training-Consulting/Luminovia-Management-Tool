@@ -1,3 +1,4 @@
+import { documentIndex } from "../files/document-index";
 import { queryOptions } from "@tanstack/react-query";
 import { z } from "zod";
 import { requireOnline } from "../../lib/online";
@@ -224,6 +225,12 @@ export async function findStoredTrainingBlockPdf(
   { sha256, bytes }: Pick<TrainingBlockDocument, "sha256" | "bytes">,
 ) {
   requireOnline();
+  const indexed = await documentIndex("own_pdf", {
+    owner: actor,
+    sha256,
+    bytes,
+  });
+  if (indexed !== undefined) return indexed;
   const { data, error } = await db()
     .from("documents")
     .select(

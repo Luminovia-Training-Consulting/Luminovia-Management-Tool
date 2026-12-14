@@ -1,4 +1,5 @@
 /** Exchange course JSON through current, session-bound database and private file gateways. */
+import { documentIndex } from "../files/document-index";
 import type { Session } from "@supabase/supabase-js";
 import { z } from "zod";
 import { checkedMutationSession } from "../auth/mutation-session";
@@ -127,21 +128,34 @@ async function prepareCourseJsonMaterial(
   if (isCourseJsonJobFile(item.audience)) {
     const { client, session } = await checkedMutationSession(actor, initial);
     signal?.throwIfAborted();
-    const lookup = client
-      .from("documents")
-      .select("current_version_id")
-      .eq("owner_id", actor)
-      .eq("client_id", clientId)
-      .eq("kind", "material")
-      .eq("scope", item.audience)
-      .eq("status", "clean")
-      .is("deleted_at", null)
-      .setHeader("Authorization", `Bearer ${session.access_token}`);
-    const { data, error } = await (
-      signal ? lookup.abortSignal(signal) : lookup
-    ).maybeSingle<{ current_version_id: string | null }>();
-    if (error) throw error;
-    if (data?.current_version_id) return data.current_version_id;
+    const indexed = await documentIndex(
+      "retry",
+      {
+        owner: actor,
+        client: clientId,
+        scope: item.audience,
+      },
+      signal,
+      session.access_token,
+    );
+    if (indexed) return indexed;
+    if (indexed === undefined) {
+      const lookup = client
+        .from("documents")
+        .select("current_version_id")
+        .eq("owner_id", actor)
+        .eq("client_id", clientId)
+        .eq("kind", "material")
+        .eq("scope", item.audience)
+        .eq("status", "clean")
+        .is("deleted_at", null)
+        .setHeader("Authorization", `Bearer ${session.access_token}`);
+      const { data, error } = await (
+        signal ? lookup.abortSignal(signal) : lookup
+      ).maybeSingle<{ current_version_id: string | null }>();
+      if (error) throw error;
+      if (data?.current_version_id) return data.current_version_id;
+    }
   }
   signal?.throwIfAborted();
   const uploaded = await uploadDocument(

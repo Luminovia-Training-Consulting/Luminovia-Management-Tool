@@ -1,4 +1,5 @@
 /** Review the selected versions, then use the existing permanent-deletion worker for each file. */
+import { documentIndex } from "../files/document-index";
 import type { QueryClient } from "@tanstack/react-query";
 import type { Session } from "@supabase/supabase-js";
 import { checkedMutationSession } from "../auth/mutation-session";
@@ -29,6 +30,16 @@ async function readSelectedDocuments(
     signal.throwIfAborted();
     const checked = await checkedMutationSession(session.user.id, session);
     const ids = selection.slice(offset, offset + size).map(({ id }) => id);
+    const indexed = await documentIndex(
+      "documents",
+      { ids },
+      signal,
+      checked.session.access_token,
+    );
+    if (indexed !== undefined) {
+      for (const row of indexed) rows.set(row.id, row);
+      continue;
+    }
     const { data, error } = await checked.client
       .from("documents")
       .select("id,current_version_id,original_name")

@@ -2,6 +2,7 @@
  * Readable course provenance and template-based course planning entry points. Display source
  * hashes/references without publishing original teaching PDFs.
  */
+import { documentIndex } from "../files/document-index";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { FileCheck2, Plus } from "lucide-react";
@@ -233,6 +234,12 @@ function JobSourceDownload({
     ],
     enabled: Boolean(session) && online,
     queryFn: async ({ signal }) => {
+      const indexed = await documentIndex(
+        "job_pdf",
+        { job: jobId, sha256: source.sha256 },
+        signal,
+      );
+      if (indexed !== undefined) return indexed;
       const { data, error } = await db()
         .from("document_versions")
         .select(

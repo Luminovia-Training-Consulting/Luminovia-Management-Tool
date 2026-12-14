@@ -3,6 +3,7 @@
  * Complete uploads only after a server-confirmed validation response; fetch private bytes with no-store outside
  * the PWA cache.
  */
+import { documentIndex } from "./document-index";
 import { isDatabasePermissionDenied } from "../../lib/database-errors";
 import { db } from "../../lib/supabase";
 import { requireOnline } from "../../lib/online";
@@ -718,6 +719,8 @@ export const documentQuery = (actor: string, id: string) =>
   queryOptions({
     queryKey: ["document", actor, id],
     queryFn: async ({ signal }) => {
+      const indexed = await documentIndex("documents", { ids: [id] }, signal);
+      if (indexed !== undefined) return indexed[0] ?? null;
       const { data, error } = await db()
         .from("documents")
         .select<string, PortalDocument>(documentMetadataColumns)
@@ -754,28 +757,41 @@ export const documentsQuery = (
       for (;;) {
         signal.throwIfAborted();
         const cursor = documents.at(-1);
-        const query = db()
-          .from("documents")
-          .select<string, PortalDocument>(documentMetadataColumns)
-          .is("deleted_at", null)
-          .order("created_at", { ascending: false })
-          .order("id", { ascending: false });
-        if (owner) query.eq("owner_id", owner);
-        if (kind) query.eq("kind", kind);
-        if (job) query.eq("job_id", job);
-        // Keep the database instant unchanged so versions created in the same
-        // millisecond remain available across the REST response limit.
-        if (cursor) {
-          query
-            .lte("created_at", cursor.created_at)
-            .or(`created_at.lt.${cursor.created_at},id.lt.${cursor.id}`);
+        let page = await documentIndex(
+          "page",
+          {
+            owner: owner || undefined,
+            kind: kind || undefined,
+            job: job || undefined,
+            before_at: cursor?.created_at,
+            before_id: cursor?.id,
+          },
+          signal,
+        );
+        if (page === undefined) {
+          const query = db()
+            .from("documents")
+            .select<string, PortalDocument>(documentMetadataColumns)
+            .is("deleted_at", null)
+            .order("created_at", { ascending: false })
+            .order("id", { ascending: false });
+          if (owner) query.eq("owner_id", owner);
+          if (kind) query.eq("kind", kind);
+          if (job) query.eq("job_id", job);
+          // Keep the database instant unchanged so versions created in the same
+          // millisecond remain available across the REST response limit.
+          if (cursor) {
+            query
+              .lte("created_at", cursor.created_at)
+              .or(`created_at.lt.${cursor.created_at},id.lt.${cursor.id}`);
+          }
+          const { data, error } = await query
+            .range(0, size - 1)
+            .abortSignal(signal);
+          signal.throwIfAborted();
+          if (error) throw error;
+          page = data ?? [];
         }
-        const { data, error } = await query
-          .range(0, size - 1)
-          .abortSignal(signal);
-        signal.throwIfAborted();
-        if (error) throw error;
-        const page = data ?? [];
         const last = page.at(-1);
         if (last && (cursor || page.length >= size))
           assertDocumentProgress(

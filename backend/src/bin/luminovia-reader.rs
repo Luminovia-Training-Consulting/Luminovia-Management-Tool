@@ -941,6 +941,7 @@ fn main() -> io::Result<()> {
                 | "academy_exam_candidates"
                 | "ws_exam_files"
                 | "filing_visible"
+                | "filing_shared"
                 | "filing_delivery"
                 | "filing_evidence"
                 | "comment_teaching_outline"

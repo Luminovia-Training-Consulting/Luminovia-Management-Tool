@@ -3,6 +3,7 @@
  * dialogs recheck exact resource access independently of filtered result pages;
  * transferred upload bytes alone do not confirm server-side validation.
  */
+import { documentIndex, versionHistory } from "./document-index";
 import { DismissiblePanel } from "../../components/dismissible-panel";
 import { isDatabasePermissionDenied } from "../../lib/database-errors";
 import {
@@ -314,6 +315,8 @@ function Versions({ file, actor }: { file: PortalDocument; actor: string }) {
   const versions = useQuery({
     queryKey: ["document-versions", file.id, actor],
     queryFn: async ({ signal }) => {
+      const history = await versionHistory(file.id, signal);
+      if (history !== undefined) return history;
       const { data, error } = await db()
         .from("document_versions")
         .select("id,version,status,created_at,original_name,sha256")
@@ -464,6 +467,15 @@ export function DocumentDetails({
       file.current_version_id,
     ],
     queryFn: async ({ signal }) => {
+      const indexed = await documentIndex(
+        "versions",
+        {
+          document: file.id,
+          version: file.current_version_id!,
+        },
+        signal,
+      );
+      if (indexed !== undefined) return indexed[0] ?? null;
       const { data, error } = await db()
         .from("document_versions")
         .select("version")
