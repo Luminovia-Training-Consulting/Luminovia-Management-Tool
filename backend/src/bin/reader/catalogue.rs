@@ -58,11 +58,12 @@ pub(super) fn commands(c: &mut Commands<'_, impl std::io::Write>) -> std::io::Re
     c.install("catalogue_lock_","exists(select from private.catalogue_actor)",&[
  ("profile","id","public.profiles","id=auth.uid() and active","select,update(id)"),
  ("roles","role","public.user_roles","user_id=auth.uid()","select,update(role)"),
- ("audit","actor_id,action,resource_id,details","public.audit_events","actor_id=auth.uid() and action in ('course.visibility.changed','catalogue.json.saved','qualification.expertise_selection_changed','account.profile_updated','organisation.saved','assignment.customer_visibility_changed','company.lms_activation','company.lms_delegation','company.premium.updated','company.premium.conflict','company.premium.unchanged')","insert"),
+ ("audit","actor_id,action,resource_id,details","public.audit_events","actor_id=auth.uid() and action in ('course.visibility.changed','catalogue.json.saved','qualification.expertise_selection_changed','account.profile_updated','organisation.saved','organisation.contact.saved','assignment.customer_visibility_changed','company.lms_activation','company.lms_delegation','company.premium.updated','company.premium.conflict','company.premium.unchanged')","insert"),
  ("receipts","actor_id,request_id,request_digest","private.course_catalogue_json_receipts","actor_id=auth.uid()","select,insert"),
  ])?;
     c.install("catalogue_org_","(select companies from private.catalogue_actor)",&[
  ("company","id,name,country,time_zone,industry,city,tags,archived_at","public.organisations","id=(select target from private.catalogue_actor)","select,insert,update(name,country,time_zone,industry,city,tags,archived_at)"),
+ ("contacts","id,organisation_id,name,position,email,phone,notes,archived_at","public.organisation_contacts","organisation_id in(select id from private.catalogue_org_company)","select,insert,update(name,position,email,phone,notes,archived_at)"),
  ("notes","organisation_id,private_notes","public.organisation_private_details","organisation_id in(select id from private.catalogue_org_company)","select,insert,update(private_notes)"),
  ("policy","organisation_id,mode,lead_hours,revision","private.organisation_assignment_customer_policies","(select jobs from private.catalogue_actor) and organisation_id in(select id from private.catalogue_org_company where archived_at is null)","select,insert,update(mode,lead_hours,revision)"),
  ("history","actor_id,request_id,organisation_id,requested_enabled,expected_version,result","private.company_premium_commands","actor_id=auth.uid() and (select admin or management from private.catalogue_actor)","select,insert"),

@@ -54,6 +54,8 @@ mod dispatch;
 mod editor;
 #[path = "reader/emergency.rs"]
 mod emergency;
+#[path = "reader/enquiries.rs"]
+mod enquiries;
 #[path = "reader/evaluation.rs"]
 mod evaluation;
 #[path = "reader/evidence.rs"]
@@ -348,6 +350,7 @@ fn main() -> io::Result<()> {
             view.emit(&mut out, &login)?;
         }
     }
+    enquiries::install(&mut out, &login, writer.as_deref())?;
     let mut access = commands::Commands::new(&mut out, writer.as_deref());
     pricing::commands(&mut access)?;
     accounting::commands(&mut access)?;

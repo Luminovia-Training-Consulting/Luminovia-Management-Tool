@@ -197,3 +197,82 @@ pub(super) async fn store(db: &mut PgConnection, key: &str, v: &Value, create: b
     }
     audit(db, key, "organisation.saved", json!({"created":create})).await
 }
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Contact {
+    #[serde(deserialize_with = "nullable_id")]
+    p_id: Option<String>,
+    p_organisation_id: String,
+    p_payload: Value,
+}
+pub(super) async fn contact(db: &mut PgConnection, p: Contact) -> Result<Value> {
+    let company = id(&p.p_organisation_id)?;
+    let key = p.p_id.as_deref().map(id).transpose()?;
+    if !flag(&actor(db, Some(&company), true, false).await?, "companies")? {
+        return Err(DENIED);
+    }
+    save_contact(db, &company, key.as_deref(), &p.p_payload)
+        .await
+        .map(Value::String)
+}
+pub(super) async fn save_contact(
+    db: &mut PgConnection,
+    company: &str,
+    key: Option<&str>,
+    v: &Value,
+) -> Result<String> {
+    let field = |k: &str| match &v[k] {
+        Value::Null => Ok(""),
+        Value::String(s) if !s.contains('\0') => Ok(s.as_str()),
+        _ => Err(BAD),
+    };
+    let name = field("name")?.trim();
+    let email = field("email")?;
+    if name.is_empty()
+        || name.chars().count() > 120
+        || email.chars().count() > 254
+        || (!email.is_empty() && !crate::invoice_repository::links::reachable(name, email, ""))
+    {
+        return Err(BAD);
+    }
+    let archived = v
+        .get("archived")
+        .map(|x| x.as_bool().ok_or(BAD))
+        .transpose()?
+        .unwrap_or(false);
+    context(db, company).await?;
+    sqlx::query("select id from private.catalogue_org_company for share")
+        .fetch_optional(&mut *db)
+        .await?
+        .ok_or(BAD)?;
+    let old = if let Some(k) = key {
+        sqlx::query_scalar::<_,Option<String>>("select archived_at::text from private.catalogue_org_contacts where id=$1::text::uuid for update").bind(k).fetch_optional(&mut *db).await?.ok_or(BAD)?
+    } else {
+        None
+    };
+    let date = archived.then(|| old.unwrap_or_else(|| utc(Timestamp::now())));
+    let sql = if key.is_some() {
+        "update private.catalogue_org_contacts set name=$2,position=$3,email=$4,phone=$5,notes=$6,archived_at=$7::text::timestamptz where id=$1::text::uuid returning id::text"
+    } else {
+        "insert into private.catalogue_org_contacts(organisation_id,name,position,email,phone,notes,archived_at) values($1::text::uuid,$2,$3,$4,$5,$6,$7::text::timestamptz) returning id::text"
+    };
+    let saved: String = sqlx::query_scalar(sql)
+        .bind(key.unwrap_or(company))
+        .bind(name)
+        .bind(field("position")?)
+        .bind(email)
+        .bind(field("phone")?)
+        .bind(field("notes")?)
+        .bind(date)
+        .fetch_optional(&mut *db)
+        .await?
+        .ok_or(STALE)?;
+    audit(
+        db,
+        &saved,
+        "organisation.contact.saved",
+        json!({"organisation_id":company,"created":key.is_none()}),
+    )
+    .await?;
+    Ok(saved)
+}

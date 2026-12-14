@@ -669,3 +669,5 @@ The installer uses one definition registry for 14 migrated row hooks. Resolved c
 The creator list returns at most 120 owned summaries with editing drafts first. Only the exact selection returns an editing payload. The planning budget response shares catalogue amount and rate formatting. Template duplication preserves topic links, exam requirement, owner and building block provenance.
 
 Operational presets validate paired local times, time zone, organisation contacts and delivery configuration before saving. Rust serializes changes on the organisation and compares the requested revision. Archived settings cannot be overwritten by a stale tab.
+
+Website enquiry inbox, history, contact editing and available managers use the catalogue adapter. Website projections are installed only when the intake schema exists. Course links require course management access.

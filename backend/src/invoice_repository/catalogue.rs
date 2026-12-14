@@ -11,6 +11,7 @@ mod classes;
 mod company;
 pub(super) mod courses;
 mod creator;
+mod enquiries;
 mod operational;
 mod placement;
 mod premium;
@@ -26,6 +27,10 @@ const STALE: ReadError = ReadError::Conflict;
 const DENIED: ReadError = ReadError::Denied;
 super::api_routes::api_routes! {
  CATALOGUE_ROUTES,CatalogueRequest,catalogue;
+ EnquiryContext(account::Empty),"enquiry_context",false,enquiries::options;
+ EnquiryPage(enquiries::Page),"enquiry_inbox",false,enquiries::inbox;
+ EnquiryDetail(enquiries::Key),"enquiry_detail",false,enquiries::detail;
+ SaveContact(company::Contact),"save_organisation_contact",true,company::contact;
  OperationalPreset(operational::Save),"save_training_operational_preset",true,operational::save;
  DraftList(creator::Selector),"course_creator_drafts",false,creator::list;
  TemplateBudget(creator::Template),"course_template_planning_budget",false,creator::budget;
