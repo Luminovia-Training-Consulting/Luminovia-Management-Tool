@@ -84,6 +84,18 @@ impl Notice<'_> {
             .bind(resource)
             .execute(&mut *db)
             .await?;
+        if super::notice_policy::optional(self.kind()) {
+            let selected =
+                super::notice_policy::recipients(db, "learning", self.kind(), resource, &[])
+                    .await?;
+            if !selected.is_empty() {
+                sqlx::query("insert into private.learning_notice_write(user_id,kind,resource_id)
+                select user_id,kind,resource_id from private.learning_notice_recipients where user_id=any($1::text[]::uuid[])
+                on conflict(user_id,kind,resource_id) do update set read_at=null,created_at=clock_timestamp()")
+                .bind(&selected).execute(&mut *db).await?;
+            }
+            return super::notice_policy::finish(db).await;
+        }
         let statement = if matches!(self, Self::Assignment(..)) {
             "insert into private.learning_notice_write(user_id,kind,resource_id)
              select user_id,kind,resource_id from private.learning_notice_recipients on conflict do nothing"

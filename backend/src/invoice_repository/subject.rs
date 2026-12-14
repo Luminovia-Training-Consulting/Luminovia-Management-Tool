@@ -5,7 +5,7 @@ use sqlx::{PgConnection, Row, postgres::PgRow};
 use std::collections::{BTreeMap, BTreeSet};
 type Result<T> = std::result::Result<T, ReadError>;
 type Topics = BTreeMap<String, Option<String>>;
-fn area(topics: &Topics, id: &str) -> u8 {
+pub(super) fn area(topics: &Topics, id: &str) -> u8 {
     let mut value = 3;
     let mut seen = BTreeSet::new();
     let mut next = Some(id);
@@ -28,6 +28,22 @@ pub(super) struct Profile {
     areas: BTreeSet<u8>,
 }
 impl Profile {
+    pub(super) fn candidate(
+        key: &str,
+        credentials: BTreeMap<String, PgRow>,
+        areas: BTreeSet<u8>,
+        required: &BTreeSet<u8>,
+    ) -> Self {
+        let mut offers = BTreeMap::new();
+        if !required.is_empty() {
+            offers.insert(key.to_owned(), required.clone());
+        }
+        Self {
+            credentials,
+            areas,
+            offers,
+        }
+    }
     pub(super) async fn for_notices(db: &mut PgConnection, keys: &[&str]) -> Result<Self> {
         let selected=sqlx::query_as::<_,(String,String)>("select id::text,topic_id::text from private.notice_offer_requirements where id=any($1::text[]::uuid[])").bind(keys).fetch_all(&mut *db).await?;
         Self::from_topics(db, selected).await

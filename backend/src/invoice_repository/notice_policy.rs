@@ -1,0 +1,242 @@
+//! Inbox opt-outs are applied before INSERT, including the conflict branch.
+//! Existing explicit UPDATEs, mandatory receipts and channel-level consent
+//! have separate semantics. Never reuse this as an authorization decision.
+use super::{
+    ReadError,
+    contracts::coverage,
+    exchange::publication::Dates,
+    period::{bounded, stamp},
+    pricing::quote::Offer,
+    subject::{Profile, area},
+};
+use jiff::Timestamp;
+use sqlx::{PgConnection, Row, postgres::PgRow};
+use std::collections::{BTreeMap, BTreeSet};
+
+type Result<T> = std::result::Result<T, ReadError>;
+
+pub(super) fn optional(kind: &str) -> bool {
+    matches!(
+        kind,
+        "chat_message"
+            | "forum_reply"
+            | "course_question"
+            | "course_answer"
+            | "course_preparation_updated"
+            | "course_resource_shared"
+            | "course_quiz_published"
+            | "job_matching"
+            | "job_reopened"
+    )
+}
+
+pub(super) async fn recipients(
+    db: &mut PgConnection,
+    origin: &str,
+    kind: &str,
+    resource: &str,
+    targets: &[String],
+) -> Result<Vec<String>> {
+    sqlx::query("select set_config('luminovia.filter_origin',$1,true),set_config('luminovia.filter_kind',$2,true),
+        set_config('luminovia.filter_resource',$3::text::uuid::text,true),set_config('luminovia.filter_targets',$4,true),
+        set_config('luminovia.filter_selected','',true),set_config('luminovia.filter_stage','select',true)")
+        .bind(origin).bind(kind).bind(resource).bind(targets.join(",")).execute(&mut *db).await?;
+    let selected = if matches!(
+        kind,
+        "job_reopened" | "job_matching" | "course_offer_published"
+    ) {
+        matching(db, resource, kind == "course_offer_published").await?
+    } else if optional(kind) {
+        bounded(sqlx::query_as::<_,(String,Option<bool>)>("select user_id::text,enabled from private.np_optional order by user_id limit 50001")
+            .fetch_all(&mut *db).await?)?.into_iter().filter_map(|(id,enabled)|(enabled==Some(true)).then_some(id)).collect()
+    } else {
+        return Err(ReadError::Invalid);
+    };
+    sqlx::query("select set_config('luminovia.filter_stage','insert',true),set_config('luminovia.filter_selected',$1,true)")
+        .bind(selected.join(",")).execute(db).await?;
+    Ok(selected)
+}
+pub(super) async fn finish(db: &mut PgConnection) -> Result<()> {
+    sqlx::query("select set_config('luminovia.filter_stage','',true),set_config('luminovia.filter_targets','',true),
+        set_config('luminovia.filter_selected','',true),set_config('luminovia.filter_kind','',true),
+        set_config('luminovia.filter_origin','',true),set_config('luminovia.filter_resource','',true)").execute(db).await?;
+    Ok(())
+}
+fn text<'a>(row: &'a PgRow, name: &str) -> Result<Option<&'a str>> {
+    Ok(row.try_get(name)?)
+}
+fn flag(row: &PgRow, name: &str) -> Result<bool> {
+    Ok(row.try_get::<Option<bool>, _>(name)? == Some(true))
+}
+fn deadline(row: &PgRow, name: &str, now: Timestamp) -> Result<bool> {
+    match text(row, name)? {
+        None | Some("-infinity") => Ok(false),
+        Some("infinity") => Ok(true),
+        Some(t) => Ok(stamp(t)? > now),
+    }
+}
+
+async fn matching(db: &mut PgConnection, key: &str, course: bool) -> Result<Vec<String>> {
+    let job=sqlx::query("select id::text,status::text,created_by::text,capacity::integer,requires_contract,course_run_id::text,
+        company_internal,own_lecturers_only,claim_deadline::text,audience_state,audience,selection_ends_at::text,
+        time_zone,delivery_type,rate_unit,amount::text,total_amount::text,currency,pricing_mode,
+        gross_amount::text,gross_total_amount::text,regular_percent::text,senior_percent::text,platform_percent_override::text,
+        platform_share_fixed_total::text,platform_share_per_teaching_day::text,training_components::text,
+        statement_timestamp()::text as observed from private.np_job where id=$1::text::uuid")
+        .bind(key).fetch_optional(&mut *db).await?.ok_or(ReadError::Denied)?;
+    if text(&job, "status")? != Some("published") {
+        return Ok(vec![]);
+    }
+    let run = text(&job, "course_run_id")?.is_some();
+    if course && !run {
+        return Ok(vec![]);
+    }
+    let slots = bounded(
+        sqlx::query(
+            "select id::text,starts_at::text,ends_at::text,mode,overrides_enabled,override_mode
+        from private.np_slots order by starts_at,id limit 50001",
+        )
+        .fetch_all(&mut *db)
+        .await?,
+    )?;
+    let Some(dates) = Dates::new(&slots)? else {
+        return Ok(vec![]);
+    };
+    let end = Timestamp::from_microsecond(dates.last).map_err(|_| ReadError::Invalid)?;
+    let confirmed = bounded(
+        sqlx::query_scalar::<_, String>(
+            "select lecturer_id::text from private.np_confirmed limit 50001",
+        )
+        .fetch_all(&mut *db)
+        .await?,
+    )?;
+    let now = stamp(job.try_get("observed")?)?;
+    let open = |instant: Timestamp| -> Result<bool> {
+        Ok(dates.first > instant.as_microsecond()
+            && (text(&job, "claim_deadline")?.is_none()
+                || deadline(&job, "claim_deadline", instant)?))
+    };
+    if !course
+        && (!open(now)? || i64::from(job.try_get::<i32, _>("capacity")?) <= confirmed.len() as i64)
+    {
+        return Ok(vec![]);
+    }
+    let confirmed: BTreeSet<_> = confirmed.into_iter().collect();
+    let company = run && (flag(&job, "company_internal")? || flag(&job, "own_lecturers_only")?);
+    let window = deadline(&job, "selection_ends_at", now)?;
+    let restricted = matches!(text(&job, "audience_state")?, Some("active" | "expired"))
+        && (text(&job, "audience")? == Some("selected")
+            || window && text(&job, "audience")? == Some("priority"));
+    // A course offer announcement is intentionally broader than an invitation
+    // to claim a free slot. It does not depend on pay, dates or availability.
+    let offer = if course {
+        None
+    } else {
+        Some(Offer::new(&job, &slots)?)
+    };
+    let mut candidates = Vec::new();
+    for row in bounded(sqlx::query("select id::text,job_updates,member,direct,invited,blocked,
+       senior,mode,percent::text,daily_rate::text,currency,exempt,teaching_language,languages,required,qualifications,evidence
+       from private.np_people order by id limit 50001").fetch_all(&mut *db).await?)?{
+        let user:&str=row.try_get("id")?;
+        let accepted=confirmed.contains(user);
+        if !flag(&row,"job_updates")? || flag(&row,"blocked")?
+            || (company && !flag(&row,"member")? && (course || !flag(&row,"direct")?))
+            || (restricted && !accepted && (!window || !flag(&row,"invited")?))
+            || (!course && (accepted || text(&job,"created_by")?==Some(user))) {continue}
+        if let Some(o)=&offer && o.for_teacher(&row)?.is_none(){continue}
+        candidates.push(row)
+    }
+    if candidates.is_empty() {
+        return Ok(vec![]);
+    }
+    let mut topics = BTreeMap::new();
+    let mut active = BTreeSet::new();
+    for (id,parent,archived) in bounded(sqlx::query_as::<_,(String,Option<String>,bool)>("select id::text,parent_id::text,archived_at is not null from private.notice_taxonomy limit 50001")
+        .fetch_all(&mut *db).await?)?{
+        if !archived{active.insert(id.clone());}
+        topics.insert(id,parent);
+    }
+    let required = bounded(
+        sqlx::query_scalar::<_, String>(
+            "select topic_id::text from private.np_subjects limit 50001",
+        )
+        .fetch_all(&mut *db)
+        .await?,
+    )?
+    .into_iter()
+    .map(|t| area(&topics, &t))
+    .collect::<BTreeSet<_>>();
+    let mut selected = Vec::new();
+    for chunk in candidates.chunks(256) {
+        let ids = chunk
+            .iter()
+            .map(|r| r.try_get::<&str, _>("id"))
+            .collect::<std::result::Result<Vec<_>, _>>()?;
+        let unavailable = if course {
+            BTreeSet::new()
+        } else {
+            busy(db, &ids, &dates).await?
+        };
+        let mut contracts = BTreeMap::<String, Vec<PgRow>>::new();
+        if !course && flag(&job, "requires_contract")? {
+            for c in bounded(sqlx::query("select id::text,user_id::text,parent_contract_id::text,status::text,
+                effective_from::text,expires_at::text,revoked_at is not null revoked from private.np_contracts
+                where user_id=any($1::text[]::uuid[]) order by user_id,version desc limit 50001")
+                .bind(&ids).fetch_all(&mut *db).await?)?{
+                contracts.entry(c.try_get("user_id")?).or_default().push(c);
+            }
+        }
+        let mut credentials = BTreeMap::<String, BTreeMap<String, PgRow>>::new();
+        for row in bounded(sqlx::query("select user_id::text,topic_id::text,verified,valid_until::text,evidence from private.np_credentials
+            where user_id=any($1::text[]::uuid[]) limit 50001").bind(&ids).fetch_all(&mut *db).await?)?{
+            credentials.entry(row.try_get("user_id")?).or_default().insert(row.try_get("topic_id")?,row);
+        }
+        for (person, id) in chunk.iter().zip(ids) {
+            if unavailable.contains(id) {
+                continue;
+            }
+            if !course
+                && flag(&job, "requires_contract")?
+                && coverage(
+                    contracts.get(id).map(Vec::as_slice).unwrap_or_default(),
+                    dates.first,
+                    dates.last,
+                )?
+                .is_none()
+            {
+                continue;
+            }
+            let credentials = credentials.remove(id).unwrap_or_default();
+            let areas = credentials
+                .keys()
+                .filter(|k| active.contains(*k))
+                .map(|k| area(&topics, k))
+                .collect();
+            let profile = Profile::candidate(key, credentials, areas, &required);
+            if profile.matches(key, person, end)? {
+                selected.push(id.to_owned());
+            }
+        }
+    }
+    if !course {
+        let clock: String = sqlx::query_scalar("select clock_timestamp()::text")
+            .fetch_one(db)
+            .await?;
+        if !open(stamp(&clock)?)? {
+            selected.clear();
+        }
+    }
+    Ok(selected)
+}
+async fn busy(db: &mut PgConnection, users: &[&str], dates: &Dates) -> Result<BTreeSet<String>> {
+    let mut result = BTreeSet::new();
+    let first = Timestamp::from_microsecond(dates.first).map_err(|_| ReadError::Invalid)?;
+    let last = Timestamp::from_microsecond(dates.last).map_err(|_| ReadError::Invalid)?;
+    for (id,a,b) in bounded(sqlx::query_as::<_,(String,String,String)>("select user_id::text,starts_at::text,ends_at::text
+      from private.np_busy where user_id=any($1::text[]::uuid[]) and starts_at<$2::text::timestamptz and ends_at>$3::text::timestamptz limit 50001")
+      .bind(users).bind(last.to_string()).bind(first.to_string()).fetch_all(db).await?)?{
+        if dates.overlaps(stamp(&a)?.as_microsecond(),stamp(&b)?.as_microsecond()){result.insert(id);}
+    }
+    Ok(result)
+}

@@ -148,18 +148,9 @@ async fn terms(db: &mut PgConnection, r: &Request, row: &PgRow) -> Result<Terms>
     })
 }
 
-const INSERT:&str="insert into private.commission_quote(job_id,organisation_id,gross_amount,gross_total_amount,
- platform_percent,platform_total_amount,lecturer_net_amount,lecturer_net_total_amount,currency,pricing_mode,
- regular_percent,senior_percent,policy_version,platform_percent_override,platform_share_per_teaching_day,platform_share_fixed_total,updated_at)
- values($1::text::uuid,$2::text::uuid,$3::text::numeric,$4::text::numeric,$5::text::numeric,$6::text::numeric,
- $7::text::numeric,$8::text::numeric,$9,'role_split',$10::text::numeric,$11::text::numeric,$12,$13::text::numeric,
- $14::text::numeric,$15::text::numeric,$16::text::timestamptz)";
-const UPDATE:&str="update private.commission_quote set organisation_id=$2::text::uuid,gross_amount=$3::text::numeric,
- gross_total_amount=$4::text::numeric,platform_percent=$5::text::numeric,platform_total_amount=$6::text::numeric,
- lecturer_net_amount=$7::text::numeric,lecturer_net_total_amount=$8::text::numeric,currency=$9,pricing_mode='role_split',
- regular_percent=$10::text::numeric,senior_percent=$11::text::numeric,policy_version=$12,platform_percent_override=$13::text::numeric,
- platform_share_per_teaching_day=$14::text::numeric,platform_share_fixed_total=$15::text::numeric,updated_at=$16::text::timestamptz
- where job_id=$1::text::uuid";
+#[path = "../../commission_sql.rs"]
+mod statements;
+use statements::{INSERT, UPDATE};
 
 pub(super) async fn save(db: &mut PgConnection, mut r: Request) -> Result<Value> {
     let version = sqlx::query_scalar::<_, i32>(
@@ -169,7 +160,7 @@ pub(super) async fn save(db: &mut PgConnection, mut r: Request) -> Result<Value>
     .fetch_optional(&mut *db)
     .await?
     .ok_or(ReadError::Denied)?;
-    let row=sqlx::query("select e.organisation_id::text,e.currency,e.version,e.gross,e.edition,p.rate_unit,p.time_zone,
+    let row=sqlx::query("select e.organisation_id::text,e.currency,e.version,e.gross,e.edition,p.company_internal,p.rate_unit,p.time_zone,
         p.currency as offer_currency,p.pricing_mode,p.policy_version,p.gross_amount::text,p.gross_total_amount::text,
         p.platform_share_per_teaching_day::text,p.platform_share_fixed_total::text,p.platform_percent_override::text,
         p.platform_total_amount::text,p.regular_percent::text,p.senior_percent::text,
@@ -181,7 +172,8 @@ pub(super) async fn save(db: &mut PgConnection, mut r: Request) -> Result<Value>
         r.fixed = previous(&row, "platform_share_fixed_total")?;
     }
     let explicit = r.daily.is_some() || r.fixed.is_some() || r.percent.is_some();
-    if (!explicit && !row.try_get::<bool, _>("gross")?)
+    if row.try_get::<bool, _>("company_internal")?
+        || (!explicit && !row.try_get::<bool, _>("gross")?)
         || (explicit && text(&row, "edition")? != "internal")
     {
         return Err(ReadError::Denied);
@@ -201,6 +193,18 @@ pub(super) async fn save(db: &mut PgConnection, mut r: Request) -> Result<Value>
         return Err(ReadError::Conflict);
     }
     let exists = row.try_get::<Option<&str>, _>("pricing_mode")?.is_some();
+    // The locked commission_job and pricing_editable projections both
+    // exclude imported training blocks. Bind this one checked quote only.
+    if text(&row, "edition")? == "internal" {
+        sqlx::query(
+            "select set_config('luminovia.commission_job',$1::text::uuid::text,true),
+             set_config('luminovia.commission_org',$2,true)",
+        )
+        .bind(&r.id)
+        .bind(text(&row, "organisation_id")?)
+        .execute(&mut *db)
+        .await?;
+    }
     let result = sqlx::query(if exists { UPDATE } else { INSERT })
         .bind(&r.id)
         .bind(text(&row, "organisation_id")?)
@@ -220,6 +224,8 @@ pub(super) async fn save(db: &mut PgConnection, mut r: Request) -> Result<Value>
         .bind(jiff::Timestamp::now().to_string())
         .execute(&mut *db)
         .await?;
+    sqlx::query("select set_config('luminovia.commission_job','',true),set_config('luminovia.commission_org','',true)")
+        .execute(&mut *db).await?;
     if result.rows_affected() != 1 {
         return Err(ReadError::Conflict);
     }

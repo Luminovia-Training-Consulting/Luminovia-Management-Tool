@@ -1,5 +1,5 @@
 use super::*;
-use crate::invoice_repository::orders;
+use crate::invoice_repository::{orders, publication};
 
 /// One transaction writes the course calendar, vacancy, private pricing,
 /// optional preset and receipts. Only net figures may enter public.jobs.
@@ -25,6 +25,7 @@ impl Plan {
                 return Err(BAD);
             }
         }
+        publication::arm(db).await?;
         let key: String = sqlx::query_scalar(
             crate::invoice_repository::business_activity::CREATED_CREATE_JOB_JOBS,
         )
@@ -103,10 +104,11 @@ impl Plan {
             .execute(&mut *db)
             .await?;
         let saved=sqlx::query("update private.create_job_jobs set status=$1,lifecycle_version=$2 where id=$3::text::uuid and status='draft'")
- .bind(&self.status).bind(revision.checked_add(1).ok_or(STALE)?).bind(&key).execute(db).await?;
+ .bind(&self.status).bind(revision.checked_add(1).ok_or(STALE)?).bind(&key).execute(&mut *db).await?;
         if saved.rows_affected() != 1 {
             return Err(STALE);
         }
+        publication::finish(db, &key, self.status == "published", true).await?;
         Ok(key)
     }
 

@@ -119,6 +119,12 @@ pub(super) async fn save(db: &mut PgConnection, input: Offer<'_>) -> Result<Stri
         .await?;
     sqlx::query("insert into private.plan_cat_slots(job_id,course_session_id,starts_at,ends_at) select $1::text::uuid,id,starts_at,ends_at from private.plan_cat_sessions").bind(&job).execute(&mut *db).await?;
     sqlx::query("insert into private.plan_cat_requirements(job_id,topic_id) select $1::text::uuid,unnest($2::text[]::uuid[])").bind(&job).bind(input.ids).execute(&mut *db).await?;
+    let request: String =
+        sqlx::query_scalar("select md5('recorded-course-json:'||$1::text)::uuid::text")
+            .bind(input.key)
+            .fetch_one(&mut *db)
+            .await?;
+    crate::invoice_repository::claim_rules::check(db, &job, &person, &request, false).await?;
     crate::invoice_repository::orders::begin(db).await?;
     let claim: String =
         sqlx::query_scalar(crate::invoice_repository::business_activity::CREATED_PLAN_CAT_CLAIMS)
@@ -129,6 +135,7 @@ pub(super) async fn save(db: &mut PgConnection, input: Offer<'_>) -> Result<Stri
             .bind(version)
             .fetch_one(&mut *db)
             .await?;
+    crate::invoice_repository::claim_rules::clear(db).await?;
     crate::invoice_repository::orders::recorded::defer(db, &claim).await?;
     sqlx::query("insert into private.plan_cat_assignments(claim_id,lecturer_id,starts_at,ends_at) select $1::text::uuid,$2::text::uuid,starts_at,ends_at from private.plan_cat_slots").bind(&claim).bind(&person).execute(&mut *db).await?;
     sqlx::query("update private.plan_cat_runs set published=true where id=$1::text::uuid")

@@ -172,6 +172,8 @@ mod learning_files;
 mod learning_history;
 #[path = "reader/learning_notices.rs"]
 mod learning_notices;
+#[path = "reader/learning_remaining.rs"]
+mod learning_remaining;
 #[path = "reader/learning_scan.rs"]
 mod learning_scan;
 #[path = "reader/lifecycle.rs"]
@@ -186,8 +188,12 @@ mod mail_worker;
 mod materials;
 #[path = "reader/messaging.rs"]
 mod messaging;
+#[path = "reader/notice_policy.rs"]
+mod notice_policy;
 #[path = "reader/notification_create.rs"]
 mod notification_create;
+#[path = "reader/offer_mail.rs"]
+mod offer_mail;
 #[path = "reader/orders.rs"]
 mod orders;
 #[path = "reader/organisations.rs"]
@@ -238,6 +244,8 @@ mod profiles;
 mod progress;
 #[path = "reader/publication.rs"]
 mod publication;
+#[path = "reader/publication_notices.rs"]
+mod publication_notices;
 #[path = "reader/pwa.rs"]
 mod pwa;
 #[path = "reader/qualifications.rs"]
@@ -659,6 +667,7 @@ fn main() -> io::Result<()> {
         edge_users::PROJECTIONS,
         learning_scan::PROJECTIONS,
         learning_notices::PROJECTIONS,
+        learning_remaining::PROJECTIONS,
         learning_history::PROJECTIONS,
     ];
     for view in groups.iter().copied().flatten() {
@@ -828,6 +837,7 @@ fn main() -> io::Result<()> {
     replacements::commands(&mut access)?;
     learning_effects::commands(&mut access)?;
     learning_notices::commands(&mut access)?;
+    learning_remaining::commands(&mut access)?;
     notification_create::commands(&mut access)?;
     activity_facts::commands(&mut access)?;
     if let Some(writer) = writer.as_deref() {
@@ -838,7 +848,9 @@ fn main() -> io::Result<()> {
         commerce::install(&mut out, writer)?;
         learning_effects::install(&mut out, writer)?;
         learning_notices::install(&mut out, writer)?;
+        learning_remaining::install(&mut out, writer)?;
         learning_history::install(&mut out, writer)?;
+        publication_notices::install(&mut out, writer)?;
         receipts::separate_writers(&mut out, writer)?;
         channels::separate_writers(&mut out, writer)?;
         orders::separate_writers(&mut out, writer)?;

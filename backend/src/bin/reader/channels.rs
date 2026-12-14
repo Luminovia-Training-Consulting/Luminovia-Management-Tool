@@ -53,28 +53,12 @@ pub(super) fn commands(access: &mut Commands<'_, impl std::io::Write>) -> std::i
  ])
 }
 
-/// Only the four self-service reminder kinds bypass optional filtering.
-/// Preserve ordinary Supabase writes and all other notice sources.
+/// Optional filtering is installed together with the scoped job filter.
 pub(super) fn separate_writers(out: &mut impl std::io::Write, login: &str) -> std::io::Result<()> {
-    for (name, event, table, filter) in [
-        (
-            "advance_push_device_consent",
-            "BEFORE UPDATE OF active, device_token, p256dh, auth_secret, expires_at",
-            "private.push_subscriptions",
-            false,
-        ),
-        (
-            "filter_optional_notification",
-            "BEFORE INSERT",
-            "public.notifications",
-            true,
-        ),
-    ] {
-        let extra = if filter {
-            " or new.kind not in ('task_due','session_reminder','qualification_expiring','contract_expiring')"
-        } else {
-            ""
-        };
+    {
+        let name = "advance_push_device_consent";
+        let event = "BEFORE UPDATE OF active, device_token, p256dh, auth_secret, expires_at";
+        let table = "private.push_subscriptions";
         let shape = format!("CREATE TRIGGER {name} {event} ON {table} FOR EACH ROW");
         let function = format!("EXECUTE FUNCTION private.{name}()");
         writeln!(
@@ -87,7 +71,7 @@ pub(super) fn separate_writers(out: &mut impl std::io::Write, login: &str) -> st
  and t.tgfoid=to_regprocedure('private.{name}()')))) as split_channel \gset
 \if :split_channel
 create or replace trigger {name} {event} on {table} for each row
- when (session_user <> '{login}'::name{extra}) {function};
+ when (session_user <> '{login}'::name) {function};
 comment on trigger {name} on {table} is 'Luminovia Rust channel split v1';
 \endif"#
         )?;

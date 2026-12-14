@@ -1,4 +1,7 @@
 use super::*;
+use crate::invoice_repository::learning_remaining::{
+    attendance_register_status, completion_pdf_brand,
+};
 pub(super) async fn mark(db: &mut PgConnection, c: &Change<'_>) -> Result<Option<String>> {
     let report = c.kind == "attendance_report";
     require(c.has(if report { "learner" } else { "staff" }))?;
@@ -104,8 +107,16 @@ pub(super) async fn mark(db: &mut PgConnection, c: &Change<'_>) -> Result<Option
     let milestone = crate::invoice_repository::course_hooks::Milestone::Attendance
         .arm(db, true)
         .await?;
-    if old.is_some() {
-        sqlx::query("update private.ws_edit_attendance set state=$1,minutes=$2,version=version+1,updated_at=now() where user_id=$3::text::uuid and session_id=$4::text::uuid").bind(state).bind(minutes).bind(&user).bind(&session).execute(&mut *db).await?;
+    if let Some(old) = old.as_ref() {
+        let prior_register = old["register_status"].as_str();
+        let register = attendance_register_status(
+            string(&old["state"])?,
+            prior_register,
+            state,
+            prior_register,
+        );
+        sqlx::query("update private.ws_edit_attendance set state=$1,minutes=$2,register_status=$3,version=version+1,updated_at=now() where user_id=$4::text::uuid and session_id=$5::text::uuid")
+            .bind(state).bind(minutes).bind(register).bind(&user).bind(&session).execute(&mut *db).await?;
     } else {
         sqlx::query("insert into private.ws_edit_attendance(session_id,user_id,state,minutes) values($1::text::uuid,$2::text::uuid,$3,$4)").bind(&session).bind(&user).bind(state).bind(minutes).execute(&mut *db).await?;
     }
@@ -186,10 +197,16 @@ pub(super) async fn certificate(db: &mut PgConnection, c: &Change<'_>) -> Result
     let milestone = crate::invoice_repository::course_hooks::Milestone::Completion
         .arm(db, true)
         .await?;
+    let brand = if c.has("internal") {
+        None
+    } else {
+        completion_pdf_brand(db).await?
+    };
     let target: String =
         sqlx::query_scalar(crate::invoice_repository::business_activity::CREATED_WS_EDIT_CERT)
             .bind(c.run)
             .bind(facts.to_string())
+            .bind(brand)
             .fetch_one(&mut *db)
             .await?;
     milestone.finish(db, &target).await?;

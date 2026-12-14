@@ -7,6 +7,7 @@ use super::{
     },
     *,
 };
+use crate::invoice_repository::publication as events;
 use jiff::{Timestamp, tz::TimeZone};
 use sqlx::postgres::PgRow;
 use std::collections::BTreeSet;
@@ -92,14 +93,18 @@ async fn audit(db: &mut PgConnection, action: &str, key: &str, data: Value) -> R
     Ok(())
 }
 async fn renew(db: &mut PgConnection, key: &str, teachers: BTreeSet<String>) -> Result<()> {
+    let mut missing = Vec::new();
     for user in teachers {
         let updated=sqlx::query("update private.lifecycle_notices set read_at=null,created_at=$3::text::timestamptz where user_id=$1::text::uuid and kind='job_reopened' and resource_id=$2::text::uuid")
  .bind(&user).bind(key).bind(utc(Timestamp::now())).execute(&mut *db).await?;
         if updated.rows_affected() == 0 {
-            crate::invoice_repository::notification_create::Notice::Reopened { user: &user }
-                .insert(db, key)
-                .await?;
+            missing.push(user);
         }
+    }
+    if !missing.is_empty() {
+        crate::invoice_repository::notification_create::Notice::Reopened { people: &missing }
+            .insert(db, key)
+            .await?;
     }
     Ok(())
 }
@@ -190,10 +195,23 @@ async fn transition(
         "reopen" => "published",
         s => s,
     };
+    let changed = next == "published"
+        && (status != next
+            || row
+                .try_get::<Option<&str>, _>("claim_deadline")?
+                .map(stamp)
+                .transpose()?
+                != deadline);
+    if changed {
+        events::arm(db).await?;
+    }
     sqlx::query("update private.lifecycle_offer set status=$2,claim_deadline=$3::text::timestamptz,lifecycle_version=$4 where id=$1::text::uuid")
  .bind(key).bind(next).bind(deadline.map(utc)).bind(p.p_expected_version.checked_add(1).ok_or(STALE)?).execute(&mut *db).await?;
     if action == "reopen" {
         renew(db, key, cancelled).await?
+    }
+    if changed {
+        events::finish(db, key, true, status == "draft").await?;
     }
     Ok(())
 }
@@ -281,7 +299,7 @@ pub(super) async fn set_status(db: &mut PgConnection, p: Status) -> Result<Value
     if !matches!(desired, "draft" | "published" | "archived") {
         return Err(BAD);
     }
-    let (version,deadline)=sqlx::query_as::<_,(i32,Option<String>)>("select lifecycle_version,claim_deadline::text from private.lifecycle_offer where id=$1::text::uuid for update")
+    let (version,deadline,old_status)=sqlx::query_as::<_,(i32,Option<String>,String)>("select lifecycle_version,claim_deadline::text,status from private.lifecycle_offer where id=$1::text::uuid for update")
  .bind(&key).fetch_optional(&mut *db).await?.ok_or(BAD)?;
     if sqlx::query("select id from private.lifecycle_claims where job_id=$1::text::uuid")
         .bind(&key)
@@ -308,6 +326,10 @@ pub(super) async fn set_status(db: &mut PgConnection, p: Status) -> Result<Value
     sqlx::query("select set_config('luminovia.offer_revision','rust-v1',true)")
         .execute(&mut *db)
         .await?;
+    let publish = desired == "published" && old_status != desired;
+    if publish {
+        events::arm(db).await?;
+    }
     let n = sqlx::query(
         "update private.lifecycle_offer set status=$2,lifecycle_version=$3 where id=$1::text::uuid",
     )
@@ -318,6 +340,9 @@ pub(super) async fn set_status(db: &mut PgConnection, p: Status) -> Result<Value
     .await?;
     if n.rows_affected() != 1 {
         return Err(STALE);
+    }
+    if publish {
+        events::finish(db, &key, true, old_status == "draft").await?;
     }
     audit(db, &format!("job.status.{desired}"), &key, json!({})).await?;
     Ok(Value::Null)

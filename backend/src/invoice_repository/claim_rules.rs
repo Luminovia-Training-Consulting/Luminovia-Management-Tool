@@ -1,0 +1,127 @@
+//! Final admission after the command locked the lecturer and the offer.
+//! Also run on directed handovers and recorded assignments, which do not
+//! pass through ordinary marketplace eligibility.
+use super::{
+    ReadError,
+    period::{stamp, utc},
+};
+use jiff::Timestamp;
+use sqlx::{PgConnection, Row, postgres::PgRow};
+type Result<T> = std::result::Result<T, ReadError>;
+
+fn flag(row: &PgRow, key: &str) -> Result<bool> {
+    Ok(row.try_get::<Option<bool>, _>(key)?.unwrap_or(false))
+}
+fn value<'a>(row: &'a PgRow, key: &str) -> Result<Option<&'a str>> {
+    Ok(row.try_get(key)?)
+}
+fn admission(row: &PgRow) -> Result<Option<Timestamp>> {
+    if flag(row, "rejected")? || flag(row, "blocked")? {
+        return Err(ReadError::Denied);
+    }
+    let accepted = flag(row, "accepted")?;
+    if !accepted
+        && (flag(row, "internal_course")? || flag(row, "own_lecturers_only")?)
+        && !flag(row, "direct_staffing")?
+        && !flag(row, "roster")?
+    {
+        return Err(ReadError::Denied);
+    }
+    let now = stamp(row.try_get("checked_at")?)?;
+    let mut until = None;
+    if !accepted
+        && matches!(
+            value(row, "status")?,
+            Some("published" | "filled" | "archived")
+        )
+        && matches!(value(row, "state")?, Some("active" | "expired"))
+    {
+        let end = value(row, "selection_ends_at")?.map(stamp).transpose()?;
+        let active = end.is_some_and(|t| t > now);
+        match value(row, "audience")? {
+            Some("selected") if !active || !flag(row, "invited")? => return Err(ReadError::Denied),
+            Some("selected") => until = end,
+            Some("priority") if active && !flag(row, "invited")? => return Err(ReadError::Denied),
+            _ => {}
+        }
+    }
+    if !flag(row, "training")? {
+        return Ok(until);
+    }
+    if value(row, "status")? != Some("published")
+        || !flag(row, "authorized_publication")?
+        || flag(row, "provisional")?
+    {
+        return Err(ReadError::Denied);
+    }
+    for field in ["claim_deadline", "first_start"] {
+        if let Some(deadline) = value(row, field)?.map(stamp).transpose()? {
+            if deadline <= now {
+                return Err(ReadError::Denied);
+            }
+            until = Some(until.map_or(deadline, |t| t.min(deadline)));
+        }
+    }
+    let completed = match value(row, "qualification")? {
+        Some("completed") => true,
+        Some("qualified") => false,
+        _ => return Err(ReadError::Denied),
+    };
+    if completed && flag(row, "self_teacher")? {
+        return Ok(until);
+    }
+    if !flag(row, "manager")?
+        || !flag(row, "approved")?
+        || (!completed && flag(row, "prior_active")?)
+    {
+        return Err(ReadError::Denied);
+    }
+    Ok(until)
+}
+
+pub(super) async fn check(
+    db: &mut PgConnection,
+    job: &str,
+    person: &str,
+    request: &str,
+    allocation: bool,
+) -> Result<()> {
+    sqlx::query(
+        "select pg_advisory_xact_lock(hashtextextended($2::text::uuid::text,0)),
+        set_config('luminovia.claim_job',$1::text::uuid::text,true),
+        set_config('luminovia.claim_person',$2::text::uuid::text,true),
+        set_config('luminovia.claim_request',$3::text::uuid::text,true)",
+    )
+    .bind(job)
+    .bind(person)
+    .bind(request)
+    .execute(&mut *db)
+    .await?;
+    let row=sqlx::query("select rejected,blocked,accepted,internal_course,own_lecturers_only,direct_staffing,roster,
+        status,state,audience,selection_ends_at::text,invited,training,authorized_publication,provisional,
+        claim_deadline::text,first_start::text,qualification,self_teacher,manager,approved,prior_active,
+        commissioned,statement_timestamp()::text checked_at from private.claim_rule_facts")
+        .fetch_optional(&mut *db).await?.ok_or(ReadError::Denied)?;
+    // The import and recorded-course commands create zero-fee internal
+    // assignments. Only allocation computes a commercial quote and ledger.
+    if !allocation && flag(&row, "commissioned")? {
+        return Err(ReadError::Conflict);
+    }
+    let deadline = admission(&row)?.map(utc).unwrap_or_default();
+    sqlx::query(
+        "select set_config('luminovia.claim_checked','rust-v1',true),
+        set_config('luminovia.claim_until',$1,true),set_config('luminovia.claim_ledger',$2,true)",
+    )
+    .bind(deadline)
+    .bind(if allocation { "rust-v1" } else { "internal" })
+    .execute(db)
+    .await?;
+    Ok(())
+}
+
+pub(super) async fn clear(db: &mut PgConnection) -> Result<()> {
+    sqlx::query("select set_config('luminovia.claim_checked','',true),set_config('luminovia.claim_until','',true),
+        set_config('luminovia.claim_ledger','',true),set_config('luminovia.claim_job','',true),
+        set_config('luminovia.claim_person','',true),set_config('luminovia.claim_request','',true)").execute(db).await?;
+    Ok(())
+}

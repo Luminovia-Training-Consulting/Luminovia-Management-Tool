@@ -35,7 +35,7 @@ pub(super) enum Notice<'a> {
         user: &'a str,
     },
     Reopened {
-        user: &'a str,
+        people: &'a [String],
     },
     Mention {
         people: &'a [&'a str],
@@ -98,6 +98,20 @@ impl Notice<'_> {
     /// insertion never manufactures a queue occurrence.
     pub(super) async fn insert(self, db: &mut PgConnection, resource: &str) -> Result<()> {
         let (origin, kind) = self.source();
+        let optional = super::notice_policy::optional(kind);
+        let selected = if optional {
+            let targets: &[String] = match &self {
+                Self::Release { people, .. } | Self::Reopened { people } => people,
+                _ => &[],
+            };
+            let ids = super::notice_policy::recipients(db, origin, kind, resource, targets).await?;
+            if ids.is_empty() {
+                return super::notice_policy::finish(db).await;
+            }
+            ids
+        } else {
+            Vec::new()
+        };
         let native=sqlx::query("select set_config('luminovia.notice_origin',$1,true),set_config('luminovia.notice_kind',$2,true),
  set_config('luminovia.notice_resource',$3::text::uuid::text,true),set_config('luminovia.notice_ids','',true),
  set_config('luminovia.notice_insert','rust-v1',true) from private.reader_installation where edition='internal' and current_user='authenticated'")
@@ -108,7 +122,7 @@ impl Notice<'_> {
     Self::Release{people,..}=>sqlx::query_as("insert into private.release_write_notices(user_id,kind,resource_id)
  select person,$1,$2::text::uuid from unnest($3::text[]::uuid[]) person
  where not exists(select from private.release_write_notices n where n.user_id=person and n.kind=$1 and n.resource_id=$2::text::uuid)
- returning id::text,created_at::text").bind(kind).bind(resource).bind(*people),
+ returning id::text,created_at::text").bind(kind).bind(resource).bind(if optional{selected.as_slice()}else{*people}),
     Self::Closed{user}=>sqlx::query_as("insert into private.handoff_close_notice(user_id,kind,resource_id) values ($1::text::uuid,'substitution_closed',$2::text::uuid) on conflict do nothing
  returning id::text,created_at::text").bind(*user).bind(resource),
     Self::Handoff{people,..}=>sqlx::query_as("insert into private.handoff_write_notices(user_id,kind,resource_id)
@@ -121,21 +135,23 @@ impl Notice<'_> {
  returning id::text,created_at::text").bind(resource),
     Self::AppealDecision{user}=>sqlx::query_as("insert into private.appeal_write_notifications(user_id,kind,resource_id) values($1::text::uuid,'claim_cancelled',$2::text::uuid)
  returning id::text,created_at::text").bind(*user).bind(resource),
-    Self::Reopened{user}=>sqlx::query_as("insert into private.lifecycle_notices(user_id,kind,resource_id) values($1::text::uuid,'job_reopened',$2::text::uuid)
- returning id::text,created_at::text").bind(*user).bind(resource),
+    Self::Reopened{..}=>sqlx::query_as("insert into private.lifecycle_notices(user_id,kind,resource_id)
+ select person,'job_reopened',$1::text::uuid from unnest($2::text[]::uuid[]) person
+ returning id::text,created_at::text").bind(resource).bind(&selected),
     Self::Mention{people}=>sqlx::query_as("insert into private.chat_write_notices(user_id,kind,resource_id)
                 select target::uuid,'chat_message',$1::text::uuid from unnest($2::text[]) target
+                where target::uuid=any($3::text[]::uuid[])
                 on conflict(user_id,kind,resource_id) do update set read_at=null,created_at=clock_timestamp()
- returning case when created_at=transaction_timestamp() then id::text end,created_at::text").bind(resource).bind(*people),
+ returning case when created_at=transaction_timestamp() then id::text end,created_at::text").bind(resource).bind(*people).bind(&selected),
     Self::Chat=>sqlx::query_as("insert into private.chat_write_notices(user_id,kind,resource_id)
-        select user_id,'chat_message',$1::text::uuid from private.chat_write_notification_targets where not muted
+        select user_id,'chat_message',$1::text::uuid from private.chat_write_notification_targets where not muted and user_id=any($2::text[]::uuid[])
         on conflict do nothing
- returning id::text,created_at::text").bind(resource),
+ returning id::text,created_at::text").bind(resource).bind(&selected),
     Self::Reply=>sqlx::query_as("insert into private.forum_new_notice(user_id,kind,resource_id) select
-        user_id,'forum_reply',thread_id from private.forum_recipients on
+        user_id,'forum_reply',thread_id from private.forum_recipients where user_id=any($1::text[]::uuid[]) on
         conflict(user_id,kind,resource_id) do update set
         read_at=null,created_at=clock_timestamp()
- returning case when created_at=transaction_timestamp() then id::text end,created_at::text"),
+ returning case when created_at=transaction_timestamp() then id::text end,created_at::text").bind(&selected),
     Self::Feedback{user}=>sqlx::query_as("insert into private.cw_assign_notifications(user_id,kind,resource_id) values($1::text::uuid,'course_assignment_feedback',$2::text::uuid)
  returning id::text,created_at::text").bind(*user).bind(resource),
     Self::Broadcast=>sqlx::query_as("insert into private.assist_edit_notifications(user_id,kind,resource_id) select id,'portal_announcement',revision_id from private.assist_recipients where revision_id=$1::text::uuid on conflict do nothing
@@ -182,6 +198,9 @@ impl Notice<'_> {
             .into_iter()
             .filter_map(|(id, at)| id.map(|id| (id, at)))
             .collect();
+        if optional {
+            super::notice_policy::finish(db).await?;
+        }
         if !native {
             return Ok(());
         }

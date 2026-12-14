@@ -271,6 +271,14 @@ impl InvoiceRepository {
     }
 }
 async fn execute(db: &mut PgConnection, p: Input) -> Result<Value> {
+    let commit = p.p_apply;
+    let (result, pending) = super::publication::collect(execute_steps(db, p)).await?;
+    if commit {
+        super::publication::flush(db, pending).await?;
+    }
+    Ok(result)
+}
+async fn execute_steps(db: &mut PgConnection, p: Input) -> Result<Value> {
     let request = id(&p.p_request_id)?;
     let wire = canonical(&p.p_document);
     if wire.len() > 524288 {

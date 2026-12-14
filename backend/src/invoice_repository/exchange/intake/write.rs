@@ -247,6 +247,8 @@ impl Import {
             .take(16)
             .map(|b| format!("{b:02x}"))
             .collect::<String>();
+        crate::invoice_repository::claim_rules::check(db, &target.job, teacher, &key, false)
+            .await?;
         crate::invoice_repository::orders::begin(db).await?;
         let claim =
             sqlx::query(crate::invoice_repository::business_activity::CREATED_IMPORT_CLAIMS)
@@ -256,6 +258,7 @@ impl Import {
                 .bind(&target.job)
                 .fetch_one(&mut *db)
                 .await?;
+        crate::invoice_repository::claim_rules::clear(db).await?;
         let claim: &str = claim.try_get("id")?;
         crate::invoice_repository::orders::confirmed(db, claim).await?;
         sqlx::query("insert into private.import_assignments(claim_id,lecturer_id,starts_at,ends_at)

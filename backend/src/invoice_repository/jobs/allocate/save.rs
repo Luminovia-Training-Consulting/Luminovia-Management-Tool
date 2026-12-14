@@ -22,9 +22,14 @@ impl Command {
         net: Budget,
         contract: Option<&str>,
     ) -> Result<String> {
-        sqlx::query("select set_config('luminovia.claim_ledger','rust-v1',true)")
-            .execute(&mut *db)
-            .await?;
+        crate::invoice_repository::claim_rules::check(
+            db,
+            &self.key,
+            &self.person,
+            &self.request,
+            true,
+        )
+        .await?;
         crate::invoice_repository::orders::begin(db).await?;
         let milestone = crate::invoice_repository::course_hooks::Milestone::Assigned
             .arm(db, true)
@@ -44,9 +49,7 @@ impl Command {
         .bind(contract)
         .fetch_one(&mut *db)
         .await?;
-        sqlx::query("select set_config('luminovia.claim_ledger','',true)")
-            .execute(&mut *db)
-            .await?;
+        crate::invoice_repository::claim_rules::clear(db).await?;
         milestone.finish(db, &claim).await?;
         if self.override_missing {
             sqlx::query("insert into private.allocate_overrides(claim_id) values($1::text::uuid)")

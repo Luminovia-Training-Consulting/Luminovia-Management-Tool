@@ -5,6 +5,10 @@ use std::io::{self, Write};
 
 #[path = "business_activity.rs"]
 mod business_activity;
+#[path = "claim_rules.rs"]
+mod claim_rules;
+#[path = "commission_hooks.rs"]
+mod commission_hooks;
 #[path = "course_hooks.rs"]
 mod course_hooks;
 #[path = "job_effects.rs"]
@@ -13,9 +17,11 @@ mod job_effects;
 struct Hook(&'static str, &'static str, &'static str, &'static str);
 
 pub(super) fn install(out: &mut impl Write, login: &str) -> io::Result<()> {
+    commission_hooks::install(out, login)?;
     job_effects::install(out, login)?;
     business_activity::install(out, login)?;
     course_hooks::install(out, login)?;
+    claim_rules::install(out, login)?;
     for (flag, marker, hooks) in GROUPS {
         for Hook(table, event, name, func) in *hooks {
             let shape = format!("CREATE TRIGGER {name} {event} ON {table} FOR EACH ROW");
@@ -61,24 +67,6 @@ const GROUPS: &[(&str, &str, &[Hook])] = &[
                 "AFTER INSERT",
                 "payment_inbox_activity",
                 "notify_invoice_payment",
-            ),
-        ],
-    ),
-    (
-        "claim_ledger",
-        "allocation",
-        &[
-            Hook(
-                "public.job_claims",
-                "BEFORE INSERT",
-                "apply_role_claim_rate",
-                "apply_role_claim_rate",
-            ),
-            Hook(
-                "public.job_claims",
-                "AFTER INSERT",
-                "capture_claim_revenue",
-                "capture_claim_revenue",
             ),
         ],
     ),

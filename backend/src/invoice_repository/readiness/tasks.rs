@@ -1,5 +1,6 @@
 //! The run lock precedes its advisory gate and every settings or task write.
 use super::*;
+use crate::invoice_repository::learning_remaining::readiness_task_notice;
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Settings {
@@ -160,7 +161,8 @@ pub(super) async fn save(db: &mut PgConnection, p: Task) -> Result<Value> {
     let task = p.p_task_id.as_deref().map(id).transpose()?;
     let fields: Fields = serde_json::from_value(p.p_payload.clone()).map_err(|_| BAD)?;
     let responsible = id(&fields.responsible_user_id)?;
-    let due = time(&fields.due_at)?.map(utc);
+    let due_at = time(&fields.due_at)?;
+    let due = due_at.map(utc);
     let title = fields.title.trim_matches(' ');
     if !(1..=500).contains(&title.chars().count()) {
         return Err(BAD);
@@ -184,7 +186,7 @@ pub(super) async fn save(db: &mut PgConnection, p: Task) -> Result<Value> {
             .await?
             .ok_or(BAD)?;
     }
-    let key = if let Some(key) = task {
+    let (key, notify) = if let Some(key) = task {
         let changed = before["responsible_user_id"] != responsible || before["title"] != title;
         let completed = (!changed)
             .then(|| before["completed_at"].as_str())
@@ -196,6 +198,9 @@ pub(super) async fn save(db: &mut PgConnection, p: Task) -> Result<Value> {
             .archived
             .then(|| before["archived_at"].as_str())
             .flatten();
+        let notify = !fields.archived
+            && completed.is_none()
+            && (changed || time(&before["due_at"])? != due_at || !before["archived_at"].is_null());
         sqlx::query(crate::invoice_repository::business_activity::UPDATED_START_EDIT_TASKS)
             .bind(title)
             .bind(&responsible)
@@ -208,20 +213,26 @@ pub(super) async fn save(db: &mut PgConnection, p: Task) -> Result<Value> {
             .bind(&key)
             .execute(&mut *db)
             .await?;
-        key
+        (key, notify)
     } else {
         if p.p_expected_version != 0 || fields.archived {
             return Err(STALE);
         }
-        sqlx::query_scalar(crate::invoice_repository::business_activity::CREATED_START_EDIT_TASKS)
-            .bind(&run)
-            .bind(title)
-            .bind(responsible)
-            .bind(fields.required)
-            .bind(due)
-            .fetch_one(&mut *db)
-            .await?
+        let key: String = sqlx::query_scalar(
+            crate::invoice_repository::business_activity::CREATED_START_EDIT_TASKS,
+        )
+        .bind(&run)
+        .bind(title)
+        .bind(responsible)
+        .bind(fields.required)
+        .bind(due)
+        .fetch_one(&mut *db)
+        .await?;
+        (key, true)
     };
+    if notify {
+        readiness_task_notice(db, &key).await?;
+    }
     let after: String = sqlx::query_scalar(
         "select to_jsonb(t)::text from private.start_edit_tasks t where id=$1::text::uuid",
     )

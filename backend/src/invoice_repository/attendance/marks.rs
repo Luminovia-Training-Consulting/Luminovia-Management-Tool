@@ -1,5 +1,6 @@
 use super::*;
 use crate::invoice_repository::learning_notices::Notice;
+use crate::invoice_repository::learning_remaining::attendance_register_status;
 use std::collections::BTreeMap;
 
 #[derive(Deserialize)]
@@ -199,8 +200,8 @@ impl Mark {
             return Err(BAD);
         }
         advisory(db, &format!("attendance:{}:{}", session.key, self.user_id)).await?;
-        let old: Option<(i32, String, String, Option<i32>)> = sqlx::query_as(
-            "select m.version,to_jsonb(m)::text,m.state,m.minutes::integer from private.att_write_mark m for update",
+        let old: Option<(i32, String, String, Option<i32>, Option<String>)> = sqlx::query_as(
+            "select m.version,to_jsonb(m)::text,m.state,m.minutes::integer,m.register_status from private.att_write_mark m for update",
         )
         .fetch_optional(&mut *db)
         .await?;
@@ -230,15 +231,26 @@ impl Mark {
         let new = json!({"state":state,"minutes":duration,"register_status":self.status,"arrival_at":arrival,"departure_at":departure,"staff_note":note});
         let notice = old
             .as_ref()
-            .is_none_or(|(_, _, prior_state, prior_minutes)| {
+            .is_none_or(|(_, _, prior_state, prior_minutes, _)| {
                 prior_state != state || *prior_minutes != Some(duration)
             })
             .then_some(Notice::Attendance {
                 session: &session.key,
                 learner: &self.user_id,
             });
+        let register = old.as_ref().map_or(
+            Some(self.status.as_str()),
+            |(_, _, previous_state, _, previous_register)| {
+                attendance_register_status(
+                    previous_state,
+                    previous_register.as_deref(),
+                    state,
+                    Some(self.status.as_str()),
+                )
+            },
+        );
         let old_state = match old {
-            Some((_, value, _, _)) => value,
+            Some((_, value, _, _, _)) => value,
             // The released writer serializes an empty typed row for a first mark.
             None => {
                 sqlx::query_scalar(
@@ -278,7 +290,7 @@ impl Mark {
             )
             .bind(state)
             .bind(duration)
-            .bind(&self.status)
+            .bind(register)
             .bind(arrival)
             .bind(departure)
             .bind(note)

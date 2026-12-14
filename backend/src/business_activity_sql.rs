@@ -167,7 +167,7 @@ commands! {
         UPDATED_WS_EDIT_CERT: "updated",
             "update private.ws_edit_cert set revoked_at=now(),revoked_by=auth.uid(),revocation_reason=$1 where id=$2::text::uuid and revoked_at is null returning id,run_id", "run_id", "", "id";
         CREATED_WS_EDIT_CERT: "created",
-            "insert into private.ws_edit_cert(run_id,user_id,snapshot) values($1::text::uuid,auth.uid(),$2::text::jsonb) returning id::text,run_id", "run_id", "", "id";
+            "insert into private.ws_edit_cert(run_id,user_id,snapshot,academy_pdf_brand) values($1::text::uuid,auth.uid(),$2::text::jsonb,$3::text::jsonb) returning id::text,run_id", "run_id", "", "id";
     }
     ("private", "course_exam_settings", "run_id", "all") {
         CREATED_EXAM_LOCK_SETTINGS: "created",
