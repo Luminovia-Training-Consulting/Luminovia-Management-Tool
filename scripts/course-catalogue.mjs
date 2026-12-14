@@ -1,6 +1,6 @@
 /**
  * Maintains the reviewed, customer-neutral course catalogue and its deterministic
- * migration DML. Source PDF bytes stay outside the repository; their exact hashes
+ * disposable seed DML. Source PDF bytes stay outside the repository; their exact hashes
  * and revision metadata retain provenance. This module never connects to a database.
  */
 import {createRequire} from "node:module";
@@ -40,7 +40,7 @@ const sourceIds = new Map(Object.entries(identities.source_ids));
  * imports nor the CLI need the migration reader or the original SQL archive.
  * Only the original evidence can supply historic labels.
  */
-export function originalCatalogue() {
+function historicalCatalogueMigration(prefix) {
     const missing = () => new Error(
         "Original catalogue provenance is unavailable. Reading historical labels requires the reviewed migration history.",
     );
@@ -51,11 +51,15 @@ export function originalCatalogue() {
     if (!existsSync(resolve(root, archivePath)) && !existsSync(directory)) throw missing();
     const {archived, loose} = migrationSources(root);
     const name = [...archived.keys(), ...loose].find((file) =>
-        file.startsWith("20261115155208_"),
+        file.startsWith(prefix),
     );
     if (!name) throw missing();
-    const source = archived.get(name)?.toString("utf8") ??
+    return archived.get(name)?.toString("utf8") ??
         readFileSync(resolve(directory, name), "utf8");
+}
+
+export function originalCatalogue() {
+    const source = historicalCatalogueMigration("20261115155208_");
     const match = /declare catalogue jsonb := (\$[a-z_]+\$)([^]*?)\1::jsonb/.exec(
         source,
     );
@@ -234,32 +238,85 @@ export function buildCatalogue(files) {
     };
 }
 
-/**
- * Emits deterministic seed DML, not a database operation. Existing identities and
- * authored template text are retained; only an unset default-template link is filled.
- * Callers review generated SQL and add a new migration rather than rewriting history.
- */
+// The disposable candidate runner consumes this over psql stdin. All names
+// and column lists below are constants. No SQL fragment comes from a PDF.
+function literal(value) {
+    if (value === null) return "null";
+    if (typeof value === "boolean" || Number.isSafeInteger(value)) return String(value);
+    if (typeof value !== "string" || value.includes("\0") || !value.isWellFormed())
+        throw new Error("Invalid catalogue value");
+    return "E'" + value.replaceAll("\\", "\\\\").replaceAll("'", "''")
+        .replaceAll("\n", "\\n").replaceAll("\r", "\\r") + "'";
+}
+
+function tuple(...fields) {
+    return "(" + fields.map(literal).join(",") + ")";
+}
+
+function insert(table, columns, rows) {
+    return "insert into public." + table + "(" + columns + ") values\n" +
+        rows.join(",\n") + "\non conflict(id) do nothing;";
+}
+
 export function renderCatalogueSql(catalogue) {
     const json = JSON.stringify(catalogue);
-    // Both levels quote generated SQL: source data must not close either the
-    // inner JSON literal or the surrounding DO body, even in a future PDF.
-    if (
-        ["$course_catalogue$", "$course_import$"].some((marker) =>
-            json.includes(marker),
-        )
-    )
-        throw new Error(
-            "SQL delimiter occurs in source; choose a reviewed alternative delimiter",
-        );
-    return `-- BEGIN GENERATED COURSE CATALOGUE\n-- Regenerate from reviewed source metadata with scripts/course-catalogue.mjs --sql.\ndo $course_import$\ndeclare catalogue jsonb := $course_catalogue$${json}$course_catalogue$::jsonb; block jsonb; source jsonb; primary_source uuid;\nbegin\n for block in select value from jsonb_array_elements(catalogue->'blocks') loop\n  insert into public.building_blocks(id,provider,code,title,description,syllabus,prerequisites,duration_days,duration_hours,theory_percent,practice_percent,notes) values((block->>'id')::uuid,block->>'provider',block->>'code',block->>'title',block->>'description',block->>'syllabus',block->>'prerequisites',(block->>'duration_days')::integer,(block->>'duration_hours')::numeric,(block->>'theory_percent')::integer,(block->>'practice_percent')::integer,block->>'notes') on conflict(id) do nothing;\n  for source in select value from jsonb_array_elements(block->'sources') loop\n   insert into public.building_block_sources(id,building_block_id,file_name,sha256,page_count,content_pages,created_on,revision_on,is_primary) values((source->>'id')::uuid,(block->>'id')::uuid,source->>'file_name',source->>'sha256',(source->>'page_count')::integer,array(select value::integer from jsonb_array_elements_text(source->'content_pages')),(source->>'created_on')::date,(source->>'revision_on')::date,(source->>'is_primary')::boolean) on conflict(id) do nothing;\n  end loop;\n  select id into primary_source from public.building_block_sources where building_block_id=(block->>'id')::uuid and is_primary;\n  insert into public.course_templates(id,title,description,syllabus,prerequisites,building_block_id,building_block_source_id) values((block->>'default_template_id')::uuid,(block->>'code')||' · '||(block->>'title'),block->>'description',block->>'syllabus',block->>'prerequisites',(block->>'id')::uuid,primary_source) on conflict(id) do nothing;\n  update public.building_blocks set default_template_id=(block->>'default_template_id')::uuid where id=(block->>'id')::uuid and default_template_id is null;\n end loop;\nend;$course_import$;\n-- END GENERATED COURSE CATALOGUE`;
+    if (/\$course_(catalogue|import)\$/.test(json))
+        throw new Error("SQL delimiter occurs in source");
+    if (catalogue.schema_version !== 1 || catalogue.provider !== "course-catalogue" ||
+        !Array.isArray(catalogue.blocks) || !catalogue.blocks.length)
+        throw new Error("Invalid course catalogue");
+    const ids = new Set();
+    function identity(value, key) {
+        if (ids.has(value) || value !== stableCatalogueId(key))
+            throw new Error("Unrecognised or repeated catalogue identity");
+        ids.add(value);
+    }
+    const blocks = [], sources = [], templates = [], links = [];
+    for (const b of catalogue.blocks) {
+        identity(b.id, "block:" + b.code);
+        identity(b.default_template_id, "template:" + b.code);
+        const primary = b.sources.filter((s) => s.is_primary === true);
+        if (primary.length !== 1 || b.provider !== catalogue.provider)
+            throw new Error("Each block requires one primary source and the catalogue namespace");
+        blocks.push(tuple(b.id, b.provider, b.code, b.title, b.description, b.syllabus,
+            b.prerequisites, b.duration_days, b.duration_hours, b.theory_percent,
+            b.practice_percent, b.notes));
+        for (const s of b.sources) {
+            identity(s.id, "source:" + s.file_name + ":" + s.sha256);
+            if (!Array.isArray(s.content_pages) || !s.content_pages.length ||
+                !s.content_pages.every((p) => Number.isSafeInteger(p) && p > 0 && p <= s.page_count) ||
+                typeof s.is_primary !== "boolean")
+                throw new Error("Invalid catalogue source");
+            sources.push(tuple(s.id, b.id, s.file_name, s.sha256, s.page_count,
+                "{" + s.content_pages.join(",") + "}", s.created_on, s.revision_on, s.is_primary));
+        }
+        templates.push(tuple(b.default_template_id, b.code + " · " + b.title,
+            b.description, b.syllabus, b.prerequisites, b.id, primary[0].id));
+        links.push(tuple(b.id, b.default_template_id));
+    }
+    if (catalogue.source_count !== sources.length) throw new Error("Catalogue source count mismatch");
+    return [
+        "-- BEGIN GENERATED COURSE CATALOGUE",
+        "begin;",
+        "set local search_path=pg_catalog;",
+        insert("building_blocks",
+            "id,provider,code,title,description,syllabus,prerequisites,duration_days,duration_hours,theory_percent,practice_percent,notes", blocks),
+        insert("building_block_sources",
+            "id,building_block_id,file_name,sha256,page_count,content_pages,created_on,revision_on,is_primary", sources),
+        insert("course_templates",
+            "id,title,description,syllabus,prerequisites,building_block_id,building_block_source_id", templates),
+        "update public.building_blocks b set default_template_id=t.id from (values",
+        links.join(",\n"),
+        ") v(block_id,template_id) join public.course_templates t on t.id=v.template_id::uuid",
+        "where b.id=v.block_id::uuid and t.building_block_id=b.id and b.default_template_id is null;",
+        "commit;",
+        "-- END GENERATED COURSE CATALOGUE",
+    ].join("\n");
 }
 
 /**
- * Emits the forward neutralisation transaction against the immutable original
- * catalogue. Exact original digests guard label replacements; used, saved, archived,
- * topic-bearing or content-edited templates are left intact. Source versions and
- * accepted commercial/session records are not rewritten. Hosted application still
- * requires the existing reviewed maintenance/writer-stop procedure.
+ * Offline provenance only. The historical migration is sealed, so a new
+ * curriculum cannot accidentally be used to repeat the old label rewrite.
  */
 export function renderNeutralCatalogueMigration(catalogue) {
     // Retain only original value fingerprints in the new migration. A missing
@@ -292,43 +349,12 @@ export function renderNeutralCatalogueMigration(catalogue) {
         throw new Error(
             "SQL delimiter occurs in source; choose a reviewed alternative delimiter",
         );
-    return `begin;
-
--- Catalogue namespaces describe curriculum, never a required customer. Actual
--- customer identity belongs to the organisation selected on each course run.
-alter table public.building_blocks drop constraint building_blocks_provider_check;
-alter table public.building_blocks add constraint building_blocks_provider_check
- check(provider=trim(provider) and length(provider) between 1 and 80);
-
--- Compare exact legacy values by their digests without republishing a customer
--- name. No source version, authored edit, job or accepted agreement is rewritten.
-do $neutral_import$
-declare rows jsonb := $neutral_rows$${json}$neutral_rows$::jsonb; entry jsonb;
-begin
- for entry in select value from jsonb_array_elements(rows) loop
-  update public.course_templates t set title=entry->>'title',description=entry->>'description'
-  where t.id=(entry->>'template_id')::uuid
-   and t.building_block_id=(entry->>'id')::uuid
-   and t.building_block_source_id=(entry->>'source_id')::uuid
-   and t.archived_at is null
-   and encode(sha256(convert_to(t.title,'UTF8')),'hex')=entry->>'title_hash'
-   and encode(sha256(convert_to(t.description,'UTF8')),'hex')=entry->>'description_hash'
-   and encode(sha256(convert_to(t.syllabus,'UTF8')),'hex')=entry->>'syllabus_hash'
-   and encode(sha256(convert_to(t.prerequisites,'UTF8')),'hex')=entry->>'prerequisites_hash'
-   and not exists(select 1 from public.course_runs r where r.template_id=t.id)
-   and not exists(select 1 from public.course_template_topics x where x.template_id=t.id)
-   and not exists(select 1 from public.audit_events a where a.resource_id=t.id and a.action='course.template.saved');
-  update public.building_blocks b set
-   provider=case when encode(sha256(convert_to(b.provider,'UTF8')),'hex')=entry->>'provider_hash' then 'course-catalogue' else b.provider end,
-   description=case when encode(sha256(convert_to(b.description,'UTF8')),'hex')=entry->>'description_hash' then entry->>'description' else b.description end,
-   notes=case when encode(sha256(convert_to(b.notes,'UTF8')),'hex')=entry->>'notes_hash' then entry->>'notes' else b.notes end
-  where b.id=(entry->>'id')::uuid;
- end loop;
-end;$neutral_import$;
-
-${renderCatalogueSql(catalogue)}
-
-commit;`;
+    const archived = historicalCatalogueMigration("20261116032005_");
+    if (hash(archived) !== "27f64eaa6b79778cf7c94add760fe6d98c9d0bbbcd34a3c98fadd37de4c026ef" ||
+        !archived.includes("$neutral_rows$" + json + "$neutral_rows$") ||
+        !archived.includes("$course_catalogue$" + JSON.stringify(catalogue) + "$course_catalogue$"))
+        throw new Error("Catalogue differs from the sealed neutralisation release");
+    return archived.trimEnd();
 }
 
 // Only direct CLI invocation may verify local PDFs or explicitly
@@ -361,7 +387,7 @@ if (
             JSON.stringify(JSON.parse(readFileSync(cataloguePath, "utf8")))
         )
             throw new Error(
-                "Source catalogue differs; inspect before --write and an additive migration",
+                "Source catalogue differs; inspect before --write",
             );
         console.log(
             `Verified ${catalogue.source_count} PDF source versions / ${catalogue.blocks.length} distinct course building blocks.`,
@@ -369,7 +395,7 @@ if (
     } else {
         const catalogue = JSON.parse(readFileSync(cataloguePath, "utf8"));
         if (args.includes("--migration-sql"))
-            process.stdout.write(renderNeutralCatalogueMigration(catalogue) + "\n");
+            throw new Error("The catalogue migration is sealed. Use --sql for disposable seed data.");
         else if (args.includes("--sql"))
             process.stdout.write(renderCatalogueSql(catalogue) + "\n");
         else

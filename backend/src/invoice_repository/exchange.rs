@@ -310,25 +310,53 @@ impl Review {
         if ids.is_empty() && (!unowned || requested == "job") {
             return Ok(());
         }
-        macro_rules! read {($fields:literal,$table:literal)=>{concat!("select id::text,title,organisation_id::text,",$fields," from private.",$table,
-            " where (organisation_id=any($1::text[]::uuid[]) or ($2 and organisation_id is null)) and title is not null order by id limit $3")}}
+        // A full schedule match must contain the requested first start. Use
+        // it as an index key, then compare every end, repeated slot and title
+        // in Rust. Never truncate unrelated titles at the match limit.
+        let starts = self
+            .requests
+            .iter()
+            .filter(|(key, _)| key.kind == requested)
+            .flat_map(|(_, schedules)| schedules.keys())
+            .filter_map(|s| s.first().map(|slot| slot.0))
+            .collect::<BTreeSet<_>>()
+            .into_iter()
+            .map(|us| {
+                jiff::Timestamp::from_microsecond(us)
+                    .map(|t| t.to_string())
+                    .map_err(|_| BAD)
+            })
+            .collect::<Result<Vec<_>>>()?;
+        macro_rules! read {
+            ($table:literal, $condition:literal) => {
+                concat!("select m.id::text,m.title,m.organisation_id::text from private.", $table,
+                " m where (m.organisation_id=any($1::text[]::uuid[]) or ($2 and m.organisation_id is null))",
+                " and m.title is not null ", $condition, " order by m.id")
+            }
+        }
         let sql = match kind {
-            "course_template" => read!("null::text", "exchange_templates"),
-            "course_run" => read!("null::text", "exchange_runs"),
-            "job" => read!("null::text", "exchange_jobs"),
-            "client_request" => read!("sessions::text", "exchange_requests"),
+            "course_template" => read!("exchange_templates", ""),
+            "course_run" => read!(
+                "exchange_runs",
+                "and exists(select from private.exchange_run_slots s where s.id=m.id and s.starts_at=any($3::text[]::timestamptz[]))"
+            ),
+            "job" => read!(
+                "exchange_jobs",
+                "and exists(select from private.exchange_job_slots s where s.id=m.id and s.starts_at=any($3::text[]::timestamptz[]))"
+            ),
+            "client_request" => read!("exchange_requests", ""),
             _ => return Err(BAD),
         };
-        let rows = bounded(
-            sqlx::query_as::<_, (String, String, Option<String>, Option<String>)>(sql)
-                .bind(ids)
-                .bind(unowned)
-                .bind(LIMIT)
-                .fetch_all(&mut *db)
-                .await?,
-        )?;
+        let mut query = sqlx::query_as::<_, (String, String, Option<String>)>(sql)
+            .bind(ids)
+            .bind(unowned);
+        if matches!(kind, "job" | "course_run") {
+            query = query.bind(starts);
+        }
+        let mut rows = query.fetch(&mut *db);
         let mut need = BTreeMap::new();
-        for (id, label, company, raw) in rows {
+        while let Some(row) = std::future::poll_fn(|cx| rows.as_mut().poll_next(cx)).await {
+            let (id, label, company) = row?;
             let key = Key {
                 kind: requested.into(),
                 company,
@@ -338,19 +366,37 @@ impl Review {
                 continue;
             }
             if kind == "course_template" {
-                self.record(&key, &vec![], kind, &id, &label)
-            } else if kind == "client_request" {
+                self.record(&key, &vec![], kind, &id, &label);
+            } else {
+                need.insert(id, (key, label));
+                if need.len() > MAX_PAYMENTS {
+                    return Err(ReadError::TooLarge);
+                }
+            }
+        }
+        drop(rows);
+        if need.is_empty() {
+            return Ok(());
+        }
+        let needed_ids = need.keys().cloned().collect::<Vec<_>>();
+        if kind == "client_request" {
+            // Do not transfer submitted lesson plans for unrelated requests.
+            let mut pending = sqlx::query_as::<_, (String, Option<String>)>(
+                "select id::text,sessions::text from private.exchange_requests
+                 where id=any($1::text[]::uuid[]) order by id",
+            )
+            .bind(needed_ids)
+            .fetch(db);
+            while let Some(row) = std::future::poll_fn(|cx| pending.as_mut().poll_next(cx)).await {
+                let (id, raw) = row?;
+                let (key, label) = need.get(&id).ok_or(ReadError::Invalid)?;
                 if let Some(slots) = raw
                     .and_then(|s| serde_json::from_str::<Value>(&s).ok())
                     .and_then(|v| schedule(&v, false).ok())
                 {
-                    self.record(&key, &slots, kind, &id, &label)
+                    self.record(key, &slots, kind, &id, label);
                 }
-            } else {
-                need.insert(id, (key, label));
             }
-        }
-        if need.is_empty() {
             return Ok(());
         }
         let source = if kind == "job" {
@@ -360,7 +406,7 @@ impl Review {
         };
         let slots = bounded(
             sqlx::query_as::<_, (String, String, String)>(source)
-                .bind(need.keys().cloned().collect::<Vec<_>>())
+                .bind(needed_ids)
                 .bind(LIMIT)
                 .fetch_all(db)
                 .await?,
