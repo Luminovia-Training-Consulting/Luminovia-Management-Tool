@@ -6,7 +6,7 @@ use public::{reject, require};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::{BTreeMap, BTreeSet},
-    io::{self, Read, Write},
+    io::{self, BufRead, Read, Write},
 };
 
 const LIMIT: u64 = 12 * 1024 * 1024;
@@ -270,13 +270,12 @@ fn decode<T: serde::de::DeserializeOwned>(line: &str) -> io::Result<T> {
 
 pub(super) fn queue(out: &mut impl Write) -> io::Result<()> {
     use sha2::{Digest, Sha256};
-    let mut raw = String::new();
-    io::stdin().take(LIMIT + 1).read_to_string(&mut raw)?;
-    require(raw.len() as u64 <= LIMIT)?;
+    // Keep only parsed facts and the current line. Check both the closing
+    // marker and the byte budget before emitting even a partial queue.
+    let mut input = io::stdin().lock().take(LIMIT + 1);
+    let mut lines = (&mut input).lines();
     let (routes, pinned) = names()?;
-    let mut lines = raw.lines();
-    require(lines.next_back() == Some("end-of-inventory-v2"))?;
-    let header: Header = decode(lines.next().ok_or_else(reject)?)?;
+    let header: Header = decode(&lines.next().ok_or_else(reject)??)?;
     require(
         header.format == 2
             && header.system.parse::<u64>().is_ok_and(|v| v != 0)
@@ -290,11 +289,11 @@ pub(super) fn queue(out: &mut impl Write) -> io::Result<()> {
     let mut last = 0;
     let mut expected = BTreeSet::new();
     loop {
-        let line = lines.next().ok_or_else(reject)?;
+        let line = lines.next().ok_or_else(reject)??;
         if line == "inventory-entries-v2" {
             break;
         }
-        let f: Fingerprint = decode(line)?;
+        let f: Fingerprint = decode(&line)?;
         require(f.oid > last && public::digest(&f.digest))?;
         last = f.oid;
         fingerprint.update(f.digest.as_bytes());
@@ -307,8 +306,12 @@ pub(super) fn queue(out: &mut impl Write) -> io::Result<()> {
     let mut other = Vec::new();
     let mut public_names = BTreeSet::new();
     let mut pending = Vec::new();
-    for line in lines {
-        let Entry { item, facts } = decode(line)?;
+    loop {
+        let line = lines.next().ok_or_else(reject)??;
+        if line == "end-of-inventory-v2" {
+            break;
+        }
+        let Entry { item, facts } = decode(&line)?;
         require(expected.remove(&item.oid) && !item.name.is_empty() && item.name.len() <= 63)?;
         let (schema, registered) = match item.schema.as_str() {
             "public" => {
@@ -327,7 +330,7 @@ pub(super) fn queue(out: &mut impl Write) -> io::Result<()> {
             }
         }
     }
-    require(expected.is_empty())?;
+    require(lines.next().is_none() && input.limit() > 0 && expected.is_empty())?;
     for (schema, item, facts) in pending {
         let blocks = facts.exclusions(&item, &public_names)?;
         report
