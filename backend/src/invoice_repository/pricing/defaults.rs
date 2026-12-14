@@ -85,6 +85,7 @@ pub(super) async fn save(db: &mut PgConnection, value: Defaults) -> Result<Value
         );
     }
     if !ids.is_empty() {
+        super::resolved_split(db).await?;
         let offers=sqlx::query("update private.price_unclaimed_offers o set regular_percent=$5::text::numeric,
             senior_percent=$6::text::numeric,policy_version=$7,platform_percent=$8::text::numeric,
             lecturer_net_amount=x.rate::numeric,lecturer_net_total_amount=x.total::numeric,platform_total_amount=x.margin::numeric

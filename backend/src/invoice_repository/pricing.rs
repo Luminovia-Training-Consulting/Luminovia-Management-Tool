@@ -215,6 +215,14 @@ async fn accepted(db: &mut PgConnection, id: &str) -> Result<Vec<Value>> {
     data.iter().map(|r|Ok(json!({"claim_id":text(r,"claim_id")?,"snapshot":parse(text(r,"training_snapshot")?)?}))).collect()
 }
 
+// Only handlers that supply a fully resolved split, or copy a previously
+// resolved one without modifying its inputs, may select the Rust writer.
+pub(super) async fn resolved_split(db: &mut PgConnection) -> Result<()> {
+    sqlx::query("select set_config('luminovia.offer_split','rust-v1',true)")
+        .execute(db)
+        .await?;
+    Ok(())
+}
 async fn save(db: &mut PgConnection, id: &str, version: i32, plan: &Value) -> Result<i32> {
     let next = version.checked_add(1).ok_or(INVALID)?;
     // Claim acceptance locks this same job. Recheck the version before any
@@ -228,6 +236,7 @@ async fn save(db: &mut PgConnection, id: &str, version: i32, plan: &Value) -> Re
     if locked != Some(version) {
         return Err(ReadError::Conflict);
     }
+    resolved_split(db).await?;
     let changed=sqlx::query("update private.price_offer set training_components=$2::text::jsonb,updated_at=$3::text::timestamptz where job_id=$1::text::uuid")
         .bind(id).bind((!plan.is_null()).then(||plan.to_string())).bind(jiff::Timestamp::now().to_string()).execute(&mut *db).await?;
     if changed.rows_affected() != 1 {

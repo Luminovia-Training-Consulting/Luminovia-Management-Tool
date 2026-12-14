@@ -122,6 +122,8 @@ mod settlement;
 mod training;
 #[path = "reader/work.rs"]
 mod work;
+#[path = "reader/writers.rs"]
+mod writers;
 use std::io::{self, Write};
 
 struct Projection {
@@ -389,15 +391,10 @@ fn main() -> io::Result<()> {
     handoffs::commands(&mut access)?;
     replacements::commands(&mut access)?;
     if let Some(writer) = writer.as_deref() {
+        writers::install(&mut out, writer)?;
         receipts::separate_writers(&mut out, writer)?;
-        payments::separate_writers(&mut out, writer)?;
         channels::separate_writers(&mut out, writer)?;
-        allocation::separate_writers(&mut out, writer)?;
-        lifecycle::separate_writers(&mut out, writer)?;
         orders::separate_writers(&mut out, writer)?;
-        correction::separate_writers(&mut out, writer)?;
-        handoffs::separate_writers(&mut out, writer)?;
-        emergency::separate_writers(&mut out, writer)?;
     }
     writeln!(out, "commit;")?;
     out.flush()

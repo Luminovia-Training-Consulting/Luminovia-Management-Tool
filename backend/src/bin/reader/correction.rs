@@ -91,18 +91,3 @@ pub(super) fn commands(c: &mut super::commands::Commands<'_, impl Write>) -> io:
  ("offer_links","id,job_id,course_session_id","public.job_sessions","course_session_id in(select id from private.correct_courses)","select,update(id)")
  ])
 }
-pub(super) fn separate_writers(out: &mut impl Write, login: &str) -> io::Result<()> {
-    writeln!(
-        out,
-        r#"select (case when exists(select from pg_trigger t where t.tgrelid='private.assignment_amendments'::regclass
- and t.tgname='capture_assignment_financial_amendment' and not t.tgisinternal and t.tgenabled='O'
- and t.tgfoid=to_regprocedure('private.capture_assignment_financial_amendment()')
- and (pg_get_triggerdef(t.oid)='CREATE TRIGGER capture_assignment_financial_amendment AFTER INSERT ON private.assignment_amendments FOR EACH ROW EXECUTE FUNCTION private.capture_assignment_financial_amendment()'
- or obj_description(t.oid,'pg_trigger')='Luminovia Rust correction v1'))
- then '{login}' else '' end)::regrole;
-create or replace trigger capture_assignment_financial_amendment after insert on private.assignment_amendments for each row
- when (session_user<>'{login}'::name or current_setting('luminovia.financial_amendment',true) is distinct from 'rust-v1')
- execute function private.capture_assignment_financial_amendment();
-comment on trigger capture_assignment_financial_amendment on private.assignment_amendments is 'Luminovia Rust correction v1';"#
-    )
-}

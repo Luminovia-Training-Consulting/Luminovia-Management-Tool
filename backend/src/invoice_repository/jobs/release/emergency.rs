@@ -173,6 +173,7 @@ impl Price {
         )
         .fetch_one(&mut *db)
         .await?;
+        crate::invoice_repository::pricing::resolved_split(db).await?;
         sqlx::query("select set_config('luminovia.sick_day','rust-v1',true)")
             .execute(&mut *db)
             .await?;

@@ -104,30 +104,3 @@ pub(super) fn commands(c: &mut Commands<'_, impl Write>) -> io::Result<()> {
  ("origins","room_id,user_id,assignment,manual,unknown","private.participant_chat_origins","room_id in (select id from private.allocate_rooms where kind='participant_course') and user_id=(select teacher from private.allocation_scope)","select,insert(room_id,user_id,assignment,unknown),update(assignment,manual,unknown)")
  ])
 }
-
-/// Only this command login may bypass legacy price triggers and only while
-/// inserting from a resolved Rust quote. Imports keep their existing behavior.
-pub(super) fn separate_writers(out: &mut impl Write, login: &str) -> io::Result<()> {
-    for (name, event) in [
-        ("apply_role_claim_rate", "BEFORE"),
-        ("capture_claim_revenue", "AFTER"),
-    ] {
-        let shape =
-            format!("CREATE TRIGGER {name} {event} INSERT ON public.job_claims FOR EACH ROW");
-        writeln!(
-            out,
-            r#"select (case when exists(select from pg_trigger t where t.tgrelid='public.job_claims'::regclass
- and t.tgname='{name}' and not t.tgisinternal and t.tgenabled='O'
- and t.tgfoid=to_regprocedure('private.{name}()')
- and (pg_get_triggerdef(t.oid)=$expected${shape} EXECUTE FUNCTION private.{name}()$expected$
- or (obj_description(t.oid,'pg_trigger')='Luminovia Rust allocation v1'
- and starts_with(pg_get_triggerdef(t.oid),$start${shape} WHEN $start$))))
- then '{login}' else '' end)::regrole;
-create or replace trigger {name} {event} insert on public.job_claims for each row
- when (session_user<>'{login}'::name or current_setting('luminovia.claim_ledger',true) is distinct from 'rust-v1')
- execute function private.{name}();
-comment on trigger {name} on public.job_claims is 'Luminovia Rust allocation v1';"#
-        )?;
-    }
-    Ok(())
-}

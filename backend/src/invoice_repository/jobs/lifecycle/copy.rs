@@ -77,6 +77,7 @@ pub(super) async fn job(
     .fetch_one(&mut *db)
     .await?;
     if charged {
+        crate::invoice_repository::pricing::resolved_split(db).await?;
         let saved=sqlx::query("insert into private.lifecycle_prices(job_id,organisation_id,gross_amount,gross_total_amount,platform_percent,platform_total_amount,
  lecturer_net_amount,lecturer_net_total_amount,currency,pricing_mode,regular_percent,senior_percent,policy_version,platform_percent_override,training_components,
  training_creation_preset,platform_share_per_teaching_day,platform_share_fixed_total)
