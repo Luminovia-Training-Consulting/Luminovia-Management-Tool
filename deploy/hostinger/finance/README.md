@@ -657,3 +657,5 @@ Qualification history, review, attestation, certificate selection and withdrawal
 Company dispatch uses role and membership scoped contact and class records. Explicitly clearing a contact persists the disabled selection. Class creation serializes on the organisation key and notes replay by author and request. The series picker uses POST with the same argument as the existing RPC.
 
 Class feedback uses the course evaluation revision protocol. Rust checks the confirmed claim and the last assignment end time before accepting a score. Visible comments from company notes and instructors share one cursor. Course rating and dispatch rating calculations use integer hundredths.
+
+Class selection reuses course access and customer release facts. Academy grace allows viewing only. Rust checks the prior version, validated company membership and the shared organisation class limit. Setting the current class is idempotent and a real change writes one audit record.

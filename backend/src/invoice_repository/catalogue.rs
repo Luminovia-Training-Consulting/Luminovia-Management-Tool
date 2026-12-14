@@ -9,6 +9,7 @@ mod account;
 mod classes;
 mod company;
 pub(super) mod courses;
+mod placement;
 mod premium;
 mod profile;
 mod qualifications;
@@ -22,6 +23,8 @@ const STALE: ReadError = ReadError::Conflict;
 const DENIED: ReadError = ReadError::Denied;
 super::api_routes::api_routes! {
  CATALOGUE_ROUTES,CatalogueRequest,catalogue;
+ ClassOptions(placement::Key),"course_class_options",false,placement::options;
+ SetClass(placement::Set),"set_course_class",true,placement::set;
  Feedback(ratings::Query),"class_feedback",false,ratings::read;
  Rate(ratings::Save),"save_job_class_rating",true,ratings::rate;
  ClassDirectory(Organisation),"company_class_directory",false,classes::directory;

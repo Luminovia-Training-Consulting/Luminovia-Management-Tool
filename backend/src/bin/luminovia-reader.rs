@@ -82,6 +82,8 @@ mod lifecycle;
 mod orders;
 #[path = "reader/payments.rs"]
 mod payments;
+#[path = "reader/placement.rs"]
+mod placement;
 #[path = "reader/planner.rs"]
 mod planner;
 #[path = "reader/portable.rs"]
@@ -288,6 +290,7 @@ fn main() -> io::Result<()> {
         .chain(creation::PROJECTIONS)
         .chain(catalogue::PROJECTIONS)
         .chain(classes::PROJECTIONS)
+        .chain(placement::PROJECTIONS)
         .chain(ratings::PROJECTIONS)
         .chain(account::PROJECTIONS)
         .chain(qualifications::PROJECTIONS)
@@ -367,6 +370,7 @@ fn main() -> io::Result<()> {
     creation::commands(&mut access)?;
     catalogue::commands(&mut access)?;
     classes::commands(&mut access)?;
+    placement::commands(&mut access)?;
     ratings::commands(&mut access)?;
     requests::commands(&mut access)?;
     catalogue_courses::commands(&mut access)?;
