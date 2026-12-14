@@ -42,6 +42,8 @@ pub mod lti_ags;
 pub mod mail_notice_assembly;
 pub mod mail_notice_copy;
 #[cfg(feature = "finance-db")]
+pub mod mail_notice_delivery;
+#[cfg(feature = "finance-db")]
 pub mod mail_notice_message;
 #[cfg(feature = "finance-db")]
 pub mod mail_notice_offer;
