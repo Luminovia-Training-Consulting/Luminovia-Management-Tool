@@ -1,4 +1,5 @@
 /** Download an authorized course view or a portable copy of owned company planning data. */
+import { nativeRead } from "../../lib/native-read";
 import { useLayoutEffect, useRef } from "react";
 import type { Session } from "@supabase/supabase-js";
 import { useMutation } from "@tanstack/react-query";
@@ -112,60 +113,94 @@ function CourseJsonViewDownload({
       const { client, session } = await checkedMutationSession(actor, initial);
       const authorization = `Bearer ${session.access_token}`;
       signal.throwIfAborted();
-      let company;
-      if (__PORTAL_INTERNAL_EDITION__ && companyId) {
-        const directory = await client
-          .rpc("client_organisations")
-          .setHeader("Authorization", authorization)
-          .abortSignal(signal);
-        signal.throwIfAborted();
-        if (directory.error) throw directory.error;
-        company = companyDirectory
-          .parse(directory.data)
-          .find(({ id }) => id === companyId);
-        if (!company) throw new Error("course_json_export_source");
-      }
       let document;
-      if (__PORTAL_INTERNAL_EDITION__ && "run" in target && company) {
-        // Read only the company-bound planning fields under the existing RLS
-        // contract. Membership alone does not authorise unrelated course IDs.
-        const { data, error } = await client
-          .from("course_runs")
-          .select(
-            `id,organisation_id,time_zone,delivery_type,venue,teaching_language,course_templates(${companyTemplateSelect}),course_sessions(starts_at,ends_at)`,
-          )
-          .eq("id", id)
-          .eq("organisation_id", company.id)
-          .order("starts_at", { referencedTable: "course_sessions" })
-          .limit(61, { referencedTable: "course_sessions" })
-          .limit(51, {
-            referencedTable: "course_templates.course_template_topics",
-          })
-          .setHeader("Authorization", authorization)
-          .abortSignal(signal)
-          .single();
-        if (error) throw error;
-        const source = companyRunFields.parse(data);
-        if (source.id !== id || source.organisation_id !== company.id)
-          throw new Error("course_json_export_source");
-        const { courseJsonLocationSchema, courseJsonPackageSchema } =
-          await import("./course-json-package");
-        const venue = courseJsonLocationSchema.safeParse(source.venue);
-        document = courseJsonPackageSchema.parse({
-          format: "luminovia.course",
-          version: 1,
-          organisation_name: company.name,
-          course: source.course_templates,
-          run: {
-            time_zone: source.time_zone,
-            delivery_type: source.delivery_type,
-            teaching_language: source.teaching_language,
-            ...(source.delivery_type === "onsite" && venue.success && venue.data
-              ? { venue: venue.data }
-              : {}),
-            sessions: source.course_sessions,
+      if (__PORTAL_INTERNAL_EDITION__ && companyId) {
+        const exported = await nativeRead<unknown>(
+          "course_library",
+          {
+            p_lookup: "export",
+            company: companyId,
+            ...("run" in target ? { run: id } : { template: id }),
           },
-        });
+          signal,
+          session.access_token,
+        );
+        const { courseJsonPackageSchema, courseJsonLocationSchema } =
+          await import("./course-json-package");
+        if (import.meta.env.PORTAL_STORAGE_ONLY || exported !== undefined) {
+          document = courseJsonPackageSchema.parse(exported);
+          if (Boolean(document.run) !== "run" in target)
+            throw new Error("course_json_export_source");
+        } else {
+          const directory = await client
+            .rpc("client_organisations")
+            .setHeader("Authorization", authorization)
+            .abortSignal(signal);
+          signal.throwIfAborted();
+          if (directory.error) throw directory.error;
+          const company = companyDirectory
+            .parse(directory.data)
+            .find(({ id }) => id === companyId);
+          if (!company) throw new Error("course_json_export_source");
+          if ("run" in target) {
+            // Read only the company-bound planning fields under the existing RLS
+            // contract. Membership alone does not authorise unrelated course IDs.
+            const { data, error } = await client
+              .from("course_runs")
+              .select(
+                `id,organisation_id,time_zone,delivery_type,venue,teaching_language,course_templates(${companyTemplateSelect}),course_sessions(starts_at,ends_at)`,
+              )
+              .eq("id", id)
+              .eq("organisation_id", company.id)
+              .order("starts_at", { referencedTable: "course_sessions" })
+              .limit(61, { referencedTable: "course_sessions" })
+              .limit(51, {
+                referencedTable: "course_templates.course_template_topics",
+              })
+              .setHeader("Authorization", authorization)
+              .abortSignal(signal)
+              .single();
+            if (error) throw error;
+            const source = companyRunFields.parse(data);
+            if (source.id !== id || source.organisation_id !== company.id)
+              throw new Error("course_json_export_source");
+            const venue = courseJsonLocationSchema.safeParse(source.venue);
+            document = courseJsonPackageSchema.parse({
+              format: "luminovia.course",
+              version: 1,
+              organisation_name: company.name,
+              course: source.course_templates,
+              run: {
+                time_zone: source.time_zone,
+                delivery_type: source.delivery_type,
+                teaching_language: source.teaching_language,
+                ...(source.delivery_type === "onsite" &&
+                venue.success &&
+                venue.data
+                  ? { venue: venue.data }
+                  : {}),
+                sessions: source.course_sessions,
+              },
+            });
+          } else {
+            const { data, error } = await client
+              .from("course_templates")
+              .select(companyTemplateSelect)
+              .eq("id", id)
+              .eq("owner_organisation_id", company.id)
+              .limit(51, { referencedTable: "course_template_topics" })
+              .setHeader("Authorization", authorization)
+              .abortSignal(signal)
+              .single();
+            if (error) throw error;
+            document = courseJsonPackageSchema.parse({
+              format: "luminovia.course",
+              version: 1,
+              organisation_name: company.name,
+              course: templateFields.parse(data),
+            });
+          }
+        }
       } else if ("run" in target) {
         const { data, error } = await client
           .rpc("course_workspace", {
@@ -182,26 +217,6 @@ function CourseJsonViewDownload({
           version: 1,
           course: view,
         };
-      } else if (__PORTAL_INTERNAL_EDITION__) {
-        if (!company) throw new Error("course_json_export_source");
-        const { data, error } = await client
-          .from("course_templates")
-          .select(companyTemplateSelect)
-          .eq("id", id)
-          .eq("owner_organisation_id", company.id)
-          .limit(51, { referencedTable: "course_template_topics" })
-          .setHeader("Authorization", authorization)
-          .abortSignal(signal)
-          .single();
-        if (error) throw error;
-        const { courseJsonPackageSchema } =
-          await import("./course-json-package");
-        document = courseJsonPackageSchema.parse({
-          format: "luminovia.course",
-          version: 1,
-          organisation_name: company.name,
-          course: templateFields.parse(data),
-        });
       } else {
         throw new Error("course_json_export_source");
       }

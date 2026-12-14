@@ -24,6 +24,26 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  join private.library_templates t on t.id=x.template_id"#,
     ),
     Projection::new(
+        "library_export_runs",
+        r#"select r.id,r.organisation_id,r.template_id,r.venue,r.delivery_type,r.time_zone,r.teaching_language,e.required
+ from public.course_runs r join private.framework_companies c on c.listed and c.id=r.organisation_id
+ join private.reader_customer_runs v on v.id=r.id
+ join private.library_templates t on t.id=r.template_id and (t.owner_organisation_id is null or t.owner_organisation_id=r.organisation_id)
+ left join private.course_exam_settings e on e.run_id=r.id
+ where exists(select from private.reader_grants where permission='courses.manage')
+ or exists(select from private.reader_lms_clients x where x.organisation_id=r.organisation_id)"#,
+    ),
+    Projection::new(
+        "library_export_sessions",
+        r#"select s.course_run_id,s.starts_at,s.ends_at from public.course_sessions s
+ join private.library_export_runs r on r.id=s.course_run_id"#,
+    ),
+    Projection::new(
+        "library_export_topics",
+        r#"select x.template_id,t.kind,t.label_de,t.label_en from private.library_topics x
+ join public.topics t on t.id=x.topic_id"#,
+    ),
+    Projection::new(
         "library_blocks",
         r#"select b.id,b.code,b.duration_days,b.duration_hours,b.notes from public.building_blocks b
  where current_setting('request.path',true)='/rpc/course_library'
