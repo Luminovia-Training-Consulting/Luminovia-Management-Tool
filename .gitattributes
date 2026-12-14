@@ -2,3 +2,4 @@
 /supabase/migrations/*.sql text eol=lf
 /.node-version text eol=lf
 /portal text eol=lf
+/deploy/hostinger/notification-push/licenses/http_ece-LICENSE.txt text eol=lf
