@@ -7,7 +7,7 @@ use super::{
     records::{cents, instant},
 };
 pub use reconciliation::{AssignmentExport, ReconcileRequest};
-pub(super) use reconciliation::{Bill, load_balances};
+pub(super) use reconciliation::{Bill, decimal, load_balances};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sqlx::{Row, postgres::PgRow};

@@ -637,3 +637,5 @@ Publishing locks the selected company request and verifies gross finance or the 
 Install the accounting projections before switching the direct reader on. The register uses source-restricted ledger views and timestamp/UUID cursors, escapes literal search punctuation and loads evidence only for the visible invoices. References to assignments in the company source omit internal claim IDs and private price data. The invoice register and the credit note page are separate from settlement balances.
 
 Accounting exports serialize by actor, lock source rows in UUID order and deduplicate by source and content digest. Reopening a snapshot revalidates the current source, membership and gross permissions and verifies its checksum. Replaying a request key returns the original export even after payment changes.
+
+The direct settlement journals allocate reversals by their own UTC date, sum integer cents per kind and currency, and fail closed above 5,000 events. The customer claim picker scans keyset pages until the visible page is full and checks released amounts and overlapping billable replacements in Rust.

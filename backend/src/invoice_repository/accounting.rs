@@ -10,7 +10,9 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use sqlx::{PgConnection, Row, postgres::PgRow};
 use std::collections::BTreeMap;
+mod claims;
 mod exports;
+mod journal;
 mod register;
 
 type Result<T> = std::result::Result<T, ReadError>;
@@ -21,6 +23,9 @@ const LIMIT: i64 = MAX_PAYMENTS as i64 + 1;
 
 super::api_routes::api_routes! {
  ACCOUNTING_ROUTES,AccountingRequest,accounting;
+    Claims(claims::Input),"accounting_customer_claims_page",false,claims::read;
+    Journal(journal::Range),"accounting_settlement_journal",false,journal::read;
+    WithExpenses(journal::Range),"accounting_settlement_with_expenses",false,journal::with_expenses;
     Snapshot(exports::Read),"accounting_export",false,exports::read;
     Export(exports::Create),"create_accounting_export",true,exports::create;
  Access(Empty),"accounting_access",false,access;

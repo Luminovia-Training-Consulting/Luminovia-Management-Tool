@@ -7,7 +7,7 @@ use std::{cmp::Reverse, collections::HashMap};
 use time::{Date, OffsetDateTime, format_description::well_known::Rfc3339};
 
 const FIRST: &str = "0001-01-01";
-fn day(s: &str) -> Option<Date> {
+pub(in crate::invoice_repository) fn day(s: &str) -> Option<Date> {
     if s.len() != 10
         || !s.is_ascii()
         || !s.starts_with(|c: char| c.is_ascii_digit())

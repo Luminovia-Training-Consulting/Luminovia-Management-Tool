@@ -20,7 +20,7 @@ impl ReconcileRequest {
         Some(v)
     }
 }
-fn decimal(n: i128) -> String {
+pub(in crate::invoice_repository) fn decimal(n: i128) -> String {
     let sign = if n < 0 { "-" } else { "" };
     format!(
         "{}{}.{:02}",

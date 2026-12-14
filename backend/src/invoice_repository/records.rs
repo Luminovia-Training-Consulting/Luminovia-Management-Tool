@@ -2,6 +2,7 @@
 //! page and its children. Each receipt appears once, even with multiple claims
 //! and payments. No payment amounts or dates are aggregated in PostgreSQL.
 mod history;
+pub(super) use history::day;
 mod timeline;
 use super::{
     InvoiceRepository, InvoiceSession, MAX_INVOICES, MAX_PAYMENTS, ReadError, invoice_cents,

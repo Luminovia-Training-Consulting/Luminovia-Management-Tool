@@ -3,6 +3,53 @@
 use super::Projection;
 pub(super) const PROJECTIONS: &[Projection] = &[
     Projection::new(
+        "register_candidates",
+        r#"select l.claim_id,l.job_id,j.title,l.organisation_id,o.name organisation_name,l.currency,l.gross_total_amount,l.accepted_at,j.capacity
+ from private.claim_revenue_ledger l join public.jobs j on j.id=l.job_id join public.organisations o on o.id=l.organisation_id
+ where (select gross from private.analytics_actor) and not exists(select from private.accounting_customer_items x where x.claim_id=l.claim_id)"#,
+    ),
+    Projection::new(
+        "register_staffing",
+        r#"select l.claim_id,l.job_id,l.accepted_at,c.status,x.claim_id billed
+ from private.claim_revenue_ledger l join public.job_claims c on c.id=l.claim_id
+ left join private.accounting_customer_items x on x.claim_id=l.claim_id where (select gross from private.analytics_actor)"#,
+    ),
+    Projection::new(
+        "register_staffing_sessions",
+        r#"select s.claim_id,s.starts_at,s.released_at
+ from public.assignment_sessions s where (select gross from private.analytics_actor)"#,
+    ),
+    Projection::new(
+        "register_released",
+        r#"select d.source_claim_id,d.released_gross
+ from private.emergency_assignment_days d where (select gross from private.analytics_actor)"#,
+    ),
+    Projection::new(
+        "journal_credits",
+        r#"select c.id,c.reverses_id,c.invoice_id,c.created_at,n.currency,n.amount,n.reference
+ from private.accounting_customer_credit_applications c join private.accounting_customer_credit_notes n on n.id=c.credit_note_id
+ where (select gross from private.analytics_actor)"#,
+    ),
+    Projection::new(
+        "journal_refunds",
+        r#"select r.id,r.invoice_id,r.reverses_id,r.refunded_at,r.created_at,i.currency,r.amount,r.reference,previous.reference as original_reference
+ from private.accounting_customer_refunds r join private.accounting_customer_invoices i on i.id=r.invoice_id
+ left join private.accounting_customer_refunds previous on previous.id=r.reverses_id and previous.invoice_id=r.invoice_id
+ where (select gross from private.analytics_actor)"#,
+    ),
+    Projection::new(
+        "journal_repayments",
+        r#"select r.id,r.correction_id,r.received_on,r.recorded_at,r.voided_at,c.currency,r.amount,r.reference
+ from private.invoice_series_repayments r join private.invoice_series_corrections c on c.id=r.correction_id
+ where (select finance from private.analytics_actor)"#,
+    ),
+    Projection::new(
+        "journal_expenses",
+        r#"select e.id,e.claim_id,e.paid_on,e.currency,e.approved_amount,e.payment_reference,c.recorded_at
+ from private.lecturer_expenses e join private.lecturer_expense_commands c on c.expense_id=e.id and c.command->>0='reimburse'
+ where (select finance from private.analytics_actor) and e.state='reimbursed'"#,
+    ),
+    Projection::new(
         "register_snapshots",
         r#"select e.id,e.source,e.invoice_ids,e.records,e.created_at,e.sha256,e.requires_gross from private.accounting_exports e join private.analytics_actor a on a.id=e.actor_id where (not e.requires_gross or a.gross) and (e.source<>'lecturer_all' or a.finance)"#,
     ),
