@@ -9,10 +9,14 @@ pub(super) struct Document {
     pub(super) hash: String,
 }
 
-pub(super) async fn validate(db: &mut PgConnection, value: Value) -> Result<Document> {
+pub(in crate::invoice_repository) fn plain(value: &Value) -> Result<String> {
     let mut tree = Tree::default();
-    tree.visit(&value, 0)?;
-    if tree.text.trim_matches(' ').is_empty() {
+    tree.visit(value, 0)?;
+    Ok(tree.text)
+}
+pub(super) async fn validate(db: &mut PgConnection, value: Value) -> Result<Document> {
+    let text = plain(&value)?;
+    if text.trim_matches(' ').is_empty() {
         return Err(BAD);
     }
     let wire = value.to_string();
@@ -29,7 +33,7 @@ pub(super) async fn validate(db: &mut PgConnection, value: Value) -> Result<Docu
     Ok(Document {
         hash: fingerprint(&source),
         source,
-        text: tree.text,
+        text,
     })
 }
 

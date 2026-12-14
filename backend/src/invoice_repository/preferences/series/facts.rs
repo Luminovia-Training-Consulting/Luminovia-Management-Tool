@@ -6,7 +6,7 @@ pub(super) struct Invoice {
     pub number: String,
     pub status: String,
 }
-pub(super) struct Facts {
+pub(in crate::invoice_repository) struct Facts {
     pub title: String,
     pub currency: String,
     pub status: String,
@@ -22,7 +22,7 @@ pub(super) struct Facts {
     pub future: bool,
     pub credited: i128,
     pub paid: Vec<String>,
-    pub invoices: BTreeMap<String, Invoice>,
+    pub(super) invoices: BTreeMap<String, Invoice>,
     elapsed: bool,
     correction: bool,
     blocked: bool,
@@ -77,7 +77,7 @@ impl Facts {
             .collect()
     }
 }
-pub(super) async fn load(
+pub(in crate::invoice_repository) async fn load(
     db: &mut PgConnection,
     claims: &[&str],
 ) -> Result<BTreeMap<String, Facts>> {

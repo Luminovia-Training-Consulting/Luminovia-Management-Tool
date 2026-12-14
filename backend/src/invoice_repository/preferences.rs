@@ -12,7 +12,7 @@ mod channels;
 pub(super) mod inbox;
 mod invitations;
 mod planner;
-mod series;
+pub(super) mod series;
 mod statement;
 type Result<T> = std::result::Result<T, ReadError>;
 const BAD: ReadError = ReadError::BadRequest;

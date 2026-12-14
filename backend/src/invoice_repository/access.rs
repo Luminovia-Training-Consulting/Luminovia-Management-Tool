@@ -20,6 +20,10 @@ pub(super) async fn authorize(
     all: bool,
 ) -> Result<(), ReadError> {
     let denied = ReadError::Denied;
+    if super::branding::public_read(path) && !all {
+        super::portal::authorize(db, id, path, all).await?;
+        return Ok(());
+    }
     if super::portal::bootstrap(path) {
         return super::portal::authorize(db, id, path, all)
             .await?
@@ -293,7 +297,9 @@ fn check_edition(r: &sqlx::postgres::PgRow, path: &str) -> Result<(), ReadError>
         | "/rpc/course_class_options"
         | "/rpc/course_evaluation_comments"
         | "/rpc/authenticator_settings_available" => true,
-        "/rpc/set_course_chat_protection"
+        "/rpc/save_academy_public_brand_links"
+        | "/rpc/save_academy_public_branding"
+        | "/rpc/set_course_chat_protection"
         | "/rpc/send_course_chat_attachment"
         | "/rpc/send_course_chat_message"
         | "/rpc/course_h5p_question_import"

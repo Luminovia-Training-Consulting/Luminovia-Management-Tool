@@ -35,6 +35,11 @@ macro_rules! modules {
  }
 }
 modules! {
+    submission, SUBMISSION_ROUTES,SubmissionRequest,submission;
+    workflow, WORKFLOW_ROUTES,WorkflowRequest,workflow;
+    wiki, WIKI_ROUTES,WikiRequest,wiki;
+    targets, TARGETS_ROUTES,TargetsRequest,targets;
+    branding, BRANDING_ROUTES,BrandingRequest,branding;
     archives, ARCHIVES_ROUTES,ArchivesRequest,archives;
     discussions, DISCUSSIONS_ROUTES,DiscussionsRequest,discussions;
     chat_write, CHAT_WRITE_ROUTES,ChatWriteRequest,chat_write;

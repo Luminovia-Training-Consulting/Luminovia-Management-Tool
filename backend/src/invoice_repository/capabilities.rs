@@ -36,6 +36,7 @@ pub(super) fn requires_lms(path: &str) -> bool {
             | "/rpc/course_h5p_collection_import"
             | "/rpc/report_course_xapi_delivery"
             | "/rpc/course_peer_feedback_attachment"
+            | "/rpc/set_course_closeout_followup_state"
             | "/rpc/course_closeout_followup"
             | "/rpc/course_closeout_followups"
             | "/rpc/course_competencies"

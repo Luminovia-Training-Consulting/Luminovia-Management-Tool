@@ -149,8 +149,17 @@ impl DashboardRepository {
         authorization: HeaderValue,
         query: super::direct::Query,
     ) -> Result<Vec<u8>, StatusCode> {
-        use luminovia_backend::invoice_repository::ReadError;
         let session = self.direct_session(authorization).await?;
+        Self::run(reader, session, query)
+            .await
+            .map_err(Self::status)
+    }
+    #[cfg(feature = "finance-db")]
+    pub(super) async fn run(
+        reader: &luminovia_backend::invoice_repository::InvoiceRepository,
+        session: luminovia_backend::invoice_repository::InvoiceSession,
+        query: super::direct::Query,
+    ) -> Result<Vec<u8>, luminovia_backend::invoice_repository::ReadError> {
         match query {
             super::direct::Query::Overview(all) => reader.overview(session, all).await,
             super::direct::Query::Timeline(args) => reader.timeline(session, args).await,
@@ -177,8 +186,16 @@ impl DashboardRepository {
             super::direct::Query::Summary => reader.summary(session).await,
             super::direct::Query::Records(request) => reader.records(session, *request).await,
         }
-        .map_err(|error| match error {
-            ReadError::ExistingCourse => StatusCode::ALREADY_REPORTED,
+    }
+    #[cfg(feature = "finance-db")]
+    pub(super) fn status(error: luminovia_backend::invoice_repository::ReadError) -> StatusCode {
+        use luminovia_backend::invoice_repository::ReadError;
+        match error {
+            ReadError::InvoiceNotReady | ReadError::InvoiceReviewRequired => {
+                StatusCode::BAD_REQUEST
+            }
+            ReadError::ActiveInvoice | ReadError::InvoiceNumberConflict => StatusCode::CONFLICT,
+            ReadError::ExistingCourse => StatusCode::CONFLICT,
             ReadError::PasswordSetup => StatusCode::PRECONDITION_REQUIRED,
             ReadError::AuthenticatorRequired => StatusCode::PRECONDITION_FAILED,
             ReadError::Conflict => StatusCode::CONFLICT,
@@ -188,7 +205,7 @@ impl DashboardRepository {
             ReadError::Denied => StatusCode::FORBIDDEN,
             ReadError::Invalid => StatusCode::BAD_GATEWAY,
             ReadError::Unavailable | ReadError::TooLarge => StatusCode::SERVICE_UNAVAILABLE,
-        })
+        }
     }
 
     pub(super) async fn overview(

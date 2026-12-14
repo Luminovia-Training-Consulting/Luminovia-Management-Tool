@@ -276,6 +276,70 @@ fn rpc_failure(status: StatusCode, code: &str, message: &str) -> Response {
     )
         .into_response()
 }
+#[cfg(feature = "finance-db")]
+fn no_content(path: &str) -> bool {
+    matches!(
+        path.strip_prefix("/rest/v1/rpc/"),
+        Some(
+            "rename_document"
+                | "save_profile_details"
+                | "edit_resource_comment"
+                | "moderate_resource_comment"
+                | "manage_wiki_course_template"
+                | "manage_wiki_attachment"
+                | "resolve_participant_chat_origin"
+                | "set_chat_topic_message_pin"
+        )
+    )
+}
+#[cfg(feature = "finance-db")]
+fn operation_failure(
+    path: &str,
+    error: luminovia_backend::invoice_repository::ReadError,
+    id: RequestId,
+) -> Response {
+    use luminovia_backend::invoice_repository::ReadError as E;
+    let name = path.strip_prefix("/rest/v1/rpc/").unwrap_or("");
+    let status = DashboardRepository::status(error);
+    let (code, message) = match (error, name) {
+        (E::InvoiceReviewRequired, _) => ("22023", "invoice_review_required"),
+        (E::InvoiceNotReady, _) => ("22023", "invoice_not_ready"),
+        (E::InvoiceNumberConflict, _) => ("23505", "invoices_user_id_number_key"),
+        (E::ActiveInvoice, _) => ("23505", "one_active_invoice_per_claim"),
+        (E::ExistingCourse, _) => ("PT409", "course_json_existing_match"),
+        (E::PasswordSetup, _) => ("PT428", "Personal password setup required"),
+        (E::AuthenticatorRequired, _) => ("PT412", "Authenticator verification required"),
+        (E::Denied, _) => ("42501", "Access denied"),
+        (E::RateLimited, "add_resource_comment") => ("54000", "Request rate limit reached"),
+        (E::RateLimited, _) => ("PT429", "Request limit reached"),
+        (
+            E::Conflict,
+            "edit_resource_comment" | "moderate_resource_comment" | "withdraw_resource_comment",
+        ) => ("40001", "Comment changed"),
+        (E::Conflict, "company_import_course_json" | "company_import_course_json_batch_item") => (
+            "PT409",
+            "Course exchange request changed or is no longer available",
+        ),
+        (E::Conflict, "course_creator_draft_action") => ("40001", "Course draft changed"),
+        (E::Conflict, "training_offer_creator_draft_action") => {
+            ("40001", "Training offer draft changed")
+        }
+        (E::Conflict, _) if CATALOGUE_ROUTES.contains(&path) || name.starts_with("submit_") => {
+            ("PT409", "Record changed. Reload before saving.")
+        }
+        (E::FinancialReview, "report_assignment_sick_day") => {
+            return rpc_failure(
+                StatusCode::BAD_REQUEST,
+                "22023",
+                "emergency_financial_review_required",
+            );
+        }
+        (E::Conflict, _) => return api_error(status, "revision_conflict", id),
+        (E::BadRequest, _) => return api_error(status, "invalid_arguments", id),
+        _ => return api_error(status, "finance_unavailable", id),
+    };
+    rpc_failure(status, code, message)
+}
 async fn summary(
     State((repository, capacity)): State<(DashboardRepository, Arc<Semaphore>)>,
     Extension(id): Extension<RequestId>,
@@ -302,26 +366,41 @@ async fn summary(
         && method == Method::GET
         && body.is_empty()
         && uri.query().is_none();
-    let bootstrap = matches!(
+    let brand = matches!(
         uri.path(),
-        "/rest/v1/rpc/installation_capabilities"
-            | "/rest/v1/rpc/portal_access"
-            | "/rest/v1/rpc/get_my_permissions"
+        "/rest/v1/rpc/academy_public_brand_links"
+            | "/rest/v1/rpc/academy_public_branding"
+            | "/rest/v1/rpc/academy_public_logo"
+            | "/rest/v1/rpc/academy_pwa_icon"
     );
+    let bootstrap = brand
+        || matches!(
+            uri.path(),
+            "/rest/v1/rpc/installation_capabilities"
+                | "/rest/v1/rpc/portal_access"
+                | "/rest/v1/rpc/get_my_permissions"
+        );
     let probe_read = cfg!(feature = "finance-db")
         && bootstrap
         && matches!(method, Method::GET | Method::HEAD)
         && body.is_empty()
         && uri.query().is_none();
-    if method != Method::POST && !mail_read && !probe_read {
+    if brand && !probe_read || method != Method::POST && !mail_read && !probe_read {
         let mut response = api_error(StatusCode::METHOD_NOT_ALLOWED, "method_not_allowed", id);
-        response
-            .headers_mut()
-            .insert(header::ALLOW, HeaderValue::from_static("POST"));
+        response.headers_mut().insert(
+            header::ALLOW,
+            HeaderValue::from_static(if brand {
+                "GET, HEAD"
+            } else if bootstrap {
+                "GET, HEAD, POST"
+            } else {
+                "POST"
+            }),
+        );
         return response;
     }
     #[cfg(feature = "finance-db")]
-    if uri.path() == "/rest/v1/rpc/installation_capabilities"
+    if (brand || uri.path() == "/rest/v1/rpc/installation_capabilities")
         && repository.public_probe(&headers)
         && let Some(Extension(reader)) = direct_reader.as_ref()
     {
@@ -335,7 +414,12 @@ async fn summary(
         let Ok(_permit) = capacity.try_acquire_owned() else {
             return api_error(StatusCode::SERVICE_UNAVAILABLE, "portal_busy", id);
         };
-        return match reader.public_installation_capabilities().await {
+        let content = if brand {
+            reader.public_branding(uri.path(), &body).await
+        } else {
+            reader.public_installation_capabilities().await
+        };
+        return match content {
             Ok(data) => (
                 [
                     (header::CONTENT_TYPE, "application/json"),
@@ -525,26 +609,22 @@ async fn summary(
         let Ok(_permit) = capacity.try_acquire_owned() else {
             return api_error(StatusCode::SERVICE_UNAVAILABLE, "finance_busy", id);
         };
-        return match repository.direct_read(reader, authorization, args).await {
-            Err(StatusCode::TOO_MANY_REQUESTS) => (StatusCode::TOO_MANY_REQUESTS,axum::Json(serde_json::json!({"code":"PT429","message":"Request limit reached","details":null,"hint":null}))).into_response(),
-            Err(StatusCode::PRECONDITION_REQUIRED) => rpc_failure(StatusCode::PRECONDITION_REQUIRED,"PT428","Personal password setup required"),
-            Err(StatusCode::PRECONDITION_FAILED) => rpc_failure(StatusCode::PRECONDITION_FAILED,"PT412","Authenticator verification required"),
-            Err(StatusCode::FORBIDDEN) if bootstrap => rpc_failure(StatusCode::FORBIDDEN,"42501","Access denied"),
-            Err(StatusCode::CONFLICT) if matches!(uri.path(),"/rest/v1/rpc/edit_resource_comment"|"/rest/v1/rpc/moderate_resource_comment")=>rpc_failure(StatusCode::CONFLICT,"40001","Comment changed"),
-            Err(StatusCode::TOO_MANY_REQUESTS) if uri.path()=="/rest/v1/rpc/add_resource_comment"=>rpc_failure(StatusCode::TOO_MANY_REQUESTS,"54000","Request rate limit reached"),
-            Err(StatusCode::ALREADY_REPORTED) => (StatusCode::CONFLICT,axum::Json(serde_json::json!({"code":"PT409","message":"course_json_existing_match","details":null,"hint":null}))).into_response(),
-            Err(StatusCode::CONFLICT) if matches!(uri.path(),"/rest/v1/rpc/company_import_course_json"|"/rest/v1/rpc/company_import_course_json_batch_item") => (StatusCode::CONFLICT,axum::Json(serde_json::json!({"code":"PT409","message":"Course exchange request changed or is no longer available","details":null,"hint":null}))).into_response(),
-            Ok(_) if matches!(uri.path(),"/rest/v1/rpc/rename_document"|"/rest/v1/rpc/save_profile_details"|"/rest/v1/rpc/edit_resource_comment"|"/rest/v1/rpc/moderate_resource_comment"|"/rest/v1/rpc/manage_wiki_course_template"|"/rest/v1/rpc/resolve_participant_chat_origin"|"/rest/v1/rpc/set_chat_topic_message_pin") => StatusCode::NO_CONTENT.into_response(),
-            Ok(output) => ([(header::CONTENT_TYPE, "application/json")], output).into_response(),
-            Err(StatusCode::UNPROCESSABLE_ENTITY) if uri.path()=="/rest/v1/rpc/report_assignment_sick_day" => (StatusCode::BAD_REQUEST,axum::Json(serde_json::json!({"code":"22023","message":"emergency_financial_review_required","details":null,"hint":null}))).into_response(),
-            Err(StatusCode::CONFLICT) if uri.path()=="/rest/v1/rpc/course_creator_draft_action" => (StatusCode::CONFLICT,axum::Json(serde_json::json!({"code":"40001","message":"Course draft changed","details":null,"hint":null}))).into_response(),
-            Err(StatusCode::CONFLICT) if CATALOGUE_ROUTES.contains(&uri.path()) => (StatusCode::CONFLICT,axum::Json(serde_json::json!({"code":"PT409","message":"Record changed. Reload before saving.","details":null,"hint":null}))).into_response(),
-            Err(StatusCode::CONFLICT) if uri.path()=="/rest/v1/rpc/training_offer_creator_draft_action" => (StatusCode::CONFLICT,axum::Json(serde_json::json!({"code":"40001","message":"Training offer draft changed","details":null,"hint":null}))).into_response(),
-            Err(StatusCode::CONFLICT) => api_error(StatusCode::CONFLICT, "revision_conflict", id),
-            Err(StatusCode::BAD_REQUEST) => {
-                api_error(StatusCode::BAD_REQUEST, "invalid_arguments", id)
-            }
-            Err(status) => api_error(status, "finance_unavailable", id),
+        let session = match repository.direct_session(authorization).await {
+            Ok(s) => s,
+            Err(status) => return api_error(status, "authentication_required", id),
+        };
+        let result = DashboardRepository::run(reader, session, args).await;
+        return match result {
+            Ok(_) if no_content(uri.path()) => StatusCode::NO_CONTENT.into_response(),
+            Ok(output) => (
+                [
+                    (header::CONTENT_TYPE, "application/json"),
+                    (header::CACHE_CONTROL, "no-store"),
+                ],
+                output,
+            )
+                .into_response(),
+            Err(error) => operation_failure(uri.path(), error, id),
         };
     }
     if uri.path() == OVERVIEW {

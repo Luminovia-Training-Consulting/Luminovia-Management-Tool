@@ -130,6 +130,9 @@ async fn bounded_request(request: Request, next: Next, id: RequestId) -> Respons
                 | "/rest/v1/rpc/send_message_with_mentions"
                 | "/rest/v1/rpc/send_chat_reply"
                 | "/rest/v1/rpc/edit_message_with_mentions" => 64 * 1024,
+                "/rest/v1/rpc/save_wiki_page" => 256 * 1024,
+                "/rest/v1/rpc/save_work_template" => 64 * 1024,
+                "/rest/v1/rpc/apply_work_template" => 128 * 1024,
                 luminovia_backend::invoice_repository::BATCH => 2 * 1024 * 1024,
                 "/rest/v1/rpc/configure_learning_program_curriculum" => 512 * 1024,
                 "/rest/v1/rpc/import_course_session_attendance"

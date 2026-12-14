@@ -30,6 +30,8 @@ mod assistance;
 mod attendance;
 #[path = "reader/audience.rs"]
 mod audience;
+#[path = "reader/branding.rs"]
+mod branding;
 #[path = "reader/catalogue.rs"]
 mod catalogue;
 #[path = "reader/catalogue_courses.rs"]
@@ -198,12 +200,20 @@ mod search;
 mod series;
 #[path = "reader/settlement.rs"]
 mod settlement;
+#[path = "reader/submission.rs"]
+mod submission;
+#[path = "reader/targets.rs"]
+mod targets;
 #[path = "reader/topics.rs"]
 mod topics;
 #[path = "reader/training.rs"]
 mod training;
+#[path = "reader/wiki.rs"]
+mod wiki;
 #[path = "reader/work.rs"]
 mod work;
+#[path = "reader/workflow.rs"]
+mod workflow;
 #[path = "reader/workspace.rs"]
 mod workspace;
 #[path = "reader/writers.rs"]
@@ -437,6 +447,8 @@ fn main() -> io::Result<()> {
         .chain(participants::PROJECTIONS)
         .chain(messaging::PROJECTIONS)
         .chain(topics::PROJECTIONS)
+        .chain(branding::PROJECTIONS)
+        .chain(targets::PROJECTIONS)
         .chain(packages::PROJECTIONS)
         .chain(claims::PROJECTIONS)
         .chain(comments::PROJECTIONS)
@@ -452,6 +464,9 @@ fn main() -> io::Result<()> {
         .chain(discussions::PROJECTIONS)
         .chain(chat_write::PROJECTIONS)
         .chain(archives::PROJECTIONS)
+        .chain(wiki::PROJECTIONS)
+        .chain(workflow::PROJECTIONS)
+        .chain(submission::PROJECTIONS)
     {
         if view.name == "reader_identity" {
             identity::factors(&mut out, &login)?;
@@ -544,6 +559,7 @@ fn main() -> io::Result<()> {
     knowledge::commands(&mut access)?;
     classes::commands(&mut access)?;
     creator::commands(&mut access)?;
+    branding::commands(&mut access)?;
     archives::commands(&mut access)?;
     discussions::commands(&mut access)?;
     chat_write::commands(&mut access)?;
@@ -573,6 +589,9 @@ fn main() -> io::Result<()> {
     learning_files::commands(&mut access)?;
     attendance::commands(&mut access)?;
     topics::commands(&mut access)?;
+    wiki::commands(&mut access)?;
+    workflow::commands(&mut access)?;
+    submission::commands(&mut access)?;
     packages::commands(&mut access)?;
     academy::commands(&mut access)?;
     pathways::commands(&mut access)?;

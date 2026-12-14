@@ -79,13 +79,17 @@ impl Request {
     }
 }
 #[derive(Default)]
-struct Schedule {
-    end: Option<Timestamp>,
+pub(in crate::invoice_repository) struct Schedule {
+    pub(in crate::invoice_repository) end: Option<Timestamp>,
     released: bool,
     count: usize,
 }
 impl Schedule {
-    fn reason(&self, status: &str, planned: usize) -> Option<&'static str> {
+    pub(in crate::invoice_repository) fn reason(
+        &self,
+        status: &str,
+        planned: usize,
+    ) -> Option<&'static str> {
         match status {
             "cancelled" => Some("cancelled"),
             "confirmed" if self.count == 0 || self.count != planned => Some("schedule_mismatch"),
@@ -94,7 +98,7 @@ impl Schedule {
         }
     }
 }
-async fn schedules(
+pub(in crate::invoice_repository) async fn schedules(
     db: &mut PgConnection,
     ids: &[&str],
     history: bool,
@@ -124,7 +128,10 @@ async fn schedules(
     }
     Ok(result)
 }
-async fn planned(db: &mut PgConnection, ids: &[&str]) -> Result<BTreeMap<String, usize>> {
+pub(in crate::invoice_repository) async fn planned(
+    db: &mut PgConnection,
+    ids: &[&str],
+) -> Result<BTreeMap<String, usize>> {
     let mut counts = BTreeMap::new();
     if !ids.is_empty() {
         let jobs=bounded(sqlx::query_scalar::<_,String>("select job_id::text from private.case_schedule where job_id=any($1::text[]::uuid[]) limit $2")

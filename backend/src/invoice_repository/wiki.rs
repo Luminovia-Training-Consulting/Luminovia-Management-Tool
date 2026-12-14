@@ -1,0 +1,53 @@
+//! Knowledge pages. One authoring transaction appends a revision and moves
+//! the draft head. The published head only changes on explicit publication.
+use super::{InvoiceRepository, InvoiceSession, ReadError, arguments, forum::document::plain};
+use crate::identifiers::parse_uuid_bytes;
+use serde::Deserialize;
+use serde_json::{Value, json};
+use sqlx::PgConnection;
+mod read;
+mod write;
+type Result<T> = std::result::Result<T, ReadError>;
+const INVALID: ReadError = ReadError::Invalid;
+const BAD: ReadError = ReadError::BadRequest;
+const DENIED: ReadError = ReadError::Denied;
+const STALE: ReadError = ReadError::Conflict;
+
+super::api_routes::api_routes! {
+ WIKI_ROUTES,WikiRequest,wiki;
+ List(read::List),"wiki_pages_list",false,read::list;
+ Page(Key),"wiki_page",false,read::page;
+ History(Key),"wiki_page_history",false,read::history;
+ Attachments(read::Links),"wiki_attachments",false,read::attachments;
+ Access(Key),"wiki_attachment_access",false,read::access;
+ Templates(read::Templates),"wiki_course_templates",false,read::templates;
+ Choices(read::Choices),"wiki_course_template_choices",false,read::choices;
+ Save(write::Save),"save_wiki_page",true,write::save;
+ Attach(write::Attach),"manage_wiki_attachment",true,write::attach;
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Key {
+    p_id: String,
+}
+fn id(s: &str) -> Result<String> {
+    parse_uuid_bytes(s).map_err(|_| BAD)?;
+    Ok(s.to_ascii_lowercase())
+}
+fn optional(v: Value) -> Result<Option<String>> {
+    match v {
+        Value::String(s) => Ok(Some(id(&s)?)),
+        Value::Null => Ok(None),
+        _ => Err(BAD),
+    }
+}
+async fn context(
+    db: &mut PgConnection,
+    page: &str,
+    org: Option<&str>,
+    version: Option<&str>,
+) -> Result<()> {
+    sqlx::query("select set_config('luminovia.wiki_target',$1,true),set_config('luminovia.wiki_company',$2,true),set_config('luminovia.wiki_version',$3,true)")
+ .bind(page).bind(org.unwrap_or("")).bind(version.unwrap_or("")).execute(db).await?;
+    Ok(())
+}

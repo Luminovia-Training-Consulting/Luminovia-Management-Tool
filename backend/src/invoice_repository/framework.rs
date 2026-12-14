@@ -14,7 +14,7 @@ use std::collections::{BTreeMap, BTreeSet};
 mod commercial;
 pub(super) mod evaluation;
 mod feedback;
-mod invoice_cases;
+pub(super) mod invoice_cases;
 pub(super) use invoice_cases::resolve;
 mod lecturer;
 mod reviews;

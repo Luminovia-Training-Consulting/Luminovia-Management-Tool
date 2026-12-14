@@ -16,10 +16,10 @@ pub(super) const PROJECTIONS: &[Projection] = &[
    case when op.mutation then coalesce(c.job_id,c.template_id)
      else nullif(current_setting('luminovia.comment_resource',true),'')::uuid end resource_id
  from private.reader_identity a cross join private.reader_installation i
- cross join lateral (select current_setting('request.path',true) in ('/rpc/edit_resource_comment','/rpc/moderate_resource_comment') mutation) op
+ cross join lateral (select current_setting('request.path',true) in ('/rpc/edit_resource_comment','/rpc/moderate_resource_comment','/rpc/withdraw_resource_comment') mutation) op
  left join private.resource_comments c on op.mutation and c.id=nullif(current_setting('luminovia.comment_id',true),'')::uuid
  where a.operational and i.edition='internal' and current_setting('request.path',true) in
- ('/rpc/resource_comments','/rpc/comment_context','/rpc/add_resource_comment','/rpc/edit_resource_comment','/rpc/moderate_resource_comment')
+ ('/rpc/resource_comments','/rpc/comment_context','/rpc/add_resource_comment','/rpc/edit_resource_comment','/rpc/moderate_resource_comment','/rpc/withdraw_resource_comment')
  )
  select a.actor_id,a.comment_id,a.kind,j.id resource_id,j.status='archived' archived,a.jobs moderator
  from requested a join public.jobs j on a.kind='job' and j.id=a.resource_id

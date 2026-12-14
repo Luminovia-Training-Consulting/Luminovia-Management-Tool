@@ -113,3 +113,6 @@ async fn values(db: &mut PgConnection, sql: &'static str, run: &str) -> Result<V
         .map(|r| decode(r.try_get(0)?))
         .collect()
 }
+pub(super) async fn save_task_in_transaction(db: &mut PgConnection, args: Value) -> Result<Value> {
+    work_edit::save(db, serde_json::from_value(args).map_err(|_| BAD)?).await
+}

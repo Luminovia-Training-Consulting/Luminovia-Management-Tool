@@ -11,6 +11,7 @@ mod archives;
 mod assessments;
 mod assistance;
 mod attendance;
+mod branding;
 mod capabilities;
 mod chat;
 mod chat_history;
@@ -44,7 +45,11 @@ mod progress;
 mod readiness;
 mod registry;
 mod search;
+mod submission;
+mod targets;
 mod topics;
+mod wiki;
+mod workflow;
 mod workspace;
 pub use accounting::{ACCOUNTING_ROUTES, AccountingRequest};
 pub use registry::PortalRequest;
@@ -117,8 +122,12 @@ pub struct InvoiceSession {
     pub assurance: Assurance,
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, PartialEq, Eq, Clone, Copy)]
 pub enum ReadError {
+    InvoiceReviewRequired,
+    InvoiceNotReady,
+    InvoiceNumberConflict,
+    ActiveInvoice,
     PasswordSetup,
     AuthenticatorRequired,
     ExistingCourse,

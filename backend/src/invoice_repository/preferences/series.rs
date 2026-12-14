@@ -11,7 +11,7 @@ use super::{
 };
 use sqlx::postgres::PgRow;
 use std::collections::BTreeSet;
-mod facts;
+pub(in crate::invoice_repository) mod facts;
 mod notices;
 pub(super) use notices::links;
 pub(super) mod write;
@@ -170,7 +170,7 @@ async fn approvals(db: &mut PgConnection, claim: Option<&str>, all: bool) -> Res
         from private.series_approvals where ($1 or mine) and (($2::text is null and revoked_at is null) or claim_id=$2::text::uuid)
         order by approved_at desc,id limit $3").bind(all).bind(claim).bind(LIMIT).fetch_all(db).await?)
 }
-fn usable(row: &PgRow, f: &Facts) -> Result<bool> {
+pub(in crate::invoice_repository) fn usable(row: &PgRow, f: &Facts) -> Result<bool> {
     let id = text(row, "id")?;
     Ok(!flag(row, "revoked")?
         && !f.invoices.contains_key(id)

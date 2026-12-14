@@ -5,7 +5,7 @@ use crate::identifiers::parse_uuid_bytes;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sqlx::{PgConnection, Row};
-mod document;
+pub(super) mod document;
 mod posts;
 mod read;
 mod reports;
