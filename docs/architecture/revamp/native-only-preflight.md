@@ -17,6 +17,20 @@ Provision the [dedicated xAPI login](../../../deploy/hostinger/finance/README.md
 
 The updater checks the current and staged Compose models, effective container switches, active Rust process configuration and selected release binaries. The optional account bridge checks that its HMAC copies match and differ from the Edge key. It never prints them. Review the [projection release gates](projection-releases.md) before a binary upgrade. Runtime authentication and the normal application health checks remain necessary. The strict profile covers the browser gateway and the listed native Edge paths. Other internal clients and separately approved workers need independent review. This profile authorizes no RPC or trigger retirement.
 
+## Application clocks and random IDs
+
+Synchronize the API host, worker hosts and Supabase host to a common UTC
+time source. Check host synchronization and clock drift before enabling
+traffic. The Rust services use the host clock for login windows, invitation
+expiry, course readiness, reminder scans and delivery leases. Database
+guards independently enforce expiry on sensitive reads and writes. Clock
+drift can cause early retries or denied access. A timezone setting alone
+does not synchronize a clock.
+
+The API and workers need OS randomness for UUIDv4 request IDs. A failure
+to obtain random bytes aborts the operation. Preserve caller-provided
+idempotency keys when retrying a request.
+
 ## Disable legacy business transports
 
 Use `PORTAL_RUST_STORAGE_ONLY=1` in **both** web.env and selfhost.env only

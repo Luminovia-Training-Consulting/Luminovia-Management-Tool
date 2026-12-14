@@ -49,15 +49,17 @@ struct Scope {
 }
 impl Scope {
     async fn load(db: &mut PgConnection) -> Result<Self> {
-        let (edition,participant,at,actor,locale):(String,bool,String,String,String)=sqlx::query_as(
- "select edition,participant,transaction_timestamp()::text,id::text,locale from private.notice_actor")
- .fetch_optional(db).await?.ok_or(DENIED)?;
+        let (edition, participant, actor, locale): (String, bool, String, String) =
+            sqlx::query_as("select edition,participant,id::text,locale from private.notice_actor")
+                .fetch_optional(db)
+                .await?
+                .ok_or(DENIED)?;
         Ok(Self {
             actor,
             en: locale == "en",
             dedicated: edition != "internal",
             participant,
-            at: stamp(&at)?,
+            at: Timestamp::now(),
         })
     }
 }

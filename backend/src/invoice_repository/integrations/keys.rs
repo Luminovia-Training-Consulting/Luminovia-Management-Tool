@@ -94,7 +94,7 @@ pub(super) async fn scoped(db: &mut PgConnection, p: Scoped) -> Result<Value> {
     if !(1..=120).contains(&label.chars().count()) || label.contains('\0') {
         return Err(BAD);
     }
-    let now = scope.transaction_at;
+    let now = scope.now;
     let expires = match p.p_expires_at {
         Some(t) => {
             let at = t.parse::<Timestamp>().map_err(|_| BAD)?;
@@ -167,8 +167,8 @@ pub(super) async fn revoke(db: &mut PgConnection, p: Revoke) -> Result<Value> {
             .ok_or(DENIED)?;
     CompanyScope::load(db, &company, false, true).await?;
     let next = p.p_expected_version.checked_add(1).ok_or(STALE)?;
-    let change=sqlx::query("update private.integration_revoke_key set revoked_at=transaction_timestamp(),version=$1 where version=$2 and revoked_at is null")
-        .bind(next).bind(p.p_expected_version).execute(&mut *db).await?;
+    let change=sqlx::query("update private.integration_revoke_key set revoked_at=$3::text::timestamptz,version=$1 where version=$2 and revoked_at is null")
+        .bind(next).bind(p.p_expected_version).bind(Timestamp::now().to_string()).execute(&mut *db).await?;
     if change.rows_affected() != 1 {
         return Err(STALE);
     }

@@ -111,10 +111,7 @@ pub(in super::super) async fn register(
     if subscription.application_server_key.is_some() && subscription.application_server_key != key {
         return Err(STALE);
     }
-    let clock: String = sqlx::query_scalar("select transaction_timestamp()::text")
-        .fetch_one(&mut *db)
-        .await?;
-    let now = stamp(&clock)?;
+    let now = Timestamp::now();
     let until = utc(now
         .checked_add(jiff::SignedDuration::from_hours(90 * 24))
         .map_err(|_| INVALID)?);

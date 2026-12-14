@@ -190,18 +190,10 @@ async fn plan(db: &mut PgConnection, ctx: &PgRow, reference: jiff::Timestamp) ->
     )
 }
 
-// Use the transaction's original instant for both the closeout cutoff and
-// due dates, including when acquiring the write lock took time.
-async fn reference(db: &mut PgConnection) -> Result<jiff::Timestamp> {
-    let clock: String = sqlx::query_scalar("select transaction_timestamp()::text")
-        .fetch_one(db)
-        .await?;
-    crate::invoice_repository::period::stamp(&clock)
-}
-
 pub(super) async fn read(db: &mut PgConnection, input: Key) -> Result<Value> {
+    // Anchor the entire operation before acquiring locks, including follow-up due dates.
+    let at = jiff::Timestamp::now();
     let ctx = context(db, &id(&input.p_course_run_id)?, None).await?;
-    let at = reference(db).await?;
     plan(db, &ctx, at).await
 }
 
@@ -295,12 +287,13 @@ async fn task(
 
 pub(super) async fn confirm(db: &mut PgConnection, input: Confirm) -> Result<Value> {
     let run = id(&input.p_course_run_id)?;
+    // Anchor the entire operation before acquiring locks, including follow-up due dates.
+    let at = jiff::Timestamp::now();
     let ctx = context(db, &run, None).await?;
     if !ctx.try_get::<bool, _>("jobs")? {
         return Err(DENIED);
     }
     lock(db, true, true).await?;
-    let at = reference(db).await?;
     let saved: Option<(String, bool)> =
         sqlx::query_as("select review_token,reviewed_by=auth.uid() from private.progress_saved")
             .fetch_optional(&mut *db)

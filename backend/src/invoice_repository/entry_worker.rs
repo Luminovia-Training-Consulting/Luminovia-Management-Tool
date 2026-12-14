@@ -125,15 +125,18 @@ pub async fn reserve_login_attempt(
     let db = &mut **tx;
     // The unique key serializes concurrent first attempts. Existing windows
     // are read under a row lock, shared with the legacy atomic upsert.
-    let inserted=sqlx::query("insert into private.entry_worker_budget(identifier_hash,window_start,attempts) values($1,transaction_timestamp(),1) on conflict do nothing")
-        .bind(digest).execute(&mut *db).await?;
+    let observed =
+        super::period::calendar_precision(jiff::Timestamp::now()).map_err(|_| Unavailable)?;
+    let now = super::period::utc(observed);
+    let inserted=sqlx::query("insert into private.entry_worker_budget(identifier_hash,window_start,attempts) values($1,$2::text::timestamptz,1) on conflict do nothing")
+        .bind(digest).bind(&now).execute(&mut *db).await?;
     if inserted.rows_affected() == 1 {
         return Ok(Value::Bool(true));
     }
-    let (start,now,attempts):(String,String,i32)=sqlx::query_as("select window_start::text,transaction_timestamp()::text,attempts::int from private.entry_worker_budget where identifier_hash=$1 for update")
+    let (start,attempts):(String,i32)=sqlx::query_as("select window_start::text,attempts::int from private.entry_worker_budget where identifier_hash=$1 for update")
         .bind(digest).fetch_optional(&mut *db).await?.ok_or(WorkerError::Conflict)?;
-    let elapsed = stamp(&now).map_err(|_| Unavailable)?.as_nanosecond()
-        - stamp(&start).map_err(|_| Unavailable)?.as_nanosecond();
+    let elapsed =
+        observed.as_nanosecond() - stamp(&start).map_err(|_| Unavailable)?.as_nanosecond();
     let reset = elapsed > 600_000_000_000;
     let next = if reset {
         1

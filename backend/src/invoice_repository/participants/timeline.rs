@@ -34,19 +34,18 @@ pub(super) async fn history(db: &mut PgConnection, p: Page) -> Result<Value> {
 }
 
 pub(super) async fn invitations(db: &mut PgConnection, _: Empty) -> Result<Value> {
-    let observed: String =
-        sqlx::query_scalar("select transaction_timestamp()::text from private.participant_learner")
-            .fetch_optional(&mut *db)
-            .await?
-            .ok_or(DENIED)?;
-    let now = stamp(&observed)?;
+    sqlx::query("select 1 from private.participant_learner")
+        .fetch_optional(&mut *db)
+        .await?
+        .ok_or(DENIED)?;
+    let now = jiff::Timestamp::now();
     let cutoff = now
         .checked_sub(jiff::SignedDuration::from_hours(14 * 24))
         .map_err(|_| INVALID)?;
     let rows=bounded(sqlx::query("select i.id::text,i.name,i.version,i.created_at::text,i.expires_at::text from (
         select id,name,version,created_at,null::timestamptz expires_at from private.participant_mail where created_at>$1::text::timestamptz
         union all select id,name,version,created_at,expires_at from private.participant_link where expires_at>$2::text::timestamptz
-        ) i order by i.created_at,i.id limit $3").bind(utc(cutoff)).bind(observed).bind(LIMIT).fetch_all(db).await?)?;
+        ) i order by i.created_at,i.id limit $3").bind(utc(cutoff)).bind(utc(now)).bind(LIMIT).fetch_all(db).await?)?;
     let mut items = Vec::new();
     for r in rows {
         let (source, expires) = match r.try_get::<Option<&str>, _>("expires_at")? {

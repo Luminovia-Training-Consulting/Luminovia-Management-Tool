@@ -4,13 +4,6 @@ use super::{
 };
 use jiff::{SignedDuration, Timestamp};
 const WINDOW: SignedDuration = SignedDuration::from_hours(14 * 24);
-async fn now(db: &mut PgConnection) -> Result<Timestamp> {
-    let s: String = sqlx::query_scalar("select transaction_timestamp()::text")
-        .fetch_one(db)
-        .await?;
-    stamp(&s)
-}
-
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Link {
@@ -39,7 +32,7 @@ pub(super) async fn link(db: &mut PgConnection, p: Link) -> Result<Value> {
         }
         return Ok(submitted);
     }
-    let at = now(db).await?;
+    let at = Timestamp::now();
     let cutoff = at
         .checked_sub(SignedDuration::from_hours(1))
         .map_err(|_| INVALID)?;
@@ -208,7 +201,7 @@ async fn change(db: &mut PgConnection, p: Accept, user: String, accepting: bool)
     Ok(result)
 }
 async fn verify(db: &mut PgConnection, email: bool, link: bool) -> Result<()> {
-    let at = now(db).await?;
+    let at = Timestamp::now();
     if email {
         let sent: String =
             sqlx::query_scalar("select created_at::text from private.participant_change_email")

@@ -82,7 +82,6 @@ struct CompanyScope {
     epoch: Option<i32>,
     release: Option<String>,
     now: Timestamp,
-    transaction_at: Timestamp,
 }
 impl CompanyScope {
     async fn load(
@@ -125,8 +124,7 @@ impl CompanyScope {
                 .ok_or(DENIED)?;
         }
         let row=sqlx::query("select id::text,internal,administrator,accounting,premium_admin,archived_at is not null archived,platform,enabled,activation,
-            webhook_access_epoch::int,version::int,installed_release,
-            transaction_timestamp()::text transaction_at from private.integration_company")
+            webhook_access_epoch::int,version::int,installed_release from private.integration_company")
             .fetch_optional(db).await?.ok_or(DENIED)?;
         let internal: bool = row.try_get("internal")?;
         let admin = flag(&row, "administrator")?;
@@ -147,7 +145,6 @@ impl CompanyScope {
                 .or(row.try_get("version")?),
             release: row.try_get("installed_release")?,
             now: jiff::Timestamp::now(),
-            transaction_at: stamp(text(&row, "transaction_at")?)?,
         })
     }
     fn eligible(&self, r: &PgRow) -> Result<bool> {
