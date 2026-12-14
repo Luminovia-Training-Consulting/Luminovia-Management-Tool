@@ -6,8 +6,14 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use sqlx::{PgConnection, Row, postgres::PgRow};
 use std::collections::{BTreeMap, HashMap, HashSet};
+mod assessments;
+mod competency;
 mod directory;
 mod edit;
+mod enrol;
+mod frameworks;
+mod portfolio;
+mod portfolio_write;
 mod progress;
 mod reports;
 mod rules;
@@ -19,6 +25,12 @@ const STALE: ReadError = ReadError::Conflict;
 
 super::api_routes::api_routes! {
  PATHWAYS_ROUTES,PathwaysRequest,pathways;
+ Enrol(enrol::Enrol),"enrol_learning_program",true,enrol::enrol;
+ Start(enrol::Start),"start_learning_program_course",true,enrol::start;
+ Portfolio(portfolio::Query),"learning_portfolio",false,portfolio::read;
+ PortfolioCommand(portfolio_write::Command),"learning_portfolio_command",true,portfolio_write::command;
+ Competencies(competency::Query),"course_competencies",false,competency::read;
+ CompetencyAction(competency::Command),"course_competency_action",true,competency::write;
  Directory(directory::Query),"learning_programs",false,directory::read;
  Classes(reports::Key),"learning_program_class_progress",false,reports::classes;
  Report(reports::Target),"learning_program_grade_report",false,reports::report;
@@ -83,4 +95,24 @@ async fn has_members(db: &mut PgConnection) -> Result<bool> {
             .fetch_one(db)
             .await?,
     )
+}
+
+fn fields(value: &Value, allowed: &[&str]) -> Result<()> {
+    if value
+        .as_object()
+        .is_none_or(|obj| obj.keys().any(|key| !allowed.contains(&key.as_str())))
+    {
+        return Err(BAD);
+    }
+    Ok(())
+}
+fn string<'a>(value: &'a Value, key: &str) -> Result<&'a str> {
+    value[key].as_str().ok_or(BAD)
+}
+fn number(value: &Value, key: &str, min: i32) -> Result<i32> {
+    let n = value[key].as_i64().ok_or(BAD)?;
+    if !(i64::from(min)..=999999999).contains(&n) {
+        return Err(BAD);
+    }
+    Ok(n as i32)
 }

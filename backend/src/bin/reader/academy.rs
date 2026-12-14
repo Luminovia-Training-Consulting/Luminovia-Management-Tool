@@ -95,8 +95,10 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  where a.courses and (
    current_setting('request.path',true)='/rpc/academy_course_publication'
    or (statement_timestamp()<a.expires_at and (
-     current_setting('request.path',true)='/rpc/academy_draft_schedule'
-     or (a.jobs and current_setting('request.path',true)='/rpc/academy_course_instructor_candidates'))))"#,
+     current_setting('request.path',true) in ('/rpc/academy_draft_schedule','/rpc/academy_publish_course',
+        '/rpc/academy_set_course_capacity','/rpc/academy_save_draft_schedule')
+     or (a.jobs and current_setting('request.path',true) in ('/rpc/academy_course_instructor_candidates',
+       '/rpc/academy_assign_course_instructor','/rpc/academy_release_course_instructor')))))"#,
     ),
     Projection::new(
         "academy_target_draft",
@@ -108,14 +110,37 @@ pub(super) const PROJECTIONS: &[Projection] = &[
    or exists(select from private.course_attendance_audit a where a.session_id=s.id)
    or exists(select from private.course_attendance_evidence a where a.session_id=s.id))) has_attendance
  from private.academy_target_course r join private.academy_course_draft_requests d on d.run_id=r.id
- where current_setting('request.path',true) in ('/rpc/academy_course_publication','/rpc/academy_draft_schedule')"#,
+ where current_setting('request.path',true) in ('/rpc/academy_course_publication','/rpc/academy_draft_schedule',
+    '/rpc/academy_save_draft_schedule')"#,
     ),
     Projection::new(
         "academy_draft_slots",
         r#"select s.id,s.starts_at,s.ends_at from private.academy_target_draft d
  join public.course_sessions s on s.course_run_id=d.id
  where not (d.published or d.has_jobs or d.has_enrolments or d.has_attendance)
- and current_setting('request.path',true)='/rpc/academy_draft_schedule'"#,
+ and current_setting('request.path',true) in ('/rpc/academy_draft_schedule','/rpc/academy_save_draft_schedule')"#,
+    ),
+    Projection::new(
+        "academy_publish_facts",
+        r#"select
+ exists(select from public.course_sessions s where s.course_run_id=r.id) has_schedule,
+ exists(select from private.academy_course_instructors i
+   join public.job_claims c on c.id=i.claim_id and c.lecturer_id=i.instructor_id and c.status='confirmed'
+   join public.jobs j on j.id=c.job_id and j.course_run_id=r.id
+   join public.profiles p on p.id=i.instructor_id and p.active
+   where i.course_id=r.id and i.released_at is null
+   and exists(select from public.user_roles u where u.user_id=p.id and u.role in ('lecturer','senior_lecturer'))
+   and not exists(select from private.company_lecturer_blocks b
+     where b.organisation_id=r.organisation_id and b.lecturer_id=p.id and b.blocked)) has_instructor
+ from private.academy_target_course r
+ where current_setting('request.path',true)='/rpc/academy_publish_course'"#,
+    ),
+    Projection::new(
+        "academy_capacity_facts",
+        r#"select (select count(*) from public.course_enrolments e
+  where e.course_run_id=r.id and e.status in ('enrolled','completed')) occupied
+ from private.academy_target_course r
+ where current_setting('request.path',true)='/rpc/academy_set_course_capacity'"#,
     ),
     Projection::new(
         "academy_candidates",
@@ -127,6 +152,121 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  and not exists(select from private.company_lecturer_blocks b where b.organisation_id=r.organisation_id
    and b.lecturer_id=p.id and b.blocked)
  and current_setting('request.path',true)='/rpc/academy_course_instructor_candidates'"#,
+    ),
+    Projection::new(
+        "academy_staff_target",
+        r#"select r.*,a.id actor_id,a.member_id instructor_id,t.title,o.name company_name,
+ nullif(current_setting('luminovia.academy_claim',true),'')::uuid claim_id,
+ nullif(current_setting('luminovia.academy_position',true),'')::uuid position_id,
+ nullif(current_setting('luminovia.academy_request',true),'')::uuid request_id
+ from private.academy_target_course r join public.course_runs run using(id)
+ join public.course_templates t on t.id=run.template_id join public.organisations o on o.id=r.organisation_id
+ cross join private.academy_actor a
+ where a.jobs and current_setting('request.path',true) in ('/rpc/academy_assign_course_instructor','/rpc/academy_release_course_instructor')"#,
+    ),
+    Projection::new(
+        "academy_staff_link",
+        r#"select i.course_id,i.instructor_id,i.claim_id,c.job_id,c.status,i.released_at
+ from private.academy_staff_target t join private.academy_course_instructors i on i.course_id=t.id
+ join public.job_claims c on c.id=i.claim_id and c.lecturer_id=i.instructor_id
+ join public.jobs j on j.id=c.job_id and j.course_run_id=t.id
+ where (current_setting('request.path',true)='/rpc/academy_release_course_instructor' and i.claim_id=t.claim_id)
+ or (current_setting('request.path',true)='/rpc/academy_assign_course_instructor' and i.instructor_id=t.instructor_id)"#,
+    ),
+    Projection::new(
+        "academy_staff_profile",
+        r#"select p.id,p.active,exists(select from public.user_roles u where u.user_id=p.id
+ and u.role in ('lecturer','senior_lecturer')) teacher,
+ exists(select from private.company_lecturer_blocks b
+ where b.organisation_id=t.organisation_id and b.lecturer_id=p.id and b.blocked) blocked
+ from private.academy_staff_target t join public.profiles p on p.id=t.instructor_id"#,
+    ),
+    Projection::new(
+        "academy_staff_slots",
+        r#"select s.id,s.starts_at,s.ends_at from private.academy_staff_target t
+ join public.course_sessions s on s.course_run_id=t.id
+ where current_setting('request.path',true)='/rpc/academy_assign_course_instructor'"#,
+    ),
+    Projection::new(
+        "academy_staff_conflicts",
+        r#"select s.id from private.academy_staff_target t cross join private.academy_staff_slots s
+ where exists(select from public.assignment_sessions a
+   where a.lecturer_id=t.instructor_id and a.released_at is null
+   and tstzrange(a.starts_at,a.ends_at,'[)') && tstzrange(s.starts_at,s.ends_at,'[)'))
+ or exists(select from public.personal_events e where e.user_id=t.instructor_id
+   and tstzrange(e.starts_at,e.ends_at,'[)') && tstzrange(s.starts_at,s.ends_at,'[)'))
+ or exists(select from public.lecturer_availability a where a.user_id=t.instructor_id and a.kind='unavailable'
+   and tstzrange(a.starts_at,a.ends_at,'[)') && tstzrange(s.starts_at,s.ends_at,'[)'))"#,
+    ),
+    Projection::new(
+        "academy_assignment_previous",
+        r#"select i.course_id,i.instructor_id,i.claim_id,c.status
+ from private.academy_staff_target t join private.academy_course_instructors i
+   on i.assigned_by=t.actor_id and i.request_id=t.request_id
+ join public.job_claims c on c.id=i.claim_id
+ where current_setting('request.path',true)='/rpc/academy_assign_course_instructor'"#,
+    ),
+    Projection::new(
+        "academy_assignment_other_request",
+        r#"select c.id from private.academy_staff_target t join public.job_claims c
+   on c.lecturer_id=t.instructor_id and c.idempotency_key=t.request_id
+ where current_setting('request.path',true)='/rpc/academy_assign_course_instructor'"#,
+    ),
+    Projection::new(
+        "academy_staff_chat_references",
+        r#"select exists(select from public.jobs j join public.job_claims c on c.job_id=j.id
+   where j.course_run_id=t.id and c.lecturer_id=t.instructor_id and c.status='confirmed') other_assignment,
+ exists(select from public.course_enrolments e where e.course_run_id=t.id and e.user_id=t.instructor_id
+   and e.status in ('enrolled','completed')) enrolment
+ from private.academy_staff_target t where current_setting('request.path',true)='/rpc/academy_release_course_instructor'"#,
+    ),
+    Projection::new(
+        "academy_reporting_course",
+        r#"select r.id,r.organisation_id,a.courses manager
+ from private.academy_actor a join public.course_runs r on r.id=a.course_id and r.archived_at is null
+ join public.organisations o on o.id=r.organisation_id and o.archived_at is null
+ where current_setting('request.path',true)='/rpc/academy_course_participation_report'
+ and not exists(select from private.installation_verified_licence v join private.academy_course_access x using(installation_id)
+    where x.release_commit=v.terms->>'release_commit' and v.terms->'modules'='["lms-standard"]'::jsonb)
+ and (
+   a.courses
+   or (a.client and exists(select from public.client_organisation_memberships m
+      where m.organisation_id=o.id and m.user_id=a.id and m.removed_at is null))
+   or (a.teacher and not exists(select from private.company_lecturer_blocks b
+       where b.organisation_id=o.id and b.lecturer_id=a.id and b.blocked)
+       and exists(select from private.academy_course_instructors i
+       join public.job_claims c on c.id=i.claim_id and c.lecturer_id=a.id and c.status='confirmed'
+       join public.jobs j on j.id=c.job_id and j.course_run_id=r.id
+       where i.course_id=r.id and i.instructor_id=a.id and i.released_at is null))
+ )"#,
+    ),
+    Projection::new(
+        "academy_reporting_people",
+        r#"select e.user_id,e.status,p.display_name,p.luminovia_user_id
+ from private.academy_reporting_course r
+ join public.course_enrolments e on e.course_run_id=r.id and e.status in ('enrolled','completed')
+ join public.profiles p on p.id=e.user_id
+ where r.manager or (p.active and exists(select from public.user_roles u where u.user_id=p.id and u.role='participant')
+   and exists(select from private.company_participant_memberships m where m.user_id=p.id
+     and m.organisation_id=r.organisation_id and m.status='active'))"#,
+    ),
+    Projection::new(
+        "academy_reporting_attendance",
+        r#"select a.user_id,a.register_status,a.state from private.academy_reporting_course r
+ join public.course_sessions s on s.course_run_id=r.id
+ join private.course_attendance a on a.session_id=s.id
+ join private.academy_reporting_people p on p.user_id=a.user_id"#,
+    ),
+    Projection::new(
+        "academy_reporting_completion",
+        r#"select c.user_id,c.revoked_at from private.academy_reporting_course r
+ join private.course_completion_records c on c.run_id=r.id
+ join private.academy_reporting_people p on p.user_id=c.user_id"#,
+    ),
+    Projection::new(
+        "academy_reporting_sessions",
+        r#"select s.id from private.academy_reporting_course r
+ join public.course_sessions s on s.course_run_id=r.id"#,
     ),
     Projection::new(
         "academy_timetable_slots",
@@ -192,5 +332,108 @@ pub(super) fn commands(c: &mut Commands<'_, impl std::io::Write>) -> std::io::Re
              "actor_id=auth.uid() and resource_id in(select id from private.academy_members)
               and action in ('academy.management.delegated','academy.management.revoked')","insert"),
         ],
+    )?;
+    c.install(
+       "academy_course_lock_",
+       "current_setting('request.path',true) in ('/rpc/academy_publish_course','/rpc/academy_set_course_capacity','/rpc/academy_save_draft_schedule','/rpc/academy_assign_course_instructor','/rpc/academy_release_course_instructor') and exists(select from private.academy_actor where courses and statement_timestamp()<expires_at)",
+       &[
+          ("installation","installation_id","private.installation_identity","singleton and edition<>'internal'","select,update(installation_id)"),
+          ("actor","id","public.profiles","id=auth.uid() and active","select,update(id)"),
+          ("roles","role","public.user_roles","user_id=auth.uid()","select,update(role)"),
+          ("run","id,published","public.course_runs","id in(select id from private.academy_target_course)","select,update(id)"),
+          ("company","id","public.organisations","id in(select organisation_id from private.academy_target_course)","select,update(id)"),
+          ("draft","run_id,learner_capacity,schedule_revision,last_schedule_digest","private.academy_course_draft_requests","run_id in(select id from private.academy_target_course)","select,update(run_id)"),
+          ("audit","actor_id,action,resource_id,details","public.audit_events",
+           "actor_id=auth.uid() and resource_id in(select id from private.academy_target_course)
+             and (current_setting('request.path',true),action) in (
+             ('/rpc/academy_publish_course','academy.course.published'),
+             ('/rpc/academy_set_course_capacity','academy.course.capacity_updated'),
+             ('/rpc/academy_save_draft_schedule','academy.course.schedule_updated'))","insert"),
+       ],
+    )?;
+    c.install(
+       "academy_publish_",
+       "current_setting('request.path',true)='/rpc/academy_publish_course' and exists(select from private.academy_actor where courses and statement_timestamp()<expires_at)",
+       &[
+          ("run","id,published","public.course_runs","id in(select id from private.academy_target_course)","select,update(published)"),
+       ],
+    )?;
+    c.install(
+       "academy_capacity_",
+       "current_setting('request.path',true) in ('/rpc/academy_publish_course','/rpc/academy_set_course_capacity') and exists(select from private.academy_actor where courses and statement_timestamp()<expires_at)",
+       &[
+          ("draft","run_id,learner_capacity","private.academy_course_draft_requests","run_id in(select id from private.academy_target_course)","select,update(learner_capacity)"),
+       ],
+    )?;
+    c.install(
+       "academy_schedule_",
+       "current_setting('request.path',true)='/rpc/academy_save_draft_schedule' and exists(select from private.academy_actor where courses and statement_timestamp()<expires_at)",
+       &[
+          ("run","id,time_zone,delivery_type,venue","public.course_runs",
+           "id in(select id from private.academy_target_draft where not (published or has_jobs or has_enrolments or has_attendance))","select,update(time_zone,delivery_type,venue)"),
+          ("draft","run_id,schedule_revision,last_schedule_digest","private.academy_course_draft_requests",
+           "run_id in(select id from private.academy_target_draft where not (published or has_jobs or has_enrolments or has_attendance))","select,update(schedule_revision,last_schedule_digest)"),
+          ("slots","id,course_run_id,starts_at,ends_at","public.course_sessions",
+           "course_run_id in(select id from private.academy_target_draft where not (published or has_jobs or has_enrolments or has_attendance))",
+           "select,insert(course_run_id,starts_at,ends_at),update(starts_at,ends_at),delete"),
+       ],
+    )?;
+    c.install(
+       "academy_staff_",
+       "exists(select from private.academy_staff_target)",
+       &[
+          ("teacher_lock","id,active","public.profiles","id in(select instructor_id from private.academy_staff_target)","select,update(id)"),
+          ("position","id,course_run_id,title,customer_name,delivery_type,location,time_zone,status,capacity,amount,currency,rate_unit,total_amount,terms,requires_contract,created_by","public.jobs",
+           "(id,course_run_id) in(select position_id,id from private.academy_staff_target) and ((
+              current_setting('request.path',true)='/rpc/academy_assign_course_instructor' and created_by=auth.uid())
+              or (current_setting('request.path',true)='/rpc/academy_release_course_instructor' and id in(select job_id from private.academy_staff_link)))",
+           "select,insert,update(status)"),
+          ("claim","id,job_id,lecturer_id,idempotency_key,amount,total_amount,currency,rate_unit,terms,terms_version,status","public.job_claims",
+           "(id,job_id,lecturer_id) in(select claim_id,position_id,instructor_id from private.academy_staff_target)
+             and (current_setting('request.path',true)='/rpc/academy_assign_course_instructor'
+                  or id in(select claim_id from private.academy_staff_link))",
+           "select,insert,update(status)"),
+          ("sessions","claim_id,lecturer_id,starts_at,ends_at,released_at","public.assignment_sessions",
+           "(claim_id,lecturer_id) in(select claim_id,instructor_id from private.academy_staff_target)
+            and exists(select from private.academy_staff_claim)","select,insert(claim_id,lecturer_id,starts_at,ends_at),update(released_at)"),
+          ("allocation","course_id,instructor_id,claim_id,assigned_by,request_id,released_at","private.academy_course_instructors",
+           "(course_id,instructor_id,claim_id) in(select id,instructor_id,claim_id from private.academy_staff_target)
+            and exists(select from private.academy_staff_claim) and (current_setting('request.path',true)='/rpc/academy_release_course_instructor'
+             or (assigned_by,request_id) in(select actor_id,request_id from private.academy_staff_target))",
+           "select,insert(course_id,instructor_id,claim_id,assigned_by,request_id),update(released_at)"),
+          ("room","id,kind,owner_id","public.chat_rooms",
+           "exists(select from private.academy_staff_target t where (kind='participant_course' and course_run_id=t.id)
+            or (current_setting('request.path',true)='/rpc/academy_release_course_instructor' and kind='lecturer_course' and job_id=t.position_id))",
+           "select,update(owner_id)"),
+          ("chat_members","room_id,user_id,joined_at,removed_at","public.chat_members",
+           "room_id in(select id from private.academy_staff_room) and user_id in(select instructor_id from private.academy_staff_target)",
+           "select,insert(room_id,user_id),update(joined_at,removed_at)"),
+          ("chat_origins","room_id,user_id,manual,assignment,unknown","private.participant_chat_origins",
+           "room_id in(select id from private.academy_staff_room where kind='participant_course')
+            and user_id in(select instructor_id from private.academy_staff_target)",
+           "select,insert(room_id,user_id,assignment,unknown),update(assignment,manual,unknown)"),
+          ("audit","actor_id,action,resource_id,details","public.audit_events",
+           "(actor_id,resource_id) in(select actor_id,claim_id from private.academy_staff_target)
+            and exists(select from private.academy_staff_claim)
+            and (current_setting('request.path',true),action) in (
+             ('/rpc/academy_assign_course_instructor','academy.instructor.assigned'),
+             ('/rpc/academy_release_course_instructor','academy.instructor.released'))","insert"),
+       ],
+    )?;
+    c.install(
+       "academy_assign_",
+       "current_setting('request.path',true)='/rpc/academy_assign_course_instructor' and exists(select from private.academy_staff_target)",
+       &[
+          ("job_sessions","job_id,starts_at,ends_at","public.job_sessions",
+           "job_id in(select id from private.academy_staff_position)","select,insert"),
+       ],
+    )?;
+    c.install(
+       "academy_release_",
+       "current_setting('request.path',true)='/rpc/academy_release_course_instructor' and exists(select from private.academy_staff_target)",
+       &[
+          ("requests","actor_id,request_id,claim_id,reason","private.academy_instructor_release_requests",
+           "(actor_id,request_id) in(select actor_id,request_id from private.academy_staff_target)","select,insert"),
+       ],
     )
 }

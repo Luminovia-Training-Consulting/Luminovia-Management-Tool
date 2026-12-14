@@ -113,7 +113,7 @@ function MaterialCompetencies({
     enabled: open && online,
     queryFn: async ({ signal }) => {
       const { data, error } = await db()
-        .rpc("course_competencies", { p_run_id: course }, { get: true })
+        .rpc("course_competencies", { p_run_id: course })
         .abortSignal(signal);
       if (error) throw error;
       return courseCompetenciesSchema.parse(data).pinned_framework;

@@ -1,0 +1,388 @@
+//! Course publication, capacity changes and revisioned draft schedules.
+use super::{Actor, BAD, CONFLICT, DENIED, INVALID, Result, courses, target, uuid};
+use jiff::Timestamp;
+use serde::Deserialize;
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+use sqlx::{PgConnection, Row, postgres::PgRow};
+use std::collections::HashSet;
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Publish {
+    p_course_id: Option<String>,
+    p_capacity: Option<i32>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Capacity {
+    p_course_id: Option<String>,
+    p_expected_capacity: Option<i32>,
+    p_capacity: Option<i32>,
+}
+
+fn valid_capacity(value: Option<i32>) -> Result<i32> {
+    value.filter(|v| (1..=10_000).contains(v)).ok_or(BAD)
+}
+
+pub(super) async fn lock_actor(db: &mut PgConnection) -> Result<Actor> {
+    sqlx::query("select installation_id from private.academy_course_lock_installation for share")
+        .fetch_optional(&mut *db)
+        .await?
+        .ok_or(DENIED)?;
+    sqlx::query("select id from private.academy_course_lock_actor for share")
+        .fetch_optional(&mut *db)
+        .await?
+        .ok_or(DENIED)?;
+    sqlx::query("select role from private.academy_course_lock_roles order by role for share")
+        .fetch_all(&mut *db)
+        .await?;
+    Actor::read(db)
+        .await?
+        .require(|a| a.active_licence && a.courses)
+}
+
+async fn lock_course(db: &mut PgConnection, id: Option<&str>) -> Result<(String, bool)> {
+    let id = uuid(id.ok_or(DENIED)?)?;
+    target(db, "luminovia.academy_course", &id).await?;
+    let published =
+        sqlx::query_scalar("select published from private.academy_course_lock_run for update")
+            .fetch_optional(&mut *db)
+            .await?
+            .ok_or(DENIED)?;
+    sqlx::query("select id from private.academy_course_lock_company for share")
+        .fetch_optional(db)
+        .await?
+        .ok_or(DENIED)?;
+    Ok((id, published))
+}
+
+async fn draft(db: &mut PgConnection) -> Result<PgRow> {
+    sqlx::query(
+        "select learner_capacity,schedule_revision,last_schedule_digest
+        from private.academy_course_lock_draft for update",
+    )
+    .fetch_optional(db)
+    .await?
+    .ok_or(DENIED)
+}
+
+pub(super) async fn publish(db: &mut PgConnection, input: Publish) -> Result<Value> {
+    let actor = lock_actor(db).await?;
+    let desired = valid_capacity(input.p_capacity)?;
+    let (course, published) = lock_course(db, input.p_course_id.as_deref()).await?;
+    let current: Option<i32> = draft(db).await?.try_get("learner_capacity")?;
+    if published {
+        if current == Some(desired) {
+            return Ok(publication(desired));
+        }
+        return Err(CONFLICT);
+    }
+    let facts =
+        sqlx::query("select has_schedule,has_instructor from private.academy_publish_facts")
+            .fetch_optional(&mut *db)
+            .await?
+            .ok_or(DENIED)?;
+    if !(facts.try_get::<bool, _>("has_schedule")? && facts.try_get::<bool, _>("has_instructor")?) {
+        return Err(CONFLICT);
+    }
+    set_capacity(db, desired).await?;
+    sqlx::query("update private.academy_publish_run set published=true")
+        .execute(&mut *db)
+        .await?;
+    audit(
+        db,
+        &actor.id,
+        &course,
+        "academy.course.published",
+        json!({"capacity":desired}),
+    )
+    .await?;
+    Ok(publication(desired))
+}
+
+pub(super) async fn capacity(db: &mut PgConnection, input: Capacity) -> Result<Value> {
+    let actor = lock_actor(db).await?;
+    let desired = valid_capacity(input.p_capacity)?;
+    let expected = valid_capacity(input.p_expected_capacity)?;
+    let (course, published) = lock_course(db, input.p_course_id.as_deref()).await?;
+    if !published {
+        return Err(DENIED);
+    }
+    let current = draft(db)
+        .await?
+        .try_get::<Option<i32>, _>("learner_capacity")?
+        .ok_or(DENIED)?;
+    if current == desired {
+        return Ok(publication(desired));
+    }
+    if current != expected {
+        return Err(CONFLICT);
+    }
+    let occupied: i64 = sqlx::query_scalar("select occupied from private.academy_capacity_facts")
+        .fetch_one(&mut *db)
+        .await?;
+    if i64::from(desired) < occupied {
+        return Err(CONFLICT);
+    }
+    set_capacity(db, desired).await?;
+    audit(
+        db,
+        &actor.id,
+        &course,
+        "academy.course.capacity_updated",
+        json!({"previous":current,"capacity":desired}),
+    )
+    .await?;
+    Ok(publication(desired))
+}
+
+fn publication(capacity: i32) -> Value {
+    json!({"published":true,"capacity":capacity})
+}
+
+async fn set_capacity(db: &mut PgConnection, capacity: i32) -> Result<()> {
+    sqlx::query("update private.academy_capacity_draft set learner_capacity=$1")
+        .bind(capacity)
+        .execute(db)
+        .await?;
+    Ok(())
+}
+
+async fn audit(
+    db: &mut PgConnection,
+    actor: &str,
+    course: &str,
+    action: &str,
+    details: Value,
+) -> Result<()> {
+    sqlx::query(
+        "insert into private.academy_course_lock_audit(actor_id,action,resource_id,details)
+        values($1::text::uuid,$2,$3::text::uuid,$4::text::jsonb)",
+    )
+    .bind(actor)
+    .bind(action)
+    .bind(course)
+    .bind(details.to_string())
+    .execute(db)
+    .await?;
+    Ok(())
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Schedule {
+    p_course_id: Option<String>,
+    p_expected_revision: Option<i32>,
+    p_payload: Value,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Plan {
+    time_zone: String,
+    delivery_type: String,
+    venue: String,
+    sessions: Vec<Slot>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Slot {
+    #[serde(deserialize_with = "present_id")]
+    id: Option<String>,
+    starts_at: String,
+    ends_at: String,
+}
+
+fn present_id<'de, D: serde::Deserializer<'de>>(
+    input: D,
+) -> std::result::Result<Option<String>, D::Error> {
+    Option::<String>::deserialize(input)
+}
+
+struct Appointment {
+    id: Option<String>,
+    start: Timestamp,
+    end: Timestamp,
+}
+
+impl Slot {
+    fn appointment(&self) -> Result<Appointment> {
+        let start = instant(&self.starts_at)?;
+        let end = instant(&self.ends_at)?;
+        if end <= start {
+            return Err(BAD);
+        }
+        Ok(Appointment {
+            id: self.id.as_deref().map(uuid).transpose()?,
+            start,
+            end,
+        })
+    }
+}
+
+fn instant(value: &str) -> Result<Timestamp> {
+    let zoned = value.ends_with('Z')
+        || value.as_bytes().last_chunk::<6>().is_some_and(|s| {
+            matches!(s[0], b'+' | b'-')
+                && s[3] == b':'
+                && [s[1], s[2], s[4], s[5]].iter().all(u8::is_ascii_digit)
+        });
+    if !zoned {
+        return Err(BAD);
+    }
+    let stamp = value.parse::<Timestamp>().map_err(|_| BAD)?;
+    // Round at PostgreSQL's timestamp precision before checking ranges and
+    // persisting them, so sub-microsecond overlaps cannot change on storage.
+    let micros = stamp.as_nanosecond().div_euclid(1_000);
+    let tail = stamp.as_nanosecond().rem_euclid(1_000);
+    let rounded = micros + i128::from(tail > 500 || (tail == 500 && micros % 2 != 0));
+    Timestamp::from_microsecond(i64::try_from(rounded).map_err(|_| BAD)?).map_err(|_| BAD)
+}
+
+pub(super) async fn schedule(db: &mut PgConnection, input: Schedule) -> Result<Value> {
+    let actor = lock_actor(db).await?;
+    let (course, published) = lock_course(db, input.p_course_id.as_deref()).await?;
+    let facts = sqlx::query(
+        "select has_jobs,has_enrolments,has_attendance from private.academy_target_draft",
+    )
+    .fetch_optional(&mut *db)
+    .await?
+    .ok_or(CONFLICT)?;
+    if published
+        || facts.try_get::<bool, _>("has_jobs")?
+        || facts.try_get::<bool, _>("has_enrolments")?
+        || facts.try_get::<bool, _>("has_attendance")?
+    {
+        return Err(CONFLICT);
+    }
+    let expected = input.p_expected_revision.filter(|v| *v >= 1).ok_or(BAD)?;
+    let wire = input.p_payload.to_string();
+    let plan: Plan = serde_json::from_value(input.p_payload).map_err(|_| BAD)?;
+    if !(1..=60).contains(&plan.sessions.len())
+        || !matches!(plan.delivery_type.as_str(), "online" | "onsite")
+        || plan.venue.chars().count() > 500
+    {
+        return Err(BAD);
+    }
+    let known_zone = sqlx::query_scalar::<_, bool>(
+        "select exists(select from pg_catalog.pg_timezone_names where name=$1)",
+    )
+    .bind(&plan.time_zone)
+    .fetch_one(&mut *db)
+    .await?;
+    if !known_zone {
+        return Err(BAD);
+    }
+    let mut appointments = plan
+        .sessions
+        .iter()
+        .map(Slot::appointment)
+        .collect::<Result<Vec<_>>>()?;
+    let canonical: String = sqlx::query_scalar("select ($1::text::jsonb)::text")
+        .bind(wire)
+        .fetch_one(&mut *db)
+        .await?;
+    let digest = Sha256::digest(canonical.as_bytes()).to_vec();
+    let record = draft(db).await?;
+    let current: i32 = record.try_get("schedule_revision")?;
+    if current != expected {
+        let previous: Option<Vec<u8>> = record.try_get("last_schedule_digest")?;
+        if expected.checked_add(1) == Some(current) && previous.as_ref() == Some(&digest) {
+            return courses::schedule_response(db).await;
+        }
+        return Err(CONFLICT);
+    }
+    let existing =
+        sqlx::query_scalar::<_, String>("select id::text from private.academy_schedule_slots")
+            .fetch_all(&mut *db)
+            .await?
+            .into_iter()
+            .collect::<HashSet<_>>();
+    let mut keep = HashSet::new();
+    if appointments
+        .iter()
+        .filter_map(|s| s.id.as_deref())
+        .any(|id| !existing.contains(id) || !keep.insert(id))
+    {
+        return Err(BAD);
+    }
+    appointments.sort_unstable_by_key(|s| s.start);
+    if appointments.windows(2).any(|s| s[0].end > s[1].start) {
+        return Err(BAD);
+    }
+    write_slots(db, &course, appointments).await?;
+    sqlx::query("update private.academy_schedule_run set time_zone=$1,delivery_type=$2,venue=$3")
+        .bind(plan.time_zone)
+        .bind(plan.delivery_type)
+        .bind(plan.venue)
+        .execute(&mut *db)
+        .await?;
+    let revision = current.checked_add(1).ok_or(INVALID)?;
+    sqlx::query(
+        "update private.academy_schedule_draft set schedule_revision=$1,last_schedule_digest=$2",
+    )
+    .bind(revision)
+    .bind(digest)
+    .execute(&mut *db)
+    .await?;
+    audit(
+        db,
+        &actor.id,
+        &course,
+        "academy.course.schedule_updated",
+        json!({"revision":revision}),
+    )
+    .await?;
+    courses::schedule_response(db).await
+}
+
+async fn write_slots(
+    db: &mut PgConnection,
+    course: &str,
+    appointments: Vec<Appointment>,
+) -> Result<()> {
+    let mut retained = Vec::new();
+    let mut starts = Vec::new();
+    let mut ends = Vec::new();
+    let mut new_starts = Vec::new();
+    let mut new_ends = Vec::new();
+    for appointment in appointments {
+        let start = appointment.start.to_string();
+        let end = appointment.end.to_string();
+        if let Some(id) = appointment.id {
+            retained.push(id);
+            starts.push(start);
+            ends.push(end);
+        } else {
+            new_starts.push(start);
+            new_ends.push(end);
+        }
+    }
+    sqlx::query(
+        "delete from private.academy_schedule_slots where not (id=any($1::text[]::uuid[]))",
+    )
+    .bind(&retained)
+    .execute(&mut *db)
+    .await?;
+    sqlx::query("update private.academy_schedule_slots s set starts_at=c.starts::timestamptz,ends_at=c.ends::timestamptz
+        from unnest($1::text[],$2::text[],$3::text[]) c(id,starts,ends) where s.id=c.id::uuid")
+        .bind(retained)
+        .bind(starts)
+        .bind(ends)
+        .execute(&mut *db)
+        .await?;
+    sqlx::query(
+        "insert into private.academy_schedule_slots(course_run_id,starts_at,ends_at)
+        select $1::text::uuid,c.starts::timestamptz,c.ends::timestamptz
+        from unnest($2::text[],$3::text[]) c(starts,ends)",
+    )
+    .bind(course)
+    .bind(new_starts)
+    .bind(new_ends)
+    .execute(db)
+    .await?;
+    Ok(())
+}

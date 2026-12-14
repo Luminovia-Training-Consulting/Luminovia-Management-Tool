@@ -100,11 +100,7 @@ export const dashboardNextCoursePreparationQuery = (
     queryKey: ["readiness", actor, "dashboard-next", job],
     queryFn: async ({ signal }) => {
       const { data, error } = await db()
-        .rpc(
-          "dashboard_next_course_preparation",
-          { p_job_id: job },
-          { get: true },
-        )
+        .rpc("dashboard_next_course_preparation", { p_job_id: job })
         .abortSignal(signal);
       if (error) throw error;
       return dashboardNextCoursePreparationSchema.parse(data);

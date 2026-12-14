@@ -33,9 +33,7 @@ function courseStartQuery(actor: string, run?: string) {
     queryKey: ["course-start", actor, run ?? "upcoming"],
     queryFn: async ({ signal }) => {
       const { data, error } = await db()
-        .rpc("course_start_planning", run ? { p_course_run_id: run } : {}, {
-          get: true,
-        })
+        .rpc("course_start_planning", run ? { p_course_run_id: run } : {})
         .abortSignal(signal);
       if (error) throw error;
       return courseStartResponse.parse(data);

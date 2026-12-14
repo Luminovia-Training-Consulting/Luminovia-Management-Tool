@@ -6,7 +6,10 @@ use serde::Deserialize;
 use sqlx::{PgConnection, Row};
 
 mod administration;
+mod course_write;
 mod courses;
+mod instructors;
+mod reporting;
 mod timetable;
 
 type Result<T> = std::result::Result<T, ReadError>;
@@ -25,9 +28,15 @@ super::api_routes::api_routes! {
     DraftOptions(courses::Search),"academy_course_draft_options",false,courses::options;
     DraftSchedule(Course),"academy_draft_schedule",false,courses::schedule;
     CoursePublication(Course),"academy_course_publication",false,courses::publication;
+    PublishCourse(course_write::Publish),"academy_publish_course",true,course_write::publish;
+    SetCapacity(course_write::Capacity),"academy_set_course_capacity",true,course_write::capacity;
+    SaveSchedule(course_write::Schedule),"academy_save_draft_schedule",true,course_write::schedule;
     InstructorCandidates(courses::CandidateSearch),"academy_course_instructor_candidates",false,courses::candidates;
+    AssignInstructor(instructors::Assign),"academy_assign_course_instructor",true,instructors::assign;
+    ReleaseInstructor(instructors::Release),"academy_release_course_instructor",true,instructors::release;
     BlockOrganisations(Empty),"academy_lecturer_block_organisations",false,courses::block_organisations;
     Timetable(timetable::Window),"academy_timetable",false,timetable::read;
+    ParticipationReport(reporting::Page),"academy_course_participation_report",false,reporting::participation;
 }
 
 #[derive(Deserialize)]

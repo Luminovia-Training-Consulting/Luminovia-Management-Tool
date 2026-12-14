@@ -116,6 +116,10 @@ pub(super) async fn schedule(db: &mut PgConnection, input: Course) -> Result<Val
         return Ok(Value::Null);
     };
     target(db, "luminovia.academy_course", &uuid(&id)?).await?;
+    schedule_response(db).await
+}
+
+pub(super) async fn schedule_response(db: &mut PgConnection) -> Result<Value> {
     let draft = sqlx::query(
         "select published,time_zone,delivery_type,venue,schedule_revision,has_jobs,has_enrolments,has_attendance
          from private.academy_target_draft",

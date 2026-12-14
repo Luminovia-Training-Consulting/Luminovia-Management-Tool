@@ -43,11 +43,10 @@ export default function AssignmentFinanceExport({
     mutationFn: async () => {
       requireOnline();
       const client = db();
-      const { data, error } = await client.rpc(
-        "assignment_finance_export",
-        { p_from: from, p_through: through },
-        { get: true },
-      );
+      const { data, error } = await client.rpc("assignment_finance_export", {
+        p_from: from,
+        p_through: through,
+      });
       if (error) throw error;
       const report = assignmentFinanceExportSchema.parse(data);
       const latest = await client.auth.getSession();

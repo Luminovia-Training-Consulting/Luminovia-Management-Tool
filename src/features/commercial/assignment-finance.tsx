@@ -26,11 +26,7 @@ function Reconciliation({
     queryKey: ["assignment-finance-reconciliation", actor, claimId],
     queryFn: async ({ signal }) => {
       const { data, error } = await db()
-        .rpc(
-          "assignment_finance_reconciliation",
-          { p_claim_id: claimId },
-          { get: true },
-        )
+        .rpc("assignment_finance_reconciliation", { p_claim_id: claimId })
         .abortSignal(signal);
       if (error) throw error;
       return assignmentFinanceSchema.parse(data);

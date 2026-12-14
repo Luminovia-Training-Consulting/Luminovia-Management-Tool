@@ -145,14 +145,10 @@ function CompanyLecturerBlockList({
     refetchInterval: 30_000,
     queryFn: async ({ signal }) => {
       const { data, error } = await db()
-        .rpc(
-          "company_lecturer_blocks",
-          {
-            p_organisation_id: organisation,
-            p_search: appliedSearch,
-          },
-          { get: true },
-        )
+        .rpc("company_lecturer_blocks", {
+          p_organisation_id: organisation,
+          p_search: appliedSearch,
+        })
         .abortSignal(signal);
       if (error) throw error;
       const result = companyLecturerBlocks.parse(data);
@@ -296,7 +292,7 @@ export function AcademyCompanyLecturerBlocks({ actor }: { actor: string }) {
     refetchInterval: 30_000,
     queryFn: async ({ signal }) => {
       const { data, error } = await db()
-        .rpc("academy_lecturer_block_organisations", {}, { get: true })
+        .rpc("academy_lecturer_block_organisations", {})
         .abortSignal(signal);
       if (error) throw error;
       return lecturerBlockOrganisation.array().parse(data);

@@ -94,6 +94,8 @@ mod invoice_cases;
 mod jobs;
 #[path = "reader/learning.rs"]
 mod learning;
+#[path = "reader/learning_files.rs"]
+mod learning_files;
 #[path = "reader/lifecycle.rs"]
 mod lifecycle;
 #[path = "reader/messaging.rs"]
@@ -122,6 +124,8 @@ mod publication;
 mod qualifications;
 #[path = "reader/ratings.rs"]
 mod ratings;
+#[path = "reader/readiness.rs"]
+mod readiness;
 #[path = "reader/receipts.rs"]
 mod receipts;
 #[path = "reader/reconciliation.rs"]
@@ -200,6 +204,11 @@ impl Projection {
                     | "learning_teachers"
                     | "delivery_scope"
                     | "framework_evidence"
+                    | "learning_file_documents"
+                    | "learning_file_fences"
+                    | "learning_file_context"
+                    | "learning_file_resources"
+                    | "learning_file_retained_scope"
                     | "reader_job_links"
                     | "reader_job_owners"
                     | "reader_blocked_jobs"
@@ -329,6 +338,8 @@ fn main() -> io::Result<()> {
         .chain(changes::PROJECTIONS)
         .chain(correction::PROJECTIONS)
         .chain(replacements::PROJECTIONS)
+        .chain(readiness::PROJECTIONS)
+        .chain(learning_files::PROJECTIONS)
         .chain(attendance::PROJECTIONS)
         .chain(academy::PROJECTIONS)
         .chain(pathways::PROJECTIONS)
@@ -361,7 +372,10 @@ fn main() -> io::Result<()> {
             writeln!(out, r"\endif")?;
         } else if matches!(
             view.name,
-            "training_outlines" | "portable_clean_files" | "notice_course_files"
+            "training_outlines"
+                | "portable_clean_files"
+                | "learning_file_documents"
+                | "notice_course_files"
         ) {
             writeln!(
                 out,
@@ -413,6 +427,8 @@ fn main() -> io::Result<()> {
     catalogue::commands(&mut access)?;
     classes::commands(&mut access)?;
     creator::commands(&mut access)?;
+    readiness::commands(&mut access)?;
+    learning_files::commands(&mut access)?;
     attendance::commands(&mut access)?;
     topics::commands(&mut access)?;
     academy::commands(&mut access)?;

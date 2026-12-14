@@ -1,0 +1,116 @@
+use super::*;
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Preparation {
+    p_claim_id: String,
+    p_item: String,
+    p_done: bool,
+    p_expected_version: i32,
+}
+pub(super) async fn prepare(db: &mut PgConnection, p: Preparation) -> Result<Value> {
+    let claim = id(&p.p_claim_id)?;
+    let update = match p.p_item.as_str() {
+        "materials_ready" => {
+            "update private.start_teach_checks set materials_ready=$2,version=version+1,updated_at=now() where claim_id=$1::text::uuid"
+        }
+        "location_ready" => {
+            "update private.start_teach_checks set location_ready=$2,version=version+1,updated_at=now() where claim_id=$1::text::uuid"
+        }
+        "contact_ready" => {
+            "update private.start_teach_checks set contact_ready=$2,version=version+1,updated_at=now() where claim_id=$1::text::uuid"
+        }
+        _ => return Err(BAD),
+    };
+    sqlx::query("select id from private.start_teach_claims where id=$1::text::uuid for update")
+        .bind(&claim)
+        .fetch_optional(&mut *db)
+        .await?
+        .ok_or(DENIED)?;
+    sqlx::query("insert into private.start_teach_checks(claim_id) values($1::text::uuid) on conflict do nothing").bind(&claim).execute(&mut *db).await?;
+    let version: i32 = sqlx::query_scalar(
+        "select version from private.start_teach_checks where claim_id=$1::text::uuid for update",
+    )
+    .bind(&claim)
+    .fetch_one(&mut *db)
+    .await?;
+    if version != p.p_expected_version {
+        return Err(STALE);
+    }
+    sqlx::query(update)
+        .bind(&claim)
+        .bind(p.p_done)
+        .execute(&mut *db)
+        .await?;
+    let (m,l,c,v):(bool,bool,bool,i32)=sqlx::query_as("select materials_ready,location_ready,contact_ready,version from private.start_teach_checks where claim_id=$1::text::uuid").bind(claim).fetch_one(db).await?;
+    Ok(json!({"materials_ready":m,"location_ready":l,"contact_ready":c,"version":v}))
+}
+async fn course_info(db: &mut PgConnection, key: &str) -> Result<(Value, Value, usize, Value)> {
+    let tasks: Vec<bool> = bounded(
+        sqlx::query_scalar(
+            "select done from private.start_preparation where run_id=$1::text::uuid limit 50001",
+        )
+        .bind(key)
+        .fetch_all(&mut *db)
+        .await?,
+    )?;
+    let summary = json!({"done":tasks.iter().filter(|v|**v).count(),"total":tasks.len()});
+    let rows=rows(db,"select id::text,version_id::text,name,sha256,category,count(*) over() from private.start_materials where run_id=$1::text::uuid order by created_at,id limit 10",key).await?;
+    let mut materials = Vec::new();
+    let mut count = 0i64;
+    for r in rows {
+        count = r.try_get(5)?;
+        materials.push(json!({"id":r.try_get::<&str,_>(0)?,"version_id":r.try_get::<&str,_>(1)?,"name":r.try_get::<&str,_>(2)?,"sha256":r.try_get::<&str,_>(3)?,"category":r.try_get::<&str,_>(4)?}));
+    }
+    Ok((
+        summary,
+        Value::Array(materials),
+        usize::try_from(count).map_err(|_| INVALID)?,
+        schedule::contact(db, key).await?,
+    ))
+}
+async fn documents(db: &mut PgConnection, job: &str) -> Result<(Value, i64)> {
+    let mut files = Vec::new();
+    let mut total = 0;
+    for r in rows(db,"select id::text,name,count(*) over() from private.start_job_files where job_id=$1::text::uuid and direct_job=job_id and kind='material' order by created_at,id limit 20",job).await?{
+ total=r.try_get(2)?;
+ files.push(json!({"id":r.try_get::<&str,_>(0)?,"name":r.try_get::<&str,_>(1)?}));
+ }
+    Ok((Value::Array(files), total))
+}
+pub(super) async fn day(db: &mut PgConnection, _: Empty) -> Result<Value> {
+    let a = actor(db).await?;
+    let zone = TimeZone::get(&a.zone).map_err(|_| INVALID)?;
+    let day = zone.to_datetime(a.now).date();
+    let start = midnight(day, &zone)?;
+    let end = midnight(day.tomorrow().map_err(|_| INVALID)?, &zone)?;
+    let rows:Vec<String>=sqlx::query_scalar("select to_jsonb(s)::text from private.start_teaching s where starts_at<$2::text::timestamptz and ends_at>$1::text::timestamptz order by starts_at,id limit 100").bind(utc(start)).bind(utc(end)).fetch_all(&mut *db).await?;
+    let mut courses = HashMap::new();
+    let mut jobs = HashMap::new();
+    let mut sessions = Vec::new();
+    for raw in rows {
+        let row = decode(&raw)?;
+        let key = row["job_id"].as_str().ok_or(INVALID)?;
+        if !jobs.contains_key(key) {
+            jobs.insert(key.to_string(), documents(db, key).await?);
+        }
+        let (docs, total) = jobs.get(key).ok_or(INVALID)?;
+        let mut shared = &Value::Null;
+        let mut resources = Value::Array(Vec::new());
+        let mut count = 0;
+        let mut contact = &Value::Null;
+        if let Some(course) = row["course_run_id"].as_str() {
+            if !courses.contains_key(course) {
+                courses.insert(course.to_string(), course_info(db, course).await?);
+            }
+            let info = courses.get(course).ok_or(INVALID)?;
+            shared = &info.0;
+            resources = info.1.clone();
+            count = info.2;
+            if row["customer"] == true {
+                contact = &info.3
+            }
+        }
+        sessions.push(json!({"id":row["id"],"claim_id":row["claim_id"],"job_id":key,"title":row["title"],"customer_name":row["customer_name"],"location":row["location"],"delivery_type":row["delivery_type"],"starts_at":row["starts_at"],"ends_at":row["ends_at"],"time_zone":row["time_zone"],"course_run_id":row["course_run_id"],"course_contact":contact,"shared_preparation":shared,"course_materials_available":row["materials"],"course_resources":resources,"course_resource_count":count,"documents":docs,"document_count":total,"preparation":{"materials_ready":row["materials_ready"]==true,"location_ready":row["location_ready"]==true,"contact_ready":row["contact_ready"]==true,"version":row["version"].as_i64().unwrap_or_default()}}))
+    }
+    Ok(json!({"day":day.to_string(),"time_zone":a.zone,"sessions":sessions}))
+}

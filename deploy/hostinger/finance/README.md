@@ -689,3 +689,5 @@ Academy administration, organisation, delegation, scheduled classes, archive, in
 Role changes use the reviewed role set, last-admin protection, company membership and learner placement in one transaction. Group chat invitations and ownership now use room-specific commands. The register, attendance import, lesson signatures and session confirmation use scoped Rust handlers.
 
 The account API grant, issue, list and revoke methods enforce administrator, target eligibility, expiry, token count and permission subsets in Rust. Random credentials come from the OS. Only a SHA-256 digest is persisted, and neither metadata nor audit responses include the digest or secret.
+
+Readiness coordination, reusable course materials, learning portfolios and competency frameworks, Academy teacher assignment, publication and schedules use the portal dispatcher. Application requests for compatible Rust reads now use POST, including reconciliation, export and company roster requests. Existing POST-compatible Supabase deployment can still serve these application requests before feature activation.

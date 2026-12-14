@@ -35,6 +35,8 @@ macro_rules! modules {
  }
 }
 modules! {
+    readiness, READINESS_ROUTES,ReadinessRequest,readiness;
+    learning_files, LEARNING_FILES_ROUTES,LearningFilesRequest,learning_files;
     attendance, ATTENDANCE_ROUTES,AttendanceRequest,attendance;
     topics, TOPICS_ROUTES,TopicsRequest,topics;
     academy, ACADEMY_ROUTES,AcademyRequest,academy;

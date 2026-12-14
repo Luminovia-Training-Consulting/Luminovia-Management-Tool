@@ -1,0 +1,142 @@
+//! Reproduce the change detectors recorded by earlier course checklists.
+use super::*;
+type Schedule = BTreeMap<String, String>;
+pub(super) type Days = BTreeMap<String, Schedule>;
+pub(super) async fn days(db: &mut PgConnection, run: &str) -> Result<Days> {
+    let mut slots = BTreeMap::<(String, String), BTreeMap<String, String>>::new();
+    let mut count = 0;
+    for r in rows(db,"select lecturer_id::text,id::text,starts_at::text,ends_at::text,time_zone from private.start_allocations where run_id=$1::text::uuid order by id limit 50001",run).await?{
+ let who:&str=r.try_get(0)?;
+ let slot:&str=r.try_get(1)?;
+ let start=stamp(r.try_get(2)?)?;
+ let end=stamp(r.try_get(3)?)?;
+ let zone=TimeZone::get(r.try_get(4)?).map_err(|_|INVALID)?;
+ let mut day=zone.to_datetime(start).date();
+ let last=Timestamp::from_microsecond(end.as_microsecond()-1).map_err(|_|INVALID)?;
+ let until=zone.to_datetime(last).date();
+ while day<=until{
+ count+=1;
+ if count>50000{return Err(ReadError::TooLarge)}
+ slots.entry((who.into(),day.to_string())).or_default().insert(slot.into(),format!("{slot}:{}:{}",epoch(start),epoch(end)));
+ if day==until{break}
+ day=day.tomorrow().map_err(|_|INVALID)?;
+ }
+ }
+    let mut result = Days::new();
+    for ((person, day), labels) in slots {
+        result.entry(person).or_default().insert(
+            day,
+            fingerprint(&labels.into_values().collect::<Vec<_>>().join(",")),
+        );
+    }
+    Ok(result)
+}
+pub(super) fn access_key(delivery: &Value, days: &Schedule) -> Option<String> {
+    if days.is_empty() || delivery["ready"] != true {
+        return None;
+    }
+    let days = days
+        .iter()
+        .map(|(day, key)| format!("{day}:{key}"))
+        .collect::<Vec<_>>()
+        .join(",");
+    Some(fingerprint(&format!("{}:{days}", canonical(delivery))))
+}
+pub(super) async fn delivery(db: &mut PgConnection, run: &str) -> Result<Value> {
+    let r=sqlx::query("select time_zone,delivery_type,venue,meeting_url,url,company_platform,defaults::text,overrides_enabled from private.start_delivery where run_id=$1::text::uuid")
+ .bind(run).fetch_optional(&mut *db).await?.ok_or(DENIED)?;
+    let zone: &str = r.try_get(0)?;
+    let mode: &str = r.try_get(1)?;
+    let venue: Option<&str> = r.try_get(2)?;
+    let custom = r.try_get::<Option<&str>, _>(3)?.unwrap_or_default();
+    let meeting = r.try_get::<Option<&str>, _>(4)?.unwrap_or_default();
+    let company = r.try_get::<Option<bool>, _>(5)?.unwrap_or_default();
+    let mut sessions = Vec::new();
+    let ready = if let Some(raw) = r.try_get::<Option<&str>, _>(6)? {
+        let defaults = decode(raw)?;
+        let enabled: bool = r.try_get(7)?;
+        let mut complete = true;
+        for row in rows(db,"select id::text,config::text from private.start_delivery_slots where run_id=$1::text::uuid order by id limit 50001",run).await?{
+ let mut config=defaults.clone();
+ let fields=config.as_object_mut().ok_or(INVALID)?;
+ if enabled && let Some(data)=row.try_get::<Option<&str>,_>(1)?{
+ let Value::Object(delta)=decode(data)? else{return Err(INVALID)};
+ fields.extend(delta);
+ }
+ if company{
+ for k in ["meeting_url","meeting_id","meeting_access"]{fields.remove(k);}
+ fields.insert("meeting_platform".into(),json!("company"));
+ }
+ let mode=config["mode"].as_str();
+ complete&=(!matches!(mode,Some("onsite"|"hybrid")) || config["venue"].is_object()) &&
+ (!matches!(mode,Some("online"|"hybrid")) || config["meeting_platform"]=="company" || config["meeting_url"].as_str().is_some_and(secure_url));
+ sessions.push(json!([row.try_get::<&str,_>(0)?,config]));
+ }
+        complete
+    } else if mode == "online" {
+        company || secure_url(custom) || secure_url(meeting) || venue.is_some_and(secure_url)
+    } else {
+        venue.is_some_and(|s| !s.trim_matches(' ').is_empty())
+    };
+    Ok(
+        json!({"zone":zone,"mode":mode,"venue":venue,"readiness_link":custom,"meeting_link":meeting,"company_platform":company,"ready":ready,"sessions":sessions}),
+    )
+}
+pub(super) async fn staffing(
+    db: &mut PgConnection,
+    run: &str,
+    settings: &Value,
+) -> Result<(bool, bool)> {
+    let mut times = Vec::new();
+    let mut assignments = BTreeMap::<String, BTreeSet<String>>::new();
+    for row in rows(db,"select s.id::text,s.starts_at::text,s.ends_at::text,a.lecturer_id::text from private.training_slots s
+ left join private.training_staff_slots l on l.run_id=s.run_id and (l.course_session_id is null or l.course_session_id=s.id) and (l.starts_at,l.ends_at)=(s.starts_at,s.ends_at)
+ left join private.training_allocations a on a.job_id=l.job_id and (a.starts_at,a.ends_at)=(s.starts_at,s.ends_at)
+ where s.run_id=$1::text::uuid order by s.id limit 50001",run).await?{
+ let key:&str=row.try_get(0)?;
+ if !assignments.contains_key(key){times.push(format!("{key}:{}:{}",row.try_get::<&str,_>(1)?,row.try_get::<&str,_>(2)?))}
+ let people=assignments.entry(key.to_string()).or_default();
+ if let Some(person)=row.try_get::<Option<String>,_>(3)?{people.insert(person);}
+ }
+    if assignments.is_empty() || assignments.values().any(BTreeSet::is_empty) {
+        return Ok((false, false));
+    }
+    let labels = assignments
+        .into_iter()
+        .map(|(key, ids)| {
+            format!(
+                "{key}:{{{}}}",
+                ids.into_iter().collect::<Vec<_>>().join(",")
+            )
+        })
+        .collect::<Vec<_>>();
+    Ok((
+        true,
+        settings["confirmed_schedule"] == fingerprint(&times.join("|"))
+            && settings["confirmed_staffing"] == fingerprint(&labels.join("|")),
+    ))
+}
+
+pub(super) fn contact_ready(v: &Value) -> bool {
+    let field = |name: &str| v[name].as_str().unwrap_or_default();
+    reachable(field("name"), field("email"), field("phone"))
+}
+pub(super) async fn contact(db: &mut PgConnection, run: &str) -> Result<Value> {
+    let mut available = Vec::new();
+    let mut configured = false;
+    let mut selected = None;
+    for r in rows(db,"select id::text,name,email,phone,own_id::text,configured::text,default_id::text from private.start_contacts where run_id=$1::text::uuid limit 50001",run).await?{
+ let key:Option<&str>=r.try_get(0)?;
+ let data=json!({"name":r.try_get::<Option<&str>,_>(1)?,"email":r.try_get::<Option<&str>,_>(2)?,"phone":r.try_get::<Option<&str>,_>(3)?});
+ if key==r.try_get::<Option<&str>,_>(4)?{return Ok(data)}
+ if r.try_get::<Option<&str>,_>(5)?.is_some(){configured=true;if key==r.try_get::<Option<&str>,_>(6)?{selected=Some(data)}}
+ else if contact_ready(&data){available.push(data)}
+ }
+    Ok(if configured {
+        selected.unwrap_or_default()
+    } else if available.len() == 1 {
+        available.remove(0)
+    } else {
+        Value::Null
+    })
+}

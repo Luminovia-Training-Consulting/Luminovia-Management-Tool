@@ -1,0 +1,128 @@
+use super::*;
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Link {
+    p_run_id: String,
+    p_url: Option<String>,
+    p_expected_version: i32,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Platform {
+    p_run_id: String,
+    p_expected_version: i32,
+}
+
+pub(super) async fn link(db: &mut PgConnection, p: Link) -> Result<Value> {
+    edit(db, id(&p.p_run_id)?, p.p_url, p.p_expected_version, false).await
+}
+pub(super) async fn platform(db: &mut PgConnection, p: Platform) -> Result<Value> {
+    edit(db, id(&p.p_run_id)?, None, p.p_expected_version, true).await
+}
+fn dns_url(url: &str) -> bool {
+    if url.len() > 2048 || !url.bytes().all(|b| b.is_ascii_graphic() && b != b'\\') {
+        return false;
+    }
+    let Some(rest) = url.strip_prefix("https://") else {
+        return false;
+    };
+    let authority = rest.split(['?', '/', '#']).next().unwrap_or_default();
+    let host = if let Some((host, port)) = authority.split_once(':') {
+        if port.len() > 5
+            || !port.bytes().all(|c| c.is_ascii_digit())
+            || !port.parse::<u16>().is_ok_and(|n| n > 0)
+        {
+            return false;
+        }
+        host
+    } else {
+        authority
+    };
+    host.len() <= 253
+        && host
+            .rsplit_once('.')
+            .is_some_and(|(_, last)| last.as_bytes().first().is_some_and(u8::is_ascii_alphabetic))
+        && host.split('.').all(|label| {
+            label.len() <= 63
+                && label
+                    .as_bytes()
+                    .first()
+                    .is_some_and(u8::is_ascii_alphanumeric)
+                && label
+                    .as_bytes()
+                    .last()
+                    .is_some_and(u8::is_ascii_alphanumeric)
+                && label
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b == b'-')
+        })
+}
+async fn acquire(db: &mut PgConnection, sql: &'static str) -> Result<()> {
+    sqlx::query(sql).fetch_optional(db).await?.ok_or(DENIED)?;
+    Ok(())
+}
+async fn edit(
+    db: &mut PgConnection,
+    key: String,
+    url: Option<String>,
+    expected: i32,
+    company: bool,
+) -> Result<Value> {
+    target(db, &key).await?;
+    let internal: bool = sqlx::query_scalar(
+        "select internal from private.start_meeting_scope where id=$1::text::uuid",
+    )
+    .bind(&key)
+    .fetch_optional(&mut *db)
+    .await?
+    .ok_or(DENIED)?;
+    if !internal {
+        if company {
+            return Err(DENIED);
+        }
+        acquire(
+            db,
+            "select singleton from private.start_link_installation for share",
+        )
+        .await?;
+    }
+    acquire(
+        db,
+        "select id from private.start_link_run for no key update",
+    )
+    .await?;
+    if internal {
+        acquire(
+            db,
+            "select singleton from private.start_link_platform for share",
+        )
+        .await?
+    }
+    acquire(db, "select id from private.start_link_org for share").await?;
+    if internal {
+        acquire(
+            db,
+            "select organisation_id from private.start_link_premium for share",
+        )
+        .await?
+    }
+    acquire(db,"select id from private.start_meeting_scope where id=current_setting('luminovia.start_run')::uuid").await?;
+    if expected < 0 || url.as_deref().is_some_and(|s| !dns_url(s)) {
+        return Err(BAD);
+    }
+    let (before,old,prior):(Option<String>,i32,bool)=sqlx::query_as("select url,version,company_platform from private.start_link_current where course_run_id=$1::text::uuid").bind(&key).fetch_optional(&mut *db).await?.unwrap_or_default();
+    if old != expected {
+        return Err(STALE);
+    }
+    let mut version = old;
+    if url != before || prior != company {
+        version = old.checked_add(1).ok_or(STALE)?;
+        sqlx::query("insert into private.start_link_current(course_run_id,url,version,company_platform) values($1::text::uuid,$2,$3,$4) on conflict(course_run_id) do update set url=excluded.url,version=excluded.version,company_platform=excluded.company_platform").bind(&key).bind(&url).bind(version).bind(company).execute(&mut *db).await?;
+        let mut details = json!({"version":version,"configured":url.is_some()||company});
+        if company {
+            details["company_platform"] = json!(true)
+        }
+        audit(db, &key, "course.meeting_link.updated", details).await?;
+    }
+    Ok(json!({"url":url,"version":version,"can_edit":true,"company_platform":company}))
+}

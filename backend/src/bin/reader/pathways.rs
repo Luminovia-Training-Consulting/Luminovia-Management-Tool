@@ -99,9 +99,239 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  where (select grades from private.paths_selected) and (m.user_id=auth.uid() or (select staff from private.paths_actor))
  and m.active and e.status in ('enrolled','completed') and g.run_id in(select run from private.paths_steps where published and archived_at is null)"#,
     ),
+    Projection::new(
+        "paths_person",
+        r#"select p.id from private.paths_selected s cross join private.paths_actor a
+ join public.profiles p on p.id=a.person and p.active
+ join public.user_roles u on u.user_id=p.id and u.role='participant'
+ join private.company_participant_memberships m on m.user_id=p.id and m.status='active'
+ where m.organisation_id=s.organisation_id and (s.manager or (s.learner and p.id=auth.uid()))"#,
+    ),
+    Projection::new(
+        "paths_activation",
+        r#"select s.run from private.paths_steps s, private.paths_actor a,private.paths_selected p
+ where s.run=nullif(current_setting('luminovia.path_course',true),'')::uuid and s.published and s.archived_at is null
+ and p.archived_at is null and exists(select from private.paths_person)
+ and ((p.manager and s.position=1 and current_setting('request.path',true)='/rpc/enrol_learning_program')
+ or (a.id=a.person and p.learner and current_setting('request.path',true)='/rpc/start_learning_program_course'))"#,
+    ),
+    Projection::new(
+        "paths_course_access",
+        r#"select a.*,
+ (i.edition='internal' or not exists(select from private.installation_verified_licence l join private.academy_course_access x using(installation_id)
+ where l.terms->>'release_commit'=x.release_commit and l.terms->'modules'='["lms-standard"]'::jsonb)) as premium,
+ nullif(current_setting('luminovia.path_course',true),'')::uuid as course
+ from private.paths_actor a cross join private.reader_installation i"#,
+    ),
+    Projection::new(
+        "paths_available",
+        r#"select r.id,r.organisation_id,t.title from public.course_runs r
+ join public.organisations o on o.id=r.organisation_id join public.course_templates t on t.id=r.template_id
+ cross join private.paths_course_access a cross join private.reader_installation i
+ where a.premium and o.archived_at is null and r.archived_at is null and (a.edition<>'internal' or
+ (i.enabled and exists(select from private.company_premium_settings s where s.organisation_id=o.id and s.enabled and s.activation)))
+ and (a.staff or exists(select from public.course_enrolments e where e.course_run_id=r.id and e.user_id=a.id and e.status in ('enrolled','completed'))
+ or exists(select from public.jobs j join public.job_claims c on c.job_id=j.id where j.course_run_id=r.id and c.lecturer_id=a.id and c.status='confirmed'))"#,
+    ),
+    Projection::new(
+        "paths_instructor",
+        r#"select distinct r.id as run from private.paths_available r
+ join public.jobs j on j.course_run_id=r.id join public.job_claims c on c.job_id=j.id and c.status='confirmed'
+ where c.lecturer_id=auth.uid() and exists(select from private.reader_roles where role in ('lecturer','senior_lecturer'))
+ and not exists(select from private.company_lecturer_blocks b where b.organisation_id=r.organisation_id and b.lecturer_id=c.lecturer_id and b.blocked)
+ and ((select edition from private.paths_actor)='internal' or exists(select from private.academy_course_instructors x
+ where x.course_id=r.id and x.instructor_id=c.lecturer_id and x.claim_id=c.id and x.released_at is null))"#,
+    ),
+    Projection::new(
+        "paths_learners",
+        r#"select r.id as run,p.id as learner,p.display_name,r.title from private.paths_available r
+ join public.course_enrolments e on e.course_run_id=r.id and e.status in ('enrolled','completed')
+ join public.profiles p on p.id=e.user_id and p.active
+ join private.company_participant_memberships m on m.user_id=p.id and m.organisation_id=r.organisation_id and m.status='active'
+ where exists(select from public.user_roles u where u.user_id=p.id and u.role='participant') and
+ (p.id=auth.uid() or (select staff from private.paths_actor) or exists(select from private.paths_instructor t where t.run=r.id))"#,
+    ),
+    Projection::new(
+        "paths_teachers",
+        r#"select distinct r.id as run,p.id as teacher,p.display_name from private.paths_available r
+ join public.jobs j on j.course_run_id=r.id join public.job_claims c on c.job_id=j.id and c.status='confirmed'
+ join public.profiles p on p.id=c.lecturer_id and p.active
+ where exists(select from public.user_roles u where u.user_id=p.id and u.role in ('lecturer','senior_lecturer'))
+ and not exists(select from private.company_lecturer_blocks b where b.organisation_id=r.organisation_id and b.lecturer_id=p.id and b.blocked)
+ and ((select edition from private.paths_actor)='internal' or exists(select from private.academy_course_instructors x
+ where x.course_id=r.id and x.instructor_id=p.id and x.claim_id=c.id and x.released_at is null))
+ and (p.id=auth.uid() or exists(select from private.paths_learners l where l.run=r.id and l.learner=auth.uid()))"#,
+    ),
+    Projection::new(
+        "paths_entries",
+        "select id,archived_at,state_revision from private.learning_portfolio_entries where owner_id=auth.uid() and deleted_at is null and exists(select from private.paths_actor)",
+    ),
+    Projection::new(
+        "paths_history",
+        "select entry_id,revision,title,body,reflection,created_at from private.learning_portfolio_revisions where entry_id in(select id from private.paths_entries)",
+    ),
+    Projection::new(
+        "paths_shared",
+        r#"select s.id,s.entry_id,s.revision,s.shared_at,s.course_id,e.owner_id,l.display_name,r.title,r.body,r.reflection
+ from private.learning_portfolio_shares s join private.learning_portfolio_entries e on e.id=s.entry_id
+ join private.learning_portfolio_revisions r on r.entry_id=s.entry_id and r.revision=s.revision
+ join private.paths_learners l on l.run=s.course_id and l.learner=e.owner_id
+ where s.teacher_id=auth.uid() and s.course_id=(select course from private.paths_course_access) and s.revoked_at is null
+ and exists(select from private.paths_teachers t where t.teacher=auth.uid() and t.run=s.course_id)"#,
+    ),
+    Projection::new(
+        "paths_shares",
+        r#"select s.id,s.entry_id,s.revision,s.shared_at,s.revoked_at,t.title,p.display_name
+ from private.learning_portfolio_shares s left join public.course_runs r on r.id=s.course_id
+ left join public.course_templates t on t.id=r.template_id left join public.profiles p on p.id=s.teacher_id
+ where s.entry_id in(select id from private.paths_entries)"#,
+    ),
+    Projection::new(
+        "paths_files",
+        r#"select v.id,v.original_name,d.owner_id from private.learning_portfolio_uploads u
+ join public.document_versions v on v.id=u.version_id join public.documents d on d.id=v.document_id and d.current_version_id=v.id
+ cross join private.paths_actor a where d.owner_id=v.uploaded_by and d.kind='portfolio_evidence' and d.status='clean'
+ and v.status='clean' and v.sha256=u.expected_sha256 and d.deleted_at is null
+ and (v.scanner_version like 'ClamAV %' or v.scanner_version='Luminovia file format validation v1'
+ or (v.scanner_version='Academy file validation v1 (no malware scan)' and a.edition in ('customer-managed','customer-self-hosted')))
+ and not exists(select from private.deletion_operations op where (op.kind='document' and op.target_id=d.id)
+ or (op.status<>'completed' and ((op.kind='account' and op.target_id in(d.owner_id,d.uploaded_by))
+ or (op.kind='job' and op.target_id=d.job_id) or (op.kind='chat_room' and op.target_id=d.room_id))))
+ and (d.owner_id=a.id or exists(select from private.paths_shared s join private.learning_portfolio_evidence x
+ on x.entry_id=s.entry_id and x.revision=s.revision where s.owner_id=d.owner_id and x.version_id=v.id))"#,
+    ),
+    Projection::new(
+        "paths_evidence",
+        r#"select l.entry_id,l.revision,l.version_id,f.original_name from private.learning_portfolio_evidence l
+ join private.learning_portfolio_entries e on e.id=l.entry_id join private.paths_files f on f.id=l.version_id and f.owner_id=e.owner_id
+ where e.owner_id=auth.uid() or exists(select from private.paths_shared s where s.entry_id=l.entry_id and s.revision=l.revision)"#,
+    ),
+    Projection::new(
+        "paths_skills",
+        r#"select r.id,r.organisation_id,a.staff as manager,a.writable,a.person,a.edition,
+ a.staff or exists(select from private.paths_teachers t where t.run=r.id and t.teacher=a.id) as assessor
+ from private.paths_available r join private.paths_course_access a on a.course=r.id
+ where a.staff or exists(select from private.paths_teachers t where t.run=r.id and t.teacher=a.id)
+ or exists(select from private.paths_learners l where l.run=r.id and l.learner=a.id)"#,
+    ),
+    Projection::new(
+        "paths_subject",
+        r#"select s.id,s.organisation_id,s.person,s.assessor,s.writable from private.paths_skills s
+ join private.paths_learners l on l.run=s.id and l.learner=s.person where s.assessor or s.person=auth.uid()"#,
+    ),
+    Projection::new(
+        "paths_pins",
+        "select p.revision,p.framework_id,p.framework_revision from private.lms_course_competency_pins p join private.paths_skills s on s.id=p.run_id",
+    ),
+    Projection::new(
+        "paths_frameworks",
+        r#"select h.id,h.archived,h.revision from private.lms_competency_frameworks h
+ join private.paths_skills s on s.organisation_id=h.organisation_id where s.manager"#,
+    ),
+    Projection::new(
+        "paths_definitions",
+        r#"select d.framework_id,d.revision,d.content from private.lms_competency_framework_revisions d
+ join private.lms_competency_frameworks h on h.id=d.framework_id join private.paths_skills s on s.organisation_id=h.organisation_id
+ where s.manager or exists(select from private.paths_pins p where p.framework_id=d.framework_id and p.framework_revision=d.revision)"#,
+    ),
+    Projection::new(
+        "paths_decisions",
+        r#"select d.pin_revision,d.revision,d.competency_id,d.level_id,d.evidence_note,d.created_at,d.assignment_evidence,d.text_exam_evidence,
+ q.id as quiz_id,q.quiz_version,q.score from private.lms_competency_decisions d join private.paths_subject s on s.id=d.run_id and s.person=d.user_id
+ left join private.course_quiz_attempts q on q.id=d.quiz_attempt_id"#,
+    ),
+    Projection::new(
+        "paths_exam",
+        r#"select e.revision as exam_revision,r.revision as review_revision,e.title,e.questions,r.points from private.course_text_exam_versions e
+ join private.paths_subject s on s.id=e.run_id and s.assessor and s.writable join private.course_text_exam_reviews r on r.run_id=s.id and r.learner_id=s.person and r.exam_revision=e.revision
+ where e.published_at is not null and r.released_at is not null"#,
+    ),
+    Projection::new(
+        "paths_quiz",
+        r#"select q.id,q.score,q.created_at from private.course_quiz_attempts q
+ join private.paths_subject s on s.id=q.run_id and s.person=q.user_id and s.assessor and s.writable
+ join private.course_quizzes h on h.run_id=s.id and h.version=q.quiz_version
+ join private.course_quiz_versions v on v.run_id=h.run_id and v.version=h.version and v.published"#,
+    ),
+    Projection::new(
+        "paths_attempts",
+        r#"select a.id,a.published_version,d.title,d.rubric,t.team_rubric,t.id as attempt_id,r.version,r.state,r.scores
+ from private.course_assignments a join private.paths_subject s on s.id=a.run_id and s.assessor and s.writable
+ join lateral(select x.id,x.assignment_version,x.team_rubric from private.course_assignment_attempts x where x.assignment_id=a.id
+ and ((x.team_id is null and x.user_id=s.person) or exists(select from private.course_assignment_team_members m
+ where m.team_id=x.team_id and m.assignment_id=a.id and m.user_id=s.person)) order by x.attempt_no desc limit 1) t on true
+ join private.course_assignment_definitions d on d.assignment_id=a.id and d.version=t.assignment_version
+ join lateral(select v.version,v.state,v.scores from private.course_assignment_reviews v where v.attempt_id=t.id and v.state<>'draft' order by v.version desc limit 1) r on true"#,
+    ),
 ];
 
 pub(super) fn commands(c: &mut Commands<'_, impl std::io::Write>) -> std::io::Result<()> {
+    c.install("path_enrol_","(select writable from private.paths_actor)",&[
+ ("program","id","private.learning_programs","id in(select id from private.paths_selected where learner)","select,update(id)"),
+ ("org","id","public.organisations","id in(select organisation_id from private.paths_selected) and archived_at is null","select,update(id)"),
+ ("profile","id","public.profiles","id=auth.uid() or id in(select id from private.paths_person)","select,update(id)"),
+ ("role","user_id,role","public.user_roles","user_id=auth.uid() or user_id in(select id from private.paths_person)","select,update(user_id)"),
+ ("placement","user_id","private.company_participant_memberships","user_id in(select id from private.paths_person) and organisation_id in(select organisation_id from private.paths_selected)","select,update(user_id)"),
+ ("run","id","public.course_runs","id in(select run from private.paths_activation)","select,update(id)"),
+ ("receipts","run_id","private.course_completion_records","user_id=auth.uid() and run_id in(select run from private.paths_steps) and revoked_at is null","select,update(run_id)"),
+ ("members","program_id,user_id","private.learning_program_members","program_id in(select id from private.paths_selected where manager and archived_at is null) and user_id in(select id from private.paths_person)","insert"),
+ ("courses","course_run_id,user_id,status,enrolled_by","public.course_enrolments","course_run_id in(select run from private.paths_activation) and user_id in(select id from private.paths_person)","select,insert,update(user_id)"),
+ ("rooms","id","public.chat_rooms","course_run_id in(select run from private.paths_activation) and kind='participant_course'","select,update(id)"),
+ ("chat","room_id,user_id,removed_at,joined_at","public.chat_members","room_id in(select id from private.path_enrol_rooms) and user_id in(select id from private.paths_person)","select,insert,update(removed_at,joined_at)"),
+ ("origins","room_id,user_id,assignment,manual,unknown","private.participant_chat_origins","room_id in(select id from private.path_enrol_rooms) and user_id in(select id from private.paths_person)","select,insert,update(assignment,manual,unknown)"),
+ ("audit","actor_id,action,resource_id,details","public.audit_events","actor_id=auth.uid() and ((action='learning.program.enrolled' and resource_id in(select id from private.paths_selected where manager)) or (action='course.enrolment.changed' and resource_id in(select run from private.paths_activation)))","insert")
+ ])?;
+
+    c.install(
+        "path_port_",
+        "(select writable and premium from private.paths_course_access)",
+        &[
+            (
+                "entries",
+                "id,owner_id,archived_at,deleted_at,state_revision",
+                "private.learning_portfolio_entries",
+                "owner_id=auth.uid()",
+                "select,insert(id,owner_id),update(archived_at,deleted_at,state_revision)",
+            ),
+            (
+                "revisions",
+                "entry_id,revision,title,body,reflection",
+                "private.learning_portfolio_revisions",
+                "entry_id in(select id from private.paths_entries)",
+                "select,insert,delete",
+            ),
+            (
+                "evidence",
+                "entry_id,revision,version_id",
+                "private.learning_portfolio_evidence",
+                "entry_id in(select id from private.paths_entries)",
+                "select,insert",
+            ),
+            (
+                "shares",
+                "id,entry_id,revision,course_id,teacher_id,revoked_at",
+                "private.learning_portfolio_shares",
+                "entry_id in(select id from private.paths_entries)",
+                "select,insert(entry_id,revision,course_id,teacher_id),update(revoked_at)",
+            ),
+        ],
+    )?;
+
+    c.install("path_skill_","exists(select from private.paths_skills where assessor and writable)",&[
+ ("course","id","public.course_runs","id in(select id from private.paths_skills)","select,update(id)"),
+ ("org","id","public.organisations","id in(select organisation_id from private.paths_skills)","select,update(id)"),
+ ("premium","organisation_id","private.company_premium_settings","organisation_id in(select organisation_id from private.paths_skills) and enabled and activation","select,update(organisation_id)"),
+ ("claims","id","public.job_claims","lecturer_id=auth.uid() and status='confirmed' and job_id in(select j.id from public.jobs j join private.paths_skills s on s.id=j.course_run_id)","select,update(id)"),
+ ("profile","id","public.profiles","active and id in(select person from private.paths_subject)","select,update(id)"),
+ ("role","user_id","public.user_roles","user_id in(select person from private.paths_subject) and role='participant'","select,update(user_id)"),
+ ("placement","user_id","private.company_participant_memberships","(user_id,organisation_id) in(select person,organisation_id from private.paths_subject) and status='active'","select,update(user_id)"),
+ ("enrol","user_id","public.course_enrolments","(user_id,course_run_id) in(select person,id from private.paths_subject) and status in ('enrolled','completed')","select,update(user_id)"),
+ ("framework","id,organisation_id,revision,archived","private.lms_competency_frameworks","organisation_id in(select organisation_id from private.paths_skills where manager)","select,insert,update(revision,archived)"),
+ ("definition","framework_id,revision,content,created_by","private.lms_competency_framework_revisions","created_by=auth.uid() and framework_id in(select id from private.paths_frameworks)","insert"),
+ ("pins","run_id,revision,framework_id,framework_revision,created_by","private.lms_course_competency_pins","created_by=auth.uid() and run_id in(select id from private.paths_skills where manager) and framework_id in(select id from private.paths_frameworks)","insert"),
+ ("decisions","run_id,pin_revision,user_id,competency_id,revision,level_id,evidence_note,quiz_attempt_id,created_by,assignment_evidence,text_exam_evidence","private.lms_competency_decisions","created_by=auth.uid() and (user_id,run_id) in(select person,id from private.paths_subject)","insert"),
+ ("audit","actor_id,action,resource_id,details","public.audit_events","actor_id=auth.uid() and action='competency.framework_archive_changed' and resource_id in(select id from private.paths_frameworks)","insert")
+ ])?;
     c.install("path_lock_","(select writable from private.paths_actor)",&[
  ("identity","singleton","private.installation_identity","singleton","select,update(singleton)"),
  ("platform","singleton","private.platform_lms_settings","enabled","select,update(singleton)"),

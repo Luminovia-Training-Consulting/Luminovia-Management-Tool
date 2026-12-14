@@ -68,11 +68,7 @@ export const companyLecturersQuery = (actor: string, organisation: string) =>
     enabled: Boolean(organisation),
     queryFn: async ({ signal }) => {
       const { data, error } = await db()
-        .rpc(
-          "company_lecturer_roster",
-          { p_organisation_id: organisation },
-          { get: true },
-        )
+        .rpc("company_lecturer_roster", { p_organisation_id: organisation })
         .abortSignal(signal);
       if (error) throw error;
       return data as Roster;

@@ -40,9 +40,7 @@ export const learningProgramsQuery = (
     queryKey: [...learningProgramsKey(actor), args],
     queryFn: async ({ signal }) => {
       const { data, error } = await db()
-        .rpc("learning_programs", readLearningProgramsRequest.parse(args), {
-          get: true,
-        })
+        .rpc("learning_programs", readLearningProgramsRequest.parse(args))
         .abortSignal(signal);
       if (error) throw error;
       return learningProgramsResult.parse(data);
@@ -62,7 +60,7 @@ export const learningProgramClassProgressQuery = (
         p_program_id: program,
       });
       const { data, error } = await db()
-        .rpc("learning_program_class_progress", args, { get: true })
+        .rpc("learning_program_class_progress", args)
         .abortSignal(signal);
       if (error) throw error;
       return learningProgramClassProgressResult.parse(data);
@@ -91,7 +89,7 @@ export const learningProgramGradeReportQuery = (
         p_user_id: learner,
       });
       const { data, error } = await db()
-        .rpc("learning_program_grade_report", args, { get: true })
+        .rpc("learning_program_grade_report", args)
         .abortSignal(signal);
       if (error) throw error;
       return learningProgramGradeReport.parse(data);
@@ -123,7 +121,7 @@ export const learningProgramCohortGradesQuery = (
         p_offset: offset,
       });
       const { data, error } = await db()
-        .rpc("learning_program_cohort_grades", args, { get: true })
+        .rpc("learning_program_cohort_grades", args)
         .abortSignal(signal);
       if (error) throw error;
       return learningProgramCohortGrades.parse(data);
