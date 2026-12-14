@@ -1,0 +1,10 @@
+# Optional third Compose file for the offline Rust operator. Mount the
+# database's Unix socket only below the installation's private directory.
+services:
+  db:
+    volumes:
+      - type: bind
+        source: ${PORTAL_DATA_DIR:?Set the private Academy data directory}/operator-socket
+        target: /var/run/postgresql
+        bind:
+          create_host_path: false

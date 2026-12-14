@@ -30,8 +30,21 @@ pub(super) async fn bootstrap(
     }
     require(sqlx::query("select 1 from public.user_roles where role in('owner','admin') or user_id=$1::text::uuid limit 1")
  .bind(id).fetch_optional(&mut *db).await?.is_none())?;
-    sqlx::query("select u.id from auth.users u join public.profiles p on p.id=u.id where u.id=$1::text::uuid and p.active and u.email_confirmed_at is not null and u.email<>'' for update of p")
- .bind(id).fetch_one(&mut *db).await?;
+    // Keep the activation decision local without sending the address to
+    // the operator process. The table locks above also cover GoTrue changes.
+    let account = sqlx::query(
+        "select p.active, u.email_confirmed_at::text confirmed, u.email<>'' has_address
+        from auth.users u join public.profiles p on p.id=u.id
+        where u.id=$1::text::uuid for update of p",
+    )
+    .bind(id)
+    .fetch_one(&mut *db)
+    .await?;
+    require(
+        account.try_get::<bool, _>("active")?
+            && account.try_get::<Option<&str>, _>("confirmed")?.is_some()
+            && account.try_get::<Option<bool>, _>("has_address")? == Some(true),
+    )?;
     let used =
         luminovia_backend::invoice_repository::installation_occupancy(db, &t.installation_id)
             .await

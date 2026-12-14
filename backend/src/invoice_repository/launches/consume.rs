@@ -91,8 +91,8 @@ pub(super) async fn consume(db: &mut PgConnection, q: Authorization) -> Result<V
     if flag(&tool, "nrps_enabled")? {
         out["nrps_enabled"] = Value::Bool(true)
     }
-    if let Some(s) = optional(&tool, "scopes")? {
-        out["registration_scopes"] = serde_json::from_str(s).map_err(|_| INVALID)?;
+    if let Some(scopes) = tool.try_get::<Option<Vec<String>>, _>("registration_scopes")? {
+        out["registration_scopes"] = json!(scopes);
     }
     // All preceding writes depend on the still-live hint. Consume it last.
     // Losing the race or hitting the expiry rolls back the entire transaction.

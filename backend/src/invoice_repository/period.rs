@@ -20,6 +20,31 @@ pub(super) fn known_zone(name: &str) -> bool {
     name.len() <= 100 && NAMES.contains(name)
 }
 
+/// A command may write the validated identifier verbatim. The trigger checks
+/// both the signed statement and that exact value, including on INSERT SELECT.
+/// Berlin is the fixed default in several commands and needs no round trip.
+pub(super) async fn arm_zone(db: &mut sqlx::PgConnection, name: &str) -> Result<(), ReadError> {
+    if !known_zone(name) {
+        return Err(ReadError::BadRequest);
+    }
+    arm_stored_zone(db, name).await
+}
+
+/// An older installation may have stored a valid server alias that does
+/// not occur in the bundled database. Do not attest such a copy in Rust.
+pub(super) async fn arm_stored_zone(
+    db: &mut sqlx::PgConnection,
+    name: &str,
+) -> Result<(), ReadError> {
+    if name != "Europe/Berlin" && known_zone(name) {
+        sqlx::query("select set_config('luminovia.validated_zone',$1,true)")
+            .bind(name)
+            .execute(db)
+            .await?;
+    }
+    Ok(())
+}
+
 pub(super) fn date(s: &str) -> Option<Date> {
     let d = s.parse::<Date>().ok()?;
     (s == d.to_string() && ("1900-01-01"..="2200-01-01").contains(&s)).then_some(d)

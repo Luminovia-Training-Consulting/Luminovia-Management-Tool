@@ -786,7 +786,8 @@ class NativeOnly:
         if storage == "1":
             cls.require(switch == "1" and removal and accounts
                         and env.get("PORTAL_RUST_MAIL_WORKER") == "1"
-                        and env.get("PORTAL_RUST_WEBHOOK_WORKER") == "1")
+                        and env.get("PORTAL_RUST_WEBHOOK_WORKER") == "1"
+                        and all(env.get("PORTAL_RUST_" + name.upper()) == "1" for name in NativeRelease.SCHEDULES))
         audit = env.get("PORTAL_RUST_AUTH_EVENTS", "0")
         cls.require(audit in ("0", "1") and os.environ.get("PORTAL_RUST_AUTH_EVENTS", audit) == audit)
         cls.require(audit == "0" or switch == "1")
@@ -854,6 +855,8 @@ class NativeOnly:
             "functions": {**edge, "PORTAL_RUST_SOCKET_LAYOUT": "nested", "PORTAL_APP_ORIGIN": origin,
                           "SUPABASE_PUBLIC_URL": public, "LUMINOVIA_FINANCE_PUBLISHABLE_KEY": key},
         }
+        if self.storage_only:
+            self.expected["db"] = {self.STORAGE: "1"}
         if env.get("PORTAL_RUST_RESERVED_PROFILES") == "1":
             self.expected["auth"] = {
                 "GOTRUE_DISABLE_SIGNUP": "true",
@@ -923,6 +926,25 @@ class NativeOnly:
                          {"LUMINOVIA_WORKER": family,
                           "LUMINOVIA_WORKER_KEY_FILE": "/run/credentials/" + unit + "/ipc.key"})
 
+        self.installation = installation
+        if self.storage_only:
+            for family, filename, mode in (
+                ("maintenance", "retention.env", "retention-v1"),
+                ("publication", "scheduled.env", "scheduled-v1"),
+                ("alerts", "scheduled.env", "starts-v1"),
+            ):
+                directory = self.ETC / family
+                self.require(self.settings(directory / filename) == {
+                    **db, "LUMINOVIA_INSTALLATION_ID": installation,
+                    "LUMINOVIA_" + family.upper(): mode,
+                })
+                marker = directory / (mode + ".approved")
+                meta = marker.lstat()
+                self.require(stat.S_ISREG(meta.st_mode) and meta.st_uid == 0 and not meta.st_mode & 0o022)
+                self.files[marker] = digest(marker)
+                password = (directory / "database.password").lstat()
+                self.require(stat.S_ISREG(password.st_mode) and password.st_uid == 0
+                             and not password.st_mode & 0o077 and 0 < password.st_size <= 4096)
         if env.get("PORTAL_RUST_AUTH_EVENTS") == "1":
             directory = self.ETC / "auth-events"
             self.require(installation and self.settings(directory / "scheduled.env") == {
@@ -989,7 +1011,7 @@ class NativeOnly:
             self.require(all(values.get(k) == v for k, v in expected.items()))
             if service in ("web", "functions", "mail-relay"):
                 self.require(values.get(self.STORAGE, "0") == expected.get(self.STORAGE, "0"))
-            if service in ("web", "auth"):
+            if service in ("web", "auth", "db"):
                 continue
             mounts = {v["target"]: v.get("source") for v in spec.get("volumes", [])
                       if v.get("type") == "bind" and v.get("read_only") is True}
@@ -1181,6 +1203,7 @@ class NativeRelease:
                 release.verify_process("luminovia-worker@" + family + ".service", "worker")
             if release.strict:
                 release.strict.running()
+                release.verify_schedules()
         return release
 
     def __init__(self, host, env):
@@ -1332,6 +1355,8 @@ class NativeRelease:
         )
         if (protected or "projections" in build) and build.get("projections") != self.PROJECTIONS:
             raise UpdateError("native_projection_inventory_required")
+        if self.strict and self.strict.storage_only and build.get("scheduleOwner") != "native-schedules-v1":
+            raise UpdateError("native_scheduler_upgrade_required")
         if self.auth_events and build.get("authEvents") != "auth-audit-v1":
             raise UpdateError("native_auth_event_projection_required")
         if self.reserved_profiles and build.get("profileHandoff") != "reserved-identity-v1":
@@ -1442,8 +1467,49 @@ class NativeRelease:
             time.sleep(0.5)
         raise UpdateError("native_process_health_failed")
 
+    def verify_schedules(self):
+        if not self.strict or not self.strict.storage_only:
+            return
+        # Collect identifiers and state only. No application data, secrets
+        # or pg_cron commands are returned to the updater.
+        facts = self.host.sql("""
+begin isolation level repeatable read read only;
+set local search_path = pg_catalog;
+set local statement_timeout = '5s';
+select 'identity',installation_id,edition from private.installation_identity where singleton;
+select 'maintenance',job,enabled from maintenance.schedule;
+select 'publication',family,enabled from portal_publication.schedule;
+select 'alerts',singleton,enabled from portal_alerts.schedule;
+select 'auth-events',installation_id,enabled from portal_auth_events.schedule where singleton;
+select 'trigger',tgname,tgenabled from pg_trigger where tgrelid='auth.audit_log_entries'::regclass
+ and tgname='capture_auth_account_activity' and not tgisinternal;
+select 'contract-facts',attname,atttypid::regtype from pg_attribute where attrelid='portal_publication.contract_facts'::regclass
+ and attname='user_id' and not attisdropped;
+select 'offer',attname,'present' from pg_attribute where attrelid='portal_publication.offer'::regclass
+ and attname='creation_origin' and not attisdropped;
+select 'legacy-retention' from maintenance.legacy;
+select 'legacy-publication' from portal_publication.legacy;
+select 'legacy-alerts' from portal_alerts.legacy;
+commit;
+""", user="supabase_admin")
+        if not facts or len(facts) > 8192:
+            raise UpdateError("native_schedule_state_missing")
+        directory = self.host.source / self.PREFIX
+        result = self.host.command([
+            "systemd-run", "--wait", "--pipe", "--quiet", "--collect",
+            "-p", "DynamicUser=yes", "-p", "PrivateNetwork=yes", "-p", "NoNewPrivileges=yes",
+            "-p", "ProtectSystem=strict", "-p", "ProtectHome=yes", "-p", "CapabilityBoundingSet=",
+            "-p", "PrivateTmp=yes", "-p", "MemoryMax=128M", "-p", "RuntimeMaxSec=10",
+            "-p", "InaccessiblePaths=/opt/luminovia-portal/private",
+            "-p", "BindReadOnlyPaths=" + str(directory) + ":/run/luminovia-install",
+            "/run/luminovia-install/luminovia-maintenance", "--verify-schedule-owners", self.strict.installation,
+        ], data=facts.encode(), timeout=20)
+        if result.strip() != b"native-schedules-v1":
+            raise UpdateError("native_schedule_conflict")
+
     def resume(self):
         self.check_socket()
+        self.verify_schedules()
         if "removal" in self.workers:
             # Also validate the restored stack on a fenced rollback. Never
             # replay, finish or transfer a pending receipt during an update.

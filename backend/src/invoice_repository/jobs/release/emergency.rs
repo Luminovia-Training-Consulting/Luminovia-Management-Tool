@@ -280,6 +280,7 @@ async fn issue(
         return Err(REVIEW);
     }
     let price = Price::calculate(day, r, used)?;
+    crate::invoice_repository::period::arm_stored_zone(db, text(r, "time_zone")?).await?;
     let (key, gross) = price.publish(db, day).await?;
     detach(db, source, day).await?;
     let count = i32::try_from(day.ids.len()).map_err(|_| INVALID)?;

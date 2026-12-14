@@ -131,15 +131,16 @@ export async function prepareAcademyInstallation(
       !authIdPattern.test(firstAdministrator))
   )
     throw new Error("academy_first_administrator_id_invalid");
+  const native = operatorFor(executeSql);
   const adminId = firstAdministrator?.toLowerCase();
   if (
     firstProfile !== undefined &&
-    (!executeSql[nativeOperator] || !adminId || typeof firstProfile !== "string")
+    (!native || !adminId || typeof firstProfile !== "string")
   )
     throw new Error("academy_profile_requires_native_handover");
   let current;
-  if (executeSql[nativeOperator]) {
-    current = executeSql[nativeOperator](terms, envelope, publicKey, {
+  if (native) {
+    current = native(terms, envelope, publicKey, {
       action: "prepare",
       first_administrator: adminId,
       first_profile: firstProfile,
@@ -176,16 +177,12 @@ export async function prepareAcademyInstallation(
 /** Update only the pinned licence. A precise successor is safe to resume on retry. */
 export async function renewAcademyInstallationLicence(input, executeSql) {
   const { previous, state, terms } = verifyAcademyLicenceRenewal(input);
-  if (executeSql[nativeOperator]) {
-    const current = executeSql[nativeOperator](
-      terms,
-      input.envelope,
-      input.publicKey,
-      {
-        action: state === "active" ? "renew" : "renew_check",
-        previous_envelope: input.previousEnvelope,
-      },
-    );
+  const native = operatorFor(executeSql);
+  if (native) {
+    const current = native(terms, input.envelope, input.publicKey, {
+      action: state === "active" ? "renew" : "renew_check",
+      previous_envelope: input.previousEnvelope,
+    });
     if (current.renewed !== true)
       throw new Error("academy_install_renewal_database_receipt");
     return;
@@ -259,11 +256,14 @@ export async function readAcademyInstallationStatus(
   executeSql,
 ) {
   const { terms } = verifyAcademyLicence(envelope, publicKey, expected, now);
-  if (executeSql[nativeOperator]) {
-    if (requireExactLicence || operationalInventory)
-      throw new Error("academy_status_target_mismatch");
-    return executeSql[nativeOperator](terms, envelope, publicKey, {
-      action: "status",
+  const native = operatorFor(executeSql);
+  if (native) {
+    return native(terms, envelope, publicKey, {
+      action: operationalInventory
+        ? "inventory"
+        : requireExactLicence
+          ? "exact_status"
+          : "status",
     });
   }
   const installation = sqlText(terms.installation_id);
@@ -312,13 +312,14 @@ export async function configureAcademyCourseAccess(
     expected,
     now,
   );
+  const native = operatorFor(executeSql);
   if (typeof enabled !== "boolean")
     throw new Error("academy_course_access_option_invalid");
   if (enabled && state !== "active")
     throw new Error("academy_licence_is_not_active");
   let current;
-  if (executeSql[nativeOperator]) {
-    current = executeSql[nativeOperator](terms, envelope, publicKey, {
+  if (native) {
+    current = native(terms, envelope, publicKey, {
       action: "access",
       enabled,
       brand: enabled ? validatedBrand(releasePdfBrand) : undefined,
@@ -361,11 +362,7 @@ export async function configureAcademyCourseAccess(
 }
 
 /** Pin the private Compose target to this generated runtime and staged release. */
-export async function academyDatabaseComposeArguments(
-  root,
-  expected,
-  { allowRoot = false } = {},
-) {
+async function composeTarget(root, expected, { allowRoot = false } = {}) {
   requirePrivateAcademyRuntime(root, allowRoot);
   const browser = join(root, "browser");
   if (realpathSync(browser) !== browser)
@@ -405,7 +402,7 @@ export async function academyDatabaseComposeArguments(
   )
     throw new Error("academy_database_runtime_release_mismatch");
 
-  return [
+  const command = [
     "compose",
     "--env-file",
     join(root, "runtime.env"),
@@ -422,17 +419,42 @@ export async function academyDatabaseComposeArguments(
     "exec",
     "-T",
     "db",
-    "psql",
-    "-U",
-    "postgres",
-    "-d",
-    "postgres",
   ];
+  return { command, required: nativeRequired(environment) };
+}
+
+function psqlArguments(target) {
+  if (target.required) throw new Error("academy_native_operator_required");
+  return [...target.command, "psql", "-U", "postgres", "-d", "postgres"];
+}
+
+export async function academyDatabaseComposeArguments(root, expected, options) {
+  return psqlArguments(await composeTarget(root, expected, options));
+}
+
+// Keep the exact container witness used by academy-health. Only a private
+// socket shared with that particular database can replace docker exec.
+export async function academyHealthInventory(root, expected) {
+  const target = await composeTarget(root, expected, { allowRoot: true });
+  return (input, databaseId, legacySql) => {
+    if (!/^[0-9a-f]{64}$/.test(databaseId))
+      throw new Error("academy_status_target_mismatch");
+    const transport = target.required
+      ? nativeTransport(15000, ["exec", databaseId])
+      : legacySql;
+    return readAcademyInstallationStatus(
+      {
+        ...input,
+        expected,
+        requireExactLicence: true,
+        operationalInventory: true,
+      },
+      transport,
+    );
+  };
 }
 
 /** Always use an explicit private libpq target or the staged Compose project. */
-// Only operatorSql creates this private capability. Injected executors and
-// staged Compose health checks keep their separate connection contract.
 // Keep the reviewed address out of argv, logs and receipts. Send the original
 // bytes through the private operator input to preserve duplicate-key checks.
 async function privateHandover(path) {
@@ -456,8 +478,73 @@ async function privateHandover(path) {
   return new TextDecoder("utf-8", { fatal: true }).decode(content);
 }
 
-const nativeOperator = Symbol("academy operator");
-function localOperator(binary, root, timeout) {
+const nativeOperators = new WeakMap();
+function nativeRequired(runtime = {}) {
+  const flags = [process.env, runtime].map(
+    (source) => source.PORTAL_RUST_STORAGE_ONLY ?? "0",
+  );
+  if (flags.some((flag) => flag !== "0" && flag !== "1"))
+    throw new Error("academy_invalid_storage_mode");
+  if (!flags.includes("1")) return false;
+  if (!isAbsolute(process.env.PORTAL_ACADEMY_OPERATOR_BIN ?? ""))
+    throw new Error("academy_native_operator_required");
+  return true;
+}
+
+function operatorFor(transport) {
+  const native = nativeOperators.get(transport);
+  if (nativeRequired() && !native)
+    throw new Error("academy_native_operator_required");
+  return native;
+}
+
+// Compose never opens a TCP database port. Compare device and inode against
+// the actual service before sending any credentials or signed input.
+function matchComposeSocket(command, host, port, database, timeout) {
+  if (
+    database !== "postgres" ||
+    !/^[1-9][0-9]{0,4}$/.test(port) ||
+    Number(port) > 65535 ||
+    realpathSync(host) !== host
+  )
+    throw new Error("academy_native_socket_required");
+  const name = ".s.PGSQL." + port;
+  const socket = lstatSync(join(host, name), { bigint: true });
+  if (!socket.isSocket()) throw new Error("academy_native_socket_required");
+  const result = spawnSync(
+    "docker",
+    [
+      "--host=unix:///var/run/docker.sock",
+      ...command,
+      "stat",
+      "-Lc",
+      "%d:%i",
+      "/var/run/postgresql/" + name,
+    ],
+    {
+      timeout,
+      maxBuffer: 16384,
+      encoding: "utf8",
+      env: { PATH: process.env.PATH },
+    },
+  );
+  if (
+    result.status !== 0 ||
+    result.stdout.trim() !== socket.dev + ":" + socket.ino
+  )
+    throw new Error("academy_native_socket_mismatch");
+}
+
+function nativeTransport(timeout, compose) {
+  const transport = Object.freeze({});
+  nativeOperators.set(
+    transport,
+    localOperator(process.env.PORTAL_ACADEMY_OPERATOR_BIN, timeout, compose),
+  );
+  return transport;
+}
+
+function localOperator(binary, timeout, compose) {
   return (terms, envelope, publicKey, command) => {
     const reject = () => {
       throw new Error("academy_installation_database_rejected");
@@ -465,7 +552,6 @@ function localOperator(binary, root, timeout) {
     const { PGHOST, PGDATABASE, PGUSER, PGPORT, PGPASSWORD, PGPASSFILE } =
       process.env;
     if (
-      root ||
       !PGHOST ||
       !isAbsolute(PGHOST) ||
       !PGUSER ||
@@ -484,6 +570,16 @@ function localOperator(binary, root, timeout) {
       ![0, process.getuid()].includes(file.uid)
     )
       reject();
+    if (compose && command.first_profile !== undefined)
+      throw new Error("academy_profile_requires_native_handover");
+    if (compose)
+      matchComposeSocket(
+        compose,
+        PGHOST,
+        PGPORT ?? "5432",
+        PGDATABASE,
+        timeout,
+      );
     const { installation_id, edition, release_commit } = terms;
     const key =
       publicKey instanceof KeyObject ? publicKey : createPublicKey(publicKey);
@@ -520,8 +616,14 @@ function localOperator(binary, root, timeout) {
     )
       reject();
     switch (command.action) {
-      case "status": {
-        const clean = installationInventory(result.stdout, terms, false);
+      case "status":
+      case "exact_status":
+      case "inventory": {
+        const clean = installationInventory(
+          result.stdout,
+          terms,
+          command.action === "inventory",
+        );
         const { licence_expires_at, licence_grace_until } = row;
         if (
           ![licence_expires_at, licence_grace_until].every(
@@ -582,15 +684,19 @@ async function operatorSql(
   expected,
   timeout = 30000,
   root = process.env.PORTAL_ACADEMY_RUNTIME_ROOT,
+  migration = false,
 ) {
+  const compose = root ? await composeTarget(root, expected) : undefined;
+  if (compose?.required || nativeRequired()) {
+    if (migration) throw new Error("academy_migration_requires_storage_schema");
+    return nativeTransport(timeout, compose?.command);
+  }
   const privateLibpq =
     process.env.PGSERVICE || (process.env.PGHOST && process.env.PGDATABASE);
   if (Boolean(root) === Boolean(privateLibpq))
     throw new Error("academy_database_connection_required");
   const command = root ? "docker" : "psql";
-  const target = root
-    ? await academyDatabaseComposeArguments(root, expected)
-    : [];
+  const target = compose ? psqlArguments(compose) : [];
   const executeSql = (sql) => {
     const result = spawnSync(
       command,
@@ -607,12 +713,10 @@ async function operatorSql(
       throw new Error("academy_installation_database_rejected");
     return result.stdout;
   };
-  if (process.env.PORTAL_ACADEMY_OPERATOR_BIN !== undefined)
-    executeSql[nativeOperator] = localOperator(
-      process.env.PORTAL_ACADEMY_OPERATOR_BIN,
-      root,
-      timeout,
-    );
+  if (!migration && process.env.PORTAL_ACADEMY_OPERATOR_BIN !== undefined) {
+    if (root) throw new Error("academy_installation_database_rejected");
+    return nativeTransport(timeout);
+  }
   return executeSql;
 }
 
@@ -622,6 +726,8 @@ export async function renewAcademyLicenceInRuntime(root, input) {
 }
 
 async function migrateAcademyInstallation(input) {
+  if (nativeRequired())
+    throw new Error("academy_migration_requires_storage_schema");
   if (!process.env.PORTAL_ACADEMY_RUNTIME_ROOT)
     throw new Error("academy_migration_requires_private_compose_runtime");
   const { state, terms } = verifyAcademyLicence(
@@ -658,8 +764,13 @@ async function migrateAcademyInstallation(input) {
     ])
   )
     throw new Error("academy_migration_release_checkout");
+  const executeSql = await operatorSql(
+    input.expected,
+    10 * 60 * 1000,
+    process.env.PORTAL_ACADEMY_RUNTIME_ROOT,
+    true,
+  );
   const migrations = await loadAcademyMigrations();
-  const executeSql = await operatorSql(input.expected, 10 * 60 * 1000);
   requireStoppedAcademyIngress(
     process.env.PORTAL_ACADEMY_RUNTIME_ROOT,
     "academy-" + terms.installation_id.replaceAll("-", ""),
@@ -762,7 +873,7 @@ if (
     console.log(JSON.stringify(result));
   } catch (error) {
     const reason =
-      /^(?:academy_migration_[a-z_]+|academy_install_ingress_must_be_stopped|academy_status_target_mismatch)$/.test(
+      /^(?:academy_migration_[a-z_]+|academy_native_operator_required|academy_invalid_storage_mode|academy_native_socket_required|academy_native_socket_mismatch|academy_install_ingress_must_be_stopped|academy_status_target_mismatch)$/.test(
         error?.message,
       )
         ? ` (${error.message})`

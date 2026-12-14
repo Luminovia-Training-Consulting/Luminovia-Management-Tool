@@ -449,6 +449,7 @@ function rustArtifacts(sourceRoot, commit) {
         const metadata = Buffer.from(JSON.stringify({
             schemaVersion: 1, commit, toolchain: RUST_TOOLCHAIN, target: RUST_TARGET, projections,
             authEvents: "auth-audit-v1",
+            scheduleOwner: "native-schedules-v1",
             profileHandoff: "reserved-identity-v1",
             xapiIdentity: "operator-xapi-key-v1",
             profile: "release", features: RUST_FEATURES, cargoLockSha256, sourceTree, binaries, removalAuth,

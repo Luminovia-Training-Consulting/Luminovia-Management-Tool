@@ -144,6 +144,38 @@ This worker uses only the local gateway and authenticated private SMTP relay. It
 
 Set the option back to `false` and stop `notification-mail` to deactivate the worker. Include this profile when stopping the entire project for recovery.
 
+### Rust-only installation commands
+
+For an installation already provisioned with the required storage schema, set
+`PORTAL_RUST_STORAGE_ONLY=1` in the operator environment. Preparation, licence
+renewal, course access, status and health then require the verified Rust
+executable. The legacy migration runner is disabled. The same restriction
+applies if the private Compose runtime already specifies this mode.
+
+For Compose, create `$runtime_root/data/operator-socket` before starting the
+database. Keep the runtime private. Grant the container's PostgreSQL user
+write access to that directory and the operator permission to traverse it and
+connect to the Unix socket. Add `-f deploy/academy/compose.operator.yml`
+after the dedicated override in the Compose command above and retain it
+when recreating the database service. This adds no network listener.
+
+```sh
+export PORTAL_RUST_STORAGE_ONLY=1
+export PORTAL_ACADEMY_OPERATOR_BIN="$verified_absolute_operator_path"
+export PORTAL_ACADEMY_RUNTIME_ROOT="$runtime_root"
+export PGHOST="$runtime_root/data/operator-socket"
+export PGDATABASE=postgres PGUSER=postgres PGPORT=5432
+```
+
+Match the port to the service. Use the operator's private libpq password
+file if the server requires authentication. The operator checks the socket
+against the staged database container and checks the signed target inside
+the transaction. Health reads the ledger fingerprint and quota totals in a
+single read-only snapshot. An unavailable operator or socket stops the
+command. Use the preparation command below without `--migrate`.
+
+### Preparing a database in compatibility mode
+
 Wait for the Auth user table, Storage bucket and object tables, and Realtime publication. Apply the migrations from the clean Git checkout matching the licence and staged browser receipt.
 
 ```sh

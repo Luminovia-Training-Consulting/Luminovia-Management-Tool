@@ -53,9 +53,12 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  left join public.organisation_contacts c on c.id=w.contact_id and c.organisation_id=r.organisation_id and c.archived_at is null
  where a.manager and a.internal and current_setting('request.path',true)='/rpc/copy_training_course' and r.id::text=current_setting('luminovia.copy_source',true)"#,
     ),
+    // CREATE OR REPLACE must retain previous column positions and types.
+    // The former JSON columns are inert. Only explicit fields follow them.
     Projection::new(
         "copy_template",
-        r#"select t.id,to_jsonb(t) data from public.course_templates t join private.copy_source r on r.template_id=t.id"#,
+        r#"select t.id,null::jsonb data,t.title,t.description,t.created_at,t.syllabus,t.prerequisites,
+ t.archived_at,t.building_block_id,t.building_block_source_id,t.owner_organisation_id,t.exam_required from public.course_templates t join private.copy_source r on r.template_id=t.id"#,
     ),
     Projection::new(
         "copy_tasks",
@@ -69,7 +72,8 @@ pub(super) const PROJECTIONS: &[Projection] = &[
     Projection::new(
         "copy_offers",
         r#"select j.id,j.created_at,j.title,p.currency,p.gross_amount,p.gross_total_amount,j.rate_unit,p.platform_percent_override platform_percent,j.capacity,
- j.requires_contract,p.training_components->'configuration' components,p.platform_share_per_teaching_day,to_jsonb(req)-'job_id' requirements
+ j.requires_contract,p.training_components->'configuration' components,p.platform_share_per_teaching_day,null::jsonb requirements,
+ req.qualification_topics,req.teaching_languages,req.document_evidence_required
  from private.copy_source r join public.jobs j on j.course_run_id=r.id and not j.company_internal
  join private.job_commission_offers p on p.job_id=j.id and p.organisation_id=r.organisation_id and p.pricing_mode='role_split'
  left join private.job_matching_requirements req on req.job_id=j.id where (select offers from private.calendar_actor)"#,

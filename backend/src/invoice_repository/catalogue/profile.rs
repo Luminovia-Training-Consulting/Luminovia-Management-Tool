@@ -91,10 +91,10 @@ pub(super) async fn update(db: &mut PgConnection, key: &str, v: &Value) -> Resul
     if !(1..=120).contains(&name.chars().count())
         || name.contains('\0')
         || !matches!(locale, "de" | "en")
-        || TimeZone::get(zone).is_err()
     {
         return Err(BAD);
     }
+    crate::invoice_repository::period::arm_zone(db, zone).await?;
     let n = sqlx::query(
         crate::invoice_repository::business_activity::REVIEWED_UPDATED_CATALOGUE_EDIT_PROFILES,
     )

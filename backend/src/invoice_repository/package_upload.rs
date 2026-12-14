@@ -48,8 +48,26 @@ fn id(s: &str) -> Result<String> {
     parse_uuid_bytes(s).map_err(|_| BAD)?;
     Ok(s.to_ascii_lowercase())
 }
-fn parse(s: &str) -> Result<Value> {
-    serde_json::from_str(s).map_err(|_| INVALID)
+// Both package and submission status have the same public document fields.
+// Package-only client metadata is added explicitly by the package route.
+fn document(row: &sqlx::postgres::PgRow) -> Result<Value> {
+    use super::records::instant;
+    Ok(json!({
+        "id":row.try_get::<&str,_>("id")?,
+        "owner_id":row.try_get::<&str,_>("owner_id")?,
+        "uploaded_by":row.try_get::<&str,_>("uploaded_by")?,
+        "scope":row.try_get::<&str,_>("scope")?,
+        "kind":row.try_get::<&str,_>("kind")?,
+        "room_id":row.try_get::<Option<&str>,_>("room_id")?,
+        "job_id":row.try_get::<Option<&str>,_>("job_id")?,
+        "original_name":row.try_get::<&str,_>("original_name")?,
+        "mime_type":row.try_get::<&str,_>("mime_type")?,
+        "size_bytes":row.try_get::<i64,_>("size_bytes")?,
+        "status":row.try_get::<&str,_>("status")?,
+        "current_version_id":row.try_get::<Option<&str>,_>("current_version_id")?,
+        "created_at":instant(row.try_get("created_at")?)?,
+        "deleted_at":row.try_get::<Option<&str>,_>("deleted_at")?.map(instant).transpose()?
+    }))
 }
 fn valid_sha(s: &str) -> bool {
     s.len() == 64
@@ -178,9 +196,20 @@ async fn reserve(db: &mut PgConnection, p: Package, h5p: bool) -> Result<Value> 
 async fn status(db: &mut PgConnection, p: Status) -> Result<Value> {
     context(db, &id(&p.p_run_id)?, &id(&p.p_version_id)?, "").await?;
     require(db, "select id from private.upload_scope").await?;
-    let row:Option<(String,String)>=sqlx::query_as("select document::text,expected_sha256 from private.upload_package_status where id=$1::text::uuid").bind(id(&p.p_document_id)?).fetch_optional(db).await?;
-    match row {
-        Some((document, sha)) => Ok(json!({"document":parse(&document)?,"sha256":sha})),
-        None => Ok(Value::Null),
-    }
+    let Some(row) = sqlx::query(
+        "select id::text,owner_id::text,uploaded_by::text,scope,kind,room_id::text,job_id::text,
+         original_name,mime_type,size_bytes,status,client_id::text,current_version_id::text,
+         created_at::text,deleted_at::text,message_only,expected_sha256
+         from private.upload_package_metadata where id=$1::text::uuid",
+    )
+    .bind(id(&p.p_document_id)?)
+    .fetch_optional(db)
+    .await?
+    else {
+        return Ok(Value::Null);
+    };
+    let mut data = document(&row)?;
+    data["client_id"] = json!(row.try_get::<&str, _>("client_id")?);
+    data["message_only"] = json!(row.try_get::<bool, _>("message_only")?);
+    Ok(json!({"document":data,"sha256":row.try_get::<&str,_>("expected_sha256")?}))
 }

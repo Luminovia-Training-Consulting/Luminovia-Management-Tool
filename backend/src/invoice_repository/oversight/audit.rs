@@ -97,8 +97,9 @@ async fn query(db: &mut PgConnection, q: Page, exporting: bool) -> Result<Value>
     .fetch_optional(&mut *db)
     .await?
     .ok_or(DENIED)?;
+    let now = stamp(&now)?;
     let actions = actions::allowed(legacy);
-    let to = q.p_to.map(timestamp).transpose()?.unwrap_or(stamp(&now)?);
+    let to = q.p_to.map(timestamp).transpose()?.unwrap_or(now);
     let from = match q.p_from {
         Some(s) => timestamp(s)?,
         None => to
@@ -119,12 +120,12 @@ async fn query(db: &mut PgConnection, q: Page, exporting: bool) -> Result<Value>
     }
     // An explicit historical range never extends the journal's visibility.
     // Keep the requested range in the response, including when it is empty.
-    let floor = crate::invoice_repository::period::deadline(stamp(&now)?, -720 * 3600)?;
+    let floor = crate::invoice_repository::period::deadline(now, -720 * 3600)?;
     sqlx::query("select set_config('luminovia.audit_floor',$1,true)")
         .bind(floor)
         .execute(&mut *db)
         .await?;
-    let mut rows=sqlx::query("select e.id::text,e.display_name,e.action,e.resource_id::text,e.created_at::text,e.resource_kind::text,to_jsonb(e.changed_fields)::text as changed_fields
+    let mut rows=sqlx::query("select e.id::text,e.display_name,e.action,e.resource_id::text,e.created_at::text,e.resource_kind::text,e.changed_fields
  from private.oversight_activity e where e.action=any($1::text[]) and e.created_at>=$2::text::timestamptz and e.created_at<$3::text::timestamptz
  and ($4='' or e.action=$4) and ($5='' or strpos(lower(e.action),lower($5))>0 or strpos(lower(e.display_name),lower($5))>0 or strpos(e.resource_id::text,lower($5))>0)
  and ($6::text is null or (e.created_at,e.id)<($6::text::timestamptz,$7::text::uuid))
@@ -148,7 +149,7 @@ async fn query(db: &mut PgConnection, q: Page, exporting: bool) -> Result<Value>
             payments.insert(key, json!({"amount":amount,"currency":currency}));
         }
     }
-    let mut items = Vec::new();
+    let mut items = Vec::with_capacity(rows.len());
     for r in rows {
         let key = text(&r, "id")?;
         let mut data = json!({"id":key,"actor_name":optional(&r,"display_name")?.unwrap_or_default(),"action":text(&r,"action")?,
@@ -156,11 +157,8 @@ async fn query(db: &mut PgConnection, q: Page, exporting: bool) -> Result<Value>
         if let Some(kind) = optional(&r, "resource_kind")? {
             data["resource_kind"] = json!(kind)
         }
-        if let Some(changes) = optional(&r, "changed_fields")? {
-            let changes: Value = serde_json::from_str(&changes).map_err(|_| INVALID)?;
-            if !changes.is_null() {
-                data["changed_fields"] = changes
-            }
+        if let Some(changes) = r.try_get::<Option<Vec<Option<String>>>, _>("changed_fields")? {
+            data["changed_fields"] = json!(changes);
         }
         if let Some(payment) = payments.remove(&key) {
             data["payment"] = payment

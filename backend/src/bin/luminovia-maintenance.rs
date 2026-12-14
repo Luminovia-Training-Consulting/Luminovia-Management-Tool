@@ -9,6 +9,10 @@ async fn main() -> std::process::ExitCode {
     let result = match &args[..] {
         [arg] if arg == "--emit-views" => maintenance::emit(&mut std::io::stdout().lock())
             .map_err(|_| "cannot emit maintenance views"),
+        [arg, id] if arg == "--verify-schedule-owners" => id
+            .to_str()
+            .ok_or("invalid installation")
+            .and_then(maintenance::ownership::verify),
         [arg] if arg == "--tick" => maintenance::tick().await,
         [arg] if arg == "--auth-events-tick" => maintenance::auth_events::tick().await,
         [arg] if arg == "--emit-auth-events-views" => {
@@ -34,7 +38,7 @@ async fn main() -> std::process::ExitCode {
                 .map_err(|_| "cannot emit publication views")
         }
         _ => Err(
-            "expected --tick, --emit-views, --alerts-tick, --emit-alerts-views, --publication-tick, --emit-publication-views, --refresh-publication-views, --auth-events-tick, --emit-auth-events-views or --emit-auth-events-handoff",
+            "expected --verify-schedule-owners INSTALLATION, --tick, --emit-views, --alerts-tick, --emit-alerts-views, --publication-tick, --emit-publication-views, --refresh-publication-views, --auth-events-tick, --emit-auth-events-views or --emit-auth-events-handoff",
         ),
     };
     if let Err(message) = result {

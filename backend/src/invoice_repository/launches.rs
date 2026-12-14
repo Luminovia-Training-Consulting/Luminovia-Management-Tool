@@ -110,7 +110,7 @@ async fn lock(db: &mut PgConnection, dynamic: bool) -> Result<()> {
 async fn tool(db: &mut PgConnection) -> Result<PgRow> {
     lock(db, false).await?;
     sqlx::query("select id::text,version::int,client_id,login_uri,target_uri,redirect_uri,context_id::text,deep_link_uri,pinned,ags_enabled,nrps_enabled,
- to_jsonb(registration_scopes)::text as scopes,premium,manager,teacher,learner,portal_origin,resource_link_id::text from private.launch_registration")
+ registration_scopes,premium,manager,teacher,learner,portal_origin,resource_link_id::text from private.launch_registration")
  .fetch_optional(db).await?.ok_or(DENIED)
 }
 struct Placement {

@@ -114,7 +114,7 @@ fn terms(cmd: &Command, raw: &str) -> Result<Terms> {
 }
 pub(super) fn signed(cmd: &Command) -> Result<(Terms, String, Option<String>)> {
     require(match cmd.action.as_str() {
-        "status" => {
+        "status" | "exact_status" | "inventory" => {
             cmd.enabled.is_none()
                 && cmd.first_administrator.is_none()
                 && cmd.brand.is_none()

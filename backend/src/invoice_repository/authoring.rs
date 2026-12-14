@@ -32,19 +32,29 @@ async fn delivery(db: &mut PgConnection, run: &str) -> Result<()> {
     validate_delivery(rows)
 }
 
-pub(super) fn validate_delivery(rows: Vec<PgRow>) -> Result<()> {
+fn validate_delivery(rows: Vec<PgRow>) -> Result<()> {
     for r in rows {
-        let mode = text(&r, "mode")?;
-        if matches!(mode, Some("onsite" | "hybrid")) && text(&r, "venue_type")? != Some("object") {
-            return Err(BAD);
-        }
-        if matches!(mode, Some("online" | "hybrid"))
-            && !flag(&r, "company_platform")?
-            && text(&r, "platform")? != Some("company")
-            && !text(&r, "meeting_url")?.is_some_and(secure_url)
-        {
-            return Err(BAD);
-        }
+        validate_session(
+            text(&r, "mode")?,
+            text(&r, "venue_type")? == Some("object"),
+            flag(&r, "company_platform")? || text(&r, "platform")? == Some("company"),
+            text(&r, "meeting_url")?,
+        )?;
+    }
+    Ok(())
+}
+
+pub(super) fn validate_session(
+    mode: Option<&str>,
+    venue: bool,
+    company: bool,
+    url: Option<&str>,
+) -> Result<()> {
+    if matches!(mode, Some("onsite" | "hybrid")) && !venue {
+        return Err(BAD);
+    }
+    if matches!(mode, Some("online" | "hybrid")) && !company && !url.is_some_and(secure_url) {
+        return Err(BAD);
     }
     Ok(())
 }

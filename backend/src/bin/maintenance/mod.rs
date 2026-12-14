@@ -1,6 +1,7 @@
 pub(crate) mod alerts;
 pub(crate) mod auth_events;
 mod chat;
+pub(crate) mod ownership;
 mod provision;
 pub(crate) mod publication;
 pub(crate) use provision::emit;

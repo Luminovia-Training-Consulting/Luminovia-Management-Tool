@@ -7,33 +7,7 @@ pub(super) async fn options(db: &mut PgConnection) -> Result<Value> {
  }
     Ok(Value::Array(list))
 }
-pub(super) async fn selected(
-    db: &mut PgConnection,
-    key: &str,
-    requirements: bool,
-) -> Result<(Value, Value)> {
-    let data: String = sqlx::query_scalar(
-        "select to_jsonb(o)::text from private.copy_offers o where id=$1::text::uuid",
-    )
-    .bind(key)
-    .fetch_optional(db)
-    .await?
-    .ok_or(DENIED)?;
-    let mut value = decode(data)?;
-    let o = value.as_object_mut().ok_or(INVALID)?;
-    o.remove("id");
-    o.remove("created_at");
-    if o.get("platform_share_per_teaching_day")
-        .is_some_and(Value::is_null)
-    {
-        o.remove("platform_share_per_teaching_day");
-    }
-    let req = o
-        .remove("requirements")
-        .filter(|_| requirements)
-        .unwrap_or_default();
-    Ok((value, req))
-}
+pub(super) use super::facts::offer as selected;
 pub(super) async fn materials(db: &mut PgConnection, source: &str) -> Result<Vec<String>> {
     let mut ids = vec![];
     for row in bounded(sqlx::query("select r.*,r.id::text resource,r.deleted_at::text deleted from private.learning_file_visible r where r.run_id=$1::text::uuid and r.category='material' order by r.id limit $2").bind(source).bind(LIMIT).fetch_all(db).await?)?{

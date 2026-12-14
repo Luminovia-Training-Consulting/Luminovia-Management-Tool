@@ -26,8 +26,14 @@ pub(super) async fn previews(db: &mut PgConnection, p: Selection) -> Result<Valu
     parents(db, &keys).await
 }
 pub(super) async fn parents(db: &mut PgConnection, keys: &[String]) -> Result<Value> {
-    let mut rows=sqlx::query_scalar::<_,String>("select to_jsonb(p)::text from private.history_parents p where child_id=any($1::text[]::uuid[])").bind(keys).fetch_all(&mut *db).await?.into_iter().map(decode).collect::<Result<Vec<_>>>()?;
-    reveal(db, &mut rows).await?;
+    let rows = sqlx::query(
+        "select child_id::text,id::text,room_id::text,sender_name,ciphertext
+         from private.history_parents where child_id=any($1::text[]::uuid[])",
+    )
+    .bind(keys)
+    .fetch_all(&mut *db)
+    .await?;
+    let rows = projection::reveal(db, rows, projection::parent).await?;
     let mut result = json!({});
     for parent in rows {
         // Omit children without an edge. A removed parent keeps the edge

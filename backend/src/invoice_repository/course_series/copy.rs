@@ -277,11 +277,7 @@ pub(super) async fn copy(db: &mut PgConnection, p: Input) -> Result<Value> {
         .fetch_optional(&mut *db)
         .await?
         .ok_or(DENIED)?;
-    let original = decode(
-        sqlx::query_scalar("select data::text from private.copy_template")
-            .fetch_one(&mut *db)
-            .await?,
-    )?;
+    let original = facts::template(db).await?;
     if !original["owner_organisation_id"].is_null()
         && original["owner_organisation_id"].as_str() != org
         || o.template == "reuse" && !original["archived_at"].is_null()
@@ -358,6 +354,7 @@ pub(super) async fn copy(db: &mut PgConnection, p: Input) -> Result<Value> {
     };
     let origin = crate::invoice_repository::job_effects::origin(db, None).await?;
     crate::invoice_repository::authoring::template(db, &template_id, None).await?;
+    crate::invoice_repository::period::arm_stored_zone(db, zone).await?;
     let destination: String = sqlx::query_scalar(
         crate::invoice_repository::taxonomy::arm(
             db,

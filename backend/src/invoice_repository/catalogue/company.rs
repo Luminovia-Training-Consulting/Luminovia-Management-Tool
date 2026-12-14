@@ -150,7 +150,7 @@ pub(super) async fn store(db: &mut PgConnection, key: &str, v: &Value, create: b
         }
     };
     let zone = field("time_zone", "Europe/Berlin", 128)?;
-    TimeZone::get(zone).map_err(|_| BAD)?;
+    crate::invoice_repository::period::arm_zone(db, zone).await?;
     let notes = field("private_notes", "", 8000)?;
     let tags = match v.get("tags") {
         Some(value) => serde_json::from_value::<Vec<String>>(value.clone()).map_err(|_| BAD)?,

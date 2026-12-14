@@ -67,6 +67,12 @@ services:
         - CMD-SHELL
         - |-
           pg_isready -U postgres -h localhost || exit 1
+          # Strict installs use the authenticated Rust timers exclusively.
+          case "$${PORTAL_RUST_STORAGE_ONLY-0}" in
+            1) exit 0 ;;
+            0) ;;
+            *) exit 1 ;;
+          esac
           # Before migrations, the four scheduling routines may still be absent.
           # Recheck after cutover and rollback without container-local markers.
           psql -wXqAt -U supabase_admin -v ON_ERROR_STOP=1 <<'SQL'
@@ -111,6 +117,7 @@ services:
       start_period: 60s
       start_interval: 5s
     environment:
+      PORTAL_RUST_STORAGE_ONLY: ${PORTAL_RUST_STORAGE_ONLY-0}
       POSTGRES_HOST: /var/run/postgresql
       PGPORT: ${POSTGRES_PORT}
       POSTGRES_PORT: ${POSTGRES_PORT}

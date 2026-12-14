@@ -209,6 +209,7 @@ pub(super) async fn create_organisation(
     if duplicate {
         return Err(CONFLICT);
     }
+    crate::invoice_repository::period::arm_stored_zone(db, zone).await?;
     let company = sqlx::query(
         crate::invoice_repository::business_activity::CREATED_ACADEMY_CREATE_ORGANISATION,
     )

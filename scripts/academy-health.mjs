@@ -8,10 +8,7 @@ import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { parseArgs, parseEnv } from "node:util";
 import { z } from "zod";
-import {
-  academyDatabaseComposeArguments,
-  readAcademyInstallationStatus,
-} from "./academy-installation.mjs";
+import { academyHealthInventory } from "./academy-installation.mjs";
 import { inventoryBytes } from "./academy-installation-facts.mjs";
 import { verifyAcademyLicence } from "./academy-licence.mjs";
 import {
@@ -254,7 +251,7 @@ export async function monitorAcademy(
   const licence = verifyAcademyLicence(envelope, publicKey, expected, now);
   // Reuse the staged identity and private runtime verification. Execute only
   // against the owned container ID from the explicitly local Docker socket.
-  await academyDatabaseComposeArguments(root, expected, { allowRoot: true });
+  const readInventory = await academyHealthInventory(root, expected);
   const context = {
     project: `academy-${expected.installation_id.replaceAll("-", "")}`,
     bindAddress: parseEnv(
@@ -361,15 +358,9 @@ export async function monitorAcademy(
   if (services.db === "healthy") {
     try {
       const db = records.find((record) => record.service === "db").id;
-      const current = await readAcademyInstallationStatus(
-        {
-          envelope,
-          publicKey,
-          expected,
-          now,
-          requireExactLicence: true,
-          operationalInventory: true,
-        },
+      const current = await readInventory(
+        { envelope, publicKey, now },
+        db,
         (sql) =>
           docker(
             [

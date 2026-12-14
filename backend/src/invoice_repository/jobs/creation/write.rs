@@ -25,6 +25,7 @@ impl Plan {
                 return Err(BAD);
             }
         }
+        crate::invoice_repository::period::arm_stored_zone(db, s("time_zone")?).await?;
         publication::arm(db).await?;
         let key: String = sqlx::query_scalar(
             crate::invoice_repository::business_activity::CREATED_CREATE_JOB_JOBS,

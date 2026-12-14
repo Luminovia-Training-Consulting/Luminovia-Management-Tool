@@ -101,6 +101,7 @@ pub(super) async fn save(db: &mut PgConnection, input: Offer<'_>) -> Result<Stri
         .as_str()
         .or(r.try_get::<Option<&str>, _>("description")?)
         .unwrap_or_default();
+    crate::invoice_repository::period::arm_stored_zone(db, r.try_get("time_zone")?).await?;
     let (job, version): (String, i32) =
         sqlx::query_as(crate::invoice_repository::business_activity::CREATED_PLAN_CAT_RECORDS)
             .bind(run)

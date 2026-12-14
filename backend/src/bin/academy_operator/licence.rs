@@ -40,12 +40,17 @@ pub(super) async fn active(db: &mut PgConnection, t: &Terms) -> Result<()> {
 // A newly signed release cannot re-enable a different or expired stored
 // release. This also covers a retained successor with the same commit.
 pub(super) async fn stored_active(db: &mut PgConnection, t: &Terms) -> Result<()> {
-    let r=sqlx::query("select terms->>'release_commit' release_id,starts_at::text,expires_at::text,clock_timestamp()::text observed
- from private.installation_verified_licence where installation_id=$1::text::uuid for share")
- .bind(&t.installation_id).fetch_one(db).await?;
+    let r = sqlx::query(
+        "select terms::text,starts_at::text,expires_at::text,clock_timestamp()::text observed
+ from private.installation_verified_licence where installation_id=$1::text::uuid for share",
+    )
+    .bind(&t.installation_id)
+    .fetch_one(db)
+    .await?;
     let now = instant(r.try_get("observed")?)?;
+    let stored: Value = serde_json::from_str(r.try_get("terms")?)?;
     require(
-        r.try_get::<&str, _>("release_id")? == t.release_commit
+        stored["release_commit"] == t.release_commit
             && instant(r.try_get("starts_at")?)? <= now
             && now < instant(r.try_get("expires_at")?)?,
     )
@@ -59,8 +64,7 @@ pub(super) async fn apply(
     receipt_only: bool,
 ) -> Result<()> {
     let existing = sqlx::query(
-        "select issued_at::text,terms=$2::text::jsonb installed,terms=$3::text::jsonb predecessor,
-    (terms->'modules')::text as old_modules,terms->>'release_commit' as prior_release,
+        "select issued_at::text,terms::text,
     session_user=current_user and current_user=pg_get_userbyid((select relowner from pg_class where oid='private.installation_verified_licence'::regclass))
     and has_table_privilege('private.company_course_webhook_deliveries','UPDATE')
     and has_table_privilege('private.company_course_webhook_deliveries','SELECT')
@@ -68,23 +72,24 @@ pub(super) async fn apply(
  from private.installation_verified_licence where installation_id=$1::text::uuid for update",
     )
     .bind(&t.installation_id)
-    .bind(raw)
-    .bind(previous)
     .fetch_optional(&mut *db)
     .await?;
-    if let Some(row) = &existing {
-        if row.try_get::<bool, _>("installed")? {
+    let stored = if let Some(row) = &existing {
+        let old: Value = serde_json::from_str(row.try_get("terms")?)?;
+        if old == serde_json::from_str::<Value>(raw)? {
             return Ok(());
         }
-        if previous.is_some() {
-            require(row.try_get::<bool, _>("predecessor")?)?;
+        if let Some(expected) = previous {
+            require(old == serde_json::from_str::<Value>(expected)?)?;
         }
         require(
             instant(row.try_get("issued_at")?)? < OffsetDateTime::parse(&t.issued_at, &Rfc3339)?,
         )?;
+        Some(old)
     } else {
         require(previous.is_none())?;
-    }
+        None
+    };
     require(!receipt_only)?;
     active(db, t).await?;
     // Only the local, signed installation operator with existing owner
@@ -93,15 +98,16 @@ pub(super) async fn apply(
     if let Some(row) = &existing
         && t.modules[0] == "lms-standard"
         && row.try_get::<bool, _>("owner")?
-        && row.try_get::<Option<&str>, _>("old_modules")? == Some(r#"["lms"]"#)
-        && let Some(release) = row.try_get::<Option<String>, _>("prior_release")?
+        && let Some(old) = &stored
+        && old["modules"] == json!(["lms"])
+        && let Some(release) = old["release_commit"].as_str()
     {
         sqlx::query(
             "select set_config('luminovia.academy_downgrade',$1::text::uuid::text,true),
              set_config('luminovia.academy_previous_release',$2,true)",
         )
         .bind(&t.installation_id)
-        .bind(&release)
+        .bind(release)
         .execute(&mut *db)
         .await?;
         downgrade = Some(release);

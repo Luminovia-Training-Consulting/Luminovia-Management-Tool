@@ -167,6 +167,7 @@ pub(super) async fn save(db: &mut PgConnection, p: Profile) -> Result<Value> {
     {
         return Err(BAD);
     }
+    crate::invoice_repository::period::arm_stored_zone(db, &data.time_zone).await?;
     let changed = sqlx::query(
         crate::invoice_repository::business_activity::REVIEWED_UPDATED_PARTICIPANT_PROFILE_WRITE,
     )

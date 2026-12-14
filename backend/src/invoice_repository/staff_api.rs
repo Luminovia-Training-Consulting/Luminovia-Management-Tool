@@ -9,6 +9,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use sqlx::{PgConnection, Row};
 mod service;
+mod timesheets;
 type Result<T> = std::result::Result<T, ReadError>;
 const INVALID: ReadError = ReadError::Invalid;
 const BAD: ReadError = ReadError::BadRequest;
@@ -17,7 +18,7 @@ super::api_routes::api_routes! {
  STAFF_API_ROUTES,StaffApiRequest,staff_api;
  Changes(History),"assignment_changes_for_view",false,changes;
  Tickets(Tickets),"support_tickets",false,tickets;
- Timesheets(Period),"timesheets",false,timesheets;
+ Timesheets(Period),"timesheets",false,timesheets::read;
  Mail(Mail),"queue_mail_connection_test",true,mail;
 }
 #[derive(Deserialize)]
@@ -62,65 +63,19 @@ fn day(s: &str) -> Result<Date> {
     }
     Ok(date)
 }
-async fn timesheets(db: &mut PgConnection, p: Period) -> Result<Value> {
-    let (zone, review): (String, bool) =
-        sqlx::query_as("select time_zone,review from private.staff_time_actor")
-            .fetch_optional(&mut *db)
-            .await?
-            .ok_or(DENIED)?;
-    if p.p_all && !review {
-        return Err(DENIED);
-    }
-    let from = day(&p.p_from)?;
-    let until = day(&p.p_until)?;
-    if until <= from || until.duration_since(from).as_secs() > 93 * 86400 {
-        return Err(BAD);
-    }
-    let tz = TimeZone::get(&zone).map_err(|_| INVALID)?;
-    let start = utc(midnight(from, &tz)?);
-    let end = utc(midnight(until, &tz)?);
-    let rows=sqlx::query("select item::text,claim_id::text,job_id::text,title,lecturer_name,time_zone,starts_at::text,ends_at::text,break_minutes::int from private.staff_time_items t where (own or $1) and t.starts_at<$2::text::timestamptz and t.ends_at>$3::text::timestamptz order by t.starts_at desc,t.id limit 501")
- .bind(p.p_all).bind(&end).bind(&start).fetch_all(&mut *db).await?;
-    if rows.len() > 500 {
-        return Err(ReadError::TooLarge);
-    }
-    let mut items = Vec::with_capacity(rows.len());
-    for row in rows {
-        let mut item: Value = serde_json::from_str(row.try_get("item")?).map_err(|_| INVALID)?;
-        for field in ["claim_id", "job_id", "title", "lecturer_name", "time_zone"] {
-            item[field] = json!(row.try_get::<&str, _>(field)?);
-        }
-        let begins = stamp(row.try_get("starts_at")?)?.as_microsecond();
-        let ends = stamp(row.try_get("ends_at")?)?.as_microsecond();
-        item["minutes"] = json!(
-            (ends - begins).div_euclid(60_000_000)
-                - i64::from(row.try_get::<i32, _>("break_minutes")?)
-        );
-        items.push(item);
-    }
-    let slots=sqlx::query_scalar::<_,String>("select to_jsonb(s)::text from private.staff_time_sessions s where s.starts_at<$1::text::timestamptz and s.ends_at>$2::text::timestamptz and s.starts_at<now() order by s.starts_at,s.id limit 501").bind(end).bind(start).fetch_all(db).await?;
-    if slots.len() > 500 {
-        return Err(ReadError::TooLarge);
-    }
-    let sessions = slots
-        .iter()
-        .map(|s| serde_json::from_str::<Value>(s).map_err(|_| INVALID))
-        .collect::<Result<Vec<_>>>()?;
-    Ok(json!({"time_zone":zone,"can_review":review,"items":items,"sessions":sessions}))
-}
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Mail {
     p_protocol: String,
 }
 async fn mail(db: &mut PgConnection, p: Mail) -> Result<Value> {
-    let internal: bool = sqlx::query_scalar(
-        "select edition='internal' from private.oversight_actor where mail and writable",
+    let edition: String = sqlx::query_scalar(
+        "select edition::text from private.oversight_actor where mail and writable",
     )
     .fetch_optional(&mut *db)
     .await?
     .ok_or(DENIED)?;
-    if !internal {
+    if edition != "internal" {
         sqlx::query("select singleton from private.staff_mail_installation for share")
             .fetch_optional(&mut *db)
             .await?

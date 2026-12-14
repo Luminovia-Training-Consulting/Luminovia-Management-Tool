@@ -18,6 +18,7 @@ use sha2::{Digest, Sha256};
 use sqlx::{PgConnection, Row};
 mod calendar;
 mod copy;
+mod facts;
 mod offer;
 mod plan;
 mod revise;

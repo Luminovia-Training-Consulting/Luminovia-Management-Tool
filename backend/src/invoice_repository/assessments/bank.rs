@@ -27,10 +27,10 @@ pub(super) async fn search(db: &mut PgConnection, p: Search) -> Result<Value> {
     }
     let needle = p.p_search.trim_matches(' ').to_lowercase();
     check(needle.chars().count() <= 120 && !needle.contains('\0') && p.p_offset >= 0)?;
-    let rows=sqlx::query("select id::text,revision,content::text,topic,difficulty,archived,to_jsonb(attribution)::text as attribution,own
+    let rows=sqlx::query("select id::text,revision,content::text,topic,difficulty,archived,attribution::text,own
  from private.assessment_bank where ($1 or not archived) and (strpos(lower(topic),$2)>0 or strpos(lower(content->>'prompt'),$2)>0)
  order by id limit 21 offset $3").bind(p.p_include_archived).bind(needle).bind(p.p_offset).fetch_all(db).await?;
-    let mut items = Vec::new();
+    let mut items = Vec::with_capacity(rows.len().min(20));
     for r in rows.iter().take(20) {
         let mine = r.try_get::<Option<bool>, _>("own")?.unwrap_or_default();
         items.push(json!({"id":r.try_get::<&str,_>("id")?,"revision":r.try_get::<i32,_>("revision")?,
@@ -165,8 +165,12 @@ async fn configure(db: &mut PgConnection, run: &str, v: &Value, expected: i32) -
     if shuffle {
         quiz::shuffle(&mut entries)?;
     }
-    let mut questions = Vec::new();
-    let mut links = Vec::new();
+    let mut questions = Vec::with_capacity(entries.len());
+    // Bind the same validated tuples for the read and the versioned write.
+    // Keep quiz position independent of the deterministic lock order.
+    let mut positions = Vec::<i32>::new();
+    let mut keys_by_position = Vec::<String>::new();
+    let mut revisions = Vec::<i32>::new();
     let mut ids = BTreeSet::new();
     for (position, entry) in entries.iter().enumerate() {
         if entry.get("question_id").is_none() {
@@ -177,16 +181,20 @@ async fn configure(db: &mut PgConnection, run: &str, v: &Value, expected: i32) -
         let key = lower_id(entry, "question_id")?;
         check(ids.insert(key.clone()))?;
         let revision = number(&entry["revision"], 1, 999999999)?;
-        links.push(json!({"position":position,"question_id":key,"question_revision":revision}));
+        positions.push(position as i32);
+        keys_by_position.push(key);
+        revisions.push(revision);
         questions.push(Value::Null);
     }
-    if !links.is_empty() {
+    if !positions.is_empty() {
         let selected: Vec<String> = ids.into_iter().collect();
         sqlx::query("select id from private.assess_bank_source where id=any($1::text[]::uuid[]) order by id for share").bind(selected).execute(&mut *db).await?;
-        let sources:Vec<(i32,String)>=sqlx::query_as("select x.position,s.content::text from jsonb_to_recordset($1::text::jsonb) x(position int,question_id uuid,question_revision int)
- join private.assessment_sources s on s.question_id=x.question_id and s.revision=x.question_revision")
- .bind(json!(links).to_string()).fetch_all(&mut *db).await?;
-        if sources.len() != links.len() {
+        let sources:Vec<(i32,String)>=sqlx::query_as(
+            "select x.position,s.content::text
+             from unnest($1::int[],$2::text[]::uuid[],$3::int[]) x(position,question_id,question_revision)
+             join private.assessment_sources s on s.question_id=x.question_id and s.revision=x.question_revision"
+        ).bind(&positions).bind(&keys_by_position).bind(&revisions).fetch_all(&mut *db).await?;
+        if sources.len() != positions.len() {
             return Err(CONFLICT);
         }
         for (position, body) in sources {
@@ -216,10 +224,16 @@ async fn configure(db: &mut PgConnection, run: &str, v: &Value, expected: i32) -
     if let Some(notice) = notice {
         notice.emit(db, run).await?;
     }
-    if !links.is_empty() {
-        sqlx::query("insert into private.assess_bank_links(run_id,quiz_version,position,question_id,question_revision)
- select $1::text::uuid,$2,x.position,x.question_id,x.question_revision from jsonb_to_recordset($3::text::jsonb) x(position int,question_id uuid,question_revision int)")
- .bind(run).bind(next).bind(json!(links).to_string()).execute(&mut *db).await?;
+    if !positions.is_empty() {
+        let written=sqlx::query(
+            "insert into private.assess_bank_links(run_id,quiz_version,position,question_id,question_revision)
+             select $1::text::uuid,$2,x.position,x.question_id,x.question_revision
+             from unnest($3::int[],$4::text[]::uuid[],$5::int[]) x(position,question_id,question_revision)"
+        ).bind(run).bind(next).bind(&positions).bind(keys_by_position).bind(revisions)
+            .execute(&mut *db).await?.rows_affected();
+        if written != positions.len() as u64 {
+            return Err(CONFLICT);
+        }
     }
     if let Some(draw) = draw {
         sqlx::query("insert into private.assess_bank_pool(run_id,quiz_version,draw_count) values($1::text::uuid,$2,$3)")

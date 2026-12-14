@@ -191,6 +191,7 @@ async fn create(
         Model::Net
     };
     let zone = string(&p, "time_zone", "Europe/Berlin", 128)?.to_owned();
+    crate::invoice_repository::period::arm_zone(db, &zone).await?;
     let location = string(&p, "location", "", 500)?.to_owned();
     let (org, name) = if let Some(org) = org {
         let name: String = sqlx::query_scalar(

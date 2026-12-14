@@ -1,5 +1,10 @@
 use super::*;
-use std::collections::{BTreeMap, BTreeSet};
+use crate::invoice_repository::{
+    records::instant,
+    training::receipts::epoch,
+    work::{ONE_TASK, task_json},
+};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -30,8 +35,9 @@ pub(super) async fn followups(db: &mut PgConnection, input: Page) -> Result<Valu
         .await?
         .ok_or(DENIED)?;
     let cursor = Cursor::new(input.p_before_at, input.p_before_id, input.p_limit, 100)?;
-    let rows: Vec<String> = sqlx::query_scalar(
-        "select row_to_json(f)::text from private.progress_followups f
+    let rows = sqlx::query(
+        "select f.id::text,f.title,f.course_title,f.state,f.due_at::text,f.time_zone,f.created_at::text
+ from private.progress_followups f
  where ($1::text is null or (f.created_at,f.id)<($1::text::timestamptz,$2::text::uuid))
  order by f.created_at desc,f.id desc limit $3",
     )
@@ -41,36 +47,51 @@ pub(super) async fn followups(db: &mut PgConnection, input: Page) -> Result<Valu
     .fetch_all(db)
     .await?;
     let more = rows.len() > cursor.limit as usize;
-    let mut items = vec![];
+    let mut items = Vec::with_capacity(rows.len().min(cursor.limit as usize));
     let mut next = Value::Null;
-    for row in rows.into_iter().take(cursor.limit as usize) {
-        let mut item = parse(&row)?;
-        let at = item
-            .as_object_mut()
-            .ok_or(INVALID)?
-            .remove("created_at")
-            .ok_or(INVALID)?;
-        if more {
-            next = json!({"at":at,"id":item["id"]})
+    for row in rows.iter().take(cursor.limit as usize) {
+        let id = text(row, "id")?;
+        let due = row
+            .try_get::<Option<&str>, _>("due_at")?
+            .map(instant)
+            .transpose()?;
+        items.push(json!({
+            "id":id,"title":text(row,"title")?,"course_title":text(row,"course_title")?,
+            "state":text(row,"state")?,"due_at":due,"time_zone":text(row,"time_zone")?
+        }));
+        if more && items.len() == cursor.limit as usize {
+            next = json!({"at":instant(text(row,"created_at")?)?, "id":id});
         }
-        items.push(item);
     }
     Ok(json!({"items":items,"next_cursor":next}))
 }
 
-async fn issues(db: &mut PgConnection) -> Result<Value> {
-    let mut items = vec![];
-    let missing=sqlx::query("select p.user_id::text,p.name,s.id::text,to_json(s.starts_at)::text as starts
- from private.progress_members p cross join private.progress_sessions s
- where not exists(select from private.progress_marks a where a.user_id=p.user_id and a.session_id=s.id
- and a.register_status in ('present','absent','excused')) order by p.name,p.user_id,s.starts_at,s.id")
- .fetch_all(&mut *db).await?;
-    for r in missing {
-        items.push(
-            json!({"kind":"attendance","person_id":text(&r,"user_id")?,"person":text(&r,"name")?,
- "session_id":text(&r,"id")?,"session_start":parse(text(&r,"starts")?)?}),
-        );
+// Preserve the historical order of attendance, grade and submission issues.
+// Read each recorded mark once, without a participant x session SQL product.
+async fn issues(db: &mut PgConnection, sessions: &[PgRow]) -> Result<Value> {
+    let appointments = sessions
+        .iter()
+        .map(|s| -> Result<_> { Ok((text(s, "id")?, instant(text(s, "starts_at")?)?)) })
+        .collect::<Result<Vec<_>>>()?;
+    let marks = sqlx::query(
+        "select user_id::text,session_id::text,register_status::text from private.progress_marks",
+    )
+    .fetch_all(&mut *db)
+    .await?;
+    let mut recorded = HashMap::<&str, HashSet<&str>>::new();
+    for row in &marks {
+        if matches!(
+            row.try_get::<Option<&str>, _>("register_status")?,
+            Some("present" | "absent" | "excused")
+        ) {
+            recorded
+                .entry(text(row, "user_id")?)
+                .or_default()
+                .insert(text(row, "session_id")?);
+        }
     }
+    let mut items = vec![];
+    let mut grades = vec![];
     let mut submissions = vec![];
     for r in sqlx::query(
         "select user_id::text,name,exam,scored,quiz,attempted,submissions,submitted
@@ -79,43 +100,49 @@ async fn issues(db: &mut PgConnection) -> Result<Value> {
     .fetch_all(db)
     .await?
     {
+        let person_id = text(&r, "user_id")?;
+        let person = text(&r, "name")?;
+        let complete = recorded.get(person_id);
+        for &(session_id, ref start) in &appointments {
+            if !complete.is_some_and(|ids| ids.contains(session_id)) {
+                items.push(
+                    json!({"kind":"attendance","person_id":person_id,"person":person,
+                    "session_id":session_id,"session_start":start}),
+                );
+            }
+        }
         let flag = |name: &str| r.try_get::<bool, _>(name);
-        let item = |kind: &str| -> Result<Value> {
-            Ok(
-                json!({"kind":kind,"person_id":text(&r,"user_id")?,"person":text(&r,"name")?,
- "session_id":null,"session_start":null}),
-            )
+        let item = |kind: &str| {
+            json!({"kind":kind,"person_id":person_id,"person":person,
+            "session_id":null,"session_start":null})
         };
         if (flag("exam")? && !flag("scored")?) || (flag("quiz")? && !flag("attempted")?) {
-            items.push(item("grade")?);
+            grades.push(item("grade"));
         }
         if flag("submissions")? && !flag("submitted")? {
-            submissions.push(item("submission")?);
+            submissions.push(item("submission"));
         }
     }
+    items.extend(grades);
     items.extend(submissions);
     Ok(Value::Array(items))
 }
 
-// Historical closeout tokens use exact six-place decimal seconds.
-// Keep the sign even for instants between -1 second and the Unix epoch.
-fn epoch(value: jiff::Timestamp) -> String {
-    let us = value.as_microsecond();
-    let sign = if us < 0 { "-" } else { "" };
-    let n = us.unsigned_abs();
-    format!("{sign}{}.{:06}", n / 1_000_000, n % 1_000_000)
-}
-async fn plan(db: &mut PgConnection, ctx: &PgRow) -> Result<Value> {
-    let issues = issues(db).await?;
+async fn plan(db: &mut PgConnection, ctx: &PgRow, reference: jiff::Timestamp) -> Result<Value> {
     use crate::invoice_repository::{canonical::canonical, period::stamp};
-    let sessions=sqlx::query("select s.id::text,starts_at::text,ends_at::text,now()::text as reference from private.progress_sessions s order by s.id")
-        .fetch_all(&mut *db).await?;
+    let sessions = sqlx::query(
+        "select s.id::text,s.starts_at::text,s.ends_at::text
+         from private.progress_sessions s order by s.starts_at,s.id",
+    )
+    .fetch_all(&mut *db)
+    .await?;
+    let issues = issues(db, &sessions).await?;
     let mut can_close = ctx.try_get::<bool, _>("jobs")? && !sessions.is_empty();
     let mut entries = Vec::with_capacity(sessions.len());
     for slot in sessions {
         let start = stamp(text(&slot, "starts_at")?)?;
         let end = stamp(text(&slot, "ends_at")?)?;
-        can_close &= end <= stamp(text(&slot, "reference")?)?;
+        can_close &= end <= reference;
         entries.push(format!(
             r#"["{}", {}, {}]"#,
             text(&slot, "id")?,
@@ -123,14 +150,16 @@ async fn plan(db: &mut PgConnection, ctx: &PgRow) -> Result<Value> {
             epoch(end)
         ));
     }
-    let saved: Option<(String, String)> = sqlx::query_as(
-        "select review_token,to_json(reviewed_at)::text from private.progress_saved",
-    )
-    .fetch_optional(&mut *db)
-    .await?;
+    let saved: Option<(String, String)> =
+        sqlx::query_as("select review_token,reviewed_at::text from private.progress_saved")
+            .fetch_optional(&mut *db)
+            .await?;
     let (token, at) = if let Some((token, at)) = saved {
-        (token, parse(&at)?)
+        (token, json!(instant(&at)?))
     } else {
+        // The persisted token orders slots by UUID, not by start time.
+        // Each entry starts with a fixed-width canonical UUID.
+        entries.sort_unstable();
         let times = if entries.is_empty() {
             "null".into()
         } else {
@@ -139,13 +168,14 @@ async fn plan(db: &mut PgConnection, ctx: &PgRow) -> Result<Value> {
         let source = format!("[{times}, {}]", canonical(&issues));
         (fingerprint(&source), Value::Null)
     };
-    let staff = array(
-        sqlx::query_scalar(
-            "select row_to_json(s)::text from private.progress_staff s order by s.name,s.id",
-        )
-        .fetch_all(&mut *db)
-        .await?,
-    )?;
+    let staff_rows =
+        sqlx::query("select s.id::text,s.name from private.progress_staff s order by s.name,s.id")
+            .fetch_all(&mut *db)
+            .await?;
+    let mut staff = Vec::with_capacity(staff_rows.len());
+    for row in staff_rows {
+        staff.push(json!({"id":text(&row,"id")?,"name":row.try_get::<Option<&str>,_>("name")?}));
+    }
     let mut tasks = json!({});
     let rows = sqlx::query(
         "select kind,task_id::text,state::text,name from private.progress_visible_tasks",
@@ -160,9 +190,19 @@ async fn plan(db: &mut PgConnection, ctx: &PgRow) -> Result<Value> {
     )
 }
 
+// Use the transaction's original instant for both the closeout cutoff and
+// due dates, including when acquiring the write lock took time.
+async fn reference(db: &mut PgConnection) -> Result<jiff::Timestamp> {
+    let clock: String = sqlx::query_scalar("select transaction_timestamp()::text")
+        .fetch_one(db)
+        .await?;
+    crate::invoice_repository::period::stamp(&clock)
+}
+
 pub(super) async fn read(db: &mut PgConnection, input: Key) -> Result<Value> {
     let ctx = context(db, &id(&input.p_course_run_id)?, None).await?;
-    plan(db, &ctx).await
+    let at = reference(db).await?;
+    plan(db, &ctx, at).await
 }
 
 fn assignees(input: &Value) -> Result<BTreeMap<String, String>> {
@@ -228,11 +268,20 @@ async fn task(
         .bind(&key)
         .execute(&mut *db)
         .await?;
-    let history=sqlx::query("insert into private.progress_make_history(task_id,actor_id,before_state,after_state)
- select t.id,auth.uid(),null,to_jsonb(t) from (select id,title,description,scope,state,due_at,time_zone,version,
- creator_id,assignee_id,display_name assignee_name,source_message_id,room_id source_room_id,created_at,updated_at
- from private.work_visible where id=$1::text::uuid) t")
- .bind(&key).execute(&mut *db).await?;
+    let row = sqlx::query(ONE_TASK)
+        .bind(&key)
+        .fetch_optional(&mut *db)
+        .await?
+        .ok_or(DENIED)?;
+    let after = task_json(row)?;
+    let history = sqlx::query(
+        "insert into private.progress_make_history(task_id,actor_id,before_state,after_state)
+         values ($1::text::uuid,auth.uid(),null,$2::text::jsonb)",
+    )
+    .bind(&key)
+    .bind(after.to_string())
+    .execute(&mut *db)
+    .await?;
     if history.rows_affected() != 1 {
         return Err(DENIED);
     }
@@ -251,6 +300,7 @@ pub(super) async fn confirm(db: &mut PgConnection, input: Confirm) -> Result<Val
         return Err(DENIED);
     }
     lock(db, true, true).await?;
+    let at = reference(db).await?;
     let saved: Option<(String, bool)> =
         sqlx::query_as("select review_token,reviewed_by=auth.uid() from private.progress_saved")
             .fetch_optional(&mut *db)
@@ -271,9 +321,9 @@ pub(super) async fn confirm(db: &mut PgConnection, input: Confirm) -> Result<Val
         {
             return Err(STALE);
         }
-        return plan(db, &ctx).await;
+        return plan(db, &ctx, at).await;
     }
-    let before = plan(db, &ctx).await?;
+    let before = plan(db, &ctx, at).await?;
     if before["can_close"] != true {
         return Err(BAD);
     }
@@ -317,10 +367,7 @@ pub(super) async fn confirm(db: &mut PgConnection, input: Confirm) -> Result<Val
         }
         let zone = text(&ctx, "time_zone")?;
         jiff::tz::TimeZone::get(zone).map_err(|_| BAD)?;
-        let clock: String = sqlx::query_scalar("select now()::text")
-            .fetch_one(&mut *db)
-            .await?;
-        let due = crate::invoice_repository::period::stamp(&clock)?
+        let due = at
             .checked_add(jiff::SignedDuration::from_secs(7 * 86400))
             .map_err(|_| BAD)?;
         let due = crate::invoice_repository::period::utc(due);
@@ -338,5 +385,5 @@ pub(super) async fn confirm(db: &mut PgConnection, input: Confirm) -> Result<Val
         .bind(tasks.to_string())
         .execute(&mut *db)
         .await?;
-    plan(db, &ctx).await
+    plan(db, &ctx, at).await
 }

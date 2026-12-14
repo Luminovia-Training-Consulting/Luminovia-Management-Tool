@@ -65,7 +65,7 @@ impl Seats {
                 self.limit = Some(row.try_get::<Option<i64>, _>("seat_limit")?.ok_or(DENIED)?);
             }
             "holder" => self.occupy()?,
-            "request" => {
+            kind @ ("request" | "operator_request") => {
                 let key: &str = row.try_get("request_key")?;
                 if self.request.as_deref() != Some(key) {
                     self.finish_request()?;
@@ -81,6 +81,16 @@ impl Seats {
                 if row.try_get::<bool, _>("bound")? {
                     self.matched |= yes("holder_id")?;
                     self.reserved |= yes("member_id")?;
+                } else if kind == "operator_request" {
+                    // The local operator receives only timestamps for matching
+                    // holders. A request may have several matching identities.
+                    if let (Some(created), Some(requested)) = (
+                        row.try_get::<Option<&str>, _>("holder_created")?,
+                        row.try_get::<Option<&str>, _>("requested")?,
+                    ) {
+                        let parse = super::super::period::stamp;
+                        self.matched |= parse(created)? >= parse(requested)?;
+                    }
                 } else {
                     self.matched |= yes("holder_email")? && yes("holder_new")?;
                     self.reserved |= yes("member_email")? && yes("member_new")?;
@@ -120,7 +130,8 @@ async fn usage(db: &mut PgConnection) -> Result<Usage> {
 }
 
 /// Dedicated offline operator only. Requires direct table privileges and
-/// an already locked installation. No HTTP or service-role grant is added.
+/// an already locked installation or a read-only inventory snapshot.
+/// No HTTP or service-role grant is added.
 pub async fn installation_occupancy(
     db: &mut PgConnection,
     installation: &str,
@@ -138,16 +149,15 @@ pub async fn installation_occupancy(
    select u.id,lower(u.email) email,u.created_at from auth.users u join public.profiles p on p.id=u.id and p.active
    where exists(select from scope) and exists(select from public.user_roles r where r.user_id=u.id)
  ), requests as materialized (
-   select gen_random_uuid() token,q.user_id,q.email,q.created_at
+   select q.id token,q.user_id,q.email,q.created_at
    from private.academy_account_requests q join scope s using(installation_id) where q.status in ('reserved','cleanup')
  )
  select 'licence'::text kind,seat_limit,null::text request_key,null::boolean bound,
-  null::boolean holder_id,null::boolean holder_email,null::boolean holder_new,
-  null::boolean member_id,null::boolean member_email,null::boolean member_new from scope
- union all select 'holder',null,null,null,null,null,null,null,null,null from holders
- union all select 'request',null,q.token::text,q.user_id is not null,
-   by_id.id is not null,by_mail.id is not null,by_mail.created_at>=q.created_at,null,null,null
- from requests q left join holders by_id on by_id.id=q.user_id left join holders by_mail on by_mail.email=q.email
+  null::boolean holder_id,null::boolean member_id,null::text holder_created,null::text requested from scope
+ union all select 'holder',null,null,null,null,null,null,null from holders
+ union all select 'operator_request',null,q.token::text,q.user_id is not null,
+   by_id.id is not null,null,by_mail.created_at::text,q.created_at::text
+ from requests q left join holders by_id on by_id.id=q.user_id left join holders by_mail on q.user_id is null and by_mail.email=q.email
  order by request_key").persistent(false).execute(&mut *db).await?;
     Ok(usage(db).await?.occupied)
 }

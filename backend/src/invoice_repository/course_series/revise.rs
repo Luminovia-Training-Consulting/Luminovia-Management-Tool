@@ -1,4 +1,5 @@
 use super::*;
+mod history;
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Input {
@@ -18,6 +19,7 @@ struct Series {
     zone: String,
     revision: String,
     runs: Vec<Value>,
+    patterns: Value,
 }
 async fn load(
     db: &mut PgConnection,
@@ -44,47 +46,41 @@ async fn load(
         .bind(key)
         .execute(&mut *db)
         .await?;
-    let Some(saved)=sqlx::query("select actor_id::text,request_id::text,organisation_id::text,time_zone,patterns::text,to_jsonb(run_ids)::text,actor_id=auth.uid() from private.calendar_receipt").fetch_optional(&mut *db).await? else{return Ok(None)};
-    if !manager && !saved.try_get::<bool, _>(6)?
+    let Some(saved) = sqlx::query(
+        "select actor_id::text,request_id::text,organisation_id::text,time_zone,patterns::text,
+         run_ids::text[],auth.uid()::text as caller from private.calendar_receipt",
+    )
+    .fetch_optional(&mut *db)
+    .await?
+    else {
+        return Ok(None);
+    };
+    let owner: String = saved.try_get("actor_id")?;
+    if !manager && owner != saved.try_get::<&str, _>("caller")?
         || saved
-            .try_get::<Option<&str>, _>(2)?
+            .try_get::<Option<&str>, _>("organisation_id")?
             .is_some_and(|s| s != org)
         || saved
-            .try_get::<Option<&str>, _>(3)?
+            .try_get::<Option<&str>, _>("time_zone")?
             .is_some_and(|s| s != zone)
     {
         return Err(DENIED);
     }
-    let owner: String = saved.try_get(0)?;
-    let request: String = saved.try_get(1)?;
-    let patterns = decode(saved.try_get(4)?)?;
-    let ids: Vec<String> = parse(decode(saved.try_get(5)?)?)?;
+    let request: String = saved.try_get("request_id")?;
+    let patterns = decode(saved.try_get("patterns")?)?;
+    let ids: Vec<String> = saved.try_get("run_ids")?;
     if confirm {
-        sqlx::query("select request_id from private.calendar_change where actor_id=$1::text::uuid and request_id=$2::text::uuid for update").bind(&owner).bind(&request).fetch_optional(&mut *db).await?.ok_or(CONFLICT)?;
-        let keys = format!("{{{}}}", ids.join(","));
-        sqlx::query("select id from private.calendar_lock_runs where id=any($1::text::uuid[]) order by id for update").bind(&keys).execute(&mut *db).await?;
-        sqlx::query("select id from private.calendar_templates where id in(select template_id from private.calendar_lock_runs where id=any($1::text::uuid[])) order by id for share").bind(&keys).execute(&mut *db).await?;
-        sqlx::query("select id from private.calendar_lock_slots where course_run_id=any($1::text::uuid[]) order by id for update").bind(&keys).execute(&mut *db).await?;
+        sqlx::query("select request_id from private.calendar_change where actor_id=$1::text::uuid and request_id=$2::text::uuid for update")
+            .bind(&owner).bind(&request).fetch_optional(&mut *db).await?.ok_or(CONFLICT)?;
+        for statement in [
+            "select id from private.calendar_lock_runs where id=any($1::text[]::uuid[]) order by id for update",
+            "select id from private.calendar_templates where id in(select template_id from private.calendar_lock_runs where id=any($1::text[]::uuid[])) order by id for share",
+            "select id from private.calendar_lock_slots where course_run_id=any($1::text[]::uuid[]) order by id for update",
+        ] {
+            sqlx::query(statement).bind(&ids).execute(&mut *db).await?;
+        }
     }
-    let mut runs = Vec::new();
-    for id in ids {
-        let r=sqlx::query("select published,archived,allocated,enrolled,owned,class_id::text,delivery_type,venue,defaults::text from private.calendar_details where id=$1::text::uuid and organisation_id=$2::text::uuid and time_zone=$3").bind(&id).bind(&org).bind(&zone).fetch_optional(&mut *db).await?.ok_or(DENIED)?;
-        let mut editable = active
-            && !r.try_get::<bool, _>(0)?
-            && !r.try_get::<bool, _>(1)?
-            && !r.try_get::<bool, _>(2)?
-            && !r.try_get::<bool, _>(3)?
-            && (manager || r.try_get::<bool, _>(4)?);
-        let mut sessions = vec![];
-        let mut keys = vec![];
-        for s in bounded(sqlx::query("select id::text,starts_at::text,ends_at::text,linked from private.calendar_history where course_run_id=$1::text::uuid order by starts_at::timestamptz,ends_at::timestamptz,id limit $2").bind(&id).bind(LIMIT).fetch_all(&mut *db).await?)?{
- editable &= stamp(s.try_get(1)?)?>Timestamp::now()&&!s.try_get::<bool,_>(3)?;
- keys.push(s.try_get::<String,_>(0)?);
- sessions.push(json!({"starts_at":instant(s.try_get(1)?)?,"ends_at":instant(s.try_get(2)?)?}));
- }
-        let defaults = r.try_get::<Option<String>, _>(8)?.map(decode).transpose()?;
-        runs.push(json!({"id":id,"pattern":patterns[&id],"sessions":sessions,"editable":editable&&!keys.is_empty(),"class":r.try_get::<Option<&str>,_>(5)?,"delivery":[r.try_get::<&str,_>(6)?,r.try_get::<&str,_>(7)?,defaults],"session_ids":(!keys.is_empty()).then_some(keys)}));
-    }
+    let runs = history::runs(db, ids, &org, &zone, &patterns, active, manager).await?;
     let revision = revision(json!([org, zone, runs]));
     Ok(Some(Series {
         owner,
@@ -92,6 +88,7 @@ async fn load(
         zone,
         revision,
         runs,
+        patterns,
     }))
 }
 pub(super) async fn read(db: &mut PgConnection, p: Read) -> Result<Value> {
@@ -119,7 +116,13 @@ pub(super) async fn revise(db: &mut PgConnection, p: Input) -> Result<Value> {
     let zone = TimeZone::get(&saved.zone).map_err(|_| BAD)?;
     let mut ids = vec![];
     let mut runs = vec![];
-    let mut patterns = json!({});
+    // The receipt lock and original-value predicate guard the entire merge,
+    // including unchanged runs that were not part of this edit.
+    let original = saved.patterns.to_string();
+    let mut patterns = saved.patterns;
+    if !patterns.is_object() {
+        return Err(CONFLICT);
+    }
     for row in &p.p_changes {
         if row.as_object().is_none_or(|o| o.len() != 3) {
             return Err(BAD);
@@ -178,6 +181,17 @@ pub(super) async fn revise(db: &mut PgConnection, p: Input) -> Result<Value> {
         )
         .await?;
     }
-    sqlx::query("update private.calendar_change set patterns=patterns||$3::text::jsonb where actor_id=$1::text::uuid and request_id=$2::text::uuid returning request_id").bind(saved.owner).bind(saved.request).bind(patterns.to_string()).fetch_optional(db).await?.ok_or(CONFLICT)?;
+    sqlx::query(
+        "update private.calendar_change set patterns=$3::text::jsonb
+         where actor_id=$1::text::uuid and request_id=$2::text::uuid and patterns=$4::text::jsonb
+         returning request_id",
+    )
+    .bind(saved.owner)
+    .bind(saved.request)
+    .bind(patterns.to_string())
+    .bind(original)
+    .fetch_optional(db)
+    .await?
+    .ok_or(CONFLICT)?;
     Ok(json!({"run_ids":ids,"conflicts":[]}))
 }

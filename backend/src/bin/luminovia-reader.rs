@@ -552,7 +552,7 @@ fn main() -> io::Result<()> {
         )?;
         writeln!(
             out,
-            "drop view if exists private.workflow_template_count,private.plan_ops_template_count,private.reservation_rate,private.academy_capacity_facts restrict; commit;"
+            "drop view if exists private.workflow_template_count,private.plan_ops_template_count,private.reservation_rate,private.academy_capacity_facts,private.upload_package_status restrict; commit;"
         )?;
         return Ok(());
     }

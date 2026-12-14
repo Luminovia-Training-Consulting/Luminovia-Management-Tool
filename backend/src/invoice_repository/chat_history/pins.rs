@@ -9,19 +9,14 @@ pub(super) async fn list(db: &mut PgConnection, p: Room) -> Result<Value> {
     if !scope(db, &p.p_room_id).await?.topic {
         return Err(DENIED);
     }
-    let mut rows = sqlx::query_scalar::<_, String>(
-        "select to_jsonb(p)::text from private.history_topic_pins p order by pinned_at desc,id",
+    let rows = sqlx::query(
+        "select id::text,room_id::text,sender_name,ciphertext,created_at::text
+         from private.history_topic_pins p order by p.pinned_at desc,p.id",
     )
     .fetch_all(&mut *db)
-    .await?
-    .into_iter()
-    .map(decode)
-    .collect::<Result<Vec<_>>>()?;
-    reveal(db, &mut rows).await?;
+    .await?;
     Ok(Value::Array(
-        rows.iter()
-            .map(|r| fields(r, "id sender_name body created_at"))
-            .collect(),
+        projection::reveal(db, rows, projection::pin).await?,
     ))
 }
 pub(super) async fn set(db: &mut PgConnection, p: Change) -> Result<Value> {

@@ -14,12 +14,13 @@ pub(in crate::invoice_repository::jobs) async fn copy_run(
 }
 async fn duplicate(db: &mut PgConnection, source: &str, internal: bool) -> Result<String> {
     let original = sqlx::query(
-        "select own_lecturers_only,template_id::text from private.duplicate_source where id=$1::text::uuid for share",
+        "select own_lecturers_only,template_id::text,time_zone from private.duplicate_source where id=$1::text::uuid for share",
     )
     .bind(source)
     .fetch_optional(&mut *db)
     .await?
     .ok_or(DENIED)?;
+    crate::invoice_repository::period::arm_stored_zone(db, original.try_get("time_zone")?).await?;
     let restricted = internal || original.try_get::<bool, _>(0)?;
     let origin = crate::invoice_repository::job_effects::origin(db, None).await?;
     crate::invoice_repository::authoring::template(db, original.try_get::<&str, _>(1)?, None)
@@ -71,6 +72,7 @@ pub(super) async fn job(
         .as_str()
         .unwrap_or(row.try_get("title")?)
         .trim();
+    crate::invoice_repository::period::arm_stored_zone(db, row.try_get("time_zone")?).await?;
     let target: String = sqlx::query_scalar(
         crate::invoice_repository::business_activity::CREATED_LIFECYCLE_NEW_OFFER,
     )

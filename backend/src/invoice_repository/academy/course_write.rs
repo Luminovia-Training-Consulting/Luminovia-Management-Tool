@@ -320,6 +320,7 @@ pub(super) async fn schedule(db: &mut PgConnection, input: Schedule) -> Result<V
     if appointments.windows(2).any(|s| s[0].end > s[1].start) {
         return Err(BAD);
     }
+    crate::invoice_repository::period::arm_stored_zone(db, &plan.time_zone).await?;
     write_slots(db, &course, appointments).await?;
     sqlx::query(
         crate::invoice_repository::business_activity::REVIEWED_UPDATED_ACADEMY_SCHEDULE_RUN,

@@ -134,6 +134,7 @@ impl Import {
         .await?;
         let origin =
             crate::invoice_repository::job_effects::origin(db, Some(&self.company)).await?;
+        crate::invoice_repository::period::arm_zone(db, &run.time_zone).await?;
         let run_id: String = sqlx::query_scalar(
             crate::invoice_repository::taxonomy::arm(
                 db,

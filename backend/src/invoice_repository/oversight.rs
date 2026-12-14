@@ -11,8 +11,8 @@ mod actions;
 mod audit;
 mod mail;
 type Result<T> = std::result::Result<T, ReadError>;
-const BAD: ReadError = ReadError::BadRequest;
 const INVALID: ReadError = ReadError::Invalid;
+const BAD: ReadError = ReadError::BadRequest;
 const DENIED: ReadError = ReadError::Denied;
 super::api_routes::api_routes! {
  OVERSIGHT_ROUTES,OversightRequest,oversight;

@@ -133,6 +133,10 @@ function background(file, args, env) {
 }
 
 try {
+    // The CLI stack always boots the legacy database and Edge workers.
+    // Never let a storage-only host apply those migrations or schedules.
+    if ((process.env.PORTAL_RUST_STORAGE_ONLY ?? "0") !== "0")
+        throw new Error("This local Supabase launcher requires legacy mode. Use the native host with Rust workers for storage-only mode.");
     state({message: "Starting local Supabase services …"});
     await assertLocalPortalPortAvailable(config.site);
     await assertNoRunningProject(config.id);

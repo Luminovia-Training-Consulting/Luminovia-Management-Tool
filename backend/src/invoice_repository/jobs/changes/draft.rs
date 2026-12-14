@@ -179,6 +179,61 @@ pub(super) fn proposal(
     }
     Ok(proposal)
 }
+// Freeze the audit shape independently of later changes to the write view.
+// Preserve SQL nulls, nested documents and the historical UTC precision.
+fn previous_draft(row: &PgRow) -> Result<Value> {
+    use crate::invoice_repository::records::instant;
+    let mut snapshot = json!({"version":row.try_get::<i32,_>("version")?});
+    for key in [
+        "id",
+        "claim_id",
+        "requester_id",
+        "lecturer_id",
+        "reason",
+        "status",
+        "source_hash",
+    ] {
+        snapshot[key] = json!(text(row, key)?);
+    }
+    for key in [
+        "manager_approved_by",
+        "shared_schedule_group_id",
+        "shared_schedule_offer_hash",
+        "company_review_organisation_id",
+    ] {
+        snapshot[key] = json!(optional(row, key)?);
+    }
+    for key in [
+        "requested_by_customer",
+        "requires_coordination",
+        "staff_direct",
+    ] {
+        snapshot[key] = json!(flag(row, key)?);
+    }
+    for key in [
+        "manager_approved_at",
+        "lecturer_approved_at",
+        "created_at",
+        "updated_at",
+        "applied_at",
+    ] {
+        snapshot[key] = json!(optional(row, key)?.map(instant).transpose()?);
+    }
+    for key in [
+        "original",
+        "proposed",
+        "company_review_patch",
+        "company_review_price",
+    ] {
+        snapshot[key] = optional(row, key)?
+            .map(serde_json::from_str::<Value>)
+            .transpose()
+            .map_err(|_| INVALID)?
+            .unwrap_or(Value::Null);
+    }
+    Ok(snapshot)
+}
+
 pub(in crate::invoice_repository::jobs) async fn save(
     db: &mut PgConnection,
     p: Save,
@@ -226,15 +281,22 @@ pub(in crate::invoice_repository::jobs) async fn save(
     let encoded = s.encoded()?;
     let digest = fingerprint(&encoded);
     let (result, before) = if let Some(key) = key {
-        let row=sqlx::query("select r.status,r.version,r.source_hash,to_jsonb(r)::text as previous from private.amend_requests r where id=$1::text::uuid for update").bind(&key).fetch_optional(&mut *db).await?.ok_or(DENIED)?;
+        let row=sqlx::query(
+            "select id::text,claim_id::text,requester_id::text,lecturer_id::text,reason,status,version,
+                    original::text,proposed::text,source_hash,manager_approved_by::text,
+                    manager_approved_at::text,lecturer_approved_at::text,created_at::text,updated_at::text,
+                    applied_at::text,requested_by_customer,shared_schedule_group_id::text,
+                    shared_schedule_offer_hash,requires_coordination,staff_direct,company_review_patch::text,
+                    company_review_organisation_id::text,company_review_price::text
+             from private.amend_requests where id=$1::text::uuid for update"
+        ).bind(&key).fetch_optional(&mut *db).await?.ok_or(DENIED)?;
         if text(&row, "status")? != "draft"
             || row.try_get::<i32, _>("version")? != version
             || text(&row, "source_hash")? != digest
         {
             return Err(STALE);
         }
-        let previous =
-            serde_json::from_str::<Value>(text(&row, "previous")?).map_err(|_| INVALID)?;
+        let previous = previous_draft(&row)?;
         if sqlx::query(
             crate::invoice_repository::business_activity::REVIEWED_UPDATED_AMEND_REQUESTS,
         )

@@ -44,3 +44,20 @@ This switch selects transports. It does not remove database routines, change
 row policies, revoke other database clients, disable scheduled jobs, or prove
 that every integration has migrated. Reconcile the live catalogue and all
 consumers before any retirement.
+
+### Scheduler ownership in storage-only mode
+
+Before enabling storage-only mode, provision and approve the four native
+timer families on the installed release. Enable `PORTAL_RUST_MAINTENANCE=1`,
+`PORTAL_RUST_PUBLICATION=1`, `PORTAL_RUST_ALERTS=1` and
+`PORTAL_RUST_AUTH_EVENTS=1` with their individual handoffs. Refresh older
+publication views while their timers are disabled. Recreate the database
+container with the paired storage-only setting and its existing volume.
+Its readiness probe now checks connectivity only, so it cannot reinstall
+retired jobs. The local legacy CLI launcher refuses this mode.
+
+The updater passes a consistent read-only snapshot of schedule identifiers,
+activation states, auth audit trigger status and publication columns to
+`luminovia-maintenance --verify-schedule-owners` before each update and
+before restarting timers. Missing, stale or concurrent ownership stops the
+update. Correct the affected handoff under operator supervision.

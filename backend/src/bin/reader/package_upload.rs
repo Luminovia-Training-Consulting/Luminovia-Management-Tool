@@ -32,8 +32,10 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  where s.route in('/rpc/reserve_course_scorm_package','/rpc/course_scorm_upload_status')"#,
     ),
     Projection::new(
-        "upload_package_status",
-        r#"select d.id,to_jsonb(d) document,x.expected_sha256 from private.upload_packages x
+        "upload_package_metadata",
+        r#"select d.id,d.owner_id,d.uploaded_by,d.scope,d.kind,d.room_id,d.job_id,d.original_name,d.mime_type,
+ d.size_bytes,d.status,d.client_id,d.current_version_id,d.created_at,d.deleted_at,d.message_only,x.expected_sha256
+ from private.upload_packages x
  join private.upload_scope s on s.id=x.run_id and s.route in('/rpc/course_h5p_upload_status','/rpc/course_scorm_upload_status')
  join public.documents d on d.current_version_id=x.version_id and d.owner_id=auth.uid() where x.withdrawn_at is null"#,
     ),

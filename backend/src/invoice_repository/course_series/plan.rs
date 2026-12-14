@@ -144,6 +144,7 @@ pub(super) async fn plan(db: &mut PgConnection, p: Input) -> Result<Value> {
         return Ok(json!({"run_ids":[],"conflicts":conflicts}));
     }
     let mut ids = Vec::new();
+    crate::invoice_repository::period::arm_zone(db, &p.p_time_zone).await?;
     let mut patterns = json!({});
     for ((input, run), (contact, delivery)) in p.p_runs.iter().zip(runs).zip(defaults) {
         let origin = crate::invoice_repository::job_effects::origin(db, Some(&org)).await?;

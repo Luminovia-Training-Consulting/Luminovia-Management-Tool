@@ -99,12 +99,14 @@ async fn scan(
     // Bound each database fetch and decryption call. A search may span
     // multiple batches before enough matches have been found.
     loop {
-        let mut rows = sqlx::query_scalar::<_, String>(
-            r#"select to_jsonb(m)::text from private.history_messages m
+        let rows = sqlx::query(
+            r#"select id::text, room_id::text, sender_id::text, sender_name, ciphertext,
+ document_id::text, created_at::text, edited_at::text, deleted_at::text, content_version
+ from private.history_messages m
  where created_at<=coalesce($1::text::timestamptz,'infinity'::timestamptz)
  and ($1::text is null or (created_at,id)<($1::text::timestamptz,$2::text::uuid)
  or ($3 and id=$2::text::uuid and created_at=$1::text::timestamptz))
- and (not $4 or deleted_at is null) order by created_at desc,id desc limit $5"#,
+ and (not $4 or deleted_at is null) order by m.created_at desc,m.id desc limit $5"#,
         )
         .bind(cursor.at.as_deref())
         .bind(cursor.key.as_deref())
@@ -112,16 +114,13 @@ async fn scan(
         .bind(!search.is_empty())
         .bind(batch)
         .fetch_all(&mut *db)
-        .await?
-        .into_iter()
-        .map(decode)
-        .collect::<Result<Vec<_>>>()?;
+        .await?;
+        let rows = projection::reveal(db, rows, projection::message).await?;
         let Some(last) = rows.last() else { break };
         cursor.at = Some(text(&last["created_at"])?.into());
         cursor.key = Some(text(&last["id"])?.into());
         inclusive = false;
         let end = rows.len() < batch as usize;
-        reveal(db, &mut rows).await?;
         for mut row in rows {
             if row["deleted_at"].is_null() {
                 let body = text(&row["body"])?;

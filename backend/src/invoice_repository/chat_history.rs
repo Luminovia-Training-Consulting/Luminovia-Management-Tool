@@ -10,6 +10,7 @@ use sqlx::{PgConnection, Row};
 
 mod messages;
 mod pins;
+mod projection;
 mod replies;
 type Result<T> = std::result::Result<T, ReadError>;
 const BAD: ReadError = ReadError::BadRequest;
@@ -45,9 +46,6 @@ fn id(s: &str) -> Result<String> {
 fn text(v: &Value) -> Result<&str> {
     v.as_str().ok_or(INVALID)
 }
-fn decode(s: String) -> Result<Value> {
-    serde_json::from_str(&s).map_err(|_| INVALID)
-}
 fn fields(v: &Value, keys: &str) -> Value {
     Value::Object(
         keys.split_whitespace()
@@ -70,38 +68,6 @@ async fn scope(db: &mut PgConnection, room: &str) -> Result<Scope> {
         moderate: kind != "dm" && (owner || moderator),
     })
 }
-// Every batch preserves database order. Never return the raw source row
-// from this function: callers explicitly select the public fields.
-async fn reveal(db: &mut PgConnection, rows: &mut [Value]) -> Result<()> {
-    for group in rows.chunks_mut(100) {
-        let mut inputs = Vec::new();
-        let mut selected = Vec::new();
-        for (index, item) in group.iter_mut().enumerate() {
-            let cipher = item["ciphertext"].take();
-            if cipher.is_null() {
-                continue;
-            }
-            let key = text(&item["id"])?;
-            let room = text(&item["room_id"])?;
-            inputs.push((
-                format!("message:{key}:{room}:body"),
-                text(&cipher)?.to_owned(),
-            ));
-            selected.push(index);
-        }
-        if inputs.is_empty() {
-            continue;
-        }
-        let clear = chat::decrypt_many(db, inputs).await?;
-        if clear.len() != selected.len() {
-            return Err(INVALID);
-        }
-        for (index, body) in selected.into_iter().zip(clear) {
-            group[index]["body"] = Value::String(body);
-        }
-    }
-    Ok(())
-}
 fn preview(s: &str) -> String {
     let mut space = false;
     s.chars()
@@ -119,16 +85,15 @@ fn preview(s: &str) -> String {
         .collect()
 }
 async fn rooms(db: &mut PgConnection, _: Empty) -> Result<Value> {
-    let mut rows = bounded(
-        sqlx::query_scalar::<_, String>(
-            "select to_jsonb(r)::text from private.history_room_list r limit 50001",
+    let rows = bounded(
+        sqlx::query(
+            "select room_id::text,kind,job_id::text,owner_id::text,title,last_message_at::text,
+         muted,marked,personal_history_cleared,id::text,ciphertext
+         from private.history_room_list limit 50001",
         )
         .fetch_all(&mut *db)
         .await?,
-    )?
-    .into_iter()
-    .map(decode)
-    .collect::<Result<Vec<_>>>()?;
+    )?;
     // The watermark, hidden-message filter and membership stay in the
     // projection. Stream one room key per unread message without a row cap.
     let mut unread = std::collections::HashMap::<String, i64>::new();
@@ -141,7 +106,7 @@ async fn rooms(db: &mut PgConnection, _: Empty) -> Result<Value> {
             *unread.entry(key?).or_default() += 1;
         }
     }
-    reveal(db, &mut rows).await?;
+    let rows = projection::reveal(db, rows, projection::room).await?;
     let mut data = Vec::with_capacity(rows.len());
     for r in rows {
         let deleted = r["personal_history_cleared"] == true && r["id"].is_null();

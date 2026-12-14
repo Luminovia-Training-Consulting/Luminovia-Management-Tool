@@ -108,7 +108,8 @@ pub(super) async fn assign(db: &mut PgConnection, input: Assign) -> Result<Value
     let schedule = sqlx::query(
         "select exists(select from private.academy_staff_slots) has_slots,
          exists(select from private.academy_staff_slots where starts_at<=clock_timestamp()) started,
-         exists(select from private.academy_staff_link where released_at is null) assigned",
+         exists(select from private.academy_staff_link where released_at is null) assigned,
+         time_zone from private.academy_staff_target",
     )
     .fetch_one(&mut *db)
     .await?;
@@ -132,6 +133,7 @@ pub(super) async fn assign(db: &mut PgConnection, input: Assign) -> Result<Value
     if conflicts {
         return Ok(status("conflict"));
     }
+    crate::invoice_repository::period::arm_stored_zone(db, schedule.try_get("time_zone")?).await?;
     let position = crate::invoice_repository::request_keys::fresh()?;
     let claim = crate::invoice_repository::request_keys::fresh()?;
     target(db, "luminovia.academy_position", &position).await?;

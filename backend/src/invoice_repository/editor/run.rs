@@ -92,10 +92,10 @@ pub(super) async fn save(db: &mut PgConnection, key: Option<String>, raw: Value)
             None | Some("" | "de" | "en")
         )
         || input.venue.chars().count() > 500
-        || jiff::tz::TimeZone::get(&input.time_zone).is_err()
     {
         return Err(BAD);
     }
+    crate::invoice_repository::period::arm_zone(db, &input.time_zone).await?;
     let slots = crate::invoice_repository::exchange::schedule(&input.sessions, true)?;
     if slots.is_empty() || slots.windows(2).any(|s| s[1].0 < s[0].1) {
         return Err(BAD);

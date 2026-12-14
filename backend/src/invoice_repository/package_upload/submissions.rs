@@ -163,34 +163,42 @@ async fn reserve(
 pub(super) async fn status(db: &mut PgConnection, p: Status) -> Result<Value> {
     let run = id(&p.p_run_id)?;
     context(db, &run, &id(&p.p_version_id)?, "").await?;
-    let Some(row)=sqlx::query("select row_to_json(d)::text as document from private.upload_submission_status d where id=$1::text::uuid").bind(id(&p.p_document_id)?).fetch_optional(&mut *db).await? else{return Ok(Value::Null)};
-    let mut document = parse(row.try_get("document")?)?;
-    let obj = document.as_object_mut().ok_or(INVALID)?;
-    let sha = obj.remove("sha256").ok_or(INVALID)?;
-    let assignment = obj.remove("assignment_id").ok_or(INVALID)?;
-    let exam = obj
-        .remove("is_exam")
-        .and_then(|v| v.as_bool())
-        .ok_or(INVALID)?;
-    if !eligible(db, &run, assignment.as_str(), exam).await? {
+    let Some(row) = sqlx::query(
+        "select id::text,owner_id::text,uploaded_by::text,scope,kind,room_id::text,job_id::text,
+         original_name,mime_type,size_bytes,status,current_version_id::text,created_at::text,
+         deleted_at::text,assignment_id::text,is_exam,sha256
+         from private.upload_submission_status where id=$1::text::uuid",
+    )
+    .bind(id(&p.p_document_id)?)
+    .fetch_optional(&mut *db)
+    .await?
+    else {
+        return Ok(Value::Null);
+    };
+    let assignment = row.try_get::<Option<&str>, _>("assignment_id")?;
+    if !eligible(db, &run, assignment, row.try_get("is_exam")?).await? {
         return Ok(Value::Null);
     }
-    Ok(json!({"document":document,"sha256":sha}))
+    Ok(json!({"document":document(&row)?,"sha256":row.try_get::<Option<&str>,_>("sha256")?}))
 }
 
 pub(super) async fn access(db: &mut PgConnection, p: Access) -> Result<Value> {
     let version = id(&p.p_version_id)?;
     context(db, &id(&p.p_run_id)?, &version, "").await?;
-    let (data, review): (String, bool) =
-        sqlx::query_as("select (to_jsonb(d)-'review')::text,review from private.upload_download d")
-            .fetch_optional(&mut *db)
-            .await?
-            .ok_or(DENIED)?;
-    if p.p_record.unwrap_or(false) && review {
+    let row=sqlx::query(
+        "select version_id::text,name,mime_type,size_bytes,sha256,review from private.upload_download"
+    ).fetch_optional(&mut *db).await?.ok_or(DENIED)?;
+    if p.p_record.unwrap_or(false) && row.try_get::<bool, _>("review")? {
         sqlx::query(crate::admin_activity::UPLOAD_REVIEW_AUDIT)
             .bind(version)
             .execute(db)
             .await?;
     }
-    parse(&data)
+    Ok(json!({
+        "version_id":row.try_get::<&str,_>("version_id")?,
+        "name":row.try_get::<&str,_>("name")?,
+        "mime_type":row.try_get::<&str,_>("mime_type")?,
+        "size_bytes":row.try_get::<i64,_>("size_bytes")?,
+        "sha256":row.try_get::<&str,_>("sha256")?
+    }))
 }

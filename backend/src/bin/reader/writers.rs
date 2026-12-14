@@ -14,6 +14,7 @@ mod authoring;
 mod avatar;
 #[path = "business_activity.rs"]
 mod business_activity;
+mod native_zones;
 pub(super) use business_activity::{activity_guard, activity_view};
 #[path = "claim_rules.rs"]
 mod claim_rules;
@@ -48,6 +49,7 @@ pub(super) fn install(out: &mut impl Write, login: &str) -> io::Result<()> {
     job_effects::install(out, login)?;
     single_capacity::install(out, login)?;
     business_activity::install(out, login)?;
+    native_zones::install(out, login)?;
     transition_activity::install(out, login)?;
     course_hooks::install(out, login)?;
     course_ownership::install(out, login)?;

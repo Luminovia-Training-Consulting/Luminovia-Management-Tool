@@ -112,13 +112,39 @@ pub(super) async fn provision(
         require(sqlx::query(sql).fetch_optional(&mut *db).await?.is_none())?;
     }
     let reference = reference::generate().map_err(|_| "profile_reference_unavailable")?;
-    // Use the same immutable reference format as the identity worker. The
-    // platform's existing preference initializers remain authoritative here.
-    sqlx::query("insert into public.profiles(id,luminovia_user_id) values($1::text::uuid,$2)")
+    // Only this newly inserted profile can receive defaults. An old
+    // installation may already have populated them during the insert.
+    let zone:String=sqlx::query_scalar(
+        "insert into public.profiles(id,luminovia_user_id) values($1::text::uuid,$2) returning time_zone"
+    ).bind(id).bind(&reference).fetch_one(&mut *db).await?;
+    let preferences = sqlx::query(
+        "select d.user_id::text delivery,n.user_id::text inbox
+        from public.profiles p
+        left join private.delivery_preferences d on d.user_id=p.id
+        left join private.notification_preferences n on n.user_id=p.id
+        where p.id=$1::text::uuid",
+    )
+    .bind(id)
+    .fetch_one(&mut *db)
+    .await?;
+    if preferences
+        .try_get::<Option<&str>, _>("delivery")?
+        .is_none()
+    {
+        sqlx::query(
+            "insert into private.delivery_preferences(user_id,time_zone) values($1::text::uuid,$2)",
+        )
         .bind(id)
-        .bind(&reference)
+        .bind(zone)
         .execute(&mut *db)
         .await?;
+    }
+    if preferences.try_get::<Option<&str>, _>("inbox")?.is_none() {
+        sqlx::query("insert into private.notification_preferences(user_id) values($1::text::uuid)")
+            .bind(id)
+            .execute(&mut *db)
+            .await?;
+    }
     sqlx::query(
         "select p.id from public.profiles p
         join private.delivery_preferences d on d.user_id=p.id and d.time_zone=p.time_zone

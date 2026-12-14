@@ -55,7 +55,7 @@ pub(super) async fn history(db: &mut PgConnection, input: Key) -> Result<Value> 
     context(db, "luminovia.workflow_task", &key).await?;
     lock(db, "select id from private.workflow_task_scope").await?;
     let rows = sqlx::query(
-        "select to_jsonb(h.id)::text id,h.created_at::text,h.before_state::text,h.after_state::text
+        "select h.id,h.created_at::text,h.before_state::text,h.after_state::text
         from private.workflow_history h order by h.id desc limit 100",
     )
     .fetch_all(db)
@@ -69,7 +69,7 @@ pub(super) async fn history(db: &mut PgConnection, input: Key) -> Result<Value> 
                 .map(|value| value.unwrap_or(Value::Null))
         };
         result.push(json!({
-            "id":json_value("id")?,
+            "id":row.try_get::<i64,_>("id")?,
             "at":instant(row.try_get("created_at")?)?,
             "before":json_value("before_state")?,
             "after":json_value("after_state")?,

@@ -147,6 +147,11 @@ pub(super) async fn apply(
     let mut customer = row.try_get::<String, _>("customer_name")?;
     let value = |k: &str| -> Result<&str> { Ok(patch[k].as_str().unwrap_or(row.try_get(k)?)) };
     let zone = value("time_zone")?;
+    if has("time_zone") {
+        crate::invoice_repository::period::arm_zone(db, zone).await?;
+    } else {
+        crate::invoice_repository::period::arm_stored_zone(db, zone).await?;
+    }
     let delivery = value("delivery_type")?;
     if plan {
         let course = run.ok_or(BAD)?;

@@ -6,9 +6,12 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  from private.reader_identity i join public.profiles p on p.id=i.id cross join private.reader_installation a
  where i.operational and a.edition='internal' and current_setting('request.path',true)='/rpc/timesheets'"#,
     ),
+    // Preserve the old positions for in-place view upgrades. Do not make
+    // future private columns part of the API by serialising the entire row.
     Projection::new(
         "staff_time_items",
-        r#"select t.id,t.starts_at,t.ends_at,t.break_minutes,to_jsonb(t) item,c.id claim_id,j.id job_id,j.title,j.time_zone,p.display_name lecturer_name,t.lecturer_id=a.id own
+        r#"select t.id,t.starts_at,t.ends_at,t.break_minutes,null::jsonb item,c.id claim_id,j.id job_id,j.title,j.time_zone,p.display_name lecturer_name,t.lecturer_id=a.id own,
+ t.session_id,t.lecturer_id,t.note,t.state,t.version,t.reviewed_by,t.reviewed_at,t.review_note,t.created_at,t.updated_at
  from private.staff_time_actor a join private.teaching_timesheets t on a.review or t.lecturer_id=a.id
  join public.assignment_sessions s on s.id=t.session_id join public.job_claims c on c.id=s.claim_id
  join public.jobs j on j.id=c.job_id join public.profiles p on p.id=t.lecturer_id"#,
@@ -16,7 +19,7 @@ pub(super) const PROJECTIONS: &[Projection] = &[
     Projection::new(
         "staff_time_sessions",
         r#"select s.id,c.id claim_id,j.id job_id,j.title,s.starts_at,s.ends_at,j.time_zone,
- not exists(select from public.invoice_items i where i.claim_id=c.id) editable
+ null::boolean editable,exists(select from public.invoice_items i where i.claim_id=c.id) invoiced
  from private.staff_time_actor a join public.assignment_sessions s on s.lecturer_id=a.id and s.released_at is null
  join public.job_claims c on c.id=s.claim_id and c.lecturer_id=a.id and c.status='confirmed'
  join public.jobs j on j.id=c.job_id"#,

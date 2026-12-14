@@ -99,7 +99,8 @@ pub(super) async fn run() -> Result<Value> {
         .application_name("luminovia-academy");
     let mut connection = PgConnection::connect_with(&options).await?;
     let mut tx = connection.begin().await?;
-    if cmd.action == "status" {
+    let read_only = matches!(cmd.action.as_str(), "status" | "exact_status" | "inventory");
+    if read_only {
         sqlx::query("set transaction isolation level repeatable read, read only")
             .execute(&mut *tx)
             .await?;
@@ -118,8 +119,9 @@ pub(super) async fn run() -> Result<Value> {
     let db = &mut *tx;
     sqlx::query("select 1 where current_database()=$1 and session_user::text=$2 and current_user=session_user and inet_server_addr() is null and current_setting('session_replication_role')='origin'")
  .bind(&name).bind(&user).fetch_optional(&mut *db).await?.ok_or("target")?;
-    if cmd.action == "status" {
-        let receipt = status::read(db, &terms).await?;
+    if read_only {
+        let exact = (cmd.action != "status").then_some(raw.as_str());
+        let receipt = status::read(db, &terms, exact, cmd.action == "inventory").await?;
         tx.commit().await?;
         return Ok(receipt);
     }
