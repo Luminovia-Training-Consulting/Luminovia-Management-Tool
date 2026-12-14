@@ -36,10 +36,17 @@ async fn receipt(db: &mut PgConnection, q: Receipt) -> Result<Value> {
  where id=$1::text::uuid and version_id=$2::text::uuid")
  .bind(id(&q.p_expense_id)?).bind(id(&q.p_version_id)?).fetch_optional(db).await?;
     let Some(r) = row else { return Ok(Value::Null) };
-    Ok(
-        json!({"version_id":text(&r,"version_id")?,"name":text(&r,"original_name")?,
- "mime_type":text(&r,"mime_type")?,"size_bytes":r.try_get::<i64,_>("size_bytes")?,"sha256":text(&r,"sha256")?}),
-    )
+    let mime = r.try_get::<&str, _>("mime_type")?;
+    let size = r.try_get::<i64, _>("size_bytes")?;
+    let sha = r.try_get::<&str, _>("sha256")?;
+    if !super::billing_upload::valid_receipt(mime, size, sha) {
+        return Ok(Value::Null);
+    }
+    Ok(json!({
+        "version_id":text(&r,"version_id")?,
+        "name":text(&r,"original_name")?,
+        "mime_type":mime,"size_bytes":size,"sha256":sha
+    }))
 }
 fn id(s: &str) -> Result<String> {
     parse_uuid_bytes(s).map_err(|_| BAD)?;

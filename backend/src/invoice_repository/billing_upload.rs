@@ -43,6 +43,15 @@ fn digest(s: &str) -> bool {
         && s.bytes()
             .all(|b| b.is_ascii_digit() || matches!(b, b'a'..=b'f'))
 }
+/// Reservation and byte release must agree, including for previously stored rows.
+pub(super) fn valid_receipt(mime: &str, size: i64, sha: &str) -> bool {
+    (1..=10_485_760).contains(&size)
+        && digest(sha)
+        && matches!(
+            mime,
+            "application/pdf" | "image/png" | "image/jpeg" | "image/webp"
+        )
+}
 async fn select(db: &mut PgConnection, document: &str, version: &str) -> Result<()> {
     sqlx::query("select set_config('luminovia.billing_document',$1,true),set_config('luminovia.billing_version',$2,true)")
  .bind(id(document)?).bind(id(version)?).execute(db).await?;
@@ -84,13 +93,7 @@ async fn reserve(db: &mut PgConnection, q: Reserve) -> Result<Value> {
         .fetch_optional(&mut *db)
         .await?
         .ok_or(DENIED)?;
-    if !(1..=10485760).contains(&q.p_size)
-        || !digest(&q.p_sha256)
-        || !matches!(
-            q.p_mime.as_str(),
-            "application/pdf" | "image/png" | "image/jpeg" | "image/webp"
-        )
-    {
+    if !valid_receipt(&q.p_mime, q.p_size, &q.p_sha256) {
         return Err(BAD);
     }
     let result = reservations::reserve_expense_document(
