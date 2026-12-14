@@ -85,47 +85,48 @@ async fn bounded_request(request: Request, next: Next, id: RequestId) -> Respons
     let (parts, body) = request.into_parts();
     let limit = BODY_LIMIT;
     #[cfg(feature = "finance-db")]
-    let limit = if parts.method == axum::http::Method::POST {
-        match parts.uri.path() {
-            luminovia_backend::invoice_repository::BATCH => 2 * 1024 * 1024,
-            path if luminovia_backend::invoice_repository::IMPORT_ROUTES.contains(&path)
-                || luminovia_backend::invoice_repository::CATALOGUE_ROUTES.contains(&path)
-                || luminovia_backend::invoice_repository::EDITOR_ROUTES.contains(&path) =>
-            {
-                256 * 1024
+    let limit =
+        if parts.method == axum::http::Method::POST {
+            match parts.uri.path() {
+                luminovia_backend::invoice_repository::BATCH => 2 * 1024 * 1024,
+                path if luminovia_backend::invoice_repository::IMPORT_ROUTES.contains(&path)
+                    || luminovia_backend::invoice_repository::CATALOGUE_ROUTES.contains(&path)
+                    || luminovia_backend::invoice_repository::EDITOR_ROUTES.contains(&path) =>
+                {
+                    256 * 1024
+                }
+                "/rest/v1/rpc/save_client_request_brief" | "/rest/v1/rpc/save_job_briefing" => {
+                    64 * 1024
+                }
+                "/rest/v1/rpc/submit_company_assignment_change"
+                | "/rest/v1/rpc/save_assignment_change" => 128 * 1024,
+                "/rest/v1/rpc/training_offer_creator_draft_action" => 256 * 1024,
+                "/rest/v1/rpc/create_job"
+                | "/rest/v1/rpc/create_capacity_job"
+                | "/rest/v1/rpc/create_client_request"
+                | "/rest/v1/rpc/create_client_request_with_brief"
+                | "/rest/v1/rpc/repeat_client_request"
+                | "/rest/v1/rpc/create_commission_job"
+                | "/rest/v1/rpc/create_course_run_job"
+                | "/rest/v1/rpc/create_training_offer_from_preset"
+                | "/rest/v1/rpc/apply_job_direct_edit"
+                | "/rest/v1/rpc/manage_job_offer" => 256 * 1024,
+                "/rest/v1/rpc/save_delivery_draft"
+                | "/rest/v1/rpc/assignment_calendar_metadata" => 64 * 1024,
+                "/rest/v1/rpc/apply_json_calendar_commands" => 2 * 1024 * 1024,
+                "/rest/v1/rpc/import_my_calendar" => 8 * 1024 * 1024,
+                "/rest/v1/rpc/manage_global_event"
+                | "/rest/v1/rpc/create_my_personal_event_series" => 128 * 1024,
+                "/rest/v1/rpc/save_training_delivery" => 1024 * 1024,
+                "/rest/v1/rpc/save_training_venue"
+                | "/rest/v1/rpc/save_internal_course_prices"
+                | "/rest/v1/rpc/training_offer_compensation"
+                | "/rest/v1/rpc/training_commercial_presets" => 256 * 1024,
+                _ => limit,
             }
-            "/rest/v1/rpc/save_client_request_brief" | "/rest/v1/rpc/save_job_briefing" => {
-                64 * 1024
-            }
-            "/rest/v1/rpc/submit_company_assignment_change"
-            | "/rest/v1/rpc/save_assignment_change" => 128 * 1024,
-            "/rest/v1/rpc/training_offer_creator_draft_action" => 256 * 1024,
-            "/rest/v1/rpc/create_job"
-            | "/rest/v1/rpc/create_capacity_job"
-            | "/rest/v1/rpc/create_client_request"
-            | "/rest/v1/rpc/create_client_request_with_brief"
-            | "/rest/v1/rpc/repeat_client_request"
-            | "/rest/v1/rpc/create_commission_job"
-            | "/rest/v1/rpc/create_course_run_job"
-            | "/rest/v1/rpc/create_training_offer_from_preset"
-            | "/rest/v1/rpc/apply_job_direct_edit"
-            | "/rest/v1/rpc/manage_job_offer" => 256 * 1024,
-            "/rest/v1/rpc/assignment_calendar_metadata" => 64 * 1024,
-            "/rest/v1/rpc/apply_json_calendar_commands" => 2 * 1024 * 1024,
-            "/rest/v1/rpc/import_my_calendar" => 8 * 1024 * 1024,
-            "/rest/v1/rpc/manage_global_event" | "/rest/v1/rpc/create_my_personal_event_series" => {
-                128 * 1024
-            }
-            "/rest/v1/rpc/save_training_delivery" => 1024 * 1024,
-            "/rest/v1/rpc/save_training_venue"
-            | "/rest/v1/rpc/save_internal_course_prices"
-            | "/rest/v1/rpc/training_offer_compensation"
-            | "/rest/v1/rpc/training_commercial_presets" => 256 * 1024,
-            _ => limit,
-        }
-    } else {
-        limit
-    };
+        } else {
+            limit
+        };
     if body.size_hint().lower() > limit as u64 {
         return api_error(StatusCode::PAYLOAD_TOO_LARGE, "body_too_large", id);
     }

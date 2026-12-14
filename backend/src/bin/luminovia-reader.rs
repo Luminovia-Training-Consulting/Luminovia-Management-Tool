@@ -46,6 +46,8 @@ mod dispatch;
 mod editor;
 #[path = "reader/evaluation.rs"]
 mod evaluation;
+#[path = "reader/evidence.rs"]
+mod evidence;
 #[path = "reader/exchange.rs"]
 mod exchange;
 #[path = "reader/expenses.rs"]
@@ -243,6 +245,7 @@ fn main() -> io::Result<()> {
         .chain(settlement::PROJECTIONS)
         .chain(accounting::PROJECTIONS)
         .chain(expenses::PROJECTIONS)
+        .chain(evidence::PROJECTIONS)
         .chain(reconciliation::PROJECTIONS)
         .chain(learning::PROJECTIONS)
         .chain(work::PROJECTIONS)
@@ -324,6 +327,7 @@ fn main() -> io::Result<()> {
     pricing::commands(&mut access)?;
     accounting::commands(&mut access)?;
     expenses::commands(&mut access)?;
+    evidence::commands(&mut access)?;
     payments::commands(&mut access)?;
     delivery::commands(&mut access)?;
     exchange::commands(&mut access)?;
