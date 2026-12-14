@@ -27,9 +27,18 @@ pub(super) async fn review(db: &mut PgConnection, cat: &Catalog, s: &Scope) -> R
         let mut digests = Vec::new();
         // Cursor bounds memory even when many rows contain long text. PostgreSQL's
         // canonical jsonb text preserves numeric scale and original timestamp types.
-        let select = format!(
-            "declare deletion_rows no scroll cursor for select to_jsonb(x)::text,{state} from {t} x where {p}"
-        );
+        // Extra platform relations grant only identifiers and a row digest.
+        // Never fetch integration secrets or other protected row contents.
+        let (oid,raw):(i64,bool)=sqlx::query_as("select $1::text::regclass::oid::bigint,has_table_privilege(current_user,$1::text::regclass,'SELECT')").bind(t).fetch_one(&mut *db).await?;
+        let select = if raw {
+            format!(
+                "declare deletion_rows no scroll cursor for select to_jsonb(x)::text,{state} from {t} x where {p}"
+            )
+        } else {
+            format!(
+                "declare deletion_rows no scroll cursor for select x.review_hash,{state} from private.deletion_digest_{oid} x where {p}"
+            )
+        };
         sqlx::query(AssertSqlSafe(select))
             .persistent(false)
             .execute(&mut *db)
@@ -50,7 +59,11 @@ pub(super) async fn review(db: &mut PgConnection, cat: &Catalog, s: &Scope) -> R
                 if matches!(state.as_deref(), Some("leased" | "sending" | "uncertain")) {
                     deliveries += 1;
                 }
-                digests.push(digest(canonical.as_bytes()));
+                digests.push(if raw {
+                    digest(canonical.as_bytes())
+                } else {
+                    canonical
+                });
             }
             if last {
                 break;

@@ -123,10 +123,12 @@ impl Entry {
             return Err(STALE);
         }
         if self.revision == 0 {
-            let count: i64 = sqlx::query_scalar("select count(*) from private.paths_entries")
-                .fetch_one(&mut *db)
+            const MAX_ENTRIES: i64 = 40;
+            let entries = sqlx::query("select 1 from private.paths_entries limit $1")
+                .bind(MAX_ENTRIES)
+                .fetch_all(&mut *db)
                 .await?;
-            if count >= 40 {
+            if entries.len() as i64 >= MAX_ENTRIES {
                 return Err(BAD);
             }
             let insert=sqlx::query("insert into private.path_port_entries(id,owner_id) values($1::text::uuid,auth.uid())").bind(&self.id).execute(&mut *db).await;
@@ -200,13 +202,15 @@ impl Entry {
         if let Some(key) = existing {
             return Ok(json!({"share_id":key}));
         }
-        let count: i64 = sqlx::query_scalar(
-            "select count(*) from private.path_port_shares where entry_id=$1::text::uuid",
+        const MAX_SHARES: i64 = 40;
+        let shares = sqlx::query(
+            "select 1 from private.path_port_shares where entry_id=$1::text::uuid limit $2",
         )
         .bind(&self.id)
-        .fetch_one(&mut *db)
+        .bind(MAX_SHARES)
+        .fetch_all(&mut *db)
         .await?;
-        if count >= 40 {
+        if shares.len() as i64 >= MAX_SHARES {
             return Err(BAD);
         }
         let key:String=sqlx::query_scalar("insert into private.path_port_shares(entry_id,revision,course_id,teacher_id) values($1::text::uuid,$2,$3::text::uuid,$4::text::uuid) returning id::text")

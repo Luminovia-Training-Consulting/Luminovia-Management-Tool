@@ -78,6 +78,8 @@ mod coursework;
 mod creation;
 #[path = "reader/creator.rs"]
 mod creator;
+#[path = "reader/deletion_index.rs"]
+mod deletion_index;
 #[path = "reader/deletion_review.rs"]
 mod deletion_review;
 #[path = "reader/delivery.rs"]
@@ -313,6 +315,7 @@ impl Projection {
         // These intermediates are only consumed through narrower views.
         if name.starts_with("reader_chat_")
             || name.starts_with("reader_ws_")
+            || name.starts_with("reader_deletion_")
             || matches!(
                 name,
                 "notice_course_events"
@@ -378,6 +381,16 @@ fn main() -> io::Result<()> {
             )
     };
     let first = args.next();
+    if first.as_deref() == Some("--retire-aggregates") && args.next().is_none() {
+        let mut out = io::stdout().lock();
+        writeln!(out, "begin; set local search_path=pg_catalog;")?;
+        chat_history::retire_aggregates(&mut out)?;
+        writeln!(
+            out,
+            "drop view if exists private.workflow_template_count,private.plan_ops_template_count,private.reservation_rate,private.academy_capacity_facts restrict; commit;"
+        )?;
+        return Ok(());
+    }
     if first.as_deref() == Some("--mail-worker") {
         let login = args
             .next()
@@ -424,7 +437,10 @@ fn main() -> io::Result<()> {
         }
         return writeln!(out, "commit;");
     }
-    if matches!(first.as_deref(), Some("--deletion" | "--mail-writer")) {
+    if matches!(
+        first.as_deref(),
+        Some("--deletion" | "--deletion-platform" | "--mail-writer")
+    ) {
         let login = args
             .next()
             .filter(valid)
@@ -432,9 +448,12 @@ fn main() -> io::Result<()> {
             .ok_or_else(|| io::Error::other("Expected exactly one login name"))?;
         let mut out = io::stdout().lock();
         writeln!(out, "begin; set local search_path=pg_catalog;")?;
-        if first.as_deref() == Some("--deletion") {
+        if first.as_deref() != Some("--mail-writer") {
             deletion_review::install(&mut out, &login)?;
             handover::install(&mut out, &login)?;
+            if first.as_deref() == Some("--deletion-platform") {
+                deletion_review::install_platform(&mut out, &login)?;
+            }
         } else {
             mail_settings::writer(&mut out, &login)?;
         }
@@ -602,6 +621,7 @@ fn main() -> io::Result<()> {
         .chain(mail_settings::PROJECTIONS)
         .chain(deletion_review::PROJECTIONS)
         .chain(handover::PROJECTIONS)
+        .chain(deletion_index::PROJECTIONS)
         .chain(edge_users::PROJECTIONS)
         .chain(learning_scan::PROJECTIONS)
     {
@@ -697,6 +717,7 @@ fn main() -> io::Result<()> {
     knowledge::commands(&mut access)?;
     classes::commands(&mut access)?;
     creator::commands(&mut access)?;
+    deletion_index::commands(&mut access)?;
     mail_settings::commands(&mut access)?;
     pwa::commands(&mut access)?;
     package_upload::commands(&mut access)?;

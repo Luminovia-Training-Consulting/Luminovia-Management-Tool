@@ -350,10 +350,11 @@ async fn save_template(
         )
         .execute(&mut *db)
         .await?;
-        let count: i64 = sqlx::query_scalar("select total from private.plan_ops_template_count")
-            .fetch_one(&mut *db)
-            .await?;
-        if count >= 100 {
+        if sqlx::query("select owned from private.plan_ops_templates offset 99 limit 1")
+            .fetch_optional(&mut *db)
+            .await?
+            .is_some()
+        {
             return Err(ReadError::TooLarge);
         }
         Ok(sqlx::query_scalar("insert into private.plan_ops_workflow(creator_id,title,shared,archived,items) values(auth.uid(),$1,$2,$3,$4::text::jsonb) returning id::text")

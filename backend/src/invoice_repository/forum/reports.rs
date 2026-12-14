@@ -35,13 +35,10 @@ pub(super) async fn report(db: &mut PgConnection, input: Report) -> Result<Value
     if let Some(key) = existing {
         return Ok(Value::String(key));
     }
-    let count: i64 = sqlx::query_scalar(
-        "select count(*) from private.forum_own_cases where
-        created_at>clock_timestamp()-interval '1 hour'",
-    )
-    .fetch_one(&mut *db)
-    .await?;
-    if count >= 5 {
+    let (now,nth):(String,Option<String>)=sqlx::query_as(
+ "select clock_timestamp()::text,(select r.created_at::text from private.forum_own_cases r order by r.created_at desc offset 4 limit 1)")
+ .fetch_one(&mut *db).await?;
+    if crate::invoice_repository::period::reached(&now, nth.as_deref(), 3600)? {
         return Err(LIMIT);
     }
     let result: String = sqlx::query_scalar(

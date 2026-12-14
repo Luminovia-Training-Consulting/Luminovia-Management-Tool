@@ -125,9 +125,10 @@ pub(super) async fn summary(db: &mut PgConnection, input: Page) -> Result<Value>
     if (internal && !premium) || (!internal && standard) {
         return Err(DENIED);
     }
-    let count: i64 = sqlx::query_scalar("select count(*) from private.att_runs")
-        .fetch_one(&mut *db)
-        .await?;
+    let count = sqlx::query("select id from private.att_runs")
+        .fetch_all(&mut *db)
+        .await?
+        .len();
     let mut page: Vec<(String, String)> = sqlx::query_as(
         "select distinct user_id::text as uid,name from private.att_members
  where $1::text is null or user_id>$1::text::uuid order by uid limit 51",

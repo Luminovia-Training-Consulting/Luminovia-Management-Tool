@@ -85,10 +85,8 @@ pub(super) async fn run(mut state: Verified, p: &Permit<'_>) -> Result<()> {
             pending.push((table, keys, ids))
         }
     }
-    if !pending
-        .iter()
-        .any(|(t, _, _)| matches!(t.as_str(), "public.course_runs" | "public.jobs"))
-    {
+    let target = root(&op.result.kind)?;
+    if !pending.iter().any(|(t, _, _)| t.as_str() == target) {
         return Err(CHANGED);
     }
     // A write trigger may have changed a reference when breaking a version

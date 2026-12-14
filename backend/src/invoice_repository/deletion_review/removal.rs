@@ -1,4 +1,4 @@
-//! Staged adapter for confirmed course runs and jobs only. Not an HTTP route.
+//! Staged adapter for confirmed review operations only. Not an HTTP route.
 //! No DB transaction survives a storage request. The coordinator renews the
 //! original caller's authority before each phase. Leases are never timed out.
 use super::*;

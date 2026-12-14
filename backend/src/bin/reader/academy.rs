@@ -120,7 +120,7 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  (licence.terms #>> '{limits,seat_count}')::bigint seat_limit,
  (licence.terms #>> '{limits,storage_bytes}')::bigint storage_limit,
  (licence.terms #>> '{limits,api_requests_per_minute}')::bigint api_requests_per_minute,
- (select coalesce(sum(version.size_bytes),0)::bigint from public.document_versions version) storage_used
+ null::bigint storage_used
  from private.installation_identity pin
  join private.installation_verified_licence licence using(installation_id)
  cross join private.academy_actor a
@@ -149,9 +149,13 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  where a.courses and current_setting('request.path',true)='/rpc/academy_course_archive_runs'"#,
     ),
     Projection::new(
+        "academy_stored_sizes",
+        "select v.size_bytes::bigint size_bytes from public.document_versions v where exists(select from private.academy_licence_limits)",
+    ),
+    Projection::new(
         "academy_archive_start",
-        r#"select r.id,min(s.starts_at) starts_at from private.academy_archive_courses r
- join public.course_sessions s on s.course_run_id=r.id group by r.id"#,
+        r#"select r.id,first_slot.starts_at from private.academy_archive_courses r
+ cross join lateral (select s.starts_at from public.course_sessions s where s.course_run_id=r.id order by s.starts_at limit 1) first_slot"#,
     ),
     Projection::new(
         "academy_draft_templates",
@@ -208,10 +212,9 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  where current_setting('request.path',true)='/rpc/academy_publish_course'"#,
     ),
     Projection::new(
-        "academy_capacity_facts",
-        r#"select (select count(*) from public.course_enrolments e
-  where e.course_run_id=r.id and e.status in ('enrolled','completed')) occupied
- from private.academy_target_course r
+        "academy_capacity_rows",
+        r#"select true occupied from private.academy_target_course r
+ join public.course_enrolments e on e.course_run_id=r.id and e.status in ('enrolled','completed')
  where current_setting('request.path',true)='/rpc/academy_set_course_capacity'"#,
     ),
     Projection::new(

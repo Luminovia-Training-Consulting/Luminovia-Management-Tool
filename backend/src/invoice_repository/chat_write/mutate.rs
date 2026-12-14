@@ -49,7 +49,7 @@ pub(super) async fn with_mentions(db: &mut PgConnection, input: WithMentions) ->
 
     let current = sqlx::query(
         "select room_id::text,body,content_version,document_id is not null attached,
-       deleted_at is not null deleted,created_at<clock_timestamp()-interval '15 minutes' closed
+       deleted_at is not null deleted,created_at::text,clock_timestamp()::text as observed
        from private.chat_write_edit_row for update",
     )
     .fetch_optional(&mut *db)
@@ -58,16 +58,26 @@ pub(super) async fn with_mentions(db: &mut PgConnection, input: WithMentions) ->
     if current.try_get::<i32, _>("content_version")? != expected {
         return Err(STALE);
     }
-    let count: i64 = sqlx::query_scalar("select count from private.chat_write_edit_rate")
-        .fetch_one(&mut *db)
-        .await?;
-    if count >= 30 {
+    let times=sqlx::query_as::<_,(String,Option<String>)>(
+ "select statement_timestamp()::text,e.created_at::text from private.chat_write_edit_times e order by e.created_at desc limit 30")
+ .fetch_all(&mut *db).await?;
+    let now = &times.first().ok_or(DENIED)?.0;
+    if crate::invoice_repository::period::reached(
+        now,
+        times.get(29).and_then(|r| r.1.as_deref()),
+        60,
+    )? {
         return Err(ReadError::RateLimited);
     }
     if current.try_get::<bool, _>("deleted")? {
         return Err(DENIED);
     }
-    if current.try_get::<bool, _>("closed")? {
+    use crate::invoice_repository::period::{elapsed, stamp};
+    if elapsed(
+        stamp(current.try_get("created_at")?)?,
+        stamp(current.try_get("observed")?)?,
+    ) > 15 * 60 * 1_000_000
+    {
         return Err(BAD);
     }
     let body = active_body(input.p_body.as_deref(), current.try_get("attached")?)?;

@@ -1,0 +1,314 @@
+private.academy_course_instructors private.academy_instructor_release_requests x.claim_id=p.claim_id
+private.assignment_withdrawals private.assignment_withdrawal_commands x.withdrawal_id=p.id
+private.chat_archives private.chat_archive_messages x.archive_id=p.id
+private.chat_content_versions private.chat_mention_versions x.message_id=p.message_id and x.version=p.version
+private.client_course_requests private.client_request_briefs x.request_id=p.id
+private.client_course_requests private.client_request_revisions x.request_id=p.id
+private.client_course_requests private.customer_order_receipts x.request_id=p.id
+private.company_course_webhooks private.company_course_webhook_deliveries x.subscription_id=p.id
+private.company_integration_keys private.company_course_webhooks x.integration_id=p.id
+private.company_invoice_intakes private.company_invoice_intake_claims x.intake_id=p.id
+private.company_participant_link_requests private.company_participant_memberships x.link_request_id=p.id
+private.course_assignment_attempts private.course_assignment_reviews x.attempt_id=p.id
+private.course_assignment_definitions private.course_assignment_attempts x.assignment_id=p.assignment_id and x.assignment_version=p.version
+private.course_assignment_definitions private.course_submissions x.assignment_id=p.assignment_id and x.assignment_version=p.version
+private.course_assignment_teams private.course_assignment_attempts x.assignment_id=p.assignment_id and x.team_id=p.id
+private.course_assignment_teams private.course_assignment_team_members x.assignment_id=p.assignment_id and x.team_id=p.id
+private.course_assignments private.course_assignment_definitions x.assignment_id=p.id
+private.course_assignments private.course_assignment_extensions x.assignment_id=p.id
+private.course_assignments private.course_assignment_teams x.assignment_id=p.id
+private.course_assignments private.course_submissions x.assignment_id=p.id and x.run_id=p.run_id
+private.course_bank_question_revisions private.course_bank_questions x.id=p.question_id and x.revision=p.revision
+private.course_bank_question_revisions private.course_quiz_bank_sources x.question_id=p.question_id and x.question_revision=p.revision
+private.course_bank_questions private.course_bank_question_revisions x.question_id=p.id
+private.course_classes private.company_class_notes x.class_id=p.id and x.organisation_id=p.organisation_id
+private.course_classes private.company_participant_invitation_dispatches x.class_id=p.id and x.organisation_id=p.organisation_id
+private.course_classes private.company_participant_memberships x.class_id=p.id and x.organisation_id=p.organisation_id
+private.course_classes private.course_class_assignments x.class_id=p.id and x.organisation_id=p.organisation_id
+private.course_classes private.job_dispatch x.class_id=p.id and x.organisation_id=p.organisation_id
+private.course_completion_policies public.course_enrolments x.course_run_id=p.run_id and x.course_completion_policy_version=p.version
+private.course_content_revisions public.course_enrolments x.course_run_id=p.course_run_id and x.course_content_version=p.version
+private.course_evaluations private.course_evaluation_revisions x.evaluation_id=p.id
+private.course_exam_settings private.course_exam_preparation x.run_id=p.run_id
+private.course_gradebook_policies private.course_gradebook_revisions x.run_id=p.run_id and x.policy_version=p.version
+private.course_h5p_packages private.course_h5p_progress x.version_id=p.version_id
+private.course_preparation_items private.academy_preparation_requests x.item_id=p.id
+private.course_quiz_attempts private.course_gradebook_revisions x.attempt_id=p.id and x.run_id=p.run_id and x.user_id=p.user_id
+private.course_quiz_attempts private.lms_competency_decisions x.quiz_attempt_id=p.id and x.run_id=p.run_id and x.user_id=p.user_id
+private.course_quiz_pool_blueprints private.course_quiz_pool_draws x.run_id=p.run_id and x.quiz_version=p.quiz_version
+private.course_quiz_versions private.course_gradebook_revisions x.run_id=p.run_id and x.quiz_version=p.version
+private.course_quiz_versions private.course_quiz_answer_drafts x.run_id=p.run_id and x.quiz_version=p.version
+private.course_quiz_versions private.course_quiz_attempts x.run_id=p.run_id and x.quiz_version=p.version
+private.course_quiz_versions private.course_quiz_bank_sources x.run_id=p.run_id and x.quiz_version=p.version
+private.course_quiz_versions private.course_quiz_pool_blueprints x.run_id=p.run_id and x.quiz_version=p.version
+private.course_resources private.course_attendance_evidence x.resource_id=p.id
+private.course_resources private.course_material_metadata_revisions x.resource_id=p.id
+private.course_resources private.course_resource_acknowledgements x.resource_id=p.id
+private.course_submissions private.course_assignment_attempts x.file_version_id=p.version_id
+private.course_submissions private.course_exam_results x.submitted_version_id=p.version_id
+private.course_text_exam_attempts private.course_text_exam_reviews x.run_id=p.run_id and x.exam_revision=p.exam_revision and x.learner_id=p.learner_id
+private.course_text_exam_versions private.course_text_exam_attempts x.run_id=p.run_id and x.exam_revision=p.revision
+private.course_text_exam_versions private.course_text_exam_time_revisions x.run_id=p.run_id and x.exam_revision=p.revision
+private.course_timed_exams private.course_exam_results x.run_id=p.run_id
+private.course_timed_exams private.course_exam_time_revisions x.run_id=p.run_id
+private.course_weighted_policies private.course_weighted_reviews x.run_id=p.run_id and x.policy_version=p.version
+private.course_weighted_reviews private.course_weighted_releases x.run_id=p.run_id and x.user_id=p.user_id and x.review_revision=p.revision
+private.invoice_exception_approvals public.invoices x.exception_approval_id=p.id
+private.invoice_review_requests private.invoice_exception_approvals x.request_id=p.id
+private.invoice_series_approvals public.invoices x.series_approval_id=p.id
+private.invoice_series_corrections private.invoice_series_repayments x.correction_id=p.id
+private.job_publication_plans private.job_publication_invitees x.job_id=p.job_id
+private.learning_portfolio_uploads private.learning_portfolio_evidence x.version_id=p.version_id
+private.learning_portfolio_uploads private.lms_peer_entries x.attachment_version=p.version_id
+private.learning_program_courses private.learning_program_path_exceptions x.program_id=p.program_id and x.position=p.position
+private.learning_program_members private.learning_program_path_exceptions x.program_id=p.program_id and x.user_id=p.user_id
+private.learning_programs private.learning_program_courses x.program_id=p.id
+private.learning_programs private.learning_program_curriculum_revisions x.program_id=p.id
+private.learning_programs private.learning_program_members x.program_id=p.id
+private.lecturer_expenses private.expense_receipt_reservations x.expense_id=p.id
+private.lecturer_expenses private.lecturer_expense_commands x.expense_id=p.id
+private.lms_competency_framework_revisions private.lms_competency_frameworks x.id=p.framework_id and x.revision=p.revision
+private.lms_competency_framework_revisions private.lms_course_competency_pins x.framework_id=p.framework_id and x.framework_revision=p.revision
+private.lms_competency_frameworks private.lms_competency_framework_revisions x.framework_id=p.id
+private.lms_course_competency_pins private.lms_competency_decisions x.run_id=p.run_id and x.pin_revision=p.revision
+private.lms_peer_entries private.lms_peer_matches x.run_id=p.run_id and x.round_number=p.round_number and x.author_entry=p.id
+private.lms_peer_entries private.lms_peer_matches x.run_id=p.run_id and x.round_number=p.round_number and x.reviewer_entry=p.id
+private.lms_peer_rounds private.lms_peer_entries x.run_id=p.run_id and x.round_number=p.round_number
+private.lms_peer_rounds private.lms_peer_matches x.run_id=p.run_id and x.round_number=p.round_number
+private.lti_ags_lineitems private.lti_ags_results x.registration_id=p.registration_id and x.line_item_id=p.id
+private.lti_course_registrations private.lti_ags_lineitems x.registration_id=p.id
+private.lti_course_registrations private.lti_deep_link_selections x.registration_id=p.id
+private.lti_course_registrations private.lti_resource_links x.registration_id=p.id
+private.lti_course_registrations private.lti_subjects x.registration_id=p.id
+private.lti_subjects private.lti_ags_results x.registration_id=p.registration_id and x.subject_id=p.subject_id
+private.qualification_evidence private.qualification_events x.evidence_id=p.id
+private.qualification_evidence private.qualification_states x.evidence_id=p.id
+private.resource_comments private.resource_comment_revisions x.comment_id=p.id
+private.teaching_timesheets private.teaching_timesheet_history x.timesheet_id=p.id
+private.training_block_imports private.training_block_assignment_approvals x.job_id=p.job_id
+private.training_block_imports private.training_block_responses x.job_id=p.job_id
+private.work_tasks private.work_task_history x.task_id=p.id
+public.assignment_sessions private.delivery_records x.session_id=p.id
+public.assignment_sessions private.teaching_timesheets x.session_id=p.id
+public.building_block_sources public.course_templates x.building_block_source_id=p.id and x.building_block_id=p.building_block_id
+public.building_blocks public.building_block_sources x.building_block_id=p.id
+public.building_blocks public.course_templates x.building_block_id=p.id
+public.chat_rooms private.academy_course_material_intake x.room_id=p.id
+public.chat_rooms private.chat_archives x.room_id=p.id
+public.chat_rooms private.chat_topic_invitations x.room_id=p.id
+public.chat_rooms private.participant_chat_origins x.room_id=p.id
+public.chat_rooms public.chat_members x.room_id=p.id
+public.chat_rooms public.course_chat_activity x.room_id=p.id
+public.chat_rooms public.documents x.room_id=p.id
+public.chat_rooms public.messages x.room_id=p.id
+public.contracts private.invoice_exception_approvals x.contract_id=p.id
+public.contracts private.invoice_series_approvals x.contract_id=p.id
+public.contracts private.invoice_series_corrections x.contract_id=p.id
+public.contracts public.contract_acceptances x.contract_id=p.id
+public.contracts public.job_claims x.contract_id=p.id
+public.course_enrolments private.course_gradebook_revisions x.run_id=p.course_run_id and x.user_id=p.user_id
+public.course_enrolments private.course_weighted_reviews x.run_id=p.course_run_id and x.user_id=p.user_id
+public.course_runs private.academy_account_requests x.delivery_course_id=p.id
+public.course_runs private.academy_course_draft_requests x.run_id=p.id
+public.course_runs private.academy_course_instructors x.course_id=p.id
+public.course_runs private.academy_course_material_intake x.run_id=p.id
+public.course_runs private.academy_preparation_requests x.course_id=p.id
+public.course_runs private.course_access_preparation x.course_run_id=p.id
+public.course_runs private.course_assignments x.run_id=p.id
+public.course_runs private.course_class_assignments x.course_id=p.id and x.organisation_id=p.organisation_id
+public.course_runs private.course_closeout_reviews x.course_run_id=p.id
+public.course_runs private.course_completion_policies x.run_id=p.id
+public.course_runs private.course_completion_records x.run_id=p.id
+public.course_runs private.course_content_drafts x.course_run_id=p.id
+public.course_runs private.course_content_revisions x.course_run_id=p.id
+public.course_runs private.course_creator_drafts x.course_run_id=p.id
+public.course_runs private.course_curriculum_reviews x.run_id=p.id
+public.course_runs private.course_evaluations x.run_id=p.id
+public.course_runs private.course_exam_documents x.run_id=p.id
+public.course_runs private.course_exam_settings x.run_id=p.id
+public.course_runs private.course_feedback x.run_id=p.id
+public.course_runs private.course_gradebook_policies x.run_id=p.id
+public.course_runs private.course_h5p_packages x.run_id=p.id
+public.course_runs private.course_instruction_receipts x.course_run_id=p.id
+public.course_runs private.course_meeting_links x.course_run_id=p.id
+public.course_runs private.course_notebooks x.run_id=p.id
+public.course_runs private.course_preparation_items x.run_id=p.id
+public.course_runs private.course_questions x.run_id=p.id
+public.course_runs private.course_quiz_versions x.run_id=p.id
+public.course_runs private.course_quizzes x.run_id=p.id
+public.course_runs private.course_readiness_events x.course_run_id=p.id
+public.course_runs private.course_readiness_settings x.course_run_id=p.id
+public.course_runs private.course_readiness_tasks x.course_run_id=p.id
+public.course_runs private.course_resources x.run_id=p.id
+public.course_runs private.course_run_job_requests x.course_run_id=p.id
+public.course_runs private.course_scorm_packages x.run_id=p.id
+public.course_runs private.course_start_alerts x.course_run_id=p.id
+public.course_runs private.course_start_policies x.course_run_id=p.id
+public.course_runs private.course_submission_settings x.run_id=p.id
+public.course_runs private.course_submissions x.run_id=p.id
+public.course_runs private.course_teaching_outlines x.course_run_id=p.id
+public.course_runs private.course_text_exam_versions x.run_id=p.id
+public.course_runs private.course_timed_exams x.run_id=p.id
+public.course_runs private.course_weighted_policies x.run_id=p.id
+public.course_runs private.course_welcome_revisions x.course_run_id=p.id
+public.course_runs private.course_workspace_settings x.run_id=p.id
+public.course_runs private.course_xapi_delivery_status x.run_id=p.id
+public.course_runs private.learning_portfolio_shares x.course_id=p.id
+public.course_runs private.learning_program_courses x.course_id=p.id
+public.course_runs private.lms_course_competency_pins x.run_id=p.id
+public.course_runs private.lms_peer_rounds x.run_id=p.id
+public.course_runs private.lti_course_registrations x.run_id=p.id
+public.course_runs private.training_block_imports x.course_run_id=p.id
+public.course_runs private.training_course_copy_requests x.target_run_id=p.id
+public.course_runs private.training_course_delivery x.course_run_id=p.id
+public.course_runs private.training_offer_creator_drafts x.course_run_id=p.id
+public.course_runs public.chat_rooms x.course_run_id=p.id
+public.course_runs public.course_enrolments x.course_run_id=p.id
+public.course_runs public.course_reviews x.course_run_id=p.id
+public.course_runs public.course_sessions x.course_run_id=p.id
+public.course_runs public.jobs x.course_run_id=p.id
+public.course_sessions private.academy_course_material_intake x.session_id=p.id
+public.course_sessions private.course_attendance x.session_id=p.id
+public.course_sessions private.course_attendance_audit x.session_id=p.id
+public.course_sessions private.course_attendance_evidence x.session_id=p.id
+public.course_sessions private.training_session_delivery x.course_session_id=p.id
+public.course_sessions public.job_sessions x.course_session_id=p.id
+public.course_templates private.course_template_planning_budgets x.template_id=p.id
+public.course_templates private.resource_comments x.template_id=p.id
+public.course_templates private.wiki_revision_course_templates x.template_id=p.id
+public.course_templates public.building_blocks x.default_template_id=p.id
+public.course_templates public.course_runs x.template_id=p.id
+public.course_templates public.course_template_topics x.template_id=p.id
+public.document_versions private.academy_course_material_intake x.version_id=p.id
+public.document_versions private.company_invoice_intakes x.document_version_id=p.id
+public.document_versions private.course_attendance_evidence x.version_id=p.id
+public.document_versions private.course_exam_documents x.version_id=p.id
+public.document_versions private.course_h5p_packages x.version_id=p.id
+public.document_versions private.course_resources x.version_id=p.id
+public.document_versions private.course_scorm_packages x.version_id=p.id
+public.document_versions private.course_submissions x.version_id=p.id
+public.document_versions private.course_teaching_outlines x.version_id=p.id
+public.document_versions private.expense_receipt_reservations x.version_id=p.id
+public.document_versions private.learning_portfolio_uploads x.version_id=p.id
+public.document_versions private.lecturer_expenses x.receipt_version_id=p.id
+public.document_versions private.organisation_contract_files x.version_id=p.id
+public.document_versions private.qualification_evidence x.document_version_id=p.id
+public.document_versions private.support_attachments x.version_id=p.id
+public.document_versions private.wiki_revision_attachments x.version_id=p.id
+public.document_versions public.contracts x.document_version_id=p.id
+public.document_versions public.invoices x.document_version_id=p.id
+public.document_versions public.profile_avatars x.document_version_id=p.id
+public.documents private.company_invoice_intakes x.document_id=p.id
+public.documents private.document_organisation x.document_id=p.id
+public.documents private.organisation_contract_files x.document_id=p.id
+public.documents private.support_attachments x.document_id=p.id
+public.documents public.document_versions x.document_id=p.id
+public.documents public.messages x.document_id=p.id
+public.invitation_requests private.company_participant_invitation_dispatches x.invitation_id=p.id
+public.invitation_requests private.company_participant_memberships x.invitation_id=p.id
+public.invoices private.invoice_series_credits x.invoice_id=p.id
+public.invoices private.lecturer_expenses x.invoice_id=p.id
+public.invoices public.invoice_items x.invoice_id=p.id
+public.invoices public.payment_records x.invoice_id=p.id
+public.job_claims private.academy_course_instructors x.claim_id=p.id
+public.job_claims private.assignment_change_requests x.claim_id=p.id
+public.job_claims private.assignment_removal_appeals x.claim_id=p.id
+public.job_claims private.assignment_withdrawals x.claim_id=p.id
+public.job_claims private.claim_revenue_ledger x.claim_id=p.id
+public.job_claims private.company_invoice_intake_claims x.claim_id=p.id
+public.job_claims private.company_lecturer_decisions x.claim_id=p.id
+public.job_claims private.company_rejection_finance_resolutions x.claim_id=p.id
+public.job_claims private.customer_order_receipts x.claim_id=p.id
+public.job_claims private.emergency_assignment_days x.source_claim_id=p.id
+public.job_claims private.invoice_exception_approvals x.claim_id=p.id
+public.job_claims private.invoice_review_requests x.claim_id=p.id
+public.job_claims private.invoice_series_approvals x.claim_id=p.id
+public.job_claims private.invoice_series_corrections x.claim_id=p.id
+public.job_claims private.job_substitutions x.accepted_claim_id=p.id
+public.job_claims private.job_substitutions x.original_claim_id=p.id
+public.job_claims private.lecturer_expenses x.claim_id=p.id
+public.job_claims private.partial_teaching_replacements x.replacement_claim_id=p.id
+public.job_claims private.partial_teaching_replacements x.source_claim_id=p.id
+public.job_claims private.replacement_offers x.original_claim_id=p.id
+public.job_claims private.replacement_offers x.replacement_claim_id=p.id
+public.job_claims private.staff_assignment_requirement_overrides x.claim_id=p.id
+public.job_claims private.teaching_preparation x.claim_id=p.id
+public.job_claims private.training_assignment_delivery x.claim_id=p.id
+public.job_claims public.assignment_sessions x.claim_id=p.id
+public.job_claims public.claim_events x.claim_id=p.id
+public.job_claims public.invoice_items x.claim_id=p.id
+public.jobs private.claim_revenue_ledger x.job_id=p.id
+public.jobs private.client_course_requests x.job_id=p.id
+public.jobs private.course_offer_mail_publications x.job_id=p.id
+public.jobs private.course_run_job_requests x.job_id=p.id
+public.jobs private.emergency_assignment_days x.job_id=p.id
+public.jobs private.internal_course_revenue x.job_id=p.id
+public.jobs private.job_briefing_requests x.job_id=p.id
+public.jobs private.job_briefings x.job_id=p.id
+public.jobs private.job_commission_offers x.job_id=p.id
+public.jobs private.job_dispatch x.job_id=p.id
+public.jobs private.job_matching_requirements x.job_id=p.id
+public.jobs private.job_publication_plans x.job_id=p.id
+public.jobs private.job_publication_requests x.job_id=p.id
+public.jobs private.job_substitutions x.job_id=p.id
+public.jobs private.job_waitlist x.job_id=p.id
+public.jobs private.resource_comments x.job_id=p.id
+public.jobs private.training_block_imports x.job_id=p.id
+public.jobs private.training_offer_creator_drafts x.job_id=p.id
+public.jobs public.chat_rooms x.job_id=p.id
+public.jobs public.documents x.job_id=p.id
+public.jobs public.job_claims x.job_id=p.id
+public.jobs public.job_requirements x.job_id=p.id
+public.jobs public.job_sessions x.job_id=p.id
+public.messages private.chat_archive_messages x.message_id=p.id
+public.messages private.chat_content_versions x.message_id=p.id
+public.messages private.chat_hidden_messages x.message_id=p.id
+public.messages private.chat_message_draft_imports x.first_message_id=p.id
+public.messages private.chat_message_replies x.message_id=p.id
+public.messages private.chat_message_replies x.reply_to_id=p.id
+public.messages private.chat_reply_requests x.reply_id=p.id
+public.messages private.chat_topic_message_pins x.message_id=p.id
+public.messages private.work_tasks x.source_message_id=p.id
+public.messages public.chat_message_revisions x.message_id=p.id
+public.organisation_contacts private.company_dispatch_settings x.contact_id=p.id
+public.organisation_contacts private.course_workspace_settings x.contact_id=p.id
+public.organisations private.academy_account_requests x.organisation_id=p.id
+public.organisations private.academy_customer_settings x.organisation_id=p.id
+public.organisations private.academy_organisation_requests x.organisation_id=p.id
+public.organisations private.account_organisation_creations x.organisation_id=p.id
+public.organisations private.assignment_change_requests x.company_review_organisation_id=p.id
+public.organisations private.claim_revenue_ledger x.organisation_id=p.id
+public.organisations private.client_course_requests x.organisation_id=p.id
+public.organisations private.company_dispatch_settings x.organisation_id=p.id
+public.organisations private.company_integration_keys x.organisation_id=p.id
+public.organisations private.company_invoice_intakes x.organisation_id=p.id
+public.organisations private.company_lecturer_blocks x.organisation_id=p.id
+public.organisations private.company_lecturers x.organisation_id=p.id
+public.organisations private.company_participant_activity x.organisation_id=p.id
+public.organisations private.company_participant_invitation_dispatches x.organisation_id=p.id
+public.organisations private.company_participant_link_requests x.organisation_id=p.id
+public.organisations private.company_participant_membership_commands x.organisation_id=p.id
+public.organisations private.company_participant_memberships x.organisation_id=p.id
+public.organisations private.company_premium_commands x.organisation_id=p.id
+public.organisations private.company_premium_settings x.organisation_id=p.id
+public.organisations private.course_bank_questions x.organisation_id=p.id
+public.organisations private.course_chat_protection_settings x.organisation_id=p.id
+public.organisations private.course_classes x.organisation_id=p.id
+public.organisations private.customer_order_receipts x.organisation_id=p.id
+public.organisations private.job_commission_offers x.organisation_id=p.id
+public.organisations private.learning_programs x.organisation_id=p.id
+public.organisations private.lms_competency_frameworks x.organisation_id=p.id
+public.organisations private.organisation_assignment_customer_policies x.organisation_id=p.id
+public.organisations private.organisation_contract_files x.organisation_id=p.id
+public.organisations private.organisation_takeover_exemptions x.organisation_id=p.id
+public.organisations private.training_block_imports x.organisation_id=p.id
+public.organisations private.training_commercial_presets x.organisation_id=p.id
+public.organisations private.training_operational_presets x.organisation_id=p.id
+public.organisations private.training_venues x.organisation_id=p.id
+public.organisations public.client_organisation_memberships x.organisation_id=p.id
+public.organisations public.course_runs x.organisation_id=p.id
+public.organisations public.course_templates x.owner_organisation_id=p.id
+public.organisations public.invitation_requests x.organisation_id=p.id
+public.organisations public.organisation_contacts x.organisation_id=p.id
+public.organisations public.organisation_private_details x.organisation_id=p.id
+public.payment_records private.invoice_series_credits x.payment_id=p.id

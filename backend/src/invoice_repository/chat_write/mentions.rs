@@ -51,11 +51,14 @@ impl Mentions {
         )
         .fetch_all(&mut *db)
         .await?;
-        let permitted: Option<i64> =
-            sqlx::query_scalar("select eligible from private.chat_write_mention_count")
-                .fetch_optional(db)
-                .await?;
-        if permitted != Some(self.sorted.len() as i64) {
+        // A single false row is an authorized room with no mentions.
+        // An empty result means the room or route is no longer authorized.
+        let targets = sqlx::query_scalar::<_, bool>(
+            "select eligible from private.chat_write_mention_facts limit 21",
+        )
+        .fetch_all(db)
+        .await?;
+        if targets.is_empty() || targets.into_iter().filter(|v| *v).count() != self.sorted.len() {
             return Err(DENIED);
         }
         Ok(())

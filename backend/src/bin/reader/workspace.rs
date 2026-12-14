@@ -31,7 +31,7 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  and (internal or standard or current_setting('request.path',true)='/rpc/course_workspace_entitlement')"#,
     ),
     Projection::new(
-        "ws_course",
+        "ws_course_scope",
         r#"select a.*,t.title,t.description,t.syllabus,r.time_zone,
  case when a.disclosed then r.venue else '' end venue,r.delivery_type,
  case when a.disclosed then o.name end organisation_name,
@@ -39,19 +39,23 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  a.premium and exists(select from private.course_exam_settings e where e.run_id=r.id and e.required) exam_required
  from private.reader_ws_scope a join public.course_runs r on r.id=a.id
  join public.course_templates t on t.id=r.template_id left join public.organisations o on o.id=r.organisation_id
- cross join lateral (select min(starts_at) starts_at,max(ends_at) ends_at,
- min(starts_at) filter(where starts_at>statement_timestamp()) next_start_at,
- count(*) session_count,count(*) filter(where ends_at<=statement_timestamp()) elapsed_session_count
- from public.course_sessions where course_run_id=r.id) schedule"#,
+ cross join lateral (select
+ (select s.starts_at from public.course_sessions s where s.course_run_id=r.id order by s.starts_at limit 1) starts_at,
+ (select s.ends_at from public.course_sessions s where s.course_run_id=r.id order by s.ends_at desc limit 1) ends_at) schedule"#,
     ),
     Projection::new(
-        "ws_catalogue",
+        "ws_catalogue_courses",
         r#"select c.*,array(select p.display_name from public.profiles p where p.active
  and exists(select from public.job_claims claim join public.jobs j on j.id=claim.job_id
  where claim.lecturer_id=p.id and j.course_run_id=c.id and claim.status='confirmed' and (c.internal or
  exists(select from private.academy_course_instructors t where t.course_id=c.id and t.claim_id=claim.id
  and t.instructor_id=p.id and t.released_at is null))) order by p.display_name,p.id) instructor_names
- from private.ws_course c where current_setting('request.path',true)='/rpc/my_course_workspaces'"#,
+ from private.ws_course_scope c where current_setting('request.path',true)='/rpc/my_course_workspaces'"#,
+    ),
+    Projection::new(
+        "ws_catalogue_sessions",
+        r#"select c.id course_id,s.starts_at,s.ends_at from private.reader_ws_scope c
+ join public.course_sessions s on s.course_run_id=c.id where current_setting('request.path',true)='/rpc/my_course_workspaces'"#,
     ),
     Projection::new(
         "reader_ws_detail",
@@ -73,7 +77,8 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  from private.reader_ws_detail c join public.course_runs r on r.id=c.id
  left join private.course_workspace_settings s on s.run_id=c.id and c.premium
  left join private.course_meeting_links link on link.course_run_id=c.id and c.disclosed and c.premium
- and r.delivery_type='online' and not exists(select from public.course_sessions where course_run_id=c.id group by course_run_id having max(ends_at)<now())
+ and r.delivery_type='online' and not coalesce(
+ (select s.ends_at<now() from public.course_sessions s where s.course_run_id=c.id order by s.ends_at desc limit 1),false)
  left join private.course_exam_settings es on es.run_id=c.id and c.premium
  left join private.course_timed_exams t on t.run_id=c.id and c.premium"#,
     ),
@@ -132,10 +137,12 @@ pub(super) const PROJECTIONS: &[Projection] = &[
         r#"select f.rating,f.comment,f.version from private.course_feedback f join private.reader_ws_detail c on f.run_id=c.id where c.premium and f.user_id=auth.uid()"#,
     ),
     Projection::new(
-        "ws_summary",
-        r#"select count(*) total,case when count(*)>=3 then round(avg(f.rating),2) end average,
- case when count(*)>=3 then array_agg(f.comment) filter(where f.comment<>'') else array[]::text[] end comments
- from private.course_feedback f join private.reader_ws_detail c on f.run_id=c.id where c.premium and (c.staff or c.client)"#,
+        "ws_feedback_facts",
+        r#"select case when eligible.visible then f.rating end rating,
+ case when eligible.visible then nullif(f.comment,'') end comment
+ from private.reader_ws_detail c join private.course_feedback f on f.run_id=c.id
+ cross join lateral (select exists(select from private.course_feedback x where x.run_id=c.id offset 2 limit 1) visible) eligible
+ where c.premium and (c.staff or c.client) and current_setting('request.path',true)='/rpc/course_workspace'"#,
     ),
     Projection::new(
         "ws_completion",
@@ -227,12 +234,13 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  order by d.attempt_number desc limit 1"#,
     ),
     Projection::new(
-        "ws_quiz",
-        r#"select q.version,q.published,q.pass_percent,q.max_attempts,q.draw_count,
- (select count(*) from private.course_quiz_attempts a where a.run_id=q.run_id and a.quiz_version=q.version and a.user_id=auth.uid()) attempts,
- exists(select from private.course_quiz_attempts a where a.run_id=q.run_id and a.quiz_version=q.version and a.user_id=auth.uid() and a.passed) passed,
- (select score from private.course_quiz_attempts a where a.run_id=q.run_id and a.quiz_version=q.version and a.user_id=auth.uid() order by created_at desc limit 1) last_score
- from private.reader_ws_quiz q"#,
+        "ws_quiz_settings",
+        r#"select q.version,q.published,q.pass_percent,q.max_attempts,q.draw_count from private.reader_ws_quiz q"#,
+    ),
+    Projection::new(
+        "ws_quiz_attempt_facts",
+        r#"select a.score,a.passed,a.created_at from private.reader_ws_quiz q
+ join private.course_quiz_attempts a on a.run_id=q.run_id and a.quiz_version=q.version and a.user_id=auth.uid()"#,
     ),
     Projection::new(
         "ws_draft",

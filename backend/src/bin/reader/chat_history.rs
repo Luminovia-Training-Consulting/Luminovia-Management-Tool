@@ -20,10 +20,9 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  where not exists(select from private.chat_hidden_messages h where h.user_id=auth.uid() and h.message_id=m.id)"#,
     ),
     Projection::new(
-        "history_reactions",
-        r#"select m.id,x.emoji,count(*) as total,bool_or(x.user_id=auth.uid()) mine
- from private.history_messages m join public.message_reactions x on x.message_id=m.id and x.removed_at is null
- group by m.id,x.emoji"#,
+        "history_reaction_facts",
+        r#"select m.id,x.emoji,x.user_id=auth.uid() mine
+ from private.history_messages m join public.message_reactions x on x.message_id=m.id and x.removed_at is null"#,
     ),
     Projection::new(
         "history_mentions",
@@ -49,14 +48,11 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  where r.kind='topic' and m.deleted_at is null and current_setting('request.path',true)='/rpc/chat_topic_pinned_messages'"#,
     ),
     Projection::new(
-        "history_rooms",
+        "history_room_list",
         r#"select r.id room_id,r.kind,r.job_id,r.owner_id,
  case when r.kind='dm' then coalesce((select p.display_name from public.chat_members peer
  join public.profiles p on p.id=peer.user_id where peer.room_id=r.id and peer.user_id<>auth.uid() limit 1),'')
  else coalesce(nullif(r.title,''),j.title,'') end title,
- (select count(*) from public.messages x where x.room_id=r.id and x.sender_id<>auth.uid() and x.deleted_at is null
- and (x.created_at,x.id)>(me.last_read_at,me.last_read_message_id)
- and not exists(select from private.chat_hidden_messages h where h.user_id=auth.uid() and h.message_id=x.id)) unread_count,
  case when me.personal_history_cleared then latest.created_at else physical.created_at end last_message_at,
  me.muted,me.manual_unread_at is not null marked,me.personal_history_cleared,
  latest.id,case when latest.deleted_at is null then latest.body end ciphertext
@@ -71,6 +67,15 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  order by coalesce(physical.created_at,r.created_at) desc,r.id"#,
     ),
     Projection::new(
+        "history_unread_facts",
+        r#"select x.room_id
+ from private.reader_chat_scope s join public.chat_members me on me.room_id=s.id and me.user_id=auth.uid() and me.removed_at is null
+ join public.messages x on x.room_id=s.id and x.sender_id<>auth.uid() and x.deleted_at is null
+ and (x.created_at,x.id)>(me.last_read_at,me.last_read_message_id)
+ where current_setting('request.path',true)='/rpc/chat_rooms_with_manual_unread'
+ and not exists(select from private.chat_hidden_messages h where h.user_id=auth.uid() and h.message_id=x.id)"#,
+    ),
+    Projection::new(
         "history_pin_target",
         r#"select m.id,m.room_id
  from private.reader_chat_scope s join public.chat_rooms r on r.id=s.id and r.kind='topic'
@@ -80,8 +85,8 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  and not exists(select from private.chat_hidden_messages h where h.user_id=auth.uid() and h.message_id=m.id)"#,
     ),
     Projection::new(
-        "history_pin_totals",
-        r#"select count(*) total from private.history_pin_target t
+        "history_pin_facts",
+        r#"select true present from private.history_pin_target t
  join public.messages m on m.room_id=t.room_id join private.chat_topic_message_pins x on x.message_id=m.id"#,
     ),
 ];
@@ -95,4 +100,15 @@ pub(super) fn commands(c: &mut Commands<'_, impl std::io::Write>) -> std::io::Re
 ("pin","message_id","private.chat_topic_message_pins","message_id=(select id from private.history_pin_target)","select,insert(message_id),delete"),
 ("audit","actor_id,action,resource_id,details","public.audit_events","actor_id=auth.uid() and action in ('chat.message_pinned','chat.message_unpinned') and resource_id=(select id from private.history_pin_target)","insert")
 ])
+}
+
+// Invoke only after all serving instances have switched to the new views.
+// Fail if any external dependency still needs an obsolete projection.
+pub(super) fn retire_aggregates(out: &mut impl std::io::Write) -> std::io::Result<()> {
+    writeln!(
+        out,
+        "drop view if exists private.history_reactions, private.history_rooms,
+ private.history_pin_totals, private.chat_write_mention_count, private.chat_write_send_rate,
+ private.chat_write_edit_rate, private.forum_summary, private.comment_actor_rate restrict;"
+    )
 }

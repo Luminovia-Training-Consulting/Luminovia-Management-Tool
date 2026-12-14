@@ -232,7 +232,7 @@ async fn grant(db: &mut PgConnection, id: &str, payload: Value) -> Result<Value>
     }
     if let Some(course) = course.as_deref() {
         context(db, "luminovia.support_course", course).await?;
-        sqlx::query("select id from private.academy_support_course")
+        sqlx::query("select id from private.academy_support_course_facts")
             .fetch_optional(&mut *db)
             .await?
             .ok_or(BAD)?;
@@ -357,13 +357,15 @@ async fn read(
         "course" => {
             let course = grant.course.as_deref().ok_or(DENIED)?;
             context(db, "luminovia.support_course", course).await?;
-            let row =
-                sqlx::query("select published,session_count from private.academy_support_course")
-                    .fetch_optional(&mut *db)
-                    .await?
-                    .ok_or(DENIED)?;
+            let row = sqlx::query("select published from private.academy_support_course_facts")
+                .fetch_optional(&mut *db)
+                .await?
+                .ok_or(DENIED)?;
+            let sessions = sqlx::query("select id from private.academy_support_sessions")
+                .fetch_all(&mut *db)
+                .await?;
             json!({"scope":"course","course_id":course,"published":row.try_get::<bool,_>("published")?,
-                "session_count":row.try_get::<i64,_>("session_count")?})
+                "session_count":sessions.len()})
         }
         _ => return Err(DENIED),
     };

@@ -135,7 +135,7 @@ pub(super) async fn load(db: &mut PgConnection, p: Detail) -> Result<Value> {
         }
         out["feedback"] = one(db, "select to_jsonb(f)::text from private.ws_feedback f").await?;
         if editor {
-            out["feedback_summary"]=one(db,"select to_jsonb(f)::text from (select total as count, average,comments from private.ws_summary) f").await?;
+            out["feedback_summary"] = feedback_summary(db).await?;
             out["roster"] = roster(db, &sessions, legacy).await?;
         }
         if legacy && flag(&c, "staff") {
@@ -249,8 +249,66 @@ json!({"session_id":s["id"],"state":a["state"],"minutes":a["minutes"],"version":
     }
     Ok(Value::Array(people))
 }
+async fn feedback_summary(db: &mut PgConnection) -> Result<Value> {
+    let mut facts = sqlx::query_as::<_, (Option<i64>, Option<String>)>(
+        "select rating::bigint,comment from private.ws_feedback_facts",
+    )
+    .fetch(db);
+    let mut count = 0_i64;
+    let mut ratings = 0_i64;
+    let mut sum = 0_i64;
+    let mut comments = Vec::new();
+    while let Some(fact) = std::future::poll_fn(|cx| facts.as_mut().poll_next(cx)).await {
+        let (rating, comment) = fact?;
+        count += 1;
+        if let Some(rating) = rating {
+            ratings += 1;
+            sum += rating;
+        }
+        if let Some(comment) = comment {
+            comments.push(comment);
+        }
+    }
+    if count < 3 {
+        return Ok(json!({"count":count,"average":null,"comments":[]}));
+    }
+    let average = (ratings > 0).then(|| ((sum * 100 + ratings / 2) / ratings) as f64 / 100.0);
+    // SQL's filtered array aggregate returned null when no feedback had a comment.
+    Ok(
+        json!({"count":count,"average":average,"comments":(!comments.is_empty()).then_some(comments)}),
+    )
+}
+
+pub(super) async fn quiz_state(db: &mut PgConnection) -> Result<Value> {
+    let mut settings = one(
+        db,
+        "select to_jsonb(q)::text from private.ws_quiz_settings q",
+    )
+    .await?;
+    if settings.is_null() {
+        return Ok(settings);
+    }
+    let mut tries = sqlx::query_as::<_, (i32, bool)>(
+        "select score::integer,passed from private.ws_quiz_attempt_facts order by created_at desc",
+    )
+    .fetch(db);
+    let mut count = 0_usize;
+    let mut passed = false;
+    let mut last_score = None;
+    while let Some(attempt) = std::future::poll_fn(|cx| tries.as_mut().poll_next(cx)).await {
+        let (score, passed_attempt) = attempt?;
+        last_score.get_or_insert(score);
+        passed |= passed_attempt;
+        count += 1;
+    }
+    settings["attempts"] = json!(count);
+    settings["passed"] = json!(passed);
+    settings["last_score"] = json!(last_score);
+    Ok(settings)
+}
+
 async fn quiz(db: &mut PgConnection, c: &Value) -> Result<Value> {
-    let q = one(db, "select to_jsonb(q)::text from private.ws_quiz q").await?;
+    let q = quiz_state(db).await?;
     if q.is_null() {
         return Ok(q);
     }

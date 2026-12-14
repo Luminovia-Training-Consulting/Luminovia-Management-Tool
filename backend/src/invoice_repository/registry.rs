@@ -35,6 +35,7 @@ macro_rules! modules {
  }
 }
 modules! {
+    deletion_index, DELETION_INDEX_ROUTES,DeletionIndexRequest,deletion_index;
     learning_scan, LEARNING_SCAN_ROUTES,LearningScanRequest,learning_scan;
     edge_users, EDGE_USERS_ROUTES,EdgeUsersRequest,edge_users;
     deletion_review, DELETION_REVIEW_ROUTES, DeletionReviewRequest,deletion_review;

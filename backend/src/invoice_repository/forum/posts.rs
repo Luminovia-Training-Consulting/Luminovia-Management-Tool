@@ -28,13 +28,10 @@ pub(super) struct Delete {
 }
 
 async fn rate(db: &mut PgConnection) -> Result<()> {
-    let count: i64 = sqlx::query_scalar(
-        "select count(*) from private.forum_own_posts where
-        created_at>clock_timestamp()-interval '1 minute'",
-    )
-    .fetch_one(db)
-    .await?;
-    if count >= 20 {
+    let (now,nth):(String,Option<String>)=sqlx::query_as(
+ "select clock_timestamp()::text,(select p.created_at::text from private.forum_own_posts p order by p.created_at desc offset 19 limit 1)")
+ .fetch_one(db).await?;
+    if crate::invoice_repository::period::reached(&now, nth.as_deref(), 60)? {
         return Err(LIMIT);
     }
     Ok(())
@@ -128,13 +125,15 @@ pub(super) async fn add(db: &mut PgConnection, input: Add) -> Result<Value> {
     if lock(db).await?.closed {
         return Err(DENIED);
     }
-    let count: i64 = sqlx::query_scalar(
-        "select count(*) from private.forum_entries where thread_id=$1::text::uuid",
+    // Tombstones still consume one of the thread's 500 slots.
+    let full = sqlx::query(
+        "select 1 from private.forum_entries where thread_id=$1::text::uuid offset 499 limit 1",
     )
     .bind(&thread)
-    .fetch_one(&mut *db)
-    .await?;
-    if count >= 500 {
+    .fetch_optional(&mut *db)
+    .await?
+    .is_some();
+    if full {
         return Err(LIMIT);
     }
     rate(db).await?;
@@ -220,13 +219,10 @@ pub(super) async fn edit(db: &mut PgConnection, input: Edit) -> Result<Value> {
     if Some(old.version) != input.p_expected_version {
         return Err(STALE);
     }
-    let count: i64 = sqlx::query_scalar(
-        "select count(*) from private.forum_own_revisions where
-        created_at>clock_timestamp()-interval '1 minute'",
-    )
-    .fetch_one(&mut *db)
-    .await?;
-    if count >= 20 {
+    let (now,nth):(String,Option<String>)=sqlx::query_as(
+ "select clock_timestamp()::text,(select r.created_at::text from private.forum_own_revisions r order by r.created_at desc offset 19 limit 1)")
+ .fetch_one(&mut *db).await?;
+    if crate::invoice_repository::period::reached(&now, nth.as_deref(), 60)? {
         return Err(LIMIT);
     }
     let next = save_revision(db, &post, &old).await?;

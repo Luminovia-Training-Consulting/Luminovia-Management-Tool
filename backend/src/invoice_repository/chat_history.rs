@@ -121,7 +121,7 @@ fn preview(s: &str) -> String {
 async fn rooms(db: &mut PgConnection, _: Empty) -> Result<Value> {
     let mut rows = bounded(
         sqlx::query_scalar::<_, String>(
-            "select to_jsonb(r)::text from private.history_rooms r limit 50001",
+            "select to_jsonb(r)::text from private.history_room_list r limit 50001",
         )
         .fetch_all(&mut *db)
         .await?,
@@ -129,13 +129,28 @@ async fn rooms(db: &mut PgConnection, _: Empty) -> Result<Value> {
     .into_iter()
     .map(decode)
     .collect::<Result<Vec<_>>>()?;
+    // The watermark, hidden-message filter and membership stay in the
+    // projection. Stream one room key per unread message without a row cap.
+    let mut unread = std::collections::HashMap::<String, i64>::new();
+    if !rows.is_empty() {
+        let mut stream = sqlx::query_scalar::<_, String>(
+            "select room_id::text from private.history_unread_facts",
+        )
+        .fetch(&mut *db);
+        while let Some(key) = std::future::poll_fn(|cx| stream.as_mut().poll_next(cx)).await {
+            *unread.entry(key?).or_default() += 1;
+        }
+    }
     reveal(db, &mut rows).await?;
     let mut data = Vec::with_capacity(rows.len());
     for r in rows {
         let deleted = r["personal_history_cleared"] == true && r["id"].is_null();
-        let mut room = fields(
-            &r,
-            "kind title job_id owner_id unread_count last_message_at muted",
+        let mut room = fields(&r, "kind title job_id owner_id last_message_at muted");
+        room["unread_count"] = json!(
+            unread
+                .get(text(&r["room_id"])?)
+                .copied()
+                .unwrap_or_default()
         );
         room["id"] = r["room_id"].clone();
         room["personal_deleted"] = json!(deleted);

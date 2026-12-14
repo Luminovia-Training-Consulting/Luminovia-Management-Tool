@@ -67,9 +67,18 @@ pub(super) async fn reference(db: &mut PgConnection, p: Reference) -> Result<Val
     if p.p_remove {
         sqlx::query("delete from private.package_wiki_links where page_id=$1::text::uuid and revision=$2 and template_id=$3::text::uuid").bind(page).bind(current).bind(template).execute(db).await?;
     } else {
-        let (count,exists):(i64,bool)=sqlx::query_as("select count(*),count(*) filter(where template_id=$1::text::uuid)>0 from private.package_wiki_links where revision=$2").bind(&template).bind(current).fetch_one(&mut *db).await?;
-        if !exists {
-            if count >= 20 {
+        const MAX_LINKS: i64 = 20;
+        let links: Vec<bool> = sqlx::query_scalar(
+            "select template_id=$1::text::uuid from private.package_wiki_links
+             where revision=$2 order by (template_id=$1::text::uuid) desc limit $3",
+        )
+        .bind(&template)
+        .bind(current)
+        .bind(MAX_LINKS)
+        .fetch_all(&mut *db)
+        .await?;
+        if !links.iter().any(|linked| *linked) {
+            if links.len() as i64 >= MAX_LINKS {
                 return Err(ReadError::TooLarge);
             }
             sqlx::query("insert into private.package_wiki_links(page_id,revision,template_id) values($1::text::uuid,$2,$3::text::uuid)").bind(page).bind(current).bind(template).execute(db).await?;

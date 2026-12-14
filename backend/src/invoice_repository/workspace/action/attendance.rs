@@ -119,7 +119,17 @@ pub(super) async fn certificate(db: &mut PgConnection, c: &Change<'_>) -> Result
     if status["state"] != "ready" {
         return Err(BAD);
     }
-    let (name,minutes):(String,Option<i64>)=sqlx::query_as("select display_name,(select sum(minutes)::bigint from private.ws_sessions) from private.ws_writer").fetch_one(&mut *db).await?;
+    let name: String = sqlx::query_scalar("select display_name from private.ws_writer")
+        .fetch_one(&mut *db)
+        .await?;
+    let attendance: Vec<i64> = sqlx::query_scalar(
+        "select minutes::bigint from private.ws_sessions where minutes is not null",
+    )
+    .fetch_all(&mut *db)
+    .await?;
+    let minutes = attendance
+        .into_iter()
+        .reduce(|total, minutes| total + minutes);
     let mut facts = json!({"participant":name,"course":c.scope["title"],"time_zone":c.scope["time_zone"],"starts_at":c.scope["starts_at"],"ends_at":c.scope["ends_at"],"verified_minutes":minutes,"quiz_passed":!status["quiz_version"].is_null(),"quiz_version":status["quiz_version"]});
     let policy = &status["policy"];
     if !policy.is_null() {

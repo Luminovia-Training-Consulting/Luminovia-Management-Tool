@@ -24,7 +24,7 @@ async fn authorize(db: &mut PgConnection) -> Result<()> {
  .fetch_optional(db).await?.ok_or(DENIED)?;
     Ok(())
 }
-async fn assignments(db: &mut PgConnection, source: &str, org: &str) -> Result<Value> {
+pub(super) async fn assignments(db: &mut PgConnection, source: &str, org: &str) -> Result<Value> {
     let rows = checked(
         sqlx::query_as::<_, (String, i64, Option<String>)>(
             "select s.run_id::text,s.version::bigint,r.organisation_id::text

@@ -237,29 +237,34 @@ pub(super) async fn reserve(
 }
 
 async fn quota(db: &mut PgConnection, size: i64) -> Result<()> {
-    let rate: i64 = sqlx::query_scalar("select recent from private.reservation_rate")
-        .fetch_optional(&mut *db)
-        .await?
-        .ok_or(DENIED)?;
-    if rate >= 10 {
+    let (now,nth):(String,Option<String>)=sqlx::query_as(
+        "select now()::text,(select created_at::text from private.reservation_recent order by created_at desc offset 9 limit 1)")
+        .fetch_one(&mut *db).await?;
+    if crate::invoice_repository::period::reached(&now, nth.as_deref(), 60)? {
         return Err(ReadError::RateLimited);
     }
     let (owner_max,total_max):(i64,i64)=sqlx::query_as(
         "select owner_quota_bytes,total_quota_bytes from private.reservation_write_limits for share",
     ).fetch_optional(&mut *db).await?.ok_or(DENIED)?;
-    let (owner, total, licensed): (String, String, Option<i64>) = sqlx::query_as(
-        "select owner_used,total_used,licensed_limit from private.reservation_usage",
+    let licensed: Option<i64> =
+        sqlx::query_scalar("select licensed_limit from private.reservation_usage")
+            .fetch_optional(&mut *db)
+            .await?
+            .ok_or(DENIED)?;
+    use crate::invoice_repository::storage_usage::{self, Scope};
+    let remaining = |limit: i64| {
+        limit
+            .checked_sub(size)
+            .filter(|x| *x >= 0)
+            .ok_or(ReadError::RateLimited)
+    };
+    storage_usage::bytes(
+        db,
+        Scope::Reservation {
+            owner: remaining(owner_max)?,
+            total: remaining(total_max.min(licensed.unwrap_or(total_max)))?,
+        },
     )
-    .fetch_optional(db)
-    .await?
-    .ok_or(DENIED)?;
-    let owner = owner.parse::<i128>().map_err(|_| INVALID)?;
-    let total = total.parse::<i128>().map_err(|_| INVALID)?;
-    let limit = total_max.min(licensed.unwrap_or(total_max));
-    if owner + i128::from(size) > i128::from(owner_max)
-        || total + i128::from(size) > i128::from(limit)
-    {
-        return Err(ReadError::RateLimited);
-    }
+    .await?;
     Ok(())
 }

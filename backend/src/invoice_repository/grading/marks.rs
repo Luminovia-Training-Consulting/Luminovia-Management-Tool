@@ -75,9 +75,13 @@ pub(super) async fn page(db: &mut PgConnection, q: Page) -> Result<Value> {
         if let Some(r)=sqlx::query("select version::int,scheme,bands::text,created_at::text from private.grading_policies order by version desc limit 1").fetch_optional(&mut *db).await?{
  policy=json!({"version":int(&r,"version")?,"scheme":text(&r,"scheme")?,"bands":parse(&text(&r,"bands")?)?,"created_at":time(&r,"created_at")?});
  }
-        total = sqlx::query_scalar("select count(*) from private.grading_people")
-            .fetch_one(&mut *db)
-            .await?;
+        {
+            let mut rows = sqlx::query("select 1 from private.grading_people").fetch(&mut *db);
+            while let Some(row) = std::future::poll_fn(|cx| rows.as_mut().poll_next(cx)).await {
+                row?;
+                total += 1;
+            }
+        }
         let people:Vec<(String,String,String)>=sqlx::query_as("select user_id::text,display_name,status::text from private.grading_people p order by display_name,p.user_id limit $1 offset $2")
  .bind(q.p_limit).bind(q.p_offset).fetch_all(&mut *db).await?;
         let users: Vec<_> = people.iter().map(|(id, _, _)| id.clone()).collect();

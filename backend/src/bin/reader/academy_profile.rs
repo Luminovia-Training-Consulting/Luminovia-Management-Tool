@@ -99,14 +99,19 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  join private.academy_support_visible g on g.id=r.grant_id where current_setting('luminovia.support_action',true)='audit'"#,
     ),
     Projection::new(
-        "academy_support_course",
-        r#"select c.id,c.published,(select count(*) from public.course_sessions s where s.course_run_id=c.id) session_count
+        "academy_support_course_facts",
+        r#"select c.id,c.published
  from public.course_runs c cross join private.academy_support_actor a
  where c.id=nullif(current_setting('luminovia.support_course',true),'')::uuid and a.licensed and (
    (a.local_admin and current_setting('luminovia.support_action',true)='grant')
    or (a.recipient and current_setting('luminovia.support_action',true)='read' and exists(
      select from private.academy_support_visible g where g.course_id=c.id and g.scope='course'
        and g.grantee_id=a.id and g.grantee_email=a.email and g.revoked_at is null and g.expires_at>statement_timestamp())))"#,
+    ),
+    Projection::new(
+        "academy_support_sessions",
+        r#"select s.id from private.academy_support_course_facts c join public.course_sessions s on s.course_run_id=c.id
+ where current_setting('luminovia.support_action',true)='read'"#,
     ),
     Projection::new(
         "academy_brand_admin",
@@ -174,7 +179,7 @@ pub(super) fn commands(c: &mut Commands<'_, impl std::io::Write>) -> std::io::Re
            "current_setting('luminovia.support_action',true)='grant' and granted_by=auth.uid()
             and (installation_id,id) in(select installation_id,grant_id from private.academy_support_actor where licensed)
             and (grantee_id,grantee_email) in(select id,email from private.academy_support_recipient_lookup)
-            and ((scope='installation' and course_id is null) or (scope='course' and course_id in(select id from private.academy_support_course)))",
+            and ((scope='installation' and course_id is null) or (scope='course' and course_id in(select id from private.academy_support_course_facts)))",
            "insert"),
           ("revoke","id,revoked_at,revoked_by","private.academy_support_grants",
            "current_setting('luminovia.support_action',true)='revoke' and id in(select id from private.academy_support_visible)",

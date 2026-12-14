@@ -42,19 +42,24 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  where p.id=r.participant_id and p.active)))"#,
     ),
     Projection::new(
-        "timed_info",
+        "timed_schedule_facts",
         r#"select t.title,t.visible_from,t.starts_at,t.ends_at,t.pass_percent,t.version,
  coalesce(s.required,false) required,t.published_at is not null published,c.manager,c.teacher,c.client,c.learner,c.writable,r.submitted_at,
  exists(select from public.course_enrolments e where e.course_run_id=c.id and e.user_id=auth.uid() and e.status='enrolled') enrolled,
  coalesce((select x.extra_minutes from private.course_exam_time_revisions x
- where x.run_id=c.id and x.participant_id=auth.uid() order by x.revision desc limit 1),0)::integer own_extra,
- case when c.teacher or c.manager then coalesce((select max(a.extra_minutes) from public.course_enrolments e
- join lateral (select x.extra_minutes from private.course_exam_time_revisions x
- where x.run_id=c.id and x.participant_id=e.user_id order by x.revision desc limit 1) a on true
- where e.course_run_id=c.id and e.status in ('enrolled','completed')),0)::integer end latest_extra
+ where x.run_id=c.id and x.participant_id=auth.uid() order by x.revision desc limit 1),0)::integer own_extra
  from private.timed_scope c join private.course_timed_exams t on t.run_id=c.id
  left join private.course_exam_settings s on s.run_id=c.id
  left join private.course_exam_results r on r.run_id=c.id and r.participant_id=auth.uid()"#,
+    ),
+    Projection::new(
+        "timed_allowance_facts",
+        r#"select a.extra_minutes from private.timed_scope c
+ join public.course_enrolments e on e.course_run_id=c.id and e.status in ('enrolled','completed')
+ join lateral (select x.extra_minutes from private.course_exam_time_revisions x
+ where x.run_id=c.id and x.participant_id=e.user_id order by x.revision desc limit 1) a on true
+ where (c.teacher or c.manager) and c.route in
+ ('/rpc/course_exam_state','/rpc/save_course_exam_grades','/rpc/import_course_exam_grades')"#,
     ),
     Projection::new(
         "timed_roster",
@@ -210,7 +215,7 @@ pub(super) fn commands(c: &mut Commands<'_, impl std::io::Write>) -> std::io::Re
  ])?;
     c.install("timed_extra_","exists(select from private.timed_writer where route='/rpc/set_course_exam_extra_time' and manager)",&[
  ("enrolment","user_id","public.course_enrolments","course_run_id=(select id from private.timed_writer) and user_id=(select person from private.timed_writer) and status='enrolled'","select,update(user_id)"),
- ("exam","run_id,starts_at,published_at","private.course_timed_exams","run_id=(select id from private.timed_writer) and exists(select from private.timed_info where required)","select,update(run_id)"),
+ ("exam","run_id,starts_at,published_at","private.course_timed_exams","run_id=(select id from private.timed_writer) and exists(select from private.timed_schedule_facts where required)","select,update(run_id)"),
  ("allowances","run_id,participant_id,revision,extra_minutes","private.course_exam_time_revisions","run_id=(select id from private.timed_writer) and participant_id=(select person from private.timed_writer)","select,insert")
  ])?;
     c.install("timed_import_","exists(select from private.timed_writer where route='/rpc/import_course_exam_grades' and (teacher or manager))",&[

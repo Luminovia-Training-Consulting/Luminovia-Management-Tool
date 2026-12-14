@@ -1,4 +1,4 @@
-//! Course and job review plans. The accounts worker owns physical removal.
+//! Scoped deletion review plans. The accounts worker owns physical removal.
 //! Never execute predicates read back from plans. Reconstruct them from the
 //! authenticated actor, validated UUIDs, fixed selectors and catalogue keys.
 use super::{
@@ -12,7 +12,9 @@ mod authority;
 mod catalog;
 mod confirm;
 mod connection;
+mod entities;
 pub(super) mod handoff;
+pub(super) mod platform;
 pub mod removal;
 mod scope;
 mod snapshot;
@@ -155,7 +157,7 @@ async fn preview(
         return Ok(None);
     };
     let scope = Scope::build(db, cat, &actor, kind, id).await?;
-    let snapshot = snapshot::review(db, cat, &scope).await?;
+    let snapshot = review(db, cat, &scope, kind, id, &actor).await?;
     let blockers = snapshot["blockers"].as_array().ok_or(INVALID)?;
     let (plan, expires) = sqlx::query_as::<_, (String, String)>(
         "insert into private.deletion_plans(actor_id,kind,target_id,snapshot)
@@ -172,6 +174,12 @@ async fn preview(
         .filter(|s| !s.is_empty())
         .unwrap_or_else(|| format!("{kind} {id}"));
     let mut result = json!({"plan_id":plan,"kind":kind,"id":id,"label":label,"counts":snapshot["counts"],"blockers":blockers,"can_confirm":blockers.is_empty(),"expires_at":instant(&expires)?});
+    if kind == "organisation_contact" {
+        let extra = entities::preview(db, id, &snapshot).await?;
+        if let Some(value) = extra.get("contact_reassignment") {
+            result["contact_reassignment"] = value.clone();
+        }
+    }
     if kind == "course_run" && !blockers.is_empty() {
         let tickets = if actor.has("support.manage") {
             sqlx::query_scalar::<_,String>("select id::text from private.support_tickets where course_run_id=$1::text::uuid order by id limit 5").bind(id).fetch_all(&mut *db).await?
@@ -194,4 +202,40 @@ async fn preview(
         }
     }
     Ok(Some(result))
+}
+
+fn root(kind: &str) -> Result<&'static str> {
+    Ok(match kind {
+        "course_run" => "public.course_runs",
+        "job" => "public.jobs",
+        "personal_event" => "public.personal_events",
+        "availability" => "public.lecturer_availability",
+        "global_event" => "public.global_events",
+        "topic" => "public.topics",
+        "announcement" => "private.portal_announcements",
+        "organisation" => "public.organisations",
+        "organisation_contact" => "public.organisation_contacts",
+        "course_template" => "public.course_templates",
+        _ => return Err(DENIED),
+    })
+}
+async fn review(
+    db: &mut PgConnection,
+    cat: &Catalog,
+    scope: &Scope,
+    kind: &str,
+    id: &str,
+    actor: &authority::Actor,
+) -> Result<Value> {
+    if scope.selector("public.invoices").is_some() && !actor.has("finance.manage") {
+        return Err(DENIED);
+    }
+    let mut snapshot = snapshot::review(db, cat, scope).await?;
+    if snapshot["counts"][root(kind)?].as_u64().unwrap_or_default() == 0 {
+        return Err(CHANGED);
+    }
+    if kind == "organisation_contact" {
+        entities::extend(db, id, &mut snapshot).await?;
+    }
+    Ok(snapshot)
 }

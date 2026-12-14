@@ -49,6 +49,17 @@ fn extend(at: Timestamp, minutes: i32) -> Result<Timestamp> {
     at.checked_add(SignedDuration::from_secs(i64::from(minutes) * 60))
         .map_err(|_| INVALID)
 }
+async fn latest_allowance(db: &mut PgConnection) -> Result<i32> {
+    let mut amounts = sqlx::query_scalar::<_, i32>(
+        "select extra_minutes::integer from private.timed_allowance_facts",
+    )
+    .fetch(db);
+    let mut maximum = 0;
+    while let Some(amount) = std::future::poll_fn(|cx| amounts.as_mut().poll_next(cx)).await {
+        maximum = maximum.max(amount?);
+    }
+    Ok(maximum)
+}
 async fn context(db: &mut PgConnection, run: &str) -> Result<()> {
     sqlx::query("select set_config('luminovia.timed_run',$1,true)")
         .bind(run)

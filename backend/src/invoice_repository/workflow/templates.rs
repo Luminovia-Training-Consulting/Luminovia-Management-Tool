@@ -87,10 +87,11 @@ pub(super) async fn save(db: &mut PgConnection, input: Save) -> Result<Value> {
             return Err(STALE);
         }
         advisory(db, "work-template:").await?;
-        let count: i64 = sqlx::query_scalar("select owned from private.workflow_template_count")
-            .fetch_one(&mut *db)
-            .await?;
-        if count >= 100 {
+        if sqlx::query("select owned from private.workflow_owned_templates offset 99 limit 1")
+            .fetch_optional(&mut *db)
+            .await?
+            .is_some()
+        {
             return Err(ReadError::TooLarge);
         }
         let key: String = sqlx::query_scalar("select gen_random_uuid()::text")

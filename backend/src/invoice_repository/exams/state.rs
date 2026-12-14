@@ -73,8 +73,8 @@ pub(super) async fn read(db: &mut PgConnection, input: Request) -> Result<Value>
     context(db, &id(&input.p_run_id)?).await?;
     require(db, "select id from private.timed_scope").await?;
     let Some(row)=sqlx::query("select title,visible_from::text,starts_at::text,ends_at::text,pass_percent::integer,version,
- required,published,manager,teacher,client,learner,own_extra,latest_extra,writable,submitted_at::text,enrolled,
- statement_timestamp()::text as observed from private.timed_info")
+ required,published,manager,teacher,client,learner,own_extra,writable,submitted_at::text,enrolled,
+ statement_timestamp()::text as observed from private.timed_schedule_facts")
  .fetch_optional(&mut *db).await? else{return Ok(Value::Null)};
     let now = stamp(text(&row, "observed")?)?;
     let start = stamp(text(&row, "starts_at")?)?;
@@ -144,13 +144,13 @@ pub(super) async fn read(db: &mut PgConnection, input: Request) -> Result<Value>
     let mut draft = Value::Null;
     if paper == Some(true) && submitted.is_none() {
         let item:Option<(String,String)>=sqlx::query_as("select version_id::text,name from private.timed_draft d order by d.created_at desc,d.version_id desc limit 1")
- .fetch_optional(db).await?;
+ .fetch_optional(&mut *db).await?;
         if let Some((key, name)) = item {
             draft = json!({"version_id":key,"name":name})
         }
     }
     let deadline = if grader {
-        extend(end, row.try_get("latest_extra")?)?
+        extend(end, latest_allowance(db).await?)?
     } else {
         effective
     };

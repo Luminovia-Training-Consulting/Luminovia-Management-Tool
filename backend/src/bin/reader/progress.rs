@@ -67,7 +67,8 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  join private.course_evaluations e on e.run_id=c.id and e.subject_kind='lecturer'
  where c.premium and c.internal and (c.manager or c.client)
  and c.route in ('/rpc/course_statistics','/rpc/course_statistics_with_attendance_filter')
- and (select max(ends_at) from private.progress_sessions)<statement_timestamp()"#,
+ and exists(select from private.progress_sessions)
+ and not exists(select from private.progress_sessions where ends_at>=statement_timestamp())"#,
     ),
     Projection::new(
         "progress_policies",

@@ -6,10 +6,10 @@ pub(super) async fn operation(
     permit: Option<&String>,
 ) -> Result<Operation> {
     let row=sqlx::query("select o.id::text,o.status::text,o.kind,o.target_id::text,o.plan_id::text,o.objects::text,o.applied,
- o.authority,o.organisation_id::text,p.snapshot::text,(p.snapshot->'scope'=o.scope) scoped,
+ o.authority,o.authorization_context::text,o.organisation_id::text,p.snapshot::text,(p.snapshot->'scope'=o.scope) scoped,
  exists(select from jsonb_array_elements(o.scope) e where e->>'table'='public.invoices') invoices
  from private.deletion_operations o left join private.deletion_plans p on p.id=o.plan_id and p.actor_id=o.actor_id and p.kind=o.kind and p.target_id=o.target_id
- where o.id=$1::text::uuid and o.actor_id=auth.uid() and o.kind in ('course_run','job')
+ where o.id=$1::text::uuid and o.actor_id=auth.uid() and o.kind in ('course_run','job','organisation','organisation_contact','course_template','personal_event','availability','global_event','topic','announcement')
  and ($2::text is null or exists(select from private.deletion_permits d where d.operation_id=o.id and d.actor_id=auth.uid()
  and d.id=$2::text::uuid and d.expires_at>clock_timestamp())) for update of o")
  .bind(id).bind(permit).fetch_optional(&mut *db).await?.ok_or(DENIED)?;
@@ -83,6 +83,16 @@ pub(super) async fn target_absent(db: &mut PgConnection, op: &Operation) -> Resu
     let sql = match op.result.kind.as_str() {
         "job" => "select id from public.jobs where id=$1::text::uuid",
         "course_run" => "select id from public.course_runs where id=$1::text::uuid",
+        "organisation" => "select id from public.organisations where id=$1::text::uuid",
+        "organisation_contact" => {
+            "select id from public.organisation_contacts where id=$1::text::uuid"
+        }
+        "course_template" => "select id from public.course_templates where id=$1::text::uuid",
+        "personal_event" => "select id from public.personal_events where id=$1::text::uuid",
+        "availability" => "select id from public.lecturer_availability where id=$1::text::uuid",
+        "global_event" => "select id from public.global_events where id=$1::text::uuid",
+        "topic" => "select id from public.topics where id=$1::text::uuid",
+        "announcement" => "select id from private.portal_announcements where id=$1::text::uuid",
         _ => return Err(DENIED),
     };
     if sqlx::query(sql)
@@ -129,6 +139,9 @@ pub(super) async fn snapshot(
         return Err(CHANGED);
     }
     let mut now = super::super::snapshot::review(db, c, s).await?;
+    if op.result.kind == "organisation_contact" {
+        entities::extend(db, &op.result.id, &mut now).await?;
+    }
     // Confirmation marks eligible documents deleted. Reconcile only that one
     // field, and only if the resulting fingerprint exactly matches the review.
     if now["hashes"]["public.documents"] != expected["hashes"]["public.documents"] {

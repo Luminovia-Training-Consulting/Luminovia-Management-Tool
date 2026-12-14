@@ -120,10 +120,13 @@ pub(super) async fn capacity(db: &mut PgConnection, input: Capacity) -> Result<V
     if current != expected {
         return Err(CONFLICT);
     }
-    let occupied: i64 = sqlx::query_scalar("select occupied from private.academy_capacity_facts")
-        .fetch_one(&mut *db)
-        .await?;
-    if i64::from(desired) < occupied {
+    let exceeds =
+        sqlx::query("select occupied from private.academy_capacity_rows limit 1 offset $1")
+            .bind(i64::from(desired))
+            .fetch_optional(&mut *db)
+            .await?
+            .is_some();
+    if exceeds {
         return Err(CONFLICT);
     }
     set_capacity(db, desired).await?;

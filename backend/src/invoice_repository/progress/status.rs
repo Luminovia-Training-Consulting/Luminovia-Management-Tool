@@ -56,10 +56,11 @@ async fn requirements(db: &mut PgConnection, rules: &Value) -> Result<Value> {
     if let Some(n) = rules["competency_pin"].as_i64() {
         let pin = i32::try_from(n).map_err(|_| INVALID)?;
         let framework = policy::framework(db, Some(pin)).await?;
-        let current: Option<i32> =
-            sqlx::query_scalar("select max(revision) from private.progress_framework")
-                .fetch_one(&mut *db)
-                .await?;
+        let current: Option<i32> = sqlx::query_scalar(
+            "select revision from private.progress_framework order by revision desc limit 1",
+        )
+        .fetch_optional(&mut *db)
+        .await?;
         let chosen: Option<String> = sqlx::query_scalar::<_, Option<String>>(
             "select level_id::text from private.progress_levels order by revision desc limit 1",
         )
@@ -137,8 +138,13 @@ pub(super) async fn read(db: &mut PgConnection, input: Key) -> Result<Value> {
             .fetch_optional(&mut *db)
             .await?
             .unwrap_or((None, true));
-    let (issued,last_revoked):(bool,Option<String>)=sqlx::query_as("select count(*) filter(where revoked_at is null)>0,max(revoked_at)::text from private.progress_certificates")
- .fetch_one(db).await?;
+    let (issued, last_revoked): (bool, Option<String>) = sqlx::query_as(
+        "select exists(select from private.progress_certificates where revoked_at is null),
+         (select revoked_at::text from private.progress_certificates where revoked_at is not null
+          order by revoked_at desc limit 1)",
+    )
+    .fetch_one(db)
+    .await?;
     let reverify = last_revoked
         .as_deref()
         .map(stamp)

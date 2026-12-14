@@ -24,7 +24,7 @@ const INVALID: ReadError = ReadError::Invalid;
 const STALE: ReadError = ReadError::Conflict;
 
 super::api_routes::api_routes! {
- PLAN_ROUTES,PlanRequest,plan;
+ PLAN_ROUTES,PlanRequest,regular_plan;
  Plan(Input),"platform_json_plan",true,execute;
 }
 
@@ -133,7 +133,7 @@ impl Step {
                 | "course_curriculum_draft"
         )
     }
-    fn validate(&self) -> Result<()> {
+    fn validate(&self, deletion: bool) -> Result<()> {
         let group = family(&self.kind)?;
         if self.key.len() > 64
             || !self
@@ -157,6 +157,7 @@ impl Step {
             id(key)?;
         }
         match self.action.as_str() {
+            "delete" if deletion && self.id.is_some() => return Ok(()),
             "create" if self.id.is_none() && self.revision.is_none() => return Ok(()),
             "read" if self.revision.is_none() => {
                 if group == Family::Calendar {
@@ -230,6 +231,45 @@ async fn apply(db: &mut PgConnection, op: Operation<'_>) -> Result<Value> {
 pub(super) async fn execute_service(db: &mut PgConnection, args: Value) -> Result<Value> {
     execute(db, serde_json::from_value(args).map_err(|_| BAD)?).await
 }
+impl InvoiceRepository {
+    pub async fn plan(&self, session: InvoiceSession, request: PlanRequest) -> Result<Vec<u8>> {
+        let Action::Plan(input) = &request.0;
+        // A deletion must be the sole operation. Never execute ordinary
+        // user commands on a connection with cross-tenant review authority.
+        if !input.p_document["operations"]
+            .as_array()
+            .is_some_and(|ops| ops.iter().any(|op| op["action"] == "delete"))
+        {
+            return self.regular_plan(session, request).await;
+        }
+        let Action::Plan(input) = request.0;
+        let request = id(&input.p_request_id)?;
+        let wire = canonical(&input.p_document);
+        if wire.len() > 524288 {
+            return Err(BAD);
+        }
+        let doc: Document = serde_json::from_value(input.p_document).map_err(|_| BAD)?;
+        let [step] = doc.operations.as_slice() else {
+            return Err(BAD);
+        };
+        if doc.format != "luminovia.platform.plan" || doc.version != 1 || step.action != "delete" {
+            return Err(BAD);
+        }
+        step.validate(true)?;
+        let target = id(step.id.as_deref().ok_or(BAD)?)?;
+        let command = super::deletion_review::platform::Command {
+            request: &request,
+            key: &step.key,
+            kind: &step.kind,
+            target: &target,
+            revision: step.revision.as_deref(),
+            values: &step.values,
+            apply: input.p_apply,
+            digest: Sha256::digest(wire).to_vec(),
+        };
+        super::deletion_review::platform::execute(self, &session, command).await
+    }
+}
 async fn execute(db: &mut PgConnection, p: Input) -> Result<Value> {
     let request = id(&p.p_request_id)?;
     let wire = canonical(&p.p_document);
@@ -245,7 +285,7 @@ async fn execute(db: &mut PgConnection, p: Input) -> Result<Value> {
     }
     let mut unique = BTreeSet::new();
     for step in &doc.operations {
-        step.validate()?;
+        step.validate(false)?;
         if !unique.insert(step.key.as_str()) {
             return Err(BAD);
         }

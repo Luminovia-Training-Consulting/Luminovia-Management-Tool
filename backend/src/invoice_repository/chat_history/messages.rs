@@ -155,10 +155,7 @@ async fn decorate(
         .iter()
         .map(|r| text(&r["id"]).map(str::to_owned))
         .collect::<Result<Vec<_>>>()?;
-    let mut reactions = BTreeMap::<String, Vec<Value>>::new();
-    for r in sqlx::query("select id::text,emoji,total,mine from private.history_reactions where id=any($1::text[]::uuid[]) order by emoji").bind(&keys).fetch_all(&mut *db).await?{
-reactions.entry(r.try_get("id")?).or_default().push(json!({"emoji":r.try_get::<String,_>("emoji")?,"count":r.try_get::<i64,_>("total")?,"mine":r.try_get::<bool,_>("mine")?}));
-}
+    let mut reactions = reactions(db, &keys).await?;
     let mut mentions = BTreeMap::<String, Vec<Value>>::new();
     if mode != Mode::Plain {
         for r in sqlx::query("select id::text,user_id::text,display_name from private.history_mentions where id=any($1::text[]::uuid[]) order by display_name,user_id").bind(&keys).fetch_all(&mut *db).await?{
@@ -187,4 +184,36 @@ mentions.entry(r.try_get("id")?).or_default().push(json!({"user_id":r.try_get::<
         *row = out;
     }
     Ok(())
+}
+
+// Keep the database's emoji collation, consuming one group at a time.
+// The projection never supplies another person's reaction identity.
+async fn reactions(db: &mut PgConnection, keys: &[String]) -> Result<BTreeMap<String, Vec<Value>>> {
+    let mut result = BTreeMap::<String, Vec<Value>>::new();
+    let mut stream=sqlx::query_as::<_,(String,String,bool)>(
+ "select id::text,emoji,mine from private.history_reaction_facts where id=any($1::text[]::uuid[]) order by id,emoji")
+ .bind(keys).fetch(db);
+    let mut current: Option<(String, String, i64, bool)> = None;
+    let mut emit = |(key, emoji, count, mine): (String, String, i64, bool)| {
+        result
+            .entry(key)
+            .or_default()
+            .push(json!({"emoji":emoji,"count":count,"mine":mine}));
+    };
+    while let Some(row) = std::future::poll_fn(|cx| stream.as_mut().poll_next(cx)).await {
+        let (key, emoji, own) = row?;
+        if let Some((id, symbol, count, mine)) = &mut current
+            && *id == key
+            && *symbol == emoji
+        {
+            *count += 1;
+            *mine |= own;
+        } else if let Some(previous) = current.replace((key, emoji, 1, own)) {
+            emit(previous);
+        }
+    }
+    if let Some(last) = current {
+        emit(last)
+    }
+    Ok(result)
 }

@@ -43,9 +43,10 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  join public.profiles p on p.id=m.user_id and p.active where m.user_id<>s.actor_id"#,
     ),
     Projection::new(
-        "chat_write_mention_count",
-        r#"select (select count(*) from private.chat_write_qualifying_members m where targeted and mentionable) eligible
- from private.chat_write_room_scope s where s.path in
+        "chat_write_mention_facts",
+        r#"select m.user_id is not null eligible from private.chat_write_room_scope s
+ left join private.chat_write_qualifying_members m on m.targeted and m.mentionable
+ where s.path in
  ('/rpc/send_message_with_mentions','/rpc/send_chat_reply','/rpc/edit_message_with_mentions')"#,
     ),
     Projection::new(
@@ -67,22 +68,25 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  where s.path<>'/rpc/delete_message'"#,
     ),
     Projection::new(
-        "chat_write_send_rate",
-        r#"select (select count(*) from public.messages m
-      where m.sender_id=s.actor_id and m.created_at>statement_timestamp()-interval '1 minute') actor_count,
+        "chat_write_send_times",
+        r#"select m.created_at,
  exists(select from private.course_chat_protection_settings p
     where p.enabled and s.organisation_id is not null and (p.organisation_id is null or p.organisation_id=s.organisation_id)) protected,
- (select count(*) from public.messages m join public.chat_rooms r on r.id=m.room_id and r.kind='participant_course'
-    join public.course_runs run on run.id=r.course_run_id and run.organisation_id=s.organisation_id
-    where m.sender_id=s.actor_id and m.created_at>statement_timestamp()-interval '1 minute') protection_count
- from private.chat_write_room_scope s where s.path in ('/rpc/send_message_with_mentions','/rpc/send_chat_reply',
+ run.id is not null same_company
+ from private.chat_write_room_scope s
+ left join lateral (select msg.created_at,msg.room_id from public.messages msg
+ where msg.sender_id=s.actor_id order by msg.created_at desc limit 30) m on true
+ left join public.chat_rooms r on r.id=m.room_id and r.kind='participant_course'
+ left join public.course_runs run on run.id=r.course_run_id and run.organisation_id=s.organisation_id
+ where s.path in ('/rpc/send_message_with_mentions','/rpc/send_chat_reply',
  '/rpc/send_course_chat_message','/rpc/send_course_chat_attachment','/rpc/import_chat_message_drafts')"#,
     ),
     Projection::new(
-        "chat_write_edit_rate",
-        r#"select (select count(*) from private.chat_mention_requests r
-      where r.actor_id=s.actor_id and r.created_at>statement_timestamp()-interval '1 minute') count
- from private.chat_write_room_scope s where s.path='/rpc/edit_message_with_mentions'"#,
+        "chat_write_edit_times",
+        r#"select r.created_at from private.chat_write_room_scope s
+ left join lateral (select req.created_at from private.chat_mention_requests req
+ where req.actor_id=s.actor_id order by req.created_at desc limit 30) r on true
+ where s.path='/rpc/edit_message_with_mentions'"#,
     ),
     Projection::new(
         "chat_write_attached_document",

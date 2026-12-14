@@ -33,9 +33,8 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  where t.path='/rpc/work_task_history'"#,
     ),
     Projection::new(
-        "workflow_template_count",
-        r#"select (select count(*) from private.work_task_templates w where w.creator_id=a.id) owned
- from private.workflow_actor a where a.path='/rpc/save_work_template'"#,
+        "workflow_owned_templates",
+        r#"select true owned from private.workflow_actor a join private.work_task_templates w on w.creator_id=a.id where a.path='/rpc/save_work_template'"#,
     ),
 ];
 

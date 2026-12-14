@@ -5,6 +5,7 @@ use super::{
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sqlx::PgConnection;
+use std::collections::HashMap;
 pub(super) mod action;
 mod detail;
 type Result<T> = std::result::Result<T, ReadError>;
@@ -75,7 +76,7 @@ async fn context(db: &mut PgConnection, run: &str) -> Result<Value> {
         .execute(&mut *db)
         .await?;
     decode(
-        sqlx::query_scalar("select to_jsonb(c)::text from private.ws_course c")
+        sqlx::query_scalar("select to_jsonb(c)::text from private.ws_course_scope c")
             .fetch_optional(db)
             .await?
             .ok_or(DENIED)?,
@@ -132,31 +133,45 @@ async fn catalogue(db: &mut PgConnection, p: Catalogue) -> Result<Value> {
     if search.contains('\0') {
         return Err(BAD);
     }
-    let rows=sqlx::query_scalar::<_,String>(r#"select to_jsonb(c)::text from private.ws_catalogue c
+    let rows=sqlx::query_as::<_,(String,String)>(r#"select to_jsonb(c)::text,statement_timestamp()::text from private.ws_catalogue_courses c
  where ($2::text is null or (starts_at is null and ($1::text is not null or id>$2::text::uuid))
  or starts_at<$1::text::timestamptz or (starts_at=$1::text::timestamptz and id>$2::text::uuid))
  and (btrim($3)='' or strpos(lower(title),lower(btrim($3)))>0 or strpos(lower(organisation_name),lower(btrim($3)))>0
  or exists(select from unnest(instructor_names) n where strpos(lower(n),lower(btrim($3)))>0))
- order by starts_at desc nulls last,id limit $4"#).bind(at).bind(key).bind(search).bind(if compact{41_i64}else{200}).fetch_all(db).await?;
+ order by starts_at desc nulls last,id limit $4"#).bind(at).bind(key).bind(search).bind(if compact{41_i64}else{200}).fetch_all(&mut *db).await?;
     let more = compact && rows.len() > 40;
-    let mut items = Vec::new();
-    for row in rows.into_iter().take(if compact { 40 } else { 200 }) {
-        let c = decode(row)?;
+    let observed = rows
+        .first()
+        .map(|(_, time)| time.clone())
+        .unwrap_or_default();
+    let courses = rows
+        .into_iter()
+        .take(if compact { 40 } else { 200 })
+        .map(|(row, _)| decode(row))
+        .collect::<Result<Vec<_>>>()?;
+    let ids = courses
+        .iter()
+        .map(|course| course["id"].as_str().ok_or(INVALID))
+        .collect::<Result<Vec<_>>>()?;
+    let schedules = course_schedules(db, &ids, &observed, !compact).await?;
+    let mut items = Vec::with_capacity(courses.len());
+    for c in courses {
+        let schedule = schedules.get(c["id"].as_str().ok_or(INVALID)?);
+
         let mut item = fields(
             &c,
-            "id title time_zone organisation_name starts_at ends_at session_count elapsed_session_count instructor_names",
+            "id title time_zone organisation_name starts_at ends_at instructor_names",
         );
+        item["session_count"] = json!(schedule.map_or(0, |row| row.total));
+        item["elapsed_session_count"] = json!(schedule.map_or(0, |row| row.elapsed));
         item["lms_enabled"] = c["premium"].clone();
         if !compact {
-            for k in [
-                "description",
-                "syllabus",
-                "venue",
-                "delivery_type",
-                "next_start_at",
-            ] {
+            for k in ["description", "syllabus", "venue", "delivery_type"] {
                 item[k] = c[k].clone();
             }
+            item["next_start_at"] = schedule
+                .and_then(|row| row.next_start.as_ref())
+                .map_or(Value::Null, Clone::clone);
             item["participant"] = c["learner"].clone();
         }
         items.push(item);
@@ -169,4 +184,44 @@ async fn catalogue(db: &mut PgConnection, p: Catalogue) -> Result<Value> {
         .filter(|_| more)
         .map(|v| json!({"at":v["starts_at"],"id":v["id"]}));
     Ok(json!({"items":items,"next_cursor":next}))
+}
+
+#[derive(Default)]
+struct Schedule {
+    total: usize,
+    elapsed: usize,
+    next_start: Option<Value>,
+}
+
+async fn course_schedules(
+    db: &mut PgConnection,
+    ids: &[&str],
+    observed: &str,
+    full: bool,
+) -> Result<HashMap<String, Schedule>> {
+    let mut schedules = HashMap::<String, Schedule>::new();
+    if ids.is_empty() {
+        return Ok(schedules);
+    }
+    let ids: Vec<String> = ids.iter().map(|id| (*id).to_owned()).collect();
+    let mut slots = sqlx::query_as::<_, (String, bool, Option<String>)>(
+        "select course_id::text,ends_at<=$2::text::timestamptz,
+         case when $3 and starts_at>$2::text::timestamptz then to_json(starts_at)::text end
+         from private.ws_catalogue_sessions where course_id=any($1::text[]::uuid[])
+         order by course_id,starts_at",
+    )
+    .bind(ids)
+    .bind(observed)
+    .bind(full)
+    .fetch(db);
+    while let Some(row) = std::future::poll_fn(|cx| slots.as_mut().poll_next(cx)).await {
+        let (course, elapsed, future) = row?;
+        let schedule = schedules.entry(course).or_default();
+        schedule.total += 1;
+        schedule.elapsed += usize::from(elapsed);
+        if schedule.next_start.is_none() {
+            schedule.next_start = future.map(decode).transpose()?;
+        }
+    }
+    Ok(schedules)
 }

@@ -25,12 +25,16 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  from public.forum_posts p join private.forum_visible t on t.id=p.thread_id join public.profiles u on u.id=p.author_id"#,
     ),
     Projection::new(
-        "forum_summary",
+        "forum_thread_facts",
         r#"select t.id,t.title,t.category_id,c.label_de category_label_de,c.label_en category_label_en,t.owner_id,u.display_name owner_name,
  t.locked,t.pinned,t.archived,t.accepted_post_id,
- (select count(*) from public.forum_posts p where p.thread_id=t.id and p.deleted_at is null) post_count,
  exists(select from public.forum_subscriptions s where s.thread_id=t.id and s.user_id=auth.uid()) subscribed,t.created_at,t.updated_at
  from private.forum_visible t join public.knowledge_categories c on c.id=t.category_id join public.profiles u on u.id=t.owner_id"#,
+    ),
+    Projection::new(
+        "forum_live_post_facts",
+        r#"select p.thread_id from public.forum_posts p join private.forum_visible v on v.id=p.thread_id
+ where p.deleted_at is null and current_setting('request.path',true) in('/rpc/forum_threads_list','/rpc/forum_thread')"#,
     ),
     Projection::new(
         "forum_cases",

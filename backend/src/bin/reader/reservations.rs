@@ -135,20 +135,24 @@ pub(super) const PROJECTIONS: &[Projection] = &[
     ),
     Projection::new(
         "reservation_latest",
-        r#"select max(v.version) version from private.reservation_scope a
- join public.document_versions v on v.document_id=a.document_id and v.document_id=a.replace_id"#,
+        r#"select v.version from private.reservation_scope a
+ join public.document_versions v on v.document_id=a.document_id and v.document_id=a.replace_id order by v.version desc limit 1"#,
     ),
     Projection::new(
-        "reservation_rate",
-        r#"select count(*) recent from private.reservation_scope a
- join public.document_versions v on v.uploaded_by=a.id and v.created_at>now()-interval '1 minute'"#,
+        "reservation_recent",
+        r#"select v.created_at from private.reservation_scope a
+ join public.document_versions v on v.uploaded_by=a.id order by v.created_at desc limit 10"#,
+    ),
+    Projection::new(
+        "reservation_stored_sizes",
+        r#"select v.size_bytes::bigint size_bytes,(d.owner_id is not null and d.owner_id=a.owner_id) owned
+ from private.reservation_scope a cross join public.document_versions v
+ left join public.documents d on d.id=v.document_id where a.owner_id is not null"#,
     ),
     Projection::new(
         "reservation_usage",
         r#"select
- (select coalesce(sum(v.size_bytes),0)::text from public.document_versions v
- join public.documents d on d.id=v.document_id where d.owner_id=a.owner_id) owner_used,
- (select coalesce(sum(v.size_bytes),0)::text from public.document_versions v) total_used,
+ null::text owner_used,null::text total_used,
  (select (l.terms #>> '{limits,storage_bytes}')::bigint
  from private.installation_identity i join private.installation_verified_licence l using(installation_id)
  where i.singleton and i.edition<>'internal') licensed_limit

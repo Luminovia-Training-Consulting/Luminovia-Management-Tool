@@ -326,6 +326,9 @@ fn operation_failure(
     let status = DashboardRepository::status(error);
     let (code, message) = match (error, name) {
         (E::AcademySeatLimit, _) => return (status, axum::Json(serde_json::json!({"code":"PT409","message":"Academy seat limit reached","details":"academy_seat_limit","hint":null}))).into_response(),
+        (E::Conflict, "platform_json_plan") => ("PT409","Plan changed. Reload before saving."),
+        (E::BadRequest, "platform_json_plan" | "own_qualification_passport") => ("22023","Invalid request"),
+        (E::TooLarge, "own_qualification_passport") => ("54000","Request exceeds the allowed size"),
         (E::InvoiceReviewRequired, _) => ("22023", "invoice_review_required"),
         (E::InvoiceNotReady, _) => ("22023", "invoice_not_ready"),
         (E::InvoiceNumberConflict, _) => ("23505", "invoices_user_id_number_key"),

@@ -25,7 +25,7 @@ async fn actor(db: &mut PgConnection) -> Result<Actor> {
         mode: "admin",
     })
 }
-async fn member(db: &mut PgConnection, org: &str) -> Result<bool> {
+pub(super) async fn member(db: &mut PgConnection, org: &str) -> Result<bool> {
     Ok(sqlx::query("select o.id from public.organisations o join public.client_organisation_memberships m on m.organisation_id=o.id and m.removed_at is null
  join public.user_roles r on r.user_id=m.user_id and r.role='client' where m.user_id=auth.uid() and o.archived_at is null and o.id=$1::text::uuid")
  .bind(org).fetch_optional(db).await?.is_some())
@@ -86,6 +86,44 @@ pub(super) async fn authorize(
                 actor.organisation = Some(org);
             }
         }
+        "organisation" | "organisation_contact" | "course_template" => {
+            if !entities::authorize(db, &mut actor, kind, id).await? {
+                return Ok(None);
+            }
+        }
+        "personal_event" | "availability" => {
+            let query = if kind == "personal_event" {
+                "select id from public.personal_events where id=$1::text::uuid and user_id=auth.uid()"
+            } else {
+                "select id from public.lecturer_availability where id=$1::text::uuid and user_id=auth.uid()"
+            };
+            if sqlx::query(query)
+                .bind(id)
+                .fetch_optional(db)
+                .await?
+                .is_none()
+            {
+                return Ok(None);
+            }
+            actor.mode = "owner";
+        }
+        "global_event" | "topic" | "announcement" if actor.admin => {
+            let query = match kind {
+                "topic" => "select label_de::text from public.topics where id=$1::text::uuid",
+                "global_event" => {
+                    "select null::text from public.global_events where id=$1::text::uuid"
+                }
+                _ => "select null::text from private.portal_announcements where id=$1::text::uuid",
+            };
+            let Some(label) = sqlx::query_scalar(query)
+                .bind(id)
+                .fetch_optional(db)
+                .await?
+            else {
+                return Ok(None);
+            };
+            actor.label = label;
+        }
         _ => return Err(DENIED),
     }
     Ok(Some(actor))
@@ -96,6 +134,31 @@ pub(super) async fn replay(db: &mut PgConnection, r: &sqlx::postgres::PgRow) -> 
         return Err(DENIED);
     }
     let kind = r.try_get::<&str, _>("kind")?;
+    if matches!(
+        kind,
+        "organisation" | "organisation_contact" | "course_template"
+    ) {
+        return entities::replay(db, &a, r).await;
+    }
+    if matches!(kind, "personal_event" | "availability") {
+        return if r.try_get::<&str, _>("authority")? == "owner"
+            && (r.try_get::<bool, _>("applied")?
+                || authorize(db, kind, r.try_get("target_id")?)
+                    .await?
+                    .is_some())
+        {
+            Ok(())
+        } else {
+            Err(DENIED)
+        };
+    }
+    if matches!(kind, "topic" | "announcement" | "global_event") {
+        return if a.admin && r.try_get::<&str, _>("authority")? == "admin" {
+            Ok(())
+        } else {
+            Err(DENIED)
+        };
+    }
     if !matches!(kind, "course_run" | "job") {
         return Err(DENIED);
     }

@@ -59,12 +59,10 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  where not a.archived and current_setting('request.path',true)='/rpc/add_resource_comment'"#,
     ),
     Projection::new(
-        "comment_actor_rate",
-        r#"select (select count(*) from private.resource_comments c
- where c.author_id=a.actor_id and c.created_at>statement_timestamp()-interval '1 minute') minute,
- (select count(*) from private.resource_comments c
- where c.author_id=a.actor_id and c.created_at>statement_timestamp()-interval '1 day') day
- from private.comment_resource_scope a
+        "comment_author_times",
+        r#"select c.created_at from private.comment_resource_scope a
+ left join lateral (select item.created_at from private.resource_comments item
+ where item.author_id=a.actor_id order by item.created_at desc limit 100) c on true
  where not a.archived and current_setting('request.path',true)='/rpc/add_resource_comment'"#,
     ),
     Projection::new(

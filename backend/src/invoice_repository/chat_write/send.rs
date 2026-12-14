@@ -226,16 +226,23 @@ pub(in crate::invoice_repository) async fn send_message(
             return Err(DENIED);
         }
     }
-    let rate = sqlx::query(
-        "select actor_count,protection_count,protected from private.chat_write_send_rate",
+    // Once 30 messages are in the window the actor limit wins. Otherwise
+    // this same batch includes every company message in the minute.
+    let events = sqlx::query_as::<_, (String, bool, Option<String>, bool)>(
+        "select statement_timestamp()::text,protected,e.created_at::text,same_company
+ from private.chat_write_send_times e order by e.created_at desc limit 30",
     )
-    .fetch_optional(&mut *db)
-    .await?
-    .ok_or(DENIED)?;
-    if rate.try_get::<i64, _>("actor_count")? >= 30
-        || (rate.try_get::<bool, _>("protected")?
-            && rate.try_get::<i64, _>("protection_count")? >= 8)
-    {
+    .fetch_all(&mut *db)
+    .await?;
+    let (now, protected, _, _) = events.first().ok_or(DENIED)?;
+    let nth = events.get(29).and_then(|r| r.2.as_deref());
+    let company = events
+        .iter()
+        .filter(|r| r.3)
+        .nth(7)
+        .and_then(|r| r.2.as_deref());
+    use crate::invoice_repository::period::reached;
+    if reached(now, nth, 60)? || (*protected && reached(now, company, 60)?) {
         return Err(ReadError::RateLimited);
     }
     sqlx::query("select user_id from private.chat_write_lock_members where user_id=auth.uid() and removed_at is null for share")

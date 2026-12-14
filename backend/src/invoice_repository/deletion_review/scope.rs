@@ -31,7 +31,7 @@ impl Scope {
             })
             .collect()
     }
-    fn from(&self, table: &str, col: &str) -> Option<String> {
+    pub(super) fn from(&self, table: &str, col: &str) -> Option<String> {
         self.selector(table).map(|p| {
             format!(
                 "x.{col} in (select scoped.id from {table} scoped where {})",
@@ -50,6 +50,12 @@ impl Scope {
         let mut s = match kind {
             "course_run" => course::run(db, c, a, &id).await?,
             "job" => job::run(db, c, a, &id).await?,
+            "organisation" | "organisation_contact" | "course_template" => {
+                entities::build(db, c, a, kind, &id).await?
+            }
+            "personal_event" | "availability" | "global_event" | "topic" | "announcement" => {
+                Self::base(c, kind, &id)?
+            }
             _ => return Err(DENIED),
         };
         if let Some(messages) = s.selector("public.messages") {
@@ -78,7 +84,7 @@ impl Scope {
         }
         Ok(s)
     }
-    fn base(c: &Catalog, kind: &str, id: &str) -> Result<Self> {
+    pub(super) fn base(c: &Catalog, kind: &str, id: &str) -> Result<Self> {
         let id = uuid(id)?;
         let mut s = Scope::default();
         let table = match kind {
@@ -88,7 +94,7 @@ impl Scope {
             "document" => "public.documents",
             "resource_comment" => "private.resource_comments",
             "chat_room" => "public.chat_rooms",
-            _ => return Err(INVALID),
+            _ => root(kind)?,
         };
         s.add(table, format!("x.id='{id}'::uuid"));
         match kind {
@@ -226,7 +232,7 @@ impl Scope {
         }
         Ok(s)
     }
-    fn academic(&mut self) {
+    pub(super) fn academic(&mut self) {
         let mut filters = Vec::new();
         if let Some(course) = self.selector("public.course_runs") {
             if let Some(run) = self.from("public.course_runs", "run_id") {
@@ -267,7 +273,7 @@ impl Scope {
             }
         }
     }
-    fn drafts(&mut self) {
+    pub(super) fn drafts(&mut self) {
         let filters = [
             ("public.course_runs", "course_run_id"),
             ("public.jobs", "job_id"),
@@ -285,7 +291,7 @@ impl Scope {
             );
         }
     }
-    fn receipts(&mut self) {
+    pub(super) fn receipts(&mut self) {
         let filters = [
             ("public.notifications", "notification_id"),
             ("public.organisations", "organisation_id"),

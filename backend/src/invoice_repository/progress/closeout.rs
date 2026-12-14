@@ -304,10 +304,14 @@ pub(super) async fn confirm(db: &mut PgConnection, input: Confirm) -> Result<Val
         sqlx::query("select pg_advisory_xact_lock(hashtextextended('task:'||auth.uid()::text,0))")
             .execute(&mut *db)
             .await?;
-        let count: i64 = sqlx::query_scalar("select count(*) from private.progress_own_tasks")
-            .fetch_one(&mut *db)
+        let remaining = 5000_usize
+            .checked_sub(requested.len())
+            .ok_or(ReadError::TooLarge)?;
+        let existing = sqlx::query("select 1 from private.progress_own_tasks limit $1")
+            .bind(remaining as i64 + 1)
+            .fetch_all(&mut *db)
             .await?;
-        if count + requested.len() as i64 > 5000 {
+        if existing.len() > remaining {
             return Err(ReadError::TooLarge);
         }
         for (kind, who) in requested {

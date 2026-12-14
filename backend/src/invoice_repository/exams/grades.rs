@@ -35,10 +35,10 @@ async fn begin(db: &mut PgConnection, run: &str, version: i32, input: &Value) ->
     if !lock(db, run, false).await?.grader() {
         return Err(DENIED);
     }
-    let (end,now,extra,current,published):(String,String,i32,i32,bool)=sqlx::query_as(
- "select ends_at::text,clock_timestamp()::text,latest_extra,version,published from private.timed_info where required")
+    let (end,now,current,published):(String,String,i32,bool)=sqlx::query_as(
+ "select ends_at::text,clock_timestamp()::text,version,published from private.timed_schedule_facts where required")
  .fetch_optional(&mut *db).await?.ok_or(DENIED)?;
-    if stamp(&now)? < extend(stamp(&end)?, extra)? {
+    if stamp(&now)? < extend(stamp(&end)?, latest_allowance(db).await?)? {
         return Err(DENIED);
     }
     if current != version || published {
@@ -153,10 +153,16 @@ async fn persist(
         }
     }
     if publish {
-        let (scored,missing):(i64,i64)=sqlx::query_as(
- "select count(score),count(*) filter(where submitted_at is not null and score is null) from private.timed_roster")
- .fetch_one(&mut *db).await?;
-        if scored == 0 || missing > 0 {
+        let outcomes: Vec<(bool, bool)> = sqlx::query_as(
+            "select score is not null,submitted_at is not null from private.timed_roster",
+        )
+        .fetch_all(&mut *db)
+        .await?;
+        if !outcomes.iter().any(|(scored, _)| *scored)
+            || outcomes
+                .iter()
+                .any(|(scored, submitted)| !scored && *submitted)
+        {
             return Err(BAD);
         }
     }

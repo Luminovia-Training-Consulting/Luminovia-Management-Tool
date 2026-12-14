@@ -26,7 +26,9 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  left join private.reader_customer_runs vis on vis.id=r.id
  left join public.organisations o on o.id=r.organisation_id
  left join private.course_readiness_settings s on s.course_run_id=r.id
- left join lateral (select min(x.starts_at) starts_at,max(x.ends_at) ends_at from public.course_sessions x where x.course_run_id=r.id) slot on true
+ cross join lateral (select
+ (select x.starts_at from public.course_sessions x where x.course_run_id=r.id order by x.starts_at limit 1) starts_at,
+ (select x.ends_at from public.course_sessions x where x.course_run_id=r.id order by x.ends_at desc limit 1) ends_at) slot
  where r.archived_at is null and a.internal and (own.id is not null or
  (current_setting('request.path',true)='/rpc/course_readiness' and r.id=a.target and vis.id is not null
  and exists(select from private.reader_lms_clients x where x.organisation_id=r.organisation_id)
@@ -132,7 +134,8 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  and (a.internal or exists(select from private.academy_course_instructors x where x.course_id=r.id and x.claim_id=c.id and x.instructor_id=a.id and x.released_at is null)))))
  and ((a.internal and i.enabled and exists(select from private.company_premium_settings s where s.organisation_id=o.id and s.enabled and s.activation))
  or (not a.internal and i.starts_at<=statement_timestamp() and statement_timestamp()<i.expires_at and i.installed_release=i.licensed_release and exists(select from private.installation_verified_licence l join private.installation_identity d using(installation_id) where d.singleton and l.terms->'modules' is distinct from '["lms-standard"]'::jsonb)))
- and coalesce((select max(s.ends_at)>=now() from public.course_sessions s where s.course_run_id=r.id),true)"#,
+ and coalesce((select s.ends_at>=now() from public.course_sessions s where s.course_run_id=r.id
+ order by s.ends_at desc limit 1),true)"#,
     ),
     Projection::new(
         "start_job_files",

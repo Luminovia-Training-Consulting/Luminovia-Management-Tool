@@ -87,8 +87,8 @@ Deno.serve(withRequestLogging("accounts",
         },
         rpc: async (token, name, args) => {
             const legacy = () => caller(token).rpc(name, args);
-            // Keep the entire deletion flow with the permit issuer.
-            if (name.startsWith("deletion_")) {
+            // Snapshot, confirmation and execution must use the same permit issuer.
+            if (name.startsWith("deletion_") && !["deletion_access","deletion_resources","deletion_operations"].includes(name)) {
                 const {data, error} = await legacy();
                 return {data, error};
             }

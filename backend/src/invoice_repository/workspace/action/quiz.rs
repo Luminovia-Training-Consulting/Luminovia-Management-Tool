@@ -54,7 +54,7 @@ pub(super) async fn submit(db: &mut PgConnection, c: &Change<'_>) -> Result<Valu
         }
         return Ok(fields(&old, "id score passed"));
     }
-    let q = one(db, "select to_jsonb(q)::text from private.ws_quiz q").await?;
+    let q = super::super::detail::quiz_state(db).await?;
     if !flag(&q, "published")
         || integer(&q["version"])? != c.expected
         || integer(&q["attempts"])? >= integer(&q["max_attempts"])?

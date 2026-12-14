@@ -445,14 +445,15 @@ pub(super) async fn licence_receipt(db: &mut PgConnection, _: Empty) -> Result<V
 
     let actor = Actor::read(db).await?.require(|a| a.admin)?;
     let limits = sqlx::query(
-        "select issued_at::text,starts_at::text,expires_at::text,grace_until::text,storage_limit,storage_used,api_requests_per_minute
+        "select issued_at::text,starts_at::text,expires_at::text,grace_until::text,storage_limit,api_requests_per_minute
          from private.academy_licence_limits",
     ).fetch_optional(&mut *db).await?.ok_or(DENIED)?;
     let seat = super::seats::signed(db).await?;
     let seat_limit = seat.limit;
     let occupied = seat.occupied;
     let storage_limit: i64 = limits.try_get("storage_limit")?;
-    let used: i64 = limits.try_get("storage_used")?;
+    use crate::invoice_repository::storage_usage::{self, Scope};
+    let used = storage_usage::bytes(db, Scope::Academy).await?;
     Ok(json!({
         "state":if actor.active_licence {"active"} else {"grace"},
         "issued_at":instant(limits.try_get("issued_at")?)?,

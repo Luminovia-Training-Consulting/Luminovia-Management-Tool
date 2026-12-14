@@ -45,7 +45,9 @@ impl InvoiceRepository {
             "/rpc/preview_course_deletions" | "/rpc/deletion_preview" => {
                 "set transaction isolation level repeatable read, read write"
             }
-            "/rpc/deletion_confirm" | "/rpc/reassign_organisation_contact" => {
+            "/rpc/deletion_confirm"
+            | "/rpc/platform_json_plan"
+            | "/rpc/reassign_organisation_contact" => {
                 "set transaction isolation level read committed, read write"
             }
             _ => return Err(DENIED),

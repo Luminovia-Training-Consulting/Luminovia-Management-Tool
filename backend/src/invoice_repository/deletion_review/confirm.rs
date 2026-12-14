@@ -43,7 +43,7 @@ pub(super) async fn lock_graph(db: &mut PgConnection, cat: &Catalog, s: &Scope) 
     }
     Ok(())
 }
-fn operation(row: &sqlx::postgres::PgRow) -> Result<Value> {
+pub(super) fn operation(row: &sqlx::postgres::PgRow) -> Result<Value> {
     Ok(
         json!({"operation_id":row.try_get::<String,_>("id")?,"status":row.try_get::<String,_>("status")?,"kind":row.try_get::<String,_>("kind")?,"id":row.try_get::<String,_>("target_id")?}),
     )
@@ -65,7 +65,7 @@ pub(super) async fn run(db: &mut PgConnection, p: Confirmation) -> Result<Value>
         return Err(INVALID);
     }
     lock_actor(db).await?;
-    if let Some(row)=sqlx::query("select id::text,status::text,kind,target_id::text,plan_id::text,authority,applied,organisation_id::text,
+    if let Some(row)=sqlx::query("select id::text,status::text,kind,target_id::text,plan_id::text,authority,authorization_context::text,applied,organisation_id::text,
  exists(select from jsonb_array_elements(scope) entry where entry->>'table'='public.invoices') invoices
  from private.deletion_operations where actor_id=auth.uid() and request_id=$1::text::uuid").bind(&request).fetch_optional(&mut *db).await?{
  if row.try_get::<&str,_>("plan_id")?!=plan{return Err(BAD)}
@@ -75,9 +75,7 @@ pub(super) async fn run(db: &mut PgConnection, p: Confirmation) -> Result<Value>
     let (kind,id,raw)=sqlx::query_as::<_,(String,String,String)>("select kind,target_id::text,snapshot::text from private.deletion_plans p
  where p.id=$1::text::uuid and p.actor_id=auth.uid() and p.expires_at>clock_timestamp() and not exists(select from private.deletion_operations o where o.plan_id=p.id) for update")
  .bind(&plan).fetch_optional(&mut *db).await?.ok_or(BAD)?;
-    if !matches!(kind.as_str(), "course_run" | "job") {
-        return Err(DENIED);
-    }
+    root(&kind)?;
     if raw.len() > BYTES {
         return Err(ReadError::TooLarge);
     }
@@ -97,7 +95,7 @@ pub(super) async fn run(db: &mut PgConnection, p: Confirmation) -> Result<Value>
     let actor = authority::authorize(db, &kind, &id).await?.ok_or(DENIED)?;
     let cat = Catalog::load(db).await?;
     let first = Scope::build(db, &cat, &actor, &kind, &id).await?;
-    if snapshot::review(db, &cat, &first).await? != expected {
+    if review(db, &cat, &first, &kind, &id, &actor).await? != expected {
         return Err(CHANGED);
     }
     lock_graph(db, &cat, &first).await?;
@@ -106,12 +104,17 @@ pub(super) async fn run(db: &mut PgConnection, p: Confirmation) -> Result<Value>
     }
     let actor = authority::authorize(db, &kind, &id).await?.ok_or(DENIED)?;
     let s = Scope::build(db, &cat, &actor, &kind, &id).await?;
-    if s.0 != first.0 || snapshot::review(db, &cat, &s).await? != expected {
+    if s.0 != first.0 || review(db, &cat, &s, &kind, &id, &actor).await? != expected {
         return Err(CHANGED);
     }
     sqlx::query("select id from private.deletion_plans where id=$1::text::uuid and actor_id=auth.uid() and expires_at>clock_timestamp()").bind(&plan).fetch_optional(&mut *db).await?.ok_or(CHANGED)?;
     let objects = fence(db, &s).await?;
-    let context = if actor.mode == "scoped" {
+    let context = if matches!(
+        kind.as_str(),
+        "organisation" | "organisation_contact" | "course_template"
+    ) {
+        entities::context(&kind, &actor)
+    } else if actor.mode == "scoped" {
         json!({"permission":"courses.manage"})
     } else {
         json!({})

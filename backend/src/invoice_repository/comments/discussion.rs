@@ -1,7 +1,7 @@
 use super::{BAD, CONFLICT, DENIED, Result, uuid};
 use crate::invoice_repository::{
     ReadError,
-    period::{Cursor, stamp, utc},
+    period::{Cursor, reached, stamp, utc},
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -160,12 +160,12 @@ pub(super) async fn add(db: &mut PgConnection, input: Add) -> Result<Value> {
         }
         return Ok(json!(old.try_get::<&str, _>("id")?));
     }
-    let (minute, day): (i64, i64) =
-        sqlx::query_as("select minute,day from private.comment_actor_rate")
-            .fetch_optional(&mut *db)
-            .await?
-            .ok_or(DENIED)?;
-    if minute >= 10 || day >= 100 {
+    let events=sqlx::query_as::<_,(String,Option<String>)>(
+ "select statement_timestamp()::text,c.created_at::text from private.comment_author_times c order by c.created_at desc limit 100")
+ .fetch_all(&mut *db).await?;
+    let now = &events.first().ok_or(DENIED)?.0;
+    let nth = |index: usize| events.get(index).and_then(|r| r.1.as_deref());
+    if reached(now, nth(9), 60)? || reached(now, nth(99), 86400)? {
         return Err(ReadError::RateLimited);
     }
     let id: String = sqlx::query_scalar(
