@@ -58,3 +58,14 @@ luminovia-reader --private-retirement-plan private-current.json private-review.j
 ```
 
 Inspect the complete output and stop here. Never pipe this command into PostgreSQL. Any execution requires separate authorization, a fresh psql session and the independent manifest digest in the psql variable `approved_private_retirement_sha256`. Keep the freeze in effect. The script requests a non-waiting share-row-exclusive lock on pg_proc and rechecks the database identity, time, routine metadata snapshot and all eligibility facts. The lock can block concurrent routine DDL. It cannot prevent external caller changes. The transaction has a 60-second timeout and one fully qualified DROP FUNCTION statement with RESTRICT for the whole batch. A stale snapshot, expired review, missing privilege or conflicting lock requires stopping and reviewing again. Never bypass a failed check or enable cascading deletion.
+
+## Finance scope
+
+The reviewed identity list includes individual billing, reviewed-series,
+settlement, expense, pricing and lecturer-report endpoints from the migration
+baseline. Each entry still requires an exact definition match on the host.
+In particular, an approved public removal does not authorise the matching
+private implementation. Preserve the invoice writer guards and independently
+check accounting exports, webhook consumers and the invoice approval paths.
+Overloaded forecasts, shared permission checks, worker credentials and
+trigger functions remain outside this group.
