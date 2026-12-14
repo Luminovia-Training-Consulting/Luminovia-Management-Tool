@@ -29,3 +29,39 @@ pub(super) fn elapsed(a: Timestamp, b: Timestamp) -> i64 {
 pub(super) fn utc(stamp: Timestamp) -> String {
     stamp.to_string().replace('Z', "+00:00")
 }
+pub(super) struct Cursor {
+    pub(super) at: Option<String>,
+    pub(super) key: Option<String>,
+    pub(super) limit: i64,
+}
+impl Cursor {
+    pub(super) fn new(
+        at: Option<String>,
+        key: Option<String>,
+        limit: i64,
+        max: i64,
+    ) -> Result<Self, ReadError> {
+        if at.is_some() != key.is_some() || !(1..=max).contains(&limit) {
+            return Err(ReadError::BadRequest);
+        }
+        let at = at
+            .map(|s| {
+                s.parse::<jiff::Timestamp>()
+                    .map(utc)
+                    .map_err(|_| ReadError::BadRequest)
+            })
+            .transpose()?;
+        Ok(Self {
+            at,
+            key: key
+                .as_deref()
+                .map(|value| {
+                    super::parse_uuid_bytes(value)
+                        .map(|_| value.to_ascii_lowercase())
+                        .map_err(|_| ReadError::BadRequest)
+                })
+                .transpose()?,
+            limit,
+        })
+    }
+}

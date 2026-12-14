@@ -2,7 +2,7 @@
 //! Paging and exports use the same validated, minor-unit invoice records.
 use super::{
     InvoiceRepository, InvoiceSession, MAX_PAYMENTS, ReadError, arguments, parse_uuid_bytes,
-    period::{bounded, utc},
+    period::{Cursor, bounded, utc},
     records::{cents, instant},
     settlement::fixed,
 };
@@ -127,26 +127,6 @@ struct Notes {
     p_before_id: Option<String>,
     #[serde(default = "default_limit")]
     p_limit: i64,
-}
-struct Cursor {
-    at: Option<String>,
-    key: Option<String>,
-    limit: i64,
-}
-impl Cursor {
-    fn new(at: Option<String>, key: Option<String>, limit: i64, max: i64) -> Result<Self> {
-        if at.is_some() != key.is_some() || !(1..=max).contains(&limit) {
-            return Err(BAD);
-        }
-        let at = at
-            .map(|s| s.parse::<jiff::Timestamp>().map(utc).map_err(|_| BAD))
-            .transpose()?;
-        Ok(Self {
-            at,
-            key: key.as_deref().map(id).transpose()?,
-            limit,
-        })
-    }
 }
 fn pattern(s: &str) -> Result<String> {
     let s = s.trim();

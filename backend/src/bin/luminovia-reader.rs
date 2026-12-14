@@ -90,6 +90,8 @@ mod preferences;
 mod pricing;
 #[path = "reader/publication.rs"]
 mod publication;
+#[path = "reader/qualifications.rs"]
+mod qualifications;
 #[path = "reader/receipts.rs"]
 mod receipts;
 #[path = "reader/reconciliation.rs"]
@@ -282,6 +284,7 @@ fn main() -> io::Result<()> {
         .chain(creation::PROJECTIONS)
         .chain(catalogue::PROJECTIONS)
         .chain(account::PROJECTIONS)
+        .chain(qualifications::PROJECTIONS)
         .chain(requests::PROJECTIONS)
         .chain(catalogue_courses::PROJECTIONS)
         .chain(changes::PROJECTIONS)
@@ -332,6 +335,7 @@ fn main() -> io::Result<()> {
     expenses::commands(&mut access)?;
     evidence::commands(&mut access)?;
     account::commands(&mut access)?;
+    qualifications::commands(&mut access)?;
     payments::commands(&mut access)?;
     delivery::commands(&mut access)?;
     exchange::commands(&mut access)?;
