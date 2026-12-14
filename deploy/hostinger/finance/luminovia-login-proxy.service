@@ -1,0 +1,17 @@
+[Unit]
+Description=Forward the private entry socket to the human login API
+Requires=luminovia-worker@entry.service
+After=luminovia-worker@entry.service
+ConditionPathExists=/etc/luminovia/human-login/ingress.approved
+
+[Service]
+ExecStart=/usr/lib/systemd/systemd-socket-proxyd --connections-max=32 /run/luminovia-edge/entry/http.sock
+DynamicUser=yes
+SupplementaryGroups=luminovia-entry
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+RestrictAddressFamilies=AF_UNIX
+CapabilityBoundingSet=

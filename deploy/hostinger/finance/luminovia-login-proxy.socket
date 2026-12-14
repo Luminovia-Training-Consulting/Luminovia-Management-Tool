@@ -1,0 +1,14 @@
+[Unit]
+Description=Private Caddy socket for the human login API
+Requires=luminovia-worker@entry.service
+After=luminovia-worker@entry.service
+ConditionPathExists=/etc/luminovia/human-login/ingress.approved
+ConditionPathIsDirectory=/opt/luminovia-portal/www
+
+[Socket]
+ListenStream=/opt/luminovia-portal/www/.human-login.sock
+SocketMode=0600
+RemoveOnStop=yes
+
+[Install]
+WantedBy=sockets.target

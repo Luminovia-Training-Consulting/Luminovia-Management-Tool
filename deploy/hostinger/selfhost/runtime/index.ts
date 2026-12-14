@@ -44,6 +44,9 @@ if ((Deno.env.get("PORTAL_RUST_INTEGRATION_INGRESS") ?? "0") !== "0") {
 }
 const directPortalIngress =
     (Deno.env.get("PORTAL_RUST_PORTAL_INGRESS") ?? "0") !== "0";
+if ((Deno.env.get("PORTAL_RUST_LOGIN_INGRESS") ?? "0") !== "0") {
+    PORTAL_FUNCTIONS.delete("human-login");
+}
 
 const legacyJwtSigningKey = Deno.env.get("JWT_SECRET");
 const SUPABASE_JWKS = parseJwks(Deno.env.get("SUPABASE_JWKS"));

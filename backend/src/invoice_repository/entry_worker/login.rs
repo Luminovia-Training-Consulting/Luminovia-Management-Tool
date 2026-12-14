@@ -31,7 +31,7 @@ fn valid_email(identifier: &str) -> bool {
 }
 
 /// Validate the public login shape and reserve the normalized identifier's
-/// attempt budget. The password itself is never sent into or retained by Rust.
+/// attempt budget. The reservation receives only the password length, never the password.
 pub async fn reserve_human_login(
     tx: &mut Transaction<'_, Postgres>,
     installation: &str,

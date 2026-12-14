@@ -1,5 +1,7 @@
 mod company_http;
 mod dispatch;
+mod login_auth;
+mod login_http;
 mod removal;
 mod transport;
 
@@ -19,11 +21,8 @@ pub async fn run() -> Result<(), &'static str> {
     let family = env::var("LUMINOVIA_WORKER").map_err(|_| "missing worker family")?;
     let secret = env::var_os("LUMINOVIA_WORKER_KEY_FILE").ok_or("missing worker key")?;
     let worker = dispatch::Worker::load(family).await?;
-    let http_enabled = match env::var("LUMINOVIA_INTEGRATION_HTTP").as_deref() {
-        Ok("1") => true,
-        Ok("0") | Err(env::VarError::NotPresent) => false,
-        _ => return Err("invalid integration HTTP setting"),
-    };
+    let integration = switch(worker.family(), "integration", "LUMINOVIA_INTEGRATION_HTTP")?;
+    let login = switch(worker.family(), "entry", "LUMINOVIA_LOGIN_HTTP")?;
     let runtime = env::var_os("RUNTIME_DIRECTORY");
     let dir = runtime
         .as_deref()
@@ -37,14 +36,8 @@ pub async fn run() -> Result<(), &'static str> {
     {
         return Err(SOCKET);
     }
-    let http_path = Path::new("/run/luminovia-edge/integration/http.sock");
-    if http_enabled
-        && (worker.family() != "integration" || dir != http_path.parent().ok_or(SOCKET)?)
-    {
+    if (login || integration) && dir != Path::new("/run/luminovia-edge").join(worker.family()) {
         return Err(SOCKET);
-    }
-    if worker.family() != "integration" && env::var_os("LUMINOVIA_INTEGRATION_HTTP").is_some() {
-        return Err("integration HTTP setting on non-integration worker");
     }
     if !dir.is_absolute() {
         return Err(SOCKET);
@@ -59,22 +52,16 @@ pub async fn run() -> Result<(), &'static str> {
         transport::Peer::new(worker.clone(), Path::new(&secret))
             .map_err(|_| "invalid worker key")?,
     );
-    let listener = UnixListener::bind(&socket).map_err(|_| SOCKET)?;
-    let own = fs::symlink_metadata(&socket).map_err(|_| SOCKET)?;
-    fs::set_permissions(&socket, fs::Permissions::from_mode(0o660)).map_err(|_| SOCKET)?;
-    let http_listener = if http_enabled {
-        let http_dir = http_path.parent().ok_or(SOCKET)?;
-        let metadata = fs::symlink_metadata(http_dir).map_err(|_| SOCKET)?;
-        if !metadata.is_dir() || metadata.permissions().mode() & 0o027 != 0 {
-            return Err(SOCKET);
-        }
-        let listener = UnixListener::bind(http_path).map_err(|_| SOCKET)?;
-        let own = fs::symlink_metadata(http_path).map_err(|_| SOCKET)?;
-        fs::set_permissions(http_path, fs::Permissions::from_mode(0o660)).map_err(|_| SOCKET)?;
-        Some((listener, own))
-    } else {
-        None
-    };
+    let auth = login
+        .then(login_auth::Auth::load)
+        .transpose()?
+        .map(Arc::new);
+    let listener = Bound::bind(socket)?;
+    let http = (login || integration)
+        .then(|| Bound::bind(dir.join("http.sock")))
+        .transpose()?;
+    // Keep room for private IPC even if password exchanges are waiting on Auth.
+    let public_capacity = Arc::new(Semaphore::new(if login { 4 } else { 6 }));
     let limit = Arc::new(Semaphore::new(6));
     let mut tasks = JoinSet::new();
     let mut terminate = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
@@ -84,7 +71,7 @@ pub async fn run() -> Result<(), &'static str> {
             _=terminate.recv()=>break,
             _=tokio::signal::ctrl_c()=>break,
             Some(_)=tasks.join_next(),if !tasks.is_empty()=>{},
-            connection=listener.accept()=>{
+            connection=listener.listener.accept()=>{
                 let (stream,_)=connection.map_err(|_|SOCKET)?;
                 let Ok(permit)=limit.clone().try_acquire_owned() else {continue};
                 let auth=peer.clone();
@@ -93,31 +80,68 @@ pub async fn run() -> Result<(), &'static str> {
                     let _=timeout(Duration::from_secs(12),auth.serve(stream)).await;
                 });
             }
-            connection=async { match &http_listener { Some((listener,_)) => listener.accept().await, None => std::future::pending().await } }=>{
+            connection=async { match &http { Some(socket) => socket.listener.accept().await, None => std::future::pending().await } }=>{
                 let (stream,_) = connection.map_err(|_| SOCKET)?;
+                let Ok(slot)=public_capacity.clone().try_acquire_owned() else {continue};
                 let Ok(permit)=limit.clone().try_acquire_owned() else {continue};
                 let shared = worker.clone();
+                let auth = auth.clone();
                 tasks.spawn(async move {
-                    let _permit=permit;
-                    let _=timeout(Duration::from_secs(12), company_http::serve(stream, shared)).await;
+                    let _permits=(slot,permit);
+                    let _=timeout(Duration::from_secs(12), async move {
+                        match auth {
+                            Some(auth)=>login_http::serve(stream,shared,auth).await,
+                            None=>company_http::serve(stream,shared).await,
+                        }
+                    }).await;
                 });
             }
         }
     }
+    drop(http);
     drop(listener);
-    if fs::symlink_metadata(&socket)
-        .is_ok_and(|m| m.file_type().is_socket() && m.dev() == own.dev() && m.ino() == own.ino())
-    {
-        fs::remove_file(&socket).map_err(|_| SOCKET)?;
-    }
-    if let Some((http_listener, own)) = http_listener {
-        drop(http_listener);
-        if fs::symlink_metadata(http_path).is_ok_and(|m| {
-            m.file_type().is_socket() && m.dev() == own.dev() && m.ino() == own.ino()
-        }) {
-            fs::remove_file(http_path).map_err(|_| SOCKET)?;
-        }
-    }
     while tasks.join_next().await.is_some() {}
     Ok(())
+}
+
+fn switch(family: &str, expected: &str, setting: &str) -> Result<bool, &'static str> {
+    match env::var(setting).as_deref() {
+        Err(env::VarError::NotPresent) => Ok(false),
+        Ok("0") if family == expected => Ok(false),
+        Ok("1") if family == expected => Ok(true),
+        _ => Err("invalid worker HTTP setting"),
+    }
+}
+
+// Remove only the inode we bound, including on partial startup failures.
+struct Bound {
+    listener: UnixListener,
+    path: std::path::PathBuf,
+    own: fs::Metadata,
+}
+impl Bound {
+    fn bind(path: std::path::PathBuf) -> Result<Self, &'static str> {
+        const ERROR: &str = "invalid private socket";
+        let listener = UnixListener::bind(&path).map_err(|_| ERROR)?;
+        let own = fs::symlink_metadata(&path).map_err(|_| ERROR)?;
+        if !own.file_type().is_socket() {
+            return Err(ERROR);
+        }
+        let socket = Self {
+            listener,
+            path,
+            own,
+        };
+        fs::set_permissions(&socket.path, fs::Permissions::from_mode(0o660)).map_err(|_| ERROR)?;
+        Ok(socket)
+    }
+}
+impl Drop for Bound {
+    fn drop(&mut self) {
+        if fs::symlink_metadata(&self.path).is_ok_and(|m| {
+            m.file_type().is_socket() && m.dev() == self.own.dev() && m.ino() == self.own.ino()
+        }) {
+            let _ = fs::remove_file(&self.path);
+        }
+    }
 }
