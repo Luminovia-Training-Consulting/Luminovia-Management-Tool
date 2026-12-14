@@ -244,13 +244,15 @@
       "schema": "private",
       "name": "accepts_file_validation_receipt",
       "identity_args": "p_receipt text",
-      "classification": "UNKNOWN",
+      "classification": "SQL_KEEP",
       "evidence": [
-        "Definition SHA-256 1b7f45644cffec9c4b6dfa3f5ce18173849f79def76681ea5bf3f7104450ca74. The invoker predicate checks the ClamAV prefix, exact validation string, and academy helper. The fixture view `private.ready_organisation_contracts` depends on it.",
-        "Compare accepted, rejected, and NULL receipts through both the predicate and the view."
+        "Both 784-source replay catalogues contain the same STABLE SQL invoker predicate with definition SHA-256 1b7f45644cffec9c4b6dfa3f5ce18173849f79def76681ea5bf3f7104450ca74. It accepts a ClamAV prefix, the exact Luminovia format receipt or a receipt accepted by private.is_academy_format_receipt.",
+        "Keep the predicate in SQL for the current fixture. The catalogue records a direct dependency from private.ready_organisation_contracts to this function. Ten other routine definitions reference it. The Academy helper checks the installation edition before accepting its exact receipt and permits only customer-managed or customer-self-hosted editions.",
+        "The fixture records no EXECUTE privilege for anon, authenticated and service_role on this private function. Deployed callers, effective privileges and edition-specific behavior still require verification.",
+        "scripts/organisation-contracts-db-tests.mjs lines 43–44 and 187–202 cover a historical ClamAV receipt and view comparison. backend/src/bin/reader/access_files.rs lines 47–48, 73–76 and 162–163 contain separately maintained receipt checks. Database parity tests remain open for accepted, rejected and NULL inputs through the predicate and view across supported editions."
       ],
       "owner": "Terra C",
-      "open_question": "Can predicate behavior and private.ready_organisation_contracts view dependency be maintained with an approved Rust boundary?"
+      "open_question": "Which deployed callers, effective roles/grants, and edition-specific native validation paths must remain equivalent, including predicate and view behavior in every supported edition?"
     },
     {
       "schema": "private",
