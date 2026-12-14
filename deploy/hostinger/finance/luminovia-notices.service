@@ -1,0 +1,34 @@
+[Unit]
+Description=Luminovia protected mail notices worker
+After=luminovia-worker@mail.service
+Requisite=luminovia-worker@mail.service
+ConditionPathExists=/etc/luminovia/notices/mail.approved
+
+[Service]
+Type=oneshot
+TimeoutStartSec=270
+User=luminovia-notices
+Group=luminovia-mail
+Environment=PORTAL_NOTIFICATION_MAIL_ENABLED=false
+EnvironmentFile=-/etc/luminovia/notices/notices.env
+Environment=LUMINOVIA_MAIL_WORKER_KEY_FILE=/etc/luminovia/notices/mail-worker.key
+Environment=LUMINOVIA_NOTIFICATION_SMTP_PASSWORD_FILE=/etc/luminovia/notices/smtp-password
+ExecStart=/opt/luminovia-portal/finance/luminovia-notices --run
+UMask=0077
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+MemoryMax=256M
+TasksMax=16
+LimitCORE=0

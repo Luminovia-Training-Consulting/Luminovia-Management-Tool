@@ -1,0 +1,10 @@
+[Unit]
+Description=Schedule protected Luminovia mail notices
+ConditionPathExists=/etc/luminovia/notices/mail.approved
+
+[Timer]
+OnCalendar=*-*-* *:00/5:00 UTC
+AccuracySec=1s
+RandomizedDelaySec=30s
+Persistent=false
+Unit=luminovia-notices.service

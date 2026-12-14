@@ -116,3 +116,13 @@ required-features = ["revamp-tools"]
 name = "luminovia-website-enquiry"
 path = "src/bin/luminovia-website-enquiry.rs"
 required-features = ["finance-db"]
+
+[[bin]]
+name = "luminovia-notices"
+path = "src/bin/luminovia-notices.rs"
+required-features = ["finance-db"]
+
+[[bin]]
+name = "luminovia-webhook"
+path = "src/bin/luminovia-webhook.rs"
+required-features = ["finance-db"]

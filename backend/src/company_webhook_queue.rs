@@ -67,7 +67,7 @@ struct FinishArgs<'a> {
 fn uuid(s: &str) -> bool {
     crate::identifiers::parse_uuid_bytes(s).is_ok() && s.bytes().all(|b| !b.is_ascii_uppercase())
 }
-fn valid_alias(s: &str) -> bool {
+pub fn valid_alias(s: &str) -> bool {
     let Some((company, alias)) = s.split_once('/') else {
         return false;
     };
