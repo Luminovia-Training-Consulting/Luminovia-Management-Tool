@@ -68,10 +68,7 @@ pub(super) async fn name(db: &mut PgConnection, p: Name) -> Result<Value> {
                 && visible(brief, 20)
                 && hex
                     .strip_prefix('#')
-                    .is_some_and(|s| s.len() == 6 && s.bytes().all(|b| b.is_ascii_hexdigit())) =>
-        {
-            ()
-        }
+                    .is_some_and(|s| s.len() == 6 && s.bytes().all(|b| b.is_ascii_hexdigit())) => {}
         _ => return Err(BAD),
     }
     sqlx::query("update private.branding_edit_name set version=$1,name=$2,short_name=$3,theme_color=$4 where version=$5 returning version").bind(version).bind(name).bind(short).bind(&color).bind(p.p_expected_version).fetch_optional(&mut *db).await?.ok_or(STALE)?;
