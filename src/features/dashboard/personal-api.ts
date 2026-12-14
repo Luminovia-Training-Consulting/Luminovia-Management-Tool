@@ -1,5 +1,6 @@
 /** Own versioned dashboard state and permission-scoped teaching-day previews; defaults support older payloads without inventing shared progress. */
 import { queryOptions } from "@tanstack/react-query";
+import { nativeRead } from "../../lib/native-read";
 import { db } from "../../lib/supabase";
 import { requireOnline } from "../../lib/online";
 import type { Claim } from "../../lib/types";
@@ -75,6 +76,10 @@ export const dashboardAssignmentFeesQuery = (
     queryKey: ["claims", actor, "dashboard-fees", jobIds],
     enabled: jobIds.length > 0,
     queryFn: async ({ signal }) => {
+      const indexed = await nativeRead<
+        Pick<Claim, "job_id" | "total_amount" | "currency">[]
+      >("my_assignment_fees", { p_actor: actor, p_job_ids: jobIds }, signal);
+      if (indexed !== undefined) return indexed;
       const { data, error } = await db()
         .from("job_claims")
         .select("job_id,total_amount,currency")

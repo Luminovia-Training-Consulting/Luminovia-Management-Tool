@@ -45,12 +45,12 @@ pub(super) const PROJECTIONS: &[Projection] = &[
     ),
     Projection::new(
         "planner_slots",
-        r#"select s.id,s.lecturer_id,s.starts_at,s.ends_at,c.job_id
+        r#"select s.id,s.lecturer_id,s.starts_at,s.ends_at,c.job_id,s.claim_id
  from private.planner_access a join public.assignment_sessions s on s.lecturer_id=a.id
  join public.job_claims c on c.id=s.claim_id and c.lecturer_id=a.id
  join private.planner_metadata m on m.id=c.job_id
  where c.status='confirmed' and s.released_at is null
- and current_setting('request.path',true) in ('/rpc/personal_calendar_window','/rpc/calendar_assignment_start')"#,
+ and current_setting('request.path',true) in ('/rpc/personal_calendar_window','/rpc/calendar_assignment_start','/rpc/my_job_allocation','/rpc/assignment_case_rows')"#,
     ),
     Projection::new(
         "planner_assigned",

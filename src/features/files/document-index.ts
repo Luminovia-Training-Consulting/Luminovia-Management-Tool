@@ -1,4 +1,4 @@
-import { db } from "../../lib/supabase";
+import { nativeRead } from "../../lib/native-read";
 import type { PortalDocument } from "./schema";
 
 type Lookup = {
@@ -40,18 +40,12 @@ export async function documentIndex<K extends keyof Lookup>(
   signal?: AbortSignal,
   token?: string,
 ): Promise<Results[K] | undefined> {
-  signal?.throwIfAborted();
-  const request = db().rpc("document_index", { p_lookup: mode, ...args });
-  if (token) request.setHeader("Authorization", `Bearer ${token}`);
-  if (signal) request.abortSignal(signal);
-  const { data, error } = await request;
-  signal?.throwIfAborted();
-  // Only an older PostgREST schema that explicitly lacks this route may
-  // use the legacy read. Null is an authoritative miss on the Rust path.
-  if (error?.code === "PGRST202" && error.message.includes("document_index"))
-    return undefined;
-  if (error) throw error;
-  return data as Results[K];
+  return nativeRead<Results[K]>(
+    "document_index",
+    { p_lookup: mode, ...args },
+    signal,
+    token,
+  );
 }
 
 export async function versionHistory(document: string, signal: AbortSignal) {

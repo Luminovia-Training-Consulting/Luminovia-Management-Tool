@@ -61,6 +61,17 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  left join private.job_matching_requirements m on m.job_id=a.id where a.visible"#,
     ),
     Projection::new(
+        "discovery_case_history",
+        r#"select e.id,e.claim_id,e.event_type,e.created_at,c.job_id,j.title,j.time_zone
+ from public.claim_events e join public.job_claims c on c.id=e.claim_id
+ join public.jobs j on j.id=c.job_id cross join private.market_actor a
+ where current_setting('request.path',true)='/rpc/assignment_case_rows'
+ and (a.manager or (a.teacher and c.lecturer_id=a.id))
+ and exists(select from private.reader_visible_jobs v where v.id=j.id)
+ and exists(select from private.reader_customer_jobs x where x.id=j.id)
+ and e.event_type in ('cancelled','substituted_out','emergency_day_released')"#,
+    ),
+    Projection::new(
         "discovery_owned",
         r#"select c.id,c.job_id,j.company_internal,j.title,c.total_amount,c.currency,
  am.accepted->>'total_amount' revised,am.accepted->>'currency' revised_currency

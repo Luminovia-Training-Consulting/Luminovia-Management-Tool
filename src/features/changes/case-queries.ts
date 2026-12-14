@@ -2,6 +2,7 @@
 import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
 import { z } from "zod";
 import { throwPagedReadError } from "../../lib/paged-read";
+import { nativeRead } from "../../lib/native-read";
 import { db } from "../../lib/supabase";
 
 const uuid = z.uuid();
@@ -78,6 +79,15 @@ export const assignmentCaseHistoryQuery = (actor: string, page: number) =>
     queryKey: ["job-lifecycle", actor, "case-history", page],
     queryFn: async ({ signal }) => {
       const size = 25;
+      const indexed = await nativeRead<unknown>(
+        "assignment_case_rows",
+        { p_actor: actor, p_page: page },
+        signal,
+      );
+      if (indexed !== undefined) {
+        const rows = z.array(lifecycleEvent).parse(indexed);
+        return { events: rows.slice(0, size), hasMore: rows.length > size };
+      }
       const start = page * size;
       const { data, error } = await db()
         .from("claim_events")
@@ -102,6 +112,13 @@ export const upcomingAssignmentCasesQuery = (actor: string) =>
   queryOptions({
     queryKey: ["claims", actor, "upcoming-change-cases"],
     queryFn: async ({ signal }) => {
+      const indexed = await nativeRead<unknown>(
+        "assignment_case_rows",
+        { p_actor: actor },
+        signal,
+      );
+      if (indexed !== undefined)
+        return z.array(upcomingAssignment).parse(indexed);
       const { data, error } = await db()
         .from("job_claims")
         .select(

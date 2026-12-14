@@ -2,7 +2,9 @@ use super::*;
 use crate::invoice_repository::contracts::coverage;
 use std::collections::HashSet;
 mod confirmation;
-pub(in crate::invoice_repository::jobs) use confirmation::{Confirmation, confirmation};
+pub(in crate::invoice_repository::jobs) use confirmation::{
+    Confirmation, accepted_fee, confirmation,
+};
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]

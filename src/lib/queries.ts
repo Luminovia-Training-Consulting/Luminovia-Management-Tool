@@ -3,6 +3,7 @@
  * features/jobs; actor keys and current database permissions remain authoritative.
  */
 import { queryOptions } from "@tanstack/react-query";
+import { nativeRead } from "./native-read";
 import { db } from "./supabase";
 import type { Claim, Expertise, Profile, Topic } from "./types";
 
@@ -60,22 +61,38 @@ export const expertiseQuery = (id: string) =>
 export const ownJobClaimQuery = (actor: string, jobId: string) =>
   queryOptions({
     queryKey: ["claims", actor, "job", jobId],
-    queryFn: async ({ signal }) => {
-      const { data, error } = await db()
-        .from("job_claims")
-        .select(
-          "id,job_id,lecturer_id,status,amount,currency,rate_unit,total_amount,terms,terms_version,created_at,assignment_sessions(id,claim_id,released_at,starts_at,ends_at)",
-        )
-        .is("assignment_sessions.released_at", null)
-        .eq("lecturer_id", actor)
-        .eq("job_id", jobId)
-        .eq("status", "confirmed")
-        .abortSignal(signal)
-        .maybeSingle<Claim>();
-      if (error) throw error;
-      return data;
-    },
+    queryFn: ({ signal }) => readOwnAllocation(actor, jobId, signal),
   });
+
+export async function readOwnAllocation(
+  actor: string,
+  jobId: string,
+  signal: AbortSignal,
+  token?: string,
+) {
+  const indexed = await nativeRead<Claim | null>(
+    "my_job_allocation",
+    { p_actor: actor, p_job_id: jobId },
+    signal,
+    token,
+  );
+  if (indexed !== undefined) return indexed;
+  const query = db()
+    .from("job_claims")
+    .select(
+      "id,job_id,lecturer_id,status,amount,currency,rate_unit,total_amount,terms,terms_version,created_at,assignment_sessions(id,claim_id,released_at,starts_at,ends_at)",
+    )
+    .is("assignment_sessions.released_at", null)
+    .eq("lecturer_id", actor)
+    .eq("job_id", jobId)
+    .eq("status", "confirmed")
+    .abortSignal(signal);
+  if (token) query.setHeader("Authorization", `Bearer ${token}`);
+  const { data, error } = await query.maybeSingle<Claim>();
+  if (error) throw error;
+  return data;
+}
+
 /** Read user_roles through the native client, propagate access/read failures and scope cached data to the actor and requested resource. */
 export const userRolesQuery = (id: string) =>
   queryOptions({

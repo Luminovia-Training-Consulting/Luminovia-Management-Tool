@@ -14,7 +14,10 @@ fn optional<'a>(row: &'a PgRow, name: &str) -> Result<Option<&'a str>> {
 fn effective<'a>(row: &'a PgRow, key: &str, prior: &str) -> Result<&'a str> {
     Ok(optional(row, key)?.unwrap_or(row.try_get(prior)?))
 }
-fn fees(row: &PgRow, data: &mut Value, amended: bool) -> Result<()> {
+pub(in crate::invoice_repository::jobs) fn accepted_fee(
+    row: &PgRow,
+    data: &mut Value,
+) -> Result<()> {
     for (field, new) in [
         ("amount", "revised_amount"),
         ("total_amount", "revised_total"),
@@ -24,6 +27,10 @@ fn fees(row: &PgRow, data: &mut Value, amended: bool) -> Result<()> {
     data["currency"] = json!(row.try_get::<&str, _>("currency")?);
     data["terms"] = json!(effective(row, "revised_terms", "terms")?);
     data["rate_unit"] = json!(effective(row, "revised_unit", "rate_unit")?);
+    Ok(())
+}
+fn fees(row: &PgRow, data: &mut Value, amended: bool) -> Result<()> {
+    accepted_fee(row, data)?;
     if amended {
         return Ok(());
     }

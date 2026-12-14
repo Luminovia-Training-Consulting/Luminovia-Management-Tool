@@ -9,6 +9,7 @@ import { Button } from "../../components/ui/button";
 import { saveJson } from "../../lib/blob-download";
 import { requireOnline, useOnline } from "../../lib/online";
 import { checkedMutationSession } from "../auth/mutation-session";
+import { readOwnAllocation } from "../../lib/queries";
 import { jobSchema } from "./discovery-schema";
 import { assignmentView, type VisibleAllocation } from "./assignment-view";
 
@@ -31,20 +32,12 @@ async function exportAssignment(
   const job = jobSchema.parse(result.data);
   let own: VisibleAllocation | null = null;
   if (!job.dispatch_only) {
-    const claim = await verified.client
-      .from("job_claims")
-      .select(
-        "amount,total_amount,currency,rate_unit,terms,assignment_sessions(starts_at,ends_at,released_at)",
-      )
-      .setHeader("Authorization", authorization)
-      .eq("lecturer_id", actor)
-      .eq("job_id", jobId)
-      .eq("status", "confirmed")
-      .is("assignment_sessions.released_at", null)
-      .abortSignal(signal)
-      .maybeSingle<VisibleAllocation>();
-    if (claim.error) throw claim.error;
-    own = claim.data;
+    own = await readOwnAllocation(
+      actor,
+      jobId,
+      signal,
+      verified.session.access_token,
+    );
   }
   await checkedMutationSession(actor, verified.session);
   signal.throwIfAborted();
