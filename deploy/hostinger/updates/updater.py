@@ -1115,6 +1115,7 @@ class NativeOnly:
 # this controller to existing systemd units and their dedicated database roles.
 class NativeRelease:
     PREFIX = "deploy/hostinger/rust/"
+    WEBSITE_ENQUIRY = "deploy/hostinger/finance/luminovia-website-enquiry"
     BINS = ("academy", "api", "maintenance", "reader", "worker")
     EDGE = ("entry", "files", "identity", "integration", "launch", "platform")
     API = "luminovia-finance.service"
@@ -1385,6 +1386,23 @@ class NativeRelease:
             paths.append(bridge)
             if active:
                 self.binaries.append(entry)
+        # This fixed Rust website handler is verified as part of the signed
+        # native build, but remains outside the systemd executable inventory.
+        enquiry = next((f for f in manifest["files"] if f["path"] == self.WEBSITE_ENQUIRY), None)
+        enquiry_record = build.get("websiteEnquiry")
+        if enquiry is not None or "websiteEnquiry" in build:
+            expected_record = {"path": self.WEBSITE_ENQUIRY}
+            if enquiry is not None:
+                expected_record.update({key: enquiry[key] for key in ("size", "sha256")})
+            if (not isinstance(enquiry_record, dict)
+                    or set(enquiry_record) != {"path", "size", "sha256"}
+                    or type(enquiry_record.get("path")) is not str
+                    or type(enquiry_record.get("size")) is not int
+                    or type(enquiry_record.get("sha256")) is not str
+                    or enquiry is None
+                    or enquiry_record != expected_record):
+                raise UpdateError("native_website_enquiry_binary_required")
+            paths.append(self.WEBSITE_ENQUIRY)
         for path in paths:
             with (stage / path).open("rb") as binary:
                 head = binary.read(64)
