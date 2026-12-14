@@ -254,10 +254,13 @@ pub(in crate::invoice_repository) async fn send_message(
     context(db, "luminovia.chat_write_message", &message).await?;
     let ciphertext = encrypt(db, &format!("message:{message}:{room}:body"), body).await?;
     cipher_writer(db).await?;
+    let effect = crate::invoice_repository::chat_effects::Mutation::Send;
+    effect.begin(db, &message).await?;
     sqlx::query("insert into private.chat_write_send_row(id,room_id,sender_id,client_id,request_hash,body,document_id)
         values($1::text::uuid,$2::text::uuid,auth.uid(),$3::text::uuid,$4,$5,$6::text::uuid)")
         .bind(&message).bind(room).bind(client_id).bind(signature).bind(ciphertext).bind(document)
         .execute(&mut *db).await?;
+    effect.finish(db).await?;
     crate::invoice_repository::notification_create::Notice::Chat
         .insert(db, &message)
         .await?;

@@ -3,6 +3,7 @@ use super::{
     mentions::{self, Mentions},
 };
 use crate::invoice_repository::chat::{decrypt, encrypt};
+use crate::invoice_repository::chat_effects::{self, Mutation};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sqlx::{PgConnection, Row, postgres::PgRow};
@@ -48,7 +49,7 @@ pub(super) async fn with_mentions(db: &mut PgConnection, input: WithMentions) ->
     }
 
     let current = sqlx::query(
-        "select room_id::text,body,content_version,document_id is not null attached,
+        "select room_id::text,body,content_version,edited_at::text,document_id is not null attached,
        deleted_at is not null deleted,created_at::text,clock_timestamp()::text as observed
        from private.chat_write_edit_row for update",
     )
@@ -84,14 +85,28 @@ pub(super) async fn with_mentions(db: &mut PgConnection, input: WithMentions) ->
     let room = current.try_get::<&str, _>("room_id")?;
     save_revision(db, &message, room, &current, "edited").await?;
     let encrypted = encrypt(db, &format!("message:{message}:{room}:body"), body).await?;
-    let version: i32 = sqlx::query_scalar(
-        "update private.chat_write_edit_row set body=$1,edited_at=clock_timestamp()
-        returning content_version",
+    let edited: String = sqlx::query_scalar("select clock_timestamp()::text")
+        .fetch_one(&mut *db)
+        .await?;
+    let changed = current.try_get::<&str, _>("body")? != encrypted
+        || current.try_get::<Option<&str>, _>("edited_at")? != Some(edited.as_str());
+    let version = chat_effects::version(expected, changed)?;
+    let effect = Mutation::Edit(version);
+    effect.begin(db, &message).await?;
+    let row = sqlx::query(
+        "update private.chat_write_edit_row
+        set body=$1,edited_at=$2::text::timestamptz,content_version=$3 where content_version=$4",
     )
     .bind(encrypted)
-    .fetch_optional(&mut *db)
-    .await?
-    .ok_or(STALE)?;
+    .bind(edited)
+    .bind(version)
+    .bind(expected)
+    .execute(&mut *db)
+    .await?;
+    if row.rows_affected() != 1 {
+        return Err(STALE);
+    }
+    effect.finish(db).await?;
     mentions.record(db, &message, version).await?;
     let result = json!({"id":message,"version":version});
     mentions::save(db, &actor, &request, &parameters, &result).await?;
@@ -102,7 +117,7 @@ pub(super) async fn delete(db: &mut PgConnection, input: Message) -> Result<Valu
     let message = id(input.p_message_id.as_deref().ok_or(DENIED)?)?;
     selected(db, &message).await?;
     let current = sqlx::query(
-        "select room_id::text,body,deleted_at is not null deleted
+        "select room_id::text,body,content_version,deleted_at is not null deleted
        from private.chat_write_delete_row for update",
     )
     .fetch_optional(&mut *db)
@@ -113,8 +128,23 @@ pub(super) async fn delete(db: &mut PgConnection, input: Message) -> Result<Valu
     }
     let room = current.try_get::<&str, _>("room_id")?;
     save_revision(db, &message, room, &current, "deleted").await?;
-    sqlx::query("update private.chat_write_delete_row set body='',document_id=null,deleted_at=clock_timestamp()")
-        .execute(&mut *db).await?;
+    let expected: i32 = current.try_get("content_version")?;
+    let version = chat_effects::version(expected, true)?;
+    let effect = Mutation::Delete(version);
+    effect.begin(db, &message).await?;
+    let row = sqlx::query(
+        "update private.chat_write_delete_row
+       set body='',document_id=null,deleted_at=clock_timestamp(),content_version=$1
+       where content_version=$2 and deleted_at is null",
+    )
+    .bind(version)
+    .bind(expected)
+    .execute(&mut *db)
+    .await?;
+    if row.rows_affected() != 1 {
+        return Err(STALE);
+    }
+    effect.finish(db).await?;
     sqlx::query("update private.chat_write_deleted_reactions set removed_at=clock_timestamp() where removed_at is null")
         .execute(db).await?;
     Ok(Value::Null)

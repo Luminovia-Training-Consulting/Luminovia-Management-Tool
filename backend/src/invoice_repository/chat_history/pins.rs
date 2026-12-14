@@ -53,10 +53,11 @@ pub(super) async fn set(db: &mut PgConnection, p: Change) -> Result<Value> {
     .bind(room)
     .execute(&mut *db)
     .await?;
-    sqlx::query("select id from private.history_write_message for update")
-        .fetch_optional(&mut *db)
-        .await?
-        .ok_or(DENIED)?;
+    let generation: i64 =
+        sqlx::query_scalar("select pin_generation from private.history_write_message for update")
+            .fetch_optional(&mut *db)
+            .await?
+            .ok_or(DENIED)?;
     let exists = sqlx::query("select message_id from private.history_write_pin")
         .fetch_optional(&mut *db)
         .await?
@@ -81,7 +82,12 @@ pub(super) async fn set(db: &mut PgConnection, p: Change) -> Result<Value> {
         sqlx::query("delete from private.history_write_pin where message_id=$1::text::uuid returning message_id").bind(&target).fetch_optional(&mut *db).await?.ok_or(ReadError::Conflict)?;
         "chat.message_unpinned"
     };
-    sqlx::query("update private.history_write_message set pin_generation=pin_generation+1 where id=$1::text::uuid returning id").bind(&target).fetch_optional(&mut *db).await?.ok_or(DENIED)?;
+    let effect = crate::invoice_repository::chat_effects::Mutation::Pin;
+    let next = generation.checked_add(1).ok_or(ReadError::Conflict)?;
+    effect.begin(db, &target).await?;
+    sqlx::query("update private.history_write_message set pin_generation=$2 where id=$1::text::uuid and pin_generation=$3 returning id")
+        .bind(&target).bind(next).bind(generation).fetch_optional(&mut *db).await?.ok_or(DENIED)?;
+    effect.finish(db).await?;
     sqlx::query("insert into private.history_write_audit(actor_id,action,resource_id,details) values(auth.uid(),$1,$2::text::uuid,'{}'::jsonb)").bind(event).bind(target).execute(db).await?;
     Ok(Value::Null)
 }

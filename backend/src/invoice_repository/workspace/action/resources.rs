@@ -47,8 +47,18 @@ async fn share(db: &mut PgConnection, c: &Change<'_>) -> Result<(String, String,
         format!("course-resource:{}:{version}:{audience}", c.run),
     )
     .await?;
-    let existing:Option<(String,String,bool)>=sqlx::query_as("select id::text,ownership_kind::text,created_by=auth.uid() from private.ws_lock_resource where audience=$1 for update").bind(audience).fetch_optional(&mut *db).await?;
-    let (target, actual) = if let Some((target, kind, mine)) = existing {
+    let existing:Option<(String,String,bool,bool)>=sqlx::query_as("select id::text,ownership_kind::text,created_by=auth.uid(),removed_at is not null from private.ws_lock_resource where audience=$1 for update").bind(audience).fetch_optional(&mut *db).await?;
+    let notice = existing
+        .as_ref()
+        .is_none_or(|(_, _, _, removed)| *removed)
+        .then_some(Notice::Resource {
+            version: &version,
+            audience,
+        });
+    if let Some(notice) = notice {
+        notice.arm(db, c.run).await?;
+    }
+    let (target, actual) = if let Some((target, kind, mine, _)) = existing {
         require(flag(&scope, "manager") || (mine && kind == owner))?;
         sqlx::query("update private.ws_lock_resource set category=$1,removed_at=null where id=$2::text::uuid returning id").bind(category).bind(&target).fetch_optional(&mut *db).await?.ok_or(DENIED)?;
         (target, kind)
@@ -56,6 +66,9 @@ async fn share(db: &mut PgConnection, c: &Change<'_>) -> Result<(String, String,
         let target=sqlx::query_scalar("insert into private.ws_lock_resource(run_id,version_id,audience,category,created_by,ownership_kind) values($1::text::uuid,$2::text::uuid,$3,$4,auth.uid(),$5) returning id::text").bind(c.run).bind(&version).bind(audience).bind(category).bind(owner).fetch_one(&mut *db).await?;
         (target, owner.to_string())
     };
+    if let Some(notice) = notice {
+        notice.emit(db, &target).await?;
+    }
     Ok((target, actual, version))
 }
 async fn remove(db: &mut PgConnection, c: &Change<'_>) -> Result<(String, String, String)> {

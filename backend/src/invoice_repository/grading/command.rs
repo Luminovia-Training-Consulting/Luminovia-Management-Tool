@@ -1,4 +1,5 @@
 use super::*;
+use crate::invoice_repository::learning_notices::Notice;
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Request {
@@ -241,9 +242,15 @@ impl Change<'_> {
                 return Err(DENIED);
             }
             let next = released + 1;
+            let notice = Notice::Weighted {
+                learner: self.user,
+                revision: next,
+            };
+            notice.arm(db, self.run).await?;
             sqlx::query("insert into private.grading_write_release(run_id,user_id,revision,review_revision,released_by)
  values($1::text::uuid,$2::text::uuid,$3,$4,auth.uid())")
- .bind(self.run).bind(self.user).bind(next).bind(expected).execute(db).await?;
+ .bind(self.run).bind(self.user).bind(next).bind(expected).execute(&mut *db).await?;
+            notice.emit(db, self.run).await?;
             Ok(next)
         }
     }

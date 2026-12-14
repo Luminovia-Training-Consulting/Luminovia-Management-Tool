@@ -450,6 +450,7 @@ async fn execute(db: &mut PgConnection, p: Input) -> Result<Value> {
             .execute(db)
             .await?;
     } else if writes && prior.is_none() {
+        super::orders::recorded::flush(db).await?;
         sqlx::query("insert into private.plan_batch_receipts(actor_id,request_id,request_digest,operation_receipts) values(auth.uid(),$1::text::uuid,$2,$3::text::jsonb)").bind(request).bind(hash).bind(serde_json::to_string(&receipts).map_err(|_|INVALID)?).execute(db).await?;
     }
     Ok(

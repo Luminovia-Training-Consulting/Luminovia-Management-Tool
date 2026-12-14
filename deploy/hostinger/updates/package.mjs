@@ -294,6 +294,7 @@ const RUST_BINS = [
     "luminovia-worker",
 ];
 const RUST_OPTIONAL_FILES = [
+    "deploy/hostinger/finance/managed-runtime.conf",
     "deploy/hostinger/finance/luminovia-maintenance.service",
     "deploy/hostinger/finance/luminovia-maintenance.timer",
     "deploy/hostinger/finance/luminovia-finance.service",

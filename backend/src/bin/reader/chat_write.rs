@@ -136,11 +136,11 @@ pub(super) fn commands(c: &mut Commands<'_, impl io::Write>) -> io::Result<()> {
        &[
           ("edit_row","id,room_id,sender_id,body,edited_at,content_version,document_id,deleted_at,created_at","public.messages",
            "(id,room_id,sender_id) in(select message_id,room_id,actor_id from private.chat_write_room_scope where path='/rpc/edit_message_with_mentions')",
-           "select,update(body,edited_at)"),
-          ("delete_row","id,room_id,body,document_id,deleted_at","public.messages",
+           "select,update(body,edited_at,content_version)"),
+          ("delete_row","id,room_id,body,document_id,deleted_at,content_version","public.messages",
            "exists(select from private.chat_write_room_scope s where s.path='/rpc/delete_message' and messages.id=s.message_id
              and messages.room_id=s.room_id and (messages.sender_id=s.actor_id or (s.kind<>'dm' and (s.owner_id=s.actor_id or s.moderator))))",
-           "select,update(body,document_id,deleted_at)"),
+           "select,update(body,document_id,deleted_at,content_version)"),
           ("deleted_reactions","message_id,removed_at","public.message_reactions",
            "message_id in(select id from private.chat_write_delete_row where deleted_at is not null)","select,update(removed_at)"),
           ("revisions","id,message_id,actor_id,action,previous_body","public.chat_message_revisions",

@@ -150,7 +150,12 @@ pub(super) fn commands(
     ])?;
     c.install("messaging_write_", "current_setting('request.path',true) in ('/rpc/clear_personal_chat','/rpc/hide_chat_message')", &[
         ("hidden","message_id,user_id","private.chat_hidden_messages",
-         "user_id=auth.uid() and message_id in(select id from private.messaging_message_keys)","select,insert"),
+         "user_id=auth.uid() and message_id in(select id from private.messaging_message_keys k where
+           current_setting('luminovia.chat_effect_write',true) is distinct from 'rust-v1'
+           or (current_setting('request.path',true)='/rpc/hide_chat_message' and current_setting('luminovia.chat_effect',true)='hide'
+               and k.id=nullif(current_setting('luminovia.chat_effect_target',true),'')::uuid)
+           or (current_setting('request.path',true)='/rpc/clear_personal_chat' and current_setting('luminovia.chat_effect',true)='clear'
+               and k.room_id=nullif(current_setting('luminovia.chat_effect_target',true),'')::uuid))","select,insert"),
         ("generation","room_id,hidden_generation","public.chat_members",OWN,"select,update(hidden_generation)"),
     ])?;
     c.install("messaging_write_", "current_setting('request.path',true)='/rpc/clear_personal_chat'", &[

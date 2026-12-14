@@ -484,6 +484,183 @@ class SafeRedirect(urllib.request.HTTPRedirectHandler):
         return super().redirect_request(request, response, code, message, headers, new_url)
 
 
+# Native releases contain no login material. A separate operator opt-in binds
+# this controller to existing systemd units and their dedicated database roles.
+class NativeRelease:
+    PREFIX = "deploy/hostinger/rust/"
+    BINS = ("academy", "api", "maintenance", "reader", "worker")
+    EDGE = ("entry", "files", "identity", "integration", "launch", "platform")
+    API = "luminovia-finance.service"
+    SOCKET = "luminovia-finance-proxy.socket"
+    TIMER = "luminovia-maintenance.timer"
+
+    @classmethod
+    def prepare(cls, host, env, stage, manifest, recovering):
+        required = env.get("PORTAL_RUST_RUNTIME", "0")
+        if required not in ("0", "1"):
+            raise UpdateError("invalid_native_runtime_flag")
+        if required == "0":
+            return None
+        if host.root != Path("/opt/luminovia-portal") or os.uname().machine != "x86_64":
+            raise UpdateError("unsupported_native_host")
+        release = cls(host, env)
+        release.inventory(stage, manifest)
+        # Also bind locally supplied packages to the approved published bytes.
+        if recovering:
+            host.verify_forward_retry_identity(manifest)
+        else:
+            host.verify_reviewed_release_identity(manifest)
+        if not recovering:
+            release.require_active()
+            release.verify_process(cls.API, "api")
+            for family in release.workers:
+                release.verify_process("luminovia-worker@" + family + ".service", "worker")
+        return release
+
+    def __init__(self, host, env):
+        self.host = host
+        self.units = [self.API, self.SOCKET]
+        self.workers = []
+        self.installers = []
+        roles = set()
+
+        def dedicated(family):
+            role = env.get("PORTAL_RUST_" + family.upper() + "_LOGIN", "")
+            if not re.fullmatch(r"[a-z][a-z0-9_]{0,62}", role) or role in roles or role.startswith("pg_") or role in {
+                "postgres", "anon", "authenticated", "authenticator", "service_role", "supabase_admin"
+            }:
+                raise UpdateError("native_dedicated_login_required")
+            roles.add(role)
+            return role
+
+        def enabled(flag):
+            value = env.get("PORTAL_RUST_" + flag.upper(), "0")
+            if value not in ("0", "1"):
+                raise UpdateError("invalid_native_option")
+            return value == "1"
+
+        installer = [dedicated("reader")]
+        if env.get("PORTAL_RUST_COMMAND_LOGIN"):
+            installer.append(dedicated("command"))
+        self.installers.append(installer)
+        for family, option in (("chat", "--chat-keys"), ("calendar", "--calendar"), ("deletion", "--deletion-all"), ("mail_writer", "--mail-writer")):
+            if env.get("PORTAL_RUST_" + family.upper() + "_LOGIN"):
+                self.installers.append([option, dedicated(family)])
+        for family in (*self.EDGE, "mail"):
+            if enabled(family + "_worker"):
+                if family == "platform":
+                    if len(installer) != 2:
+                        raise UpdateError("platform_worker_requires_command_login")
+                else:
+                    self.installers.append(["--" + family + "-worker", dedicated(family)])
+                self.units.append("luminovia-worker@" + family + ".service")
+                self.workers.append(family)
+        if enabled("maintenance"):
+            self.units.append(self.TIMER)
+
+    def inventory(self, stage, manifest):
+        files = {f["path"]: f for f in manifest["files"] if f["path"].startswith(self.PREFIX)}
+        paths = [self.PREFIX + "luminovia-" + name for name in self.BINS]
+        meta = self.PREFIX + "build.json"
+        if set(files) != {*paths, meta} or not 1 <= files[meta]["size"] <= 16384:
+            raise UpdateError("native_package_incomplete")
+        try:
+            build = json.loads((stage / meta).read_bytes())
+        except (ValueError, UnicodeError) as error:
+            raise UpdateError("invalid_native_build") from error
+        expected = {
+            "schemaVersion": 1, "commit": manifest["commit"], "toolchain": "1.100.1",
+            "target": "x86_64-unknown-linux-gnu", "profile": "release",
+            "features": ["calendar-api", "finance-db"],
+            "binaries": [{k: files[p][k] for k in ("path", "size", "sha256")} for p in paths],
+        }
+        if (not isinstance(build, dict) or any(build.get(k) != v for k, v in expected.items())
+                or not SHA.fullmatch(str(build.get("sourceTree", "")))
+                or not HASH.fullmatch(str(build.get("cargoLockSha256", "")))):
+            raise UpdateError("native_package_identity_mismatch")
+        self.binaries = expected["binaries"]
+        for path in paths:
+            with (stage / path).open("rb") as binary:
+                head = binary.read(64)
+            if len(head) != 64 or head[:7] != b"\x7fELF\x02\x01\x01" or head[16:20] != b"\x03\x00\x3e\x00":
+                raise UpdateError("invalid_native_binary")
+
+    def require_active(self):
+        for unit in self.units:
+            self.host.command(["systemctl", "is-active", "--quiet", unit], timeout=10)
+
+    def stop(self):
+        units = [*self.units, "luminovia-finance-proxy.service"]
+        if self.TIMER in self.units:
+            units.append("luminovia-maintenance.service")
+        self.host.command(["systemctl", "stop", *units], timeout=90)
+
+    def install(self):
+        for binary in self.binaries:
+            path = self.host.source / binary["path"]
+            info = path.lstat()
+            if (not stat.S_ISREG(info.st_mode) or info.st_uid != 0 or info.st_nlink != 1
+                    or info.st_mode & 0o022 or digest(path) != binary["sha256"]):
+                raise UpdateError("unsafe_native_binary")
+            path.chmod(0o755)
+        # Keep the host-side source tree private. The service receives only a
+        # read-only bind of the executable directory in its own mount namespace.
+        directory = self.host.source / self.PREFIX
+        if directory.is_symlink() or directory.stat().st_uid != 0:
+            raise UpdateError("unsafe_native_directory")
+        directory.chmod(0o755)
+        for args in self.installers:
+            sql = self.host.command([
+                "systemd-run", "--wait", "--pipe", "--quiet", "--collect",
+                "-p", "DynamicUser=yes", "-p", "PrivateNetwork=yes",
+                "-p", "PrivateTmp=yes", "-p", "NoNewPrivileges=yes",
+                "-p", "ProtectSystem=strict", "-p", "ProtectHome=yes",
+                "-p", "CapabilityBoundingSet=", "-p", "MemoryMax=128M",
+                "-p", "RuntimeMaxSec=25", "-p", "InaccessiblePaths=/opt/luminovia-portal/private",
+                "-p", "BindReadOnlyPaths=" + str(directory) + ":/run/luminovia-install",
+                "/run/luminovia-install/luminovia-reader", *args,
+            ], timeout=40)
+            if not 0 < len(sql) <= 32 * 1024 * 1024:
+                raise UpdateError("invalid_native_installation_plan")
+            self.host.sql(sql.decode("utf-8"))
+
+    def verify_process(self, unit, name):
+        pid = self.host.command(["systemctl", "show", "--property=MainPID", "--value", unit], timeout=10).decode().strip()
+        binary = self.host.source / self.PREFIX / ("luminovia-" + name)
+        if not re.fullmatch(r"[1-9][0-9]*", pid) or not binary.samefile("/proc/" + pid + "/exe"):
+            raise UpdateError("native_service_binary_mismatch")
+
+    def start(self):
+        self.host.command(["systemctl", "start", *[u for u in self.units if u != self.TIMER]], timeout=90)
+        deadline = time.monotonic() + 30
+        sockets = [self.host.www / ".platform-finance.sock"]
+        for family in self.workers:
+            directory = Path("/run/luminovia-mail") if family == "mail" else Path("/run/luminovia-edge") / family
+            sockets.append(directory / (family + ".sock"))
+        while time.monotonic() < deadline:
+            http = http.client.HTTPConnection("127.0.0.1", 18765, timeout=2)
+            try:
+                http.request("GET", "/health/live")
+                response = http.getresponse()
+                if (response.status == 200 and response.read(4) == b"ok\n"
+                        and all(p.is_socket() and not p.is_symlink() for p in sockets)):
+                    self.verify_process(self.API, "api")
+                    for family in self.workers:
+                        self.verify_process("luminovia-worker@" + family + ".service", "worker")
+                    return
+            except (OSError, http.client.HTTPException):
+                pass
+            finally:
+                http.close()
+            time.sleep(0.5)
+        raise UpdateError("native_process_health_failed")
+
+    def resume(self):
+        if self.TIMER in self.units:
+            self.host.command(["systemctl", "start", self.TIMER], timeout=30)
+        self.require_active()
+
+
 # Own only state, processes and source under the explicit installation root; mutate them under maintenance locking.
 class Updater:
     # Bind instance paths and private operational files to the supplied installation root.
@@ -515,7 +692,15 @@ class Updater:
         tree = Path(tree or self.source)
         directory = tree / "deploy/hostinger" / ("selfhost" if kind == "backend" else "")
         env = self.private / ("selfhost.env" if kind == "backend" else "web.env")
-        return self.command(["docker", "compose", "--project-directory", str(directory), "--env-file", str(env), "-f", str(directory / "compose.yml"), *arguments], timeout=600)
+        configs = ["-f", str(directory / "compose.yml")]
+        if kind == "backend" and env.is_file():
+            config = read_environment(env)
+            if config.get("PORTAL_RUST_RUNTIME") == "1" and (
+                config.get("PORTAL_RUST_EDGE_USERS") == "1"
+                or any(config.get("PORTAL_RUST_" + family.upper() + "_WORKER") == "1" for family in NativeRelease.EDGE)
+            ):
+                configs.extend(["-f", str(directory.parent / "finance/native-compose.yml")])
+        return self.command(["docker", "compose", "--project-directory", str(directory), "--env-file", str(env), *configs, *arguments], timeout=600)
 
     def mail_relay(self, tree=None):
         """Read the optional stateless relay from trusted Compose source."""
@@ -1257,12 +1442,14 @@ class Updater:
         mode = "validation"
         changed = set()
         reviewed = None
+        native = None
         previous_relay = self.mail_relay()
         old_target = os.readlink(self.www / "current") if (self.www / "current").is_symlink() else None
         if old_target and (PurePosixPath(old_target).is_absolute() or ".." in PurePosixPath(old_target).parts or not old_target.startswith("releases/")):
             raise UpdateError("unsafe_previous_release_target")
         try:
             unpack_verified(archive, manifest, stage)
+            native = NativeRelease.prepare(self, env, stage, manifest, recovering)
             if reviewed_migration_plan is not None:
                 reviewed, pending = self.validate_reviewed_migration_plan(reviewed_migration_plan, stage, manifest)
                 self.require_fresh_complete_backup(stage)
@@ -1286,6 +1473,8 @@ class Updater:
                 self.maintenance.chmod(0o644)
                 stopped = True
                 self.compose("backend", ["stop", *WRITERS, *previous_relay])
+                if native:
+                    native.stop()
                 backup = self.backup(commit)
                 self.state["lastBackup"] = str(backup)
                 atomic_json(self.state_file, self.state)
@@ -1316,6 +1505,9 @@ class Updater:
                 # Inspect actual catalog versions, not filesystem ICU guesses or image tags.
                 self.collation_guard(manifest)
                 self.apply_pending_migrations(pending, operator_reviewed=reviewed is not None)
+                if native:
+                    native.install()
+                    native.start()
                 self.sql("NOTIFY pgrst, 'reload schema';")
                 self.compose("backend", ["up", "-d", "--wait", "--force-recreate", "--no-deps", *self.mail_relay(), *WRITERS])
                 self.activate_web(changed)
@@ -1324,6 +1516,8 @@ class Updater:
             if mode == "full":
                 # Keep all external writers fenced until candidate checks pass.
                 self.health(env, (stage / "site/index.html").read_bytes(), private_api=True)
+                if native:
+                    native.resume()
                 public_unblocked = True
                 self.maintenance.unlink(missing_ok=True)
             self.health(env, (stage / "site/index.html").read_bytes())
@@ -1348,6 +1542,8 @@ class Updater:
                     recovered = False
             if stopped and checkpoint is not None and not public_unblocked:
                 try:
+                    if native:
+                        native.stop()
                     if runtime_mutated and not previous_relay and self.mail_relay():
                         self.compose("backend", ["rm", "--force", "--stop", "mail-relay"])
                     self.rollback_runtime(original, rollback)
@@ -1355,11 +1551,15 @@ class Updater:
                     # Restore the previous runtime in dependency order while public writers remain fenced.
                     def restart_old_runtime():
                         self.compose("backend", ["up", "-d", "--wait", "--force-recreate", "db", "mailpit"])
+                        if native:
+                            native.start()
                         self.compose("backend", ["up", "-d", "--wait", "--force-recreate", "--no-deps", *self.mail_relay(), *WRITERS])
                         self.compose("web", ["up", "-d", "--wait", "--force-recreate", "--no-deps", "web"])
 
                     self.restore_checkpoint(stage, checkpoint, public_unblocked=False, restart_old_runtime=restart_old_runtime, verify_health=lambda: self.health(env, private_api=True))
                     if not recovering:
+                        if native:
+                            native.resume()
                         self.maintenance.unlink(missing_ok=True)
                         self.health(env)
                     recovered = True
@@ -1372,10 +1572,14 @@ class Updater:
                     # stopped or the web paused, even before copying
                     # source. Reconcile these before restarting API writers.
                     self.compose("backend", ["up", "-d", "--wait", "db", "mailpit"])
+                    if native:
+                        native.start()
                     self.compose("backend", ["up", "-d", "--wait", "--force-recreate", "--no-deps", *self.mail_relay(), *WRITERS])
                     self.compose("web", ["up", "-d", "--wait", "--force-recreate", "--no-deps", "web"])
                     self.health(env, private_api=True)
                     if not recovering:
+                        if native:
+                            native.resume()
                         self.maintenance.unlink(missing_ok=True)
                         self.health(env)
                     recovered = True

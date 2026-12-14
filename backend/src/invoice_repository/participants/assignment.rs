@@ -2,6 +2,7 @@ use super::{
     changes::{CONFLICT, client_lock, company_lock, membership_lock, require},
     *,
 };
+use crate::invoice_repository::learning_notices::Notice;
 use std::collections::BTreeMap;
 
 #[derive(Deserialize)]
@@ -110,6 +111,10 @@ pub(super) async fn assign(db: &mut PgConnection, p: Selection) -> Result<Value>
 async fn store(db: &mut PgConnection, user: &str, run: &str) -> Result<()> {
     let prior:Option<String>=sqlx::query_scalar("select status::text from private.participant_assign_enrolments where course_run_id=$1::text::uuid for update")
         .bind(run).fetch_optional(&mut *db).await?;
+    let notice = (prior.as_deref() != Some("enrolled")).then_some(Notice::Enrolment(user));
+    if let Some(notice) = notice {
+        notice.arm(db, run).await?;
+    }
     if prior.is_some() {
         let changed=sqlx::query("update private.participant_assign_enrolments set status='enrolled',updated_at=transaction_timestamp() where course_run_id=$1::text::uuid")
             .bind(run).execute(&mut *db).await?;
@@ -119,6 +124,9 @@ async fn store(db: &mut PgConnection, user: &str, run: &str) -> Result<()> {
     } else {
         sqlx::query("insert into private.participant_assign_enrolments(course_run_id,user_id,status,enrolled_by)
             values($1::text::uuid,$2::text::uuid,'enrolled',auth.uid())").bind(run).bind(user).execute(&mut *db).await?;
+    }
+    if let Some(notice) = notice {
+        notice.emit(db, run).await?;
     }
     sqlx::query(
         "insert into private.participant_assign_audit(actor_id,action,resource_id,details)

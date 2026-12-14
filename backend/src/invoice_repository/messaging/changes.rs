@@ -1,4 +1,5 @@
 use super::*;
+use crate::invoice_repository::chat_effects::Hide as ArchiveHide;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -300,14 +301,7 @@ pub(super) async fn hide(db: &mut PgConnection, p: Hide) -> Result<Value> {
     .await?
     .ok_or(DENIED)?;
     lock_generation(db, &room).await?;
-    let inserted = sqlx::query(
-        "insert into private.messaging_write_hidden(user_id,message_id)
-        values(auth.uid(),$1::text::uuid) on conflict do nothing",
-    )
-    .bind(message)
-    .execute(&mut *db)
-    .await?;
-    if inserted.rows_affected() == 0 {
+    if !ArchiveHide::Message(&message).apply(db).await? {
         return Ok(Value::Null);
     }
     invalidate(db, &room).await
@@ -317,14 +311,7 @@ pub(super) async fn clear(db: &mut PgConnection, p: Room) -> Result<Value> {
     let room = id(&p.p_room_id)?;
     pins::lock(db).await?;
     lock_generation(db, &room).await?;
-    sqlx::query(
-        "insert into private.messaging_write_hidden(user_id,message_id)
-        select auth.uid(),id from private.messaging_message_keys where room_id=$1::text::uuid
-        on conflict do nothing",
-    )
-    .bind(&room)
-    .execute(&mut *db)
-    .await?;
+    ArchiveHide::Room(&room).apply(db).await?;
     sqlx::query(
         "update private.messaging_write_clear set personal_history_cleared=true,
         personal_archived=false,pinned=false,pinned_rank=null,manual_unread_at=null,

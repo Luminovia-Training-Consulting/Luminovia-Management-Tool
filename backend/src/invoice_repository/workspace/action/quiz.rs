@@ -31,9 +31,16 @@ pub(super) async fn configure(db: &mut PgConnection, c: &Change<'_>) -> Result<(
     .fetch_optional(&mut *db)
     .await?
     .ok_or(STALE)?;
+    let notice = published.then_some(Notice::Quiz(next));
+    if let Some(notice) = notice {
+        notice.arm(db, c.run).await?;
+    }
     arm_quiz_draft_cleanup(db, c.run, next, None).await?;
     sqlx::query("insert into private.ws_edit_versions(run_id,version,questions,pass_percent,max_attempts,published) values($1::text::uuid,$2,$3::text::jsonb,$4,$5,$6)").bind(c.run).bind(next).bind(p["questions"].to_string()).bind(integer(&p["pass_percent"])?).bind(integer(&p["max_attempts"])?).bind(published).execute(&mut *db).await?;
     clear_superseded_quiz_drafts(db).await?;
+    if let Some(notice) = notice {
+        notice.emit(db, c.run).await?;
+    }
     Ok(())
 }
 pub(super) async fn submit(db: &mut PgConnection, c: &Change<'_>) -> Result<Value> {

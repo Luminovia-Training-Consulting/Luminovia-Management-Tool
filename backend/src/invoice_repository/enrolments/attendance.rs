@@ -1,4 +1,5 @@
 use super::*;
+use crate::invoice_repository::learning_notices::Notice;
 use jiff::{SignedDuration, Timestamp};
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -150,6 +151,11 @@ pub(super) async fn manage(db: &mut PgConnection, q: Change) -> Result<Value> {
             return Err(BAD);
         }
     }
+    let notice = (!c.internal && status == "enrolled" && previous.as_deref() != Some("enrolled"))
+        .then_some(Notice::Enrolment(&person));
+    if let Some(notice) = notice {
+        notice.arm(db, &c.run).await?;
+    }
     if previous.is_some() {
         sqlx::query("update private.enrol_write_registration set status=$1,updated_at=now()")
             .bind(status)
@@ -158,6 +164,9 @@ pub(super) async fn manage(db: &mut PgConnection, q: Change) -> Result<Value> {
     } else {
         sqlx::query("insert into private.enrol_write_registration(course_run_id,user_id,status,enrolled_by) values($1::text::uuid,$2::text::uuid,$3,auth.uid())")
  .bind(&c.run).bind(&person).bind(status).execute(&mut *db).await?;
+    }
+    if let Some(notice) = notice {
+        notice.emit(db, &c.run).await?;
     }
     audit(
         db,

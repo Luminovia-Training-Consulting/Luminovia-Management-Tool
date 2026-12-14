@@ -1,4 +1,5 @@
 use super::*;
+use crate::invoice_repository::learning_notices::Notice;
 use detail::{one, time};
 mod attendance;
 mod grades;
@@ -160,7 +161,18 @@ pub(in crate::invoice_repository) async fn apply(
         "preparation_toggle" => {
             require(change.has("staff"))?;
             let target = key(&data["id"])?;
-            sqlx::query("update private.ws_edit_preparation set done=$1,version=version+1,updated_by=auth.uid(),updated_at=now() where id=$2::text::uuid and version=$3 returning id").bind(data["done"].as_bool().ok_or(BAD)?).bind(&target).bind(expected).fetch_optional(db).await?.ok_or(STALE)?;
+            let done = data["done"].as_bool().ok_or(BAD)?;
+            let previous:bool=sqlx::query_scalar("select done from private.ws_edit_preparation where id=$1::text::uuid and version=$2 for update")
+                .bind(&target).bind(expected).fetch_optional(&mut *db).await?.ok_or(STALE)?;
+            let notice = (previous != done).then_some(Notice::Preparation(&target));
+            if let Some(notice) = notice {
+                notice.arm(db, run).await?;
+            }
+            sqlx::query("update private.ws_edit_preparation set done=$1,version=version+1,updated_by=auth.uid(),updated_at=now() where id=$2::text::uuid and version=$3 returning id")
+                .bind(done).bind(&target).bind(expected).fetch_optional(&mut *db).await?.ok_or(STALE)?;
+            if let Some(notice) = notice {
+                notice.emit(db, &target).await?;
+            }
             Some(target)
         }
         "contact_select" => {
@@ -197,12 +209,28 @@ pub(in crate::invoice_repository) async fn apply(
         }
         "question" => {
             require(change.has("staff") || change.has("learner"))?;
-            Some(sqlx::query_scalar::<_,String>("insert into private.ws_edit_questions(run_id,author_id,body) values($1::text::uuid,auth.uid(),$2) returning id::text").bind(run).bind(line(&data["body"],1,2000)?).fetch_one(db).await?)
+            let body = line(&data["body"], 1, 2000)?;
+            Notice::Question.arm(db, run).await?;
+            let target:String=sqlx::query_scalar("insert into private.ws_edit_questions(run_id,author_id,body) values($1::text::uuid,auth.uid(),$2) returning id::text")
+                .bind(run).bind(body).fetch_one(&mut *db).await?;
+            Notice::Question.emit(db, &target).await?;
+            Some(target)
         }
         "answer" => {
             require(change.has("staff"))?;
             let target = key(&data["id"])?;
-            sqlx::query("update private.ws_edit_questions set answer=$1,answered_by=auth.uid(),version=version+1 where id=$2::text::uuid and version=$3 returning id").bind(line(&data["answer"],1,4000)?).bind(&target).bind(expected).fetch_optional(db).await?.ok_or(STALE)?;
+            let answer = line(&data["answer"], 1, 4000)?;
+            let previous:Option<String>=sqlx::query_scalar("select answer from private.ws_edit_questions where id=$1::text::uuid and version=$2 for update")
+                .bind(&target).bind(expected).fetch_optional(&mut *db).await?.ok_or(STALE)?;
+            let notice = (previous.as_deref() != Some(answer)).then_some(Notice::Answer(&target));
+            if let Some(notice) = notice {
+                notice.arm(db, run).await?;
+            }
+            sqlx::query("update private.ws_edit_questions set answer=$1,answered_by=auth.uid(),version=version+1 where id=$2::text::uuid and version=$3 returning id")
+                .bind(answer).bind(&target).bind(expected).fetch_optional(&mut *db).await?.ok_or(STALE)?;
+            if let Some(notice) = notice {
+                notice.emit(db, &target).await?;
+            }
             Some(target)
         }
         "attendance_report" | "attendance_verify" => attendance::mark(db, &change).await?,

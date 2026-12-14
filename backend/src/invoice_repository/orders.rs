@@ -7,6 +7,8 @@ use super::{
 use serde_json::{Value, json};
 use sqlx::{PgConnection, Row};
 use std::collections::BTreeSet;
+pub(super) mod recorded;
+
 type Result<T> = std::result::Result<T, ReadError>;
 
 pub(super) async fn begin(db: &mut PgConnection) -> Result<()> {
@@ -126,10 +128,26 @@ async fn send(
     } else {
         "customer_order_lecturer_confirmed"
     };
-    let Some((notice,at))=sqlx::query_as::<_,(String,String)>("insert into private.order_notices(user_id,kind,resource_id) values($1::text::uuid,$2,$3::text::uuid) on conflict do nothing returning id::text,created_at::text")
- .bind(user).bind(kind).bind(key).fetch_optional(&mut *db).await? else{return Ok(())};
-    sqlx::query("insert into private.order_records(notification_id,organisation_id,request_id,claim_id) values($1::text::uuid,$2::text::uuid,$3::text::uuid,$4::text::uuid)")
- .bind(&notice).bind(org).bind(submitted.then_some(key)).bind((!submitted).then_some(key)).execute(&mut *db).await?;
-    sqlx::query("insert into private.order_mail(notification_id,occurrence_at) values($1::text::uuid,$2::text::timestamptz)").bind(notice).bind(at).execute(db).await?;
+    // A previous receipt can belong to another account. Roll back this
+    // notice on conflict without granting DELETE on any notification.
+    sqlx::query("savepoint order_receipt_attempt")
+        .execute(&mut *db)
+        .await?;
+    let inserted=sqlx::query_as::<_,(String,String)>("insert into private.order_notices(user_id,kind,resource_id) values($1::text::uuid,$2,$3::text::uuid) on conflict do nothing returning id::text,created_at::text")
+        .bind(user).bind(kind).bind(key).fetch_optional(&mut *db).await?;
+    if let Some((notice, at)) = inserted {
+        let saved=sqlx::query("insert into private.order_records(notification_id,organisation_id,request_id,claim_id) values($1::text::uuid,$2::text::uuid,$3::text::uuid,$4::text::uuid) on conflict do nothing")
+            .bind(&notice).bind(org).bind(submitted.then_some(key)).bind((!submitted).then_some(key)).execute(&mut *db).await?;
+        if saved.rows_affected() == 0 {
+            sqlx::query("rollback to savepoint order_receipt_attempt")
+                .execute(&mut *db)
+                .await?;
+        } else {
+            sqlx::query("insert into private.order_mail(notification_id,occurrence_at) values($1::text::uuid,$2::text::timestamptz)").bind(notice).bind(at).execute(&mut *db).await?;
+        }
+    }
+    sqlx::query("release savepoint order_receipt_attempt")
+        .execute(db)
+        .await?;
     Ok(())
 }

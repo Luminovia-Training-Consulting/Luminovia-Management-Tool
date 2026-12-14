@@ -1,4 +1,5 @@
 use super::*;
+use crate::invoice_repository::learning_notices::Notice;
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Input {
@@ -137,12 +138,19 @@ pub(super) async fn execute(db: &mut PgConnection, p: Input) -> Result<Value> {
             if due(db, &key, version).await? <= now(db).await? {
                 return Err(BAD);
             }
+            let notice = published.is_none().then_some(Notice::Assignment(&key));
+            if let Some(notice) = notice {
+                notice.arm(db, &s.run).await?;
+            }
             let change = sqlx::query("update private.cw_assign_tasks set published_version=$1")
                 .bind(version)
                 .execute(&mut *db)
                 .await?;
             if change.rows_affected() != 1 {
                 return Err(STALE);
+            }
+            if let Some(notice) = notice {
+                notice.emit(db, &key).await?;
             }
         }
         "extend" => {

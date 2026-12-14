@@ -1,4 +1,5 @@
 use super::*;
+use crate::invoice_repository::learning_notices::Notice;
 use std::collections::BTreeMap;
 
 #[derive(Deserialize)]
@@ -33,6 +34,7 @@ struct Mark {
     expected_version: i32,
 }
 struct Session {
+    run: String,
     key: String,
     manager: bool,
     start: Timestamp,
@@ -87,6 +89,7 @@ impl Session {
             return Err(DENIED);
         }
         Ok(Self {
+            run: run.to_owned(),
             key,
             manager,
             start,
@@ -196,8 +199,8 @@ impl Mark {
             return Err(BAD);
         }
         advisory(db, &format!("attendance:{}:{}", session.key, self.user_id)).await?;
-        let old: Option<(i32, String)> = sqlx::query_as(
-            "select m.version,to_jsonb(m)::text from private.att_write_mark m for update",
+        let old: Option<(i32, String, String, Option<i32>)> = sqlx::query_as(
+            "select m.version,to_jsonb(m)::text,m.state,m.minutes::integer from private.att_write_mark m for update",
         )
         .fetch_optional(&mut *db)
         .await?;
@@ -225,8 +228,17 @@ impl Mark {
         let arrival = arrival.map(utc);
         let departure = departure.map(utc);
         let new = json!({"state":state,"minutes":duration,"register_status":self.status,"arrival_at":arrival,"departure_at":departure,"staff_note":note});
+        let notice = old
+            .as_ref()
+            .is_none_or(|(_, _, prior_state, prior_minutes)| {
+                prior_state != state || *prior_minutes != Some(duration)
+            })
+            .then_some(Notice::Attendance {
+                session: &session.key,
+                learner: &self.user_id,
+            });
         let old_state = match old {
-            Some((_, value)) => value,
+            Some((_, value, _, _)) => value,
             // The released writer serializes an empty typed row for a first mark.
             None => {
                 sqlx::query_scalar(
@@ -241,12 +253,15 @@ impl Mark {
  values($1::text::uuid,$2::text::uuid,auth.uid(),$3::text::jsonb,$4::text::jsonb,$5)")
  .bind(&session.key).bind(&self.user_id).bind(old_state).bind(new.to_string())
  .bind(if previous==0{"Initial marking"}else{reason}).execute(&mut *db).await?;
+        if let Some(notice) = notice {
+            notice.arm(db, &session.run).await?;
+        }
         let version: i32 = if previous == 0 {
             sqlx::query_scalar("insert into private.att_write_mark
  (session_id,user_id,state,minutes,register_status,arrival_at,departure_at,staff_note)
  values($1::text::uuid,$2::text::uuid,$3,$4,$5,$6::text::timestamptz,$7::text::timestamptz,$8) returning version")
  .bind(&session.key).bind(&self.user_id).bind(state).bind(duration).bind(&self.status)
- .bind(arrival).bind(departure).bind(note).fetch_one(db).await?
+ .bind(arrival).bind(departure).bind(note).fetch_one(&mut *db).await?
         } else {
             sqlx::query_scalar(
                 "update private.att_write_mark set state=$1,minutes=$2,register_status=$3,
@@ -261,10 +276,13 @@ impl Mark {
             .bind(note)
             .bind(previous.checked_add(1).ok_or(STALE)?)
             .bind(previous)
-            .fetch_optional(db)
+            .fetch_optional(&mut *db)
             .await?
             .ok_or(STALE)?
         };
+        if let Some(notice) = notice {
+            notice.emit(db, &session.key).await?;
+        }
         Ok(json!({"status":self.status,"version":version,"minutes":duration}))
     }
 }

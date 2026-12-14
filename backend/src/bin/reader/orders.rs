@@ -5,7 +5,13 @@ use std::io::{self, Write};
 
 pub(super) fn commands(c: &mut Commands<'_, impl Write>) -> io::Result<()> {
     c.install("order_","exists(select from private.reader_installation where edition='internal')",&[
- ("claims","id,job_id","public.job_claims","status='confirmed' and id=nullif(current_setting('luminovia.order_event',true),'')::uuid and (id in(select id from private.allocate_claims) or id in(select id from private.import_claims))","select"),
+ ("recorded","id","public.job_claims",r#"xmin=pg_current_xact_id_if_assigned()::xid
+ and id=nullif(current_setting('luminovia.order_event',true),'')::uuid
+ and id=any(string_to_array(current_setting('luminovia.order_pending',true),',')::uuid[])
+ and exists(select from private.plan_cat_actor where management and jobs and courses)
+ and exists(select from public.jobs j where j.id=job_claims.job_id and j.xmin=pg_current_xact_id_if_assigned()::xid
+ and j.company_internal and j.created_by=auth.uid() and j.course_run_id is not null)"#,"select"),
+ ("claims","id,job_id","public.job_claims","status='confirmed' and id=nullif(current_setting('luminovia.order_event',true),'')::uuid and (id in(select id from private.allocate_claims) or id in(select id from private.import_claims) or id in(select id from private.order_recorded))","select"),
  ("request","id,requested_by,organisation_id,job_id","private.client_course_requests","id in(select id from private.request_write_submissions where id=nullif(current_setting('luminovia.order_event',true),'')::uuid) or id in(select id from private.create_job_requests where id=nullif(current_setting('luminovia.order_event',true),'')::uuid) or job_id in(select job_id from private.order_claims)","select"),
  ("commission","job_id,organisation_id","private.job_commission_offers","job_id in(select job_id from private.order_claims)","select"),
  ("course","id,organisation_id","public.course_runs","id in(select j.course_run_id from public.jobs j join private.order_claims c on c.job_id=j.id)","select"),
@@ -21,78 +27,9 @@ pub(super) fn commands(c: &mut Commands<'_, impl Write>) -> io::Result<()> {
  ])
 }
 
-/// Restrict the original triggers to callers that have not produced their
-/// own receipt. Keep the existing deferred timing for all other claim writers.
+#[path = "order_hooks.rs"]
+mod hooks;
+
 pub(super) fn separate_writers(out: &mut impl Write, login: &str) -> io::Result<()> {
-    for (name, table, event, function, condition, deferred) in [
-        (
-            "client_brief_revision",
-            "private.client_request_briefs",
-            "AFTER INSERT OR UPDATE",
-            "record_client_request_revision",
-            "",
-            false,
-        ),
-        (
-            "client_request_revision",
-            "private.client_course_requests",
-            "AFTER INSERT OR UPDATE OF payload, status, job_id",
-            "record_client_request_revision",
-            "",
-            false,
-        ),
-        (
-            "customer_request_submitted_receipt",
-            "private.client_course_requests",
-            "AFTER INSERT",
-            "customer_request_submitted_receipt",
-            "(new.status = 'submitted'::text)",
-            false,
-        ),
-        (
-            "customer_lecturer_confirmed_receipt",
-            "public.job_claims",
-            "AFTER INSERT OR UPDATE OF status",
-            "customer_lecturer_confirmed_receipt",
-            "(new.status = 'confirmed'::text)",
-            true,
-        ),
-    ] {
-        let trigger = if deferred {
-            "CONSTRAINT TRIGGER"
-        } else {
-            "TRIGGER"
-        };
-        let timing = if deferred {
-            " DEFERRABLE INITIALLY DEFERRED"
-        } else {
-            ""
-        };
-        let shape = format!("CREATE {trigger} {name} {event} ON {table}{timing} FOR EACH ROW");
-        let old = if condition.is_empty() {
-            String::new()
-        } else {
-            format!(" WHEN ({condition})")
-        };
-        let extra = if condition.is_empty() {
-            String::new()
-        } else {
-            format!("{condition} and ")
-        };
-        writeln!(
-            out,
-            r#"select (case when exists(select from pg_trigger t where t.tgrelid='{table}'::regclass
- and t.tgname='{name}' and not t.tgisinternal and t.tgenabled='O'
- and t.tgfoid=to_regprocedure('private.{function}()')
- and (pg_get_triggerdef(t.oid)=$expected${shape}{old} EXECUTE FUNCTION private.{function}()$expected$
- or (obj_description(t.oid,'pg_trigger')='Luminovia Rust order receipts v1'
- and starts_with(pg_get_triggerdef(t.oid),$start${shape} WHEN $start$))))
- then '{login}' else '' end)::regrole;
-drop trigger {name} on {table};
-{shape} when ({extra}(session_user<>'{login}'::name or current_setting('luminovia.order_receipts',true) is distinct from 'rust-v1'))
- execute function private.{function}();
-comment on trigger {name} on {table} is 'Luminovia Rust order receipts v1';"#
-        )?;
-    }
-    Ok(())
+    hooks::install(out, login)
 }

@@ -48,6 +48,8 @@ mod changes;
 mod channels;
 #[path = "reader/chat.rs"]
 mod chat;
+#[path = "reader/chat_effects.rs"]
+mod chat_effects;
 #[path = "reader/chat_history.rs"]
 mod chat_history;
 #[path = "reader/chat_write.rs"]
@@ -164,6 +166,8 @@ mod learning;
 mod learning_effects;
 #[path = "reader/learning_files.rs"]
 mod learning_files;
+#[path = "reader/learning_notices.rs"]
+mod learning_notices;
 #[path = "reader/learning_scan.rs"]
 mod learning_scan;
 #[path = "reader/lifecycle.rs"]
@@ -520,135 +524,139 @@ fn main() -> io::Result<()> {
       and not exists(select from pg_auth_members m where m.member=r.oid and
       (m.roleid<>'authenticated'::regrole or m.admin_option or m.inherit_option))) then '{login}' else '' end)::regrole;")?;
     }
-    for view in access::LOGIN
-        .iter()
-        .chain(identity::PROJECTIONS)
-        .chain(access::MEMBERSHIPS)
-        .chain(audience::PROJECTIONS)
-        .chain(chat::PROJECTIONS)
-        .chain(chat::SEARCH)
-        .chain(exchange::PROJECTIONS)
-        .chain(framework::PROJECTIONS)
-        .chain(commercial::PROJECTIONS)
-        .chain(portable::PROJECTIONS)
-        .chain(access::PROJECTIONS)
-        .chain(analytics::PROJECTIONS)
-        .chain(settlement::PROJECTIONS)
-        .chain(accounting::PROJECTIONS)
-        .chain(expenses::PROJECTIONS)
-        .chain(evidence::PROJECTIONS)
-        .chain(reconciliation::PROJECTIONS)
-        .chain(learning::PROJECTIONS)
-        .chain(work::PROJECTIONS)
-        .chain(editor::PROJECTIONS)
-        .chain(delivery::PROJECTIONS)
-        .chain(control::PROJECTIONS)
-        .chain(training::PROJECTIONS)
-        .chain(pricing::PROJECTIONS)
-        .chain(jobs::PROJECTIONS)
-        .chain(release::PROJECTIONS)
-        .chain(emergency::PROJECTIONS)
-        .chain(appeals::PROJECTIONS)
-        .chain(publication::PROJECTIONS)
-        .chain(roster::PROJECTIONS)
-        .chain(feedback::PROJECTIONS)
-        .chain(evaluation::PROJECTIONS)
-        .chain(preferences::PROJECTIONS)
-        .chain(invitations::PROJECTIONS)
-        .chain(invoice_cases::PROJECTIONS)
-        .chain(series::PROJECTIONS)
-        .chain(receipts::PROJECTIONS)
-        .chain(inbox::PROJECTIONS)
-        .chain(inbox::GENERAL)
-        .chain(inbox::LEARNING)
-        .chain(inbox::ASSIGNMENTS)
-        .chain(inbox::REPLACEMENTS)
-        .chain(channels::PROJECTIONS)
-        .chain(planner::PROJECTIONS)
-        .chain(allocation::PROJECTIONS)
-        .chain(dispatch::PROJECTIONS)
-        .chain(discovery::PROJECTIONS)
-        .chain(handoffs::PROJECTIONS)
-        .chain(creation::PROJECTIONS)
-        .chain(catalogue::PROJECTIONS)
-        .chain(classes::PROJECTIONS)
-        .chain(creator::PROJECTIONS)
-        .chain(placement::PROJECTIONS)
-        .chain(ratings::PROJECTIONS)
-        .chain(account::PROJECTIONS)
-        .chain(qualifications::PROJECTIONS)
-        .chain(requests::PROJECTIONS)
-        .chain(catalogue_courses::PROJECTIONS)
-        .chain(changes::PROJECTIONS)
-        .chain(correction::PROJECTIONS)
-        .chain(replacements::PROJECTIONS)
-        .chain(pwa::PROJECTIONS)
-        .chain(portal::PROJECTIONS)
-        .chain(integrations::PROJECTIONS)
-        .chain(planner_blocks::PROJECTIONS)
-        .chain(progress::PROJECTIONS)
-        .chain(materials::PROJECTIONS)
-        .chain(assessments::PROJECTIONS)
-        .chain(readiness::PROJECTIONS)
-        .chain(learning_files::PROJECTIONS)
-        .chain(workspace::PROJECTIONS)
-        .chain(lti::PROJECTIONS)
-        .chain(exams::PROJECTIONS)
-        .chain(coursework::PROJECTIONS)
-        .chain(knowledge::PROJECTIONS)
-        .chain(attendance::PROJECTIONS)
-        .chain(academy::PROJECTIONS)
-        .chain(academy_profile::PROJECTIONS)
-        .chain(pathways::PROJECTIONS)
-        .chain(enrolments::PROJECTIONS)
-        .chain(grading::PROJECTIONS)
-        .chain(assistance::PROJECTIONS)
-        .chain(forum::PROJECTIONS)
-        .chain(participants::PROJECTIONS)
-        .chain(messaging::PROJECTIONS)
-        .chain(topics::PROJECTIONS)
-        .chain(branding::PROJECTIONS)
-        .chain(targets::PROJECTIONS)
-        .chain(packages::PROJECTIONS)
-        .chain(claims::PROJECTIONS)
-        .chain(comments::PROJECTIONS)
-        .chain(course_series::PROJECTIONS)
-        .chain(profiles::PROJECTIONS)
-        .chain(import_orders::PROJECTIONS)
-        .chain(oversight::PROJECTIONS)
-        .chain(organisations::PROJECTIONS)
-        .chain(files_admin::PROJECTIONS)
-        .chain(people::PROJECTIONS)
-        .chain(search::PROJECTIONS)
-        .chain(chat_history::PROJECTIONS)
-        .chain(discussions::PROJECTIONS)
-        .chain(chat_write::PROJECTIONS)
-        .chain(archives::PROJECTIONS)
-        .chain(wiki::PROJECTIONS)
-        .chain(workflow::PROJECTIONS)
-        .chain(submission::PROJECTIONS)
-        .chain(plan_catalogue::PROJECTIONS)
-        .chain(plan_course_tools::PROJECTIONS)
-        .chain(plan_learning::PROJECTIONS)
-        .chain(plan_operations::PROJECTIONS)
-        .chain(plan_preferences::PROJECTIONS)
-        .chain(plan::PROJECTIONS)
-        .chain(staff_api::PROJECTIONS)
-        .chain(access_files::PROJECTIONS)
-        .chain(staff_accounts::PROJECTIONS)
-        .chain(launches::PROJECTIONS)
-        .chain(academy_upload::PROJECTIONS)
-        .chain(reservations::PROJECTIONS)
-        .chain(package_upload::PROJECTIONS)
-        .chain(billing_upload::PROJECTIONS)
-        .chain(invitations_admin::PROJECTIONS)
-        .chain(mail_settings::PROJECTIONS)
-        .chain(deletion_review::PROJECTIONS)
-        .chain(handover::PROJECTIONS)
-        .chain(deletion_index::PROJECTIONS)
-        .chain(edge_users::PROJECTIONS)
-        .chain(learning_scan::PROJECTIONS)
-    {
+    // Keep view dependency order explicit without a nested iterator type
+    // whose trait resolution grows with every additional feature.
+    let groups: &[&[Projection]] = &[
+        access::LOGIN,
+        identity::PROJECTIONS,
+        access::MEMBERSHIPS,
+        audience::PROJECTIONS,
+        chat::PROJECTIONS,
+        chat::SEARCH,
+        exchange::PROJECTIONS,
+        framework::PROJECTIONS,
+        commercial::PROJECTIONS,
+        portable::PROJECTIONS,
+        access::PROJECTIONS,
+        analytics::PROJECTIONS,
+        settlement::PROJECTIONS,
+        accounting::PROJECTIONS,
+        expenses::PROJECTIONS,
+        evidence::PROJECTIONS,
+        reconciliation::PROJECTIONS,
+        learning::PROJECTIONS,
+        work::PROJECTIONS,
+        editor::PROJECTIONS,
+        delivery::PROJECTIONS,
+        control::PROJECTIONS,
+        training::PROJECTIONS,
+        pricing::PROJECTIONS,
+        jobs::PROJECTIONS,
+        release::PROJECTIONS,
+        emergency::PROJECTIONS,
+        appeals::PROJECTIONS,
+        publication::PROJECTIONS,
+        roster::PROJECTIONS,
+        feedback::PROJECTIONS,
+        evaluation::PROJECTIONS,
+        preferences::PROJECTIONS,
+        invitations::PROJECTIONS,
+        invoice_cases::PROJECTIONS,
+        series::PROJECTIONS,
+        receipts::PROJECTIONS,
+        inbox::PROJECTIONS,
+        inbox::GENERAL,
+        inbox::LEARNING,
+        inbox::ASSIGNMENTS,
+        inbox::REPLACEMENTS,
+        channels::PROJECTIONS,
+        planner::PROJECTIONS,
+        allocation::PROJECTIONS,
+        dispatch::PROJECTIONS,
+        discovery::PROJECTIONS,
+        handoffs::PROJECTIONS,
+        creation::PROJECTIONS,
+        catalogue::PROJECTIONS,
+        classes::PROJECTIONS,
+        creator::PROJECTIONS,
+        placement::PROJECTIONS,
+        ratings::PROJECTIONS,
+        account::PROJECTIONS,
+        qualifications::PROJECTIONS,
+        requests::PROJECTIONS,
+        catalogue_courses::PROJECTIONS,
+        changes::PROJECTIONS,
+        correction::PROJECTIONS,
+        replacements::PROJECTIONS,
+        pwa::PROJECTIONS,
+        portal::PROJECTIONS,
+        integrations::PROJECTIONS,
+        planner_blocks::PROJECTIONS,
+        progress::PROJECTIONS,
+        materials::PROJECTIONS,
+        assessments::PROJECTIONS,
+        readiness::PROJECTIONS,
+        learning_files::PROJECTIONS,
+        workspace::PROJECTIONS,
+        lti::PROJECTIONS,
+        exams::PROJECTIONS,
+        coursework::PROJECTIONS,
+        knowledge::PROJECTIONS,
+        attendance::PROJECTIONS,
+        academy::PROJECTIONS,
+        academy_profile::PROJECTIONS,
+        pathways::PROJECTIONS,
+        enrolments::PROJECTIONS,
+        grading::PROJECTIONS,
+        assistance::PROJECTIONS,
+        forum::PROJECTIONS,
+        participants::PROJECTIONS,
+        messaging::PROJECTIONS,
+        topics::PROJECTIONS,
+        branding::PROJECTIONS,
+        targets::PROJECTIONS,
+        packages::PROJECTIONS,
+        claims::PROJECTIONS,
+        comments::PROJECTIONS,
+        course_series::PROJECTIONS,
+        profiles::PROJECTIONS,
+        import_orders::PROJECTIONS,
+        oversight::PROJECTIONS,
+        organisations::PROJECTIONS,
+        files_admin::PROJECTIONS,
+        people::PROJECTIONS,
+        search::PROJECTIONS,
+        chat_history::PROJECTIONS,
+        discussions::PROJECTIONS,
+        chat_write::PROJECTIONS,
+        archives::PROJECTIONS,
+        wiki::PROJECTIONS,
+        workflow::PROJECTIONS,
+        submission::PROJECTIONS,
+        plan_catalogue::PROJECTIONS,
+        plan_course_tools::PROJECTIONS,
+        plan_learning::PROJECTIONS,
+        plan_operations::PROJECTIONS,
+        plan_preferences::PROJECTIONS,
+        plan::PROJECTIONS,
+        staff_api::PROJECTIONS,
+        access_files::PROJECTIONS,
+        staff_accounts::PROJECTIONS,
+        launches::PROJECTIONS,
+        academy_upload::PROJECTIONS,
+        reservations::PROJECTIONS,
+        package_upload::PROJECTIONS,
+        billing_upload::PROJECTIONS,
+        invitations_admin::PROJECTIONS,
+        mail_settings::PROJECTIONS,
+        deletion_review::PROJECTIONS,
+        handover::PROJECTIONS,
+        deletion_index::PROJECTIONS,
+        edge_users::PROJECTIONS,
+        learning_scan::PROJECTIONS,
+        learning_notices::PROJECTIONS,
+    ];
+    for view in groups.iter().copied().flatten() {
         if view.name == "reader_identity" {
             identity::factors(&mut out, &login)?;
         }
@@ -757,6 +765,7 @@ fn main() -> io::Result<()> {
     discussions::commands(&mut access)?;
     chat_write::commands(&mut access)?;
     chat_history::commands(&mut access)?;
+    chat_effects::commands(&mut access)?;
     claims::commands(&mut access)?;
     comments::commands(&mut access)?;
     portal::commands(&mut access)?;
@@ -813,12 +822,15 @@ fn main() -> io::Result<()> {
     handoffs::commands(&mut access)?;
     replacements::commands(&mut access)?;
     learning_effects::commands(&mut access)?;
+    learning_notices::commands(&mut access)?;
     notification_create::commands(&mut access)?;
     if let Some(writer) = writer.as_deref() {
         chat_write::hooks(&mut out, writer)?;
+        chat_effects::install(&mut out, writer)?;
         writers::install(&mut out, writer)?;
         commerce::install(&mut out, writer)?;
         learning_effects::install(&mut out, writer)?;
+        learning_notices::install(&mut out, writer)?;
         receipts::separate_writers(&mut out, writer)?;
         channels::separate_writers(&mut out, writer)?;
         orders::separate_writers(&mut out, writer)?;

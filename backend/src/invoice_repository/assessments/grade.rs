@@ -1,5 +1,6 @@
 use super::exam::Paper;
 use super::*;
+use crate::invoice_repository::learning_notices::Notice;
 
 pub(super) async fn apply(
     db: &mut PgConnection,
@@ -69,9 +70,16 @@ async fn review(
             if e.second && mine == Some(true) {
                 return Err(DENIED);
             }
+            let notice = Notice::TextExam {
+                learner: &target,
+                exam_revision: e.revision,
+                revision,
+            };
+            notice.arm(db, &a.run).await?;
             sqlx::query("update private.assess_text_review set released_at=clock_timestamp(),released_by=auth.uid()
  where exam_revision=$1 and learner_id=$2::text::uuid and revision=$3 and released_at is null returning revision")
- .bind(e.revision).bind(target).bind(revision).fetch_optional(db).await?.ok_or(CONFLICT)?;
+ .bind(e.revision).bind(&target).bind(revision).fetch_optional(&mut *db).await?.ok_or(CONFLICT)?;
+            notice.emit(db, &a.run).await?;
         }
         return Ok(revision);
     }
