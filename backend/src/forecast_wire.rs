@@ -166,10 +166,23 @@ mod tests {
     }
 
     #[test]
-    fn only_confirmed_without_pipeline_is_translated() {
+    fn browser_projection_arguments_map_to_installed_schema() {
+        for (projection, installed) in [
+            ("browser_confirmed", "confirmed"),
+            ("browser_payments", "full"),
+        ] {
+            let args = parse(request(projection, 0.)).unwrap();
+            assert_eq!(
+                args.arguments(),
+                json!({"p_from":"2027-01-01","p_until":"2027-02-01",
+                    "p_projection":installed,"p_pipeline_probability":0.0})
+            );
+        }
+    }
+
+    #[test]
+    fn non_browser_arguments_and_results_pass_through_exactly() {
         for (projection, probability) in [
-            ("browser_confirmed", 0.),
-            ("browser_payments", 0.),
             ("full", 0.5),
             ("confirmed", 0.2),
         ] {
@@ -180,18 +193,74 @@ mod tests {
             let bytes = serde_json::to_vec_pretty(&input).unwrap();
             assert_eq!(args.report(bytes.clone()), Some(bytes));
         }
+
         let args = parse(request("confirmed", 0.)).unwrap();
+        let mut unauthorized = response();
+        unauthorized["gross_authorized"] = json!(false);
+        for key in [
+            "accepted_gross_known",
+            "accepted_margin_known",
+            "priced_lecturer_cost",
+            "pipeline_gross_known",
+            "pipeline_margin_known",
+            "unknown_gross_claims",
+            "unpriced_internal_count",
+            "pipeline_margin_unknown_positions",
+        ] {
+            unauthorized["months"][0][key] = Value::Null;
+        }
+        let bytes = serde_json::to_vec_pretty(&unauthorized).unwrap();
+        assert_eq!(args.report(bytes.clone()), Some(bytes));
+    }
+
+    #[test]
+    fn browser_report_derives_priced_cost_from_valid_upstream_numbers() {
+        let args = parse(request("browser_confirmed", 0.)).unwrap();
+        let mut input = response();
+        input["months"][0]["accepted_margin_known"] = json!(5250);
+        input["months"][0]["priced_lecturer_cost"] = Value::Null;
         let reply: Value = serde_json::from_slice(
-            &args
-                .report(serde_json::to_vec(&response()).unwrap())
-                .unwrap(),
+            &args.report(serde_json::to_vec(&input).unwrap()).unwrap(),
         )
         .unwrap();
         assert_eq!(
-            reply["months"][0]["accepted_margin_known"].as_f64(),
-            Some(5500.)
+            reply["months"][0]["priced_lecturer_cost"].as_f64(),
+            Some(250.0)
         );
-        assert_eq!(reply["months"][0]["accepted_lecturer_cost"], 250);
+        assert!(reply["months"][0]["accepted_margin_known"].is_null());
+
+        input["gross_authorized"] = json!(false);
+        input["months"][0]["accepted_gross_known"] = Value::Null;
+        input["months"][0]["accepted_margin_known"] = Value::Null;
+        let reply: Value = serde_json::from_slice(
+            &args.report(serde_json::to_vec(&input).unwrap()).unwrap(),
+        )
+        .unwrap();
+        assert!(reply["months"][0]["priced_lecturer_cost"].is_null());
+        assert!(reply["months"][0]["accepted_margin_known"].is_null());
+
+        let payments = parse(request("browser_payments", 0.)).unwrap();
+        let mut input = response();
+        input["months"][0]["accepted_margin_known"] = json!(5250);
+        input["months"][0]["pipeline_gross_known"] = json!(1200);
+        input["months"][0]["pipeline_margin_known"] = json!(300);
+        input["months"][0]["pipeline_margin_unknown_positions"] = json!(2);
+        input["months"][0]["pipeline_cost_unknown_positions"] = json!(3);
+        input["months"][0]["pipeline_lecturer_cost_known"] = json!(900);
+        let reply: Value = serde_json::from_slice(
+            &payments.report(serde_json::to_vec(&input).unwrap()).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(
+            reply["months"][0]["priced_lecturer_cost"].as_f64(),
+            Some(250.0)
+        );
+        assert!(reply["months"][0]["accepted_margin_known"].is_null());
+        assert_eq!(reply["months"][0]["pipeline_gross_known"], 0);
+        assert_eq!(reply["months"][0]["pipeline_margin_known"], 0);
+        assert_eq!(reply["months"][0]["pipeline_margin_unknown_positions"], 0);
+        assert_eq!(reply["months"][0]["pipeline_cost_unknown_positions"], 0);
+        assert_eq!(reply["months"][0]["pipeline_lecturer_cost_known"], 0);
     }
 
     #[test]
@@ -211,13 +280,23 @@ mod tests {
         for (path, value) in [
             ("/until", json!("2027-02-02")),
             ("/gross_authorized", json!(false)),
-            ("/months/0/priced_lecturer_cost", json!(0.001)),
-            ("/months/0/accepted_margin_known", json!(100)),
-            ("/months/0/accepted_gross_known", Value::Null),
         ] {
             let mut data = response();
             *data.pointer_mut(path).unwrap() = value;
             assert!(args.report(serde_json::to_vec(&data).unwrap()).is_none());
+        }
+
+        let browser = parse(request("browser_confirmed", 0.)).unwrap();
+        for (path, value) in [
+            ("/months/0/accepted_gross_known", json!(0.001)),
+            ("/months/0/accepted_margin_known", json!(0.001)),
+            ("/months/0/accepted_margin_known", json!(5600)),
+            ("/months/0/accepted_gross_known", Value::Null),
+        ] {
+            let mut data = response();
+            data["months"][0]["accepted_margin_known"] = json!(5250);
+            *data.pointer_mut(path).unwrap() = value;
+            assert!(browser.report(serde_json::to_vec(&data).unwrap()).is_none());
         }
     }
 }
