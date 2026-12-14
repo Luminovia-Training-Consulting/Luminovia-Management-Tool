@@ -10,6 +10,7 @@ mod archive;
 mod classes;
 mod company;
 pub(super) mod courses;
+mod creator;
 mod placement;
 mod premium;
 mod profile;
@@ -24,6 +25,9 @@ const STALE: ReadError = ReadError::Conflict;
 const DENIED: ReadError = ReadError::Denied;
 super::api_routes::api_routes! {
  CATALOGUE_ROUTES,CatalogueRequest,catalogue;
+ DraftList(creator::Selector),"course_creator_drafts",false,creator::list;
+ TemplateBudget(creator::Template),"course_template_planning_budget",false,creator::budget;
+ TemplateCopy(creator::Copy),"duplicate_course_template",true,creator::copy;
  ArchiveRuns(archive::Batch),"archive_course_runs",true,archive::execute;
  ClassOptions(placement::Key),"course_class_options",false,placement::options;
  SetClass(placement::Set),"set_course_class",true,placement::set;

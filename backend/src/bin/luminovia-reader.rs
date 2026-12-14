@@ -42,6 +42,8 @@ mod control;
 mod correction;
 #[path = "reader/creation.rs"]
 mod creation;
+#[path = "reader/creator.rs"]
+mod creator;
 #[path = "reader/delivery.rs"]
 mod delivery;
 #[path = "reader/discovery.rs"]
@@ -297,6 +299,7 @@ fn main() -> io::Result<()> {
         .chain(creation::PROJECTIONS)
         .chain(catalogue::PROJECTIONS)
         .chain(classes::PROJECTIONS)
+        .chain(creator::PROJECTIONS)
         .chain(placement::PROJECTIONS)
         .chain(ratings::PROJECTIONS)
         .chain(account::PROJECTIONS)
@@ -378,6 +381,7 @@ fn main() -> io::Result<()> {
     creation::commands(&mut access)?;
     catalogue::commands(&mut access)?;
     classes::commands(&mut access)?;
+    creator::commands(&mut access)?;
     archive::commands(&mut access)?;
     placement::commands(&mut access)?;
     ratings::commands(&mut access)?;

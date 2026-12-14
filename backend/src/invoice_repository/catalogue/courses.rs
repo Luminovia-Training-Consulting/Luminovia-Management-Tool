@@ -34,14 +34,7 @@ pub(super) async fn template(db: &mut PgConnection) -> Result<Record> {
             editable.push("owner_organisation_id");
         }
     }
-    let mut budget = Value::Null;
-    if let Some(amount) = r.try_get::<Option<&str>, _>("amount")? {
-        budget = json!({"amount":crate::dashboard::money(cents(amount)?).map_err(|_|INVALID)?,"currency":text(&r,"currency")?});
-        let unit = text(&r, "rate_unit")?;
-        if unit != "fixed_total" {
-            budget["rate_unit"] = json!(unit);
-        }
-    }
+    let budget = planning_budget(&r)?;
     let mut values = json!({"topic_ids":topics,"archived":flag(&r,"archived")?,"owner_organisation_id":owner,"exam_required":flag(&r,"exam_required")?,"planning_budget":budget});
     for k in ["title", "description", "syllabus", "prerequisites"] {
         values[k] = json!(text(&r, k)?);
@@ -334,4 +327,16 @@ pub(super) async fn exam(db: &mut PgConnection, p: Exam) -> Result<Value> {
     let result = json!({"required":p.p_required,"version":next});
     sqlx::query("insert into private.exam_lock_audit(actor_id,action,resource_id,details) values(auth.uid(),'course.exam_requirement_changed',$1::text::uuid,$2::text::jsonb)").bind(key).bind(result.to_string()).execute(db).await?;
     Ok(result)
+}
+
+pub(super) fn planning_budget(r: &PgRow) -> Result<Value> {
+    let mut budget = Value::Null;
+    if let Some(amount) = r.try_get::<Option<&str>, _>("amount")? {
+        budget = json!({"amount":crate::dashboard::money(cents(amount)?).map_err(|_|INVALID)?,"currency":text(r,"currency")?});
+        let unit = text(r, "rate_unit")?;
+        if unit != "fixed_total" {
+            budget["rate_unit"] = json!(unit);
+        }
+    }
+    Ok(budget)
 }

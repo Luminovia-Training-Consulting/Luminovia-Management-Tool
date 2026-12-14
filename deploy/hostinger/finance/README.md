@@ -665,3 +665,5 @@ The Rust visibility command locks affected offers and course runs in stable orde
 The emergency day command groups future assignment sessions by local teaching date. Daily rates use the day count and the remaining duration within that date. Other amounts use the elapsed share of the original assignment. Exact integer calculations respect prior releases and invoice reservations. All writes, including pending handover retirement, are transactional. The installer separates legacy emergency and rate triggers only during the scoped Rust command.
 
 The installer uses one definition registry for 14 migrated row hooks. Resolved commissions, default rate changes, copies, component updates and sick-day replacements no longer run the legacy normalizer when written by the designated command login. Other logins and transaction paths retain their existing hook behaviour.
+
+The creator list returns at most 120 owned summaries with editing drafts first. Only the exact selection returns an editing payload. The planning budget response shares catalogue amount and rate formatting. Template duplication preserves topic links, exam requirement, owner and building block provenance.
