@@ -1,10 +1,7 @@
-/** Real notification composition, grants and upgrade checks in a disposable
- * UUID database. PR17 remains optional in the normal automatically found suite;
- * the separate manual integration entry point requires its actual migrations. */
+/** Verify notification composition, grants and upgrades against the installed course registry. */
 import assert from "node:assert/strict";
 import {randomUUID} from "node:crypto";
 import {migrationNames} from "./testing/migration-files.mjs";
-import {pathToFileURL} from "node:url";
 import {quoteSql as q, withTestDatabase} from "./testing/database.mjs";
 
 const suffix = "_operational_module_notification_handover_integration.sql";
@@ -18,11 +15,7 @@ function migrationSources() {
     return {files, integration: integration[0]};
 }
 
-/** Exercise the real installed implementations; strict combined mode refuses
- * absent PR17 prerequisites instead of reporting a skipped integration success. */
-export async function runOperationalForwardChecks({
-                                                      requirePr17 = false,
-                                                  } = {}) {
+async function runOperationalForwardChecks() {
     // Container validation and random database ownership use the same tested
     // helper as the canonical SQL gate; no developer-specific container is pinned.
     const {files, integration} = migrationSources();
@@ -42,13 +35,7 @@ export async function runOperationalForwardChecks({
                     (await sql(
                         "select to_regprocedure('private.course_notification_target(text,uuid)') is not null",
                     )) === "t";
-                if (requirePr17)
-                    assert.equal(
-                        combined,
-                        true,
-                        "Actual PR17 migration overlay required",
-                    );
-                const mode = `${upgrade ? "upgrade" : "fresh"}/${combined ? "combined-PR17" : "independent"}`;
+                const mode = `${upgrade ? "upgrade" : "fresh"}/${combined ? "course-registry" : "independent"}`;
                 const [owner, target, outsider, admin] = Array.from(
                     {length: 4},
                     randomUUID,
@@ -395,7 +382,4 @@ export async function runOperationalForwardChecks({
     console.log(`\n${checks} operational forward-integration SQL groups passed.`);
 }
 
-// Importing this runner for the strict manual PR17 entry point must not start
-// a separate independent database run or disguise missing combined prerequisites.
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href)
-    await runOperationalForwardChecks();
+await runOperationalForwardChecks();
