@@ -1,13 +1,16 @@
 //! Offline, bounded validation of a CMS release manifest, archive digest, or imported migration
 //! history snapshot from standard input. Migration snapshots use a deterministic 8 MiB UTF-8 JSON
 //! input bound and serde_json parsing, which rejects invalid UTF-8 and malformed JSON Unicode.
-//! Archive bytes are hashed as-is; this tool does not extract or apply archives, inspect installed
-//! state or contact services.
+//! Archive integrity verification hashes the original compressed bytes. The Linux installed mode
+//! reads local release evidence while holding the updater lock. All modes run offline.
 
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::io::{self, Read};
 use std::process::ExitCode;
+
+#[path = "release_check/installed.rs"]
+mod installed_release;
 
 const MAX_INPUT: usize = 8 * 1024 * 1024;
 const MAX_ARCHIVE: u64 = 64 * 1024 * 1024;
@@ -381,12 +384,24 @@ fn run_manifest<R: Read>(reader: R) -> Check<()> {
     let value: Value = serde_json::from_slice(&bytes).map_err(|_| "invalid_release_manifest")?;
     validate_manifest(&value)
 }
-fn run() -> Check<()> {
-    let args: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();
-    run_with_args(&args, io::stdin().lock())
-}
 fn main() -> ExitCode {
-    match run() {
+    let args: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();
+    if let Some(result) = installed_release::dispatch(&args) {
+        return match result {
+            Ok(value) => {
+                println!("{value}");
+                ExitCode::SUCCESS
+            }
+            Err(reason) => {
+                println!(
+                    "{}",
+                    serde_json::json!({"status":"failed","failureCode":reason})
+                );
+                ExitCode::FAILURE
+            }
+        };
+    }
+    match run_with_args(&args, io::stdin().lock()) {
         Ok(()) => ExitCode::SUCCESS,
         Err(reason) => {
             eprintln!("{reason}");
