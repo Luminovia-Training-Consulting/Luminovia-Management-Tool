@@ -12,6 +12,8 @@ mod allocation;
 mod analytics;
 #[path = "reader/appeals.rs"]
 mod appeals;
+#[path = "reader/archive.rs"]
+mod archive;
 #[path = "reader/audience.rs"]
 mod audience;
 #[path = "reader/catalogue.rs"]
@@ -370,6 +372,7 @@ fn main() -> io::Result<()> {
     creation::commands(&mut access)?;
     catalogue::commands(&mut access)?;
     classes::commands(&mut access)?;
+    archive::commands(&mut access)?;
     placement::commands(&mut access)?;
     ratings::commands(&mut access)?;
     requests::commands(&mut access)?;

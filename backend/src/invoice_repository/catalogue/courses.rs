@@ -210,10 +210,7 @@ pub(super) struct Visibility {
     p_published: bool,
 }
 pub(super) async fn visibility(db: &mut PgConnection, p: Visibility) -> Result<Value> {
-    let key = id(&p.p_id)?;
-    actor(db, Some(&key), true, false).await?;
-    lock_run(db).await?;
-    set_visibility(db, &key, p.p_published, p.p_archived).await?;
+    archive::single(db, id(&p.p_id)?, p.p_published, p.p_archived).await?;
     Ok(Value::Null)
 }
 pub(in crate::invoice_repository) async fn set_visibility(
@@ -235,13 +232,8 @@ pub(in crate::invoice_repository) async fn set_visibility(
         return Err(BAD);
     }
     let prior = r.try_get::<Option<String>, _>("archived_at")?;
-    let milestone = match (archived, prior.is_some(), published, flag(&r, "published")?) {
-        (true, false, _, _) => Some("archived"),
-        (false, true, _, _) => Some("restored"),
-        (_, _, true, false) => Some("published"),
-        (_, _, false, true) => Some("unpublished"),
-        _ => None,
-    };
+    let milestone =
+        archive::milestone(archived, prior.is_some(), published, flag(&r, "published")?);
     let date = archived.then(|| prior.unwrap_or_else(|| utc(Timestamp::now())));
     if sqlx::query("update private.catalogue_course_runs set published=$1,archived_at=$2::text::timestamptz where id=$3::text::uuid")
  .bind(published).bind(date).bind(key).execute(&mut *db).await?.rows_affected()!=1{return Err(STALE)}

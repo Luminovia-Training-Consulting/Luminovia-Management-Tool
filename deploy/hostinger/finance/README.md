@@ -659,3 +659,5 @@ Company dispatch uses role and membership scoped contact and class records. Expl
 Class feedback uses the course evaluation revision protocol. Rust checks the confirmed claim and the last assignment end time before accepting a score. Visible comments from company notes and instructors share one cursor. Course rating and dispatch rating calculations use integer hundredths.
 
 Class selection reuses course access and customer release facts. Academy grace allows viewing only. Rust checks the prior version, validated company membership and the shared organisation class limit. Setting the current class is idempotent and a real change writes one audit record.
+
+The Rust visibility command locks affected offers and course runs in stable order. Bulk archive and restore compare the whole reviewed set before one update and one audit insert. A stale selection or active offer aborts the transaction. Single course edits reuse the archive policy and milestone logic.

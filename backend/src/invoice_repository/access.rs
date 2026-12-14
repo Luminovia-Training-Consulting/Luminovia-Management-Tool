@@ -123,6 +123,8 @@ fn check_edition(r: &sqlx::postgres::PgRow, path: &str) -> Result<(), ReadError>
         "/rpc/save_delivery_preferences"
         | "/rpc/course_series_classes"
         | "/rpc/set_course_class"
+        | "/rpc/archive_course_runs"
+        | "/rpc/set_course_visibility"
         | "/rpc/save_profile_display_name"
         | "/rpc/profile_avatar"
         | "/rpc/set_profile_avatar"

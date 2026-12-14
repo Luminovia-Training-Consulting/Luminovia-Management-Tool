@@ -6,6 +6,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use sqlx::{PgConnection, Row, postgres::PgRow};
 mod account;
+mod archive;
 mod classes;
 mod company;
 pub(super) mod courses;
@@ -23,6 +24,7 @@ const STALE: ReadError = ReadError::Conflict;
 const DENIED: ReadError = ReadError::Denied;
 super::api_routes::api_routes! {
  CATALOGUE_ROUTES,CatalogueRequest,catalogue;
+ ArchiveRuns(archive::Batch),"archive_course_runs",true,archive::execute;
  ClassOptions(placement::Key),"course_class_options",false,placement::options;
  SetClass(placement::Set),"set_course_class",true,placement::set;
  Feedback(ratings::Query),"class_feedback",false,ratings::read;
