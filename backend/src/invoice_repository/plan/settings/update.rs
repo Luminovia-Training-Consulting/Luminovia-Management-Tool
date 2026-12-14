@@ -162,7 +162,13 @@ pub(super) async fn save(
         "chat_retention" => {
             fields(patch, &["hours"], false)?;
             let hours = match patch["hours"].as_f64() {
-                Some(value) if [0.0, 8.0, 168.0, 336.0].contains(&value) => Some(value as i32),
+                Some(value)
+                    if crate::chat_retention::PERIODS
+                        .iter()
+                        .any(|&h| f64::from(h) == value) =>
+                {
+                    Some(value as i32)
+                }
                 None if patch["hours"].is_null() && target.is_some() => None,
                 _ => return Err(BAD),
             };

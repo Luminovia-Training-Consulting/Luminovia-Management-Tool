@@ -33,7 +33,11 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  or (op.kind='chat_room' and op.target_id=m.room_id) or (op.kind='document' and op.target_id=m.document_id)))) as unfenced
  from private.archives_room a join public.messages m on m.room_id=a.id
  join public.profiles p on p.id=m.sender_id
- where m.deleted_at is null and (a.hours<=0 or m.created_at>now()-make_interval(hours=>a.hours::int))
+ where m.deleted_at is null
+ and a.hours=nullif(current_setting('luminovia.archive_hours',true),'')::int
+ and m.created_at>nullif(current_setting('luminovia.archive_since',true),'')::timestamptz
+ -- Absolute reader privilege ceiling even for a malformed application cutoff.
+ and (a.hours<=0 or m.created_at>now()-make_interval(hours=>a.hours::int))
  and not exists(select from private.chat_hidden_messages h where h.message_id=m.id and h.user_id=a.actor)
  and a.path in ('/rpc/export_chat_history','/rpc/export_chat_archive','/rpc/import_chat_archive','/rpc/read_chat_archive','/rpc/list_chat_archives')"#,
     ),

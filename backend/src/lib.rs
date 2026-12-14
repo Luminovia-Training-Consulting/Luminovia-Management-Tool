@@ -14,6 +14,8 @@ pub mod auth_event_clear;
 #[cfg(feature = "finance-db")]
 pub mod calendar_effects_sql;
 pub mod calendar_feed;
+#[cfg(feature = "finance-db")]
+pub mod chat_retention;
 pub mod company_integration;
 #[cfg(feature = "contract-review")]
 pub mod contract_review;

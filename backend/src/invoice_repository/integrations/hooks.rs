@@ -136,9 +136,10 @@ async fn subscribe(
     // The delivery worker needs the existing signing-secret column. The
     // administration view grants INSERT on it and SELECT only on the ID.
     let signing = secret()?;
+    let accounting_issuer = accounting.then_some(s.actor.as_str());
     let subscription:String=sqlx::query_scalar("insert into private.integration_subscribe_hook(integration_id,integration_version,destination,premium_events,signing_secret,accounting_issuer)
-        values($1::text::uuid,$2,$3,$4,$5,case when $6 then auth.uid() end) returning id::text")
-        .bind(key).bind(version).bind(alias).bind(premium).bind(&signing).bind(accounting).fetch_one(&mut *db).await?;
+        values($1::text::uuid,$2,$3,$4,$5,$6::text::uuid) returning id::text")
+        .bind(key).bind(version).bind(alias).bind(premium).bind(&signing).bind(accounting_issuer).fetch_one(&mut *db).await?;
     audit(
         db,
         "integration.webhook_created",

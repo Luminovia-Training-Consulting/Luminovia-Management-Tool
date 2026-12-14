@@ -94,11 +94,7 @@ pub(super) async fn scoped(db: &mut PgConnection, p: Scoped) -> Result<Value> {
     if !(1..=120).contains(&label.chars().count()) || label.contains('\0') {
         return Err(BAD);
     }
-    let now = stamp(
-        &sqlx::query_scalar::<_, String>("select transaction_timestamp()::text")
-            .fetch_one(&mut *db)
-            .await?,
-    )?;
+    let now = scope.transaction_at;
     let expires = match p.p_expires_at {
         Some(t) => {
             let at = t.parse::<Timestamp>().map_err(|_| BAD)?;

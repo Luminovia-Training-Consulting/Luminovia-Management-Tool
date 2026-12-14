@@ -71,6 +71,7 @@ async fn audit(db: &mut PgConnection, action: &str, key: &str, details: Value) -
     Ok(())
 }
 struct CompanyScope {
+    actor: String,
     company: String,
     admin: bool,
     internal: bool,
@@ -81,6 +82,7 @@ struct CompanyScope {
     epoch: Option<i32>,
     release: Option<String>,
     now: Timestamp,
+    transaction_at: Timestamp,
 }
 impl CompanyScope {
     async fn load(
@@ -91,15 +93,19 @@ impl CompanyScope {
     ) -> Result<Self> {
         let company = id(company)?;
         setting(db, "company", &company).await?;
-        let (admin, internal): (bool, bool) =
-            sqlx::query_as("select administrator,internal from private.integration_company")
-                .fetch_optional(&mut *db)
-                .await?
-                .ok_or(DENIED)?;
-        if webhook && !admin {
-            return Err(DENIED);
-        }
+        // Readers only need the final snapshot. For mutations, repeat the
+        // authority check after locking and never reuse the preliminary role.
+        let mut locked_edition = None;
         if write {
+            let (admin, internal): (bool, bool) =
+                sqlx::query_as("select administrator,internal from private.integration_company")
+                    .fetch_optional(&mut *db)
+                    .await?
+                    .ok_or(DENIED)?;
+            if webhook && !admin {
+                return Err(DENIED);
+            }
+            locked_edition = Some(internal);
             if !internal {
                 sqlx::query("select singleton from private.integration_lock_academy for share")
                     .fetch_optional(&mut *db)
@@ -118,13 +124,17 @@ impl CompanyScope {
                 .await?
                 .ok_or(DENIED)?;
         }
-        let row=sqlx::query("select administrator,accounting,premium_admin,archived_at is not null archived,platform,enabled,activation,
-            webhook_access_epoch::int,version::int,installed_release,statement_timestamp()::text observed from private.integration_company")
+        let row=sqlx::query("select id::text,internal,administrator,accounting,premium_admin,archived_at is not null archived,platform,enabled,activation,
+            webhook_access_epoch::int,version::int,installed_release,statement_timestamp()::text observed,
+            transaction_timestamp()::text transaction_at from private.integration_company")
             .fetch_optional(db).await?.ok_or(DENIED)?;
-        if webhook && !flag(&row, "administrator")? {
+        let internal: bool = row.try_get("internal")?;
+        let admin = flag(&row, "administrator")?;
+        if locked_edition.is_some_and(|v| v != internal) || (webhook && !admin) {
             return Err(DENIED);
         }
         Ok(Self {
+            actor: row.try_get("id")?,
             company,
             internal,
             admin,
@@ -137,6 +147,7 @@ impl CompanyScope {
                 .or(row.try_get("version")?),
             release: row.try_get("installed_release")?,
             now: stamp(text(&row, "observed")?)?,
+            transaction_at: stamp(text(&row, "transaction_at")?)?,
         })
     }
     fn eligible(&self, r: &PgRow) -> Result<bool> {

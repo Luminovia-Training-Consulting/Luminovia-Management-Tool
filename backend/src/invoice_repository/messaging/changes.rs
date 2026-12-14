@@ -165,7 +165,8 @@ pub(super) async fn retention(db: &mut PgConnection, p: Retention) -> Result<Val
     let version = p.p_expected_version;
     if version < 0
         || (room.is_none() && p.p_hours.is_none())
-        || !matches!(p.p_hours, None | Some(0 | 8 | 168 | 336))
+        || p.p_hours
+            .is_some_and(|hours| !crate::chat_retention::PERIODS.contains(&hours))
     {
         return Err(BAD);
     }

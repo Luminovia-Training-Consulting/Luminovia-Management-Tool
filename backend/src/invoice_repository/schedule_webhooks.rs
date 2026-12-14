@@ -1,20 +1,33 @@
 //! Course visibility and timetable effects are committed with their source write.
 use super::ReadError;
-use serde::Serialize;
 use sqlx::PgConnection;
+use std::collections::BTreeSet;
 
-#[derive(Clone, Copy, Serialize)]
+#[derive(Clone, Copy)]
 pub(super) enum Notice {
-    #[serde(rename = "cancel")]
     Cancel,
-    #[serde(rename = "course.published")]
     Publish,
-    #[serde(rename = "course.updated")]
     Update,
-    #[serde(rename = "course.schedule_changed")]
     Schedule,
-    #[serde(rename = "template_title")]
     TemplateTitle,
+}
+
+impl Notice {
+    fn name(self) -> &'static str {
+        match self {
+            Self::Cancel => "cancel",
+            Self::Publish => "course.published",
+            Self::Update => "course.updated",
+            Self::Schedule => "course.schedule_changed",
+            Self::TemplateTitle => "template_title",
+        }
+    }
+    fn delivery(self) -> &'static str {
+        match self {
+            Self::TemplateTitle => Self::Update.name(),
+            other => other.name(),
+        }
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -34,6 +47,51 @@ pub(super) async fn arm(db: &mut PgConnection, write: Write) -> Result<(), ReadE
         .bind(kind)
         .execute(db)
         .await?;
+    Ok(())
+}
+
+/// Each (run, event) receives one random identifier, shared by all eligible
+/// subscriptions. Concrete run changes need no additional database read.
+/// Only template edits need a lookup to expand the authorised course set.
+async fn enqueue(db: &mut PgConnection, changes: &[(&str, Notice)]) -> Result<(), ReadError> {
+    let mut events = BTreeSet::new();
+    let mut templates = false;
+    for &(target, action) in changes {
+        match action {
+            Notice::Cancel => continue,
+            Notice::TemplateTitle => templates = true,
+            other => {
+                events.insert((target.to_ascii_lowercase(), other.delivery()));
+            }
+        }
+    }
+    if templates {
+        let event = Notice::TemplateTitle.delivery();
+        let runs=super::period::bounded(sqlx::query_scalar::<_, String>(
+            "select distinct course_id::text from private.schedule_hook_recipients where event_type=$1 limit 50001")
+            .bind(event).fetch_all(&mut *db).await?)?;
+        events.extend(runs.into_iter().map(|id| (id, event)));
+    }
+    let mut ids = Vec::with_capacity(events.len());
+    let mut runs = Vec::with_capacity(events.len());
+    let mut kinds = Vec::with_capacity(events.len());
+    for (run, kind) in events {
+        ids.push(super::request_keys::fresh()?);
+        runs.push(run);
+        kinds.push(kind);
+    }
+    // Re-evaluate issuer, release and subscriber permissions in the final
+    // statement. A new, unrecognised template target must abort via the
+    // event_id NOT NULL constraint rather than be silently omitted.
+    sqlx::query(
+        "insert into private.schedule_hook_queue(event_id,subscription_id,course_id,event_type,academy_release_commit)
+         select e.id,s.subscription_id,s.course_id,s.event_type,s.academy_release
+         from private.schedule_hook_recipients s
+         left join unnest($1::text[]::uuid[], $2::text[]::uuid[], $3::text[]) e(id,course_id,event_type)
+           on e.course_id=s.course_id and e.event_type=s.event_type
+         order by s.course_id,s.event_type,s.subscription_id
+         on conflict do nothing")
+         .bind(ids).bind(runs).bind(kinds).execute(db).await?;
     Ok(())
 }
 
@@ -73,13 +131,7 @@ pub(super) async fn finish(
     // caller's authorised run set, never to an arbitrary target.
     let requests: Vec<_> = changes
         .iter()
-        .map(|&(target, source)| {
-            let event = match source {
-                Notice::TemplateTitle => Notice::Update,
-                other => other,
-            };
-            (target, source, event)
-        })
+        .map(|&(target, source)| (target, source.name(), source.delivery()))
         .collect();
     let wire = serde_json::to_string(&requests).map_err(|_| ReadError::BadRequest)?;
     sqlx::query(
@@ -104,20 +156,7 @@ pub(super) async fn finish(
         .iter()
         .any(|(_, event)| !matches!(event, Notice::Cancel))
     {
-        // A single event UUID is shared by its subscribers. The native unique
-        // key still deduplicates all course changes within one transaction.
-        sqlx::query(
-            "with events as materialized (
-              select gen_random_uuid() id, e.course_id,e.event_type,e.academy_release
-              from (select distinct course_id,event_type,academy_release from private.schedule_hook_recipients) e
-             )
-             insert into private.schedule_hook_queue(event_id,subscription_id,course_id,event_type,academy_release_commit)
-             select e.id,s.subscription_id,e.course_id,e.event_type,e.academy_release
-             from events e join private.schedule_hook_recipients s using(course_id,event_type)
-             on conflict do nothing",
-        )
-        .execute(&mut *db)
-        .await?;
+        enqueue(db, changes).await?;
     }
     if !changes.is_empty() {
         sqlx::query("select set_config('luminovia.schedule_hook_events','',true)")

@@ -1,4 +1,5 @@
 use super::{PgConnection, Result, Timestamp, cutoff, refused};
+use luminovia_backend::chat_retention::Retention;
 use sqlx::{Connection, Row};
 
 pub(super) async fn run(db: &mut PgConnection, now: Timestamp) -> Result<Option<u64>> {
@@ -43,11 +44,9 @@ pub(super) async fn run(db: &mut PgConnection, now: Timestamp) -> Result<Option<
             let id: String = row.try_get(0)?;
             let hours = row.try_get::<Option<i32>, _>(2)?.unwrap_or(*default);
             let created = super::timestamp(&at)?;
-            if hours <= 0
-                || created
-                    > now
-                        .checked_sub(jiff::SignedDuration::from_hours(i64::from(hours.max(8))))
-                        .map_err(|_| refused())?
+            if !Retention::at(now, hours)
+                .ok_or_else(refused)?
+                .expired(created)
             {
                 return Err(refused());
             }

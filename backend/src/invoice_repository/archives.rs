@@ -87,14 +87,25 @@ impl Scope {
             .bind(&id)
             .execute(&mut *db)
             .await?;
-        let r=sqlx::query("select actor::text,installation_id::text,kind::text,title,now()::text as observed from private.archives_room").fetch_optional(db).await?.ok_or(DENIED)?;
+        let r=sqlx::query("select actor::text,installation_id::text,kind::text,title,hours::int,now()::text as observed from private.archives_room").fetch_optional(&mut *db).await?.ok_or(DENIED)?;
+        let observed = time(&r, "observed")?;
+        // Reinstall after acquiring the archive lock. A concurrent change in
+        // the room/default lifetime invalidates this scope rather than letting
+        // a page mix two policies, including attachments and reply parents.
+        let policy = crate::chat_retention::Retention::at(
+            super::period::stamp(&observed)?,
+            r.try_get("hours")?,
+        )
+        .ok_or(INVALID)?;
+        sqlx::query("select set_config('luminovia.archive_hours',$1,true),set_config('luminovia.archive_since',$2,true)")
+        .bind(policy.hours().to_string()).bind(policy.boundary()).execute(db).await?;
         Ok(Self {
             id,
             actor: text(&r, "actor")?,
             installation: text(&r, "installation_id")?,
             kind: text(&r, "kind")?,
             title: r.try_get::<Option<String>, _>("title")?.unwrap_or_default(),
-            observed: time(&r, "observed")?,
+            observed,
         })
     }
     async fn lock(&self, db: &mut PgConnection, drafts: bool) -> Result<Self> {
