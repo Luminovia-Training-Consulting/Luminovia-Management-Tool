@@ -57,8 +57,8 @@ fn time(row: &PgRow) -> Result<String> {
     Ok(utc(stamp(row.try_get("created_at")?)?))
 }
 
-fn document(row: PgRow) -> Result<Value> {
-    let mut out = json!({"size_bytes":row.try_get::<i64,_>("size_bytes")?,"created_at":time(&row)?,"deleted_at":null});
+pub(super) fn document(row: &PgRow) -> Result<Value> {
+    let mut out = json!({"size_bytes":row.try_get::<i64,_>("size_bytes")?,"created_at":time(row)?,"deleted_at":null});
     for field in [
         "id",
         "owner_id",
@@ -191,6 +191,6 @@ pub(super) async fn read(db: &mut PgConnection, q: Query) -> Result<Value> {
         }
     };
     Ok(Value::Array(
-        rows.into_iter().map(document).collect::<Result<_>>()?,
+        rows.iter().map(document).collect::<Result<_>>()?,
     ))
 }

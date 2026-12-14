@@ -104,37 +104,58 @@ async fn tools(db: &mut PgConnection, input: Run) -> Result<Value> {
     let teacher = flag(&c, "teacher")?;
     let writable = flag(&c, "writable")?;
     let staff = manager || teacher;
-    let mut tools = Vec::new();
-    for r in sqlx::query(
-        "select row_to_json(t)::text data from private.placement_visible t order by title,id",
+    let registrations = sqlx::query(
+        "select t.id::text,title,active,version,target_uri,ags_enabled,pinned,picker,
+ has_columns,client_id,login_uri,redirect_uri,nrps_enabled,tool_public_key::text,deep_link_uri
+ from private.placement_visible t order by title,t.id",
     )
     .fetch_all(&mut *db)
-    .await?
-    {
-        let t = parse(text(&r, "data")?)?;
-        let target = origin(t["target_uri"].as_str().ok_or(INVALID)?);
+    .await?;
+    let mut tools = Vec::with_capacity(registrations.len());
+    let mut resources = std::collections::HashMap::<String, Vec<(String, String, String)>>::new();
+    if !registrations.is_empty() {
+        for (registration,key,title,uri) in sqlx::query_as::<_,(String,String,String,String)>(
+          "select registration_id::text,l.id::text,title,target_uri from private.placement_links l order by l.registration_id,title,l.id"
+        ).fetch_all(&mut *db).await?{
+            resources.entry(registration).or_default().push((key,title,uri));
+        }
+    }
+    for r in registrations {
+        let id = text(&r, "id")?;
+        let target = origin(text(&r, "target_uri")?);
         let mut links = Vec::new();
-        for l in sqlx::query("select id::text,title,target_uri from private.placement_links where registration_id=$1::text::uuid order by title,id")
- .bind(t["id"].as_str().ok_or(INVALID)?).fetch_all(&mut *db).await?{
- if target.is_some() && origin(text(&l,"target_uri")?)==target {links.push(json!({"id":text(&l,"id")?,"title":text(&l,"title")?}))}
- }
-        let mut item = json!({"id":t["id"],"title":t["title"],"active":t["active"],"version":t["version"],
- "view_grades":staff&&(t["ags_enabled"]==true||t["has_columns"]==true),
- "can_select":staff&&writable&&t["active"]==true&&t["pinned"]==true&&t["picker"]==true,
- "can_withdraw":staff&&writable,"links":links});
+        if target.is_some()
+            && let Some(entries) = resources.remove(id)
+        {
+            for (key, title, uri) in entries {
+                if origin(&uri) == target {
+                    links.push(json!({"id":key,"title":title}));
+                }
+            }
+        }
+        let active = flag(&r, "active")?;
+        let grades = flag(&r, "ags_enabled")?;
+        let mut item = json!({"id":id,"title":text(&r,"title")?,"active":active,"version":r.try_get::<i32,_>("version")?,
+        "view_grades":staff&&(grades||flag(&r,"has_columns")?),
+        "can_select":staff&&writable&&active&&flag(&r,"pinned")?&&flag(&r,"picker")?,
+        "can_withdraw":staff&&writable,"links":links});
         if manager {
             for key in [
                 "client_id",
                 "login_uri",
                 "redirect_uri",
                 "target_uri",
-                "nrps_enabled",
-                "ags_enabled",
-                "tool_public_key",
                 "deep_link_uri",
             ] {
-                item[key] = t[key].clone();
+                item[key] = json!(r.try_get::<Option<&str>, _>(key)?);
             }
+            item["nrps_enabled"] = json!(flag(&r, "nrps_enabled")?);
+            item["ags_enabled"] = json!(grades);
+            item["tool_public_key"] = r
+                .try_get::<Option<&str>, _>("tool_public_key")?
+                .map(parse)
+                .transpose()?
+                .unwrap_or(Value::Null);
         }
         tools.push(item)
     }

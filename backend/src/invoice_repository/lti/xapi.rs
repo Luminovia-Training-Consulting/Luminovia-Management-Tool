@@ -3,11 +3,17 @@ use jiff::Timestamp;
 mod identity;
 pub(super) async fn monitor(db: &mut PgConnection, p: Run) -> Result<Value> {
     scope(db, Some(&p.p_run_id), None, "").await?;
-    let data: Option<String> =
-        sqlx::query_scalar("select row_to_json(s)::text from private.placement_delivery s")
-            .fetch_optional(db)
-            .await?;
-    data.as_deref().map(parse).unwrap_or(Ok(Value::Null))
+    let Some(row)=sqlx::query("select through::text,reported_at::text,submitted,retries,failure from private.placement_delivery").fetch_optional(db).await? else{return Ok(Value::Null)};
+    let time = |key: &str| -> Result<Option<String>> {
+        row.try_get::<Option<&str>, _>(key)?
+            .map(instant)
+            .transpose()
+    };
+    Ok(
+        json!({"through":time("through")?,"reported_at":time("reported_at")?,
+    "submitted":row.try_get::<Option<i32>,_>("submitted")?,"retries":row.try_get::<Option<i32>,_>("retries")?,
+    "failure":row.try_get::<Option<&str>,_>("failure")?}),
+    )
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]

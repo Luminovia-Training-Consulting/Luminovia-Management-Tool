@@ -1,4 +1,5 @@
 use super::*;
+use sqlx::Row;
 
 fn size() -> i64 {
     40
@@ -46,8 +47,10 @@ pub(super) async fn discover(db: &mut PgConnection, p: Search) -> Result<Value> 
                 .replace('_', "!_")
         )
     });
-    let rows = sqlx::query_scalar::<_, String>(
-        "select row_to_json(d)::text from private.filing_search d
+    let rows = sqlx::query(
+        "select d.id::text,d.owner_id::text,d.uploaded_by::text,d.scope,d.kind,d.room_id::text,d.job_id::text,
+ d.original_name,d.mime_type,d.size_bytes,d.status,d.current_version_id::text,d.created_at::text,d.client_id::text,
+ d.message_only,d.personal_tags,d.personal_folder,d.personal_version from private.filing_search d
  where ($1::text is null or lower(d.original_name) like lower($1) escape '!')
  and ($2::text='' or exists(select from unnest(d.personal_tags) tag where lower(tag)=lower($2)))
  and ($3::text is null or lower(d.personal_folder)=lower($3))
@@ -72,7 +75,15 @@ pub(super) async fn discover(db: &mut PgConnection, p: Search) -> Result<Value> 
     let items = rows
         .iter()
         .take(cap)
-        .map(|s| serde_json::from_str::<Value>(s).map_err(|_| INVALID))
+        .map(|row| -> Result<Value> {
+            let mut item = index::document(row)?;
+            item["client_id"] = json!(row.try_get::<Option<&str>, _>("client_id")?);
+            item["message_only"] = json!(row.try_get::<bool, _>("message_only")?);
+            item["personal_tags"] = json!(row.try_get::<Vec<String>, _>("personal_tags")?);
+            item["personal_folder"] = json!(row.try_get::<&str, _>("personal_folder")?);
+            item["personal_version"] = json!(row.try_get::<i32, _>("personal_version")?);
+            Ok(item)
+        })
         .collect::<Result<Vec<_>>>()?;
     let next = if more {
         let last = items.last().ok_or(INVALID)?;
@@ -192,9 +203,15 @@ pub(super) async fn organise(db: &mut PgConnection, p: Organise) -> Result<Value
             return Err(BAD);
         }
     }
-    // Keep the database's Unicode folding and deterministic byte ordering.
-    let tags:Vec<String>=sqlx::query_scalar(r#"select distinct on(lower(t) collate "C") t from unnest($1::text[]) t order by lower(t) collate "C",t collate "C""#)
- .bind(tags).fetch_all(&mut *db).await?;
+    // Match the installation's case policy, then keep the byte-smallest
+    // spelling per key. A single tag needs neither sorting nor a locale lookup.
+    if tags.len() > 1 {
+        let case = super::super::text_case::Case::load(db).await?;
+        let mut keyed: Vec<_> = tags.into_iter().map(|s| (case.lower(&s), s)).collect();
+        keyed.sort_unstable();
+        keyed.dedup_by(|a, b| a.0 == b.0);
+        tags = keyed.into_iter().map(|(_, tag)| tag).collect();
+    }
     target(db, &key, None, None).await?;
     actor(db).await?;
     require(db, "select id from private.filing_label_lock for share").await?;
