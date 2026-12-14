@@ -30,41 +30,98 @@ pub(super) struct Review {
     p_request_id: String,
 }
 
-async fn agreements(db: &mut PgConnection, item: &mut Value) -> Result<()> {
-    let key = item["id"].as_str().ok_or(INVALID)?;
-    let rows = match item["status"].as_str() {
-        Some("pending") => {
-            let rows=sqlx::query_scalar::<_,String>("select row_to_json(x)::text from (select claim_id,job_id,title,accepted_charge from private.receivable_pending where intake_id=$1::text::uuid order by claim_id) x").bind(key).fetch_all(db).await?;
-            rows.iter().map(|s| parse(s)).collect::<Result<Vec<_>>>()?
+macro_rules! intake_rows {
+    ($tail:literal)=>{concat!("select i.id::text,i.organisation_id::text,organisation_name,number,issued_on::text,due_on::text,
+ currency,total_amount,accepted_amount,difference_reason,review_reason,document_id::text,document_version_id::text,pdf_name,status,
+ version,submitted_at::text,reviewed_at::text,invoice_id::text from private.receivable_intakes i ",$tail)};
+}
+
+// Batch the two distinct sources for a page. An approved receipt is immutable.
+// Never substitute current prices when the original agreement record is missing.
+async fn assemble(db: &mut PgConnection, rows: &[PgRow]) -> Result<Vec<Value>> {
+    let mut pending = Vec::new();
+    let mut approved = Vec::new();
+    let mut items = Vec::with_capacity(rows.len());
+    let mut positions = std::collections::HashMap::with_capacity(rows.len());
+    for r in rows {
+        let key = r.try_get::<&str, _>("id")?;
+        if positions.insert(key, items.len()).is_some() {
+            return Err(INVALID);
         }
-        Some("approved") => {
-            let raw:String=sqlx::query_scalar("select claim_references::text from private.receivable_approved where id=$1::text::uuid").bind(key).fetch_one(db).await?;
-            let Value::Array(mut rows) = parse(&raw)? else {
+        let state = r.try_get::<&str, _>("status")?;
+        match state {
+            "pending" => pending.push(key.to_owned()),
+            "approved" => approved.push(key.to_owned()),
+            "rejected" => (),
+            _ => return Err(INVALID),
+        }
+        let mut item = json!({"id":key,"status":state,"version":r.try_get::<i32,_>("version")?,"agreements":[],
+            "submitted_at":instant(r.try_get("submitted_at")?)?,
+            "reviewed_at":r.try_get::<Option<&str>,_>("reviewed_at")?.map(instant).transpose()?});
+        for name in [
+            "organisation_id",
+            "organisation_name",
+            "number",
+            "issued_on",
+            "due_on",
+            "currency",
+            "total_amount",
+            "accepted_amount",
+            "difference_reason",
+            "review_reason",
+            "document_id",
+            "document_version_id",
+            "pdf_name",
+            "invoice_id",
+        ] {
+            item[name] = json!(r.try_get::<Option<&str>, _>(name)?);
+        }
+        items.push(item);
+    }
+    if !pending.is_empty() {
+        let refs=sqlx::query("select intake_id::text,claim_id::text,job_id::text,title,accepted_charge from private.receivable_pending p
+        where intake_id=any($1::text[]::uuid[]) order by p.intake_id,p.claim_id").bind(pending).fetch_all(&mut *db).await?;
+        for r in refs {
+            let pos = *positions
+                .get(r.try_get::<&str, _>("intake_id")?)
+                .ok_or(INVALID)?;
+            items[pos]["agreements"].as_array_mut().ok_or(INVALID)?.push(json!({
+                "claim_id":r.try_get::<&str,_>("claim_id")?,"job_id":r.try_get::<&str,_>("job_id")?,
+                "title":r.try_get::<&str,_>("title")?,"accepted_charge":r.try_get::<&str,_>("accepted_charge")?}));
+        }
+    }
+    if !approved.is_empty() {
+        let refs = sqlx::query_as::<_, (String, String)>(
+            "select id::text,claim_references::text from private.receivable_approved
+        where id=any($1::text[]::uuid[])",
+        )
+        .bind(&approved)
+        .fetch_all(db)
+        .await?;
+        if refs.len() != approved.len() {
+            return Err(INVALID);
+        }
+        for (key, raw) in refs {
+            let pos = positions.remove(key.as_str()).ok_or(INVALID)?;
+            let Value::Array(mut entries) = parse(&raw)? else {
                 return Err(INVALID);
             };
-            for r in &mut rows {
+            for r in &mut entries {
                 r.as_object_mut().ok_or(INVALID)?.remove("accepted_at");
             }
-            rows.sort_by(|a, b| a["claim_id"].as_str().cmp(&b["claim_id"].as_str()));
-            rows
+            entries.sort_by(|a, b| a["claim_id"].as_str().cmp(&b["claim_id"].as_str()));
+            items[pos]["agreements"] = Value::Array(entries);
         }
-        Some("rejected") => vec![],
-        _ => return Err(INVALID),
-    };
-    item["agreements"] = Value::Array(rows);
-    Ok(())
+    }
+    Ok(items)
 }
 async fn one(db: &mut PgConnection, key: &str) -> Result<Value> {
-    let raw: String = sqlx::query_scalar(
-        "select row_to_json(i)::text from private.receivable_intakes i where id=$1::text::uuid",
-    )
-    .bind(key)
-    .fetch_optional(&mut *db)
-    .await?
-    .ok_or(DENIED)?;
-    let mut item = parse(&raw)?;
-    agreements(db, &mut item).await?;
-    Ok(item)
+    let row = sqlx::query(intake_rows!("where i.id=$1::text::uuid"))
+        .bind(key)
+        .fetch_optional(&mut *db)
+        .await?
+        .ok_or(DENIED)?;
+    assemble(db, &[row]).await?.pop().ok_or(INVALID)
 }
 pub(super) async fn list(db: &mut PgConnection, p: List) -> Result<Value> {
     let (org, status, at, key, legacy) = match p {
@@ -95,15 +152,9 @@ pub(super) async fn list(db: &mut PgConnection, p: List) -> Result<Value> {
     }
     let limit = if legacy { 100 } else { 25 };
     let cursor = Cursor::new(at, key, limit, 100)?;
-    let rows=sqlx::query_scalar::<_,String>("select row_to_json(i)::text from private.receivable_intakes i
- where ($1::text is null or status=$1) and ($2::text is null or (submitted_at,id)<($2::text::timestamptz,$3::text::uuid))
- order by submitted_at desc,id desc limit $4").bind(status).bind(cursor.at).bind(cursor.key).bind(limit+1).fetch_all(&mut *db).await?;
-    let mut items = vec![];
-    for row in rows.iter().take(limit as usize) {
-        let mut item = parse(row)?;
-        agreements(db, &mut item).await?;
-        items.push(item)
-    }
+    let rows=sqlx::query(intake_rows!("where ($1::text is null or i.status=$1) and ($2::text is null or (i.submitted_at,i.id)<($2::text::timestamptz,$3::text::uuid))
+ order by i.submitted_at desc,i.id desc limit $4")).bind(status).bind(cursor.at).bind(cursor.key).bind(limit+1).fetch_all(&mut *db).await?;
+    let items = assemble(db, &rows[..rows.len().min(limit as usize)]).await?;
     if legacy {
         return Ok(Value::Array(items));
     }

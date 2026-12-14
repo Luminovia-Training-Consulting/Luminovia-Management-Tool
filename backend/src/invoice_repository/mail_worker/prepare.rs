@@ -4,27 +4,74 @@ use jiff::civil::Time;
 use serde_json::Value;
 
 async fn facts(db: &mut PgConnection, now: jiff::Timestamp) -> Result<Option<Value>> {
-    let raw: Option<String> =
-        sqlx::query_scalar("select row_to_json(n)::text from private.relay_recipient n")
-            .fetch_optional(db)
-            .await?;
-    let Some(raw) = raw else { return Ok(None) };
-    let mut n: Value = serde_json::from_str(&raw).map_err(|_| INVALID)?;
-    if n["kind"] == "contract_expiring" {
-        // A worker upgrade must never trust an old SQL projection of eligibility.
-        // Reject mismatched installations instead of suppressing a leased notice.
-        let end = n.get("contract_end").ok_or(INVALID)?;
-        n["expiring"] = json!(match end.as_str() {
-            None | Some("infinity") => false,
-            Some(raw) => {
-                let expires = super::super::period::stamp(raw)?;
-                expires > now && expires <= super::super::period::shift(now, 30 * 86400)?
-            }
-        });
+    use super::super::period::{shift, stamp};
+    let Some(row)=sqlx::query("select id::text,user_id::text,resource_id::text,kind,locale,email,assignment_change_state,
+        time_zone,quiet_start::text,quiet_end::text,email_enabled,version,has_preferences,delivery_channels::text,
+        chat,events,invoices,reminders,forum,job_updates,academy_release_commit,release_commit,licence,
+        operational,participant,owner_invoice,unmuted,mail_duplicate,push_duplicate,contract_end,
+        reminder_start::text,published_offer,offer_deadline::text from private.relay_recipient")
+        .fetch_optional(db).await? else{return Ok(None)};
+    let mut n = json!({});
+    for key in [
+        "id",
+        "user_id",
+        "resource_id",
+        "kind",
+        "locale",
+        "email",
+        "assignment_change_state",
+        "time_zone",
+        "quiet_start",
+        "quiet_end",
+        "academy_release_commit",
+        "release_commit",
+        "licence",
+    ] {
+        n[key] = json!(row.try_get::<Option<&str>, _>(key)?);
     }
+    for key in [
+        "email_enabled",
+        "has_preferences",
+        "chat",
+        "events",
+        "invoices",
+        "reminders",
+        "forum",
+        "job_updates",
+        "operational",
+        "participant",
+        "owner_invoice",
+        "unmuted",
+        "mail_duplicate",
+        "push_duplicate",
+    ] {
+        n[key] = json!(row.try_get::<Option<bool>, _>(key)?);
+    }
+    n["version"] = json!(row.try_get::<Option<i32>, _>("version")?);
+    n["delivery_channels"] = match row.try_get::<Option<&str>, _>("delivery_channels")? {
+        Some(raw) => serde_json::from_str(raw).map_err(|_| INVALID)?,
+        None => Value::Null,
+    };
+    let future = |key: &str, missing: bool| -> Result<bool> {
+        match row.try_get::<Option<&str>, _>(key)? {
+            None => Ok(missing),
+            Some("infinity") => Ok(true),
+            Some("-infinity") => Ok(false),
+            Some(raw) => Ok(stamp(raw)? > now),
+        }
+    };
+    n["upcoming"] = json!(future("reminder_start", false)?);
+    n["available"] =
+        json!(row.try_get::<bool, _>("published_offer")? && future("offer_deadline", true)?);
+    n["expiring"] = json!(match row.try_get::<Option<&str>, _>("contract_end")? {
+        None | Some("infinity" | "-infinity") => false,
+        Some(raw) => {
+            let expires = stamp(raw)?;
+            expires > now && expires <= shift(now, 30 * 86400)?
+        }
+    });
     Ok(Some(n))
 }
-
 fn quiet(now: jiff::Timestamp, n: &Value) -> Result<Option<String>> {
     let (Some(zone), Some(start), Some(end)) = (
         n["time_zone"].as_str(),
