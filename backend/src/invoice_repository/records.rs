@@ -89,22 +89,21 @@ impl RecordRequest {
 }
 
 const RECORDS: &str = "
-select i.id::text, i.user_id::text, p.display_name, i.number, i.issued_on::text, i.due_on::text,
+select i.id::text, i.user_id::text, i.display_name, i.number, i.issued_on::text, i.due_on::text,
        i.currency, i.total_amount::text, i.status::text, i.document_version_id::text,
        i.created_at::text, i.note, i.labels
-from public.invoices i
-left join public.profiles p on p.id=i.user_id
+from private.book_invoices i
 where ($1::uuid is null or i.user_id=$1::uuid)
   and ($2::uuid is null or i.id=$2::uuid)
   and ($3::text::timestamptz is null or i.created_at < $3::text::timestamptz
        or (i.created_at=$3::text::timestamptz and i.id > $4::uuid))
 order by i.created_at desc, i.id limit $5";
-const DOCUMENTS: &str = "select id::text,document_id::text from public.document_versions
+const DOCUMENTS: &str = "select id::text,document_id::text from private.book_documents
  where id=any($1::text[]::uuid[])";
-const CLAIMS: &str = "select invoice_id::text,claim_id::text from public.invoice_items
+const CLAIMS: &str = "select invoice_id::text,claim_id::text from private.book_items
  where invoice_id=any($1::text[]::uuid[]) limit $2";
 const PAYMENTS: &str =
-    "select invoice_id::text,amount::text,paid_at::text from public.payment_records
+    "select invoice_id::text,amount::text,paid_at::text from private.book_receipts
  where invoice_id=any($1::text[]::uuid[]) and voided_at is null limit $2";
 
 #[derive(Default)]

@@ -56,6 +56,23 @@ left join (
 where o.id in (select organisation_id from private.dashboard_memberships)"#,
     ),
     Projection::new(
+        "book_invoices",
+        r#"select i.id,i.user_id,i.number,i.status,i.currency,i.issued_on,i.due_on,i.created_at,i.note,i.labels,
+ i.total_amount,i.document_version_id,p.display_name
+ from public.invoices i join public.profiles p on p.id=i.user_id
+ join private.reader_identity a on a.operational
+ where i.user_id=a.id or exists(select from private.reader_grants where permission='finance.manage')"#,
+    ),
+    Projection::new(
+        "book_items",
+        r#"select x.invoice_id,x.claim_id from public.invoice_items x join private.book_invoices i on i.id=x.invoice_id"#,
+    ),
+    Projection::new(
+        "book_receipts",
+        r#"select p.id,p.invoice_id,p.amount,p.currency,p.paid_at,p.reference,p.created_at,p.voided_at,p.void_reason
+ from public.payment_records p join private.book_invoices i on i.id=p.invoice_id"#,
+    ),
+    Projection::new(
         "invoice_payment_recorders",
         r#"select r.id as payment_id, p.display_name
 from public.payment_records r

@@ -11,6 +11,7 @@ use serde_json::{Value, json};
 use sqlx::{PgConnection, Row, postgres::PgRow};
 use std::collections::BTreeMap;
 mod approval;
+mod browser;
 mod claims;
 mod customer_links;
 mod evidence;
@@ -28,6 +29,7 @@ const LIMIT: i64 = MAX_PAYMENTS as i64 + 1;
 
 super::api_routes::api_routes! {
  ACCOUNTING_ROUTES,AccountingRequest,accounting;
+    Browser(browser::Request),"invoice_browser_inputs",false,browser::snapshot;
     SessionList(evidence::List),"delivery_sessions",false,evidence::list;
     Session(evidence::Key),"delivery_session",false,evidence::one;
     SessionHistory(evidence::Key),"delivery_history",false,evidence::history;

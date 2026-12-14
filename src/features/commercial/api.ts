@@ -27,6 +27,7 @@ import {
   invoicePaymentsSchema,
 } from "../developer-api/commercial-records-contract";
 import { db } from "../../lib/supabase";
+import { nativeRead } from "../../lib/native-read";
 import {
   financePendingInvoiceExceptionsSchema,
   invoiceExceptionOptionsSchema,
@@ -212,15 +213,11 @@ export const invoiceRecordQuery = (actor: string, all: boolean, id: string) =>
   queryOptions({
     queryKey: [...commercialKeys.finance(actor), "invoice", all, id],
     queryFn: async ({ signal }) => {
-      if (!all && z.uuid().safeParse(id).success) {
-        const records = await readInvoiceRecords(actor, signal, id);
-        if (records) return records;
-      }
       const { data, error } = await db()
         .rpc("invoice_record", { p_invoice_id: id, p_all: all })
         .abortSignal(signal);
       if (error) throw error;
-      return (data ?? []) as InvoiceRecord[];
+      return invoiceRecordsSchema.parse(data ?? []);
     },
   });
 
@@ -448,24 +445,19 @@ const paymentSnapshot = invoiceSummaryFields
     user_id: z.uuid(),
     total_amount: decimalInput,
     entries: z.array(z.object({ id: z.uuid(), amount: decimalInput })).max(32),
-    last_entry: z.array(z.object({ id: z.uuid() })).max(1),
   });
 
 function paymentInputs(rows: unknown[], owner: string | null) {
   const inputs: InvoiceInput[] = [];
-  const owners = new Set<string>();
   const invoiceIds = new Set<string>();
   const paymentIds = new Set<string>();
   for (const raw of rows) {
     const row = paymentSnapshot.safeParse(raw);
     if (!row.success) return null;
-    const { user_id, entries, last_entry, total_amount, ...fields } = row.data;
+    const { user_id, entries, total_amount, ...fields } = row.data;
     if (owner !== null && user_id !== owner) return null;
     if (invoiceIds.has(fields.id)) return null;
     invoiceIds.add(fields.id);
-    owners.add(user_id);
-    // REST can truncate a nested list independently of the invoice count.
-    if (entries.at(-1)?.id !== last_entry[0]?.id) return null;
     let paid = 0,
       previous = "";
     for (const entry of entries) {
@@ -485,156 +477,55 @@ function paymentInputs(rows: unknown[], owner: string | null) {
       paid_amount: paid / 100,
     });
   }
-  // An empty read or one owner in a staff report could be a silent RLS
-  // restriction. The scoped RPC explicitly checks access in that case.
-  if (owners.size < (owner === null ? 2 : 1)) return null;
   return inputs;
 }
 
-const claimKey = z.object({ claim_id: z.uuid() });
-const details = z.object({
-  profile: z.object({ display_name: z.string() }),
-  version: z.object({ document_id: z.uuid() }),
-  claims: z.array(claimKey).max(250),
-  last_claim: z.array(claimKey).max(1),
-  entries: z.array(z.object({ paid_at: z.string() })).max(32),
-});
-
-// PostgREST supplies UTC timestamps with optional microseconds. Date.parse
-// loses precision below one millisecond, which can change the latest receipt.
-function utcKey(value: string) {
-  if (value === "infinity") return "~";
-  if (value === "-infinity") return "";
-  const parts =
-    /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(?:\.(\d{1,6}))?(?:Z|\+00:00)$/.exec(
-      value,
-    );
-  return parts ? parts[1] + "." + (parts[2] ?? "").padEnd(6, "0") : null;
-}
-
-async function readInvoiceRecords(
-  owner: string | null,
-  signal: AbortSignal,
-  receipt?: string,
-): Promise<InvoiceRecord[] | null> {
-  const limit = receipt ? 1 : invoiceWindowLimit;
-  const request = db()
-    .from("invoices")
-    .select(
-      "id,user_id,number,status,currency,issued_on,due_on,created_at,note,labels,document_version_id,total_amount::text,profile:profiles!invoices_user_id_fkey(display_name),version:document_versions(document_id),claims:invoice_items(claim_id),last_claim:invoice_items(claim_id),entries:payment_records(id,amount::text,paid_at),last_entry:payment_records(id)",
-      receipt ? {} : { count: "exact" },
-    )
-    .is("entries.voided_at", null)
-    .is("last_entry.voided_at", null)
-    .order("created_at", { ascending: false })
-    .order("id")
-    .order("id", { referencedTable: "entries" })
-    .order("id", { referencedTable: "last_entry", ascending: false })
-    .order("claim_id", { referencedTable: "claims" })
-    .order("claim_id", { referencedTable: "last_claim", ascending: false })
-    .limit(32, { referencedTable: "entries" })
-    .limit(1, { referencedTable: "last_entry" })
-    .limit(250, { referencedTable: "claims" })
-    .limit(1, { referencedTable: "last_claim" })
-    .limit(limit);
-  if (owner !== null) request.eq("user_id", owner);
-  if (receipt) request.eq("id", receipt);
-  const { data, error, count, status } = await request.abortSignal(signal);
+// Request one extra invoice as a completeness marker. Never rank an
+// incomplete set locally or expose a cursor into a differently sorted list.
+async function readInvoiceRecords(owner: string | null, signal: AbortSignal) {
+  const { data, error, status } = await db()
+    .rpc("invoice_records", {
+      p_all: owner === null,
+      p_page_limit: invoiceWindowLimit + 1,
+    })
+    .abortSignal(signal);
   if (error) throwPagedReadError(error, status);
   signal.throwIfAborted();
+  const result = invoiceRecordsSchema.safeParse(data);
   if (
-    !Array.isArray(data) ||
-    (!receipt && data.length !== count) ||
-    data.length > limit ||
-    (receipt && data[0]?.id !== receipt)
+    !result.success ||
+    result.data.length > invoiceWindowLimit ||
+    !result.data.every(
+      (row) => (owner === null || row.user_id === owner) && canRankInvoice(row),
+    )
   )
     return null;
-  const amounts = paymentInputs(data, owner);
-  if (!amounts) return null;
-  const items: InvoiceRecord[] = [];
-  for (const [index, row] of data.entries()) {
-    const parsed = details.safeParse(row);
-    if (!parsed.success) return null;
-    const { profile, version, entries, claims, last_claim } = parsed.data;
-    const claim_ids = claims.map((c) => c.claim_id);
-    if (
-      claim_ids.at(-1) !== last_claim[0]?.claim_id ||
-      claim_ids.some((id, i) => i > 0 && id <= claim_ids[i - 1])
-    )
-      return null;
-    let paid_at: string | null = null,
-      latest = "";
-    for (const entry of entries) {
-      const key = utcKey(entry.paid_at);
-      if (key === null) return null;
-      if (paid_at === null || key > latest) {
-        paid_at = entry.paid_at;
-        latest = key;
-      }
-    }
-    const record = invoiceRecordsSchema.element.safeParse({
-      ...amounts[index],
-      user_id: row.user_id,
-      user_name: profile.display_name,
-      number: row.number,
-      due_on: row.due_on,
-      created_at: row.created_at,
-      note: row.note,
-      document_id: version.document_id,
-      document_version_id: row.document_version_id,
-      claim_ids,
-      paid_at,
-    });
-    if (!record.success || !canRankInvoice(record.data)) return null;
-    items.push(record.data);
-  }
-  return items;
+  return result.data;
 }
 
-const paymentFields =
-  "id,user_id,status,currency,issued_on,labels,total_amount::text,entries:payment_records(id,amount::text),last_entry:payment_records(id)";
-const exportFields =
-  `${paymentFields},number,due_on,profile:profiles!invoices_user_id_fkey(display_name)` as const;
 async function readPaymentSnapshot(
   actor: string,
   all: boolean,
   signal: AbortSignal,
   filters?: InvoiceHistoryFilters,
 ) {
-  signal.throwIfAborted();
-  const projection = filters
-    ? filters.search
-      ? (`${exportFields},note` as const)
-      : exportFields
-    : paymentFields;
-  const limit = 1000;
-  const request = db()
-    .from("invoices")
-    .select(projection, { count: "exact" })
-    .is("entries.voided_at", null)
-    .is("last_entry.voided_at", null)
-    .order("id", { referencedTable: "entries" })
-    .order("id", { referencedTable: "last_entry", ascending: false })
-    .limit(32, { referencedTable: "entries" })
-    .limit(1, { referencedTable: "last_entry" })
-    .limit(limit);
-  if (filters) request.order("created_at", { ascending: false });
-  request.order("id");
-  if (filters?.status) request.eq("status", filters.status);
-  if (filters?.currency) request.eq("currency", filters.currency);
-  if (!all) request.eq("user_id", actor);
-  const snapshot = await request.abortSignal(signal);
-  if (snapshot.error) throw snapshot.error;
-  signal.throwIfAborted();
-  if (
-    Array.isArray(snapshot.data) &&
-    snapshot.data.length === snapshot.count &&
-    snapshot.data.length <= limit
-  ) {
-    const inputs = paymentInputs(snapshot.data, all ? null : actor);
-    if (inputs) return { inputs, rows: snapshot.data };
-  }
-  return null;
+  const rows = await nativeRead<unknown[] | null>(
+    "invoice_browser_inputs",
+    {
+      p_actor: actor,
+      p_all: all,
+      p_export: Boolean(filters),
+      p_include_note: Boolean(filters?.search),
+      p_status: filters?.status || undefined,
+      p_currency: filters?.currency || undefined,
+    },
+    signal,
+  );
+  // A null response requests server pagination. Older installations lack
+  // the input route and already support the same paginated reports.
+  if (!Array.isArray(rows) || rows.length > 1000) return null;
+  const inputs = paymentInputs(rows, all ? null : actor);
+  return inputs ? { inputs, rows } : null;
 }
 
 /** Full-scope totals and label options stay separate from the selected page. */
@@ -756,63 +647,10 @@ export async function collectInvoiceHistory(
   return [...rows.values()];
 }
 
-const paymentWindow = 128;
-const paymentTimeline = z
-  .array(
-    z.object({
-      id: z.uuid(),
-      payments: z
-        .array(
-          invoicePaymentsSchema.element
-            .omit({ recorded_by_name: true })
-            .extend({
-              recorder: z.object({ display_name: z.string() }),
-            }),
-        )
-        .max(paymentWindow),
-      last_payment: z.array(z.object({ id: z.uuid() })).max(1),
-    }),
-  )
-  .length(1);
-
-// The visible parent distinguishes an empty payment history from a hidden
-// invoice. Include reversals and preserve the original creation order.
-async function paymentRows(invoice: string, signal: AbortSignal) {
-  const { data, error, status } = await db()
-    .from("invoices")
-    .select(
-      "id,payments:payment_records(id,amount,currency,paid_at,reference,created_at,voided_at,void_reason,recorder:profiles!payment_records_recorded_by_fkey(display_name)),last_payment:payment_records(id)",
-    )
-    .eq("id", invoice)
-    .order("created_at", { referencedTable: "payments" })
-    .order("id", { referencedTable: "payments" })
-    .order("created_at", { referencedTable: "last_payment", ascending: false })
-    .order("id", { referencedTable: "last_payment", ascending: false })
-    .limit(paymentWindow, { referencedTable: "payments" })
-    .limit(1, { referencedTable: "last_payment" })
-    .limit(1)
-    .abortSignal(signal);
-  if (error) throwPagedReadError(error, status);
-  signal.throwIfAborted();
-  const result = paymentTimeline.safeParse(data);
-  if (!result.success) return null;
-  const [row] = result.data;
-  if (row.id !== invoice || row.payments.at(-1)?.id !== row.last_payment[0]?.id)
-    return null;
-  return row.payments.map(({ recorder, ...payment }) => ({
-    ...payment,
-    recorded_by_name: recorder.display_name,
-  }));
-}
-
 export const paymentsQuery = (actor: string, invoice: string) =>
   queryOptions({
     queryKey: [...commercialKeys.finance(actor), "payments", invoice],
     queryFn: async ({ signal }) => {
-      if (z.uuid().safeParse(invoice).success) {
-        const rows = await paymentRows(invoice, signal);
-        if (rows) return rows;
-      }
       const { data, error } = await db()
         .rpc("invoice_payments", {
           p_invoice_id: invoice,

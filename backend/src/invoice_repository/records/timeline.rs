@@ -23,11 +23,11 @@ impl PaymentRequest {
     }
 }
 
-const OWNER: &str = "select user_id::text from public.invoices where id=$1::uuid";
+const OWNER: &str = "select user_id::text from private.book_invoices where id=$1::uuid";
 const EVENTS: &str = "
 select r.id::text, r.amount::text, r.currency, r.paid_at::text, r.reference,
        p.display_name, r.created_at::text, r.voided_at::text, r.void_reason
-from public.payment_records r left join private.invoice_payment_recorders p on p.payment_id=r.id
+from private.book_receipts r left join private.invoice_payment_recorders p on p.payment_id=r.id
 where r.invoice_id=$1::uuid order by r.created_at,r.id limit $2";
 
 impl InvoiceRepository {

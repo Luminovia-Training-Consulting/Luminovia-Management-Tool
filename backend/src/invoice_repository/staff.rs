@@ -115,11 +115,11 @@ pub(super) async fn anchors(
     Ok(first)
 }
 const INVOICES: &str =
-    "select id::text,issued_on::text,currency,total_amount::text from public.invoices
+    "select id::text,issued_on::text,currency,total_amount::text from private.book_invoices
  where user_id=$1::text::uuid and issued_on between $2::text::date and $3::text::date
  and status in ('submitted','approved','paid') limit $4";
-const PAYMENTS: &str = "select i.id::text,p.paid_at::text,p.currency,p.amount::text from public.payment_records p
- join public.invoices i on i.id=p.invoice_id and i.currency=p.currency
+const PAYMENTS: &str = "select i.id::text,p.paid_at::text,p.currency,p.amount::text from private.book_receipts p
+ join private.book_invoices i on i.id=p.invoice_id and i.currency=p.currency
  where i.user_id=$1::text::uuid and p.voided_at is null and p.paid_at<=$2::text::timestamptz
  and (i.id=any($3::text[]::uuid[]) or (p.paid_at>=$4::text::timestamptz and p.paid_at<$5::text::timestamptz)) limit $6";
 const REPAYMENTS: &str = "select received_on::text,currency,amount::text from private.staff_finance_repayments

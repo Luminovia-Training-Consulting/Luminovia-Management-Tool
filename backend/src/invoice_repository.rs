@@ -268,11 +268,11 @@ const REQUEST: &str = "
 
 const INVOICES: &str = "
     select id::text, issued_on::text, currency, status::text, labels, total_amount::text
-    from public.invoices where ($1::uuid is null or user_id = $1::uuid) limit $2";
+    from private.book_invoices where ($1::uuid is null or user_id = $1::uuid) limit $2";
 
 const PAYMENTS: &str = "
     select p.invoice_id::text, p.amount::text
-    from public.payment_records p join public.invoices i on i.id = p.invoice_id
+    from private.book_receipts p join private.book_invoices i on i.id = p.invoice_id
     where p.voided_at is null and ($1::uuid is null or i.user_id = $1::uuid) limit $2";
 
 impl InvoiceRepository {

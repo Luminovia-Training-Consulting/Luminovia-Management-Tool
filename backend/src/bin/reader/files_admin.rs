@@ -3,6 +3,17 @@
 use super::{Projection, commands::Commands};
 pub(super) const PROJECTIONS: &[Projection] = &[
     Projection::new(
+        "book_documents",
+        r#"select v.id,v.document_id from public.document_versions v
+ join public.documents d on d.id=v.document_id and d.deleted_at is null and d.kind='invoice' and d.scope='personal'
+ where exists(select from private.book_invoices i where i.document_version_id=v.id and i.user_id=d.owner_id)
+ and not exists(select from private.learning_file_fences f where f.id=d.id)
+ and not exists(select from private.support_attachments x where x.document_id=d.id)
+ and not exists(select from private.accounting_customer_invoices x where x.document_id=d.id)
+ and not exists(select from private.accounting_customer_credit_notes x where x.document_id=d.id)
+ and not exists(select from private.company_invoice_intakes x where x.document_id=d.id)"#,
+    ),
+    Projection::new(
         "filing_actor",
         r#"select a.id,i.edition='internal' internal,current_setting('request.path',true) route,
  nullif(current_setting('luminovia.filing_target',true),'')::uuid target,

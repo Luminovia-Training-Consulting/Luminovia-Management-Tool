@@ -940,6 +940,7 @@ fn main() -> io::Result<()> {
                 | "enrol_welcome_files"
                 | "academy_exam_candidates"
                 | "ws_exam_files"
+                | "book_documents"
                 | "filing_visible"
                 | "filing_shared"
                 | "filing_delivery"
