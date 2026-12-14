@@ -1,3 +1,8 @@
+import {
+  nativeProtocol,
+  projectProtocol,
+  ProtocolUnavailable,
+} from "./protocol.ts";
 /** Token-gated OIDC Dynamic Registration for reviewed, inactive course deployments. */
 import { boundedJson, RequestBodyTooLarge } from "../_shared/bounded-body.ts";
 import { agsScopes } from "./ags.ts";
@@ -21,7 +26,7 @@ export type RegistrationGrant = {
   roster: boolean;
   grades: boolean;
 };
-type ToolConfiguration = {
+export type ToolConfiguration = {
   title: string;
   login: string;
   redirect: string;
@@ -50,57 +55,6 @@ function validKey(key: Json) {
     Object.keys(key).every((name) =>
       ["kty", "kid", "n", "e", "alg", "use"].includes(name)
     );
-}
-
-function requestedTool(value: unknown): ToolConfiguration | null {
-  if (!object(value)) return null;
-  const extension = value[toolConfiguration];
-  if (
-    !object(extension) || !bounded(value.client_name, 140) ||
-    value.application_type !== "web" ||
-    value.token_endpoint_auth_method !== "private_key_jwt" ||
-    !Array.isArray(value.response_types) ||
-    !value.response_types.includes("id_token") ||
-    !Array.isArray(value.grant_types) ||
-    !value.grant_types.includes("implicit") ||
-    !value.grant_types.includes("client_credentials") ||
-    !Array.isArray(value.redirect_uris) || value.redirect_uris.length < 1 ||
-    value.redirect_uris.length > 10 ||
-    !bounded(value.scope ?? "openid", 2048)
-  ) return null;
-
-  const login = https(value.initiate_login_uri);
-  const redirect = https(value.redirect_uris[0]);
-  const jwks = https(value.jwks_uri);
-  const target = https(extension.target_link_uri);
-  if (
-    !login || !redirect || !target || !jwks || extension.domain !== target.host
-  ) return null;
-  const messages = extension.messages ?? [];
-  if (
-    !Array.isArray(messages) || messages.length > 15 ||
-    messages.some((message) => !object(message))
-  ) return null;
-  const pickerMessage = messages.find((message) =>
-    message.type === "LtiDeepLinkingRequest"
-  );
-  const picker = pickerMessage
-    ? https(pickerMessage.target_link_uri ?? extension.target_link_uri)
-    : null;
-  if (pickerMessage && !picker) return null;
-  return {
-    title: value.client_name,
-    login: value.initiate_login_uri as string,
-    redirect: value.redirect_uris[0] as string,
-    target: extension.target_link_uri as string,
-    jwks: value.jwks_uri as string,
-    picker: picker
-      ? (pickerMessage.target_link_uri ?? extension.target_link_uri) as string
-      : null,
-    scopes: [
-      ...new Set(String(value.scope ?? "").split(/\s+/).filter(Boolean)),
-    ],
-  };
 }
 
 type Registration = { id: string; client_id: string; scopes: string[] };
@@ -217,7 +171,14 @@ export function createDynamicRegistration(
         ) {
           return json({ error: "invalid_client_metadata" }, 400);
         }
-        const tool = requestedTool(await boundedJson(request, 16_384));
+        const metadata = await boundedJson(request, 16_384);
+        const tool = nativeProtocol
+          ? await projectProtocol<ToolConfiguration>("registration", metadata)
+          : (await import("./registration-legacy.ts")).requestedTool(
+            metadata,
+            toolConfiguration,
+            https,
+          );
         if (!tool) return json({ error: "invalid_client_metadata" }, 400);
         const confirmed = await complete(token, tool);
         if (!confirmed) return json({ error: "invalid_client_metadata" }, 400);
@@ -248,6 +209,9 @@ export function createDynamicRegistration(
           },
         }, 201);
       } catch (error) {
+        if (error instanceof ProtocolUnavailable) {
+          return json({ error: "temporarily_unavailable" }, 503);
+        }
         return json(
           { error: "invalid_client_metadata" },
           error instanceof RequestBodyTooLarge ? 413 : 400,

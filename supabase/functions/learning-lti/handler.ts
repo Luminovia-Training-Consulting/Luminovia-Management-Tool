@@ -1,3 +1,8 @@
+import {
+  nativeProtocol,
+  projectProtocol,
+  ProtocolUnavailable,
+} from "./protocol.ts";
 /** OIDC resource-link message boundary for a locally registered LTI 1.3 tool. */
 import type { createLtiAdvantage } from "./advantage.ts";
 import type { createLtiDeepLink } from "./deep-link.ts";
@@ -32,7 +37,7 @@ export interface AuthorizedLaunch {
   registration_scopes?: string[];
 }
 
-type ProtocolRequest = {
+export type ProtocolRequest = {
   client_id: string;
   redirect_uri: string;
   login_hint: string;
@@ -61,16 +66,9 @@ type SigningKey = {
 };
 
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
-const hint = /^[a-f0-9]{64}$/;
 const keyId = /^[A-Za-z0-9._-]{1,80}$/;
 const claim = "https://purl.imsglobal.org/spec/lti/claim/";
 const utf8 = new TextEncoder();
-const opaque = (value: unknown, capacity: number): value is string =>
-  typeof value === "string" && value.length > 0 && value.length <= capacity &&
-  !Array.from(value).some((character) =>
-    character.charCodeAt(0) < 32 || character.charCodeAt(0) === 127
-  );
-
 /** Parse registered tool addresses without normalization or network requests. */
 export function httpsUrl(value: string): URL {
   const result = new URL(value);
@@ -177,34 +175,6 @@ async function signLaunch(
 }
 
 /** Validate exact OIDC mode and caller-supplied values before touching the one-time transaction. */
-function authorization(body: Record<string, unknown>): ProtocolRequest | null {
-  if (
-    body.scope !== "openid" || body.response_type !== "id_token" ||
-    body.response_mode !== "form_post" || body.prompt !== "none" ||
-    !opaque(body.client_id, 255) || !opaque(body.redirect_uri, 1500) ||
-    !opaque(body.login_hint, 64) || !hint.test(body.login_hint) ||
-    !opaque(body.lti_message_hint, 64) || !hint.test(body.lti_message_hint) ||
-    !opaque(body.nonce, 255) || !opaque(body.state, 2048)
-  ) return null;
-  httpsUrl(body.redirect_uri);
-  const {
-    client_id,
-    redirect_uri,
-    login_hint,
-    lti_message_hint,
-    nonce,
-    state,
-  } = body;
-  return {
-    client_id,
-    redirect_uri,
-    login_hint,
-    lti_message_hint,
-    nonce,
-    state,
-  };
-}
-
 /** The JWKS is public; both browser actions require an authenticated portal bearer and exact origin. */
 export function createLtiHandler(options: {
   origins: string[];
@@ -350,7 +320,12 @@ export function createLtiHandler(options: {
       if (body.action !== "authorize") {
         return json(400, { error: "lti_action" });
       }
-      const protocol = authorization(body);
+      const protocol = nativeProtocol
+        ? await projectProtocol<ProtocolRequest>("authorization", body)
+        : (await import("./authorization-legacy.ts")).authorization(
+          body,
+          httpsUrl,
+        );
       if (!protocol) return json(400, { error: "lti_authorization" });
       const launch = await principal.consume(protocol, body.proof);
       if (
@@ -380,6 +355,9 @@ export function createLtiHandler(options: {
         ),
       });
     } catch (error) {
+      if (error instanceof ProtocolUnavailable) {
+        return json(503, { error: "temporarily_unavailable" });
+      }
       return json(error instanceof RequestBodyTooLarge ? 413 : 400, {
         error: "lti_request",
       });

@@ -862,6 +862,9 @@ export function createRelease(options) {
         collected.delete("supabase/functions/course-documents/passport.ts");
         collected.delete("supabase/functions/course-documents/pdf.ts");
         collected.delete("supabase/functions/files/qualification-download.ts");
+        for (const projection of ["authorization", "registration", "deep-link"]) {
+            collected.delete(`supabase/functions/learning-lti/${projection}-legacy.ts`);
+        }
         for (const service of ["calendar-feed", "company-integration"]) {
             collected.delete(`supabase/functions/${service}/legacy.ts`);
             collected.delete(`supabase/functions/${service}/handler.ts`);

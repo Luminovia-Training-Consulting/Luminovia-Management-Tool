@@ -7,17 +7,22 @@ import {
   type ToolRegistration,
   uuid,
 } from "./tool-jwt.ts";
+import {
+  nativeProtocol,
+  projectProtocol,
+  ProtocolUnavailable,
+} from "./protocol.ts";
 
 const decoder = new TextDecoder("utf-8", { fatal: true });
 const dataClaim = "https://purl.imsglobal.org/spec/lti-dl/claim/";
-type LineItem = {
+export type LineItem = {
   label?: string;
   scoreMaximum: number;
   resourceId?: string;
   tag?: string;
   gradesReleased?: boolean;
 };
-type Item = {
+export type Item = {
   title: string;
   url: string;
   custom: Record<string, string>;
@@ -35,60 +40,6 @@ type Backend = {
     item: Item | null,
   ) => Promise<{ id: string; origin: string } | null>;
 };
-
-function declaredGrading(value: unknown): LineItem | undefined {
-  if (value === undefined) return undefined;
-  if (!value || typeof value !== "object" || Array.isArray(value)) {
-    throw new Error("line_item");
-  }
-  const { label, scoreMaximum, resourceId, tag, gradesReleased } =
-    value as Record<string, unknown>;
-  if (
-    typeof scoreMaximum !== "number" || !Number.isFinite(scoreMaximum) ||
-    scoreMaximum < 0.000001 || scoreMaximum > 1_000_000_000_000 ||
-    (label !== undefined && (!bounded(label, 300) || !label.trim())) ||
-    (resourceId !== undefined &&
-      (!bounded(resourceId, 500) || !resourceId.trim())) ||
-    (tag !== undefined && (!bounded(tag, 500) || !tag.trim())) ||
-    (gradesReleased !== undefined && typeof gradesReleased !== "boolean")
-  ) throw new Error("line_item");
-  return { label, scoreMaximum, resourceId, tag, gradesReleased };
-}
-
-/** Accept one LTI Resource Link and its optional reviewed AGS declaration. */
-function selectedItem(input: unknown): Item | null {
-  if (!Array.isArray(input) || input.length > 1) {
-    throw new Error("selection_count");
-  }
-  if (input.length === 0) return null;
-  const item = input[0];
-  if (
-    !item || typeof item !== "object" || item.type !== "ltiResourceLink" ||
-    !bounded(item.title, 160) || !bounded(item.url, 1500)
-  ) throw new Error("selection_shape");
-  const destination = new URL(item.url);
-  if (
-    destination.protocol !== "https:" || destination.username ||
-    destination.password ||
-    destination.hash || /[\s\\]/.test(item.url)
-  ) throw new Error("selection_destination");
-  const custom = item.custom === undefined ? {} : item.custom;
-  if (
-    !custom || typeof custom !== "object" || Array.isArray(custom) ||
-    JSON.stringify(custom).length > 4096 ||
-    Object.entries(custom).some(([key, value]) =>
-      !/^[A-Za-z0-9_]{1,80}$/.test(key) ||
-      (value !== "" && !bounded(value, 512))
-    )
-  ) throw new Error("selection_parameters");
-  const lineItem = declaredGrading(item.lineItem);
-  return {
-    title: item.title,
-    url: item.url,
-    custom,
-    ...(lineItem ? { lineItem } : {}),
-  };
-}
 
 export function createLtiDeepLink(
   base: string,
@@ -147,7 +98,10 @@ export function createLtiDeepLink(
           typeof data !== "string" || !/^[0-9a-f]{64}$/.test(data)
         ) return invalid(403);
 
-        const item = selectedItem(claims[dataClaim + "content_items"]);
+        const contentItems = claims[dataClaim + "content_items"];
+        const item = nativeProtocol
+          ? await projectProtocol<Item | null>("selection", contentItems)
+          : (await import("./deep-link-legacy.ts")).selectedItem(contentItems);
         const received = await backend.receive(registration, data, item);
         if (
           !received || !uuid.test(received.id) ||
@@ -166,6 +120,7 @@ export function createLtiDeepLink(
           headers: { ...headers, Location: location.href },
         });
       } catch (error) {
+        if (error instanceof ProtocolUnavailable) return invalid(503);
         return invalid(error instanceof RequestBodyTooLarge ? 413 : 400);
       }
     },

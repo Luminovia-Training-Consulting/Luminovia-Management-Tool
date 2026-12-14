@@ -14,6 +14,8 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use sqlx::{PgConnection, Postgres, Row, Transaction, postgres::PgRow};
 mod ags;
+mod protocol;
+pub use protocol::project_protocol;
 mod roster;
 mod staging;
 pub use ags::lti_ags_service;

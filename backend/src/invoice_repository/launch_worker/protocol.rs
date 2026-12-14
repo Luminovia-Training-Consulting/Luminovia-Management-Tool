@@ -1,0 +1,44 @@
+//! Pure projections for the authenticated launch socket. Invalid input is
+//! distinct from a valid empty selection, which cancels resource selection.
+use serde_json::{Value, json};
+mod authorization;
+mod registration;
+mod selection;
+
+fn bounded(value: &Value, max: usize) -> Option<&str> {
+    let text = value.as_str()?;
+    (!text.is_empty()
+        && text.encode_utf16().count() <= max
+        && !text.bytes().any(|b| b < 32 || b == 127))
+    .then_some(text)
+}
+fn https(value: &Value) -> Option<reqwest::Url> {
+    let text = bounded(value, 1500)?;
+    if text
+        .chars()
+        .any(|c| c.is_whitespace() || matches!(c, '\\' | '\u{feff}'))
+    {
+        return None;
+    }
+    let url = reqwest::Url::parse(text).ok()?;
+    (url.scheme() == "https"
+        && url.username().is_empty()
+        && url.password().is_none()
+        && url.fragment().is_none_or(str::is_empty))
+    .then_some(url)
+}
+pub fn project_protocol(body: &[u8]) -> Value {
+    let Ok(payload) = serde_json::from_slice::<Value>(body) else {
+        return Value::Null;
+    };
+    let Some(input) = payload.get("input") else {
+        return Value::Null;
+    };
+    let result = match payload["kind"].as_str() {
+        Some("selection") => selection::project(input),
+        Some("registration") => registration::project(input),
+        Some("authorization") => authorization::project(input),
+        _ => None,
+    };
+    result.map_or(Value::Null, |value| json!({"value":value}))
+}
