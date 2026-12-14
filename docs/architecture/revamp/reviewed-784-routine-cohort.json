@@ -2,7 +2,7 @@
   "format_version": 1,
   "catalogue_sha256": "b466ccd68f9aa560f4aab8eb591afd597098931b8ccbc562cff9ef0b913384c5",
   "coverage": "reviewed_subset",
-  "scope": "Static review of thirty private routine overloads at source revision 307fdce0a8aa03b417ae876733af328ace36de44. The pinned catalogue comes from a 784-source replay on PostgreSQL 17.12 with emulated Auth. The fixture records grants and dependency links. Effective deployed privileges, RLS behavior, trigger bindings, PostgREST exposure, and external or dynamic callers remain open. The proposed parity cases await execution. The classifications cover this cohort only.",
+  "scope": "Static review of thirty private routine overloads at source revision 307fdce0a8aa03b417ae876733af328ace36de44, plus four fixture-backed PostgreSQL trigger routines reviewed from B012 at source revision 9a96b5a29ac5176963ac4abefe77e1832230810d. The pinned catalogue comes from a 784-source replay on PostgreSQL 17.12 with emulated Auth. The fixture records grants and dependency links. Effective deployed privileges, RLS behavior, trigger bindings, PostgREST exposure, and external or dynamic callers remain open. Proposed parity cases await execution. Classifications cover only these reviewed records.",
   "records": [
     {
       "schema": "private",
