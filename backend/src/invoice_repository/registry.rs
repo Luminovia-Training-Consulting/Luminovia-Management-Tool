@@ -29,12 +29,17 @@ macro_rules! modules {
     Self::index().get(path)?(path,body)
    }
    pub async fn execute(self,reader:&InvoiceRepository,session:InvoiceSession)->Result<Vec<u8>,ReadError>{
-    match self{$(Self::$request(args)=>reader.$execute(session,*args).await),+}
+    super::chat::scoped(reader,async move {match self{$(Self::$request(args)=>reader.$execute(session,*args).await),+}}).await
    }
   }
  }
 }
 modules! {
+    archives, ARCHIVES_ROUTES,ArchivesRequest,archives;
+    discussions, DISCUSSIONS_ROUTES,DiscussionsRequest,discussions;
+    chat_write, CHAT_WRITE_ROUTES,ChatWriteRequest,chat_write;
+    chat_history, CHAT_HISTORY_ROUTES,ChatHistoryRequest,chat_history;
+    search, SEARCH_ROUTES,SearchRequest,search;
     packages, PACKAGES_ROUTES,PackagesRequest,packages;
     claims, CLAIMS_ROUTES,ClaimsRequest,claims;
     comments, COMMENTS_ROUTES,CommentsRequest,comments;

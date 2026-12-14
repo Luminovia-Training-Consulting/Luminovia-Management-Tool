@@ -168,6 +168,15 @@ pub(super) async fn configured_routes(
     {
         return Err("Commands require a separate login and complete reader configuration");
     }
+    let keys = ["LUMINOVIA_CHAT_DB_LOGIN", "LUMINOVIA_CHAT_DB_PASSWORD_FILE"].map(std::env::var_os);
+    if keys.iter().any(Option::is_some)
+        && (keys.iter().any(Option::is_none)
+            || config.iter().any(Option::is_none)
+            || config[2] == keys[0]
+            || command[0] == keys[0])
+    {
+        return Err("Chat keys require a separate login and complete reader configuration");
+    }
     let summary = std::env::var_os("LUMINOVIA_DASHBOARD_SQLX");
     if let Some(value) = summary.as_ref()
         && (value != "1" || config.iter().any(Option::is_none))
@@ -183,6 +192,17 @@ pub(super) async fn configured_routes(
     #[cfg(feature = "finance-db")]
     {
         let mut repository = direct::connect(config.clone()).await?;
+        if let [Some(login), Some(secret)] = keys {
+            let [socket, db, _, _] = config.clone();
+            let options = crate::storage::options(
+                [socket, db, Some(login), Some(secret)],
+                "Invalid content key configuration",
+            )?;
+            repository = repository
+                .with_chat_keys(options)
+                .await
+                .map_err(|_| "Could not initialize content key storage")?;
+        }
         if let [Some(login), Some(secret)] = command {
             let [socket, db, _, _] = config;
             repository = repository
@@ -514,7 +534,7 @@ async fn summary(
             Err(StatusCode::TOO_MANY_REQUESTS) if uri.path()=="/rest/v1/rpc/add_resource_comment"=>rpc_failure(StatusCode::TOO_MANY_REQUESTS,"54000","Request rate limit reached"),
             Err(StatusCode::ALREADY_REPORTED) => (StatusCode::CONFLICT,axum::Json(serde_json::json!({"code":"PT409","message":"course_json_existing_match","details":null,"hint":null}))).into_response(),
             Err(StatusCode::CONFLICT) if matches!(uri.path(),"/rest/v1/rpc/company_import_course_json"|"/rest/v1/rpc/company_import_course_json_batch_item") => (StatusCode::CONFLICT,axum::Json(serde_json::json!({"code":"PT409","message":"Course exchange request changed or is no longer available","details":null,"hint":null}))).into_response(),
-            Ok(_) if matches!(uri.path(),"/rest/v1/rpc/rename_document"|"/rest/v1/rpc/save_profile_details"|"/rest/v1/rpc/edit_resource_comment"|"/rest/v1/rpc/moderate_resource_comment"|"/rest/v1/rpc/manage_wiki_course_template") => StatusCode::NO_CONTENT.into_response(),
+            Ok(_) if matches!(uri.path(),"/rest/v1/rpc/rename_document"|"/rest/v1/rpc/save_profile_details"|"/rest/v1/rpc/edit_resource_comment"|"/rest/v1/rpc/moderate_resource_comment"|"/rest/v1/rpc/manage_wiki_course_template"|"/rest/v1/rpc/resolve_participant_chat_origin"|"/rest/v1/rpc/set_chat_topic_message_pin") => StatusCode::NO_CONTENT.into_response(),
             Ok(output) => ([(header::CONTENT_TYPE, "application/json")], output).into_response(),
             Err(StatusCode::UNPROCESSABLE_ENTITY) if uri.path()=="/rest/v1/rpc/report_assignment_sick_day" => (StatusCode::BAD_REQUEST,axum::Json(serde_json::json!({"code":"22023","message":"emergency_financial_review_required","details":null,"hint":null}))).into_response(),
             Err(StatusCode::CONFLICT) if uri.path()=="/rest/v1/rpc/course_creator_draft_action" => (StatusCode::CONFLICT,axum::Json(serde_json::json!({"code":"40001","message":"Course draft changed","details":null,"hint":null}))).into_response(),

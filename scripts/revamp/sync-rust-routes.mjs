@@ -6,6 +6,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 const root = new URL("../../", import.meta.url);
 const file = new URL("deploy/hostinger/Caddyfile", root);
 const names = new Map();
+const protectedModules = new Set(["chat_write", "chat_history", "discussions", "archives", "search"]);
 const registry = readFileSync(
   new URL("backend/src/invoice_repository/registry.rs", root),
   "utf8",
@@ -25,18 +26,22 @@ for (const entry of registry.split(";")) {
     if (!entry.trim()) continue;
     const match = entry.match(/\)\s*,\s*"([a-z0-9_]+)"\s*,\s*(true|false)\s*,/);
     if (!match || names.has(match[1])) throw new Error(`Invalid RPC entry ${entry}`);
-    names.set(match[1], match[2] === "true");
+    const write = match[2] === "true";
+    const label = protectedModules.has(module)
+      ? write ? "rustChatWrite" : "rustChatRead"
+      : write ? "rustPricing" : "rustFinance";
+    names.set(match[1], label);
   }
 }
 
 let source = readFileSync(file, "utf8");
-for (const [label, write] of [["rustFinance", false], ["rustPricing", true]]) {
+for (const label of ["rustFinance", "rustPricing", "rustChatRead", "rustChatWrite"]) {
   const section = new RegExp(`(@${label} \\{[^\\n]*\\n[^\\n]*\\n[^\\n]*\\n\\s+path )([^\\n]+)`);
   if (!section.test(source)) throw new Error(`Missing @${label} matcher`);
   source = source.replace(section, (_, prefix, paths) => {
     const rest = paths.split(/\s+/).filter((path) => !names.has(path.split("/").at(-1)));
     const owned = Array.from(names)
-      .filter(([, mutation]) => mutation === write)
+      .filter(([, group]) => group === label)
       .map(([name]) => `/rest/v1/rpc/${name}`)
       .sort();
     return prefix + [...owned, ...rest].join(" ");

@@ -1,0 +1,190 @@
+use super::*;
+use std::collections::BTreeMap;
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Page {
+    p_room_id: String,
+    p_before_at: Option<String>,
+    p_before_id: Option<String>,
+    p_search: Option<String>,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct List {
+    p_room_id: String,
+    p_before_at: Option<String>,
+    p_before_id: Option<String>,
+    p_search: Option<String>,
+    #[serde(default = "default_limit")]
+    p_limit: i64,
+}
+fn default_limit() -> i64 {
+    50
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Context {
+    p_room_id: String,
+    p_message_id: String,
+}
+#[derive(Clone, Copy, PartialEq)]
+enum Mode {
+    Plain,
+    Mentions,
+    History,
+    Context,
+}
+impl List {
+    fn page(self) -> Page {
+        Page {
+            p_room_id: self.p_room_id,
+            p_before_at: self.p_before_at,
+            p_before_id: self.p_before_id,
+            p_search: self.p_search,
+        }
+    }
+}
+pub(super) async fn plain(db: &mut PgConnection, p: List) -> Result<Value> {
+    let limit = p.p_limit;
+    read(db, p.page(), limit, Mode::Plain).await
+}
+pub(super) async fn mentions(db: &mut PgConnection, p: List) -> Result<Value> {
+    let limit = p.p_limit;
+    read(db, p.page(), limit, Mode::Mentions).await
+}
+pub(super) async fn page(db: &mut PgConnection, p: Page) -> Result<Value> {
+    read(db, p, 40, Mode::History).await
+}
+pub(super) async fn context(db: &mut PgConnection, p: Context) -> Result<Value> {
+    read(
+        db,
+        Page {
+            p_room_id: p.p_room_id,
+            p_before_id: Some(p.p_message_id),
+            p_before_at: None,
+            p_search: None,
+        },
+        8,
+        Mode::Context,
+    )
+    .await
+}
+async fn read(db: &mut PgConnection, mut p: Page, limit: i64, mode: Mode) -> Result<Value> {
+    let room = scope(db, &p.p_room_id).await?;
+    let term = p.p_search.unwrap_or_default();
+    if term.chars().count() > 200 || term.contains('\0') {
+        return Err(BAD);
+    }
+    if mode == Mode::Context {
+        // An inclusive visible anchor yields the same page as an exclusive
+        // cursor at the next physical row, without reading a hidden message.
+        let anchor = id(p.p_before_id.as_deref().ok_or(BAD)?)?;
+        let Some(at)=sqlx::query_scalar::<_,String>("select created_at::text from private.history_messages where id=$1::text::uuid and deleted_at is null").bind(&anchor).fetch_optional(&mut *db).await? else{return Ok(Value::Null)};
+        p.p_before_at = Some(super::super::records::instant(&at)?);
+    }
+    let mut cursor = Cursor::new(p.p_before_at, p.p_before_id, limit, 100)?;
+    let mut rows = scan(db, &mut cursor, mode == Mode::Context, &term.to_lowercase()).await?;
+    decorate(db, &mut rows, mode, room.moderate).await?;
+    Ok(Value::Array(rows))
+}
+async fn scan(
+    db: &mut PgConnection,
+    cursor: &mut Cursor,
+    mut inclusive: bool,
+    search: &str,
+) -> Result<Vec<Value>> {
+    let mut result = Vec::new();
+    let limit = usize::try_from(cursor.limit).map_err(|_| BAD)?;
+    let batch = if search.is_empty() { cursor.limit } else { 100 };
+    // Bound each database fetch and decryption call. A search may span
+    // multiple batches before enough matches have been found.
+    loop {
+        let mut rows = sqlx::query_scalar::<_, String>(
+            r#"select to_jsonb(m)::text from private.history_messages m
+ where created_at<=coalesce($1::text::timestamptz,'infinity'::timestamptz)
+ and ($1::text is null or (created_at,id)<($1::text::timestamptz,$2::text::uuid)
+ or ($3 and id=$2::text::uuid and created_at=$1::text::timestamptz))
+ and (not $4 or deleted_at is null) order by created_at desc,id desc limit $5"#,
+        )
+        .bind(cursor.at.as_deref())
+        .bind(cursor.key.as_deref())
+        .bind(inclusive)
+        .bind(!search.is_empty())
+        .bind(batch)
+        .fetch_all(&mut *db)
+        .await?
+        .into_iter()
+        .map(decode)
+        .collect::<Result<Vec<_>>>()?;
+        let Some(last) = rows.last() else { break };
+        cursor.at = Some(text(&last["created_at"])?.into());
+        cursor.key = Some(text(&last["id"])?.into());
+        inclusive = false;
+        let end = rows.len() < batch as usize;
+        reveal(db, &mut rows).await?;
+        for mut row in rows {
+            if row["deleted_at"].is_null() {
+                let body = text(&row["body"])?;
+                if !search.is_empty() && !body.to_lowercase().contains(search) {
+                    continue;
+                }
+            } else {
+                row["body"] = json!("")
+            }
+            result.push(row);
+            if result.len() == limit {
+                return Ok(result);
+            }
+        }
+        if end {
+            break;
+        }
+    }
+    Ok(result)
+}
+async fn decorate(
+    db: &mut PgConnection,
+    rows: &mut [Value],
+    mode: Mode,
+    moderate: bool,
+) -> Result<()> {
+    if rows.is_empty() {
+        return Ok(());
+    }
+    let keys = rows
+        .iter()
+        .map(|r| text(&r["id"]).map(str::to_owned))
+        .collect::<Result<Vec<_>>>()?;
+    let mut reactions = BTreeMap::<String, Vec<Value>>::new();
+    for r in sqlx::query("select id::text,emoji,total,mine from private.history_reactions where id=any($1::text[]::uuid[]) order by emoji").bind(&keys).fetch_all(&mut *db).await?{
+reactions.entry(r.try_get("id")?).or_default().push(json!({"emoji":r.try_get::<String,_>("emoji")?,"count":r.try_get::<i64,_>("total")?,"mine":r.try_get::<bool,_>("mine")?}));
+}
+    let mut mentions = BTreeMap::<String, Vec<Value>>::new();
+    if mode != Mode::Plain {
+        for r in sqlx::query("select id::text,user_id::text,display_name from private.history_mentions where id=any($1::text[]::uuid[]) order by display_name,user_id").bind(&keys).fetch_all(&mut *db).await?{
+mentions.entry(r.try_get("id")?).or_default().push(json!({"user_id":r.try_get::<String,_>("user_id")?,"display_name":r.try_get::<String,_>("display_name")?}));
+}
+    }
+    let parents = if matches!(mode, Mode::History | Mode::Context) {
+        replies::parents(db, &keys).await?
+    } else {
+        Value::Null
+    };
+    for (row, key) in rows.iter_mut().zip(keys) {
+        let mut out = fields(
+            row,
+            "id room_id sender_id sender_name body document_id created_at edited_at deleted_at",
+        );
+        out["reactions"] = Value::Array(reactions.remove(&key).unwrap_or_default());
+        if mode != Mode::Plain {
+            out["content_version"] = row["content_version"].clone();
+            out["mentions"] = Value::Array(mentions.remove(&key).unwrap_or_default());
+            out["can_moderate"] = json!(moderate);
+        }
+        if let Some(parent) = parents.get(&key) {
+            out["reply"] = parent.clone();
+        }
+        *row = out;
+    }
+    Ok(())
+}

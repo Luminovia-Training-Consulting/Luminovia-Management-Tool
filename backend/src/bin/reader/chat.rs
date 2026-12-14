@@ -82,3 +82,44 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  and (r.kind<>'dm' or exists(select from private.reader_chat_contacts dm where dm.room_id=r.id))"#,
     ),
 ];
+
+// Secrets are available only on a separate read-only connection. No login
+// serving an authenticated transaction is granted access to this view.
+pub(super) fn keys(out: &mut impl std::io::Write, login: &str) -> std::io::Result<()> {
+    writeln!(
+        out,
+        r#"begin;
+ set local search_path=pg_catalog;
+ set local lock_timeout='5s';
+ do $keyrole$
+ begin
+ if not exists(select from pg_roles r where r.rolname='{login}' and r.rolcanlogin
+ and not(r.rolsuper or r.rolcreatedb or r.rolcreaterole or r.rolreplication or r.rolbypassrls or r.rolinherit)
+ and not exists(select from pg_auth_members m where r.oid in(m.member,m.roleid))
+ and not has_table_privilege(r.oid,'vault.decrypted_secrets','SELECT'))
+ then raise exception 'Separate restricted content login required';end if;
+ end;$keyrole$;
+ drop view if exists private.chat_backend_keys;
+ create view private.chat_backend_keys with (security_barrier=true) as
+ select k.version,k.active,v.decrypted_secret::jsonb->>'encryption_key' encryption,
+ v.decrypted_secret::jsonb->>'authentication_key' authentication,
+ v.decrypted_secret::jsonb->>'request_hmac_key' retry
+ from private.chat_encryption_keys k join vault.decrypted_secrets v on v.id=k.secret_id
+ where current_user=session_user and session_user='{login}';
+ revoke all on private.chat_backend_keys from public,anon,authenticated,service_role;
+ grant usage on schema private to "{login}";
+ grant select on private.chat_backend_keys to "{login}";
+ commit;"#
+    )
+}
+pub(super) const SEARCH: &[Projection] = &[Projection::new(
+    "chat_search_rows",
+    r#"select m.id,m.room_id,m.body,m.created_at,room.course_run_id,a.operational
+ from private.reader_identity a join public.chat_members cm on cm.user_id=a.id and cm.removed_at is null
+ join public.chat_rooms room on room.id=cm.room_id join public.messages m on m.room_id=room.id
+ where current_setting('request.path',true)='/rpc/unified_search'
+ and exists(select from private.reader_installation where edition='internal')
+ and ((a.operational and exists(select from private.reader_task_rooms scope where scope.id=m.room_id))
+ or (a.participant and room.kind='participant_course' and exists(select from private.reader_chat_peers p where p.room_id=m.room_id and p.user_id=a.id)))
+ and m.deleted_at is null and not exists(select from private.chat_hidden_messages h where h.message_id=m.id and h.user_id=a.id)"#,
+)];

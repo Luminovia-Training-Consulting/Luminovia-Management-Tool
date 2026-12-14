@@ -20,6 +20,8 @@ mod api_access;
 mod appeals;
 #[path = "reader/archive.rs"]
 mod archive;
+#[path = "reader/archives.rs"]
+mod archives;
 #[path = "reader/assessments.rs"]
 mod assessments;
 #[path = "reader/assistance.rs"]
@@ -38,6 +40,10 @@ mod changes;
 mod channels;
 #[path = "reader/chat.rs"]
 mod chat;
+#[path = "reader/chat_history.rs"]
+mod chat_history;
+#[path = "reader/chat_write.rs"]
+mod chat_write;
 #[path = "reader/claims.rs"]
 mod claims;
 #[path = "reader/classes.rs"]
@@ -68,6 +74,8 @@ mod creator;
 mod delivery;
 #[path = "reader/discovery.rs"]
 mod discovery;
+#[path = "reader/discussions.rs"]
+mod discussions;
 #[path = "reader/dispatch.rs"]
 mod dispatch;
 #[path = "reader/editor.rs"]
@@ -184,6 +192,8 @@ mod replacements;
 mod requests;
 #[path = "reader/roster.rs"]
 mod roster;
+#[path = "reader/search.rs"]
+mod search;
 #[path = "reader/series.rs"]
 mod series;
 #[path = "reader/settlement.rs"]
@@ -264,6 +274,7 @@ impl Projection {
                     | "integration_authorities"
                     | "integration_hook_facts"
                     | "integration_key_facts"
+                    | "search_runs"
                     | "reader_job_links"
                     | "reader_job_owners"
                     | "reader_blocked_jobs"
@@ -303,6 +314,14 @@ fn main() -> io::Result<()> {
             )
     };
     let first = args.next();
+    if first.as_deref() == Some("--chat-keys") {
+        if let Some(login) = args.next().filter(valid).filter(|_| args.next().is_none()) {
+            return chat::keys(&mut io::stdout().lock(), &login);
+        }
+        return Err(io::Error::other(
+            "Usage: luminovia-reader --chat-keys dedicated_login",
+        ));
+    }
     if first.as_deref() == Some("--calendar") {
         if let Some(login) = args.next().filter(valid).filter(|_| args.next().is_none()) {
             return feed::emit(&mut io::stdout().lock(), &login);
@@ -338,6 +357,7 @@ fn main() -> io::Result<()> {
         .chain(access::MEMBERSHIPS)
         .chain(audience::PROJECTIONS)
         .chain(chat::PROJECTIONS)
+        .chain(chat::SEARCH)
         .chain(exchange::PROJECTIONS)
         .chain(framework::PROJECTIONS)
         .chain(commercial::PROJECTIONS)
@@ -427,6 +447,11 @@ fn main() -> io::Result<()> {
         .chain(organisations::PROJECTIONS)
         .chain(files_admin::PROJECTIONS)
         .chain(people::PROJECTIONS)
+        .chain(search::PROJECTIONS)
+        .chain(chat_history::PROJECTIONS)
+        .chain(discussions::PROJECTIONS)
+        .chain(chat_write::PROJECTIONS)
+        .chain(archives::PROJECTIONS)
     {
         if view.name == "reader_identity" {
             identity::factors(&mut out, &login)?;
@@ -519,6 +544,10 @@ fn main() -> io::Result<()> {
     knowledge::commands(&mut access)?;
     classes::commands(&mut access)?;
     creator::commands(&mut access)?;
+    archives::commands(&mut access)?;
+    discussions::commands(&mut access)?;
+    chat_write::commands(&mut access)?;
+    chat_history::commands(&mut access)?;
     claims::commands(&mut access)?;
     comments::commands(&mut access)?;
     portal::commands(&mut access)?;
@@ -565,6 +594,7 @@ fn main() -> io::Result<()> {
     handoffs::commands(&mut access)?;
     replacements::commands(&mut access)?;
     if let Some(writer) = writer.as_deref() {
+        chat_write::hooks(&mut out, writer)?;
         writers::install(&mut out, writer)?;
         receipts::separate_writers(&mut out, writer)?;
         channels::separate_writers(&mut out, writer)?;

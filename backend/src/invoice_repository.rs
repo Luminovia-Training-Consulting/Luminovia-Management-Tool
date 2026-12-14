@@ -7,14 +7,19 @@ mod academy_profile;
 mod access;
 mod accounting;
 mod api_routes;
+mod archives;
 mod assessments;
 mod assistance;
 mod attendance;
 mod capabilities;
+mod chat;
+mod chat_history;
+mod chat_write;
 mod claims;
 mod comments;
 mod course_series;
 mod coursework;
+mod discussions;
 mod enrolments;
 mod exams;
 mod files_admin;
@@ -38,6 +43,7 @@ mod profiles;
 mod progress;
 mod readiness;
 mod registry;
+mod search;
 mod topics;
 mod workspace;
 pub use accounting::{ACCOUNTING_ROUTES, AccountingRequest};
@@ -136,7 +142,11 @@ impl From<sqlx::Error> for ReadError {
     }
 }
 #[derive(Clone)]
-pub struct InvoiceRepository(PgPool, Option<PgPool>);
+pub struct InvoiceRepository {
+    reader: PgPool,
+    writer: Option<PgPool>,
+    chat_keys: Option<PgPool>,
+}
 
 const MAX_INVOICES: usize = 10000;
 const MAX_PAYMENTS: usize = 50000;
@@ -206,11 +216,15 @@ impl InvoiceRepository {
             })
             .connect_with(options)
             .await?;
-        Ok(Self(pool, None))
+        Ok(Self {
+            reader: pool,
+            writer: None,
+            chat_keys: None,
+        })
     }
 
     pub fn with_commands(mut self, commands: Self) -> Self {
-        self.1 = Some(commands.0);
+        self.writer = Some(commands.reader);
         self
     }
 
@@ -233,12 +247,12 @@ impl InvoiceRepository {
         parse_uuid_bytes(&session.session_id).map_err(|_| ReadError::Denied)?;
         let (pool, isolation) = if write {
             (
-                self.1.as_ref().ok_or(ReadError::Unavailable)?,
+                self.writer.as_ref().ok_or(ReadError::Unavailable)?,
                 "set transaction isolation level serializable, read write",
             )
         } else {
             (
-                &self.0,
+                &self.reader,
                 "set transaction isolation level repeatable read, read only",
             )
         };
@@ -292,8 +306,11 @@ impl InvoiceRepository {
             .ok_or(ReadError::Invalid)
     }
     pub async fn close(&self) {
-        self.0.close().await;
-        if let Some(writer) = &self.1 {
+        self.reader.close().await;
+        if let Some(pool) = &self.chat_keys {
+            pool.close().await;
+        }
+        if let Some(writer) = &self.writer {
             writer.close().await;
         }
     }

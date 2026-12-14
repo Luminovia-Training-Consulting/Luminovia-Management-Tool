@@ -157,7 +157,7 @@ impl InvoiceRepository {
     /// database role. Use empty claims and a constant path, with no route,
     /// SQL, account or query parameters supplied by the anonymous caller.
     pub async fn public_installation_capabilities(&self) -> Result<Vec<u8>> {
-        let mut tx = self.0.begin().await?;
+        let mut tx = self.reader.begin().await?;
         sqlx::query("set transaction isolation level repeatable read, read only")
             .execute(&mut *tx)
             .await?;

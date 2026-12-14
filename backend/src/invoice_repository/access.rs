@@ -53,7 +53,18 @@ pub(super) async fn authorize(
     let learner = (academy_delivery
         || matches!(
             path,
-            "/rpc/course_h5p_download"
+            "/rpc/export_chat_history"
+                | "/rpc/export_chat_archive"
+                | "/rpc/import_chat_archive"
+                | "/rpc/delete_chat_archive"
+                | "/rpc/list_chat_archives"
+                | "/rpc/read_chat_archive"
+                | "/rpc/course_chat_rooms"
+                | "/rpc/course_chat_messages"
+                | "/rpc/send_course_chat_attachment"
+                | "/rpc/send_course_chat_message"
+                | "/rpc/unified_search"
+                | "/rpc/course_h5p_download"
                 | "/rpc/course_scorm_download"
                 | "/rpc/course_peer_feedback_attachment"
                 | "/rpc/academy_learning_action"
@@ -151,6 +162,7 @@ pub(super) async fn authorize(
                 | "/rpc/course_workspace"
                 | "/rpc/course_workspace_navigation"
                 | "/rpc/course_workspace_action"
+                | "/rpc/unified_search"
                 | "/rpc/job_briefing"
                 | "/rpc/job_detail"
                 | "/rpc/job_substitutions"
@@ -209,7 +221,10 @@ fn check_edition(r: &sqlx::postgres::PgRow, path: &str) -> Result<(), ReadError>
         }
     }
     let grace_allowed = match path {
-        "/rpc/course_h5p_download"
+        "/rpc/course_chat_rooms"
+        | "/rpc/course_chat_messages"
+        | "/rpc/course_chat_protection"
+        | "/rpc/course_h5p_download"
         | "/rpc/course_scorm_download"
         | "/rpc/course_peer_feedback_attachment"
         | "/rpc/course_series_for_run"
@@ -278,7 +293,10 @@ fn check_edition(r: &sqlx::postgres::PgRow, path: &str) -> Result<(), ReadError>
         | "/rpc/course_class_options"
         | "/rpc/course_evaluation_comments"
         | "/rpc/authenticator_settings_available" => true,
-        "/rpc/course_h5p_question_import"
+        "/rpc/set_course_chat_protection"
+        | "/rpc/send_course_chat_attachment"
+        | "/rpc/send_course_chat_message"
+        | "/rpc/course_h5p_question_import"
         | "/rpc/course_h5p_collection_import"
         | "/rpc/report_course_xapi_delivery"
         | "/rpc/academy_create_course_draft"
