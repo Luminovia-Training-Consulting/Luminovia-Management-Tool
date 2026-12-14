@@ -21,6 +21,17 @@ pub(super) async fn ordinary(db: &mut PgConnection, ids: &[String], due: &str) -
             _ => return Err(DENIED),
         }
     }
+    if sqlx::query(
+        "select 1 from private.series_approvals
+         where mine and claim_id=any($1::text[]::uuid[]) and revoked_at is null limit 1",
+    )
+    .bind(ids)
+    .fetch_optional(&mut *db)
+    .await?
+    .is_some()
+    {
+        return Err(STALE);
+    }
     let claim_ids = ids.iter().map(String::as_str).collect::<Vec<_>>();
     let mut schedules = invoice_cases::schedules(db, &claim_ids, false).await?;
     let planned = invoice_cases::planned(db, &jobs).await?;
@@ -127,6 +138,7 @@ pub(super) async fn approved(
             || (facts.status == "confirmed" && facts.released))
             && !facts.future;
         if row.try_get::<bool, _>("revoked")?
+            || facts.reserved
             || facts.invoiced
             || !mature
             || !facts.current(&row)?

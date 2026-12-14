@@ -220,6 +220,15 @@ pub(super) async fn scan(
     if !valid {
         return Err(STATE);
     }
+    // Exact scan retries returned above. Once retained, no later verdict
+    // may mutate this document or *any* version attached to it.
+    if sqlx::query("select document_id from private.file_worker_retained limit 1")
+        .fetch_optional(&mut *db)
+        .await?
+        .is_some()
+    {
+        return Err(STALE);
+    }
     let updated = if matches!(operation, Scan::Start) {
         sqlx::query("update private.file_worker_scan_version set status=$1")
             .bind(state)

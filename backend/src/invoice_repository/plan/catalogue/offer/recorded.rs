@@ -133,18 +133,17 @@ pub(super) async fn save(db: &mut PgConnection, input: Offer<'_>) -> Result<Stri
     .bind(input.ids)
     .execute(&mut *db)
     .await?;
-    let request: String =
-        sqlx::query_scalar("select md5('recorded-course-json:'||$1::text)::uuid::text")
-            .bind(input.key)
-            .fetch_one(&mut *db)
-            .await?;
+    let request = crate::invoice_repository::request_keys::stable(&format!(
+        "recorded-course-json:{}",
+        input.key
+    ));
     crate::invoice_repository::claim_rules::check(db, &job, &person, &request, false).await?;
     crate::invoice_repository::orders::begin(db).await?;
     let claim: String =
         sqlx::query_scalar(crate::invoice_repository::business_activity::CREATED_PLAN_CAT_CLAIMS)
             .bind(&job)
             .bind(&person)
-            .bind(input.key)
+            .bind(&request)
             .bind(terms)
             .bind(version)
             .fetch_one(&mut *db)

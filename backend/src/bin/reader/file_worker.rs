@@ -116,6 +116,12 @@ const READS: &[(&str, &str)] = &[
     where a.route in ('start_document_upload_scan','complete_document_upload','record_document_upload_scan_failure')"#,
     ),
     (
+        "retained",
+        r#"select f.document_id from private.file_worker_origin a
+ join private.organisation_contract_files f on f.document_id=a.document_id
+ where f.retained_at is not null"#,
+    ),
+    (
         "audit_profile",
         r#"select p.id from private.file_worker_request a join public.profiles p on p.id=a.actor_id and p.active
     where a.route='record_admin_file_download' and a.document_id is not null"#,

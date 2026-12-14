@@ -19,11 +19,8 @@ pub(super) async fn assignee(
     }
     Ok(ids.into_iter().next())
 }
-async fn step(db: &mut PgConnection, key: &str, purpose: &str) -> Result<String> {
-    Ok(sqlx::query_scalar("select md5($1::text)::uuid::text")
-        .bind(format!("course-json-offer-{purpose}:{key}"))
-        .fetch_one(db)
-        .await?)
+fn step(key: &str, purpose: &str) -> String {
+    crate::invoice_repository::request_keys::stable(&format!("course-json-offer-{purpose}:{key}"))
 }
 async fn current(db: &mut PgConnection) -> Result<PgRow> {
     sqlx::query("select status::text,lifecycle_version::int,terms_version::int,commissioned from private.plan_cat_job").fetch_optional(db).await?.ok_or(STALE)
@@ -56,7 +53,7 @@ pub(super) async fn complete(
             continue;
         }
         let version: i32 = row.try_get("lifecycle_version")?;
-        let req = step(db, key, purpose).await?;
+        let req = step(key, purpose);
         call(db,"manage_job_offer",json!({"p_job_id":job,"p_action":action,"p_expected_version":version,"p_request_id":req,"p_payload":payload})).await?;
     }
     if let Some(person) = lecturer {
@@ -78,7 +75,7 @@ pub(super) async fn complete(
             terms = version * 1_000_000 + terms * 10 + if q.try_get("senior")? { 2 } else { 1 };
         }
         let version: i32 = row.try_get("lifecycle_version")?;
-        let req = step(db, key, "assignment").await?;
+        let req = step(key, "assignment");
         let result=call(db,"manual_assign_job",json!({"p_job_id":job,"p_lecturer_id":person,"p_terms_version":terms,"p_expected_job_version":version,"p_request_id":req})).await?;
         if result["status"] != "confirmed" {
             return Err(BAD);

@@ -10,11 +10,10 @@ pub(super) async fn previous(db: &mut PgConnection, req: &Request) -> Result<Opt
         return Err(BAD);
     }
     let series = row.try_get::<Option<&str>, _>("series_approval_id")?;
+    let exception = row.try_get::<Option<&str>, _>("exception_approval_id")?;
     let matches = match &req.source {
-        Source::Series(id) => series == Some(id.as_str()),
-        Source::Exception(id) => {
-            row.try_get::<Option<&str>, _>("exception_approval_id")? == Some(id.as_str())
-        }
+        Source::Series(id) => exception.is_none() && series == Some(id.as_str()),
+        Source::Exception(id) => series.is_none() && exception == Some(id.as_str()),
         Source::Claims { ids, due } => {
             let previous: Vec<String> = sqlx::query_scalar(
                 "select claim_id::text from private.submission_items order by claim_id",
@@ -22,6 +21,7 @@ pub(super) async fn previous(db: &mut PgConnection, req: &Request) -> Result<Opt
             .fetch_all(db)
             .await?;
             series.is_none()
+                && exception.is_none()
                 && row.try_get::<&str, _>("due_on")? == due.as_str()
                 && previous.as_slice() == ids.as_slice()
         }

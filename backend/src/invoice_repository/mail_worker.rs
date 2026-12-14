@@ -43,10 +43,24 @@ async fn scope(
  where current_user='service_role' and current_setting('role',true)='service_role'")
  .bind(id(installation)?).bind(op).bind(target.map(id).transpose()?.unwrap_or_default()).bind(token.map(id).transpose()?.unwrap_or_default())
  .fetch_optional(&mut *db).await?.ok_or(DENIED)?;
-    sqlx::query_scalar("select internal from private.relay_scope")
-        .fetch_optional(db)
-        .await?
-        .ok_or(DENIED)
+    let r=sqlx::query("select internal,starts_at::text,expires_at::text,grace_until::text,
+ statement_timestamp()::text observed,coalesce(release_matches,false) matching from private.relay_scope")
+        .fetch_optional(&mut *db).await?.ok_or(DENIED)?;
+    let internal: bool = r.try_get("internal")?;
+    if !internal {
+        let period = if r.try_get::<bool, _>("matching")? {
+            super::portal::licence_period(&r)?
+        } else {
+            "unlicensed"
+        };
+        // Only status, never credentials, crosses the worker boundary. Credential
+        // access independently rechecks expiry and release on every statement.
+        sqlx::query("select set_config('luminovia.relay_period',$1,true)")
+            .bind(period)
+            .execute(db)
+            .await?;
+    }
+    Ok(internal)
 }
 
 // No Debug or Serialize for credential-bearing types.

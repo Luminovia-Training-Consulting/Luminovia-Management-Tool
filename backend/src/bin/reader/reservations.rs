@@ -202,7 +202,8 @@ pub(super) const PROJECTIONS: &[Projection] = &[
     ),
     Projection::new(
         "reservation_latest",
-        r#"select v.version from private.reservation_scope a
+        r#"select v.version,exists(select from private.organisation_contract_files f
+ where f.document_id=v.document_id) contract_bound from private.reservation_scope a
  join public.document_versions v on v.document_id=a.document_id and v.document_id=a.replace_id order by v.version desc limit 1"#,
     ),
     Projection::new(
@@ -264,7 +265,7 @@ pub(super) fn commands(c: &mut Commands<'_, impl std::io::Write>) -> std::io::Re
     c.install("reservation_", "exists(select from private.reservation_scope)", &[
         ("write_limits","singleton,owner_quota_bytes,total_quota_bytes","private.document_storage_limits",
          "singleton","select,update(singleton)"),
-        ("replace_row","id,scope,kind,room_id,job_id","public.documents",
+        ("replace_row","id,scope,kind,room_id,job_id,uploaded_by","public.documents",
          "exists(select from private.reservation_scope a where a.replace_id=documents.id and a.owner_id=documents.owner_id
          and (documents.owner_id=a.id or documents.uploaded_by=a.id))
          and exists(select from private.reservation_document_access visible where visible.id=documents.id)","select,update(id)"),
@@ -280,6 +281,8 @@ pub(super) fn commands(c: &mut Commands<'_, impl std::io::Write>) -> std::io::Re
          "public.document_versions",
          "exists(select from private.reservation_scope a where a.document_id=document_versions.document_id and a.new_version=document_versions.id
          and a.id=document_versions.uploaded_by and a.client_id=document_versions.client_id
+         and exists(select from private.reservation_write_document d where d.id=document_versions.document_id
+         and d.mime_type=document_versions.mime_type and d.size_bytes=document_versions.size_bytes)
          and document_versions.object_path=a.id::text||'/'||a.document_id::text||'/'||a.new_version::text)",
          "insert"),
         ("write_audit","actor_id,action,resource_id,details","public.audit_events",

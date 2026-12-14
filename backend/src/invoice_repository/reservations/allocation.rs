@@ -1,7 +1,10 @@
 //! The shared quota, single-request receipt and version allocator.
-use super::{BAD, CONFLICT, DENIED, INVALID, ReadError, Result, context, lock};
+use super::{BAD, CONFLICT, DENIED, INVALID, ReadError, Result, lock};
 use serde_json::{Value, json};
 use sqlx::{PgConnection, Row, postgres::PgRow};
+
+#[path = "../../avatar_sql.rs"]
+mod version_writer;
 
 pub(super) struct Input<'a> {
     pub name: &'a str,
@@ -39,7 +42,17 @@ impl<'a> Input<'a> {
             message_only: false,
         }
     }
-    fn validate(&self) -> Result<()> {
+    fn validate(&self, actor: &Actor) -> Result<()> {
+        // The same validated MIME and byte count are written to both rows.
+        // Neither a delegated upload nor a replacement may change ownership.
+        if self.kind == "avatar" {
+            if self.owner.is_some_and(|owner| owner != actor.id.as_str()) {
+                return Err(DENIED);
+            }
+            if self.scope != "personal" || self.mime != "image/png" || self.size >= 1_000_000 {
+                return Err(BAD);
+            }
+        }
         if !(1..=104_857_600).contains(&self.size)
             || !(1..=200).contains(&self.name.chars().count())
             || self
@@ -148,7 +161,7 @@ pub(super) async fn reserve(
     actor: &Actor,
     new_only: bool,
 ) -> Result<Value> {
-    input.validate()?;
+    input.validate(actor)?;
     selection(db, &input, actor).await?;
     lock(db, "select id from private.reservation_scope").await?;
     let owner = input.owner.unwrap_or(&actor.id);
@@ -186,12 +199,25 @@ pub(super) async fn reserve(
             .bind(input.replace)
             .fetch_one(&mut *db)
             .await?;
-    context(db, "luminovia.resv_document", &document).await?;
-    context(db, "luminovia.resv_version", &version_id).await?;
+    sqlx::query(
+        "select set_config('luminovia.resv_document',$1,true),
+        set_config('luminovia.resv_version',$2,true),
+        set_config('luminovia.resv_checked_mime',$3,true),
+        set_config('luminovia.resv_checked_size',$4,true)",
+    )
+    .bind(&document)
+    .bind(&version_id)
+    .bind(input.mime)
+    .bind(input.size.to_string())
+    .execute(&mut *db)
+    .await?;
     let version = if input.replace.is_some() {
         let row=sqlx::query(
-            "select scope,kind,room_id::text,job_id::text from private.reservation_replace_row for update",
+            "select scope,kind,room_id::text,job_id::text,uploaded_by::text from private.reservation_replace_row for update",
         ).fetch_optional(&mut *db).await?.ok_or(DENIED)?;
+        if input.kind == "avatar" && row.try_get::<&str, _>("uploaded_by")? != actor.id.as_str() {
+            return Err(DENIED);
+        }
         if row.try_get::<&str, _>("scope")? != input.scope
             || row.try_get::<&str, _>("kind")? != input.kind
             || row.try_get::<Option<&str>, _>("room_id")? != input.room
@@ -199,9 +225,14 @@ pub(super) async fn reserve(
         {
             return Err(BAD);
         }
-        let previous: i32 = sqlx::query_scalar("select version from private.reservation_latest")
-            .fetch_one(&mut *db)
-            .await?;
+        let (previous, bound): (i32, bool) =
+            sqlx::query_as("select version,contract_bound from private.reservation_latest")
+                .fetch_one(&mut *db)
+                .await?;
+        // Every binding fixes the version, including a pending review.
+        if bound {
+            return Err(CONFLICT);
+        }
         sqlx::query(crate::invoice_repository::business_activity::REVIEWED_UPDATED_RESERVATION_WRITE_DOCUMENT)
             .bind(input.name).bind(input.mime).bind(input.size).execute(&mut *db).await?;
         previous.checked_add(1).ok_or(INVALID)?
@@ -225,10 +256,17 @@ pub(super) async fn reserve(
         1
     };
     let path = format!("{}/{document}/{version_id}", actor.id);
-    sqlx::query("insert into private.reservation_write_version(id,document_id,version,object_path,original_name,mime_type,size_bytes,uploaded_by,client_id)
-        values($1::text::uuid,$2::text::uuid,$3,$4,$5,$6,$7,auth.uid(),$8::text::uuid)")
-        .bind(&version_id).bind(&document).bind(version).bind(&path).bind(input.name).bind(input.mime).bind(input.size)
-        .bind(input.request).execute(&mut *db).await?;
+    sqlx::query(version_writer::INSERT_VERSION)
+        .bind(&version_id)
+        .bind(&document)
+        .bind(version)
+        .bind(&path)
+        .bind(input.name)
+        .bind(input.mime)
+        .bind(input.size)
+        .bind(input.request)
+        .execute(&mut *db)
+        .await?;
     sqlx::query(
         crate::invoice_repository::business_activity::REVIEWED_UPDATED_RESERVATION_WRITE_DOCUMENT_2,
     )

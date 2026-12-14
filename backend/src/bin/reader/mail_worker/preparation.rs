@@ -23,12 +23,15 @@ pub(super) fn views(out: &mut impl Write) -> io::Result<()> {
  exists(select from public.invoices where id=n.resource_id and user_id=n.user_id) owner_invoice,
  exists(select from public.assignment_sessions a join public.job_claims c on c.id=a.claim_id
  where a.id=n.resource_id and c.lecturer_id=n.user_id and c.status='confirmed' and a.released_at is null and a.starts_at>now()) upcoming,
- exists(select from public.contracts c where c.id=n.resource_id and c.user_id=n.user_id and c.status='active' and c.revoked_at is null and c.effective_from<=now() and c.expires_at>now() and c.expires_at<=now()+interval '30 days') expiring,
+ false expiring,
  exists(select from public.messages m join public.chat_members cm on cm.room_id=m.room_id and cm.user_id=n.user_id where m.id=n.resource_id and m.deleted_at is null and cm.removed_at is null and not cm.muted) unmuted,
  exists(select from public.jobs j where j.id=n.resource_id and j.status='published' and (j.claim_deadline is null or j.claim_deadline>now())) available,
  exists(select from private.course_offer_mail_publications where job_id=n.resource_id) mail_duplicate,
  exists(select from public.notifications pub join private.notification_push_outbox delivery on delivery.notification_id=pub.id
- where pub.user_id=n.user_id and pub.kind='course_offer_published' and pub.resource_id=n.resource_id and delivery.subscription_id=box.subscription_id) push_duplicate
+ where pub.user_id=n.user_id and pub.kind='course_offer_published' and pub.resource_id=n.resource_id and delivery.subscription_id=box.subscription_id) push_duplicate,
+ (select c.expires_at::text from public.contracts c where n.kind='contract_expiring'
+ and c.id=n.resource_id and c.user_id=n.user_id and c.status='active' and c.revoked_at is null
+ and c.effective_from<=now() and c.expires_at>now()) contract_end
  from private.relay_message box join public.notifications n on n.id=box.notification_id and n.created_at=box.occurrence_at
  join public.profiles p on p.id=n.user_id and p.active
  left join auth.users u on u.id=p.id and u.email_confirmed_at is not null

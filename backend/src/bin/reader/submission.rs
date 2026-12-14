@@ -12,6 +12,35 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  in ('/rpc/submit_invoice','/rpc/submit_exception_invoice','/rpc/submit_invoice_series_entry')"#,
     ),
     Projection::new(
+        "submission_evidence",
+        r#"select
+ exists(select from private.accounting_customer_invoices x where x.document_version_id=v.id) customer_invoice,
+ exists(select from private.accounting_customer_credit_notes x where x.document_version_id=v.id) customer_credit,
+ i.status intake_status
+ from private.submission_actor a join public.document_versions v on v.id=a.version_id
+ join public.documents d on d.id=v.document_id and d.owner_id=a.id
+ left join private.company_invoice_intakes i on i.document_version_id=v.id
+ where d.scope='personal' and d.kind='invoice' and d.deleted_at is null
+ and v.status='clean' and v.mime_type='application/pdf' and v.sha256 is not null"#,
+    ),
+    Projection::new(
+        "invoice_review_terms",
+        r#"select x.claim_id,x.active,x.interim,c.status claim_status,
+ i.total_amount,i.currency,i.due_on,i.series_approval_id,i.exception_approval_id,
+ s.kind,s.gross_amount,s.credit_amount,s.currency series_currency,s.due_on series_due,
+ e.amount exception_amount,e.currency exception_currency,e.due_on exception_due,
+ exists(select from private.invoice_series_approvals a
+    where a.claim_id=x.claim_id and a.revoked_at is null) reserved
+ from private.analytics_actor actor cross join public.invoices i
+ join public.invoice_items x on x.invoice_id=i.id join public.job_claims c on c.id=x.claim_id
+ left join private.invoice_series_approvals s on s.id=i.series_approval_id
+ and s.claim_id=x.claim_id and s.revoked_at is null and c.lecturer_id=i.user_id
+ left join private.invoice_exception_approvals e on e.id=i.exception_approval_id
+ and e.claim_id=x.claim_id and e.revoked_at is null and c.lecturer_id=i.user_id
+ where actor.finance and current_setting('request.path',true)='/rpc/review_invoice'
+ and i.id=nullif(current_setting('luminovia.review_invoice',true),'')::uuid"#,
+    ),
+    Projection::new(
         "submission_previous",
         r#"select i.id,i.number,i.issued_on,i.due_on,i.document_version_id,i.series_approval_id,i.exception_approval_id
  from private.submission_actor a join public.invoices i on i.user_id=a.id and i.client_id=a.client"#,

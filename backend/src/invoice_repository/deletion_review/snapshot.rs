@@ -1,11 +1,15 @@
 use super::*;
-use md5::{Digest, Md5};
+
 pub(super) fn digest(data: &[u8]) -> String {
-    Md5::digest(data)
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect::<Vec<_>>()
-        .join("")
+    super::super::request_keys::fingerprint(data)
+}
+
+/// Plan and execution must hash exactly the same ordered, persisted room bytes.
+pub(super) async fn owned_rooms(db: &mut PgConnection, owner: &str) -> Result<Vec<String>> {
+    let rooms=checked(sqlx::query_scalar::<_,String>(
+        "select to_jsonb(r)::text from public.chat_rooms r where r.owner_id=$1::text::uuid order by r.id limit 50001")
+        .bind(owner).fetch_all(db).await?)?;
+    Ok(rooms.into_iter().map(|r| digest(r.as_bytes())).collect())
 }
 pub(super) async fn review(db: &mut PgConnection, cat: &Catalog, s: &Scope) -> Result<Value> {
     review_with(db, cat, s, false, false).await
@@ -107,6 +111,30 @@ async fn review_with(
         hashes[t] = json!(digest(digests.concat().as_bytes()));
         if digests.is_empty() {
             continue;
+        }
+        // A retained binding protects the whole version history, even
+        // when an older version has no inbound reference of its own.
+        let retained = match t.as_str() {
+            "private.organisation_contract_files" => Some("x.retained_at is not null"),
+            "public.document_versions" => Some(
+                "exists(select from private.organisation_contract_files f
+                 where f.document_id=x.document_id and f.retained_at is not null)",
+            ),
+            _ => None,
+        };
+        if let Some(condition) = retained {
+            let sql = format!("select 1::int from {t} x where ({p}) and {condition} limit 50001");
+            let sql = if extra { remaining::query(sql) } else { sql };
+            let n = checked(
+                sqlx::query_scalar::<_, i32>(AssertSqlSafe(sql))
+                    .persistent(false)
+                    .fetch_all(&mut *db)
+                    .await?,
+            )?
+            .len();
+            if n > 0 {
+                blockers.push(json!({"code":"referenced","kind":"retained_contract","count":n}));
+            }
         }
         for fk in cat.references(t) {
             catalog::table(&fk.child)?;

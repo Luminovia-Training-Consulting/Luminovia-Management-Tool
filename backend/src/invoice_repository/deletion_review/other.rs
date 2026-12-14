@@ -141,8 +141,7 @@ fn add_hash(value: &mut Value, key: &str, digests: Vec<String>) {
 pub(super) async fn extend(db: &mut PgConnection, id: &str, value: &mut Value) -> Result<()> {
     let audit=checked(sqlx::query_scalar::<_,String>("select review_hash from private.deletion_account_audit order by review_hash limit 50001")
         .fetch_all(&mut *db).await?)?;
-    let rooms=checked(sqlx::query_scalar::<_,String>("select md5(to_jsonb(r)::text) from public.chat_rooms r where r.owner_id=$1::text::uuid order by r.id limit 50001")
-        .bind(id).fetch_all(&mut *db).await?)?;
+    let rooms = snapshot::owned_rooms(db, id).await?;
     add_hash(value, "audit_attributions", audit);
     add_hash(value, "released_chat_ownership", rooms);
     let blockers = value["blockers"].as_array_mut().ok_or(INVALID)?;

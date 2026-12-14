@@ -40,11 +40,15 @@ pub(crate) fn service_views(out: &mut impl Write, login: &str) -> io::Result<()>
  and not has_table_privilege(r.oid,'vault.secrets','UPDATE,INSERT,DELETE'))) then '' else '{login}' end)::regrole;
  create or replace view private.relay_scope with (security_barrier=true) as
  select i.edition='internal' internal,
- case when i.edition='internal' then 'active' when v.terms->>'release_commit'=a.release_commit then c.licence_status end licence,
+ case when i.edition='internal' then 'active' when v.terms->>'release_commit'=a.release_commit and v.starts_at<=statement_timestamp() and
+ ((current_setting('luminovia.relay_period',true)='active' and statement_timestamp()<v.expires_at)
+ or (current_setting('luminovia.relay_period',true)='grace' and statement_timestamp()>=v.expires_at
+ and statement_timestamp()<v.grace_until)) then current_setting('luminovia.relay_period',true) end licence,
  a.release_commit,current_setting('luminovia.relay_operation',true) operation,
  nullif(current_setting('luminovia.relay_target',true),'')::uuid target,
- nullif(current_setting('luminovia.relay_token',true),'')::uuid token
- from private.installation_identity i left join public.installation_capability_state c using(installation_id)
+ nullif(current_setting('luminovia.relay_token',true),'')::uuid token,
+ v.starts_at,v.expires_at,v.grace_until,v.terms->>'release_commit'=a.release_commit release_matches
+ from private.installation_identity i
  left join private.academy_course_access a using(installation_id)
  left join private.installation_verified_licence v using(installation_id)
  where i.singleton and i.installation_id=nullif(current_setting('luminovia.relay_installation',true),'')::uuid

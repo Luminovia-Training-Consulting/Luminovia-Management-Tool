@@ -187,10 +187,13 @@ async fn reserve(db: &mut PgConnection, req: &Request, t: &Target) -> Result<Val
                 || r.try_get::<Option<String>, _>("organisation_id")? != t.org,
         );
     }
-    if sqlx::query("select 1 from private.invite_recent limit 5")
-        .fetch_all(&mut *db)
-        .await?
-        .len()
+    if sqlx::query(
+        "select 1 from private.invite_recent where created_at>$1::text::timestamptz limit 5",
+    )
+    .bind(clock::deadline(clock::transaction_at(db).await?, -900)?)
+    .fetch_all(&mut *db)
+    .await?
+    .len()
         >= 5
     {
         return Ok(json!({"status":"throttled"}));

@@ -4,16 +4,9 @@ use super::{
     HashMap, HashSet, PgConnection, ReadError, Row, Timestamp, Value, json, operations::Course,
     selected, stamp, utc,
 };
-use md5::{Digest, Md5};
+
 pub(in crate::invoice_repository) fn fingerprint(source: &str) -> String {
-    let digest = Md5::digest(source.as_bytes());
-    let mut out = String::with_capacity(32);
-    const HEX: &[u8] = b"0123456789abcdef";
-    for &b in digest.as_slice() {
-        out.push(HEX[(b >> 4) as usize] as char);
-        out.push(HEX[(b & 15) as usize] as char);
-    }
-    out
+    super::super::request_keys::fingerprint(source.as_bytes())
 }
 pub(in crate::invoice_repository) fn epoch(at: Timestamp) -> String {
     let n = at.as_microsecond();

@@ -197,5 +197,22 @@ async fn submit(
     };
     sqlx::query("select v.id from private.submission_lock_version v join private.submission_lock_pdf d on d.id=v.document_id for share of d,v")
  .fetch_optional(&mut *db).await?.ok_or(DENIED)?;
+    // Only the exact, owned PDF is visible here. Never expose another
+    // organisation's invoice number, amount, intake identifier or reason.
+    let use_state = sqlx::query(
+        "select customer_invoice,customer_credit,intake_status from private.submission_evidence",
+    )
+    .fetch_optional(&mut *db)
+    .await?
+    .ok_or(DENIED)?;
+    if use_state.try_get::<bool, _>("customer_invoice")?
+        || use_state.try_get::<bool, _>("customer_credit")?
+        || matches!(
+            use_state.try_get::<Option<&str>, _>("intake_status")?,
+            Some("pending" | "approving")
+        )
+    {
+        return Err(STALE);
+    }
     persist::insert(db, &req, invoice).await
 }

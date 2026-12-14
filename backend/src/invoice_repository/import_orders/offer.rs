@@ -111,12 +111,9 @@ pub(super) async fn submit(
      "time_zone":run["time_zone"],"delivery_type":run["delivery_type"],"sessions":run["sessions"],"topic_ids":ids,
      "gross_amount":price["amount"],"gross_total_amount":total(price,run)?,"currency":price["currency"],"rate_unit":price["rate_unit"]
     });
-    let client = sqlx::query_scalar::<_, String>(
-        "select md5('company-json-customer-request:'||$1::text)::uuid::text",
-    )
-    .bind(key)
-    .fetch_one(&mut *db)
-    .await?;
+    let client = crate::invoice_repository::request_keys::stable(&format!(
+        "company-json-customer-request:{key}"
+    ));
     let request = catalogue::import_request(
         db,
         json!({"p_organisation_id":company,"p_client_id":client,"p_payload":payload}),

@@ -40,9 +40,7 @@ pub(super) async fn capture(db: &mut PgConnection, op: &Operation) -> Result<Opt
     let rooms=checked(sqlx::query_scalar::<_,String>(
         "select id::text from private.removal_dependent_rooms order by id limit 50001 for update")
         .fetch_all(&mut *db).await?)?;
-    let hashes=checked(sqlx::query_scalar::<_,String>(
-        "select md5(to_jsonb(r)::text) from public.chat_rooms r where r.owner_id=$1::text::uuid order by r.id limit 50001")
-        .bind(id).fetch_all(&mut *db).await?)?;
+    let hashes = snapshot::owned_rooms(db, id).await?;
     if expected["counts"]["released_chat_ownership"].as_u64() != Some(rooms.len() as u64)
         || hashes.len() != rooms.len()
         || expected["hashes"]["released_chat_ownership"]

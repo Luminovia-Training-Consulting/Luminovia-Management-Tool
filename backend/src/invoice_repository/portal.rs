@@ -103,6 +103,18 @@ struct Installation {
     matching_release: bool,
     standard: bool,
 }
+pub(super) fn licence_period(r: &sqlx::postgres::PgRow) -> Result<&'static str> {
+    let observed = stamp(r.try_get("observed")?)?;
+    Ok(if observed < stamp(r.try_get("starts_at")?)? {
+        "scheduled"
+    } else if observed < stamp(r.try_get("expires_at")?)? {
+        "active"
+    } else if observed < stamp(r.try_get("grace_until")?)? {
+        "grace"
+    } else {
+        "expired"
+    })
+}
 impl Installation {
     async fn load(db: &mut PgConnection) -> Result<Self> {
         let r=sqlx::query("select installation_id::text,edition::text,enabled,licensed,starts_at::text,expires_at::text,
@@ -114,16 +126,7 @@ impl Installation {
         } else if !r.try_get::<bool, _>("licensed")? {
             "unlicensed"
         } else {
-            let observed = stamp(r.try_get("observed")?)?;
-            if observed < stamp(r.try_get("starts_at")?)? {
-                "scheduled"
-            } else if observed < stamp(r.try_get("expires_at")?)? {
-                "active"
-            } else if observed < stamp(r.try_get("grace_until")?)? {
-                "grace"
-            } else {
-                "expired"
-            }
+            licence_period(&r)?
         };
         Ok(Self {
             id: r.try_get("installation_id")?,

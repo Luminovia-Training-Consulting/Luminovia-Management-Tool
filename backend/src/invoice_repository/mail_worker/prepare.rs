@@ -3,13 +3,26 @@ use super::*;
 use jiff::civil::Time;
 use serde_json::Value;
 
-async fn facts(db: &mut PgConnection) -> Result<Option<Value>> {
+async fn facts(db: &mut PgConnection, now: jiff::Timestamp) -> Result<Option<Value>> {
     let raw: Option<String> =
         sqlx::query_scalar("select row_to_json(n)::text from private.relay_recipient n")
             .fetch_optional(db)
             .await?;
-    raw.map(|s| serde_json::from_str(&s).map_err(|_| INVALID))
-        .transpose()
+    let Some(raw) = raw else { return Ok(None) };
+    let mut n: Value = serde_json::from_str(&raw).map_err(|_| INVALID)?;
+    if n["kind"] == "contract_expiring" {
+        // A worker upgrade must never trust an old SQL projection of eligibility.
+        // Reject mismatched installations instead of suppressing a leased notice.
+        let end = n.get("contract_end").ok_or(INVALID)?;
+        n["expiring"] = json!(match end.as_str() {
+            None | Some("infinity") => false,
+            Some(raw) => {
+                let expires = super::super::period::stamp(raw)?;
+                expires > now && expires <= super::super::period::shift(now, 30 * 86400)?
+            }
+        });
+    }
+    Ok(Some(n))
 }
 
 fn quiet(now: jiff::Timestamp, n: &Value) -> Result<Option<String>> {
@@ -161,7 +174,7 @@ async fn prepare(
         return Ok(None);
     };
     let now = super::super::period::stamp(&clock)?;
-    let n = facts(db).await?.unwrap_or(Value::Null);
+    let n = facts(db, now).await?.unwrap_or(Value::Null);
     let mut out = json!({"id":id(key)?,"lease_token":id(token)?});
     if !recipient::allowed(&n, internal, push)
         || !recipient::target(db, reader, &n, &mut out, push).await?
@@ -238,21 +251,14 @@ pub async fn authorize_academy_notification_email(
     {
         return Ok(false);
     }
-    let Some(n) = facts(tx).await? else {
+    let now = super::super::period::transaction_at(tx).await?;
+    let Some(n) = facts(tx, now).await? else {
         return Ok(false);
     };
     let mut out = json!({});
     if n["email"] != recipient
         || !recipient::allowed(&n, false, false)
-        || quiet(
-            super::super::period::stamp(
-                &sqlx::query_scalar::<_, String>("select now()::text")
-                    .fetch_one(&mut **tx)
-                    .await?,
-            )?,
-            &n,
-        )?
-        .is_some()
+        || quiet(now, &n)?.is_some()
         || !recipient::target(tx, reader, &n, &mut out, false).await?
     {
         return Ok(false);

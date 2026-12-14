@@ -1,6 +1,4 @@
 use super::*;
-use md5::{Digest as _, Md5};
-use std::fmt::Write;
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Batch {
@@ -12,15 +10,9 @@ pub(super) struct Batch {
 }
 // Preserve the sender's existing per-message idempotency keys.
 fn client_id(request: &str, position: usize) -> String {
-    let hash = Md5::digest(format!("chat-draft-import:{request}:{position}").as_bytes());
-    let mut id = String::with_capacity(36);
-    for (i, b) in hash.iter().enumerate() {
-        if matches!(i, 4 | 6 | 8 | 10) {
-            id.push('-');
-        }
-        let _ = write!(id, "{b:02x}");
-    }
-    id
+    crate::invoice_repository::request_keys::stable(&format!(
+        "chat-draft-import:{request}:{position}"
+    ))
 }
 pub(super) async fn batch(db: &mut PgConnection, q: Batch) -> Result<Value> {
     let scope = Scope::load(db, &q.p_room_id).await?;

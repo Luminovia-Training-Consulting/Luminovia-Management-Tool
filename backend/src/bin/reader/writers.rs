@@ -10,6 +10,8 @@ pub(super) use academy_capacity::install_worker as install_capacity_worker;
 mod assignment_snapshot;
 #[path = "authoring.rs"]
 mod authoring;
+#[path = "avatar.rs"]
+mod avatar;
 #[path = "business_activity.rs"]
 mod business_activity;
 pub(super) use business_activity::{activity_guard, activity_view};
@@ -34,6 +36,7 @@ struct Hook(&'static str, &'static str, &'static str, &'static str);
 
 pub(super) fn install(out: &mut impl Write, login: &str) -> io::Result<()> {
     authoring::install(out, login)?;
+    avatar::install(out, login)?;
     assignment_snapshot::install(out, login)?;
     commission_hooks::install(out, login)?;
     job_effects::install(out, login)?;

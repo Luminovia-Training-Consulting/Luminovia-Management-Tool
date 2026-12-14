@@ -424,7 +424,7 @@ commands! {
  values($1::text::uuid,$2::text::uuid,$3::text::uuid,$4::text::numeric,$5::text::numeric,$6,$7,$8,$9,$10::text::uuid) returning id::text", "id::uuid", "", "*";
         CREATED_PLAN_CAT_CLAIMS: "created",
             "insert into private.plan_cat_claims(job_id,lecturer_id,idempotency_key,amount,total_amount,currency,rate_unit,terms,terms_version)
-        values($1::text::uuid,$2::text::uuid,md5('recorded-course-json:'||$3::text)::uuid,0,0,'EUR','fixed_total',$4,$5) returning id::text", "id::uuid", "", "*";
+        values($1::text::uuid,$2::text::uuid,$3::text::uuid,0,0,'EUR','fixed_total',$4,$5) returning id::text", "id::uuid", "", "*";
         CREATED_IMPORT_CLAIMS: "created",
             "insert into private.import_claims(job_id,lecturer_id,idempotency_key,amount,total_amount,currency,
             rate_unit,terms,terms_version,contract_id)
