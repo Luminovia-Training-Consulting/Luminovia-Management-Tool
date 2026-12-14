@@ -14,6 +14,7 @@ pub(super) struct Commands<'a, W> {
     out: &'a mut W,
     gate: String,
     enabled: bool,
+    names: std::collections::BTreeSet<String>,
 }
 impl<'a, W: Write> Commands<'a, W> {
     pub(super) fn new(out: &'a mut W, login: Option<&str>) -> Self {
@@ -21,9 +22,18 @@ impl<'a, W: Write> Commands<'a, W> {
             out,
             gate: login.map_or_else(|| "false".into(), |s| format!("session_user='{s}'::name")),
             enabled: login.is_some(),
+            names: Default::default(),
         }
     }
+    pub(super) fn reserve(&mut self, name: &str) -> io::Result<()> {
+        super::ordering::name(name)?;
+        if !self.names.insert(name.into()) {
+            return Err(super::ordering::duplicate(name));
+        }
+        Ok(())
+    }
     pub(super) fn guard(&mut self, name: &str, permission: &str) -> io::Result<()> {
+        self.reserve(name)?;
         let gate = &self.gate;
         writeln!(
             self.out,
@@ -41,6 +51,7 @@ impl<'a, W: Write> Commands<'a, W> {
     ) -> io::Result<()> {
         for &(suffix, fields, table, restriction, permissions) in definitions {
             let name = format!("{prefix}{suffix}");
+            self.reserve(&name)?;
             let gate = &self.gate;
             writeln!(
                 self.out,

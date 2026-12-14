@@ -29,7 +29,7 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  from private.work_task_templates w join private.plan_ops_actor a on a.id=w.creator_id where not w.shared or a.jobs"#,
     ),
     Projection::new(
-        "plan_ops_templates",
+        "plan_ops_owned_templates",
         r#"select true owned from private.work_task_templates w
  join private.plan_ops_actor a on a.id=w.creator_id"#,
     ),

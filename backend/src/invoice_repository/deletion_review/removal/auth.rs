@@ -137,12 +137,7 @@ pub(super) async fn check() -> Result<()> {
 
 async fn identity(db: &mut PgConnection, target: &str) -> Result<Option<String>> {
     account::bind(db, target).await?;
-    sqlx::query_scalar::<_, Option<String>>(
-        "select fingerprint from private.removal_account_identity",
-    )
-    .fetch_optional(db)
-    .await?
-    .ok_or(DENIED)
+    account::creation_digest(db, target).await
 }
 
 // Absence requires an authorized row returning SQL NULL. An invisible or

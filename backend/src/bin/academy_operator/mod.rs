@@ -5,6 +5,7 @@ use std::io::Read;
 use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 mod access;
 mod administrator;
+mod first_profile;
 mod licence;
 mod status;
 mod verify;
@@ -27,6 +28,7 @@ struct Command {
     envelope: String,
     previous_envelope: Option<String>,
     first_administrator: Option<String>,
+    first_profile: Option<String>,
     brand: Option<Brand>,
     enabled: Option<bool>,
 }
@@ -66,6 +68,13 @@ pub(super) async fn run() -> Result<Value> {
     let shape: Value = serde_json::from_slice(&buf)?;
     require(shape.get("brand").is_none_or(Value::is_object))?;
     let cmd: Command = serde_json::from_slice(&buf)?;
+    if shape.get("first_profile").is_some() {
+        require(
+            cmd.action == "prepare"
+                && cmd.first_administrator.is_some()
+                && cmd.first_profile.is_some(),
+        )?;
+    }
     let (terms, raw, previous) = verify::signed(&cmd)?;
     let socket = std::env::var("PGHOST")?;
     let name = std::env::var("PGDATABASE")?;
@@ -132,7 +141,7 @@ pub(super) async fn run() -> Result<Value> {
                 access::pin_brand(db, &terms, brand).await?;
             }
             if let Some(id) = cmd.first_administrator.as_deref() {
-                administrator::bootstrap(db, &terms, id).await?;
+                administrator::bootstrap(db, &terms, id, cmd.first_profile.as_deref()).await?;
             }
             licence::prepared(db, &terms, cmd.first_administrator.as_deref()).await?
         }

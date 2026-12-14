@@ -338,6 +338,9 @@ mod workspace;
 mod writers;
 use std::io::{self, Write};
 
+#[path = "reader/ordering.rs"]
+mod ordering;
+
 struct Projection {
     name: &'static str,
     rows: &'static str,
@@ -855,7 +858,9 @@ fn main() -> io::Result<()> {
         learning_remaining::PROJECTIONS,
         learning_history::PROJECTIONS,
     ];
-    for view in groups.iter().copied().flatten() {
+    let ordered = ordering::ordered(groups)?;
+    projection_refresh::close_previous_shapes(&mut out)?;
+    for &view in &ordered {
         if view.name == "reader_identity" {
             identity::factors(&mut out, &login)?;
         }
@@ -913,6 +918,9 @@ fn main() -> io::Result<()> {
     api_access::install(&mut out, &login)?;
     enquiries::install(&mut out, &login, writer.as_deref())?;
     let mut access = commands::Commands::new(&mut out, writer.as_deref());
+    for view in ordered {
+        access.reserve(view.name)?;
+    }
     pricing::commands(&mut access)?;
     accounting::commands(&mut access)?;
     api_access::commands(&mut access)?;

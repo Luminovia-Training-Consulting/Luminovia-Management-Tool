@@ -26,7 +26,7 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  where j.id=nullif(current_setting('luminovia.edit_job',true),'')::uuid"#,
     ),
     Projection::new(
-        "correction_assignments",
+        "correction_assignments_v2",
         r#"select c.id,c.lecturer_id,c.lecturer_id=auth.uid() as own,
  c.amount,c.total_amount,c.terms,c.rate_unit,c.currency,c.contract_id,
  l.claim_id is not null ledger,l.gross_amount,l.gross_total_amount,l.organisation_id,l.currency as ledger_currency,
@@ -54,8 +54,8 @@ use std::io::{self, Write};
 pub(super) fn commands(c: &mut super::commands::Commands<'_, impl Write>) -> io::Result<()> {
     c.install("correct_","exists(select from private.correction_actor) and current_setting('request.path',true) in ('/rpc/apply_job_direct_edit','/rpc/decide_company_assignment_change')",&[
  ("receipts","actor_id,request_id,request_digest,result,money_scope","private.job_direct_edit_receipts","actor_id=auth.uid()","select,insert"),
- ("people","id,active","public.profiles","id=auth.uid() or id in(select lecturer_id from private.correction_assignments)","select,update(id)"),
- ("topics","user_id,topic_id","public.lecturer_topics","user_id in(select lecturer_id from private.correction_assignments)","select,update(topic_id)"),
+ ("people","id,active","public.profiles","id=auth.uid() or id in(select lecturer_id from private.correction_assignments_v2)","select,update(id)"),
+ ("topics","user_id,topic_id","public.lecturer_topics","user_id in(select lecturer_id from private.correction_assignments_v2)","select,update(topic_id)"),
  ("jobs","id,title,description,location,terms,requires_contract,claim_deadline,currency,rate_unit,amount,total_amount,lifecycle_version,terms_version,capacity","public.jobs","id=nullif(current_setting('luminovia.edit_job',true),'')::uuid","select,update(capacity,title,description,location,terms,requires_contract,claim_deadline,currency,rate_unit,amount,total_amount,lifecycle_version,terms_version)"),
  ("claims","id,lecturer_id","public.job_claims","job_id=(select id from private.correct_jobs) and status='confirmed'","select,update(id)"),
  ("runs","id,venue,archived_at","public.course_runs","id=(select course_run_id from private.correction_source)","select,update(venue)"),

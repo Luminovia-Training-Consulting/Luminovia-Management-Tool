@@ -1,5 +1,10 @@
 use super::*;
-pub(super) async fn bootstrap(db: &mut PgConnection, t: &Terms, id: &str) -> Result<()> {
+pub(super) async fn bootstrap(
+    db: &mut PgConnection,
+    t: &Terms,
+    id: &str,
+    handover: Option<&str>,
+) -> Result<()> {
     require(
         id.parse::<luminovia_backend::identifiers::UserId>()?
             .to_string()
@@ -19,6 +24,9 @@ pub(super) async fn bootstrap(db: &mut PgConnection, t: &Terms, id: &str) -> Res
     .execute(&mut *db)
     .await?;
     let previous:Option<String>=sqlx::query_scalar("select administrator_id::text from private.academy_first_administrator where installation_id=$1::text::uuid").bind(&t.installation_id).fetch_optional(&mut *db).await?;
+    if let Some(input) = handover {
+        first_profile::provision(db, t, id, input, previous.is_some()).await?;
+    }
     if let Some(previous) = previous {
         require(previous == id)?;
         sqlx::query("select p.id from public.profiles p join public.user_roles r on r.user_id=p.id where p.id=$1::text::uuid and p.active and r.role='admin'").bind(id).fetch_one(db).await?;

@@ -12,7 +12,7 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  and current_setting('request.path',true)='/rpc/platform_json_targets'"#,
     ),
     Projection::new(
-        "target_catalogue_labels",
+        "target_catalogue_fields_v2",
         r#"
  select o.id,o.name label,null::text as secondary,null::timestamptz as starts_at from public.organisations o cross join private.target_catalogue_actor a
  where (a.kind='company' and a.companies)

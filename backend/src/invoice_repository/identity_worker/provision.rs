@@ -5,18 +5,8 @@ use super::*;
 #[path = "../../identity_profile_sql.rs"]
 mod sql;
 
-fn display_reference() -> Result<String> {
-    let mut entropy = [0_u8; 10];
-    getrandom::fill(&mut entropy).map_err(|_| ReadError::Unavailable)?;
-
-    let mut id = String::with_capacity(27);
-    id.push_str("LV");
-    for [high, low] in entropy.as_chunks::<2>().0 {
-        use std::fmt::Write;
-        write!(id, "-{high:02X}{low:02X}").map_err(|_| INVALID)?;
-    }
-    Ok(id)
-}
+#[path = "../../profile_reference.rs"]
+mod reference;
 
 pub(super) async fn create(db: &mut PgConnection, user: &str, missing: ReadError) -> Result<()> {
     let allowed = sqlx::query_scalar::<_, bool>(
@@ -35,7 +25,7 @@ pub(super) async fn create(db: &mut PgConnection, user: &str, missing: ReadError
     for _ in 0..4 {
         let result = sqlx::query_as::<_, (Option<bool>, bool, bool)>(sql::INITIALIZE)
             .bind(user)
-            .bind(display_reference()?)
+            .bind(reference::generate().map_err(|_| ReadError::Unavailable)?)
             .fetch_one(&mut *db)
             .await?;
         match result {

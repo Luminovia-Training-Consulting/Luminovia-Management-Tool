@@ -2,7 +2,7 @@
 use super::Projection;
 pub(super) const PROJECTIONS: &[Projection] = &[
     Projection::new(
-        "series_claims",
+        "series_claims_v2",
         r#"select c.id,c.title,c.status,c.currency,c.mine,c.total_amount,c.invoiced,
         source.contract_id,source.created_at,amendment.id as amendment,amendment.accepted->>'total_amount' as amended,c.company_internal
         from private.case_claims c join public.job_claims source on source.id=c.id

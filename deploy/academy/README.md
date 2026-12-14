@@ -167,6 +167,28 @@ node scripts/academy-installation.mjs "$signed_licence" "$licence_public_key" \
   "$installation_id" "$edition" "$release_commit" --course-access on
 ```
 
+### Optional profile creation for the first verified identity
+
+The local Rust operator can initialize a missing profile alongside the first
+administrator handover. Keep ingress closed. Confirm the approved email in
+the dedicated Auth service after preparing the installation and before the
+first sign-in. Store a private JSON object with exactly five string fields
+in a file owned by the operator with mode `0600`. Use the signed
+`installation_id` and `release_commit`, the approved `email`, and the
+provider's `auth_id` and exact RFC 3339 `created_at` timestamp.
+
+Set `PORTAL_ACADEMY_OPERATOR_BIN` to the absolute verified Rust operator path,
+use local Unix-socket database settings, and append
+`--provision-profile /absolute/private/handover.json` after
+`--first-admin "$first_admin_auth_id"`. The option requires the local
+operator. Compose and SQL execution cannot consume the handover file.
+
+Provisioning requires an otherwise empty account directory, a verified
+email, no account deletion history for that identity and no enabled course
+access. It never reactivates an existing profile. The normal seat, licence
+and authenticator checks still apply. An error rolls back the transaction.
+A retry after successful handover must match the first-administrator receipt.
+
 ## Verify before opening ingress
 
 The two Compose profiles and the first-install command are covered by the dedicated tests.

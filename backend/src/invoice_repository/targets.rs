@@ -150,7 +150,7 @@ async fn candidates(
           "select t.id::text as id,t.label,t.secondary,t.starts_at::text as first_at,
              case when $3 then lower(t.label) end as folded,
              case when $3 then lower(t.secondary) end as translated
-           from private.target_catalogue_labels t
+           from private.target_catalogue_fields_v2 t
            where ($1::text is null or t.id>$1::text::uuid) and (t.label is not null or $5)
              and ($2::text='' or $3 or (t.starts_at >= $6::text::timestamptz and t.starts_at < $7::text::timestamptz)
                   or strpos(lower(t.label),$2)>0 or strpos(lower(t.secondary),$2)>0 or strpos(t.id::text,$2)>0)

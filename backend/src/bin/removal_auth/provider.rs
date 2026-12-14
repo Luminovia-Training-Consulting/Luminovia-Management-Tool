@@ -9,8 +9,8 @@ use http_body_util::{BodyExt, Full, Limited};
 use hyper::client::conn::http1;
 use hyper_util::rt::TokioIo;
 use luminovia_backend::identifiers::UserId;
+use luminovia_backend::removal_identity::fingerprint;
 use serde::Deserialize;
-use sha2::{Digest, Sha256};
 use std::{net::Ipv4Addr, time::Duration};
 use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 use tokio::{net::TcpStream, task::JoinSet, time::timeout};
@@ -66,8 +66,8 @@ fn verify_user(body: &[u8], target: UserId, expected: &str) -> Result<Outcome> {
     if user.id != target.to_string() || nanos % 1000 != 0 {
         return Err(denied());
     }
-    let hash = Sha256::digest(format!("{target}:{}", nanos / 1000).as_bytes());
-    if format!("{hash:x}") != expected {
+    let micros = i64::try_from(nanos / 1000).map_err(|_| denied())?;
+    if fingerprint(user.id, micros) != expected {
         return Err(denied());
     }
     Ok(Outcome::Present)

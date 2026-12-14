@@ -37,6 +37,8 @@ pub mod lti_ags;
 pub mod platform_split;
 pub mod portal_route;
 pub mod qualification_passport;
+#[cfg(feature = "finance-db")]
+pub mod removal_identity;
 pub mod teaching_price;
 pub mod upload_lease;
 pub mod upload_policy;

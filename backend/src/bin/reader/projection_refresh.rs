@@ -4,6 +4,22 @@
 use super::{identity_profiles, identity_worker};
 use std::io::{self, Write};
 
+/// Older snapshots used different column orders for the claim and change
+/// views, and formatted catalogue labels inside the database. They are not
+/// interchangeable with today's raw fields. The host stops the previous
+/// binaries before this transaction. Retire only the grants on known views,
+/// retaining dependency objects. Never execute SQL from stored definitions.
+pub(super) fn close_previous_shapes(out: &mut impl Write) -> io::Result<()> {
+    writeln!(
+        out,
+        r"select format('revoke all on private.%I from public,anon,authenticated,service_role', c.relname)
+ from pg_catalog.pg_class c
+ where c.relnamespace='private'::regnamespace and c.relkind='v'
+ and c.relname in ('change_source','series_claims','correction_assignments','target_catalogue_labels')
+ order by c.relname \gexec"
+    )
+}
+
 /// Retain the execution-specific actor, target and digest branches as a unit.
 /// Partial provisioning must be resolved by the operator. No stored SQL is
 /// evaluated or copied into the generated installation.

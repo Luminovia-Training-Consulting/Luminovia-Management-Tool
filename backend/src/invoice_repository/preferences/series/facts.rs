@@ -90,7 +90,7 @@ pub(in crate::invoice_repository) async fn load(
         c.contract_id::text,c.created_at::text,c.amendment::text,c.amended,
         exists(select from private.series_exceptions e where e.claim_id=c.id and e.revoked_at is null) as exception,
         exists(select from private.series_corrections a where a.claim_id=c.id and a.withdrawn_at is null) as correction
-        from private.series_claims c where c.id=any($1::text[]::uuid[]) limit $2").bind(claims).bind(LIMIT).fetch_all(&mut *db).await?)?;
+        from private.series_claims_v2 c where c.id=any($1::text[]::uuid[]) limit $2").bind(claims).bind(LIMIT).fetch_all(&mut *db).await?)?;
     for r in rows {
         let ceiling = i128::from(cents(
             optional(&r, "amended")?.unwrap_or(text(&r, "total_amount")?),

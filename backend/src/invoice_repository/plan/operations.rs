@@ -358,7 +358,7 @@ async fn save_template(
         )
         .execute(&mut *db)
         .await?;
-        if sqlx::query("select owned from private.plan_ops_templates offset 99 limit 1")
+        if sqlx::query("select owned from private.plan_ops_owned_templates offset 99 limit 1")
             .fetch_optional(&mut *db)
             .await?
             .is_some()

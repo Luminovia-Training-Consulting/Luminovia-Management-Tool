@@ -1,6 +1,7 @@
 //! Native accounts carry an opaque Auth identity digest in the private plan.
 //! No old preview, username, email address or session-supplied target is usable.
 use super::*;
+use sha2::{Digest, Sha256};
 
 pub(in crate::invoice_repository::deletion_review) async fn precheck() -> Result<()> {
     if !supports("account") {
@@ -15,6 +16,29 @@ pub(super) async fn bind(db: &mut PgConnection, id: &str) -> Result<()> {
         .execute(db)
         .await?;
     Ok(())
+}
+
+/// Caller must bind the target first. The view checks the signed-in actor and
+/// operation, and only returns a row for this specific ID. Zero rows is denial.
+pub(super) async fn creation_digest(db: &mut PgConnection, id: &str) -> Result<Option<String>> {
+    let target = uuid(id)?;
+    let observed = sqlx::query_scalar::<_, Option<String>>(
+        "select identity_created_at::text from private.removal_account_identity
+         where current_setting('luminovia.removal_account',true)=$1",
+    )
+    .bind(&target)
+    .fetch_optional(db)
+    .await?
+    .ok_or(DENIED)?;
+    observed
+        .map(|raw| {
+            let at = crate::invoice_repository::period::stamp(&raw)?;
+            Ok(crate::removal_identity::fingerprint(
+                &target,
+                at.as_microsecond(),
+            ))
+        })
+        .transpose()
 }
 
 pub(in crate::invoice_repository::deletion_review) async fn extend(
@@ -45,14 +69,7 @@ pub(in crate::invoice_repository::deletion_review) async fn extend(
     .fetch_optional(&mut *db)
     .await?
     .ok_or(CHANGED)?;
-    let fingerprint: String =
-        sqlx::query_scalar("select fingerprint from private.removal_account_identity")
-            .fetch_optional(&mut *db)
-            .await?
-            .ok_or(DENIED)?;
-    if !valid(&fingerprint) {
-        return Err(DENIED);
-    }
+    let fingerprint = creation_digest(db, id).await?.ok_or(DENIED)?;
     snapshot["hashes"]["auth.users"] = json!(fingerprint);
     // Do not disable an account if the reviewed nonempty graph includes any
     // unguarded relation. The worker repeats its own privilege checks.
@@ -179,7 +196,7 @@ async fn uncovered_auth_references(
         catalog::table(&table)?;
         let keys = apply::primary_key(db, &table).await?;
         let sql = format!(
-            "select encode(sha256(convert_to(row({keys})::text,'UTF8')),'hex')
+            "select row({keys})::text
              from {table} x where {predicate} limit 50001"
         );
         let reviewed = checked(
@@ -189,6 +206,7 @@ async fn uncovered_auth_references(
                 .await?,
         )?
         .into_iter()
+        .map(|key| format!("{:x}", Sha256::digest(key.as_bytes())))
         .collect::<BTreeSet<_>>();
         unresolved += hashes.iter().filter(|key| !reviewed.contains(*key)).count();
     }

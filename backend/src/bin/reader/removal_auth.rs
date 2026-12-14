@@ -1,4 +1,4 @@
-//! Grant only the identity fingerprint of the already authorized account.
+//! Grant only the creation instant of the already authorized account.
 //! A denied query returns no row; an absent account returns one NULL.
 use luminovia_backend::invoice_repository::removal::fence;
 use std::io::{self, Write};
@@ -16,9 +16,10 @@ select 1/(case when count(*)=2 then 1 else 0 end)
  and not has_any_column_privilege(r.oid,'auth.users','SELECT,INSERT,UPDATE')
  and not has_table_privilege(r.oid,'auth.users','DELETE,TRUNCATE');
 create or replace view private.removal_account_identity with(security_barrier=true) as
- select case when u.id is null then null
-   else encode(sha256(convert_to(u.id::text||':'||(extract(epoch from u.created_at)*1000000)::bigint::text,'UTF8')),'hex')
-   end as fingerprint
+ -- Existing readers must reject a present account until their upgrade.
+ -- They interpret NULL as absence. Empty text cannot match an approved digest.
+ select case when u.id is not null then ''::text end as fingerprint,
+ u.created_at as identity_created_at
  from (
    select t.id from private.deletion_account_target t
    where session_user='{reviewer}'::name and current_user=session_user

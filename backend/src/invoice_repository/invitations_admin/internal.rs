@@ -4,11 +4,12 @@ use sqlx::Connection;
 
 async fn authorize(db: &mut PgConnection, t: &Target, retry: bool) -> Result<()> {
     actor(db).await?;
-    let a =
-        sqlx::query("select admin,management,finance,mail from private.invite_actor where manage")
-            .fetch_optional(&mut *db)
-            .await?
-            .ok_or(DENIED)?;
+    let a = sqlx::query(
+        "select admin,management,finance,mail from private.account_invite_actor where manage",
+    )
+    .fetch_optional(&mut *db)
+    .await?
+    .ok_or(DENIED)?;
     let valid = match t.role.as_str() {
         "owner" => false,
         "admin" | "management" => a.try_get("admin")?,

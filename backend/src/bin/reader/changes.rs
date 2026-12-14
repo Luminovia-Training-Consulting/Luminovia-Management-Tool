@@ -92,7 +92,7 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  from public.job_sessions s join private.change_offers j on j.id=s.job_id"#,
     ),
     Projection::new(
-        "change_source",
+        "change_source_v2",
         r#"select c.id,c.job_id,c.lecturer_id,c.course_run_id,c.staff,c.customer_id,c.commissioned,c.created_at,
  c.status claim_status,j.title,j.time_zone,j.delivery_type,j.location,j.description,j.lifecycle_version,j.status job_status,j.capacity,j.company_internal,
  b.amount,b.total_amount,b.currency,b.rate_unit,b.terms,p.display_name,

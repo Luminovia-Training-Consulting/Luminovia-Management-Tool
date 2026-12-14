@@ -107,7 +107,15 @@ function pinPdfBrand(terms, brand) {
 
 /** Forward only verified terms and confirm that the database accepted the same installation. */
 export async function prepareAcademyInstallation(
-  { envelope, publicKey, expected, now, firstAdministrator, releasePdfBrand },
+  {
+    envelope,
+    publicKey,
+    expected,
+    now,
+    firstAdministrator,
+    firstProfile,
+    releasePdfBrand,
+  },
   executeSql,
 ) {
   const { state, terms } = verifyAcademyLicence(
@@ -124,11 +132,17 @@ export async function prepareAcademyInstallation(
   )
     throw new Error("academy_first_administrator_id_invalid");
   const adminId = firstAdministrator?.toLowerCase();
+  if (
+    firstProfile !== undefined &&
+    (!executeSql[nativeOperator] || !adminId || typeof firstProfile !== "string")
+  )
+    throw new Error("academy_profile_requires_native_handover");
   let current;
   if (executeSql[nativeOperator]) {
     current = executeSql[nativeOperator](terms, envelope, publicKey, {
       action: "prepare",
       first_administrator: adminId,
+      first_profile: firstProfile,
       brand: validatedBrand(releasePdfBrand),
     });
   } else {
@@ -419,6 +433,29 @@ export async function academyDatabaseComposeArguments(
 /** Always use an explicit private libpq target or the staged Compose project. */
 // Only operatorSql creates this private capability. Injected executors and
 // staged Compose health checks keep their separate connection contract.
+// Keep the reviewed address out of argv, logs and receipts. Send the original
+// bytes through the private operator input to preserve duplicate-key checks.
+async function privateHandover(path) {
+  if (!isAbsolute(path) || realpathSync(path) !== path)
+    throw new Error("academy_profile_handover_path");
+  const before = lstatSync(path, { bigint: true });
+  if (
+    !before.isFile() ||
+    before.uid !== BigInt(process.getuid()) ||
+    (before.mode & 0o077n) !== 0n
+  )
+    throw new Error("academy_profile_handover_private");
+  const content = await readAcademyOperatorInput(path, 2048);
+  const after = lstatSync(path, { bigint: true });
+  if (
+    before.dev !== after.dev ||
+    before.ino !== after.ino ||
+    before.ctimeNs !== after.ctimeNs
+  )
+    throw new Error("academy_profile_handover_changed");
+  return new TextDecoder("utf-8", { fatal: true }).decode(content);
+}
+
 const nativeOperator = Symbol("academy operator");
 function localOperator(binary, root, timeout) {
   return (terms, envelope, publicKey, command) => {
@@ -650,7 +687,13 @@ if (
   try {
     const [licence, key, installationId, edition, release, ...extra] =
       process.argv.slice(2);
-    const [option, value] = extra;
+    const [option, value, profileOption, evidencePath] = extra;
+    const provisionProfile =
+      option === "--first-admin" &&
+      extra.length === 4 &&
+      profileOption === "--provision-profile" &&
+      Boolean(evidencePath) &&
+      Boolean(process.env.PORTAL_ACADEMY_OPERATOR_BIN);
     const courseAccess = option === "--course-access";
     const migrations = option === "--migrate" && extra.length === 1;
     const status = option === "--status" && extra.length === 1;
@@ -663,7 +706,7 @@ if (
       (extra.length > 0 &&
         !migrations &&
         !status &&
-        (extra.length !== 2 ||
+        ((!provisionProfile && extra.length !== 2) ||
           (courseAccess
             ? !["on", "off"].includes(value)
             : option !== "--first-admin" || !value)))
@@ -705,7 +748,14 @@ if (
             executeSql,
           )
         : await prepareAcademyInstallation(
-            { ...input, firstAdministrator: value, releasePdfBrand },
+            {
+              ...input,
+              firstAdministrator: value,
+              firstProfile: provisionProfile
+                ? await privateHandover(evidencePath)
+                : undefined,
+              releasePdfBrand,
+            },
             executeSql,
           );
     }
