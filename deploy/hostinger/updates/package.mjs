@@ -305,9 +305,11 @@ function workerArtifacts(sourceRoot, tracked) {
 const RUST_TOOLCHAIN = "1.100.1";
 const RUST_TARGET = "x86_64-unknown-linux-gnu";
 const RUST_FEATURES = ["calendar-api", "finance-db"];
-// Keep the five systemd binaries and their mount unchanged. This sixth
-// artifact has its own fixed destination, outside that shared directory.
+// Keep the five systemd binaries and their mount unchanged. Removal-auth keeps
+// its separate fixed destination outside that shared directory.
 const REMOVAL_AUTH = "luminovia-removal-auth";
+const RELEASE_CHECK = "luminovia-release-check";
+const RELEASE_CHECK_PATH = "deploy/hostinger/updates/luminovia-release-check";
 const RUST_BINS = [
     "luminovia-academy",
     "luminovia-api",
@@ -342,6 +344,21 @@ const RUST_OPTIONAL_FILES = [
     "deploy/hostinger/finance/native-database.yml",
     "deploy/hostinger/finance/native-mail.yml",
 ];
+
+function isLinuxX64Pie(data) {
+    return Buffer.isBuffer(data) && data.length >= 64 &&
+        data.readUInt32BE(0) === 0x7f454c46 && data[4] === 2 && data[5] === 1 &&
+        data.readUInt16LE(16) === 3 && data.readUInt16LE(18) === 62;
+}
+
+function readRustArtifact(workspace, name) {
+    const input = join(workspace, "target", RUST_TARGET, "release", name);
+    plainFile(input, workspace);
+    const data = readWorkerInput(input);
+    if (!isLinuxX64Pie(data))
+        throw new Error("Expected an x86-64 Linux PIE executable.");
+    return data;
+}
 
 // Use only regular files in this commit's backend tree. Even ignored Cargo
 // configuration, generated sources and previous target outputs stay outside.
@@ -425,17 +442,20 @@ function rustArtifacts(sourceRoot, commit) {
             ...targets.flatMap((name) => ["--bin", name]),
         ], build);
 
+        // Build this offline review utility separately so it does not inherit
+        // the five service binaries' calendar/finance feature set.
+        execFileSync(cargo, [
+            "build", "--release", "--frozen", "--target", RUST_TARGET,
+            "--features", "revamp-tools", "--bin", RELEASE_CHECK,
+        ], build);
+
         const artifacts = new Map();
         const binaries = [];
         let removalAuth;
+        const reviewTool = readRustArtifact(workspace, RELEASE_CHECK);
+        artifacts.set(RELEASE_CHECK_PATH, reviewTool);
         for (const name of targets) {
-            const input = join(workspace, "target", RUST_TARGET, "release", name);
-            plainFile(input, workspace);
-            const data = readWorkerInput(input);
-            if (data.length < 64 || data.readUInt32BE(0) !== 0x7f454c46 ||
-                data[4] !== 2 || data[5] !== 1 || data.readUInt16LE(16) !== 3 ||
-                data.readUInt16LE(18) !== 62)
-                throw new Error("Expected an x86-64 Linux PIE executable.");
+            const data = readRustArtifact(workspace, name);
             const path = (name === REMOVAL_AUTH ? "deploy/hostinger/finance/" : "deploy/hostinger/rust/") + name;
             const record = {path, sha256: hash(data), size: data.length};
             if (name === REMOVAL_AUTH) removalAuth = record;
