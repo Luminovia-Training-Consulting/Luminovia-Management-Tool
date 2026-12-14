@@ -8,6 +8,7 @@ interface Dependencies {
     origins: string[];
     documentInput?: (body: Record<string, unknown>) => Promise<{
         name: string;
+        renderLines: boolean;
         args: Record<string, unknown>;
     } | null>;
     authenticate: (token: string) => Promise<boolean | string>;
@@ -100,18 +101,13 @@ export function createCourseDocumentHandler(dependencies: Dependencies) {
             const retained = kind === "retained_course_file";
             const command = dependencies.documentInput
                 ? await dependencies.documentInput(body)
-                : (await import("./legacy.ts")).documentInput(body, !!dependencies.nativeDocumentRendering);
+                : (await import("./legacy.ts")).documentInput(
+                    body, !!dependencies.nativeDocumentRendering, !!dependencies.nativeFinanceRendering,
+                );
             if (!command) return json(400, "invalid_request");
-            const {name, args} = command;
-            if (kind === "qualification_passport" && dependencies.documentInput)
-                args.p_as_of = new Date().toISOString();
-            const nativeLines = kind === "assignment_confirmation" || kind === "earnings_statement"
-                ? dependencies.nativeFinanceRendering
-                : dependencies.nativeDocumentRendering && (kind === "completion" ||
-                    kind === "qualification_passport" || (attendance && body.format !== "csv"));
-            if (nativeLines) {
-                args.p_render_lines = true;
-                if (kind === "assignment_confirmation" && body.locale) args.p_render_locale = body.locale;
+            const {name, args, renderLines: nativeLines} = command;
+            if (typeof nativeLines !== "boolean" || nativeLines !== (args.p_render_lines === true)) {
+                return json(503, "document_unavailable");
             }
             const first = await dependencies.rpc(token, name, args);
             if (first.error || !first.data) return json(403, "document_unavailable");

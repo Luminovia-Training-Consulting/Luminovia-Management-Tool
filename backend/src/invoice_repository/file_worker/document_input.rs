@@ -23,10 +23,14 @@ fn route(v: Value) -> Option<Value> {
             .as_str()
             .filter(|s| (8..=300).contains(&s.trim().encode_utf16().count()))
     };
-    let (name, args) = match kind {
+    let (name, mut args) = match kind {
         "qualification_passport" if only(&["locale"]) && locale => (
             "own_qualification_passport",
-            json!({"p_locale":v["locale"]}),
+            // Both authorization reads must use exactly the same issue instant.
+            // Passport grants accept only whole microseconds.
+            json!({"p_locale":v["locale"],"p_as_of":jiff::Timestamp::from_microsecond(
+                jiff::Timestamp::now().as_microsecond()
+            ).ok()?.to_string()}),
         ),
         "attendance" | "attendance_session" if only(&["id", "format"]) => {
             let mut args = json!({"p_kind":kind,"p_id":id("id")?});
@@ -117,5 +121,21 @@ fn route(v: Value) -> Option<Value> {
         }
         _ => return None,
     };
-    Some(json!({"name":name,"args":args}))
+    // Only the storage-only adapter calls this projection. It uses native
+    // rendering for these documents and a distinct CSV path for attendance.
+    let lines = match kind {
+        "assignment_confirmation" => {
+            if locale {
+                args["p_render_locale"] = v["locale"].clone();
+            }
+            true
+        }
+        "earnings_statement" | "completion" | "qualification_passport" => true,
+        "attendance" | "attendance_session" => v["format"] != "csv",
+        _ => false,
+    };
+    if lines {
+        args["p_render_lines"] = Value::Bool(true);
+    }
+    Some(json!({"name":name,"args":args,"renderLines":lines}))
 }

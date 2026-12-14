@@ -13,7 +13,7 @@ const uuid = (value: unknown): value is string =>
     typeof value === "string" &&
     /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);
 
-export function documentInput(body: Record<string, unknown>, nativeDocumentRendering: boolean) {
+export function documentInput(body: Record<string, unknown>, nativeDocumentRendering: boolean, nativeFinanceRendering = false) {
     const kind = body.kind;
     if (typeof kind !== "string") return null;
     const submission = kind === "participant_submission";
@@ -157,5 +157,13 @@ export function documentInput(body: Record<string, unknown>, nativeDocumentRende
             p_all: body.all ?? false,
         };
     } else return null;
-    return {name, args};
+    const renderLines = kind === "assignment_confirmation" || kind === "earnings_statement"
+        ? nativeFinanceRendering
+        : nativeDocumentRendering && (kind === "completion" ||
+            kind === "qualification_passport" || (attendance && body.format !== "csv"));
+    if (renderLines) {
+        args.p_render_lines = true;
+        if (kind === "assignment_confirmation" && body.locale) args.p_render_locale = body.locale;
+    }
+    return {name, args, renderLines};
 }

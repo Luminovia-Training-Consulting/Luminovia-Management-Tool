@@ -24,7 +24,7 @@ const nativeDocumentRendering = nativeEnabled("PORTAL_RUST_EDGE_USERS");
 Deno.serve(withRequestLogging("course-documents",
     createCourseDocumentHandler({
         documentInput: storageOnly ? async (input) => {
-            const result = await workerRequest<{name: string; args: Record<string, unknown>}>(
+            const result = await workerRequest<{name: string; renderLines: boolean; args: Record<string, unknown>}>(
                 "files", "document_input", JSON.stringify(input),
             );
             if (result.error) throw new Error("document_unavailable");
