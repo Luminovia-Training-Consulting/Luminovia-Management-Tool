@@ -25,11 +25,7 @@ pub(super) fn service_views(out: &mut impl Write, login: &str) -> io::Result<()>
         ));
     }
 
-    // Only the NOINHERIT login can call these two existing boolean predicates.
-    // The Rust worker switches back to service_role before any scoped writes.
-    writeln!(out,"grant usage on schema private to \"{login}\";
-        grant execute on function private.deletion_document_fenced(uuid),private.course_document_is_dedicated(uuid) to \"{login}\";
-        create or replace view private.file_worker_installation with (security_barrier=true) as
+    writeln!(out,"create or replace view private.file_worker_installation with (security_barrier=true) as
         select i.edition,coalesce(l.terms->>'release_commit'=a.release_commit and l.starts_at<=statement_timestamp()
         and statement_timestamp()<l.expires_at,false) licensed_active,
         coalesce(l.terms->>'release_commit'=a.release_commit and l.starts_at<=statement_timestamp()
@@ -42,6 +38,20 @@ pub(super) fn service_views(out: &mut impl Write, login: &str) -> io::Result<()>
         revoke all on private.file_worker_installation from public,anon,authenticated,service_role;
         grant select on private.file_worker_installation to service_role;")?;
 
+    // The website intake table is optional on dedicated installations. The
+    // worker only sees its boolean relationship to the exact wiki attachment.
+    writeln!(
+        out,
+        r#"select to_regclass('private.website_enquiry_attachments') is not null as file_worker_website_registry \gset
+\if :file_worker_website_registry
+create or replace view private.file_worker_website_attachments with (security_barrier=true) as
+select document_id from private.website_enquiry_attachments;
+\else
+create or replace view private.file_worker_website_attachments with (security_barrier=true) as
+select null::uuid as document_id where false;
+\endif
+revoke all on private.file_worker_website_attachments from public,anon,authenticated,service_role;"#
+    )?;
     for (name, query) in READS {
         writeln!(out,"create or replace view private.file_worker_{name} with (security_barrier=true) as {query};
         revoke all on private.file_worker_{name} from public,anon,authenticated,service_role;
@@ -77,6 +87,20 @@ const READS: &[(&str, &str)] = &[
     from private.file_worker_installation i"#,
     ),
     (
+        "fence_facts",
+        r#"select d.id document_id,
+        exists(select from private.deletion_operations op where (op.kind='document' and op.target_id=d.id)
+         or (op.status<>'completed' and ((op.kind='account' and op.target_id in(d.owner_id,d.uploaded_by))
+         or (op.kind='job' and op.target_id=d.job_id) or (op.kind='chat_room' and op.target_id=d.room_id)))) operation_fence,
+        exists(select from public.document_versions v join private.deletion_storage_fences f
+         on f.path=v.object_path and f.bucket in ('portal-clean','portal-quarantine') where v.document_id=d.id) storage_fence
+        from private.file_worker_request a join public.document_versions v on v.id=a.version_id
+        join public.documents d on d.id=v.document_id
+        where (a.route in ('deletion_upload_begin','start_document_upload_scan','complete_document_upload','record_document_upload_scan_failure')
+         and a.document_id=d.id)
+         or a.route in ('learning_file_storage_path','course_submission_storage_path')"#,
+    ),
+    (
         "origin",
         r#"select a.route,a.verdict,a.lease_id,d.id document_id,v.id version_id,v.uploaded_by uploader_id,d.kind,
     exists(select from private.academy_course_material_intake x where x.version_id=v.id) academy_intake,
@@ -98,11 +122,12 @@ const READS: &[(&str, &str)] = &[
     ),
     (
         "learning_path",
-        r#"select d.id document_id,v.object_path,v.scanner_version,a.edition
+        r#"select d.id document_id,v.object_path,v.scanner_version,a.edition,f.operation_fence,f.storage_fence
     from private.file_worker_request a join public.document_versions v on v.id=a.version_id and v.sha256=a.digest
     and v.status='clean' and v.scanner_version is not null
     join public.documents d on d.id=v.document_id and d.current_version_id=v.id
     and d.status='clean' and d.deleted_at is null and d.scope='personal'
+    join private.file_worker_fence_facts f on f.document_id=d.id
     where a.route='learning_file_storage_path' and (a.edition='internal' or a.licensed_read)
     and (case a.kind
         when 'portfolio_evidence' then d.kind='portfolio_evidence' and a.run_id is null and a.round_number is null
@@ -121,18 +146,28 @@ const READS: &[(&str, &str)] = &[
     ),
     (
         "submission_path",
-        r#"select d.id document_id,v.object_path
+        r#"select d.id document_id,v.object_path,f.operation_fence,f.storage_fence
     from private.file_worker_request a join private.course_submissions s on s.run_id=a.run_id
     and s.version_id=a.version_id and s.withdrawn_at is null
     join public.document_versions v on v.id=s.version_id and v.status='clean' and v.version=1 and v.sha256=s.expected_sha256
     join public.documents d on d.id=v.document_id and d.current_version_id=v.id and d.kind='participant_submission'
     and d.status='clean' and d.deleted_at is null
+    join private.file_worker_fence_facts f on f.document_id=d.id
     where a.route='course_submission_storage_path' and (a.edition='internal' or a.licensed_read)
     and v.object_path=d.owner_id::text||'/'||d.id::text||'/'||v.id::text"#,
     ),
     (
         "wiki_path",
-        r#"select d.id document_id,v.object_path
+        r#"select d.id document_id,v.object_path,
+    (exists(select from private.support_attachments x where x.document_id=d.id)
+     or exists(select from private.file_worker_website_attachments x where x.document_id=d.id)
+     or exists(select from private.accounting_customer_invoices x where x.document_id=d.id)
+     or exists(select from private.accounting_customer_credit_notes x where x.document_id=d.id)
+     or exists(select from private.company_invoice_intakes x where x.document_id=d.id and x.status='pending')) allocated,
+    (a.edition<>'internal' and (
+      exists(select from private.course_exam_documents x join public.document_versions y on y.id=x.version_id where y.document_id=d.id)
+      or exists(select from private.academy_course_material_intake x join public.document_versions y on y.id=x.version_id
+       where y.document_id=d.id and x.purpose in ('student_exam','exam_staff','attendance_evidence')))) academy_evidence
     from private.file_worker_request a join private.wiki_revision_attachments w on w.id=a.attachment_id
     and w.version_id=a.version_id
     join public.document_versions v on v.id=w.version_id and v.status='clean' and v.sha256 is not null

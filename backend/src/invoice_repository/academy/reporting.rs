@@ -33,10 +33,15 @@ pub(super) async fn participation(db: &mut PgConnection, input: Page) -> Result<
         .fetch_optional(&mut *db)
         .await?
         .ok_or(DENIED)?;
-    let session_count: i64 =
-        sqlx::query_scalar("select count(*) from private.academy_reporting_sessions")
-            .fetch_one(&mut *db)
-            .await?;
+    let mut session_count = 0i64;
+    {
+        let mut rows =
+            sqlx::query("select 1 from private.academy_reporting_sessions").fetch(&mut *db);
+        while let Some(row) = std::future::poll_fn(|cx| rows.as_mut().poll_next(cx)).await {
+            row?;
+            session_count += 1;
+        }
+    }
     let mut people = sqlx::query(
         "select p.user_id::text,p.status,p.display_name,p.luminovia_user_id::text
          from private.academy_reporting_people p
@@ -56,28 +61,31 @@ pub(super) async fn participation(db: &mut PgConnection, input: Page) -> Result<
     let mut attendance: HashMap<String, Attendance> = HashMap::new();
     let mut completion: HashMap<String, bool> = HashMap::new();
     if !users.is_empty() {
-        let rows = sqlx::query(
-            "select user_id::text,register_status,state,count(*) n from private.academy_reporting_attendance
-             where user_id=any($1::text[]::uuid[]) group by user_id,register_status,state",
-        ).bind(&users).fetch_all(&mut *db).await?;
-        for row in rows {
-            let user: String = row.try_get("user_id")?;
-            let mark = row.try_get::<Option<&str>, _>("register_status")?;
-            let legacy = row.try_get::<&str, _>("state")?;
-            let count: i64 = row.try_get("n")?;
-            let stats = attendance.entry(user).or_default();
-            match (mark, legacy) {
-                (Some("present"), _) | (None, "attended") => stats.present += count,
-                (Some("absent"), _) | (None, "absent") => stats.absent += count,
-                (Some("excused"), _) => stats.excused += count,
-                _ => {}
+        // Stream only the current page's marks. An explicit register mark
+        // takes precedence over the attendance record's legacy state.
+        {
+            let mut rows = sqlx::query("select user_id::text,register_status,state from private.academy_reporting_attendance where user_id=any($1::text[]::uuid[])")
+                .bind(&users).fetch(&mut *db);
+            while let Some(row) = std::future::poll_fn(|cx| rows.as_mut().poll_next(cx)).await {
+                let row = row?;
+                let user: String = row.try_get("user_id")?;
+                let mark = row.try_get::<Option<&str>, _>("register_status")?;
+                let legacy = row.try_get::<&str, _>("state")?;
+                let stats = attendance.entry(user).or_default();
+                match (mark, legacy) {
+                    (Some("present"), _) | (None, "attended") => stats.present += 1,
+                    (Some("absent"), _) | (None, "absent") => stats.absent += 1,
+                    (Some("excused"), _) => stats.excused += 1,
+                    _ => {}
+                }
             }
         }
-        let rows = sqlx::query(
-            "select distinct user_id::text,revoked_at is null issued from private.academy_reporting_completion
+        let mut rows = sqlx::query(
+            "select user_id::text,revoked_at is null issued from private.academy_reporting_completion
              where user_id=any($1::text[]::uuid[])",
-        ).bind(&users).fetch_all(db).await?;
-        for row in rows {
+        ).bind(&users).fetch(db);
+        while let Some(row) = std::future::poll_fn(|cx| rows.as_mut().poll_next(cx)).await {
+            let row = row?;
             let user: String = row.try_get("user_id")?;
             let issued: bool = row.try_get("issued")?;
             *completion.entry(user).or_default() |= issued;

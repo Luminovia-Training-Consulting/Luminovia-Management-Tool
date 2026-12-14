@@ -46,12 +46,29 @@ pub(super) async fn save(db: &mut PgConnection, input: Save) -> Result<Value> {
     {
         return Err(BAD);
     }
-    let (zone,first,last):(String,String,String)=sqlx::query_as(
- "select time_zone,min(starts_at)::text,max(ends_at)::text from private.timed_days group by time_zone")
- .fetch_optional(&mut *db).await?.ok_or(BAD)?;
-    let zone = TimeZone::get(&zone).map_err(|_| INVALID)?;
-    if zone.to_datetime(start).date() < zone.to_datetime(stamp(&first)?).date()
-        || zone.to_datetime(end).date() > zone.to_datetime(stamp(&last)?).date()
+    // The writer view binds every session to the same run and time zone.
+    let (zone, first, last) = {
+        let mut days = sqlx::query_as::<_, (String, String, String)>(
+            "select time_zone,starts_at::text,ends_at::text from private.timed_days",
+        )
+        .fetch(&mut *db);
+        let (zone, first, last) = std::future::poll_fn(|cx| days.as_mut().poll_next(cx))
+            .await
+            .ok_or(BAD)??;
+        let mut first = stamp(&first)?;
+        let mut last = stamp(&last)?;
+        while let Some(row) = std::future::poll_fn(|cx| days.as_mut().poll_next(cx)).await {
+            let (name, opens, closes) = row?;
+            if name != zone {
+                return Err(INVALID);
+            }
+            first = first.min(stamp(&opens)?);
+            last = last.max(stamp(&closes)?);
+        }
+        (TimeZone::get(&zone).map_err(|_| INVALID)?, first, last)
+    };
+    if zone.to_datetime(start).date() < zone.to_datetime(first).date()
+        || zone.to_datetime(end).date() > zone.to_datetime(last).date()
     {
         return Err(BAD);
     }

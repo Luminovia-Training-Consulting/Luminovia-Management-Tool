@@ -49,9 +49,7 @@ pub(super) fn writer(out: &mut impl std::io::Write, login: &str) -> std::io::Res
         r#"begin;
  set local search_path=pg_catalog;
  set local lock_timeout='5s';
- do $guard$
- begin
- if not exists(
+ select (case when (not exists(
  select from pg_roles r where r.rolname='{login}' and r.rolcanlogin
  and r.rolname not in('anon','authenticated','service_role','authenticator')
  and not(r.rolsuper or r.rolinherit or r.rolcreatedb or r.rolcreaterole or r.rolreplication or r.rolbypassrls)
@@ -64,9 +62,7 @@ pub(super) fn writer(out: &mut impl std::io::Write, login: &str) -> std::io::Res
  and not exists(select from pg_class c where c.relnamespace='vault'::regnamespace
  and c.relkind in ('r','v','m','p') and (has_any_column_privilege(r.oid,c.oid,'SELECT,INSERT,UPDATE,REFERENCES')
  or has_table_privilege(r.oid,c.oid,'DELETE,TRUNCATE,TRIGGER')))
- and not has_schema_privilege(r.oid,'vault','CREATE'))
- then raise exception 'Restricted mail command login required';end if;
- end;$guard$;
+ and not has_schema_privilege(r.oid,'vault','CREATE'))) then '' else '{login}' end)::regrole;
  grant usage on schema vault to "{login}";
  grant execute on function vault.create_secret(text,text,text,uuid) to "{login}";"#
     )?;

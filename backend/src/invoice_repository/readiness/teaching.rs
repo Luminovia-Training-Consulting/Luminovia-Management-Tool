@@ -54,27 +54,49 @@ async fn course_info(db: &mut PgConnection, key: &str) -> Result<(Value, Value, 
         .await?,
     )?;
     let summary = json!({"done":tasks.iter().filter(|v|**v).count(),"total":tasks.len()});
-    let rows=rows(db,"select id::text,version_id::text,name,sha256,category,count(*) over() from private.start_materials where run_id=$1::text::uuid order by created_at,id limit 10",key).await?;
     let mut materials = Vec::new();
-    let mut count = 0i64;
-    for r in rows {
-        count = r.try_get(5)?;
+    for r in rows(db,"select id::text,version_id::text,name,sha256,category from private.start_materials where run_id=$1::text::uuid order by created_at,id limit 10",key).await?{
         materials.push(json!({"id":r.try_get::<&str,_>(0)?,"version_id":r.try_get::<&str,_>(1)?,"name":r.try_get::<&str,_>(2)?,"sha256":r.try_get::<&str,_>(3)?,"category":r.try_get::<&str,_>(4)?}));
     }
+    let count = if materials.len() == 10 {
+        10 + tail(
+            db,
+            "select 1 from private.start_materials where run_id=$1::text::uuid offset 10",
+            key,
+        )
+        .await?
+    } else {
+        materials.len()
+    };
     Ok((
         summary,
         Value::Array(materials),
-        usize::try_from(count).map_err(|_| INVALID)?,
+        count,
         schedule::contact(db, key).await?,
     ))
 }
-async fn documents(db: &mut PgConnection, job: &str) -> Result<(Value, i64)> {
+
+// The repeatable-read transaction keeps this count aligned with the visible
+// page. No names, hashes or other metadata are fetched past the display cap.
+async fn tail(db: &mut PgConnection, sql: &'static str, key: &str) -> Result<usize> {
+    let mut items = sqlx::query(sql).bind(key).fetch(db);
+    let mut n = 0;
+    while let Some(row) = std::future::poll_fn(|cx| items.as_mut().poll_next(cx)).await {
+        row?;
+        n += 1;
+    }
+    Ok(n)
+}
+async fn documents(db: &mut PgConnection, job: &str) -> Result<(Value, usize)> {
     let mut files = Vec::new();
-    let mut total = 0;
-    for r in rows(db,"select id::text,name,count(*) over() from private.start_job_files where job_id=$1::text::uuid and direct_job=job_id and kind='material' order by created_at,id limit 20",job).await?{
- total=r.try_get(2)?;
- files.push(json!({"id":r.try_get::<&str,_>(0)?,"name":r.try_get::<&str,_>(1)?}));
- }
+    for r in rows(db,"select id::text,name from private.start_job_files where job_id=$1::text::uuid and direct_job=job_id and kind='material' order by created_at,id limit 20",job).await?{
+        files.push(json!({"id":r.try_get::<&str,_>(0)?,"name":r.try_get::<&str,_>(1)?}));
+    }
+    let total = if files.len() == 20 {
+        20+tail(db,"select 1 from private.start_job_files where job_id=$1::text::uuid and direct_job=job_id and kind='material' offset 20",job).await?
+    } else {
+        files.len()
+    };
     Ok((Value::Array(files), total))
 }
 pub(super) async fn day(db: &mut PgConnection, _: Empty) -> Result<Value> {

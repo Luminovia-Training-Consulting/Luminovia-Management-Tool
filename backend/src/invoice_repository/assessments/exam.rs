@@ -33,27 +33,94 @@ impl Paper {
     }
 }
 
+// A revision-specific allowance replaces the learner's general allowance,
+// including when it shortens the deadline. Keep a frequency table so the
+// largest remaining value can be found without crossing all exams and people.
+#[derive(Clone, Default)]
+struct Allowances {
+    counts: std::collections::BTreeMap<i32, usize>,
+    own: i32,
+}
+impl Allowances {
+    fn add(&mut self, minutes: i32, mine: bool) {
+        *self.counts.entry(minutes).or_default() += 1;
+        if mine {
+            self.own = minutes;
+        }
+    }
+    fn replace(&mut self, base: Option<i32>, minutes: i32, mine: bool) -> Result<()> {
+        if let Some(base) = base {
+            let count = self.counts.get_mut(&base).ok_or(INVALID)?;
+            *count -= 1;
+            if *count == 0 {
+                self.counts.remove(&base);
+            }
+        }
+        self.add(minutes, mine);
+        Ok(())
+    }
+    fn times(&self) -> (i32, i32) {
+        (
+            self.counts.keys().next_back().copied().unwrap_or_default(),
+            self.own,
+        )
+    }
+}
+async fn deadlines(
+    db: &mut PgConnection,
+    revisions: &[i32],
+) -> Result<std::collections::HashMap<i32, (i32, i32)>> {
+    let mut defaults = Allowances::default();
+    {
+        let mut people=sqlx::query_as::<_,(i32,bool)>("select extra::int,user_id=auth.uid() from private.assessment_text_people where extra is not null").fetch(&mut *db);
+        while let Some(row) = std::future::poll_fn(|cx| people.as_mut().poll_next(cx)).await {
+            let (minutes, mine) = row?;
+            defaults.add(minutes, mine);
+        }
+    }
+    let mut result = revisions
+        .iter()
+        .map(|&r| (r, defaults.times()))
+        .collect::<std::collections::HashMap<_, _>>();
+    let mut overrides=sqlx::query_as::<_,(i32,Option<i32>,i32,bool)>(
+        "select t.exam_revision,u.extra::int,t.extra_minutes::int,u.user_id=auth.uid()
+        from private.assessment_text_extra t join private.assessment_text_people u on u.user_id=t.learner_id
+        where t.exam_revision=any($1::int[]) and t.extra_minutes is not null order by t.exam_revision")
+        .bind(revisions).fetch(db);
+    let mut current = None;
+    let mut active = Allowances::default();
+    while let Some(row) = std::future::poll_fn(|cx| overrides.as_mut().poll_next(cx)).await {
+        let (revision, base, minutes, mine) = row?;
+        if current != Some(revision) {
+            active.clone_from(&defaults);
+            current = Some(revision);
+        }
+        active.replace(base, minutes, mine)?;
+        result.insert(revision, active.times());
+    }
+    Ok(result)
+}
 pub(super) async fn papers(db: &mut PgConnection, staff: bool) -> Result<Vec<Paper>> {
-    let rows=sqlx::query("select v.revision,v.title,v.opens_at::text,v.closes_at::text,v.pass_percent::int,v.second_reviewer_required,
- v.published_at::text,v.questions::text,extras.maximum::int,extras.own::int
- from private.assessment_text_exams v cross join lateral (
- select max(coalesce(t.extra_minutes,u.extra)) as maximum,
- max(coalesce(t.extra_minutes,u.extra)) filter(where u.user_id=auth.uid()) as own
- from private.assessment_text_people u left join private.assessment_text_extra t on t.learner_id=u.user_id and t.exam_revision=v.revision
- ) extras order by v.revision desc limit $1").bind(LIMIT).fetch_all(db).await?;
+    let rows=bounded(sqlx::query("select v.revision,v.title,v.opens_at::text,v.closes_at::text,v.pass_percent::int,v.second_reviewer_required,
+ v.published_at::text,v.questions::text from private.assessment_text_exams v order by v.revision desc limit $1").bind(LIMIT).fetch_all(&mut *db).await?)?;
+    if rows.is_empty() {
+        return Ok(Vec::new());
+    }
+    let revisions = rows
+        .iter()
+        .map(|r| r.try_get::<i32, _>("revision"))
+        .collect::<std::result::Result<Vec<_>, _>>()?;
+    let times = deadlines(db, &revisions).await?;
     let mut result = Vec::new();
-    for r in bounded(rows)? {
+    for (r, revision) in rows.into_iter().zip(revisions) {
         let opens = stamp(r.try_get("opens_at")?)?;
         let closes = stamp(r.try_get("closes_at")?)?;
         let published = r
             .try_get::<Option<&str>, _>("published_at")?
             .map(instant)
             .transpose()?;
-        let extra = r.try_get::<Option<i32>, _>("maximum")?.unwrap_or_default();
-        let personal = deadline(
-            closes,
-            r.try_get::<Option<i32>, _>("own")?.unwrap_or_default(),
-        )?;
+        let &(extra, own) = times.get(&revision).ok_or(INVALID)?;
+        let personal = deadline(closes, own)?;
         let end = if !staff {
             personal
         } else if published.is_some() {
@@ -62,7 +129,7 @@ pub(super) async fn papers(db: &mut PgConnection, staff: bool) -> Result<Vec<Pap
             closes
         };
         result.push(Paper {
-            revision: r.try_get("revision")?,
+            revision,
             title: r.try_get("title")?,
             opens,
             closes,

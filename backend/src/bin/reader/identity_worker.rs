@@ -25,15 +25,10 @@ pub(crate) fn service_views(out: &mut impl Write, login: &str) -> io::Result<()>
     }
     writeln!(
         out,
-        r#"do $check$
- begin
- if not exists(select from pg_roles where rolname='{login}' and rolcanlogin and not (rolsuper or rolcreaterole or rolcreatedb or rolinherit or rolreplication or rolbypassrls))
- or exists(select from pg_auth_members m join pg_roles r on r.oid in(m.member,m.roleid) where r.rolname='{login}')
- then raise exception 'Dedicated NOINHERIT identity login required'; end if;
- if not exists(select from pg_trigger where tgrelid='private.account_creation_requests'::regclass and tgname='account_creation_participant_placement' and tgfoid='private.finalise_participant_placement()'::regprocedure and tgenabled='O')
- or not exists(select from pg_trigger where tgrelid='private.company_participant_memberships'::regclass and tgname='company_participant_class_origin' and tgfoid='private.resolve_invited_participant_class()'::regprocedure and tgenabled='O')
- then raise exception 'Unexpected participant triggers'; end if;
- end; $check$;
+        r#"select (case when (not exists(select from pg_roles where rolname='{login}' and rolcanlogin and not (rolsuper or rolcreaterole or rolcreatedb or rolinherit or rolreplication or rolbypassrls))
+ or exists(select from pg_auth_members m join pg_roles r on r.oid in(m.member,m.roleid) where r.rolname='{login}')) then '' else '{login}' end)::regrole;
+select (case when (not exists(select from pg_trigger where tgrelid='private.account_creation_requests'::regclass and tgname='account_creation_participant_placement' and tgfoid='private.finalise_participant_placement()'::regprocedure and tgenabled='O')
+ or not exists(select from pg_trigger where tgrelid='private.company_participant_memberships'::regclass and tgname='company_participant_class_origin' and tgfoid='private.resolve_invited_participant_class()'::regprocedure and tgenabled='O')) then '' else '{login}' end)::regrole;
  grant usage on schema private to "{login}";
  create or replace view private.identity_scope with (security_barrier=true) as
  select i.installation_id,i.edition,

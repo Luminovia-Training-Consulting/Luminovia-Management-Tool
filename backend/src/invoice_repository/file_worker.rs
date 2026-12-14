@@ -169,26 +169,14 @@ async fn present(db: &mut PgConnection, query: &'static str) -> Result<()> {
     Ok(())
 }
 
-// The dedicated login owns the two existing read-only registry predicates.
-// The scoped service view has already established the connection's installation
-// and chosen this document. The general service role gets no new privileges.
-async fn file_predicate(db: &mut PgConnection, query: &'static str, id: &str) -> Result<bool> {
-    sqlx::query("set local role none").execute(&mut *db).await?;
-    let result = sqlx::query_scalar(query)
-        .bind(id)
-        .fetch_one(&mut *db)
-        .await?;
-    sqlx::query("set local role service_role")
-        .execute(db)
-        .await?;
-    Ok(result)
-}
-
+// Deletion confirmation records storage fences for all selected versions.
+// Pending owner, uploader, job and room removals also fence the exact upload.
 async fn fenced(db: &mut PgConnection, id: &str) -> Result<bool> {
-    file_predicate(
-        db,
-        "select private.deletion_document_fenced($1::text::uuid)",
-        id,
+    let facts: Option<(bool, bool)> = sqlx::query_as(
+        "select operation_fence,storage_fence from private.file_worker_fence_facts where document_id=$1::text::uuid",
     )
-    .await
+    .bind(id)
+    .fetch_optional(db)
+    .await?;
+    Ok(facts.is_none_or(|(operation, storage)| operation || storage))
 }

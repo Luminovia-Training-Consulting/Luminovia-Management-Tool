@@ -64,16 +64,14 @@ pub(super) async fn learning(db: &mut PgConnection, input: Learning) -> Result<V
         set_config('luminovia.file_worker_round',$5,true)")
         .bind(id(&input.p_version_id)?).bind(input.p_kind).bind(input.p_sha256).bind(run.unwrap_or_default())
         .bind(input.p_round_number.map(|v|v.to_string()).unwrap_or_default()).execute(&mut *db).await?;
-    let row: Option<(String, String, String, String)> = sqlx::query_as(
-        "select document_id::text, object_path,scanner_version,edition
+    let row: Option<(String, String, String, bool, bool)> = sqlx::query_as(
+        "select object_path,scanner_version,edition,operation_fence,storage_fence
         from private.file_worker_learning_path",
     )
     .fetch_optional(&mut *db)
     .await?;
-    if let Some((document, path, scanner, edition)) = row {
-        if (format_receipt(&scanner, &edition) || scanner.starts_with("ClamAV "))
-            && !fenced(db, &document).await?
-        {
+    if let Some((path, scanner, edition, false, false)) = row {
+        if format_receipt(&scanner, &edition) || scanner.starts_with("ClamAV ") {
             return Ok(json!(path));
         }
     }
@@ -83,15 +81,13 @@ pub(super) async fn learning(db: &mut PgConnection, input: Learning) -> Result<V
 pub(super) async fn submission(db: &mut PgConnection, input: Submission) -> Result<Value> {
     sqlx::query("select set_config('luminovia.file_worker_version',$1,true),set_config('luminovia.file_worker_run',$2,true)")
         .bind(id(&input.p_version_id)?).bind(id(&input.p_run_id)?).execute(&mut *db).await?;
-    let row: Option<(String, String)> = sqlx::query_as(
-        "select document_id::text,object_path from private.file_worker_submission_path",
+    let row: Option<(String, bool, bool)> = sqlx::query_as(
+        "select object_path,operation_fence,storage_fence from private.file_worker_submission_path",
     )
     .fetch_optional(&mut *db)
     .await?;
-    if let Some((document, path)) = row {
-        if !fenced(db, &document).await? {
-            return Ok(json!(path));
-        }
+    if let Some((path, false, false)) = row {
+        return Ok(json!(path));
     }
     Ok(Value::Null)
 }
@@ -99,20 +95,13 @@ pub(super) async fn submission(db: &mut PgConnection, input: Submission) -> Resu
 pub(super) async fn wiki(db: &mut PgConnection, input: Wiki) -> Result<Value> {
     sqlx::query("select set_config('luminovia.file_worker_version',$1,true),set_config('luminovia.file_worker_attachment',$2,true)")
         .bind(id(&input.p_version_id)?).bind(id(&input.p_id)?).execute(&mut *db).await?;
-    let row: Option<(String, String)> =
-        sqlx::query_as("select document_id::text,object_path from private.file_worker_wiki_path")
-            .fetch_optional(&mut *db)
-            .await?;
-    if let Some((document, path)) = row {
-        let dedicated = file_predicate(
-            db,
-            "select private.course_document_is_dedicated($1::text::uuid)",
-            &document,
-        )
-        .await?;
-        if !dedicated {
-            return Ok(json!(path));
-        }
-    }
-    Ok(Value::Null)
+    let row: Option<(String, bool, bool)> = sqlx::query_as(
+        "select object_path,allocated,academy_evidence from private.file_worker_wiki_path",
+    )
+    .fetch_optional(db)
+    .await?;
+    Ok(match row {
+        Some((path, false, false)) => json!(path),
+        _ => Value::Null,
+    })
 }

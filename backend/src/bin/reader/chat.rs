@@ -91,14 +91,10 @@ pub(super) fn keys(out: &mut impl std::io::Write, login: &str) -> std::io::Resul
         r#"begin;
  set local search_path=pg_catalog;
  set local lock_timeout='5s';
- do $keyrole$
- begin
- if not exists(select from pg_roles r where r.rolname='{login}' and r.rolcanlogin
+ select (case when (not exists(select from pg_roles r where r.rolname='{login}' and r.rolcanlogin
  and not(r.rolsuper or r.rolcreatedb or r.rolcreaterole or r.rolreplication or r.rolbypassrls or r.rolinherit)
  and not exists(select from pg_auth_members m where r.oid in(m.member,m.roleid))
- and not has_table_privilege(r.oid,'vault.decrypted_secrets','SELECT'))
- then raise exception 'Separate restricted content login required';end if;
- end;$keyrole$;
+ and not has_table_privilege(r.oid,'vault.decrypted_secrets','SELECT'))) then '' else '{login}' end)::regrole;
  drop view if exists private.chat_backend_keys;
  create view private.chat_backend_keys with (security_barrier=true) as
  select k.version,k.active,v.decrypted_secret::jsonb->>'encryption_key' encryption,

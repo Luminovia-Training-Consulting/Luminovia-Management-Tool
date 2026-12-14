@@ -302,7 +302,7 @@ async fn apply(db: &mut PgConnection, input: ActionInput, h5p: bool) -> Result<V
             sqlx::query("update private.materials_do_practice set title=$2,practice=$3,published_at=now() where version_id=$1::text::uuid")
  .bind(&key).bind(title).bind(practice).execute(&mut *db).await?;
         } else {
-            let count:i64=sqlx::query_scalar("select count(*) from private.materials_do_publish where published_at is not null and withdrawn_at is null").fetch_one(&mut *db).await?;
+            let count=sqlx::query("select 1 from private.materials_do_publish where published_at is not null and withdrawn_at is null limit 20").fetch_all(&mut *db).await?.len();
             if count >= 20 {
                 return Err(CONFLICT);
             }

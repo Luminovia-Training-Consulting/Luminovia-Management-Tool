@@ -54,6 +54,70 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  from private.reservation_actor a"#,
     ),
     Projection::new(
+        "reservation_document_targets",
+        r#"select a.replace_id id from private.reservation_request a where a.replace_id is not null
+ union select v.document_id from private.reservation_request a
+ join public.document_versions v on v.uploaded_by=a.id and v.client_id=a.client_id"#,
+    ),
+    Projection::new(
+        "reservation_room_access",
+        r#"with targets as (
+ select room_id id from private.reservation_request where room_id is not null
+ union select d.room_id from private.reservation_document_targets t join public.documents d using(id) where d.room_id is not null
+ )
+ select r.id from targets t join public.chat_rooms r using(id) cross join private.reservation_request a
+ where a.internal and (
+ (a.operational and exists(select from private.reader_task_rooms visible where visible.id=r.id))
+ or (a.participant and r.kind='participant_course' and exists(
+ select from private.reader_chat_peers peer where peer.room_id=r.id and peer.user_id=a.id)))"#,
+    ),
+    Projection::new(
+        "reservation_document_access",
+        r#"select d.id from private.reservation_document_targets target
+ join public.documents d using(id)
+ cross join private.reservation_request a
+ cross join lateral (select exists(select from private.reader_grants where permission='finance.gross.read') gross,
+ exists(select from private.reader_grants where permission='contracts.read') contract_read,
+ exists(select from private.reader_grants where permission='support.manage') support) permitted
+ where a.operational and d.deleted_at is null
+ and d.kind not in ('participant_submission','organisation_contract','portfolio_evidence','scorm_package','h5p_package','expense_receipt')
+ and not exists(select from private.learning_file_fences f where f.id=d.id)
+ and case
+ when exists(select from private.accounting_customer_credit_notes n where n.document_id=d.id)
+ then a.internal and permitted.gross and d.status='clean' and d.kind='invoice'
+ when exists(select from private.company_invoice_intakes x where x.document_id=d.id)
+ then a.internal and d.status='clean' and exists(
+ select from private.company_invoice_intakes x join public.document_versions v on v.id=x.document_version_id and v.document_id=d.id
+ where x.document_id=d.id and x.status in ('pending','approved') and v.status='clean' and d.current_version_id=v.id
+ and (permitted.gross or (a.jobs and a.organisations and exists(select from private.reader_roles where role='management'))
+ or x.organisation_id in(select organisation_id from private.dashboard_memberships)))
+ when exists(select from private.accounting_customer_invoices i where i.document_id=d.id)
+ then d.status='clean' and d.kind='invoice' and exists(select from private.accounting_customer_invoices i
+ where i.document_id=d.id and (permitted.gross or i.organisation_id in(select organisation_id from private.dashboard_memberships)))
+ when d.kind='material' and d.scope in ('job_before','job_after')
+ and not exists(select from private.reader_visible_jobs j where j.id=d.job_id) then false
+ when d.scope='personal' and d.kind='certificate' and d.uploaded_by=a.id and d.owner_id<>a.id
+ and a.users and a.verify and a.roles and exists(select from public.profiles p join public.user_roles u on u.user_id=p.id
+ where p.id=d.owner_id and p.active and u.role in ('lecturer','senior_lecturer'))
+ and (a.rank=3 or (a.rank=2 and not exists(select from public.user_roles u where u.user_id=d.owner_id and u.role in ('admin','management'))))
+ then true
+ else (d.scope not in ('job_before','job_after') or a.jobs or a.teacher)
+ and (d.scope<>'personal' or d.kind<>'contract' or d.owner_id=a.id or (d.uploaded_by=a.id and a.contracts))
+ and (not d.message_only or (d.scope='room' and d.kind='chat'
+ and d.room_id in(select id from private.reservation_room_access)
+ and (d.owner_id=a.id or exists(select from public.messages m where m.document_id=d.id and m.room_id=d.room_id and m.deleted_at is null))))
+ and case
+ when exists(select from private.support_attachments x where x.document_id=d.id)
+ then exists(select from private.support_attachments x join private.support_tickets t on t.id=x.ticket_id
+ where x.document_id=d.id and (permitted.support or (not x.internal and t.requester_id=a.id)))
+ when d.scope='room' then d.room_id in(select id from private.reservation_room_access)
+ when d.scope='personal' then d.owner_id=a.id or (d.kind='cv' and a.users)
+ or (d.kind='contract' and permitted.contract_read) or (d.kind='invoice' and a.finance)
+ else a.jobs or exists(select from public.job_claims c where c.job_id=d.job_id and c.lecturer_id=a.id and c.status='confirmed')
+ or (d.scope='job_before' and a.teacher and exists(select from public.jobs j where j.id=d.job_id and j.status='published'))
+ end end"#,
+    ),
+    Projection::new(
         "reservation_contract_target",
         r#"select o.id,a.client company_shared
  from private.reservation_actor a join public.organisations o
@@ -81,7 +145,7 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  when 'lecturer' then 1 when 'senior_lecturer' then 1 when 'client' then 1 when 'participant' then 1 when 'guest' then 1
  else 0 end) from public.user_roles u where u.user_id=a.owner_id),0))))))
  and ((a.scope='personal' and a.room_id is null and a.job_id is null)
- or (a.scope='room' and a.kind='chat' and a.job_id is null and private.can_access_chat_room(a.room_id))
+ or (a.scope='room' and a.kind='chat' and a.job_id is null and a.room_id in(select id from private.reservation_room_access))
  or (a.scope in ('job_before','job_after') and a.kind='material' and a.room_id is null and a.jobs
  and exists(select from public.jobs j where j.id=a.job_id))))
  or (a.route<>'/rpc/reserve_document' and a.owner_id=a.id and a.replace_id is null and a.job_id is null and (
@@ -98,7 +162,7 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  and exists(select from private.academy_upload_scope x where not x.internal and x.route=a.route and x.room_id is null))
  ))
  or (a.scope='room' and a.kind='chat' and a.message_only and (
- (a.route in ('/rpc/reserve_course_chat_document','/rpc/reserve_message_document') and private.can_access_chat_room(a.room_id)
+ (a.route in ('/rpc/reserve_course_chat_document','/rpc/reserve_message_document') and a.room_id in(select id from private.reservation_room_access)
  and (a.room_id=nullif(current_setting('luminovia.resv_locked_room',true),'')::uuid
  or (a.route='/rpc/reserve_message_document'
  and exists(select from public.chat_rooms r where r.id=a.room_id and r.kind<>'participant_course'))))
@@ -112,7 +176,7 @@ pub(super) const PROJECTIONS: &[Projection] = &[
         r#"select r.kind='participant_course' as participant_course
  from private.reservation_request a join public.chat_rooms r on r.id=a.room_id
  where a.route in ('/rpc/reserve_message_document','/rpc/reserve_course_chat_document')
- and private.can_access_chat_room(r.id)"#,
+ and r.id in(select id from private.reservation_room_access)"#,
     ),
     Projection::new(
         "reservation_course_message_replacement",
@@ -126,10 +190,13 @@ pub(super) const PROJECTIONS: &[Projection] = &[
         "reservation_prior",
         r#"select d.id document_id,v.id version_id,v.version,v.object_path,v.status,
  v.original_name,v.mime_type,v.size_bytes,d.owner_id,d.kind,d.scope,d.room_id,d.job_id,d.message_only,
- (private.can_access_document(d.id)
- or (a.kind in ('portfolio_evidence','scorm_package','h5p_package','expense_receipt') and d.kind=a.kind
- and d.owner_id=a.id and d.deleted_at is null and not private.deletion_document_fenced(d.id))
- or (a.participant and private.course_chat_upload_status(d.room_id,d.id,v.id) is not null)) accessible
+ (exists(select from private.reservation_document_access visible where visible.id=d.id)
+ or (d.owner_id=a.id and d.deleted_at is null and not exists(select from private.learning_file_fences f where f.id=d.id)
+ and ((a.kind in ('portfolio_evidence','scorm_package','h5p_package','expense_receipt') and d.kind=a.kind)
+ or (a.internal and a.participant and d.uploaded_by=a.id and d.current_version_id=v.id and v.version=1
+ and d.scope='room' and d.kind='chat' and d.message_only
+ and exists(select from public.chat_rooms r join private.reservation_room_access visible using(id)
+ where r.id=d.room_id and r.kind='participant_course'))))) accessible
  from private.reservation_scope a join public.document_versions v on v.uploaded_by=a.id and v.client_id=a.client_id
  join public.documents d on d.id=v.document_id"#,
     ),
@@ -162,7 +229,7 @@ pub(super) const PROJECTIONS: &[Projection] = &[
         "reservation_contract_prior",
         r#"select p.version_id,x.organisation_id,x.shared_with_company,x.expected_sha256,
  (d.kind='organisation_contract' and d.current_version_id=p.version_id and d.deleted_at is null
- and not private.deletion_document_fenced(p.document_id)) document_ok
+ and not exists(select from private.learning_file_fences f where f.id=p.document_id)) document_ok
  from private.reservation_prior p join private.organisation_contract_files x
  on x.version_id=p.version_id and x.document_id=p.document_id
  join public.documents d on d.id=p.document_id
@@ -200,7 +267,7 @@ pub(super) fn commands(c: &mut Commands<'_, impl std::io::Write>) -> std::io::Re
         ("replace_row","id,scope,kind,room_id,job_id","public.documents",
          "exists(select from private.reservation_scope a where a.replace_id=documents.id and a.owner_id=documents.owner_id
          and (documents.owner_id=a.id or documents.uploaded_by=a.id))
-         and private.can_access_document(documents.id)","select,update(id)"),
+         and exists(select from private.reservation_document_access visible where visible.id=documents.id)","select,update(id)"),
         ("write_document","id,owner_id,uploaded_by,scope,kind,room_id,job_id,original_name,mime_type,size_bytes,client_id,message_only,status,current_version_id",
          "public.documents",
          "exists(select from private.reservation_scope a where a.document_id=documents.id and a.owner_id=documents.owner_id
@@ -243,7 +310,7 @@ pub(super) fn commands(c: &mut Commands<'_, impl std::io::Write>) -> std::io::Re
          and v.uploaded_by=a.id and v.client_id=a.client_id join public.documents d on d.id=v.document_id
          where a.route='/rpc/reserve_learning_portfolio_evidence' and v.id=learning_portfolio_uploads.version_id
          and d.owner_id=a.id and d.kind='portfolio_evidence' and d.deleted_at is null
-         and not private.deletion_document_fenced(d.id))",
+         and not exists(select from private.learning_file_fences f where f.id=d.id))",
          "select,insert"),
     ])
 }

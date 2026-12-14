@@ -249,13 +249,11 @@ pub(super) async fn release(db: &mut PgConnection, input: Release) -> Result<Val
     let released: String = sqlx::query_scalar("select clock_timestamp()::text")
         .fetch_one(&mut *db)
         .await?;
-    let future: Option<bool> = sqlx::query_scalar(
-        "select min(starts_at)>$1::text::timestamptz from private.academy_staff_sessions",
-    )
-    .bind(&released)
-    .fetch_one(&mut *db)
-    .await?;
-    if future != Some(true) {
+    let first:String=sqlx::query_scalar(
+        "select starts_at::text from private.academy_staff_sessions s where starts_at is not null order by s.starts_at limit 1",
+    ).fetch_optional(&mut *db).await?.ok_or(BAD)?;
+    let stamp = super::super::period::stamp;
+    if stamp(&first)? <= stamp(&released)? {
         return Err(BAD);
     }
     sqlx::query("update private.academy_staff_claim set status='cancelled'")

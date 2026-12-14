@@ -214,9 +214,9 @@ pub(super) async fn change(db: &mut PgConnection, input: Change) -> Result<Value
         return Err(DENIED);
     }
     let head: i32 =
-        sqlx::query_scalar("select coalesce(max(version),0) from private.progress_policies")
-            .fetch_one(&mut *db)
-            .await?;
+        sqlx::query_scalar("select version from private.progress_policies where version is not null order by version desc limit 1")
+            .fetch_optional(&mut *db)
+            .await?.unwrap_or_default();
     let mut learner = None;
     let mut requirement = None;
     let revision;
@@ -296,8 +296,8 @@ pub(super) async fn change(db: &mut PgConnection, input: Change) -> Result<Value
             if !(3..=500).contains(&reason.chars().count()) {
                 return Err(BAD);
             }
-            let latest:i32=sqlx::query_scalar("select coalesce(max(revision),0) from private.progress_decisions where policy_version=$1 and requirement=$2")
- .bind(current).bind(kind).fetch_one(&mut *db).await?;
+            let latest:i32=sqlx::query_scalar("select revision from private.progress_decisions where policy_version=$1 and requirement=$2 and revision is not null order by revision desc limit 1")
+ .bind(current).bind(kind).fetch_optional(&mut *db).await?.unwrap_or_default();
             if latest != expected {
                 return Err(STALE);
             }
