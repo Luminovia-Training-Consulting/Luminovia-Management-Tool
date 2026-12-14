@@ -67,23 +67,44 @@ async fn check_fences(
     source: &str,
     replacement: Option<&str>,
     org: &str,
+    courses: bool,
+    defaults: bool,
 ) -> Result<()> {
-    // Never evaluate stored SQL. Unrecognized overlapping dependency scopes
-    // stop the transfer. Active row-level deletion guards also check each write.
-    let conflicts=sqlx::query("select o.id from private.deletion_operations o
- where (o.kind='organisation_contact' and o.target_id in ($1::text::uuid,$2::text::uuid))
- or (o.status<>'completed' and (
- (o.kind='organisation' and o.target_id=$3::text::uuid)
- or (o.kind='course_run' and exists(select from private.course_workspace_settings s where s.contact_id=$1::text::uuid and s.run_id=o.target_id))
- or exists(select from jsonb_array_elements(o.scope) e
- where (e->>'table'='public.organisation_contacts' and o.kind<>'organisation_contact')
- or (e->>'table'='private.course_workspace_settings' and o.kind<>'course_run' and exists(select from private.course_workspace_settings where contact_id=$1::text::uuid))
- or (e->>'table'='private.company_dispatch_settings' and exists(select from private.company_dispatch_settings where contact_id=$1::text::uuid))
- or (e->>'table' in ('public.profiles','public.organisations','public.course_runs') and o.kind not in ('course_run','organisation')))))
- limit 1")
- .bind(source).bind(replacement).bind(org).fetch_optional(db).await?;
-    if conflicts.is_some() {
-        return Err(CHANGED);
+    // The assignment snapshot already holds both workspace locks. Project
+    // only relation names and direct matches, never stored SQL predicates.
+    let mut rows = sqlx::query_as::<_, (String, String, Option<String>, Option<String>)>(
+        "select o.kind,o.target_id::text,s.run_id::text,entry->>'table'
+         from private.deletion_operations o
+         left join private.course_workspace_settings s
+           on s.run_id=o.target_id and s.contact_id=$1::text::uuid and o.kind='course_run'
+         left join lateral jsonb_array_elements(o.scope) entry on true
+         where o.status<>'completed' or
+           (o.kind='organisation_contact' and o.target_id in ($1::text::uuid,$2::text::uuid))",
+    )
+    .bind(source)
+    .bind(replacement)
+    .fetch(db);
+    while let Some(row) = std::future::poll_fn(|cx| rows.as_mut().poll_next(cx)).await {
+        let (kind, id, run, table) = row?;
+        let kind = kind.as_str();
+        let direct = match kind {
+            "organisation_contact" => id == source || Some(id.as_str()) == replacement,
+            "organisation" => id == org,
+            "course_run" => run.is_some(),
+            _ => false,
+        };
+        let overlap = match table.as_deref() {
+            Some("public.organisation_contacts") => kind != "organisation_contact",
+            Some("private.course_workspace_settings") => kind != "course_run" && courses,
+            Some("private.company_dispatch_settings") => defaults,
+            Some("public.profiles" | "public.organisations" | "public.course_runs") => {
+                !matches!(kind, "course_run" | "organisation")
+            }
+            _ => false,
+        };
+        if direct || overlap {
+            return Err(CHANGED);
+        }
     }
     Ok(())
 }
@@ -155,7 +176,7 @@ pub(in crate::invoice_repository) async fn run(
     if review["compatible"] != true || courses + defaults == 0 {
         return Err(BAD);
     }
-    check_fences(db, &source, replacement, org).await?;
+    check_fences(db, &source, replacement, org, courses > 0, defaults > 0).await?;
     sqlx::query("select set_config('luminovia.handover_plan',$1,true)")
         .bind(&plan)
         .execute(&mut *db)

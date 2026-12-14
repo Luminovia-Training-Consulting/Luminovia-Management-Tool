@@ -113,7 +113,7 @@ pub(in crate::invoice_repository) async fn execute(
         }
         let operation = uuid(receipt["operation_id"].as_str().ok_or(DENIED)?)?;
         let row=sqlx::query("select id::text,status::text,kind,target_id::text,authority,authorization_context::text,applied,organisation_id::text,
- exists(select from jsonb_array_elements(scope) entry where entry->>'table'='public.invoices') invoices
+ scope::text
  from private.deletion_operations where id=$1::text::uuid and actor_id=auth.uid() and request_id=$2::text::uuid and kind=$3 and target_id=$4::text::uuid")
  .bind(operation).bind(&subrequest).bind(kind).bind(p.target).fetch_optional(&mut *tx).await?.ok_or(DENIED)?;
         authority::replay(&mut tx, &row).await?;

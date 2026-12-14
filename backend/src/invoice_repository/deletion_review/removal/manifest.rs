@@ -10,8 +10,7 @@ pub(super) async fn operation(
         .execute(&mut *db)
         .await?;
     let row=sqlx::query("select o.id::text,o.status::text,o.kind,o.target_id::text,o.plan_id::text,o.objects::text,o.applied,
- o.authority,o.authorization_context::text,o.organisation_id::text,p.snapshot::text,(p.snapshot->'scope'=o.scope) scoped,
- exists(select from jsonb_array_elements(o.scope) e where e->>'table'='public.invoices') invoices
+ o.authority,o.authorization_context::text,o.organisation_id::text,p.snapshot::text,o.scope::text
  from private.removal_operations o left join private.deletion_plans p on p.id=o.plan_id and p.actor_id=o.actor_id and p.kind=o.kind and p.target_id=o.target_id
  where o.id=$1::text::uuid and o.actor_id=auth.uid()
  and ($2::text is null or exists(select from private.deletion_permits d where d.operation_id=o.id and d.actor_id=auth.uid()
@@ -20,7 +19,7 @@ pub(super) async fn operation(
     let kind: &str = row.try_get("kind")?;
     let table = root(kind)?;
     validate_context(&row, kind)?;
-    authority::replay(db, &row).await?;
+    let scope = authority::replay(db, &row).await?;
     if kind == "account" {
         account::bind(db, row.try_get("target_id")?).await?;
     }
@@ -68,14 +67,14 @@ pub(super) async fn operation(
         }
         None
     } else {
-        if row.try_get::<Option<bool>, _>("scoped")? != Some(true) {
-            return Err(CHANGED);
-        }
-        let raw = row.try_get::<&str, _>("snapshot")?;
+        let raw = row.try_get::<Option<&str>, _>("snapshot")?.ok_or(CHANGED)?;
         if raw.len() > BYTES {
             return Err(ReadError::TooLarge);
         }
         let snapshot: Value = serde_json::from_str(raw).map_err(|_| INVALID)?;
+        if snapshot["scope"] != scope {
+            return Err(CHANGED);
+        }
         // A previous ownership traversal could claim payments under an
         // organisation. Reject old unapplied plans before issuing a permit.
         if !applied
@@ -234,18 +233,18 @@ pub(super) async fn snapshot(
     // field, and only if the resulting fingerprint exactly matches the review.
     if job_material || now["hashes"]["public.documents"] != expected["hashes"]["public.documents"] {
         let p = s.selector("public.documents").ok_or(CHANGED)?;
-        let sql = format!(
-            "select (to_jsonb(x)||jsonb_build_object('deleted_at',null))::text from public.documents x where ({p}) limit 50001"
-        );
-        let mut hashes = checked(
-            sqlx::query_scalar::<_, String>(AssertSqlSafe(sql))
-                .persistent(false)
-                .fetch_all(db)
-                .await?,
-        )?
-        .iter()
-        .map(|row| digest(row.as_bytes()))
-        .collect::<Vec<_>>();
+        let sql =
+            format!("select to_jsonb(x)::text from public.documents x where ({p}) limit 50001");
+        let mut rows = sqlx::query_scalar::<_, String>(AssertSqlSafe(sql))
+            .persistent(false)
+            .fetch(db);
+        let mut hashes = Vec::new();
+        while let Some(row) = std::future::poll_fn(|cx| rows.as_mut().poll_next(cx)).await {
+            if hashes.len() == LIMIT {
+                return Err(ReadError::TooLarge);
+            }
+            hashes.push(markers::original_document(&row?)?);
+        }
         hashes.sort_unstable();
         now["hashes"]["public.documents"] = json!(digest(hashes.concat().as_bytes()));
     }
@@ -266,16 +265,16 @@ pub(super) async fn objects(
         paths.insert(obj.path.clone());
         expected.insert((obj.bucket.clone(), obj.path.clone()));
     }
-    if expected.len() != 2 * paths.len() {
+    if expected.len() != storage::BUCKETS.len() * paths.len() {
         return Err(CHANGED);
     }
-    let paths = paths.into_iter().collect::<Vec<_>>();
+    let keys: Vec<_> = paths.iter().map(String::as_str).collect();
     let fences = checked(
         sqlx::query_as::<_, (String, String)>(
             "select bucket,path from private.deletion_storage_fences
  where path=any($1::text[]) and bucket in ('portal-clean','portal-quarantine') limit 50001",
         )
-        .bind(&paths)
+        .bind(&keys)
         .fetch_all(&mut *db)
         .await?,
     )?;
@@ -296,20 +295,13 @@ pub(super) async fn objects(
         } else {
             vec![]
         };
-        if actual.len() != paths.len()
-            || actual
-                .into_iter()
-                .collect::<BTreeSet<_>>()
-                .into_iter()
-                .collect::<Vec<_>>()
-                != paths
-        {
+        if actual.len() != paths.len() || actual.into_iter().collect::<BTreeSet<_>>() != paths {
             return Err(CHANGED);
         }
     }
     // A key shared with a version outside this review is never eligible.
     let versions=checked(sqlx::query_scalar::<_,String>("select object_path from public.document_versions where object_path=any($1::text[]) limit 50001")
- .bind(&paths).fetch_all(db).await?)?;
+ .bind(&keys).fetch_all(db).await?)?;
     if versions.len() != if op.applied { 0 } else { paths.len() } {
         return Err(CHANGED);
     }

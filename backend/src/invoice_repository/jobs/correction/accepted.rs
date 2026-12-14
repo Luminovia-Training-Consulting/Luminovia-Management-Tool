@@ -62,7 +62,7 @@ impl Snapshot {
         let (request, amendment) = change.record(db, c, reason).await?;
         dates.apply(db, self, c, &request, &amendment).await?;
         change.update(db, &self.job, c, &request).await?;
-        finish(db, &request, reason).await?;
+        finish(db, &request, reason, &change).await?;
         Ok((change.scope, amendment))
     }
     fn propose(
@@ -347,7 +347,7 @@ impl Amendment {
         Ok(())
     }
 }
-async fn finish(db: &mut PgConnection, key: &str, reason: &str) -> Result<()> {
+async fn finish(db: &mut PgConnection, key: &str, reason: &str, change: &Amendment) -> Result<()> {
     let n =
         sqlx::query(crate::invoice_repository::business_activity::REVIEWED_UPDATED_CORRECT_CHANGES)
             .bind(key)
@@ -368,7 +368,8 @@ async fn finish(db: &mut PgConnection, key: &str, reason: &str) -> Result<()> {
         json!({}),
     )
     .await?;
-    crate::invoice_repository::notification_create::Notice::Correction
+    use crate::invoice_repository::notification_create::{Assignment, Notice};
+    Notice::Correction(Assignment::approved(&change.original, &change.accepted))
         .insert(db, key)
         .await?;
     Ok(())

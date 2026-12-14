@@ -18,11 +18,13 @@ pub(super) const PROJECTIONS: &[Projection] = &[
     Projection::new(
         "start_runs",
         r#"select r.id,r.organisation_id,r.time_zone,r.delivery_type,t.title,case when vis.id is not null then o.name end organisation_name,
- vis.id is not null customer,own.id is null company_only,r.published or exists(select from public.jobs j where j.course_run_id=r.id and j.status in('published','filled')) offered,
+ vis.id is not null customer,own.id is null company_only,r.published or publication.visible is not null offered,
  s.preparation_deadline,slot.starts_at,slot.ends_at
  from public.course_runs r cross join private.start_actor a
  join public.course_templates t on t.id=r.template_id
  left join private.start_allowed own on own.id=r.id
+ left join lateral (select 1 as visible from public.jobs j where not r.published and j.course_run_id=r.id
+ and j.status in ('published','filled') limit 1) publication on true
  left join private.reader_customer_runs vis on vis.id=r.id
  left join public.organisations o on o.id=r.organisation_id
  left join private.course_readiness_settings s on s.course_run_id=r.id
@@ -32,7 +34,7 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  where r.archived_at is null and a.internal and (own.id is not null or
  (current_setting('request.path',true)='/rpc/course_readiness' and r.id=a.target and vis.id is not null
  and exists(select from private.reader_lms_clients x where x.organisation_id=r.organisation_id)
- and (r.published or exists(select from public.jobs j where j.course_run_id=r.id and j.status in ('published','filled')))))"#,
+ and (r.published or publication.visible is not null)))"#,
     ),
     Projection::new(
         "start_staff",
@@ -80,11 +82,13 @@ pub(super) const PROJECTIONS: &[Projection] = &[
     Projection::new(
         "start_people",
         r#"select x.run_id,p.id,p.display_name,
- exists(select from private.course_instruction_receipts h where h.course_run_id=x.run_id and h.user_id=p.id and h.instruction_version=coalesce(s.instruction_version,1)) acknowledged,
+ h.id is not null acknowledged,
  m.lecturer_id is not null has_file,case when p.id=auth.uid() or a.manager then o.revision end revision,
  case when p.id=auth.uid() or a.manager then v.id end file_id,case when p.id=auth.uid() or a.manager then v.original_name end file_name
  from (select distinct run_id,lecturer_id from private.training_allocations) x join public.profiles p on p.id=x.lecturer_id
  cross join private.start_actor a left join private.course_readiness_settings s on s.course_run_id=x.run_id
+ left join private.course_instruction_receipts h on h.course_run_id=x.run_id and h.user_id=p.id
+ and h.instruction_version=coalesce(s.instruction_version,1)
  left join private.course_teaching_outlines o on o.course_run_id=x.run_id and o.lecturer_id=p.id
  left join private.training_outlines m on m.run_id=x.run_id and m.lecturer_id=p.id
  left join public.document_versions v on v.id=o.version_id and m.lecturer_id is not null"#,

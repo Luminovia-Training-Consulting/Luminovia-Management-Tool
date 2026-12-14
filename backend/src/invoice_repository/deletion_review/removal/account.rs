@@ -133,7 +133,7 @@ pub(super) async fn reconcile(
 ) -> Result<()> {
     use super::super::snapshot::digest;
     let original = sqlx::query_scalar::<_, String>(
-        "select (to_jsonb(p)||jsonb_build_object('active',true))::text
+        "select to_jsonb(p)::text
          from public.profiles p where p.id=$1::text::uuid and p.id<>auth.uid() and not p.active",
     )
     .bind(id)
@@ -141,7 +141,8 @@ pub(super) async fn reconcile(
     .await?
     .ok_or(CHANGED)?;
     if now["hashes"]["public.profiles"] != expected["hashes"]["public.profiles"] {
-        now["hashes"]["public.profiles"] = json!(digest(digest(original.as_bytes()).as_bytes()));
+        now["hashes"]["public.profiles"] =
+            json!(digest(markers::original_profile(&original)?.as_bytes()));
     }
     Ok(())
 }

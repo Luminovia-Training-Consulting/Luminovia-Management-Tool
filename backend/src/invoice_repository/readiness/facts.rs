@@ -1,0 +1,157 @@
+//! Construct API and journal snapshots from a fixed set of authorized facts.
+//! Explicit field lists keep later storage-only columns out of responses.
+use super::*;
+
+fn timestamp(row: &PgRow, name: &str) -> Result<Option<String>> {
+    row.try_get::<Option<&str>, _>(name)?
+        .map(instant)
+        .transpose()
+}
+
+pub(super) fn run(row: &PgRow) -> Result<Value> {
+    Ok(json!({
+        "id":row.try_get::<&str,_>("id")?,
+        "title":row.try_get::<&str,_>("title")?,
+        "time_zone":row.try_get::<&str,_>("time_zone")?,
+        "organisation_id":row.try_get::<Option<&str>,_>("organisation_id")?,
+        "organisation_name":row.try_get::<Option<&str>,_>("organisation_name")?,
+        "customer":row.try_get::<bool,_>("customer")?,
+        "company_only":row.try_get::<bool,_>("company_only")?,
+        "delivery_type":row.try_get::<&str,_>("delivery_type")?,
+        "starts_at":timestamp(row,"starts_at")?,
+        "ends_at":timestamp(row,"ends_at")?,
+        "preparation_deadline":timestamp(row,"preparation_deadline")?,
+    }))
+}
+pub(super) fn policy(row: &PgRow) -> Result<Value> {
+    Ok(json!({
+        "responsible":row.try_get::<Option<&str>,_>("responsible")?,
+        "backup":row.try_get::<Option<&str>,_>("backup")?,
+        "responsible_id":row.try_get::<Option<&str>,_>("responsible_id")?,
+        "backup_id":row.try_get::<Option<&str>,_>("backup_id")?,
+        "version":row.try_get::<Option<i32>,_>("version")?.unwrap_or_default(),
+    }))
+}
+pub(super) fn session(row: &PgRow) -> Result<Value> {
+    Ok(json!({
+        "id":row.try_get::<&str,_>("id")?,
+        "claim_id":row.try_get::<&str,_>("claim_id")?,
+        "job_id":row.try_get::<&str,_>("job_id")?,
+        "title":row.try_get::<&str,_>("title")?,
+        "time_zone":row.try_get::<&str,_>("time_zone")?,
+        "delivery_type":row.try_get::<&str,_>("delivery_type")?,
+        "starts_at":timestamp(row,"starts_at")?,
+        "ends_at":timestamp(row,"ends_at")?,
+        "customer":row.try_get::<bool,_>("customer")?,
+        "customer_name":row.try_get::<Option<&str>,_>("customer_name")?,
+        "location":row.try_get::<Option<&str>,_>("location")?,
+        "course_run_id":row.try_get::<Option<&str>,_>("course_run_id")?,
+        "course_materials_available":row.try_get::<bool,_>("materials")?,
+        "preparation":{
+            "materials_ready":row.try_get::<Option<bool>,_>("materials_ready")?.unwrap_or_default(),
+            "location_ready":row.try_get::<Option<bool>,_>("location_ready")?.unwrap_or_default(),
+            "contact_ready":row.try_get::<Option<bool>,_>("contact_ready")?.unwrap_or_default(),
+            "version":row.try_get::<Option<i32>,_>("version")?.unwrap_or_default(),
+        }
+    }))
+}
+pub(super) fn settings(row: &PgRow, scope: Facts) -> Result<Value> {
+    let mut value = json!({
+        "confirmed_schedule":row.try_get::<Option<&str>,_>("confirmed_schedule")?,
+        "confirmed_staffing":row.try_get::<Option<&str>,_>("confirmed_staffing")?,
+    });
+    if matches!(scope, Facts::Account) {
+        value["version"] = json!(row.try_get::<i32, _>("version")?);
+        value["instruction_version"] = json!(row.try_get::<i32, _>("instruction_version")?);
+        for field in ["instructions", "meeting_url"] {
+            value[field] = json!(row.try_get::<&str, _>(field)?);
+        }
+        for field in [
+            "materials_required",
+            "customer_required",
+            "contact_required",
+            "agreement_required",
+            "instructions_required",
+        ] {
+            value[field] = json!(row.try_get::<bool, _>(field)?);
+        }
+        value["preparation_deadline"] = json!(timestamp(row, "preparation_deadline")?);
+    }
+    Ok(value)
+}
+
+pub(super) fn settings_record(row: &PgRow) -> Result<Value> {
+    let mut value = settings(row, Facts::Account)?;
+    value["course_run_id"] = json!(row.try_get::<&str, _>("course_run_id")?);
+    value["confirmed_by"] = json!(row.try_get::<Option<&str>, _>("confirmed_by")?);
+    value["confirmed_at"] = json!(timestamp(row, "confirmed_at")?);
+    value["updated_at"] = json!(timestamp(row, "updated_at")?);
+    Ok(value)
+}
+
+fn task(row: &PgRow) -> Result<Value> {
+    Ok(json!({
+        "id":row.try_get::<&str,_>("id")?,
+        "title":row.try_get::<&str,_>("title")?,
+        "required":row.try_get::<bool,_>("required")?,
+        "responsible_user_id":row.try_get::<&str,_>("responsible_user_id")?,
+        "due_at":timestamp(row,"due_at")?,
+        "completed_at":timestamp(row,"completed_at")?,
+        "version":row.try_get::<i32,_>("version")?,
+    }))
+}
+pub(super) fn task_record(row: &PgRow) -> Result<Value> {
+    let mut value = task(row)?;
+    value["course_run_id"] = json!(row.try_get::<&str, _>("course_run_id")?);
+    value["completed_by"] = json!(row.try_get::<Option<&str>, _>("completed_by")?);
+    value["created_at"] = json!(timestamp(row, "created_at")?);
+    value["archived_at"] = json!(timestamp(row, "archived_at")?);
+    Ok(value)
+}
+
+pub(super) async fn details(
+    db: &mut PgConnection,
+    key: &str,
+    a: &Actor,
+    view: &mut Value,
+) -> Result<()> {
+    let mut tasks = Vec::new();
+    for row in rows(
+        db,
+        "select id::text,title,required,responsible_user_id::text,responsible_name,
+        due_at::text,completed_at::text,version from private.start_tasks
+        where course_run_id=$1::text::uuid order by due_at nulls last,created_at,id limit 50001",
+        key,
+    )
+    .await?
+    {
+        let mut item = task(&row)?;
+        item["responsible_name"] = json!(row.try_get::<&str, _>("responsible_name")?);
+        item["can_complete"] = json!(a.manager || item["responsible_user_id"] == a.key);
+        tasks.push(item);
+    }
+    view["tasks"] = Value::Array(tasks);
+    let jobs: Vec<(String, String)> = bounded(
+        sqlx::query_as(
+            "select id::text,title from private.start_jobs
+        where course_run_id=$1::text::uuid order by created_at,id limit 50001",
+        )
+        .bind(key)
+        .fetch_all(&mut *db)
+        .await?,
+    )?;
+    view["jobs"] = Value::Array(
+        jobs.into_iter()
+            .map(|(id, title)| json!({"id":id,"title":title}))
+            .collect(),
+    );
+    let documents:Vec<(String,String,String)>=bounded(sqlx::query_as("select id::text,name,job_id::text from private.start_job_files
+        where course_run_id=$1::text::uuid and clean_version order by created_at desc,id limit 50001").bind(key).fetch_all(db).await?)?;
+    view["documents"] = Value::Array(
+        documents
+            .into_iter()
+            .map(|(id, name, job_id)| json!({"id":id,"name":name,"job_id":job_id}))
+            .collect(),
+    );
+    Ok(())
+}

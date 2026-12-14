@@ -25,8 +25,11 @@ select (case when exists(
 
 select (case when exists(select from private.installation_identity where singleton and edition='internal')
  and exists(select from pg_class where oid='storage.objects'::regclass and relrowsecurity)
- and 2=(select count(*) from storage.buckets b
-        where b.id in ('portal-clean','portal-quarantine') and not coalesce(b.public,false)
+ and exists(select from storage.buckets b
+        where b.id='portal-clean' and not coalesce(b.public,false)
+        and coalesce(to_jsonb(b)->>'versioning_status','DISABLED')='DISABLED')
+ and exists(select from storage.buckets b
+        where b.id='portal-quarantine' and not coalesce(b.public,false)
         and coalesce(to_jsonb(b)->>'versioning_status','DISABLED')='DISABLED')
  then 'supabase_storage_admin' else '' end)::regrole;
 

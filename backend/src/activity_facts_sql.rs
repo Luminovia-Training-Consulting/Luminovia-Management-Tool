@@ -5,6 +5,11 @@
 //! Write-only source views return bound keys, never additional columns.
 
 macro_rules! journal {
+    ($source:literal, $key:literal, $action:literal, columns = $fields:literal) => {
+        concat!("with changed as (", $source, " returning ", $key, " as target,", $fields,
+            "), recorded as (insert into private.state_activity_event(actor_id,action,resource_id) ",
+            "select auth.uid(),'", $action, "',target from changed) select * from changed")
+    };
     ($source:literal, $key:literal, $action:literal) => {
         concat!("with changed as (", $source, " returning ", $key, " as target) ",
             "insert into private.state_activity_event(actor_id,action,resource_id) ",
@@ -118,7 +123,7 @@ pub const SETTINGS_UPDATE: &str = journal!(
     "update private.start_settings_row as s set version=$11,materials_required=$2,customer_required=$3,contact_required=$4,agreement_required=$5,instructions_required=$6,instruction_version=$7,instructions=$8,meeting_url=$9,preparation_deadline=$10::text::timestamptz,updated_at=clock_timestamp() where course_run_id=$1::text::uuid and version=$12",
     "course_run_id",
     "course.readiness_changed",
-    "to_jsonb(s)::text"
+    columns = "course_run_id::text,version,materials_required,customer_required,contact_required,agreement_required,instructions_required,instructions,instruction_version,meeting_url,preparation_deadline::text,confirmed_schedule,confirmed_staffing,confirmed_by::text,confirmed_at::text,updated_at::text"
 );
 
 pub const CORRECT_INSERT: &str = journal!(

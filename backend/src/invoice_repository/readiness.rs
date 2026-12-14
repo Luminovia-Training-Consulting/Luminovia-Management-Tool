@@ -30,6 +30,7 @@ macro_rules! facts_query {
 }
 mod checklist;
 mod confirmations;
+mod facts;
 mod meeting;
 mod planning;
 mod schedule;
@@ -147,13 +148,6 @@ async fn audit(db: &mut PgConnection, key: &str, action: &str, details: Value) -
 }
 async fn rows(db: &mut PgConnection, sql: &'static str, run: &str) -> Result<Vec<PgRow>> {
     bounded(sqlx::query(sql).bind(run).fetch_all(db).await?)
-}
-async fn values(db: &mut PgConnection, sql: &'static str, run: &str) -> Result<Vec<Value>> {
-    rows(db, sql, run)
-        .await?
-        .iter()
-        .map(|r| decode(r.try_get(0)?))
-        .collect()
 }
 pub(super) async fn save_task_in_transaction(db: &mut PgConnection, args: Value) -> Result<Value> {
     work_edit::save(db, serde_json::from_value(args).map_err(|_| BAD)?).await

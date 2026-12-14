@@ -188,7 +188,7 @@ commands! {
     }
     ("private", "course_readiness_tasks", "id", "all") {
         UPDATED_START_EDIT_TASKS: "updated",
-            "update private.start_edit_tasks set title=$1,responsible_user_id=$2::text::uuid,required=$3,due_at=$4::text::timestamptz,completed_at=$5::text::timestamptz,completed_by=$6::text::uuid,archived_at=case when $7 then coalesce($8::text::timestamptz,clock_timestamp()) end,version=$10 where id=$9::text::uuid and version=$11", "id";
+            "update private.start_edit_tasks set title=$1,responsible_user_id=$2::text::uuid,required=$3,due_at=$4::text::timestamptz,completed_at=$5::text::timestamptz,completed_by=$6::text::uuid,archived_at=$7::text::timestamptz,version=$9 where id=$8::text::uuid and version=$10", "id";
         CREATED_START_EDIT_TASKS: "created",
             "insert into private.start_edit_tasks(course_run_id,title,responsible_user_id,required,due_at) values($1::text::uuid,$2,$3::text::uuid,$4,$5::text::timestamptz) returning id::text", "id::uuid", "", "*";
         UPDATED_START_DONE_TASKS: "updated",

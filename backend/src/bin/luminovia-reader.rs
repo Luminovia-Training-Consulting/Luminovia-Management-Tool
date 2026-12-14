@@ -547,6 +547,11 @@ fn main() -> io::Result<()> {
         chat_history::retire_aggregates(&mut out)?;
         writeln!(
             out,
+            "drop view if exists private.ws_catalogue_courses,private.ws_course_scope,
+             private.ws_contacts,private.ws_sessions restrict;"
+        )?;
+        writeln!(
+            out,
             "drop view if exists private.workflow_template_count,private.plan_ops_template_count,private.reservation_rate,private.academy_capacity_facts restrict; commit;"
         )?;
         return Ok(());

@@ -227,6 +227,8 @@ pub(in crate::invoice_repository::jobs) async fn decide(
     }
     let claim = text(&r, "claim_id")?.to_owned();
     let company = text(&r, "company_review_organisation_id")?;
+    use crate::invoice_repository::notification_create::Assignment;
+    let mut notice = Assignment::Rejected;
     let applied = if approve {
         let s = source::load(db, std::slice::from_ref(&claim))
             .await?
@@ -248,6 +250,7 @@ pub(in crate::invoice_repository::jobs) async fn decide(
         for i in [20, 16, 12, 8] {
             native.insert(i, '-');
         }
+        notice = Assignment::patch(&s.snapshot, &patch);
         let result = correction::company_edit(
             db,
             text(&s.row, "job_id")?,
@@ -290,7 +293,7 @@ pub(in crate::invoice_repository::jobs) async fn decide(
     )
     .await?;
     if sqlx::query("update private.proposal_notifications set created_at=$1::text::timestamptz,read_at=null where resource_id=$2::text::uuid and user_id in(select user_id from private.proposal_client)").bind(now).bind(&key).execute(&mut *db).await?.rows_affected()==0{
- crate::invoice_repository::notification_create::Notice::Client.insert(db,&key).await?;
+ crate::invoice_repository::notification_create::Notice::Client(notice).insert(db,&key).await?;
  }
     draft::receipt(db, &req, &payload, &key).await
 }

@@ -1,4 +1,5 @@
 use super::*;
+use crate::invoice_repository::settlement::{Entry, Position};
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Apply {
@@ -50,60 +51,6 @@ pub(super) struct Cancel {
     p_request_id: String,
 }
 
-struct Position {
-    original: i128,
-    net: i128,
-    received: i128,
-    refunded: i128,
-}
-impl Position {
-    async fn load(db: &mut PgConnection, key: &str) -> Result<Self> {
-        let total: String = sqlx::query_scalar(
-            "select total_amount::text from private.receivable_invoice_lock for update",
-        )
-        .fetch_optional(&mut *db)
-        .await?
-        .ok_or(DENIED)?;
-        let original = i128::from(cents(&total)?);
-        let mut result = Self {
-            original,
-            net: original,
-            received: 0,
-            refunded: 0,
-        };
-        for (sum, q) in [
-            (
-                &mut result.received,
-                "select amount::text,reverses_id is not null from private.settlement_payments where invoice_id=$1::text::uuid limit $2",
-            ),
-            (
-                &mut result.refunded,
-                "select amount::text,reverses_id is not null from private.settlement_refunds where invoice_id=$1::text::uuid limit $2",
-            ),
-            (
-                &mut result.net,
-                "select amount::text,reverses_id is null from private.settlement_credits where invoice_id=$1::text::uuid limit $2",
-            ),
-        ] {
-            let rows = sqlx::query_as::<_, (String, bool)>(q)
-                .bind(key)
-                .bind(LIMIT)
-                .fetch_all(&mut *db)
-                .await?;
-            for (amount, subtract) in bounded(rows)? {
-                let n = i128::from(cents(&amount)?);
-                *sum += if subtract { -n } else { n };
-            }
-        }
-        Ok(result)
-    }
-    fn allow_reversal(&self, n: i128) -> Result<()> {
-        if self.refunded > (self.received - self.net - n).max(0) {
-            return Err(STALE);
-        }
-        Ok(())
-    }
-}
 pub(super) async fn apply(db: &mut PgConnection, p: Apply) -> Result<Value> {
     credit(
         db,
@@ -147,15 +94,9 @@ async fn credit(
     if let Some(result) = retry(db, &request, &command).await? {
         return Ok(result);
     }
-    let balance = Position::load(db, &key).await?;
+    let balance = Position::load(db, &key, Entry::Credit).await?;
     let note = if let Some(source) = &prior {
-        let (note,amount,reversed):(String,String,bool)=sqlx::query_as("select c.credit_note_id::text,c.amount::text,exists(select from private.settlement_credits r where r.reverses_id=c.id) from private.settlement_credits c where c.id=$1::text::uuid and c.invoice_id=$2::text::uuid and c.reverses_id is null")
- .bind(source).bind(&key).fetch_optional(&mut *db).await?.ok_or(DENIED)?;
-        if reversed {
-            return Err(STALE);
-        }
-        balance.allow_reversal(i128::from(cents(&amount)?))?;
-        note
+        balance.reverse_credit(source)?
     } else {
         let note = note.ok_or(BAD)?;
         let amount: String = sqlx::query_scalar(
@@ -165,10 +106,7 @@ async fn credit(
         .fetch_optional(&mut *db)
         .await?
         .ok_or(DENIED)?;
-        if sqlx::query("select c.id from private.settlement_credits c where c.invoice_id=$1::text::uuid and c.credit_note_id=$2::text::uuid and c.reverses_id is null and not exists(select from private.settlement_credits r where r.reverses_id=c.id)").bind(&key).bind(&note).fetch_optional(&mut *db).await?.is_some(){return Err(STALE)}
-        if i128::from(cents(&amount)?) > balance.net {
-            return Err(BAD);
-        }
+        balance.check_credit(&note, i128::from(cents(&amount)?))?;
         note
     };
     let event = commerce::Event::begin(db, &commerce::source::CREDIT, prior.is_some()).await?;
@@ -290,41 +228,18 @@ async fn cash(
     if let Some(r) = retry(db, &request, &command).await? {
         return Ok(r);
     }
-    let balance = Position::load(db, &key).await?;
+    let family = if refund {
+        Entry::Refund
+    } else {
+        Entry::Payment
+    };
+    let balance = Position::load(db, &key, family).await?;
     let memo = reference.trim_matches(' ');
     let n = if let Some(old) = &prior {
-        let query = if refund {
-            "select p.amount::text,exists(select from private.settlement_refunds r where r.reverses_id=p.id) from private.settlement_refunds p where p.invoice_id=$1::text::uuid and p.id=$2::text::uuid and p.reverses_id is null"
-        } else {
-            "select p.amount::text,exists(select from private.settlement_payments r where r.reverses_id=p.id) from private.settlement_payments p where p.invoice_id=$1::text::uuid and p.id=$2::text::uuid and p.reverses_id is null"
-        };
-        let (amount, reversed): (String, bool) = sqlx::query_as(query)
-            .bind(&key)
-            .bind(old)
-            .fetch_optional(&mut *db)
-            .await?
-            .ok_or(if refund { DENIED } else { BAD })?;
-        if reversed {
-            return Err(if refund { STALE } else { BAD });
-        }
-        let n = i128::from(cents(&amount)?);
-        if !refund {
-            balance.allow_reversal(n)?
-        }
-        n
+        balance.reverse_cash(old)?
     } else {
         let n = amount.ok_or(BAD)?;
-        if refund {
-            if n > balance.received - balance.refunded - balance.net {
-                return Err(STALE);
-            }
-            if sqlx::query("select p.id from private.settlement_refunds p where p.invoice_id=$1::text::uuid and p.reverses_id is null and lower(p.reference)=lower($2) and not exists(select from private.settlement_refunds r where r.reverses_id=p.id)").bind(&key).bind(memo).fetch_optional(&mut *db).await?.is_some(){return Err(STALE)}
-        } else {
-            if sqlx::query("select p.id from private.settlement_payments p where p.invoice_id=$1::text::uuid and p.reverses_id is null and lower(p.reference)=lower($2) and p.amount=$3::text::numeric and p.paid_at=$4::text::timestamptz and not exists(select from private.settlement_payments r where r.reverses_id=p.id)").bind(&key).bind(memo).bind(decimal(n)).bind(&at).fetch_optional(&mut *db).await?.is_some(){return Err(STALE)}
-            if balance.received + n > balance.original {
-                return Err(BAD);
-            }
-        }
+        balance.check_cash(memo, n, at.as_deref().ok_or(BAD)?)?;
         n
     };
     let source = if refund {

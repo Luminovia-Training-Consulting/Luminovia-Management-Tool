@@ -5,7 +5,7 @@ use super::{
 };
 use crate::invoice_repository::period::{elapsed, stamp};
 use sqlx::PgConnection;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 const LIMIT: i64 = MAX_PAYMENTS as i64 + 1;
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -80,7 +80,11 @@ fn expenses(facts: &Facts) -> Result<Vec<Value>, ReadError> {
     Ok(sums.into_iter().map(|(currency,(approved,paid))|json!({"currency":currency,"approved":decimal(approved),"paid":decimal(paid),"outstanding":decimal(approved-paid)})).collect())
 }
 fn item_amount(r: &PgRow) -> Result<i128, ReadError> {
-    if r.try_get::<bool, _>("special")? {
+    if r.try_get::<Option<&str>, _>("exception_approval_id")?
+        .is_some()
+        || r.try_get::<Option<&str>, _>("series_approval_id")?
+            .is_some()
+    {
         amount(r.try_get("total")?)
     } else {
         amount(
@@ -126,7 +130,7 @@ struct Facts {
     expenses: Vec<PgRow>,
     bills: Vec<PgRow>,
     paid: i128,
-    customer: Option<PgRow>,
+    customer: Option<(PgRow, bool)>,
 }
 fn render(
     row: &PgRow,
@@ -177,13 +181,12 @@ fn render(
     data["lecturer_invoiced"] = json!(exists.then(|| decimal(billed)));
     data["lecturer_paid"] = json!(exists.then(|| decimal(facts.paid)));
     data["lecturer_outstanding"] = json!(exists.then(|| decimal((billed - facts.paid).max(0))));
-    if let Some(item) = &facts.customer {
+    if let Some((item, grouped)) = &facts.customer {
         let id: &str = item.try_get("id")?;
-        let grouped: bool = item.try_get("grouped")?;
         data["customer_invoice_id"] = json!(id);
         data["customer_invoice_number"] = json!(item.try_get::<&str, _>("number")?);
         data["customer_invoice_grouped"] = json!(grouped);
-        if !grouped {
+        if !*grouped {
             let balance = balances.get(id).ok_or(ReadError::Invalid)?;
             data["customer_invoiced"] = json!(decimal(balance.original));
             data["customer_net_invoiced"] = json!(decimal(balance.net()));
@@ -222,14 +225,14 @@ const SELECTED:&str="select distinct claim_id::text from private.reconcile_slots
  union all select c.id::text from private.reconcile_claims c where c.created_at>=$1::text::timestamptz and c.created_at<$2::text::timestamptz
  and not exists(select from private.reconcile_slots s where s.claim_id=c.id) limit 1001";
 const BILLS:&str="select id::text,claim_id::text,number,status::text,currency,total_amount::text as total,base_amount::text as base,amended,
- exception_approval_id is not null or series_approval_id is not null as special
+ exception_approval_id::text,series_approval_id::text
  from private.reconcile_bills b where claim_id=any($1::text[]::uuid[]) order by b.created_at desc,b.id limit $2";
 const ITEMS: &str =
     "select id::text,claim_id::text,total_amount::text as total,base_amount::text as base,amended,
- exception_approval_id is not null or series_approval_id is not null as special
+ exception_approval_id::text,series_approval_id::text
  from private.reconcile_bills where id=any($1::text[]::uuid[]) limit $2";
 const PAYMENTS: &str = "select invoice_id::text,amount::text from private.reconcile_payments where invoice_id=any($1::text[]::uuid[]) limit $2";
-const CUSTOMER:&str="select item.claim_id::text,item.id::text,item.number,item.total_amount::text,item.grouped from private.reconcile_customer item
+const CUSTOMER:&str="select item.claim_id::text,item.id::text,item.number,item.total_amount::text from private.reconcile_customer item
  join private.reconcile_claims c on c.id=item.claim_id and c.currency=item.currency
  where item.claim_id=any($1::text[]::uuid[]) order by item.id limit $2";
 
@@ -303,21 +306,45 @@ async fn customer_balances(
     facts: &mut HashMap<String, Facts>,
 ) -> Result<HashMap<String, Balance>, ReadError> {
     let mut balances = HashMap::new();
-    for r in rows(db, CUSTOMER, ids).await? {
+    let selected = rows(db, CUSTOMER, ids).await?;
+    if selected.is_empty() {
+        return Ok(balances);
+    }
+    // An invoice remains grouped if any other assignment falls outside the
+    // requested export, or has a different currency. Read all its item keys
+    // in one bounded query, without duplicating the invoice amounts.
+    let mut first = HashMap::<String, String>::new();
+    for row in &selected {
+        first
+            .entry(row.try_get("id")?)
+            .or_insert(row.try_get("claim_id")?);
+    }
+    let keys: Vec<_> = first.keys().cloned().collect();
+    let mut grouped = HashSet::new();
+    let item_keys = "select id::text,claim_id::text from private.reconcile_customer where id=any($1::text[]::uuid[]) limit $2";
+    for row in rows(db, item_keys, &keys).await? {
+        let id: &str = row.try_get("id")?;
+        if first.get(id).ok_or(ReadError::Invalid)? != row.try_get::<&str, _>("claim_id")? {
+            grouped.insert(id.to_owned());
+        }
+    }
+    for r in selected {
         let f = target(facts, &r)?;
         if f.customer.is_some() {
             continue;
         }
-        if !r.try_get::<bool, _>("grouped")? {
+        let id: &str = r.try_get("id")?;
+        let shared = grouped.contains(id);
+        if !shared {
             balances.insert(
-                r.try_get::<String, _>("id")?,
+                id.to_owned(),
                 Balance {
                     original: amount(r.try_get("total_amount")?)?,
                     ..Default::default()
                 },
             );
         }
-        f.customer = Some(r);
+        f.customer = Some((r, shared));
     }
     load_balances(db, &mut balances).await?;
     Ok(balances)

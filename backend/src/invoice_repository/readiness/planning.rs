@@ -53,39 +53,58 @@ pub(super) async fn assign(db: &mut PgConnection, p: Assign) -> Result<Value> {
         .await?;
     Ok(json!(next))
 }
-async fn courses(db: &mut PgConnection, key: Option<&str>, planning: bool) -> Result<Vec<Value>> {
-    let rows: Vec<String> = if let Some(key) = key {
+// Only planning needs policy data. Fetch it with the scoped run list so
+// ownership never causes a separate database request per item.
+macro_rules! runs {
+    ($($tail:literal),+) => {concat!("select r.id::text,r.organisation_id::text,r.time_zone,r.delivery_type,
+        r.title,r.organisation_name,r.customer,r.company_only,r.preparation_deadline::text,
+        r.starts_at::text,r.ends_at::text ",$($tail),+)}
+}
+macro_rules! planned {
+    ($tail:literal) => {
+        runs!(
+            ",p.responsible,p.backup,p.version,p.responsible_id::text,p.backup_id::text
+        from private.start_runs r left join private.start_policies p on p.course_run_id=r.id ",
+            $tail
+        )
+    };
+}
+async fn courses(db: &mut PgConnection, key: Option<&str>, planning: bool) -> Result<Vec<PgRow>> {
+    if let Some(key) = key {
         target(db, key).await?;
-        if planning {
+        let sql = if planning {
             sqlx::query("select id from private.start_allowed where id=$1::text::uuid")
                 .bind(key)
                 .fetch_optional(&mut *db)
                 .await?
                 .ok_or(DENIED)?;
-        }
-        let rows = sqlx::query_scalar::<_, String>(
-            "select to_jsonb(r)::text from private.start_runs r where id=$1::text::uuid",
-        )
-        .bind(key)
-        .fetch_all(db)
-        .await?;
-        if !planning && rows.is_empty() {
+            planned!("where r.id=$1::text::uuid")
+        } else {
+            runs!("from private.start_runs r where r.id=$1::text::uuid")
+        };
+        let selected = sqlx::query(sql).bind(key).fetch_all(db).await?;
+        if !planning && selected.is_empty() {
             return Err(DENIED);
         }
-        rows
-    } else if planning {
-        let at = clock::transaction_at(db).await?;
-        bounded(sqlx::query_scalar("select to_jsonb(r)::text from private.start_runs r where not company_only and offered and starts_at between $1::text::timestamptz and $2::text::timestamptz and ends_at>$1::text::timestamptz order by starts_at,id limit 50001").bind(clock::deadline(at,-86400)?).bind(clock::deadline(at,7*86400)?).fetch_all(db).await?)?
+        return Ok(selected);
+    }
+    let at = clock::transaction_at(db).await?;
+    if planning {
+        bounded(sqlx::query(planned!("where not r.company_only and r.offered and r.starts_at between $1::text::timestamptz
+            and $2::text::timestamptz and r.ends_at>$1::text::timestamptz order by r.starts_at,r.id limit 50001"))
+            .bind(clock::deadline(at,-86400)?).bind(clock::deadline(at,7*86400)?).fetch_all(db).await?)
     } else {
-        sqlx::query_scalar("select to_jsonb(r)::text from private.start_runs r where not company_only and (ends_at is null or ends_at>=$1::text::timestamptz) order by starts_at nulls first,id limit 250").bind(clock::deadline(clock::transaction_at(db).await?,-30*86400)?).fetch_all(db).await?
-    };
-    rows.iter().map(|s| decode(s)).collect()
+        Ok(sqlx::query(runs!("from private.start_runs r where not r.company_only and
+            (r.ends_at is null or r.ends_at>=$1::text::timestamptz) order by r.starts_at nulls first,r.id limit 250"))
+            .bind(clock::deadline(at,-30*86400)?).fetch_all(db).await?)
+    }
 }
 pub(super) async fn read(db: &mut PgConnection, p: Course) -> Result<Value> {
     let a = actor(db).await?;
     let key = p.p_course_run_id.as_deref().map(id).transpose()?;
     let mut result = Vec::new();
-    for course in courses(db, key.as_deref(), false).await? {
+    for raw in courses(db, key.as_deref(), false).await? {
+        let course = facts::run(&raw)?;
         result.push(checklist::snapshot(db, &a, &course, false).await?);
     }
     Ok(Value::Array(result))
@@ -111,19 +130,15 @@ pub(super) async fn planning(db: &mut PgConnection, p: Course) -> Result<Value> 
             .collect()
     }
     let mut items = Vec::new();
-    for course in courses(db, key.as_deref(), true).await? {
+    for raw in courses(db, key.as_deref(), true).await? {
+        let course = facts::run(&raw)?;
         let view = checklist::snapshot(db, &a, &course, true).await?;
         let ready = matches!(view["status"].as_str(), Some("ready" | "completed"));
         if key.is_none() && ready {
             continue;
         }
         let id = course["id"].as_str().ok_or(INVALID)?;
-        let policy:Option<String>=sqlx::query_scalar("select to_jsonb(p)::text from private.start_policies p where course_run_id=$1::text::uuid").bind(id).fetch_optional(&mut *db).await?;
-        let policy = policy
-            .as_deref()
-            .map(decode)
-            .transpose()?
-            .unwrap_or_default();
+        let policy = facts::policy(&raw)?;
         let names = view["prepared_days"]
             .as_array()
             .ok_or(INVALID)?

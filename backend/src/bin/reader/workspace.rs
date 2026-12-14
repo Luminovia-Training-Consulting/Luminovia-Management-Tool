@@ -31,26 +31,27 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  and (internal or standard or current_setting('request.path',true)='/rpc/course_workspace_entitlement')"#,
     ),
     Projection::new(
-        "ws_course_scope",
+        "ws_course_facts",
         r#"select a.*,t.title,t.description,t.syllabus,r.time_zone,
- case when a.disclosed then r.venue else '' end venue,r.delivery_type,
- case when a.disclosed then o.name end organisation_name,
- schedule.*,coalesce(schedule.ends_at<now(),false) ended,
+ visible.venue,r.delivery_type,o.name organisation_name,
+ schedule.*,
  a.premium and exists(select from private.course_exam_settings e where e.run_id=r.id and e.required) exam_required
  from private.reader_ws_scope a join public.course_runs r on r.id=a.id
- join public.course_templates t on t.id=r.template_id left join public.organisations o on o.id=r.organisation_id
+ join public.course_templates t on t.id=r.template_id
+ left join public.organisations o on a.disclosed and o.id=r.organisation_id
+ left join lateral (select r.venue where a.disclosed) visible on true
  cross join lateral (select
  (select s.starts_at from public.course_sessions s where s.course_run_id=r.id order by s.starts_at limit 1) starts_at,
  (select s.ends_at from public.course_sessions s where s.course_run_id=r.id order by s.ends_at desc limit 1) ends_at) schedule"#,
     ),
     Projection::new(
-        "ws_catalogue_courses",
+        "ws_catalogue_facts",
         r#"select c.*,array(select p.display_name from public.profiles p where p.active
  and exists(select from public.job_claims claim join public.jobs j on j.id=claim.job_id
  where claim.lecturer_id=p.id and j.course_run_id=c.id and claim.status='confirmed' and (c.internal or
  exists(select from private.academy_course_instructors t where t.course_id=c.id and t.claim_id=claim.id
  and t.instructor_id=p.id and t.released_at is null))) order by p.display_name,p.id) instructor_names
- from private.ws_course_scope c where current_setting('request.path',true)='/rpc/my_course_workspaces'"#,
+ from private.ws_course_facts c where current_setting('request.path',true)='/rpc/my_course_workspaces'"#,
     ),
     Projection::new(
         "ws_catalogue_sessions",
@@ -66,7 +67,8 @@ pub(super) const PROJECTIONS: &[Projection] = &[
     Projection::new(
         "ws_details",
         r#"select c.id,now() snapshot,
- case when c.learner then (select status from public.course_enrolments e where e.course_run_id=c.id and e.user_id=auth.uid() and status in('enrolled','completed')) end learner_status,
+ (select status from public.course_enrolments e where c.learner and e.course_run_id=c.id
+ and e.user_id=auth.uid() and status in('enrolled','completed')) learner_status,
  c.disclosed and (c.manager or c.client or exists(select from public.jobs j join private.reader_customer_jobs x on x.id=j.id where j.course_run_id=c.id)) inherited,
  s.version settings_version,link.url,link.version link_version,link.company_platform,
  (select b.job_id from private.training_block_imports b where b.course_run_id=c.id and c.internal
@@ -83,11 +85,9 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  left join private.course_timed_exams t on t.run_id=c.id and c.premium"#,
     ),
     Projection::new(
-        "ws_contacts",
+        "ws_contact_facts",
         r#"select p.id,p.name,p.email,p.phone,(p.id=s.contact_id) selected,
- o.archived_at is null active,d.organisation_id is not null configured,p.id=d.contact_id preferred,
- btrim(p.name)<>'' and ((p.email ~ '^[^[:space:]@]+@[^[:space:]@]+[.][^[:space:]@]+$' and strpos(p.email,chr(92))=0)
- or (p.phone ~ '^[+0-9 ()./-]{3,50}$' and translate(p.phone,' ()./-','') ~ '^\+?[0-9]{3,20}$')) reachable
+ o.archived_at is null active,d.organisation_id is not null configured,p.id=d.contact_id preferred
  from private.reader_ws_detail c join private.ws_details w using(id)
  join public.organisation_contacts p on p.organisation_id=c.organisation_id and p.archived_at is null
  join public.organisations o on o.id=p.organisation_id
@@ -95,8 +95,8 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  where c.disclosed and ((c.premium and (c.manager or p.id=s.contact_id)) or (w.inherited and (c.premium or c.internal)))"#,
     ),
     Projection::new(
-        "ws_sessions",
-        r#"select s.id,s.starts_at,s.ends_at,a.state attendance,a.minutes,coalesce(a.version,0) version,a.register_status personal_register_status
+        "ws_session_facts",
+        r#"select s.id,s.starts_at,s.ends_at,a.state attendance,a.minutes,a.version,a.register_status personal_register_status
  from private.reader_ws_detail c join public.course_sessions s on s.course_run_id=c.id
  left join private.course_attendance a on a.user_id=auth.uid() and a.session_id=s.id and (c.premium or c.learner)"#,
     ),
@@ -110,13 +110,13 @@ pub(super) const PROJECTIONS: &[Projection] = &[
     ),
     Projection::new(
         "ws_register",
-        r#"select a.user_id,s.id session_id,a.state,a.minutes,a.version from private.ws_sessions s
+        r#"select a.user_id,s.id session_id,a.state,a.minutes,a.version from private.ws_session_facts s
  join private.course_attendance a on a.session_id=s.id join private.ws_roster r on r.user_id=a.user_id"#,
     ),
     Projection::new(
         "ws_audit",
         r#"select a.id,a.user_id,a.session_id,a.reason,a.old_state,a.new_state,a.created_at
- from private.course_attendance_audit a join private.ws_sessions s on s.id=a.session_id where exists(select from private.reader_ws_detail where premium and staff)"#,
+ from private.course_attendance_audit a join private.ws_session_facts s on s.id=a.session_id where exists(select from private.reader_ws_detail where premium and staff)"#,
     ),
     Projection::new(
         "ws_preparation",
@@ -138,10 +138,12 @@ pub(super) const PROJECTIONS: &[Projection] = &[
     ),
     Projection::new(
         "ws_feedback_facts",
-        r#"select case when eligible.visible then f.rating end rating,
- case when eligible.visible then f.comment end comment
+        // Preserve one row per response, but withhold every rating and
+        // comment until the existing three-response privacy floor is met.
+        r#"select visible.rating,visible.comment
  from private.reader_ws_detail c join private.course_feedback f on f.run_id=c.id
- cross join lateral (select exists(select from private.course_feedback x where x.run_id=c.id offset 2 limit 1) visible) eligible
+ left join lateral (select f.rating,f.comment where exists(
+ select from private.course_feedback x where x.run_id=c.id offset 2 limit 1)) visible on true
  where c.premium and (c.staff or c.client) and current_setting('request.path',true)='/rpc/course_workspace'"#,
     ),
     Projection::new(
@@ -173,12 +175,16 @@ pub(super) const PROJECTIONS: &[Projection] = &[
     ),
     Projection::new(
         "ws_files",
-        r#"select f.id,f.name,case when f.permitted then f.version_id end version_id,f.version,
- case when f.permitted then f.sha256 end sha256,f.ownership_kind,f.category,f.audience,f.permitted and f.acknowledged acknowledged,
+        // Management of a hidden company file never implies download access.
+        r#"select f.id,f.name,visible.version_id,f.version,visible.sha256,
+ f.ownership_kind,f.category,f.audience,f.permitted and f.acknowledged acknowledged,
  f.created_at,not f.permitted hidden,
- not f.evidence and case when not f.internal then f.academy_owner else
- f.manager or f.own_material or h.manage or (f.client and f.audience in ('client','all') and f.sha256 is not null and f.unfenced) end can_remove
- from private.reader_ws_files f cross join lateral (select f.internal and f.client and f.ownership_kind='company' and f.audience in ('staff','participants')
+ not f.evidence and ((f.internal is false and f.academy_owner) or
+ (f.internal is not false and (f.manager or f.own_material or h.manage
+ or (f.client and f.audience in ('client','all') and f.sha256 is not null and f.unfenced)))) can_remove
+ from private.reader_ws_files f
+ left join lateral (select f.version_id,f.sha256 where f.permitted) visible on true
+ cross join lateral (select f.internal and f.client and f.ownership_kind='company' and f.audience in ('staff','participants')
  and (f.category='material' or (f.category='report' and f.premium)) and f.standard_file and not f.evidence and f.sha256 is not null and f.unfenced manage) h
  where (f.permitted and (f.premium or (f.category='material' and f.standard_file))) or h.manage"#,
     ),
@@ -262,13 +268,14 @@ pub(super) const PROJECTIONS: &[Projection] = &[
     Projection::new(
         "ws_prompt_facts",
         r#"select item.body->'prompt' prompt,item.body->'options' options,
- case when q.staff then item.body->'correct' end correct,case when q.staff then s.question_id end question_id,
- case when q.staff then s.question_revision end revision,h.attribution h5p_attribution,
+ staff.correct,staff.question_id,staff.revision,h.attribution h5p_attribution,
  item.ord as position
  from private.reader_ws_quiz q cross join lateral jsonb_array_elements(q.questions) with ordinality item(body,ord)
  left join private.ws_draw d on true
  left join private.course_quiz_bank_sources s on s.run_id=q.run_id and s.quiz_version=q.version and s.position=item.ord-1
  left join private.lms_h5p_question_imports h on h.question_id=s.question_id
+ left join lateral (select item.body->'correct' correct,s.question_id,s.question_revision revision
+ where q.staff) staff on true
  where q.staff or q.draw_count is null or (q.learner and item.ord-1=any(d.positions))"#,
     ),
     Projection::new(

@@ -2,6 +2,42 @@ use super::*;
 use reqwest::{Client, StatusCode, Url, header::HeaderValue};
 use std::time::Duration;
 
+pub(in crate::invoice_repository::deletion_review) const BUCKETS: [&str; 2] =
+    ["portal-clean", "portal-quarantine"];
+
+/// Reject manifests that the executor could not safely consume before
+/// creating any fences or deactivating an account. Measure the JSONB text
+/// representation that the executor will actually read after commit.
+pub(in crate::invoice_repository::deletion_review) fn planned_objects(
+    paths: &[String],
+) -> Result<String> {
+    use crate::invoice_repository::canonical::canonical;
+    if paths.len() > LIMIT / BUCKETS.len() {
+        return Err(ReadError::TooLarge);
+    }
+    let mut unique = BTreeSet::new();
+    for path in paths {
+        validate_path(path)?;
+        if !unique.insert(path) {
+            return Err(CHANGED);
+        }
+    }
+    let mut objects = String::from("[");
+    for bucket in BUCKETS {
+        for path in paths {
+            if objects.len() > 1 {
+                objects.push_str(", ");
+            }
+            objects.push_str(&canonical(&json!({"bucket":bucket,"path":path})));
+            if objects.len() >= BYTES {
+                return Err(ReadError::TooLarge);
+            }
+        }
+    }
+    objects.push(']');
+    Ok(objects)
+}
+
 /// Fixed Storage API origin and a dedicated, bucket-scoped token. Neither is
 /// supplied by the request. Redirects and HTTP proxy discovery are disabled.
 pub struct ObjectStorage {
@@ -18,9 +54,7 @@ pub async fn verify_storage(db: &mut PgConnection) -> Result<()> {
     )
     .fetch_all(&mut *db)
     .await?;
-    if buckets.len() != 2
-        || buckets[0].0 != "portal-clean"
-        || buckets[1].0 != "portal-quarantine"
+    if !buckets.iter().map(|row| row.0.as_str()).eq(BUCKETS)
         || buckets.iter().any(|(_, public, state)| {
             public.unwrap_or(false) || state.as_deref().is_some_and(|v| v != "DISABLED")
         })
@@ -174,9 +208,15 @@ impl ObjectStorage {
     }
 }
 pub(super) fn validate(item: &DeletionObject) -> Result<()> {
-    if !matches!(item.bucket.as_str(), "portal-clean" | "portal-quarantine")
-        || item.path.encode_utf16().count() > 1024
-        || item.path.split('/').any(|p| {
+    if !BUCKETS.contains(&item.bucket.as_str()) {
+        return Err(INVALID);
+    }
+    validate_path(&item.path)
+}
+
+fn validate_path(path: &str) -> Result<()> {
+    if path.encode_utf16().count() > 1024
+        || path.split('/').any(|p| {
             matches!(p, "" | "." | "..")
                 || p.chars()
                     .any(|c| c.is_control() || matches!(c, '\\' | '%' | '?' | '#'))

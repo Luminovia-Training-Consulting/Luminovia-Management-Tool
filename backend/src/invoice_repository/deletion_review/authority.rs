@@ -140,11 +140,26 @@ pub(super) async fn authorize(
     }
     Ok(Some(actor))
 }
-pub(super) async fn replay(db: &mut PgConnection, r: &sqlx::postgres::PgRow) -> Result<()> {
-    let a = actor(db).await?;
-    if r.try_get::<bool, _>("invoices")? && !a.has("finance.manage") {
-        return Err(DENIED);
+/// Return the same scope checked against current privileges so the worker
+/// can compare it with the signed-off preview. Never execute its predicates.
+pub(super) async fn replay(db: &mut PgConnection, r: &sqlx::postgres::PgRow) -> Result<Value> {
+    let raw: &str = r.try_get("scope")?;
+    if raw.len() > BYTES {
+        return Err(ReadError::TooLarge);
     }
+    let scope: Value = serde_json::from_str(raw).map_err(|_| DENIED)?;
+    let a = actor(db).await?;
+    for entry in scope.as_array().ok_or(DENIED)? {
+        let table = entry["table"].as_str().ok_or(DENIED)?;
+        if table == "public.invoices" && !a.has("finance.manage") {
+            return Err(DENIED);
+        }
+    }
+    replay_kind(db, r, a).await?;
+    Ok(scope)
+}
+
+async fn replay_kind(db: &mut PgConnection, r: &sqlx::postgres::PgRow, a: Actor) -> Result<()> {
     let kind = r.try_get::<&str, _>("kind")?;
     if matches!(kind, "account" | "document") {
         return other::replay(db, &a, r).await;

@@ -84,7 +84,7 @@ pub(super) async fn scoped(
     }
     lock_actor(db).await?;
     if let Some(row)=sqlx::query("select id::text,status::text,kind,target_id::text,plan_id::text,authority,authorization_context::text,applied,organisation_id::text,
- exists(select from jsonb_array_elements(scope) entry where entry->>'table'='public.invoices') invoices
+ scope::text
  from private.deletion_operations where actor_id=auth.uid() and request_id=$1::text::uuid").bind(&request).fetch_optional(&mut *db).await?{
  if row.try_get::<&str,_>("plan_id")?!=plan{return Err(BAD)}
  let kind: &str = row.try_get("kind")?;
@@ -149,12 +149,12 @@ pub(super) async fn scoped(
         sqlx::query("insert into private.deletion_operations(actor_id,request_id,plan_id,kind,target_id,scope,objects,authority,target_rank,authorization_context)
  values(auth.uid(),$1::text::uuid,$2::text::uuid,'account',$3::text::uuid,$4::text::jsonb,$5::text::jsonb,'admin',$6,'{}'::jsonb)
  returning id::text,status::text,kind,target_id::text").bind(&request).bind(&plan).bind(&id)
- .bind(expected["scope"].to_string()).bind(objects.to_string()).bind(rank).fetch_one(&mut *db).await?
+ .bind(expected["scope"].to_string()).bind(&objects).bind(rank).fetch_one(&mut *db).await?
     } else {
         sqlx::query("insert into private.deletion_operations(actor_id,request_id,plan_id,kind,target_id,scope,objects,authority,organisation_id,authorization_context)
  values(auth.uid(),$1::text::uuid,$2::text::uuid,$3,$4::text::uuid,$5::text::jsonb,$6::text::jsonb,$7,$8::text::uuid,$9::text::jsonb)
  returning id::text,status::text,kind,target_id::text").bind(&request).bind(&plan).bind(&kind).bind(&id)
- .bind(expected["scope"].to_string()).bind(objects.to_string()).bind(actor.mode).bind(actor.organisation).bind(context.to_string()).fetch_one(&mut *db).await?
+ .bind(expected["scope"].to_string()).bind(&objects).bind(actor.mode).bind(actor.organisation).bind(context.to_string()).fetch_one(&mut *db).await?
     };
     let result = operation(&row)?;
     sqlx::query(crate::admin_activity::CONFIRMED)
@@ -164,11 +164,13 @@ pub(super) async fn scoped(
         .await?;
     Ok(result)
 }
-async fn fence(db: &mut PgConnection, s: &Scope) -> Result<Value> {
-    let mut objects = Vec::new();
+async fn fence(db: &mut PgConnection, s: &Scope) -> Result<String> {
+    use removal::storage::{BUCKETS, planned_objects};
+    let mut objects = String::from("[]");
     if let Some(p) = s.selector("public.document_versions") {
         let sql = format!(
-            "select x.object_path from public.document_versions x where {p} order by x.id limit 50001"
+            "select x.object_path from public.document_versions x where {p} order by x.id limit {}",
+            LIMIT / BUCKETS.len() + 1
         );
         let paths = checked(
             sqlx::query_scalar::<_, String>(AssertSqlSafe(sql))
@@ -176,15 +178,13 @@ async fn fence(db: &mut PgConnection, s: &Scope) -> Result<Value> {
                 .fetch_all(&mut *db)
                 .await?,
         )?;
-        for bucket in ["portal-clean", "portal-quarantine"] {
+        objects = planned_objects(&paths)?;
+        for bucket in BUCKETS {
             sqlx::query("insert into private.deletion_storage_fences(bucket,path) select $1,path from unnest($2::text[]) path on conflict do nothing").bind(bucket).bind(&paths).execute(&mut *db).await?;
-            for path in &paths {
-                objects.push(json!({"bucket":bucket,"path":path}));
-            }
         }
     }
     if let Some(p) = s.selector("public.documents") {
-        let sql=format!("update public.documents x set deleted_at=coalesce(deleted_at,clock_timestamp()) where ({p})
+        let sql=format!("update public.documents x set deleted_at=clock_timestamp() where x.deleted_at is null and ({p})
  and not exists(select from public.document_versions v join public.contracts c on c.document_version_id=v.id where v.document_id=x.id)
  and not exists(select from public.document_versions v join public.invoices i on i.document_version_id=v.id where v.document_id=x.id)");
         sqlx::query(AssertSqlSafe(sql))
@@ -192,5 +192,5 @@ async fn fence(db: &mut PgConnection, s: &Scope) -> Result<Value> {
             .execute(db)
             .await?;
     }
-    Ok(Value::Array(objects))
+    Ok(objects)
 }

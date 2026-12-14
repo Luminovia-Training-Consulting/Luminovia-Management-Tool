@@ -51,9 +51,6 @@ pub(super) fn commands(c: &mut Commands<'_, impl Write>) -> io::Result<()> {
         ("delivery","user_id,email_enabled,version,exists(select from public.user_roles u where u.user_id=d.user_id
             and u.role in ('owner','admin','management','lecturer','senior_lecturer','client')) operational","private.delivery_preferences d",
           "exists(select from private.native_notice_preferences p join auth.users u on u.id=p.user_id and u.email_confirmed_at is not null where p.user_id=d.user_id)","select"),
-        ("change","id,status,coalesce(proposed->'cancel'='true'::jsonb,false) cancel,
-            (original->'sessions' is distinct from proposed->'sessions') changed,coalesce(proposed ? 'retire_session_id',false) retire",
-            "private.assignment_change_requests","status<>'draft' and id in(select resource_id from private.native_notice_rows where kind='assignment_change')","select"),
         ("devices","id,user_id,consent_generation","private.push_subscriptions",
           "active and expires_at>now() and exists(select from private.push_configuration where singleton and enabled)
             and user_id in(select user_id from private.native_notice_preferences)","select"),
@@ -73,6 +70,14 @@ pub(super) fn commands(c: &mut Commands<'_, impl Write>) -> io::Result<()> {
 // the original enqueue semantics. Recognize stock, reminder-only and repeated
 // installations. Fail the installer transaction on an unrecognized hook.
 pub(super) fn separate_writers(out: &mut impl Write, login: &str) -> io::Result<()> {
+    // Legacy installers exposed redacted proposal comparisons to
+    // the queue writer. The source command now supplies a typed label.
+    writeln!(
+        out,
+        r#"select 'revoke select on private.native_notice_change from authenticated'
+ from pg_class where oid=to_regclass('private.native_notice_change') and relkind='v'
+ \gexec"#
+    )?;
     for name in ["queue_notification_email", "queue_notification_push"] {
         let update = format!("{name}_on_refresh");
         let function = format!("EXECUTE FUNCTION private.{name}()");

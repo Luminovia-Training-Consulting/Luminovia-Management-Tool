@@ -20,7 +20,7 @@ pub(super) async fn mark(db: &mut PgConnection, c: &Change<'_>) -> Result<Option
     .await?;
     let row = decode(
         sqlx::query_scalar(
-            "select to_jsonb(s)::text from private.ws_sessions s where s.id=$1::text::uuid",
+            "select to_jsonb(s)::text from private.ws_session_facts s where s.id=$1::text::uuid",
         )
         .bind(&session)
         .fetch_optional(&mut *db)
@@ -32,9 +32,7 @@ pub(super) async fn mark(db: &mut PgConnection, c: &Change<'_>) -> Result<Option
     let start = time(&row["starts_at"])?;
     let end = time(&row["ends_at"])?;
     if report {
-        if now.as_microsecond() < start.as_microsecond() - 900_000_000
-            || now.as_microsecond() > end.as_microsecond() + 900_000_000
-        {
+        if !facts::check_in_window(now, start, end) {
             return Err(BAD);
         }
         sqlx::query("insert into private.ws_edit_attendance(session_id,user_id,state) select $1::text::uuid,auth.uid(),'reported' where not exists(select from private.ws_edit_attendance where session_id=$1::text::uuid and user_id=auth.uid())").bind(&session).execute(db).await?;
@@ -171,7 +169,7 @@ pub(super) async fn certificate(db: &mut PgConnection, c: &Change<'_>) -> Result
         .fetch_one(&mut *db)
         .await?;
     let attendance: Vec<i64> = sqlx::query_scalar(
-        "select minutes::bigint from private.ws_sessions where minutes is not null",
+        "select minutes::bigint from private.ws_session_facts where minutes is not null",
     )
     .fetch_all(&mut *db)
     .await?;

@@ -47,7 +47,12 @@ async fn check_policy(db: &mut PgConnection) -> Result<()> {
     ] {
         sqlx::query(statement).execute(&mut *db).await?;
     }
-    let role=sqlx::query("select r.oid from pg_catalog.pg_roles r
+    use sha2::{Digest, Sha256};
+    // Keep privilege checks and trigger metadata in one catalog snapshot.
+    // The installer's stamp binds the exact login and UTF-8 definition.
+    let hooks=sqlx::query_as::<_, (Option<String>, String)>(
+        "select obj_description(t.oid,'pg_trigger'),pg_get_triggerdef(t.oid)
+ from pg_catalog.pg_roles r cross join pg_catalog.pg_trigger t
  where r.rolname=session_user and current_user=session_user and r.rolname=$1
  and current_setting('role')='none' and current_setting('session_replication_role')='origin'
  and r.rolname not in ('authenticated','anon','authenticator','service_role','postgres')
@@ -73,16 +78,26 @@ async fn check_policy(db: &mut PgConnection) -> Result<()> {
  and has_column_privilege(r.oid,'private.removal_completion','status','UPDATE')
  and has_column_privilege(r.oid,'private.removal_completion','completed_at','UPDATE')
  and has_column_privilege(r.oid,'private.removal_completion','objects','UPDATE')
- and 3=(select count(*) from pg_trigger t
- where (t.tgrelid,t.tgname) in (('public.jobs'::regclass,'clean_deleted_job_notifications'),
+ and (t.tgrelid,t.tgname) in (('public.jobs'::regclass,'clean_deleted_job_notifications'),
  ('private.customer_order_receipts'::regclass,'clean_customer_order_receipt'),
  ('private.deletion_operations'::regclass,'clear_completed_deletion_review'))
  and t.tgenabled='O' and not t.tgisinternal
- and obj_description(t.oid,'pg_trigger')='native-cleanup-v1:'||session_user::text||':'||
- encode(sha256(convert_to(pg_get_triggerdef(t.oid),'UTF8')),'hex'))
- and has_column_privilege(r.oid,'storage.objects','name','SELECT')").bind(&approval.login).fetch_optional(&mut *db).await?;
-    if role.is_none() {
+ and has_column_privilege(r.oid,'storage.objects','name','SELECT') limit 4")
+        .bind(&approval.login)
+        .fetch_all(&mut *db)
+        .await?;
+    if hooks.len() != 3 {
         return Err(DENIED);
+    }
+    for (stamp, definition) in hooks {
+        let expected = format!(
+            "native-cleanup-v1:{}:{:x}",
+            approval.login,
+            Sha256::digest(definition.as_bytes())
+        );
+        if stamp.as_deref() != Some(expected.as_str()) {
+            return Err(DENIED);
+        }
     }
     if fence::fingerprint(db, &approval.login).await? != approval.policy {
         return Err(DENIED);

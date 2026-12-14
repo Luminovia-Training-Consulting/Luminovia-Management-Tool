@@ -30,12 +30,32 @@ pub(super) fn optional(kind: &str) -> bool {
     )
 }
 
+/// Chat opt-in applies to every recipient. Only a newly recorded,
+/// explicitly permitted mention may override a room mute.
+pub(super) async fn chat(
+    db: &mut PgConnection,
+    resource: &str,
+    mentions: Option<&[&str]>,
+) -> Result<Vec<String>> {
+    select(db, "chat", "chat_message", resource, &[], mentions).await
+}
+
 pub(super) async fn recipients(
     db: &mut PgConnection,
     origin: &str,
     kind: &str,
     resource: &str,
     targets: &[String],
+) -> Result<Vec<String>> {
+    select(db, origin, kind, resource, targets, None).await
+}
+async fn select(
+    db: &mut PgConnection,
+    origin: &str,
+    kind: &str,
+    resource: &str,
+    targets: &[String],
+    mentions: Option<&[&str]>,
 ) -> Result<Vec<String>> {
     sqlx::query("select set_config('luminovia.filter_origin',$1,true),set_config('luminovia.filter_kind',$2,true),
         set_config('luminovia.filter_resource',$3::text::uuid::text,true),set_config('luminovia.filter_targets',$4,true),
@@ -46,6 +66,20 @@ pub(super) async fn recipients(
         "job_reopened" | "job_matching" | "course_offer_published"
     ) {
         matching(db, resource, kind == "course_offer_published").await?
+    } else if origin == "chat" && kind == "chat_message" {
+        let members=bounded(sqlx::query_as::<_,(String,Option<bool>,bool,Option<bool>)>(
+          "select user_id::text,enabled,muted,explicit_mention from private.np_chat order by user_id limit 50001")
+          .fetch_all(&mut *db).await?)?;
+        members
+            .into_iter()
+            .filter_map(|(id, enabled, muted, explicit)| {
+                let include = match mentions {
+                    None => !muted,
+                    Some(list) => list.contains(&id.as_str()) && (!muted || explicit == Some(true)),
+                };
+                (enabled == Some(true) && include).then_some(id)
+            })
+            .collect()
     } else if optional(kind) {
         bounded(sqlx::query_as::<_,(String,Option<bool>)>("select user_id::text,enabled from private.np_optional order by user_id limit 50001")
             .fetch_all(&mut *db).await?)?.into_iter().filter_map(|(id,enabled)|(enabled==Some(true)).then_some(id)).collect()

@@ -51,7 +51,7 @@ struct Preferences {
 struct Request {
     run: String,
     token: String,
-    payload: String,
+    payload: Value,
 }
 impl Request {
     async fn begin(db: &mut PgConnection, run: &str, token: &str, payload: Value) -> Result<Self> {
@@ -68,16 +68,20 @@ impl Request {
         Ok(Self {
             run: run.into(),
             token: id(token)?,
-            payload: payload.to_string(),
+            payload,
         })
     }
     async fn prior(&self, db: &mut PgConnection) -> Result<Option<Value>> {
-        let entry:Option<(bool,String)>=sqlx::query_as("select payload=$2::text::jsonb,result::text from private.start_task_requests where request_id=$1::text::uuid").bind(&self.token).bind(&self.payload).fetch_optional(db).await?;
-        match entry {
-            Some((false, _)) => Err(BAD),
-            Some((true, result)) => Ok(Some(json!(result))),
-            None => Ok(None),
+        let prior:Option<(String,String)>=sqlx::query_as(
+            "select payload::text,result::text from private.start_task_requests where request_id=$1::text::uuid"
+        ).bind(&self.token).fetch_optional(db).await?;
+        let Some((payload, result)) = prior else {
+            return Ok(None);
+        };
+        if decode(&payload)? != self.payload {
+            return Err(BAD);
         }
+        Ok(Some(json!(result)))
     }
     async fn record(
         self,
@@ -86,7 +90,7 @@ impl Request {
         action: &str,
         details: Value,
     ) -> Result<Value> {
-        sqlx::query("insert into private.start_task_requests(actor_id,request_id,payload,result) values(auth.uid(),$1::text::uuid,$2::text::jsonb,$3::text::uuid)").bind(self.token).bind(self.payload).bind(key).execute(&mut *db).await?;
+        sqlx::query("insert into private.start_task_requests(actor_id,request_id,payload,result) values(auth.uid(),$1::text::uuid,$2::text::jsonb,$3::text::uuid)").bind(self.token).bind(self.payload.to_string()).bind(key).execute(&mut *db).await?;
         sqlx::query("insert into private.start_task_events(course_run_id,actor_id,action,details) values($1::text::uuid,auth.uid(),$2,$3::text::jsonb)").bind(&self.run).bind(action).bind(details.to_string()).execute(&mut *db).await?;
         audit(
             db,
@@ -123,8 +127,10 @@ pub(super) async fn settings(db: &mut PgConnection, p: Settings) -> Result<Value
         .bind(&run)
         .execute(&mut *db)
         .await?;
-    let before:String=sqlx::query_scalar("select to_jsonb(s)::text from private.start_settings_row s where course_run_id=$1::text::uuid for update").bind(&run).fetch_one(&mut *db).await?;
-    let before = decode(&before)?;
+    let raw=sqlx::query("select course_run_id::text,version,materials_required,customer_required,contact_required,agreement_required,instructions_required,instructions,instruction_version,meeting_url,preparation_deadline::text,confirmed_schedule,confirmed_staffing,confirmed_by::text,confirmed_at::text,updated_at::text
+        from private.start_settings_row where course_run_id=$1::text::uuid for update")
+        .bind(&run).fetch_one(&mut *db).await?;
+    let before = facts::settings_record(&raw)?;
     if before["version"] != p.p_expected_version {
         return Err(STALE);
     }
@@ -138,7 +144,7 @@ pub(super) async fn settings(db: &mut PgConnection, p: Settings) -> Result<Value
         .ok_or(INVALID)?
         .checked_add(increment)
         .ok_or(STALE)?;
-    let after: String = sqlx::query_scalar(crate::activity_facts_sql::SETTINGS_UPDATE)
+    let after = sqlx::query(crate::activity_facts_sql::SETTINGS_UPDATE)
         .bind(&run)
         .bind(prefs.materials_required)
         .bind(prefs.customer_required)
@@ -158,9 +164,20 @@ pub(super) async fn settings(db: &mut PgConnection, p: Settings) -> Result<Value
         db,
         &run,
         "settings_saved",
-        json!({"before":before,"after":decode(&after)?}),
+        json!({"before":before,"after":facts::settings_record(&after)?}),
     )
     .await
+}
+macro_rules! task_record {
+    ($lock:literal) => {
+        concat!(
+            "select id::text,course_run_id::text,title,responsible_user_id::text,required,
+            due_at::text,completed_at::text,completed_by::text,archived_at::text,version,
+            created_at::text,clock_timestamp()::text as observed
+            from private.start_edit_tasks where id=$1::text::uuid",
+            $lock
+        )
+    };
 }
 pub(super) async fn save(db: &mut PgConnection, p: Task) -> Result<Value> {
     if !account(db).await?.manager {
@@ -181,9 +198,22 @@ pub(super) async fn save(db: &mut PgConnection, p: Task) -> Result<Value> {
         return Ok(result);
     }
     let mut before = Value::Null;
+    let mut archived = None;
     if let Some(key) = &task {
-        let raw:String=sqlx::query_scalar("select to_jsonb(t)::text from private.start_edit_tasks t where id=$1::text::uuid for update").bind(key).fetch_optional(&mut *db).await?.ok_or(DENIED)?;
-        before = decode(&raw)?;
+        let raw = sqlx::query(task_record!(" for update"))
+            .bind(key)
+            .fetch_optional(&mut *db)
+            .await?
+            .ok_or(DENIED)?;
+        before = facts::task_record(&raw)?;
+        if fields.archived {
+            archived = Some(
+                before["archived_at"]
+                    .as_str()
+                    .map(str::to_owned)
+                    .unwrap_or(instant(raw.try_get("observed")?)?),
+            );
+        }
         if before["version"] != p.p_expected_version {
             return Err(STALE);
         }
@@ -203,10 +233,6 @@ pub(super) async fn save(db: &mut PgConnection, p: Task) -> Result<Value> {
         let owner = (!changed)
             .then(|| before["completed_by"].as_str())
             .flatten();
-        let archived = fields
-            .archived
-            .then(|| before["archived_at"].as_str())
-            .flatten();
         let notify = !fields.archived
             && completed.is_none()
             && (changed || time(&before["due_at"])? != due_at || !before["archived_at"].is_null());
@@ -218,7 +244,6 @@ pub(super) async fn save(db: &mut PgConnection, p: Task) -> Result<Value> {
                 .bind(due)
                 .bind(completed)
                 .bind(owner)
-                .bind(fields.archived)
                 .bind(archived)
                 .bind(&key)
                 .bind(p.p_expected_version.checked_add(1).ok_or(STALE)?)
@@ -248,17 +273,15 @@ pub(super) async fn save(db: &mut PgConnection, p: Task) -> Result<Value> {
     if notify {
         readiness_task_notice(db, &key).await?;
     }
-    let after: String = sqlx::query_scalar(
-        "select to_jsonb(t)::text from private.start_edit_tasks t where id=$1::text::uuid",
-    )
-    .bind(&key)
-    .fetch_one(&mut *db)
-    .await?;
+    let after = sqlx::query(task_record!(""))
+        .bind(&key)
+        .fetch_one(&mut *db)
+        .await?;
     req.record(
         db,
         &key,
         "task_saved",
-        json!({"before":before,"after":decode(&after)?}),
+        json!({"before":before,"after":facts::task_record(&after)?}),
     )
     .await
 }

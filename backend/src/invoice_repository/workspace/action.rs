@@ -205,7 +205,7 @@ pub(in crate::invoice_repository) async fn apply(
                 x => Some(key(x)?),
             };
             if let Some(k) = &target {
-                sqlx::query("select id from private.ws_contacts where id=$1::text::uuid")
+                sqlx::query("select id from private.ws_contact_facts where id=$1::text::uuid")
                     .bind(k)
                     .fetch_optional(&mut *db)
                     .await?

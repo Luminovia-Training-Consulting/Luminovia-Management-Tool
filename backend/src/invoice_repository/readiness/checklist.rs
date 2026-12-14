@@ -218,17 +218,25 @@ pub(super) async fn snapshot_with(
         );
         return Ok(view);
     }
-    let raw: Option<String> = sqlx::query_scalar(facts_query!(
-        scope,
-        "select to_jsonb(s)::text from ",
-        "start_settings s where course_run_id=$1::text::uuid"
-    ))
-    .bind(key)
-    .fetch_optional(&mut *db)
-    .await?;
-    let mut settings = raw
-        .as_deref()
-        .map(decode)
+    // Maintenance only receives the two confirmation fingerprints.
+    let settings_sql = match scope {
+        Facts::Account => {
+            "select version,materials_required,customer_required,contact_required,
+            agreement_required,instructions_required,instructions,instruction_version,
+            meeting_url,preparation_deadline::text,confirmed_schedule,confirmed_staffing
+            from private.start_settings where course_run_id=$1::text::uuid"
+        }
+        Facts::Alerts => {
+            "select confirmed_schedule,confirmed_staffing
+            from portal_alerts.start_settings where course_run_id=$1::text::uuid"
+        }
+    };
+    let mut settings = sqlx::query(settings_sql)
+        .bind(key)
+        .fetch_optional(&mut *db)
+        .await?
+        .as_ref()
+        .map(|row| facts::settings(row, scope))
         .transpose()?
         .unwrap_or_else(|| defaults(true));
     let (staffed, confirmed) = schedule::staffing(db, key, &settings, scope).await?;
@@ -324,7 +332,7 @@ pub(super) async fn snapshot_with(
     } else {
         settings["meeting_url"] = json!("")
     }
-    for k in ["course_run_id", "confirmed_schedule", "confirmed_staffing"] {
+    for k in ["confirmed_schedule", "confirmed_staffing"] {
         settings.as_object_mut().ok_or(INVALID)?.remove(k);
     }
     settings["sessions_confirmed"] = json!(confirmed);
@@ -341,15 +349,6 @@ pub(super) async fn snapshot_with(
         view["responsible_people"] = Value::Array(people);
     }
     view["lecturers"] = Value::Array(team.members);
-    let mut tasks=values(db,"select to_jsonb(t)::text from private.start_tasks t where course_run_id=$1::text::uuid order by due_at nulls last,created_at,id limit 50001",key).await?;
-    for t in &mut tasks {
-        t["can_complete"] = json!(a.manager || t["responsible_user_id"] == a.key);
-        let object = t.as_object_mut().ok_or(INVALID)?;
-        object.remove("course_run_id");
-        object.remove("created_at");
-    }
-    view["tasks"] = Value::Array(tasks);
-    view["jobs"]=Value::Array(values(db,"select to_jsonb(x)::text from (select id,title from private.start_jobs where course_run_id=$1::text::uuid order by created_at,id limit 50001) x",key).await?);
-    view["documents"]=Value::Array(values(db,"select to_jsonb(x)::text from (select id,name,job_id from private.start_job_files where course_run_id=$1::text::uuid and clean_version order by created_at desc,id limit 50001) x",key).await?);
+    facts::details(db, key, a, &mut view).await?;
     Ok(view)
 }

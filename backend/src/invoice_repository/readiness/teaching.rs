@@ -113,12 +113,22 @@ pub(super) async fn day(db: &mut PgConnection, _: Empty) -> Result<Value> {
     let day = zone.to_datetime(a.now).date();
     let start = midnight(day, &zone)?;
     let end = midnight(day.tomorrow().map_err(|_| INVALID)?, &zone)?;
-    let rows:Vec<String>=sqlx::query_scalar("select to_jsonb(s)::text from private.start_teaching s where starts_at<$2::text::timestamptz and ends_at>$1::text::timestamptz order by starts_at,id limit 100").bind(utc(start)).bind(utc(end)).fetch_all(&mut *db).await?;
+    let rows = sqlx::query(
+        "select id::text,starts_at::text,ends_at::text,claim_id::text,job_id::text,title,
+        time_zone,delivery_type,course_run_id::text,customer_name,location,customer,materials_ready,
+        location_ready,contact_ready,version,materials from private.start_teaching s
+        where s.starts_at<$2::text::timestamptz and s.ends_at>$1::text::timestamptz
+        order by s.starts_at,s.id limit 100",
+    )
+    .bind(utc(start))
+    .bind(utc(end))
+    .fetch_all(&mut *db)
+    .await?;
     let mut courses = HashMap::new();
     let mut jobs = HashMap::new();
     let mut sessions = Vec::new();
     for raw in rows {
-        let row = decode(&raw)?;
+        let mut row = facts::session(&raw)?;
         let key = row["job_id"].as_str().ok_or(INVALID)?;
         if !jobs.contains_key(key) {
             jobs.insert(key.to_string(), documents(db, key).await?);
@@ -140,7 +150,15 @@ pub(super) async fn day(db: &mut PgConnection, _: Empty) -> Result<Value> {
                 contact = &info.3
             }
         }
-        sessions.push(json!({"id":row["id"],"claim_id":row["claim_id"],"job_id":key,"title":row["title"],"customer_name":row["customer_name"],"location":row["location"],"delivery_type":row["delivery_type"],"starts_at":row["starts_at"],"ends_at":row["ends_at"],"time_zone":row["time_zone"],"course_run_id":row["course_run_id"],"course_contact":contact,"shared_preparation":shared,"course_materials_available":row["materials"],"course_resources":resources,"course_resource_count":count,"documents":docs,"document_count":total,"preparation":{"materials_ready":row["materials_ready"]==true,"location_ready":row["location_ready"]==true,"contact_ready":row["contact_ready"]==true,"version":row["version"].as_i64().unwrap_or_default()}}))
+        let object = row.as_object_mut().ok_or(INVALID)?;
+        object.remove("customer");
+        row["course_contact"] = contact.clone();
+        row["shared_preparation"] = shared.clone();
+        row["course_resources"] = resources;
+        row["course_resource_count"] = json!(count);
+        row["documents"] = docs.clone();
+        row["document_count"] = json!(total);
+        sessions.push(row);
     }
     Ok(json!({"day":day.to_string(),"time_zone":a.zone,"sessions":sessions}))
 }

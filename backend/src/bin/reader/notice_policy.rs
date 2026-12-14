@@ -27,10 +27,17 @@ pub(super) fn install(out: &mut impl Write, login: &str) -> io::Result<()> {
           and current_setting('luminovia.filter_stage',true)='select'"#,
         ),
         (
+            "chat",
+            r#"select p.user_id,p.chat as enabled,m.muted,m.explicit_mention
+            from private.np_context a cross join private.chat_write_notification_targets m
+            join private.notification_preferences p on p.user_id=m.user_id
+            where a.origin='chat' and a.kind='chat_message'
+              and a.resource_id in(select id from private.chat_write_authored_message)
+              and (not m.muted or m.explicit_mention)"#,
+        ),
+        (
             "optional",
-            r#"select p.user_id,p.chat as enabled from private.np_context a
-            join private.notification_preferences p on p.user_id in(select user_id from private.chat_write_notification_targets where not muted or explicit_mention)
-            where a.origin='chat' and a.kind='chat_message' and a.resource_id in(select id from private.chat_write_authored_message)
+            r#"select user_id,enabled from private.np_chat
           union all select p.user_id,p.forum from private.np_context a
             join private.forum_recipients r on r.thread_id=a.resource_id
             join private.notification_preferences p on p.user_id=r.user_id

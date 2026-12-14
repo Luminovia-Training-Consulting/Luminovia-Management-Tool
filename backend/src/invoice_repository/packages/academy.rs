@@ -134,8 +134,7 @@ pub(super) async fn action(db: &mut PgConnection, p: ActionInput) -> Result<Valu
     sqlx::query("select id from private.ws_lock_claims order by id for share")
         .execute(&mut *db)
         .await?;
-    let raw:String=sqlx::query_scalar("select to_jsonb(c)::text from private.ws_course_scope c where not internal and standard and writable").fetch_optional(&mut *db).await?.ok_or(DENIED)?;
-    let scope = decode(&raw)?;
+    let scope = workspace::facts::course(db, true).await?;
     if scope["premium"] != true
         && !matches!(
             kind,

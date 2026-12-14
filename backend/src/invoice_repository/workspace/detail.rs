@@ -63,10 +63,13 @@ pub(super) async fn load(db: &mut PgConnection, p: Detail) -> Result<Value> {
     let now = time(&w["snapshot"])?;
     let mut sessions = rows(
         db,
-        "select to_jsonb(s)::text from private.ws_sessions s order by starts_at,id",
+        "select to_jsonb(s)::text from private.ws_session_facts s order by starts_at,id",
     )
     .await?;
     for s in &mut sessions {
+        if s["version"].is_null() {
+            s["version"] = json!(0);
+        }
         if !learner {
             s.as_object_mut()
                 .ok_or(INVALID)?
@@ -76,8 +79,7 @@ pub(super) async fn load(db: &mut PgConnection, p: Detail) -> Result<Value> {
             premium
                 && learner
                 && s["attendance"].is_null()
-                && now.as_microsecond() >= time(&s["starts_at"])?.as_microsecond() - 900_000_000
-                && now.as_microsecond() <= time(&s["ends_at"])?.as_microsecond() + 900_000_000
+                && facts::check_in_window(now, time(&s["starts_at"])?, time(&s["ends_at"])?)
         );
         s["can_verify"] = json!(premium && flag(&c, "staff") && time(&s["ends_at"])? <= now);
     }
@@ -180,7 +182,11 @@ pub(super) async fn load(db: &mut PgConnection, p: Detail) -> Result<Value> {
     Ok(out)
 }
 async fn contacts(db: &mut PgConnection, c: &Value, w: &Value, out: &mut Value) -> Result<()> {
-    let contacts = rows(db, "select to_jsonb(x)::text from private.ws_contacts x").await?;
+    let contacts = rows(
+        db,
+        "select to_jsonb(x)::text from private.ws_contact_facts x",
+    )
+    .await?;
     let selected = contacts.iter().find(|x| flag(x, "selected"));
     let premium = flag(c, "premium");
     let manager = flag(c, "manager");
@@ -201,7 +207,7 @@ async fn contacts(db: &mut PgConnection, c: &Value, w: &Value, out: &mut Value) 
                 && if flag(x, "configured") {
                     flag(x, "preferred")
                 } else {
-                    flag(x, "reachable")
+                    facts::reachable(x)
                 }
         });
         selected.filter(|x| flag(x, "active")).or_else(|| {

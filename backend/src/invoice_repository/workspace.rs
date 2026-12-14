@@ -8,6 +8,7 @@ use sqlx::PgConnection;
 use std::collections::HashMap;
 pub(super) mod action;
 mod detail;
+pub(super) mod facts;
 type Result<T> = std::result::Result<T, ReadError>;
 const INVALID: ReadError = ReadError::Invalid;
 const BAD: ReadError = ReadError::BadRequest;
@@ -75,12 +76,7 @@ async fn context(db: &mut PgConnection, run: &str) -> Result<Value> {
         .bind(id(run)?)
         .execute(&mut *db)
         .await?;
-    decode(
-        sqlx::query_scalar("select to_jsonb(c)::text from private.ws_course_scope c")
-            .fetch_optional(db)
-            .await?
-            .ok_or(DENIED)?,
-    )
+    facts::course(db, false).await
 }
 async fn entitlement(db: &mut PgConnection, p: Run) -> Result<Value> {
     Ok(json!({"lms_enabled":context(db,&p.p_run_id).await?["premium"]}))
@@ -133,15 +129,13 @@ async fn catalogue(db: &mut PgConnection, p: Catalogue) -> Result<Value> {
     if search.contains('\0') {
         return Err(BAD);
     }
-    let rows=sqlx::query_as::<_,(String,String)>(r#"select to_jsonb(item)::text,statement_timestamp()::text from private.ws_catalogue_courses c
- cross join lateral (select c.id,c.title,c.time_zone,c.organisation_name,c.starts_at,c.ends_at,c.instructor_names,c.premium,c.learner,
- case when not $5 then c.description end description,case when not $5 then c.syllabus end syllabus,
- case when not $5 then c.venue end venue,case when not $5 then c.delivery_type end delivery_type) item
- where ($2::text is null or (c.starts_at is null and ($1::text is not null or c.id>$2::text::uuid))
- or c.starts_at<$1::text::timestamptz or (c.starts_at=$1::text::timestamptz and c.id>$2::text::uuid))
- and ($3='' or strpos(lower(c.title),lower($3))>0 or strpos(lower(c.organisation_name),lower($3))>0
- or exists(select from unnest(c.instructor_names) n where strpos(lower(n),lower($3))>0))
- order by c.starts_at desc nulls last,c.id limit $4"#).bind(at).bind(key).bind(search.trim_matches(' ')).bind(if compact{41_i64}else{200}).bind(compact).fetch_all(&mut *db).await?;
+    let rows = sqlx::query_as::<_, (String, String)>(facts::catalogue(compact))
+        .bind(at)
+        .bind(key)
+        .bind(search.trim_matches(' '))
+        .bind(if compact { 41_i64 } else { 200 })
+        .fetch_all(&mut *db)
+        .await?;
     let more = compact && rows.len() > 40;
     let observed = rows
         .first()
@@ -171,6 +165,9 @@ async fn catalogue(db: &mut PgConnection, p: Catalogue) -> Result<Value> {
         if !compact {
             for k in ["description", "syllabus", "venue", "delivery_type"] {
                 item[k] = c[k].clone();
+            }
+            if item["venue"].is_null() {
+                item["venue"] = json!("");
             }
             item["next_start_at"] = schedule
                 .and_then(|row| row.next_start.as_ref())

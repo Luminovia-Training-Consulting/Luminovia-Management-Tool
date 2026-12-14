@@ -15,8 +15,9 @@ mod dependents;
 pub use auth::configure;
 mod assignment;
 mod manifest;
+mod markers;
 mod preflight;
-mod storage;
+pub(super) mod storage;
 
 pub mod fence;
 pub use preflight::{approve, verify};

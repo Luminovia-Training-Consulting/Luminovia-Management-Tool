@@ -1,11 +1,13 @@
 //! Customer receivables. Reversals are separate ledger events. Use one
 //! repeatable-read snapshot and signed minor units even on overpaid invoices.
+mod position;
 mod reconciliation;
 use super::{
     InvoiceRepository, InvoiceSession, MAX_PAYMENTS, ReadError, parse_uuid_bytes,
     period::bounded,
     records::{cents, instant},
 };
+pub(super) use position::Position;
 pub use reconciliation::{AssignmentExport, ReconcileRequest};
 pub(super) use reconciliation::{Bill, decimal, load_balances};
 use serde::Deserialize;
@@ -85,8 +87,8 @@ impl Balance {
         )
     }
 }
-#[derive(Clone, Copy)]
-enum Entry {
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Entry {
     Credit,
     Payment,
     Refund,
@@ -97,6 +99,21 @@ impl Entry {
             Self::Credit => "credit_applications",
             Self::Refund => "refunds",
             Self::Payment => "payments",
+        }
+    }
+    // A company statement, or an unrelated movement family while posting,
+    // only needs the signed amounts. Never retrieve private labels there.
+    fn amounts(self) -> &'static str {
+        match self {
+            Self::Credit => {
+                "select amount::text,reverses_id::text from private.settlement_credits where invoice_id=$1::text::uuid limit $2"
+            }
+            Self::Payment => {
+                "select amount::text,reverses_id::text from private.settlement_payments where invoice_id=$1::text::uuid limit $2"
+            }
+            Self::Refund => {
+                "select amount::text,reverses_id::text from private.settlement_refunds where invoice_id=$1::text::uuid limit $2"
+            }
         }
     }
     fn query(self) -> &'static str {
@@ -112,7 +129,7 @@ impl Entry {
             }
         }
     }
-    fn apply(self, row: &PgRow, balance: &mut Balance) -> Result<(), ReadError> {
+    fn apply(self, row: &PgRow, balance: &mut Balance) -> Result<i128, ReadError> {
         let amount = i128::from(cents(row.try_get("amount")?)?);
         let change = if row.try_get::<Option<&str>, _>("reverses_id")?.is_some() {
             -amount
@@ -124,7 +141,7 @@ impl Entry {
             Self::Payment => balance.received += change,
             Self::Refund => balance.refunded += change,
         }
-        Ok(())
+        Ok(change)
     }
     fn detail(self, row: &PgRow, currency: &str) -> Result<Value, ReadError> {
         let optional = |field: &str| row.try_get::<Option<&str>, _>(field);
@@ -163,9 +180,17 @@ impl InvoiceRepository {
             "/rpc/accounting_customer_settlement"
         };
         let mut tx = self.scoped(&session, false, path).await?;
-        let invoice=sqlx::query("select currency,total_amount::text,gross,number,document_id::text,document_version_id::text
- from private.settlement_invoices where id=$1::text::uuid and (not $2 or member)")
- .bind(&request.id).bind(request.company).fetch_optional(&mut *tx).await?.ok_or(ReadError::Denied)?;
+        let projection = if request.company {
+            "select currency,total_amount::text,gross from private.settlement_invoices where id=$1::text::uuid and member"
+        } else {
+            "select currency,total_amount::text,gross,number,document_id::text,document_version_id::text
+             from private.settlement_invoices where id=$1::text::uuid"
+        };
+        let invoice = sqlx::query(projection)
+            .bind(&request.id)
+            .fetch_optional(&mut *tx)
+            .await?
+            .ok_or(ReadError::Denied)?;
         let currency: &str = invoice.try_get("currency")?;
         let manage = !request.company && invoice.try_get::<bool, _>("gross")?;
         let mut balance = Balance {
@@ -206,13 +231,13 @@ async fn ledger(
 ) -> Result<(), ReadError> {
     for kind in [Entry::Credit, Entry::Payment, Entry::Refund] {
         let rows = bounded(
-            sqlx::query(kind.query())
+            sqlx::query(if manage { kind.query() } else { kind.amounts() })
                 .bind(invoice_id)
                 .bind(MAX_PAYMENTS as i64 + 1)
                 .fetch_all(&mut *db)
                 .await?,
         )?;
-        let mut details = vec![];
+        let mut details = Vec::with_capacity(if manage { rows.len() } else { 0 });
         for row in rows {
             kind.apply(&row, balance)?;
             if manage {

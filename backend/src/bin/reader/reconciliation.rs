@@ -76,7 +76,7 @@ pub(super) const PROJECTIONS: &[Projection] = &[
     Projection::new(
         "reconcile_customer",
         r#"select item.claim_id,i.id,i.number,i.total_amount,i.currency,
- exists(select from private.accounting_customer_items other where other.invoice_id=i.id and other.claim_id<>item.claim_id) as grouped
+ null::boolean as grouped -- Keep the prior projection shape. Rust reads the actual item keys.
  from private.accounting_customer_items item join private.settlement_invoices i on i.id=item.invoice_id
  where i.gross and exists(select from private.analytics_actor where finance)"#,
     ),
