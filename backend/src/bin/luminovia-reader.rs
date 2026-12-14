@@ -4,6 +4,8 @@
 mod academy;
 #[path = "reader/academy_profile.rs"]
 mod academy_profile;
+#[path = "reader/academy_upload.rs"]
+mod academy_upload;
 #[path = "reader/access.rs"]
 mod access;
 #[path = "reader/access_files.rs"]
@@ -32,6 +34,8 @@ mod assistance;
 mod attendance;
 #[path = "reader/audience.rs"]
 mod audience;
+#[path = "reader/billing_upload.rs"]
+mod billing_upload;
 #[path = "reader/branding.rs"]
 mod branding;
 #[path = "reader/catalogue.rs"]
@@ -124,6 +128,8 @@ mod inbox;
 mod integrations;
 #[path = "reader/invitations.rs"]
 mod invitations;
+#[path = "reader/invitations_admin.rs"]
+mod invitations_admin;
 #[path = "reader/invoice_cases.rs"]
 mod invoice_cases;
 #[path = "reader/jobs.rs"]
@@ -150,6 +156,8 @@ mod orders;
 mod organisations;
 #[path = "reader/oversight.rs"]
 mod oversight;
+#[path = "reader/package_upload.rs"]
+mod package_upload;
 #[path = "reader/packages.rs"]
 mod packages;
 #[path = "reader/participants.rs"]
@@ -192,6 +200,8 @@ mod profiles;
 mod progress;
 #[path = "reader/publication.rs"]
 mod publication;
+#[path = "reader/pwa.rs"]
+mod pwa;
 #[path = "reader/qualifications.rs"]
 mod qualifications;
 #[path = "reader/ratings.rs"]
@@ -208,6 +218,8 @@ mod release;
 mod replacements;
 #[path = "reader/requests.rs"]
 mod requests;
+#[path = "reader/reservations.rs"]
+mod reservations;
 #[path = "reader/roster.rs"]
 mod roster;
 #[path = "reader/search.rs"]
@@ -344,6 +356,16 @@ fn main() -> io::Result<()> {
             )
     };
     let first = args.next();
+    if first.as_deref() == Some("--billing-worker") {
+        let login = args
+            .next()
+            .filter(valid)
+            .filter(|_| args.next().is_none())
+            .ok_or_else(|| {
+                io::Error::other("Usage: luminovia-reader --billing-worker dedicated_login")
+            })?;
+        return billing_upload::service_views(&mut io::stdout().lock(), &login);
+    }
     if first.as_deref() == Some("--chat-keys") {
         if let Some(login) = args.next().filter(valid).filter(|_| args.next().is_none()) {
             return chat::keys(&mut io::stdout().lock(), &login);
@@ -443,6 +465,7 @@ fn main() -> io::Result<()> {
         .chain(changes::PROJECTIONS)
         .chain(correction::PROJECTIONS)
         .chain(replacements::PROJECTIONS)
+        .chain(pwa::PROJECTIONS)
         .chain(portal::PROJECTIONS)
         .chain(integrations::PROJECTIONS)
         .chain(planner_blocks::PROJECTIONS)
@@ -497,6 +520,11 @@ fn main() -> io::Result<()> {
         .chain(access_files::PROJECTIONS)
         .chain(staff_accounts::PROJECTIONS)
         .chain(launches::PROJECTIONS)
+        .chain(academy_upload::PROJECTIONS)
+        .chain(reservations::PROJECTIONS)
+        .chain(package_upload::PROJECTIONS)
+        .chain(billing_upload::PROJECTIONS)
+        .chain(invitations_admin::PROJECTIONS)
     {
         if view.name == "reader_identity" {
             identity::factors(&mut out, &login)?;
@@ -590,6 +618,12 @@ fn main() -> io::Result<()> {
     knowledge::commands(&mut access)?;
     classes::commands(&mut access)?;
     creator::commands(&mut access)?;
+    pwa::commands(&mut access)?;
+    package_upload::commands(&mut access)?;
+    academy_upload::commands(&mut access)?;
+    billing_upload::commands(&mut access)?;
+    reservations::commands(&mut access)?;
+    invitations_admin::commands(&mut access)?;
     launches::commands(&mut access)?;
     staff_accounts::commands(&mut access)?;
     access_files::commands(&mut access)?;

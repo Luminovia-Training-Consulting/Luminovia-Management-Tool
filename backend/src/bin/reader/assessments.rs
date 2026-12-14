@@ -50,7 +50,7 @@ pub(super) const PROJECTIONS: &[Projection] = &[
         "assessment_files",
         r#"select v.id,d.id as document_id from public.document_versions v
  join public.documents d on d.id=v.document_id and d.deleted_at is null
- where v.status='clean' and v.sha256 is not null and current_setting('request.path',true)='/rpc/submit_course_exam'
+ where v.status='clean' and v.sha256 is not null and current_setting('request.path',true) in ('/rpc/submit_course_exam','/rpc/reserve_course_exam_submission')
  and exists(select from private.assessment_course a where a.learner and
  (exists(select from private.course_submissions i where i.run_id=a.id and i.version_id=v.id and i.is_exam and i.withdrawn_at is null
  and v.uploaded_by=auth.uid() and d.owner_id=auth.uid() and d.current_version_id=v.id and d.status='clean' and v.sha256=i.expected_sha256)

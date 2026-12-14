@@ -713,3 +713,5 @@ The invoice endpoints retain the distinct not-ready, review and duplicate confli
 `PORTAL_RUST_PLANS=1` additionally requires both finance and writer routing. Keep it off pending deletion parity. Planning steps reuse the authenticated Rust handlers in a single transaction. Preview rolls back and apply stores the receipt with the mutations. Worker token operations are private and require a separately authenticated service.
 
 Account administration, LTI launch and file authorization RPCs are authenticated POST operations. LTI service exchanges and private download streams remain isolated. Academy seat conflicts preserve the PT409 detail expected by Accounts.
+
+Uploads reserve storage in a lock-protected read-committed transaction. A dedicated billing worker login can be provisioned separately via `luminovia-reader --billing-worker login`. This does not enable privileged scanner callbacks on the public router. Academy PWA manifest and icon reads preserve public key and query checks.

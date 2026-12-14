@@ -1,0 +1,265 @@
+//! The shared quota, single-request receipt and version allocator.
+use super::{BAD, CONFLICT, DENIED, INVALID, ReadError, Result, context, lock};
+use serde_json::{Value, json};
+use sqlx::{PgConnection, Row, postgres::PgRow};
+
+pub(super) struct Input<'a> {
+    pub name: &'a str,
+    pub mime: &'a str,
+    pub size: i64,
+    pub scope: &'a str,
+    pub kind: &'a str,
+    pub room: Option<&'a str>,
+    pub job: Option<&'a str>,
+    pub request: &'a str,
+    pub replace: Option<&'a str>,
+    pub owner: Option<&'a str>,
+    pub message_only: bool,
+}
+
+impl<'a> Input<'a> {
+    pub(super) fn personal(
+        name: &'a str,
+        mime: &'a str,
+        size: i64,
+        kind: &'a str,
+        request: &'a str,
+    ) -> Self {
+        Self {
+            name,
+            mime,
+            size,
+            scope: "personal",
+            kind,
+            room: None,
+            job: None,
+            request,
+            replace: None,
+            owner: None,
+            message_only: false,
+        }
+    }
+    fn validate(&self) -> Result<()> {
+        if !(1..=104_857_600).contains(&self.size)
+            || !(1..=200).contains(&self.name.chars().count())
+            || self
+                .name
+                .chars()
+                .any(|c| c.is_control() || matches!(c, '/' | '\\'))
+        {
+            return Err(BAD);
+        }
+        let safe = matches!(
+            self.mime,
+            "application/pdf"
+                | "image/png"
+                | "image/jpeg"
+                | "image/webp"
+                | "text/plain"
+                | "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+                | "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                | "application/vnd.openxmlformats-officedocument.presentationml.presentation"
+        );
+        let archive =
+            matches!(self.kind, "scorm_package" | "h5p_package") && self.mime == "application/zip";
+        if !(safe || archive) {
+            return Err(BAD);
+        }
+        match self.scope {
+            "personal" if self.room.is_none() && self.job.is_none() => (),
+            "room" if self.kind == "chat" && self.room.is_some() && self.job.is_none() => (),
+            "job_before" | "job_after"
+                if self.kind == "material" && self.job.is_some() && self.room.is_none() =>
+            {
+                ()
+            }
+            "room" | "job_before" | "job_after" => return Err(DENIED),
+            _ => return Err(BAD),
+        }
+        Ok(())
+    }
+}
+
+pub(super) struct Actor {
+    pub id: String,
+    pub internal: bool,
+}
+
+pub(super) async fn actor(db: &mut PgConnection) -> Result<Actor> {
+    let (id, internal) = sqlx::query_as("select id::text,internal from private.reservation_actor")
+        .fetch_optional(db)
+        .await?
+        .ok_or(DENIED)?;
+    Ok(Actor { id, internal })
+}
+
+pub(super) async fn selection(
+    db: &mut PgConnection,
+    input: &Input<'_>,
+    actor: &Actor,
+) -> Result<()> {
+    sqlx::query("select set_config('luminovia.resv_owner',$1,true),set_config('luminovia.resv_scope',$2,true),
+        set_config('luminovia.resv_kind',$3,true),set_config('luminovia.resv_room',$4,true),
+        set_config('luminovia.resv_job',$5,true),set_config('luminovia.resv_client',$6,true),
+        set_config('luminovia.resv_replace',$7,true),set_config('luminovia.resv_message_only',$8,true),
+        set_config('luminovia.resv_document','',true),set_config('luminovia.resv_version','',true)")
+        .bind(input.owner.unwrap_or(&actor.id)).bind(input.scope).bind(input.kind).bind(input.room.unwrap_or(""))
+        .bind(input.job.unwrap_or("")).bind(input.request).bind(input.replace.unwrap_or(""))
+        .bind(if input.message_only {"true"} else {"false"}).execute(db).await?;
+    Ok(())
+}
+
+async fn advisory(db: &mut PgConnection, key: &str) -> Result<()> {
+    sqlx::query("select pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended($1,0))")
+        .bind(key)
+        .execute(db)
+        .await?;
+    Ok(())
+}
+
+pub(super) async fn locks(db: &mut PgConnection, actor: &str, owner: &str) -> Result<()> {
+    advisory(db, "documents-global-quota").await?;
+    advisory(db, &format!("documents:{actor}")).await?;
+    advisory(db, &format!("documents-quota:{owner}")).await
+}
+
+pub(super) async fn previous(db: &mut PgConnection) -> Result<Option<PgRow>> {
+    Ok(sqlx::query(
+        "select document_id::text,version_id::text,version,object_path,status,
+        original_name,mime_type,size_bytes,owner_id::text,kind,scope,room_id::text,job_id::text,
+        message_only,accessible from private.reservation_prior",
+    )
+    .fetch_optional(db)
+    .await?)
+}
+
+pub(super) fn receipt(row: &PgRow) -> Result<Value> {
+    Ok(json!({
+        "document_id":row.try_get::<&str,_>("document_id")?,
+        "version_id":row.try_get::<&str,_>("version_id")?,
+        "object_path":row.try_get::<&str,_>("object_path")?,
+        "status":row.try_get::<&str,_>("status")?,
+    }))
+}
+
+pub(super) async fn reserve(
+    db: &mut PgConnection,
+    input: Input<'_>,
+    actor: &Actor,
+    new_only: bool,
+) -> Result<Value> {
+    input.validate()?;
+    selection(db, &input, actor).await?;
+    lock(db, "select id from private.reservation_scope").await?;
+    let owner = input.owner.unwrap_or(&actor.id);
+    locks(db, &actor.id, owner).await?;
+    if let Some(old) = previous(db).await? {
+        if new_only {
+            return Err(CONFLICT);
+        }
+        if input.message_only && !old.try_get::<bool, _>("message_only")? {
+            return Err(BAD);
+        }
+        if !old.try_get::<bool, _>("accessible")? {
+            return Err(DENIED);
+        }
+        let replacement_matches = old.try_get::<i32, _>("version")? == 1;
+        let old_document: &str = old.try_get("document_id")?;
+        if replacement_matches != input.replace.is_none()
+            || input.replace.is_some_and(|p| p != old_document)
+            || old.try_get::<&str, _>("owner_id")? != owner
+            || old.try_get::<&str, _>("kind")? != input.kind
+            || old.try_get::<&str, _>("scope")? != input.scope
+            || old.try_get::<&str, _>("original_name")? != input.name
+            || old.try_get::<&str, _>("mime_type")? != input.mime
+            || old.try_get::<i64, _>("size_bytes")? != input.size
+            || old.try_get::<Option<&str>, _>("room_id")? != input.room
+            || old.try_get::<Option<&str>, _>("job_id")? != input.job
+        {
+            return Err(BAD);
+        }
+        return receipt(&old);
+    }
+    quota(db, input.size).await?;
+    let (document, version_id): (String, String) =
+        sqlx::query_as("select coalesce($1::text,gen_random_uuid()::text),gen_random_uuid()::text")
+            .bind(input.replace)
+            .fetch_one(&mut *db)
+            .await?;
+    context(db, "luminovia.resv_document", &document).await?;
+    context(db, "luminovia.resv_version", &version_id).await?;
+    let version = if input.replace.is_some() {
+        let row=sqlx::query(
+            "select scope,kind,room_id::text,job_id::text from private.reservation_replace_row for update",
+        ).fetch_optional(&mut *db).await?.ok_or(DENIED)?;
+        if row.try_get::<&str, _>("scope")? != input.scope
+            || row.try_get::<&str, _>("kind")? != input.kind
+            || row.try_get::<Option<&str>, _>("room_id")? != input.room
+            || row.try_get::<Option<&str>, _>("job_id")? != input.job
+        {
+            return Err(BAD);
+        }
+        let previous: i32 = sqlx::query_scalar("select version from private.reservation_latest")
+            .fetch_one(&mut *db)
+            .await?;
+        sqlx::query("update private.reservation_write_document set status='quarantined',original_name=$1,mime_type=$2,size_bytes=$3")
+            .bind(input.name).bind(input.mime).bind(input.size).execute(&mut *db).await?;
+        previous.checked_add(1).ok_or(INVALID)?
+    } else {
+        sqlx::query("insert into private.reservation_write_document(id,owner_id,uploaded_by,scope,kind,room_id,job_id,
+          original_name,mime_type,size_bytes,client_id,message_only)
+          values($1::text::uuid,$2::text::uuid,auth.uid(),$3,$4,$5::text::uuid,$6::text::uuid,$7,$8,$9,$10::text::uuid,$11)")
+            .bind(&document).bind(owner).bind(input.scope).bind(input.kind).bind(input.room).bind(input.job)
+            .bind(input.name).bind(input.mime).bind(input.size).bind(input.request).bind(input.message_only)
+            .execute(&mut *db).await?;
+        1
+    };
+    let path = format!("{}/{document}/{version_id}", actor.id);
+    sqlx::query("insert into private.reservation_write_version(id,document_id,version,object_path,original_name,mime_type,size_bytes,uploaded_by,client_id)
+        values($1::text::uuid,$2::text::uuid,$3,$4,$5,$6,$7,auth.uid(),$8::text::uuid)")
+        .bind(&version_id).bind(&document).bind(version).bind(&path).bind(input.name).bind(input.mime).bind(input.size)
+        .bind(input.request).execute(&mut *db).await?;
+    sqlx::query("update private.reservation_write_document set current_version_id=$1::text::uuid")
+        .bind(&version_id)
+        .execute(&mut *db)
+        .await?;
+    sqlx::query(
+        "insert into private.reservation_write_audit(actor_id,action,resource_id,details)
+        values(auth.uid(),'document.quarantined',$1::text::uuid,$2::text::jsonb)",
+    )
+    .bind(&document)
+    .bind(json!({"version":version,"scope":input.scope}).to_string())
+    .execute(db)
+    .await?;
+    Ok(
+        json!({"document_id":document,"version_id":version_id,"object_path":path,"status":"quarantined"}),
+    )
+}
+
+async fn quota(db: &mut PgConnection, size: i64) -> Result<()> {
+    let rate: i64 = sqlx::query_scalar("select recent from private.reservation_rate")
+        .fetch_optional(&mut *db)
+        .await?
+        .ok_or(DENIED)?;
+    if rate >= 10 {
+        return Err(ReadError::RateLimited);
+    }
+    let (owner_max,total_max):(i64,i64)=sqlx::query_as(
+        "select owner_quota_bytes,total_quota_bytes from private.reservation_write_limits for share",
+    ).fetch_optional(&mut *db).await?.ok_or(DENIED)?;
+    let (owner, total, licensed): (String, String, Option<i64>) = sqlx::query_as(
+        "select owner_used,total_used,licensed_limit from private.reservation_usage",
+    )
+    .fetch_optional(db)
+    .await?
+    .ok_or(DENIED)?;
+    let owner = owner.parse::<i128>().map_err(|_| INVALID)?;
+    let total = total.parse::<i128>().map_err(|_| INVALID)?;
+    let limit = total_max.min(licensed.unwrap_or(total_max));
+    if owner + i128::from(size) > i128::from(owner_max)
+        || total + i128::from(size) > i128::from(limit)
+    {
+        return Err(ReadError::RateLimited);
+    }
+    Ok(())
+}

@@ -20,7 +20,7 @@ pub(super) async fn authorize(
     all: bool,
 ) -> Result<(), ReadError> {
     let denied = ReadError::Denied;
-    if super::branding::public_read(path) && !all {
+    if (super::branding::public_read(path) || super::pwa::public_read(path)) && !all {
         super::portal::authorize(db, id, path, all).await?;
         return Ok(());
     }
@@ -57,7 +57,16 @@ pub(super) async fn authorize(
     let learner = (academy_delivery
         || matches!(
             path,
-            "/rpc/prepare_lti_launch"
+            "/rpc/reserve_course_assignment_submission"
+                | "/rpc/reserve_course_exam_submission"
+                | "/rpc/reserve_course_submission"
+                | "/rpc/course_submission_status"
+                | "/rpc/course_submission_access"
+                | "/rpc/reserve_academy_course_chat_file"
+                | "/rpc/course_chat_upload_status"
+                | "/rpc/reserve_course_chat_document"
+                | "/rpc/reserve_learning_portfolio_evidence"
+                | "/rpc/prepare_lti_launch"
                 | "/rpc/prepare_lti_placement"
                 | "/rpc/consume_lti_launch"
                 | "/rpc/course_document_access"
@@ -231,7 +240,8 @@ fn check_edition(r: &sqlx::postgres::PgRow, path: &str) -> Result<(), ReadError>
         }
     }
     let grace_allowed = match path {
-        "/rpc/course_document_access"
+        "/rpc/course_submission_access"
+        | "/rpc/course_document_access"
         | "/rpc/course_chat_attachment_access"
         | "/rpc/learning_portfolio_evidence_access"
         | "/rpc/course_chat_rooms"
@@ -306,7 +316,28 @@ fn check_edition(r: &sqlx::postgres::PgRow, path: &str) -> Result<(), ReadError>
         | "/rpc/course_class_options"
         | "/rpc/course_evaluation_comments"
         | "/rpc/authenticator_settings_available" => true,
-        "/rpc/prepare_lti_launch"
+        "/rpc/reserve_course_assignment_submission"
+        | "/rpc/reserve_course_exam_submission"
+        | "/rpc/reserve_course_submission"
+        | "/rpc/course_submission_status"
+        | "/rpc/reserve_course_h5p_package"
+        | "/rpc/reserve_course_scorm_package"
+        | "/rpc/course_h5p_upload_status"
+        | "/rpc/course_scorm_upload_status"
+        | "/rpc/reserve_academy_course_material"
+        | "/rpc/reserve_academy_student_exam_pdf"
+        | "/rpc/reserve_academy_answer_key_pdf"
+        | "/rpc/reserve_academy_attendance_pdf"
+        | "/rpc/reserve_academy_course_chat_file"
+        | "/rpc/academy_course_material_status"
+        | "/rpc/academy_attendance_upload_status"
+        | "/rpc/course_chat_upload_status"
+        | "/rpc/check_academy_logo_write"
+        | "/rpc/check_academy_pwa_icon_write"
+        | "/rpc/reserve_learning_portfolio_evidence"
+        | "/rpc/reserve_academy_account"
+        | "/rpc/academy_reserve_invitation_delivery_retry"
+        | "/rpc/prepare_lti_launch"
         | "/rpc/prepare_lti_placement"
         | "/rpc/consume_lti_launch"
         | "/rpc/lti_begin_dynamic_registration"

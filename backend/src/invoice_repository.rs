@@ -4,6 +4,7 @@ mod pricing;
 pub use pricing::{PRICING_ROUTES, PricingRequest};
 mod academy;
 mod academy_profile;
+mod academy_upload;
 mod access;
 mod access_files;
 mod accounting;
@@ -12,6 +13,7 @@ mod archives;
 mod assessments;
 mod assistance;
 mod attendance;
+mod billing_upload;
 mod branding;
 mod capabilities;
 mod chat;
@@ -37,6 +39,7 @@ mod messaging;
 mod nested;
 mod organisations;
 mod oversight;
+mod package_upload;
 mod packages;
 mod participants;
 mod pathways;
@@ -46,8 +49,13 @@ mod planner_blocks;
 mod portal;
 mod profiles;
 mod progress;
+mod pwa;
 mod readiness;
 mod registry;
+pub use billing_upload::worker as billing_worker;
+pub use pwa::PwaRequest;
+mod invitations_admin;
+mod reservations;
 mod search;
 mod staff_accounts;
 mod staff_api;
@@ -264,7 +272,30 @@ impl InvoiceRepository {
         let (pool, isolation) = if write {
             (
                 self.writer.as_ref().ok_or(ReadError::Unavailable)?,
-                "set transaction isolation level serializable, read write",
+                // Upload quotas must be read after the per-tenant lock is acquired.
+                if matches!(
+                    path,
+                    "/rpc/reserve_academy_course_material"
+                        | "/rpc/reserve_academy_student_exam_pdf"
+                        | "/rpc/reserve_academy_answer_key_pdf"
+                        | "/rpc/reserve_academy_attendance_pdf"
+                        | "/rpc/reserve_academy_course_chat_file"
+                        | "/rpc/reserve_document"
+                        | "/rpc/reserve_message_document"
+                        | "/rpc/reserve_course_chat_document"
+                        | "/rpc/reserve_organisation_contract"
+                        | "/rpc/reserve_learning_portfolio_evidence"
+                        | "/rpc/reserve_course_h5p_package"
+                        | "/rpc/reserve_course_scorm_package"
+                        | "/rpc/reserve_course_assignment_submission"
+                        | "/rpc/reserve_course_exam_submission"
+                        | "/rpc/reserve_course_submission"
+                        | "/rpc/reserve_expense_receipt"
+                ) {
+                    "set transaction isolation level read committed, read write"
+                } else {
+                    "set transaction isolation level serializable, read write"
+                },
             )
         } else {
             (

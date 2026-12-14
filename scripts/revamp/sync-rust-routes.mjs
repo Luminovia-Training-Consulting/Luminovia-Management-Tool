@@ -26,6 +26,7 @@ for (const entry of registry.split(";")) {
     if (!entry.trim()) continue;
     const match = entry.match(/\)\s*,\s*"([a-z0-9_]+)"\s*,\s*(true|false)\s*,/);
     if (!match || names.has(match[1])) throw new Error(`Invalid RPC entry ${entry}`);
+    if (module === "pwa") continue; // GET/HEAD + POST with public apikey via rustBootstrap
     const write = match[2] === "true";
     const label = module === "plan" ? "rustPlans" : protectedModules.has(module)
       ? write ? "rustChatWrite" : "rustChatRead"

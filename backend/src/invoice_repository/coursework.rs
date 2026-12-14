@@ -230,3 +230,17 @@ async fn subject(db: &mut PgConnection, user: &str) -> Result<()> {
     }
     Ok(())
 }
+
+pub(super) async fn upload_allowed(
+    db: &mut PgConnection,
+    run: &str,
+    assignment: &str,
+) -> Result<bool> {
+    let scope = Scope::load(db, run, false).await?;
+    setting(db, "assignment", assignment).await?;
+    Ok(
+        assignments::eligibility(db, &scope, assignment, Timestamp::MIN)
+            .await?
+            .allowed,
+    )
+}

@@ -311,7 +311,13 @@ fn operation_failure(
         (E::PasswordSetup, _) => ("PT428", "Personal password setup required"),
         (E::AuthenticatorRequired, _) => ("PT412", "Authenticator verification required"),
         (E::Denied, _) => ("42501", "Access denied"),
-        (E::RateLimited, "add_resource_comment") => ("54000", "Request rate limit reached"),
+        (E::Conflict, "reserve_academy_account" | "academy_reserve_invitation_delivery_retry") =>
+            ("PT409","Account reservation changed"),
+        (E::Conflict, "reserve_account_creation" | "reserve_company_participant_invitation" |
+         "reserve_class_participant_invitation" | "reserve_participant_account_creation" |
+         "reserve_account_invitation" | "reserve_invitation_delivery_retry") =>
+            ("40001","Account reservation changed"),
+        (E::RateLimited, "add_resource_comment" | "reserve_account_creation") => ("54000", "Request rate limit reached"),
         (E::RateLimited, _) => ("PT429", "Request limit reached"),
         (
             E::Conflict,
@@ -374,7 +380,12 @@ async fn summary(
             | "/rest/v1/rpc/academy_public_logo"
             | "/rest/v1/rpc/academy_pwa_icon"
     );
+    let pwa = matches!(
+        uri.path(),
+        "/rest/v1/rpc/academy_pwa_manifest" | "/rest/v1/rpc/read_academy_pwa_icon"
+    );
     let bootstrap = brand
+        || pwa
         || matches!(
             uri.path(),
             "/rest/v1/rpc/installation_capabilities"
@@ -385,7 +396,20 @@ async fn summary(
         && bootstrap
         && matches!(method, Method::GET | Method::HEAD)
         && body.is_empty()
-        && uri.query().is_none();
+        && (pwa || uri.query().is_none());
+    #[cfg(feature = "finance-db")]
+    let body = if pwa && probe_read {
+        let Some(json) =
+            luminovia_backend::invoice_repository::PwaRequest::get_body(uri.path(), uri.query())
+        else {
+            return api_error(StatusCode::BAD_REQUEST, "invalid_arguments", id);
+        };
+        Bytes::from(json)
+    } else if pwa && uri.query().is_some() {
+        return api_error(StatusCode::BAD_REQUEST, "invalid_arguments", id);
+    } else {
+        body
+    };
     if brand && !probe_read || method != Method::POST && !mail_read && !probe_read {
         let mut response = api_error(StatusCode::METHOD_NOT_ALLOWED, "method_not_allowed", id);
         response.headers_mut().insert(
@@ -401,21 +425,24 @@ async fn summary(
         return response;
     }
     #[cfg(feature = "finance-db")]
-    if (brand || uri.path() == "/rest/v1/rpc/installation_capabilities")
+    if (brand || pwa || uri.path() == "/rest/v1/rpc/installation_capabilities")
         && repository.public_probe(&headers)
         && let Some(Extension(reader)) = direct_reader.as_ref()
     {
-        if uri.query().is_some()
-            || (!body.is_empty()
-                && !serde_json::from_slice::<serde_json::Value>(&body)
-                    .is_ok_and(|v| v.as_object().is_some_and(|o| o.is_empty())))
+        if !pwa
+            && (uri.query().is_some()
+                || (!body.is_empty()
+                    && !serde_json::from_slice::<serde_json::Value>(&body)
+                        .is_ok_and(|v| v.as_object().is_some_and(|o| o.is_empty()))))
         {
             return api_error(StatusCode::BAD_REQUEST, "invalid_arguments", id);
         }
         let Ok(_permit) = capacity.try_acquire_owned() else {
             return api_error(StatusCode::SERVICE_UNAVAILABLE, "portal_busy", id);
         };
-        let content = if brand {
+        let content = if pwa {
+            reader.public_pwa(uri.path(), &body).await
+        } else if brand {
             reader.public_branding(uri.path(), &body).await
         } else {
             reader.public_installation_capabilities().await
@@ -602,6 +629,7 @@ async fn summary(
         // The browser explicitly orders the job report by claim ID.
         // SQLx already uses this order within a job.
         let supported = uri.query().is_none()
+            || (pwa && probe_read)
             || FRAMEWORK_ROUTES.contains(&uri.path())
             || (uri.path() == JOB && uri.query() == Some("order=claim_id.asc"));
         let Some(args) = args.filter(|_| supported) else {

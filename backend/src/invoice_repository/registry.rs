@@ -35,6 +35,12 @@ macro_rules! modules {
  }
 }
 modules! {
+    pwa, PWA_ROUTES,PwaRequest,pwa;
+    package_upload, PACKAGE_UPLOAD_ROUTES,PackageUploadRequest,package_upload;
+    academy_upload, ACADEMY_UPLOAD_ROUTES,AcademyUploadRequest,academy_upload;
+    billing_upload, BILLING_UPLOAD_ROUTES,BillingUploadRequest,billing_upload;
+    reservations, RESERVATIONS_ROUTES,ReservationsRequest,reservations;
+    invitations_admin, INVITATIONS_ADMIN_ROUTES,InvitationsAdminRequest,invitations_admin;
     launches, LAUNCHES_ROUTES,LaunchesRequest,launches;
     staff_accounts, STAFF_ACCOUNTS_ROUTES,StaffAccountsRequest,staff_accounts;
     access_files, ACCESS_FILES_ROUTES,AccessFilesRequest,access_files;
