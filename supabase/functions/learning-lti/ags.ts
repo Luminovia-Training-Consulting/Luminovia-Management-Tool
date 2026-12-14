@@ -199,7 +199,9 @@ export function createAgsRoute(
         const json: unknown = JSON.parse(
           utf8.decode(await boundedBytes(request, 8192)),
         );
-        if (!object(json) || !checkedBody(action, json, canonical)) {
+        // The native score writer validates the subject and timestamp before storing.
+        const nativeScore = nativeQuery && action === "score";
+        if (!object(json) || (!nativeScore && !checkedBody(action, json, canonical))) {
           return content(400, { error: "invalid_request" });
         }
         input = json;

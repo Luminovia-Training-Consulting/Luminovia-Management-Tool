@@ -9,6 +9,7 @@ mod academy;
 mod execute;
 mod internal;
 mod invitation_input;
+mod mail_test_input;
 mod password;
 mod placement;
 mod provision;
@@ -22,6 +23,7 @@ pub use internal::{
     finish_company_participant_invitation,
 };
 pub use invitation_input::normalize_invitation;
+pub use mail_test_input::mail_test_input;
 pub use reserve::reserve_academy_company_invitation;
 pub use roles_input::role_command;
 type Tx<'a> = Transaction<'a, Postgres>;

@@ -10,6 +10,7 @@ export type MailAdminDependencies = {
     origins: string[];
     relayAvailable: boolean;
     invitationsEnabled: boolean;
+    normalizeTestInput?: (input: unknown) => Promise<{protocol: MailProtocol; send_to_self?: true} | null>;
     authorizeStatus: (token: string) => Promise<boolean>;
     queueTest: (
         userToken: string,
@@ -50,7 +51,7 @@ function response(
     });
 }
 
-/** Accept only one small protocol request and let SQL enforce current admin authority. */
+/** Accept only one small protocol request and check current admin authority when queueing. */
 export function createMailAdminHandler(deps: MailAdminDependencies) {
     return async function handle(request: Request): Promise<Response> {
         const origin = request.headers.get("origin") ?? undefined;
@@ -101,13 +102,23 @@ export function createMailAdminHandler(deps: MailAdminDependencies) {
         }
         if (!body || typeof body !== "object" || Array.isArray(body))
             return response(400, {error: "invalid_request"}, origin);
-        const {protocol, send_to_self} = body as Record<string, unknown>;
+        if (deps.normalizeTestInput) {
+            try {
+                body = await deps.normalizeTestInput(body);
+            } catch {
+                return response(503, {error: "test_unavailable"}, origin);
+            }
+            if (!body || typeof body !== "object" || Array.isArray(body))
+                return response(400, {error: "invalid_request"}, origin);
+        }
+        // Check the relay boundary for both the legacy input and the worker reply.
+        const input = body as Record<string, unknown>;
+        const {protocol, send_to_self} = input;
         if (
             (protocol !== "smtp" && protocol !== "imap") ||
-            Object.keys(body).some((key) => key !== "protocol" && key !== "send_to_self") ||
-            ("send_to_self" in body && (protocol !== "smtp" || send_to_self !== true))
-        )
-            return response(400, {error: "invalid_request"}, origin);
+            Object.keys(input).some((key) => key !== "protocol" && key !== "send_to_self") ||
+            ("send_to_self" in input && (protocol !== "smtp" || send_to_self !== true))
+        ) return response(400, {error: "invalid_request"}, origin);
         if (!deps.relayAvailable)
             return response(503, {error: "test_unavailable"}, origin);
 

@@ -1,4 +1,4 @@
-import { nativeUser } from "../_shared/native.ts";
+import { nativeUser, nativeWorkerEnabled, workerRequest } from "../_shared/native.ts";
 /** Deno entry point for caller-authorized, relay-only SMTP/IMAP connection tests. */
 import {withRequestLogging} from "../_shared/request-logging.ts";
 import {createClient} from "npm:@supabase/supabase-js@2.119.0";
@@ -22,6 +22,7 @@ if (
 )
     throw new Error("Mail relay configuration is invalid.");
 const relayAvailable = Boolean(relayUrl && relayToken);
+const nativeTestInput = nativeWorkerEnabled("identity");
 
 const allowedOrigins = (Deno.env.get("PORTAL_ALLOWED_ORIGINS") ?? "")
     .split(",").map((value) => value.trim()).filter(Boolean);
@@ -37,6 +38,15 @@ const handler = createMailAdminHandler({
     invitationsEnabled: invitationsAvailable(
         Deno.env.get("PORTAL_INVITES_ENABLED"), appOrigin, allowedOrigins,
     ),
+    normalizeTestInput: nativeTestInput
+        ? async (input) => {
+            const result = await workerRequest<{protocol: "smtp" | "imap"; send_to_self?: true}>(
+                "identity", "mail_test_input", JSON.stringify({input}),
+            );
+            if (result.error) throw new Error("mail_test_input_unavailable");
+            return result.data;
+        }
+        : undefined,
     authorizeStatus: async (token) => {
         const result = await nativeUser(token,"get_mail_configuration",{},()=>caller(token).rpc("get_mail_configuration"));
         if (result.error?.code === "42501") return false;

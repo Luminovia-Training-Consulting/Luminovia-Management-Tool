@@ -137,6 +137,9 @@ impl Worker {
         if self.family == "identity" && name == "normalize_invitation" {
             return Ok(identity_worker::normalize_invitation(body));
         }
+        if self.family == "identity" && name == "mail_test_input" {
+            return Ok(identity_worker::mail_test_input(body));
+        }
         if self.family == "identity" && name == "role_command" {
             return Ok(identity_worker::role_command(body));
         }
