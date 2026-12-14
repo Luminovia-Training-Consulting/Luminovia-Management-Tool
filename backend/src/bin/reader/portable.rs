@@ -93,7 +93,9 @@ pub(super) const PROJECTIONS: &[Projection] = &[
     Projection::new(
         "portable_job_files",
         r#"select f.id,f.job_id,f.version_id,f.scope,f.original_name,f.sha256,f.size_bytes
- from private.portable_clean_files f where f.scope in ('job_before','job_after') and f.current_version_id=f.version_id
- and exists(select from private.exchange_scope where staff and jobs)"#,
+ from private.portable_clean_files f join private.reader_visible_jobs j on j.id=f.job_id
+ where f.scope in ('job_before','job_after') and f.current_version_id=f.version_id
+ and exists(select from private.exchange_scope where staff and jobs)
+ and not exists(select from private.company_invoice_intakes x where x.document_id=f.id)"#,
     ),
 ];

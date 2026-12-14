@@ -345,7 +345,7 @@ async fn files(db: &mut PgConnection, run: Option<&str>, job: Option<&str>) -> R
     for (target,sql) in [
         (run,"select id::text,null::text as version_id,original_name,sha256,size_bytes::bigint,audience,category from private.portable_course_files where run_id=$1::text::uuid order by id limit 11"),
         (job,"select f.id::text,f.version_id::text,f.original_name,f.sha256,f.size_bytes::bigint,f.scope as audience,'material' as category
-            from private.portable_job_files f join public.documents d on d.id=f.id where f.job_id=$1::text::uuid order by f.id limit 11")
+            from private.portable_job_files f where f.job_id=$1::text::uuid order by f.id limit 11")
     ]{
         let Some(id)=target else{continue};
         for r in sqlx::query(sql).bind(id).fetch_all(&mut *db).await?{

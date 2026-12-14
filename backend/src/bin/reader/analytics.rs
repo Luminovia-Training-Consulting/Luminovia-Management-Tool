@@ -6,7 +6,7 @@ pub(super) const PROJECTIONS: &[Projection] = &[
         "analytics_actor",
         r#"select p.id,p.time_zone,
  exists(select from private.reader_roles where role in ('lecturer','senior_lecturer')) as personal,exists(select from private.reader_grants where permission='jobs.manage') as jobs,
- exists(select from private.reader_grants where permission='finance.manage') as finance,exists(select from private.reader_grants where permission='finance.gross.read') as gross
+ exists(select from private.reader_grants where permission='finance.manage') as finance,exists(select from private.reader_grants where permission='finance.gross.read') as gross,p.display_name
  from public.profiles p where p.id=auth.uid() and (select operational from private.reader_identity)
  and exists(select from private.installation_identity where singleton and edition='internal')"#,
     ),

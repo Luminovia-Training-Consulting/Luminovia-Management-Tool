@@ -2,6 +2,35 @@
 //! digests are exposed only on the owner-bound command connection.
 use super::{Projection, commands::Commands};
 pub(super) const PROJECTIONS: &[Projection] = &[
+    // A course may be visible while its template or customer is hidden.
+    // Scope the slots to the very same set of released runs as their parent.
+    Projection::new(
+        "planner_runs",
+        r#"select r.id,r.organisation_id,r.template_id,t.title,o.name
+ from private.delivery_scope a join private.reader_customer_runs released on released.id=a.id
+ join public.course_runs r on r.id=a.id and r.published and r.archived_at is null
+ left join public.organisations o on o.id=r.organisation_id
+ left join public.course_templates t on t.id=r.template_id and
+ (a.manager or ((t.owner_organisation_id is null or t.owner_organisation_id=r.organisation_id)
+ and (a.teacher or a.learner or (a.client and (t.owner_organisation_id is not null or
+ not exists(select from public.course_runs other where other.template_id=t.id and other.organisation_id is distinct from r.organisation_id)
+ or exists(select from private.reader_installation where edition<>'internal'))))))
+ where current_setting('request.path',true)='/rpc/calendar_course_runs'
+ and exists(select from private.reader_identity where operational)
+ and (a.manager or a.teacher or a.client or a.learner)"#,
+    ),
+    Projection::new(
+        "planner_course_slots",
+        r#"select s.id,s.course_run_id,s.starts_at,s.ends_at from public.course_sessions s
+ join private.planner_runs r on r.id=s.course_run_id"#,
+    ),
+    Projection::new(
+        "planner_course_topics",
+        r#"select l.template_id,l.topic_id,t.label_de,t.label_en
+ from public.course_template_topics l join public.topics t on t.id=l.topic_id
+ where exists(select from private.planner_runs r where r.template_id=l.template_id and r.title is not null)
+ and exists(select from private.reader_identity where operational)"#,
+    ),
     Projection::new(
         "planner_metadata",
         r#"select j.id,j.title,

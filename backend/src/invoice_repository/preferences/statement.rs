@@ -152,7 +152,7 @@ struct Total {
 }
 const CLAIMS: &str = "select claim_id::text,lecturer_id::text,lecturer_name,title,customer_name,status::text,amount::text,rate_unit::text,total_amount::text,currency,revised_amount,revised_unit,revised_total,created_at::text from private.earning_claim_inputs where claim_id=any($1::text[]::uuid[]) and ($2 or lecturer_id=auth.uid()) limit 1001";
 pub(super) async fn read(db: &mut PgConnection, args: Input) -> Result<Value> {
-    let me=sqlx::query("select a.finance,a.time_zone,p.display_name,statement_timestamp()::text from private.analytics_actor a join public.profiles p on p.id=a.id").fetch_optional(&mut *db).await?.ok_or(ReadError::Denied)?;
+    let me=sqlx::query("select a.finance,a.time_zone,a.display_name,statement_timestamp()::text from private.analytics_actor a").fetch_optional(&mut *db).await?.ok_or(ReadError::Denied)?;
     if args.p_all && !me.try_get::<bool, _>(0)? {
         return Err(ReadError::Denied);
     }

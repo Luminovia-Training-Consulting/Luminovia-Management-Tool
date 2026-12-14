@@ -1,4 +1,4 @@
-//! Course calendars respect the same invoker row policies as the ordinary
+//! Course calendars respect the same course and customer visibility as the ordinary
 //! lists. Keep hidden embeds null. Fetch related records by page, never per slot.
 use super::*;
 use std::collections::BTreeSet;
@@ -23,12 +23,10 @@ fn topic(r: &PgRow) -> Result<Value> {
 pub(in super::super) async fn courses(db: &mut PgConnection, w: Window) -> Result<Value> {
     let (start, end) = range(&w.p_from, &w.p_to)?;
     let after = w.p_after_id.as_deref().map(key).transpose()?;
-    let mut runs=sqlx::query("select r.id::text,r.template_id::text,r.organisation_id::text,t.title,o.name
- from public.course_runs r
- left join public.course_templates t on t.id=r.template_id
- left join public.organisations o on o.id=r.organisation_id
- where r.published and r.archived_at is null and ($3::text is null or r.id>$3::text::uuid)
- and exists(select from public.course_sessions s where s.course_run_id=r.id and s.starts_at<$2::text::timestamptz and s.ends_at>$1::text::timestamptz)
+    let mut runs=sqlx::query("select r.id::text,r.template_id::text,r.organisation_id::text,r.title,r.name
+ from private.planner_runs r
+ where ($3::text is null or r.id>$3::text::uuid)
+ and exists(select from private.planner_course_slots s where s.course_run_id=r.id and s.starts_at<$2::text::timestamptz and s.ends_at>$1::text::timestamptz)
  order by r.id limit $4")
  .bind(&start).bind(&end).bind(after).bind((PAGE+1) as i64).fetch_all(&mut *db).await?;
     if runs.is_empty() {
@@ -46,7 +44,7 @@ pub(in super::super) async fn courses(db: &mut PgConnection, w: Window) -> Resul
     }
     let cursor = if more { ids.last().copied() } else { None };
     let mut slots = BTreeMap::<String, Vec<Value>>::new();
-    for row in sqlx::query("select course_run_id::text,id::text,starts_at::text,ends_at::text from public.course_sessions s
+    for row in sqlx::query("select course_run_id::text,id::text,starts_at::text,ends_at::text from private.planner_course_slots s
  where course_run_id=any($1::text[]::uuid[]) and starts_at<$3::text::timestamptz and ends_at>$2::text::timestamptz
  order by s.course_run_id,s.starts_at,s.id").bind(ids).bind(start).bind(end).fetch_all(&mut *db).await?{
  slots.entry(row.try_get("course_run_id")?).or_default().push(json!({"id":text(&row,"id")?,
@@ -55,8 +53,8 @@ pub(in super::super) async fn courses(db: &mut PgConnection, w: Window) -> Resul
     let mut topics = BTreeMap::<String, Vec<Value>>::new();
     if !templates.is_empty() {
         for row in sqlx::query(
-            "select l.template_id::text,t.id::text as topic_id,t.label_de,t.label_en
- from public.course_template_topics l left join public.topics t on t.id=l.topic_id
+            "select l.template_id::text,l.topic_id::text,l.label_de,l.label_en
+ from private.planner_course_topics l
  where l.template_id=any($1::text[]::uuid[]) order by l.template_id,l.topic_id",
         )
         .bind(templates.into_iter().collect::<Vec<_>>())
