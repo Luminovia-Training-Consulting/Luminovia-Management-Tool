@@ -28,6 +28,39 @@ pub(in crate::invoice_repository::jobs) async fn titles(
             .collect(),
     ))
 }
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(in crate::invoice_repository::jobs) struct Source {
+    p_job_id: String,
+    p_source_id: String,
+}
+
+// The current job, not a catalog identifier supplied by a caller, establishes
+// the link. Return no storage URL or permissions to the download adapter.
+pub(in crate::invoice_repository::jobs) async fn source(
+    db: &mut PgConnection,
+    p: Source,
+) -> Result<Value> {
+    let row = sqlx::query(
+        "select file_name,sha256,assigned,manager,teacher,courses,client
+        from private.discovery_job_files where job_id=$1::text::uuid and source_id=$2::text::uuid",
+    )
+    .bind(id(&p.p_job_id)?)
+    .bind(id(&p.p_source_id)?)
+    .fetch_optional(db)
+    .await?
+    .ok_or(DENIED)?;
+    if !(row.try_get::<bool, _>("manager")? || row.try_get::<bool, _>("assigned")?)
+        || !(row.try_get::<bool, _>("courses")?
+            || (row.try_get::<bool, _>("teacher")? && !row.try_get::<bool, _>("client")?))
+    {
+        return Err(DENIED);
+    }
+    Ok(
+        json!({"file_name":row.try_get::<&str,_>("file_name")?,"sha256":row.try_get::<&str,_>("sha256")?}),
+    )
+}
+
 pub(in crate::invoice_repository::jobs) async fn block(
     db: &mut PgConnection,
     p: Job,

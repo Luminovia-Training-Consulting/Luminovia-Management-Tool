@@ -5,7 +5,7 @@
  * exact-version authorization context.
  */
 import { withRequestLogging } from "../_shared/request-logging.ts";
-import { nativePublic, nativeService, nativeUser } from "../_shared/native.ts";
+import { nativeEnabled, nativePublic, nativeService, nativeUser, workerRequest } from "../_shared/native.ts";
 import {
   readMatchingFileBytes,
   sha256FileHex,
@@ -994,6 +994,15 @@ Deno.serve(withRequestLogging("files", async (request, diagnostic) => {
         data.action === "job_source_available",
         {
           select: async () => {
+            if (nativeEnabled("PORTAL_RUST_EDGE_USERS")) {
+              const result = await nativeUser<{ sha256: string; file_name: string }>(
+                token,
+                "job_source_metadata",
+                { p_job_id: jobId, p_source_id: sourceId },
+                async () => ({ data: null, error: { code: "08006" } }),
+              );
+              return result.error ? null : result.data;
+            }
             const reference = await userRpc("job_building_block_reference", {
               p_job_id: jobId,
             });
@@ -1031,6 +1040,18 @@ Deno.serve(withRequestLogging("files", async (request, diagnostic) => {
             return result.error ? null : result.data;
           },
           recordDownload: async () => {
+            if (nativeEnabled("PORTAL_RUST_FILES_WORKER")) {
+              const result = await workerRequest<boolean>(
+                "files",
+                "record_job_source_download",
+                JSON.stringify({
+                  p_actor_id: actor,
+                  p_job_id: jobId,
+                  p_source_id: sourceId,
+                }),
+              );
+              return !result.error && result.data === true;
+            }
             const audit = await service.from("audit_events").insert({
               actor_id: actor,
               action: "job.source_downloaded",

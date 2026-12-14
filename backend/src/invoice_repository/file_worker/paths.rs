@@ -31,6 +31,45 @@ pub(super) struct Wiki {
     p_version_id: String,
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct SourceDownload {
+    p_actor_id: String,
+    p_job_id: String,
+    p_source_id: String,
+}
+
+// Only the authenticated file worker may issue a receipt after hashing the
+// PDF. Never expose a browser RPC for manufacturing download records.
+pub(super) async fn source_download(db: &mut PgConnection, input: SourceDownload) -> Result<Value> {
+    let actor = id(&input.p_actor_id)?;
+    let job = id(&input.p_job_id)?;
+    let source = id(&input.p_source_id)?;
+    sqlx::query(
+        "select set_config('luminovia.file_worker_actor',$1,true),
+        set_config('luminovia.file_worker_document',$2,true),
+        set_config('luminovia.file_worker_attachment',$3,true)",
+    )
+    .bind(&actor)
+    .bind(&job)
+    .bind(&source)
+    .execute(&mut *db)
+    .await?;
+    let result = sqlx::query(
+        "insert into private.file_worker_source_audit(actor_id,action,resource_id,details)
+        values ($1::text::uuid,'job.source_downloaded',$2::text::uuid,$3::text::jsonb)",
+    )
+    .bind(actor)
+    .bind(job)
+    .bind(json!({"source_id":source}).to_string())
+    .execute(db)
+    .await?;
+    if result.rows_affected() != 1 {
+        return Err(STATE);
+    }
+    Ok(Value::Bool(true))
+}
+
 pub(super) async fn audit(db: &mut PgConnection, input: Download) -> Result<Value> {
     let actor = id(&input.p_actor_id)?;
     let resource = id(&input.p_resource_id)?;

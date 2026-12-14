@@ -259,6 +259,19 @@ const WRITES:&[(&str,&str,&str,&str,&str)]=&[
      "archived_at is null and exists(select from private.file_worker_contract where organisation_id=organisations.id)
      and not exists(select from private.deletion_operations op where op.target_id=organisations.id and op.kind='organisation')",
      "select,update(id)"),
+    ("source_audit","actor_id,action,resource_id,details","public.audit_events",
+     r#"action='job.source_downloaded' and exists(
+       select from private.file_worker_request a
+       join public.profiles p on p.id=a.actor_id and p.active
+       join public.jobs j on j.id=a.document_id
+       join public.course_runs r on r.id=j.course_run_id
+       join public.course_templates t on t.id=r.template_id
+       join public.building_block_sources s on s.building_block_id=t.building_block_id and s.id=a.attachment_id
+       where a.route='record_job_source_download' and audit_events.actor_id=a.actor_id
+       and audit_events.resource_id=j.id and audit_events.details=jsonb_build_object('source_id',s.id)
+       and (exists(select from public.job_claims c where c.job_id=j.id and c.lecturer_id=p.id and c.status='confirmed')
+         or exists(select from public.user_roles u join public.role_permissions rp using(role)
+                   where u.user_id=p.id and rp.permission='jobs.manage')))"#,"insert"),
     ("admin_audit","actor_id,action,resource_id","private.administration_activity",
      "action='document.file_downloaded' and actor_id in(select id from private.file_worker_audit_profile)
      and resource_id in(select document_id from private.file_worker_request where route='record_admin_file_download')","insert"),

@@ -68,6 +68,7 @@ ChangeCases(changes::Page),"assignment_change_cases_page",false,changes::page;
  Leave(handoffs::Leave),"set_job_waitlist",true,handoffs::leave;
  Substitutions(handoffs::Filter),"job_substitutions",false,handoffs::substitutions;
  Titles(discovery::references::Titles),"assignment_job_titles",false,discovery::references::titles;
+ JobSource(discovery::references::Source),"job_source_metadata",false,discovery::references::source;
  Block(Job),"job_building_block_reference",false,discovery::references::block;
  Recommendation(Empty),"recommended_jobs",false,discovery::references::recommended;
  Offers(Empty),"job_offers",false,discovery::references::offers;

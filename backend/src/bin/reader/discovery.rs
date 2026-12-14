@@ -102,6 +102,16 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  where exists(select from private.reader_grants where permission='courses.manage')"#,
     ),
     Projection::new(
+        "discovery_job_files",
+        r#"select a.id as job_id,s.id as source_id,s.file_name,s.sha256,
+ a.assigned,a.manager,a.teacher,a.courses,exists(select from private.reader_roles where role='client') as client
+ from private.dispatch_scope a join public.course_runs r on r.id=a.course_run_id
+ join public.course_templates t on t.id=r.template_id
+ join public.building_block_sources s on s.building_block_id=t.building_block_id
+ where a.visible and (a.manager or a.assigned) and (a.courses or
+ (a.teacher and not exists(select from private.reader_roles where role='client')))"#,
+    ),
+    Projection::new(
         "discovery_sources",
         r#"select a.id,t.id as template_id,t.building_block_id,t.building_block_source_id
  from private.dispatch_scope a left join public.course_runs r on r.id=a.course_run_id
