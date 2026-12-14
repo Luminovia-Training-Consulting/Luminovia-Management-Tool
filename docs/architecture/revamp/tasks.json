@@ -310,7 +310,7 @@
       "source_anchors": [
         "scripts/academy-migrations.mjs:11,88",
         "deploy/hostinger/updates/updater.py:621",
-        "REVAMP_ROADMAP.md:150,188"
+        "docs/REVAMP_ROADMAP.md:150,188"
       ],
       "proposed_test": "Upgrade mit passender Migrationsfolge gelingt. Lücke oder Abweichung stoppt vor der ersten anstehenden Änderung.",
       "open_boundary": "Unterstützte Editionsmatrix, Replay und Laufzeiten"

@@ -1,7 +1,7 @@
 blank_issues_enabled: false
 contact_links:
   - name: Contributing and local development
-    url: https://github.com/Luminovia-Training-Consulting/Luminovia-Management-Tool/blob/main/CONTRIBUTING.md
+    url: https://github.com/Luminovia-Training-Consulting/Luminovia-Management-Tool/blob/main/docs/CONTRIBUTING.md
     about: Getting started, local commands, branches, tests and the workflow through to merge.
   - name: Questions and support
     url: https://github.com/Luminovia-Training-Consulting/Luminovia-Management-Tool/issues

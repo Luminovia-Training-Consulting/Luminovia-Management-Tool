@@ -291,7 +291,7 @@ cutover based on discovery or successful tooling checks alone.
 - Use matching CMS, LMS and Academy fixtures for edition, entitlement, restore
   and retained-data upgrade checks.
 
-See the [revamp roadmap](../../../REVAMP_ROADMAP.md) for all acceptance gates.
+See the [revamp roadmap](../../REVAMP_ROADMAP.md) for all acceptance gates.
 
 ## Verified Windows development increment
 
@@ -324,7 +324,7 @@ node scripts/revamp/invoice-parity.mjs backend/target/debug/examples/invoice_con
 ```
 
 These checks cover the isolated invoice functions and the inventory tools.
-G0, G1, G2, and G3 still require their full [roadmap evidence](../../../REVAMP_ROADMAP.md).
+G0, G1, G2, and G3 still require their full [roadmap evidence](../../REVAMP_ROADMAP.md).
 
 ## Framework payment deadlines
 

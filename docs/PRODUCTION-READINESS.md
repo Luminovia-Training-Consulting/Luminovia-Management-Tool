@@ -1,6 +1,6 @@
 # Production readiness: evidence and delivery backlog
 
-This is the implementation backlog for current product scope. The [product specification](PRODUCT.md), [feature catalogue](FEATURES.md), [guide](GUIDE.md) and [API reference](../API_REFERENCE.md) remain the sources for product contracts and current features. Maintain this ledger per reviewed work package. A source finding, a test result, a published release and an authorised installation check are separate facts.
+This is the implementation backlog for current product scope. The [product specification](PRODUCT.md), [feature catalogue](FEATURES.md), [guide](GUIDE.md) and [API reference](API_REFERENCE.md) remain the sources for product contracts and current features. Maintain this ledger per reviewed work package. A source finding, a test result, a published release and an authorised installation check are separate facts.
 
 ## Baseline and findings
 

@@ -7,13 +7,15 @@
 [![Languages: German and English](https://img.shields.io/badge/Languages-DE%20%2F%20EN-172b4b)](#what-the-application-covers)
 [![Self-hosted](https://img.shields.io/badge/Deployment-Self--hosted-172b4b)](#documentation)
 
-A bilingual German/English management application for Luminovia Training & Consulting. The React/TypeScript PWA connects teaching offers and atomic whole-block claims with courses, calendars, private collaboration, format-validated private files and contract/invoice tracking. Format validation is the default. Operators can require private malware scanning for new document uploads. [Configure document scanning](docs/FILE-MALWARE-SCANNING.md)
+A bilingual German/English management application for Luminovia Training & Consulting. The React/TypeScript PWA connects teaching offers and atomic whole-block claims with courses, calendars, private collaboration, format-validated private files and contract/invoice tracking. Format validation is the default. Operators can require private malware scanning for new document uploads. [Configure document scanning](FILE-MALWARE-SCANNING.md)
 
 This repository contains the application and its local/self-hosted tooling. The public [Luminovia website](https://luminovia.org/) is a separate brand reference. Development acceptance does not establish production readiness.
 
 ## Run locally
 
-Use Linux, the Node version in [.node-version](.node-version), npm, Docker Engine and Docker Compose. Complete acceptance also requires Python 3, util-linux `flock`, and `age`/`age-keygen`.
+The [browser configuration example](../deploy/local/.env.example) contains public settings only. Keep local overrides in the project root and out of Git.
+
+Use Linux, the Node version in [.node-version](../.node-version), npm, Docker Engine and Docker Compose. Complete acceptance also requires Python 3, util-linux `flock`, and `age`/`age-keygen`.
 
 ```sh
 git clone https://github.com/Luminovia-Training-Consulting/Luminovia-Management-Tool.git
@@ -52,18 +54,18 @@ Open **More** on mobile or expand the sidebar on desktop to see the version of t
 
 ## What the application covers
 
-See the [feature catalogue](docs/FEATURES.md) for the full inventory across editions.
+See the [feature catalogue](FEATURES.md) for the full inventory across editions.
 
 | Workflow                                                                           | Guide                                                                                                                                                                                                                                         |
 |------------------------------------------------------------------------------------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| Teaching offers, filters, saved views, confirmed claims, cancellation and handover | [Jobs](docs/GUIDE.md#section-job-discovery), [lifecycle](docs/GUIDE.md#section-job-lifecycle), [handover](docs/GUIDE.md#section-assignment-handover)                                                                                                         |
-| Templates, customer runs, learning resources, readiness and teaching delivery      | [Courses](docs/GUIDE.md#section-course-building-blocks), [workspace](docs/GUIDE.md#section-course-learning-workspace), [readiness](docs/GUIDE.md#section-course-readiness), [delivery](docs/GUIDE.md#section-teaching-delivery)                                   |
-| Personal/global calendar, availability, ICS and read-only connections              | [Calendar](docs/GUIDE.md#section-calendar), [availability](docs/GUIDE.md#section-availability), [connections](docs/GUIDE.md#section-calendar-connections)                                                                                                    |
-| Private chat, format-validated files, forum discussions and scoped search                 | [Chat](docs/GUIDE.md#section-chat), [files](docs/GUIDE.md#section-files), [knowledge](docs/GUIDE.md#section-user-guide-wiki-and-forum)                                                                                                                       |
-| Accounts, qualifications, private compensation, contracts and finance              | [Accounts API](API_REFERENCE.md#account-http-facade), [qualifications](docs/GUIDE.md#section-qualifications), [pricing](docs/GUIDE.md#section-delegated-roles-pricing), [finance](docs/GUIDE.md#section-user-guide-earnings-invoices-and-recorded-payments)  |
-| Dashboard, inbox, preferences, announcements and operational tools                 | [Dashboard](docs/GUIDE.md#section-personal-dashboard), [notifications](docs/GUIDE.md#section-notifications), [support](docs/GUIDE.md#section-support-desk), [private enquiries](docs/GUIDE.md#section-website-enquiries), [workbench](docs/GUIDE.md#section-workbench) |
+| Teaching offers, filters, saved views, confirmed claims, cancellation and handover | [Jobs](GUIDE.md#section-job-discovery), [lifecycle](GUIDE.md#section-job-lifecycle), [handover](GUIDE.md#section-assignment-handover)                                                                                                         |
+| Templates, customer runs, learning resources, readiness and teaching delivery      | [Courses](GUIDE.md#section-course-building-blocks), [workspace](GUIDE.md#section-course-learning-workspace), [readiness](GUIDE.md#section-course-readiness), [delivery](GUIDE.md#section-teaching-delivery)                                   |
+| Personal/global calendar, availability, ICS and read-only connections              | [Calendar](GUIDE.md#section-calendar), [availability](GUIDE.md#section-availability), [connections](GUIDE.md#section-calendar-connections)                                                                                                    |
+| Private chat, format-validated files, forum discussions and scoped search                 | [Chat](GUIDE.md#section-chat), [files](GUIDE.md#section-files), [knowledge](GUIDE.md#section-user-guide-wiki-and-forum)                                                                                                                       |
+| Accounts, qualifications, private compensation, contracts and finance              | [Accounts API](API_REFERENCE.md#account-http-facade), [qualifications](GUIDE.md#section-qualifications), [pricing](GUIDE.md#section-delegated-roles-pricing), [finance](GUIDE.md#section-user-guide-earnings-invoices-and-recorded-payments)  |
+| Dashboard, inbox, preferences, announcements and operational tools                 | [Dashboard](GUIDE.md#section-personal-dashboard), [notifications](GUIDE.md#section-notifications), [support](GUIDE.md#section-support-desk), [private enquiries](GUIDE.md#section-website-enquiries), [workbench](GUIDE.md#section-workbench) |
 
-Public `/help` provides searchable bilingual guidance. Start with the [user guide](docs/GUIDE.md#section-user-guide) or complete [project guides](README.md#documentation).
+Public `/help` provides searchable bilingual guidance. Start with the [user guide](GUIDE.md#section-user-guide) or complete [project guides](README.md#documentation).
 
 PostgreSQL permissions and current resource membership are authoritative. Claims require online confirmation of all sessions, and accepted terms and compensation remain immutable. Private DMs, calendars and contracts have no blanket administrator read bypass. Files pass format/content validation and quarantine before authorized exact-version access. The browser receives only the public Supabase configuration, never service credentials.
 
@@ -81,24 +83,24 @@ The lifecycle and notification client APIs have 100% file-specific coverage gate
 
 For a frontend build, set the public `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` values. Synthetic values verify compilation only.
 
-The frontend uses React, TypeScript, Vite, Tailwind/shadcn-style primitives, Router, TanStack Query, React Hook Form/Zod and i18next. Supabase supplies Auth, PostgreSQL, Storage, Realtime and Edge Functions. The [native deployment](deploy/hostinger/finance/README.md) runs business commands and reporting in Rust. The [storage-only profile](docs/architecture/revamp/native-only-preflight.md) requires the native services and an explicit host handoff.
+The frontend uses React, TypeScript, Vite, Tailwind/shadcn-style primitives, Router, TanStack Query, React Hook Form/Zod and i18next. Supabase supplies Auth, PostgreSQL, Storage, Realtime and Edge Functions. The [native deployment](../deploy/hostinger/finance/README.md) runs business commands and reporting in Rust. The [storage-only profile](architecture/revamp/native-only-preflight.md) requires the native services and an explicit host handoff.
 
 ## Documentation
 
-- [Product requirements](docs/PRODUCT.md)
-- [LMS implementation and verification backlog](docs/LMS-BACKLOG.md)
-- [Production-readiness evidence and implementation backlog](docs/PRODUCTION-READINESS.md)
-- [User guide](docs/GUIDE.md) and [feature catalogue](docs/FEATURES.md)
-- [Design QA notes](docs/design-qa.md)
-- [Hosted CMS](deploy/hostinger/README.md) and [customer Academy](deploy/academy/README.md)
+- [Product requirements](PRODUCT.md)
+- [LMS implementation and verification backlog](LMS-BACKLOG.md)
+- [Production-readiness evidence and implementation backlog](PRODUCTION-READINESS.md)
+- [User guide](GUIDE.md) and [feature catalogue](FEATURES.md)
+- [Design QA notes](design-qa.md)
+- [Hosted CMS](../deploy/hostinger/README.md) and [customer Academy](../deploy/academy/README.md)
 - [API reference](API_REFERENCE.md)
 
 ## Scope, contribution and operation
 
-The [product specification](docs/PRODUCT.md#section-product-spec) describes the target. Feature guides describe source behavior. Acceptance evidence applies to the revision tested.
+The [product specification](PRODUCT.md#section-product-spec) describes the target. Feature guides describe source behavior. Acceptance evidence applies to the revision tested.
 
 Read [CONTRIBUTING](CONTRIBUTING.md) before opening an English issue or pull request. Application UI changes need German and English. [Report vulnerabilities privately](https://github.com/Luminovia-Training-Consulting/Luminovia-Management-Tool/security/advisories/new). Use fictional data and customer-neutral examples throughout.
 
-A merge does not publish a hosted PR deployment record. A push to `main` can trigger an automatic **development CMS** release only after the exact-main application and security runs pass; a separate manual exact-SHA dispatch is also available. See the [hosted CMS guide](deploy/hostinger/README.md). Production, hosting/DNS changes, risky data operations and real-message delivery need their own authorization.
+A merge does not publish a hosted PR deployment record. A push to `main` can trigger an automatic release to **cms.luminovia.org on KVM 1** only after the exact-main application and security runs pass; a separate manual exact-SHA dispatch is also available. See the [hosted CMS guide](../deploy/hostinger/README.md). Production, hosting/DNS changes, risky data operations and real-message delivery need their own authorization.
 
-The current release is under the proprietary source-available terms in [LICENSE](LICENSE).
+The current release is under the proprietary source-available terms in [LICENSE](../LICENSE).

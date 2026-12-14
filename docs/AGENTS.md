@@ -9,9 +9,9 @@ Agent assistance does not transfer that responsibility.
 
 ## Policy hierarchy and ground rules
 
-1. Read [README](README.md), [PRODUCT.md](docs/PRODUCT.md) and, for revamp work, [REVAMP_ROADMAP.md](REVAMP_ROADMAP.md) in full.
+1. Read [README](README.md), [PRODUCT.md](PRODUCT.md) and, for revamp work, [REVAMP_ROADMAP.md](REVAMP_ROADMAP.md) in full.
    Later explicit user decisions take precedence. Do not reduce the target to an MVP.
-2. Read the [user guide](docs/GUIDE.md) and the relevant deployment README.
+2. Read the [user guide](GUIDE.md) and the relevant deployment README.
 3. Inspect `git status --short --branch`, `git remote -v` and `git worktree list`.
    Read the actual owning source, migrations and tests. Historical QA evidence
    does not establish current behavior or deployment state.
@@ -256,7 +256,7 @@ Authenticated welcome and actor-owned server-persisted setup progress live in
 `src/features/onboarding/`. The customer-neutral course catalogue uses
 `src/features/operations/building-blocks-api.ts`,
 `src/features/operations/building-blocks.tsx` and `data/course-building-blocks.json`.
-[COURSE_BUILDING_BLOCKS](docs/GUIDE.md) explains its provenance,
+[COURSE_BUILDING_BLOCKS](GUIDE.md) explains its provenance,
 source versions and preservation contract.
 
 ## Rules the code already follows
@@ -367,7 +367,7 @@ node --test scripts/runtime-*.test.mjs
 
 `npm run build` requires public `VITE_SUPABASE_URL` and
 `VITE_SUPABASE_PUBLISHABLE_KEY` values. Synthetic build values as used by
-[ci.yml](.github/workflows/ci.yml) verify compilation, not backend access.
+[ci.yml](../.github/workflows/ci.yml) verify compilation, not backend access.
 For targeted Vitest checks use `npx --no-install vitest run PATH`.
 Public help browser checks can run independently with
 `npx --no-install playwright test --config scripts/public-help-playwright.config.ts`
@@ -444,8 +444,8 @@ physical PWA installation, mail delivery or production readiness.
   people/data and internal Mailpit, not copied CVs or customer records.
 - Never reset ordinary databases/volumes. Process termination and cleanup require
   proven ownership; backup/restore and migration flows retain their review gates.
-  Follow [DEPLOYMENT_RUNBOOK](docs/GUIDE.md) and
-  [HOSTINGER_AUTOMATIC_UPDATES](docs/GUIDE.md).
+  Follow [DEPLOYMENT_RUNBOOK](GUIDE.md) and
+  [HOSTINGER_AUTOMATIC_UPDATES](GUIDE.md).
 - Never invent privacy/legal compliance, signature enforceability, sent invitations,
   complete security or tests that were not executed.
 
@@ -460,4 +460,4 @@ documentation or source files into PDFs.
 
 ## Structure reference
 
-This handbook follows the purpose of [OpenXLR’s agent guide](https://github.com/emaspa/openxlr/blob/main/AGENTS.md): practical rules, a project map and actual verification commands. Its permissions, architecture and commands are specific to Luminovia. [GitHub Copilot instructions](.github/copilot-instructions.md) point here as the canonical project policy.
+This handbook follows the purpose of [OpenXLR’s agent guide](https://github.com/emaspa/openxlr/blob/main/docs/AGENTS.md): practical rules, a project map and actual verification commands. Its permissions, architecture and commands are specific to Luminovia. [GitHub Copilot instructions](../.github/copilot-instructions.md) point here as the canonical project policy.

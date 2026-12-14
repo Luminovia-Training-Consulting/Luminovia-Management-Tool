@@ -4,7 +4,7 @@ Use English for issues, pull requests and contributor documentation. Application
 
 ## Choose a focused change
 
-Read the [project overview](README.md), [project guides](README.md#documentation), [product specification](docs/PRODUCT.md#section-product-spec) and relevant feature guide. The [feature catalogue](docs/FEATURES.md) describes the current application. Inspect the current source and existing issues/PRs before proposing overlapping work. Agent-assisted changes also follow [AGENTS](AGENTS.md).
+Read the [project overview](README.md), [project guides](README.md#documentation), [product specification](PRODUCT.md#section-product-spec) and relevant feature guide. The [feature catalogue](FEATURES.md) describes the current application. Inspect the current source and existing issues/PRs before proposing overlapping work. Agent-assisted changes also follow [AGENTS](AGENTS.md).
 
 Report bugs, questions and feature ideas through the [issue chooser](https://github.com/Luminovia-Training-Consulting/Luminovia-Management-Tool/issues/new/choose). Include the affected revision, observed behavior and a reproducible example. Suspected vulnerabilities belong in [private GitHub reporting](https://github.com/Luminovia-Training-Consulting/Luminovia-Management-Tool/security/advisories/new), not a public issue.
 
@@ -12,7 +12,7 @@ External contributors use a fork; contributors with write access can use an owne
 
 ## Set up and check
 
-Use Linux, the Node version in [.node-version](.node-version), npm and Docker/Compose. Complete verification additionally needs Python 3, util-linux `flock` and `age`/`age-keygen`; see [local setup](README.md#run-locally).
+Use Linux, the Node version in [.node-version](../.node-version), npm and Docker/Compose. Complete verification additionally needs Python 3, util-linux `flock` and `age`/`age-keygen`; see [local setup](README.md#run-locally).
 
 ```sh
 npm ci
@@ -35,7 +35,7 @@ Use `npm ci` and the lockfile. Dependency updates must preserve compatible peer 
 - **Authorization:** current database roles, active-account status, RLS, exact grants and resource membership decide access. The opt-in privileged authenticator policy verifies current native TOTP sessions. Test direct requests, other actors and revocation. Hidden UI and editable metadata confer no rights.
 - **Claims and money:** confirm only after a successful online transaction reserves every session. Preserve accepted schedules, terms, contract versions and original-currency compensation. A payment record is not a bank transfer.
 - **Migrations:** released SQL bytes remain unchanged. Add new migrations through the pinned CLI and check retained data, permissions and concurrency.
-- **Private resources:** preserve distinct DM, calendar, evidence, contract and invoice boundaries. Exact file bytes require current authorization and completed format/content validation. Files are not scanned for malware. Do not generically cache authenticated responses or private file bytes offline. The explicit opt-in [minimal own teaching schedule](docs/GUIDE.md#section-calendar-connections) is the documented narrow exception.
+- **Private resources:** preserve distinct DM, calendar, evidence, contract and invoice boundaries. Exact file bytes require current authorization and completed format/content validation. Files are not scanned for malware. Do not generically cache authenticated responses or private file bytes offline. The explicit opt-in [minimal own teaching schedule](GUIDE.md#section-calendar-connections) is the documented narrow exception.
 - **Interface:** provide DE/EN text and meaningful loading/error/empty states; check keyboard access, mobile layout and light/dark themes. Store instants with intended IANA zones; exercise Berlin DST and Brisbane.
 - **Documentation:** update the affected feature/API/runbook alongside the change. Keep API generation reproducible and distinguish current behavior, historical evidence and pending operational acceptance.
 
@@ -49,9 +49,9 @@ The system runner discovers `scripts/*-db-tests.mjs` automatically. The standalo
 
 ## Find the current database schema
 
-The generated API reference lists authenticated operations and includes the migration fingerprint. For SQL definitions, RLS policies and grants, inspect the PostgreSQL catalogue in a disposable database prepared by the test replay helper. Use `pg_get_functiondef` with the full signature to inspect a specific RPC overload. Run `./portal test --phase system` to verify the ordered replay and database tests for the current checkout. [API reference](API_REFERENCE.md) · [Replay helper](scripts/testing/prepare-database-template.mjs)
+The generated API reference lists authenticated operations and includes the migration fingerprint. For SQL definitions, RLS policies and grants, inspect the PostgreSQL catalogue in a disposable database prepared by the test replay helper. Use `pg_get_functiondef` with the full signature to inspect a specific RPC overload. Run `./portal test --phase system` to verify the ordered replay and database tests for the current checkout. [API reference](API_REFERENCE.md) · [Replay helper](../scripts/testing/prepare-database-template.mjs)
 
-Keep released migration filenames and contents intact. Hosted and Academy upgrades validate the installed history against the release. A historical definition can be superseded while the migration that introduced it still belongs to that history. [Hosted migration checks](deploy/hostinger/updates/updater.py) · [Academy migration checks](scripts/academy-migrations.mjs)
+Keep released migration filenames and contents intact. Hosted and Academy upgrades validate the installed history against the release. A historical definition can be superseded while the migration that introduced it still belongs to that history. [Hosted migration checks](../deploy/hostinger/updates/updater.py) · [Academy migration checks](../scripts/academy-migrations.mjs)
 
 The 784 migration sources through KVM build `d9d0bed6` are one immutable build input in `supabase/migration-history.gz`. Add forward changes only in `supabase/migrations/`. Use the repository tooling for local setup, tests and packaging. Running a raw Supabase reset in the checkout would see only the forward changes. The history contains schema sources, never live records or credentials.
 
@@ -82,13 +82,13 @@ All fifteen required contexts and their producer Apps remain mandatory. The addi
 
 Keep unfinished work as Draft and disable queued native auto-merge while held. `merge:hold` remains a coordination marker until the proposed default-branch metadata guard is delivered; a label alone does not currently pause GitHub's native merge queue. The prepared controller rejects it. Exact-source CI, permitted merge and actual trusted-main execution still need separate evidence; repository auto-merge availability does not establish controller delivery.
 
-Daily dependency maintenance uses its own signed PR with `type:dependencies`, `area:devops` and `risk:high`, independent review and all fifteen current checks. The maintenance App has no review, check or history bypass. See the [maintenance guide](deploy/hostinger/maintenance/README.md).
+Daily dependency maintenance uses its own signed PR with `type:dependencies`, `area:devops` and `risk:high`, independent review and all fifteen current checks. The maintenance App has no review, check or history bypass. See the [maintenance guide](../deploy/hostinger/maintenance/README.md).
 
-A merge does not publish a PR deployment record. An exact-current-main push can publish a **development CMS** release automatically after its application and security checks pass. The explicitly authorised manual `Portal checks` dispatch with `publish_release=true` and exact `expected_commit` remains available. Hosting/DNS, production, risky migrations and real-message delivery retain separate authorization. See [release operation](deploy/hostinger/README.md).
+A merge does not publish a PR deployment record. An exact-current-main push can publish a **development CMS** release automatically after its application and security checks pass. The explicitly authorised manual `Portal checks` dispatch with `publish_release=true` and exact `expected_commit` remains available. Hosting/DNS, production, risky migrations and real-message delivery retain separate authorization. See [release operation](../deploy/hostinger/README.md).
 
 ## Licensing and collaboration
 
-The current release uses the proprietary source-available [LICENSE](LICENSE). Prior GPLv3 releases retain their original terms. External contributors may work on the Project only with written authorization; contributions intended for a proprietary release require a separate written rights agreement before inclusion. Mere submission or attribution does not grant independent use, distribution or commercial rights. Preserve bundled font, upstream and brand notices. Explain technical disagreements
+The current release uses the proprietary source-available [LICENSE](../LICENSE). Prior GPLv3 releases retain their original terms. External contributors may work on the Project only with written authorization; contributions intended for a proprietary release require a separate written rights agreement before inclusion. Mere submission or attribution does not grant independent use, distribution or commercial rights. Preserve bundled font, upstream and brand notices. Explain technical disagreements
 plainly and respond respectfully. Published tags identify immutable revisions; do not move or replace them. Milestone tags and local preview packages do not certify production readiness.
 
-The [GitHub contributor graph](https://github.com/Luminovia-Training-Consulting/Luminovia-Management-Tool/graphs/contributors) records repository contributions. Author-name variants are not separate team members. Attribution grants no repository permission or review authority. Use the [feature catalogue](docs/FEATURES.md) and feature guides to choose useful work.
+The [GitHub contributor graph](https://github.com/Luminovia-Training-Consulting/Luminovia-Management-Tool/graphs/contributors) records repository contributions. Author-name variants are not separate team members. Attribution grants no repository permission or review authority. Use the [feature catalogue](FEATURES.md) and feature guides to choose useful work.

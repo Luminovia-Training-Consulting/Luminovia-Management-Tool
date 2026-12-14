@@ -46,7 +46,7 @@ node scripts/examples/platform-json/portal-plan.mjs \
   --file reviewed-plan.json --request-id "$request_id" --apply
 ```
 
-The example sends one `POST /rest/v1/rpc/platform_json_plan` request with the script's file as `p_document`, a UUID as `p_request_id` and an explicit Boolean `p_apply`. The server validates up to 25 operations and a 512 KiB plan. A read-only plan performs no writes. Rehearsal can return provisional IDs and values. Apply commits permitted ordinary mutations together and returns their structural receipts. Read results can include the values visible to the active account. [API reference](../../../API_REFERENCE.md)
+The example sends one `POST /rest/v1/rpc/platform_json_plan` request with the script's file as `p_document`, a UUID as `p_request_id` and an explicit Boolean `p_apply`. The server validates up to 25 operations and a 512 KiB plan. A read-only plan performs no writes. Rehearsal can return provisional IDs and values. Apply commits permitted ordinary mutations together and returns their structural receipts. Read results can include the values visible to the active account. [API reference](../../../docs/API_REFERENCE.md)
 
 ## Update and archive
 
@@ -109,7 +109,7 @@ First rehearse a single `delete` operation with the exact ID of a supported reco
 
 Review the returned `counts`, `blockers` and `can_confirm`. Copy the fingerprint into `revision` of the same operation and set `values` to `{"confirmation":"DELETE"}` before applying. This review also applies to supported topics and announcement drafts.
 
-The result includes `values.operation_id` and the current native deletion status. Apply queues the operation for the existing Accounts deletion workflow. The Portal shows pending and failed operations; its normal resume action or `POST /functions/v1/accounts/v1/deletions/operations/{id}` with an empty JSON object continues an authorised operation. Completion requires the native status `completed`. [Accounts API](../../../API_REFERENCE.md)
+The result includes `values.operation_id` and the current native deletion status. Apply queues the operation for the existing Accounts deletion workflow. The Portal shows pending and failed operations; its normal resume action or `POST /functions/v1/accounts/v1/deletions/operations/{id}` with an empty JSON object continues an authorised operation. Completion requires the native status `completed`. [Accounts API](../../../docs/API_REFERENCE.md)
 
 ## Local verification
 

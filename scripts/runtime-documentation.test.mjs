@@ -50,12 +50,7 @@ function headingAnchors(markdown) {
 }
 
 test("repository documentation links and heading fragments resolve", async () => {
-    const files = [
-        "README.md",
-        "AGENTS.md",
-        "CONTRIBUTING.md",
-        "API_REFERENCE.md",
-    ];
+    const files = [];
 
     /** Collects delivered Markdown documents recursively for local link validation. */
     async function walk(directory) {
@@ -149,16 +144,16 @@ test("public guidance and current catalogue contain no historical customer ident
     ];
     assert.ok(labels.length > 0, "Inspect the actual historical catalogue");
     const files = [
-        "README.md",
-        "CONTRIBUTING.md",
-        "AGENTS.md",
+        "docs/README.md",
+        "docs/CONTRIBUTING.md",
+        "docs/AGENTS.md",
         "data/course-building-blocks.json",
         "docs/PRODUCT.md",
         "docs/FEATURES.md",
         "docs/design-qa.md",
         "docs/GUIDE.md",
         "docs/PRODUCTION-READINESS.md",
-        "API_REFERENCE.md",
+        "docs/API_REFERENCE.md",
     ];
 
     async function collect(directory) {
@@ -195,6 +190,11 @@ test("public guidance and current catalogue contain no historical customer ident
 // inventory catches missing files and accidental additions.
 test("documentation retains the approved project records and published materials", async () => {
     const requiredRecords = new Set([
+        "README.md",
+        "AGENTS.md",
+        "CONTRIBUTING.md",
+        "API_REFERENCE.md",
+        "REVAMP_ROADMAP.md",
         "PRODUCT.md",
         "GUIDE.md",
         "FEATURES.md",
@@ -227,8 +227,8 @@ test("documentation retains the approved project records and published materials
         "utf8",
     );
     const runner = await readFile("scripts/runtime-test.mjs", "utf8");
-    assert.match(generator, /"API_REFERENCE\.md"/);
-    assert.doesNotMatch(generator, /docs\/API_REFERENCE\.md/);
+    assert.doesNotMatch(generator, /"API_REFERENCE\.md"/);
+    assert.match(generator, /docs\/API_REFERENCE\.md/);
     assert.match(generator, /\.\.\/supabase\/migrations\//);
     assert.match(runner, /\.local\/screenshots/);
     assert.doesNotMatch(runner, /docs\/screenshots/);
@@ -239,7 +239,7 @@ test("the API inventory fingerprint matches the exact migration bytes", async ()
     const migrations = await readMigrationSourceInventory(
         new URL("../supabase/migrations/", import.meta.url),
     );
-    const reference = await readDocument("API_REFERENCE.md");
+    const reference = await readDocument("docs/API_REFERENCE.md");
     const [, count, version, fingerprint] = reference.match(
         /disposable replay of \*\*(\d+) migration files\*\* through version \*\*(\d{14})\*\*[^\n]*: `([a-f0-9]{64})`\./,
     ) ?? [];
@@ -260,7 +260,7 @@ test("account HTTP reference covers the published OpenAPI routes", async () => {
                 (method) => `${method.toUpperCase()} ${path.replace(/^\/v1/, "")}`,
             ),
     );
-    const guide = await readDocument("API_REFERENCE.md");
+    const guide = await readDocument("docs/API_REFERENCE.md");
     const table = guide
         .split("## Account HTTP facade")[1]
         .split("## Permanent deletion")[0];
@@ -272,7 +272,7 @@ test("account HTTP reference covers the published OpenAPI routes", async () => {
 
 // The API distinguishes the default validation from required scanning.
 test("API reference describes the opt-in upload malware scan and its failure status", async () => {
-    const reference = await readDocument("API_REFERENCE.md");
+    const reference = await readDocument("docs/API_REFERENCE.md");
     const files = reference
         .split("## Files and printable documents")[1]
         .split("## ")[0];
@@ -286,7 +286,7 @@ test("API reference describes the opt-in upload malware scan and its failure sta
 // exist in the same freshly replayed inventory. This prevents a guide-only
 // feature label from appearing to be an executable API.
 test("feature and settings guide names only inventoried public RPCs", async () => {
-    const reference = await readDocument("API_REFERENCE.md");
+    const reference = await readDocument("docs/API_REFERENCE.md");
     const matrix = reference
         .split("## Implemented feature and configuration entry points")[1]
         .split("### Recent settings and action contracts")[0];
@@ -307,7 +307,7 @@ test("feature and settings guide names only inventoried public RPCs", async () =
 });
 
 test("direct frontend Data API relations appear in the replayed REST inventory", async () => {
-    const reference = await readDocument("API_REFERENCE.md");
+    const reference = await readDocument("docs/API_REFERENCE.md");
     const inventory = reference
         .split("## Replayed authenticated REST relations")[1]
         .split("## Replayed public function inventory")[0];

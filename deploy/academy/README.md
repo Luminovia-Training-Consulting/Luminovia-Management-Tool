@@ -18,7 +18,7 @@ read_settings | node scripts/academy-customer-draft.mjs preview "$private_regist
 read_settings | node scripts/academy-customer-draft.mjs approve "$private_registry" - "$exact_approval"
 ```
 
-Use the trusted internal API origin and an operator-private curl configuration (mode 0600) that supplies the current operator bearer token and public API key. See the [Platform API reference](../../API_REFERENCE.md). The response contains only the selected company's settings. Initial provisioning still uses the reviewed, signed handoff.
+Use the trusted internal API origin and an operator-private curl configuration (mode 0600) that supplies the current operator bearer token and public API key. See the [Platform API reference](../../docs/API_REFERENCE.md). The response contains only the selected company's settings. Initial provisioning still uses the reviewed, signed handoff.
 
 Alternatively, use the [fictional draft form](customer-draft.example.json) as a template in a private local directory outside the repository and outside configured runtimes. Use Linux `flock` and a filesystem with exclusive locks and atomic rename. Create the registry directory with mode 0700 and store the edited input with mode 0600. Generate a fresh version-4 UUID for `request_id` on each onboarding request.
 
@@ -254,7 +254,7 @@ The read-only receipt reports the exact licensed release, licence dates and curr
 
 ## Apply a renewed licence on the same release
 
-Keep the previous signed licence, target JSON and exact installed browser package. The issuer supplies a new currently active licence for the same installation, edition and source revision. Obtain a new detached signature for the exact existing package using the [release signing command](../../CONTRIBUTING.md). Verify the new licence and signature with the independently trusted keys and retain the previous receipt before maintenance. A release change uses the [separate upgrade steps](#upgrade-an-existing-academy).
+Keep the previous signed licence, target JSON and exact installed browser package. The issuer supplies a new currently active licence for the same installation, edition and source revision. Obtain a new detached signature for the exact existing package using the [release signing command](../../docs/CONTRIBUTING.md). Verify the new licence and signature with the independently trusted keys and retain the previous receipt before maintenance. A release change uses the [separate upgrade steps](#upgrade-an-existing-academy).
 
 Stop ingress using the installed release's Compose configuration. Keep the private database running. Execute the renewal with the current reviewed operator tooling and the existing runtime and target paths. The Linux host needs `flock` for the maintenance lock.
 

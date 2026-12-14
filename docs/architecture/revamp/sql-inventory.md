@@ -8,7 +8,7 @@ discovery summary, not a claim that G1 is accepted. The repository has replay
 and exporter evidence described below, but the complete reconciled catalogue,
 per-routine classification, effective actor matrix, retained-data upgrade
 acceptance, and performance evidence are still open. See [STATUS.md](STATUS.md)
-and the requirements in [REVAMP_ROADMAP.md](../../../REVAMP_ROADMAP.md#6-phase-1--complete-inventory-and-sql-analysis).
+and the requirements in [REVAMP_ROADMAP.md](../../REVAMP_ROADMAP.md#6-phase-1--complete-inventory-and-sql-analysis).
 
 The checked-in manifests document migration source identity, not a complete
 semantic diff. There is no checked-in per-version record of every object

@@ -50,9 +50,9 @@ Current roles are `admin`, `management`, `senior_lecturer`, `lecturer`, `client`
 Uploads receive supported-format, content-signature, size, exact-byte integrity and private-storage checks. Installations can additionally require a private malware scan before release. User-facing validation labels distinguish format validation from a scan completed for the exact file version. See [document scanning](FILE-MALWARE-SCANNING.md) for configuration and verification.
 
 The current individual lecturer setting defaults to 50 percent of a new commissioned offer or, when explicitly selected, EUR 200 per local teaching day. Authorised administration can save a different private percentage or daily rate through a versioned API. The earlier role-priced policy and accepted offer snapshots remain historical records; changing a current setting does not rewrite an accepted agreement. Actual business values must not be committed to this public repository or browser
-bundles. Do not infer missing historical client fees. See [pricing](../API_REFERENCE.md#recent-settings-and-action-contracts).
+bundles. Do not infer missing historical client fees. See [pricing](API_REFERENCE.md#recent-settings-and-action-contracts).
 
-PRs retain required quality/security checks and conservatively selected docs/standard/full acceptance profiles. A genuinely runnable [local preview package](../CONTRIBUTING.md) records its actual profile; GitHub deployment metadata requires a separate explicit manual action. A downloadable package is not
+PRs retain required quality/security checks and conservatively selected docs/standard/full acceptance profiles. A genuinely runnable [local preview package](CONTRIBUTING.md) records its actual profile; GitHub deployment metadata requires a separate explicit manual action. A downloadable package is not
 a hosted preview website.
 
 <a id="section-product-spec-complete-module-scope"></a>
@@ -202,7 +202,7 @@ Real desktop/mobile permission, installation and notification delivery require t
 # Accounts, course profiles and commission model
 
 Historical approved extension: 16 November 2026 (Australia/Brisbane). It introduced client accounts and private role-based commission rules. The later current source uses individual lecturer settings, with a 50-percent default or an explicitly selected EUR-200 daily mode, and supports participant-only accounts through enabled companies. Actual business rates are configured privately; this repository contains no customer-specific values. See
-the [current pricing contract](../API_REFERENCE.md#recent-settings-and-action-contracts) and [current roles](PRODUCT.md#section-product-spec-roles-and-privacy-boundaries).
+the [current pricing contract](API_REFERENCE.md#recent-settings-and-action-contracts) and [current roles](PRODUCT.md#section-product-spec-roles-and-privacy-boundaries).
 
 <a id="section-accounts-revenue-spec-identity-and-administrative-authority"></a>
 

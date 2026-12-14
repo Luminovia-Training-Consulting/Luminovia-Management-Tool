@@ -105,7 +105,7 @@ In beiden Academy-Editionen besetzen lokale Lehrteams die Kurse direkt. Luminovi
 
 ## Schnittstellen und Integrationen
 
-- **API & Integrationen** in Hilfe & Support bündelt die editionsbezogene Dokumentation, die lesende Swagger-Referenz und den OpenAPI-Download. Der Einstieg zeigt einen Leseaufruf für eigene Einstellungen. Direktlinks behalten die ausgewählte Operation beim Wechsel der Dokumentationsansicht. [API-Referenzhandbuch](../API_REFERENCE.md)
+- **API & Integrationen** in Hilfe & Support bündelt die editionsbezogene Dokumentation, die lesende Swagger-Referenz und den OpenAPI-Download. Der Einstieg zeigt einen Leseaufruf für eigene Einstellungen. Direktlinks behalten die ausgewählte Operation beim Wechsel der Dokumentationsansicht. [API-Referenzhandbuch](API_REFERENCE.md)
 - Zweisprachiger Academy-Download für Geschäftsabläufe mit OpenAPI-Operationen, HTTP-Methoden, Statuscodes, Swagger-Verfügbarkeit und begründeten Ausnahmen. Der Index ist an Version, Edition und Installation gebunden.
 - Versionierte Konto- und Einladungsoperationen, Login und Recovery, kurs- und rollenbezogene Operationen, geschützte Dateiübertragung, Kursdokumente, Kalenderfeed, Benachrichtigungen, zeitnahe Kurskommunikation und die Website-Anfragen-Schnittstelle.
 - Organisationsgebundene Integrationsschlüssel für veröffentlichte Kursverzeichnisse und passende Berechtigungen für Einschreibungen oder aggregierte Berichte. Getrennt ausstellen, rotieren und widerrufen. Berechtigungen orientieren sich an Edition, Schlüsselzweck und aktuellen Organisationsrechten.

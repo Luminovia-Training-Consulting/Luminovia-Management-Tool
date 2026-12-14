@@ -66,14 +66,14 @@ In **Verwaltung → Plattformbetrieb → LMS-Verfügbarkeit / Administration →
 This guide describes current source and dated feature history, including course workspaces, request briefs, personal teaching context, finance facts, urgent teaching cover, calendar connections, Push settings and own qualification-passport export. Participant-only accounts use their own course list, notifications and account settings. Company membership and course enrolment govern Standard learning access. Premium enables assessments and formal evidence within those existing access scopes. Your current role and resource access determine which controls appear. Source availability does not prove that an installed hosted release includes each
 feature or that native/device/hosting acceptance has passed.
 
-Local development uses fictional accounts and records. `./portal start` prints the local address/account instructions; `./portal status` reports service state and `./portal stop` retains application data. `./portal test` creates an isolated complete test stack without using development records. `./portal github` and `./portal github test` operate the separate latest-main preview described in [GITHUB_LOCAL_PREVIEW](../CONTRIBUTING.md). A fixture result or captured local
+Local development uses fictional accounts and records. `./portal start` prints the local address/account instructions; `./portal status` reports service state and `./portal stop` retains application data. `./portal test` creates an isolated complete test stack without using development records. `./portal github` and `./portal github test` operate the separate latest-main preview described in [GITHUB_LOCAL_PREVIEW](CONTRIBUTING.md). A fixture result or captured local
 mail is not a real invitation, external delivery, live timer or production approval. Current product requirements are recorded in the [product specification](PRODUCT.md#section-product-spec) and the [smart operations specification](PRODUCT.md#section-smart-operations-spec).
 
 In the internal portal, use **Konten → Rollen bearbeiten / Accounts → Edit roles** to grant several roles to one account. Select the organisation when you add the company role. Use the course workspace to enrol a participant or assign a lecturer. In either dedicated academy, open **Akademie verwalten / Academy administration** to grant the local roles and company scope.
 
 On desktop, use the navigation control to expand or collapse the workspace rail; this visual preference is stored in the current browser. Use the header for search, notifications and your account menu. Open the account menu for your profile, language and theme. On mobile, the More menu contains currently permitted destinations and sign-out in its footer.
 
-Use `./portal check` for fast local source/coverage/build validation and `./portal test` for complete isolated acceptance. [PR preview packages](../CONTRIBUTING.md) are downloadable local runtimes after the required checks; they are not continuously hosted public PR instances.
+Use `./portal check` for fast local source/coverage/build validation and `./portal test` for complete isolated acceptance. [PR preview packages](CONTRIBUTING.md) are downloadable local runtimes after the required checks; they are not continuously hosted public PR instances.
 
 <a id="section-user-guide-tour-and-help"></a>
 
@@ -286,7 +286,7 @@ A package uses `format: "luminovia.course"` and `version: 1`. A `course` with no
 
 Each package accepts up to 60 sessions and 10 ordinary attachments, up to 10 MiB per file and 24 MiB across all embedded files. The JSON file itself can be up to 34 MiB. Allowed attachments are PDF, TXT, PNG, JPEG, WebP and DOCX/XLSX/PPTX. The file's declared length, SHA-256 and audience are checked. Store downloads with budgets, names or shared files in an appropriately restricted location.
 
-For native clients, `course_json_export` returns a metadata manifest. Fetch the listed versions through the authenticated file gateway to produce the portable JSON. `import_course_json` accepts exact scanned destination version IDs instead of Base64. Stage ordinary material as personal files owned by the importing account. For `job_before` or `job_after`, use a fresh personal upload with a request-bound `client_id`. Hash the UTF-8 fields `course-json-material-v1`, import request UUID in lowercase, audience, NFC-normalized and trimmed original filename, validated MIME and lowercase SHA-256, joined by single NUL bytes. For a subsequent identical attachment, use `course-json-material-v2` as the first field and append the 1-based position in the complete materials array as a decimal field. Use the first 16 digest bytes with UUID version bits set to 8 and variant bits set to `10`. Use the same reviewed payload and request ID on a retry. The browser handles this staging automatically. [API reference](../API_REFERENCE.md)
+For native clients, `course_json_export` returns a metadata manifest. Fetch the listed versions through the authenticated file gateway to produce the portable JSON. `import_course_json` accepts exact scanned destination version IDs instead of Base64. Stage ordinary material as personal files owned by the importing account. For `job_before` or `job_after`, use a fresh personal upload with a request-bound `client_id`. Hash the UTF-8 fields `course-json-material-v1`, import request UUID in lowercase, audience, NFC-normalized and trimmed original filename, validated MIME and lowercase SHA-256, joined by single NUL bytes. For a subsequent identical attachment, use `course-json-material-v2` as the first field and append the 1-based position in the complete materials array as a decimal field. Use the first 16 digest bytes with UUID version bits set to 8 and variant bits set to `10`. Use the same reviewed payload and request ID on a retry. The browser handles this staging automatically. [API reference](API_REFERENCE.md)
 
 ## Edit existing planning by ID
 
@@ -326,7 +326,7 @@ Native clients call `POST /rest/v1/rpc/platform_json_plan` with `p_document`, a 
 
 ### Direct API workflows
 
-Use these documented endpoints for actions that have their own Portal workflow. Each uses the current actor, resource scope and operation-specific request schema. [API reference](../API_REFERENCE.md)
+Use these documented endpoints for actions that have their own Portal workflow. Each uses the current actor, resource scope and operation-specific request schema. [API reference](API_REFERENCE.md)
 
 | Task | API operations |
 | --- | --- |
@@ -1173,7 +1173,7 @@ See [Support](GUIDE.md#section-support-desk), [readiness](GUIDE.md#section-cours
 
 In **Verwaltung → Konten & Zugänge / Administration → Accounts & access**, open the account's **API-Zugriff / API access** tab. Use **Mein API-Zugriff / My API access** to open your own account directly. An administrator can grant read and update access for course templates, courses and assignments to an eligible active staff account. Choose **API-Rechte speichern / Save API permissions**, then use **Token erstellen / Create token** with selected scopes and a lifetime of 1–90 days. Copy the complete token when it appears and store it in the server's secret manager. The list shows token metadata and the revoke action. Removing a permission revokes tokens that carry it. Native planning permissions apply at every use. An administrator account subject to the configured native MFA requirement is ineligible for a machine token. A human administrator can manage an eligible management account's tokens with their verified sign-in.
 
-Send the token as `Authorization: Bearer <account-planning-token>` from a server client. Use `GET /functions/v1/portal-api/v1/token_planning_targets` to find eligible course templates, courses and assignments by label or ID. Pass one URL-encoded `input` JSON object with `p_kind` set to `course_template`, `course_run` or `job`. Continue with the returned `next_cursor` as `p_after_id`. Use `PATCH /functions/v1/portal-api/v1/token_planning_plan` for reads and revision-checked updates of those records. The request JSON accepts `p_document`, `p_request_id` and `p_apply`. A read needs `planning.read`, and a rehearsal or application containing updates needs `planning.write`. Use the native signed-in workflows for creation, publication, archiving or deletion. The read-only browser explorer and the downloadable OpenAPI reference are under **API & Integrationen / API & integrations**. [API reference](../API_REFERENCE.md)
+Send the token as `Authorization: Bearer <account-planning-token>` from a server client. Use `GET /functions/v1/portal-api/v1/token_planning_targets` to find eligible course templates, courses and assignments by label or ID. Pass one URL-encoded `input` JSON object with `p_kind` set to `course_template`, `course_run` or `job`. Continue with the returned `next_cursor` as `p_after_id`. Use `PATCH /functions/v1/portal-api/v1/token_planning_plan` for reads and revision-checked updates of those records. The request JSON accepts `p_document`, `p_request_id` and `p_apply`. A read needs `planning.read`, and a rehearsal or application containing updates needs `planning.write`. Use the native signed-in workflows for creation, publication, archiving or deletion. The read-only browser explorer and the downloadable OpenAPI reference are under **API & Integrationen / API & integrations**. [API reference](API_REFERENCE.md)
 
 **API & Integrationen / API & integrations** opens the documentation,
 Swagger and OpenAPI download from one link in Help & Support. Direct links
@@ -1398,7 +1398,7 @@ Sorting supports newest/oldest creation in the inventory, next start, title, tea
 
 ## Current individual lecturer quotes and consent
 
-New commissioned offers use the current lecturer's individual compensation setting and a recipient-specific quote version. Discovery, exact detail and dashboard suggestions share the same authorised amount, total and quoted terms version. Legacy net-only offers retain their existing amounts. For a daily rate quoted per teaching unit, the unit price uses the agreed number of teaching units. Changing a personal setting advances future consent; none of these reads or changes rewrites an accepted assignment. The [current pricing contract](../API_REFERENCE.md#recent-settings-and-action-contracts)
+New commissioned offers use the current lecturer's individual compensation setting and a recipient-specific quote version. Discovery, exact detail and dashboard suggestions share the same authorised amount, total and quoted terms version. Legacy net-only offers retain their existing amounts. For a daily rate quoted per teaching unit, the unit price uses the agreed number of teaching units. Changing a personal setting advances future consent; none of these reads or changes rewrites an accepted assignment. The [current pricing contract](API_REFERENCE.md#recent-settings-and-action-contracts)
 and [historical role-policy section](GUIDE.md#section-delegated-roles-pricing) explain the transition.
 
 Raw `jobs.amount` and `jobs.total_amount` zero sentinels are not authoritative prospective quotes for commissioned offers. The authorised projection can return `null` for nonlecturer management or when the recipient-specific rate is unavailable, including a currency or gross-budget mismatch. The strict [discovery DTO](../src/features/jobs/discovery-api.ts) preserves that absence without numeric coercion. Cards and detail display restricted compensation, and an unpriced claim is disabled. An
@@ -2281,7 +2281,7 @@ Select the file to preview the changes. The file stays in the browser and the na
 
 ## Teaching delivery record
 
-The legacy teaching evidence workflow uses the retained records from `20261116121600_attendance_delivery.sql`. Existing notification links open the exact record at `/delivery?session=<id>`. The legacy overview is available at `/delivery?view=evidence` to authorised accounts. Only previously retained records appear in the archive. New sessions use the class log. Existing draft, review and correction records can still be resolved. The [functional acceptance contract](../CONTRIBUTING.md) explains the isolated checks for the workflow.
+The legacy teaching evidence workflow uses the retained records from `20261116121600_attendance_delivery.sql`. Existing notification links open the exact record at `/delivery?session=<id>`. The legacy overview is available at `/delivery?view=evidence` to authorised accounts. Only previously retained records appear in the archive. New sessions use the class log. Existing draft, review and correction records can still be resolved. The [functional acceptance contract](CONTRIBUTING.md) explains the isolated checks for the workflow.
 
 <a id="section-teaching-delivery-daily-workflow"></a>
 
@@ -2878,7 +2878,7 @@ Public functions are invoker-only entry points into restricted private functions
 - `save_taxonomy_topic(p_id, p_payload, p_version)` creates with `p_id = null` and version `0`, or updates an observed active version.
 - `set_taxonomy_topic_archived(p_id, p_archived, p_version)` archives or restores an observed version.
 
-Sources are in `src/features/taxonomy/` and the additive migration `20261115203718_taxonomy_catalogue_management.sql`. Existing migrations are not replaced. The meaning and scope of database permissions are documented in [ARCHITECTURE](../CONTRIBUTING.md).
+Sources are in `src/features/taxonomy/` and the additive migration `20261115203718_taxonomy_catalogue_management.sql`. Existing migrations are not replaced. The meaning and scope of database permissions are documented in [ARCHITECTURE](CONTRIBUTING.md).
 
 Focused checks:
 
@@ -3381,7 +3381,7 @@ Error codes: `42501` for missing permissions, `22023` for invalid text/cursor or
 
 ## Implementation and verification
 
-Migration `20261115155038_resource_comments.sql`; frontend `src/features/comments`; actual SQL/API scripts `comments-db-tests.mjs` / `comments-api-check.mjs`; Playwright `comments.spec.ts`. The shared API fixture helper and `defer` cleanup contract are explained in the [developer guide](../CONTRIBUTING.md).
+Migration `20261115155038_resource_comments.sql`; frontend `src/features/comments`; actual SQL/API scripts `comments-db-tests.mjs` / `comments-api-check.mjs`; Playwright `comments.spec.ts`. The shared API fixture helper and `defer` cleanup contract are explained in the [developer guide](CONTRIBUTING.md).
 
 The complete local M4-03 run passed eleven actual temporary PostgreSQL checks covering boundaries, ten concurrent identical writes producing one record, cursors, author/moderator versions, withdrawal, role revocation and suspension; three component checks covering the access gate, separate drafts and uncertain retry/server confirmation; actual Auth/TOTP/RPC calls and separate desktop/mobile browser journeys for writing, reloading, editing, moderating and withdrawing. Additional acceptance after
 integration with hosting code is documented separately in the relevant pull request checks. The private history is not a completed statutory retention/deletion policy.
@@ -3598,7 +3598,7 @@ and axe. Actual native execution and results still belong in the relevant pull r
 
 ## API and verification
 
-The existing inbox/category contract comprises the five public functions `notification_inbox`, `mark_notifications`, `notification_preferences`, `save_notification_preferences` and `refresh_my_notifications`. The two attention RPCs described above extend this contract. Complete parameters are in [API_REFERENCE](../API_REFERENCE.md). Focused checks:
+The existing inbox/category contract comprises the five public functions `notification_inbox`, `mark_notifications`, `notification_preferences`, `save_notification_preferences` and `refresh_my_notifications`. The two attention RPCs described above extend this contract. Complete parameters are in [API_REFERENCE](API_REFERENCE.md). Focused checks:
 
 ```bash
 npx vitest run src/features/notifications
@@ -4023,7 +4023,7 @@ npx --no-install vitest run src/features/jobs/discovery-api.test.ts src/features
 node --test scripts/runtime-documentation.test.mjs
 ```
 
-Run mutating [delegated-pricing SQL checks](../scripts/delegated-pricing-db-tests.mjs), [commission API checks](../scripts/commission-api-check.mjs) and [role/pricing browser journeys](../tests/e2e/roles-pricing.spec.ts) only through the owned isolated acceptance environment described in [LOCAL_DEVELOPMENT](../CONTRIBUTING.md), normally `./portal test`. The SQL, actual Auth/REST/browser and native retained-data stages are distinct evidence. This documentation lists their entry
+Run mutating [delegated-pricing SQL checks](../scripts/delegated-pricing-db-tests.mjs), [commission API checks](../scripts/commission-api-check.mjs) and [role/pricing browser journeys](../tests/e2e/roles-pricing.spec.ts) only through the owned isolated acceptance environment described in [LOCAL_DEVELOPMENT](CONTRIBUTING.md), normally `./portal test`. The SQL, actual Auth/REST/browser and native retained-data stages are distinct evidence. This documentation lists their entry
 points without asserting a new execution, operational policy setup, deployment or complete security/legal certification.
 
 The current [job-discovery SQL suite](../scripts/job-discovery-db-tests.mjs) checks authorised search and paging; [delegated-pricing SQL tests](../scripts/delegated-pricing-db-tests.mjs) check individual quotes, privacy and immutable claim snapshots. The older [role-percentage discovery probe](https://github.com/Luminovia-Training-Consulting/Luminovia-Management-Tool/blob/3f281bfdc6ff8487ca45a313f73e7fe6a5375782/scripts/role-aware-job-discovery.archived.mjs) documents the superseded model and is not part of current acceptance. [Discovery DTO regressions](../src/features/jobs/discovery-api.test.ts)

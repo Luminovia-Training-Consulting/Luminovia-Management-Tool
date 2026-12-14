@@ -17,3 +17,7 @@ playwright-report/
 *.tsbuildinfo
 __pycache__/
 *.pyc
+
+# Local editor and planning state
+/.idea/
+/.junie/plans/
