@@ -141,10 +141,12 @@ pub(super) async fn save(db: &mut PgConnection, input: Offer<'_>) -> Result<Stri
     crate::invoice_repository::claim_rules::clear(db).await?;
     crate::invoice_repository::orders::recorded::defer(db, &claim).await?;
     sqlx::query("insert into private.plan_cat_assignments(claim_id,lecturer_id,starts_at,ends_at) select $1::text::uuid,$2::text::uuid,starts_at,ends_at from private.plan_cat_slots").bind(&claim).bind(&person).execute(&mut *db).await?;
+    crate::invoice_repository::authoring::publish_run(db, run).await?;
     sqlx::query(crate::invoice_repository::business_activity::REVIEWED_UPDATED_PLAN_CAT_RUNS)
         .bind(run)
         .execute(&mut *db)
         .await?;
+    crate::invoice_repository::authoring::clear(db).await?;
     sqlx::query("insert into private.plan_cat_record_audit(actor_id,action,resource_id,details) values(auth.uid(),'course.json.staffing_recorded',$1::text::uuid,$2::text::jsonb)").bind(claim).bind(json!({"job_id":job,"course_run_id":run,"lecturer_id":person}).to_string()).execute(&mut *db).await?;
     if direct {
         clear(db).await?

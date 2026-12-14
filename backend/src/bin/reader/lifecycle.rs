@@ -11,7 +11,7 @@ pub(super) fn commands(c: &mut Commands<'_, impl Write>) -> io::Result<()> {
  ("slots","id,job_id,course_session_id,starts_at,ends_at","public.job_sessions","true","select,insert(job_id,course_session_id,starts_at,ends_at),delete"),
  ("subjects","job_id,topic_id","public.job_requirements","true","select,insert,delete"),
  ("company","id,name","public.organisations","archived_at is null","select,update(id)"),
- ("runs","id,organisation_id,template_id,time_zone,delivery_type","public.course_runs","true","select,update(organisation_id,template_id,time_zone,delivery_type)"),
+ ("runs","id,organisation_id,template_id,time_zone,delivery_type,published,archived_at","public.course_runs","true","select,update(organisation_id,template_id,time_zone,delivery_type)"),
  ("templates","id,owner_organisation_id","public.course_templates","archived_at is null","select,update(id)"),
  ("defaults","organisation_id,contact_id","private.company_dispatch_settings","contact_id is not null","select"),
  ("claims","id,job_id,status,lecturer_id","public.job_claims","true","select"),

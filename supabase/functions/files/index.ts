@@ -64,8 +64,20 @@ import {
 const url = Deno.env.get("SUPABASE_URL") ?? "";
 const anon = Deno.env.get("SUPABASE_ANON_KEY") ?? "";
 const secret = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
+// Storage, Auth and RLS queries continue to use the configured Supabase
+// gateway. Neither caller nor service credentials may follow a redirect.
+const gatewayOrigin = new URL(url).origin;
+function gatewayFetch(input: string | URL | Request, init?: RequestInit) {
+  const target = new URL(input instanceof Request ? input.url : input);
+  if (target.origin !== gatewayOrigin || target.username || target.password) {
+    throw new Error("invalid file gateway");
+  }
+  return fetch(input, { ...init, redirect: "error" });
+}
+
 // The administration client operates only after explicit caller-scoped permission checks.
 const service = createClient(url, secret, {
+  global: { fetch: gatewayFetch },
   auth: { persistSession: false, autoRefreshToken: false },
 });
 const workerRpc = (
@@ -175,9 +187,11 @@ Deno.serve(withRequestLogging("files", async (request, diagnostic) => {
   const token = /^Bearer (\S+)$/.exec(
     request.headers.get("authorization") ?? "",
   )?.[1];
-  if (!token) return json(401, { error: "authentication_required" });
+  if (!token || token === secret || token === anon || token.startsWith("sb_secret_")) {
+    return json(401, { error: "authentication_required" });
+  }
   const user = createClient(url, anon, {
-    global: { headers: { Authorization: `Bearer ${token}` } },
+    global: { fetch: gatewayFetch, headers: { Authorization: `Bearer ${token}` } },
     auth: { persistSession: false, autoRefreshToken: false },
   });
   const userRpc = (

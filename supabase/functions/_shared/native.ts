@@ -28,6 +28,14 @@ const families = new Set([
 const valid = (name: string) => /^[a-z_][a-z0-9_]{0,79}$/.test(name);
 const field = (family: string) =>
   "PORTAL_RUST_" + family.toUpperCase() + "_WORKER";
+// An absent switch keeps older installations on their configured runtime.
+// A malformed explicit switch must never route a write through legacy RPCs.
+export function nativeEnabled(key: string) {
+  const value = Deno.env.get(key) ?? "0";
+  if (value !== "0" && value !== "1") throw new Error("invalid worker flag");
+  return value === "1";
+}
+
 function readSize(bytes: Uint8Array) {
   return new DataView(bytes.buffer, bytes.byteOffset, 4).getUint32(0);
 }
@@ -78,19 +86,25 @@ export async function workerRequest<T>(
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     const path = "/run/luminovia/" + family;
-    const nested = Deno.env.get("PORTAL_RUST_SOCKET_LAYOUT") === "nested";
+    const layout = Deno.env.get("PORTAL_RUST_SOCKET_LAYOUT") ?? "flat";
+    if (layout !== "nested" && layout !== "flat") return unavailable;
+    const nested = layout === "nested";
     const raw = await Deno.readFile(
       (nested ? "/run/luminovia/keys/" + family : path) + ".key",
     );
-    if (!/^[a-fA-F0-9]{64}\n?$/.test(decoder.decode(raw))) return unavailable;
-    const key = await crypto.subtle.importKey(
-      "raw",
-      raw.subarray(0, 64),
-      { name: "HMAC", hash: "SHA-256" },
-      false,
-      ["sign", "verify"],
-    );
-    raw.fill(0);
+    let key: CryptoKey;
+    try {
+      if (!/^[a-fA-F0-9]{64}\n?$/.test(decoder.decode(raw))) return unavailable;
+      key = await crypto.subtle.importKey(
+        "raw",
+        raw.subarray(0, 64),
+        { name: "HMAC", hash: "SHA-256" },
+        false,
+        ["sign", "verify"],
+      );
+    } finally {
+      raw.fill(0);
+    }
     conn = await Deno.connect({
       transport: "unix",
       path: (nested ? "/run/luminovia/edge/" + family + "/" + family : path) +
@@ -142,7 +156,13 @@ export async function nativeService<T>(
   legacy: Legacy<T>,
 ): Promise<Result<T>> {
   if (!families.has(family)) return unavailable;
-  if (Deno.env.get(field(family)) !== "1") return await legacy();
+  let native: boolean;
+  try {
+    native = nativeEnabled(field(family));
+  } catch {
+    return unavailable;
+  }
+  if (!native) return await legacy();
   return workerRequest<T>(family, name, JSON.stringify(args ?? {}));
 }
 
@@ -158,19 +178,23 @@ export function cmsRequest(
   const base = new URL(Deno.env.get("SUPABASE_PUBLIC_URL") ?? "");
   if (
     !valid(name) || app.protocol !== "https:" || base.origin !== app.origin ||
-    app.username || app.password ||
+    app.username || app.password || app.search || app.hash || app.pathname !== "/" ||
     base.username || base.password || base.search || base.hash ||
     base.pathname.replace(/\/$/, "") !== "/backend"
   ) throw new Error("invalid backend");
   const headers = new Headers({ "content-type": "application/json" });
   if (token === null) {
     const key = Deno.env.get("LUMINOVIA_FINANCE_PUBLISHABLE_KEY") ?? "";
-    if (!key.startsWith("sb_publishable_")) {
+    if (!/^sb_publishable_[A-Za-z0-9_-]+$/.test(key)) {
       throw new Error("missing public key");
     }
     headers.set("apikey", key);
   } else {
-    if (!token || /\s/.test(token)) throw new Error("invalid session");
+    if (
+      !token || /\s/.test(token) || token.startsWith("sb_secret_") ||
+      token === Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ||
+      token === Deno.env.get("SUPABASE_ANON_KEY")
+    ) throw new Error("invalid session");
     headers.set("authorization", "Bearer " + token);
   }
   return fetch(new URL("/backend/rest/v1/rpc/" + name, app.origin), {
@@ -187,7 +211,13 @@ async function cms<T>(
   args: unknown,
   legacy: Legacy<T>,
 ): Promise<Result<T>> {
-  if (Deno.env.get("PORTAL_RUST_EDGE_USERS") !== "1") return await legacy();
+  let native: boolean;
+  try {
+    native = nativeEnabled("PORTAL_RUST_EDGE_USERS");
+  } catch {
+    return unavailable;
+  }
+  if (!native) return await legacy();
   try {
     const response = await cmsRequest(
       token,

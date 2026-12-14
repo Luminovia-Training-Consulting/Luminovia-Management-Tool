@@ -2,6 +2,7 @@ use super::{
     BAD, DENIED, Deserialize, EditError, PgConnection, Result, Row, STALE, Timestamp, Value, audit,
     id, json, manager, optional, snapshot, stamp, utc,
 };
+use crate::invoice_repository::schedule_webhooks as webhooks;
 use std::collections::BTreeMap;
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -155,22 +156,33 @@ pub(super) async fn save(db: &mut PgConnection, key: Option<String>, raw: Value)
         } else {
             None
         };
-        sqlx::query(crate::invoice_repository::business_activity::REVIEWED_UPDATED_EDIT_RUN)
-            .bind(template)
-            .bind(&input.time_zone)
-            .bind(&input.delivery_type)
-            .bind(&input.venue)
-            .bind(language)
-            .bind(archived)
-            .bind(&current)
-            .execute(&mut *db)
-            .await?;
+        crate::invoice_repository::authoring::template(db, &template, Some(&current)).await?;
+        webhooks::arm(db, webhooks::Write::Run).await?;
+        let saved =
+            sqlx::query(crate::invoice_repository::business_activity::REVIEWED_UPDATED_EDIT_RUN)
+                .bind(template)
+                .bind(&input.time_zone)
+                .bind(&input.delivery_type)
+                .bind(&input.venue)
+                .bind(language)
+                .bind(archived)
+                .bind(&current)
+                .execute(&mut *db)
+                .await?;
+        crate::invoice_repository::authoring::clear(db).await?;
+        webhooks::finish_one(
+            db,
+            &current,
+            (saved.rows_affected() == 1).then_some(webhooks::Notice::Cancel),
+        )
+        .await?;
         current
     } else {
         if input.expected_revision.is_some() {
             return Err(BAD);
         }
         let origin = crate::invoice_repository::job_effects::origin(db, org.as_deref()).await?;
+        crate::invoice_repository::authoring::template(db, &template, None).await?;
         let inserted: String = sqlx::query_scalar(
             crate::invoice_repository::business_activity::REVIEWED_CREATED_EDIT_RUN,
         )
@@ -184,6 +196,7 @@ pub(super) async fn save(db: &mut PgConnection, key: Option<String>, raw: Value)
         .bind(origin)
         .fetch_one(&mut *db)
         .await?;
+        crate::invoice_repository::authoring::clear(db).await?;
         crate::invoice_repository::job_effects::inserted(db).await?;
         inserted
     };
@@ -195,14 +208,19 @@ pub(super) async fn save(db: &mut PgConnection, key: Option<String>, raw: Value)
             .await?;
     }
     if input.published {
+        crate::invoice_repository::authoring::publish_run(db, &run).await?;
+        webhooks::arm(db, webhooks::Write::Run).await?;
         let saved =
             sqlx::query(crate::invoice_repository::business_activity::REVIEWED_UPDATED_EDIT_RUN_2)
                 .bind(&run)
                 .execute(&mut *db)
                 .await?;
+        crate::invoice_repository::authoring::clear(db).await?;
         if saved.rows_affected() != 1 {
             return Err(STALE);
         }
+        let notice = webhooks::visibility(false, input.archived, true, input.archived);
+        webhooks::finish_one(db, &run, notice).await?;
     }
     audit(
         db,

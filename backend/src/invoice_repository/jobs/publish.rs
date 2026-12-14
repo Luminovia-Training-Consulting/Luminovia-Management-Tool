@@ -151,6 +151,7 @@ async fn publish_now(
         "published"
     };
     let next = version.checked_add(1).ok_or(STALE)?;
+    crate::invoice_repository::authoring::offer(db, key, status).await?;
     let n = sqlx::query(
         crate::invoice_repository::business_activity::REVIEWED_UPDATED_MARKET_WRITE_OFFERS_2,
     )
@@ -160,6 +161,7 @@ async fn publish_now(
     .bind(version)
     .execute(&mut *db)
     .await?;
+    crate::invoice_repository::authoring::clear(db).await?;
     if n.rows_affected() != 1 {
         return Err(STALE);
     }

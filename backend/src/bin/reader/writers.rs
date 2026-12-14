@@ -3,6 +3,8 @@
 //! does the command login outside the corresponding scoped operation.
 use std::io::{self, Write};
 
+#[path = "authoring.rs"]
+mod authoring;
 #[path = "business_activity.rs"]
 mod business_activity;
 pub(super) use business_activity::{activity_guard, activity_view};
@@ -14,14 +16,18 @@ mod commission_hooks;
 mod course_hooks;
 #[path = "job_effects.rs"]
 mod job_effects;
+#[path = "schedule_webhooks.rs"]
+mod schedule_webhooks;
 
 struct Hook(&'static str, &'static str, &'static str, &'static str);
 
 pub(super) fn install(out: &mut impl Write, login: &str) -> io::Result<()> {
+    authoring::install(out, login)?;
     commission_hooks::install(out, login)?;
     job_effects::install(out, login)?;
     business_activity::install(out, login)?;
     course_hooks::install(out, login)?;
+    schedule_webhooks::install(out, login)?;
     claim_rules::install(out, login)?;
     for (flag, marker, hooks) in GROUPS {
         for Hook(table, event, name, func) in *hooks {

@@ -81,8 +81,8 @@ impl Worker {
                     .map_err(|_| STORAGE)?;
                 Store::Portal(read.with_commands(command))
             }
-            "entry" | "integration" | "launch" | "files" | "identity" | "mail" => {
-                let role = family != "identity";
+            "entry" | "integration" | "launch" | "files" | "identity" | "mail" | "webhook" => {
+                let role = !matches!(family.as_str(), "identity" | "webhook");
                 let pool = PgPoolOptions::new()
                     .max_connections(2)
                     .acquire_timeout(Duration::from_secs(2))
@@ -152,7 +152,7 @@ impl Worker {
             .execute(&mut *tx)
             .await
             .map_err(|_| STORAGE)?;
-        if !identity {
+        if !identity && self.family != "webhook" {
             sqlx::query("set local role service_role")
                 .execute(&mut *tx)
                 .await
@@ -178,6 +178,11 @@ impl Worker {
  }};
  }
         let result = match self.family.as_str() {
+            "webhook" => luminovia_backend::invoice_repository::webhook_worker::execute(
+                &mut tx, tenant, name, body,
+            )
+            .await
+            .map_err(code),
             "mail" => {
                 let Store::Mail(_, reader) = &self.store else {
                     return Err(ACCESS);

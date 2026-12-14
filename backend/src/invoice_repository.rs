@@ -14,6 +14,7 @@ mod archives;
 mod assessments;
 mod assistance;
 mod attendance;
+mod authoring;
 mod billing_upload;
 mod branding;
 #[path = "business_activity_sql.rs"]
@@ -72,7 +73,9 @@ mod publication;
 mod pwa;
 mod readiness;
 mod registry;
+mod schedule_webhooks;
 mod storage_usage;
+pub mod webhook_worker;
 pub use learning_scan::worker as learning_worker;
 mod edge_users;
 pub mod entry_worker;

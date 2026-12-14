@@ -108,6 +108,7 @@ impl Plan {
         sqlx::query("select set_config('luminovia.offer_revision','rust-v1',true)")
             .execute(&mut *db)
             .await?;
+        crate::invoice_repository::authoring::offer(db, &key, &self.status).await?;
         let saved = sqlx::query(
             crate::invoice_repository::business_activity::REVIEWED_UPDATED_CREATE_JOB_JOBS,
         )
@@ -116,6 +117,7 @@ impl Plan {
         .bind(&key)
         .execute(&mut *db)
         .await?;
+        crate::invoice_repository::authoring::clear(db).await?;
         if saved.rows_affected() != 1 {
             return Err(STALE);
         }

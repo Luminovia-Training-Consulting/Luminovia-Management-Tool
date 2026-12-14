@@ -1,0 +1,26 @@
+# Optional only after native-database.py --prepare and operator approval.
+# Compose replaces command lists. Keep these options aligned with selfhost/compose.yml.
+services:
+  db:
+    command:
+      - postgres
+      - -c
+      - config_file=/etc/postgresql/postgresql.conf
+      - -c
+      - log_min_messages=fatal
+      - -c
+      - shared_buffers=128MB
+      - -c
+      - work_mem=4MB
+      - -c
+      - maintenance_work_mem=64MB
+      - -c
+      - max_connections=60
+      - -c
+      - unix_socket_directories=/var/run/postgresql,/run/luminovia-postgres
+    volumes:
+      - type: bind
+        source: /run/luminovia-postgres/socket
+        target: /run/luminovia-postgres
+        bind:
+          create_host_path: false

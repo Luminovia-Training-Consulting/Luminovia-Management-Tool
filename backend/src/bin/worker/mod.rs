@@ -21,8 +21,9 @@ pub async fn run() -> Result<(), &'static str> {
     let dir = runtime
         .as_deref()
         .map_or_else(|| Path::new("/run/luminovia"), Path::new);
-    if (worker.family() == "mail" && dir.starts_with("/run/luminovia-edge"))
-        || (worker.family() != "mail" && dir == Path::new("/run/luminovia-mail"))
+    if matches!(worker.family(), "mail" | "webhook") && dir.starts_with("/run/luminovia-edge")
+        || worker.family() != "mail" && dir.starts_with("/run/luminovia-mail")
+        || worker.family() != "webhook" && dir.starts_with("/run/luminovia-webhook")
     {
         return Err(SOCKET);
     }

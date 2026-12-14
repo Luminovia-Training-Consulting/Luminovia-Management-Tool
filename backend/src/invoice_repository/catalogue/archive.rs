@@ -1,7 +1,7 @@
 //! Compare every reviewed row before writing. Lock order follows the single
 //! course editor (offers, then runs); edits and audit entries are set writes.
 use super::*;
-use crate::invoice_repository::period::stamp;
+use crate::invoice_repository::{period::stamp, schedule_webhooks as webhooks};
 use std::collections::{BTreeMap, BTreeSet};
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -147,6 +147,7 @@ async fn apply(
     let mut dates = Vec::with_capacity(keys.len());
     let mut visible = Vec::with_capacity(keys.len());
     let mut events = Vec::with_capacity(keys.len());
+    let mut deliveries = Vec::new();
     for (key, row) in keys.iter().zip(&rows) {
         let prior = row
             .try_get::<Option<&str>, _>("archived_at")?
@@ -175,16 +176,21 @@ async fn apply(
         if published && !scheduled.contains(key) {
             return Err(BAD);
         }
+        if let Some(notice) = webhooks::visibility(was, prior.is_some(), published, archive) {
+            deliveries.push((key.as_str(), notice));
+        }
         visible.push(published);
         dates.push(archive.then(|| utc(prior.unwrap_or(now))));
         events.push(
             json!({"milestone":milestone(archive,prior.is_some(),published,was)}).to_string(),
         );
     }
+    webhooks::arm(db, webhooks::Write::Run).await?;
     let changed=sqlx::query("update private.archive_write_runs r set published=v.published,archived_at=v.at_time::timestamptz from unnest($1::text[],$2::boolean[],$3::text[]) v(key,published,at_time) where r.id=v.key::uuid").bind(&keys).bind(visible).bind(dates).execute(&mut *db).await?;
     if changed.rows_affected() != keys.len() as u64 {
         return Err(STALE);
     }
+    webhooks::finish(db, &deliveries).await?;
     sqlx::query("insert into private.archive_write_audit(actor_id,action,resource_id,details) select auth.uid(),'course.visibility.changed',v.key::uuid,v.details::jsonb from unnest($1::text[],$2::text[]) v(key,details)").bind(keys).bind(events).execute(db).await?;
     Ok(())
 }

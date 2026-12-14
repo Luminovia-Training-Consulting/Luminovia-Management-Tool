@@ -290,6 +290,38 @@ responses after dropping both dashboard RPCs and the public commission
 settings RPC in the disposable database. It also checks dual-role accounts
 before and after membership removal.
 
+### Optional strict browser gateway
+
+`PORTAL_RUST_NATIVE_ONLY` defaults to 0 on the Compose web service. Setting it to 1
+removes the public gateway fallback for browser RPCs and the calendar feed.
+It enables no routes by itself. Before recreating web, confirm the direct
+`finance-db,calendar-api` build, SQLx settings, Auth, public probe key, projections,
+writer permissions and socket above. Keep the API upstream private.
+
+Enable `PORTAL_RUST_FINANCE` for reads and also `PORTAL_RUST_PRICING` for writes.
+Chat requires `PORTAL_RUST_CHAT` in addition, including for reads. Plans,
+deletion review and mail commands each require both finance and pricing plus
+their respective `PORTAL_RUST_PLANS`, `PORTAL_RUST_DELETION` or `PORTAL_RUST_MAIL`
+switch. Use the calendar SQLx login, remove both HTTP adapter variables and set
+`PORTAL_RUST_CALENDAR` for calendar GET requests. Verify required clients
+before cutover, including import and editor clients with their version headers.
+
+Only listed paths and methods reach Rust. Public branding accepts GET and HEAD,
+other bootstrap routes also accept POST, and the delivery failure list accepts
+GET and POST. Other RPCs require POST. Rust still checks arguments and sessions.
+Missing switches, unknown RPCs, unsupported methods including OPTIONS and
+missing required headers return 404. Socket errors are terminal. Older clients
+and cross-origin preflights may fail.
+
+Use canonical `/backend/rest/v1/table_name` paths with filters in the query.
+Table requests keep the Supabase key and authorization and drop cookies and
+referrers. Public bootstrap probes still need their API key. The REST index
+and bucket administration are unavailable. Storage objects retain their access
+policies. Auth, Realtime and other Edge routes retain their gateway. Keep the
+separate internal Edge gateway for residual legacy deletion calls. This switch
+does not restrict internal calls. To restore browser fallback, set
+`PORTAL_RUST_NATIVE_ONLY=0` and recreate web, keeping route switches unchanged.
+
 ## Optional pricing commands
 
 The personal compensation route only reads the signed-in lecturer's own
@@ -756,3 +788,5 @@ The native publication boundary collects job IDs in request-local Rust state for
 The managed finance-db binary always uses the direct dashboard, overview and forecast. Remove legacy calendar service-role and URL variables from its environment and configure the dedicated calendar socket credentials when serving feeds. A finance-enabled server cannot start without reader credentials. The isolated HTTP-only builds are separate. See luminovia-publication.md for the two reviewed timers for courses and jobs. After the publication schedule is approved and active, include the shared timer in the updater lock with PORTAL_RUST_PUBLICATION=1.
 
 Native calendar windows accept explicit-offset ISO timestamps and use Rust for parsing and microsecond normalization. Device consent and company access epoch changes are checked on locked rows. Covered activity commands use typed Rust statements and scope-limited projections with exact statement digests. Deploy the corresponding writer projections first. Uncovered writes retain their existing audit hooks.
+
+The private webhook family uses a NOINHERIT login without memberships, provisioned with luminovia-reader --webhook-worker login. Configure PORTAL_RUST_WEBHOOK_WORKER=1 and PORTAL_RUST_WEBHOOK_LOGIN in the managed updater plus the corresponding worker key and database settings. Install the webhook isolation override so that the dedicated egress client has /run/luminovia-webhook/webhook.sock and LUMINOVIA_WEBHOOK_WORKER_KEY_FILE, never exposed in Edge. The client uses its own PORTAL_RUST_WEBHOOK_WORKER toggle. Preparation rechecks the live lease and account, subscription and resource facts. See native-database.md before considering the optional database socket. A separate operator retirement planner is documented in docs/architecture/revamp/rpc-retirement.md. No retirement, host provisioning or feature switch is automatic.

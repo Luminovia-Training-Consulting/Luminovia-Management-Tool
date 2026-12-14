@@ -6,7 +6,12 @@ import { isIP } from "node:net";
 import { connect as connectTls } from "node:tls";
 import { setTimeout as sleep } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
-import { publicAddress, readWorkerResponse } from "./notification-push-worker.mjs";
+import { isAbsolute } from "node:path";
+import {
+  nativeWebhookRpc,
+  publicAddress,
+  readWorkerResponse,
+} from "./notification-push-worker.mjs";
 
 const deliveriesPerBatch = 10;
 const batchesPerPoll = 3;
@@ -15,6 +20,19 @@ const destinationName =
 
 /** Require an exact operator-configured HTTPS destination for each tenant and alias. */
 export function webhookConfiguration(env) {
+  const flag = env.PORTAL_RUST_WEBHOOK_WORKER ?? "0";
+  if (flag === "1") {
+    const nativeKeyFile = env.LUMINOVIA_WEBHOOK_WORKER_KEY_FILE;
+    if (typeof nativeKeyFile !== "string" || !isAbsolute(nativeKeyFile) ||
+      nativeKeyFile.includes("\0")) {
+      throw new Error("invalid_webhook_configuration");
+    }
+    return {
+      nativeKeyFile,
+      destinations: webhookDestinations(env.PORTAL_WEBHOOK_DESTINATIONS),
+    };
+  }
+  if (flag !== "0") throw new Error("invalid_webhook_configuration");
   const api = new URL(env.PORTAL_WEBHOOK_API_URL);
   const serviceKey = env.PORTAL_WEBHOOK_SERVICE_KEY;
   if (
@@ -196,6 +214,9 @@ export async function checkWebhookDestination(
 
 /** Service credentials are sent only to the configured REST backend. */
 async function callBackend(config, action, arguments_) {
+  if (config.nativeKeyFile) {
+    return nativeWebhookRpc(config, action, arguments_);
+  }
   const response = await fetch(config.api + "/rest/v1/rpc/" + action, {
     method: "POST",
     redirect: "error",

@@ -147,6 +147,7 @@ pub(super) async fn plan(db: &mut PgConnection, p: Input) -> Result<Value> {
     let mut patterns = json!({});
     for ((input, run), (contact, delivery)) in p.p_runs.iter().zip(runs).zip(defaults) {
         let origin = crate::invoice_repository::job_effects::origin(db, Some(&org)).await?;
+        crate::invoice_repository::authoring::template(db, &template, None).await?;
         let key: String = sqlx::query_scalar(
             crate::invoice_repository::business_activity::REVIEWED_CREATED_CALENDAR_NEW_RUN_2,
         )
@@ -158,6 +159,7 @@ pub(super) async fn plan(db: &mut PgConnection, p: Input) -> Result<Value> {
         .bind(origin)
         .fetch_one(&mut *db)
         .await?;
+        crate::invoice_repository::authoring::clear(db).await?;
         crate::invoice_repository::job_effects::inserted(db).await?;
 
         target(db, &key).await?;

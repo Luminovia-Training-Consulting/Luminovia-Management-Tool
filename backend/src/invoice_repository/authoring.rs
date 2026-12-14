@@ -1,0 +1,212 @@
+//! Check the final state of an already locked offer. An unavailable scope
+//! leaves the existing row hooks in charge, including legacy imports.
+use super::{ReadError, links::secure_url, period::bounded, records::cents};
+use sqlx::{PgConnection, Row, postgres::PgRow};
+type Result<T> = std::result::Result<T, ReadError>;
+const BAD: ReadError = ReadError::BadRequest;
+
+fn text<'a>(r: &'a PgRow, name: &str) -> Result<Option<&'a str>> {
+    Ok(r.try_get(name)?)
+}
+fn flag(r: &PgRow, name: &str) -> Result<bool> {
+    Ok(r.try_get::<Option<bool>, _>(name)?.unwrap_or(false))
+}
+
+async fn delivery(db: &mut PgConnection, run: &str) -> Result<()> {
+    sqlx::query("select pg_advisory_xact_lock(hashtextextended('training-delivery:'||$1::text::uuid::text,0))")
+        .bind(run).execute(&mut *db).await?;
+    let rows = bounded(
+        sqlx::query(
+            "select mode,venue_type,platform,meeting_url,company_platform
+        from private.authoring_sessions where run_id=$1::text::uuid limit 50001",
+        )
+        .bind(run)
+        .fetch_all(db)
+        .await?,
+    )?;
+    for r in rows {
+        let mode = text(&r, "mode")?;
+        if matches!(mode, Some("onsite" | "hybrid")) && text(&r, "venue_type")? != Some("object") {
+            return Err(BAD);
+        }
+        if matches!(mode, Some("online" | "hybrid"))
+            && !flag(&r, "company_platform")?
+            && text(&r, "platform")? != Some("company")
+            && !text(&r, "meeting_url")?.is_some_and(secure_url)
+        {
+            return Err(BAD);
+        }
+    }
+    Ok(())
+}
+
+pub(super) async fn publish_run(db: &mut PgConnection, run: &str) -> Result<()> {
+    sqlx::query("select set_config('luminovia.author_run',$1::text::uuid::text,true)")
+        .bind(run)
+        .execute(&mut *db)
+        .await?;
+    let published: Option<bool> =
+        sqlx::query_scalar("select published from private.authoring_runs where id=$1::text::uuid")
+            .bind(run)
+            .fetch_optional(&mut *db)
+            .await?;
+    if published == Some(false) {
+        delivery(db, run).await?;
+        sqlx::query("select set_config('luminovia.author_published',$1::text::uuid::text,true)")
+            .bind(run)
+            .execute(db)
+            .await?;
+    }
+    Ok(())
+}
+
+pub(super) async fn template(
+    db: &mut PgConnection,
+    template: &str,
+    run: Option<&str>,
+) -> Result<()> {
+    sqlx::query(
+        "select set_config('luminovia.author_template',$1::text::uuid::text,true),
+        set_config('luminovia.author_existing',coalesce($2::text::uuid::text,''),true)",
+    )
+    .bind(template)
+    .bind(run)
+    .execute(&mut *db)
+    .await?;
+    let linked: Option<bool> = sqlx::query_scalar("select linked from private.authoring_template")
+        .fetch_optional(&mut *db)
+        .await?;
+    match linked {
+        Some(true) => return Err(BAD),
+        Some(false) => {
+            sqlx::query("select set_config('luminovia.author_reuse','checked',true)")
+                .execute(db)
+                .await?;
+        }
+        None => {}
+    }
+    Ok(())
+}
+
+async fn content(db: &mut PgConnection, r: &PgRow) -> Result<()> {
+    if text(r, "creation_origin")? != Some("company")
+        || flag(r, "urgent")?
+        || flag(r, "claimed")?
+        || flag(r, "building")?
+    {
+        return Ok(());
+    }
+    for field in ["description", "template_description", "syllabus"] {
+        if text(r, field)?.is_some_and(|v| !v.trim().is_empty()) {
+            return Ok(());
+        }
+    }
+    let materials = bounded(
+        sqlx::query_scalar::<_, Option<String>>(
+            "select sha256 from private.authoring_material limit 50001",
+        )
+        .fetch_all(db)
+        .await?,
+    )?;
+    if !materials
+        .iter()
+        .flatten()
+        .any(|d| d.len() == 64 && d.bytes().all(|c| matches!(c,b'0'..=b'9'|b'a'..=b'f')))
+    {
+        return Err(BAD);
+    }
+    Ok(())
+}
+
+fn block(r: &PgRow, active: bool, was_active: bool, filled: bool) -> Result<bool> {
+    if flag(r, "detached")? {
+        return Err(BAD);
+    }
+    if !flag(r, "bound")? {
+        return Ok(true);
+    }
+    if !flag(r, "same_job")? {
+        return Err(BAD);
+    }
+    // The original hook also revokes approval on withdrawal. Never bypass it.
+    if !active {
+        return Ok(!was_active);
+    }
+    if !flag(r, "authorized_publication")?
+        || filled && flag(r, "provisional")?
+        || text(r, "title")? != text(r, "reviewed_title")?
+        || text(r, "description")? != text(r, "reviewed_description")?
+        || text(r, "terms")? != text(r, "reviewed_terms")?
+        || text(r, "rate_unit")? != Some("fixed_total")
+        || text(r, "currency")? != Some("EUR")
+    {
+        return Err(BAD);
+    }
+    let Some(fee) = text(r, "reviewed_fee")?.and_then(|v| v.parse::<i64>().ok()) else {
+        return Ok(false);
+    };
+    if cents(r.try_get("amount")?)? != fee || cents(r.try_get("total_amount")?)? != fee {
+        return Err(BAD);
+    }
+    Ok(true)
+}
+
+pub(super) async fn offer(db: &mut PgConnection, job: &str, status: &str) -> Result<()> {
+    sqlx::query("select set_config('luminovia.author_job',$1::text::uuid::text,true)")
+        .bind(job)
+        .execute(&mut *db)
+        .await?;
+    let Some(row) =
+        sqlx::query("select *,course_run_id::text as run_key from private.authoring_offer")
+            .fetch_optional(&mut *db)
+            .await?
+    else {
+        return Ok(());
+    };
+    let old = text(&row, "status")?.ok_or(BAD)?;
+    let active = matches!(status, "published" | "filled");
+    let reviewed = block(
+        &row,
+        active,
+        matches!(old, "published" | "filled"),
+        status == "filled",
+    )?;
+    let opening = status == "published" && old != status;
+    if flag(&row, "company_internal")? {
+        if !flag(&row, "assigned")? {
+            return Err(BAD);
+        }
+        if opening {
+            sqlx::query("select id from private.authoring_company for share")
+                .fetch_optional(&mut *db)
+                .await?
+                .ok_or(BAD)?;
+            let (direct, roster): (bool, bool) =
+                sqlx::query_as("select direct,roster from private.authoring_staff")
+                    .fetch_one(&mut *db)
+                    .await?;
+            if !direct && !roster {
+                return Err(BAD);
+            }
+        }
+    }
+    if let Some(run) = text(&row, "run_key")? {
+        if opening {
+            content(db, &row).await?;
+        }
+        if active && old != status {
+            delivery(db, run).await?;
+        }
+    }
+    sqlx::query("select set_config('luminovia.author_state',$1,true),set_config('luminovia.author_block',$2,true),set_config('luminovia.author_link',$3,true)")
+        .bind(status).bind(if reviewed{"checked"}else{""}).bind(text(&row,"run_key")?.unwrap_or_default()).execute(db).await?;
+    Ok(())
+}
+
+pub(super) async fn clear(db: &mut PgConnection) -> Result<()> {
+    sqlx::query("select set_config('luminovia.author_state','',true),set_config('luminovia.author_link','',true),set_config('luminovia.author_block','',true),
+        set_config('luminovia.author_job','',true),set_config('luminovia.author_run','',true),
+        set_config('luminovia.author_published','',true),set_config('luminovia.author_reuse','',true),
+        set_config('luminovia.author_template','',true),set_config('luminovia.author_existing','',true)").execute(db).await?;
+    Ok(())
+}

@@ -191,6 +191,52 @@ async function saveCheckpoint(path, state) {
   }
 }
 
+// xAPI uses the signed-in operator. A native request never sees an LRS
+// password, service credential or a redirect to another origin.
+function nativePortal(portal, env) {
+  const flag = env.PORTAL_RUST_EDGE_USERS ?? "0";
+  if (flag === "0") return false;
+  if (flag !== "1") throw new Error("Invalid portal transport mode");
+  const app = xapiServiceUrl(env.PORTAL_APP_ORIGIN ?? portal.origin);
+  const base = xapiServiceUrl(env.SUPABASE_PUBLIC_URL ?? portal.href);
+  if (app.protocol !== "https:" || app.pathname !== "/" ||
+    portal.origin !== app.origin || base.origin !== app.origin ||
+    ![portal, base].every((u) => ["/backend", "/backend/"].includes(u.pathname)) ||
+    !/^sb_publishable_[A-Za-z0-9_-]+$/.test(env.LMS_XAPI_PORTAL_PUBLISHABLE_KEY ?? "")) {
+    throw new Error("Invalid native portal configuration");
+  }
+  return true;
+}
+
+async function nativeUser(portal, token, name, args) {
+  const failed = { data: null, error: { code: "08006" } };
+  if (!["course_xapi_statements", "report_course_xapi_delivery"].includes(name) ||
+      typeof token !== "string" || !token || /\s/.test(token) ||
+      token.startsWith("sb_secret_")) return failed;
+  try {
+    const response = await fetch(new URL("/backend/rest/v1/rpc/" + name, portal.origin), {
+      method: "POST",
+      headers: { authorization: "Bearer " + token, "content-type": "application/json" },
+      redirect: "error",
+      signal: AbortSignal.timeout(15_000),
+      body: JSON.stringify(args),
+    });
+    const chunks = [];
+    let size = 0;
+    for await (const chunk of response.body) {
+      size += chunk.length;
+      if (size > 8 * 1024 * 1024) return failed;
+      chunks.push(chunk);
+    }
+    const result = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(Buffer.concat(chunks)));
+    if (response.ok) return { data: result, error: null };
+    if (result?.code === "54000") return { data: null, error: { code: "54000" } };
+  } catch {
+    // Surface transport errors without logging the response or retrying via REST.
+  }
+  return failed;
+}
+
 export async function runXapiDispatchCli(
   configFile,
   stateFile,
@@ -205,6 +251,7 @@ export async function runXapiDispatchCli(
   );
   const state = await readCheckpoint(stateFile);
   const portal = xapiServiceUrl(env.LMS_XAPI_PORTAL_URL);
+  const native = nativePortal(portal, env);
   const lrs = {
     endpoint: xapiServiceUrl(env.LMS_XAPI_LRS_ENDPOINT).href,
     username: env.LMS_XAPI_LRS_USERNAME,
@@ -224,6 +271,10 @@ export async function runXapiDispatchCli(
       },
       global: {
         fetch: (url, init) => {
+          const target = new URL(url instanceof Request ? url.url : url);
+          if (target.origin !== portal.origin || target.username || target.password) {
+            throw new Error("Invalid portal origin");
+          }
           const timeout = AbortSignal.timeout(15_000);
           return fetch(url, {
             ...init,
@@ -242,6 +293,9 @@ export async function runXapiDispatchCli(
   });
   const principal = data?.session?.user?.id;
   if (error || !principal) throw new Error("Portal authentication failed");
+  const userRpc = native
+    ? (name, args) => nativeUser(portal, data.session.access_token, name, args)
+    : (name, args) => supabase.rpc(name, args);
   const destination = createHash("sha256")
     .update(JSON.stringify([
       portal.href.replace(/\/+$/, ""), principal,
@@ -263,7 +317,7 @@ export async function runXapiDispatchCli(
     state,
     now,
     exportWindow: async (id, from, until) => {
-      const result = await supabase.rpc("course_xapi_statements", {
+      const result = await userRpc("course_xapi_statements", {
         p_run_id: id,
         p_from: from,
         p_until: until,
@@ -277,7 +331,7 @@ export async function runXapiDispatchCli(
   });
   if (env.LMS_XAPI_MONITOR === "1") {
     for (const report of reports) {
-      const { data: confirmed, error } = await supabase.rpc(
+      const { data: confirmed, error } = await userRpc(
         "report_course_xapi_delivery",
         {
           p_run_id: report.course,

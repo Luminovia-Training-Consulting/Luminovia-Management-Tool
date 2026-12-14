@@ -270,6 +270,8 @@ mod replacements;
 mod requests;
 #[path = "reader/reservations.rs"]
 mod reservations;
+#[path = "reader/retirement.rs"]
+mod retirement;
 #[path = "reader/roster.rs"]
 mod roster;
 #[path = "reader/search.rs"]
@@ -290,6 +292,8 @@ mod targets;
 mod topics;
 #[path = "reader/training.rs"]
 mod training;
+#[path = "reader/webhook_worker.rs"]
+mod webhook_worker;
 #[path = "reader/wiki.rs"]
 mod wiki;
 #[path = "reader/work.rs"]
@@ -407,6 +411,34 @@ fn main() -> io::Result<()> {
             )
     };
     let first = args.next();
+    if first.as_deref() == Some("--retirement-catalogue") {
+        let names = args
+            .next()
+            .filter(|_| args.next().is_none())
+            .ok_or_else(|| io::Error::other("Expected sorted RPC names"))?;
+        return retirement::catalogue(&mut io::stdout().lock(), &names);
+    }
+    if first.as_deref() == Some("--retirement-plan") {
+        let (Some(catalogue), Some(review), Some(pin), None) =
+            (args.next(), args.next(), args.next(), args.next())
+        else {
+            return Err(io::Error::other(
+                "Expected catalogue, reviewed manifest and manifest SHA-256",
+            ));
+        };
+        return retirement::plan(&mut io::stdout().lock(), &catalogue, &review, &pin);
+    }
+    if first.as_deref() == Some("--webhook-worker") {
+        let login = args
+            .next()
+            .filter(valid)
+            .filter(|_| args.next().is_none())
+            .ok_or_else(|| io::Error::other("Expected dedicated webhook worker login"))?;
+        let mut out = io::stdout().lock();
+        writeln!(out, "begin; set local search_path=pg_catalog;")?;
+        webhook_worker::install(&mut out, &login)?;
+        return writeln!(out, "commit;");
+    }
     if first.as_deref() == Some("--retire-aggregates") && args.next().is_none() {
         let mut out = io::stdout().lock();
         writeln!(out, "begin; set local search_path=pg_catalog;")?;

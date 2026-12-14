@@ -1,5 +1,6 @@
 //! Course publication, capacity changes and revisioned draft schedules.
 use super::{Actor, BAD, CONFLICT, DENIED, INVALID, Result, courses, target, uuid};
+use crate::invoice_repository::schedule_webhooks as webhooks;
 use jiff::Timestamp;
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -88,9 +89,18 @@ pub(super) async fn publish(db: &mut PgConnection, input: Publish) -> Result<Val
         return Err(CONFLICT);
     }
     set_capacity(db, desired).await?;
-    sqlx::query(crate::invoice_repository::business_activity::REVIEWED_UPDATED_ACADEMY_PUBLISH_RUN)
-        .execute(&mut *db)
-        .await?;
+    webhooks::arm(db, webhooks::Write::Run).await?;
+    let saved = sqlx::query(
+        crate::invoice_repository::business_activity::REVIEWED_UPDATED_ACADEMY_PUBLISH_RUN,
+    )
+    .execute(&mut *db)
+    .await?;
+    webhooks::finish_one(
+        db,
+        &course,
+        (saved.rows_affected() == 1).then_some(webhooks::Notice::Publish),
+    )
+    .await?;
     audit(
         db,
         &actor.id,

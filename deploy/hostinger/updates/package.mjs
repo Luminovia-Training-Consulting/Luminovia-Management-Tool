@@ -68,8 +68,8 @@ const WORKER_FILES = [
 // web-push encryption/VAPID/request generation remain the exact locked source.
 const BUILD_PUSH = String.raw`
 import {rolldown} from 'rolldown';
-const bundle=await rolldown({input:'scripts/notification-push-worker.mjs',platform:'node',external:id=>id.startsWith('node:'),plugins:[{name:'luminovia-no-proxy',resolveId(id){if(id==='https-proxy-agent')return '\0luminovia-no-proxy';},load(id){if(id==='\0luminovia-no-proxy')return 'export class HttpsProxyAgent { constructor() { throw new Error("Proxy support is disabled in the finite Luminovia worker"); } }';}}]});
-try{const result=await bundle.generate({format:'esm',codeSplitting:false,comments:false,legalComments:'none'});if(result.output.length!==1||result.output[0].type!=='chunk')throw new Error('single_worker_chunk_required');const chunk=result.output[0];process.stdout.write(JSON.stringify({code:chunk.code,modules:Object.keys(chunk.modules),imports:chunk.imports,dynamicImports:chunk.dynamicImports}));}finally{await bundle.close();}
+const bundle=await rolldown({input:'scripts/notification-push-worker.mjs',preserveEntrySignatures:'strict',platform:'node',external:id=>id.startsWith('node:'),plugins:[{name:'luminovia-no-proxy',resolveId(id){if(id==='https-proxy-agent')return '\0luminovia-no-proxy';},load(id){if(id==='\0luminovia-no-proxy')return 'export class HttpsProxyAgent { constructor() { throw new Error("Proxy support is disabled in the finite Luminovia worker"); } }';}}]});
+try{const result=await bundle.generate({format:'esm',codeSplitting:false,comments:false,legalComments:'none'});if(result.output.length!==1||result.output[0].type!=='chunk')throw new Error('single_worker_chunk_required');const chunk=result.output[0];process.stdout.write(JSON.stringify({code:chunk.code,exports:chunk.exports,modules:Object.keys(chunk.modules),imports:chunk.imports,dynamicImports:chunk.dynamicImports}));}finally{await bundle.close();}
 `;
 
 /** Open a worker input once and validate/read that descriptor, never a checked
@@ -245,6 +245,24 @@ function workerArtifacts(sourceRoot, tracked) {
         "deploy/hostinger/notification-push/worker.mjs",
         Buffer.from(generated.code),
     );
+    // The sibling CLI imports this exact standalone bundle. Its entrypoint
+    // guard prevents the push poller from starting when the module is imported.
+    const webhookPath = "scripts/company-course-webhook-worker.mjs";
+    if (tracked?.has(webhookPath) || existsSync(join(sourceRoot, webhookPath))) {
+        plainFile(join(sourceRoot, webhookPath), sourceRoot);
+        if (tracked && !tracked.has(webhookPath))
+            throw new Error("Webhook worker source is not tracked by release commit.");
+        const bytes = readWorkerInput(join(sourceRoot, webhookPath));
+        const source = bytes.toString("utf8");
+        const local = 'from "./notification-push-worker.mjs"';
+        if (source.split(local).length !== 2 ||
+            !["publicAddress", "readWorkerResponse", "nativeWebhookRpc"].every(
+                (name) => generated.exports.includes(name)))
+            throw new Error("Webhook worker import does not match the reviewed push bundle.");
+        const worker = source.replace(local, 'from "../notification-push/worker.mjs"');
+        artifacts.set("deploy/hostinger/company-course-webhook/worker.mjs", Buffer.from(worker));
+        sources.push({path: webhookPath, sha256: hash(bytes)});
+    }
     artifacts.set(
         "deploy/hostinger/notification-push/provenance.json",
         Buffer.from(
@@ -304,7 +322,12 @@ const RUST_OPTIONAL_FILES = [
     "deploy/hostinger/finance/luminovia-finance-proxy.socket",
     "deploy/hostinger/finance/luminovia-worker@.service",
     "deploy/hostinger/finance/luminovia-worker@mail.service.d/isolation.conf",
+    "deploy/hostinger/finance/luminovia-worker@webhook.service.d/isolation.conf",
     "deploy/hostinger/finance/native-compose.yml",
+    "deploy/hostinger/finance/native-database.conf",
+    "deploy/hostinger/finance/native-database.md",
+    "deploy/hostinger/finance/native-database.py",
+    "deploy/hostinger/finance/native-database.yml",
 ];
 
 // Use only regular files in this commit's backend tree. Even ignored Cargo

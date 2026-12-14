@@ -227,7 +227,15 @@ pub(in crate::invoice_repository) async fn set_visibility(
     let prior = r.try_get::<Option<String>, _>("archived_at")?;
     let milestone =
         archive::milestone(archived, prior.is_some(), published, flag(&r, "published")?);
+    let notice = crate::invoice_repository::schedule_webhooks::visibility(
+        flag(&r, "published")?,
+        prior.is_some(),
+        published,
+        archived,
+    );
     let date = archived.then(|| prior.unwrap_or_else(|| utc(Timestamp::now())));
+    use crate::invoice_repository::schedule_webhooks as webhooks;
+    webhooks::arm(db, webhooks::Write::Run).await?;
     if sqlx::query(
         crate::invoice_repository::business_activity::REVIEWED_UPDATED_CATALOGUE_COURSE_RUNS,
     )
@@ -241,6 +249,7 @@ pub(in crate::invoice_repository) async fn set_visibility(
     {
         return Err(STALE);
     }
+    webhooks::finish_one(db, key, notice).await?;
     audit(
         db,
         key,

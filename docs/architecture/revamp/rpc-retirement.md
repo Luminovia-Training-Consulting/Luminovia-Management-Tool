@@ -1,0 +1,65 @@
+# Review a public RPC retirement batch
+
+The two optional reader modes write text to standard output. Neither mode connects to PostgreSQL. Regular installation, API routing, grants, migrations and trigger definitions are unchanged. Keep plans separate from deployment automation. A plan contains destructive SQL.
+
+## Select the exact scope
+
+Use the reader built from the same reviewed release as the deployed API. Select 1–32 distinct bare names, sorted by ASCII byte order and joined with commas without spaces. Each must match a compiled authenticated `PortalRequest` path at `/rest/v1/rpc/<name>`. Fixed endpoints outside that registry are excluded.
+
+The first command generates read-only SQL. The second runs that catalogue query through an existing trusted operator connection to the intended PostgreSQL 17 database. Confirm the host and database independently, especially on physical clones sharing a system identifier. Use a fresh private directory and stop on any error.
+
+```sh
+umask 077
+luminovia-reader --retirement-catalogue "$SORTED_RPC_NAMES" > catalogue.sql
+psql -X -qAt -v ON_ERROR_STOP=1 -f catalogue.sql > catalogue.json
+```
+
+The operator needs existing access to routine metadata and `pg_control_system()`. The query returns one UTF-8 JSON line. It exports no routine bodies, application data, job commands or secrets. It fingerprints all routine metadata, including routines in other schemas, so changes invalidate the review. It checks the incoming dependency graph and searches normalized routine sources for each candidate name, including literal strings and simple concatenations. A text match can be a false positive. Leave it blocked.
+
+A missing or overloaded name blocks the batch. The planner also excludes extension-managed functions, incoming dependencies, unnamed inputs, OUT or variadic parameters, pseudotype results, unsupported input types and languages outside SQL and PL/pgSQL. The function must allow authenticated execution and schema usage, with no anonymous or service-role execution or other non-owner grants. Never alter permissions to qualify a function.
+
+## Record the independent review
+
+Store three distinct, immutable evidence files with the review. For **every** signature, document the following.
+
+1. Record the deployment identity, API and reader hashes, public facade purpose, signature, reverse-proxy cutover, argument and response compatibility, Rust database role and authorization checks, RLS behavior and effects. Verify there is no fallback requiring the facade.
+2. Check all remaining consumers, including old clients, external integrations, workers, scheduled tasks, Edge Functions, private routines, policies, triggers, DDL hooks and dynamically constructed references. Include other database connections and jobs outside the target database. A source scan cannot establish that dynamic calls are absent. Exclude every unresolved candidate. Freeze DDL, role, caller and routing changes for the approval window.
+3. Identify the reviewed recovery procedure and matching release artifacts that restore the exact facade signatures, owners and grants. Confirm the recovery path before approving removal.
+
+The planner checks hash syntax and mandatory attestations. It cannot authenticate the reviewer or inspect external evidence. Obtain the manifest SHA-256 from the independent immutable approval record. Computing a new pin from a mutable local file discards that trust boundary.
+
+Prepare a UTF-8 JSON object with exactly these fields. Replace placeholders, embed the complete catalogue object, use integer Unix seconds and set each decision to true only after verification. The example deliberately fails closed.
+
+```json
+{
+  "format": 1,
+  "catalogue": {},
+  "catalogue_sha256": "<catalogue JSON bytes excluding one trailing LF>",
+  "reviewer": "<review identity>",
+  "reviewed_at_epoch": 0,
+  "expires_at_epoch": 0,
+  "deployment_evidence_sha256": "<deployment record digest>",
+  "caller_audit_sha256": "<caller audit digest>",
+  "recovery_evidence_sha256": "<recovery record digest>",
+  "public_postgrest_facades_only": false,
+  "rust_routes_and_roles_verified": false,
+  "no_unported_clients_or_fallbacks": false,
+  "no_cron_edge_private_or_policy_callers": false,
+  "no_string_or_dynamic_callers": false,
+  "ddl_and_caller_changes_frozen": false,
+  "approve_restrict_only": false
+}
+```
+
+Use lowercase hexadecimal SHA-256 values. The manifest pin covers every byte, including any final newline. Both input files must be ordinary files up to 128 KiB. Reviews expire within 24 hours. Any mismatch or change requires a fresh review.
+
+## Generate a plan for inspection
+
+Re-export the catalogue to a new file from the same target before planning. Preserve the exact PostgreSQL JSON bytes. Do not pretty-print the catalogue.
+
+```sh
+psql -X -qAt -v ON_ERROR_STOP=1 -f catalogue.sql > current.json
+luminovia-reader --retirement-plan current.json review.json "$APPROVED_MANIFEST_SHA256" > review-plan.sql
+```
+
+Stop here for inspection. Never pipe this output directly to a database. Any later execution is a separately authorized operation. The script requires the independent pin in the psql variable `approved_retirement_sha256`. It requests a non-waiting share-row-exclusive lock on `pg_catalog.pg_proc`, checks database time and recomputes the full catalogue digest in the transaction. This lock can briefly block concurrent routine DDL. It cannot freeze external callers, unrelated DDL or routing. Keep the reviewed change freeze in effect. A missing privilege, lock conflict, changed catalogue or expired review aborts the transaction. The script contains one fully qualified `DROP FUNCTION … RESTRICT` statement for the complete batch and commits only on success. Never bypass a failed check or substitute cascading deletion.

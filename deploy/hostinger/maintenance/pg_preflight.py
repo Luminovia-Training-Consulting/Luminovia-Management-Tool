@@ -122,6 +122,19 @@ def run_preflight(updater, tree, candidate_image):
     settings = json.loads(updater.compose("backend", ["config", "--format", "json"], tree=tree))["services"]["db"]
     if settings["image"] != candidate_image:
         raise PreflightError("postgres_candidate_configuration_mismatch")
+    # A rehearsal uses only the candidate's internal socket. Never forward
+    # the extra host directory or create it inside the networkless clone.
+    command = list(settings.get("command", []))
+    extra = "/run/luminovia-postgres"
+    mounts = [v for v in settings.get("volumes", []) if v.get("target") == extra
+              or v.get("source") == extra + "/socket"]
+    if mounts or any(extra in arg for arg in command):
+        if (len(mounts) != 1 or mounts[0].get("type") != "bind"
+                or mounts[0].get("source") != extra + "/socket" or mounts[0].get("target") != extra
+                or command[-2:] != ["-c", "unix_socket_directories=/var/run/postgresql," + extra]
+                or any(extra in arg or "unix_socket_directories" in arg for arg in command[:-2])):
+            raise PreflightError("postgres_candidate_socket_configuration_mismatch")
+        command = command[:-2]
     environment = settings["environment"]
     if any(not re.fullmatch(r"[A-Z_][A-Z0-9_]*", key) or "\n" in str(value) or "\r" in str(value) for key, value in environment.items()):
         raise PreflightError("unsafe_postgres_candidate_environment")
@@ -155,7 +168,7 @@ def run_preflight(updater, tree, candidate_image):
                          "--security-opt", "no-new-privileges:true", "--env-file", str(env_file),
                          "--mount", "type=bind,source=" + str(clone_data) + ",target=/var/lib/postgresql/data",
                          "--mount", "type=bind,source=" + str(clone_config) + ",target=/etc/postgresql-custom",
-                         candidate_image, *settings.get("command", [])], timeout=120)
+                         candidate_image, *command], timeout=120)
         created = True
         updater.command(["docker", "start", name])
         ready = False

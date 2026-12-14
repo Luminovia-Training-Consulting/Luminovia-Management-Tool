@@ -494,8 +494,16 @@ class NativeRelease:
     SOCKET = "luminovia-finance-proxy.socket"
     SCHEDULES = ("maintenance", "publication")
 
+    @staticmethod
+    def database_socket(env):
+        value = env.get("PORTAL_RUST_DB_SOCKET", "0")
+        if value not in ("0", "1") or (value == "1" and env.get("PORTAL_RUST_RUNTIME") != "1"):
+            raise UpdateError("invalid_native_database_socket_flag")
+        return value == "1"
+
     @classmethod
     def prepare(cls, host, env, stage, manifest, recovering):
+        cls.database_socket(env)
         required = env.get("PORTAL_RUST_RUNTIME", "0")
         if required not in ("0", "1"):
             raise UpdateError("invalid_native_runtime_flag")
@@ -510,6 +518,8 @@ class NativeRelease:
             host.verify_forward_retry_identity(manifest)
         else:
             host.verify_reviewed_release_identity(manifest)
+        if release.socket_logins:
+            release.verify_socket_release(stage, manifest)
         if not recovering:
             release.require_active()
             release.verify_process(cls.API, "api")
@@ -550,7 +560,7 @@ class NativeRelease:
             if len(installer) != 2 or installer[1] != env["PORTAL_RUST_MAIL_WRITER_LOGIN"]:
                 raise UpdateError("mail_writer_requires_command_login")
             self.installers.append(["--mail-writer", installer[1]])
-        for family in (*self.EDGE, "mail"):
+        for family in (*self.EDGE, "mail", "webhook"):
             if enabled(family + "_worker"):
                 if family == "platform":
                     if len(installer) != 2:
@@ -561,6 +571,59 @@ class NativeRelease:
                 self.workers.append(family)
         self.timers = ["luminovia-" + name + ".timer" for name in self.SCHEDULES if enabled(name)]
         self.units.extend(self.timers)
+        self.socket_logins = ()
+        if self.database_socket(env):
+            for name in self.SCHEDULES:
+                if enabled(name):
+                    role = "luminovia_" + name
+                    if role in roles:
+                        raise UpdateError("native_dedicated_login_required")
+                    roles.add(role)
+            self.socket_logins = tuple(sorted(roles))
+
+    def verify_socket_release(self, stage, manifest):
+        # The operator installs the guard separately. A release must never
+        # supply its own replacement for the program executed as root.
+        files = {f["path"]: f["sha256"] for f in manifest["files"]}
+        prefix = "deploy/hostinger/finance/native-database."
+        self.guard_digest = files.get(prefix + "py")
+        overlay = self.host.source / (prefix + "yml")
+        if (not self.guard_digest or overlay.is_symlink() or not overlay.is_file()
+                or digest(overlay) != files.get(prefix + "yml")):
+            raise UpdateError("native_database_socket_review_required")
+        self.check_socket()
+
+        # Ignore only the different staging root. Even the base command
+        # hidden by Compose command replacement must still match.
+        args = ["config", "--no-path-resolution", "--format", "json"]
+        current = json.loads(self.host.compose("backend", args))["services"]["db"]
+        candidate = json.loads(self.host.compose("backend", args, tree=stage))["services"]["db"]
+        base = json.loads(self.host.compose("backend", args, tree=stage, base_database=True))["services"]["db"]
+        live = json.loads(self.host.command(["docker", "inspect", "--type=container", "--format",
+                                            "{{json .Config.Cmd}}", DB]))
+        image = self.host.command(["docker", "inspect", "--type=container", "--format",
+                                   "{{.Config.Image}}", DB]).decode().strip()
+        extra = ["-c", "unix_socket_directories=/var/run/postgresql,/run/luminovia-postgres"]
+        if (current != candidate or candidate.get("image") != image or candidate.get("command") != live
+                or live != base.get("command", []) + extra):
+            raise UpdateError("native_database_socket_review_required")
+
+    def check_socket(self):
+        if not self.socket_logins:
+            return
+        guard = Path("/usr/local/libexec/luminovia-native-database.py")
+        try:
+            for directory in guard.parents:
+                info = directory.lstat()
+                if not stat.S_ISDIR(info.st_mode) or info.st_uid != 0 or info.st_mode & 0o022:
+                    raise UpdateError("unsafe_native_database_guard")
+            info = guard.lstat()
+            if (not stat.S_ISREG(info.st_mode) or info.st_uid != 0 or info.st_nlink != 1
+                    or stat.S_IMODE(info.st_mode) != 0o700 or digest(guard) != self.guard_digest):
+                raise UpdateError("unsafe_native_database_guard")
+            self.host.command(["/usr/bin/python3", "-I", str(guard), "--check", *self.socket_logins], timeout=120)
+        except (OSError, UpdateError) as error:
+            raise UpdateError("native_database_socket_check_failed") from error
 
     def inventory(self, stage, manifest):
         files = {f["path"]: f for f in manifest["files"] if f["path"].startswith(self.PREFIX)}
@@ -634,11 +697,12 @@ class NativeRelease:
             raise UpdateError("native_service_binary_mismatch")
 
     def start(self):
+        self.check_socket()
         self.host.command(["systemctl", "start", *[u for u in self.units if u not in self.timers]], timeout=90)
         deadline = time.monotonic() + 30
         sockets = [self.host.www / ".platform-finance.sock"]
         for family in self.workers:
-            directory = Path("/run/luminovia-mail") if family == "mail" else Path("/run/luminovia-edge") / family
+            directory = Path("/run/luminovia-" + family) if family in ("mail", "webhook") else Path("/run/luminovia-edge") / family
             sockets.append(directory / (family + ".sock"))
         while time.monotonic() < deadline:
             http = http.client.HTTPConnection("127.0.0.1", 18765, timeout=2)
@@ -659,6 +723,7 @@ class NativeRelease:
         raise UpdateError("native_process_health_failed")
 
     def resume(self):
+        self.check_socket()
         if self.timers:
             self.host.command(["systemctl", "start", *self.timers], timeout=30)
         self.require_active()
@@ -691,7 +756,7 @@ class Updater:
         return self.command(["docker", "exec", "-i", DB, "psql", "-U", user, "-d", database, "-X", "-qAt", "-v", "ON_ERROR_STOP=1"], data=source.encode()).decode().strip()
 
     # Render/start only the known web/backend projects using their private environment files.
-    def compose(self, kind, arguments, *, tree=None):
+    def compose(self, kind, arguments, *, tree=None, base_database=False):
         tree = Path(tree or self.source)
         directory = tree / "deploy/hostinger" / ("selfhost" if kind == "backend" else "")
         env = self.private / ("selfhost.env" if kind == "backend" else "web.env")
@@ -703,6 +768,8 @@ class Updater:
                 or any(config.get("PORTAL_RUST_" + family.upper() + "_WORKER") == "1" for family in NativeRelease.EDGE)
             ):
                 configs.extend(["-f", str(directory.parent / "finance/native-compose.yml")])
+            if NativeRelease.database_socket(config) and not base_database:
+                configs.extend(["-f", str(directory.parent / "finance/native-database.yml")])
         return self.command(["docker", "compose", "--project-directory", str(directory), "--env-file", str(env), *configs, *arguments], timeout=600)
 
     def mail_relay(self, tree=None):
@@ -1505,6 +1572,8 @@ class Updater:
                 # Reconcile both services that remained running while writers
                 # stopped; normal up preserves unchanged containers.
                 self.compose("backend", ["up", "-d", "--wait", "db", "mailpit"])
+                if native:
+                    native.check_socket()
                 # Inspect actual catalog versions, not filesystem ICU guesses or image tags.
                 self.collation_guard(manifest)
                 self.apply_pending_migrations(pending, operator_reviewed=reviewed is not None)

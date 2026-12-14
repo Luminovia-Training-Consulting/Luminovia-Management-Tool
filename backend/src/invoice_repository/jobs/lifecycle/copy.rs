@@ -14,7 +14,7 @@ pub(in crate::invoice_repository::jobs) async fn copy_run(
 }
 async fn duplicate(db: &mut PgConnection, source: &str, internal: bool) -> Result<String> {
     let original = sqlx::query(
-        "select own_lecturers_only from private.duplicate_source where id=$1::text::uuid for share",
+        "select own_lecturers_only,template_id::text from private.duplicate_source where id=$1::text::uuid for share",
     )
     .bind(source)
     .fetch_optional(&mut *db)
@@ -22,6 +22,8 @@ async fn duplicate(db: &mut PgConnection, source: &str, internal: bool) -> Resul
     .ok_or(DENIED)?;
     let restricted = internal || original.try_get::<bool, _>(0)?;
     let origin = crate::invoice_repository::job_effects::origin(db, None).await?;
+    crate::invoice_repository::authoring::template(db, original.try_get::<&str, _>(1)?, None)
+        .await?;
     let target: String = sqlx::query_scalar(
         crate::invoice_repository::business_activity::REVIEWED_CREATED_DUPLICATE_TARGET,
     )
@@ -30,6 +32,7 @@ async fn duplicate(db: &mut PgConnection, source: &str, internal: bool) -> Resul
     .bind(origin)
     .fetch_one(&mut *db)
     .await?;
+    crate::invoice_repository::authoring::clear(db).await?;
     crate::invoice_repository::job_effects::inserted(db).await?;
 
     sqlx::query(crate::invoice_repository::business_activity::REVIEWED_CREATED_DUPLICATE_TIMES)

@@ -189,25 +189,30 @@ function nativeKey(path) {
                 (c >= 48 && c <= 57) || (c >= 65 && c <= 70) || (c >= 97 && c <= 102)))
             throw new Error("push_config_invalid");
         return bytes.subarray(0, 64);
+    } catch (error) {
+        bytes.fill(0);
+        throw error;
     } finally {
         closeSync(fd);
     }
 }
 
 // One signed call per stream. An ambiguous finish never changes transports.
-async function nativeRpc(config, name, payload, signal) {
+async function nativeRpc(config, name, payload, signal, webhook = false) {
+    const family = webhook ? "webhook" : "mail";
+    const path = webhook ? "/run/luminovia-webhook/webhook.sock" : "/run/luminovia-mail/mail.sock";
     let key;
     try {
         key = nativeKey(config.nativeKeyFile);
         const body = Buffer.from(name + "\0" + JSON.stringify(payload));
-        if (body.length > 8192) throw new Error("push_rpc_invalid");
+        if (body.length > (webhook ? 16384 : 8192)) throw new Error("push_rpc_invalid");
         const timeout = AbortSignal.any([signal, AbortSignal.timeout(15000)].filter(Boolean));
         timeout.throwIfAborted();
         return await new Promise((resolve, reject) => {
-            const stream = createConnection({path: "/run/luminovia-mail/mail.sock"});
+            const stream = createConnection({path});
             let challenge, header;
             const sign = (tag, data) => createHmac("sha256", key)
-                .update(Buffer.from([tag])).update("mail").update(challenge).update(data).digest();
+                .update(Buffer.from([tag])).update(family).update(challenge).update(data).digest();
             const failure = () => {
                 stream.destroy();
                 reject(new Error("push_rpc_failed"));
@@ -231,12 +236,12 @@ async function nativeRpc(config, name, payload, signal) {
                     header ??= stream.read(36);
                     if (!header) return;
                     const size = header.readUInt32BE();
-                    if (size < 1 || size > 65536) return failure();
+                    if (size < 1 || size > (webhook ? 131072 : 65536)) return failure();
                     const reply = stream.read(size);
                     if (!reply) return;
                     if (reply.length !== size || !timingSafeEqual(header.subarray(4), sign(2, reply)))
                         return failure();
-                    const envelope = JSON.parse(reply.toString("utf8"));
+                    const envelope = JSON.parse(new TextDecoder("utf-8", {fatal: true}).decode(reply));
                     if (envelope?.error !== null || !Object.hasOwn(envelope, "data") ||
                         Object.keys(envelope).length !== 2) return failure();
                     resolve(envelope.data);
@@ -250,6 +255,18 @@ async function nativeRpc(config, name, payload, signal) {
         throw new Error("push_rpc_failed");
     } finally {
         key?.fill(0);
+    }
+}
+
+// Do not accept a path, a family name or arbitrary methods from a caller.
+export async function nativeWebhookRpc(config, name, payload) {
+    if (!["lease_company_course_webhook", "prepare_company_course_webhook",
+        "finish_company_course_webhook"].includes(name))
+        throw new Error("webhook_backend_failed");
+    try {
+        return await nativeRpc(config, name, payload, AbortSignal.timeout(10000), true);
+    } catch {
+        throw new Error("webhook_backend_failed");
     }
 }
 

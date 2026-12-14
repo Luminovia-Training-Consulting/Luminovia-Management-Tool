@@ -1,4 +1,5 @@
 use super::*;
+use crate::invoice_repository::schedule_webhooks as webhooks;
 type Span = (i64, i64);
 fn time(us: i64) -> Result<String> {
     Timestamp::from_microsecond(us).map(utc).map_err(|_| BAD)
@@ -185,6 +186,10 @@ impl Calendar {
         let job = text(&s.job, "id")?;
         let run = s.job.try_get::<Option<&str>, _>("course_run_id")?;
         let now = utc(Timestamp::now());
+        let mut schedule_changed = false;
+        if run.is_some() {
+            webhooks::arm(db, webhooks::Write::Sessions).await?;
+        }
         for (slot, course, offer) in &self.remove {
             if let Some(key) = course["id"].as_str() {
                 sqlx::query("insert into private.correct_retired(course_session_id,group_id,course_session,offer_sessions) values($1::text::uuid,$2::text::uuid,$3::text::jsonb,$4::text::jsonb)")
@@ -211,6 +216,7 @@ impl Calendar {
                 {
                     return Err(STALE);
                 }
+                schedule_changed = true;
             }
             if sqlx::query("update private.correct_slots set released_at=$1::text::timestamptz where id=$2::text::uuid and released_at is null").bind(&now).bind(slot).execute(&mut *db).await?.rows_affected()!=1{return Err(STALE)}
             sqlx::query("insert into private.correct_outdated(session_id,amendment_id) values($1::text::uuid,$2::text::uuid)").bind(slot).bind(amendment).execute(&mut *db).await?;
@@ -218,6 +224,7 @@ impl Calendar {
         for &(a, b) in &self.new {
             let (start, end) = (time(a)?, time(b)?);
             let course: Option<String> = if let Some(run) = run {
+                schedule_changed = true;
                 Some(
                     sqlx::query_scalar(
                         crate::invoice_repository::business_activity::CREATED_CORRECT_COURSES,
@@ -240,6 +247,14 @@ impl Calendar {
                 .await?;
             sqlx::query("insert into private.correct_slots(claim_id,lecturer_id,starts_at,ends_at) values($1::text::uuid,$2::text::uuid,$3::text::timestamptz,$4::text::timestamptz)")
  .bind(text(c,"id")?).bind(text(c,"lecturer_id")?).bind(&start).bind(&end).execute(&mut *db).await?;
+        }
+        if let Some(run) = run {
+            webhooks::finish_one(
+                db,
+                run,
+                schedule_changed.then_some(webhooks::Notice::Schedule),
+            )
+            .await?;
         }
         Ok(())
     }

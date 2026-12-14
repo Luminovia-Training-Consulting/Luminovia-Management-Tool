@@ -205,6 +205,7 @@ async fn transition(
     if changed {
         events::arm(db).await?;
     }
+    crate::invoice_repository::authoring::offer(db, key, next).await?;
     sqlx::query(crate::invoice_repository::business_activity::REVIEWED_UPDATED_LIFECYCLE_OFFER_2)
         .bind(key)
         .bind(next)
@@ -212,6 +213,7 @@ async fn transition(
         .bind(p.p_expected_version.checked_add(1).ok_or(STALE)?)
         .execute(&mut *db)
         .await?;
+    crate::invoice_repository::authoring::clear(db).await?;
     if action == "reopen" {
         renew(db, key, cancelled).await?
     }
@@ -351,6 +353,7 @@ pub(super) async fn set_status(db: &mut PgConnection, p: Status) -> Result<Value
     if publish {
         events::arm(db).await?;
     }
+    crate::invoice_repository::authoring::offer(db, &key, desired).await?;
     let n = sqlx::query(
         crate::invoice_repository::business_activity::REVIEWED_UPDATED_LIFECYCLE_OFFER_4,
     )
@@ -359,6 +362,7 @@ pub(super) async fn set_status(db: &mut PgConnection, p: Status) -> Result<Value
     .bind(version.checked_add(1).ok_or(STALE)?)
     .execute(&mut *db)
     .await?;
+    crate::invoice_repository::authoring::clear(db).await?;
     if n.rows_affected() != 1 {
         return Err(STALE);
     }

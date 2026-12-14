@@ -1,5 +1,5 @@
 use super::*;
-use crate::invoice_repository::exchange::schedule as spans;
+use crate::invoice_repository::{exchange::schedule as spans, schedule_webhooks as webhooks};
 use std::collections::BTreeMap;
 use validation::time;
 type Span = (i64, i64);
@@ -12,7 +12,13 @@ fn span(r: &PgRow) -> Result<Span> {
 
 // Reuse linked session identities when moving dates. Choose a free target
 // on every step so even a chain of adjacent moves respects exclusion rules.
-async fn shift(db: &mut PgConnection, rows: &[PgRow], next: &[Span], jobs: u64) -> Result<()> {
+async fn shift(
+    db: &mut PgConnection,
+    run: &str,
+    rows: &[PgRow],
+    next: &[Span],
+    jobs: u64,
+) -> Result<()> {
     let mut pending = BTreeMap::new();
     for (r, desired) in rows.iter().zip(next) {
         let old = span(r)?;
@@ -20,6 +26,10 @@ async fn shift(db: &mut PgConnection, rows: &[PgRow], next: &[Span], jobs: u64) 
             pending.insert(text(r, "id")?, (old, *desired));
         }
     }
+    if pending.is_empty() {
+        return Ok(());
+    }
+    webhooks::arm(db, webhooks::Write::Sessions).await?;
     while !pending.is_empty() {
         let key = *pending
             .iter()
@@ -54,7 +64,7 @@ async fn shift(db: &mut PgConnection, rows: &[PgRow], next: &[Span], jobs: u64) 
             }
         }
     }
-    Ok(())
+    webhooks::finish_one(db, run, Some(webhooks::Notice::Schedule)).await
 }
 
 pub(super) async fn plan(db: &mut PgConnection, c: &Case) -> Result<()> {
@@ -90,7 +100,7 @@ pub(super) async fn plan(db: &mut PgConnection, c: &Case) -> Result<()> {
         return Err(STALE);
     }
     if rows.len() == next.len() {
-        return shift(db, &rows, &next, jobs.len() as u64).await;
+        return shift(db, run, &rows, &next, jobs.len() as u64).await;
     }
     let group = c.group.as_ref().unwrap_or(&c.key);
     let mut remove = Vec::new();
@@ -114,6 +124,7 @@ pub(super) async fn plan(db: &mut PgConnection, c: &Case) -> Result<()> {
  .bind(id).bind(group).bind(text(row,"slot")?).bind(json!(offers).to_string()).execute(&mut *db).await?;
         remove.push(id);
     }
+    webhooks::arm(db, webhooks::Write::Sessions).await?;
     if !remove.is_empty() {
         for (sql, n) in [
             (
@@ -152,7 +163,7 @@ pub(super) async fn plan(db: &mut PgConnection, c: &Case) -> Result<()> {
             .execute(&mut *db)
             .await?;
     }
-    Ok(())
+    webhooks::finish_one(db, run, Some(webhooks::Notice::Schedule)).await
 }
 
 pub(super) async fn assign(db: &mut PgConnection, c: &Case, amendment: &str) -> Result<()> {

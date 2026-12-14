@@ -275,10 +275,12 @@ impl Import {
                 return Err(MATCH);
             }
         }
+        crate::invoice_repository::authoring::publish_run(db, &target.run).await?;
         sqlx::query(crate::invoice_repository::business_activity::REVIEWED_UPDATED_IMPORT_RUNS)
             .bind(&target.run)
             .execute(&mut *db)
             .await?;
+        crate::invoice_repository::authoring::clear(db).await?;
         audit(
             db,
             if self.data.offer.publication == Publication::Recorded {

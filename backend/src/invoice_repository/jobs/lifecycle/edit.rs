@@ -1,4 +1,5 @@
 use super::*;
+use crate::invoice_repository::schedule_webhooks as webhooks;
 async fn topics(db: &mut PgConnection, key: &str, raw: &Value) -> Result<()> {
     let topics = raw.as_array().filter(|v| v.len() <= 500).ok_or(BAD)?;
     let mut desired = BTreeSet::new();
@@ -46,16 +47,32 @@ async fn slots(db: &mut PgConnection, key: &str, run: Option<&str>, times: &Valu
             .execute(&mut *db)
             .await?;
     }
+    let mut schedule_changed = false;
+    let mut marked = false;
     if let Some(course) = run
         && !unlinked.is_empty()
     {
-        sqlx::query(crate::invoice_repository::business_activity::DELETED_LIFECYCLE_COURSE_SLOTS)
-            .bind(course)
-            .bind(unlinked)
-            .execute(&mut *db)
-            .await?;
+        webhooks::arm(db, webhooks::Write::Sessions).await?;
+        marked = true;
+        schedule_changed = sqlx::query(
+            crate::invoice_repository::business_activity::DELETED_LIFECYCLE_COURSE_SLOTS,
+        )
+        .bind(course)
+        .bind(unlinked)
+        .execute(&mut *db)
+        .await?
+        .rows_affected()
+            > 0;
     }
     if desired.is_empty() {
+        if let Some(course) = run.filter(|_| marked) {
+            webhooks::finish_one(
+                db,
+                course,
+                schedule_changed.then_some(webhooks::Notice::Schedule),
+            )
+            .await?;
+        }
         return Ok(());
     }
     let iso = |n| Timestamp::from_microsecond(n).map(utc).map_err(|_| BAD);
@@ -64,6 +81,9 @@ async fn slots(db: &mut PgConnection, key: &str, run: Option<&str>, times: &Valu
     for (a, b) in desired {
         starts.push(iso(a)?);
         ends.push(iso(b)?)
+    }
+    if run.is_some() && !marked {
+        webhooks::arm(db, webhooks::Write::Sessions).await?;
     }
     let statement = if run.is_some() {
         crate::invoice_repository::business_activity::REVIEWED_LINKED_SESSIONS
@@ -74,8 +94,11 @@ async fn slots(db: &mut PgConnection, key: &str, run: Option<&str>, times: &Valu
     if let Some(course) = run {
         q = q.bind(course)
     }
-    if q.execute(db).await?.rows_affected() != starts.len() as u64 {
+    if q.execute(&mut *db).await?.rows_affected() != starts.len() as u64 {
         return Err(STALE);
+    }
+    if let Some(course) = run {
+        webhooks::finish_one(db, course, Some(webhooks::Notice::Schedule)).await?;
     }
     Ok(())
 }
@@ -128,13 +151,35 @@ pub(super) async fn apply(
                 return Err(DENIED);
             }
         }
-        sqlx::query(crate::invoice_repository::business_activity::REVIEWED_UPDATED_LIFECYCLE_RUNS)
-            .bind(course)
-            .bind(template)
-            .bind(zone)
-            .bind(delivery)
-            .execute(&mut *db)
-            .await?;
+        let previous = sqlx::query(
+            "select published,archived_at is not null archived,template_id::text,time_zone
+          from private.lifecycle_runs where id=$1::text::uuid",
+        )
+        .bind(course)
+        .fetch_one(&mut *db)
+        .await?;
+        let previous_template: &str = previous.try_get("template_id")?;
+        let previous_zone: &str = previous.try_get("time_zone")?;
+        let notice = if !previous.try_get::<bool, _>("published")?
+            || previous.try_get::<bool, _>("archived")?
+        {
+            Some(webhooks::Notice::Cancel)
+        } else if template.is_some_and(|id| id != previous_template) || zone != previous_zone {
+            Some(webhooks::Notice::Update)
+        } else {
+            None
+        };
+        webhooks::arm(db, webhooks::Write::Run).await?;
+        let saved = sqlx::query(
+            crate::invoice_repository::business_activity::REVIEWED_UPDATED_LIFECYCLE_RUNS,
+        )
+        .bind(course)
+        .bind(template)
+        .bind(zone)
+        .bind(delivery)
+        .execute(&mut *db)
+        .await?;
+        webhooks::finish_one(db, course, notice.filter(|_| saved.rows_affected() == 1)).await?;
     }
     if let Some(times) = patch.get("sessions") {
         slots(db, key, run, times).await?

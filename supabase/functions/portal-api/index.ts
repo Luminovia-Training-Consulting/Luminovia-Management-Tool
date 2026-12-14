@@ -1,4 +1,4 @@
-import { cmsRequest, workerRequest } from "../_shared/native.ts";
+import { cmsRequest, nativeEnabled, workerRequest } from "../_shared/native.ts";
 import { withRequestLogging } from "../_shared/request-logging.ts";
 import {
   portalHttpMethods,
@@ -15,10 +15,10 @@ Deno.serve(withRequestLogging(
     serviceKey: Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "",
     origins: (Deno.env.get("PORTAL_ALLOWED_ORIGINS") ?? "")
       .split(",").map((origin) => origin.trim()).filter(Boolean),
-    nativeCaller: Deno.env.get("PORTAL_RUST_EDGE_USERS") === "1"
+    nativeCaller: nativeEnabled("PORTAL_RUST_EDGE_USERS")
       ? cmsRequest
       : undefined,
-    nativeAccount: Deno.env.get("PORTAL_RUST_PLATFORM_WORKER") === "1"
+    nativeAccount: nativeEnabled("PORTAL_RUST_PLATFORM_WORKER")
       ? async (body) => {
         const result = await workerRequest(
           "platform",

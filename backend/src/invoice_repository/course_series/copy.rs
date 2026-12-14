@@ -345,6 +345,7 @@ pub(super) async fn copy(db: &mut PgConnection, p: Input) -> Result<Value> {
         "online"
     };
     let origin = crate::invoice_repository::job_effects::origin(db, None).await?;
+    crate::invoice_repository::authoring::template(db, &template_id, None).await?;
     let destination: String = sqlx::query_scalar(
         crate::invoice_repository::business_activity::REVIEWED_CREATED_CALENDAR_NEW_RUN,
     )
@@ -356,6 +357,7 @@ pub(super) async fn copy(db: &mut PgConnection, p: Input) -> Result<Value> {
     .bind(origin)
     .fetch_one(&mut *db)
     .await?;
+    crate::invoice_repository::authoring::clear(db).await?;
     crate::invoice_repository::job_effects::inserted(db).await?;
 
     target(db, &destination).await?;
