@@ -196,7 +196,27 @@ respond @strictBrandMethod 404
 expression `"{$PORTAL_RUST_NATIVE_ONLY:0}" == "1"`
 path /rest/v1/rpc/portal_access /rest/v1/rpc/get_my_permissions
 }
-request_header @strictSignedBootstrap -apikey"#;
+request_header @strictSignedBootstrap -apikey
+@recoveryIngress {
+expression `"{$PORTAL_RUST_RECOVERY_INGRESS:0}" == "1" && "{$PORTAL_API_UPSTREAM:api:8000}" == "api:8000" && {http.request.orig_uri}.matches("^/backend/functions/v1/human-recovery([?].*)?$")`
+method POST OPTIONS
+path /functions/v1/human-recovery
+header !Authorization
+header !apikey
+header !sb-api-key
+}
+reverse_proxy @recoveryIngress unix//srv/.platform-finance.sock {
+header_up -Authorization
+header_up -apikey
+header_up -Cookie
+header_up -Referer
+header_up -sb-api-key
+header_down -X-Request-Id
+transport http {
+dial_timeout 2s
+response_header_timeout 12s
+}
+}"#;
 
 const STORAGE_BOUNDARY: &str = r#"expression `"{$PORTAL_RUST_NATIVE_ONLY:0}" == "1"`
 path /rest/v1/rpc /rest/v1/rpc/* /functions/v1/calendar-feed /functions/v1/calendar-feed/* /storage/v1/bucket /storage/v1/bucket/*
@@ -258,6 +278,7 @@ fn validate(raw: &str) -> Result<(), &'static str> {
         if !managed {
             if line.starts_with("@rust")
                 || line.starts_with("@storageMutation")
+                || line.contains("@recoveryIngress")
                 || line.contains("@publicApi")
             {
                 return Err(BAD);
@@ -357,4 +378,61 @@ pub(crate) fn reference() -> Result<(), &'static str> {
         .lock()
         .write_all(document.as_bytes())
         .map_err(|_| BAD)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{BAD, validate};
+
+    const TEMPLATE: &str = include_str!("../../../../deploy/hostinger/Caddyfile");
+
+    #[test]
+    fn recovery_ingress_requires_the_exact_guard_and_header_policy() {
+        assert_eq!(validate(TEMPLATE), Ok(()));
+
+        let (before, recovery_and_after) = TEMPLATE.split_once("@recoveryIngress {").unwrap();
+        let (recovery, after) = recovery_and_after
+            .split_once("@rustCalendar {")
+            .unwrap();
+        let recovery = format!("@recoveryIngress {{{recovery}");
+        for (from, to) in [
+            ("method POST OPTIONS", "method POST OPTIONS DELETE"),
+            (
+                "path /functions/v1/human-recovery",
+                "path /functions/v1/*",
+            ),
+            (
+                "{http.request.orig_uri}.matches(\"^/backend/functions/v1/human-recovery([?].*)?$\")",
+                "{http.request.orig_uri}.matches(\"^/backend/functions/v1/.*$\")",
+            ),
+            (
+                "\"{$PORTAL_API_UPSTREAM:api:8000}\" == \"api:8000\"",
+                "\"{$PORTAL_API_UPSTREAM:api:8000}\" == \"api-ingress:8001\"",
+            ),
+            (
+                "\"{$PORTAL_RUST_RECOVERY_INGRESS:0}\" == \"1\"",
+                "\"{$PORTAL_RUST_RECOVERY_INGRESS:1}\" == \"1\"",
+            ),
+            ("header !Authorization", "header Authorization *"),
+            ("header !Authorization", ""),
+            ("header !apikey", "header apikey *"),
+            ("header !apikey", ""),
+            ("header !sb-api-key", "header sb-api-key *"),
+            ("header !sb-api-key", ""),
+            ("header_up -Authorization", "header_up Authorization"),
+            ("header_up -apikey", "header_up apikey"),
+            ("header_up -Cookie", "header_up Cookie"),
+            ("header_up -Referer", "header_up Referer"),
+            ("header_up -sb-api-key", "header_up sb-api-key"),
+            ("header_down -X-Request-Id", "header_down X-Request-Id"),
+        ] {
+            let altered_recovery = recovery.replacen(from, to, 1);
+            assert_ne!(altered_recovery, recovery);
+            let changed = format!("{before}{altered_recovery}@rustCalendar {{{after}");
+            assert_eq!(validate(&changed), Err(BAD), "mutation: {from}");
+        }
+
+        let duplicate = format!("{TEMPLATE}\n@recoveryIngress {{\n}}\n");
+        assert_eq!(validate(&duplicate), Err(BAD));
+    }
 }
