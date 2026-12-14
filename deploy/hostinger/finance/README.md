@@ -635,3 +635,5 @@ Company request creation accepts explicit session offsets, validates the roster,
 Publishing locks the selected company request and verifies gross finance or the matching owned pricing receipt. The Rust course builder now serves direct and requested courses, with one transaction for template, sessions, topic links, price, publication and revision. Replays compare terms, contract flag, commission and deadline against the original publication.
 
 Install the accounting projections before switching the direct reader on. The register uses source-restricted ledger views and timestamp/UUID cursors, escapes literal search punctuation and loads evidence only for the visible invoices. References to assignments in the company source omit internal claim IDs and private price data. The invoice register and the credit note page are separate from settlement balances.
+
+Accounting exports serialize by actor, lock source rows in UUID order and deduplicate by source and content digest. Reopening a snapshot revalidates the current source, membership and gross permissions and verifies its checksum. Replaying a request key returns the original export even after payment changes.

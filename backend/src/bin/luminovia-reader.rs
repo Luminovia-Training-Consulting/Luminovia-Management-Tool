@@ -314,6 +314,7 @@ fn main() -> io::Result<()> {
     }
     let mut access = commands::Commands::new(&mut out, writer.as_deref());
     pricing::commands(&mut access)?;
+    accounting::commands(&mut access)?;
     delivery::commands(&mut access)?;
     exchange::commands(&mut access)?;
     editor::commands(&mut access)?;

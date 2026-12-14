@@ -3,6 +3,10 @@
 use super::Projection;
 pub(super) const PROJECTIONS: &[Projection] = &[
     Projection::new(
+        "register_snapshots",
+        r#"select e.id,e.source,e.invoice_ids,e.records,e.created_at,e.sha256,e.requires_gross from private.accounting_exports e join private.analytics_actor a on a.id=e.actor_id where (not e.requires_gross or a.gross) and (e.source<>'lecturer_all' or a.finance)"#,
+    ),
+    Projection::new(
         "register_lecturer",
         r#"select i.id,i.number,i.issued_on,i.due_on,i.currency,i.total_amount,i.status,i.created_at,
  v.document_id,v.id document_version_id,v.sha256 document_sha256
@@ -51,3 +55,15 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  from private.accounting_customer_credit_notes c where exists(select from private.analytics_actor where gross)"#,
     ),
 ];
+pub(super) fn commands(
+    c: &mut super::commands::Commands<'_, impl std::io::Write>,
+) -> std::io::Result<()> {
+    c.install("register_write_","current_setting('request.path',true)='/rpc/create_accounting_export' and exists(select from private.analytics_actor)",&[
+ ("account","id","public.profiles","id=auth.uid() and active","select,update(id)"),
+ ("lecturer","id","public.invoices","id in(select id from private.register_lecturer)","select,update(id)"),
+ ("customer","id","private.accounting_customer_invoices","id in(select id from private.register_customer)","select,update(id)"),
+ ("snapshots","id,actor_id,source,requires_gross,invoice_ids,records,sha256","private.accounting_exports","actor_id=auth.uid() and source=current_setting('luminovia.register_source',true) and (not requires_gross or (select gross from private.analytics_actor))","select(id),insert(actor_id,source,requires_gross,invoice_ids,records,sha256)"),
+ ("operations","actor_id,request_id,payload,result","private.accounting_operations","actor_id=auth.uid()","select,insert"),
+ ("audit","actor_id,action,resource_id,details","public.audit_events","actor_id=auth.uid() and action='accounting.export_created' and resource_id in(select id from private.register_snapshots)","insert")
+ ])
+}
