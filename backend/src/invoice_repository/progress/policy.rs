@@ -229,7 +229,9 @@ pub(super) async fn change(db: &mut PgConnection, input: Change) -> Result<Value
             .fetch_optional(&mut *db)
             .await?
             .ok_or(DENIED)?;
-        let current:i32=sqlx::query_scalar("select coalesce(course_completion_policy_version,0) from private.progress_set_enrolment for update").fetch_optional(&mut *db).await?.ok_or(DENIED)?;
+        let current = sqlx::query_scalar::<_, Option<i32>>(
+            "select course_completion_policy_version from private.progress_set_enrolment for update",
+        ).fetch_optional(&mut *db).await?.ok_or(DENIED)?.unwrap_or_default();
         if sqlx::query("select user_id from private.progress_certificates where revoked_at is null")
             .fetch_optional(&mut *db)
             .await?

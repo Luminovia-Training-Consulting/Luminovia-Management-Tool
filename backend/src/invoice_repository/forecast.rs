@@ -124,7 +124,7 @@ fn project(
         let internal: bool = row.try_get("company_internal")?;
         let job: &str = row.try_get("job_id")?;
         let claim: &str = row.try_get("claim_id")?;
-        let anchor = internal && anchors.get(job).is_some_and(|(_, first)| first == claim);
+        let anchor = anchors.get(job).map(|(_, first)| first == claim);
         let day = local(row.try_get("starts_at")?, &zone)?;
         if day < start {
             continue;
@@ -143,14 +143,14 @@ fn project(
         m.internal += usize::from(internal);
         if gross {
             let mut price = row.try_get::<Option<&str>, _>("gross_total_amount")?;
-            if anchor && price.is_none() {
-                price = row.try_get("internal_amount")?;
+            if internal && price.is_none() {
+                price = super::staff::internal_revenue(anchor, row.try_get("internal_amount")?);
             }
             if let Some(price) = price {
                 add(&mut m.gross, cents(price)?)?;
                 add(&mut m.priced, cost)?;
             } else {
-                m.unpriced += usize::from(anchor);
+                m.unpriced += usize::from(internal && anchor == Some(true));
                 m.unknown += usize::from(!internal);
             }
         }

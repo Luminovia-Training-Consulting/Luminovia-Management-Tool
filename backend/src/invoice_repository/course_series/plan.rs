@@ -15,13 +15,34 @@ struct Selection {
     revision: i32,
     apply_delivery: bool,
 }
-async fn preset(db: &mut PgConnection, org: &str, row: &Value) -> Result<(Option<String>, Value)> {
+type Defaults = (Option<String>, Value);
+type PresetCache = std::collections::HashMap<(String, i32, bool, String), Defaults>;
+
+async fn preset(
+    db: &mut PgConnection,
+    org: &str,
+    row: &Value,
+    cache: &mut PresetCache,
+) -> Result<Defaults> {
     if row["operational_preset"].is_null() {
         return Ok((None, Value::Null));
     }
     let s: Selection = parse(row["operational_preset"].clone())?;
-    let (revision,archived,raw):(i32,bool,String)=sqlx::query_as("select revision,archived_at is not null,config::text from private.calendar_presets where id=$1::text::uuid for share").bind(id(&s.id)?).fetch_optional(&mut *db).await?.ok_or(DENIED)?;
-    if archived || revision != s.revision {
+    // Only reuse a preset under the same organisation, transaction and delivery
+    // mode. The shared lock protects the revision until the series is written.
+    let key = (
+        id(&s.id)?,
+        s.revision,
+        s.apply_delivery,
+        text(&row["delivery_type"])?.to_owned(),
+    );
+    if let Some(existing) = cache.get(&key) {
+        return Ok(existing.clone());
+    }
+    let (revision, archived, raw): (i32, Option<String>, String) = sqlx::query_as(
+        "select revision,archived_at::text,config::text from private.calendar_presets where id=$1::text::uuid for share",
+    ).bind(&key.0).fetch_optional(&mut *db).await?.ok_or(DENIED)?;
+    if archived.is_some() || revision != s.revision {
         return Err(CONFLICT);
     }
     let config = decode(raw)?;
@@ -54,6 +75,7 @@ async fn preset(db: &mut PgConnection, org: &str, row: &Value) -> Result<(Option
             delivery = resolved;
         }
     }
+    cache.insert(key, (contact.clone(), delivery.clone()));
     Ok((contact, delivery))
 }
 pub(super) async fn plan(db: &mut PgConnection, p: Input) -> Result<Value> {
@@ -93,8 +115,10 @@ pub(super) async fn plan(db: &mut PgConnection, p: Input) -> Result<Value> {
         }
     }
     let exam:bool=sqlx::query_scalar("select exam_required from private.calendar_templates where id=$1::text::uuid and archived_at is null and (owner_organisation_id=$2::text::uuid or ($3 and owner_organisation_id is null)) and ($3 or (building_block_id is null and building_block_source_id is null)) for share").bind(&template).bind(&org).bind(manager).fetch_optional(&mut *db).await?.ok_or(DENIED)?;
-    let mut runs = vec![];
-    let mut defaults = vec![];
+    let mut runs = Vec::with_capacity(p.p_runs.len());
+    let mut defaults = Vec::with_capacity(p.p_runs.len());
+    let mut locked_classes = std::collections::HashSet::new();
+    let mut presets = PresetCache::new();
     for row in &p.p_runs {
         if row.as_object().is_none_or(|o| {
             o.keys().any(|k| {
@@ -123,16 +147,18 @@ pub(super) async fn plan(db: &mut PgConnection, p: Input) -> Result<Value> {
             None
         } else {
             let key = id(text(&row["class_id"])?)?;
-            sqlx::query(
-                "select id from private.calendar_classes where id=$1::text::uuid for key share",
-            )
-            .bind(&key)
-            .fetch_optional(&mut *db)
-            .await?
-            .ok_or(DENIED)?;
+            if locked_classes.insert(key.clone()) {
+                sqlx::query(
+                    "select id from private.calendar_classes where id=$1::text::uuid for key share",
+                )
+                .bind(&key)
+                .fetch_optional(&mut *db)
+                .await?
+                .ok_or(DENIED)?;
+            }
             Some(key)
         };
-        let config = preset(db, &org, row).await?;
+        let config = preset(db, &org, row, &mut presets).await?;
         runs.push(calendar::Run::new(class, mode, venue, &config.1, slots));
         defaults.push(config);
     }

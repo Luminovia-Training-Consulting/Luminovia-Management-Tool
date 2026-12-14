@@ -24,9 +24,9 @@ pub(super) async fn configuration(db: &mut PgConnection, _: Empty) -> Result<Val
 }
 
 type Failure = (Reverse<jiff::Timestamp>, String, Value);
-fn invitation(r: &PgRow, retry: bool) -> Result<Failure> {
+fn invitation(r: &PgRow, retry: bool, timestamp_field: &str) -> Result<Failure> {
     let id = text(r, "id")?;
-    let failed = text(r, "failed_at")?;
+    let failed = text(r, timestamp_field)?;
     let rejected = flag(r, "delivery_rejected")?;
     Ok((
         Reverse(stamp(&failed)?),
@@ -41,8 +41,8 @@ async fn internal(db: &mut PgConnection, actor: &PgRow, out: &mut Vec<Failure>) 
     let admin = flag(actor, "admin")?;
     let management = flag(actor, "management")?;
     let gross = flag(actor, "gross")?;
-    let invitations=sqlx::query("select i.id::text,email,created_at::text,coalesce(completed_at,created_at)::text as failed_at,delivery_rejected,unclaimed,
- requested_role::text,organisation_id is not null as linked from private.oversight_invites i order by coalesce(i.completed_at,i.created_at) desc,i.id limit 80")
+    let invitations=sqlx::query("select i.id::text,email,created_at::text,completed_at::text,delivery_rejected,unclaimed,
+ requested_role::text,organisation_id::text from private.oversight_invites i order by coalesce(i.completed_at,i.created_at) desc,i.id limit 80")
  .fetch_all(&mut *db).await?;
     let ids = invitations
         .iter()
@@ -62,21 +62,30 @@ async fn internal(db: &mut PgConnection, actor: &PgRow, out: &mut Vec<Failure>) 
             }
             _ => false,
         };
-        let scoped = !flag(&row, "linked")?
+        let scoped = optional(&row, "organisation_id")?.is_none()
             || match role.as_str() {
                 "participant" => dispatches.get(&text(&row, "id")?) == Some(&true),
                 "client" => gross,
                 _ => true,
             };
-        out.push(invitation(&row, access && assignable && scoped)?);
+        let timestamp_field = if row.try_get::<Option<&str>, _>("completed_at")?.is_some() {
+            "completed_at"
+        } else {
+            "created_at"
+        };
+        out.push(invitation(
+            &row,
+            access && assignable && scoped,
+            timestamp_field,
+        )?);
     }
     Ok(())
 }
 async fn academy(db: &mut PgConnection, out: &mut Vec<Failure>) -> Result<()> {
-    for row in sqlx::query("select id::text,email,created_at::text,created_at::text as failed_at,delivery_rejected,status::text,unclaimed,company_invitation,delivery_course_bound,current_course
+    for row in sqlx::query("select id::text,email,created_at::text,delivery_rejected,status::text,unclaimed,company_invitation,delivery_course_bound,current_course
  from private.oversight_academy i order by i.created_at desc,i.id limit 80").fetch_all(db).await?{
  let scoped=flag(&row,"current_course")?||(!flag(&row,"company_invitation")?&&!flag(&row,"delivery_course_bound")?);
- out.push(invitation(&row,scoped&&text(&row,"status")?=="failed")?);
+        out.push(invitation(&row,scoped&&text(&row,"status")?=="failed","created_at")?);
  }
     Ok(())
 }

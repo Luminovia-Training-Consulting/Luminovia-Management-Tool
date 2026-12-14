@@ -93,8 +93,11 @@ impl InvoiceRepository {
             for row in &internal {
                 let first = seen.insert(row.try_get::<&str, _>("job_id")?);
                 let mut price = row.try_get::<Option<&str>, _>("gross_total_amount")?;
-                if first && price.is_none() {
-                    price = row.try_get("internal_amount")?;
+                if price.is_none() {
+                    price = super::staff::internal_revenue(
+                        Some(first),
+                        row.try_get("internal_amount")?,
+                    );
                 }
                 let Some(price) = price else { continue };
                 let total = cents(price)?;

@@ -80,6 +80,14 @@ const CLAIMS: &str = "select c.claim_id::text,c.job_id::text,c.company_internal,
 // Internal revenue belongs to the earliest confirmed claim across the whole
 // job, including claims outside the report dates and by other lecturers.
 pub(super) type Anchors = std::collections::HashMap<String, (Timestamp, String)>;
+/// A known internal job amount is booked once, on its first active claim.
+/// Other claims have zero additional revenue, not an unknown price: their
+/// full fees must still reduce margin, even across a reporting boundary.
+pub(super) fn internal_revenue(first: Option<bool>, amount: Option<&str>) -> Option<&str> {
+    let first = first?;
+    amount.map(|raw| if first { raw } else { "0" })
+}
+
 pub(super) async fn anchors(
     db: &mut sqlx::PgConnection,
     claims: &[PgRow],

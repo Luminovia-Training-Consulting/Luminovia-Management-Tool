@@ -178,8 +178,11 @@ pub(super) fn render(ctx: Context, f: Facts) -> Result<Vec<u8>, ReadError> {
             let job: &str = row.try_get("job_id")?;
             let anchor = f.anchors.get(job).map(|(_, claim)| claim.as_str());
             let mut gross = text("gross_total_amount")?;
-            if ctx.margin() && gross.is_none() && anchor == Some(id) {
-                gross = text("internal_amount")?;
+            if ctx.margin() && gross.is_none() && row.try_get::<bool, _>("company_internal")? {
+                gross = super::super::staff::internal_revenue(
+                    anchor.map(|first| first == id),
+                    text("internal_amount")?,
+                );
             }
             if let Some(raw) = gross {
                 let value = i128::from(cents(raw)?);
@@ -208,7 +211,7 @@ pub(super) fn render(ctx: Context, f: Facts) -> Result<Vec<u8>, ReadError> {
         cal.cash(&ctx, at, &code, &amount, false, true)?;
     }
     for (at, code, amount, reversed) in f.receipts {
-        cal.cash(&ctx, stamp(&at)?, &code, &amount, true, reversed)?;
+        cal.cash(&ctx, stamp(&at)?, &code, &amount, true, reversed.is_some())?;
     }
     for (at, created, code, amount, reversed) in f.refunds {
         cal.cash(
@@ -217,7 +220,7 @@ pub(super) fn render(ctx: Context, f: Facts) -> Result<Vec<u8>, ReadError> {
             &code,
             &amount,
             true,
-            !reversed,
+            reversed.is_none(),
         )?;
     }
     let months = cal

@@ -86,8 +86,8 @@ struct Facts {
     occupied: Vec<String>,
     payments: Vec<Cash>,
     repayments: Vec<Cash>,
-    receipts: Vec<(String, String, String, bool)>,
-    refunds: Vec<(Option<String>, String, String, String, bool)>,
+    receipts: Vec<(String, String, String, Option<String>)>,
+    refunds: Vec<(Option<String>, String, String, String, Option<String>)>,
 }
 const SESSIONS:&str="select id::text,starts_at::text,ends_at::text from private.analytics_sessions
  where starts_at < $2::text::timestamptz and ends_at > $1::text::timestamptz
@@ -110,10 +110,11 @@ const REPAYMENTS: &str =
     "select received_on::text,currency,amount::text from private.analytics_repayments
  where received_on >= $1::text::date and received_on < $2::text::date
  and ($3::text::uuid is null or lecturer_id=$3::text::uuid) limit $4";
-const RECEIPTS:&str="select paid_at::text,currency,amount::text,reverses_id is not null from private.analytics_receipts
+const RECEIPTS: &str =
+    "select paid_at::text,currency,amount::text,reverses_id::text from private.analytics_receipts
  where paid_at >= $1::text::timestamptz and paid_at < $2::text::timestamptz
  and ($3::text::uuid is null or organisation_id=$3::text::uuid) limit $4";
-const REFUNDS:&str="select refunded_at::text,created_at::text,currency,amount::text,reverses_id is not null from private.analytics_refunds
+const REFUNDS:&str="select refunded_at::text,created_at::text,currency,amount::text,reverses_id::text from private.analytics_refunds
  where ((refunded_at >= $1::text::timestamptz and refunded_at < $2::text::timestamptz)
  or (refunded_at is null and created_at >= $1::text::timestamptz and created_at < $2::text::timestamptz))
  and ($3::text::uuid is null or organisation_id=$3::text::uuid) limit $4";
@@ -150,9 +151,14 @@ impl InvoiceRepository {
             );
         };
         let Some(period) = request.0 else {
-            let rows:Vec<(String,String,String,bool)>=bounded(sqlx::query_as("select id::text,name,time_zone,membership is not null from private.analytics_organisations order by name,id limit $1").bind(limit).fetch_all(&mut *tx).await?)?;
+            let rows: Vec<(String, String, String, Option<String>)> = bounded(
+                sqlx::query_as("select id::text,name,time_zone,membership::text from private.analytics_organisations order by name,id limit $1")
+                    .bind(limit).fetch_all(&mut *tx).await?,
+            )?;
             tx.commit().await?;
-            let organisations:Vec<_>=rows.into_iter().map(|(id,name,zone,member)|json!({"id":id,"name":name,"time_zone":zone,"company":member})).collect();
+            let organisations: Vec<_> = rows.into_iter().map(|(id,name,zone,member)| {
+                json!({"id":id,"name":name,"time_zone":zone,"company":member.is_some()})
+            }).collect();
             return serde_json::to_vec(&json!({"personal":personal,"staff":jobs||finance,"time_zone":name,"organisations":organisations})).map_err(|_|ReadError::Invalid);
         };
         let Period {

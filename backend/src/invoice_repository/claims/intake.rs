@@ -217,10 +217,19 @@ pub(super) async fn review(db: &mut PgConnection, p: Review) -> Result<Value> {
     }
     let hash = digest(&json!({"version":p.p_expected_version,"action":p.p_action,"reason":reason}));
     sqlx::query("select pg_advisory_xact_lock(hashtextextended('company-invoice-reviewer:'||auth.uid()::text,0))").execute(&mut *db).await?;
-    let row=sqlx::query("select status,version,organisation_id::text,number,issued_on::text,due_on::text,currency,total_amount::text,accepted_amount::text,document_id::text,document_version_id::text,
- coalesce(reviewed_by=auth.uid() and review_key=$1::text::uuid,false) replay,review_fingerprint from private.receivable_review for update")
- .bind(&request).fetch_optional(&mut *db).await?.ok_or(DENIED)?;
-    if row.try_get::<bool, _>("replay")? {
+    let row = sqlx::query(
+        "select status,version,organisation_id::text,number,issued_on::text,due_on::text,currency,
+         total_amount::text,accepted_amount::text,document_id::text,document_version_id::text,
+         reviewed_by::text,review_key::text,review_fingerprint,auth.uid()::text as reviewer
+         from private.receivable_review for update",
+    )
+    .fetch_optional(&mut *db)
+    .await?
+    .ok_or(DENIED)?;
+    let reviewer: &str = row.try_get("reviewer")?;
+    if row.try_get::<Option<&str>, _>("reviewed_by")? == Some(reviewer)
+        && row.try_get::<Option<&str>, _>("review_key")? == Some(request.as_str())
+    {
         if text(&row, "review_fingerprint")? != hash {
             return Err(STALE);
         }

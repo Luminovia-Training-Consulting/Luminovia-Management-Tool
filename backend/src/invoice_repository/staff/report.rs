@@ -236,7 +236,7 @@ pub(super) fn render(mut s: Snapshot) -> Result<Vec<u8>, ReadError> {
         let job: &str = row.try_get("job_id")?;
         let currency: &str = row.try_get("currency")?;
         let internal: bool = row.try_get("company_internal")?;
-        let anchor = s.anchors.get(job).is_some_and(|(_, claim)| claim == id);
+        let anchor = s.anchors.get(job).map(|(_, claim)| claim == id);
         let start = stamp(row.try_get("starts_at")?)?;
         let in_period = start >= s.begin && start < s.end;
         if !s.assignments && !in_period {
@@ -257,12 +257,12 @@ pub(super) fn render(mut s: Snapshot) -> Result<Vec<u8>, ReadError> {
                         .transpose()?;
                 }
             }
-            if anchor {
-                let internal = read("internal_amount")?.map(amount).transpose()?;
-                gross = gross.or(internal);
-                platform = platform.or(internal);
+            if internal && gross.is_none() {
+                gross = super::internal_revenue(anchor, read("internal_amount")?)
+                    .map(amount)
+                    .transpose()?;
             }
-            if !s.assignments {
+            if !s.assignments || (internal && platform.is_none()) {
                 platform = gross.map(|v| v - fee);
             }
         }
@@ -281,7 +281,7 @@ pub(super) fn render(mut s: Snapshot) -> Result<Vec<u8>, ReadError> {
             if let Some(value) = platform {
                 add(&mut m.platform, value);
             }
-            if gross.is_none() && (!internal || (!s.assignments && anchor)) {
+            if gross.is_none() && (!internal || (!s.assignments && anchor == Some(true))) {
                 m.missing += 1;
             }
         }
