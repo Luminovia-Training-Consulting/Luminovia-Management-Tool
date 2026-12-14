@@ -118,9 +118,10 @@ pub(super) async fn restricted(db: &mut PgConnection, p: Restricted) -> Result<V
         json!({"kind":"topic","member_count":1}),
     )
     .await?;
+    let action_at = jiff::Timestamp::now().to_string();
     sqlx::query("insert into private.topics_write_invite(room_id,inviter_id,invitee_id,status,created_at,decided_at)
- select $1::text::uuid,auth.uid(),x,'pending',clock_timestamp(),null from unnest($2::text[]::uuid[]) x where x<>auth.uid()")
- .bind(&room).bind(ids).execute(db).await?;
+ select $1::text::uuid,auth.uid(),x,'pending',$3::text::timestamptz,null from unnest($2::text[]::uuid[]) x where x<>auth.uid()")
+ .bind(&room).bind(ids).bind(&action_at).execute(db).await?;
     Ok(json!(room))
 }
 
@@ -249,26 +250,29 @@ pub(super) async fn manage(db: &mut PgConnection, p: Member) -> Result<Value> {
         return Err(BAD);
     }
     let course = kind == "participant_course";
+    let action_at = jiff::Timestamp::now().to_string();
     if p.p_remove {
         if course && sqlx::query("select id from private.topics_grants where id=$1::text::uuid and user_id=$2::text::uuid")
  .bind(&room).bind(&user).fetch_optional(&mut *db).await?.is_some(){return Err(BAD);}
         sqlx::query(
-            "update private.topics_write_members set removed_at=clock_timestamp()
+            "update private.topics_write_members set removed_at=$3::text::timestamptz
  where room_id=$1::text::uuid and user_id=$2::text::uuid and removed_at is null",
         )
         .bind(&room)
         .bind(&user)
+        .bind(&action_at)
         .execute(&mut *db)
         .await?;
     } else {
         sqlx::query("select id from private.topics_candidates where id=$1::text::uuid and (staff or ($2 and participant))")
  .bind(&user).bind(course).fetch_optional(&mut *db).await?.ok_or(BAD)?;
         let changed = sqlx::query(
-            "update private.topics_write_members set removed_at=null,joined_at=clock_timestamp()
+            "update private.topics_write_members set removed_at=null,joined_at=$3::text::timestamptz
  where room_id=$1::text::uuid and user_id=$2::text::uuid",
         )
         .bind(&room)
         .bind(&user)
+        .bind(&action_at)
         .execute(&mut *db)
         .await?;
         if changed.rows_affected() == 0 {

@@ -84,10 +84,10 @@ async fn report(db: &mut PgConnection, p: Report) -> Result<Value> {
             .await?;
     if let Some(at) = current {
         if super::period::stamp(&at)? <= submitted_through {
-            sqlx::query("update private.package_write_status set through=$1::text::timestamptz,reported_at=clock_timestamp(),submitted=$2,retries=$3,failure=$4").bind(through).bind(p.p_submitted).bind(p.p_retries).bind(p.p_failure).execute(db).await?;
+            sqlx::query("update private.package_write_status set through=$1::text::timestamptz,reported_at=$5::text::timestamptz,submitted=$2,retries=$3,failure=$4").bind(through).bind(p.p_submitted).bind(p.p_retries).bind(p.p_failure).bind(jiff::Timestamp::now().to_string()).execute(db).await?;
         }
     } else {
-        sqlx::query("insert into private.package_write_status(run_id,through,reported_at,submitted,retries,failure) values($1::text::uuid,$2::text::timestamptz,clock_timestamp(),$3,$4,$5)").bind(run).bind(through).bind(p.p_submitted).bind(p.p_retries).bind(p.p_failure).execute(db).await?;
+        sqlx::query("insert into private.package_write_status(run_id,through,reported_at,submitted,retries,failure) values($1::text::uuid,$2::text::timestamptz,$6::text::timestamptz,$3,$4,$5)").bind(run).bind(through).bind(p.p_submitted).bind(p.p_retries).bind(p.p_failure).bind(jiff::Timestamp::now().to_string()).execute(db).await?;
     }
     Ok(json!(true))
 }

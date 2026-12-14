@@ -64,8 +64,8 @@ commands! {
     ("private", "teaching_timesheets", "id", "all") {
         UPDATED_TEACHING_TIME: "updated",
             "update private.staff_clock_rows set starts_at=$1::text::timestamptz,ends_at=$2::text::timestamptz,
-            break_minutes=$3,note=$4,state='draft',version=$5,updated_at=clock_timestamp(),reviewed_by=null,reviewed_at=null,review_note=''
-            where id=$6::text::uuid and version=$7", "id";
+            break_minutes=$3,note=$4,state='draft',version=$5,updated_at=$6::text::timestamptz,reviewed_by=null,reviewed_at=null,review_note=''
+            where id=$7::text::uuid and version=$8", "id";
         CREATED_TEACHING_TIME: "created",
             "insert into private.staff_clock_rows(id,session_id,lecturer_id,starts_at,ends_at,break_minutes,note)
             values($1::text::uuid,$2::text::uuid,auth.uid(),$3::text::timestamptz,$4::text::timestamptz,$5,$6)", "id";
@@ -86,13 +86,13 @@ commands! {
     ("private", "academy_management_delegations", "user_id", "all") {
         UPDATED_ACADEMY_ROLE_DELEGATION: "updated",
             "update private.academy_role_delegation
-                    set enabled=true,version=$2,updated_by=$1::text::uuid,updated_at=clock_timestamp() where version=$3", "user_id";
+                    set enabled=true,version=$2,updated_by=$1::text::uuid,updated_at=$4::text::timestamptz where version=$3", "user_id";
         CREATED_ACADEMY_ROLE_DELEGATION: "created",
             "insert into private.academy_role_delegation(user_id,enabled,version,updated_by)
                         select id,true,1,$1::text::uuid from private.academy_role_target", "user_id";
         UPDATED_ACADEMY_ROLE_DELEGATION_2: "updated",
             "update private.academy_role_delegation set enabled=false,version=$2,
-                updated_by=$1::text::uuid,updated_at=clock_timestamp() where enabled and version=$3", "user_id";
+                updated_by=$1::text::uuid,updated_at=$4::text::timestamptz where enabled and version=$3", "user_id";
         CREATED_ACADEMY_MANAGE_DELEGATION: "created",
             "insert into private.academy_manage_delegation(user_id,enabled,version,updated_by)
              values($1::text::uuid,$2,$3,$4::text::uuid)", "user_id";
@@ -147,12 +147,12 @@ commands! {
     ("private", "company_participant_memberships", "organisation_id", "all") {
         UPDATED_ACADEMY_ROLE_PARTICIPANT: "updated",
             "update private.academy_role_participant set status='active',invitation_id=null,
-           link_request_id=$1::text::uuid,invited_by=$2::text::uuid,joined_at=now(),removed_at=null,version=$3 where version=$4", "organisation_id";
+           link_request_id=$1::text::uuid,invited_by=$2::text::uuid,joined_at=$5::text::timestamptz,removed_at=null,version=$3 where version=$4", "organisation_id";
         CREATED_ACADEMY_ROLE_PARTICIPANT: "created",
             "insert into private.academy_role_participant(organisation_id,user_id,status,link_request_id,invited_by,joined_at)
-            select organisation_id,id,'active',$1::text::uuid,$2::text::uuid,now() from private.academy_role_target", "organisation_id";
+            select organisation_id,id,'active',$1::text::uuid,$2::text::uuid,$3::text::timestamptz from private.academy_role_target", "organisation_id";
         UPDATED_ACADEMY_ROLE_PARTICIPANT_2: "updated",
-            "update private.academy_role_participant set status='removed',removed_at=clock_timestamp(),version=$1
+            "update private.academy_role_participant set status='removed',removed_at=$3::text::timestamptz,version=$1
                 where status='active' and version=$2", "organisation_id";
         CREATED_GRANT_PLACE_MEMBERSHIP: "created",
             "insert into private.grant_place_membership(organisation_id,user_id,status,link_request_id,invited_by,class_id)
@@ -179,7 +179,7 @@ commands! {
     }
     ("private", "course_completion_records", "run_id", "all") {
         UPDATED_WS_EDIT_CERT: "updated",
-            "update private.ws_edit_cert set revoked_at=now(),revoked_by=auth.uid(),revocation_reason=$1 where id=$2::text::uuid and revoked_at is null returning id,run_id", "run_id", "", "id";
+            "update private.ws_edit_cert set revoked_at=$3::text::timestamptz,revoked_by=auth.uid(),revocation_reason=$1 where id=$2::text::uuid and revoked_at is null returning id,run_id", "run_id", "", "id";
         CREATED_WS_EDIT_CERT: "created",
             "insert into private.ws_edit_cert(run_id,user_id,snapshot,academy_pdf_brand) values($1::text::uuid,auth.uid(),$2::text::jsonb,$3::text::jsonb) returning id::text,run_id", "run_id", "", "id";
     }
@@ -204,7 +204,7 @@ commands! {
         CREATED_START_EDIT_TASKS: "created",
             "insert into private.start_edit_tasks(course_run_id,title,responsible_user_id,required,due_at) values($1::text::uuid,$2,$3::text::uuid,$4,$5::text::timestamptz) returning id::text", "id::uuid", "", "*";
         UPDATED_START_DONE_TASKS: "updated",
-            "update private.start_done_tasks set completed_at=clock_timestamp(),completed_by=auth.uid(),version=$2 where id=$1::text::uuid and version=$3", "id";
+            "update private.start_done_tasks set completed_at=$4::text::timestamptz,completed_by=auth.uid(),version=$2 where id=$1::text::uuid and version=$3", "id";
         UPDATED_START_DONE_TASKS_2: "updated",
             "update private.start_done_tasks set completed_at=null,completed_by=null,version=$2 where id=$1::text::uuid and version=$3", "id";
     }
@@ -218,7 +218,7 @@ commands! {
     }
     ("private", "course_timed_exams", "run_id", "all") {
         UPDATED_TIMED_GRADE_EXAM: "updated",
-            "update private.timed_grade_exam set version=$1,published_at=clock_timestamp() where version=$2 and published_at is null", "run_id";
+            "update private.timed_grade_exam set version=$1,published_at=$3::text::timestamptz where version=$2 and published_at is null", "run_id";
         CREATED_TIMED_SCHEDULE_EXAM: "created",
             "insert into private.timed_schedule_exam(run_id,title,visible_from,starts_at,ends_at,pass_percent)
  values($1::text::uuid,$2,$3::text::timestamptz,$4::text::timestamptz,$5::text::timestamptz,$6)", "run_id";
@@ -267,7 +267,7 @@ commands! {
     }
     ("private", "portal_announcements", "id", "all") {
         UPDATED_ASSIST_EDIT_NOTICES: "updated",
-            "update private.assist_edit_notices set published_revision_id=$1::text::uuid,version=$3,updated_at=clock_timestamp() where id=$2::text::uuid and version=$4", "id";
+            "update private.assist_edit_notices set published_revision_id=$1::text::uuid,version=$3,updated_at=$5::text::timestamptz where id=$2::text::uuid and version=$4", "id";
         CREATED_ASSIST_EDIT_NOTICES: "created",
             "insert into private.assist_edit_notices(created_by) values(auth.uid()) returning id::text", "id::uuid", "", "*";
     }
@@ -288,7 +288,7 @@ commands! {
             "insert into private.assist_write_tickets(requester_id,title,description,category,course_run_id,claim_id,organisation_id)
  values(auth.uid(),$1,$2,$3,$4::text::uuid,$5::text::uuid,$6::text::uuid) returning id::text", "id::uuid", "", "*";
         UPDATED_ASSIST_UPDATE_TICKET: "updated",
-            "update private.assist_update_ticket set version=$2,updated_at=clock_timestamp() where id=$1::text::uuid and version=$3", "id";
+            "update private.assist_update_ticket set version=$2,updated_at=$4::text::timestamptz where id=$1::text::uuid and version=$3", "id";
     }
     ("private", "work_task_templates", "id", "shared_template") {
         UPDATED_PLAN_OPS_WORKFLOW: "updated",
@@ -395,11 +395,11 @@ commands! {
         $3::text::jsonb,$4,$5) returning id::text", "id::uuid", "", "*";
         UPDATED_FORUM_EDIT_POST: "updated",
             "update private.forum_edit_post set
-        content=$1::text::jsonb,content_text=$2,version=$3,edited_at=clock_timestamp()
+        content=$1::text::jsonb,content_text=$2,version=$3,edited_at=$5::text::timestamptz
         where version=$4 and $3<>$4", "(select post_key from private.forum_actor)";
         UPDATED_FORUM_EDIT_TOMBSTONE: "updated",
             "update private.forum_edit_tombstone set
-        content=$1::text::jsonb,content_text='',version=$2,deleted_at=clock_timestamp()
+        content=$1::text::jsonb,content_text='',version=$2,deleted_at=$4::text::timestamptz
         where version=$3 and $2<>$3", "(select post_key from private.forum_actor)";
     }
     ("public", "forum_threads", "id", "all") {
@@ -408,7 +408,7 @@ commands! {
         values($1::text::uuid,$2,auth.uid()) returning id::text", "id::uuid", "", "*";
         UPDATED_FORUM_EDIT_METADATA: "updated",
             "update private.forum_edit_metadata set
-        title=$1,category_id=$2::text::uuid,metadata_version=$3,updated_at=clock_timestamp()
+        title=$1,category_id=$2::text::uuid,metadata_version=$3,updated_at=$5::text::timestamptz
         where metadata_version=$4 and $3<>$4 returning metadata_version", "(select thread_key from private.forum_actor)", "", "*";
     }
     ("public", "global_events", "id", "all") {

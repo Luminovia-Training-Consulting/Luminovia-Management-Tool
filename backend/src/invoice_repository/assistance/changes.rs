@@ -84,8 +84,9 @@ async fn receipt(
     key: &str,
     action: &str,
 ) -> Result<()> {
-    sqlx::query("insert into private.assist_write_requests(actor_id,request_id,signature,ticket_id,created_at) values(auth.uid(),$1::text::uuid,$2::text::jsonb,$3::text::uuid,clock_timestamp())")
- .bind(token).bind(signature).bind(key).execute(&mut *db).await?;
+    let at = jiff::Timestamp::now().to_string();
+    sqlx::query("insert into private.assist_write_requests(actor_id,request_id,signature,ticket_id,created_at) values(auth.uid(),$1::text::uuid,$2::text::jsonb,$3::text::uuid,$4::text::timestamptz)")
+ .bind(token).bind(signature).bind(key).bind(at).execute(&mut *db).await?;
     audit(db, &format!("support.{action}"), key).await
 }
 type Links = [Option<String>; 3];
@@ -212,6 +213,7 @@ async fn notify(
     requester: &str,
     assignee: Option<&str>,
 ) -> Result<()> {
+    let at = jiff::Timestamp::now().to_string();
     let target: Option<String> = sqlx::query_scalar(
         "select id::text from private.assist_write_staff where id=$1::text::uuid",
     )
@@ -220,8 +222,8 @@ async fn notify(
     .await?;
     sqlx::query("insert into private.assist_write_alerts(user_id,kind,resource_id)
  select recipient,'support_update',$1::text::uuid from (select $2::text::uuid recipient union select id from private.assist_write_staff where $3::text is null or id=$3::text::uuid) recipients where recipient<>auth.uid()
- on conflict(user_id,kind,resource_id) do update set read_at=null,created_at=clock_timestamp()")
- .bind(key).bind(requester).bind(target).execute(db).await?;
+ on conflict(user_id,kind,resource_id) do update set read_at=null,created_at=$4::text::timestamptz")
+ .bind(key).bind(requester).bind(target).bind(at).execute(db).await?;
     Ok(())
 }
 async fn transition(
@@ -404,6 +406,7 @@ pub(super) async fn update(db: &mut PgConnection, p: Update) -> Result<Value> {
             .bind(&key)
             .bind(next_version)
             .bind(version)
+            .bind(jiff::Timestamp::now().to_string())
             .execute(&mut *db)
             .await?;
     if updated.rows_affected() != 1 {

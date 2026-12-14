@@ -171,6 +171,7 @@ async fn delegation(db: &mut PgConnection, actor: &str, grant: bool) -> Result<(
         .bind(actor)
         .bind(version.checked_add(1).ok_or(CONFLICT)?)
         .bind(version)
+        .bind(jiff::Timestamp::now().to_string())
         .execute(db)
         .await?;
     if saved.rows_affected() != 1 {
@@ -199,12 +200,14 @@ async fn grant_participant(db: &mut PgConnection, actor: &str) -> Result<()> {
             .bind(actor)
             .bind(version.checked_add(1).ok_or(CONFLICT)?)
             .bind(version)
+            .bind(jiff::Timestamp::now().to_string())
             .execute(db)
             .await?
     } else {
         sqlx::query(crate::invoice_repository::business_activity::CREATED_ACADEMY_ROLE_PARTICIPANT)
             .bind(&link)
             .bind(actor)
+            .bind(jiff::Timestamp::now().to_string())
             .execute(db)
             .await?
     };
@@ -236,7 +239,8 @@ async fn revoke(
                 )
                 .bind(version.checked_add(1).ok_or(CONFLICT)?)
                 .bind(version)
-                .execute(&mut *db)
+                .bind(jiff::Timestamp::now().to_string())
+        .execute(&mut *db)
                 .await?;
                 if saved.rows_affected() != 1 {
                     return Err(CONFLICT);

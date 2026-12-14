@@ -138,10 +138,9 @@ impl Cursor {
         })
     }
 }
-pub(super) fn reached(now: &str, nth: Option<&str>, seconds: i64) -> Result<bool, ReadError> {
+pub(super) fn reached(now: Timestamp, nth: Option<&str>, seconds: i64) -> Result<bool, ReadError> {
     let Some(nth) = nth else { return Ok(false) };
-    Ok(elapsed(stamp(nth)?, stamp(now)?)
-        < seconds.checked_mul(1_000_000).ok_or(ReadError::Invalid)?)
+    Ok(elapsed(stamp(nth)?, now) < seconds.checked_mul(1_000_000).ok_or(ReadError::Invalid)?)
 }
 
 /// Use one persisted clock value for all policy cutoffs in the same command.

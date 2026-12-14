@@ -61,6 +61,7 @@ pub(super) async fn metadata(db: &mut PgConnection, input: Metadata) -> Result<V
     .bind(&cat)
     .bind(next)
     .bind(state.version)
+    .bind(jiff::Timestamp::now().to_string())
     .fetch_optional(&mut *db)
     .await?
     .ok_or(STALE)?;

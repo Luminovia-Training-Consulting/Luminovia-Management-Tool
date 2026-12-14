@@ -83,14 +83,15 @@ pub(super) async fn invite(db: &mut PgConnection, p: Invite) -> Result<Value> {
     .bind(&peer)
     .fetch_optional(&mut *db)
     .await?;
+    let action_at = jiff::Timestamp::now().to_string();
     let key:String=match prior {
  Some((key,true,status)) if status=="pending"=>key,
  Some((key,_,_))=>sqlx::query_scalar("update private.topics_write_invite set id=gen_random_uuid(),
- inviter_id=auth.uid(),status='pending',created_at=clock_timestamp(),decided_at=null
- where id=$1::text::uuid returning id::text").bind(key).fetch_optional(db).await?.ok_or(CONFLICT)?,
+ inviter_id=auth.uid(),status='pending',created_at=$2::text::timestamptz,decided_at=null
+ where id=$1::text::uuid returning id::text").bind(key).bind(&action_at).fetch_optional(db).await?.ok_or(CONFLICT)?,
  None=>sqlx::query_scalar("insert into private.topics_write_invite(room_id,inviter_id,invitee_id,status,created_at,decided_at)
- values($1::text::uuid,auth.uid(),$2::text::uuid,'pending',clock_timestamp(),null) returning id::text")
- .bind(room).bind(peer).fetch_one(db).await?,
+ values($1::text::uuid,auth.uid(),$2::text::uuid,'pending',$3::text::timestamptz,null) returning id::text")
+ .bind(room).bind(peer).bind(&action_at).fetch_one(db).await?,
  };
     Ok(json!(key))
 }
@@ -105,12 +106,14 @@ pub(super) async fn revoke(db: &mut PgConnection, p: Revoke) -> Result<Value> {
     .await?
     .ok_or(DENIED)?;
     owner(db, &room).await?;
+    let action_at = jiff::Timestamp::now().to_string();
     let changed = sqlx::query(
-        "update private.topics_write_revoke set status='revoked',decided_at=clock_timestamp()
+        "update private.topics_write_revoke set status='revoked',decided_at=$3::text::timestamptz
  where id=$1::text::uuid and room_id=$2::text::uuid and status='pending'",
     )
     .bind(&key)
     .bind(&room)
+    .bind(&action_at)
     .execute(&mut *db)
     .await?;
     if changed.rows_affected() == 0 {
@@ -151,12 +154,14 @@ pub(super) async fn respond(db: &mut PgConnection, p: Response) -> Result<Value>
         ("pending", _) => {}
         _ => return Err(DENIED),
     }
+    let action_at = jiff::Timestamp::now().to_string();
     if p.p_accept {
         let changed = sqlx::query(
-            "update private.topics_write_join set joined_at=clock_timestamp(),removed_at=null
+            "update private.topics_write_join set joined_at=$2::text::timestamptz,removed_at=null
  where room_id=$1::text::uuid",
         )
         .bind(&room)
+        .bind(&action_at)
         .execute(&mut *db)
         .await?;
         if changed.rows_affected() == 0 {
@@ -164,7 +169,7 @@ pub(super) async fn respond(db: &mut PgConnection, p: Response) -> Result<Value>
  .bind(&room).execute(&mut *db).await?;
         }
     }
-    sqlx::query("update private.topics_write_answer set status=$2,decided_at=clock_timestamp() where id=$1::text::uuid and status='pending' returning id")
- .bind(key).bind(if p.p_accept{"accepted"}else{"rejected"}).fetch_optional(db).await?.ok_or(CONFLICT)?;
+    sqlx::query("update private.topics_write_answer set status=$2,decided_at=$3::text::timestamptz where id=$1::text::uuid and status='pending' returning id")
+ .bind(key).bind(if p.p_accept{"accepted"}else{"rejected"}).bind(&action_at).fetch_optional(db).await?.ok_or(CONFLICT)?;
     Ok(json!(room))
 }

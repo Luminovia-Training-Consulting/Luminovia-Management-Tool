@@ -150,10 +150,10 @@ impl Notice<'_> {
     Self::Mention{..}=>sqlx::query_as("with changed as (
         insert into private.chat_write_notices(user_id,kind,resource_id)
         select person,'chat_message',$1::text::uuid from unnest($2::text[]::uuid[]) person
-        on conflict(user_id,kind,resource_id) do update set read_at=null,created_at=clock_timestamp()
+        on conflict(user_id,kind,resource_id) do update set read_at=null,created_at=$3::text::timestamptz
         returning id,created_at)
         select id::text,created_at::text from changed where not exists(
-          select from private.chat_write_notices prior where prior.id=changed.id)").bind(resource).bind(&selected),
+          select from private.chat_write_notices prior where prior.id=changed.id)").bind(resource).bind(&selected).bind(jiff::Timestamp::now().to_string()),
     Self::Chat=>sqlx::query_as("insert into private.chat_write_notices(user_id,kind,resource_id)
         select person,'chat_message',$1::text::uuid from unnest($2::text[]::uuid[]) person
         on conflict do nothing
@@ -161,10 +161,10 @@ impl Notice<'_> {
     Self::Reply=>sqlx::query_as("with changed as (
         insert into private.forum_new_notice(user_id,kind,resource_id)
         select person,'forum_reply',$1::text::uuid from unnest($2::text[]::uuid[]) person
-        on conflict(user_id,kind,resource_id) do update set read_at=null,created_at=clock_timestamp()
+        on conflict(user_id,kind,resource_id) do update set read_at=null,created_at=$3::text::timestamptz
         returning id,created_at)
         select id::text,created_at::text from changed where not exists(
-          select from private.forum_new_notice prior where prior.id=changed.id)").bind(resource).bind(&selected),
+          select from private.forum_new_notice prior where prior.id=changed.id)").bind(resource).bind(&selected).bind(jiff::Timestamp::now().to_string()),
     Self::Feedback{user}=>sqlx::query_as("insert into private.cw_assign_notifications(user_id,kind,resource_id) values($1::text::uuid,'course_assignment_feedback',$2::text::uuid)
  returning id::text,created_at::text").bind(*user).bind(resource),
     Self::Broadcast=>sqlx::query_as("insert into private.assist_edit_notifications(user_id,kind,resource_id) select id,'portal_announcement',revision_id from private.assist_recipients where revision_id=$1::text::uuid on conflict do nothing

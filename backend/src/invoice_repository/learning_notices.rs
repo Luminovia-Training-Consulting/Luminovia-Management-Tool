@@ -91,20 +91,20 @@ impl Notice<'_> {
             if !selected.is_empty() {
                 sqlx::query("insert into private.learning_notice_write(user_id,kind,resource_id)
                 select user_id,kind,resource_id from private.learning_notice_recipients where user_id=any($1::text[]::uuid[])
-                on conflict(user_id,kind,resource_id) do update set read_at=null,created_at=clock_timestamp()")
-                .bind(&selected).execute(&mut *db).await?;
+                on conflict(user_id,kind,resource_id) do update set read_at=null,created_at=$2::text::timestamptz")
+                .bind(&selected).bind(jiff::Timestamp::now().to_string()).execute(&mut *db).await?;
             }
             return super::notice_policy::finish(db).await;
         }
         let statement = if matches!(self, Self::Assignment(..)) {
-            "insert into private.learning_notice_write(user_id,kind,resource_id)
-             select user_id,kind,resource_id from private.learning_notice_recipients on conflict do nothing"
+            sqlx::query("insert into private.learning_notice_write(user_id,kind,resource_id)
+             select user_id,kind,resource_id from private.learning_notice_recipients on conflict do nothing")
         } else {
-            "insert into private.learning_notice_write(user_id,kind,resource_id)
+            sqlx::query("insert into private.learning_notice_write(user_id,kind,resource_id)
              select user_id,kind,resource_id from private.learning_notice_recipients
-             on conflict(user_id,kind,resource_id) do update set read_at=null,created_at=clock_timestamp()"
+             on conflict(user_id,kind,resource_id) do update set read_at=null,created_at=$1::text::timestamptz").bind(jiff::Timestamp::now().to_string())
         };
-        sqlx::query(statement).execute(db).await?;
+        statement.execute(db).await?;
         Ok(())
     }
 }

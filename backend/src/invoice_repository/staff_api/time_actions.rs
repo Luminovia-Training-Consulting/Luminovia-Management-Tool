@@ -235,10 +235,8 @@ pub(super) async fn save(db: &mut PgConnection, p: Save) -> Result<Value> {
     {
         return Err(BAD);
     }
-    let clock: String = sqlx::query_scalar("select clock_timestamp()::text")
-        .fetch_one(&mut *db)
-        .await?;
-    if end > stamp(&clock)? {
+    let now = Timestamp::now();
+    if end > now {
         return Err(BAD);
     }
     lock(db, &actor, &actor, &session, None).await?;
@@ -269,6 +267,7 @@ pub(super) async fn save(db: &mut PgConnection, p: Save) -> Result<Value> {
                 .bind(v.break_minutes)
                 .bind(v.note)
                 .bind(version.checked_add(1).ok_or(BAD)?)
+                .bind(now.to_string())
                 .bind(&key)
                 .bind(version)
                 .execute(&mut *db)
@@ -343,9 +342,7 @@ pub(super) async fn manage(db: &mut PgConnection, p: Manage) -> Result<Value> {
     if prior.try_get::<&str, _>("state")? != required {
         return Err(BAD);
     }
-    let now: String = sqlx::query_scalar("select clock_timestamp()::text")
-        .fetch_one(&mut *db)
-        .await?;
+    let now = Timestamp::now().to_string();
     one(
         sqlx::query(super::super::business_activity::REVIEWED_TEACHING_TIME)
             .bind(next)
@@ -374,8 +371,8 @@ pub(super) async fn manage(db: &mut PgConnection, p: Manage) -> Result<Value> {
     if !submit {
         one(sqlx::query("insert into private.staff_clock_notice(user_id,kind,resource_id)
           values($1::text::uuid,'timesheet_reviewed',$2::text::uuid)
-          on conflict(user_id,kind,resource_id) do update set read_at=null,created_at=clock_timestamp()")
-          .bind(owner).bind(key).execute(db).await?.rows_affected())?;
+          on conflict(user_id,kind,resource_id) do update set read_at=null,created_at=$3::text::timestamptz")
+          .bind(owner).bind(key).bind(&now).execute(db).await?.rows_affected())?;
     }
     Ok(result)
 }

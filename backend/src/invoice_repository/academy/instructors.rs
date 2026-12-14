@@ -106,7 +106,6 @@ pub(super) async fn assign(db: &mut PgConnection, input: Assign) -> Result<Value
         "select p.teacher,p.blocked,t.time_zone,
             (select starts_at::text from private.academy_staff_slots s
              order by s.starts_at limit 1) first_start,
-            clock_timestamp()::text observed,
             exists(select from private.academy_staff_link where released_at is null) assigned,
             exists(select from private.academy_assignment_other_request) prior_claim,
             exists(select from private.academy_staff_conflicts) conflicts
@@ -128,7 +127,7 @@ pub(super) async fn assign(db: &mut PgConnection, input: Assign) -> Result<Value
         .try_get::<Option<&str>, _>("first_start")?
         .map(stamp)
         .transpose()?;
-    let observed = stamp(schedule.try_get("observed")?)?;
+    let observed = jiff::Timestamp::now();
     if first.is_none_or(|start| start <= observed) {
         return Ok(status("schedule_required"));
     }
@@ -175,8 +174,9 @@ pub(super) async fn assign(db: &mut PgConnection, input: Assign) -> Result<Value
     sqlx::query(crate::invoice_repository::business_activity::CREATED_ACADEMY_STAFF_ALLOCATION)
         .execute(&mut *db)
         .await?;
+    let action_at = observed.to_string();
     if let Some(room) = participant_room(db).await? {
-        grant_chat(db, &room, &teacher).await?;
+        grant_chat(db, &room, &teacher, &action_at).await?;
     }
     audit(db, "academy.instructor.assigned", &course_id, &teacher).await?;
     Ok(response("confirmed", &claim))
@@ -255,16 +255,15 @@ pub(super) async fn release(db: &mut PgConnection, input: Release) -> Result<Val
     if current != "confirmed" {
         return Err(BAD);
     }
-    let released: String = sqlx::query_scalar("select clock_timestamp()::text")
-        .fetch_one(&mut *db)
-        .await?;
+    let released = jiff::Timestamp::now();
     let first:String=sqlx::query_scalar(
         "select starts_at::text from private.academy_staff_sessions s where starts_at is not null order by s.starts_at limit 1",
     ).fetch_optional(&mut *db).await?.ok_or(BAD)?;
     let stamp = super::super::period::stamp;
-    if stamp(&first)? <= stamp(&released)? {
+    if stamp(&first)? <= released {
         return Err(BAD);
     }
+    let released = released.to_string();
     sqlx::query(crate::invoice_repository::business_activity::REVIEWED_UPDATED_ACADEMY_STAFF_CLAIM)
         .execute(&mut *db)
         .await?;
@@ -304,7 +303,7 @@ pub(super) async fn release(db: &mut PgConnection, input: Release) -> Result<Val
             .bind(&room).bind(teacher).execute(&mut *db).await?;
     }
     if let Some(room) = participant_room(db).await? {
-        release_chat(db, &room, teacher).await?;
+        release_chat(db, &room, teacher, &released).await?;
     }
     sqlx::query(
         "insert into private.academy_release_requests(actor_id,request_id,claim_id,reason)
@@ -327,7 +326,12 @@ async fn chat_member(db: &mut PgConnection, room: &str) -> Result<Option<bool>> 
         .bind(room).fetch_optional(db).await?)
 }
 
-async fn grant_chat(db: &mut PgConnection, room: &str, teacher: &str) -> Result<()> {
+async fn grant_chat(
+    db: &mut PgConnection,
+    room: &str,
+    teacher: &str,
+    action_at: &str,
+) -> Result<()> {
     let member = chat_member(db, room).await?;
     let updated = sqlx::query(
         "update private.academy_staff_chat_origins set assignment=true,manual=manual and $2,unknown=unknown and $2
@@ -350,16 +354,21 @@ async fn grant_chat(db: &mut PgConnection, room: &str, teacher: &str) -> Result<
                 .bind(room).bind(teacher).execute(db).await?;
         }
         Some(false) => {
-            sqlx::query("update private.academy_staff_chat_members set removed_at=null,joined_at=clock_timestamp()
+            sqlx::query("update private.academy_staff_chat_members set removed_at=null,joined_at=$2::text::timestamptz
                 where room_id=$1::text::uuid and removed_at is not null")
-                .bind(room).execute(db).await?;
+                .bind(room).bind(action_at).execute(db).await?;
         }
         Some(true) => {}
     }
     Ok(())
 }
 
-async fn release_chat(db: &mut PgConnection, room: &str, teacher: &str) -> Result<()> {
+async fn release_chat(
+    db: &mut PgConnection,
+    room: &str,
+    teacher: &str,
+    action_at: &str,
+) -> Result<()> {
     if chat_member(db, room).await? != Some(true) {
         return Ok(());
     }
@@ -390,10 +399,11 @@ async fn release_chat(db: &mut PgConnection, room: &str, teacher: &str) -> Resul
         return Err(CONFLICT);
     }
     sqlx::query(
-        "update private.academy_staff_chat_members set removed_at=clock_timestamp()
+        "update private.academy_staff_chat_members set removed_at=$2::text::timestamptz
         where room_id=$1::text::uuid and removed_at is null",
     )
     .bind(room)
+    .bind(action_at)
     .execute(&mut *db)
     .await?;
     sqlx::query("update private.academy_staff_chat_origins set assignment=false where room_id=$1::text::uuid")

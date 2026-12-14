@@ -81,7 +81,7 @@ async fn edit(
 ) -> Result<i32> {
     let current = sqlx::query(
         "select room_id::text,body,content_version,edited_at::text,document_id is not null attached,
-       deleted_at is not null deleted,created_at::text,clock_timestamp()::text as observed
+       deleted_at is not null deleted,created_at::text
        from private.chat_write_edit_row for update",
     )
     .fetch_optional(&mut *db)
@@ -91,13 +91,16 @@ async fn edit(
     if requested.is_some_and(|v| v != expected) {
         return Err(STALE);
     }
-    let times=sqlx::query_as::<_,(String,Option<String>)>(
- "select statement_timestamp()::text,e.created_at::text from private.chat_write_edit_times e order by e.created_at desc limit 30")
- .fetch_all(&mut *db).await?;
-    let now = &times.first().ok_or(DENIED)?.0;
+    let times = sqlx::query_scalar::<_, Option<String>>(
+        "select created_at::text from private.chat_write_edit_times order by created_at desc limit 30")
+        .fetch_all(&mut *db).await?;
+    if times.is_empty() {
+        return Err(DENIED);
+    }
+    let observed = jiff::Timestamp::now();
     if crate::invoice_repository::period::reached(
-        now,
-        times.get(29).and_then(|r| r.1.as_deref()),
+        observed,
+        times.get(29).and_then(Option::as_deref),
         60,
     )? {
         return Err(ReadError::RateLimited);
@@ -106,20 +109,14 @@ async fn edit(
         return Err(DENIED);
     }
     use crate::invoice_repository::period::{elapsed, stamp};
-    if elapsed(
-        stamp(current.try_get("created_at")?)?,
-        stamp(current.try_get("observed")?)?,
-    ) > 15 * 60 * 1_000_000
-    {
+    if elapsed(stamp(current.try_get("created_at")?)?, observed) > 15 * 60 * 1_000_000 {
         return Err(BAD);
     }
     let body = active_body(proposed, current.try_get("attached")?)?;
     let room = current.try_get::<&str, _>("room_id")?;
     save_revision(db, message, room, &current, "edited").await?;
     let encrypted = encrypt(db, &format!("message:{message}:{room}:body"), body).await?;
-    let edited: String = sqlx::query_scalar("select clock_timestamp()::text")
-        .fetch_one(&mut *db)
-        .await?;
+    let edited = observed.to_string();
     let changed = current.try_get::<&str, _>("body")? != encrypted
         || current.try_get::<Option<&str>, _>("edited_at")? != Some(edited.as_str());
     let version = chat_effects::version(expected, changed)?;
@@ -158,14 +155,16 @@ pub(super) async fn delete(db: &mut PgConnection, input: Message) -> Result<Valu
     let room = current.try_get::<&str, _>("room_id")?;
     save_revision(db, &message, room, &current, "deleted").await?;
     let expected: i32 = current.try_get("content_version")?;
+    let action_time = jiff::Timestamp::now().to_string();
     let version = chat_effects::version(expected, true)?;
     let effect = Mutation::Delete(version);
     effect.begin(db, &message).await?;
     let row = sqlx::query(
         "update private.chat_write_delete_row
-       set body='',document_id=null,deleted_at=clock_timestamp(),content_version=$1
+       set body='',document_id=null,deleted_at=$1::text::timestamptz,content_version=$2
        where content_version=$2 and deleted_at is null",
     )
+    .bind(&action_time)
     .bind(version)
     .bind(expected)
     .execute(&mut *db)
@@ -174,8 +173,8 @@ pub(super) async fn delete(db: &mut PgConnection, input: Message) -> Result<Valu
         return Err(STALE);
     }
     effect.finish(db).await?;
-    sqlx::query("update private.chat_write_deleted_reactions set removed_at=clock_timestamp() where removed_at is null")
-        .execute(db).await?;
+    sqlx::query("update private.chat_write_deleted_reactions set removed_at=$1::text::timestamptz where removed_at is null")
+        .bind(&action_time).execute(db).await?;
     Ok(Value::Null)
 }
 

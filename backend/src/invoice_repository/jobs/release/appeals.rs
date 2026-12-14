@@ -186,7 +186,8 @@ pub(in crate::invoice_repository::jobs) async fn review(
             Err(STALE)
         };
     }
-    let changed=sqlx::query("update private.appeal_write_review set decision=$1,decision_reason=$2,reviewed_at=clock_timestamp(),reviewed_by=auth.uid() where decision is null").bind(p.p_approve).bind(why).execute(&mut *db).await?;
+    let reviewed = jiff::Timestamp::now().to_string();
+    let changed=sqlx::query("update private.appeal_write_review set decision=$1,decision_reason=$2,reviewed_at=$3::text::timestamptz,reviewed_by=auth.uid() where decision is null").bind(p.p_approve).bind(why).bind(&reviewed).execute(&mut *db).await?;
     if changed.rows_affected() != 1 {
         return Err(STALE);
     }
@@ -195,7 +196,7 @@ pub(in crate::invoice_repository::jobs) async fn review(
         .bind(json!({"approved":p.p_approve}).to_string())
         .execute(&mut *db)
         .await?;
-    if sqlx::query("update private.appeal_write_notifications set read_at=null,created_at=clock_timestamp() where kind='claim_cancelled' and user_id=$1::text::uuid and resource_id=$2::text::uuid").bind(&owner).bind(&key).execute(&mut *db).await?.rows_affected()==0{
+    if sqlx::query("update private.appeal_write_notifications set read_at=null,created_at=$3::text::timestamptz where kind='claim_cancelled' and user_id=$1::text::uuid and resource_id=$2::text::uuid").bind(&owner).bind(&key).bind(&reviewed).execute(&mut *db).await?.rows_affected()==0{
   crate::invoice_repository::notification_create::Notice::AppealDecision{user:&owner}.insert(db,&key).await?;
  }
     Ok(Value::Null)

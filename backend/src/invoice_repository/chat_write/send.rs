@@ -246,19 +246,20 @@ pub(in crate::invoice_repository) async fn send_message(
     }
     // Once 30 messages are in the window the actor limit wins. Otherwise
     // this same batch includes every company message in the minute.
-    let events = sqlx::query_as::<_, (String, bool, Option<String>, bool)>(
-        "select statement_timestamp()::text,protected,e.created_at::text,same_company
+    let events = sqlx::query_as::<_, (bool, Option<String>, bool)>(
+        "select protected,e.created_at::text,same_company
  from private.chat_write_send_times e order by e.created_at desc limit 30",
     )
     .fetch_all(&mut *db)
     .await?;
-    let (now, protected, _, _) = events.first().ok_or(DENIED)?;
-    let nth = events.get(29).and_then(|r| r.2.as_deref());
+    let now = jiff::Timestamp::now();
+    let (protected, _, _) = events.first().ok_or(DENIED)?;
+    let nth = events.get(29).and_then(|r| r.1.as_deref());
     let company = events
         .iter()
-        .filter(|r| r.3)
+        .filter(|r| r.2)
         .nth(7)
-        .and_then(|r| r.2.as_deref());
+        .and_then(|r| r.1.as_deref());
     use crate::invoice_repository::period::reached;
     if reached(now, nth, 60)? || (*protected && reached(now, company, 60)?) {
         return Err(ReadError::RateLimited);

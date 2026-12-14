@@ -343,8 +343,8 @@ async fn grant(db: &mut PgConnection, room: &str, user: &str) -> WriteResult {
             .bind(room).bind(user).bind(live).execute(&mut *db).await?)?;
     }
     if member.is_some() {
-        changed(sqlx::query("update private.ciw_members set joined_at=clock_timestamp(),removed_at=null where room_id=$1::text::uuid")
-            .bind(room).execute(db).await?)
+        changed(sqlx::query("update private.ciw_members set joined_at=$2::text::timestamptz,removed_at=null where room_id=$1::text::uuid")
+            .bind(room).bind(jiff::Timestamp::now().to_string()).execute(db).await?)
     } else {
         changed(sqlx::query("insert into private.ciw_members(room_id,user_id) values($1::text::uuid,$2::text::uuid)")
             .bind(room).bind(user).execute(db).await?)

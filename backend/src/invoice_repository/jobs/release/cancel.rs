@@ -111,9 +111,9 @@ impl Locked {
             sqlx::query("insert into private.decision_write_actions(actor_id,request_id,payload,result) values(auth.uid(),gen_random_uuid(),$1::text::jsonb,$2::text::uuid)").bind(payload.to_string()).bind(&self.claim).execute(&mut *db).await?;
         }
         if !recipients.is_empty() {
-            sqlx::query("update private.release_write_notices set read_at=null,created_at=clock_timestamp()
+            sqlx::query("update private.release_write_notices set read_at=null,created_at=$3::text::timestamptz
  where kind='job_reopened' and resource_id=$1::text::uuid and user_id=any($2::text[]::uuid[]) and created_at<transaction_timestamp()")
- .bind(&self.job).bind(&recipients).execute(&mut *db).await?;
+ .bind(&self.job).bind(&recipients).bind(jiff::Timestamp::now().to_string()).execute(&mut *db).await?;
             notify(db, "job_reopened", &self.job, &recipients).await?;
             let occupied=sqlx::query("select id from private.publication_claims where job_id=$1::text::uuid and status='confirmed' limit 50001")
  .bind(&self.job).fetch_all(&mut *db).await?.len();
@@ -174,6 +174,6 @@ impl Locked {
     }
 }
 async fn remove(db: &mut PgConnection, room: &str) -> Result<()> {
-    sqlx::query("update private.release_write_members set removed_at=clock_timestamp() where room_id=$1::text::uuid and removed_at is null").bind(room).execute(db).await?;
+    sqlx::query("update private.release_write_members set removed_at=$2::text::timestamptz where room_id=$1::text::uuid and removed_at is null").bind(room).bind(jiff::Timestamp::now().to_string()).execute(db).await?;
     Ok(())
 }

@@ -201,8 +201,7 @@ impl InvoiceRepository {
                         (select created_at::text from activity a where mode='invite' and own
                             and created_at is not null order by a.created_at desc limit 1 offset $3) as actor_invite,
                         (select created_at::text from activity a where mode='invite' and destination
-                            and created_at is not null order by a.created_at desc limit 1) as address_invite,
-                        statement_timestamp()::text as observed,clock_timestamp()::text as current_at"
+                            and created_at is not null order by a.created_at desc limit 1) as address_invite"
                 )
             };
         }
@@ -217,14 +216,10 @@ impl InvoiceRepository {
             .bind(OWN_INVITES - 1)
             .fetch_one(db)
             .await?;
-        if reached(
-            row.try_get("current_at")?,
-            row.try_get("actor_request")?,
-            60 * 60,
-        )? {
+        let observed = jiff::Timestamp::now();
+        if reached(observed, row.try_get("actor_request")?, 60 * 60)? {
             return Err(ReadError::RateLimited);
         }
-        let observed = row.try_get("observed")?;
         let blocked = reached(observed, row.try_get("installation_invite")?, INVITE_WINDOW)?
             || reached(observed, row.try_get("actor_invite")?, INVITE_WINDOW)?
             || reached(observed, row.try_get("address_invite")?, INVITE_WINDOW)?;

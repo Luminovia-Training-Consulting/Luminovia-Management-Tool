@@ -128,6 +128,7 @@ pub(super) async fn certificate(db: &mut PgConnection, c: &Change<'_>) -> Result
         sqlx::query(crate::invoice_repository::business_activity::UPDATED_WS_EDIT_CERT)
             .bind(reason)
             .bind(&target)
+            .bind(jiff::Timestamp::now().to_string())
             .fetch_optional(&mut *db)
             .await?
             .ok_or(BAD)?;

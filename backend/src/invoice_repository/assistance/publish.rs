@@ -96,6 +96,7 @@ async fn publish(
             .bind(key)
             .bind(next)
             .bind(version)
+            .bind(jiff::Timestamp::now().to_string())
             .execute(&mut *db)
             .await?;
     if updated.rows_affected() != 1 {

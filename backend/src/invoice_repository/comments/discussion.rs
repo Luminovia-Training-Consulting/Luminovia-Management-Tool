@@ -160,11 +160,14 @@ pub(super) async fn add(db: &mut PgConnection, input: Add) -> Result<Value> {
         }
         return Ok(json!(old.try_get::<&str, _>("id")?));
     }
-    let events=sqlx::query_as::<_,(String,Option<String>)>(
- "select statement_timestamp()::text,c.created_at::text from private.comment_author_times c order by c.created_at desc limit 100")
+    let events=sqlx::query_scalar::<_,Option<String>>(
+ "select c.created_at::text from private.comment_author_times c order by c.created_at desc limit 100")
  .fetch_all(&mut *db).await?;
-    let now = &events.first().ok_or(DENIED)?.0;
-    let nth = |index: usize| events.get(index).and_then(|r| r.1.as_deref());
+    if events.is_empty() {
+        return Err(DENIED);
+    }
+    let now = jiff::Timestamp::now();
+    let nth = |index: usize| events.get(index).and_then(Option::as_deref);
     if reached(now, nth(9), 60)? || reached(now, nth(99), 86400)? {
         return Err(ReadError::RateLimited);
     }
@@ -213,14 +216,16 @@ pub(super) async fn edit(db: &mut PgConnection, input: Edit) -> Result<Value> {
     if last == text {
         return Ok(Value::Null);
     }
+    let action_at = jiff::Timestamp::now().to_string();
     sqlx::query("insert into private.comment_edit_revision(comment_id,version,actor_id,previous_body,action)
         values($1::text::uuid,$2,auth.uid(),$3,'edit')")
         .bind(&id).bind(previous).bind(last).execute(&mut *db).await?;
     sqlx::query(
-        "update private.comment_edit_row set body=$1,version=$2,updated_at=clock_timestamp()",
+        "update private.comment_edit_row set body=$1,version=$2,updated_at=$3::text::timestamptz",
     )
     .bind(text)
     .bind(next)
+    .bind(action_at)
     .execute(&mut *db)
     .await?;
     sqlx::query(crate::admin_activity::COMMENT_EDIT_AUDIT)
@@ -249,12 +254,13 @@ pub(super) async fn moderate(db: &mut PgConnection, input: Moderate) -> Result<V
     } else {
         ("restore", "comment.restored")
     };
+    let action_at = jiff::Timestamp::now().to_string();
     sqlx::query("insert into private.comment_moderate_revision(comment_id,version,actor_id,previous_body,action,reason)
         values($1::text::uuid,$2,auth.uid(),$3,$4,$5)")
         .bind(&id).bind(previous).bind(old.try_get::<&str,_>("body")?).bind(decision).bind(reason)
         .execute(&mut *db).await?;
-    sqlx::query("update private.comment_moderate_row set hidden=$1,moderation_reason=$2,version=$3,updated_at=clock_timestamp()")
-        .bind(hidden).bind(reason).bind(next).execute(&mut *db).await?;
+    sqlx::query("update private.comment_moderate_row set hidden=$1,moderation_reason=$2,version=$3,updated_at=$4::text::timestamptz")
+        .bind(hidden).bind(reason).bind(next).bind(action_at).execute(&mut *db).await?;
     sqlx::query(crate::admin_activity::COMMENT_MODERATE_AUDIT)
         .bind(audit)
         .bind(&id)

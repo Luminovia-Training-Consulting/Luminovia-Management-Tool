@@ -7,6 +7,7 @@ async fn grant(
     user: &str,
     member: Option<bool>,
     prior: Option<Origins>,
+    at: &str,
 ) -> Result<()> {
     let live = member == Some(true);
     if let Some((_, manual, unknown)) = prior {
@@ -19,7 +20,7 @@ async fn grant(
     if member.is_none() {
         sqlx::query("insert into private.enrol_write_members(room_id,user_id) values($1::text::uuid,$2::text::uuid)").bind(room).bind(user).execute(db).await?;
     } else {
-        sqlx::query("update private.enrol_write_members set joined_at=clock_timestamp(),removed_at=null where room_id=$1::text::uuid").bind(room).execute(db).await?;
+        sqlx::query("update private.enrol_write_members set joined_at=$2::text::timestamptz,removed_at=null where room_id=$1::text::uuid").bind(room).bind(at).execute(db).await?;
     }
     Ok(())
 }
@@ -56,6 +57,7 @@ pub(super) async fn sync(db: &mut PgConnection, user: &str, mode: Mode) -> Resul
     if rooms.is_empty() {
         return Ok(());
     }
+    let at = jiff::Timestamp::now().to_string();
     if !matches!(mode, Mode::Active)
         && sqlx::query_scalar::<_, bool>("select exists(select from private.enrol_claims)")
             .fetch_one(&mut *db)
@@ -69,9 +71,9 @@ pub(super) async fn sync(db: &mut PgConnection, user: &str, mode: Mode) -> Resul
         let origins:Option<Origins>=sqlx::query_as("select assignment,manual,unknown from private.enrol_write_origins where room_id=$1::text::uuid for update")
  .bind(&room).fetch_optional(&mut *db).await?;
         if matches!(mode, Mode::Active) {
-            grant(db, &room, user, member, origins).await?;
+            grant(db, &room, user, member, origins, &at).await?;
         } else if member == Some(true) && release(mode, owner.as_deref() == Some(user), origins)? {
-            sqlx::query("update private.enrol_write_members set removed_at=clock_timestamp() where room_id=$1::text::uuid and removed_at is null").bind(&room).execute(&mut *db).await?;
+            sqlx::query("update private.enrol_write_members set removed_at=$2::text::timestamptz where room_id=$1::text::uuid and removed_at is null").bind(&room).bind(&at).execute(&mut *db).await?;
             sqlx::query("update private.enrol_write_origins set assignment=false where room_id=$1::text::uuid").bind(&room).execute(&mut *db).await?;
         }
     }

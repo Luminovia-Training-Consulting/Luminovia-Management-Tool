@@ -281,10 +281,8 @@ pub(super) async fn reserve(
 }
 
 async fn quota(db: &mut PgConnection, size: i64) -> Result<()> {
-    let (now,nth):(String,Option<String>)=sqlx::query_as(
-        "select now()::text,(select created_at::text from private.reservation_recent order by created_at desc offset 9 limit 1)")
-        .fetch_one(&mut *db).await?;
-    if crate::invoice_repository::period::reached(&now, nth.as_deref(), 60)? {
+    let nth:Option<String>=sqlx::query_scalar("select created_at::text from private.reservation_recent order by created_at desc offset 9 limit 1").fetch_optional(&mut *db).await?;
+    if crate::invoice_repository::period::reached(jiff::Timestamp::now(), nth.as_deref(), 60)? {
         return Err(ReadError::RateLimited);
     }
     let (owner_max,total_max):(i64,i64)=sqlx::query_as(

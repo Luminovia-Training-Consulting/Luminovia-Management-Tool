@@ -170,11 +170,13 @@ async fn persist(
     } else {
         crate::invoice_repository::business_activity::REVIEWED_UPDATED_TIMED_GRADE_EXAM
     };
-    let changed = sqlx::query(query)
-        .bind(next)
-        .bind(version)
-        .execute(&mut *db)
-        .await?;
+    let statement = sqlx::query(query).bind(next).bind(version);
+    let statement = if publish {
+        statement.bind(jiff::Timestamp::now().to_string())
+    } else {
+        statement
+    };
+    let changed = statement.execute(&mut *db).await?;
     if changed.rows_affected() != 1 {
         return Err(STALE);
     }

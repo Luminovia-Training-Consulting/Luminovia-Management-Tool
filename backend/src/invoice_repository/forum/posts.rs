@@ -28,10 +28,10 @@ pub(super) struct Delete {
 }
 
 async fn rate(db: &mut PgConnection) -> Result<()> {
-    let (now,nth):(String,Option<String>)=sqlx::query_as(
- "select clock_timestamp()::text,(select p.created_at::text from private.forum_own_posts p order by p.created_at desc offset 19 limit 1)")
- .fetch_one(db).await?;
-    if crate::invoice_repository::period::reached(&now, nth.as_deref(), 60)? {
+    let nth: Option<String> = sqlx::query_scalar(
+        "select p.created_at::text from private.forum_own_posts p order by p.created_at desc offset 19 limit 1")
+        .fetch_optional(db).await?;
+    if crate::invoice_repository::period::reached(jiff::Timestamp::now(), nth.as_deref(), 60)? {
         return Err(LIMIT);
     }
     Ok(())
@@ -84,9 +84,10 @@ pub(super) async fn create(db: &mut PgConnection, input: Create) -> Result<Value
     Ok(Value::String(thread))
 }
 
-async fn touch(db: &mut PgConnection) -> Result<()> {
+async fn touch(db: &mut PgConnection, action_at: &str) -> Result<()> {
     let changes =
-        sqlx::query("update private.forum_edit_activity set updated_at=clock_timestamp()")
+        sqlx::query("update private.forum_edit_activity set updated_at=$1::text::timestamptz")
+            .bind(action_at)
             .execute(db)
             .await?;
     if changes.rows_affected() != 1 {
@@ -131,8 +132,9 @@ pub(super) async fn add(db: &mut PgConnection, input: Add) -> Result<Value> {
         return Err(LIMIT);
     }
     rate(db).await?;
+    let action_at = jiff::Timestamp::now().to_string();
     let post = insert(db, &thread, Some(&client), &doc).await?;
-    touch(db).await?;
+    touch(db, &action_at).await?;
     crate::invoice_repository::notification_create::Notice::Reply
         .insert(db, &thread)
         .await?;
@@ -208,12 +210,14 @@ pub(super) async fn edit(db: &mut PgConnection, input: Edit) -> Result<Value> {
     if Some(old.version) != input.p_expected_version {
         return Err(STALE);
     }
-    let (now,nth):(String,Option<String>)=sqlx::query_as(
- "select clock_timestamp()::text,(select r.created_at::text from private.forum_own_revisions r order by r.created_at desc offset 19 limit 1)")
- .fetch_one(&mut *db).await?;
-    if crate::invoice_repository::period::reached(&now, nth.as_deref(), 60)? {
+    let observed = jiff::Timestamp::now();
+    let nth: Option<String> = sqlx::query_scalar(
+        "select r.created_at::text from private.forum_own_revisions r order by r.created_at desc offset 19 limit 1")
+        .fetch_optional(&mut *db).await?;
+    if crate::invoice_repository::period::reached(observed, nth.as_deref(), 60)? {
         return Err(LIMIT);
     }
+    let action_at = observed.to_string();
     let next = save_revision(db, &post, &old).await?;
     let changes =
         sqlx::query(crate::invoice_repository::business_activity::UPDATED_FORUM_EDIT_POST)
@@ -221,12 +225,13 @@ pub(super) async fn edit(db: &mut PgConnection, input: Edit) -> Result<Value> {
             .bind(doc.text)
             .bind(next)
             .bind(old.version)
+            .bind(&action_at)
             .execute(&mut *db)
             .await?;
     if changes.rows_affected() != 1 {
         return Err(STALE);
     }
-    touch(db).await?;
+    touch(db, &action_at).await?;
     Ok(Value::Null)
 }
 
@@ -248,6 +253,7 @@ pub(super) async fn delete(db: &mut PgConnection, input: Delete) -> Result<Value
             .bind(tombstone.to_string())
             .bind(next)
             .bind(old.version)
+            .bind(jiff::Timestamp::now().to_string())
             .execute(&mut *db)
             .await?;
     if changes.rows_affected() != 1 {

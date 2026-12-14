@@ -308,12 +308,16 @@ pub(super) async fn complete(db: &mut PgConnection, p: Complete) -> Result<Value
     } else {
         crate::invoice_repository::business_activity::UPDATED_START_DONE_TASKS_2
     };
-    let updated = sqlx::query(sql)
+    let statement = sqlx::query(sql)
         .bind(&key)
         .bind(version.checked_add(1).ok_or(STALE)?)
-        .bind(version)
-        .execute(&mut *db)
-        .await?;
+        .bind(version);
+    let statement = if p.p_completed {
+        statement.bind(jiff::Timestamp::now().to_string())
+    } else {
+        statement
+    };
+    let updated = statement.execute(&mut *db).await?;
     if updated.rows_affected() != 1 {
         return Err(STALE);
     }

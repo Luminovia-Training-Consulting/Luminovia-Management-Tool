@@ -108,8 +108,9 @@ impl Invoice {
         })
     }
     async fn notify(&self, db: &mut PgConnection, kind: &str) -> Result<()> {
-        let n=sqlx::query("update private.billing_notices set read_at=null,created_at=clock_timestamp() where user_id=$1::text::uuid and kind=$2 and resource_id=$3::text::uuid")
-   .bind(&self.owner).bind(kind).bind(&self.key).execute(&mut *db).await?;
+        let at = Timestamp::now().to_string();
+        let n=sqlx::query("update private.billing_notices set read_at=null,created_at=$4::text::timestamptz where user_id=$1::text::uuid and kind=$2 and resource_id=$3::text::uuid")
+   .bind(&self.owner).bind(kind).bind(&self.key).bind(at).execute(&mut *db).await?;
         if n.rows_affected() == 0 {
             crate::invoice_repository::notification_create::Notice::Invoice {
                 owner: &self.owner,
@@ -279,7 +280,8 @@ pub(super) async fn void(db: &mut PgConnection, p: Void) -> Result<Value> {
         }
         return Err(STALE);
     }
-    let n=sqlx::query("update private.billing_void set voided_at=clock_timestamp(),voided_by=auth.uid(),void_reason=$1 where id=$2::text::uuid and voided_at is null").bind(reason).bind(&key).execute(&mut *db).await?;
+    let at = Timestamp::now().to_string();
+    let n=sqlx::query("update private.billing_void set voided_at=$3::text::timestamptz,voided_by=auth.uid(),void_reason=$1 where id=$2::text::uuid and voided_at is null").bind(reason).bind(&key).bind(at).execute(&mut *db).await?;
     if n.rows_affected() != 1 {
         return Err(STALE);
     }
