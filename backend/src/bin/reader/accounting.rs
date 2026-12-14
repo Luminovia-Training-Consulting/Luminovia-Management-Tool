@@ -77,9 +77,10 @@ pub(super) const PROJECTIONS: &[Projection] = &[
         "register_customer",
         r#"select i.id,i.number,i.issued_on,i.due_on,i.currency,i.total_amount,i.created_at,
  i.document_id,i.document_version_id,i.document_sha256,i.organisation_id,o.name organisation_name,
- case when a.gross and current_setting('luminovia.register_source',true)='customer' then i.accepted_charge_total end accepted_charge_total,
- case when a.gross and current_setting('luminovia.register_source',true)='customer' then i.difference_reason end difference_reason
+ privileged_fields.accepted_charge_total,privileged_fields.difference_reason,privileged_fields.claim_references
  from private.accounting_customer_invoices i join public.organisations o on o.id=i.organisation_id cross join private.analytics_actor a
+ left join lateral(select i.accepted_charge_total::text::numeric as accepted_charge_total,i.difference_reason,i.claim_references
+ where a.gross and current_setting('luminovia.register_source',true)='customer') privileged_fields on true
  left join private.dashboard_memberships m on m.organisation_id=i.organisation_id
  where (current_setting('luminovia.register_source',true)='company' and m.organisation_id is not null)
  or (current_setting('luminovia.register_source',true)='customer' and (a.gross or m.organisation_id is not null))"#,
@@ -87,9 +88,10 @@ pub(super) const PROJECTIONS: &[Projection] = &[
     Projection::new(
         "register_customer_links",
         r#"select i.id invoice_id,r.pos,r.item->>'job_id' job_id,r.item->>'title' title,
- case when a.gross and current_setting('luminovia.register_source',true)='customer' then r.item->>'claim_id' end claim_id
- from private.accounting_customer_invoices i join private.register_customer c on c.id=i.id cross join private.analytics_actor a
- cross join lateral jsonb_array_elements(i.claim_references) with ordinality r(item,pos)"#,
+ visible.claim_id
+ from private.accounting_customer_invoices i join private.register_customer c on c.id=i.id
+ cross join lateral jsonb_array_elements(i.claim_references) with ordinality r(item,pos)
+ left join lateral(select r.item->>'claim_id' as claim_id where c.claim_references is not null) visible on true"#,
     ),
     Projection::new(
         "register_customer_paid",

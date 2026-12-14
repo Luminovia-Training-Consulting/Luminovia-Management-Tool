@@ -12,6 +12,7 @@ use sqlx::{PgConnection, Row, postgres::PgRow};
 use std::collections::BTreeMap;
 mod approval;
 mod claims;
+mod customer_links;
 mod evidence;
 mod expenses;
 mod exports;
@@ -140,7 +141,23 @@ fn pattern(s: &str) -> Result<String> {
     ))
 }
 async fn access(db: &mut PgConnection, _: Empty) -> Result<Value> {
-    let (finance,gross,member,manager):(bool,bool,bool,bool)=sqlx::query_as("select a.finance,a.gross,exists(select from private.dashboard_memberships),c.management and c.jobs and c.companies from private.analytics_actor a cross join private.catalogue_actor c").fetch_optional(db).await?.ok_or(DENIED)?;
+    let (finance, gross, membership, management, jobs, companies): (
+        bool,
+        bool,
+        Option<String>,
+        bool,
+        bool,
+        bool,
+    ) = sqlx::query_as(
+        "select a.finance,a.gross,m.organisation_id::text,c.management,c.jobs,c.companies
+         from private.analytics_actor a cross join private.catalogue_actor c
+         left join private.dashboard_memberships m on true limit 1",
+    )
+    .fetch_optional(db)
+    .await?
+    .ok_or(DENIED)?;
+    let member = membership.is_some();
+    let manager = management && jobs && companies;
     Ok(
         json!({"can_export_all_lecturers":finance,"can_manage_customer_invoices":gross,"can_export_customer":gross||member,"can_review_company_invoice_intakes":gross||manager}),
     )

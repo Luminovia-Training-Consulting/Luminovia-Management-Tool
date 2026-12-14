@@ -60,7 +60,7 @@ struct Payment {
     paid: i128,
     reserved: bool,
 }
-macro_rules! invoices {($condition:literal)=>{concat!("select id::text,claim_id::text,number,status::text,total_amount::text,due_on::text,series_approval_id is not null,exception_approval_id is not null,kind::text,gross_amount::text,base_amount::text,amended from private.statement_invoices", $condition)}}
+macro_rules! invoices {($condition:literal)=>{concat!("select id::text,claim_id::text,number,status::text,total_amount::text,due_on::text,series_approval_id::text,exception_approval_id::text,kind::text,gross_amount::text,base_amount::text,amended from private.statement_invoices", $condition)}}
 async fn payments(db: &mut PgConnection, keys: &[String]) -> Result<BTreeMap<String, Payment>> {
     let mut ledger = BTreeMap::<String, Payment>::new();
     if keys.is_empty() {
@@ -82,7 +82,7 @@ async fn payments(db: &mut PgConnection, keys: &[String]) -> Result<BTreeMap<Str
     )? {
         let line = ledger.entry(row.try_get(1)?).or_default();
         let total = i128::from(cents(row.try_get(4)?)?);
-        if row.try_get::<bool, _>(6)? {
+        if row.try_get::<Option<&str>, _>(6)?.is_some() {
             line.series += total;
         }
         if matches!(row.try_get::<&str, _>(3)?, "cancelled" | "rejected") {
@@ -108,7 +108,9 @@ async fn payments(db: &mut PgConnection, keys: &[String]) -> Result<BTreeMap<Str
             .await?,
     )? {
         let bill = bills.get_mut(row.try_get::<&str, _>(0)?).ok_or(INVALID)?;
-        let weight = if row.try_get::<bool, _>(6)? || row.try_get::<bool, _>(7)? {
+        let weight = if row.try_get::<Option<&str>, _>(6)?.is_some()
+            || row.try_get::<Option<&str>, _>(7)?.is_some()
+        {
             bill.total
         } else {
             i128::from(cents(

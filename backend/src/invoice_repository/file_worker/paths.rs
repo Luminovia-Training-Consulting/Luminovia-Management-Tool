@@ -48,7 +48,11 @@ pub(super) async fn audit(db: &mut PgConnection, input: Download) -> Result<Valu
     Ok(Value::Null)
 }
 
-pub(super) async fn learning(db: &mut PgConnection, input: Learning) -> Result<Value> {
+pub(super) async fn learning(
+    db: &mut PgConnection,
+    input: Learning,
+    readable: bool,
+) -> Result<Value> {
     let run = input.p_run_id.as_deref().map(id).transpose()?;
     let valid = match input.p_kind.as_str() {
         "portfolio_evidence" => run.is_none() && input.p_round_number.is_none(),
@@ -59,10 +63,14 @@ pub(super) async fn learning(db: &mut PgConnection, input: Learning) -> Result<V
     if !valid || !digest(&input.p_sha256) {
         return Ok(Value::Null);
     }
+    let version = id(&input.p_version_id)?;
+    if !readable {
+        return Ok(Value::Null);
+    }
     sqlx::query("select set_config('luminovia.file_worker_version',$1,true),set_config('luminovia.file_worker_kind',$2,true),
         set_config('luminovia.file_worker_hash',$3,true),set_config('luminovia.file_worker_run',$4,true),
         set_config('luminovia.file_worker_round',$5,true)")
-        .bind(id(&input.p_version_id)?).bind(input.p_kind).bind(input.p_sha256).bind(run.unwrap_or_default())
+        .bind(version).bind(input.p_kind).bind(input.p_sha256).bind(run.unwrap_or_default())
         .bind(input.p_round_number.map(|v|v.to_string()).unwrap_or_default()).execute(&mut *db).await?;
     let row: Option<(String, String, String, bool, bool)> = sqlx::query_as(
         "select object_path,scanner_version,edition,operation_fence,storage_fence
@@ -78,9 +86,18 @@ pub(super) async fn learning(db: &mut PgConnection, input: Learning) -> Result<V
     Ok(Value::Null)
 }
 
-pub(super) async fn submission(db: &mut PgConnection, input: Submission) -> Result<Value> {
+pub(super) async fn submission(
+    db: &mut PgConnection,
+    input: Submission,
+    readable: bool,
+) -> Result<Value> {
+    let version = id(&input.p_version_id)?;
+    let run = id(&input.p_run_id)?;
+    if !readable {
+        return Ok(Value::Null);
+    }
     sqlx::query("select set_config('luminovia.file_worker_version',$1,true),set_config('luminovia.file_worker_run',$2,true)")
-        .bind(id(&input.p_version_id)?).bind(id(&input.p_run_id)?).execute(&mut *db).await?;
+        .bind(version).bind(run).execute(&mut *db).await?;
     let row: Option<(String, bool, bool)> = sqlx::query_as(
         "select object_path,operation_fence,storage_fence from private.file_worker_submission_path",
     )

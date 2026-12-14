@@ -1,7 +1,7 @@
 use super::*;
 // Batch evidence for only the returned keys, never for the look-ahead row.
 const LECTURER: &str = "select id::text,number,issued_on::text,due_on::text,currency,total_amount::text,document_id::text,document_version_id::text,document_sha256,created_at::text,status::text,null::text,null::text,null::text,null::text from private.register_lecturer where id=any($1::text[]::uuid[])";
-const CUSTOMER: &str = "select id::text,number,issued_on::text,due_on::text,currency,total_amount::text,document_id::text,document_version_id::text,document_sha256,created_at::text,null::text,organisation_id::text,organisation_name,accepted_charge_total::text,difference_reason from private.register_customer where id=any($1::text[]::uuid[])";
+const CUSTOMER: &str = "select id::text,number,issued_on::text,due_on::text,currency,total_amount::text,document_id::text,document_version_id::text,document_sha256,created_at::text,null::text,organisation_id::text,organisation_name,accepted_charge_total::text,difference_reason,claim_references::text from private.register_customer where id=any($1::text[]::uuid[])";
 const PERSONAL_LINKS: &str = "select invoice_id::text,claim_id::text,job_id::text,title,customer_name,active from private.register_lecturer_links where invoice_id=any($1::text[]::uuid[]) order by invoice_id,claim_id limit $2";
 const CUSTOMER_LINKS: &str = "select invoice_id::text,claim_id,job_id,title,null::text,true from private.register_customer_links where invoice_id=any($1::text[]::uuid[]) order by invoice_id,pos limit $2";
 const PERSONAL_PAID: &str = "select invoice_id::text,id::text,amount::text,currency,paid_at::text,reference,voided_at::text,void_reason,null::text from private.register_lecturer_paid where invoice_id=any($1::text[]::uuid[]) order by invoice_id,created_at,id limit $2";
@@ -86,12 +86,28 @@ pub(super) async fn load(
         (LECTURER, PERSONAL_LINKS, PERSONAL_PAID)
     };
     let mut entries = BTreeMap::<String, Evidence>::new();
+    let mut link_keys = Vec::with_capacity(keys.len());
+    let mut link_count = 0;
     for invoice in sqlx::query(head).bind(keys).fetch_all(&mut *db).await? {
+        let snapshot = if customer {
+            invoice.try_get::<Option<&str>, _>("claim_references")?
+        } else {
+            None
+        };
+        let links = if let Some(raw) = snapshot {
+            if source != Source::Customer {
+                return Err(DENIED);
+            }
+            customer_links::issued(raw, invoice.try_get("organisation_name")?, &mut link_count)?
+        } else {
+            link_keys.push(invoice.try_get::<String, _>(0)?);
+            vec![]
+        };
         entries.insert(
             invoice.try_get(0)?,
             Evidence {
                 invoice,
-                links: vec![],
+                links,
                 payments: vec![],
                 paid: 0,
             },
@@ -100,11 +116,22 @@ pub(super) async fn load(
     if entries.len() != keys.len() {
         return Err(DENIED);
     }
-    for (query, payment) in [(links, false), (paid, true)] {
+    for (query, payment, ids, budget) in [
+        (
+            links,
+            false,
+            link_keys.as_slice(),
+            LIMIT - link_count as i64,
+        ),
+        (paid, true, keys, LIMIT),
+    ] {
+        if ids.is_empty() {
+            continue;
+        }
         for row in bounded(
             sqlx::query(query)
-                .bind(keys)
-                .bind(LIMIT)
+                .bind(ids)
+                .bind(budget)
                 .fetch_all(&mut *db)
                 .await?,
         )? {
@@ -112,6 +139,10 @@ pub(super) async fn load(
             if payment {
                 entry.payment(&row)?;
             } else {
+                link_count += 1;
+                if link_count > MAX_PAYMENTS {
+                    return Err(ReadError::TooLarge);
+                }
                 entry.link(&row)?;
             }
         }

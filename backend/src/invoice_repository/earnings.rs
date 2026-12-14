@@ -47,15 +47,15 @@ const CLAIMS: &str = "
 select claim_id::text,job_id::text,lecturer_id::text,lecturer_name,title,customer_name,
  status::text,amount::text,rate_unit::text,total_amount::text,currency,
  revised_amount,revised_unit,revised_total,invoice_id::text,invoice_status::text,
- invoice_total::text,series,gross_amount::text,exceptional,review_status::text,resolution_note
+ invoice_total::text,series_approval_id::text,gross_amount::text,exception_approval_id::text,review_status::text,resolution_note
 from private.earning_claim_inputs
 where ($1::uuid is null or lecturer_id=$1::uuid) and ($2::uuid is null or claim_id=$2::uuid)
 order by created_at desc,claim_id limit $3";
-const SLOTS: &str = "select claim_id::text,starts_at::text,ends_at::text,released_at is not null
+const SLOTS: &str = "select claim_id::text,starts_at::text,ends_at::text,released_at::text
 from private.earning_session_inputs where claim_id=any($1::text[]::uuid[]) and superseded is null limit $2";
 const PLAN: &str = "select claim_id::text from private.earning_plan_inputs
 where claim_id=any($1::text[]::uuid[]) limit $2";
-type Slot = (String, String, String, bool);
+type Slot = (String, String, String, Option<String>);
 
 impl InvoiceRepository {
     pub async fn earnings(
@@ -230,7 +230,7 @@ fn render(
         schedules
             .entry(id)
             .or_default()
-            .add(&start, &end, released)?;
+            .add(&start, &end, released.is_some())?;
     }
     let mut dashboard = Vec::new();
     let mut output = Vec::new();
@@ -241,8 +241,8 @@ fn render(
         let schedule = schedules.remove(id).unwrap_or_default();
         let cancelled = text("status")? == "cancelled";
         let reason = schedule.reason(cancelled);
-        let series: bool = row.try_get("series")?;
-        let exceptional: bool = row.try_get("exceptional")?;
+        let series = maybe("series_approval_id")?.is_some();
+        let exceptional = maybe("exception_approval_id")?.is_some();
         let stage = schedule.stage(reason, maybe("invoice_status")?, series || exceptional, now);
         let total = if series {
             text("gross_amount")?

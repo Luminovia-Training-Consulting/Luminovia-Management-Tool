@@ -90,36 +90,16 @@ pub(super) async fn scan(
     let (state, hash, scanner, audit) = match operation {
         Scan::Start => ("scanning", None, None, None),
         Scan::Error => ("scan_error", None, None, None),
-        Scan::Rejected(hash, scanner) => {
-            if !digest(hash)
-                || !scanner.starts_with("ClamAV ")
-                || !(8..=200).contains(&scanner.chars().count())
-                || scanner.contains('\0')
-            {
-                return Err(BAD);
-            }
-            (
-                "rejected",
-                Some(hash),
-                Some(scanner),
-                Some("document.scan_rejected"),
-            )
-        }
-        Scan::Clean(hash, scanner) => {
-            let format = format_receipt(scanner, edition);
-            if !digest(hash)
-                || !(format || scanner.starts_with("ClamAV "))
-                || scanner.chars().count() > 1024
-                || scanner.contains('\0')
-            {
-                return Err(BAD);
-            }
-            let audit = if format {
-                "document.format_validated"
-            } else {
-                "document.scan_clean"
+        Scan::Rejected(hash, scanner) | Scan::Clean(hash, scanner) => {
+            let (state, verdict) = match operation {
+                Scan::Clean(..) => ("clean", Verdict::Clean),
+                _ => ("rejected", Verdict::Rejected),
             };
-            ("clean", Some(hash), Some(scanner), Some(audit))
+            if !digest(hash) {
+                return Err(BAD);
+            }
+            let action = verdict.audit(scanner, edition).ok_or(BAD)?;
+            (state, Some(hash), Some(scanner), Some(action))
         }
     };
     target(
@@ -158,11 +138,8 @@ pub(super) async fn scan(
                 "select singleton from private.file_worker_lock_installation for share",
             )
             .await?;
-            let active: bool =
-                sqlx::query_scalar("select licensed_active from private.file_worker_installation")
-                    .fetch_one(&mut *db)
-                    .await?;
-            if !licensed_active || !active {
+            let current = licence::load(db).await?;
+            if !licensed_active || !current.active || current.edition != edition {
                 return Err(DENIED);
             }
         }

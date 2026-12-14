@@ -51,9 +51,11 @@ select job_id::text,title,status::text,capacity,time_zone,rate_unit::text,
        lecturer_name,accepted_at::text,ledger_currency,ledger_rate::text,ledger_total::text,
        ledger_percent::text,ledger_platform::text,ledger_net::text,ledger_net_total::text,
        revised_rate,revised_total,revised_percent::text,revised_platform::text,
-       revised_net::text,revised_net_total::text
+       revised_net::text,revised_net_total::text,run_organisation_id::text,
+       job_customer_name,claim_lecturer_id::text,claimed_at::text
 from private.commission_claim_inputs
-where ($1::uuid is null or job_id=$1::uuid) and ($2::uuid is null or organisation_id=$2::uuid)
+where ($1::uuid is null or job_id=$1::uuid) and ($2::uuid is null or organisation_id=$2::uuid
+ or (organisation_id is null and run_organisation_id=$2::uuid))
 order by job_id,claim_id limit $3";
 const SLOTS: &str =
     "select job_id::text,starts_at::text,ends_at::text from private.commission_slot_inputs
@@ -248,8 +250,8 @@ fn render(rows: Vec<PgRow>, slots: Vec<(String, String, String)>) -> Result<Vec<
         output.push(json!({
             "job_id":id,
             "claim_id":text("claim_id")?,
-            "organisation_id":text("organisation_id")?,
-            "organisation_name":text("organisation_name")?,
+            "organisation_id":text("organisation_id")?.or(text("run_organisation_id")?),
+            "organisation_name":text("organisation_name")?.or(text("job_customer_name")?),
             "title":required("title")?,
             "status":required("status")?,
             "currency":currency,
@@ -259,9 +261,9 @@ fn render(rows: Vec<PgRow>, slots: Vec<(String, String, String)>) -> Result<Vec<
             "platform_total_amount":number(platform)?,
             "lecturer_net_amount":number(rate)?,
             "lecturer_net_total_amount":number(total)?,
-            "lecturer_id":text("lecturer_id")?,
+            "lecturer_id":text("lecturer_id")?.or(text("claim_lecturer_id")?),
             "lecturer_name":text("lecturer_name")?,
-            "accepted_at":text("accepted_at")?.map(instant).transpose()?,
+            "accepted_at":text("accepted_at")?.or(text("claimed_at")?).map(instant).transpose()?,
             "pricing_model":if commissioned{"commission"}else{"legacy_net"},
             "capacity":row.try_get::<i32,_>("capacity")?
         }));

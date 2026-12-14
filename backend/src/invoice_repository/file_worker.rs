@@ -6,6 +6,7 @@ use serde::{Deserialize, de::DeserializeOwned};
 use serde_json::{Value, json};
 use sqlx::{PgConnection, Postgres, Row, Transaction};
 
+mod licence;
 mod lifecycle;
 mod paths;
 
@@ -77,11 +78,11 @@ pub async fn execute(
     }
     sqlx::query("select set_config('luminovia.file_worker_installation',$1,true),set_config('luminovia.file_worker_route',$2,true)")
         .bind(id(installation)?).bind(route).execute(&mut *db).await?;
-    let (edition, active): (String, bool) =
-        sqlx::query_as("select edition,licensed_active from private.file_worker_installation")
-            .fetch_optional(&mut *db)
-            .await?
-            .ok_or(DENIED)?;
+    let licence::Licence {
+        edition,
+        active,
+        readable,
+    } = licence::load(db).await?;
     match route {
         "deletion_upload_begin" => lifecycle::begin(db, input(body)?).await,
         "deletion_upload_end" => lifecycle::end(db, input(body)?).await,
@@ -113,8 +114,8 @@ pub async fn execute(
             lifecycle::scan(db, p.target, scan, &edition, active).await
         }
         "record_admin_file_download" => paths::audit(db, input(body)?).await,
-        "learning_file_storage_path" => paths::learning(db, input(body)?).await,
-        "course_submission_storage_path" => paths::submission(db, input(body)?).await,
+        "learning_file_storage_path" => paths::learning(db, input(body)?, readable).await,
+        "course_submission_storage_path" => paths::submission(db, input(body)?, readable).await,
         "wiki_attachment_storage_path" => paths::wiki(db, input(body)?).await,
         _ => Err(DENIED),
     }
@@ -145,7 +146,7 @@ fn id(value: &str) -> Result<String> {
     Ok(value.to_ascii_lowercase())
 }
 
-fn digest(value: &str) -> bool {
+pub(super) fn digest(value: &str) -> bool {
     value.len() == 64 && value.bytes().all(|v| matches!(v,b'0'..=b'9'|b'a'..=b'f'))
 }
 
@@ -153,6 +154,31 @@ fn format_receipt(version: &str, edition: &str) -> bool {
     version == FILE_VALIDATION_RECEIPT
         || (version == ACADEMY_FORMAT
             && matches!(edition, "customer-managed" | "customer-self-hosted"))
+}
+
+/// Receipt length is a property of the upload channel. Neither academy
+/// nor course submissions use the compact rejection format.
+pub(super) enum Verdict {
+    Clean,
+    Rejected,
+    ExtendedRejection,
+}
+
+impl Verdict {
+    pub(super) fn audit(self, scanner: &str, edition: &str) -> Option<&'static str> {
+        if scanner.contains('\0') || scanner.chars().count() > 1024 {
+            return None;
+        }
+        match self {
+            Self::Clean if format_receipt(scanner, edition) => Some("document.format_validated"),
+            Self::Clean if scanner.starts_with("ClamAV ") => Some("document.scan_clean"),
+            Self::Rejected if !(8..=200).contains(&scanner.chars().count()) => None,
+            Self::Rejected | Self::ExtendedRejection if scanner.starts_with("ClamAV ") => {
+                Some("document.scan_rejected")
+            }
+            _ => None,
+        }
+    }
 }
 
 async fn context(db: &mut PgConnection, key: &'static str, value: &str) -> Result<()> {

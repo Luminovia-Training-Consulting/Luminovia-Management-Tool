@@ -2,7 +2,8 @@
 //! only a successful call and roll back every error. Keep the lease through
 //! storage cleanup. Supply identities from verified worker/session metadata
 //! and the SHA-256 of the immutable bytes processed by the scanner.
-use super::{BAD, DENIED, ReadError, Result, id, select};
+use super::{BAD, DENIED, ReadError, Result, id, policy::Scope, select};
+use crate::invoice_repository::file_worker::{Verdict, digest};
 use sqlx::{PgConnection, Postgres, Row, Transaction};
 pub struct Scan<'a> {
     pub installation: &'a str,
@@ -37,23 +38,21 @@ pub async fn academy_course_material_scan(
     tx: &mut Transaction<'_, Postgres>,
     s: Scan<'_>,
 ) -> Result<String> {
-    run(tx, s, "academy").await
+    run(tx, s, Scope::Academy).await
 }
 pub async fn course_submission_scan(
     tx: &mut Transaction<'_, Postgres>,
     s: Scan<'_>,
 ) -> Result<String> {
-    run(tx, s, "submission").await
+    run(tx, s, Scope::Submission).await
 }
 pub async fn learning_upload_scan(
     tx: &mut Transaction<'_, Postgres>,
     s: Scan<'_>,
 ) -> Result<String> {
-    run(tx, s, "learning").await
+    run(tx, s, Scope::Learning).await
 }
-const FORMAT: &str = "Luminovia file format validation v1";
-const ACADEMY: &str = "Academy file validation v1 (no malware scan)";
-async fn lock(db: &mut PgConnection, scope: &str) -> Result<()> {
+async fn lock(db: &mut PgConnection, scope: Scope) -> Result<()> {
     // Match the respective reservation's actor/course lock order.
     const PERSON: &[&str] = &[
         "select * from private.learning_worker_identity for share",
@@ -82,7 +81,7 @@ async fn lock(db: &mut PgConnection, scope: &str) -> Result<()> {
         "select * from private.learning_worker_submission for share",
         "select * from private.learning_worker_academy for share",
     ];
-    let (first, second) = if scope == "academy" {
+    let (first, second) = if scope == Scope::Academy {
         (PERSON, COURSE)
     } else {
         (COURSE, PERSON)
@@ -94,7 +93,7 @@ async fn lock(db: &mut PgConnection, scope: &str) -> Result<()> {
     }
     Ok(())
 }
-async fn run(tx: &mut Transaction<'_, Postgres>, s: Scan<'_>, scope: &str) -> Result<String> {
+async fn run(tx: &mut Transaction<'_, Postgres>, s: Scan<'_>, scope: Scope) -> Result<String> {
     let db = &mut **tx;
     sqlx::query("select 1 where current_user='service_role' and current_setting('role',true)='service_role'").fetch_optional(&mut *db).await?.ok_or(DENIED)?;
     let (state, lease, hash, scanner) = match s.action {
@@ -112,12 +111,7 @@ async fn run(tx: &mut Transaction<'_, Postgres>, s: Scan<'_>, scope: &str) -> Re
             scanner_version,
         } => ("rejected", Some(lease), Some(sha256), Some(scanner_version)),
     };
-    if hash.is_some_and(|h| {
-        h.len() != 64
-            || !h
-                .bytes()
-                .all(|b| b.is_ascii_digit() || matches!(b, b'a'..=b'f'))
-    }) {
+    if hash.is_some_and(|value| !digest(value)) {
         return Err(BAD);
     }
     let actor = id(s.actor)?;
@@ -128,7 +122,7 @@ async fn run(tx: &mut Transaction<'_, Postgres>, s: Scan<'_>, scope: &str) -> Re
     sqlx::query("select set_config('luminovia.scan_installation',$1,true),set_config('luminovia.scan_actor',$2,true),
  set_config('luminovia.scan_scope',$3,true),set_config('luminovia.scan_lease',$4,true),set_config('luminovia.scan_state',$5,true),
  set_config('luminovia.scan_hash',$6,true),set_config('luminovia.scan_scanner',$7,true)")
- .bind(id(s.installation)?).bind(&actor).bind(scope).bind(lease.as_deref().unwrap_or("")).bind(state).bind(hash.unwrap_or("")).bind(scanner.unwrap_or("")).execute(&mut *db).await?;
+ .bind(id(s.installation)?).bind(&actor).bind(scope.name()).bind(lease.as_deref().unwrap_or("")).bind(state).bind(hash.unwrap_or("")).bind(scanner.unwrap_or("")).execute(&mut *db).await?;
     if state == "end" {
         return sqlx::query_scalar("delete from private.learning_worker_lease returning id::text")
             .fetch_optional(db)
@@ -141,33 +135,33 @@ async fn run(tx: &mut Transaction<'_, Postgres>, s: Scan<'_>, scope: &str) -> Re
             .await?;
     }
     lock(db, scope).await?;
-    if scope == "submission" {
+    if scope == Scope::Submission {
         super::submission::admit(db).await?;
     }
-    let r = sqlx::query("select edition,expected_sha256 from private.learning_worker_authorized")
-        .fetch_optional(&mut *db)
-        .await?
-        .ok_or(DENIED)?;
+    let r = sqlx::query(
+        "select edition,expected_sha256,kind,purpose,manager,teacher,client,
+                   mixed,verified,learner,premium from private.learning_worker_authorized",
+    )
+    .fetch_optional(&mut *db)
+    .await?
+    .ok_or(DENIED)?;
+    scope.admit(&r)?;
     let expected: &str = r.try_get("expected_sha256")?;
     if hash.is_some_and(|value| value != expected) {
         return Err(DENIED);
     }
-    let format = matches!(scanner, Some(FORMAT | ACADEMY));
-    if let Some(value) = scanner {
-        if scope == "learning" && state == "rejected" && !(8..=200).contains(&value.chars().count())
-            || value.chars().count() > 1024
-            || value.contains('\0')
-            || (!format && !value.starts_with("ClamAV "))
-            || (format && state != "clean")
-            || (value == ACADEMY
-                && !matches!(
-                    r.try_get::<&str, _>("edition")?,
-                    "customer-managed" | "customer-self-hosted"
-                ))
-        {
-            return Err(DENIED);
-        }
-    }
+    let edition = r.try_get::<&str, _>("edition")?;
+    let action = scanner
+        .map(|value| {
+            let verdict = match state {
+                "clean" => Verdict::Clean,
+                "rejected" if scope == Scope::Learning => Verdict::Rejected,
+                "rejected" => Verdict::ExtendedRejection,
+                _ => return Err(DENIED),
+            };
+            verdict.audit(value, edition).ok_or(DENIED)
+        })
+        .transpose()?;
     let lease = if let Some(token) = lease {
         sqlx::query("select id from private.learning_worker_lease for update")
             .fetch_optional(&mut *db)
@@ -204,7 +198,7 @@ async fn run(tx: &mut Transaction<'_, Postgres>, s: Scan<'_>, scope: &str) -> Re
     .fetch_optional(&mut *db)
     .await?
     .ok_or(DENIED)?;
-    if scope == "learning"
+    if scope == Scope::Learning
         && current == state
         && previous == state
         && state != "scanning"
@@ -243,14 +237,7 @@ async fn run(tx: &mut Transaction<'_, Postgres>, s: Scan<'_>, scope: &str) -> Re
     if result.rows_affected() != 1 {
         return Err(DENIED);
     }
-    if scanner.is_some() {
-        let action = if format {
-            "document.format_validated"
-        } else if state == "clean" {
-            "document.scan_clean"
-        } else {
-            "document.scan_rejected"
-        };
+    if let Some(action) = action {
         sqlx::query(crate::admin_activity::LEARNING_SCAN)
             .bind(actor)
             .bind(action)
@@ -291,9 +278,9 @@ pub async fn execute(
         p_scanner_version: Option<String>,
     }
     let scope = match path {
-        "/rest/v1/rpc/academy_course_material_scan" => "academy",
-        "/rest/v1/rpc/course_submission_scan" => "submission",
-        "/rest/v1/rpc/learning_upload_scan" => "learning",
+        "/rest/v1/rpc/academy_course_material_scan" => Scope::Academy,
+        "/rest/v1/rpc/course_submission_scan" => Scope::Submission,
+        "/rest/v1/rpc/learning_upload_scan" => Scope::Learning,
         _ => return Err(DENIED),
     };
     let p: Payload = super::arguments(body).ok_or(BAD)?;

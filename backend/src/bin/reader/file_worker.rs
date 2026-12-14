@@ -29,8 +29,10 @@ pub(super) fn service_views(out: &mut impl Write, login: &str) -> io::Result<()>
         select i.edition,coalesce(l.terms->>'release_commit'=a.release_commit and l.starts_at<=statement_timestamp()
         and statement_timestamp()<l.expires_at,false) licensed_active,
         coalesce(l.terms->>'release_commit'=a.release_commit and l.starts_at<=statement_timestamp()
-        and statement_timestamp()<greatest(l.expires_at,l.grace_until),false) licensed_read,
-        i.installation_id,current_setting('luminovia.file_worker_route',true) route
+        and (statement_timestamp()<l.expires_at or statement_timestamp()<l.grace_until),false) licensed_read,
+        i.installation_id,current_setting('luminovia.file_worker_route',true) route,
+        l.starts_at licence_starts_at,l.expires_at licence_expires_at,l.grace_until licence_grace_until,
+        l.terms->>'release_commit'=a.release_commit release_matches
         from private.installation_identity i left join private.installation_verified_licence l using(installation_id)
         left join private.academy_course_access a using(installation_id)
         where i.singleton and i.installation_id=nullif(current_setting('luminovia.file_worker_installation',true),'')::uuid
@@ -73,7 +75,7 @@ revoke all on private.file_worker_website_attachments from public,anon,authentic
 const READS: &[(&str, &str)] = &[
     (
         "request",
-        r#"select i.*,
+        r#"select i.edition,i.licensed_active,i.licensed_read,i.installation_id,i.route,
     nullif(current_setting('luminovia.file_worker_document',true),'')::uuid document_id,
     nullif(current_setting('luminovia.file_worker_version',true),'')::uuid version_id,
     nullif(current_setting('luminovia.file_worker_lease',true),'')::uuid lease_id,
@@ -135,20 +137,17 @@ const READS: &[(&str, &str)] = &[
     and d.status='clean' and d.deleted_at is null and d.scope='personal'
     join private.file_worker_fence_facts f on f.document_id=d.id
     where a.route='learning_file_storage_path' and (a.edition='internal' or a.licensed_read)
-    and (case a.kind
-        when 'portfolio_evidence' then d.kind='portfolio_evidence' and a.run_id is null and a.round_number is null
-            and exists(select from private.learning_portfolio_uploads x where x.version_id=v.id and x.expected_sha256=a.digest)
-        when 'peer_feedback' then d.kind='portfolio_evidence'
-            and exists(select from private.learning_portfolio_uploads x where x.version_id=v.id and x.expected_sha256=a.digest)
-            and exists(select from private.lms_peer_entries x where x.run_id=a.run_id and x.round_number=a.round_number
-                and x.attachment_version=v.id and x.user_id=d.owner_id)
-        when 'scorm_package' then d.kind='scorm_package' and a.round_number is null
-            and exists(select from private.course_scorm_packages x where x.version_id=v.id and x.run_id=a.run_id
-                and x.expected_sha256=a.digest and x.published_at is not null and x.withdrawn_at is null)
-        when 'h5p_package' then d.kind='h5p_package' and a.round_number is null
-            and exists(select from private.course_h5p_packages x where x.version_id=v.id and x.run_id=a.run_id
-                and x.expected_sha256=a.digest and x.published_at is not null and x.withdrawn_at is null)
-        else false end)"#,
+    and ((d.kind='portfolio_evidence'
+          and exists(select from private.learning_portfolio_uploads x where x.version_id=v.id and x.expected_sha256=a.digest)
+          and ((a.kind='portfolio_evidence' and a.run_id is null and a.round_number is null)
+           or (a.kind='peer_feedback' and exists(select from private.lms_peer_entries x
+               where x.run_id=a.run_id and x.round_number=a.round_number
+               and x.attachment_version=v.id and x.user_id=d.owner_id))))
+      or (d.kind=a.kind and a.round_number is null and
+          ((a.kind='scorm_package' and exists(select from private.course_scorm_packages x where x.version_id=v.id
+              and x.run_id=a.run_id and x.expected_sha256=a.digest and x.published_at is not null and x.withdrawn_at is null))
+           or (a.kind='h5p_package' and exists(select from private.course_h5p_packages x where x.version_id=v.id
+              and x.run_id=a.run_id and x.expected_sha256=a.digest and x.published_at is not null and x.withdrawn_at is null)))))"#,
     ),
     (
         "submission_path",
@@ -186,7 +185,7 @@ const READS: &[(&str, &str)] = &[
 const WRITES:&[(&str,&str,&str,&str,&str)]=&[
     ("lock_installation","singleton","private.installation_identity",
      "singleton and edition<>'internal' and exists(select from private.file_worker_installation a
-     where a.installation_id=installation_identity.installation_id and a.route='complete_document_upload')",
+     where a.installation_id=installation_identity.installation_id and a.route='complete_document_upload' and a.licensed_active)",
      "select,update(singleton)"),
     ("begin_document","id","public.documents",
      "exists(select from private.file_worker_request a join public.document_versions v

@@ -14,7 +14,7 @@ pub(super) struct Input {
     #[serde(default = "default_limit")]
     p_limit: i64,
 }
-const CANDIDATES:&str="select claim_id::text,job_id::text,title,organisation_id::text,organisation_name,currency,gross_total_amount::text,accepted_at::text,capacity=1 from private.register_candidates c
+const CANDIDATES:&str="select claim_id::text,job_id::text,title,organisation_id::text,organisation_name,currency,gross_total_amount::text,accepted_at::text,capacity from private.register_candidates c
  where ($1::text is null or (accepted_at,claim_id)<($1::text::timestamptz,$2::text::uuid))
  and (title ilike $3 escape '!' or organisation_name ilike $3 escape '!') order by c.accepted_at desc,c.claim_id desc limit 200";
 #[derive(Default)]
@@ -40,7 +40,7 @@ impl Released {
         let mut jobs = BTreeSet::new();
         for r in rows {
             ids.push(r.try_get::<&str, _>(0)?);
-            if r.try_get::<bool, _>(8)? {
+            if r.try_get::<i32, _>(8)? == 1 {
                 jobs.insert(r.try_get::<&str, _>(1)?);
             }
         }
@@ -52,12 +52,33 @@ impl Released {
         }
         let mut by_job = BTreeMap::<String, Vec<Assignment>>::new();
         let mut cancelled = vec![];
-        for r in bounded(sqlx::query("select claim_id::text,job_id::text,accepted_at::text,status::text,billed is not null from private.register_staffing where job_id=any($1::text[]::uuid[]) limit $2")
-   .bind(jobs.into_iter().collect::<Vec<_>>()).bind(LIMIT).fetch_all(&mut *db).await?)?{
-   let a=Assignment{id:r.try_get(0)?,at:stamp(r.try_get(2)?)?,cancelled:r.try_get::<&str,_>(3)?=="cancelled",billed:r.try_get(4)?};
-   if a.cancelled{cancelled.push(a.id.clone());}
-   by_job.entry(r.try_get(1)?).or_default().push(a);
-  }
+        let candidates: BTreeSet<_> = ids.into_iter().collect();
+        let staffing =
+            "select claim_id::text,job_id::text,accepted_at::text,status::text,billed::text
+            from private.register_staffing where job_id=any($1::text[]::uuid[]) limit $2";
+        for r in bounded(
+            sqlx::query(staffing)
+                .bind(jobs.into_iter().collect::<Vec<_>>())
+                .bind(LIMIT)
+                .fetch_all(&mut *db)
+                .await?,
+        )? {
+            let id: String = r.try_get(0)?;
+            let billed = r.try_get::<Option<&str>, _>(4)?.is_some();
+            if !billed && !candidates.contains(id.as_str()) {
+                continue;
+            }
+            let assignment = Assignment {
+                id,
+                at: stamp(r.try_get(2)?)?,
+                cancelled: r.try_get::<&str, _>(3)? == "cancelled",
+                billed,
+            };
+            if assignment.cancelled {
+                cancelled.push(assignment.id.clone());
+            }
+            by_job.entry(r.try_get(1)?).or_default().push(assignment);
+        }
         if cancelled.is_empty() {
             return Ok(result);
         }
@@ -70,19 +91,35 @@ impl Released {
     if release.is_none_or(|t|t>=start){s.retained=true;}
     s.latest=s.latest.max(release);
   }
-        let candidates: BTreeSet<_> = ids.into_iter().collect();
+        let released = |a: &Assignment| -> Option<Timestamp> {
+            if !a.cancelled {
+                return None;
+            }
+            let sessions = slots.get(&a.id)?;
+            if sessions.retained {
+                return None;
+            }
+            sessions.latest
+        };
         for job in by_job.values() {
-            for a in job.iter().filter(|a| candidates.contains(a.id.as_str())) {
-                for other in job.iter().filter(|b| b.billed && a.id != b.id) {
-                    let earlier = if a.at < other.at { a } else { other };
-                    if earlier.cancelled
-                        && slots.get(&earlier.id).is_some_and(|s| {
-                            !s.retained && s.latest.is_some_and(|t| t <= a.at.max(other.at))
-                        })
-                    {
-                        result.conflicts.insert(a.id.clone());
-                        break;
-                    }
+            // No candidate is already billed. There are only two ways to
+            // collide with a billed assignment on a single-seat job:
+            // a later billed replacement, or an earlier released bill.
+            // Equal acceptance timestamps put the billed assignment first.
+            let latest = job.iter().filter(|a| a.billed).map(|a| a.at).max();
+            let Some(latest) = latest else {
+                continue;
+            };
+            let earliest = job
+                .iter()
+                .filter(|a| a.billed)
+                .filter_map(|a| released(a).map(|at| a.at.max(at)))
+                .min();
+            for candidate in job.iter().filter(|a| !a.billed) {
+                if earliest.is_some_and(|cutoff| cutoff <= candidate.at)
+                    || (candidate.at < latest && released(candidate).is_some_and(|at| at <= latest))
+                {
+                    result.conflicts.insert(candidate.id.clone());
                 }
             }
         }
