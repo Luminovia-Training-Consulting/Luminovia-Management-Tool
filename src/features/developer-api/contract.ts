@@ -2919,7 +2919,7 @@ const nativePaths = {
     "native_dashboard_financial_summary",
     "Finance",
     "Read original-currency financial totals for the dashboard",
-    "Returns a single current authority's totals: accepted platform fees for gross-finance actors, confirmed spending for current company memberships or own earnings for active lecturers. Records with no known gross or platform amount contribute no gross revenue. Company totals contain no teacher list. Unsupported roles receive an empty summary. With inputs, sum the complete array by organisation and currency in integer cents. Company users and large snapshots retain authorised totals.",
+    "Returns a single current authority's totals: accepted platform fees for gross-finance actors, confirmed spending for current company memberships or own earnings for active lecturers. Records with no known gross or platform amount contribute no gross revenue. For managers with gross access, internal revenue is counted once per job at the first confirmed assignment with active sessions. Company totals contain no teacher list. Unsupported roles receive an empty summary. With inputs, sum the complete array by organisation and currency in integer cents. Company users and large snapshots retain authorised totals.",
     { p_projection: { type: "string", enum: ["inputs"] } },
     z.toJSONSchema(dashboardFinancialSummarySchema),
     ["p_projection"],

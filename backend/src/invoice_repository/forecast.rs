@@ -14,10 +14,10 @@ use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 const ACCESS: &str = "select authorized, exists(select from private.reader_grants where permission='finance.gross.read'), p.time_zone
  from private.dashboard_reader cross join public.profiles p where p.id=auth.uid()";
-const CLAIMS: &str = "select job_id::text,course_run_id::text,company_internal,
+const CLAIMS: &str = "select job_id::text,claim_id::text,course_run_id::text,company_internal,
  currency,total_amount::text,revised_total,starts_at::text,gross_total_amount::text,internal_amount::text
  from private.forecast_claim_inputs f where f.starts_at < $2::text::timestamptz
- and (f.starts_at >= $1::text::timestamptz or company_internal)
+ and f.starts_at >= $1::text::timestamptz
  order by f.starts_at, f.claim_id limit $3";
 const PAYMENTS: &str =
     "select paid_at::text,currency,amount::text from private.forecast_payment_inputs
@@ -83,6 +83,13 @@ impl InvoiceRepository {
         if claims.len() > MAX_PAYMENTS {
             return Err(ReadError::TooLarge);
         }
+        // Resolve cross-period ownership only for jobs actually reported.
+        // Old unrelated assignments must not exhaust the reporting limit.
+        let anchors = if gross {
+            super::staff::anchors(&mut tx, &claims, MAX_PAYMENTS as i64 + 1).await?
+        } else {
+            Default::default()
+        };
         let payments = if matches!(projection, "browser_payments" | "full") {
             query(PAYMENTS).fetch_all(&mut *tx).await?
         } else {
@@ -98,7 +105,7 @@ impl InvoiceRepository {
         };
         tx.commit().await?;
         tokio::task::spawn_blocking(move || {
-            project(args, name, zone, gross, claims, payments, offers)
+            project(args, name, zone, gross, (claims, anchors), payments, offers)
         })
         .await
         .map_err(|_| ReadError::Unavailable)?
@@ -109,7 +116,7 @@ fn project(
     name: String,
     zone: TimeZone,
     gross: bool,
-    claims: Vec<PgRow>,
+    (claims, anchors): (Vec<PgRow>, super::staff::Anchors),
     payments: Vec<PgRow>,
     offers: pipeline::Inputs,
 ) -> Result<Vec<u8>, ReadError> {
@@ -119,13 +126,13 @@ fn project(
     let end = until.parse::<Date>().map_err(|_| ReadError::Invalid)?;
     let mut totals = BTreeMap::<(Date, String), Month>::new();
     let mut currencies = BTreeSet::<String>::new();
-    let mut anchors = HashSet::new();
     let mut courses = HashSet::new();
     let mut assignments = 0;
     for row in claims {
         let internal: bool = row.try_get("company_internal")?;
         let job: String = row.try_get("job_id")?;
-        let anchor = internal && anchors.insert(job.clone());
+        let claim: &str = row.try_get("claim_id")?;
+        let anchor = internal && anchors.get(&job).is_some_and(|(_, first)| first == claim);
         let day = local(row.try_get("starts_at")?, &zone)?;
         if day < start {
             continue;

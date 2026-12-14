@@ -12,7 +12,15 @@ const ACCESS: &str = "select r.authorized, exists(select from private.reader_gra
  from private.dashboard_reader r left join private.dashboard_memberships m on true limit 1";
 const PLATFORM: &str = "select claim_id::text,job_currency,claim_currency,offer_currency,
  ledger_currency,ledger_total::text,offer_total::text,revised_platform::text,
- ledger_platform::text,offer_platform::text from private.commission_claim_inputs limit $1";
+ ledger_platform::text,offer_platform::text from private.commission_claim_inputs
+ where claim_id is not null limit $1";
+// This projection is disjoint from commission_claim_inputs and requires both
+// gross and finance access for internal revenue. Prices belong to jobs, not
+// sessions. Use the same first-claim order as the dated finance reports.
+const INTERNAL: &str = "select job_id::text,currency,internal_amount::text,
+ gross_total_amount::text,total_amount::text,revised_total
+ from private.forecast_claim_inputs where company_internal
+ order by starts_at,claim_id limit $1";
 const COMPANY: &str = "select organisation_id::text,organisation_name,currency,
  gross_total_amount::text,own_only,requested_total from private.dashboard_company_inputs
  order by organisation_name,currency,organisation_id limit $1";
@@ -59,15 +67,47 @@ impl InvoiceRepository {
         if rows.len() > MAX_PAYMENTS {
             return Err(ReadError::TooLarge);
         }
+        let internal = if gross {
+            let remaining = MAX_PAYMENTS - rows.len();
+            let internal = sqlx::query(INTERNAL)
+                .bind(remaining as i64 + 1)
+                .fetch_all(&mut *tx)
+                .await?;
+            if internal.len() > remaining {
+                return Err(ReadError::TooLarge);
+            }
+            internal
+        } else {
+            vec![]
+        };
         tx.commit().await?;
         tokio::task::spawn_blocking(move || {
-            let mut inputs = Vec::with_capacity(rows.len());
+            let mut inputs = Vec::with_capacity(rows.len() + internal.len());
             for row in rows {
                 if gross {
                     inputs.push(platform(row)?)
                 } else if let Some(input) = company(row)? {
                     inputs.push(input)
                 }
+            }
+            let mut seen = std::collections::HashSet::new();
+            for row in &internal {
+                let first = seen.insert(row.try_get::<&str, _>("job_id")?);
+                let mut price = row.try_get::<Option<&str>, _>("gross_total_amount")?;
+                if first && price.is_none() {
+                    price = row.try_get("internal_amount")?;
+                }
+                let Some(price) = price else { continue };
+                let total = cents(price)?;
+                let fee = cents(
+                    row.try_get::<Option<&str>, _>("revised_total")?
+                        .unwrap_or(row.try_get("total_amount")?),
+                )?;
+                let margin = total.checked_sub(fee).ok_or(ReadError::Invalid)?;
+                inputs.push(
+                    Input::platform(row.try_get("currency")?, margin, total)
+                        .map_err(|_| ReadError::Invalid)?,
+                );
             }
             project(inputs, browser_inputs, gross).map_err(|_| ReadError::Invalid)
         })
