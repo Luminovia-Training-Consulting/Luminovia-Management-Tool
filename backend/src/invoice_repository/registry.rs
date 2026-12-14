@@ -4,7 +4,30 @@ use super::{InvoiceRepository, InvoiceSession, ReadError};
 use std::{collections::HashMap, sync::OnceLock};
 
 type Parse = fn(&str, &[u8]) -> Option<PortalRequest>;
-type Index = HashMap<&'static str, Parse>;
+struct Endpoint {
+    parse: Parse,
+    gateway: &'static str,
+}
+type Index = HashMap<&'static str, Endpoint>;
+
+fn gate(module: &str, path: &str, write: bool) -> &'static str {
+    match (module, path) {
+        ("pwa", _) => "rustBootstrap",
+        (_, "/rest/v1/rpc/course_xapi_statements") => "rustXapi",
+        ("mail_settings", _) => "rustMailWriter",
+        ("plan", _) => "rustPlans",
+        ("deletion_review" | "handover", _) if write => "rustDeletion",
+        ("chat_write" | "chat_history" | "discussions" | "archives" | "search", _) => {
+            if write {
+                "rustChatWrite"
+            } else {
+                "rustChatRead"
+            }
+        }
+        _ if write => "rustPricing",
+        _ => "rustFinance",
+    }
+}
 
 macro_rules! modules {
  ($($module:ident,$paths:ident,$request:ident,$execute:ident);+ $(;)?)=>{
@@ -18,15 +41,17 @@ macro_rules! modules {
      let mut index=Index::new();
      $(for &path in super::$module::$paths{
        let parse:Parse=|path,bytes|super::$module::$request::parse(path,bytes).map(Box::new).map(PortalRequest::$request);
-       assert!(index.insert(path,parse).is_none(),"duplicate portal method {path}");
+       let gateway=gate(stringify!($module),path,super::$module::$request::requires_write(path));
+       assert!(index.insert(path,Endpoint{parse,gateway}).is_none(),"duplicate portal method {path}");
      })+
      index
     })
    }
    pub fn paths()->impl Iterator<Item=&'static &'static str>{Self::index().keys()}
+   pub(super) fn gateway(path:&str)->Option<&'static str>{Self::index().get(path).map(|e|e.gateway)}
    pub fn contains(path:&str)->bool{Self::index().contains_key(path)}
    pub fn parse(path:&str,body:&[u8])->Option<Self>{
-    Self::index().get(path)?(path,body)
+    (Self::index().get(path)?.parse)(path,body)
    }
    pub async fn execute(self,reader:&InvoiceRepository,session:InvoiceSession)->Result<Vec<u8>,ReadError>{
     super::chat::scoped(reader,async move {match self{$(Self::$request(args)=>reader.$execute(session,*args).await),+}}).await

@@ -62,6 +62,9 @@ enum Action {
 }
 pub struct DeletionReviewRequest(Action, Option<String>);
 impl DeletionReviewRequest {
+    pub(super) fn requires_write(path: &str) -> bool {
+        path == "/rest/v1/rpc/preview_course_deletions"
+    }
     pub fn parse(path: &str, body: &[u8]) -> Option<Self> {
         Some(Self(
             match path.strip_prefix("/rest/v1/rpc/")? {

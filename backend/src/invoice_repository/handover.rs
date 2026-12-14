@@ -46,6 +46,9 @@ enum Action {
 }
 pub struct HandoverRequest(Action);
 impl HandoverRequest {
+    pub(super) fn requires_write(path: &str) -> bool {
+        path == REASSIGN
+    }
     pub fn parse(path: &str, body: &[u8]) -> Option<Self> {
         let body = if body.is_empty() {
             b"{}".as_slice()

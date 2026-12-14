@@ -2,6 +2,7 @@ pub(crate) mod alerts;
 pub(crate) mod auth_events;
 pub(crate) mod baseline;
 mod chat;
+pub(crate) mod ingress;
 pub(crate) mod ownership;
 mod provision;
 pub(crate) mod publication;

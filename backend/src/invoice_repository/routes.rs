@@ -98,3 +98,38 @@ pub fn all() -> &'static [&'static str] {
         paths
     })
 }
+
+/// Exact cutover group for each public path. Versioned editor and import
+/// calls must never enter the more general command group.
+pub fn gateway(path: &str) -> Option<&'static str> {
+    if let Some(label) = PortalRequest::gateway(path) {
+        return Some(label);
+    }
+    if IMPORT_ROUTES.contains(&path) {
+        return Some("rustInternalImport");
+    }
+    if PRICING_ROUTES.contains(&path) && path != "/rest/v1/rpc/training_assignment_compensation" {
+        return Some("rustPricing");
+    }
+    if !fixed_routes().any(|&p| p == path) && !matches!(path, ROUTE | FORECAST | OVERVIEW) {
+        return None;
+    }
+    Some(match path {
+        "/rest/v1/rpc/save_course_template" | "/rest/v1/rpc/save_course_run" => "rustCourseEditor",
+        SAVE_DELIVERY
+        | SAVE_VENUE
+        | "/rest/v1/rpc/review_organisation_contract"
+        | "/rest/v1/rpc/register_executed_contract"
+        | "/rest/v1/rpc/submit_course_review"
+        | "/rest/v1/rpc/delete_course_review"
+        | "/rest/v1/rpc/moderate_course_review"
+        | "/rest/v1/rpc/save_course_evaluation"
+        | "/rest/v1/rpc/set_contract_status"
+        | "/rest/v1/rpc/acknowledge_contract"
+        | "/rest/v1/rpc/request_invoice_review"
+        | "/rest/v1/rpc/resolve_invoice_review_request"
+        | "/rest/v1/rpc/set_company_lecturer"
+        | "/rest/v1/rpc/set_company_lecturer_block" => "rustPricing",
+        _ => "rustFinance",
+    })
+}

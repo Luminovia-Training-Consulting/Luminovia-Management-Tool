@@ -99,3 +99,8 @@ The report is limited to the public and private application schemas.
 
 Repeat the inventory after each approved change. A change to routine
 metadata invalidates the previous catalogue, including other batches.
+
+The registry digest covers the dedicated finance, import, framework,
+delivery, work and editor routes as well as the shared request dispatcher.
+Collect fresh evidence for reviews made against the older partial registry.
+An authenticated Rust route is only the first eligibility condition.

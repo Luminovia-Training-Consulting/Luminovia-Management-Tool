@@ -1362,6 +1362,8 @@ class NativeRelease:
             raise UpdateError("native_projection_inventory_required")
         if self.strict and self.strict.storage_only and build.get("scheduleOwner") != "native-schedules-v2":
             raise UpdateError("native_scheduler_upgrade_required")
+        if self.strict and self.strict.storage_only and build.get("ingress") != "native-ingress-v1":
+            raise UpdateError("native_gateway_verifier_required")
         if self.strict and self.strict.storage_only and build.get("storageBaseline") != "storage-d9d0bed6-v1":
             raise UpdateError("native_baseline_verifier_required")
         if self.auth_events and build.get("authEvents") != "auth-audit-v1":
@@ -1499,6 +1501,14 @@ class NativeRelease:
     def verify_baseline(self, stage, manifest):
         if manifest["migrations"] or not check_prefix(manifest, ()):
             raise UpdateError("storage_only_requires_migration_free_release")
+        # Bind the deployed Caddyfile to the candidate API's own registry.
+        # Reject missing, unhandled or misrouted calls before any downtime.
+        gateway = (Path(stage) / "deploy/hostinger/Caddyfile").read_text(encoding="utf-8")
+        if not gateway or len(gateway) > 512 * 1024:
+            raise UpdateError("invalid_native_gateway")
+        result = self.verify_storage_facts(stage, gateway, "--verify-storage-routes")
+        if result.strip() != b"native-ingress-v1":
+            raise UpdateError("native_gateway_route_mismatch")
         # Storage-only upgrades neither parse nor execute historic SQL. Read
         # signed source bytes as data and hash one record at a time in Rust.
         facts = self.host.sql("""

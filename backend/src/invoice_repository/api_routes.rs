@@ -7,6 +7,13 @@ macro_rules! api_routes{
         enum Action{$($name($input)),+}
         pub struct $request(Action);
         impl $request{
+            // The release verifier uses the very same write flag as the transaction.
+            pub(crate) fn requires_write(path:&str)->bool {
+                match path {
+                    $(concat!("/rest/v1/rpc/",$route)=>$write,)+
+                    _=>unreachable!("unregistered handler"),
+                }
+            }
             pub fn parse(path:&str,body:&[u8])->Option<Self>{
                 let body=if body.is_empty(){b"{}".as_slice()}else{body};
                 Some(Self(match path.strip_prefix("/rest/v1/rpc/")?{

@@ -97,3 +97,20 @@ switches to that worker's own login to read its effective scope. It does
 not create test users or access password values. A conflicting writer,
 missing permission or stale installation identity prevents activation.
 The updater cannot enable a handoff on its own.
+
+### Gateway coverage
+
+Storage-only promotion uses the verified candidate maintenance executable
+to read the staged Caddyfile over stdin. The HTTP router, verifier and RPC
+retirement catalogue share the same Rust path registry. The verifier checks
+the request method, feature switches, dedicated command headers and socket
+target of each managed matcher. It requires every path exactly once within
+its intended group. Public startup reads and the mail failure GET endpoint
+have explicit additional method mappings. Existing Caddy configuration
+checks still apply to the rest of the file.
+
+When adding an endpoint, declare its transaction mode in the Rust request
+module. Regenerate the explicit gateway paths with
+`node scripts/revamp/sync-rust-routes.mjs`. Special-purpose endpoint groups
+also require a corresponding change to the fixed route inventory. No
+unregistered path is forwarded to PostgreSQL to compensate for a mismatch.
