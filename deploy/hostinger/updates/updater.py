@@ -1386,23 +1386,22 @@ class NativeRelease:
             paths.append(bridge)
             if active:
                 self.binaries.append(entry)
-        # This fixed Rust website handler is verified as part of the signed
-        # native build, but remains outside the systemd executable inventory.
-        enquiry = next((f for f in manifest["files"] if f["path"] == self.WEBSITE_ENQUIRY), None)
-        enquiry_record = build.get("websiteEnquiry")
-        if enquiry is not None or "websiteEnquiry" in build:
-            expected_record = {"path": self.WEBSITE_ENQUIRY}
-            if enquiry is not None:
-                expected_record.update({key: enquiry[key] for key in ("size", "sha256")})
-            if (not isinstance(enquiry_record, dict)
-                    or set(enquiry_record) != {"path", "size", "sha256"}
-                    or type(enquiry_record.get("path")) is not str
-                    or type(enquiry_record.get("size")) is not int
-                    or type(enquiry_record.get("sha256")) is not str
-                    or enquiry is None
-                    or enquiry_record != expected_record):
-                raise UpdateError("native_website_enquiry_binary_required")
-            paths.append(self.WEBSITE_ENQUIRY)
+        # Older packages may omit both sides. A staged auxiliary must have
+        # an exact build record, but never joins the auto-start inventory.
+        for key, path, error in (
+            ("websiteEnquiry", self.WEBSITE_ENQUIRY, "native_website_enquiry_binary_required"),
+            ("notices", "deploy/hostinger/finance/luminovia-notices", "native_notices_binary_required"),
+            ("webhook", "deploy/hostinger/finance/luminovia-webhook", "native_webhook_binary_required"),
+        ):
+            entry = next((f for f in manifest["files"] if f["path"] == path), None)
+            if entry is None and key not in build:
+                continue
+            record = build.get(key)
+            if (entry is None or not isinstance(record, dict)
+                    or type(record.get("size")) is not int
+                    or record != {k: entry[k] for k in ("path", "size", "sha256")}):
+                raise UpdateError(error)
+            paths.append(path)
         for path in paths:
             with (stage / path).open("rb") as binary:
                 head = binary.read(64)

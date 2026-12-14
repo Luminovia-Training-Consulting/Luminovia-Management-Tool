@@ -307,7 +307,13 @@ const RUST_TARGET = "x86_64-unknown-linux-gnu";
 const RUST_FEATURES = ["calendar-api", "finance-db"];
 // Keep the five systemd binaries and their mount unchanged. Removal-auth keeps
 // its separate fixed destination outside that shared directory.
-const REMOVAL_AUTH = "luminovia-removal-auth";
+// These are staged with checksums, never activated by the build.
+const FINANCE_TOOLS = new Map([
+    ["luminovia-removal-auth", "removalAuth"],
+    ["luminovia-website-enquiry", "websiteEnquiry"],
+    ["luminovia-notices", "notices"],
+    ["luminovia-webhook", "webhook"],
+]);
 const RELEASE_CHECK = "luminovia-release-check";
 const RELEASE_CHECK_PATH = "deploy/hostinger/updates/luminovia-release-check";
 const RUST_BINS = [
@@ -435,7 +441,7 @@ function rustArtifacts(sourceRoot, commit) {
         if (!version.includes("release: " + RUST_TOOLCHAIN) || !version.includes("host: " + RUST_TARGET))
             throw new Error("Incompatible KVM1 Rust compiler.");
         execFileSync(cargo, ["fetch", "--locked", "--target", RUST_TARGET], build);
-        const targets = [...RUST_BINS, REMOVAL_AUTH];
+        const targets = [...RUST_BINS, ...FINANCE_TOOLS.keys()];
         execFileSync(cargo, [
             "build", "--release", "--frozen", "--target", RUST_TARGET,
             "--features", RUST_FEATURES.join(","),
@@ -451,14 +457,14 @@ function rustArtifacts(sourceRoot, commit) {
 
         const artifacts = new Map();
         const binaries = [];
-        let removalAuth;
+        const financeTools = {};
         const reviewTool = readRustArtifact(workspace, RELEASE_CHECK);
         artifacts.set(RELEASE_CHECK_PATH, reviewTool);
         for (const name of targets) {
             const data = readRustArtifact(workspace, name);
-            const path = (name === REMOVAL_AUTH ? "deploy/hostinger/finance/" : "deploy/hostinger/rust/") + name;
+            const path = (FINANCE_TOOLS.has(name) ? "deploy/hostinger/finance/" : "deploy/hostinger/rust/") + name;
             const record = {path, sha256: hash(data), size: data.length};
-            if (name === REMOVAL_AUTH) removalAuth = record;
+            if (FINANCE_TOOLS.has(name)) financeTools[FINANCE_TOOLS.get(name)] = record;
             else binaries.push(record);
             artifacts.set(path, data);
         }
@@ -475,7 +481,7 @@ function rustArtifacts(sourceRoot, commit) {
             storageBaseline: "storage-d9d0bed6-v1",
             profileHandoff: "reserved-identity-v1",
             xapiIdentity: "operator-xapi-key-v1",
-            profile: "release", features: RUST_FEATURES, cargoLockSha256, sourceTree, binaries, removalAuth,
+            profile: "release", features: RUST_FEATURES, cargoLockSha256, sourceTree, binaries, ...financeTools,
         }) + "\n");
         if (metadata.length > 16384) throw new Error("Oversized Rust build metadata.");
         artifacts.set("deploy/hostinger/rust/build.json", metadata);
@@ -844,6 +850,11 @@ export function createRelease(options) {
     // The pinned PDF bundle and its notices ship with the worker. Its
     // build-only imports belong to the checkout.
     collected.delete("supabase/functions/course-documents/vendor-source.ts");
+    if (storageOnly) {
+        // Caddy sends calendar feeds to Rust. Keep only the direct-call refusal.
+        collected.delete("supabase/functions/calendar-feed/legacy.ts");
+        collected.delete("supabase/functions/calendar-feed/handler.ts");
+    }
     const incremental = options.installedBaseline !== undefined;
     const history = releaseHistory(sourceRoot, tracked, options.installedBaseline, storageOnly);
     const prefix = [];
