@@ -22,6 +22,8 @@ mod chat;
 mod commands;
 #[path = "reader/commercial.rs"]
 mod commercial;
+#[path = "reader/company_changes.rs"]
+mod company_changes;
 #[path = "reader/consent.rs"]
 mod consent;
 #[path = "reader/control.rs"]
@@ -329,6 +331,7 @@ fn main() -> io::Result<()> {
     catalogue::commands(&mut access)?;
     catalogue_courses::commands(&mut access)?;
     changes::commands(&mut access)?;
+    company_changes::commands(&mut access)?;
     consent::commands(&mut access)?;
     correction::commands(&mut access)?;
     orders::commands(&mut access)?;

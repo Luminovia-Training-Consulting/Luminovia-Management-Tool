@@ -95,6 +95,8 @@ async fn bounded_request(request: Request, next: Next, id: RequestId) -> Respons
                 256 * 1024
             }
             "/rest/v1/rpc/save_job_briefing" => 64 * 1024,
+            "/rest/v1/rpc/submit_company_assignment_change"
+            | "/rest/v1/rpc/save_assignment_change" => 128 * 1024,
             "/rest/v1/rpc/training_offer_creator_draft_action" => 256 * 1024,
             "/rest/v1/rpc/create_job"
             | "/rest/v1/rpc/create_capacity_job"

@@ -386,3 +386,23 @@ pub(super) async fn write(db: &mut PgConnection, p: Edit) -> Result<Value> {
     }
     Ok(receipt)
 }
+pub(super) async fn company_edit(
+    db: &mut PgConnection,
+    job: &str,
+    version: i32,
+    req: String,
+    changes: Value,
+    reason: &str,
+) -> Result<Value> {
+    write(
+        db,
+        Edit {
+            p_job_id: job.to_owned(),
+            p_expected_version: version,
+            p_request_id: req,
+            p_payload: changes,
+            p_reason: Some(reason.to_owned()),
+        },
+    )
+    .await
+}

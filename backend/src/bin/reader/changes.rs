@@ -114,9 +114,9 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  or q.creation_options->>'course_run_id' is distinct from j.course_run_id::text)) external_request,
  exists(select from public.assignment_sessions x where x.claim_id=c.id and
  (exists(select from private.delivery_records t where t.session_id=x.id)
- or exists(select from private.teaching_timesheets t where t.session_id=x.id))) evidence
+ or exists(select from private.teaching_timesheets t where t.session_id=x.id))) evidence,cr.organisation_id run_company
  from private.change_claims c join public.jobs j on j.id=c.job_id join public.job_claims b on b.id=c.id
- join public.profiles p on p.id=c.lecturer_id
+ join public.profiles p on p.id=c.lecturer_id left join public.course_runs cr on cr.id=j.course_run_id
  left join private.course_readiness_settings d on d.course_run_id=j.course_run_id
  left join private.claim_revenue_ledger l on l.claim_id=c.id
  left join lateral(select version,accepted from private.assignment_amendments where claim_id=c.id order by version desc limit 1)m on true"#,
@@ -165,7 +165,7 @@ pub(super) const PROJECTIONS: &[Projection] = &[
 pub(super) fn commands(
     c: &mut super::commands::Commands<'_, impl std::io::Write>,
 ) -> std::io::Result<()> {
-    c.install("amend_","exists(select from private.change_actor) and current_setting('request.path',true) in ('/rpc/save_assignment_change','/rpc/assignment_change_action')",&[
+    c.install("amend_","exists(select from private.change_actor) and current_setting('request.path',true) in ('/rpc/save_assignment_change','/rpc/assignment_change_action','/rpc/submit_company_assignment_change','/rpc/decide_company_assignment_change')",&[
  ("profile","id","public.profiles","id=auth.uid() and active","select,update(id)"),
  ("company","id","public.organisations","id in(select customer_id from private.change_claims where id=nullif(current_setting('luminovia.amend_claim',true),'')::uuid) and archived_at is null","select,update(id)"),
  ("claims","id,job_id,lecturer_id","public.job_claims","id=nullif(current_setting('luminovia.amend_claim',true),'')::uuid and id in(select id from private.change_claims)","select,update(id)"),

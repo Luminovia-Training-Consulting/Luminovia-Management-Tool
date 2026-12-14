@@ -1,0 +1,15 @@
+use super::commands::Commands;
+pub(super) fn commands(c: &mut Commands<'_, impl std::io::Write>) -> std::io::Result<()> {
+    c.install("proposal_","exists(select from private.change_actor) and current_setting('request.path',true) in ('/rpc/submit_company_assignment_change','/rpc/decide_company_assignment_change')",&[
+ ("submitted","id,claim_id,requester_id,lecturer_id,reason,status,original,proposed,source_hash,requested_by_customer,company_review_patch,company_review_organisation_id,company_review_price",
+ "private.assignment_change_requests","requester_id=auth.uid() and requested_by_customer and company_review_patch is not null and status='submitted' and exists(select from private.change_claims c where c.id=assignment_change_requests.claim_id and c.customer_id=assignment_change_requests.company_review_organisation_id and c.lecturer_id=assignment_change_requests.lecturer_id)","select,insert"),
+ ("reviewers","id","public.profiles","active and exists(select from public.user_roles u join public.role_permissions r on r.role=u.role where u.user_id=profiles.id and u.role in ('owner','admin','management') and r.permission='jobs.manage')","select"),
+ ("review","id,claim_id,requester_id,company_review_organisation_id,company_review_patch,source_hash,reason,status,manager_approved_by,manager_approved_at,applied_at,updated_at,version",
+ "private.assignment_change_requests","company_review_patch is not null and (select manager and (owner or correction) from private.change_actor) and id=nullif(current_setting('luminovia.proposal_id',true),'')::uuid",
+ "select,update(status,manager_approved_by,manager_approved_at,applied_at,updated_at,version)"),
+ ("events","change_id,actor_id,action,note,previous_version,snapshot","private.assignment_change_events","actor_id=auth.uid() and ((action='submitted' and change_id in(select id from private.proposal_submitted)) or (action in ('approved','rejected') and change_id in(select id from private.proposal_review)))","insert"),
+ ("audit","actor_id,action,resource_id,details","public.audit_events","actor_id=auth.uid() and ((action='assignment.change.company_submitted' and resource_id in(select id from private.proposal_submitted)) or (action in ('assignment.change.company_approve','assignment.change.company_reject') and resource_id in(select id from private.proposal_review)))","insert"),
+ ("client","user_id","public.client_organisation_memberships","removed_at is null and exists(select from private.proposal_review x join public.profiles p on p.id=x.requester_id and p.active where x.company_review_organisation_id=client_organisation_memberships.organisation_id and p.id=client_organisation_memberships.user_id)","select"),
+ ("notifications","user_id,kind,resource_id,read_at,created_at","public.notifications","kind='assignment_change' and ((resource_id in(select id from private.proposal_submitted) and user_id in(select id from private.proposal_reviewers)) or (resource_id in(select id from private.proposal_review) and user_id in(select user_id from private.proposal_client)))","select,insert(user_id,kind,resource_id),update(read_at,created_at)")
+ ])
+}

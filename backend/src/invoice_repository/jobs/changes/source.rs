@@ -133,7 +133,13 @@ impl Source {
         result
     }
     pub fn gross(&self) -> Result<Value> {
-        if self.staff || !self.commissioned {
+        if self.staff {
+            return Ok(Value::Null);
+        }
+        self.customer_price()
+    }
+    pub fn customer_price(&self) -> Result<Value> {
+        if !self.commissioned {
             return Ok(Value::Null);
         }
         Ok(
@@ -231,7 +237,7 @@ pub(super) async fn load(
     for r in bounded(sqlx::query("select id::text,job_id::text,lecturer_id::text,course_run_id::text,staff,commissioned,
  claim_status::text,title,time_zone,delivery_type,location,description,lifecycle_version,job_status::text,capacity::integer,company_internal,
  amount::text,total_amount::text,currency,rate_unit,terms,display_name,version,accepted::text,effective_rate,effective_total,requires_contract,teacher,replacement,released,submitted,readiness_version,meeting_url,
- gross_amount::text,gross_total_amount::text,gross_currency,ledger_company::text,disclosed,sibling,invoiced,billed,under_review,reserved,external_request,evidence
+ gross_amount::text,gross_total_amount::text,gross_currency,ledger_company::text,run_company::text,disclosed,sibling,invoiced,billed,under_review,reserved,external_request,evidence
  from private.change_source where id=any($1::text[]::uuid[]) limit 50001").bind(claims).fetch_all(&mut *db).await?)?{
  jobs.insert(text(&r,"job_id")?.to_owned());
  sources.insert(text(&r,"id")?.to_owned(),Source::from_row(r)?);

@@ -10,7 +10,7 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  exists(select from private.reader_roles where role='management') management
  from private.market_actor a cross join private.pricing_capabilities p where a.manager
  and exists(select from private.reader_roles where role in ('owner','admin','management'))
- and current_setting('request.path',true) in ('/rpc/job_direct_edit_snapshot','/rpc/apply_job_direct_edit')"#,
+ and current_setting('request.path',true) in ('/rpc/job_direct_edit_snapshot','/rpc/apply_job_direct_edit','/rpc/decide_company_assignment_change')"#,
     ),
     Projection::new(
         "correction_source",
@@ -52,7 +52,7 @@ pub(super) const PROJECTIONS: &[Projection] = &[
 
 use std::io::{self, Write};
 pub(super) fn commands(c: &mut super::commands::Commands<'_, impl Write>) -> io::Result<()> {
-    c.install("correct_","exists(select from private.correction_actor) and current_setting('request.path',true)='/rpc/apply_job_direct_edit'",&[
+    c.install("correct_","exists(select from private.correction_actor) and current_setting('request.path',true) in ('/rpc/apply_job_direct_edit','/rpc/decide_company_assignment_change')",&[
  ("receipts","actor_id,request_id,request_digest,result,money_scope","private.job_direct_edit_receipts","actor_id=auth.uid()","select,insert"),
  ("people","id,active","public.profiles","id=auth.uid() or id in(select lecturer_id from private.correction_assignments)","select,update(id)"),
  ("topics","user_id,topic_id","public.lecturer_topics","user_id in(select lecturer_id from private.correction_assignments)","select,update(topic_id)"),
