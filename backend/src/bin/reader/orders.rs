@@ -26,6 +26,14 @@ pub(super) fn commands(c: &mut Commands<'_, impl Write>) -> io::Result<()> {
 pub(super) fn separate_writers(out: &mut impl Write, login: &str) -> io::Result<()> {
     for (name, table, event, function, condition, deferred) in [
         (
+            "client_brief_revision",
+            "private.client_request_briefs",
+            "AFTER INSERT OR UPDATE",
+            "record_client_request_revision",
+            "",
+            false,
+        ),
+        (
             "client_request_revision",
             "private.client_course_requests",
             "AFTER INSERT OR UPDATE OF payload, status, job_id",

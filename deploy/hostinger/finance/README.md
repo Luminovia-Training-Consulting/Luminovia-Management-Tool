@@ -627,3 +627,5 @@ A client can submit a reviewed assignment change for its current company. Staff 
 The direct finance statement endpoint accepts an exclusive civil-date range of up to 93 days. Management scope requires finance.manage. The document worker requests the statement from the configured HTTPS site before rendering and again before release when PORTAL_RUST_FINANCE is enabled. Reinstall the reader projections first. The same integer largest-remainder allocator handles reconciliation and PDF output.
 
 The reader installer uses a shared private course deletion boundary for feedback, evaluations and notifications. It checks the course ID and the typed organisation and template references. An unrelated pending deletion no longer hides all feedback.
+
+Company request reads scope the selected organisation and exact clean versions. Only the authenticated writer can replace a pending brief or cancel a submitted request. Both operations lock the parent and write a dated revision in the same transaction. The brief revision trigger stays active outside the Rust writer session.

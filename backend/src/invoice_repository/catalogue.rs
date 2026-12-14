@@ -10,6 +10,7 @@ pub(super) mod courses;
 mod premium;
 mod profile;
 mod records;
+mod requests;
 type Result<T> = std::result::Result<T, ReadError>;
 const BAD: ReadError = ReadError::BadRequest;
 const INVALID: ReadError = ReadError::Invalid;
@@ -17,6 +18,10 @@ const STALE: ReadError = ReadError::Conflict;
 const DENIED: ReadError = ReadError::Denied;
 super::api_routes::api_routes! {
  CATALOGUE_ROUTES,CatalogueRequest,catalogue;
+ RequestBrief(requests::Key),"client_request_brief",false,requests::read;
+ RequestHistory(requests::Page),"client_request_history",false,requests::history;
+ RequestCancel(requests::Key),"cancel_client_request",true,requests::cancel;
+ RequestSave(requests::Edit),"save_client_request_brief",true,requests::save;
 VisibilityRun(courses::Visibility),"set_course_visibility",true,courses::visibility;
  Exam(courses::Exam),"set_course_exam_required",true,courses::exam;
 Record(records::Target),"course_catalogue_json_read",false,records::read;

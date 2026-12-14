@@ -86,6 +86,8 @@ mod reconciliation;
 mod release;
 #[path = "reader/replacements.rs"]
 mod replacements;
+#[path = "reader/requests.rs"]
+mod requests;
 #[path = "reader/roster.rs"]
 mod roster;
 #[path = "reader/series.rs"]
@@ -263,6 +265,7 @@ fn main() -> io::Result<()> {
         .chain(handoffs::PROJECTIONS)
         .chain(creation::PROJECTIONS)
         .chain(catalogue::PROJECTIONS)
+        .chain(requests::PROJECTIONS)
         .chain(catalogue_courses::PROJECTIONS)
         .chain(changes::PROJECTIONS)
         .chain(correction::PROJECTIONS)
@@ -330,6 +333,7 @@ fn main() -> io::Result<()> {
     lifecycle::commands(&mut access)?;
     creation::commands(&mut access)?;
     catalogue::commands(&mut access)?;
+    requests::commands(&mut access)?;
     catalogue_courses::commands(&mut access)?;
     changes::commands(&mut access)?;
     company_changes::commands(&mut access)?;
