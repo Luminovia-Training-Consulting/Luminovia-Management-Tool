@@ -72,6 +72,8 @@ mod learning;
 mod lifecycle;
 #[path = "reader/orders.rs"]
 mod orders;
+#[path = "reader/payments.rs"]
+mod payments;
 #[path = "reader/planner.rs"]
 mod planner;
 #[path = "reader/portable.rs"]
@@ -319,6 +321,7 @@ fn main() -> io::Result<()> {
     pricing::commands(&mut access)?;
     accounting::commands(&mut access)?;
     expenses::commands(&mut access)?;
+    payments::commands(&mut access)?;
     delivery::commands(&mut access)?;
     exchange::commands(&mut access)?;
     editor::commands(&mut access)?;
@@ -352,6 +355,7 @@ fn main() -> io::Result<()> {
     replacements::commands(&mut access)?;
     if let Some(writer) = writer.as_deref() {
         receipts::separate_writers(&mut out, writer)?;
+        payments::separate_writers(&mut out, writer)?;
         channels::separate_writers(&mut out, writer)?;
         allocation::separate_writers(&mut out, writer)?;
         lifecycle::separate_writers(&mut out, writer)?;

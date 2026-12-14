@@ -14,6 +14,7 @@ mod claims;
 mod expenses;
 mod exports;
 mod journal;
+mod payments;
 mod register;
 
 type Result<T> = std::result::Result<T, ReadError>;
@@ -24,6 +25,10 @@ const LIMIT: i64 = MAX_PAYMENTS as i64 + 1;
 
 super::api_routes::api_routes! {
  ACCOUNTING_ROUTES,AccountingRequest,accounting;
+    Review(payments::Review),"review_invoice",true,payments::review;
+    Labels(payments::Labels),"set_invoice_labels",true,payments::labels;
+    Pay(payments::Payment),"record_invoice_payment",true,payments::pay;
+    Void(payments::Void),"void_invoice_payment",true,payments::void;
     ExpenseAction(expenses::write::Input),"lecturer_expense_action",true,expenses::write::execute;
     ExpenseReport(expenses::Filters),"lecturer_expense_report",false,expenses::report;
     ExpenseOptions(Empty),"lecturer_expense_options",false,expenses::options;
