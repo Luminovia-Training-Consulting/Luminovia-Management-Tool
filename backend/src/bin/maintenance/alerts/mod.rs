@@ -6,7 +6,6 @@ use super::{
     Connection, Duration, PgConnectOptions, PgConnection, Result, SignedDuration, Timestamp, env,
     refused, timestamp,
 };
-use sqlx::Row;
 
 const LOGIN: &str = "luminovia_alerts";
 
@@ -93,39 +92,34 @@ async fn cycle(options: &PgConnectOptions, installation: &str) -> Result<Option<
     )
     .execute(&mut *db)
     .await?;
-    let mut candidates = Vec::new();
-    for row in sqlx::query(
-        "select w.id::text,w.starts_at::text,w.preparation_deadline::text,
-        p.checked_at::text,p.version from portal_alerts.windowed w join portal_alerts.policies p
-        on p.course_run_id=w.id limit 50001",
-    )
-    .fetch_all(&mut *db)
-    .await?
+    // Keep the 50 oldest checks, breaking ties by deadline and run ID.
+    // Avoid buffering all rows and sorting the entire seven-day window.
+    const BATCH: usize = 50;
+    let mut candidates = std::collections::BinaryHeap::with_capacity(BATCH + 1);
     {
-        if candidates.len() == 50000 {
-            return Err(refused());
+        let mut rows = sqlx::query_as::<_, (String, String, Option<String>, Option<String>, i32)>(
+            "select w.id::text,w.starts_at::text,w.preparation_deadline::text,
+            p.checked_at::text,p.version from portal_alerts.windowed w join portal_alerts.policies p
+            on p.course_run_id=w.id limit 50001",
+        )
+        .fetch(&mut *db);
+        let mut count = 0;
+        while let Some(row) = std::future::poll_fn(|cx| rows.as_mut().poll_next(cx)).await {
+            count += 1;
+            if count > 50000 {
+                return Err(refused());
+            }
+            let (run, start, preparation, checked, version) = row?;
+            let deadline = alert_deadline(&start, preparation.as_deref())?;
+            let checked = checked.as_deref().map(timestamp).transpose()?;
+            candidates.push((checked, deadline, run, version));
+            if candidates.len() > BATCH {
+                candidates.pop();
+            }
         }
-        let start = timestamp(row.try_get(1)?)?;
-        let mut deadline = start
-            .checked_sub(SignedDuration::from_hours(24))
-            .map_err(|_| refused())?;
-        if let Some(raw) = row.try_get::<Option<&str>, _>(2)? {
-            deadline = deadline.min(timestamp(raw)?);
-        }
-        let checked = row
-            .try_get::<Option<&str>, _>(3)?
-            .map(timestamp)
-            .transpose()?;
-        candidates.push((
-            checked,
-            deadline,
-            row.try_get::<String, _>(0)?,
-            row.try_get::<i32, _>(4)?,
-        ));
     }
-    candidates.sort_unstable();
     let mut sent = 0;
-    for (_, deadline, run, version) in candidates.into_iter().take(50) {
+    for (_, deadline, run, version) in candidates.into_sorted_vec() {
         if send(db, &run, version, deadline, now).await? {
             sent += 1;
         }
@@ -141,6 +135,16 @@ async fn cycle(options: &PgConnectOptions, installation: &str) -> Result<Option<
     }
     tx.commit().await?;
     Ok(Some(sent))
+}
+
+fn alert_deadline(start: &str, preparation: Option<&str>) -> Result<Timestamp> {
+    let latest = timestamp(start)?
+        .checked_sub(SignedDuration::from_hours(24))
+        .map_err(|_| refused())?;
+    Ok(preparation
+        .map(timestamp)
+        .transpose()?
+        .map_or(latest, |t| t.min(latest)))
 }
 
 async fn send(
@@ -171,10 +175,23 @@ async fn send(
     else {
         return Ok(false);
     };
-    sqlx::query("select set_config('luminovia.alert_target',$1,true)")
-        .bind(run)
-        .execute(&mut *db)
-        .await?;
+    // The scan runs at READ COMMITTED. A schedule or preparation setting
+    // may have changed before we acquired both locks. Defer stale work
+    // without advancing checked_at or rolling back unrelated deliveries.
+    let Some((start, preparation, _)) = sqlx::query_as::<_, (String, Option<String>, String)>(
+        "select starts_at::text, preparation_deadline::text,
+                set_config('luminovia.alert_target',$1,true)
+         from portal_alerts.windowed where id=$1::text::uuid",
+    )
+    .bind(run)
+    .fetch_optional(&mut *db)
+    .await?
+    else {
+        return Ok(false);
+    };
+    if alert_deadline(&start, preparation.as_deref())? != deadline {
+        return Ok(false);
+    }
     if sqlx::query(
         "update portal_alerts.policies set checked_at=now() where course_run_id=$1::text::uuid",
     )
