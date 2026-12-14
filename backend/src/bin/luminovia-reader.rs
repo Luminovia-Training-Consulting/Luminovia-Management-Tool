@@ -12,6 +12,8 @@ mod accounting;
 mod allocation;
 #[path = "reader/analytics.rs"]
 mod analytics;
+#[path = "reader/api_access.rs"]
+mod api_access;
 #[path = "reader/appeals.rs"]
 mod appeals;
 #[path = "reader/archive.rs"]
@@ -374,10 +376,12 @@ fn main() -> io::Result<()> {
             view.emit(&mut out, &login)?;
         }
     }
+    api_access::install(&mut out, &login)?;
     enquiries::install(&mut out, &login, writer.as_deref())?;
     let mut access = commands::Commands::new(&mut out, writer.as_deref());
     pricing::commands(&mut access)?;
     accounting::commands(&mut access)?;
+    api_access::commands(&mut access)?;
     expenses::commands(&mut access)?;
     evidence::commands(&mut access)?;
     account::commands(&mut access)?;

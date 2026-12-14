@@ -23,6 +23,7 @@ mod ratings;
 mod records;
 mod requests;
 mod settings;
+mod tokens;
 type Result<T> = std::result::Result<T, ReadError>;
 const BAD: ReadError = ReadError::BadRequest;
 const INVALID: ReadError = ReadError::Invalid;
@@ -38,6 +39,10 @@ super::api_routes::api_routes! {
  SaveVisibility(settings::Edit),"save_contact_visibility_preferences",true,settings::save_visibility;
  Takeover(controls::Target),"takeover_exemption",false,controls::exemption;
  SetTakeover(controls::Decision),"set_takeover_exemption",true,controls::change;
+ ApiAccess(tokens::Target),"account_api_access",false,tokens::read;
+ SetApiAccess(tokens::Grant),"set_account_api_access",true,tokens::grant;
+ IssueToken(tokens::Issue),"issue_account_api_token",true,tokens::issue;
+ RevokeToken(tokens::Revoke),"revoke_account_api_token",true,tokens::revoke;
  GrantRoles(grants::Apply),"set_account_roles_checked",true,grants::apply;
  Activate(controls::Activation),"set_user_active",true,controls::activate;
  EnquiryContext(account::Empty),"enquiry_context",false,enquiries::options;

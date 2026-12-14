@@ -687,3 +687,5 @@ Rust now handles forum authoring and moderation, support cases and bulletins, pr
 Academy administration, organisation, delegation, scheduled classes, archive, instructor candidates and publication details use Academy-scoped projections. Draft mutations and delegation require an active licence; reporting follows its individual access window.
 
 Role changes use the reviewed role set, last-admin protection, company membership and learner placement in one transaction. Group chat invitations and ownership now use room-specific commands. The register, attendance import, lesson signatures and session confirmation use scoped Rust handlers.
+
+The account API grant, issue, list and revoke methods enforce administrator, target eligibility, expiry, token count and permission subsets in Rust. Random credentials come from the OS. Only a SHA-256 digest is persisted, and neither metadata nor audit responses include the digest or secret.
