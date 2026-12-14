@@ -785,6 +785,7 @@ class NativeOnly:
                     and os.environ.get(cls.STORAGE, storage) == storage)
         if storage == "1":
             cls.require(switch == "1" and removal and accounts
+                        and env.get("PORTAL_RUST_RESERVED_PROFILES") == "1"
                         and env.get("PORTAL_RUST_MAIL_WORKER") == "1"
                         and env.get("PORTAL_RUST_WEBHOOK_WORKER") == "1"
                         and all(env.get("PORTAL_RUST_" + name.upper()) == "1" for name in NativeRelease.SCHEDULES))
@@ -1239,6 +1240,7 @@ class NativeRelease:
         # Operator-only key custody. Preflight the dedicated role and HBA
         # without adding a key installer to automatic projection refresh.
         self.reserved_profiles = env.get("PORTAL_RUST_RESERVED_PROFILES") == "1"
+        self.identity_login = env.get("PORTAL_RUST_IDENTITY_LOGIN", "")
         self.xapi = bool(env.get("PORTAL_RUST_XAPI_LOGIN"))
         if self.xapi:
             dedicated("xapi")
@@ -1358,7 +1360,7 @@ class NativeRelease:
         )
         if (protected or "projections" in build) and build.get("projections") != self.PROJECTIONS:
             raise UpdateError("native_projection_inventory_required")
-        if self.strict and self.strict.storage_only and build.get("scheduleOwner") != "native-schedules-v1":
+        if self.strict and self.strict.storage_only and build.get("scheduleOwner") != "native-schedules-v2":
             raise UpdateError("native_scheduler_upgrade_required")
         if self.strict and self.strict.storage_only and build.get("storageBaseline") != "storage-d9d0bed6-v1":
             raise UpdateError("native_baseline_verifier_required")
@@ -1520,8 +1522,13 @@ commit;
             return
         # Collect identifiers and state only. No application data, secrets
         # or pg_cron commands are returned to the updater.
-        facts = self.host.sql("""
-begin isolation level repeatable read read only;
+        # Probe the same read-only identity scope the reservation handler
+        # actually sees. Use validated deployment fields only, never HTTP data.
+        if (not re.fullmatch(r"[a-z][a-z0-9_]{0,62}", self.identity_login)
+                or not re.fullmatch(r"[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}", self.strict.installation)):
+            raise UpdateError("invalid_native_identity_scope")
+        facts = self.host.sql(f"""
+begin isolation level serializable read only;
 set local search_path = pg_catalog;
 set local statement_timeout = '5s';
 select 'identity',installation_id,edition from private.installation_identity where singleton;
@@ -1538,6 +1545,25 @@ select 'offer',attname,'present' from pg_attribute where attrelid='portal_public
 select 'legacy-retention' from maintenance.legacy;
 select 'legacy-publication' from portal_publication.legacy;
 select 'legacy-alerts' from portal_alerts.legacy;
+select 'legacy-signup' from pg_trigger where tgrelid='auth.users'::regclass
+ and tgname='portal_profile_after_signup' and not tgisinternal;
+select 'legacy-signup-function' from pg_proc where pronamespace='private'::regnamespace
+ and proname='on_auth_user_created';
+select 'password-fence',t.tgenabled,n.nspname,p.proname,
+ encode(sha256(convert_to(pg_get_functiondef(t.tgfoid),'UTF8')),'hex'),pg_get_triggerdef(t.oid)
+ from pg_trigger t join pg_proc p on p.oid=t.tgfoid join pg_namespace n on n.oid=p.pronamespace
+ where t.tgrelid='auth.users'::regclass and not t.tgisinternal and tgname='portal_z_password_setup_after_auth_change';
+set local session authorization "{self.identity_login}";
+set local luminovia.identity_op='creation';
+set local luminovia.identity_installation='{self.strict.installation}';
+select 'identity-scope',installation_id,edition,provision_profiles from private.identity_scope;
+select 'profile-writer',
+ has_column_privilege('private.identity_initial_profile','id','INSERT'),
+ has_column_privilege('private.identity_initial_profile','luminovia_user_id','INSERT'),
+ has_column_privilege('private.identity_initial_delivery','user_id','INSERT'),
+ has_column_privilege('private.identity_initial_delivery','time_zone','INSERT'),
+ has_column_privilege('private.identity_initial_inbox','user_id','INSERT'),
+ has_column_privilege('private.identity_password_gate','user_id','INSERT');
 commit;
 """, user="supabase_admin")
         if not facts or len(facts) > 8192:
@@ -1546,7 +1572,7 @@ commit;
         # fences traffic, even when resuming a previous runtime on failure.
         result = self.verify_storage_facts(self.verification_stage, facts,
                                            "--verify-schedule-owners", self.strict.installation)
-        if result.strip() != b"native-schedules-v1":
+        if result.strip() != b"native-schedules-v2":
             raise UpdateError("native_schedule_conflict")
 
     def resume(self):

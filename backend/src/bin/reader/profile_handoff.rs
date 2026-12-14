@@ -5,7 +5,9 @@ use luminovia_backend::identifiers::UserId;
 use std::io::{self, Write};
 
 const SIGNUP: &str = "37318b2bab678a5941302b4e7103fba939ff2b64b304f3bc6f23a2e9fddb6759";
-const PASSWORD: &str = "610ed2010448b9fecef10bad4f8a1b77e43481423e2239ace83b686c55328215";
+#[path = "../storage/auth_fences.rs"]
+mod auth_fences;
+use auth_fences::PASSWORD;
 
 /// Disabling profile provisioning on a site that has handed off signup would
 /// strand fresh Auth accounts. This gate also covers an older controller

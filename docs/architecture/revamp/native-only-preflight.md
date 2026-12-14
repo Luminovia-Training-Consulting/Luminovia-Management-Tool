@@ -82,3 +82,16 @@ installation baseline and does not prove the absence of database functions.
 The CLI launchers and hosted reset endpoint also refuse storage-only mode.
 This prevents a reset or local preview from replaying the historical
 bootstrap on an installation that already uses native workers.
+
+### Profile ownership for internal KVM installations
+
+Finish the [reserved identity handoff](profile-handoff.md) and enable
+`PORTAL_RUST_RESERVED_PROFILES=1` before enabling storage-only mode.
+Keep signup closed. The v2 ownership protocol verifies the absence of the
+old signup trigger and function. It checks the password setup trigger,
+its pinned definition and the profile creation privileges of the configured
+identity worker. The probe uses a read-only serializable transaction and
+switches to that worker's own login to read its effective scope. It does
+not create test users or access password values. A conflicting writer,
+missing permission or stale installation identity prevents activation.
+The updater cannot enable a handoff on its own.

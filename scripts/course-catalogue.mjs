@@ -3,9 +3,9 @@
  * migration DML. Source PDF bytes stay outside the repository; their exact hashes
  * and revision metadata retain provenance. This module never connects to a database.
  */
-import {migrationSources} from "./migration-history.mjs";
+import {createRequire} from "node:module";
 import {createHash} from "node:crypto";
-import {readdirSync, readFileSync, writeFileSync} from "node:fs";
+import {existsSync, readdirSync, readFileSync, writeFileSync} from "node:fs";
 import {basename, resolve} from "node:path";
 import {fileURLToPath} from "node:url";
 import {execFileSync} from "node:child_process";
@@ -15,22 +15,47 @@ export const cataloguePath = new URL(
     "../data/course-building-blocks.json",
     import.meta.url,
 );
-// Existing UUIDs are data identities. Recover them from the unchanged original
-// import instead of deriving new identities when public catalogue labels change.
+const hash = (value) => createHash("sha256").update(value).digest("hex");
+
+// This immutable identity map is independent of the editable curriculum.
+// It contains no original customer labels, source paths or lesson bodies.
+// Source keys fingerprint the exact filename and PDF digest together.
+const identities = JSON.parse(
+    readFileSync(new URL("../data/course-catalogue-identities.json", import.meta.url), "utf8"),
+);
+if (hash(JSON.stringify(identities)) !==
+    "38731a3bca468ea34593388ebc59428a06880cb84623ad8d175a9045b91652b2")
+    throw new Error("Course catalogue identities differ from the reviewed provenance");
+const originalBlocks = new Map(identities.blocks.map((block) => [block.id, block]));
+const existingIds = new Map(
+    identities.blocks.flatMap((block) => [
+        [`block:${block.code}`, block.id],
+        [`template:${block.code}`, block.template_id],
+    ]),
+);
+const sourceIds = new Map(Object.entries(identities.source_ids));
+
 /**
- * Reads the immutable first import to recover existing data identities. Resolving
- * its version avoids putting a historical customer-derived filename in new guidance.
- * Missing or unrecognised source fails closed rather than inventing replacement IDs.
+ * Explicit historical reference for upgrade rehearsals only. Neither normal
+ * imports nor the CLI need the migration reader or the original SQL archive.
+ * Only the original evidence can supply historic labels.
  */
 export function originalCatalogue() {
+    const missing = () => new Error(
+        "Original catalogue provenance is unavailable. Reading historical labels requires the reviewed migration history.",
+    );
+    if (!existsSync(new URL("./migration-history.mjs", import.meta.url))) throw missing();
+    const {archivePath, migrationSources} = createRequire(import.meta.url)("./migration-history.mjs");
     const root = resolve(import.meta.dirname, "..");
+    const directory = resolve(root, "supabase/migrations");
+    if (!existsSync(resolve(root, archivePath)) && !existsSync(directory)) throw missing();
     const {archived, loose} = migrationSources(root);
     const name = [...archived.keys(), ...loose].find((file) =>
         file.startsWith("20261115155208_"),
     );
-    if (!name) throw new Error("Original catalogue migration is missing");
+    if (!name) throw missing();
     const source = archived.get(name)?.toString("utf8") ??
-        readFileSync(resolve(root, "supabase/migrations", name), "utf8");
+        readFileSync(resolve(directory, name), "utf8");
     const match = /declare catalogue jsonb := (\$[a-z_]+\$)([^]*?)\1::jsonb/.exec(
         source,
     );
@@ -38,27 +63,16 @@ export function originalCatalogue() {
     return JSON.parse(match[2]);
 }
 
-const original = originalCatalogue();
-// A neutral label must not break templates, runs or accepted source references.
-// Only business keys absent from this original identity map use the new namespace.
-const existingIds = new Map(
-    original.blocks.flatMap((block) => [
-        [`block:${block.code}`, block.id],
-        [`template:${block.code}`, block.default_template_id],
-        ...block.sources.map((source) => [
-            `source:${source.file_name}:${source.sha256}`,
-            source.id,
-        ]),
-    ]),
-);
 const continuationNotes =
     "LPC3/LPC4 sind die Bausteinnamen gemäß Kurzzeichen im Quelldokument. Die Dateinamen LPIC3/LPIC4 enthalten dieselben Bausteininhalte in einer neueren Layoutfassung. Die Einordnung folgt auf bereits absolvierte 101-500-Inhalte. Historische Titel und Inhalte bleiben als Quelle erkennbar.";
-/** Computes exact UTF-8/byte fingerprints; a digest is not an authorisation check. */
-const hash = (value) => createHash("sha256").update(value).digest("hex");
 
 /** Retains original UUIDs and deterministically names previously unseen catalogue keys. */
 export function stableCatalogueId(value) {
     if (existingIds.has(value)) return existingIds.get(value);
+    if (typeof value === "string" && value.startsWith("source:")) {
+        const source = sourceIds.get(hash(value));
+        if (source) return source;
+    }
     const hex = hash(`luminovia-course-catalogue:${value}`);
     return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-a${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
 }
@@ -251,19 +265,19 @@ export function renderNeutralCatalogueMigration(catalogue) {
     // Retain only original value fingerprints in the new migration. A missing
     // identity needs a separate edition review, not an assumed historical match.
     const rows = catalogue.blocks.map((block) => {
-        const prior = original.blocks.find((row) => row.id === block.id);
+        const prior = originalBlocks.get(block.id);
         if (!prior)
             throw new Error("Neutralisation requires a reviewed original block");
         return {
             id: block.id,
             template_id: block.default_template_id,
-            source_id: prior.sources.find((source) => source.is_primary).id,
-            provider_hash: hash(prior.provider),
-            title_hash: hash(`${prior.provider} ${prior.code} · ${prior.title}`),
-            description_hash: hash(prior.description),
-            syllabus_hash: hash(prior.syllabus),
-            prerequisites_hash: hash(prior.prerequisites),
-            notes_hash: hash(prior.notes),
+            source_id: prior.source_id,
+            provider_hash: identities.provider_hash,
+            title_hash: prior.title_hash,
+            description_hash: prior.description_hash,
+            syllabus_hash: prior.syllabus_hash,
+            prerequisites_hash: prior.prerequisites_hash,
+            notes_hash: prior.notes_hash,
             title: `${block.code} · ${block.title}`,
             description: block.description,
             notes: block.notes,
@@ -317,8 +331,7 @@ ${renderCatalogueSql(catalogue)}
 commit;`;
 }
 
-// Importing this module exposes pure extract/render helpers plus the historical
-// identity read. Only direct CLI invocation may verify local PDFs or explicitly
+// Only direct CLI invocation may verify local PDFs or explicitly
 // replace the reviewed JSON artifact; no CLI branch applies SQL or changes a PDF.
 if (
     process.argv[1] &&

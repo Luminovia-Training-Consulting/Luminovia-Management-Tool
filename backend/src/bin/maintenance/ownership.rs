@@ -1,5 +1,7 @@
 //! Read-only cutover evidence. Fail closed on missing, mixed, unknown or
 //! duplicated rows. This command cannot register a job or advance a cursor.
+#[path = "../storage/auth_fences.rs"]
+mod auth_fences;
 use super::JOBS;
 use luminovia_backend::identifiers::UserId;
 use std::{
@@ -29,6 +31,11 @@ pub(crate) fn verify(installation: &str) -> Result<(), &'static str> {
         format!("identity|{installation}|internal"),
         format!("auth-events|{installation}|t"),
         "trigger|capture_auth_account_activity|D".into(),
+        // No password data is read. The original synchronous Auth fence
+        // must still be installed after Rust takes over profile creation.
+        format!("password-fence|O|private|track_auth_account_password_setup|{}|CREATE TRIGGER portal_z_password_setup_after_auth_change AFTER INSERT OR UPDATE ON auth.users FOR EACH ROW EXECUTE FUNCTION private.track_auth_account_password_setup()",auth_fences::PASSWORD),
+        format!("identity-scope|{installation}|internal|t"),
+        "profile-writer|t|t|t|t|t|t".into(),
         // A compiler-compatible scheduler still needs the current facts.
         "contract-facts|user_id|uuid".into(),
         "offer|creation_origin|present".into(),
@@ -41,6 +48,6 @@ pub(crate) fn verify(installation: &str) -> Result<(), &'static str> {
     if !expected.is_empty() {
         return Err(BAD);
     }
-    println!("native-schedules-v1");
+    println!("native-schedules-v2");
     Ok(())
 }
