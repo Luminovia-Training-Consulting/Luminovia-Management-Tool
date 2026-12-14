@@ -4,12 +4,8 @@
  * service-only RPC after a fresh caller-scoped execution permit. External errors
  * leave the irreversible operation retryable and never imply completion.
  */
-export interface DeletionResult {
-  operation_id: string;
-  status: "pending" | "failed" | "completed";
-  kind: string;
-  id: string;
-}
+import type { DeletionResult } from "./deletion-result.ts";
+export type { DeletionResult } from "./deletion-result.ts";
 
 /** Exact immutable-version objects, never an uploader prefix or a client path. */
 export interface DeletionWork extends DeletionResult {

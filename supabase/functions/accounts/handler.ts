@@ -5,7 +5,7 @@
 import {boundedJson} from "../_shared/bounded-body.ts";
 import {definiteInvitationRejection} from "../_shared/invitation-delivery-rejection.ts";
 import type {RequestDiagnostic} from "../_shared/request-logging.ts";
-import type {DeletionResult} from "./deletion-worker.ts";
+import type {DeletionResult} from "./deletion-result.ts";
 
 export const roles = [
     "admin",

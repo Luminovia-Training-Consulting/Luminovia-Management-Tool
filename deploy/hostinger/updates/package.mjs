@@ -858,7 +858,7 @@ export function createRelease(options) {
     if (storageOnly) {
         // The native gateway handles calendar feeds and the integration
         // worker owns routing, credential validation and response mapping.
-        // The retired recovery route is served directly by the Rust API; keep
+        // The gateway answers the retired recovery route locally. Keep
         // its Edge fallback only in the legacy profile.
         collected.delete("supabase/functions/human-recovery/index.ts");
         collected.delete("supabase/functions/human-login/legacy.ts");
@@ -870,6 +870,8 @@ export function createRelease(options) {
         collected.delete("supabase/functions/portal-api/legacy-route.ts");
         collected.delete("supabase/functions/_shared/portal-http-methods.ts");
         collected.delete("supabase/functions/accounts/roles-legacy.ts");
+        collected.delete("supabase/functions/accounts/deletion-legacy.ts");
+        collected.delete("supabase/functions/accounts/deletion-worker.ts");
         collected.delete("supabase/functions/files/upload-legacy.ts");
         collected.delete("supabase/functions/files/academy-material.ts");
         for (const projection of ["authorization", "registration", "deep-link"]) {
