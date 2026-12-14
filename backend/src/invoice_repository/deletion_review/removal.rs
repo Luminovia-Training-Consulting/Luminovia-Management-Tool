@@ -1,0 +1,254 @@
+//! Staged adapter for confirmed course runs and jobs only. Not an HTTP route.
+//! No DB transaction survives a storage request. The coordinator renews the
+//! original caller's authority before each phase. Leases are never timed out.
+use super::*;
+use crate::deletion_worker::{
+    DeletionError, DeletionObject, DeletionResult, DeletionServices, DeletionStatus, DeletionWork,
+    ScopedPermit, ServiceFuture, execute_deletion,
+};
+use sqlx::{PgPool, Postgres, Transaction};
+mod apply;
+mod manifest;
+mod preflight;
+mod storage;
+
+pub use storage::ObjectStorage;
+type Tx = Transaction<'static, Postgres>;
+type Permit<'a> = ScopedPermit<'a, InvoiceSession, String>;
+struct Worker<'a> {
+    repository: &'a InvoiceRepository,
+    pool: &'a PgPool,
+    storage: &'a ObjectStorage,
+}
+struct Operation {
+    result: DeletionResult,
+    objects: Vec<DeletionObject>,
+    applied: bool,
+    plan: String,
+    expected: Option<Value>,
+}
+struct Verified {
+    tx: Tx,
+    operation: Operation,
+    scope: Option<Scope>,
+    catalog: Catalog,
+    uploads: u64,
+}
+
+fn error(e: ReadError) -> DeletionError {
+    match e {
+        ReadError::Denied => DeletionError::Unauthorized,
+        ReadError::Conflict => DeletionError::Dependency,
+        _ => DeletionError::Unavailable,
+    }
+}
+/// Invoke only from a trusted accounts coordinator after confirmation commits.
+/// The coordinator must retain a pending receipt on any provider failure.
+pub async fn resume(
+    repository: &InvoiceRepository,
+    pool: &PgPool,
+    storage: &ObjectStorage,
+    session: &InvoiceSession,
+    operation_id: &str,
+) -> Result<DeletionResult> {
+    let id = uuid(operation_id)?;
+    let worker = Worker {
+        repository,
+        pool,
+        storage,
+    };
+    execute_deletion(session, &id, &worker)
+        .await
+        .map_err(|e| match e {
+            DeletionError::Unauthorized => DENIED,
+            DeletionError::Dependency => CHANGED,
+            DeletionError::Unavailable => ReadError::Unavailable,
+        })
+}
+impl Worker<'_> {
+    async fn start(&self, session: &InvoiceSession) -> Result<Tx> {
+        preflight::enabled()?;
+        // Normal account, MFA, installation and session validation remain mandatory.
+        let auth = self
+            .repository
+            .transaction(session, false, "/rpc/deletion_execution", false)
+            .await?;
+        auth.commit().await?;
+        let mut tx = self.pool.begin().await?;
+        preflight::check(&mut tx, session).await?;
+        Ok(tx)
+    }
+    async fn issue(&self, session: &InvoiceSession, id: &str) -> Result<String> {
+        let mut tx = self.start(session).await?;
+        manifest::operation(&mut tx, id, None).await?;
+        let permit = sqlx::query_scalar(
+            "insert into private.deletion_permits(operation_id,actor_id)
+ values($1::text::uuid,auth.uid()) returning id::text",
+        )
+        .bind(id)
+        .fetch_one(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        Ok(permit)
+    }
+    async fn verified(&self, p: &Permit<'_>) -> Result<Verified> {
+        let mut tx = self.start(p.caller()).await?;
+        let mut operation =
+            manifest::operation(&mut tx, p.operation_id(), Some(p.permit())).await?;
+        let catalog = Catalog::load(&mut tx).await?;
+        let mut scope = None;
+        let mut uploads = 0;
+        if operation.result.status != DeletionStatus::Completed {
+            if !operation.applied {
+                let id = &operation.result.id;
+                let kind = &operation.result.kind;
+                let a = authority::authorize(&mut tx, kind, id)
+                    .await?
+                    .ok_or(DENIED)?;
+                let before = Scope::build(&mut tx, &catalog, &a, kind, id).await?;
+                confirm::lock_graph(&mut tx, &catalog, &before).await?;
+                if catalog != Catalog::load(&mut tx).await? {
+                    return Err(CHANGED);
+                }
+                operation =
+                    manifest::operation(&mut tx, p.operation_id(), Some(p.permit())).await?;
+                let id = &operation.result.id;
+                let kind = &operation.result.kind;
+                let a = authority::authorize(&mut tx, kind, id)
+                    .await?
+                    .ok_or(DENIED)?;
+                let current = Scope::build(&mut tx, &catalog, &a, kind, id).await?;
+                if before.0 != current.0 || operation.applied {
+                    return Err(CHANGED);
+                }
+                uploads = manifest::uploads(&mut tx, &current).await?;
+                if uploads == 0 {
+                    manifest::snapshot(&mut tx, &operation, &catalog, &current).await?;
+                    apply::check_references(&mut tx, &catalog, &current).await?;
+                }
+                scope = Some(current);
+            } else {
+                manifest::target_absent(&mut tx, &operation).await?;
+            }
+            manifest::objects(&mut tx, &operation, scope.as_ref()).await?;
+        }
+        preflight::permit(&mut tx, p).await?;
+        Ok(Verified {
+            tx,
+            operation,
+            scope,
+            catalog,
+            uploads,
+        })
+    }
+    async fn object(&self, p: &Permit<'_>, item: &DeletionObject) -> Result<()> {
+        let state = self.verified(p).await?;
+        if state.uploads > 0 || !state.operation.objects.contains(item) {
+            return Err(CHANGED);
+        }
+        let applied = state.operation.applied;
+        state.tx.commit().await?;
+        // A committed DB phase must never delete a reappearing key on retry.
+        if applied {
+            if !self.storage.absent(item).await? {
+                return Err(CHANGED);
+            }
+            return Ok(());
+        }
+        self.storage.remove(item).await
+    }
+    async fn finish(&self, p: &Permit<'_>) -> Result<DeletionResult> {
+        let mut state = self.verified(p).await?;
+        let op = &state.operation;
+        if op.result.status == DeletionStatus::Completed {
+            return Ok(op.result.clone());
+        }
+        if !op.applied || state.uploads != 0 {
+            return Err(CHANGED);
+        }
+        let db = &mut *state.tx;
+        manifest::target_absent(db, op).await?;
+        manifest::storage_absent(db, op).await?;
+        preflight::permit(db, p).await?;
+        let id = p.operation_id();
+        let changed=sqlx::query("update private.deletion_operations set status='completed',completed_at=clock_timestamp(),objects='[]'::jsonb
+ where id=$1::text::uuid and applied and status in ('pending','failed') and actor_id=auth.uid()").bind(id).execute(&mut *db).await?;
+        if changed.rows_affected() != 1 {
+            return Err(CHANGED);
+        }
+        sqlx::query("delete from private.deletion_permits where operation_id=$1::text::uuid and id<>$2::text::uuid").bind(id).bind(p.permit()).execute(&mut *db).await?;
+        sqlx::query(
+            "delete from private.deletion_plans where id=$1::text::uuid and actor_id=auth.uid()",
+        )
+        .bind(&op.plan)
+        .execute(&mut *db)
+        .await?;
+        sqlx::query("insert into public.audit_events(actor_id,action,resource_id,details) values(auth.uid(),'resource.deletion.completed',$1::text::uuid,$2::text::jsonb)")
+ .bind(&op.result.id).bind(json!({"operation_id":id,"kind":op.result.kind}).to_string()).execute(db).await?;
+        state.tx.commit().await?;
+        Ok(DeletionResult {
+            status: DeletionStatus::Completed,
+            ..state.operation.result
+        })
+    }
+}
+impl DeletionServices for Worker<'_> {
+    type CallerCapability = InvoiceSession;
+    type Permit = String;
+    fn authorize<'a>(
+        &'a self,
+        caller: &'a InvoiceSession,
+        id: &'a str,
+    ) -> ServiceFuture<'a, String> {
+        Box::pin(async move { self.issue(caller, id).await.map_err(error) })
+    }
+    fn work<'a>(&'a self, p: &'a Permit<'a>) -> ServiceFuture<'a, DeletionWork> {
+        Box::pin(async move {
+            let state = self.verified(p).await.map_err(error)?;
+            state
+                .tx
+                .commit()
+                .await
+                .map_err(|_| DeletionError::Unavailable)?;
+            let result = state.operation.result;
+            Ok(DeletionWork {
+                operation_id: result.operation_id,
+                status: result.status,
+                kind: result.kind,
+                id: result.id,
+                auth_user_id: None,
+                objects: state.operation.objects,
+                pending_uploads: state.uploads,
+            })
+        })
+    }
+    fn remove_object<'a>(
+        &'a self,
+        p: &'a Permit<'a>,
+        object: &'a DeletionObject,
+    ) -> ServiceFuture<'a, ()> {
+        Box::pin(async move { self.object(p, object).await.map_err(error) })
+    }
+    fn object_absent<'a>(
+        &'a self,
+        _: &'a Permit<'a>,
+        object: &'a DeletionObject,
+    ) -> ServiceFuture<'a, bool> {
+        Box::pin(async move { self.storage.absent(object).await.map_err(error) })
+    }
+    fn apply<'a>(&'a self, p: &'a Permit<'a>) -> ServiceFuture<'a, ()> {
+        Box::pin(async move {
+            let state = self.verified(p).await.map_err(error)?;
+            apply::run(state, p).await.map_err(error)
+        })
+    }
+    fn delete_auth_user<'a>(&'a self, _: &'a Permit<'a>, _: &'a str) -> ServiceFuture<'a, ()> {
+        Box::pin(async { Err(DeletionError::Unauthorized) })
+    }
+    fn auth_user_absent<'a>(&'a self, _: &'a Permit<'a>, _: &'a str) -> ServiceFuture<'a, bool> {
+        Box::pin(async { Err(DeletionError::Unauthorized) })
+    }
+    fn complete<'a>(&'a self, p: &'a Permit<'a>) -> ServiceFuture<'a, DeletionResult> {
+        Box::pin(async move { self.finish(p).await.map_err(error) })
+    }
+}

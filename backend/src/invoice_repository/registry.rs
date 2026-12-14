@@ -35,6 +35,9 @@ macro_rules! modules {
  }
 }
 modules! {
+    deletion_review, DELETION_REVIEW_ROUTES, DeletionReviewRequest,deletion_review;
+    handover,HANDOVER_ROUTES,HandoverRequest,handover;
+    mail_settings, MAIL_SETTINGS_ROUTES,MailSettingsRequest,mail_settings;
     pwa, PWA_ROUTES,PwaRequest,pwa;
     package_upload, PACKAGE_UPLOAD_ROUTES,PackageUploadRequest,package_upload;
     academy_upload, ACADEMY_UPLOAD_ROUTES,AcademyUploadRequest,academy_upload;

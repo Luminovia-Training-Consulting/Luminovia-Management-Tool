@@ -1,0 +1,172 @@
+//! Revalidate the original contact and both sets of assignments. Only after
+//! the review matches may the actor replace (or clear) the references. The
+//! old plan is consumed and never authorizes deleting the source contact.
+use super::*;
+use md5::{Digest, Md5};
+fn digest(rows: &[String]) -> String {
+    Md5::digest(rows.join(",").as_bytes())
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect::<Vec<_>>()
+        .join("")
+}
+fn lock_error(e: sqlx::Error) -> ReadError {
+    if e.as_database_error().and_then(|d| d.code()).as_deref() == Some("55P03") {
+        CHANGED
+    } else {
+        e.into()
+    }
+}
+async fn authorize(db: &mut PgConnection) -> Result<()> {
+    sqlx::query("select a.id from public.profiles a join public.user_roles u on u.user_id=a.id join public.role_permissions r on r.role=u.role
+ where a.id=auth.uid() and a.active and exists(select from private.installation_identity where edition='internal')
+ and (r.permission='organisations.manage' or (u.role in ('owner','admin') and r.permission='users.manage'))")
+ .fetch_optional(db).await?.ok_or(DENIED)?;
+    Ok(())
+}
+async fn assignments(db: &mut PgConnection, source: &str, org: &str) -> Result<Value> {
+    let rows = checked(
+        sqlx::query_as::<_, (String, i64, Option<String>)>(
+            "select s.run_id::text,s.version::bigint,r.organisation_id::text
+ from private.course_workspace_settings s join public.course_runs r on r.id=s.run_id
+ where s.contact_id=$1::text::uuid order by r.id limit 50001 for share of r nowait",
+        )
+        .bind(source)
+        .fetch_all(&mut *db)
+        .await
+        .map_err(lock_error)?,
+    )?;
+    let mut same = true;
+    let mut courses = Vec::with_capacity(rows.len());
+    for (run, version, company) in rows {
+        same &= company.as_deref() == Some(org);
+        courses.push(crate::invoice_repository::canonical::canonical(&json!([
+            run, version, company
+        ])));
+    }
+    let defaults=checked(sqlx::query_scalar::<_,String>("select organisation_id::text from private.company_dispatch_settings where contact_id=$1::text::uuid order by organisation_id limit 50001")
+ .bind(source).fetch_all(db).await?)?;
+    same &= defaults.iter().all(|owner| owner == org);
+    Ok(
+        json!({"compatible":same,"course_count":courses.len(),"course_hash":digest(&courses),
+ "company_default_count":defaults.len(),"dispatch_hash":digest(&defaults)}),
+    )
+}
+async fn check_fences(
+    db: &mut PgConnection,
+    source: &str,
+    replacement: Option<&str>,
+    org: &str,
+) -> Result<()> {
+    // Never evaluate stored SQL. Unrecognized overlapping dependency scopes
+    // stop the transfer. Active row-level deletion guards also check each write.
+    let conflicts=sqlx::query("select o.id from private.deletion_operations o
+ where (o.kind='organisation_contact' and o.target_id in ($1::text::uuid,$2::text::uuid))
+ or (o.status<>'completed' and (
+ (o.kind='organisation' and o.target_id=$3::text::uuid)
+ or (o.kind='course_run' and exists(select from private.course_workspace_settings s where s.contact_id=$1::text::uuid and s.run_id=o.target_id))
+ or exists(select from jsonb_array_elements(o.scope) e
+ where (e->>'table'='public.organisation_contacts' and o.kind<>'organisation_contact')
+ or (e->>'table'='private.course_workspace_settings' and o.kind<>'course_run' and exists(select from private.course_workspace_settings where contact_id=$1::text::uuid))
+ or (e->>'table'='private.company_dispatch_settings' and exists(select from private.company_dispatch_settings where contact_id=$1::text::uuid))
+ or (e->>'table' in ('public.profiles','public.organisations','public.course_runs') and o.kind not in ('course_run','organisation')))))
+ limit 1")
+ .bind(source).bind(replacement).bind(org).fetch_optional(db).await?;
+    if conflicts.is_some() {
+        return Err(CHANGED);
+    }
+    Ok(())
+}
+pub(in crate::invoice_repository) async fn run(
+    db: &mut PgConnection,
+    plan: &str,
+    replacement: Option<&str>,
+) -> Result<Value> {
+    let plan = uuid(plan)?;
+    let replacement = replacement.map(uuid).transpose()?;
+    let replacement = replacement.as_deref();
+    if !sqlx::query_scalar::<_,bool>("select current_setting('transaction_isolation')='read committed' and current_setting('request.path',true)='/rpc/reassign_organisation_contact'").fetch_one(&mut *db).await?{return Err(INVALID)}
+    confirm::lock_actor(db).await?;
+    let (source,raw)=sqlx::query_as::<_,(String,String)>("select target_id::text,snapshot::text from private.deletion_plans
+ where id=$1::text::uuid and actor_id=auth.uid() and kind='organisation_contact' and expires_at>clock_timestamp() for update")
+ .bind(&plan).fetch_optional(&mut *db).await?.ok_or(BAD)?;
+    let source = uuid(&source)?;
+    if raw.len() > BYTES {
+        return Err(ReadError::TooLarge);
+    }
+    let expected: Value = serde_json::from_str(&raw).map_err(|_| INVALID)?;
+    authorize(db).await?;
+    if sqlx::query("select id from private.deletion_operations where plan_id=$1::text::uuid")
+        .bind(&plan)
+        .fetch_optional(&mut *db)
+        .await?
+        .is_some()
+    {
+        return Err(CHANGED);
+    }
+    let mut locks = Scope::default();
+    for t in [
+        "private.company_dispatch_settings",
+        "private.course_workspace_settings",
+    ] {
+        locks.add(t, "false");
+    }
+    confirm::lock_graph(db, &Catalog::default(), &locks).await?;
+    let contacts=sqlx::query_as::<_,(String,String,bool)>("select id::text,organisation_id::text,archived_at is null from public.organisation_contacts
+ where id in ($1::text::uuid,$2::text::uuid) order by id for update nowait")
+ .bind(&source).bind(replacement).fetch_all(&mut *db).await.map_err(lock_error)?;
+    let (_, org, _) = contacts
+        .iter()
+        .find(|(key, _, _)| key == &source)
+        .ok_or(CHANGED)?;
+    if let Some(key) = replacement {
+        if key == source
+            || !contacts
+                .iter()
+                .any(|(k, company, active)| k == key && company == org && *active)
+        {
+            return Err(BAD);
+        }
+    }
+    let review = assignments(db, &source, org).await?;
+    let cat = Catalog::load(db).await?;
+    let mut scope = Scope::default();
+    scope.add(
+        "public.organisation_contacts",
+        format!("x.id='{source}'::uuid"),
+    );
+    let mut actual = snapshot::review(db, &cat, &scope).await?;
+    actual["contact_reassignment"] = review.clone();
+    if expected != actual {
+        return Err(CHANGED);
+    }
+    let courses = review["course_count"].as_u64().ok_or(INVALID)?;
+    let defaults = review["company_default_count"].as_u64().ok_or(INVALID)?;
+    if review["compatible"] != true || courses + defaults == 0 {
+        return Err(BAD);
+    }
+    check_fences(db, &source, replacement, org).await?;
+    sqlx::query("select set_config('luminovia.handover_plan',$1,true)")
+        .bind(&plan)
+        .execute(&mut *db)
+        .await?;
+    let n=sqlx::query("update private.handover_workspace set contact_id=$2::text::uuid,version=version+1 where contact_id=$1::text::uuid")
+ .bind(&source).bind(replacement).execute(&mut *db).await?.rows_affected();
+    if n != courses {
+        return Err(CHANGED);
+    }
+    let m=sqlx::query("update private.handover_dispatch set contact_id=$2::text::uuid where contact_id=$1::text::uuid")
+ .bind(&source).bind(replacement).execute(&mut *db).await?.rows_affected();
+    if m != defaults {
+        return Err(CHANGED);
+    }
+    let consumed=sqlx::query("delete from private.handover_owned_plan where id=$1::text::uuid and expires_at>clock_timestamp()")
+ .bind(&plan).execute(&mut *db).await?.rows_affected();
+    if consumed != 1 {
+        return Err(CHANGED);
+    }
+    let details = json!({"plan_id":plan,"cleared":replacement.is_none(),"course_count":courses,"company_default_count":defaults});
+    sqlx::query("insert into public.audit_events(actor_id,action,resource_id,details) values(auth.uid(),'organisation.contact.reassigned',$1::text::uuid,$2::text::jsonb)")
+ .bind(&source).bind(details.to_string()).execute(db).await?;
+    Ok(json!({"course_count":courses,"company_default_count":defaults}))
+}

@@ -3,7 +3,7 @@
 use super::*;
 
 #[derive(Clone, Copy, Default)]
-pub(super) struct Decimal {
+pub(in crate::invoice_repository) struct Decimal {
     coefficient: i128,
     scale: u32,
 }
@@ -20,7 +20,7 @@ impl Decimal {
             scale: 0,
         })
     }
-    pub(super) fn parse(text: &str) -> Result<Self> {
+    pub(in crate::invoice_repository) fn parse(text: &str) -> Result<Self> {
         let (whole, frac) = text.split_once('.').unwrap_or((text, ""));
         if whole.is_empty()
             || frac.len() > 28
@@ -37,7 +37,7 @@ impl Decimal {
             scale: frac.len() as u32,
         })
     }
-    pub(super) fn raw(self) -> String {
+    pub(in crate::invoice_repository) fn raw(self) -> String {
         if self.scale == 0 {
             return self.coefficient.to_string();
         }
@@ -90,7 +90,7 @@ impl Decimal {
         };
         Ok((weight, first))
     }
-    pub(super) fn div(self, other: Self) -> Result<Self> {
+    pub(in crate::invoice_repository) fn div(self, other: Self) -> Result<Self> {
         if other.zero() {
             return Err(INVALID);
         }

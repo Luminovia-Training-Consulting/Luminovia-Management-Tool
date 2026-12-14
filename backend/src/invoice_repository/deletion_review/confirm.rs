@@ -1,0 +1,157 @@
+use super::*;
+pub(super) async fn lock_actor(db: &mut PgConnection) -> Result<()> {
+    for sql in [
+        "select pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('permanent-deletion',0))",
+        "select pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('portal-user-activation',0))",
+        "select id from public.profiles where id=auth.uid() and active for share",
+        "select role from public.user_roles where user_id=auth.uid() order by role for share",
+        "select organisation_id from public.client_organisation_memberships where user_id=auth.uid() order by organisation_id for share",
+        "select id from public.organisations where id in(select organisation_id from public.client_organisation_memberships where user_id=auth.uid()) order by id for share",
+    ] {
+        sqlx::query(sql).execute(&mut *db).await?;
+    }
+    sqlx::query("select id from public.profiles where id=auth.uid() and active")
+        .fetch_optional(db)
+        .await?
+        .ok_or(DENIED)?;
+    Ok(())
+}
+pub(super) async fn lock_graph(db: &mut PgConnection, cat: &Catalog, s: &Scope) -> Result<()> {
+    let mut tables = BTreeSet::new();
+    for (t, _) in &s.0 {
+        tables.insert(t);
+        for fk in cat.references(t) {
+            tables.insert(&fk.child);
+        }
+    }
+    for t in tables {
+        catalog::table(t)?;
+        let oid = sqlx::query_scalar::<_, i64>("select $1::text::regclass::oid::bigint")
+            .bind(t)
+            .fetch_one(&mut *db)
+            .await?;
+        sqlx::query(AssertSqlSafe(format!(
+            "lock table private.deletion_lock_{oid} in share row exclusive mode"
+        )))
+        .persistent(false)
+        .execute(&mut *db)
+        .await?;
+        let locked=sqlx::query_scalar::<_,bool>("select exists(select from pg_catalog.pg_locks where pid=pg_backend_pid() and locktype='relation' and granted and relation::bigint=$1 and mode in ('ShareRowExclusiveLock','ExclusiveLock','AccessExclusiveLock'))").bind(oid).fetch_one(&mut *db).await?;
+        if !locked {
+            return Err(DENIED);
+        }
+    }
+    Ok(())
+}
+fn operation(row: &sqlx::postgres::PgRow) -> Result<Value> {
+    Ok(
+        json!({"operation_id":row.try_get::<String,_>("id")?,"status":row.try_get::<String,_>("status")?,"kind":row.try_get::<String,_>("kind")?,"id":row.try_get::<String,_>("target_id")?}),
+    )
+}
+pub(super) async fn run(db: &mut PgConnection, p: Confirmation) -> Result<Value> {
+    if p.p_confirmation != "DELETE" {
+        return Err(BAD);
+    }
+    let plan = uuid(&p.p_plan_id)?;
+    let request = uuid(&p.p_request_id)?;
+    // READ COMMITTED is essential here. Waiting for the locks must be followed
+    // by a new snapshot that includes changes made while we were waiting.
+    if !sqlx::query_scalar::<_, bool>(
+        "select current_setting('transaction_isolation')='read committed'",
+    )
+    .fetch_one(&mut *db)
+    .await?
+    {
+        return Err(INVALID);
+    }
+    lock_actor(db).await?;
+    if let Some(row)=sqlx::query("select id::text,status::text,kind,target_id::text,plan_id::text,authority,applied,organisation_id::text,
+ exists(select from jsonb_array_elements(scope) entry where entry->>'table'='public.invoices') invoices
+ from private.deletion_operations where actor_id=auth.uid() and request_id=$1::text::uuid").bind(&request).fetch_optional(&mut *db).await?{
+ if row.try_get::<&str,_>("plan_id")?!=plan{return Err(BAD)}
+ authority::replay(db,&row).await?;
+ return operation(&row)
+ }
+    let (kind,id,raw)=sqlx::query_as::<_,(String,String,String)>("select kind,target_id::text,snapshot::text from private.deletion_plans p
+ where p.id=$1::text::uuid and p.actor_id=auth.uid() and p.expires_at>clock_timestamp() and not exists(select from private.deletion_operations o where o.plan_id=p.id) for update")
+ .bind(&plan).fetch_optional(&mut *db).await?.ok_or(BAD)?;
+    if !matches!(kind.as_str(), "course_run" | "job") {
+        return Err(DENIED);
+    }
+    if raw.len() > BYTES {
+        return Err(ReadError::TooLarge);
+    }
+    let expected: Value = serde_json::from_str(&raw).map_err(|_| INVALID)?;
+    if !expected["blockers"].as_array().is_some_and(Vec::is_empty) {
+        return Err(CHANGED);
+    }
+    if sqlx::query("select id from private.deletion_operations where kind=$1 and target_id=$2::text::uuid and status<>'completed'").bind(&kind).bind(&id).fetch_optional(&mut *db).await?.is_some(){return Err(CHANGED)}
+    if kind == "job" {
+        for q in [
+            "select id from public.jobs where id=$1::text::uuid for share",
+            "select id from public.course_runs where id in(select course_run_id from public.jobs where id=$1::text::uuid) for share",
+        ] {
+            sqlx::query(q).bind(&id).execute(&mut *db).await?;
+        }
+    }
+    let actor = authority::authorize(db, &kind, &id).await?.ok_or(DENIED)?;
+    let cat = Catalog::load(db).await?;
+    let first = Scope::build(db, &cat, &actor, &kind, &id).await?;
+    if snapshot::review(db, &cat, &first).await? != expected {
+        return Err(CHANGED);
+    }
+    lock_graph(db, &cat, &first).await?;
+    if Catalog::load(db).await? != cat {
+        return Err(CHANGED);
+    }
+    let actor = authority::authorize(db, &kind, &id).await?.ok_or(DENIED)?;
+    let s = Scope::build(db, &cat, &actor, &kind, &id).await?;
+    if s.0 != first.0 || snapshot::review(db, &cat, &s).await? != expected {
+        return Err(CHANGED);
+    }
+    sqlx::query("select id from private.deletion_plans where id=$1::text::uuid and actor_id=auth.uid() and expires_at>clock_timestamp()").bind(&plan).fetch_optional(&mut *db).await?.ok_or(CHANGED)?;
+    let objects = fence(db, &s).await?;
+    let context = if actor.mode == "scoped" {
+        json!({"permission":"courses.manage"})
+    } else {
+        json!({})
+    };
+    let row=sqlx::query("insert into private.deletion_operations(actor_id,request_id,plan_id,kind,target_id,scope,objects,authority,organisation_id,authorization_context)
+ values(auth.uid(),$1::text::uuid,$2::text::uuid,$3,$4::text::uuid,$5::text::jsonb,$6::text::jsonb,$7,$8::text::uuid,$9::text::jsonb)
+ returning id::text,status::text,kind,target_id::text").bind(&request).bind(&plan).bind(&kind).bind(&id)
+ .bind(expected["scope"].to_string()).bind(objects.to_string()).bind(actor.mode).bind(actor.organisation).bind(context.to_string()).fetch_one(&mut *db).await?;
+    let result = operation(&row)?;
+    sqlx::query("insert into public.audit_events(actor_id,action,resource_id,details) values(auth.uid(),'resource.deletion.confirmed',$1::text::uuid,$2::text::jsonb)")
+ .bind(&id).bind(json!({"kind":kind,"operation_id":result["operation_id"]}).to_string()).execute(db).await?;
+    Ok(result)
+}
+async fn fence(db: &mut PgConnection, s: &Scope) -> Result<Value> {
+    let mut objects = Vec::new();
+    if let Some(p) = s.selector("public.document_versions") {
+        let sql = format!(
+            "select x.object_path from public.document_versions x where {p} order by x.id limit 50001"
+        );
+        let paths = checked(
+            sqlx::query_scalar::<_, String>(AssertSqlSafe(sql))
+                .persistent(false)
+                .fetch_all(&mut *db)
+                .await?,
+        )?;
+        for bucket in ["portal-clean", "portal-quarantine"] {
+            sqlx::query("insert into private.deletion_storage_fences(bucket,path) select $1,path from unnest($2::text[]) path on conflict do nothing").bind(bucket).bind(&paths).execute(&mut *db).await?;
+            for path in &paths {
+                objects.push(json!({"bucket":bucket,"path":path}));
+            }
+        }
+    }
+    if let Some(p) = s.selector("public.documents") {
+        let sql=format!("update public.documents x set deleted_at=coalesce(deleted_at,clock_timestamp()) where ({p})
+ and not exists(select from public.document_versions v join public.contracts c on c.document_version_id=v.id where v.document_id=x.id)
+ and not exists(select from public.document_versions v join public.invoices i on i.document_version_id=v.id where v.document_id=x.id)");
+        sqlx::query(AssertSqlSafe(sql))
+            .persistent(false)
+            .execute(db)
+            .await?;
+    }
+    Ok(Value::Array(objects))
+}

@@ -1,0 +1,49 @@
+//! Mail administration. Write-only credentials and retries share the current
+//! actor's mail administration permission, but have disjoint command scopes.
+use super::{
+    InvoiceRepository, InvoiceSession, ReadError, arguments, oversight, parse_uuid_bytes,
+    period::utc, preferences::inbox,
+};
+use serde::Deserialize;
+use serde_json::{Value, json};
+use sqlx::{PgConnection, Row};
+mod retry;
+mod transport;
+type Result<T> = std::result::Result<T, ReadError>;
+const INVALID: ReadError = ReadError::Invalid;
+const BAD: ReadError = ReadError::BadRequest;
+const DENIED: ReadError = ReadError::Denied;
+const CONFLICT: ReadError = ReadError::Conflict;
+
+super::api_routes::api_routes! {
+ MAIL_SETTINGS_ROUTES,MailSettingsRequest,mail_settings;
+ Retry(retry::Input),"retry_course_mail_delivery",true,retry::retry;
+ Save(transport::Input),"save_mail_configuration",true,transport::save;
+}
+
+async fn admin(db: &mut PgConnection) -> Result<bool> {
+    let internal: bool = sqlx::query_scalar(
+        "select edition='internal' from private.oversight_actor where mail and writable",
+    )
+    .fetch_optional(&mut *db)
+    .await?
+    .ok_or(DENIED)?;
+    if !internal {
+        sqlx::query("select singleton from private.mail_admin_installation for share")
+            .fetch_optional(&mut *db)
+            .await?
+            .ok_or(DENIED)?;
+    }
+    sqlx::query("select id from private.mail_admin_profile for share")
+        .fetch_optional(&mut *db)
+        .await?
+        .ok_or(DENIED)?;
+    sqlx::query("select role from private.mail_admin_roles order by role for share")
+        .execute(&mut *db)
+        .await?;
+    sqlx::query("select id from private.oversight_actor where mail and writable")
+        .fetch_optional(db)
+        .await?
+        .ok_or(DENIED)?;
+    Ok(internal)
+}

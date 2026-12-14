@@ -78,6 +78,8 @@ mod coursework;
 mod creation;
 #[path = "reader/creator.rs"]
 mod creator;
+#[path = "reader/deletion_review.rs"]
+mod deletion_review;
 #[path = "reader/delivery.rs"]
 mod delivery;
 #[path = "reader/discovery.rs"]
@@ -118,6 +120,8 @@ mod framework;
 mod grading;
 #[path = "reader/handoffs.rs"]
 mod handoffs;
+#[path = "reader/handover.rs"]
+mod handover;
 #[path = "reader/identity.rs"]
 mod identity;
 #[path = "reader/import_orders.rs"]
@@ -146,6 +150,8 @@ mod learning_files;
 mod lifecycle;
 #[path = "reader/lti.rs"]
 mod lti;
+#[path = "reader/mail_settings.rs"]
+mod mail_settings;
 #[path = "reader/materials.rs"]
 mod materials;
 #[path = "reader/messaging.rs"]
@@ -366,6 +372,22 @@ fn main() -> io::Result<()> {
             })?;
         return billing_upload::service_views(&mut io::stdout().lock(), &login);
     }
+    if matches!(first.as_deref(), Some("--deletion" | "--mail-writer")) {
+        let login = args
+            .next()
+            .filter(valid)
+            .filter(|_| args.next().is_none())
+            .ok_or_else(|| io::Error::other("Expected exactly one login name"))?;
+        let mut out = io::stdout().lock();
+        writeln!(out, "begin; set local search_path=pg_catalog;")?;
+        if first.as_deref() == Some("--deletion") {
+            deletion_review::install(&mut out, &login)?;
+            handover::install(&mut out, &login)?;
+        } else {
+            mail_settings::writer(&mut out, &login)?;
+        }
+        return writeln!(out, "commit;");
+    }
     if first.as_deref() == Some("--chat-keys") {
         if let Some(login) = args.next().filter(valid).filter(|_| args.next().is_none()) {
             return chat::keys(&mut io::stdout().lock(), &login);
@@ -525,6 +547,9 @@ fn main() -> io::Result<()> {
         .chain(package_upload::PROJECTIONS)
         .chain(billing_upload::PROJECTIONS)
         .chain(invitations_admin::PROJECTIONS)
+        .chain(mail_settings::PROJECTIONS)
+        .chain(deletion_review::PROJECTIONS)
+        .chain(handover::PROJECTIONS)
     {
         if view.name == "reader_identity" {
             identity::factors(&mut out, &login)?;
@@ -618,6 +643,7 @@ fn main() -> io::Result<()> {
     knowledge::commands(&mut access)?;
     classes::commands(&mut access)?;
     creator::commands(&mut access)?;
+    mail_settings::commands(&mut access)?;
     pwa::commands(&mut access)?;
     package_upload::commands(&mut access)?;
     academy_upload::commands(&mut access)?;

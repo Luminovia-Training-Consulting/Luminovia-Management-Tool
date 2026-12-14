@@ -11,7 +11,7 @@ mod command;
 mod evidence;
 mod exams;
 mod marks;
-mod score;
+pub(super) mod score;
 mod snapshot;
 mod weighted;
 type Result<T> = std::result::Result<T, ReadError>;

@@ -177,6 +177,18 @@ pub(super) async fn configured_routes(
     {
         return Err("Chat keys require a separate login and complete reader configuration");
     }
+    let review = [
+        "LUMINOVIA_DELETION_DB_LOGIN",
+        "LUMINOVIA_DELETION_DB_PASSWORD_FILE",
+    ]
+    .map(std::env::var_os);
+    if review.iter().any(Option::is_some)
+        && (review.iter().any(Option::is_none)
+            || config.iter().any(Option::is_none)
+            || [&config[2], &keys[0], &command[0]].contains(&&review[0]))
+    {
+        return Err("Review requires its own login and complete reader configuration");
+    }
     let summary = std::env::var_os("LUMINOVIA_DASHBOARD_SQLX");
     if let Some(value) = summary.as_ref()
         && (value != "1" || config.iter().any(Option::is_none))
@@ -192,6 +204,17 @@ pub(super) async fn configured_routes(
     #[cfg(feature = "finance-db")]
     {
         let mut repository = direct::connect(config.clone()).await?;
+        if let [Some(login), Some(secret)] = review {
+            let [socket, db, _, _] = config.clone();
+            let options = crate::storage::options(
+                [socket, db, Some(login), Some(secret)],
+                "Invalid dependency review configuration",
+            )?;
+            repository = repository
+                .with_deletion(options)
+                .await
+                .map_err(|_| "Could not initialize dependency review")?;
+        }
         if let [Some(login), Some(secret)] = keys {
             let [socket, db, _, _] = config.clone();
             let options = crate::storage::options(

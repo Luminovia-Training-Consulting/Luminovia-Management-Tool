@@ -23,12 +23,14 @@ mod claims;
 mod comments;
 mod course_series;
 mod coursework;
+mod deletion_review;
 mod discussions;
 mod enrolments;
 mod exams;
 mod files_admin;
 mod forum;
 mod grading;
+mod handover;
 mod import_orders;
 mod integrations;
 mod launches;
@@ -52,6 +54,8 @@ mod progress;
 mod pwa;
 mod readiness;
 mod registry;
+pub use deletion_review::removal;
+mod mail_settings;
 pub use billing_upload::worker as billing_worker;
 pub use pwa::PwaRequest;
 mod invitations_admin;
@@ -170,6 +174,7 @@ pub struct InvoiceRepository {
     reader: PgPool,
     writer: Option<PgPool>,
     chat_keys: Option<PgPool>,
+    deletion: Option<PgPool>,
 }
 
 const MAX_INVOICES: usize = 10000;
@@ -244,6 +249,7 @@ impl InvoiceRepository {
             reader: pool,
             writer: None,
             chat_keys: None,
+            deletion: None,
         })
     }
 

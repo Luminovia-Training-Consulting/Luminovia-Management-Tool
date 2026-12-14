@@ -317,3 +317,18 @@ async fn resolve(db: &mut PgConnection, scope: &Scope, rows: &[Notice]) -> Resul
     }
     Ok(out)
 }
+pub(in crate::invoice_repository) async fn delivery_target(
+    db: &mut PgConnection,
+    key: &str,
+) -> Result<bool> {
+    let scope = Scope::load(db).await?;
+    let mut scan = Scan {
+        cursor: None,
+        until: None,
+        ids: Some(vec![key.to_owned()]),
+        unread: false,
+        before: None,
+    };
+    let rows = scan.next(db, 1).await?;
+    Ok(resolve(db, &scope, &rows).await?.links.contains_key(key))
+}

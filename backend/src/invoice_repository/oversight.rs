@@ -41,3 +41,6 @@ fn id(s: &str) -> Result<String> {
     super::parse_uuid_bytes(s).map_err(|_| BAD)?;
     Ok(s.to_ascii_lowercase())
 }
+pub(super) async fn configuration(db: &mut PgConnection) -> Result<Value> {
+    mail::configuration(db, Empty {}).await
+}
