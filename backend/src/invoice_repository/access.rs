@@ -3,7 +3,7 @@
 use super::{ReadError, period::stamp};
 use sqlx::{PgConnection, Row};
 
-const ACCESS:&str="select a.operational,a.participant,i.edition,i.enabled,i.starts_at::text,i.expires_at::text,
+const ACCESS:&str="select a.operational,a.participant,a.guest,i.edition,i.enabled,i.starts_at::text,i.expires_at::text,
     i.grace_until::text,i.licensed_release,i.installed_release,statement_timestamp()::text as observed,
     exists(select from private.reader_roles where role in ('lecturer','senior_lecturer')) as teacher,
     exists(select from private.reader_grants where permission='jobs.manage') as jobs,
@@ -29,6 +29,9 @@ pub(super) async fn authorize(
         path,
         "/rpc/delivery_preferences" | "/rpc/save_delivery_preferences"
     ) && r.try_get::<&str, _>("edition")? != "internal";
+    let own_name = path == "/rpc/save_profile_display_name"
+        && !all
+        && (r.try_get::<bool, _>("guest")? || r.try_get::<bool, _>("participant")?);
     let learner = (academy_delivery
         || matches!(
             path,
@@ -45,7 +48,7 @@ pub(super) async fn authorize(
         ))
         && !all
         && r.try_get::<bool, _>("participant")?;
-    if !(learner || r.try_get::<bool, _>("operational")?)
+    if !(own_name || learner || r.try_get::<bool, _>("operational")?)
         || (all && !r.try_get::<bool, _>("finance")?)
     {
         return Err(denied);
@@ -115,6 +118,12 @@ fn check_edition(r: &sqlx::postgres::PgRow, path: &str) -> Result<(), ReadError>
         | "/rpc/course_evaluations"
         | "/rpc/course_evaluation_comments" => true,
         "/rpc/save_delivery_preferences"
+        | "/rpc/save_profile_display_name"
+        | "/rpc/profile_avatar"
+        | "/rpc/set_profile_avatar"
+        | "/rpc/profile_topic_preferences"
+        | "/rpc/save_profile_topic_preferences"
+        | "/rpc/authenticator_settings_available"
         | "/rpc/mark_notifications"
         | "/rpc/training_delivery_view"
         | "/rpc/training_venue_directory"

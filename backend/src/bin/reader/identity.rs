@@ -41,7 +41,8 @@ pub(super) const PROJECTIONS: &[Projection] = &[
         exists(select from public.user_roles u where u.user_id=p.id and u.role in ('owner','admin','management','lecturer','senior_lecturer','client')) as operational,
         (exists(select from auth.users u where u.id=p.id and u.email_confirmed_at is not null)
         and exists(select from public.user_roles u where u.user_id=p.id and u.role='participant')
-        and not exists(select from public.user_roles u where u.user_id=p.id and u.role<>'participant')) as participant
+        and not exists(select from public.user_roles u where u.user_id=p.id and u.role<>'participant')) as participant,
+        exists(select from public.user_roles u where u.user_id=p.id and u.role='guest') as guest
         from public.profiles p cross join private.reader_mfa f
         cross join private.privileged_authenticator_policy policy
         where p.id=(select auth.uid()) and p.active and policy.singleton
@@ -56,6 +57,6 @@ pub(super) const PROJECTIONS: &[Projection] = &[
         from private.installation_identity i left join private.platform_lms_settings s using(singleton)
         left join private.installation_verified_licence l using(installation_id)
         left join private.academy_course_access a using(installation_id)
-        where i.singleton and exists(select from private.reader_identity where operational or participant)"#,
+        where i.singleton and exists(select from private.reader_identity where operational or participant or (guest and current_setting('request.path',true)='/rpc/save_profile_display_name'))"#,
     ),
 ];
