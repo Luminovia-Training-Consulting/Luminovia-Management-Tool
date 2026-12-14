@@ -4,6 +4,7 @@
  */
 import { queryOptions } from "@tanstack/react-query";
 import { z } from "zod";
+import { directoryParents } from "../../lib/session-directory";
 import { db } from "../../lib/supabase";
 import { requireOnline } from "../../lib/online";
 
@@ -103,6 +104,8 @@ export const taxonomyParentsQuery = (actor: string) =>
     queryKey: ["taxonomy", actor, "parents"],
     queryFn: async ({ signal }) => {
       const pageSize = 500;
+      const indexed = await directoryParents(signal);
+      if (indexed !== undefined) return indexed;
       const parents: TaxonomyParent[] = [];
       let after: string | undefined;
       do {

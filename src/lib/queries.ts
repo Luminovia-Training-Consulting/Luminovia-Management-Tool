@@ -3,6 +3,11 @@
  * features/jobs; actor keys and current database permissions remain authoritative.
  */
 import { queryOptions } from "@tanstack/react-query";
+import {
+  directoryProfile,
+  directoryExpertise,
+  directoryTopics,
+} from "./session-directory";
 import { nativeRead } from "./native-read";
 import { db } from "./supabase";
 import type { Claim, Expertise, Profile, Topic } from "./types";
@@ -11,7 +16,9 @@ import type { Claim, Expertise, Profile, Topic } from "./types";
 export const profileQuery = (id: string) =>
   queryOptions({
     queryKey: ["profile", id],
-    queryFn: async () => {
+    queryFn: async ({ signal }) => {
+      const profile = await directoryProfile(id, true, signal);
+      if (profile !== undefined) return profile;
       const { data, error } = await db()
         .from("profiles")
         .select("*")
@@ -35,7 +42,12 @@ export const permissionsQuery = (id: string) =>
 /** Read authorized topic rows through the native client and propagate read/access errors. */
 export const topicsQuery = queryOptions({
   queryKey: ["topics"],
-  queryFn: async () => {
+  queryFn: async ({ signal }) => {
+    const topics = await directoryTopics(signal);
+    if (topics !== undefined) {
+      const collator = new Intl.Collator("de");
+      return topics.sort((a, b) => collator.compare(a.label_de, b.label_de));
+    }
     const { data, error } = await db()
       .from("topics")
       .select("*")
@@ -48,7 +60,9 @@ export const topicsQuery = queryOptions({
 export const expertiseQuery = (id: string) =>
   queryOptions({
     queryKey: ["expertise", id],
-    queryFn: async () => {
+    queryFn: async ({ signal }) => {
+      const skills = await directoryExpertise(id, signal);
+      if (skills !== undefined) return skills;
       const { data, error } = await db()
         .from("lecturer_topics")
         .select("*")
@@ -97,7 +111,13 @@ export async function readOwnAllocation(
 export const userRolesQuery = (id: string) =>
   queryOptions({
     queryKey: ["user-roles", id],
-    queryFn: async () => {
+    queryFn: async ({ signal }) => {
+      const roles = await nativeRead<string[]>(
+        "session_directory",
+        { p_lookup: "roles", user: id },
+        signal,
+      );
+      if (roles !== undefined) return roles;
       const result = await db()
         .from("user_roles")
         .select("role")

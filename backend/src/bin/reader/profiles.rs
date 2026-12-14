@@ -1,7 +1,33 @@
 //! Personal data is bound to the current account or a visible profile.
-//! Phone and email are limited to the caller's own account.
+//! Only the account owner receives email. Staff profile details require users.manage.
 use super::{Projection, commands::Commands};
 pub(super) const PROJECTIONS: &[Projection] = &[
+    Projection::new(
+        "directory_roles",
+        r#"select u.user_id,u.role from private.reader_identity a join public.user_roles u on u.user_id=a.id
+ where current_setting('request.path',true)='/rpc/session_directory' and (a.operational or a.guest or a.participant)"#,
+    ),
+    Projection::new(
+        "directory_people",
+        r#"select p.id,p.luminovia_user_id,p.display_name,p.bio_de,p.bio_en,p.phone,p.time_zone,p.locale,p.active
+ from private.reader_identity a cross join public.profiles p
+ where current_setting('request.path',true)='/rpc/session_directory'
+ and ((p.id=a.id and (a.operational or a.guest or a.participant))
+ or (a.operational and exists(select from private.reader_grants where permission='users.manage')))"#,
+    ),
+    Projection::new(
+        "directory_skills",
+        r#"select t.user_id,t.topic_id,t.verified,t.valid_until
+ from public.lecturer_topics t cross join private.reader_identity a
+ where current_setting('request.path',true)='/rpc/session_directory' and a.operational
+ and (t.user_id=a.id or exists(select from private.reader_grants where permission='qualifications.verify'))"#,
+    ),
+    Projection::new(
+        "directory_topics",
+        r#"select id,label_de,label_en,kind,parent_id,aliases,archived_at,version,description_de,description_en
+ from public.topics where current_setting('request.path',true)='/rpc/session_directory'
+ and exists(select from private.reader_identity where operational)"#,
+    ),
     Projection::new(
         "profiles_account",
         r#"select a.operational,to_jsonb(p) as profile,u.email::text as email

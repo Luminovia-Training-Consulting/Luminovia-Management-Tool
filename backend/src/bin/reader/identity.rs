@@ -57,6 +57,6 @@ pub(super) const PROJECTIONS: &[Projection] = &[
         from private.installation_identity i left join private.platform_lms_settings s using(singleton)
         left join private.installation_verified_licence l using(installation_id)
         left join private.academy_course_access a using(installation_id)
-        where i.singleton and exists(select from private.reader_identity where operational or participant or (guest and current_setting('request.path',true) in ('/rpc/save_profile_display_name','/rpc/account_me','/rpc/save_account_profile','/rpc/ui_preferences','/rpc/save_ui_preferences')))"#,
+        where i.singleton and exists(select from private.reader_identity where operational or participant or (guest and current_setting('request.path',true) in ('/rpc/save_profile_display_name','/rpc/session_directory','/rpc/account_me','/rpc/save_account_profile','/rpc/ui_preferences','/rpc/save_ui_preferences')))"#,
     ),
 ];

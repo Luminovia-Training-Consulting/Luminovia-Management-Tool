@@ -9,6 +9,7 @@ use sqlx::{PgConnection, Row};
 mod account;
 mod courses;
 mod details;
+mod directory;
 mod welcome;
 type Result<T> = std::result::Result<T, ReadError>;
 const BAD: ReadError = ReadError::BadRequest;
@@ -17,6 +18,7 @@ const DENIED: ReadError = ReadError::Denied;
 const LIMIT: i64 = MAX_PAYMENTS as i64 + 1;
 super::api_routes::api_routes! {
  PROFILES_ROUTES,ProfilesRequest,profiles;
+ Directory(directory::Query),"session_directory",false,directory::read;
  Own(Empty),"own_profile_details",false,details::own;
  Person(Person),"person_profile",false,details::person;
  Courses(Person),"profile_courses",false,courses::list;

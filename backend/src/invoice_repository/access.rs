@@ -51,7 +51,10 @@ pub(super) async fn authorize(
     ) && r.try_get::<&str, _>("edition")? != "internal";
     let own_name = matches!(
         path,
-        "/rpc/save_profile_display_name" | "/rpc/ui_preferences" | "/rpc/save_ui_preferences"
+        "/rpc/session_directory"
+            | "/rpc/save_profile_display_name"
+            | "/rpc/ui_preferences"
+            | "/rpc/save_ui_preferences"
     ) && !all
         && (r.try_get::<bool, _>("guest")? || r.try_get::<bool, _>("participant")?);
     let learner = (academy_delivery
@@ -244,7 +247,8 @@ fn check_edition(r: &sqlx::postgres::PgRow, path: &str) -> Result<(), ReadError>
         }
     }
     let grace_allowed = match path {
-        "/rpc/document_index"
+        "/rpc/session_directory"
+        | "/rpc/document_index"
         | "/rpc/file_delivery_metadata"
         | "/rpc/course_submission_access"
         | "/rpc/course_document_access"
