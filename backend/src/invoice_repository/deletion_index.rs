@@ -11,6 +11,7 @@ const DENIED: ReadError = ReadError::Denied;
 super::api_routes::api_routes! {
  DELETION_INDEX_ROUTES,DeletionIndexRequest,deletion_index;
  Access(Empty),"deletion_access",false,access;
+ Status(Status),"deletion_status",false,status;
  Operations(Empty),"deletion_operations",false,operations;
  Resources(Search),"deletion_resources",false,resources;
 }
@@ -103,21 +104,49 @@ async fn access(db: &mut PgConnection, _: Empty) -> Result<Value> {
     };
     Ok(json!({"can_admin":manager,"kinds":kinds}))
 }
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Status {
+    p_operation_id: String,
+}
+
+type Receipt = (String, String, String, String);
+fn receipt((operation, status, kind, target): Receipt) -> Result<Value> {
+    if !KINDS.contains(&kind.as_str()) {
+        return Err(DENIED);
+    }
+    Ok(json!({"operation_id":operation,"status":status,"kind":kind,"id":target}))
+}
+
+// A completed deletion leaves only the reduced operation receipt. Resolve
+// the exact key under current permissions, without exposing other history.
+async fn status(db: &mut PgConnection, p: Status) -> Result<Value> {
+    parse_uuid_bytes(&p.p_operation_id).map_err(|_| BAD)?;
+    sqlx::query("select set_config('luminovia.deletion_status_id',$1,true)")
+        .bind(&p.p_operation_id)
+        .execute(&mut *db)
+        .await?;
+    let row=sqlx::query_as::<_,Receipt>(
+        "select id::text,status::text,kind,target_id::text from private.deletion_index_operations where id=$1::text::uuid")
+        .bind(p.p_operation_id).fetch_optional(db).await?.ok_or(DENIED)?;
+    receipt(row)
+}
+
 async fn operations(db: &mut PgConnection, _: Empty) -> Result<Value> {
     actor(db).await?;
-    let mut rows = sqlx::query_as::<_, (String, String, String, String)>(
+    let mut rows = sqlx::query_as::<_, Receipt>(
         "select id::text,status::text,kind,target_id::text
  from private.deletion_index_operations o order by o.created_at desc,o.id limit 50001",
     )
     .fetch(db);
     let mut items = Vec::new();
     while let Some(row) = std::future::poll_fn(|cx| rows.as_mut().poll_next(cx)).await {
-        let (operation, status, kind, target) = row?;
+        let row = row?;
         if items.len() == 50000 {
             return Err(ReadError::TooLarge);
         }
-        if KINDS.contains(&kind.as_str()) {
-            items.push(json!({"operation_id":operation,"status":status,"kind":kind,"id":target}));
+        if KINDS.contains(&row.2.as_str()) {
+            items.push(receipt(row)?);
         }
     }
     Ok(json!({"items":items}))

@@ -29,7 +29,7 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  else 0 end authority_rank
  from private.reader_identity a join private.reader_installation i on i.edition='internal'
  where a.operational and a.id=auth.uid() and current_setting('request.path',true) in
- ('/rpc/deletion_access','/rpc/deletion_resources','/rpc/deletion_operations')"#,
+ ('/rpc/deletion_access','/rpc/deletion_resources','/rpc/deletion_operations','/rpc/deletion_status')"#,
     ),
     Projection::new("reader_deletion_courses", courses::ROWS),
     Projection::new("deletion_index_resources", resources::ROWS),

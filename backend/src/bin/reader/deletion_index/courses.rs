@@ -53,7 +53,8 @@ pub(super) const ROWS: &str = r#"select d.id,d.organisation_id,d.kind
  ) d
  where (a.route='/rpc/deletion_resources' and a.kind=d.kind and a.client
  and d.organisation_id in(select organisation_id from private.dashboard_memberships))
- or (a.route='/rpc/deletion_operations' and (a.manager or a.client)
+ or (a.route in ('/rpc/deletion_operations','/rpc/deletion_status') and (a.manager or a.client)
  and exists(select from private.deletion_operations op where op.target_id=d.id
  and op.kind=d.kind and op.authority='company' and not op.applied and op.status<>'completed'
+ and (a.route='/rpc/deletion_operations' or op.id=nullif(current_setting('luminovia.deletion_status_id',true),'')::uuid)
  and (op.actor_id=a.id or a.manager)))"#;

@@ -1,9 +1,10 @@
-//! Recheck unfinished operations independently of the resource list. Once
+//! Recheck each operation independently of the resource list. Once
 //! applied, a removed room or company course may no longer be queryable.
 //! Neither selectors nor authorization context leave this view.
 pub(super) const ROWS: &str = r#"select o.id,o.status,o.kind,o.target_id,o.created_at
  from private.deletion_operations o cross join private.deletion_index_actor a
- where a.route='/rpc/deletion_operations' and o.status<>'completed'
+ where ((a.route='/rpc/deletion_operations' and o.status<>'completed')
+     or (a.route='/rpc/deletion_status' and o.id=nullif(current_setting('luminovia.deletion_status_id',true),'')::uuid))
  and o.actor_id is not null and o.target_id is not null
  and (o.kind not in ('job','course_run') or a.finance or
      (jsonb_typeof(o.scope)='array' and not exists(
