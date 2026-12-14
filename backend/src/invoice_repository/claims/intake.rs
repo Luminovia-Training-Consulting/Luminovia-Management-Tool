@@ -184,6 +184,7 @@ pub(super) async fn review(db: &mut PgConnection, p: Review) -> Result<Value> {
     {
         return Err(STALE);
     }
+    let next_version = p.p_expected_version.checked_add(1).ok_or(STALE)?;
     let total = text(&row, "total_amount")?;
     if (!approve || cents(total)? != cents(text(&row, "accepted_amount")?)?)
         && reason.chars().count() < 5
@@ -242,9 +243,24 @@ pub(super) async fn review(db: &mut PgConnection, p: Review) -> Result<Value> {
     } else {
         None
     };
-    let changed=sqlx::query("update private.receivable_review set status=$1,version=version+1,reviewed_at=clock_timestamp(),reviewed_by=auth.uid(),review_key=$2::text::uuid,
- review_fingerprint=$3,review_reason=$4,invoice_id=$5::text::uuid,document_id=$6::text::uuid,document_version_id=$7::text::uuid where version=$8")
- .bind(status).bind(request).bind(hash).bind((!reason.is_empty()).then_some(reason)).bind(invoice).bind(doc).bind(version).bind(p.p_expected_version).execute(&mut *db).await?;
+    let changed = sqlx::query(
+        "update private.receivable_review set status=$1,version=$9,reviewed_at=clock_timestamp(),
+         reviewed_by=auth.uid(),review_key=$2::text::uuid,review_fingerprint=$3,review_reason=$4,
+         invoice_id=$5::text::uuid,document_id=$6::text::uuid,document_version_id=$7::text::uuid
+         where version=$8 and status=$10",
+    )
+    .bind(status)
+    .bind(request)
+    .bind(hash)
+    .bind((!reason.is_empty()).then_some(reason))
+    .bind(invoice)
+    .bind(doc)
+    .bind(version)
+    .bind(p.p_expected_version)
+    .bind(next_version)
+    .bind(if approve { "approving" } else { "pending" })
+    .execute(&mut *db)
+    .await?;
     if changed.rows_affected() != 1 {
         return Err(STALE);
     }

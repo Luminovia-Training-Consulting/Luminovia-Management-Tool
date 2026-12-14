@@ -141,6 +141,9 @@ async fn run(tx: &mut Transaction<'_, Postgres>, s: Scan<'_>, scope: &str) -> Re
             .await?;
     }
     lock(db, scope).await?;
+    if scope == "submission" {
+        super::submission::admit(db).await?;
+    }
     let r = sqlx::query("select edition,expected_sha256 from private.learning_worker_authorized")
         .fetch_optional(&mut *db)
         .await?

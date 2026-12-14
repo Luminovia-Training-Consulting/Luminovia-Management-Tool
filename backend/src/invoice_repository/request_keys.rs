@@ -28,10 +28,21 @@ fn format_id(hex: &str) -> String {
 }
 
 pub(super) fn fingerprint(source: &[u8]) -> String {
-    let digest = Md5::digest(source);
-    let mut out = String::with_capacity(32);
+    hex(Md5::digest(source).as_slice())
+}
+
+/// API, integration and launch secrets use a full 256 bits of OS entropy.
+/// Never derive these from the deterministic replay keys above.
+pub(super) fn secret() -> Result<String, super::ReadError> {
+    let mut bytes = zeroize::Zeroizing::new([0u8; 32]);
+    getrandom::fill(bytes.as_mut()).map_err(|_| super::ReadError::Unavailable)?;
+    Ok(hex(bytes.as_ref()))
+}
+
+fn hex(bytes: &[u8]) -> String {
+    let mut out = String::with_capacity(bytes.len() * 2);
     const HEX: &[u8] = b"0123456789abcdef";
-    for &b in digest.as_slice() {
+    for &b in bytes {
         out.push(HEX[(b >> 4) as usize] as char);
         out.push(HEX[(b & 15) as usize] as char);
     }

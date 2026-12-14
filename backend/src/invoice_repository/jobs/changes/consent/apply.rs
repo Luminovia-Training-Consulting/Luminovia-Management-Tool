@@ -86,13 +86,12 @@ async fn record(
         let budget = cents(text(&s.row, "gross_total_amount")?)?;
         let rate = amounts::amount(&c.proposed["amount"])?;
         let total = amounts::amount(&c.proposed["total_amount"])?;
-        if budget <= 0 || rate > gross || total > budget {
+        if budget <= 0 || !(0..=gross).contains(&rate) || !(0..=budget).contains(&total) {
             return Err(BAD);
         }
-        let share = i64::try_from(
-            (i128::from(budget - total) * 10000 + i128::from(budget / 2)) / i128::from(budget),
-        )
-        .map_err(|_| INVALID)?;
+        let share = i64::from(
+            crate::platform_split::earned_share(budget, budget - total).map_err(|_| INVALID)?,
+        );
         sqlx::query("insert into private.replan_ledger(amendment_id,claim_id,organisation_id,currency,gross_amount,gross_total_amount,lecturer_net_amount,lecturer_net_total_amount,platform_amount,platform_total_amount,platform_percent)
  values($1::text::uuid,$2::text::uuid,$3::text::uuid,$4,$5::text::numeric,$6::text::numeric,$7::text::numeric,$8::text::numeric,$9::text::numeric,$10::text::numeric,$11::text::numeric)")
  .bind(&key).bind(&c.claim).bind(text(&s.row,"ledger_company")?).bind(text(&s.row,"gross_currency")?)

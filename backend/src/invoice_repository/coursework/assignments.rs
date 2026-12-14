@@ -1,4 +1,5 @@
 use super::*;
+use crate::invoice_repository::submission_policy::{assignment_due, may_attempt};
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Read {
@@ -70,7 +71,7 @@ pub(super) async fn eligibility(
         .transpose()?;
     let extension=sqlx::query_scalar::<_,String>("select due_at::text from private.coursework_extensions where user_id=auth.uid() order by version desc limit 1")
         .fetch_optional(&mut *db).await?.as_deref().map(stamp).transpose()?;
-    let deadline = |base: Timestamp| due.unwrap_or(base).max(extension.unwrap_or(Timestamp::MIN));
+    let deadline = |base: Timestamp| assignment_due(base, due, extension);
     let mut state = Eligibility {
         allowed: false,
         due: deadline(shown),
@@ -94,14 +95,15 @@ pub(super) async fn eligibility(
     let previous=sqlx::query("select a.attempt_no::int,(select state from private.coursework_reviews r where r.attempt_id=a.id and state<>'draft' order by version desc limit 1) state
         from private.coursework_attempts a where a.team_id=$1::text::uuid or ($1::text is null and a.team_id is null and a.user_id=auth.uid()) order by a.attempt_no desc limit 1")
         .bind(&state.team).fetch_optional(&mut *db).await?;
-    if let Some(r) = previous {
-        state.attempt = n(&r, "attempt_no")?;
-        if optional(&r, "state")? != Some("revision_requested") {
-            return Ok(state);
-        }
-    }
-    state.allowed =
-        state.attempt < limit && now(db).await? < deadline(stamp(text(&published, "due_at")?)?);
+    let number = previous.as_ref().map(|r| n(r, "attempt_no")).transpose()?;
+    let review = previous
+        .as_ref()
+        .map(|r| optional(r, "state"))
+        .transpose()?
+        .flatten();
+    state.attempt = number.unwrap_or(0);
+    state.allowed = may_attempt(number, review, limit)
+        && now(db).await? < deadline(stamp(text(&published, "due_at")?)?);
     Ok(state)
 }
 async fn extensions(db: &mut PgConnection) -> Result<Value> {

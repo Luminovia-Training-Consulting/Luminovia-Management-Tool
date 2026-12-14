@@ -65,11 +65,17 @@ impl Pending {
         let Some(kind) = self.0 else { return Ok(()) };
         // Clear the write marker before any other commands. The source view
         // independently verifies the row, the source command and the transaction.
-        sqlx::query("select set_config('luminovia.milestone_write','',true),
+        sqlx::query(
+            "select set_config('luminovia.milestone_write','',true),
             set_config('luminovia.milestone_kind',$1,true),
-            set_config('luminovia.milestone_key',case when $1='released' then current_setting('luminovia.release_id',true) else $2 end,true),
-            set_config('luminovia.milestone_event',gen_random_uuid()::text,true)")
-            .bind(kind.source()).bind(key).execute(&mut *db).await?;
+            set_config('luminovia.milestone_key',$2,true),
+            set_config('luminovia.milestone_event',$3,true)",
+        )
+        .bind(kind.source())
+        .bind(key)
+        .bind(super::request_keys::fresh()?)
+        .execute(&mut *db)
+        .await?;
         enqueue(db, kind).await?;
         sqlx::query("select set_config('luminovia.milestone_kind','',true),set_config('luminovia.milestone_key','',true),
             set_config('luminovia.milestone_event','',true)").execute(db).await?;

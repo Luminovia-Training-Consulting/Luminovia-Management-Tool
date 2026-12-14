@@ -5,6 +5,7 @@ use crate::identifiers::parse_uuid_bytes;
 use sqlx::PgConnection;
 
 mod allocation;
+mod eligibility;
 mod routes;
 
 pub(super) use routes::{allocate_academy_document, reserve_expense_document, reserve_personal};

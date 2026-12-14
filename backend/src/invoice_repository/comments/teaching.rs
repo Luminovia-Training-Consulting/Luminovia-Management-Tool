@@ -17,11 +17,65 @@ pub(super) struct Exam {
     p_version: Option<i32>,
 }
 
+/// Only the selected document's instructor (or the actor for an exam)
+/// enters this check. No filenames, digests or object paths are read until
+/// the scope has been established and the final document fences pass.
+async fn authorize_day(db: &mut PgConnection) -> Result<()> {
+    use crate::invoice_repository::period::{stamp, teaching_dates};
+    use jiff::tz::TimeZone;
+    // Only one matching instant pair is needed. Avoid loading a whole
+    // multi-year roster when the first valid session establishes the scope.
+    let mut after: Option<String> = None;
+    loop {
+        let candidates = sqlx::query(
+            "select slot_id::text,lecturer_id::text,starts_at::text,ends_at::text,time_zone
+             from private.comment_teaching_candidates x
+             where $1::text is null or x.slot_id>$1::text::uuid
+             order by x.slot_id limit 16",
+        )
+        .bind(after.as_deref())
+        .fetch_all(&mut *db)
+        .await?;
+        for row in &candidates {
+            let zone: &str = row.try_get("time_zone")?;
+            let start: &str = row.try_get("starts_at")?;
+            let end: &str = row.try_get("ends_at")?;
+            let (first, last) = teaching_dates(
+                &TimeZone::get(zone).map_err(|_| DENIED)?,
+                stamp(start)?,
+                stamp(end)?,
+            )?;
+            if first > last {
+                continue;
+            }
+            sqlx::query(
+                "select set_config('luminovia.comment_slot_id',$1,true),
+           set_config('luminovia.comment_teacher',$2,true),
+           set_config('luminovia.comment_start',$3,true),
+           set_config('luminovia.comment_end',$4,true),
+           set_config('luminovia.comment_zone',$5,true)",
+            )
+            .bind(row.try_get::<&str, _>("slot_id")?)
+            .bind(row.try_get::<&str, _>("lecturer_id")?)
+            .bind(start)
+            .bind(end)
+            .bind(zone)
+            .execute(&mut *db)
+            .await?;
+            return Ok(());
+        }
+        if candidates.len() < 16 {
+            return Err(DENIED);
+        }
+        after = Some(candidates.last().ok_or(DENIED)?.try_get("slot_id")?);
+    }
+}
 pub(super) async fn outline(db: &mut PgConnection, input: Outline) -> Result<Value> {
     let course = uuid(input.p_run_id.as_deref().ok_or(DENIED)?)?;
     let version = uuid(input.p_version_id.as_deref().ok_or(DENIED)?)?;
     context(db, "luminovia.comment_teaching_run", &course).await?;
     context(db, "luminovia.comment_teaching_version", &version).await?;
+    authorize_day(db).await?;
     let file=sqlx::query("select version_id::text,name,mime_type,size_bytes,sha256 from private.comment_teaching_outline")
         .fetch_optional(db).await?.ok_or(DENIED)?;
     Ok(json!({
@@ -45,6 +99,7 @@ pub(super) async fn prepare_exam(db: &mut PgConnection, input: Exam) -> Result<V
     )
     .execute(&mut *db)
     .await?;
+    authorize_day(db).await?;
     sqlx::query("select id from private.comment_teaching_staff where lecturer_id=auth.uid()")
         .fetch_optional(&mut *db)
         .await?

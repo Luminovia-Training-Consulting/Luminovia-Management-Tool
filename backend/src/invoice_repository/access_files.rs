@@ -136,7 +136,11 @@ async fn course(db: &mut PgConnection, p: Course) -> Result<Value> {
         .ok_or(DENIED)?;
     match kind{
  "resource"=>document(db,"select id::text,document_id::text,original_name,object_path,mime_type,sha256 from private.access_file_material").await,
- "exam"=>document(db,"select id::text,document_id::text,original_name,object_path,mime_type,sha256 from private.access_file_exam").await,
+ "exam"=>{
+    use super::exams::window;
+    window::bind(db,window::Source::File).await?;
+    document(db,"select id::text,document_id::text,original_name,object_path,mime_type,sha256 from private.access_file_exam").await
+ },
  "attendance_evidence" if !internal=>document(db,"select id::text,document_id::text,original_name,object_path,mime_type,sha256 from private.access_file_scan").await,
  "completion"=>reports::completion(db,internal).await,
  "attendance"=>reports::attendance(db,internal).await,

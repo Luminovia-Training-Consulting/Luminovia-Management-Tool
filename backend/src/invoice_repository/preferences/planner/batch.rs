@@ -2,7 +2,7 @@
 //! acquiring event locks. Receipts and the actual writes commit together.
 use super::super::calendar_effects;
 use super::*;
-use md5::{Digest as _, Md5};
+
 #[derive(Clone, Copy, PartialEq, Deserialize, serde::Serialize)]
 #[serde(rename_all = "lowercase")]
 enum Scope {
@@ -293,9 +293,9 @@ async fn apply_one(
         Scope::Personal => personal_event(db, op, &values, zones).await,
         Scope::Global => {
             // Preserve existing replay keys for operations already recorded by Supabase.
-            let id = uuid(&Md5::digest(format!(
+            let id = crate::invoice_repository::request_keys::stable(&format!(
                 "calendar-json-global:{request}:{position}"
-            )));
+            ));
             let row = global::manage(
                 db,
                 global::Command {

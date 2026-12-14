@@ -24,18 +24,17 @@ impl Source {
             return Ok(None);
         };
         let total = cash(r, "gross_total_amount")?;
-        let platform = total.map(|n| n - net.total);
+        let platform = total
+            .map(|n| n.checked_sub(net.total).ok_or(INVALID))
+            .transpose()?;
         let percent = if role {
-            let gross = i128::from(total.ok_or(INVALID)?);
-            let share = i128::from(platform.ok_or(INVALID)?);
-            if share < 0 {
+            let Ok(points) = crate::platform_split::earned_share(
+                total.ok_or(INVALID)?,
+                platform.ok_or(INVALID)?,
+            ) else {
                 return Ok(None);
-            }
-            Some(money(if gross == 0 {
-                0
-            } else {
-                (share * 10000 + gross / 2) / gross
-            })?)
+            };
+            Some(money(i128::from(points))?)
         } else {
             value(cash(r, "platform_percent")?)?
         };

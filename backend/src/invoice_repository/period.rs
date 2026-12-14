@@ -20,6 +20,24 @@ pub(super) fn midnight(d: Date, zone: &TimeZone) -> Result<Timestamp, ReadError>
         .later()
         .map_err(|_| ReadError::Invalid)
 }
+/// Inclusive local teaching dates for a stored [start, end) interval.
+/// Subtract one persisted microsecond *before* mapping the UTC instant to
+/// local time. This excludes a midnight finish, including on DST boundaries.
+pub(super) fn teaching_dates(
+    zone: &TimeZone,
+    start: Timestamp,
+    end: Timestamp,
+) -> Result<(Date, Date), ReadError> {
+    if end <= start {
+        return Err(ReadError::Invalid);
+    }
+    let last =
+        Timestamp::from_microsecond(end.as_microsecond() - 1).map_err(|_| ReadError::Invalid)?;
+    Ok((
+        zone.to_datetime(start).date(),
+        zone.to_datetime(last).date(),
+    ))
+}
 pub(super) fn minutes(micros: i64) -> f64 {
     ((micros + 3000) / 6000) as f64 / 10000.0
 }

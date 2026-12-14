@@ -14,6 +14,7 @@ mod grades;
 mod papers;
 mod schedule;
 mod state;
+pub(super) mod window;
 type Result<T> = std::result::Result<T, ReadError>;
 const INVALID: ReadError = ReadError::Invalid;
 const BAD: ReadError = ReadError::BadRequest;
@@ -45,7 +46,7 @@ fn flag(r: &PgRow, k: &str) -> Result<bool> {
 fn parse(s: &str) -> Result<Value> {
     serde_json::from_str(s).map_err(|_| INVALID)
 }
-fn extend(at: Timestamp, minutes: i32) -> Result<Timestamp> {
+pub(super) fn extend(at: Timestamp, minutes: i32) -> Result<Timestamp> {
     at.checked_add(SignedDuration::from_secs(i64::from(minutes) * 60))
         .map_err(|_| INVALID)
 }

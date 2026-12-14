@@ -12,9 +12,7 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  current_setting('request.path',true) route,
  exists(select from private.reader_roles where role='client') client,
  exists(select from private.reader_roles where role in ('lecturer','senior_lecturer')) teacher,
- coalesce((select max(case role when 'admin' then 3 when 'management' then 2
- when 'senior_lecturer' then 1 when 'lecturer' then 1 when 'client' then 1 when 'participant' then 1 when 'guest' then 1 else 0 end)
- from private.reader_roles),0) rank,
+ null::integer rank, -- Preserve the installed projection layout. Rust owns the ordering.
  exists(select from private.reader_grants where permission='finance.manage') finance,
  exists(select from private.reader_grants where permission='users.manage') users,
  exists(select from private.reader_grants where permission='users.roles.manage') roles,
@@ -99,7 +97,9 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  when d.scope='personal' and d.kind='certificate' and d.uploaded_by=a.id and d.owner_id<>a.id
  and a.users and a.verify and a.roles and exists(select from public.profiles p join public.user_roles u on u.user_id=p.id
  where p.id=d.owner_id and p.active and u.role in ('lecturer','senior_lecturer'))
- and (a.rank=3 or (a.rank=2 and not exists(select from public.user_roles u where u.user_id=d.owner_id and u.role in ('admin','management'))))
+ and (exists(select from private.reader_roles where role='admin')
+ or (exists(select from private.reader_roles where role='management')
+ and not exists(select from public.user_roles u where u.user_id=d.owner_id and u.role in ('admin','management'))))
  then true
  else (d.scope not in ('job_before','job_after') or a.jobs or a.teacher)
  and (d.scope<>'personal' or d.kind<>'contract' or d.owner_id=a.id or (d.uploaded_by=a.id and a.contracts))
@@ -141,9 +141,9 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  and ((a.kind='contract' and a.contracts) or (a.kind='invoice' and a.finance) or (a.kind='cv' and a.users)
  or (a.kind='certificate' and a.users and a.verify and a.roles
  and exists(select from public.user_roles u where u.user_id=a.owner_id and u.role in ('lecturer','senior_lecturer'))
- and (a.rank=3 or a.rank>coalesce((select max(case u.role when 'admin' then 3 when 'management' then 2
- when 'lecturer' then 1 when 'senior_lecturer' then 1 when 'client' then 1 when 'participant' then 1 when 'guest' then 1
- else 0 end) from public.user_roles u where u.user_id=a.owner_id),0))))))
+ and (exists(select from private.reader_roles where role='admin')
+ or (exists(select from private.reader_roles where role='management')
+ and not exists(select from public.user_roles u where u.user_id=a.owner_id and u.role in ('admin','management'))))))))
  and ((a.scope='personal' and a.room_id is null and a.job_id is null)
  or (a.scope='room' and a.kind='chat' and a.job_id is null and a.room_id in(select id from private.reservation_room_access))
  or (a.scope in ('job_before','job_after') and a.kind='material' and a.room_id is null and a.jobs
@@ -250,6 +250,11 @@ pub(super) fn commands(c: &mut Commands<'_, impl std::io::Write>) -> std::io::Re
         ("write_installation","installation_id","private.installation_identity",
          "singleton and edition<>'internal' and exists(select from private.reservation_actor where route='/rpc/reserve_learning_portfolio_evidence')",
          "select,update(installation_id)"),
+        ("upload_roles","user_id,role","public.user_roles",
+         "exists(select from private.reservation_scope a where a.route='/rpc/reserve_document' and (
+         (a.kind='invoice' and user_roles.user_id=a.owner_id and user_roles.role in ('lecturer','senior_lecturer'))
+         or (a.kind='certificate' and a.owner_id<>a.id and user_roles.user_id in (a.id,a.owner_id)
+         and user_roles.role in ('lecturer','senior_lecturer','admin','management'))))","select"),
         ("invoice_profiles","id","public.profiles",
          "id in (select a.id from private.reservation_scope a where a.route='/rpc/reserve_document' and a.kind='invoice'
          union select a.owner_id from private.reservation_scope a where a.route='/rpc/reserve_document' and a.kind='invoice') and active",

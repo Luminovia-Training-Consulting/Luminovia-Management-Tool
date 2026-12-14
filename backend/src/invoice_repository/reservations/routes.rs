@@ -95,20 +95,6 @@ pub(super) async fn document(db: &mut PgConnection, form: Document) -> Result<Va
         owner: owner.as_deref(),
         message_only: false,
     };
-    allocation::selection(db, &input, &actor).await?;
-    if kind == "invoice" {
-        sqlx::query("select id from private.reservation_invoice_profiles order by id for share")
-            .fetch_all(&mut *db)
-            .await?;
-    }
-    let course_message: bool = sqlx::query_scalar(
-        "select exists(select from private.reservation_course_message_replacement)",
-    )
-    .fetch_one(&mut *db)
-    .await?;
-    if course_message {
-        return Err(BAD);
-    }
     let result = allocation::reserve(db, input, &actor, false).await?;
     if kind == "contract"
         && owner

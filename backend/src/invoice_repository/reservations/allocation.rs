@@ -1,5 +1,5 @@
 //! The shared quota, single-request receipt and version allocator.
-use super::{BAD, CONFLICT, DENIED, INVALID, ReadError, Result, lock};
+use super::{BAD, CONFLICT, DENIED, INVALID, ReadError, Result, eligibility};
 use serde_json::{Value, json};
 use sqlx::{PgConnection, Row, postgres::PgRow};
 
@@ -163,7 +163,7 @@ pub(super) async fn reserve(
 ) -> Result<Value> {
     input.validate(actor)?;
     selection(db, &input, actor).await?;
-    lock(db, "select id from private.reservation_scope").await?;
+    eligibility::require(db, &input, actor).await?;
     let owner = input.owner.unwrap_or(&actor.id);
     locks(db, &actor.id, owner).await?;
     if let Some(old) = previous(db).await? {
@@ -194,11 +194,11 @@ pub(super) async fn reserve(
         return receipt(&old);
     }
     quota(db, input.size).await?;
-    let (document, version_id): (String, String) =
-        sqlx::query_as("select coalesce($1::text,gen_random_uuid()::text),gen_random_uuid()::text")
-            .bind(input.replace)
-            .fetch_one(&mut *db)
-            .await?;
+    let document = match input.replace {
+        Some(id) => id.to_owned(),
+        None => crate::invoice_repository::request_keys::fresh()?,
+    };
+    let version_id = crate::invoice_repository::request_keys::fresh()?;
     sqlx::query(
         "select set_config('luminovia.resv_document',$1,true),
         set_config('luminovia.resv_version',$2,true),

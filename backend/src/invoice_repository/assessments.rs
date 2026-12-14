@@ -13,6 +13,7 @@ use std::collections::BTreeSet;
 pub(super) mod bank;
 mod exam;
 mod grade;
+pub(super) mod layout;
 mod quiz;
 mod written;
 type Result<T> = std::result::Result<T, ReadError>;

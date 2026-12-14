@@ -23,12 +23,12 @@ impl Event {
             source.record
         };
         let batch:String=sqlx::query_scalar(
-            "select set_config('luminovia.commerce_batch',gen_random_uuid()::text,true)
+            "select set_config('luminovia.commerce_batch',$5,true)
              from private.receivable_actor where route in ($1,$2) and current_user='authenticated'::name and pg_trigger_depth()=0
              and exists(select from pg_catalog.pg_trigger t where t.tgrelid=to_regclass($3)
              and t.tgname=('company_accounting_webhook_'||$4) and t.tgenabled='O'
              and starts_with(obj_description(t.oid,'pg_trigger'),'Luminovia Rust '||t.tgname::text||' '||session_user::text||' v1 '))")
-            .bind(source.route).bind(source.alternate).bind(source.table).bind(source.name).fetch_optional(&mut *db).await?.ok_or(STALE)?;
+            .bind(source.route).bind(source.alternate).bind(source.table).bind(source.name).bind(crate::invoice_repository::request_keys::fresh()?).fetch_optional(&mut *db).await?.ok_or(STALE)?;
         sqlx::query("select set_config('luminovia.commerce_event',$1,true),set_config('luminovia.commerce_query',$2,true)").bind(kind).bind(source.query).execute(db).await?;
         Ok(Self {
             source,

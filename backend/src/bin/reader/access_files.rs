@@ -109,6 +109,18 @@ pub(super) const PROJECTIONS: &[Projection] = &[
     ),
     // Include in the installer's optional website attachment exclusion list.
     Projection::new(
+        "access_file_exam_window",
+        r#"select c.id,a.id actor,t.version,t.ends_at,allowance.revision,allowance.extra_minutes::integer
+ from private.access_file_keys a
+ join private.course_exam_documents e on e.id=a.target and e.removed_at is null and e.audience='students'
+ join private.learning_file_context c on c.id=e.run_id
+ join private.course_exam_settings s on s.run_id=c.id and s.required
+ join private.course_timed_exams t on t.run_id=c.id and t.published_at is null
+ join lateral(select revision,extra_minutes from private.course_exam_time_revisions
+ where run_id=c.id and participant_id=a.id order by revision desc limit 1) allowance on true
+ where c.learner and c.premium and allowance.extra_minutes>0 and t.starts_at<=statement_timestamp() and a.route='/rpc/course_document_access' and a.kind='exam'"#,
+    ),
+    Projection::new(
         "access_file_exam",
         r#"select v.id,d.id document_id,v.original_name,v.object_path,v.sha256,v.mime_type
  from private.access_file_keys a join private.course_exam_documents e on e.id=a.target and e.removed_at is null
@@ -121,8 +133,10 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  and ((e.audience='exam_staff' and (c.manager or c.teacher))
  or (e.audience='students' and (c.manager or c.teacher or c.client or (c.learner and settings.required
  and (t.run_id is null or (t.published_at is null and statement_timestamp()>=t.starts_at
- and statement_timestamp()<t.ends_at+make_interval(mins=>coalesce((select extra_minutes from private.course_exam_time_revisions
- where run_id=c.id and participant_id=a.id order by revision desc limit 1),0))))
+ and (statement_timestamp()<t.ends_at or exists(select from private.access_file_exam_window win
+ where win.id=c.id and win.actor=a.id and win.version=t.version
+ and win::text=current_setting('luminovia.exam_window_key',true)
+ and statement_timestamp()<nullif(current_setting('luminovia.exam_window_end',true),'')::timestamptz))))
  and not exists(select from public.document_versions newer join private.course_exam_documents x on x.version_id=newer.id
  where newer.document_id=d.id and newer.version>v.version and x.run_id=c.id and x.audience='students')))))
  and not exists(select from private.learning_file_fences f where f.id=d.id)

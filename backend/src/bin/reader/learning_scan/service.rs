@@ -65,6 +65,7 @@ pub(crate) fn service_views(out: &mut impl Write, login: &str) -> io::Result<()>
     for (name, query) in [
         ("scope", scope.as_str()),
         ("facts", FACTS),
+        ("window", WINDOW),
         ("authorized", AUTHORIZED),
     ] {
         writeln!(out,"create or replace view private.learning_worker_{name} with (security_barrier=true) as {query};
@@ -113,6 +114,32 @@ const FACTS: &str = r#"select w.*,r.organisation_id,
  and not exists(select from public.document_versions v join private.deletion_storage_fences f on f.path=v.object_path
  where v.document_id=w.document_id and f.bucket in ('portal-clean','portal-quarantine'))"#;
 
+// Bind raw versions to the requesting learner and immutable upload. No
+// file names, storage keys, grading notes, or other learners are projected.
+const WINDOW: &str = r#"select w.actor,w.run_id,w.version_id,w.assignment_id,w.is_exam,
+ d.version assignment_version,d.due_at base_due,d.max_attempts base_limit,
+ g.id team,g.due_at team_due,g.max_attempts team_limit,
+ ext.version extension_version,ext.due_at extension,attempt.id attempt_id,attempt.attempt_no,
+ review.version review_version,review.state review_state,
+ e.version exam_version,e.starts_at,e.ends_at,e.published_at,settings.required,
+ allowance.revision allowance_revision,allowance.extra_minutes,
+ exists(select from private.course_exam_results x where x.run_id=e.run_id and x.participant_id=w.actor and x.submitted_at is not null) submitted,
+ general.enabled
+ from private.learning_worker_facts w
+ left join private.course_assignments a on a.id=w.assignment_id and a.run_id=w.run_id
+ left join private.course_assignment_definitions d on d.assignment_id=a.id and d.version=a.published_version
+ left join private.course_assignment_team_members m on m.assignment_id=a.id and m.user_id=w.actor
+ left join private.course_assignment_teams g on g.id=m.team_id
+ left join lateral(select version,due_at from private.course_assignment_extensions where assignment_id=a.id and user_id=w.actor order by version desc limit 1) ext on true
+ left join lateral(select id,attempt_no from private.course_assignment_attempts where assignment_id=a.id and (team_id=g.id or (g.id is null and team_id is null and user_id=w.actor)) order by attempt_no desc limit 1) attempt on true
+ left join lateral(select version,state from private.course_assignment_reviews where attempt_id=attempt.id and state<>'draft' order by version desc limit 1) review on true
+ left join private.course_timed_exams e on e.run_id=w.run_id and w.is_exam and w.assignment_id is null
+ left join private.course_exam_settings settings on settings.run_id=e.run_id
+ left join lateral(select revision,extra_minutes from private.course_exam_time_revisions where run_id=e.run_id and participant_id=w.actor order by revision desc limit 1) allowance on true
+ left join private.course_submission_settings general on general.run_id=w.run_id and not w.is_exam and w.assignment_id is null
+ where w.kind='participant_submission' and w.premium and w.verified and w.learner
+ and exists(select from private.course_submissions t where t.version_id=w.version_id and t.withdrawn_at is null)"#;
+
 const AUTHORIZED: &str = r#"select w.* from private.learning_worker_facts w where
  case w.kind
  when 'portfolio_evidence' then w.verified and (exists(select from public.user_roles u where u.user_id=w.actor and u.role in ('owner','admin','management','lecturer','senior_lecturer','client'))
@@ -125,27 +152,16 @@ const AUTHORIZED: &str = r#"select w.* from private.learning_worker_facts w wher
  else w.premium and (w.manager or w.teacher or (w.purpose<>'exam_staff' and w.client and not w.mixed))
  and case when w.purpose='attendance_evidence' then exists(select from public.course_sessions s where s.id=w.session_id and s.course_run_id=w.run_id)
  else w.purpose in ('student_exam','exam_staff') and exists(select from private.course_exam_settings e where e.run_id=w.run_id and e.required) end end
- when 'participant_submission' then w.premium and w.verified and w.learner
- and exists(select from private.course_submissions t where t.version_id=w.version_id and t.withdrawn_at is null)
- and case when w.assignment_id is not null then exists(
- select from private.course_assignments a join private.course_assignment_definitions d on d.assignment_id=a.id and d.version=a.published_version
- left join private.course_assignment_team_members m on m.assignment_id=a.id and m.user_id=w.actor
- left join private.course_assignment_teams g on g.id=m.team_id
- left join lateral(select due_at from private.course_assignment_extensions where assignment_id=a.id and user_id=w.actor order by version desc limit 1) ext on true
- left join lateral(select id,attempt_no from private.course_assignment_attempts where assignment_id=a.id and (team_id=g.id or (g.id is null and team_id is null and user_id=w.actor)) order by attempt_no desc limit 1) attempt on true
- where a.id=w.assignment_id and a.run_id=w.run_id and clock_timestamp()<greatest(coalesce(g.due_at,d.due_at),ext.due_at)
- and coalesce(attempt.attempt_no,0)<coalesce(g.max_attempts,d.max_attempts)
- and (attempt.id is null or (select state from private.course_assignment_reviews where attempt_id=attempt.id and state<>'draft' order by version desc limit 1)='revision_requested'))
- when w.is_exam then exists(select from private.course_timed_exams e join private.course_exam_settings s using(run_id)
- where e.run_id=w.run_id and s.required and e.published_at is null and clock_timestamp()>=e.starts_at and clock_timestamp()<e.ends_at+make_interval(mins=>coalesce(
- (select extra_minutes from private.course_exam_time_revisions where run_id=w.run_id and participant_id=w.actor order by revision desc limit 1),0)))
- and not exists(select from private.course_exam_results e where e.run_id=w.run_id and e.participant_id=w.actor and e.submitted_at is not null)
- and exists(select from private.course_exam_documents p join public.document_versions v on v.id=p.version_id join public.documents d on d.id=v.document_id
+ when 'participant_submission' then exists(select from private.learning_worker_window win
+ where win.version_id=w.version_id and win.actor=w.actor and win.run_id=w.run_id
+ and win::text=current_setting('luminovia.scan_window_key',true)
+ and clock_timestamp()>=nullif(current_setting('luminovia.scan_opens',true),'')::timestamptz
+ and clock_timestamp()<nullif(current_setting('luminovia.scan_closes',true),'')::timestamptz)
+ and (w.assignment_id is not null or not w.is_exam or exists(select from private.course_exam_documents p join public.document_versions v on v.id=p.version_id join public.documents d on d.id=v.document_id
  where p.run_id=w.run_id and p.audience='students' and p.removed_at is null and v.status='clean' and v.sha256 is not null and d.deleted_at is null
  and not exists(select from public.document_versions later join private.course_exam_documents newer on newer.version_id=later.id where later.document_id=d.id and later.version>v.version and newer.run_id=w.run_id and newer.audience='students')
  and not exists(select from private.deletion_operations op where (op.kind='document' and op.target_id=d.id) or (op.kind='account' and op.status<>'completed' and op.target_id in(d.owner_id,d.uploaded_by)))
- and not exists(select from public.document_versions stored join private.deletion_storage_fences f on f.path=stored.object_path where stored.document_id=d.id and f.bucket in ('portal-clean','portal-quarantine')))
- else exists(select from private.course_submission_settings where run_id=w.run_id and enabled) end
+ and not exists(select from public.document_versions stored join private.deletion_storage_fences f on f.path=stored.object_path where stored.document_id=d.id and f.bucket in ('portal-clean','portal-quarantine'))))
  else false end"#;
 
 type Definition = (

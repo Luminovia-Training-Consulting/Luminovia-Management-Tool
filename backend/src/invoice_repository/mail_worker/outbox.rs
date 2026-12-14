@@ -95,17 +95,21 @@ async fn lease(
     };
     let deadline = after(super::super::period::stamp(reference)?, 300)?;
     let (ids, attempts): (Vec<_>, Vec<_>) = rows.into_iter().map(|(id, a, _)| (id, a + 1)).unzip();
+    let leases = (0..ids.len())
+        .map(|_| super::super::request_keys::fresh())
+        .collect::<Result<Vec<_>>>()?;
     let claim = if push {
-        "update private.relay_push set state='leased',attempts=v.n,lease_token=gen_random_uuid(),lease_until=$3::text::timestamptz,last_outcome=null
-         from unnest($1::text[],$2::int[]) as v(k,n) where id=v.k::uuid and state='pending' returning id::text,lease_token::text"
+        "update private.relay_push set state='leased',attempts=v.n,lease_token=v.token::uuid,lease_until=$3::text::timestamptz,last_outcome=null
+         from unnest($1::text[],$2::int[],$4::text[]) as v(k,n,token) where id=v.k::uuid and state='pending' returning id::text,lease_token::text"
     } else {
-        "update private.relay_email set state='leased',attempts=v.n,lease_token=gen_random_uuid(),lease_until=$3::text::timestamptz,last_outcome=null,academy_authorized_at=null
-         from unnest($1::text[],$2::int[]) as v(k,n) where id=v.k::uuid and state='pending' returning id::text,lease_token::text"
+        "update private.relay_email set state='leased',attempts=v.n,lease_token=v.token::uuid,lease_until=$3::text::timestamptz,last_outcome=null,academy_authorized_at=null
+         from unnest($1::text[],$2::int[],$4::text[]) as v(k,n,token) where id=v.k::uuid and state='pending' returning id::text,lease_token::text"
     };
     let rows: Vec<(String, String)> = sqlx::query_as(claim)
         .bind(&ids)
         .bind(attempts)
         .bind(deadline)
+        .bind(leases)
         .fetch_all(db)
         .await?;
     if rows.len() != ids.len() {

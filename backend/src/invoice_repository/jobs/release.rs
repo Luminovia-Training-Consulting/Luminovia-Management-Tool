@@ -184,7 +184,7 @@ async fn notify(
 
 pub(super) async fn transfer(db: &mut PgConnection, key: &str, directed: bool) -> Result<()> {
     let old = Locked::load(db, key.to_owned()).await?;
-    close_assignment(db).await?;
+    close_assignment(db, &old.claim).await?;
     // A replacement transfers ownership even when the previous instructor
     // remains a room member through an independent enrolment.
     sqlx::query("select id from private.release_write_runs for update")
@@ -235,7 +235,7 @@ async fn retire_pending(db: &mut PgConnection, cancelled: bool) -> Result<()> {
     }
     Ok(())
 }
-async fn close_assignment(db: &mut PgConnection) -> Result<()> {
+async fn close_assignment(db: &mut PgConnection, claim: &str) -> Result<()> {
     retire_pending(db, true).await?;
     let now = Timestamp::now().to_string();
     let retired:Option<String>=sqlx::query_scalar("select id::text from private.release_target where (select allowed from private.release_retired)").fetch_optional(&mut *db).await?;
@@ -256,7 +256,7 @@ async fn close_assignment(db: &mut PgConnection) -> Result<()> {
     {
         return Err(STALE);
     }
-    milestone.finish(db, "").await?;
+    milestone.finish(db, claim).await?;
     sqlx::query("select set_config('luminovia.retired_claim','',true),set_config('luminovia.handoff','',true)")
         .execute(&mut *db)
         .await?;

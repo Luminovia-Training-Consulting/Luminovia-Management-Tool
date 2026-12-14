@@ -52,17 +52,7 @@ fn expiry(value: &str, at: Timestamp) -> Result<bool> {
         _ => Ok(stamp(value)? > at),
     }
 }
-fn secret() -> Result<String> {
-    let mut random = [0u8; 32];
-    getrandom::fill(&mut random).map_err(|_| ReadError::Unavailable)?;
-    let mut encoded = String::with_capacity(64);
-    const HEX: &[u8; 16] = b"0123456789abcdef";
-    for b in random {
-        encoded.push(HEX[(b >> 4) as usize] as char);
-        encoded.push(HEX[(b & 15) as usize] as char);
-    }
-    Ok(encoded)
-}
+use super::request_keys::secret;
 async fn setting(db: &mut PgConnection, k: &str, value: &str) -> Result<()> {
     sqlx::query("select set_config($1,$2,true)")
         .bind(format!("luminovia.integration_{k}"))

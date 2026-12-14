@@ -37,23 +37,7 @@ struct Search {
     #[serde(default)]
     p_offset: i32,
 }
-const ROLES: [&str; 7] = [
-    "admin",
-    "client",
-    "guest",
-    "lecturer",
-    "management",
-    "participant",
-    "senior_lecturer",
-];
-fn rank(role: &str) -> u8 {
-    match role {
-        "admin" => 3,
-        "management" => 2,
-        r if ROLES.contains(&r) => 1,
-        _ => 0,
-    }
-}
+use super::role_authority::{ROLES, rank};
 struct Actor {
     id: String,
     authority: u8,

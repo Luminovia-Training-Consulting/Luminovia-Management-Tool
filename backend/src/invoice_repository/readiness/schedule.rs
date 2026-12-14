@@ -24,21 +24,18 @@ pub(super) async fn days_with(db: &mut PgConnection, run: &str, scope: Facts) ->
         let start = stamp(r.try_get(2)?)?;
         let end = stamp(r.try_get(3)?)?;
         let zone = TimeZone::get(r.try_get(4)?).map_err(|_| INVALID)?;
-        let mut day = zone.to_datetime(start).date();
-        let last = Timestamp::from_microsecond(end.as_microsecond() - 1).map_err(|_| INVALID)?;
-        let until = zone.to_datetime(last).date();
+        let (mut day, until) =
+            crate::invoice_repository::period::teaching_dates(&zone, start, end)?;
+        let label = format!("{slot}:{}:{}", epoch(start), epoch(end));
         while day <= until {
             count += 1;
-            if count > 50000 {
+            if count > crate::invoice_repository::MAX_PAYMENTS {
                 return Err(ReadError::TooLarge);
             }
             slots
                 .entry((who.into(), day.to_string()))
                 .or_default()
-                .insert(
-                    slot.into(),
-                    format!("{slot}:{}:{}", epoch(start), epoch(end)),
-                );
+                .insert(slot.into(), label.clone());
             if day == until {
                 break;
             }

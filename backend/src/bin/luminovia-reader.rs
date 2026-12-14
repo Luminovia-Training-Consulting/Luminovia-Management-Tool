@@ -220,6 +220,8 @@ mod packages;
 mod participant_hooks;
 #[path = "reader/participants.rs"]
 mod participants;
+#[path = "reader/password_facts.rs"]
+mod password_facts;
 #[path = "reader/pathways.rs"]
 mod pathways;
 #[path = "reader/payments.rs"]

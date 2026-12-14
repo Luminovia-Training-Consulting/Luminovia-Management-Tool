@@ -1,13 +1,18 @@
 use super::*;
 use crate::invoice_repository::assessments::{
-    arm_quiz_draft_cleanup, clear_superseded_quiz_drafts,
+    arm_quiz_draft_cleanup, clear_superseded_quiz_drafts, layout,
 };
 pub(super) async fn configure(db: &mut PgConnection, c: &Change<'_>) -> Result<()> {
     require(c.has("staff"))?;
     let p = c.data;
     let questions = p["questions"].as_array().ok_or(BAD)?;
     let published = p["published"].as_bool().ok_or(BAD)?;
-    if !(1..=20).contains(&questions.len()) {
+    let threshold = integer(&p["pass_percent"])?;
+    let attempts = integer(&p["max_attempts"])?;
+    if !(1..=layout::MAX_QUESTIONS).contains(&questions.len())
+        || !(50..=100).contains(&threshold)
+        || !(1..=10).contains(&attempts)
+    {
         return Err(BAD);
     }
     for q in questions {
@@ -25,9 +30,10 @@ pub(super) async fn configure(db: &mut PgConnection, c: &Change<'_>) -> Result<(
     }
     sqlx::query("insert into private.ws_edit_quiz(run_id) select $1::text::uuid where not exists(select from private.ws_edit_quiz)").bind(c.run).execute(&mut *db).await?;
     let next = sqlx::query_scalar::<_, i32>(
-        "update private.ws_edit_quiz set version=version+1 where version=$1 returning version",
+        "update private.ws_edit_quiz set version=$2 where version=$1 returning version",
     )
     .bind(c.expected)
+    .bind(next_version(c.expected)?)
     .fetch_optional(&mut *db)
     .await?
     .ok_or(STALE)?;
@@ -36,7 +42,7 @@ pub(super) async fn configure(db: &mut PgConnection, c: &Change<'_>) -> Result<(
         notice.arm(db, c.run).await?;
     }
     arm_quiz_draft_cleanup(db, c.run, next, None).await?;
-    sqlx::query("insert into private.ws_edit_versions(run_id,version,questions,pass_percent,max_attempts,published) values($1::text::uuid,$2,$3::text::jsonb,$4,$5,$6)").bind(c.run).bind(next).bind(p["questions"].to_string()).bind(integer(&p["pass_percent"])?).bind(integer(&p["max_attempts"])?).bind(published).execute(&mut *db).await?;
+    sqlx::query("insert into private.ws_edit_versions(run_id,version,questions,pass_percent,max_attempts,published) values($1::text::uuid,$2,$3::text::jsonb,$4,$5,$6)").bind(c.run).bind(next).bind(p["questions"].to_string()).bind(threshold).bind(attempts).bind(published).execute(&mut *db).await?;
     clear_superseded_quiz_drafts(db).await?;
     if let Some(notice) = notice {
         notice.emit(db, c.run).await?;
@@ -61,7 +67,7 @@ pub(super) async fn submit(db: &mut PgConnection, c: &Change<'_>) -> Result<Valu
     .await?
     {
         let old = decode(row)?;
-        if old["answers"] != *answers {
+        if old["answers"] != *answers || old["quiz_version"] != c.expected {
             return Err(BAD);
         }
         return Ok(fields(&old, "id score passed"));
@@ -82,19 +88,20 @@ pub(super) async fn submit(db: &mut PgConnection, c: &Change<'_>) -> Result<Valu
     let questions = if q["draw_count"].is_null() {
         list.as_array().ok_or(INVALID)?.iter().collect::<Vec<_>>()
     } else {
-        let draw = one(db, "select to_jsonb(d)::text from private.ws_draw d").await?;
-        if draw["request_id"] != request {
+        let (draw, positions) = sqlx::query_as::<_, (String, Vec<i32>)>(
+            "select request_id::text,positions::int[] from private.ws_draw",
+        )
+        .fetch_optional(&mut *db)
+        .await?
+        .ok_or(STALE)?;
+        if draw != request {
             return Err(STALE);
         }
-        draw["positions"]
-            .as_array()
-            .ok_or(INVALID)?
-            .iter()
-            .map(|pos| {
-                list.get(usize::try_from(integer(pos)?).map_err(|_| INVALID)?)
-                    .ok_or(INVALID)
-            })
-            .collect::<Result<Vec<_>>>()?
+        let questions = list.as_array().ok_or(INVALID)?;
+        layout::selection(&positions, integer(&q["draw_count"])?, questions.len())?
+            .into_iter()
+            .map(|i| &questions[i])
+            .collect::<Vec<_>>()
     };
     let items = answers.as_array().ok_or(BAD)?;
     if items.is_empty() || items.len() != questions.len() {

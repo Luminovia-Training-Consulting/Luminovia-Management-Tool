@@ -139,7 +139,7 @@ pub(super) const PROJECTIONS: &[Projection] = &[
     Projection::new(
         "ws_feedback_facts",
         r#"select case when eligible.visible then f.rating end rating,
- case when eligible.visible then nullif(f.comment,'') end comment
+ case when eligible.visible then f.comment end comment
  from private.reader_ws_detail c join private.course_feedback f on f.run_id=c.id
  cross join lateral (select exists(select from private.course_feedback x where x.run_id=c.id offset 2 limit 1) visible) eligible
  where c.premium and (c.staff or c.client) and current_setting('request.path',true)='/rpc/course_workspace'"#,
@@ -193,6 +193,16 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  and not exists(select from private.course_exam_documents e where e.version_id=v.id)))"#,
     ),
     Projection::new(
+        "ws_exam_window",
+        r#"select c.id,auth.uid() actor,t.version,t.ends_at,allowance.revision,allowance.extra_minutes::integer
+ from private.reader_ws_detail c
+ join private.course_exam_settings s on s.run_id=c.id and s.required
+ join private.course_timed_exams t on t.run_id=c.id and t.published_at is null
+ join lateral(select revision,extra_minutes from private.course_exam_time_revisions
+ where run_id=c.id and participant_id=auth.uid() order by revision desc limit 1) allowance on true
+ where c.learner and c.premium and allowance.extra_minutes>0 and t.starts_at<=statement_timestamp()"#,
+    ),
+    Projection::new(
         "ws_exam_files",
         r#"select e.id,v.original_name name,v.id version_id,v.version,e.audience,e.created_at,
  coalesce((c.staff or c.client) and c.writable and e.created_by=auth.uid() and d.owner_id=auth.uid(),false) can_remove
@@ -203,8 +213,10 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  left join private.course_timed_exams t on t.run_id=c.id
  where c.premium and (e.audience='students' or c.staff)
  and (c.staff or c.client or (settings.required and (t.run_id is null or (t.published_at is null and statement_timestamp()>=t.starts_at
- and statement_timestamp()<t.ends_at+make_interval(mins=>coalesce((select extra_minutes from private.course_exam_time_revisions
- where run_id=c.id and participant_id=auth.uid() order by revision desc limit 1),0))))
+ and (statement_timestamp()<t.ends_at or exists(select from private.ws_exam_window win
+ where win.id=c.id and win.actor=auth.uid() and win.version=t.version
+ and win::text=current_setting('luminovia.exam_window_key',true)
+ and statement_timestamp()<nullif(current_setting('luminovia.exam_window_end',true),'')::timestamptz))))
  and not exists(select from public.document_versions newer join private.course_exam_documents x on x.version_id=newer.id
  where newer.document_id=d.id and newer.version>v.version and x.run_id=c.id and x.audience='students')))
  and (c.internal or (v.sha256 ~ '^[0-9a-f]{64}$' and nullif(btrim(v.scanner_version),'') is not null
@@ -248,11 +260,11 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  on d.run_id=q.run_id and d.quiz_version=q.version where q.learner and not q.staff and d.user_id=auth.uid()"#,
     ),
     Projection::new(
-        "ws_prompts",
+        "ws_prompt_facts",
         r#"select item.body->'prompt' prompt,item.body->'options' options,
  case when q.staff then item.body->'correct' end correct,case when q.staff then s.question_id end question_id,
  case when q.staff then s.question_revision end revision,h.attribution h5p_attribution,
- case when q.staff or q.draw_count is null then item.ord else array_position(d.positions,item.ord::int-1) end position
+ item.ord as position
  from private.reader_ws_quiz q cross join lateral jsonb_array_elements(q.questions) with ordinality item(body,ord)
  left join private.ws_draw d on true
  left join private.course_quiz_bank_sources s on s.run_id=q.run_id and s.quiz_version=q.version and s.position=item.ord-1
@@ -285,7 +297,8 @@ pub(super) const PROJECTIONS: &[Projection] = &[
     Projection::new(
         "ws_scoring",
         r#"select q.questions from private.reader_ws_quiz q join private.ws_writer w on w.id=q.run_id
- where w.operation='quiz_attempt' and q.learner and q.published"#,
+ where w.operation='quiz_attempt' and q.learner and q.published
+ and current_query() collate "C"=$score$select questions::text from private.ws_scoring$score$"#,
     ),
     Projection::new(
         "ws_best",

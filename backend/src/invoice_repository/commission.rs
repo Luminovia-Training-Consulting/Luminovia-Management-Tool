@@ -119,8 +119,7 @@ impl InvoiceRepository {
     }
 }
 
-fn local_day(zone: &TimeZone, stamp: Timestamp) -> Result<i64, ReadError> {
-    let date = zone.to_datetime(stamp);
+fn local_day(date: jiff::civil::Date) -> Result<i64, ReadError> {
     let month = time::Month::try_from(date.month() as u8).map_err(|_| ReadError::Invalid)?;
     let day = time::Date::from_calendar_date(i32::from(date.year()), month, date.day() as u8)
         .map_err(|_| ReadError::Invalid)?;
@@ -141,16 +140,12 @@ pub(super) fn window(
     start: Timestamp,
     end: Timestamp,
 ) -> Result<Session, ReadError> {
-    if end <= start {
-        return Err(ReadError::Invalid);
-    }
-    let last =
-        Timestamp::from_microsecond(end.as_microsecond() - 1).map_err(|_| ReadError::Invalid)?;
+    let (first, last) = super::period::teaching_dates(zone, start, end)?;
     Ok(Session {
         start_micros: start.as_microsecond(),
         end_micros: end.as_microsecond(),
-        first_day: local_day(zone, start)?,
-        last_day: local_day(zone, last)?,
+        first_day: local_day(first)?,
+        last_day: local_day(last)?,
     })
 }
 pub(super) fn daily(row: &PgRow, slots: &[(String, String)]) -> Result<Option<Split>, ReadError> {

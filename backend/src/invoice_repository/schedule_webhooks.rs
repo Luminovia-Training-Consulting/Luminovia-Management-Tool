@@ -68,7 +68,20 @@ pub(super) async fn finish(
     db: &mut PgConnection,
     changes: &[(&str, Notice)],
 ) -> Result<(), ReadError> {
-    let wire = serde_json::to_string(changes).map_err(|_| ReadError::BadRequest)?;
+    // Keep the initiating action separate from the event sent to subscribers.
+    // A template update may affect several runs. Expand it only in the
+    // caller's authorised run set, never to an arbitrary target.
+    let requests: Vec<_> = changes
+        .iter()
+        .map(|&(target, source)| {
+            let event = match source {
+                Notice::TemplateTitle => Notice::Update,
+                other => other,
+            };
+            (target, source, event)
+        })
+        .collect();
+    let wire = serde_json::to_string(&requests).map_err(|_| ReadError::BadRequest)?;
     sqlx::query(
         "select set_config('luminovia.schedule_hook_write','',true),
          set_config('luminovia.schedule_hook_events',$1,true)",

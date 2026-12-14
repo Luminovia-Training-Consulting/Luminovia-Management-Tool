@@ -111,10 +111,8 @@ impl Checks {
         let mut days = BTreeMap::<(&str, String), BTreeMap<&str, String>>::new();
         let mut entries = 0;
         for b in &c.bookings {
-            let mut day = zone.to_datetime(b.start).date();
-            let end = Timestamp::from_microsecond(b.end.as_microsecond() - 1)
-                .map_err(|_| ReadError::Invalid)?;
-            let last = zone.to_datetime(end).date();
+            let (mut day, last) =
+                crate::invoice_repository::period::teaching_dates(&zone, b.start, b.end)?;
             let label = format!("{}:{}:{}", b.id, epoch(b.start), epoch(b.end));
             while day <= last {
                 entries += 1;

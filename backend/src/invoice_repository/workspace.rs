@@ -133,12 +133,15 @@ async fn catalogue(db: &mut PgConnection, p: Catalogue) -> Result<Value> {
     if search.contains('\0') {
         return Err(BAD);
     }
-    let rows=sqlx::query_as::<_,(String,String)>(r#"select to_jsonb(c)::text,statement_timestamp()::text from private.ws_catalogue_courses c
- where ($2::text is null or (starts_at is null and ($1::text is not null or id>$2::text::uuid))
- or starts_at<$1::text::timestamptz or (starts_at=$1::text::timestamptz and id>$2::text::uuid))
- and (btrim($3)='' or strpos(lower(title),lower(btrim($3)))>0 or strpos(lower(organisation_name),lower(btrim($3)))>0
- or exists(select from unnest(instructor_names) n where strpos(lower(n),lower(btrim($3)))>0))
- order by starts_at desc nulls last,id limit $4"#).bind(at).bind(key).bind(search).bind(if compact{41_i64}else{200}).fetch_all(&mut *db).await?;
+    let rows=sqlx::query_as::<_,(String,String)>(r#"select to_jsonb(item)::text,statement_timestamp()::text from private.ws_catalogue_courses c
+ cross join lateral (select c.id,c.title,c.time_zone,c.organisation_name,c.starts_at,c.ends_at,c.instructor_names,c.premium,c.learner,
+ case when not $5 then c.description end description,case when not $5 then c.syllabus end syllabus,
+ case when not $5 then c.venue end venue,case when not $5 then c.delivery_type end delivery_type) item
+ where ($2::text is null or (c.starts_at is null and ($1::text is not null or c.id>$2::text::uuid))
+ or c.starts_at<$1::text::timestamptz or (c.starts_at=$1::text::timestamptz and c.id>$2::text::uuid))
+ and ($3='' or strpos(lower(c.title),lower($3))>0 or strpos(lower(c.organisation_name),lower($3))>0
+ or exists(select from unnest(c.instructor_names) n where strpos(lower(n),lower($3))>0))
+ order by c.starts_at desc nulls last,c.id limit $4"#).bind(at).bind(key).bind(search.trim_matches(' ')).bind(if compact{41_i64}else{200}).bind(compact).fetch_all(&mut *db).await?;
     let more = compact && rows.len() > 40;
     let observed = rows
         .first()
@@ -204,23 +207,30 @@ async fn course_schedules(
         return Ok(schedules);
     }
     let ids: Vec<String> = ids.iter().map(|id| (*id).to_owned()).collect();
-    let mut slots = sqlx::query_as::<_, (String, bool, Option<String>)>(
-        "select course_id::text,ends_at<=$2::text::timestamptz,
-         case when $3 and starts_at>$2::text::timestamptz then to_json(starts_at)::text end
-         from private.ws_catalogue_sessions where course_id=any($1::text[]::uuid[])
-         order by course_id,starts_at",
-    )
-    .bind(ids)
-    .bind(observed)
-    .bind(full)
-    .fetch(db);
+    let at = super::period::stamp(observed)?;
+    // The compact card does not use start times. Stream just the course
+    // key and the end instant and avoid a server sort for that case.
+    let query = if full {
+        "select course_id::text,ends_at::text,starts_at::text
+         from private.ws_catalogue_sessions s where course_id=any($1::text[]::uuid[])
+         order by s.course_id,s.starts_at"
+    } else {
+        "select course_id::text,ends_at::text,null::text from private.ws_catalogue_sessions
+         where course_id=any($1::text[]::uuid[])"
+    };
+    let mut slots = sqlx::query_as::<_, (String, String, Option<String>)>(query)
+        .bind(ids)
+        .fetch(db);
     while let Some(row) = std::future::poll_fn(|cx| slots.as_mut().poll_next(cx)).await {
-        let (course, elapsed, future) = row?;
+        let (course, end, start) = row?;
         let schedule = schedules.entry(course).or_default();
         schedule.total += 1;
-        schedule.elapsed += usize::from(elapsed);
-        if schedule.next_start.is_none() {
-            schedule.next_start = future.map(decode).transpose()?;
+        schedule.elapsed += usize::from(super::period::stamp(&end)? <= at);
+        if schedule.next_start.is_none()
+            && let Some(start) = start
+            && super::period::stamp(&start)? > at
+        {
+            schedule.next_start = Some(Value::String(super::records::instant(&start)?));
         }
     }
     Ok(schedules)

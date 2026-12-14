@@ -4,27 +4,21 @@ use super::*;
 use authority::Actor;
 mod ownership;
 
-fn rank(role: &str) -> i32 {
-    match role {
-        "admin" => 3,
-        "management" => 2,
-        "senior_lecturer" | "lecturer" | "client" | "participant" | "guest" => 1,
-        _ => 0,
-    }
-}
+use crate::invoice_repository::role_authority::rank;
 async fn ranks(db: &mut PgConnection, target: &str) -> Result<(i32, i32)> {
     let rows=sqlx::query_as::<_,(bool,String)>("select user_id=auth.uid(),role::text from public.user_roles where user_id in(auth.uid(),$1::text::uuid)")
         .bind(target).fetch_all(db).await?;
     let mut actor = 0;
     let mut subject = 0;
     for (own, role) in rows {
-        if rank(&role) == 0 {
+        let level = i32::from(rank(&role));
+        if level == 0 {
             return Err(DENIED);
         }
         if own {
-            actor = actor.max(rank(&role))
+            actor = actor.max(level)
         } else {
-            subject = subject.max(rank(&role))
+            subject = subject.max(level)
         }
     }
     Ok((actor, subject))

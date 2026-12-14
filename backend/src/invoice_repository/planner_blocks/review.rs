@@ -360,6 +360,7 @@ pub(super) async fn edit(db: &mut PgConnection, p: Edit) -> Result<Value> {
     if version != p.p_expected_version {
         return Err(STALE);
     }
+    let next_version = version.checked_add(1).ok_or(STALE)?;
     let mut reviewed = decode(&raw)?;
     if action == "withdraw" {
         if status != "published"
@@ -388,12 +389,17 @@ pub(super) async fn edit(db: &mut PgConnection, p: Edit) -> Result<Value> {
             publish(db, &key, &reviewed, provisional).await?;
         }
     }
-    sqlx::query(
-        "update private.block_edit_imports set version=version+1 where job_id=$1::text::uuid",
+    let updated = sqlx::query(
+        "update private.block_edit_imports set version=$2 where job_id=$1::text::uuid and version=$3",
     )
     .bind(&key)
+    .bind(next_version)
+    .bind(version)
     .execute(&mut *db)
     .await?;
+    if updated.rows_affected() != 1 {
+        return Err(STALE);
+    }
     audit(db,&key,action,json!({"previous_version":version,"reason":reason,"lecturer_fee_cents":reviewed["lecturer_fee_cents"],"provisional":provisional})).await?;
     detail(db, &key).await
 }

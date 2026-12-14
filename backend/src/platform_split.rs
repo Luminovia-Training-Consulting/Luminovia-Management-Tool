@@ -128,6 +128,20 @@ impl Decimal {
     }
 }
 
+/// Actual share of a confirmed total, in basis points. The nominal percentage
+/// of an offer may differ after rounding or after a fixed fee adjustment.
+/// Zero-value internal work has neither an expense nor an earned margin.
+pub(crate) fn earned_share(gross: i64, platform: i64) -> Result<u16, PriceError> {
+    if !(0..=gross).contains(&platform) {
+        return Err(PriceError::InvalidInput);
+    }
+    if gross == 0 {
+        return Ok(0);
+    }
+    let points = round_positive_half_up(i128::from(platform) * 10_000, i128::from(gross))?;
+    u16::try_from(points).map_err(|_| PriceError::Overflow)
+}
+
 impl Budget {
     fn split(self, platform: i64, numerator: i64, denominator: i64) -> Result<Split, PriceError> {
         if self.rate <= 0
@@ -143,11 +157,10 @@ impl Budget {
             i128::from(total) * i128::from(numerator),
             i128::from(denominator),
         )?;
-        let points = round_positive_half_up(i128::from(platform) * 10_000, i128::from(self.total))?;
         Ok(Split {
             lecturer: Budget { rate, total },
             platform_total: platform,
-            platform_basis_points: u16::try_from(points).map_err(|_| PriceError::Overflow)?,
+            platform_basis_points: earned_share(self.total, platform)?,
         })
     }
 

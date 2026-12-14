@@ -76,8 +76,8 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  (current_setting('request.path',true)='/rpc/mark_course_exam_prepared' and i.enabled))"#,
     ),
     Projection::new(
-        "comment_teaching_staff",
-        r#"select distinct r.id,p.id lecturer_id
+        "comment_teaching_candidates",
+        r#"select r.id,p.id lecturer_id,s.id slot_id,s.starts_at,s.ends_at,r.time_zone
  from private.comment_teaching_run r join public.jobs j on j.course_run_id=r.id and j.status<>'archived'
  join public.job_claims c on c.job_id=j.id and c.status='confirmed'
  join public.profiles p on p.id=c.lecturer_id and p.active
@@ -87,8 +87,23 @@ pub(super) const PROJECTIONS: &[Projection] = &[
    or (exists(select from public.user_roles u where u.user_id=p.id and u.role='admin')
    and exists(select from public.user_roles u join public.role_permissions rp on rp.role=u.role
       where u.user_id=p.id and rp.permission='jobs.manage')))
- and date_trunc('day',s.starts_at at time zone r.time_zone)
-   <= date_trunc('day',(s.ends_at-interval '1 microsecond') at time zone r.time_zone)"#,
+ and s.starts_at<s.ends_at
+ and (current_setting('request.path',true)='/rpc/mark_course_exam_prepared'
+ or exists(select from private.course_teaching_outlines o join public.document_versions v
+  on v.id=o.version_id and v.uploaded_by=o.lecturer_id
+  where o.course_run_id=r.id and o.lecturer_id=p.id
+    and o.version_id=nullif(current_setting('luminovia.comment_teaching_version',true),'')::uuid))"#,
+    ),
+    // Bind the exact session seen by the Rust policy. A changed time, role,
+    // zone, claim or outline can no longer satisfy the same permit.
+    Projection::new(
+        "comment_teaching_staff",
+        r#"select c.id,c.lecturer_id from private.comment_teaching_candidates c
+ where c.slot_id=nullif(current_setting('luminovia.comment_slot_id',true),'')::uuid
+ and c.lecturer_id=nullif(current_setting('luminovia.comment_teacher',true),'')::uuid
+ and c.starts_at=nullif(current_setting('luminovia.comment_start',true),'')::timestamptz
+ and c.ends_at=nullif(current_setting('luminovia.comment_end',true),'')::timestamptz
+ and c.time_zone=current_setting('luminovia.comment_zone',true)"#,
     ),
     Projection::new(
         "comment_teaching_outline",

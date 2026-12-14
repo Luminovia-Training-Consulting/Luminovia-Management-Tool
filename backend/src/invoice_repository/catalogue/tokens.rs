@@ -172,9 +172,7 @@ pub(super) async fn issue(db: &mut PgConnection, p: Issue) -> Result<Value> {
     let expires = now
         .checked_add(SignedDuration::from_hours(i64::from(p.p_days) * 24))
         .map_err(|_| BAD)?;
-    let mut bytes = [0u8; 32];
-    getrandom::fill(&mut bytes).map_err(|_| INVALID)?;
-    let secret = bytes.iter().map(|b| format!("{b:02x}")).collect::<String>();
+    let secret = super::super::request_keys::secret()?;
     let token = sqlx::query_scalar::<_, String>(
         "insert into private.api_access_write_token(user_id,label,scopes,secret_hash,expires_at)
  values($1::text::uuid,$2,$3,$4,$5::text::timestamptz) returning id::text",

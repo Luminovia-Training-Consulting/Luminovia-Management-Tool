@@ -98,11 +98,8 @@ impl Command {
             .checked_sub(net.total)
             .filter(|n| *n >= 0)
             .ok_or(STALE)?;
-        let bp = if total == 0 {
-            0
-        } else {
-            ((i128::from(platform) * 10000 + i128::from(total) / 2) / i128::from(total)) as i64
-        };
+        let bp =
+            i64::from(crate::platform_split::earned_share(total, platform).map_err(|_| STALE)?);
         sqlx::query("insert into private.allocate_ledger(claim_id,job_id,organisation_id,lecturer_id,gross_amount,gross_total_amount,platform_percent,platform_total_amount,
  lecturer_net_amount,lecturer_net_total_amount,currency,training_snapshot)
  values($1::text::uuid,$2::text::uuid,$3::text::uuid,$4::text::uuid,$5::text::numeric,$6::text::numeric,$7::text::numeric,$8::text::numeric,

@@ -46,7 +46,7 @@ impl Locked {
         if self.first <= Timestamp::now() {
             return Err(BAD);
         }
-        close_assignment(db).await?;
+        close_assignment(db, &self.claim).await?;
         let other_draft: bool = sqlx::query_scalar("select other_draft from private.release_facts")
             .fetch_one(&mut *db)
             .await?;

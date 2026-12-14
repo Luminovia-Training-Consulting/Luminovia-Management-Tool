@@ -80,25 +80,25 @@ pub(super) fn install(out: &mut impl Write, login: &str) -> io::Result<()> {
         out,
         r#"create or replace view private.schedule_hook_targets with (security_barrier=true) as
  with scope as materialized (
-   select event->>1 event_type,(event->>0)::uuid course_id,current_setting('request.path',true) path
+   select event->>1 event_type,coalesce(event->>2,event->>1) delivery,(event->>0)::uuid course_id,current_setting('request.path',true) path
    from jsonb_array_elements(coalesce(nullif(current_setting('luminovia.schedule_hook_events',true),'')::jsonb,'[]')) event
    where session_user='{login}'::name and current_user='authenticated'::name
     and current_setting('request.method',true)='POST' and auth.jwt()->>'role'='authenticated'
     and exists(select from private.reader_identity where operational)
  ), requested as (
-   select course_id,event_type,path from scope where event_type<>'template_title'
+   select course_id,event_type,delivery,path from scope where event_type<>'template_title' and event_type=delivery
    union all
-   select r.id,s.event_type,s.path
+   select r.id,s.event_type,'course.updated'::text,s.path
    from scope s join public.course_templates t on t.id=s.course_id
    join public.course_runs r on r.template_id=t.id and r.published and r.archived_at is null
-   where s.event_type='template_title'
+   where s.event_type='template_title' and s.delivery in ('course.updated','template_title')
    and t.xmin in(select transactionid from pg_locks where locktype='transactionid'
      and granted and mode='ExclusiveLock' and pid=pg_backend_pid())
    and ((s.path='/rpc/save_course_template' and exists(select from private.edit_template a where a.id=t.id))
      or (s.path='/rpc/review_training_block' and exists(select from private.block_edit_templates a where a.id=t.id)))
  )
  select r.id course_id,r.organisation_id,
-   case when s.event_type='template_title' then 'course.updated' else s.event_type end event_type,
+   s.delivery event_type,
    i.edition='internal' internal,
    case when i.edition<>'internal' then i.installed_release end academy_release,
    i.edition='internal' or (i.licensed_release=i.installed_release and

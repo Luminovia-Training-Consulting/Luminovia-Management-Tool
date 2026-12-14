@@ -115,8 +115,9 @@ pub(super) async fn mark(db: &mut PgConnection, c: &Change<'_>) -> Result<Option
             state,
             prior_register,
         );
-        sqlx::query("update private.ws_edit_attendance set state=$1,minutes=$2,register_status=$3,version=version+1,updated_at=now() where user_id=$4::text::uuid and session_id=$5::text::uuid")
-            .bind(state).bind(minutes).bind(register).bind(&user).bind(&session).execute(&mut *db).await?;
+        sqlx::query("update private.ws_edit_attendance set state=$1,minutes=$2,register_status=$3,version=$6,updated_at=now() where user_id=$4::text::uuid and session_id=$5::text::uuid and version=$7 returning version")
+            .bind(state).bind(minutes).bind(register).bind(&user).bind(&session)
+            .bind(next_version(c.expected)?).bind(c.expected).fetch_optional(&mut *db).await?.ok_or(STALE)?;
     } else {
         sqlx::query("insert into private.ws_edit_attendance(session_id,user_id,state,minutes) values($1::text::uuid,$2::text::uuid,$3,$4)").bind(&session).bind(&user).bind(state).bind(minutes).execute(&mut *db).await?;
     }

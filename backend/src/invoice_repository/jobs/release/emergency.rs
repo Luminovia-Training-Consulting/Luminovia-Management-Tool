@@ -168,11 +168,11 @@ impl Price {
         })
     }
     async fn publish(&self, db: &mut PgConnection, day: &Day) -> Result<(String, i64)> {
-        let key: String = sqlx::query_scalar(
-            "select set_config('luminovia.sick_job',gen_random_uuid()::text,true)",
-        )
-        .fetch_one(&mut *db)
-        .await?;
+        let key = crate::invoice_repository::request_keys::fresh()?;
+        sqlx::query("select set_config('luminovia.sick_job',$1,true)")
+            .bind(&key)
+            .execute(&mut *db)
+            .await?;
         crate::invoice_repository::pricing::resolved_split(db).await?;
         let written = sqlx::query(crate::invoice_repository::business_activity::CREATED_SICK_NEW)
             .bind(&key)
@@ -230,7 +230,7 @@ async fn detach(db: &mut PgConnection, source: &Locked, day: &Day) -> Result<()>
     if day.remaining {
         return retire_pending(db, false).await;
     }
-    close_assignment(db).await?;
+    close_assignment(db, &source.claim).await?;
     let capacity = source.capacity.saturating_sub(1).max(1);
     let retained = bounded(
         sqlx::query("select id from private.emergency_positions limit 50001")

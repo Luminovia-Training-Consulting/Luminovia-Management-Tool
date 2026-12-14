@@ -8,6 +8,7 @@ use sqlx::{PgConnection, Postgres, Row, Transaction};
 mod academy;
 mod execute;
 mod internal;
+mod password;
 mod placement;
 mod provision;
 mod reserve;
@@ -144,6 +145,7 @@ async fn assign(
         super::role_admission::administrator(db, user, super::role_admission::Channel::Identity)
             .await?;
     }
+    password::before_grant(db, user).await?;
     sqlx::query("insert into private.identity_assign(user_id,role) values($1::text::uuid,$2) on conflict do nothing").bind(user).bind(role).execute(&mut *db).await?;
     if role == "client"
         && let Some(org) = org

@@ -39,16 +39,7 @@ fn flag(r: &PgRow, key: &str) -> Result<bool> {
 fn optional<'a>(r: &'a PgRow, key: &str) -> Result<Option<&'a str>> {
     Ok(r.try_get(key)?)
 }
-fn secret() -> Result<String> {
-    let mut bytes = [0u8; 32];
-    getrandom::fill(&mut bytes).map_err(|_| ReadError::Unavailable)?;
-    let mut token = String::with_capacity(64);
-    use std::fmt::Write;
-    for b in bytes {
-        write!(&mut token, "{b:02x}").map_err(|_| INVALID)?;
-    }
-    Ok(token)
-}
+use super::request_keys::secret;
 fn hash(s: &str) -> Vec<u8> {
     Sha256::digest(s.as_bytes()).to_vec()
 }

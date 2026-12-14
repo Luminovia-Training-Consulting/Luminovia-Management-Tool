@@ -239,7 +239,9 @@ impl Amendment {
             if budget <= 0 || rate > gross || total > budget {
                 return Err(BAD);
             }
-            let share = ((budget - total) * 10_000 + budget / 2) / budget;
+            let share = i64::from(
+                crate::platform_split::earned_share(budget, budget - total).map_err(|_| INVALID)?,
+            );
             sqlx::query("insert into private.correct_ledger(amendment_id,claim_id,organisation_id,currency,gross_amount,gross_total_amount,lecturer_net_amount,lecturer_net_total_amount,platform_amount,platform_total_amount,platform_percent)
  values($1::text::uuid,$2::text::uuid,$3::text::uuid,$4,$5::text::numeric,$6::text::numeric,$7::text::numeric,$8::text::numeric,$9::text::numeric,$10::text::numeric,$11::text::numeric)")
  .bind(&amendment).bind(claim).bind(text(c,"organisation_id")?).bind(text(c,"ledger_currency")?)

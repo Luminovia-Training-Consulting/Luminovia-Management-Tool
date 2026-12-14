@@ -58,21 +58,6 @@ fn destinations(input: Destinations) -> Result<(Vec<String>, Vec<String>)> {
         .map(|items| items.into_iter().unzip())
 }
 
-fn token() -> Result<String> {
-    let mut bytes = [0u8; 16];
-    getrandom::fill(&mut bytes).map_err(|_| ReadError::Unavailable)?;
-    bytes[6] = (bytes[6] & 15) | 64;
-    bytes[8] = (bytes[8] & 63) | 128;
-    let s = format!("{:032x}", u128::from_be_bytes(bytes));
-    Ok(format!(
-        "{}-{}-{}-{}-{}",
-        &s[..8],
-        &s[8..12],
-        &s[12..16],
-        &s[16..20],
-        &s[20..]
-    ))
-}
 fn text<'a>(r: &'a PgRow, col: &str) -> Result<Option<&'a str>> {
     Ok(r.try_get(col)?)
 }
@@ -206,7 +191,7 @@ async fn lease(db: &mut PgConnection, args: Destinations, now: Timestamp) -> Res
             if !(0..5).contains(&attempts) {
                 return Err(INVALID);
             }
-            let token = token()?;
+            let token = super::request_keys::fresh()?;
             let row=sqlx::query("update private.webhook_queue set lease_token=$2::text::uuid,attempts=$3,available_at=$4::text::timestamptz
              where id=(select id from private.webhook_queue where id=$1::text::uuid and attempts=$5
                and state='pending' and available_at<=$6::text::timestamptz for update skip locked)")

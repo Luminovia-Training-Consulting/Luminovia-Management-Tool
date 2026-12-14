@@ -1,4 +1,5 @@
 use super::*;
+use crate::invoice_repository::assessments::layout;
 use std::collections::HashMap;
 pub(super) async fn rows(db: &mut PgConnection, query: &'static str) -> Result<Vec<Value>> {
     sqlx::query_scalar::<_, String>(query)
@@ -152,6 +153,10 @@ pub(super) async fn load(db: &mut PgConnection, p: Detail) -> Result<Value> {
         out["repeat_request"] =
             one(db, "select to_jsonb(x)::text from private.ws_repeat x").await?;
         out["quiz"] = quiz(db, &c).await?;
+        if !flag(&c, "staff") && !flag(&c, "client") {
+            use crate::invoice_repository::exams::window;
+            window::bind(db, window::Source::Workspace).await?;
+        }
         let docs = rows(
             db,
             "select to_jsonb(d)::text from private.ws_exam_files d order by created_at,id",
@@ -265,7 +270,7 @@ async fn feedback_summary(db: &mut PgConnection) -> Result<Value> {
             ratings += 1;
             sum += rating;
         }
-        if let Some(comment) = comment {
+        if let Some(comment) = comment.filter(|value| !value.is_empty()) {
             comments.push(comment);
         }
     }
@@ -280,26 +285,34 @@ async fn feedback_summary(db: &mut PgConnection) -> Result<Value> {
 }
 
 pub(super) async fn quiz_state(db: &mut PgConnection) -> Result<Value> {
-    let mut settings = one(
-        db,
-        "select to_jsonb(q)::text from private.ws_quiz_settings q",
+    // One snapshot for the current quiz and all of this actor's attempts.
+    // Do not re-read or expose question bodies when validating a submission.
+    let rows = sqlx::query_as::<_, (String, Option<i32>, Option<bool>)>(
+        "select to_jsonb(q)::text,a.score::int,a.passed from private.ws_quiz_settings q
+         left join private.ws_quiz_attempt_facts a on true order by a.created_at desc limit 11",
     )
+    .fetch_all(db)
     .await?;
-    if settings.is_null() {
-        return Ok(settings);
+    let Some((settings, _, _)) = rows.first() else {
+        return Ok(Value::Null);
+    };
+    if rows.len() > 10 {
+        return Err(INVALID);
     }
-    let mut tries = sqlx::query_as::<_, (i32, bool)>(
-        "select score::integer,passed from private.ws_quiz_attempt_facts order by created_at desc",
-    )
-    .fetch(db);
-    let mut count = 0_usize;
+    let mut settings = decode(settings.clone())?;
+    let mut count = 0;
     let mut passed = false;
     let mut last_score = None;
-    while let Some(attempt) = std::future::poll_fn(|cx| tries.as_mut().poll_next(cx)).await {
-        let (score, passed_attempt) = attempt?;
-        last_score.get_or_insert(score);
-        passed |= passed_attempt;
-        count += 1;
+    for (_, score, success) in rows {
+        match (score, success) {
+            (Some(value), Some(ok)) => {
+                count += 1;
+                passed |= ok;
+                last_score.get_or_insert(value);
+            }
+            (None, None) => (),
+            _ => return Err(INVALID),
+        }
     }
     settings["attempts"] = json!(count);
     settings["passed"] = json!(passed);
@@ -316,40 +329,82 @@ async fn quiz(db: &mut PgConnection, c: &Value) -> Result<Value> {
         &q,
         "version published pass_percent max_attempts attempts passed last_score",
     );
-    out["draft"] = one(db, "select to_jsonb(d)::text from private.ws_draft d").await?;
-    out["pool"] = if q["draw_count"].is_null() {
-        Value::Null
-    } else {
-        let request = if flag(c, "learner") && !flag(c, "staff") {
-            sqlx::query_scalar::<_, String>("select request_id::text from private.ws_draw")
-                .fetch_optional(&mut *db)
-                .await?
-        } else {
-            None
-        };
-        json!({"draw_count":q["draw_count"],"request_id":request})
-    };
-    out["questions"] = Value::Array(
-        rows(
-            db,
-            "select to_jsonb(x)::text from private.ws_prompts x order by position",
+    let staff = flag(c, "staff");
+    let participant = flag(c, "learner") && !staff;
+    let pooled = !q["draw_count"].is_null();
+    let (draft, request, positions) = if participant {
+        sqlx::query_as::<_, (Option<String>, Option<String>, Option<Vec<i32>>)>(
+            "select to_jsonb(d)::text,p.request_id::text,p.positions::int[]
+             from (values (1)) seed(n) left join private.ws_draft d on true
+             left join private.ws_draw p on $1",
         )
+        .bind(pooled)
+        .fetch_one(&mut *db)
         .await?
-        .iter()
-        .map(|p| {
-            let mut item = fields(p, "prompt options");
-            if flag(c, "staff") {
-                item["correct"] = p["correct"].clone();
-                if !p["question_id"].is_null() {
-                    item["source"] = fields(p, "question_id revision");
-                }
+    } else {
+        (None, None, None)
+    };
+    out["draft"] = draft.map(decode).transpose()?.unwrap_or(Value::Null);
+    out["pool"] = if pooled {
+        json!({"draw_count":q["draw_count"],"request_id":request})
+    } else {
+        Value::Null
+    };
+
+    // No prompt leaves its scoped view before a participant has a draw.
+    // In particular, a client never receives a preview of the pooled bank.
+    if pooled && !staff && request.is_none() {
+        out["questions"] = json!([]);
+        return Ok(out);
+    }
+    let prompts = rows(
+        db,
+        "select to_jsonb(x)::text from private.ws_prompt_facts x limit 21",
+    )
+    .await?;
+    if prompts.len() > layout::MAX_QUESTIONS {
+        return Err(INVALID);
+    }
+    let order = if pooled && !staff {
+        let count = i32::try_from(number(&q["draw_count"])).map_err(|_| INVALID)?;
+        layout::selection(
+            positions.as_deref().ok_or(INVALID)?,
+            count,
+            layout::MAX_QUESTIONS,
+        )?
+    } else {
+        (0..prompts.len()).collect()
+    };
+    if order.len() != prompts.len() {
+        return Err(INVALID);
+    }
+    let mut by_position: [Option<Value>; layout::MAX_QUESTIONS] = std::array::from_fn(|_| None);
+    for prompt in prompts {
+        let index = usize::try_from(number(&prompt["position"]))
+            .ok()
+            .and_then(|n| n.checked_sub(1))
+            .ok_or(INVALID)?;
+        let slot = by_position.get_mut(index).ok_or(INVALID)?;
+        if slot.is_some() {
+            return Err(INVALID);
+        }
+        let mut item = fields(&prompt, "prompt options");
+        if staff {
+            item["correct"] = prompt["correct"].clone();
+            if !prompt["question_id"].is_null() {
+                item["source"] = fields(&prompt, "question_id revision");
             }
-            if !p["h5p_attribution"].is_null() {
-                item["h5p_attribution"] = p["h5p_attribution"].clone();
-            }
-            item
-        })
-        .collect(),
+        }
+        if !prompt["h5p_attribution"].is_null() {
+            item["h5p_attribution"] = prompt["h5p_attribution"].clone();
+        }
+        *slot = Some(item);
+    }
+    out["questions"] = Value::Array(
+        order
+            .into_iter()
+            .map(|i| by_position[i].take().ok_or(INVALID))
+            .collect::<Result<Vec<_>>>()?,
     );
     Ok(out)
 }

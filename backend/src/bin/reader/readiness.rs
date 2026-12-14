@@ -123,8 +123,11 @@ pub(super) const PROJECTIONS: &[Projection] = &[
         "select run_id,done from private.course_preparation_items where run_id in(select course_run_id from private.start_teaching)",
     ),
     Projection::new(
-        "start_meeting_scope",
-        r#"select r.id,r.organisation_id,a.internal from public.course_runs r join public.organisations o on o.id=r.organisation_id and o.archived_at is null
+        "start_meeting_candidate",
+        r#"select r.id,r.organisation_id,a.internal,
+ (select s.ends_at from public.course_sessions s where s.course_run_id=r.id
+   order by s.ends_at desc limit 1) final_end
+ from public.course_runs r join public.organisations o on o.id=r.organisation_id and o.archived_at is null
  cross join private.start_actor a cross join private.reader_installation i
  where r.archived_at is null and r.delivery_type='online' and r.id=a.target
  and r.id in(select id from private.reader_customer_runs)
@@ -134,8 +137,12 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  and (a.internal or exists(select from private.academy_course_instructors x where x.course_id=r.id and x.claim_id=c.id and x.instructor_id=a.id and x.released_at is null)))))
  and ((a.internal and i.enabled and exists(select from private.company_premium_settings s where s.organisation_id=o.id and s.enabled and s.activation))
  or (not a.internal and i.starts_at<=statement_timestamp() and statement_timestamp()<i.expires_at and i.installed_release=i.licensed_release and exists(select from private.installation_verified_licence l join private.installation_identity d using(installation_id) where d.singleton and l.terms->'modules' is distinct from '["lms-standard"]'::jsonb)))
- and coalesce((select s.ends_at>=now() from public.course_sessions s where s.course_run_id=r.id
- order by s.ends_at desc limit 1),true)"#,
+ and current_setting('request.path',true) in('/rpc/set_course_meeting_link','/rpc/set_course_company_platform')"#,
+    ),
+    Projection::new(
+        "start_meeting_scope",
+        r#"select id,organisation_id,internal from private.start_meeting_candidate
+ where coalesce(final_end::text,'unscheduled')=current_setting('luminovia.meeting_last_end',true)"#,
     ),
     Projection::new(
         "start_job_files",

@@ -26,13 +26,15 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  where s.run_id=a.id and s.question_id=r.question_id and s.question_revision=r.revision)"#,
     ),
     Projection::new(
-        "assessment_quiz",
-        r#"select v.version,v.max_attempts,b.draw_count,
- array(select jsonb_array_length(item->'options') from jsonb_array_elements(v.questions) with ordinality q(item,pos) order by pos) as counts,
- exists(select from public.course_sessions s where s.course_run_id=a.id and s.starts_at<=now()) started
+        "assessment_quiz_shape",
+        r#"select v.version,v.max_attempts,b.draw_count,q.pos question_ordinal,o.pos option_ordinal,
+ (select s.starts_at from public.course_sessions s where s.course_run_id=a.id order by s.starts_at limit 1) starts_at
  from private.assessment_course a join private.course_quizzes h on h.run_id=a.id
  join private.course_quiz_versions v on v.run_id=h.run_id and v.version=h.version and v.published
- left join private.course_quiz_pool_blueprints b on b.run_id=a.id and b.quiz_version=v.version where a.learner"#,
+ left join private.course_quiz_pool_blueprints b on b.run_id=a.id and b.quiz_version=v.version
+ cross join lateral jsonb_array_elements(v.questions) with ordinality q(item,pos)
+ left join lateral jsonb_array_elements(q.item->'options') with ordinality o(item,pos) on true
+ where a.learner and current_setting('request.path',true) in ('/rpc/start_course_quiz_pool','/rpc/save_course_quiz_draft')"#,
     ),
     Projection::new(
         "assessment_accepted",

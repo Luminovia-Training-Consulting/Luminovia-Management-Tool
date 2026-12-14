@@ -6,6 +6,10 @@ mod grades;
 mod quiz;
 mod resources;
 const STALE: ReadError = ReadError::Conflict;
+fn next_version(expected: i32) -> Result<i32> {
+    expected.checked_add(1).ok_or(BAD)
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Input {
@@ -251,8 +255,8 @@ pub(in crate::invoice_repository) async fn apply(
             if let Some(notice) = notice {
                 notice.arm(db, run).await?;
             }
-            sqlx::query("update private.ws_edit_questions set answer=$1,answered_by=auth.uid(),version=version+1 where id=$2::text::uuid and version=$3 returning id")
-                .bind(answer).bind(&target).bind(expected).fetch_optional(&mut *db).await?.ok_or(STALE)?;
+            sqlx::query("update private.ws_edit_questions set answer=$1,answered_by=auth.uid(),version=$4 where id=$2::text::uuid and version=$3 returning id")
+                .bind(answer).bind(&target).bind(expected).bind(next_version(expected)?).fetch_optional(&mut *db).await?.ok_or(STALE)?;
             if let Some(notice) = notice {
                 notice.emit(db, &target).await?;
             }
@@ -313,24 +317,31 @@ impl Change<'_> {
         if feedback {
             let comment = body(&self.data["comment"], 2000)?;
             let rating = integer(&self.data["rating"])?;
-            if version.is_some() {
+            if !(1..=5).contains(&rating) {
+                return Err(BAD);
+            }
+            if let Some(current) = version {
                 sqlx::query(
-                    "update private.ws_edit_feedback set rating=$1,comment=$2,version=version+1",
+                    "update private.ws_edit_feedback set rating=$1,comment=$2,version=$3 where version=$4 returning version",
                 )
                 .bind(rating)
                 .bind(comment)
-                .execute(db)
-                .await?;
+                .bind(next_version(current)?)
+                .bind(current)
+                .fetch_optional(db)
+                .await?.ok_or(STALE)?;
             } else {
                 sqlx::query("insert into private.ws_edit_feedback(run_id,user_id,kind,rating,comment) values($1::text::uuid,auth.uid(),$2,$3,$4)").bind(self.run).bind(if self.has("learner"){"participant"}else{"client"}).bind(rating).bind(comment).execute(db).await?;
             }
         } else {
             let note = body(&self.data["body"], 12000)?;
-            if version.is_some() {
-                sqlx::query("update private.ws_edit_notes set body=$1,version=version+1")
+            if let Some(current) = version {
+                sqlx::query("update private.ws_edit_notes set body=$1,version=$2 where version=$3 returning version")
                     .bind(note)
-                    .execute(db)
-                    .await?;
+                    .bind(next_version(current)?)
+                    .bind(current)
+                    .fetch_optional(db)
+                    .await?.ok_or(STALE)?;
             } else {
                 sqlx::query("insert into private.ws_edit_notes(run_id,user_id,body) values($1::text::uuid,auth.uid(),$2)").bind(self.run).bind(note).execute(db).await?;
             }

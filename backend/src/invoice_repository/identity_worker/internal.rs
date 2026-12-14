@@ -1,12 +1,5 @@
 use super::*;
-fn rank(role: &str) -> u8 {
-    match role {
-        "admin" => 3,
-        "management" => 2,
-        "senior_lecturer" | "lecturer" | "client" | "participant" | "guest" => 1,
-        _ => 0,
-    }
-}
+use crate::invoice_repository::role_authority::rank;
 fn authorize(a: &Authority, role: &str, org: Option<&str>, existing: &[String]) -> Result<()> {
     let authority = a.roles.iter().map(|r| rank(r)).max().unwrap_or_default();
     let target = rank(role);

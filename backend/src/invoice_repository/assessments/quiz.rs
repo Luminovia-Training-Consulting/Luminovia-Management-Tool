@@ -44,12 +44,39 @@ pub(super) fn shuffle<T>(values: &mut [T]) -> Result<()> {
 async fn attempt(db: &mut PgConnection, run: &str, version: i32) -> Result<Attempt> {
     check(version > 0)?;
     let a = lock(db, run, false).await?;
-    sqlx::query("select pg_advisory_xact_lock(hashtextextended('quiz-attempt:'||$1||':'||auth.uid()::text,0))")
- .bind(&a.run).execute(&mut *db).await?;
-    let (max,draw,counts,started):(i32,Option<i32>,Vec<i32>,bool)=sqlx::query_as(
- "select max_attempts::int,draw_count::int,counts,started from private.assessment_quiz where version=$1")
- .bind(version).fetch_optional(&mut *db).await?.ok_or(CONFLICT)?;
-    check(started)?;
+    sqlx::query("select pg_advisory_xact_lock(hashtextextended($1,0))")
+        .bind(format!("quiz-attempt:{}:{}", a.run, a.actor))
+        .execute(&mut *db)
+        .await?;
+    // No option text or answer key crosses this boundary. A malformed
+    // shape or oversized bank cannot create a partial draw.
+    let shape = sqlx::query(
+        "select max_attempts::int,draw_count::int,starts_at::text,now()::text observed,
+         question_ordinal,option_ordinal from private.assessment_quiz_shape
+         where version=$1 order by question_ordinal,option_ordinal limit $2",
+    )
+    .bind(version)
+    .bind((layout::MAX_QUESTIONS * layout::MAX_OPTIONS + 1) as i64)
+    .fetch_all(&mut *db)
+    .await?;
+    let first = shape.first().ok_or(CONFLICT)?;
+    let max: i32 = first.try_get("max_attempts")?;
+    let draw: Option<i32> = first.try_get("draw_count")?;
+    let starts = first.try_get::<Option<&str>, _>("starts_at")?.ok_or(BAD)?;
+    check(stamp(starts)? <= stamp(first.try_get("observed")?)?)?;
+    let pairs = shape
+        .iter()
+        .map(|row| {
+            Ok((
+                row.try_get("question_ordinal")?,
+                row.try_get("option_ordinal")?,
+            ))
+        })
+        .collect::<Result<Vec<_>>>()?;
+    let counts = layout::counts(pairs)?;
+    if draw.is_some_and(|n| n < 1 || n as usize >= counts.len()) {
+        return Err(INVALID);
+    }
     let past: Vec<bool> = sqlx::query_scalar(
         "select passed from private.assessment_accepted where quiz_version=$1 limit 11",
     )
@@ -60,8 +87,11 @@ async fn attempt(db: &mut PgConnection, run: &str, version: i32) -> Result<Attem
         return Err(CONFLICT);
     }
     let number = past.len() as i32 + 1;
-    let selection=sqlx::query_as("select request_id::text,positions::int[] from private.assess_own_draw where quiz_version=$1 and attempt_number=$2")
+    let selection=sqlx::query_as::<_,(String,Vec<i32>)>("select request_id::text,positions::int[] from private.assess_own_draw where quiz_version=$1 and attempt_number=$2")
  .bind(version).bind(number).fetch_optional(db).await?;
+    if let Some((_, positions)) = &selection {
+        layout::selection(positions, draw.ok_or(INVALID)?, counts.len())?;
+    }
     Ok(Attempt {
         run: a.run,
         number,

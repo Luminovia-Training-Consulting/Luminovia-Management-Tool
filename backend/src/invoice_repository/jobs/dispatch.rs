@@ -142,12 +142,13 @@ pub(super) async fn save(db: &mut PgConnection, p: Save) -> Result<Value> {
     if version != p.p_expected_version {
         return Err(STALE);
     }
+    let next_version = version.checked_add(1).ok_or(STALE)?;
     attach(db, &key, class_id.as_deref()).await?;
     let saved: i32 = sqlx::query_scalar(
         crate::invoice_repository::business_activity::REVIEWED_UPDATED_DISPATCH_WRITE_JOBS,
     )
     .bind(&key)
-    .bind(version.checked_add(1).ok_or(STALE)?)
+    .bind(next_version)
     .bind(version)
     .bind(
         crate::invoice_repository::single_capacity::Source::Dispatch
@@ -157,7 +158,7 @@ pub(super) async fn save(db: &mut PgConnection, p: Save) -> Result<Value> {
     .fetch_optional(&mut *db)
     .await?
     .ok_or(STALE)?;
-    if saved != version + 1 {
+    if saved != next_version {
         return Err(STALE);
     }
     audit(db, &key, "job.dispatch_saved", json!({"class_id":class_id})).await?;

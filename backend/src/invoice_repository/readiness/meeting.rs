@@ -69,13 +69,25 @@ async fn edit(
     company: bool,
 ) -> Result<Value> {
     target(db, &key).await?;
-    let internal: bool = sqlx::query_scalar(
-        "select internal from private.start_meeting_scope where id=$1::text::uuid",
+    let (internal,last,now):(bool,Option<String>,String)=sqlx::query_as(
+        "select internal,final_end::text,now()::text from private.start_meeting_candidate where id=$1::text::uuid",
     )
     .bind(&key)
     .fetch_optional(&mut *db)
     .await?
     .ok_or(DENIED)?;
+    // The final microsecond is still editable. A run without sessions has
+    // no deadline. The exact value is rechecked on each guarded write.
+    let end = last.as_deref().unwrap_or("unscheduled");
+    if end == "-infinity"
+        || (!matches!(end, "unscheduled" | "infinity") && stamp(end)? < stamp(&now)?)
+    {
+        return Err(DENIED);
+    }
+    sqlx::query("select set_config('luminovia.meeting_last_end',$1,true)")
+        .bind(end)
+        .execute(&mut *db)
+        .await?;
     if !internal {
         if company {
             return Err(DENIED);
