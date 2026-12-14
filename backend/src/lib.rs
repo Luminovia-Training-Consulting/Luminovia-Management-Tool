@@ -38,6 +38,8 @@ pub mod job_source;
 pub mod lti_ags;
 pub mod mail_notice_copy;
 #[cfg(feature = "finance-db")]
+pub mod mail_notice_message;
+#[cfg(feature = "finance-db")]
 pub mod mail_smtp_transport;
 pub mod platform_split;
 pub mod portal_route;
