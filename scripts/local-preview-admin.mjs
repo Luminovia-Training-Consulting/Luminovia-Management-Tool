@@ -4,7 +4,7 @@ import {execFileSync} from "node:child_process";
 import {closeSync, constants, fstatSync, fsyncSync, linkSync, openSync, readFileSync, realpathSync, unlinkSync, writeFileSync,} from "node:fs";
 import {basename, dirname, join} from "node:path";
 import {createClient} from "@supabase/supabase-js";
-import {projectConfig, readEnvFile} from "./runtime-lib.mjs";
+import {projectConfig, readEnvFile, requireLegacyStartup} from "./runtime-lib.mjs";
 
 const email = "local-preview-admin@example.invalid";
 
@@ -170,19 +170,32 @@ export function previewAdminSql({id, token}) {
         !/^[0-9a-f]{64}$/.test(token)
     )
         throw new Error("Invalid preview bootstrap identity.");
-    return `do $$
-          declare metadata jsonb;
-          begin
-            select raw_app_meta_data into metadata from auth.users where id = '${id}'::uuid and email = '${email}' for update;
-            if metadata #>> '{luminovia_preview_bootstrap,token}' is distinct from '${token}' then raise exception 'preview bootstrap ownership mismatch'; end if;
-            if metadata #>> '{luminovia_preview_bootstrap,state}' = 'complete' then return; end if;
-            if metadata #>> '{luminovia_preview_bootstrap,state}' is distinct from 'pending' then raise exception 'preview bootstrap state mismatch'; end if;
-            insert into public.profiles (id, display_name, locale, time_zone, active) values ('${id}'::uuid, 'Lokale Testverwaltung', 'de', 'Europe/Berlin', true)
-              on conflict (id) do update set display_name = excluded.display_name, locale = excluded.locale, time_zone = excluded.time_zone, active = excluded.active;
-            insert into public.user_roles (user_id, role) values ('${id}'::uuid, 'admin') on conflict (user_id, role) do nothing;
-            update auth.users set encrypted_password = extensions.crypt('admin', extensions.gen_salt('bf')),
-              raw_app_meta_data = jsonb_set(metadata, '{luminovia_preview_bootstrap,state}', to_jsonb('complete'::text)) where id = '${id}'::uuid;
-          end $$;`;
+    // ON_ERROR_STOP and gset require exactly one owned account. Keep the
+    // account locked until all three writes commit. A retry of a completed
+    // bootstrap cannot reset a password or reactivate a disabled profile.
+    return String.raw`begin;
+set local search_path=pg_catalog;
+select raw_app_meta_data #>> '{luminovia_preview_bootstrap,state}' = 'pending' as needs_setup
+from auth.users
+where id = '${id}'::uuid and email = '${email}'
+  and raw_app_meta_data #>> '{luminovia_preview_bootstrap,token}' = '${token}'
+  and raw_app_meta_data #>> '{luminovia_preview_bootstrap,state}' in ('pending','complete')
+for update
+\gset
+\if :needs_setup
+insert into public.profiles (id, display_name, locale, time_zone, active)
+values ('${id}'::uuid, 'Lokale Testverwaltung', 'de', 'Europe/Berlin', true)
+on conflict (id) do update set display_name = excluded.display_name,
+  locale = excluded.locale, time_zone = excluded.time_zone, active = excluded.active;
+insert into public.user_roles (user_id, role) values ('${id}'::uuid, 'admin')
+on conflict (user_id, role) do nothing;
+update auth.users set encrypted_password = extensions.crypt('admin', extensions.gen_salt('bf')),
+  raw_app_meta_data = jsonb_set(raw_app_meta_data, '{luminovia_preview_bootstrap,state}', '"complete"'::jsonb)
+where id = '${id}'::uuid returning id as completed_id
+\gset
+\endif
+commit;
+`;
 }
 
 /** Only called by the preview supervisor after local bootstrap and binding verification. */
@@ -190,6 +203,7 @@ export async function ensurePreviewAdmin(cwd = process.cwd()) {
     const config = projectConfig(cwd);
     if (!/^luminovia-portal-github-[a-f0-9]{12}$/.test(config.id ?? ""))
         return false;
+    requireLegacyStartup();
     const env = readEnvFile(join(cwd, ".env.test.local"));
     const owner = JSON.parse(readFileSync(join(cwd, "../owner.json"), "utf8"));
     const container = `supabase_db_${config.id}`;

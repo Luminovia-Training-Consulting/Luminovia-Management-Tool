@@ -439,7 +439,7 @@ export async function academyHealthInventory(root, expected) {
   return (input, databaseId, legacySql) => {
     if (!/^[0-9a-f]{64}$/.test(databaseId))
       throw new Error("academy_status_target_mismatch");
-    const transport = target.required
+    const transport = useNativeOperator(target)
       ? nativeTransport(15000, ["exec", databaseId])
       : legacySql;
     return readAcademyInstallationStatus(
@@ -487,6 +487,17 @@ function nativeRequired(runtime = {}) {
     throw new Error("academy_invalid_storage_mode");
   if (!flags.includes("1")) return false;
   if (!isAbsolute(process.env.PORTAL_ACADEMY_OPERATOR_BIN ?? ""))
+    throw new Error("academy_native_operator_required");
+  return true;
+}
+
+// Operators can move status, renewals and access commands to Rust before
+// retiring replay. Resolve the transport once and never retry with SQL.
+function useNativeOperator(target) {
+  const required = target?.required || nativeRequired();
+  const binary = process.env.PORTAL_ACADEMY_OPERATOR_BIN;
+  if (!required && binary === undefined) return false;
+  if (!isAbsolute(binary ?? ""))
     throw new Error("academy_native_operator_required");
   return true;
 }
@@ -687,8 +698,10 @@ async function operatorSql(
   migration = false,
 ) {
   const compose = root ? await composeTarget(root, expected) : undefined;
-  if (compose?.required || nativeRequired()) {
-    if (migration) throw new Error("academy_migration_requires_storage_schema");
+  if (migration) {
+    if (compose?.required || nativeRequired())
+      throw new Error("academy_migration_requires_storage_schema");
+  } else if (useNativeOperator(compose)) {
     return nativeTransport(timeout, compose?.command);
   }
   const privateLibpq =
@@ -713,10 +726,6 @@ async function operatorSql(
       throw new Error("academy_installation_database_rejected");
     return result.stdout;
   };
-  if (!migration && process.env.PORTAL_ACADEMY_OPERATOR_BIN !== undefined) {
-    if (root) throw new Error("academy_installation_database_rejected");
-    return nativeTransport(timeout);
-  }
   return executeSql;
 }
 

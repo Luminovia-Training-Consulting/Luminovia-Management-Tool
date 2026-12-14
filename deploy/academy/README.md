@@ -152,6 +152,13 @@ renewal, course access, status and health then require the verified Rust
 executable. The legacy migration runner is disabled. The same restriction
 applies if the private Compose runtime already specifies this mode.
 
+Setting just `PORTAL_ACADEMY_OPERATOR_BIN` selects the native operator
+for those same application commands, including Compose health checks,
+while an older installation still needs schema provisioning. Use the same
+verified socket configuration in either mode. A configured operator cannot
+fall back to SQL on a missing socket or an invalid executable. Only the
+storage-only flag also disables historical schema replay.
+
 For Compose, create `$runtime_root/data/operator-socket` before starting the
 database. Keep the runtime private. Grant the container's PostgreSQL user
 write access to that directory and the operator permission to traverse it and
