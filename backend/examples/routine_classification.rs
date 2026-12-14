@@ -3,6 +3,8 @@
 //! This checks coverage and evidence presence only. The optional scalar
 //! wrapper preview does not establish exposure, use or cutover readiness.
 
+#[path = "routine_classification/triggers.rs"]
+mod triggers;
 #[path = "routine_classification/wrappers.rs"]
 mod wrappers;
 
@@ -16,7 +18,7 @@ use std::io::{self, Read, Write};
 use std::path::Path;
 use std::process::ExitCode;
 
-const USAGE: &str = "Usage: routine_classification --catalogue <catalogue.json> --classifications <classifications.json> [--unreviewed-owner <review owner>] [--direct-wrapper-candidates]";
+const USAGE: &str = "Usage: routine_classification --catalogue <catalogue.json> --classifications <classifications.json> [--unreviewed-owner <review owner>] [--direct-wrapper-candidates] [--paired-trigger-bindings <second-catalogue.json>]";
 const MAX_BYTES: u64 = 16 * 1024 * 1024;
 const OBJECT_KINDS: &[&str] = &[
     "schema",
@@ -44,6 +46,7 @@ struct Options<'a> {
     classifications: &'a Path,
     owner: Option<&'a str>,
     direct_wrappers: bool,
+    paired: Option<&'a Path>,
 }
 
 // ECMAScript trim includes the BOM and excludes Unicode NEXT LINE. Keep the
@@ -57,7 +60,7 @@ fn has_content(value: &str) -> bool {
 }
 
 fn options(args: &[OsString]) -> Checked<Options<'_>> {
-    let (mut catalogue, mut classifications, mut owner) = (None, None, None);
+    let (mut catalogue, mut classifications, mut owner, mut paired) = (None, None, None, None);
     let mut direct_wrappers = false;
     let mut args = args.iter();
     while let Some(flag) = args.next() {
@@ -77,6 +80,9 @@ fn options(args: &[OsString]) -> Checked<Options<'_>> {
             Some("--unreviewed-owner") if owner.is_none() => {
                 owner = Some(value.to_str().filter(|s| has_content(s)).ok_or(USAGE)?);
             }
+            Some("--paired-trigger-bindings") if paired.is_none() => {
+                paired = Some(Path::new(value))
+            }
             _ => return Err(USAGE.into()),
         }
     }
@@ -85,6 +91,7 @@ fn options(args: &[OsString]) -> Checked<Options<'_>> {
         classifications: classifications.ok_or(USAGE)?,
         owner,
         direct_wrappers,
+        paired,
     })
 }
 
@@ -332,7 +339,12 @@ impl Report<'_> {
     // Preserve JSON.stringify's field order and indentation. The owner is
     // borrowed once, even if an entire catalogue needs review. Encode all
     // strings with serde_json and stream only after both inputs validate.
-    fn write(&self, out: &mut impl Write, preview: Option<&Value>) -> io::Result<()> {
+    fn write(
+        &self,
+        out: &mut impl Write,
+        preview: Option<&Value>,
+        paired: Option<&Value>,
+    ) -> io::Result<()> {
         writeln!(out, "{{")?;
         writeln!(out, "  \"format_version\": 1,")?;
         writeln!(out, "  \"catalogue_sha256\": {},", json!(self.sha256))?;
@@ -367,6 +379,9 @@ impl Report<'_> {
         if let Some(preview) = preview {
             write!(out, ",\n  \"direct_wrapper_candidates\": {preview}")?;
         }
+        if let Some(paired) = paired {
+            write!(out, ",\n  \"paired_trigger_bindings\": {paired}")?;
+        }
         writeln!(out)?;
         writeln!(out, "}}")
     }
@@ -392,9 +407,18 @@ fn run() -> Checked<()> {
         .direct_wrappers
         .then(|| wrappers::preview(&catalogue, &records, &sha256))
         .transpose()?;
+    let paired = opts
+        .paired
+        .map(|path| {
+            let bytes = read_bytes(path).map_err(|e| format!("paired catalogue: {e}"))?;
+            let second_digest = digest(&bytes);
+            let second = decode(&bytes).map_err(|e| format!("paired catalogue {e}"))?;
+            triggers::compare(&catalogue, &second, &sha256, &second_digest)
+        })
+        .transpose()?;
     let mut out = io::BufWriter::new(io::stdout().lock());
     report
-        .write(&mut out, preview.as_ref())
+        .write(&mut out, preview.as_ref(), paired.as_ref())
         .and_then(|_| out.flush())
         .map_err(|e| e.to_string())
 }
@@ -450,7 +474,7 @@ mod tests {
         let sha256 = digest(c.to_string().as_bytes());
         let report = classify(doc, &sha256, &keys, owner)?;
         let mut bytes = vec![];
-        report.write(&mut bytes, None).unwrap();
+        report.write(&mut bytes, None, None).unwrap();
         Ok(String::from_utf8(bytes).unwrap())
     }
 
@@ -463,7 +487,7 @@ mod tests {
         let report = classify(&doc, &sha256, &keys, Some("DB")).unwrap();
         let mut bytes = vec![];
         let preview = wrappers::preview(&c, &doc, &sha256).unwrap();
-        report.write(&mut bytes, Some(&preview)).unwrap();
+        report.write(&mut bytes, Some(&preview), None).unwrap();
         let mut actual = decode(&bytes).unwrap();
         let extra = actual
             .as_object_mut()
@@ -477,6 +501,29 @@ mod tests {
             actual,
             decode(check(&c, &doc, Some("DB")).unwrap().as_bytes()).unwrap()
         );
+    }
+
+    #[test]
+    fn both_optional_outputs_are_emitted_together_without_changing_base_fields() {
+        let c = catalogue();
+        let doc = cohort(&c);
+        let keys = routine_keys(&c).unwrap();
+        let sha = digest(c.to_string().as_bytes());
+        let report = classify(&doc, &sha, &keys, Some("DB")).unwrap();
+        let mut bytes = vec![];
+        let preview = json!({"count":0,"candidates":[]});
+        let paired = json!({"attached_routine_count":0,"groups":[]});
+        report
+            .write(&mut bytes, Some(&preview), Some(&paired))
+            .unwrap();
+        let both = decode(&bytes).unwrap();
+        assert_eq!(both["direct_wrapper_candidates"], preview);
+        assert_eq!(both["paired_trigger_bindings"], paired);
+        let base = decode(check(&c, &doc, Some("DB")).unwrap().as_bytes()).unwrap();
+        let mut expected = base.as_object().unwrap().clone();
+        expected.insert("direct_wrapper_candidates".into(), preview);
+        expected.insert("paired_trigger_bindings".into(), paired);
+        assert_eq!(both, Value::Object(expected));
     }
 
     #[test]
@@ -637,6 +684,19 @@ mod tests {
         assert_eq!(parsed.catalogue, Path::new(r"C:\my files\cat.json"));
         assert!(parsed.owner.is_none());
         assert!(!parsed.direct_wrappers);
+        let with_pair = [
+            "--catalogue",
+            "a",
+            "--classifications",
+            "b",
+            "--paired-trigger-bindings",
+            "second.json",
+        ]
+        .map(OsString::from);
+        assert_eq!(
+            options(&with_pair).unwrap().paired,
+            Some(Path::new("second.json"))
+        );
         for index in [0, 2, 4] {
             let mut good = args.to_vec();
             good.insert(index, "--direct-wrapper-candidates".into());
@@ -648,6 +708,13 @@ mod tests {
             vec!["--catalogue", "again"],
             vec!["--unreviewed-owner", "A", "--unreviewed-owner", "B"],
             vec!["--direct-wrapper-candidates", "--direct-wrapper-candidates"],
+            vec![
+                "--paired-trigger-bindings",
+                "one",
+                "--paired-trigger-bindings",
+                "two",
+            ],
+            vec!["--paired-trigger-bindings"],
             vec!["--unknown", "a"],
         ] {
             let mut bad = args.to_vec();
