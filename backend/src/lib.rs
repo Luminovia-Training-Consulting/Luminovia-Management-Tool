@@ -7,6 +7,8 @@ pub mod account_scopes;
 #[cfg(feature = "finance-db")]
 pub mod activity_facts_sql;
 pub mod attendance_csv;
+#[cfg(feature = "finance-db")]
+pub mod calendar_effects_sql;
 pub mod calendar_feed;
 pub mod company_integration;
 #[cfg(feature = "contract-review")]

@@ -135,8 +135,14 @@ pub(in crate::invoice_repository::jobs) async fn review(
     let state = if p.p_approve { "approved" } else { "rejected" };
     // Mark the decision under the same lock before cancelling. A cancellation
     // only supersedes pending requests, so this decision stays authoritative.
-    let n=sqlx::query("update private.release_write_items set status=$2,review_reason=$3,reviewed_by=auth.uid(),resolved_at=clock_timestamp()
- where id=$1::text::uuid and status='pending' and lecturer_id<>auth.uid()").bind(&key).bind(state).bind(why).execute(&mut *db).await?;
+    let n = sqlx::query(
+        crate::invoice_repository::business_activity::REVIEWED_UPDATED_RELEASE_WRITE_ITEMS,
+    )
+    .bind(&key)
+    .bind(state)
+    .bind(why)
+    .execute(&mut *db)
+    .await?;
     if n.rows_affected() != 1 {
         return Err(STALE);
     }

@@ -70,8 +70,14 @@ impl Locked {
         sqlx::query("select set_config('luminovia.offer_revision','rust-v1',true)")
             .execute(&mut *db)
             .await?;
-        let n=sqlx::query("update private.release_write_jobs set status=$1,lifecycle_version=$2 where lifecycle_version=$3")
- .bind(state).bind(version).bind(self.version).execute(&mut *db).await?;
+        let n = sqlx::query(
+            crate::invoice_repository::business_activity::REVIEWED_UPDATED_RELEASE_WRITE_JOBS,
+        )
+        .bind(state)
+        .bind(version)
+        .bind(self.version)
+        .execute(&mut *db)
+        .await?;
         if n.rows_affected() != 1 {
             return Err(STALE);
         }

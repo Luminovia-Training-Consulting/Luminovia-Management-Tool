@@ -95,7 +95,7 @@ pub(super) async fn save(db: &mut PgConnection, p: Save) -> Result<Value> {
     }
     let (de, en) = (label(&p.p_label_de)?, label(&p.p_label_en)?);
     let key = if let Some(value) = p.p_id {
-        sqlx::query_scalar::<_,String>("update private.knowledge_write_categories set slug=$1,label_de=$2,label_en=$3,archived=$4 where kind=$5 and id=$6::text::uuid returning id::text")
+        sqlx::query_scalar::<_,String>(crate::invoice_repository::business_activity::REVIEWED_UPDATED_KNOWLEDGE_WRITE_CATEGORIES)
  .bind(&p.p_slug).bind(de).bind(en).bind(p.p_archived).bind(&p.p_kind).bind(id(&value)?).fetch_optional(&mut *db).await?.ok_or(BAD)?
     } else {
         sqlx::query_scalar::<_, String>(
@@ -265,9 +265,22 @@ pub(super) async fn edit(db: &mut PgConnection, p: Topic) -> Result<Value> {
     }
     let (saved, event) = if let Some(key) = key {
         let revision = p.p_version.checked_add(1).ok_or(STALE)?;
-        sqlx::query("update private.knowledge_write_topics set label_de=$1,label_en=$2,kind=$3,parent_id=$4::text::uuid,aliases=$5,description_de=$6,description_en=$7,version=$8
- where id=$9::text::uuid and version=$10 and archived_at is null returning id").bind(de).bind(en).bind(kind).bind(parent).bind(list).bind(german).bind(english)
- .bind(revision).bind(&key).bind(p.p_version).fetch_optional(&mut *db).await?.ok_or(STALE)?;
+        sqlx::query(
+            crate::invoice_repository::business_activity::REVIEWED_UPDATED_KNOWLEDGE_WRITE_TOPICS,
+        )
+        .bind(de)
+        .bind(en)
+        .bind(kind)
+        .bind(parent)
+        .bind(list)
+        .bind(german)
+        .bind(english)
+        .bind(revision)
+        .bind(&key)
+        .bind(p.p_version)
+        .fetch_optional(&mut *db)
+        .await?
+        .ok_or(STALE)?;
         (key, "taxonomy.updated")
     } else {
         if p.p_version != 0 {
@@ -296,8 +309,14 @@ pub(super) async fn archive(db: &mut PgConnection, p: Archive) -> Result<Value> 
     let old=sqlx::query_scalar::<_,bool>("select archived_at is not null from private.knowledge_write_topics where id=$1::text::uuid and version=$2 for update")
  .bind(&key).bind(p.p_version).fetch_optional(&mut *db).await?.ok_or(STALE)?;
     if old != p.p_archived {
-        sqlx::query("update private.knowledge_write_topics set archived_at=$2::text::timestamptz,version=$3 where id=$1::text::uuid returning id")
- .bind(&key).bind(p.p_archived.then(||utc(Timestamp::now()))).bind(p.p_version.checked_add(1).ok_or(STALE)?).fetch_one(&mut *db).await?;
+        sqlx::query(
+            crate::invoice_repository::business_activity::REVIEWED_UPDATED_KNOWLEDGE_WRITE_TOPICS_2,
+        )
+        .bind(&key)
+        .bind(p.p_archived.then(|| utc(Timestamp::now())))
+        .bind(p.p_version.checked_add(1).ok_or(STALE)?)
+        .fetch_one(&mut *db)
+        .await?;
         audit(
             db,
             &key,

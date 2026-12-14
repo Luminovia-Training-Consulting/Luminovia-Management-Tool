@@ -184,8 +184,12 @@ impl Price {
         if written.rows_affected() != 1 {
             return Err(STALE);
         }
-        let copied=sqlx::query("insert into private.sick_times(job_id,course_session_id,starts_at,ends_at) select $1::text::uuid,t.course_session_id,s.starts_at,s.ends_at from private.sick_slots s left join private.sick_session_source t using(starts_at,ends_at) where s.id=any($2::text[]::uuid[])")
- .bind(&key).bind(&day.ids).execute(&mut *db).await?;
+        let copied =
+            sqlx::query(crate::invoice_repository::business_activity::REVIEWED_CREATED_SICK_TIMES)
+                .bind(&key)
+                .bind(&day.ids)
+                .execute(&mut *db)
+                .await?;
         if copied.rows_affected() != day.ids.len() as u64 {
             return Err(STALE);
         }
@@ -227,7 +231,7 @@ async fn detach(db: &mut PgConnection, source: &Locked, day: &Day) -> Result<()>
     } else {
         "published"
     };
-    sqlx::query("update private.sick_source set capacity=$1,status=$2 returning id")
+    sqlx::query(crate::invoice_repository::business_activity::REVIEWED_UPDATED_SICK_SOURCE)
         .bind(capacity)
         .bind(state)
         .fetch_optional(&mut *db)

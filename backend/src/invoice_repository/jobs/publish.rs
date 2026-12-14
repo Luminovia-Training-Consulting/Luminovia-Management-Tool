@@ -91,8 +91,15 @@ async fn plan(db: &mut PgConnection, key: &str) -> Result<Value> {
 }
 async fn bump(db: &mut PgConnection, key: &str, version: i32) -> Result<i32> {
     let next = version.checked_add(1).ok_or(STALE)?;
-    let saved:i32=sqlx::query_scalar("update private.market_write_offers set lifecycle_version=$2 where id=$1::text::uuid and lifecycle_version=$3 returning lifecycle_version")
- .bind(key).bind(next).bind(version).fetch_optional(db).await?.ok_or(STALE)?;
+    let saved: i32 = sqlx::query_scalar(
+        crate::invoice_repository::business_activity::REVIEWED_UPDATED_MARKET_WRITE_OFFERS,
+    )
+    .bind(key)
+    .bind(next)
+    .bind(version)
+    .fetch_optional(db)
+    .await?
+    .ok_or(STALE)?;
     if saved != next {
         return Err(STALE);
     }
@@ -144,8 +151,15 @@ async fn publish_now(
         "published"
     };
     let next = version.checked_add(1).ok_or(STALE)?;
-    let n=sqlx::query("update private.market_write_offers set status=$2,lifecycle_version=$3 where id=$1::text::uuid and status='draft' and lifecycle_version=$4")
- .bind(key).bind(status).bind(next).bind(version).execute(&mut *db).await?;
+    let n = sqlx::query(
+        crate::invoice_repository::business_activity::REVIEWED_UPDATED_MARKET_WRITE_OFFERS_2,
+    )
+    .bind(key)
+    .bind(status)
+    .bind(next)
+    .bind(version)
+    .execute(&mut *db)
+    .await?;
     if n.rows_affected() != 1 {
         return Err(STALE);
     }

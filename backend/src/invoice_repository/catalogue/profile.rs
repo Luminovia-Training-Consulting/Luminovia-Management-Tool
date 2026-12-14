@@ -95,8 +95,15 @@ pub(super) async fn update(db: &mut PgConnection, key: &str, v: &Value) -> Resul
     {
         return Err(BAD);
     }
-    let n=sqlx::query("update private.catalogue_edit_profiles set display_name=$2,locale=$3,time_zone=$4 where id=$1::text::uuid")
- .bind(key).bind(name).bind(locale).bind(zone).execute(&mut *db).await?;
+    let n = sqlx::query(
+        crate::invoice_repository::business_activity::REVIEWED_UPDATED_CATALOGUE_EDIT_PROFILES,
+    )
+    .bind(key)
+    .bind(name)
+    .bind(locale)
+    .bind(zone)
+    .execute(&mut *db)
+    .await?;
     if n.rows_affected() != 1 {
         return Err(DENIED);
     }

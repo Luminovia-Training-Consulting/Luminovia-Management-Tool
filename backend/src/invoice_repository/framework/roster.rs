@@ -159,7 +159,7 @@ async fn change(db: &mut PgConnection, input: Change) -> Result<Value> {
     }
     let (query, event) = if input.p_remove {
         (
-            "delete from private.roster_remove where organisation_id=$1::text::uuid and lecturer_id=$2::text::uuid",
+            crate::invoice_repository::business_activity::REVIEWED_DELETED_ROSTER_REMOVE,
             "company.lecturer_removed",
         )
     } else {
@@ -172,8 +172,10 @@ async fn change(db: &mut PgConnection, input: Change) -> Result<Value> {
         if active != Some((true, true)) {
             return Err(BAD);
         }
-        ("insert into private.roster_add(organisation_id,lecturer_id) select $1::text::uuid,$2::text::uuid
-            where not exists(select from private.roster_members where organisation_id=$1::text::uuid and lecturer_id=$2::text::uuid)","company.lecturer_added")
+        (
+            crate::invoice_repository::business_activity::REVIEWED_CREATED_ROSTER_ADD,
+            "company.lecturer_added",
+        )
     };
     let changed = sqlx::query(query)
         .bind(&org)

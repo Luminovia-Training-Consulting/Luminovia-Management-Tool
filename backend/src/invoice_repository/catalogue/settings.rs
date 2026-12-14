@@ -64,7 +64,7 @@ pub(super) async fn patch(db: &mut PgConnection, p: Patch) -> Result<Value> {
  .bind(theme).bind(collapsed).bind(version).bind(utc(Timestamp::now())).fetch_one(&mut *db).await?;
     if let Some(locale) = v["language"].as_str() {
         sqlx::query(
-            "update private.settings_profile set locale=$1 where id=auth.uid() returning id",
+            crate::invoice_repository::business_activity::REVIEWED_UPDATED_SETTINGS_PROFILE,
         )
         .bind(locale)
         .fetch_one(&mut *db)

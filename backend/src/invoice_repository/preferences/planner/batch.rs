@@ -1,5 +1,6 @@
 //! Versioned calendar packages. Validate the whole command list before
 //! acquiring event locks. Receipts and the actual writes commit together.
+use super::super::calendar_effects;
 use super::*;
 use md5::{Digest as _, Md5};
 #[derive(Clone, Copy, PartialEq, Deserialize, serde::Serialize)]
@@ -213,6 +214,7 @@ async fn personal_event(
     db: &mut PgConnection,
     op: &Operation,
     values: &Value,
+    zones: &mut calendar_effects::Zones,
 ) -> Result<(String, Option<i32>)> {
     if op.action == "delete" {
         let id = op.id.clone().ok_or(BAD)?;
@@ -235,15 +237,15 @@ async fn personal_event(
         get("meeting_url")?,
         get("time_zone")?,
     );
-    personal::validate(title, description, meeting, tz)?;
+    personal::validate(title, description, meeting)?;
+    zones.check(db, tz).await?;
     let (a, b) = span(get("starts_at")?, get("ends_at")?)?;
     personal::reserve(db, &[(a, b)]).await?;
+    let next = op.expected.checked_add(1).ok_or(STALE)?;
     let sql = if op.id.is_some() {
-        "update private.planner_write_events set title=$1,description=$2,meeting_url=$3,starts_at=$4::text::timestamptz,
- ends_at=$5::text::timestamptz,time_zone=$6,edit_version=$7 where id=$8::text::uuid and edit_version=$9 returning id::text,edit_version"
+        crate::calendar_effects_sql::EDIT
     } else {
-        "insert into private.planner_write_events(user_id,title,description,meeting_url,starts_at,ends_at,time_zone)
- values(auth.uid(),$1,$2,$3,$4::text::timestamptz,$5::text::timestamptz,$6) returning id::text,edit_version"
+        crate::calendar_effects_sql::ADD
     };
     let mut q = sqlx::query_as(sql)
         .bind(title)
@@ -253,12 +255,13 @@ async fn personal_event(
         .bind(utc(b))
         .bind(tz);
     if let Some(id) = &op.id {
-        q = q
-            .bind(op.expected.checked_add(1).ok_or(STALE)?)
-            .bind(id)
-            .bind(op.expected)
+        q = q.bind(next).bind(id).bind(op.expected)
     }
-    q.fetch_optional(db).await?.ok_or(STALE)
+    let (id, stored): (String, i32) = q.fetch_optional(db).await?.ok_or(STALE)?;
+    if stored != next {
+        return Err(STALE);
+    }
+    Ok((id, Some(stored)))
 }
 async fn apply_one(
     db: &mut PgConnection,
@@ -267,6 +270,7 @@ async fn apply_one(
     actor: &str,
     request: &str,
     position: usize,
+    zones: &mut calendar_effects::Zones,
 ) -> Result<(String, Option<i32>)> {
     let write = matches!(op.action.as_str(), "create" | "update");
     let values = if write {
@@ -286,7 +290,7 @@ async fn apply_one(
         json!({})
     };
     match scope {
-        Scope::Personal => personal_event(db, op, &values).await,
+        Scope::Personal => personal_event(db, op, &values, zones).await,
         Scope::Global => {
             // Preserve existing replay keys for operations already recorded by Supabase.
             let id = uuid(&Md5::digest(format!(
@@ -328,11 +332,13 @@ async fn apply_one(
             });
             let mut input = json!({"p_id":id,"p_version":op.expected});
             if op.action == "delete" {
-                availability::remove(db, serde_json::from_value(input).map_err(|_| BAD)?).await?;
+                availability::remove_locked(db, serde_json::from_value(input).map_err(|_| BAD)?)
+                    .await?;
                 return Ok((id, None));
             }
             input["p_payload"] = values;
-            availability::save(db, serde_json::from_value(input).map_err(|_| BAD)?).await?;
+            availability::save_locked(db, serde_json::from_value(input).map_err(|_| BAD)?, zones)
+                .await?;
             Ok((id, Some(op.expected.checked_add(1).ok_or(STALE)?)))
         }
     }
@@ -351,7 +357,13 @@ pub(in super::super) async fn apply(db: &mut PgConnection, p: Request) -> Result
         return Err(BAD);
     }
     let scope = package.scope;
+    // A replay waits for account administration and the original command.
+    calendar_effects::profile(db).await?;
     let actor = scope.authorize(db).await?;
+    sqlx::query("select pg_advisory_xact_lock(hashtextextended($1,0))")
+        .bind(format!("calendar-json:{actor}:{request}"))
+        .execute(&mut *db)
+        .await?;
     let hash = Sha256::digest(bytes.as_bytes()).to_vec();
     if let Some((saved, result)) = sqlx::query_as::<_, (Vec<u8>, String)>(
         "select request_digest,result::text from private.planner_write_commands
@@ -371,6 +383,11 @@ pub(in super::super) async fn apply(db: &mut PgConnection, p: Request) -> Result
         .into_iter()
         .map(|op| Operation::parse(scope, op))
         .collect::<Result<Vec<_>>>()?;
+    // Personal edits lock the ordered event rows before the actor mutex.
+    // Availability follows the inverse order used by its individual RPCs.
+    if scope == Scope::Availability {
+        calendar_effects::actor_mutex(db).await?;
+    }
     let ids = operations
         .iter()
         .filter_map(|op| op.id.as_deref())
@@ -389,9 +406,11 @@ pub(in super::super) async fn apply(db: &mut PgConnection, p: Request) -> Result
         };
         sqlx::query(lock).bind(ids).fetch_all(&mut *db).await?;
     }
+    let mut zones = calendar_effects::Zones::default();
     let mut results = Vec::with_capacity(operations.len());
     for (index, op) in operations.iter().enumerate() {
-        let (id, version) = apply_one(db, scope, op, &actor, &request, index + 1).await?;
+        let (id, version) =
+            apply_one(db, scope, op, &actor, &request, index + 1, &mut zones).await?;
         results.push(json!({"action":op.action,"id":id,"version":version}));
     }
     let result = json!({"scope":scope,"results":results});

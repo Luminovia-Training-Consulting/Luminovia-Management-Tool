@@ -59,7 +59,12 @@ pub(super) async fn apply(
     receipt_only: bool,
 ) -> Result<()> {
     let existing = sqlx::query(
-        "select issued_at::text,terms=$2::text::jsonb installed,terms=$3::text::jsonb predecessor
+        "select issued_at::text,terms=$2::text::jsonb installed,terms=$3::text::jsonb predecessor,
+    (terms->'modules')::text as old_modules,terms->>'release_commit' as prior_release,
+    session_user=current_user and current_user=pg_get_userbyid((select relowner from pg_class where oid='private.installation_verified_licence'::regclass))
+    and has_table_privilege('private.company_course_webhook_deliveries','UPDATE')
+    and has_table_privilege('private.company_course_webhook_deliveries','SELECT')
+    and not row_security_active('private.company_course_webhook_deliveries'::regclass) as owner
  from private.installation_verified_licence where installation_id=$1::text::uuid for update",
     )
     .bind(&t.installation_id)
@@ -82,6 +87,25 @@ pub(super) async fn apply(
     }
     require(!receipt_only)?;
     active(db, t).await?;
+    // Only the local, signed installation operator with existing owner
+    // privileges takes over this effect. Lesser roles retain the database hook.
+    let mut downgrade = None;
+    if let Some(row) = &existing
+        && t.modules[0] == "lms-standard"
+        && row.try_get::<bool, _>("owner")?
+        && row.try_get::<Option<&str>, _>("old_modules")? == Some(r#"["lms"]"#)
+        && let Some(release) = row.try_get::<Option<String>, _>("prior_release")?
+    {
+        sqlx::query(
+            "select set_config('luminovia.academy_downgrade',$1::text::uuid::text,true),
+             set_config('luminovia.academy_previous_release',$2,true)",
+        )
+        .bind(&t.installation_id)
+        .bind(&release)
+        .execute(&mut *db)
+        .await?;
+        downgrade = Some(release);
+    }
     // The identity lock also serializes the first write. The update compares
     // the expected predecessor again, independently of the earlier read.
     let sql = if existing.is_some() {
@@ -105,6 +129,17 @@ pub(super) async fn apply(
             .rows_affected()
             == 1,
     )?;
+    if let Some(release) = downgrade {
+        sqlx::query(
+            "select set_config('luminovia.academy_downgrade','',true),
+             set_config('luminovia.academy_previous_release','',true)",
+        )
+        .execute(&mut *db)
+        .await?;
+        sqlx::query("update private.company_course_webhook_deliveries set state='cancelled',lease_token=null
+            where state='pending' and academy_release_commit=$1 and event_type in ('course.exam_published','course.completion_changed')")
+            .bind(release).execute(&mut *db).await?;
+    }
     sqlx::query("select installation_id from private.installation_verified_licence where installation_id=$1::text::uuid and terms=$2::text::jsonb")
  .bind(&t.installation_id).bind(raw).fetch_one(&mut *db).await?;
     stored_active(db, t).await

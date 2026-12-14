@@ -138,14 +138,12 @@ pub(super) async fn activate(db: &mut PgConnection, p: Activation) -> Result<Val
     {
         protect_admin(db).await?
     }
-    sqlx::query(
-        "update private.activation_profile set active=$1 where id=$2::text::uuid returning id",
-    )
-    .bind(p.p_active)
-    .bind(&user)
-    .fetch_optional(&mut *db)
-    .await?
-    .ok_or(DENIED)?;
+    sqlx::query(crate::invoice_repository::business_activity::REVIEWED_UPDATED_ACTIVATION_PROFILE)
+        .bind(p.p_active)
+        .bind(&user)
+        .fetch_optional(&mut *db)
+        .await?
+        .ok_or(DENIED)?;
     audit(
         db,
         &user,

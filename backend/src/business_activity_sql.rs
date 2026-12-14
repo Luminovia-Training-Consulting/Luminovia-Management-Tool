@@ -58,6 +58,8 @@ macro_rules! commands {
     };
 }
 
+include!("business_activity_remaining.rs");
+
 commands! {
     ("private", "academy_course_instructors", "course_id", "all") {
         CREATED_ACADEMY_STAFF_ALLOCATION: "created",

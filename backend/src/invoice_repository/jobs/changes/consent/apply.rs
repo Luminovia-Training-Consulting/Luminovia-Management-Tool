@@ -120,12 +120,39 @@ async fn update(db: &mut PgConnection, c: &Case, shared: bool, commissioned: boo
         let terms = next("terms_version")?;
         let job = text(&r, "id")?;
         let result = if shared {
-            sqlx::query("update private.replan_jobs set lifecycle_version=$2,terms_version=$3 where id=$1::text::uuid").bind(job).bind(life).bind(terms).execute(&mut *db).await?
+            sqlx::query(crate::invoice_repository::business_activity::REVIEWED_UPDATED_REPLAN_JOBS)
+                .bind(job)
+                .bind(life)
+                .bind(terms)
+                .execute(&mut *db)
+                .await?
         } else if commissioned {
-            sqlx::query("update private.replan_jobs set lifecycle_version=$2,terms_version=$3,location=$4,description=$5,terms=$6 where id=$1::text::uuid").bind(job).bind(life).bind(terms).bind(field("location")?).bind(field("scope")?).bind(field("terms")?).execute(&mut *db).await?
+            sqlx::query(
+                crate::invoice_repository::business_activity::REVIEWED_UPDATED_REPLAN_JOBS_2,
+            )
+            .bind(job)
+            .bind(life)
+            .bind(terms)
+            .bind(field("location")?)
+            .bind(field("scope")?)
+            .bind(field("terms")?)
+            .execute(&mut *db)
+            .await?
         } else {
-            sqlx::query("update private.replan_jobs set lifecycle_version=$2,terms_version=$3,location=$4,description=$5,terms=$6,rate_unit=$7,amount=$8::text::numeric,total_amount=$9::text::numeric where id=$1::text::uuid")
- .bind(job).bind(life).bind(terms).bind(field("location")?).bind(field("scope")?).bind(field("terms")?).bind(field("rate_unit")?).bind(numeric(amounts::amount(&p["amount"])?)).bind(numeric(amounts::amount(&p["total_amount"])?)).execute(&mut *db).await?
+            sqlx::query(
+                crate::invoice_repository::business_activity::REVIEWED_UPDATED_REPLAN_JOBS_3,
+            )
+            .bind(job)
+            .bind(life)
+            .bind(terms)
+            .bind(field("location")?)
+            .bind(field("scope")?)
+            .bind(field("terms")?)
+            .bind(field("rate_unit")?)
+            .bind(numeric(amounts::amount(&p["amount"])?))
+            .bind(numeric(amounts::amount(&p["total_amount"])?))
+            .execute(&mut *db)
+            .await?
         };
         if result.rows_affected() != 1 {
             return Err(STALE);
@@ -138,7 +165,7 @@ async fn update(db: &mut PgConnection, c: &Case, shared: bool, commissioned: boo
         return Ok(());
     }
     if let Some(run) = c.original["course_run_id"].as_str() {
-        sqlx::query("update private.replan_runs set venue=$1 where id=$2::text::uuid")
+        sqlx::query(crate::invoice_repository::business_activity::REVIEWED_UPDATED_REPLAN_RUNS)
             .bind(field("location")?)
             .bind(run)
             .execute(&mut *db)

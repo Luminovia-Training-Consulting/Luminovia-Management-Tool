@@ -120,9 +120,11 @@ async fn grant(db: &mut PgConnection, role: Role, actor: &str) -> Result<()> {
         .await?;
     match role {
         Role::Client => {
-            let existing = sqlx::query("update private.academy_role_client set removed_at=null")
-                .execute(&mut *db)
-                .await?;
+            let existing = sqlx::query(
+                crate::invoice_repository::business_activity::REVIEWED_UPDATED_ACADEMY_ROLE_CLIENT,
+            )
+            .execute(&mut *db)
+            .await?;
             if existing.rows_affected() == 0 {
                 sqlx::query(
                     crate::invoice_repository::business_activity::CREATED_ACADEMY_ROLE_CLIENT,
@@ -190,7 +192,7 @@ async fn revoke(
 ) -> Result<()> {
     match (role, scoped) {
         (Role::Client, true) => {
-            sqlx::query("update private.academy_role_client set removed_at=clock_timestamp() where removed_at is null")
+            sqlx::query(crate::invoice_repository::business_activity::REVIEWED_UPDATED_ACADEMY_ROLE_CLIENT_2)
                 .execute(&mut *db).await?;
         }
         (Role::Participant, true) => {
@@ -199,7 +201,7 @@ async fn revoke(
             )
             .execute(&mut *db)
             .await?;
-            sqlx::query("update private.academy_role_enrolments set status='removed',updated_at=clock_timestamp() where status='enrolled'")
+            sqlx::query(crate::invoice_repository::business_activity::REVIEWED_UPDATED_ACADEMY_ROLE_ENROLMENTS)
                 .execute(&mut *db).await?;
         }
         _ => {}

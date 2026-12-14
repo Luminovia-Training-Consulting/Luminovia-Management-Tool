@@ -260,8 +260,21 @@ pub(in crate::invoice_repository::jobs) async fn decide(
         Value::Null
     };
     let now = utc(Timestamp::now());
-    if sqlx::query("update private.proposal_review set status=$1,manager_approved_by=$2::text::uuid,manager_approved_at=$3::text::timestamptz,applied_at=$3::text::timestamptz,updated_at=$4::text::timestamptz,version=$5 where version=$6 and status='submitted' and id=$7::text::uuid")
- .bind(if approve{"applied"}else{"rejected"}).bind(approve.then_some(actor.id)).bind(approve.then_some(&now)).bind(&now).bind(version.checked_add(1).ok_or(STALE)?).bind(version).bind(&key).execute(&mut *db).await?.rows_affected()!=1{return Err(STALE)}
+    if sqlx::query(crate::invoice_repository::business_activity::REVIEWED_UPDATED_PROPOSAL_REVIEW)
+        .bind(if approve { "applied" } else { "rejected" })
+        .bind(approve.then_some(actor.id))
+        .bind(approve.then_some(&now))
+        .bind(&now)
+        .bind(version.checked_add(1).ok_or(STALE)?)
+        .bind(version)
+        .bind(&key)
+        .execute(&mut *db)
+        .await?
+        .rows_affected()
+        != 1
+    {
+        return Err(STALE);
+    }
     sqlx::query("insert into private.proposal_events(change_id,actor_id,action,previous_version,note,snapshot) values($1::text::uuid,auth.uid(),$2,$3,$4,$5::text::jsonb)")
  .bind(&key).bind(if approve{"approved"}else{"rejected"}).bind(version).bind(note).bind(approve.then(||applied.to_string())).execute(&mut *db).await?;
     audit(

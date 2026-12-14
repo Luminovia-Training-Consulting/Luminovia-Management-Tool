@@ -69,8 +69,15 @@ pub(super) async fn rule(db: &mut PgConnection, mut q: Rule) -> Result<Value> {
         return Ok(Value::Null);
     }
     let next = revision(db, &p, q.p_expected_version).await?;
-    let result=sqlx::query("update private.path_write_program set path_rules=$1::text::jsonb,version=$2 where id=$3::text::uuid and version=$4")
- .bind(rules.to_string()).bind(next).bind(&pid).bind(q.p_expected_version).execute(&mut *db).await?;
+    let result = sqlx::query(
+        crate::invoice_repository::business_activity::REVIEWED_UPDATED_PATH_WRITE_PROGRAM_2,
+    )
+    .bind(rules.to_string())
+    .bind(next)
+    .bind(&pid)
+    .bind(q.p_expected_version)
+    .execute(&mut *db)
+    .await?;
     if result.rows_affected() != 1 {
         return Err(STALE);
     }
@@ -146,7 +153,7 @@ pub(super) async fn configure(db: &mut PgConnection, q: Curriculum) -> Result<Va
     sqlx::query("insert into private.path_write_curricula(program_id,revision,curriculum) values($1::text::uuid,$2,$3::text::jsonb)")
  .bind(&pid).bind(next).bind(configured.then(||q.p_curriculum.to_string())).execute(&mut *db).await?;
     let result = sqlx::query(
-        "update private.path_write_program set version=$1 where id=$2::text::uuid and version=$3",
+        crate::invoice_repository::business_activity::REVIEWED_UPDATED_PATH_WRITE_PROGRAM_3,
     )
     .bind(next)
     .bind(&pid)

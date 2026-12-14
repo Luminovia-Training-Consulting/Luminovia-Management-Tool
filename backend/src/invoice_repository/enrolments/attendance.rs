@@ -169,8 +169,13 @@ pub(super) async fn manage(db: &mut PgConnection, q: Change) -> Result<Value> {
     }
     if let Some((_, pinned)) = previous.as_ref() {
         let content = enrolment_pins::on_update(db, &c.run, &person, status, *pinned).await?;
-        sqlx::query("update private.enrol_write_registration set status=$1,course_content_version=$2,updated_at=now()")
-            .bind(status).bind(content).execute(&mut *db).await?;
+        sqlx::query(
+            crate::invoice_repository::business_activity::REVIEWED_UPDATED_ENROL_WRITE_REGISTRATION,
+        )
+        .bind(status)
+        .bind(content)
+        .execute(&mut *db)
+        .await?;
     } else {
         let (content, policy) = enrolment_pins::on_insert(db, &c.run, &person, status).await?;
         sqlx::query(crate::invoice_repository::business_activity::CREATED_ENROL_WRITE_REGISTRATION)
@@ -226,7 +231,11 @@ pub(super) async fn cancel(db: &mut PgConnection, q: Course) -> Result<Value> {
     let milestone = crate::invoice_repository::course_hooks::Milestone::Enrolment
         .arm(db, true)
         .await?;
-    let changed=sqlx::query("update private.enrol_write_registration set status='removed',updated_at=clock_timestamp() where status='enrolled'").execute(&mut *db).await?;
+    let changed = sqlx::query(
+        crate::invoice_repository::business_activity::REVIEWED_UPDATED_ENROL_WRITE_REGISTRATION_2,
+    )
+    .execute(&mut *db)
+    .await?;
     if changed.rows_affected() != 1 {
         return Err(DENIED);
     }

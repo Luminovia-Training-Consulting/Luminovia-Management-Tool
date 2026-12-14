@@ -33,11 +33,11 @@ async fn shift(db: &mut PgConnection, rows: &[PgRow], next: &[Span], jobs: u64) 
         let (_, t) = pending.remove(key).ok_or(STALE)?;
         for (sql, n) in [
             (
-                "update private.replan_courses set starts_at=$1::text::timestamptz,ends_at=$2::text::timestamptz where id=$3::text::uuid",
+                crate::invoice_repository::business_activity::REVIEWED_UPDATED_REPLAN_COURSES,
                 1,
             ),
             (
-                "update private.replan_offers set starts_at=$1::text::timestamptz,ends_at=$2::text::timestamptz where course_session_id=$3::text::uuid",
+                crate::invoice_repository::business_activity::REVIEWED_UPDATED_REPLAN_OFFERS,
                 jobs,
             ),
         ] {

@@ -15,8 +15,7 @@ async fn cancel_open(db: &mut PgConnection) -> Result<Vec<String>> {
     for (id, version) in offers {
         let next = version.checked_add(1).ok_or(STALE)?;
         let changed = sqlx::query(
-            "update private.handoff_close_market set status='cancelled',version=$2
-             where id=$1::text::uuid and version=$3 and status='open'",
+            crate::invoice_repository::business_activity::REVIEWED_UPDATED_HANDOFF_CLOSE_MARKET,
         )
         .bind(&id)
         .bind(next)

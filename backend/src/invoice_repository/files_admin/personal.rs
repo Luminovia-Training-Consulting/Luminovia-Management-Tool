@@ -109,21 +109,23 @@ pub(super) async fn rename(db: &mut PgConnection, p: Rename) -> Result<Value> {
             return Err(BAD);
         }
         if delete {
-            sqlx::query("update private.filing_owned set deleted_at=now() where deleted_at is null")
+            sqlx::query(crate::invoice_repository::business_activity::REVIEWED_UPDATED_FILING_OWNED)
                 .execute(&mut *db)
                 .await?
         } else {
-            sqlx::query("update private.filing_owned set original_name=$1 where deleted_at is null")
-                .bind(name)
-                .execute(&mut *db)
-                .await?
+            sqlx::query(
+                crate::invoice_repository::business_activity::REVIEWED_UPDATED_FILING_OWNED_2,
+            )
+            .bind(name)
+            .execute(&mut *db)
+            .await?
         }
     } else {
         if !delete {
             return Err(DENIED);
         }
         require(db, "select id from private.filing_archive for update").await?;
-        sqlx::query("update private.filing_archive set deleted_at=now() where deleted_at is null")
+        sqlx::query(crate::invoice_repository::business_activity::REVIEWED_UPDATED_FILING_ARCHIVE)
             .execute(&mut *db)
             .await?
     };

@@ -264,8 +264,13 @@ pub(super) async fn propose(db: &mut PgConnection, p: Proposal) -> Result<Value>
     if until <= now {
         return Err(STALE);
     }
-    sqlx::query("update private.handoff_write_offers set status='expired',resolved_at=$2::text::timestamptz where original_claim_id=$1::text::uuid and status='pending' and expires_at<=$2::text::timestamptz")
- .bind(&claim).bind(utc(now)).execute(&mut *db).await?;
+    sqlx::query(
+        crate::invoice_repository::business_activity::REVIEWED_UPDATED_HANDOFF_WRITE_OFFERS_5,
+    )
+    .bind(&claim)
+    .bind(utc(now))
+    .execute(&mut *db)
+    .await?;
     let hash = format!("{:x}", Sha256::digest(canonical(&quote.terms).as_bytes()));
     let key: String =
         sqlx::query_scalar(crate::invoice_repository::business_activity::CREATED_HANDOFF_WRITE_NEW)

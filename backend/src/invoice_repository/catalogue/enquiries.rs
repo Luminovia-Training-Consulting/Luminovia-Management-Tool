@@ -378,9 +378,17 @@ pub(super) async fn manage(db: &mut PgConnection, args: Command) -> Result<Value
         }
         _ => return Err(BAD),
     }
-    sqlx::query("update private.intake_write_rows set status=$1,responsible_id=$2::text::uuid,organisation_id=$3::text::uuid,course_run_id=$4::text::uuid,
- version=$5,updated_at=$6::text::timestamptz where version=$7 returning id")
- .bind(status).bind(assignee).bind(org).bind(run).bind(next).bind(utc(Timestamp::now())).bind(version).fetch_optional(&mut *db).await?.ok_or(STALE)?;
+    sqlx::query(crate::invoice_repository::business_activity::REVIEWED_UPDATED_INTAKE_WRITE_ROWS)
+        .bind(status)
+        .bind(assignee)
+        .bind(org)
+        .bind(run)
+        .bind(next)
+        .bind(utc(Timestamp::now()))
+        .bind(version)
+        .fetch_optional(&mut *db)
+        .await?
+        .ok_or(STALE)?;
     sqlx::query("insert into private.intake_write_receipts(actor_id,request_id,signature,enquiry_id) values(auth.uid(),$1::text::uuid,$2::text::jsonb,$3::text::uuid)")
  .bind(req).bind(signature.to_string()).bind(&key).execute(&mut *db).await?;
     sqlx::query("insert into private.intake_write_events(enquiry_id,actor_id,action,reason) values($1::text::uuid,auth.uid(),$2,$3)").bind(&key).bind(action).bind(reason).execute(&mut *db).await?;

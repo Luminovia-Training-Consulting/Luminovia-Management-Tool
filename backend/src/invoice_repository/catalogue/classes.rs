@@ -199,7 +199,15 @@ pub(super) async fn save(db: &mut PgConnection, p: Save) -> Result<Value> {
         .execute(&mut *db)
         .await?;
     if let Some(class) = p.p_class_id {
-        sqlx::query("update private.class_write_classes set name=$2,meeting_url=$3 where id=$1::text::uuid returning id").bind(id(&class)?).bind(name).bind(url).fetch_optional(&mut *db).await?.ok_or(DENIED)?;
+        sqlx::query(
+            crate::invoice_repository::business_activity::REVIEWED_UPDATED_CLASS_WRITE_CLASSES,
+        )
+        .bind(id(&class)?)
+        .bind(name)
+        .bind(url)
+        .fetch_optional(&mut *db)
+        .await?
+        .ok_or(DENIED)?;
     } else {
         if sqlx::query("select id from private.class_write_classes limit 100")
             .fetch_all(&mut *db)
@@ -260,8 +268,20 @@ pub(super) async fn contact(db: &mut PgConnection, p: Selection) -> Result<Value
         }
         (None, None) => None,
     };
-    if sqlx::query("update private.class_write_defaults set contact_id=$1::text::uuid where organisation_id=$2::text::uuid returning organisation_id").bind(&selected).bind(&key).fetch_optional(&mut *db).await?.is_none(){
- sqlx::query(crate::invoice_repository::business_activity::CREATED_CLASS_WRITE_DEFAULTS).bind(&key).bind(selected).execute(&mut *db).await?;
- }
+    if sqlx::query(
+        crate::invoice_repository::business_activity::REVIEWED_UPDATED_CLASS_WRITE_DEFAULTS,
+    )
+    .bind(&selected)
+    .bind(&key)
+    .fetch_optional(&mut *db)
+    .await?
+    .is_none()
+    {
+        sqlx::query(crate::invoice_repository::business_activity::CREATED_CLASS_WRITE_DEFAULTS)
+            .bind(&key)
+            .bind(selected)
+            .execute(&mut *db)
+            .await?;
+    }
     read(db, &key).await
 }

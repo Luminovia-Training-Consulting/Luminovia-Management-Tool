@@ -1,3 +1,4 @@
+use super::super::calendar_effects;
 use super::*;
 use std::collections::BTreeSet;
 
@@ -37,14 +38,14 @@ pub(in super::super) struct Import {
     p_events: Vec<ImportEvent>,
 }
 
-pub(super) fn validate(title: &str, description: &str, meeting: &str, tz: &str) -> Result<()> {
+pub(super) fn validate(title: &str, description: &str, meeting: &str) -> Result<()> {
     if !(1..=200).contains(&title.trim_matches(' ').chars().count())
         || description.chars().count() > 10_000
         || (!meeting.is_empty() && !secure_url(meeting))
     {
         return Err(BAD);
     }
-    zone(tz)
+    Ok(())
 }
 pub(super) async fn reserve(
     db: &mut PgConnection,
@@ -56,9 +57,7 @@ pub(super) async fn reserve(
     let end = intervals.iter().map(|(_, b)| *b).max().ok_or(INVALID)?;
     // Take the same actor lock as the assignment writer for the duration of
     // the transition. Bookings touching at a boundary are allowed.
-    sqlx::query("select pg_advisory_xact_lock(hashtextextended(auth.uid()::text,0))")
-        .execute(&mut *db)
-        .await?;
+    calendar_effects::actor_mutex(db).await?;
     let blocked = sqlx::query_as::<_, (String, String)>(
         "select starts_at::text,ends_at::text from private.planner_reserved r
  where ends_at>$1::text::timestamptz and starts_at<$2::text::timestamptz order by r.starts_at",
@@ -99,10 +98,13 @@ fn precise(s: &str) -> bool {
 pub(in super::super) async fn create(db: &mut PgConnection, c: Create) -> Result<Value> {
     let request = key(&c.p_request_id)?;
     let title = c.p_title.trim_matches(' ');
-    validate(title, &c.p_description, &c.p_meeting_url, &c.p_time_zone)?;
+    validate(title, &c.p_description, &c.p_meeting_url)?;
     if !(1..=52).contains(&c.p_occurrences.len()) {
         return Err(BAD);
     }
+    calendar_effects::Zones::default()
+        .check(db, &c.p_time_zone)
+        .await?;
     let mut slots = vec![];
     for item in &c.p_occurrences {
         if !precise(&item.starts_at) || !precise(&item.ends_at) {
@@ -122,6 +124,8 @@ pub(in super::super) async fn create(db: &mut PgConnection, c: Create) -> Result
         c.p_occurrences
     ])))
     .to_vec();
+    sqlx::query("select pg_advisory_xact_lock(hashtextextended(auth.uid()::text || ':calendar-series:' || $1,0))")
+       .bind(&request).execute(&mut *db).await?;
     if let Some((id,digest,count))=sqlx::query_as::<_,(String,Vec<u8>,i32)>(
  "select id::text,payload_digest,created_count from private.planner_write_series where request_id=$1::text::uuid")
  .bind(&request).fetch_optional(&mut *db).await?{
@@ -139,9 +143,16 @@ pub(in super::super) async fn create(db: &mut PgConnection, c: Create) -> Result
     .fetch_one(&mut *db)
     .await?;
     let (starts, ends): (Vec<_>, Vec<_>) = slots.iter().map(|(a, b)| (utc(*a), utc(*b))).unzip();
-    let saved=sqlx::query("insert into private.planner_write_events(user_id,title,description,meeting_url,time_zone,starts_at,ends_at,recurrence_series_id)
- select auth.uid(),$1,$2,$3,$4,e.a::timestamptz,e.b::timestamptz,$5::text::uuid from unnest($6::text[],$7::text[]) as e(a,b)")
- .bind(title).bind(c.p_description).bind(c.p_meeting_url).bind(c.p_time_zone).bind(&id).bind(starts).bind(ends).execute(db).await?;
+    let saved = sqlx::query(crate::calendar_effects_sql::SERIES)
+        .bind(title)
+        .bind(c.p_description)
+        .bind(c.p_meeting_url)
+        .bind(c.p_time_zone)
+        .bind(&id)
+        .bind(starts)
+        .bind(ends)
+        .execute(db)
+        .await?;
     if saved.rows_affected() != slots.len() as u64 {
         return Err(STALE);
     }
@@ -169,18 +180,25 @@ pub(in super::super) async fn import(db: &mut PgConnection, batch: Import) -> Re
     }
     let mut seen = BTreeSet::new();
     let mut pending = Vec::new();
+    let mut zones = calendar_effects::Zones::default();
     for item in batch.p_events {
         if !(1..=1024).contains(&item.uid.chars().count()) {
             return Err(BAD);
         }
         let description = item.description.unwrap_or_default();
-        validate(&item.title, &description, "", &item.time_zone)?;
+        validate(&item.title, &description, "")?;
+        zones.check(db, &item.time_zone).await?;
         let slot = span(&item.starts_at, &item.ends_at)?;
         let uid = digest(&item.uid);
         if seen.insert(uid.clone()) {
             pending.push((uid, item.title, description, slot, item.time_zone))
         }
     }
+    sqlx::query(
+        "select pg_advisory_xact_lock(hashtextextended(auth.uid()::text || ':calendar-import',0))",
+    )
+    .execute(&mut *db)
+    .await?;
     let known = sqlx::query_scalar::<_, String>(
         "select import_key from private.planner_write_events where import_key=any($1::text[])",
     )
@@ -204,10 +222,15 @@ pub(in super::super) async fn import(db: &mut PgConnection, batch: Import) -> Re
         ends.push(utc(b));
         zones.push(zone);
     }
-    let created=sqlx::query("insert into private.planner_write_events(user_id,title,description,starts_at,ends_at,time_zone,import_key)
- select auth.uid(),e.title,e.description,e.a::timestamptz,e.b::timestamptz,e.zone,e.uid
- from unnest($1::text[],$2::text[],$3::text[],$4::text[],$5::text[],$6::text[]) as e(title,description,a,b,zone,uid)
- on conflict do nothing")
- .bind(titles).bind(descriptions).bind(starts).bind(ends).bind(zones).bind(hashes).execute(db).await?.rows_affected() as usize;
+    let created = sqlx::query(crate::calendar_effects_sql::IMPORT)
+        .bind(titles)
+        .bind(descriptions)
+        .bind(starts)
+        .bind(ends)
+        .bind(zones)
+        .bind(hashes)
+        .execute(db)
+        .await?
+        .rows_affected() as usize;
     Ok(json!({"created":created,"skipped":count-created}))
 }

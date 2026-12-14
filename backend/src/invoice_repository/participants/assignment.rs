@@ -120,15 +120,14 @@ async fn store(db: &mut PgConnection, user: &str, run: &str) -> Result<()> {
     }
     if let Some((_, pinned)) = prior.as_ref() {
         let content = enrolment_pins::on_update(db, run, user, "enrolled", *pinned).await?;
-        let changed=sqlx::query("update private.participant_assign_enrolments set status='enrolled',course_content_version=$2,updated_at=transaction_timestamp() where course_run_id=$1::text::uuid")
+        let changed=sqlx::query(crate::invoice_repository::business_activity::REVIEWED_UPDATED_PARTICIPANT_ASSIGN_ENROLMENTS)
             .bind(run).bind(content).execute(&mut *db).await?;
         if changed.rows_affected() != 1 {
             return Err(CONFLICT);
         }
     } else {
         let (content, policy) = enrolment_pins::on_insert(db, run, user, "enrolled").await?;
-        sqlx::query("insert into private.participant_assign_enrolments(course_run_id,user_id,status,enrolled_by,course_content_version,course_completion_policy_version)
-         values($1::text::uuid,$2::text::uuid,'enrolled',auth.uid(),$3,$4)")
+        sqlx::query(crate::invoice_repository::business_activity::REVIEWED_CREATED_PARTICIPANT_ASSIGN_ENROLMENTS)
             .bind(run).bind(user).bind(content).bind(policy).execute(&mut *db).await?;
     }
     if let Some(notice) = notice {

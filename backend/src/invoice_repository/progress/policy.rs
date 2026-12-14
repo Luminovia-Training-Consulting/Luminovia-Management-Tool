@@ -260,7 +260,7 @@ pub(super) async fn change(db: &mut PgConnection, input: Change) -> Result<Value
                 return Ok(json!(head));
             }
             let change = sqlx::query(
-                "update private.progress_set_pin set course_completion_policy_version=$1",
+                crate::invoice_repository::business_activity::REVIEWED_UPDATED_PROGRESS_SET_PIN,
             )
             .bind(head)
             .execute(&mut *db)

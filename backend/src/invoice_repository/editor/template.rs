@@ -137,10 +137,19 @@ pub(super) async fn save(db: &mut PgConnection, key: Option<String>, raw: Value)
         let exam = input
             .exam_required
             .unwrap_or(prior.try_get("exam_required")?);
-        sqlx::query_scalar("update private.edit_template set title=$1,description=$2,syllabus=$3,prerequisites=$4,
-            owner_organisation_id=$5::text::uuid,exam_required=$6,archived_at=$7::text::timestamptz where id=$8::text::uuid returning id::text")
-            .bind(label).bind(input.description).bind(input.syllabus).bind(input.prerequisites).bind(&owner).bind(exam)
-            .bind(&archived).bind(current).fetch_one(&mut *db).await?
+        sqlx::query_scalar(
+            crate::invoice_repository::business_activity::REVIEWED_UPDATED_EDIT_TEMPLATE,
+        )
+        .bind(label)
+        .bind(input.description)
+        .bind(input.syllabus)
+        .bind(input.prerequisites)
+        .bind(&owner)
+        .bind(exam)
+        .bind(&archived)
+        .bind(current)
+        .fetch_one(&mut *db)
+        .await?
     } else {
         sqlx::query_scalar(crate::invoice_repository::business_activity::CREATED_EDIT_TEMPLATE)
             .bind(label)

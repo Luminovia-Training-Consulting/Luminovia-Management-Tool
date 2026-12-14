@@ -105,6 +105,7 @@ pub(super) fn install(out: &mut impl Write, login: &str) -> io::Result<()> {
             CLAIM,
         ),
     ] {
+        let scope = super::super::writers::activity_guard(scope);
         let trigger = if deferred {
             "CONSTRAINT TRIGGER"
         } else {

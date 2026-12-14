@@ -209,8 +209,14 @@ async fn insert(
     .fetch_one(&mut *db)
     .await?;
     let origin = crate::invoice_repository::job_effects::origin(db, None).await?;
-    let run:String=sqlx::query_scalar("insert into private.block_load_runs(template_id,organisation_id,time_zone,creation_origin) values($1::text::uuid,$2::text::uuid,'Europe/Berlin',$3) returning id::text")
- .bind(template).bind(org).bind(origin).fetch_one(&mut *db).await?;
+    let run: String = sqlx::query_scalar(
+        crate::invoice_repository::business_activity::REVIEWED_CREATED_BLOCK_LOAD_RUNS,
+    )
+    .bind(template)
+    .bind(org)
+    .bind(origin)
+    .fetch_one(&mut *db)
+    .await?;
     crate::invoice_repository::job_effects::inserted(db).await?;
 
     let starts = times.iter().map(|s| utc(s.0)).collect::<Vec<_>>();
@@ -227,8 +233,11 @@ async fn insert(
             .bind(title)
             .fetch_one(&mut *db)
             .await?;
-    sqlx::query("insert into private.block_load_slots(job_id,course_session_id,starts_at,ends_at) select $1::text::uuid,id,starts_at,ends_at from private.block_load_times where course_run_id=$2::text::uuid")
- .bind(&key).bind(&run).execute(&mut *db).await?;
+    sqlx::query(crate::invoice_repository::business_activity::REVIEWED_CREATED_BLOCK_LOAD_SLOTS)
+        .bind(&key)
+        .bind(&run)
+        .execute(&mut *db)
+        .await?;
     sqlx::query("insert into private.block_load_imports(job_id,course_run_id,organisation_id,source_key,source_version,external_id,module_key,source,provisional) values($1::text::uuid,$2::text::uuid,$3::text::uuid,$4,$5,$6,$7,$8::text::jsonb,$9)")
  .bind(&key).bind(&run).bind(org).bind(text(p,"source_key")?).bind(text(p,"source_version")?).bind(text(item,"external_id")?).bind(text(item,"module_key")?).bind(item.to_string()).bind(item["provisional"].as_bool().ok_or(BAD)?).execute(&mut *db).await?;
     audit(

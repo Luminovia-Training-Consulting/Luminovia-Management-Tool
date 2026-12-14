@@ -67,6 +67,7 @@ fn guards(out: &mut impl Write, login: &str) -> io::Result<()> {
             MUTATIONS,
         ),
     ] {
+        let scope = super::writers::activity_guard(scope);
         let shape = format!(
             "CREATE CONSTRAINT TRIGGER {name} AFTER {events} ON public.{table} DEFERRABLE INITIALLY DEFERRED FOR EACH ROW"
         );

@@ -262,12 +262,33 @@ impl Amendment {
         sqlx::query("select set_config('luminovia.offer_revision','rust-v1',true)")
             .execute(&mut *db)
             .await?;
-        let n=sqlx::query("update private.correct_jobs set title=$1,description=$2,location=$3,terms=$4,claim_deadline=$5::text::timestamptz,rate_unit=$6,amount=$7::text::numeric,total_amount=$8::text::numeric,terms_version=$9,lifecycle_version=$10")
- .bind(s("title")?).bind(s("scope")?).bind(s("location")?).bind(s("terms")?).bind(target["claim_deadline"].as_str())
- .bind(if keep{text(j,"rate_unit")?}else{s("rate_unit")?})
- .bind(if keep{text(j,"amount")?.to_owned()}else{numeric(integer(&target["amount"])?)})
- .bind(if keep{text(j,"total_amount")?.to_owned()}else{numeric(integer(&target["total_amount"])?)})
- .bind(terms).bind(life).execute(&mut *db).await?;
+        let n = sqlx::query(
+            crate::invoice_repository::business_activity::REVIEWED_UPDATED_CORRECT_JOBS,
+        )
+        .bind(s("title")?)
+        .bind(s("scope")?)
+        .bind(s("location")?)
+        .bind(s("terms")?)
+        .bind(target["claim_deadline"].as_str())
+        .bind(if keep {
+            text(j, "rate_unit")?
+        } else {
+            s("rate_unit")?
+        })
+        .bind(if keep {
+            text(j, "amount")?.to_owned()
+        } else {
+            numeric(integer(&target["amount"])?)
+        })
+        .bind(if keep {
+            text(j, "total_amount")?.to_owned()
+        } else {
+            numeric(integer(&target["total_amount"])?)
+        })
+        .bind(terms)
+        .bind(life)
+        .execute(&mut *db)
+        .await?;
         if n.rows_affected() != 1 {
             return Err(STALE);
         }
@@ -275,10 +296,12 @@ impl Amendment {
             .execute(&mut *db)
             .await?;
         if let Some(run) = target["course_run_id"].as_str() {
-            sqlx::query("update private.correct_runs set venue=$1 where venue is distinct from $1")
-                .bind(s("location")?)
-                .execute(&mut *db)
-                .await?;
+            sqlx::query(
+                crate::invoice_repository::business_activity::REVIEWED_UPDATED_CORRECT_RUNS,
+            )
+            .bind(s("location")?)
+            .execute(&mut *db)
+            .await?;
             if target["delivery_type"] == "online"
                 && target["location"] != self.original["location"]
             {
@@ -318,8 +341,12 @@ impl Amendment {
     }
 }
 async fn finish(db: &mut PgConnection, key: &str, reason: &str) -> Result<()> {
-    let n=sqlx::query("update private.correct_changes set status='applied',applied_at=$2::text::timestamptz,updated_at=$2::text::timestamptz,version=2 where id=$1::text::uuid and version=1 and status='draft'")
- .bind(key).bind(utc(Timestamp::now())).execute(&mut *db).await?;
+    let n =
+        sqlx::query(crate::invoice_repository::business_activity::REVIEWED_UPDATED_CORRECT_CHANGES)
+            .bind(key)
+            .bind(utc(Timestamp::now()))
+            .execute(&mut *db)
+            .await?;
     if n.rows_affected() != 1 {
         return Err(STALE);
     }

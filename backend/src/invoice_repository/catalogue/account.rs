@@ -47,7 +47,13 @@ pub(super) async fn name(db: &mut PgConnection, p: Name) -> Result<Value> {
     if name.is_empty() || name.contains('\0') || name.chars().count() > 120 {
         return Err(BAD);
     }
-    let saved:String=sqlx::query_scalar("update private.account_write_name set display_name=$1 where id=auth.uid() returning display_name").bind(name).fetch_optional(db).await?.ok_or(DENIED)?;
+    let saved: String = sqlx::query_scalar(
+        crate::invoice_repository::business_activity::REVIEWED_UPDATED_ACCOUNT_WRITE_NAME,
+    )
+    .bind(name)
+    .fetch_optional(db)
+    .await?
+    .ok_or(DENIED)?;
     Ok(Value::String(saved))
 }
 pub(super) async fn topics(db: &mut PgConnection, _: Empty) -> Result<Value> {

@@ -69,7 +69,12 @@ async fn save(db: &mut PgConnection, key: &str, version: i32, payload: Value) ->
     .bind(d.time_zone)
     .fetch_one(&mut *db)
     .await?;
-    sqlx::query("update private.assist_edit_notices set draft_revision_id=$1::text::uuid,version=$2,updated_at=clock_timestamp() where id=$3::text::uuid").bind(revision).bind(version).bind(key).execute(db).await?;
+    sqlx::query(crate::invoice_repository::business_activity::REVIEWED_UPDATED_ASSIST_EDIT_NOTICES)
+        .bind(revision)
+        .bind(version)
+        .bind(key)
+        .execute(db)
+        .await?;
     Ok(())
 }
 async fn publish(db: &mut PgConnection, key: &str, draft: &str) -> Result<()> {
@@ -149,11 +154,11 @@ pub(super) async fn manage(db: &mut PgConnection, p: Input) -> Result<Value> {
             "announcement.published"
         }
         "archive" if !archived => {
-            sqlx::query("update private.assist_edit_notices set archived_at=clock_timestamp(),updated_at=clock_timestamp(),version=$2 where id=$1::text::uuid").bind(&key).bind(next).execute(&mut *db).await?;
+            sqlx::query(crate::invoice_repository::business_activity::REVIEWED_UPDATED_ASSIST_EDIT_NOTICES_2).bind(&key).bind(next).execute(&mut *db).await?;
             "announcement.archived"
         }
         "recover" if archived => {
-            sqlx::query("update private.assist_edit_notices set archived_at=null,updated_at=clock_timestamp(),version=$2 where id=$1::text::uuid").bind(&key).bind(next).execute(&mut *db).await?;
+            sqlx::query(crate::invoice_repository::business_activity::REVIEWED_UPDATED_ASSIST_EDIT_NOTICES_3).bind(&key).bind(next).execute(&mut *db).await?;
             "announcement.recovered"
         }
         _ => return Err(BAD),

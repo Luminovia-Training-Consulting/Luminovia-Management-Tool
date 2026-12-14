@@ -158,6 +158,7 @@ impl Effect {
 }
 pub(super) fn guard(out: &mut impl Write, login: &str, effects: &[Effect]) -> io::Result<()> {
     for Effect(table, event, name, function, digest, legacy, handled) in effects {
+        let handled = super::activity_guard(handled);
         let shape = format!("CREATE TRIGGER {name} {event} ON {table} FOR EACH ROW");
         let call = format!("EXECUTE FUNCTION private.{function}()");
         let old=legacy.map(|(flag,marker)|format!(

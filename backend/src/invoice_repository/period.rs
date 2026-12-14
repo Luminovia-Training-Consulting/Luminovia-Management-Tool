@@ -26,6 +26,17 @@ pub(super) fn minutes(micros: i64) -> f64 {
 pub(super) fn elapsed(a: Timestamp, b: Timestamp) -> i64 {
     b.as_microsecond() - a.as_microsecond()
 }
+// PostgreSQL retains microseconds. Normalize at the calendar boundary so
+// the conflict check, range limits and retry comparison see persisted times.
+pub(super) fn calendar_precision(value: Timestamp) -> Result<Timestamp, ReadError> {
+    value
+        .round(
+            jiff::TimestampRound::new()
+                .smallest(jiff::Unit::Microsecond)
+                .mode(jiff::RoundMode::HalfEven),
+        )
+        .map_err(|_| ReadError::BadRequest)
+}
 pub(super) fn utc(stamp: Timestamp) -> String {
     stamp.to_string().replace('Z', "+00:00")
 }

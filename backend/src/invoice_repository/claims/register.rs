@@ -101,10 +101,12 @@ pub(super) async fn proof(db: &mut PgConnection, version: &str) -> Result<(Strin
         .ok_or(DENIED)
 }
 async fn classify(db: &mut PgConnection) -> Result<()> {
-    if sqlx::query("update private.receivable_classify set kind='invoice' where kind='material'")
-        .execute(db)
-        .await?
-        .rows_affected()
+    if sqlx::query(
+        crate::invoice_repository::business_activity::REVIEWED_UPDATED_RECEIVABLE_CLASSIFY,
+    )
+    .execute(db)
+    .await?
+    .rows_affected()
         != 1
     {
         return Err(DENIED);

@@ -105,7 +105,7 @@ pub(super) async fn class(db: &mut PgConnection, p: Class) -> Result<Value> {
     }
     if previous != selected {
         let next = version.checked_add(1).ok_or(CONFLICT)?;
-        let changed=sqlx::query("update private.participant_class_membership set version=$1,class_id=$2::text::uuid where version=$3")
+        let changed=sqlx::query(crate::invoice_repository::business_activity::REVIEWED_UPDATED_PARTICIPANT_CLASS_MEMBERSHIP)
             .bind(next).bind(&selected).bind(version).execute(&mut *db).await?;
         if changed.rows_affected() != 1 {
             return Err(CONFLICT);
@@ -176,7 +176,7 @@ pub(super) async fn save(db: &mut PgConnection, p: Profile) -> Result<Value> {
         .await?
         .ok_or(BAD)?;
     let changed = sqlx::query(
-        "update private.participant_profile_write set display_name=$1,locale=$2,time_zone=$3",
+        crate::invoice_repository::business_activity::REVIEWED_UPDATED_PARTICIPANT_PROFILE_WRITE,
     )
     .bind(name)
     .bind(data.locale)

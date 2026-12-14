@@ -1,0 +1,71 @@
+use std::io::{self, Write};
+
+pub(super) fn install(out: &mut impl Write, login: &str) -> io::Result<()> {
+    writeln!(
+        out,
+        r#"create or replace view private.enqueue_choices with (security_barrier=true) as
+ select n.id,n.kind,
+   p.delivery_channels #> array['email',current_setting('luminovia.channel_category',true)] email_choice,
+   p.delivery_channels #> array['push',current_setting('luminovia.channel_category',true)] push_choice
+ from public.notifications n
+ left join private.notification_preferences p on p.user_id=n.user_id
+   and exists(select from private.installation_identity where singleton and edition='internal')
+ where session_user='{login}'::name and current_user='authenticated' and current_setting('request.method',true)='POST'
+ and n.id=any(string_to_array(nullif(current_setting('luminovia.channel_targets',true),''),',')::uuid[])
+ and case current_setting('luminovia.channel_origin',true)
+  when 'native' then exists(select from private.native_notice_rows x where x.id=n.id)
+  when 'reminders' then current_setting('request.path',true)='/rpc/refresh_my_notifications'
+      and exists(select from private.channel_write_reminders x where x.id=n.id)
+  when 'orders' then exists(select from private.order_records x where x.notification_id=n.id)
+  when 'publication' then exists(select from private.offer_mail_fresh x where x.id=n.id)
+  else false end;
+ revoke all on private.enqueue_choices from public,anon,authenticated,service_role;
+ grant select on private.enqueue_choices to authenticated;
+ select pg_get_userbyid(relowner) as licence_table_owner from pg_class
+ where oid='private.installation_verified_licence'::regclass \gset"#
+    )?;
+    let writer = format!(
+        "session_user='{login}'::name and current_user='authenticated' and current_setting('request.method',true)='POST'"
+    );
+    let epoch = "((old.version IS DISTINCT FROM new.version) OR ((old.enabled AND old.activation) IS DISTINCT FROM (new.enabled AND new.activation)))";
+    let downgrade = r#"(((old.terms -> 'modules'::text) = '["lms"]'::jsonb) AND ((new.terms -> 'modules'::text) = '["lms-standard"]'::jsonb))"#;
+    for (name,event,table,func,args,predicate,skip) in [
+        ("advance_push_device_consent","BEFORE UPDATE OF active, device_token, p256dh, auth_secret, expires_at",
+         "private.push_subscriptions","advance_push_device_consent","","",
+         format!("{writer} and new.user_id=auth.uid() and old.id=new.id and new.id::text=current_setting('luminovia.push_generation',true)
+           and current_setting('request.path',true) in ('/rpc/register_push_device','/rpc/remove_push_device')")),
+        ("advance_company_webhook_access_epoch","BEFORE UPDATE OF enabled, activation, version",
+         "private.company_premium_settings","advance_company_webhook_access_epoch","",epoch,
+         format!("{writer} and new.organisation_id=old.organisation_id and new.organisation_id::text=current_setting('luminovia.access_epoch',true)
+           and current_setting('request.path',true) in ('/rpc/set_company_lms_activation','/rpc/set_company_premium','/rpc/save_organisation',
+           '/rpc/course_catalogue_json_apply','/rpc/platform_json_plan')")),
+        ("notification_email_channel_preference","BEFORE INSERT","private.notification_email_outbox",
+         "check_notification_channel_enqueue","'email'","",format!("{writer} and new.notification_id::text=any(string_to_array(current_setting('luminovia.approved_email',true),','))")),
+        ("notification_push_channel_preference","BEFORE INSERT","private.notification_push_outbox",
+         "check_notification_channel_enqueue","'push'","",format!("{writer} and new.notification_id::text=any(string_to_array(current_setting('luminovia.approved_push',true),','))")),
+        ("cancel_downgraded_academy_webhooks","AFTER UPDATE OF terms","private.installation_verified_licence",
+         "cancel_downgraded_academy_webhooks","",downgrade,
+         "current_user=session_user and session_user=:'licence_table_owner'::name and inet_server_addr() is null
+          and current_setting('application_name',true)='luminovia-academy' and old.installation_id=new.installation_id
+          and old.installation_id::text=current_setting('luminovia.academy_downgrade',true)
+          and old.terms->>'release_commit'=current_setting('luminovia.academy_previous_release',true)".to_owned())
+    ] {
+        let shape=format!("CREATE TRIGGER {name} {event} ON {table} FOR EACH ROW");
+        let (original,retain)=if predicate.is_empty(){(String::new(),String::new())}else{
+            (format!(" WHEN ({predicate})"),format!("{predicate} and "))
+        };
+        let legacy=if name=="advance_push_device_consent"{"or obj_description(t.oid,'pg_trigger')='Luminovia Rust channel split v1'"}else{""};
+        writeln!(out,r#"select (case when exists(select from pg_trigger t where t.tgrelid='{table}'::regclass
+ and t.tgname='{name}' and not t.tgisinternal and t.tgenabled='O'
+ and t.tgfoid=to_regprocedure('private.{func}()')
+ and (pg_get_triggerdef(t.oid)=$expected${shape}{original} EXECUTE FUNCTION private.{func}({args})$expected$
+ or ((obj_description(t.oid,'pg_trigger')='Luminovia Rust consent effects v1' {legacy})
+ and starts_with(pg_get_triggerdef(t.oid),$start${shape} WHEN $start$))))
+ then '{login}' else '' end)::regrole;
+create or replace trigger {name} {event} on {table} for each row
+ when ({retain}not coalesce(pg_trigger_depth()=0 and {skip},false))
+ execute function private.{func}({args});
+comment on trigger {name} on {table} is 'Luminovia Rust consent effects v1';"#)?;
+    }
+    Ok(())
+}

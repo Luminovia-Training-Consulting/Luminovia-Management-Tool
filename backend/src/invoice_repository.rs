@@ -104,6 +104,7 @@ pub mod scheduled;
 mod subject;
 pub use jobs::{JOB_ROUTES, JobRequest};
 mod canonical;
+mod consent_effects;
 mod contracts;
 mod editor;
 mod exchange;

@@ -1,0 +1,417 @@
+// Admit only the byte-identical complete CTE, retaining the old query test,
+// role, request, row, depth and transaction markers of each related effect.
+fn matching(statements: &[&str]) -> String {
+    let hashes = statements
+        .iter()
+        .map(|q| format!("'{:x}'", Sha256::digest(q.as_bytes())))
+        .collect::<Vec<_>>()
+        .join(",");
+    format!("encode(sha256(convert_to(current_query(),'UTF8')),'hex') in ({hashes})")
+}
+
+pub(crate) fn activity_guard(guard: &str) -> String {
+    let mut guarded = guard.to_owned();
+    let alternatives: &[(&str, &[&str])] = &[
+        (
+            r#"starts_with(current_query(),'insert into private.edit_run(')"#,
+            &[sql::REVIEWED_CREATED_EDIT_RUN],
+        ),
+        (
+            r#"starts_with(current_query(),'insert into private.calendar_new_run(')"#,
+            &[
+                sql::REVIEWED_CREATED_CALENDAR_NEW_RUN,
+                sql::REVIEWED_CREATED_CALENDAR_NEW_RUN_2,
+            ],
+        ),
+        (
+            r#"starts_with(current_query(),'insert into private.block_load_runs(')"#,
+            &[sql::REVIEWED_CREATED_BLOCK_LOAD_RUNS],
+        ),
+        (
+            r#"starts_with(current_query(),'insert into private.duplicate_target(')"#,
+            &[sql::REVIEWED_CREATED_DUPLICATE_TARGET],
+        ),
+        (
+            r#"starts_with(current_query(),'insert into private.create_job_runs(')"#,
+            &[sql::REVIEWED_CREATED_CREATE_JOB_RUNS],
+        ),
+        (
+            r#"starts_with(current_query(),$import$insert into private.import_runs
+            ($import$)"#,
+            &[sql::REVIEWED_CREATED_IMPORT_RUNS],
+        ),
+        (
+            r#"starts_with(current_query(),'update private.allocate_jobs set ')"#,
+            &[sql::REVIEWED_UPDATED_ALLOCATE_JOBS],
+        ),
+        (
+            r#"starts_with(current_query(),'update private.release_write_jobs set ')"#,
+            &[
+                sql::REVIEWED_UPDATED_RELEASE_WRITE_JOBS,
+                sql::REVIEWED_UPDATED_RELEASE_WRITE_JOBS_2,
+                sql::REVIEWED_UPDATED_RELEASE_WRITE_JOBS_3,
+            ],
+        ),
+        (
+            r#"starts_with(current_query(),'update private.dispatch_write_jobs set ')"#,
+            &[sql::REVIEWED_UPDATED_DISPATCH_WRITE_JOBS],
+        ),
+        (
+            r#"starts_with(current_query(),'update private.create_job_jobs set ')"#,
+            &[sql::REVIEWED_UPDATED_CREATE_JOB_JOBS],
+        ),
+        (
+            r#"starts_with(current_query(),'update private.market_write_jobs set ')"#,
+            &[sql::REVIEWED_UPDATED_MARKET_WRITE_JOBS],
+        ),
+        (
+            r#"starts_with(current_query(),'update private.market_write_offers set ')"#,
+            &[
+                sql::REVIEWED_UPDATED_MARKET_WRITE_OFFERS,
+                sql::REVIEWED_UPDATED_MARKET_WRITE_OFFERS_2,
+            ],
+        ),
+        (
+            r#"starts_with(current_query(),'update private.correct_jobs set ')"#,
+            &[
+                sql::REVIEWED_UPDATED_CORRECT_JOBS,
+                sql::REVIEWED_UPDATED_CORRECT_JOBS_2,
+            ],
+        ),
+        (
+            r#"starts_with(current_query(),'update private.replan_jobs set ')"#,
+            &[
+                sql::REVIEWED_UPDATED_REPLAN_JOBS,
+                sql::REVIEWED_UPDATED_REPLAN_JOBS_2,
+                sql::REVIEWED_UPDATED_REPLAN_JOBS_3,
+            ],
+        ),
+        (
+            r#"starts_with(current_query(),'update private.lifecycle_offer set ')"#,
+            &[
+                sql::REVIEWED_UPDATED_LIFECYCLE_OFFER,
+                sql::REVIEWED_UPDATED_LIFECYCLE_OFFER_2,
+                sql::REVIEWED_UPDATED_LIFECYCLE_OFFER_3,
+                sql::REVIEWED_UPDATED_LIFECYCLE_OFFER_4,
+            ],
+        ),
+        (
+            r#"current_query()=$cancel$update private.release_write_claims set status='cancelled' where status='confirmed'$cancel$"#,
+            &[sql::REVIEWED_UPDATED_RELEASE_WRITE_CLAIMS],
+        ),
+        (
+            r#"current_query()=$directed$update private.handoff_write_offers set status='accepted',accepted_claim_id=$2::text::uuid,accept_request_id=$3::text::uuid,resolved_at=$4::text::timestamptz where id=$1::text::uuid and status='accepting'$directed$"#,
+            &[sql::REVIEWED_UPDATED_HANDOFF_WRITE_OFFERS_4],
+        ),
+        (
+            r#"current_query()=$stmt$update private.release_write_claims set status='cancelled' where status='confirmed'$stmt$"#,
+            &[sql::REVIEWED_UPDATED_RELEASE_WRITE_CLAIMS],
+        ),
+        (
+            r#"starts_with(current_query(),'update private.enrol_write_registration set status=')"#,
+            &[
+                sql::REVIEWED_UPDATED_ENROL_WRITE_REGISTRATION,
+                sql::REVIEWED_UPDATED_ENROL_WRITE_REGISTRATION_2,
+            ],
+        ),
+        (
+            r#"starts_with(current_query(),'update private.timed_schedule_settings set required=')"#,
+            &[sql::REVIEWED_UPDATED_TIMED_SCHEDULE_SETTINGS],
+        ),
+        (
+            r#"starts_with(current_query(),'update private.exam_lock_settings set required=')"#,
+            &[sql::REVIEWED_UPDATED_EXAM_LOCK_SETTINGS],
+        ),
+        (
+            r#"starts_with(current_query(),'update private.create_job_requests set job_id=')"#,
+            &[sql::REVIEWED_UPDATED_CREATE_JOB_REQUESTS],
+        ),
+        (
+            r#"starts_with(current_query(),'update private.request_write_publication set ')"#,
+            &[sql::REVIEWED_UPDATED_REQUEST_WRITE_PUBLICATION],
+        ),
+        (
+            r#"starts_with(current_query(),'update private.request_write_requests set ')"#,
+            &[sql::REVIEWED_UPDATED_REQUEST_WRITE_REQUESTS],
+        ),
+        (
+            r#"starts_with(current_query(),'insert into private.participant_assign_enrolments(')"#,
+            &[sql::REVIEWED_CREATED_PARTICIPANT_ASSIGN_ENROLMENTS],
+        ),
+        (
+            r#"starts_with(current_query(),'update private.enrol_write_registration set status=$1,course_content_version=$2,')"#,
+            &[sql::REVIEWED_UPDATED_ENROL_WRITE_REGISTRATION],
+        ),
+        (
+            r#"starts_with(current_query(),$insert$update private.participant_assign_enrolments set status='enrolled',course_content_version=$2,$insert$)"#,
+            &[sql::REVIEWED_UPDATED_PARTICIPANT_ASSIGN_ENROLMENTS],
+        ),
+        (
+            r#"starts_with(current_query(),'update private.create_job_jobs set status=')"#,
+            &[sql::REVIEWED_UPDATED_CREATE_JOB_JOBS],
+        ),
+        (
+            r#"starts_with(current_query(),'update private.lifecycle_offer set status=')"#,
+            &[
+                sql::REVIEWED_UPDATED_LIFECYCLE_OFFER_2,
+                sql::REVIEWED_UPDATED_LIFECYCLE_OFFER_4,
+            ],
+        ),
+    ];
+    for &(original, statements) in alternatives {
+        if guarded.contains(original) {
+            guarded = guarded.replace(
+                original,
+                &format!("({original} or {})", matching(statements)),
+            );
+        }
+    }
+    guarded
+}
+
+// Some insert-only command views deliberately hide generated UUIDs. Keep
+// those grants intact. The companion view can return keys to the activity
+// CTE only, with the original login, route and row checks re-applied.
+// Its result projection is fixed in the reviewed SQL and never includes
+// the additional keys. A separate SELECT cannot pass the query check.
+pub(crate) fn activity_view(
+    out: &mut impl Write,
+    gate: &str,
+    permission: &str,
+    name: &str,
+    (_, fields, table, restriction, permissions): super::super::commands::Definition,
+    enabled: bool,
+) -> io::Result<()> {
+    type Shape = (&'static str, &'static str, &'static str);
+    let (expected, extra, grant, queries): (Shape, &str, &str, &[&str]) = match name {
+        "academy_assign_job_sessions" => (
+            (
+                "public.job_sessions",
+                "job_id,starts_at,ends_at",
+                "select,insert",
+            ),
+            "id",
+            "insert(job_id,starts_at,ends_at),select(id)",
+            &[sql::REVIEWED_CREATED_ACADEMY_ASSIGN_JOB_SESSIONS],
+        ),
+        "block_load_slots" => (
+            (
+                "public.job_sessions",
+                "job_id,course_session_id,starts_at,ends_at",
+                "insert",
+            ),
+            "id",
+            "insert(job_id,course_session_id,starts_at,ends_at),select(id)",
+            &[sql::REVIEWED_CREATED_BLOCK_LOAD_SLOTS],
+        ),
+        "create_job_sessions" => (
+            (
+                "public.job_sessions",
+                "job_id,course_session_id,starts_at,ends_at",
+                "insert",
+            ),
+            "id",
+            "insert(job_id,course_session_id,starts_at,ends_at),select(id)",
+            &[sql::REVIEWED_CREATED_CREATE_JOB_SESSIONS],
+        ),
+        "cw_remove_file" => (
+            (
+                "private.course_submissions",
+                "version_id,withdrawn_at",
+                "select,update(withdrawn_at)",
+            ),
+            "run_id",
+            "select,update(withdrawn_at)",
+            &[sql::REVIEWED_UPDATED_CW_REMOVE_FILE],
+        ),
+        "duplicate_times" => (
+            (
+                "public.course_sessions",
+                "course_run_id,starts_at,ends_at",
+                "select,insert",
+            ),
+            "id",
+            "insert(course_run_id,starts_at,ends_at),select(id)",
+            &[sql::REVIEWED_CREATED_DUPLICATE_TIMES],
+        ),
+        "filing_archive" => (
+            (
+                "public.documents",
+                "id,deleted_at",
+                "select,update(deleted_at)",
+            ),
+            "kind,scope",
+            "select,update(deleted_at)",
+            &[sql::REVIEWED_UPDATED_FILING_ARCHIVE],
+        ),
+        "filing_owned" => (
+            (
+                "public.documents",
+                "id,original_name,deleted_at",
+                "select,update(original_name,deleted_at)",
+            ),
+            "kind,scope",
+            "select,update(original_name,deleted_at)",
+            &[
+                sql::REVIEWED_UPDATED_FILING_OWNED,
+                sql::REVIEWED_UPDATED_FILING_OWNED_2,
+            ],
+        ),
+        "forum_edit_cleanup" => (
+            (
+                "public.forum_threads",
+                "accepted_post_id,updated_at",
+                "update(accepted_post_id,updated_at)",
+            ),
+            "id",
+            "select,update(accepted_post_id,updated_at)",
+            &[sql::REVIEWED_UPDATED_FORUM_EDIT_CLEANUP],
+        ),
+        "forum_moderate_thread" => (
+            (
+                "public.forum_threads",
+                "locked,pinned,archived,updated_at",
+                "select,update(locked,pinned,archived,updated_at)",
+            ),
+            "id",
+            "select,update(locked,pinned,archived,updated_at)",
+            &[sql::REVIEWED_UPDATED_FORUM_MODERATE_THREAD],
+        ),
+        "forum_select_answer" => (
+            (
+                "public.forum_threads",
+                "accepted_post_id,updated_at",
+                "update(accepted_post_id,updated_at)",
+            ),
+            "id",
+            "select,update(accepted_post_id,updated_at)",
+            &[sql::REVIEWED_UPDATED_FORUM_SELECT_ANSWER],
+        ),
+        "import_slots" => (
+            (
+                "public.job_sessions",
+                "job_id,course_session_id,starts_at,ends_at",
+                "select,insert",
+            ),
+            "id",
+            "insert(job_id,course_session_id,starts_at,ends_at),select(id)",
+            &[sql::REVIEWED_CREATED_IMPORT_SLOTS],
+        ),
+        "import_uploads" => (
+            (
+                "public.documents",
+                "id,current_version_id,scope,job_id,client_id,uploaded_by",
+                "select,update(scope,job_id)",
+            ),
+            "kind",
+            "select,update(scope,job_id)",
+            &[sql::REVIEWED_UPDATED_IMPORT_UPLOADS],
+        ),
+        "material_restore_file" => (
+            (
+                "public.documents",
+                "id,deleted_at",
+                "select,update(deleted_at)",
+            ),
+            "kind,scope",
+            "select,update(deleted_at)",
+            &[sql::REVIEWED_UPDATED_MATERIAL_RESTORE_FILE],
+        ),
+        "materials_edit_enrolled" => (
+            (
+                "public.course_enrolments",
+                "user_id,course_content_version",
+                "select,update(course_content_version)",
+            ),
+            "course_run_id",
+            "select,update(course_content_version)",
+            &[
+                sql::REVIEWED_UPDATED_MATERIALS_EDIT_ENROLLED,
+                sql::REVIEWED_UPDATED_MATERIALS_EDIT_ENROLLED_2,
+            ],
+        ),
+        "participant_class_membership" => (
+            (
+                "private.company_participant_memberships",
+                "version,class_id",
+                "select,update(version,class_id)",
+            ),
+            "organisation_id,user_id",
+            "select,update(version,class_id)",
+            &[sql::REVIEWED_UPDATED_PARTICIPANT_CLASS_MEMBERSHIP],
+        ),
+        "plan_cat_slots" => (
+            (
+                "public.job_sessions",
+                "job_id,course_session_id,starts_at,ends_at",
+                "select,insert",
+            ),
+            "id",
+            "insert(job_id,course_session_id,starts_at,ends_at),select(id)",
+            &[sql::REVIEWED_CREATED_PLAN_CAT_SLOTS],
+        ),
+        "plan_cat_uploads" => (
+            (
+                "public.documents",
+                "id,current_version_id,scope,job_id,client_id,uploaded_by",
+                "select,update(scope,job_id)",
+            ),
+            "kind",
+            "select,update(scope,job_id)",
+            &[sql::REVIEWED_UPDATED_PLAN_CAT_UPLOADS],
+        ),
+        "progress_set_pin" => (
+            (
+                "public.course_enrolments",
+                "course_completion_policy_version",
+                "update(course_completion_policy_version)",
+            ),
+            "course_run_id,user_id",
+            "select,update(course_completion_policy_version)",
+            &[sql::REVIEWED_UPDATED_PROGRESS_SET_PIN],
+        ),
+        "receivable_classify" => (
+            ("public.documents", "id,kind", "select,update(kind)"),
+            "scope",
+            "select,update(kind)",
+            &[sql::REVIEWED_UPDATED_RECEIVABLE_CLASSIFY],
+        ),
+        "sick_times" => (
+            (
+                "public.job_sessions",
+                "job_id,course_session_id,starts_at,ends_at",
+                "insert",
+            ),
+            "id",
+            "insert(job_id,course_session_id,starts_at,ends_at),select(id)",
+            &[sql::REVIEWED_CREATED_SICK_TIMES],
+        ),
+        "wiki_author_revision" => (
+            (
+                "public.wiki_revisions",
+                "page_id,version,title,locale,category_id,content,content_text,editor_id,published",
+                "insert",
+            ),
+            "id",
+            "insert(page_id,version,title,locale,category_id,content,content_text,editor_id,published),select(id)",
+            &[sql::REVIEWED_CREATED_WIKI_AUTHOR_REVISION],
+        ),
+        _ => return Ok(()),
+    };
+    if (table, fields, permissions) != expected {
+        return Err(io::Error::other("unexpected activity relation"));
+    }
+    let query = matching(queries);
+    writeln!(
+        out,
+        r#"create or replace view private.act_{name} with(security_barrier=true) as
+ select {fields},{extra} from {table}
+ where {gate} and current_user='authenticated'::name and pg_trigger_depth()=0
+ and {query} and ({permission}) and ({restriction}) with local check option;
+revoke all on private.act_{name} from public,anon,authenticated,service_role;"#
+    )?;
+    if enabled {
+        writeln!(out, "grant {grant} on private.act_{name} to authenticated;")?;
+    }
+    Ok(())
+}

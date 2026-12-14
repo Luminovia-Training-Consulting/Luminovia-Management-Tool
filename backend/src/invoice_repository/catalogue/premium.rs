@@ -1,4 +1,5 @@
 use super::*;
+use crate::invoice_repository::consent_effects;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -58,18 +59,16 @@ async fn locked(db: &mut PgConnection) -> Result<Value> {
     }
     state(db).await
 }
-async fn ensure(db: &mut PgConnection, key: &str) -> Result<()> {
-    if sqlx::query("select version from private.catalogue_lms_settings for update")
-        .fetch_optional(&mut *db)
-        .await?
-        .is_none()
-    {
-        sqlx::query(crate::invoice_repository::business_activity::CREATED_CATALOGUE_LMS_SETTINGS)
-            .bind(key)
-            .execute(db)
-            .await?;
+async fn ensure(db: &mut PgConnection, key: &str) -> Result<(bool, bool, i32, Option<i32>)> {
+    let read = "select enabled,activation,version,webhook_access_epoch from private.catalogue_lms_settings for update";
+    if let Some(row) = sqlx::query_as(read).fetch_optional(&mut *db).await? {
+        return Ok(row);
     }
-    Ok(())
+    sqlx::query(crate::invoice_repository::business_activity::CREATED_CATALOGUE_LMS_SETTINGS)
+        .bind(key)
+        .execute(&mut *db)
+        .await?;
+    Ok(sqlx::query_as(read).fetch_one(db).await?)
 }
 
 pub(super) async fn activation(db: &mut PgConnection, p: Activation) -> Result<Value> {
@@ -85,11 +84,11 @@ pub(super) async fn activation(db: &mut PgConnection, p: Activation) -> Result<V
     let (field, command) = match p.p_field.as_str() {
         "delegation" if staff => (
             "delegated",
-            "update private.catalogue_lms_entitled set self_service=$1,version=$2,updated_by=auth.uid(),updated_at=$3::text::timestamptz where version=$4",
+            crate::invoice_repository::business_activity::REVIEWED_UPDATED_CATALOGUE_LMS_ENTITLED,
         ),
         "activation" if current["entitled"] == true && (staff || current["delegated"] == true) => (
             "active",
-            "update private.catalogue_lms_settings set activation=$1,version=$2,updated_by=auth.uid(),updated_at=$3::text::timestamptz where version=$4",
+            crate::invoice_repository::business_activity::REVIEWED_UPDATED_CATALOGUE_LMS_SETTINGS,
         ),
         "delegation" | "activation" => return Err(DENIED),
         _ => return Err(BAD),
@@ -100,13 +99,24 @@ pub(super) async fn activation(db: &mut PgConnection, p: Activation) -> Result<V
     if current[field] == p.p_enabled {
         return Ok(current);
     }
-    ensure(db, &key).await?;
+    let (enabled, activation, prior, epoch) = ensure(db, &key).await?;
+    if prior != version {
+        return Err(STALE);
+    }
+    let after = if field == "active" {
+        enabled && p.p_enabled
+    } else {
+        enabled && activation
+    };
+    let epoch = consent_effects::next_epoch(epoch, prior, enabled && activation, after)?;
+    consent_effects::epoch(db, &key).await?;
     let next = version.checked_add(1).ok_or(STALE)?;
     if sqlx::query(command)
         .bind(p.p_enabled)
         .bind(next)
         .bind(utc(Timestamp::now()))
         .bind(version)
+        .bind(epoch)
         .execute(&mut *db)
         .await?
         .rows_affected()
@@ -114,6 +124,7 @@ pub(super) async fn activation(db: &mut PgConnection, p: Activation) -> Result<V
     {
         return Err(STALE);
     }
+    consent_effects::epoch(db, "").await?;
     audit(
         db,
         &key,
@@ -159,20 +170,32 @@ pub(super) async fn entitle(
  if text(&r,"organisation_id")?!=key||flag(&r,"requested_enabled")?!=enabled||r.try_get::<i32,_>("expected_version")?!=version{return Err(BAD)}
  return serde_json::from_str(text(&r,"result")?).map_err(|_|INVALID)
  }
-    ensure(db, key).await?;
-    let (old, prior) = sqlx::query_as::<_, (bool, i32)>(
-        "select enabled,version from private.catalogue_lms_settings",
-    )
-    .fetch_one(&mut *db)
-    .await?;
+    let (old, activation, prior, epoch) = ensure(db, key).await?;
     let (status, active, actual) = if version != prior {
         ("conflict", old, prior)
     } else if old == enabled {
         ("unchanged", old, prior)
     } else {
         let next = prior.checked_add(1).ok_or(STALE)?;
-        if sqlx::query("update private.catalogue_lms_entitled set enabled=$1,version=$2,updated_by=auth.uid(),updated_at=$3::text::timestamptz where version=$4")
- .bind(enabled).bind(next).bind(utc(Timestamp::now())).bind(prior).execute(&mut *db).await?.rows_affected()!=1{return Err(STALE)}
+        let epoch =
+            consent_effects::next_epoch(epoch, prior, old && activation, enabled && activation)?;
+        consent_effects::epoch(db, key).await?;
+        if sqlx::query(
+            crate::invoice_repository::business_activity::REVIEWED_UPDATED_CATALOGUE_LMS_ENTITLED_2,
+        )
+        .bind(enabled)
+        .bind(next)
+        .bind(utc(Timestamp::now()))
+        .bind(prior)
+        .bind(epoch)
+        .execute(&mut *db)
+        .await?
+        .rows_affected()
+            != 1
+        {
+            return Err(STALE);
+        }
+        consent_effects::epoch(db, "").await?;
         ("updated", enabled, next)
     };
     let mut result = json!({"status":status,"enabled":active,"version":actual});

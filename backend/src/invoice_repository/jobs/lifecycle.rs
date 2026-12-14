@@ -205,8 +205,13 @@ async fn transition(
     if changed {
         events::arm(db).await?;
     }
-    sqlx::query("update private.lifecycle_offer set status=$2,claim_deadline=$3::text::timestamptz,lifecycle_version=$4 where id=$1::text::uuid")
- .bind(key).bind(next).bind(deadline.map(utc)).bind(p.p_expected_version.checked_add(1).ok_or(STALE)?).execute(&mut *db).await?;
+    sqlx::query(crate::invoice_repository::business_activity::REVIEWED_UPDATED_LIFECYCLE_OFFER_2)
+        .bind(key)
+        .bind(next)
+        .bind(deadline.map(utc))
+        .bind(p.p_expected_version.checked_add(1).ok_or(STALE)?)
+        .execute(&mut *db)
+        .await?;
     if action == "reopen" {
         renew(db, key, cancelled).await?
     }
@@ -250,8 +255,24 @@ pub(super) async fn manage(db: &mut PgConnection, p: Request) -> Result<Value> {
             if row.try_get::<&str, _>("status")? == "archived" {
                 return Err(BAD);
             }
-            sqlx::query("update private.lifecycle_offer set title=$2,description=$3,lifecycle_version=$4 where id=$1::text::uuid")
- .bind(&key).bind(values["title"].as_str().unwrap_or(row.try_get("title")?).trim()).bind(values["description"].as_str().unwrap_or(row.try_get("description")?)).bind(next).execute(&mut *db).await?;
+            sqlx::query(
+                crate::invoice_repository::business_activity::REVIEWED_UPDATED_LIFECYCLE_OFFER_3,
+            )
+            .bind(&key)
+            .bind(
+                values["title"]
+                    .as_str()
+                    .unwrap_or(row.try_get("title")?)
+                    .trim(),
+            )
+            .bind(
+                values["description"]
+                    .as_str()
+                    .unwrap_or(row.try_get("description")?),
+            )
+            .bind(next)
+            .execute(&mut *db)
+            .await?;
             key.clone()
         }
         _ => {
@@ -331,7 +352,7 @@ pub(super) async fn set_status(db: &mut PgConnection, p: Status) -> Result<Value
         events::arm(db).await?;
     }
     let n = sqlx::query(
-        "update private.lifecycle_offer set status=$2,lifecycle_version=$3 where id=$1::text::uuid",
+        crate::invoice_repository::business_activity::REVIEWED_UPDATED_LIFECYCLE_OFFER_4,
     )
     .bind(&key)
     .bind(desired)

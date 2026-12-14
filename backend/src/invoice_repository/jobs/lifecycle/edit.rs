@@ -66,9 +66,7 @@ async fn slots(db: &mut PgConnection, key: &str, run: Option<&str>, times: &Valu
         ends.push(iso(b)?)
     }
     let statement = if run.is_some() {
-        "with added as (insert into private.lifecycle_course_slots(course_run_id,starts_at,ends_at)
- select $4::text::uuid,a,b from unnest($2::text[]::timestamptz[],$3::text[]::timestamptz[]) as slots(a,b) returning id,starts_at,ends_at)
- insert into private.lifecycle_slots(job_id,course_session_id,starts_at,ends_at) select $1::text::uuid,id,starts_at,ends_at from added"
+        crate::invoice_repository::business_activity::REVIEWED_LINKED_SESSIONS
     } else {
         crate::invoice_repository::business_activity::CREATED_LIFECYCLE_SLOTS_3
     };
@@ -130,8 +128,13 @@ pub(super) async fn apply(
                 return Err(DENIED);
             }
         }
-        sqlx::query("update private.lifecycle_runs set template_id=coalesce($2::text::uuid,template_id),time_zone=$3,delivery_type=$4 where id=$1::text::uuid")
- .bind(course).bind(template).bind(zone).bind(delivery).execute(&mut *db).await?;
+        sqlx::query(crate::invoice_repository::business_activity::REVIEWED_UPDATED_LIFECYCLE_RUNS)
+            .bind(course)
+            .bind(template)
+            .bind(zone)
+            .bind(delivery)
+            .execute(&mut *db)
+            .await?;
     }
     if let Some(times) = patch.get("sessions") {
         slots(db, key, run, times).await?
@@ -148,7 +151,13 @@ pub(super) async fn apply(
         .await?
         .ok_or(BAD)?;
         if s.try_get::<Option<&str>, _>("organisation_id")? != Some(company) {
-            sqlx::query("update private.lifecycle_runs set organisation_id=$2::text::uuid where id=$1::text::uuid").bind(run.ok_or(BAD)?).bind(company).execute(&mut *db).await?;
+            sqlx::query(
+                crate::invoice_repository::business_activity::REVIEWED_UPDATED_LIFECYCLE_RUNS_2,
+            )
+            .bind(run.ok_or(BAD)?)
+            .bind(company)
+            .execute(&mut *db)
+            .await?;
             audit(
                 db,
                 "job.company_assigned",
@@ -173,9 +182,19 @@ pub(super) async fn apply(
         .try_get::<i32, _>("lifecycle_version")?
         .checked_add(1)
         .ok_or(STALE)?;
-    sqlx::query("update private.lifecycle_offer set title=$2,description=$3,customer_name=$4,delivery_type=$5,location=$6,time_zone=$7,terms=$8,
- claim_deadline=$9::text::timestamptz,terms_version=$10,lifecycle_version=$11 where id=$1::text::uuid")
- .bind(key).bind(value("title")?.trim()).bind(value("description")?).bind(customer).bind(delivery).bind(value("location")?).bind(zone)
- .bind(value("terms")?).bind(deadline.map(utc)).bind(terms).bind(version).execute(db).await?;
+    sqlx::query(crate::invoice_repository::business_activity::REVIEWED_UPDATED_LIFECYCLE_OFFER)
+        .bind(key)
+        .bind(value("title")?.trim())
+        .bind(value("description")?)
+        .bind(customer)
+        .bind(delivery)
+        .bind(value("location")?)
+        .bind(zone)
+        .bind(value("terms")?)
+        .bind(deadline.map(utc))
+        .bind(terms)
+        .bind(version)
+        .execute(db)
+        .await?;
     Ok(())
 }

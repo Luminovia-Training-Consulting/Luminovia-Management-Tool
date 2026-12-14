@@ -52,10 +52,12 @@ pub(super) async fn set(db: &mut PgConnection, p: Settings) -> Result<Value> {
     if !(s.manager || s.client) {
         return Err(DENIED);
     }
-    let change = sqlx::query("update private.cw_settings_intake set enabled=$1")
-        .bind(p.p_enabled)
-        .execute(&mut *db)
-        .await?;
+    let change = sqlx::query(
+        crate::invoice_repository::business_activity::REVIEWED_UPDATED_CW_SETTINGS_INTAKE,
+    )
+    .bind(p.p_enabled)
+    .execute(&mut *db)
+    .await?;
     if change.rows_affected() == 0 {
         sqlx::query(crate::invoice_repository::business_activity::CREATED_CW_SETTINGS_INTAKE)
             .bind(&s.run)
@@ -103,7 +105,10 @@ pub(super) async fn withdraw(db: &mut PgConnection, p: Withdraw) -> Result<Value
             s.upload(db).await?;
         }
     }
-    let change=sqlx::query("update private.cw_remove_file set withdrawn_at=transaction_timestamp() where withdrawn_at is null").execute(&mut *db).await?;
+    let change =
+        sqlx::query(crate::invoice_repository::business_activity::REVIEWED_UPDATED_CW_REMOVE_FILE)
+            .execute(&mut *db)
+            .await?;
     if change.rows_affected() != 1 {
         return Err(DENIED);
     }

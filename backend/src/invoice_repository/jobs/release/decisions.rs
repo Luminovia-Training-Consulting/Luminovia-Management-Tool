@@ -132,8 +132,13 @@ impl Decision {
                 .execute(&mut *db)
                 .await?;
             let next = self.version.checked_add(1).ok_or(STALE)?;
-            let changed=sqlx::query("update private.release_write_jobs set claim_deadline=null,lifecycle_version=$1 where lifecycle_version=$2")
-                .bind(next).bind(self.version).execute(&mut *db).await?;
+            let changed = sqlx::query(
+                crate::invoice_repository::business_activity::REVIEWED_UPDATED_RELEASE_WRITE_JOBS_2,
+            )
+            .bind(next)
+            .bind(self.version)
+            .execute(&mut *db)
+            .await?;
             if changed.rows_affected() != 1 {
                 return Err(STALE);
             }

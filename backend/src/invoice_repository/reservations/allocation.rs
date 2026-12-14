@@ -202,7 +202,7 @@ pub(super) async fn reserve(
         let previous: i32 = sqlx::query_scalar("select version from private.reservation_latest")
             .fetch_one(&mut *db)
             .await?;
-        sqlx::query("update private.reservation_write_document set status='quarantined',original_name=$1,mime_type=$2,size_bytes=$3")
+        sqlx::query(crate::invoice_repository::business_activity::REVIEWED_UPDATED_RESERVATION_WRITE_DOCUMENT)
             .bind(input.name).bind(input.mime).bind(input.size).execute(&mut *db).await?;
         previous.checked_add(1).ok_or(INVALID)?
     } else {
@@ -229,10 +229,12 @@ pub(super) async fn reserve(
         values($1::text::uuid,$2::text::uuid,$3,$4,$5,$6,$7,auth.uid(),$8::text::uuid)")
         .bind(&version_id).bind(&document).bind(version).bind(&path).bind(input.name).bind(input.mime).bind(input.size)
         .bind(input.request).execute(&mut *db).await?;
-    sqlx::query("update private.reservation_write_document set current_version_id=$1::text::uuid")
-        .bind(&version_id)
-        .execute(&mut *db)
-        .await?;
+    sqlx::query(
+        crate::invoice_repository::business_activity::REVIEWED_UPDATED_RESERVATION_WRITE_DOCUMENT_2,
+    )
+    .bind(&version_id)
+    .execute(&mut *db)
+    .await?;
     sqlx::query(
         "insert into private.reservation_write_audit(actor_id,action,resource_id,details)
         values(auth.uid(),'document.quarantined',$1::text::uuid,$2::text::jsonb)",

@@ -170,11 +170,12 @@ async fn create_position(
         .bind(position)
         .execute(&mut *db)
         .await?;
-    sqlx::query("insert into private.academy_assign_job_sessions(job_id,starts_at,ends_at)
-        select $1::text::uuid,starts_at,ends_at from private.academy_staff_slots order by starts_at,id")
-        .bind(position)
-        .execute(&mut *db)
-        .await?;
+    sqlx::query(
+        crate::invoice_repository::business_activity::REVIEWED_CREATED_ACADEMY_ASSIGN_JOB_SESSIONS,
+    )
+    .bind(position)
+    .execute(&mut *db)
+    .await?;
     sqlx::query(crate::invoice_repository::business_activity::CREATED_ACADEMY_STAFF_CLAIM)
         .bind(claim)
         .execute(&mut *db)
@@ -249,16 +250,22 @@ pub(super) async fn release(db: &mut PgConnection, input: Release) -> Result<Val
     if stamp(&first)? <= stamp(&released)? {
         return Err(BAD);
     }
-    sqlx::query("update private.academy_staff_claim set status='cancelled'")
+    sqlx::query(crate::invoice_repository::business_activity::REVIEWED_UPDATED_ACADEMY_STAFF_CLAIM)
         .execute(&mut *db)
         .await?;
     sqlx::query("update private.academy_staff_sessions set released_at=$1::text::timestamptz where released_at is null")
         .bind(&released).execute(&mut *db).await?;
-    sqlx::query("update private.academy_staff_position set status='archived'")
-        .execute(&mut *db)
-        .await?;
-    sqlx::query("update private.academy_staff_allocation set released_at=$1::text::timestamptz where released_at is null")
-        .bind(&released).execute(&mut *db).await?;
+    sqlx::query(
+        crate::invoice_repository::business_activity::REVIEWED_UPDATED_ACADEMY_STAFF_POSITION,
+    )
+    .execute(&mut *db)
+    .await?;
+    sqlx::query(
+        crate::invoice_repository::business_activity::REVIEWED_UPDATED_ACADEMY_STAFF_ALLOCATION,
+    )
+    .bind(&released)
+    .execute(&mut *db)
+    .await?;
     let legacy: Option<String> = sqlx::query_scalar(
         "select id::text from private.academy_staff_room where kind='lecturer_course' for update",
     )

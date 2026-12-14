@@ -68,8 +68,17 @@ pub(super) async fn save(db: &mut PgConnection, q: Save) -> Result<Value> {
         .fetch_optional(&mut *db)
         .await?
         .ok_or(BAD)?;
-    let result=sqlx::query("update private.profiles_write_account set display_name=$1,bio_de=$2,bio_en=$3,phone=$4,time_zone=$5,locale=$6 where id=auth.uid()")
- .bind(name).bind(de).bind(en).bind(phone).bind(zone).bind(locale).execute(&mut *db).await?;
+    let result = sqlx::query(
+        crate::invoice_repository::business_activity::REVIEWED_UPDATED_PROFILES_WRITE_ACCOUNT,
+    )
+    .bind(name)
+    .bind(de)
+    .bind(en)
+    .bind(phone)
+    .bind(zone)
+    .bind(locale)
+    .execute(&mut *db)
+    .await?;
     if result.rows_affected() != 1 {
         return Err(DENIED);
     }

@@ -118,8 +118,15 @@ impl Command {
         version: i32,
     ) -> Result<()> {
         let next = version.checked_add(1).ok_or(STALE)?;
-        let saved:Option<i32>=sqlx::query_scalar("update private.allocate_jobs set status=$1,lifecycle_version=$2 where id=$3::text::uuid and lifecycle_version=$4 returning lifecycle_version")
- .bind(state).bind(next).bind(&self.key).bind(version).fetch_optional(&mut *db).await?;
+        let saved: Option<i32> = sqlx::query_scalar(
+            crate::invoice_repository::business_activity::REVIEWED_UPDATED_ALLOCATE_JOBS,
+        )
+        .bind(state)
+        .bind(next)
+        .bind(&self.key)
+        .bind(version)
+        .fetch_optional(&mut *db)
+        .await?;
         if saved != Some(next) {
             return Err(STALE);
         }

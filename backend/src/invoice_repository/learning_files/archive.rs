@@ -48,7 +48,7 @@ pub(super) async fn restore(db: &mut PgConnection, p: Restore) -> Result<Value> 
     .ok_or(DENIED)?;
     if archived {
         let change = sqlx::query(
-            "update private.material_restore_file set deleted_at=null where deleted_at is not null",
+            crate::invoice_repository::business_activity::REVIEWED_UPDATED_MATERIAL_RESTORE_FILE,
         )
         .execute(&mut *db)
         .await?;

@@ -303,8 +303,14 @@ pub(in crate::invoice_repository::jobs) async fn cancel(
     if !current(db, &key, version).await? {
         return Err(STALE);
     }
-    let changed=sqlx::query("update private.swap_write_offers set status='cancelled',version=$2 where id=$1::text::uuid and status='open' and version=$3")
- .bind(&key).bind(version.checked_add(1).ok_or(STALE)?).bind(version).execute(&mut *db).await?;
+    let changed = sqlx::query(
+        crate::invoice_repository::business_activity::REVIEWED_UPDATED_SWAP_WRITE_OFFERS,
+    )
+    .bind(&key)
+    .bind(version.checked_add(1).ok_or(STALE)?)
+    .bind(version)
+    .execute(&mut *db)
+    .await?;
     if changed.rows_affected() != 1 {
         return Err(STALE);
     }
@@ -423,8 +429,16 @@ pub(in crate::invoice_repository::jobs) async fn take(
         return Err(STALE);
     }
     notify(&mut tx, &key, "replacement_completed", &[teacher]).await?;
-    let changed=sqlx::query("update private.swap_write_offers set status='completed',version=$2,replacement_claim_id=$3::text::uuid,completed_at=$4::text::timestamptz where id=$1::text::uuid and version=$5 and status='open'")
- .bind(&key).bind(version.checked_add(1).ok_or(STALE)?).bind(new).bind(utc(Timestamp::now())).bind(version).execute(&mut *tx).await?;
+    let changed = sqlx::query(
+        crate::invoice_repository::business_activity::REVIEWED_UPDATED_SWAP_WRITE_OFFERS_2,
+    )
+    .bind(&key)
+    .bind(version.checked_add(1).ok_or(STALE)?)
+    .bind(new)
+    .bind(utc(Timestamp::now()))
+    .bind(version)
+    .execute(&mut *tx)
+    .await?;
     if changed.rows_affected() != 1 {
         return Err(STALE);
     }

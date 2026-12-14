@@ -127,9 +127,7 @@ impl Import {
         let origin =
             crate::invoice_repository::job_effects::origin(db, Some(&self.company)).await?;
         let run_id: String = sqlx::query_scalar(
-            "insert into private.import_runs
-            (template_id,organisation_id,time_zone,delivery_type,venue,teaching_language,published,creation_origin)
-            values($1::text::uuid,$2::text::uuid,$3,$4,$5,$6,false,$7) returning id::text",
+            crate::invoice_repository::business_activity::REVIEWED_CREATED_IMPORT_RUNS,
         )
         .bind(&template)
         .bind(&self.company)
@@ -191,9 +189,11 @@ impl Import {
                 .bind(offer.claim_deadline.as_deref())
                 .fetch_one(&mut *db)
                 .await?;
-        sqlx::query("insert into private.import_slots(job_id,course_session_id,starts_at,ends_at)
-            select $1::text::uuid,id,starts_at,ends_at from private.import_sessions where course_run_id=$2::text::uuid")
-            .bind(&job).bind(&run_id).execute(&mut *db).await?;
+        sqlx::query(crate::invoice_repository::business_activity::REVIEWED_CREATED_IMPORT_SLOTS)
+            .bind(&job)
+            .bind(&run_id)
+            .execute(&mut *db)
+            .await?;
         if !job_topics.is_empty() {
             sqlx::query(
                 "insert into private.import_requirements(job_id,topic_id)
@@ -265,14 +265,20 @@ impl Import {
             select $1::text::uuid,$2::text::uuid,starts_at,ends_at from private.import_slots where job_id=$3::text::uuid")
             .bind(claim).bind(teacher).bind(&target.job).execute(&mut *db).await?;
         if existing {
-            let updated=sqlx::query("update private.import_jobs set status='filled' where id=$1::text::uuid and status='published'")
-                .bind(&target.job).execute(&mut *db).await?;
+            let updated = sqlx::query(
+                crate::invoice_repository::business_activity::REVIEWED_UPDATED_IMPORT_JOBS,
+            )
+            .bind(&target.job)
+            .execute(&mut *db)
+            .await?;
             if updated.rows_affected() != 1 {
                 return Err(MATCH);
             }
         }
-        sqlx::query("update private.import_runs set published=true where id=$1::text::uuid and not published")
-            .bind(&target.run).execute(&mut *db).await?;
+        sqlx::query(crate::invoice_repository::business_activity::REVIEWED_UPDATED_IMPORT_RUNS)
+            .bind(&target.run)
+            .execute(&mut *db)
+            .await?;
         audit(
             db,
             if self.data.offer.publication == Publication::Recorded {

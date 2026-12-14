@@ -84,7 +84,7 @@ async fn membership(
         let exists=sqlx::query("select user_id from private.grant_edit_memberships where organisation_id=$1::text::uuid for update")
  .bind(key).fetch_optional(&mut *db).await?.is_some();
         if exists {
-            sqlx::query("update private.grant_edit_memberships set removed_at=null where organisation_id=$1::text::uuid returning user_id")
+            sqlx::query(crate::invoice_repository::business_activity::REVIEWED_UPDATED_GRANT_EDIT_MEMBERSHIPS)
  .bind(key).fetch_one(&mut *db).await?;
         } else {
             sqlx::query(
@@ -177,9 +177,11 @@ pub(super) async fn apply(db: &mut PgConnection, p: Apply) -> Result<Value> {
         )
         .await?;
         // Keep the initiator's permission snapshot stable when changing their own roles.
-        sqlx::query("with removed as (delete from private.grant_edit_roles where user_id=$1::text::uuid and not(role=any($2::text[])))
- insert into private.grant_edit_roles(user_id,role) select $1::text::uuid,r from unnest($2::text[]) r on conflict do nothing")
- .bind(&user).bind(&roles).execute(&mut *db).await?;
+        sqlx::query(crate::invoice_repository::business_activity::REVIEWED_REPLACE_ROLES)
+            .bind(&user)
+            .bind(&roles)
+            .execute(&mut *db)
+            .await?;
     }
     if let Some(org) = placement {
         if !active {
@@ -249,16 +251,20 @@ async fn place(
         {
             return Ok(());
         }
-        sqlx::query("update private.grant_place_membership set class_id=$1::text::uuid,version=$2 returning user_id")
- .bind(class).bind(next).fetch_one(&mut *db).await?;
+        sqlx::query(
+            crate::invoice_repository::business_activity::REVIEWED_UPDATED_GRANT_PLACE_MEMBERSHIP,
+        )
+        .bind(class)
+        .bind(next)
+        .fetch_one(&mut *db)
+        .await?;
     } else {
         let expires = at.checked_add(WINDOW).map_err(|_| INVALID)?;
         let link=sqlx::query_scalar::<_,String>("insert into private.grant_place_links(organisation_id,requested_by,request_id,luminovia_user_id,target_user_id,status,expires_at)
  values($1::text::uuid,auth.uid(),gen_random_uuid(),$2,$3::text::uuid,'pending',$4::text::timestamptz) returning id::text")
  .bind(org).bind(code).bind(user).bind(utc(expires)).fetch_one(&mut *db).await?;
         if row.is_some() {
-            sqlx::query("update private.grant_place_membership set version=$1,invited_by=auth.uid(),status='pending',invitation_id=null,joined_at=null,removed_at=null,
- class_id=$2::text::uuid,link_request_id=$3::text::uuid returning user_id").bind(next).bind(class).bind(link).fetch_one(&mut *db).await?;
+            sqlx::query(crate::invoice_repository::business_activity::REVIEWED_UPDATED_GRANT_PLACE_MEMBERSHIP_2).bind(next).bind(class).bind(link).fetch_one(&mut *db).await?;
         } else {
             sqlx::query(
                 crate::invoice_repository::business_activity::CREATED_GRANT_PLACE_MEMBERSHIP,

@@ -173,8 +173,18 @@ pub(super) async fn save(db: &mut PgConnection, q: Save) -> Result<Value> {
     };
     if previous.is_some() {
         let next = version.checked_add(1).ok_or(STALE)?;
-        let changed=sqlx::query("update private.path_write_program set title=$1,description=$2,sequential=$3,archived_at=$4::text::timestamptz,version=$5 where id=$6::text::uuid and version=$7")
- .bind(title).bind(description).bind(q.p_sequential).bind(at).bind(next).bind(&pid).bind(version).execute(&mut *db).await?;
+        let changed = sqlx::query(
+            crate::invoice_repository::business_activity::REVIEWED_UPDATED_PATH_WRITE_PROGRAM,
+        )
+        .bind(title)
+        .bind(description)
+        .bind(q.p_sequential)
+        .bind(at)
+        .bind(next)
+        .bind(&pid)
+        .bind(version)
+        .execute(&mut *db)
+        .await?;
         if changed.rows_affected() != 1 {
             return Err(STALE);
         }

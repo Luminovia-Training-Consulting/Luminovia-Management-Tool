@@ -255,8 +255,7 @@ pub(super) async fn delete(db: &mut PgConnection, input: Delete) -> Result<Value
     }
     let accepted = state.accepted.filter(|key| key != &post);
     let changes = sqlx::query(
-        "update private.forum_edit_cleanup set
-        accepted_post_id=$1::text::uuid,updated_at=clock_timestamp()",
+        crate::invoice_repository::business_activity::REVIEWED_UPDATED_FORUM_EDIT_CLEANUP,
     )
     .bind(accepted)
     .execute(&mut *db)

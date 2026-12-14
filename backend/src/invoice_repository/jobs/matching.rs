@@ -180,8 +180,15 @@ pub(in crate::invoice_repository) async fn edit(db: &mut PgConnection, p: Edit) 
  .bind(&key).bind(&topics).bind(&languages).bind(r.document_evidence_required).execute(&mut *db).await?;
     }
     let next = version.checked_add(1).ok_or(STALE)?;
-    let saved:i32=sqlx::query_scalar("update private.market_write_jobs set lifecycle_version=$2 where id=$1::text::uuid and lifecycle_version=$3 returning lifecycle_version")
- .bind(&key).bind(next).bind(version).fetch_optional(&mut *db).await?.ok_or(STALE)?;
+    let saved: i32 = sqlx::query_scalar(
+        crate::invoice_repository::business_activity::REVIEWED_UPDATED_MARKET_WRITE_JOBS,
+    )
+    .bind(&key)
+    .bind(next)
+    .bind(version)
+    .fetch_optional(&mut *db)
+    .await?
+    .ok_or(STALE)?;
     if saved != next {
         return Err(STALE);
     }

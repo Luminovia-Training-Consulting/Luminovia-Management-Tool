@@ -40,6 +40,8 @@ mod audience;
 mod billing_upload;
 #[path = "reader/branding.rs"]
 mod branding;
+#[path = "reader/calendar_effects.rs"]
+mod calendar_effects;
 #[path = "reader/catalogue.rs"]
 mod catalogue;
 #[path = "reader/catalogue_courses.rs"]
@@ -72,6 +74,8 @@ mod commercial;
 mod company_changes;
 #[path = "reader/consent.rs"]
 mod consent;
+#[path = "reader/consent_effects.rs"]
+mod consent_effects;
 #[path = "reader/control.rs"]
 mod control;
 #[path = "reader/correction.rs"]
@@ -840,11 +844,13 @@ fn main() -> io::Result<()> {
     learning_remaining::commands(&mut access)?;
     notification_create::commands(&mut access)?;
     activity_facts::commands(&mut access)?;
+    calendar_effects::commands(&mut access)?;
     if let Some(writer) = writer.as_deref() {
         chat_write::hooks(&mut out, writer)?;
         chat_effects::install(&mut out, writer)?;
         writers::install(&mut out, writer)?;
         activity_facts::install(&mut out, writer)?;
+        calendar_effects::install(&mut out, writer)?;
         commerce::install(&mut out, writer)?;
         learning_effects::install(&mut out, writer)?;
         learning_notices::install(&mut out, writer)?;
@@ -853,6 +859,7 @@ fn main() -> io::Result<()> {
         publication_notices::install(&mut out, writer)?;
         receipts::separate_writers(&mut out, writer)?;
         channels::separate_writers(&mut out, writer)?;
+        consent_effects::install(&mut out, writer)?;
         orders::separate_writers(&mut out, writer)?;
     }
     writeln!(out, "commit;")?;

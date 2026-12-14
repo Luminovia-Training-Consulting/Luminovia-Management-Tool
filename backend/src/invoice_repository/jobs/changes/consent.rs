@@ -91,9 +91,20 @@ impl Case {
     ) -> Result<()> {
         let now = utc(Timestamp::now());
         let next = self.version.checked_add(1).ok_or(STALE)?;
-        let n=sqlx::query("update private.consent_requests set status=$2,version=$3,updated_at=$4::text::timestamptz,manager_approved_by=$5::text::uuid,
- manager_approved_at=$6::text::timestamptz,lecturer_approved_at=$7::text::timestamptz,applied_at=$8::text::timestamptz where id=$1::text::uuid and version=$9")
- .bind(&self.key).bind(status).bind(next).bind(&now).bind(&self.manager).bind(&self.manager_at).bind(&self.teacher_at).bind((status=="applied").then_some(&now)).bind(self.version).execute(&mut *db).await?;
+        let n = sqlx::query(
+            crate::invoice_repository::business_activity::REVIEWED_UPDATED_CONSENT_REQUESTS_2,
+        )
+        .bind(&self.key)
+        .bind(status)
+        .bind(next)
+        .bind(&now)
+        .bind(&self.manager)
+        .bind(&self.manager_at)
+        .bind(&self.teacher_at)
+        .bind((status == "applied").then_some(&now))
+        .bind(self.version)
+        .execute(&mut *db)
+        .await?;
         if n.rows_affected() != 1 {
             return Err(STALE);
         }

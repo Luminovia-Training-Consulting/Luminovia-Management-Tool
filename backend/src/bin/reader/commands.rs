@@ -39,7 +39,7 @@ impl<'a, W: Write> Commands<'a, W> {
         permission: &str,
         definitions: &[Definition],
     ) -> io::Result<()> {
-        for (suffix, fields, table, restriction, permissions) in definitions {
+        for &(suffix, fields, table, restriction, permissions) in definitions {
             let name = format!("{prefix}{suffix}");
             let gate = &self.gate;
             writeln!(
@@ -48,6 +48,14 @@ impl<'a, W: Write> Commands<'a, W> {
                 select {fields} from {table}
                 where {gate} and ({permission}) and ({restriction}) with local check option;
                 revoke all on private.{name} from public,anon,service_role,authenticated;"
+            )?;
+            super::writers::activity_view(
+                self.out,
+                gate,
+                permission,
+                &name,
+                (suffix, fields, table, restriction, permissions),
+                self.enabled,
             )?;
             if self.enabled {
                 writeln!(

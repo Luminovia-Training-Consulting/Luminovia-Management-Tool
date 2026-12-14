@@ -85,8 +85,7 @@ pub(super) async fn moderate(db: &mut PgConnection, input: Moderate) -> Result<V
     .await?
     .ok_or(BAD)?;
     let changed = sqlx::query(
-        "update private.forum_moderate_thread set
-        locked=$1,pinned=$2,archived=$3,updated_at=clock_timestamp()",
+        crate::invoice_repository::business_activity::REVIEWED_UPDATED_FORUM_MODERATE_THREAD,
     )
     .bind(input.p_locked.unwrap_or(locked))
     .bind(input.p_pinned.unwrap_or(pinned))
@@ -131,8 +130,7 @@ pub(super) async fn answer(db: &mut PgConnection, input: Answer) -> Result<Value
         }
     }
     let changed = sqlx::query(
-        "update private.forum_select_answer set
-        accepted_post_id=$1::text::uuid,updated_at=clock_timestamp()",
+        crate::invoice_repository::business_activity::REVIEWED_UPDATED_FORUM_SELECT_ANSWER,
     )
     .bind(&post)
     .execute(&mut *db)

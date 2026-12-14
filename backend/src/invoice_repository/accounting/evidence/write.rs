@@ -206,7 +206,15 @@ async fn transition(
     }
     if action == "draft" {
         let draft = validate(payload, latest.is_some())?;
-        sqlx::query("update private.evidence_write_record set draft=$2::text::jsonb,status='draft',version=$3,updated_at=clock_timestamp() where session_id=$1::text::uuid returning version").bind(key).bind(draft.to_string()).bind(version).fetch_optional(db).await?.ok_or(STALE)?;
+        sqlx::query(
+            crate::invoice_repository::business_activity::REVIEWED_UPDATED_EVIDENCE_WRITE_RECORD,
+        )
+        .bind(key)
+        .bind(draft.to_string())
+        .bind(version)
+        .fetch_optional(db)
+        .await?
+        .ok_or(STALE)?;
         return Ok(());
     }
     let note = payload["note"].as_str().unwrap_or_default().trim();
@@ -242,8 +250,16 @@ async fn transition(
     } else {
         event
     };
-    sqlx::query("update private.evidence_write_record set status=$2,latest_submission_id=$3::text::uuid,version=$4,updated_at=clock_timestamp() where session_id=$1::text::uuid returning version")
- .bind(key).bind(state).bind(&submission).bind(version).fetch_optional(&mut *db).await?.ok_or(STALE)?;
+    sqlx::query(
+        crate::invoice_repository::business_activity::REVIEWED_UPDATED_EVIDENCE_WRITE_RECORD_2,
+    )
+    .bind(key)
+    .bind(state)
+    .bind(&submission)
+    .bind(version)
+    .fetch_optional(&mut *db)
+    .await?
+    .ok_or(STALE)?;
     let event_id:String=sqlx::query_scalar("insert into private.evidence_write_event(session_id,submission_id,actor_id,action,note) values($1::text::uuid,$2::text::uuid,auth.uid(),$3,$4) returning id::text")
  .bind(key).bind(&submission).bind(event).bind(note).fetch_one(&mut *db).await?;
     if action == "submit" {

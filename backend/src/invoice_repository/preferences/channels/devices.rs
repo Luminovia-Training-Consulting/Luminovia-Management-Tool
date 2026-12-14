@@ -1,5 +1,6 @@
 use super::super::super::{parse_uuid_bytes, period::stamp, records::instant};
 use super::super::*;
+use crate::invoice_repository::consent_effects;
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 
 #[derive(Deserialize)]
@@ -90,7 +91,10 @@ pub(in super::super) async fn register(
     {
         return Err(ReadError::Unavailable);
     }
-    let now = Timestamp::now();
+    let clock: String = sqlx::query_scalar("select transaction_timestamp()::text")
+        .fetch_one(&mut *db)
+        .await?;
+    let now = stamp(&clock)?;
     let until = utc(now
         .checked_add(jiff::SignedDuration::from_hours(90 * 24))
         .map_err(|_| INVALID)?);
@@ -117,11 +121,14 @@ pub(in super::super) async fn register(
             .try_get::<i64, _>("consent_generation")?
             .checked_add(i64::from(!same))
             .ok_or(INVALID)?;
-        sqlx::query_scalar("update private.channel_write_devices set p256dh=$2,auth_secret=$3,device_token=$4::text::uuid,
+        consent_effects::device(db, row.try_get("id")?).await?;
+        let saved=sqlx::query_scalar("update private.channel_write_devices set p256dh=$2,auth_secret=$3,device_token=$4::text::uuid,
  label=$5,active=true,expires_at=$6::text::timestamptz,updated_at=$7::text::timestamptz,consent_generation=$8
  where id=$1::text::uuid returning id::text")
  .bind(row.try_get::<&str,_>("id")?).bind(p256dh).bind(auth).bind(token).bind(label).bind(until).bind(utc(now)).bind(generation)
- .fetch_one(db).await?
+ .fetch_one(&mut *db).await?;
+        consent_effects::device(db, "").await?;
+        saved
     } else {
         // The unique endpoint index is the final ownership barrier. A collision
         // can never move a subscription between accounts.
@@ -137,8 +144,10 @@ pub(in super::super) async fn remove(db: &mut PgConnection, input: Removal) -> R
     let Some((active,version))=sqlx::query_as::<_,(bool,i64)>("select active,consent_generation from private.channel_write_devices where id=$1::text::uuid for update")
  .bind(&input.p_device_id).fetch_optional(&mut *db).await? else{return Ok(json!(false))};
     if active {
+        consent_effects::device(db, &input.p_device_id).await?;
         sqlx::query("update private.channel_write_devices set active=false,updated_at=$2::text::timestamptz,consent_generation=$3 where id=$1::text::uuid")
- .bind(input.p_device_id).bind(utc(Timestamp::now())).bind(version.checked_add(1).ok_or(INVALID)?).execute(db).await?;
+ .bind(input.p_device_id).bind(utc(Timestamp::now())).bind(version.checked_add(1).ok_or(INVALID)?).execute(&mut *db).await?;
+        consent_effects::device(db, "").await?;
     }
     Ok(json!(true))
 }

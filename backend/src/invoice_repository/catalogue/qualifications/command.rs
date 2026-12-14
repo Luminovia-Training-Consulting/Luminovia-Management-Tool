@@ -89,8 +89,16 @@ impl Command {
         version: i32,
         evidence: Option<&str>,
     ) -> Result<()> {
-        sqlx::query("update private.skill_write_state set version=$3,evidence_id=$4::text::uuid where user_id=$1::text::uuid and topic_id=$2::text::uuid returning version")
- .bind(&self.user).bind(&self.topic).bind(version).bind(evidence).fetch_optional(&mut *db).await?.ok_or(STALE)?;
+        sqlx::query(
+            crate::invoice_repository::business_activity::REVIEWED_UPDATED_SKILL_WRITE_STATE,
+        )
+        .bind(&self.user)
+        .bind(&self.topic)
+        .bind(version)
+        .bind(evidence)
+        .fetch_optional(&mut *db)
+        .await?
+        .ok_or(STALE)?;
         if let Some(token) = &self.request {
             sqlx::query("insert into private.skill_write_requests(actor_id,request_id,request_hash) values(auth.uid(),$1::text::uuid,$2)").bind(token).bind(&self.hash).execute(db).await?;
         }

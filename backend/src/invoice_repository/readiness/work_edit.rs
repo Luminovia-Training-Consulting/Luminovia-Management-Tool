@@ -135,8 +135,20 @@ pub(super) async fn save(db: &mut PgConnection, p: Save) -> Result<Value> {
             return Err(DENIED);
         }
         let version = p.p_expected_version.checked_add(1).ok_or(STALE)?;
-        sqlx::query("update private.work_edit_tasks set title=$1,description=$2,state=$3,due_at=$4::text::timestamptz,time_zone=$5,scope=$6,assignee_id=$7::text::uuid,version=$8,updated_at=$9::text::timestamptz where id=$10::text::uuid returning id")
- .bind(title).bind(f.description).bind(f.state).bind(due.map(utc)).bind(f.time_zone).bind(f.scope).bind(&target).bind(version).bind(utc(Timestamp::now())).bind(&key).fetch_optional(&mut *db).await?.ok_or(STALE)?;
+        sqlx::query(crate::invoice_repository::business_activity::REVIEWED_UPDATED_WORK_EDIT_TASKS)
+            .bind(title)
+            .bind(f.description)
+            .bind(f.state)
+            .bind(due.map(utc))
+            .bind(f.time_zone)
+            .bind(f.scope)
+            .bind(&target)
+            .bind(version)
+            .bind(utc(Timestamp::now()))
+            .bind(&key)
+            .fetch_optional(&mut *db)
+            .await?
+            .ok_or(STALE)?;
         before = Some(current);
     } else {
         if p.p_expected_version != 0 {

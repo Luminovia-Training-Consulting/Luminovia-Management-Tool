@@ -175,10 +175,21 @@ pub(in super::super) async fn manage(db: &mut PgConnection, p: Command) -> Resul
             if date(&old, "archived_at")?.is_some() {
                 return Err(BAD);
             }
-            let done=sqlx::query("update private.planner_write_global set title=$1,description=$2,link_url=$3,starts_at=$4::text::timestamptz,
- ends_at=$5::text::timestamptz,time_zone=$6,published=false,version=$7,updated_at=$8::text::timestamptz where id=$9::text::uuid and version=$10")
- .bind(event.title.trim_matches(' ')).bind(event.description).bind(event.link_url).bind(utc(a)).bind(utc(b)).bind(event.time_zone)
- .bind(next).bind(&at).bind(&target).bind(version).execute(&mut *db).await?;
+            let done = sqlx::query(
+                crate::invoice_repository::business_activity::REVIEWED_UPDATED_PLANNER_WRITE_GLOBAL,
+            )
+            .bind(event.title.trim_matches(' '))
+            .bind(event.description)
+            .bind(event.link_url)
+            .bind(utc(a))
+            .bind(utc(b))
+            .bind(event.time_zone)
+            .bind(next)
+            .bind(&at)
+            .bind(&target)
+            .bind(version)
+            .execute(&mut *db)
+            .await?;
             if done.rows_affected() != 1 {
                 return Err(STALE);
             }
@@ -218,9 +229,17 @@ pub(in super::super) async fn manage(db: &mut PgConnection, p: Command) -> Resul
             "recover" if archived => (),
             _ => return Err(STALE),
         }
-        let done=sqlx::query("update private.planner_write_global set published=$1,archived_at=$2::text::timestamptz,
- version=$3,updated_at=$4::text::timestamptz where id=$5::text::uuid and version=$6")
- .bind(action=="publish").bind((action=="archive").then_some(&at)).bind(next).bind(&at).bind(&target).bind(version).execute(&mut *db).await?;
+        let done = sqlx::query(
+            crate::invoice_repository::business_activity::REVIEWED_UPDATED_PLANNER_WRITE_GLOBAL_2,
+        )
+        .bind(action == "publish")
+        .bind((action == "archive").then_some(&at))
+        .bind(next)
+        .bind(&at)
+        .bind(&target)
+        .bind(version)
+        .execute(&mut *db)
+        .await?;
         if done.rows_affected() != 1 {
             return Err(STALE);
         }

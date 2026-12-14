@@ -86,8 +86,7 @@ pub(super) async fn save(db: &mut PgConnection, input: Save) -> Result<Value> {
     }
     if let Some(version) = current {
         sqlx::query(
-            "update private.timed_schedule_exam set title=$1,visible_from=$2::text::timestamptz,
- starts_at=$3::text::timestamptz,ends_at=$4::text::timestamptz,pass_percent=$5,version=$6",
+            crate::invoice_repository::business_activity::REVIEWED_UPDATED_TIMED_SCHEDULE_EXAM,
         )
         .bind(title)
         .bind(utc(visible))
@@ -116,8 +115,12 @@ pub(super) async fn save(db: &mut PgConnection, input: Save) -> Result<Value> {
         .arm(db, revision.is_none_or(|v| !v.1))
         .await?;
     if let Some((n, _)) = revision {
-        sqlx::query("update private.timed_schedule_settings set required=true,version=$1,updated_by=auth.uid(),
- updated_at=clock_timestamp(),allow_untimed_papers=false").bind(n.checked_add(1).ok_or(STALE)?).execute(&mut *db).await?;
+        sqlx::query(
+            crate::invoice_repository::business_activity::REVIEWED_UPDATED_TIMED_SCHEDULE_SETTINGS,
+        )
+        .bind(n.checked_add(1).ok_or(STALE)?)
+        .execute(&mut *db)
+        .await?;
     } else {
         sqlx::query(crate::invoice_repository::business_activity::CREATED_TIMED_SCHEDULE_SETTINGS)
             .bind(&run)
@@ -221,8 +224,12 @@ pub(super) async fn without(db: &mut PgConnection, input: Without) -> Result<Val
         return Err(STALE);
     }
     let next = version.checked_add(1).ok_or(STALE)?;
-    sqlx::query("update private.timed_without_settings set without_exam_version=$1,version=$1,updated_by=auth.uid(),updated_at=clock_timestamp()")
- .bind(next).execute(&mut *db).await?;
+    sqlx::query(
+        crate::invoice_repository::business_activity::REVIEWED_UPDATED_TIMED_WITHOUT_SETTINGS,
+    )
+    .bind(next)
+    .execute(&mut *db)
+    .await?;
     audit(
         db,
         &run,

@@ -56,9 +56,15 @@ pub(super) async fn save(db: &mut PgConnection, p: Input) -> Result<Value> {
         return Ok(json!({"company_reference":reference,"version":version}));
     }
     let next = version.checked_add(1).ok_or(ReadError::Conflict)?;
-    let changed=sqlx::query("update private.participant_edit_membership set company_reference=$1,version=$2,
-        company_reference_written_by=$3::text::uuid,company_reference_written_version=$2 where version=$4")
-        .bind(reference).bind(next).bind(&actor).bind(version).execute(&mut *db).await?;
+    let changed = sqlx::query(
+        crate::invoice_repository::business_activity::REVIEWED_UPDATED_PARTICIPANT_EDIT_MEMBERSHIP,
+    )
+    .bind(reference)
+    .bind(next)
+    .bind(&actor)
+    .bind(version)
+    .execute(&mut *db)
+    .await?;
     if changed.rows_affected() != 1 {
         return Err(ReadError::Conflict);
     }

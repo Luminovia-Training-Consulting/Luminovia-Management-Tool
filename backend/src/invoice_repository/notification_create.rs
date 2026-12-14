@@ -244,7 +244,7 @@ async fn enqueue(db: &mut PgConnection, kind: &str, rows: Vec<(String, String)>)
     let mut push = vec![];
     let (_, category) = categories(kind);
     // Unlike dispatch, enqueue does not check quiet hours, subscription
-    // credentials, delivery overrides or current resource accessibility.
+    // credentials or current resource accessibility.
     let facts = bounded(
         sqlx::query(
             "select n.id::text,n.created_at::text,p.user_id is not null has_preferences,
@@ -284,6 +284,11 @@ async fn enqueue(db: &mut PgConnection, kind: &str, rows: Vec<(String, String)>)
     if !expected.is_empty() {
         return Err(INVALID);
     }
+    let allowed = super::consent_effects::Source::Native
+        .select(db, kind, &mail, &push)
+        .await?;
+    let mail = allowed.email;
+    let push = allowed.push;
     if !mail.is_empty() {
         let state = if kind == "assignment_change" {
             change_state(db).await?
@@ -297,7 +302,7 @@ async fn enqueue(db: &mut PgConnection, kind: &str, rows: Vec<(String, String)>)
     if !push.is_empty() {
         sqlx::query("insert into private.native_notice_push(notification_id,occurrence_at,subscription_id,subscription_generation)
  select n.id,n.created_at,s.id,s.consent_generation from private.native_notice_rows n join private.native_notice_devices s on s.user_id=n.user_id
- where n.id=any($1::text[]::uuid[]) on conflict do nothing").bind(push).execute(db).await?;
+ where n.id=any($1::text[]::uuid[]) on conflict do nothing").bind(push).execute(&mut *db).await?;
     }
-    Ok(())
+    super::consent_effects::finish(db).await
 }

@@ -228,8 +228,19 @@ pub(in crate::invoice_repository) async fn set_visibility(
     let milestone =
         archive::milestone(archived, prior.is_some(), published, flag(&r, "published")?);
     let date = archived.then(|| prior.unwrap_or_else(|| utc(Timestamp::now())));
-    if sqlx::query("update private.catalogue_course_runs set published=$1,archived_at=$2::text::timestamptz where id=$3::text::uuid")
- .bind(published).bind(date).bind(key).execute(&mut *db).await?.rows_affected()!=1{return Err(STALE)}
+    if sqlx::query(
+        crate::invoice_repository::business_activity::REVIEWED_UPDATED_CATALOGUE_COURSE_RUNS,
+    )
+    .bind(published)
+    .bind(date)
+    .bind(key)
+    .execute(&mut *db)
+    .await?
+    .rows_affected()
+        != 1
+    {
+        return Err(STALE);
+    }
     audit(
         db,
         key,
@@ -311,7 +322,7 @@ pub(super) async fn exam(db: &mut PgConnection, p: Exam) -> Result<Value> {
         .arm(db, p.p_required && previous.is_none_or(|v| !v.1))
         .await?;
     let sql = if previous.is_some() {
-        "update private.exam_lock_settings set required=$2,version=$3,updated_by=auth.uid(),updated_at=$4::text::timestamptz where run_id=$1::text::uuid"
+        crate::invoice_repository::business_activity::REVIEWED_UPDATED_EXAM_LOCK_SETTINGS
     } else {
         crate::invoice_repository::business_activity::CREATED_EXAM_LOCK_SETTINGS
     };

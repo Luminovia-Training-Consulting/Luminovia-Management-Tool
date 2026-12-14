@@ -117,7 +117,15 @@ async fn edit(
     let mut version = old;
     if url != before || prior != company {
         version = old.checked_add(1).ok_or(STALE)?;
-        sqlx::query("insert into private.start_link_current(course_run_id,url,version,company_platform) values($1::text::uuid,$2,$3,$4) on conflict(course_run_id) do update set url=excluded.url,version=excluded.version,company_platform=excluded.company_platform").bind(&key).bind(&url).bind(version).bind(company).execute(&mut *db).await?;
+        sqlx::query(
+            crate::invoice_repository::business_activity::REVIEWED_UPSERT_START_LINK_CURRENT,
+        )
+        .bind(&key)
+        .bind(&url)
+        .bind(version)
+        .bind(company)
+        .execute(&mut *db)
+        .await?;
         let mut details = json!({"version":version,"configured":url.is_some()||company});
         if company {
             details["company_platform"] = json!(true)

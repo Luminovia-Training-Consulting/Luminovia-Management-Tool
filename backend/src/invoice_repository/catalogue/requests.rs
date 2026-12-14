@@ -193,7 +193,17 @@ pub(super) async fn cancel(db: &mut PgConnection, args: Key) -> Result<Value> {
         return Err(BAD);
     }
     orders::begin(db).await?;
-    if sqlx::query("update private.request_write_requests set status='cancelled' where id=$1::text::uuid and status='submitted' and job_id is null").bind(&request.key).execute(&mut *db).await?.rows_affected()!=1{return Err(STALE);}
+    if sqlx::query(
+        crate::invoice_repository::business_activity::REVIEWED_UPDATED_REQUEST_WRITE_REQUESTS,
+    )
+    .bind(&request.key)
+    .execute(&mut *db)
+    .await?
+    .rows_affected()
+        != 1
+    {
+        return Err(STALE);
+    }
     request.status = "cancelled".to_owned();
     request.revision(db, "cancelled").await?;
     sqlx::query("insert into private.request_write_audit(actor_id,action,resource_id) values(auth.uid(),'client.request_cancelled',$1::text::uuid)").bind(&request.key).execute(db).await?;
@@ -351,8 +361,15 @@ pub(super) async fn publish(db: &mut PgConnection, mut p: Publish) -> Result<Val
     )
     .await?;
     orders::begin(db).await?;
-    let changed=sqlx::query("update private.request_write_publication set status='published',job_id=$1::text::uuid,published_platform_percent=$2::text::numeric,publication_options=$3::text::jsonb where id=$4::text::uuid and status='submitted' and job_id is null")
- .bind(&job).bind(p.p_platform_percent.as_number().map(ToString::to_string)).bind(encoded).bind(&request.key).execute(&mut *db).await?;
+    let changed = sqlx::query(
+        crate::invoice_repository::business_activity::REVIEWED_UPDATED_REQUEST_WRITE_PUBLICATION,
+    )
+    .bind(&job)
+    .bind(p.p_platform_percent.as_number().map(ToString::to_string))
+    .bind(encoded)
+    .bind(&request.key)
+    .execute(&mut *db)
+    .await?;
     if changed.rows_affected() != 1 {
         return Err(STALE);
     }

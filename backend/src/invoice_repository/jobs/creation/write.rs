@@ -59,8 +59,13 @@ impl Plan {
         .bind(self.model == Model::Internal)
         .fetch_one(&mut *db)
         .await?;
-        let n=sqlx::query("insert into private.create_job_sessions(job_id,course_session_id,starts_at,ends_at) select $1::text::uuid,id,starts_at,ends_at from private.create_job_courses where course_run_id=$2::text::uuid")
- .bind(&key).bind(run).execute(&mut *db).await?;
+        let n = sqlx::query(
+            crate::invoice_repository::business_activity::REVIEWED_CREATED_CREATE_JOB_SESSIONS,
+        )
+        .bind(&key)
+        .bind(run)
+        .execute(&mut *db)
+        .await?;
         if n.rows_affected() != self.sessions.len() as u64 {
             return Err(STALE);
         }
@@ -103,8 +108,14 @@ impl Plan {
         sqlx::query("select set_config('luminovia.offer_revision','rust-v1',true)")
             .execute(&mut *db)
             .await?;
-        let saved=sqlx::query("update private.create_job_jobs set status=$1,lifecycle_version=$2 where id=$3::text::uuid and status='draft'")
- .bind(&self.status).bind(revision.checked_add(1).ok_or(STALE)?).bind(&key).execute(&mut *db).await?;
+        let saved = sqlx::query(
+            crate::invoice_repository::business_activity::REVIEWED_UPDATED_CREATE_JOB_JOBS,
+        )
+        .bind(&self.status)
+        .bind(revision.checked_add(1).ok_or(STALE)?)
+        .bind(&key)
+        .execute(&mut *db)
+        .await?;
         if saved.rows_affected() != 1 {
             return Err(STALE);
         }
@@ -161,8 +172,15 @@ impl Plan {
         orders::revision(db, &key, &payload, None).await?;
         orders::begin(db).await?;
         audit(db, &key, "client.request_submitted", json!({})).await?;
-        let changed=sqlx::query("update private.create_job_requests set job_id=$2::text::uuid,status='published',published_platform_percent=$3::text::numeric,publication_options=$4::text::jsonb where id=$1::text::uuid and status='submitted'")
- .bind(&key).bind(job).bind(self.percent.as_number().map(ToString::to_string)).bind(publication).execute(&mut *db).await?;
+        let changed = sqlx::query(
+            crate::invoice_repository::business_activity::REVIEWED_UPDATED_CREATE_JOB_REQUESTS,
+        )
+        .bind(&key)
+        .bind(job)
+        .bind(self.percent.as_number().map(ToString::to_string))
+        .bind(publication)
+        .execute(&mut *db)
+        .await?;
         if changed.rows_affected() != 1 {
             return Err(STALE);
         }

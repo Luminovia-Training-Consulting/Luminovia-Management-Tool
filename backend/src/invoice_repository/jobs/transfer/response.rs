@@ -33,8 +33,14 @@ async fn close(
         _ => return Err(INVALID),
     };
     if state != "accepted" {
-        let changed=sqlx::query("update private.handoff_write_offers set status=$2,resolved_at=$3::text::timestamptz where id=$1::text::uuid and status='pending'")
- .bind(key).bind(status_name).bind(utc(Timestamp::now())).execute(&mut *db).await?;
+        let changed = sqlx::query(
+            crate::invoice_repository::business_activity::REVIEWED_UPDATED_HANDOFF_WRITE_OFFERS,
+        )
+        .bind(key)
+        .bind(status_name)
+        .bind(utc(Timestamp::now()))
+        .execute(&mut *db)
+        .await?;
         if changed.rows_affected() != 1 {
             return Err(STALE);
         }
@@ -92,8 +98,13 @@ pub(in crate::invoice_repository::jobs) async fn respond(
         return Ok(status("unavailable"));
     }
     if current == "pending" && stamp(text(&offer, "expires_at")?)? <= Timestamp::now() {
-        sqlx::query("update private.handoff_write_offers set status='expired',resolved_at=$2::text::timestamptz where id=$1::text::uuid")
- .bind(key).bind(utc(Timestamp::now())).execute(db).await?;
+        sqlx::query(
+            crate::invoice_repository::business_activity::REVIEWED_UPDATED_HANDOFF_WRITE_OFFERS_2,
+        )
+        .bind(key)
+        .bind(utc(Timestamp::now()))
+        .execute(db)
+        .await?;
         return Ok(status("expired"));
     }
     if !accept {
@@ -163,8 +174,13 @@ pub(in crate::invoice_repository::jobs) async fn respond(
     // Keep the offer scoped until all derived writes and chat access changes
     // have succeeded. A concurrent calendar exclusion rolls the savepoint back.
     let mut tx = db.begin().await?;
-    let changed=sqlx::query("update private.handoff_write_offers set status='accepting' where id=$1::text::uuid and status='pending' and expires_at>$2::text::timestamptz")
- .bind(&key).bind(utc(Timestamp::now())).execute(&mut *tx).await?;
+    let changed = sqlx::query(
+        crate::invoice_repository::business_activity::REVIEWED_UPDATED_HANDOFF_WRITE_OFFERS_3,
+    )
+    .bind(&key)
+    .bind(utc(Timestamp::now()))
+    .execute(&mut *tx)
+    .await?;
     if changed.rows_affected() != 1 {
         tx.rollback().await?;
         return Ok(status("expired"));
@@ -184,8 +200,15 @@ pub(in crate::invoice_repository::jobs) async fn respond(
         .execute(&mut *tx)
         .await?;
     release::offers::directed(&mut tx, &key, claim, &new).await?;
-    let n=sqlx::query("update private.handoff_write_offers set status='accepted',accepted_claim_id=$2::text::uuid,accept_request_id=$3::text::uuid,resolved_at=$4::text::timestamptz where id=$1::text::uuid and status='accepting'")
- .bind(&key).bind(&new).bind(req).bind(utc(Timestamp::now())).execute(&mut *tx).await?;
+    let n = sqlx::query(
+        crate::invoice_repository::business_activity::REVIEWED_UPDATED_HANDOFF_WRITE_OFFERS_4,
+    )
+    .bind(&key)
+    .bind(&new)
+    .bind(req)
+    .bind(utc(Timestamp::now()))
+    .execute(&mut *tx)
+    .await?;
     if n.rows_affected() != 1 {
         return Err(STALE);
     }

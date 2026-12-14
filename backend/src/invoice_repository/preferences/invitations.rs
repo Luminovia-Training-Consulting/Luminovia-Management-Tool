@@ -212,11 +212,9 @@ pub(super) async fn invite(db: &mut PgConnection, q: Invite) -> Result<Value> {
             return Err(STALE);
         }
         let sql = if invite {
-            "update private.invite_edit set withdrawn=false,response='pending',invited_by=auth.uid(),revision=$4
-             where event_id=$1::text::uuid and event_version=$2 and recipient_id=$3::text::uuid and revision=$5"
+            crate::invoice_repository::business_activity::REVIEWED_UPDATED_INVITE_EDIT
         } else {
-            "update private.invite_edit set withdrawn=true,revision=$4
-             where event_id=$1::text::uuid and event_version=$2 and recipient_id=$3::text::uuid and revision=$5"
+            crate::invoice_repository::business_activity::REVIEWED_UPDATED_INVITE_EDIT_2
         };
         let result = sqlx::query(sql)
             .bind(&id)
@@ -239,15 +237,12 @@ pub(super) async fn invite(db: &mut PgConnection, q: Invite) -> Result<Value> {
         if roster.len() >= 100 {
             return Err(BAD);
         }
-        sqlx::query(
-            "insert into private.invite_edit(event_id,event_version,recipient_id,invited_by)
-            values($1::text::uuid,$2,$3::text::uuid,auth.uid())",
-        )
-        .bind(&id)
-        .bind(version)
-        .bind(&recipient)
-        .execute(&mut *db)
-        .await?;
+        sqlx::query(crate::invoice_repository::business_activity::REVIEWED_CREATED_INVITE_EDIT)
+            .bind(&id)
+            .bind(version)
+            .bind(&recipient)
+            .execute(&mut *db)
+            .await?;
     }
     if invite {
         notify(db, &id, &recipient).await?
@@ -277,8 +272,15 @@ pub(super) async fn reply(db: &mut PgConnection, q: Reply) -> Result<Value> {
     if revision != expected {
         return Err(STALE);
     }
-    let changed=sqlx::query("update private.invite_reply set response=$3,revision=$4 where event_id=$1::text::uuid and event_version=$2 and revision=$5")
-        .bind(&id).bind(version).bind(q.p_response).bind(expected.checked_add(1).ok_or(BAD)?).bind(expected).execute(&mut *db).await?;
+    let changed =
+        sqlx::query(crate::invoice_repository::business_activity::REVIEWED_UPDATED_INVITE_REPLY)
+            .bind(&id)
+            .bind(version)
+            .bind(q.p_response)
+            .bind(expected.checked_add(1).ok_or(BAD)?)
+            .bind(expected)
+            .execute(&mut *db)
+            .await?;
     if changed.rows_affected() != 1 {
         return Err(STALE);
     }

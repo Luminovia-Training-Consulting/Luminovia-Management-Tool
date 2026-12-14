@@ -155,21 +155,35 @@ pub(super) async fn save(db: &mut PgConnection, key: Option<String>, raw: Value)
         } else {
             None
         };
-        sqlx::query("update private.edit_run set template_id=$1::text::uuid,time_zone=$2,delivery_type=$3,venue=$4,
-                teaching_language=$5,published=false,archived_at=$6::text::timestamptz where id=$7::text::uuid")
-            .bind(template).bind(&input.time_zone).bind(&input.delivery_type).bind(&input.venue).bind(language)
-            .bind(archived).bind(&current).execute(&mut *db).await?;
+        sqlx::query(crate::invoice_repository::business_activity::REVIEWED_UPDATED_EDIT_RUN)
+            .bind(template)
+            .bind(&input.time_zone)
+            .bind(&input.delivery_type)
+            .bind(&input.venue)
+            .bind(language)
+            .bind(archived)
+            .bind(&current)
+            .execute(&mut *db)
+            .await?;
         current
     } else {
         if input.expected_revision.is_some() {
             return Err(BAD);
         }
         let origin = crate::invoice_repository::job_effects::origin(db, org.as_deref()).await?;
-        let inserted:String=sqlx::query_scalar("insert into private.edit_run(template_id,organisation_id,time_zone,delivery_type,venue,teaching_language,
-                published,archived_at,creation_origin) values($1::text::uuid,$2::text::uuid,$3,$4,$5,$6,false,$7::text::timestamptz,$8)
-                returning id::text")
-            .bind(template).bind(org).bind(input.time_zone).bind(input.delivery_type).bind(input.venue).bind(language)
-            .bind(archived).bind(origin).fetch_one(&mut *db).await?;
+        let inserted: String = sqlx::query_scalar(
+            crate::invoice_repository::business_activity::REVIEWED_CREATED_EDIT_RUN,
+        )
+        .bind(template)
+        .bind(org)
+        .bind(input.time_zone)
+        .bind(input.delivery_type)
+        .bind(input.venue)
+        .bind(language)
+        .bind(archived)
+        .bind(origin)
+        .fetch_one(&mut *db)
+        .await?;
         crate::invoice_repository::job_effects::inserted(db).await?;
         inserted
     };
@@ -182,7 +196,7 @@ pub(super) async fn save(db: &mut PgConnection, key: Option<String>, raw: Value)
     }
     if input.published {
         let saved =
-            sqlx::query("update private.edit_run set published=true where id=$1::text::uuid")
+            sqlx::query(crate::invoice_repository::business_activity::REVIEWED_UPDATED_EDIT_RUN_2)
                 .bind(&run)
                 .execute(&mut *db)
                 .await?;

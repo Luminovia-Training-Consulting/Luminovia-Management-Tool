@@ -1,10 +1,14 @@
 //! Own availability includes private notes. Shared windows deliberately
 //! expose only the lecturer, type and interval.
+use super::calendar_effects;
 use super::{
-    super::{parse_uuid_bytes, period::stamp, records::instant},
+    super::{
+        parse_uuid_bytes,
+        period::{calendar_precision, stamp},
+        records::instant,
+    },
     *,
 };
-use jiff::tz::TimeZone;
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Window {
@@ -53,8 +57,8 @@ pub(super) async fn shared(db: &mut PgConnection, w: Window) -> Result<Value> {
     list(db, w, true).await
 }
 async fn list(db: &mut PgConnection, w: Window, shared: bool) -> Result<Value> {
-    let start = moment(&w.p_from)?;
-    let end = moment(&w.p_to)?;
+    let start = calendar_precision(moment(&w.p_from)?)?;
+    let end = calendar_precision(moment(&w.p_to)?)?;
     let days = if shared { 93_i64 } else { 366 };
     if start >= end
         || end.as_microsecond() - start.as_microsecond() > (days * 24 + 2) * 3_600_000_000
@@ -111,17 +115,26 @@ async fn audit(db: &mut PgConnection, action: &str, id: &str, details: Value) ->
     Ok(())
 }
 pub(super) async fn save(db: &mut PgConnection, input: Input) -> Result<Value> {
+    calendar_effects::profile(db).await?;
+    calendar_effects::actor_mutex(db).await?;
+    save_locked(db, input, &mut calendar_effects::Zones::default()).await
+}
+
+pub(super) async fn save_locked(
+    db: &mut PgConnection,
+    input: Input,
+    zones: &mut calendar_effects::Zones,
+) -> Result<Value> {
     let id = input.p_id.to_ascii_lowercase();
     parse_uuid_bytes(&id).map_err(|_| BAD)?;
     let expected = input.p_version;
     let entry = input.p_payload;
-    let start = moment(&entry.starts_at)?;
-    let end = moment(&entry.ends_at)?;
+    let start = calendar_precision(moment(&entry.starts_at)?)?;
+    let end = calendar_precision(moment(&entry.ends_at)?)?;
     if expected < 0
         || !matches!(entry.kind.as_str(), "available" | "unavailable")
         || start >= end
         || entry.notes.chars().count() > 2000
-        || TimeZone::get(&entry.time_zone).is_err()
     {
         return Err(BAD);
     }
@@ -129,6 +142,7 @@ pub(super) async fn save(db: &mut PgConnection, input: Input) -> Result<Value> {
         .fetch_optional(&mut *db)
         .await?
         .ok_or(ReadError::Denied)?;
+    zones.check(db, &entry.time_zone).await?;
     let before = sqlx::query(
         "select version,kind,starts_at::text,ends_at::text,time_zone,notes,share_with_management
         from private.personal_write_availability where id=$1::text::uuid for update",
@@ -152,15 +166,22 @@ pub(super) async fn save(db: &mut PgConnection, input: Input) -> Result<Value> {
         if expected != actual {
             return Err(STALE);
         }
-        ("update private.personal_write_availability set kind=$2,starts_at=$3::text::timestamptz,ends_at=$4::text::timestamptz,time_zone=$5,
-         notes=$6,share_with_management=$7,version=$8,updated_at=$9::text::timestamptz where id=$1::text::uuid and version=$10","availability.updated")
+        (
+            crate::calendar_effects_sql::AVAILABLE_EDIT,
+            "availability.updated",
+        )
     } else {
         if expected != 0 {
             return Err(ReadError::Denied);
         }
-        ("insert into private.personal_write_availability(id,user_id,kind,starts_at,ends_at,time_zone,notes,share_with_management)
-            values($1::text::uuid,auth.uid(),$2,$3::text::timestamptz,$4::text::timestamptz,$5,$6,$7)","availability.created")
+        (
+            crate::calendar_effects_sql::AVAILABLE_CREATE,
+            "availability.created",
+        )
     };
+    if entry.kind == "unavailable" {
+        calendar_effects::available(db, start, end).await?;
+    }
     let mut cmd = sqlx::query(query)
         .bind(&id)
         .bind(&entry.kind)
@@ -182,6 +203,11 @@ pub(super) async fn save(db: &mut PgConnection, input: Input) -> Result<Value> {
     Ok(Value::String(id))
 }
 pub(super) async fn remove(db: &mut PgConnection, input: Delete) -> Result<Value> {
+    calendar_effects::profile(db).await?;
+    calendar_effects::actor_mutex(db).await?;
+    remove_locked(db, input).await
+}
+pub(super) async fn remove_locked(db: &mut PgConnection, input: Delete) -> Result<Value> {
     let id = input.p_id;
     parse_uuid_bytes(&id).map_err(|_| BAD)?;
     let version:i32=sqlx::query_scalar("select version from private.personal_write_availability where id=$1::text::uuid for update")

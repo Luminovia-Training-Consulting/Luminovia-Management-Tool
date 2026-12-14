@@ -22,13 +22,21 @@ async fn duplicate(db: &mut PgConnection, source: &str, internal: bool) -> Resul
     .ok_or(DENIED)?;
     let restricted = internal || original.try_get::<bool, _>(0)?;
     let origin = crate::invoice_repository::job_effects::origin(db, None).await?;
-    let target:String=sqlx::query_scalar("insert into private.duplicate_target(template_id,organisation_id,time_zone,delivery_type,venue,published,teaching_language,own_lecturers_only,creation_origin)
- select template_id,organisation_id,time_zone,delivery_type,venue,false,teaching_language,$2,$3 from private.duplicate_source where id=$1::text::uuid returning id::text")
- .bind(source).bind(restricted).bind(origin).fetch_one(&mut *db).await?;
+    let target: String = sqlx::query_scalar(
+        crate::invoice_repository::business_activity::REVIEWED_CREATED_DUPLICATE_TARGET,
+    )
+    .bind(source)
+    .bind(restricted)
+    .bind(origin)
+    .fetch_one(&mut *db)
+    .await?;
     crate::invoice_repository::job_effects::inserted(db).await?;
 
-    sqlx::query("insert into private.duplicate_times(course_run_id,starts_at,ends_at)
- select $2::text::uuid,starts_at,ends_at from private.duplicate_times where course_run_id=$1::text::uuid").bind(source).bind(&target).execute(&mut *db).await?;
+    sqlx::query(crate::invoice_repository::business_activity::REVIEWED_CREATED_DUPLICATE_TIMES)
+        .bind(source)
+        .bind(&target)
+        .execute(&mut *db)
+        .await?;
     sqlx::query("insert into private.duplicate_events(actor_id,action,resource_id,details) values(auth.uid(),'course.run.duplicated',$1::text::uuid,$2::text::jsonb)")
  .bind(&target).bind(json!({"source":source}).to_string()).execute(db).await?;
     Ok(target)

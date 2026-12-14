@@ -42,10 +42,15 @@ pub(super) async fn save(db: &mut PgConnection, q: Save) -> Result<Value> {
     }
     let languages = labels(p.languages, 15, 50)?;
     let labels = labels(p.labels, 20, 40)?;
-    sqlx::query("insert into private.profiles_write_details(user_id,country,languages,teaching_experience,labels)
- values(auth.uid(),$1,$2,$3,$4) on conflict(user_id) do update set country=excluded.country,languages=excluded.languages,
- teaching_experience=excluded.teaching_experience,labels=excluded.labels,updated_at=now()")
- .bind(country.trim_matches(' ')).bind(languages).bind(experience).bind(labels).execute(&mut *db).await?;
+    sqlx::query(
+        crate::invoice_repository::business_activity::REVIEWED_UPSERT_PROFILES_WRITE_DETAILS,
+    )
+    .bind(country.trim_matches(' '))
+    .bind(languages)
+    .bind(experience)
+    .bind(labels)
+    .execute(&mut *db)
+    .await?;
     sqlx::query("insert into private.profiles_write_audit(actor_id,action,resource_id) values(auth.uid(),'profile.details.saved',auth.uid())").execute(db).await?;
     Ok(Value::Null)
 }

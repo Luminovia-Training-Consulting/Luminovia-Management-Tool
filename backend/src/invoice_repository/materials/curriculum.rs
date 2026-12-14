@@ -111,8 +111,13 @@ async fn migrate(db: &mut PgConnection, run: &str, v: &Value, published: i32) ->
         return Ok(());
     }
     check(current.is_none_or(|n| n < target))?;
-    sqlx::query("update private.materials_edit_enrolled set course_content_version=$2 where user_id=$1::text::uuid")
- .bind(&user).bind(target).execute(&mut *db).await?;
+    sqlx::query(
+        crate::invoice_repository::business_activity::REVIEWED_UPDATED_MATERIALS_EDIT_ENROLLED,
+    )
+    .bind(&user)
+    .bind(target)
+    .execute(&mut *db)
+    .await?;
     audit(
         db,
         run,
@@ -174,8 +179,12 @@ async fn publish(db: &mut PgConnection, run: &str, d: &Draft) -> Result<()> {
         .fetch_optional(&mut *db)
         .await?
         .ok_or(CONFLICT)?;
-    sqlx::query("update private.materials_edit_enrolled set course_content_version=$1 where course_content_version is null")
- .bind(next).execute(&mut *db).await?;
+    sqlx::query(
+        crate::invoice_repository::business_activity::REVIEWED_UPDATED_MATERIALS_EDIT_ENROLLED_2,
+    )
+    .bind(next)
+    .execute(&mut *db)
+    .await?;
     audit(db, run, "course.content.published", json!({})).await?;
     if d.review.as_deref() == Some("approved") {
         sqlx::query("update private.materials_edit_reviews set state='published' where published_version=$1 and draft_version=$2 and state='approved'")

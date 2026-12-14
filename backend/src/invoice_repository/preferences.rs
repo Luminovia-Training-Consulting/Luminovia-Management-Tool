@@ -8,6 +8,7 @@ use sqlx::{PgConnection, Row};
 use std::collections::BTreeMap;
 mod attention;
 mod availability;
+mod calendar_effects;
 mod channels;
 pub(super) mod inbox;
 mod invitations;

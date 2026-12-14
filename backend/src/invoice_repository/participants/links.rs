@@ -80,8 +80,7 @@ pub(super) async fn link(db: &mut PgConnection, p: Link) -> Result<Value> {
             }
             Some((state, version)) if state == "removed" => {
                 let next = version.checked_add(1).ok_or(CONFLICT)?;
-                let changed=sqlx::query("update private.participant_invite_membership set status='pending',invitation_id=null,link_request_id=$1::text::uuid,
-                    invited_by=auth.uid(),joined_at=null,removed_at=null,version=$2 where status='removed' and version=$3")
+                let changed=sqlx::query(crate::invoice_repository::business_activity::REVIEWED_UPDATED_PARTICIPANT_INVITE_MEMBERSHIP)
                     .bind(id).bind(next).bind(version).execute(db).await?;
                 if changed.rows_affected() != 1 {
                     return Err(CONFLICT);
@@ -165,7 +164,7 @@ async fn change(db: &mut PgConnection, p: Accept, user: String, accepting: bool)
             let email = row.try_get::<Option<&str>, _>("invitation_id")?.is_some();
             let link = row.try_get::<Option<&str>, _>("link_request_id")?.is_some();
             verify(db, email, link).await?;
-            let changed=sqlx::query("update private.participant_change_membership set status='active',joined_at=clock_timestamp(),removed_at=null,version=$1 where version=$2")
+            let changed=sqlx::query(crate::invoice_repository::business_activity::REVIEWED_UPDATED_PARTICIPANT_CHANGE_MEMBERSHIP)
                 .bind(next).bind(version).execute(&mut *db).await?;
             if changed.rows_affected() != 1 {
                 return Err(CONFLICT);
@@ -177,12 +176,12 @@ async fn change(db: &mut PgConnection, p: Accept, user: String, accepting: bool)
                 }
             }
         } else {
-            let changed=sqlx::query("update private.participant_change_membership set status='removed',removed_at=clock_timestamp(),version=$1 where version=$2")
+            let changed=sqlx::query(crate::invoice_repository::business_activity::REVIEWED_UPDATED_PARTICIPANT_CHANGE_MEMBERSHIP_2)
                 .bind(next).bind(version).execute(&mut *db).await?;
             if changed.rows_affected() != 1 {
                 return Err(CONFLICT);
             }
-            sqlx::query("update private.participant_change_enrolments set status='removed',updated_at=clock_timestamp() where status='enrolled'").execute(&mut *db).await?;
+            sqlx::query(crate::invoice_repository::business_activity::REVIEWED_UPDATED_PARTICIPANT_CHANGE_ENROLMENTS).execute(&mut *db).await?;
         }
         version = next;
     }

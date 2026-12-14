@@ -34,7 +34,7 @@ pub(super) async fn save_if_linked(
         if current != next.as_deref() {
             if sqlx::query("select id from private.catalogue_times where starts_at<=$1::text::timestamptz limit 1")
  .bind(utc(Timestamp::now())).fetch_optional(&mut *db).await?.is_some(){return Err(EditError::Locked)}
-            if sqlx::query("update private.catalogue_course_move set organisation_id=$2::text::uuid where id=$1::text::uuid").bind(key).bind(next).execute(db).await?.rows_affected()!=1{return Err(EditError::Locked)}
+            if sqlx::query(crate::invoice_repository::business_activity::REVIEWED_UPDATED_CATALOGUE_COURSE_MOVE).bind(key).bind(next).execute(db).await?.rows_affected()!=1{return Err(EditError::Locked)}
         }
         return Ok(false);
     }
@@ -82,12 +82,14 @@ pub(super) async fn save_if_linked(
         .await?;
     }
     set_visibility(db, key, p.published, p.archived).await?;
-    if sqlx::query("update private.catalogue_course_runs set venue=$2 where id=$1::text::uuid")
-        .bind(key)
-        .bind(&p.venue)
-        .execute(&mut *db)
-        .await?
-        .rows_affected()
+    if sqlx::query(
+        crate::invoice_repository::business_activity::REVIEWED_UPDATED_CATALOGUE_COURSE_RUNS_2,
+    )
+    .bind(key)
+    .bind(&p.venue)
+    .execute(&mut *db)
+    .await?
+    .rows_affected()
         != 1
     {
         return Err(STALE);

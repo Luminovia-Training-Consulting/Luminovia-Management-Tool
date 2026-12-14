@@ -88,7 +88,7 @@ pub(super) async fn publish(db: &mut PgConnection, input: Publish) -> Result<Val
         return Err(CONFLICT);
     }
     set_capacity(db, desired).await?;
-    sqlx::query("update private.academy_publish_run set published=true")
+    sqlx::query(crate::invoice_repository::business_activity::REVIEWED_UPDATED_ACADEMY_PUBLISH_RUN)
         .execute(&mut *db)
         .await?;
     audit(
@@ -317,12 +317,14 @@ pub(super) async fn schedule(db: &mut PgConnection, input: Schedule) -> Result<V
         return Err(BAD);
     }
     write_slots(db, &course, appointments).await?;
-    sqlx::query("update private.academy_schedule_run set time_zone=$1,delivery_type=$2,venue=$3")
-        .bind(plan.time_zone)
-        .bind(plan.delivery_type)
-        .bind(plan.venue)
-        .execute(&mut *db)
-        .await?;
+    sqlx::query(
+        crate::invoice_repository::business_activity::REVIEWED_UPDATED_ACADEMY_SCHEDULE_RUN,
+    )
+    .bind(plan.time_zone)
+    .bind(plan.delivery_type)
+    .bind(plan.venue)
+    .execute(&mut *db)
+    .await?;
     let revision = current.checked_add(1).ok_or(INVALID)?;
     sqlx::query(
         "update private.academy_schedule_draft set schedule_revision=$1,last_schedule_digest=$2",
@@ -368,13 +370,14 @@ async fn write_slots(
         .bind(&retained)
         .execute(&mut *db)
         .await?;
-    sqlx::query("update private.academy_schedule_slots s set starts_at=c.starts::timestamptz,ends_at=c.ends::timestamptz
-        from unnest($1::text[],$2::text[],$3::text[]) c(id,starts,ends) where s.id=c.id::uuid")
-        .bind(retained)
-        .bind(starts)
-        .bind(ends)
-        .execute(&mut *db)
-        .await?;
+    sqlx::query(
+        crate::invoice_repository::business_activity::REVIEWED_UPDATED_ACADEMY_SCHEDULE_SLOTS,
+    )
+    .bind(retained)
+    .bind(starts)
+    .bind(ends)
+    .execute(&mut *db)
+    .await?;
     sqlx::query(crate::invoice_repository::business_activity::CREATED_ACADEMY_SCHEDULE_SLOTS)
         .bind(course)
         .bind(new_starts)

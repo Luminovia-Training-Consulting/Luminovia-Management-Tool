@@ -113,8 +113,8 @@ pub(super) fn commands(c: &mut Commands<'_, impl std::io::Write>) -> std::io::Re
  ("platform","enabled","private.platform_lms_settings","enabled","select,update(enabled)"),
  ("company","id","public.organisations","id in(select id from private.catalogue_licence)","select,update(id)"),
  ("membership","organisation_id","public.client_organisation_memberships","user_id=auth.uid() and removed_at is null and organisation_id=(select target from private.catalogue_actor)","select,update(organisation_id)"),
- ("settings","organisation_id,enabled,activation,self_service,version,updated_by,updated_at","private.company_premium_settings","organisation_id in(select id from private.catalogue_licence)","select,insert(organisation_id),update(activation,version,updated_by,updated_at)"),
- ("entitled","organisation_id,enabled,version,self_service,updated_by,updated_at","private.company_premium_settings","organisation_id in(select id from private.catalogue_licence where staff)","select,update(enabled,self_service,version,updated_by,updated_at)")
+ ("settings","organisation_id,enabled,activation,self_service,version,updated_by,updated_at,webhook_access_epoch","private.company_premium_settings","organisation_id in(select id from private.catalogue_licence)","select,insert(organisation_id),update(activation,version,updated_by,updated_at,webhook_access_epoch)"),
+ ("entitled","organisation_id,enabled,version,self_service,updated_by,updated_at,webhook_access_epoch","private.company_premium_settings","organisation_id in(select id from private.catalogue_licence where staff)","select,update(enabled,self_service,version,updated_by,updated_at,webhook_access_epoch)")
  ])?;
     c.install("catalogue_edit_","(select roles from private.catalogue_actor)",&[
  ("profiles","id,display_name,locale,time_zone","public.profiles","id=(select target from private.catalogue_actor) and id<>auth.uid() and (select users or verify from private.catalogue_actor)","select,update(display_name,locale,time_zone)"),

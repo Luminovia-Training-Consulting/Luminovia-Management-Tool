@@ -117,8 +117,7 @@ impl Import {
                     {
                         return Err(DENIED);
                     }
-                    let changed=sqlx::query("update private.import_uploads set scope=$1,job_id=$2::text::uuid
-                        where id=$3::text::uuid and current_version_id=$4::text::uuid and scope='personal'")
+                    let changed=sqlx::query(crate::invoice_repository::business_activity::REVIEWED_UPDATED_IMPORT_UPLOADS)
                         .bind(&file.audience).bind(&target.job).bind(row.try_get::<&str,_>("id")?).bind(version).execute(&mut *db).await?;
                     if changed.rows_affected() != 1 {
                         return Err(DENIED);

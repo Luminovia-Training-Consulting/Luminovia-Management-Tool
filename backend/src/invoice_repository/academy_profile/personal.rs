@@ -66,7 +66,7 @@ pub(super) async fn name(db: &mut PgConnection, input: Name) -> Result<Value> {
         return Err(BAD);
     }
     let display_name: String = sqlx::query_scalar(
-        "update private.academy_personal_write_account set display_name=$1 returning display_name",
+        crate::invoice_repository::business_activity::REVIEWED_UPDATED_ACADEMY_PERSONAL_WRITE_ACCOUNT,
     )
     .bind(value)
     .fetch_optional(db)
@@ -115,7 +115,7 @@ pub(super) async fn appearance(db: &mut PgConnection, input: Appearance) -> Resu
     .execute(&mut *db)
     .await?;
     if let Some(language) = language {
-        sqlx::query("update private.academy_personal_write_account set locale=$1")
+        sqlx::query(crate::invoice_repository::business_activity::REVIEWED_UPDATED_ACADEMY_PERSONAL_WRITE_ACCOUNT_2)
             .bind(language)
             .execute(&mut *db)
             .await?;

@@ -139,8 +139,15 @@ pub(super) async fn save(db: &mut PgConnection, p: Save) -> Result<Value> {
         return Err(STALE);
     }
     attach(db, &key, class_id.as_deref()).await?;
-    let saved:i32=sqlx::query_scalar("update private.dispatch_write_jobs set lifecycle_version=$2 where id=$1::text::uuid and lifecycle_version=$3 returning lifecycle_version")
- .bind(&key).bind(version.checked_add(1).ok_or(STALE)?).bind(version).fetch_optional(&mut *db).await?.ok_or(STALE)?;
+    let saved: i32 = sqlx::query_scalar(
+        crate::invoice_repository::business_activity::REVIEWED_UPDATED_DISPATCH_WRITE_JOBS,
+    )
+    .bind(&key)
+    .bind(version.checked_add(1).ok_or(STALE)?)
+    .bind(version)
+    .fetch_optional(&mut *db)
+    .await?
+    .ok_or(STALE)?;
     if saved != version + 1 {
         return Err(STALE);
     }
@@ -170,7 +177,7 @@ pub(super) async fn attach(db: &mut PgConnection, key: &str, class_id: Option<&s
     .await?
     .is_some();
     let stmt = if exists {
-        "update private.dispatch_write_details set organisation_id=$2::text::uuid,class_id=$3::text::uuid,class_name=$4,meeting_url=$5,contact=$6::text::jsonb where job_id=$1::text::uuid"
+        crate::invoice_repository::business_activity::REVIEWED_UPDATED_DISPATCH_WRITE_DETAILS
     } else {
         crate::invoice_repository::business_activity::CREATED_DISPATCH_WRITE_DETAILS
     };

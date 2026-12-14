@@ -139,8 +139,18 @@ impl Snapshot {
         sqlx::query("select set_config('luminovia.offer_revision','rust-v1',true)")
             .execute(&mut *db)
             .await?;
-        let n=sqlx::query("update private.correct_jobs set amount=$1::text::numeric,total_amount=$2::text::numeric,currency=$3,rate_unit=$4,requires_contract=$5,terms_version=$6,lifecycle_version=$7")
- .bind(rate.to_string()).bind(total.to_string()).bind(currency).bind(unit).bind(contract).bind(version).bind(life.checked_add(1).ok_or(STALE)?).execute(&mut *db).await?;
+        let n = sqlx::query(
+            crate::invoice_repository::business_activity::REVIEWED_UPDATED_CORRECT_JOBS_2,
+        )
+        .bind(rate.to_string())
+        .bind(total.to_string())
+        .bind(currency)
+        .bind(unit)
+        .bind(contract)
+        .bind(version)
+        .bind(life.checked_add(1).ok_or(STALE)?)
+        .execute(&mut *db)
+        .await?;
         if n.rows_affected() != 1 {
             return Err(STALE);
         }

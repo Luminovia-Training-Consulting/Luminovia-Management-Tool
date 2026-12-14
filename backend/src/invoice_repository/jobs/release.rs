@@ -204,16 +204,26 @@ pub(super) async fn transfer(db: &mut PgConnection, key: &str, directed: bool) -
 }
 
 async fn retire_pending(db: &mut PgConnection, cancelled: bool) -> Result<()> {
-    sqlx::query("update private.release_write_items set status='superseded',resolved_at=clock_timestamp() where status='pending'")
-        .execute(&mut *db).await?;
+    sqlx::query(
+        crate::invoice_repository::business_activity::REVIEWED_UPDATED_RELEASE_WRITE_ITEMS_2,
+    )
+    .execute(&mut *db)
+    .await?;
     if !cancelled {
         // A partial sick day keeps the assignment. The emergency hook
         // retires pending handovers silently in this case.
-        sqlx::query("update private.handoff_close_pending set status='superseded',resolved_at=clock_timestamp() where status='pending'")
-            .execute(db).await?;
+        sqlx::query(
+            crate::invoice_repository::business_activity::REVIEWED_UPDATED_HANDOFF_CLOSE_PENDING,
+        )
+        .execute(db)
+        .await?;
         return Ok(());
     }
-    let pending=sqlx::query_as::<_,(String,String)>("update private.handoff_close_pending set status='superseded',resolved_at=clock_timestamp() where status='pending' returning id::text,target_user_id::text").fetch_all(&mut *db).await?;
+    let pending = sqlx::query_as::<_, (String, String)>(
+        crate::invoice_repository::business_activity::REVIEWED_UPDATED_HANDOFF_CLOSE_PENDING_2,
+    )
+    .fetch_all(&mut *db)
+    .await?;
     for (offer, recipient) in bounded(pending)? {
         crate::invoice_repository::notification_create::Notice::Closed { user: &recipient }
             .insert(db, &offer)
@@ -233,7 +243,7 @@ async fn close_assignment(db: &mut PgConnection) -> Result<()> {
         .arm(db, true)
         .await?;
     if sqlx::query(
-        "update private.release_write_claims set status='cancelled' where status='confirmed'",
+        crate::invoice_repository::business_activity::REVIEWED_UPDATED_RELEASE_WRITE_CLAIMS,
     )
     .execute(&mut *db)
     .await?

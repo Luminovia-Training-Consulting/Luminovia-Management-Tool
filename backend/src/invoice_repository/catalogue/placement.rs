@@ -172,12 +172,30 @@ pub(super) async fn set(db: &mut PgConnection, p: Set) -> Result<Value> {
             .await?,
         );
     }
-    if sqlx::query("update private.placement_write_assignment set class_id=$2::text::uuid,version=$3 where course_id=$1::text::uuid and version=$4 returning version")
- .bind(&key).bind(&target).bind(next).bind(s.version).fetch_optional(&mut *db).await?.is_none(){
- if s.version!=0{return Err(STALE)}
- sqlx::query(crate::invoice_repository::business_activity::CREATED_PLACEMENT_WRITE_ASSIGNMENT)
- .bind(&key).bind(&s.org).bind(&target).bind(next).execute(&mut *db).await?;
- }
+    if sqlx::query(
+        crate::invoice_repository::business_activity::REVIEWED_UPDATED_PLACEMENT_WRITE_ASSIGNMENT,
+    )
+    .bind(&key)
+    .bind(&target)
+    .bind(next)
+    .bind(s.version)
+    .fetch_optional(&mut *db)
+    .await?
+    .is_none()
+    {
+        if s.version != 0 {
+            return Err(STALE);
+        }
+        sqlx::query(
+            crate::invoice_repository::business_activity::CREATED_PLACEMENT_WRITE_ASSIGNMENT,
+        )
+        .bind(&key)
+        .bind(&s.org)
+        .bind(&target)
+        .bind(next)
+        .execute(&mut *db)
+        .await?;
+    }
     let details = json!({"previous_class_id":s.current,"class_id":target});
     sqlx::query("insert into private.placement_write_audit(actor_id,action,resource_id,details) values(auth.uid(),'course.class.changed',$1::text::uuid,$2::text::jsonb)")
  .bind(&key).bind(details.to_string()).execute(&mut *db).await?;

@@ -143,7 +143,13 @@ async fn send(
                 .execute(&mut *db)
                 .await?;
         } else {
-            sqlx::query("insert into private.order_mail(notification_id,occurrence_at) values($1::text::uuid,$2::text::timestamptz)").bind(notice).bind(at).execute(&mut *db).await?;
+            let allowed = super::consent_effects::Source::Orders
+                .select(db, kind, std::slice::from_ref(&notice), &[])
+                .await?;
+            if !allowed.email.is_empty() {
+                sqlx::query("insert into private.order_mail(notification_id,occurrence_at) values($1::text::uuid,$2::text::timestamptz)").bind(notice).bind(at).execute(&mut *db).await?;
+            }
+            super::consent_effects::finish(db).await?;
         }
     }
     sqlx::query("release savepoint order_receipt_attempt")

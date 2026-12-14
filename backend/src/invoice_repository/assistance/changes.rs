@@ -231,17 +231,17 @@ async fn transition(
         if expired || !matches!(from, "resolved" | "closed") {
             return Err(BAD);
         }
-        "update private.assist_update_status set status=$2,resolved_at=null,closed_at=null where id=$1::text::uuid"
+        crate::invoice_repository::business_activity::REVIEWED_UPDATED_ASSIST_UPDATE_STATUS
     } else {
         match (from, to) {
             ("open" | "waiting_for_user", "in_progress") | ("in_progress", "waiting_for_user") => {
-                "update private.assist_update_status set status=$2 where id=$1::text::uuid"
+                crate::invoice_repository::business_activity::REVIEWED_UPDATED_ASSIST_UPDATE_STATUS_2
             }
             ("in_progress" | "waiting_for_user", "resolved") => {
-                "update private.assist_update_status set status=$2,resolved_at=clock_timestamp() where id=$1::text::uuid"
+                crate::invoice_repository::business_activity::REVIEWED_UPDATED_ASSIST_UPDATE_STATUS_3
             }
             ("resolved", "closed") => {
-                "update private.assist_update_status set status=$2,closed_at=clock_timestamp() where id=$1::text::uuid"
+                crate::invoice_repository::business_activity::REVIEWED_UPDATED_ASSIST_UPDATE_STATUS_4
             }
             _ => return Err(BAD),
         }
@@ -360,7 +360,7 @@ pub(super) async fn update(db: &mut PgConnection, p: Update) -> Result<Value> {
                     .await?
                     .ok_or(BAD)?;
             }
-            sqlx::query("update private.assist_update_manager set assigned_to=$1::text::uuid where id=$2::text::uuid").bind(&assignee).bind(&key).execute(&mut *db).await?;
+            sqlx::query(crate::invoice_repository::business_activity::REVIEWED_UPDATED_ASSIST_UPDATE_MANAGER).bind(&assignee).bind(&key).execute(&mut *db).await?;
         }
         "priority" => {
             keys(v, &["priority"])?;
@@ -369,7 +369,7 @@ pub(super) async fn update(db: &mut PgConnection, p: Update) -> Result<Value> {
                 return Err(BAD);
             }
             sqlx::query(
-                "update private.assist_update_manager set priority=$1 where id=$2::text::uuid",
+                crate::invoice_repository::business_activity::REVIEWED_UPDATED_ASSIST_UPDATE_MANAGER_2,
             )
             .bind(priority)
             .bind(&key)
@@ -387,7 +387,7 @@ pub(super) async fn update(db: &mut PgConnection, p: Update) -> Result<Value> {
                 [ticket.try_get(5)?, ticket.try_get(6)?, ticket.try_get(7)?],
             )
             .await?;
-            sqlx::query("update private.assist_update_manager set course_run_id=$1::text::uuid,claim_id=$2::text::uuid,organisation_id=$3::text::uuid where id=$4::text::uuid").bind(course).bind(claim).bind(organisation).bind(&key).execute(&mut *db).await?;
+            sqlx::query(crate::invoice_repository::business_activity::REVIEWED_UPDATED_ASSIST_UPDATE_MANAGER_3).bind(course).bind(claim).bind(organisation).bind(&key).execute(&mut *db).await?;
             internal = true;
         }
         "attach" => internal = attach(db, &key, v, manager).await?,

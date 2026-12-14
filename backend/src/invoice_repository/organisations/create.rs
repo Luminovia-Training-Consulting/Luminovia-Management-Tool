@@ -54,9 +54,11 @@ pub(super) async fn company(db: &mut PgConnection, input: Company) -> Result<Val
         .bind(name)
         .execute(&mut *db)
         .await?;
-    let updated = sqlx::query("update private.organisation_create_details set private_notes=''")
-        .execute(&mut *db)
-        .await?;
+    let updated = sqlx::query(
+        crate::invoice_repository::business_activity::REVIEWED_UPDATED_ORGANISATION_CREATE_DETAILS,
+    )
+    .execute(&mut *db)
+    .await?;
     if updated.rows_affected() == 0 {
         sqlx::query(
             crate::invoice_repository::business_activity::CREATED_ORGANISATION_CREATE_DETAILS,

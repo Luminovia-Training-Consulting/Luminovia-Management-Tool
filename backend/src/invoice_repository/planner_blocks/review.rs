@@ -269,14 +269,27 @@ async fn publish(db: &mut PgConnection, key: &str, data: &Value, provisional: bo
     }
     let fee = fixed(i128::from(data["lecturer_fee_cents"].as_u64().ok_or(BAD)?))?;
     sqlx::query("update private.block_edit_imports set authorized_publication=true where job_id=$1::text::uuid").bind(key).execute(&mut *db).await?;
-    let (title,description,kind,venue):(String,String,String,Option<String>)=sqlx::query_as("update private.block_edit_jobs set title=$2,description=$3,terms=$4,amount=$5::text::numeric,total_amount=$5::text::numeric,delivery_type=$6,location=coalesce($7,location) where id=$1::text::uuid returning title,description,delivery_type,location")
- .bind(key).bind(text(data,"title")?).bind(text(data,"description")?).bind(text(data,"terms")?).bind(fee).bind(text(data,"delivery_type")?).bind(data["location"].as_str()).fetch_one(&mut *db).await?;
-    sqlx::query("update private.block_edit_templates set title=$1,description=$2")
-        .bind(title)
-        .bind(description)
-        .execute(&mut *db)
+    let (title, description, kind, venue): (String, String, String, Option<String>) =
+        sqlx::query_as(
+            crate::invoice_repository::business_activity::REVIEWED_UPDATED_BLOCK_EDIT_JOBS,
+        )
+        .bind(key)
+        .bind(text(data, "title")?)
+        .bind(text(data, "description")?)
+        .bind(text(data, "terms")?)
+        .bind(fee)
+        .bind(text(data, "delivery_type")?)
+        .bind(data["location"].as_str())
+        .fetch_one(&mut *db)
         .await?;
-    sqlx::query("update private.block_edit_runs set delivery_type=$1,venue=$2")
+    sqlx::query(
+        crate::invoice_repository::business_activity::REVIEWED_UPDATED_BLOCK_EDIT_TEMPLATES,
+    )
+    .bind(title)
+    .bind(description)
+    .execute(&mut *db)
+    .await?;
+    sqlx::query(crate::invoice_repository::business_activity::REVIEWED_UPDATED_BLOCK_EDIT_RUNS)
         .bind(kind)
         .bind(venue)
         .execute(&mut *db)

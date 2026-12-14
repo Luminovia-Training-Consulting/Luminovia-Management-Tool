@@ -121,14 +121,32 @@ pub(super) async fn save(db: &mut PgConnection, p: Save) -> Result<Value> {
     sqlx::query("select set_config('luminovia.wiki_revision_effect','rust-v1',true),
      set_config('luminovia.wiki_effect_version',$1,true),set_config('luminovia.wiki_effect_previous',$2,true)")
         .bind(next.to_string()).bind((next - 1).to_string()).execute(&mut *db).await?;
-    sqlx::query("insert into private.wiki_author_revision(page_id,version,title,locale,category_id,content,content_text,editor_id,published) values($1::text::uuid,$2,$3,$4,$5::text::uuid,$6::text::jsonb,$7,auth.uid(),$8)")
- .bind(&key).bind(next).bind(title).bind(p.p_locale).bind(category).bind(source).bind(text).bind(published).execute(&mut *db).await?;
+    sqlx::query(
+        crate::invoice_repository::business_activity::REVIEWED_CREATED_WIKI_AUTHOR_REVISION,
+    )
+    .bind(&key)
+    .bind(next)
+    .bind(title)
+    .bind(p.p_locale)
+    .bind(category)
+    .bind(source)
+    .bind(text)
+    .bind(published)
+    .execute(&mut *db)
+    .await?;
     if next > 1 {
         copy_revision_links(db, next).await?;
     }
     let published_version = if published { Some(next) } else { previous };
-    let updated=sqlx::query("update private.wiki_author_page set current_version=$1,published_version=$2,archived=$3,updated_at=clock_timestamp() where id=$4::text::uuid")
- .bind(next).bind(published_version).bind(archived).bind(&key).execute(&mut *db).await?;
+    let updated = sqlx::query(
+        crate::invoice_repository::business_activity::REVIEWED_UPDATED_WIKI_AUTHOR_PAGE,
+    )
+    .bind(next)
+    .bind(published_version)
+    .bind(archived)
+    .bind(&key)
+    .execute(&mut *db)
+    .await?;
     if updated.rows_affected() != 1 {
         return Err(STALE);
     }

@@ -249,8 +249,19 @@ async fn save_course(
     .fetch_one(&mut *db)
     .await?;
     let origin = crate::invoice_repository::job_effects::origin(db, None).await?;
-    let run:String=sqlx::query_scalar("insert into private.create_job_runs(template_id,organisation_id,time_zone,delivery_type,venue,published,own_lecturers_only,creation_origin) values($1::text::uuid,$2::text::uuid,$3,$4,$5,$6,$7,$8) returning id::text")
- .bind(&template).bind(org).bind(plan.source["time_zone"].as_str().ok_or(BAD)?).bind(plan.source["delivery_type"].as_str().ok_or(BAD)?).bind(plan.source["location"].as_str().ok_or(BAD)?).bind(company&&plan.status=="published").bind(own).bind(origin).fetch_one(&mut *db).await?;
+    let run: String = sqlx::query_scalar(
+        crate::invoice_repository::business_activity::REVIEWED_CREATED_CREATE_JOB_RUNS,
+    )
+    .bind(&template)
+    .bind(org)
+    .bind(plan.source["time_zone"].as_str().ok_or(BAD)?)
+    .bind(plan.source["delivery_type"].as_str().ok_or(BAD)?)
+    .bind(plan.source["location"].as_str().ok_or(BAD)?)
+    .bind(company && plan.status == "published")
+    .bind(own)
+    .bind(origin)
+    .fetch_one(&mut *db)
+    .await?;
     crate::invoice_repository::job_effects::inserted(db).await?;
 
     let (starts, ends): (Vec<_>, Vec<_>) = plan.sessions.iter().cloned().unzip();

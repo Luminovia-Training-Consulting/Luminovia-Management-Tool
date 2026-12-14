@@ -84,8 +84,14 @@ pub(super) async fn membership(db: &mut PgConnection, p: Membership) -> Result<V
     .fetch_optional(&mut *db)
     .await?
     .ok_or(BAD)?;
-    let changed=sqlx::query("update private.staff_accounts_memberships set removed_at=$1::text::timestamptz where user_id=$2::text::uuid and organisation_id=$3::text::uuid")
-       .bind(p.p_remove.then(||jiff::Timestamp::now().to_string())).bind(&user).bind(&org).execute(&mut *db).await?;
+    let changed = sqlx::query(
+        crate::invoice_repository::business_activity::REVIEWED_UPDATED_STAFF_ACCOUNTS_MEMBERSHIPS,
+    )
+    .bind(p.p_remove.then(|| jiff::Timestamp::now().to_string()))
+    .bind(&user)
+    .bind(&org)
+    .execute(&mut *db)
+    .await?;
     if changed.rows_affected() == 0 {
         sqlx::query(
             crate::invoice_repository::business_activity::CREATED_STAFF_ACCOUNTS_MEMBERSHIPS,

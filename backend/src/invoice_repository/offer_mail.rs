@@ -100,7 +100,7 @@ pub(super) async fn publish(db: &mut PgConnection, job: &str) -> Result<()> {
     let users =
         notice_policy::recipients(db, "published", "course_offer_published", job, &[]).await?;
     if !users.is_empty() {
-        // The ordinary push hook and the channel filters stay in force. Only this
+        // The ordinary push hook stays in force. Only this
         // special publication path queues the personalised email.
         let fresh = bounded(
             sqlx::query_scalar::<_, String>(
@@ -145,11 +145,15 @@ async fn enqueue(db: &mut PgConnection, batch: &[String]) -> Result<()> {
             (enabled == Some(true) || version == Some(1)).then_some(id)
         })
         .collect::<Vec<_>>();
+    let mail = super::consent_effects::Source::Publication
+        .select(db, "course_offer_published", &mail, &[])
+        .await?
+        .email;
     if !mail.is_empty() {
         sqlx::query("insert into private.offer_mail_outbox(notification_id,occurrence_at)
  select n.id,n.created_at from private.offer_mail_fresh n join private.offer_mail_delivery d on d.user_id=n.user_id
  where n.id=any($1::text[]::uuid[]) and (d.email_enabled or d.version=1)")
- .bind(mail).execute(db).await?;
+ .bind(mail).execute(&mut *db).await?;
     }
-    Ok(())
+    super::consent_effects::finish(db).await
 }

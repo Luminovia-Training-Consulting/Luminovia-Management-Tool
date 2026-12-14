@@ -23,8 +23,16 @@ pub(super) async fn submit(
         .await?
         .ok_or(STALE)?;
     let hash = course.token().ok_or(STALE)?;
-    if sqlx::query("update private.consent_requests set shared_schedule_group_id=id,shared_schedule_offer_hash=$2 where id=$1::text::uuid and shared_schedule_group_id is null")
- .bind(&root.key).bind(hash).execute(&mut *db).await?.rows_affected()!=1{return Err(STALE)}
+    if sqlx::query(crate::invoice_repository::business_activity::REVIEWED_UPDATED_CONSENT_REQUESTS)
+        .bind(&root.key)
+        .bind(hash)
+        .execute(&mut *db)
+        .await?
+        .rows_affected()
+        != 1
+    {
+        return Err(STALE);
+    }
     sqlx::query("select set_config('luminovia.amend_group',$1,true)")
         .bind(&root.key)
         .execute(&mut *db)

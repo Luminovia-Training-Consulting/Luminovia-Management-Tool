@@ -190,8 +190,12 @@ pub(in crate::invoice_repository::jobs) async fn replace(
         sqlx::query("insert into private.handover_write_approvals(job_id,lecturer_id,request_id,approved_by,reason) values($1::text::uuid,$2::text::uuid,$3::text::uuid,auth.uid(),$4)")
  .bind(&old.job).bind(&target).bind(&request).bind(why).execute(&mut *tx).await?;
     }
-    let version:i32=sqlx::query_scalar("update private.release_write_jobs set status='published',lifecycle_version=$1 returning lifecycle_version")
- .bind(old.version.checked_add(2).ok_or(STALE)?).fetch_one(&mut *tx).await?;
+    let version: i32 = sqlx::query_scalar(
+        crate::invoice_repository::business_activity::REVIEWED_UPDATED_RELEASE_WRITE_JOBS_3,
+    )
+    .bind(old.version.checked_add(2).ok_or(STALE)?)
+    .fetch_one(&mut *tx)
+    .await?;
     let result = allocate::replace(
         &mut tx,
         &old.job,

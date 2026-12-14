@@ -78,8 +78,7 @@ pub(super) async fn save(db: &mut PgConnection, input: Save) -> Result<Value> {
             return Err(STALE);
         }
         let next = version.checked_add(1).ok_or(STALE)?;
-        sqlx::query_as("update private.workflow_template_write_row set title=$1,shared=$2,archived=$3,items=$4::text::jsonb,
-            version=$5 returning id::text,version")
+        sqlx::query_as(crate::invoice_repository::business_activity::REVIEWED_UPDATED_WORKFLOW_TEMPLATE_WRITE_ROW)
             .bind(title).bind(template.shared).bind(template.archived).bind(items).bind(next)
             .fetch_optional(db).await?.ok_or(STALE)?
     } else {

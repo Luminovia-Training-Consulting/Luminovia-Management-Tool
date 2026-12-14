@@ -4,6 +4,7 @@
 #[path = "../../business_activity_sql.rs"]
 mod sql;
 use sha2::{Digest, Sha256};
+include!("business_activity_views.rs");
 use std::io::{self, Write};
 
 const CAPTURE: &str = "8adbaf14208f72bd3c14361cbe71bab8928ad7dff51eaeb2b80a0c8fc766a157";
@@ -14,7 +15,20 @@ pub(super) fn install(out: &mut impl Write, login: &str) -> io::Result<()> {
     );
     let fingerprint = "encode(sha256(convert_to(current_query(),'UTF8')),'hex')";
     let mut allowed = Vec::new();
-    for &(table, key, filter, commands) in sql::HOOKS {
+    let mut by_table = std::collections::BTreeMap::new();
+    for &(table, key, filter, commands) in sql::HOOKS
+        .iter()
+        .chain(sql::ADDITIONAL)
+        .chain(sql::COMPOUND)
+    {
+        let (original_key, original_filter, queries) =
+            by_table.entry(table).or_insert((key, filter, Vec::new()));
+        if *original_key != key || *original_filter != filter {
+            return Err(io::Error::other("conflicting activity metadata"));
+        }
+        queries.extend_from_slice(commands);
+    }
+    for (table, (key, filter, commands)) in by_table {
         let hashes = commands
             .iter()
             .map(|q| format!("'{:x}'", Sha256::digest(q.as_bytes())))

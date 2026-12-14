@@ -418,10 +418,12 @@ pub(super) async fn set_active(db: &mut PgConnection, input: Activation) -> Resu
             return Err(CONFLICT);
         }
     }
-    sqlx::query("update private.academy_activation_member set active=$1")
-        .bind(desired)
-        .execute(&mut *db)
-        .await?;
+    sqlx::query(
+        crate::invoice_repository::business_activity::REVIEWED_UPDATED_ACADEMY_ACTIVATION_MEMBER,
+    )
+    .bind(desired)
+    .execute(&mut *db)
+    .await?;
     let action = if desired {
         "academy.account.reactivated"
     } else {

@@ -53,28 +53,6 @@ pub(super) fn commands(access: &mut Commands<'_, impl std::io::Write>) -> std::i
  ])
 }
 
-/// Optional filtering is installed together with the scoped job filter.
 pub(super) fn separate_writers(out: &mut impl std::io::Write, login: &str) -> std::io::Result<()> {
-    {
-        let name = "advance_push_device_consent";
-        let event = "BEFORE UPDATE OF active, device_token, p256dh, auth_secret, expires_at";
-        let table = "private.push_subscriptions";
-        let shape = format!("CREATE TRIGGER {name} {event} ON {table} FOR EACH ROW");
-        let function = format!("EXECUTE FUNCTION private.{name}()");
-        writeln!(
-            out,
-            r#"select exists(select from pg_trigger t where t.tgrelid='{table}'::regclass
- and t.tgname='{name}' and not t.tgisinternal and t.tgenabled='O'
- and (pg_get_triggerdef(t.oid)=$expected${shape} {function}$expected$
- or (obj_description(t.oid,'pg_trigger')='Luminovia Rust channel split v1'
- and starts_with(pg_get_triggerdef(t.oid),$start${shape} WHEN $start$)
- and t.tgfoid=to_regprocedure('private.{name}()')))) as split_channel \gset
-\if :split_channel
-create or replace trigger {name} {event} on {table} for each row
- when (session_user <> '{login}'::name) {function};
-comment on trigger {name} on {table} is 'Luminovia Rust channel split v1';
-\endif"#
-        )?;
-    }
     super::notification_create::separate_writers(out, login)
 }

@@ -72,7 +72,7 @@ pub(super) async fn save(db: &mut PgConnection, input: Settings) -> Result<Value
     let revision = current.checked_add(1).ok_or(CONFLICT)?;
     let wire = settings.to_string();
     if previous.is_some() {
-        sqlx::query("update private.academy_customer_mutate_settings set revision=$1,settings=$2::text::jsonb")
+        sqlx::query(crate::invoice_repository::business_activity::REVIEWED_UPDATED_ACADEMY_CUSTOMER_MUTATE_SETTINGS)
             .bind(revision).bind(wire).execute(&mut *db).await?;
     } else {
         sqlx::query(

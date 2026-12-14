@@ -170,7 +170,7 @@ async fn persist(
     let query = if publish {
         crate::invoice_repository::business_activity::UPDATED_TIMED_GRADE_EXAM
     } else {
-        "update private.timed_grade_exam set version=$1 where version=$2 and published_at is null"
+        crate::invoice_repository::business_activity::REVIEWED_UPDATED_TIMED_GRADE_EXAM
     };
     let changed = sqlx::query(query)
         .bind(next)

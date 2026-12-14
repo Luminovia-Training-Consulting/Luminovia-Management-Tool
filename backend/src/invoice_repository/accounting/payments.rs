@@ -55,7 +55,7 @@ pub(super) async fn labels(db: &mut PgConnection, p: Labels) -> Result<Value> {
     .await?
     .ok_or(DENIED)?;
     if current != values {
-        sqlx::query("update private.billing_labels set labels=$1::text[] where id=$2::text::uuid")
+        sqlx::query(crate::invoice_repository::business_activity::REVIEWED_UPDATED_BILLING_LABELS)
             .bind(values)
             .bind(&key)
             .execute(&mut *db)
@@ -118,9 +118,24 @@ impl Invoice {
             return Ok(());
         }
         let n = if let Some(note) = note {
-            sqlx::query("update private.billing_invoices set status=$1,note=$2,reviewed_by=auth.uid(),reviewed_at=clock_timestamp() where id=$3::text::uuid and status=$4").bind(next).bind(note).bind(&self.key).bind(&self.status).execute(&mut *db).await?
+            sqlx::query(
+                crate::invoice_repository::business_activity::REVIEWED_UPDATED_BILLING_INVOICES,
+            )
+            .bind(next)
+            .bind(note)
+            .bind(&self.key)
+            .bind(&self.status)
+            .execute(&mut *db)
+            .await?
         } else {
-            sqlx::query("update private.billing_invoices set status=$1 where id=$2::text::uuid and status=$3").bind(next).bind(&self.key).bind(&self.status).execute(&mut *db).await?
+            sqlx::query(
+                crate::invoice_repository::business_activity::REVIEWED_UPDATED_BILLING_INVOICES_2,
+            )
+            .bind(next)
+            .bind(&self.key)
+            .bind(&self.status)
+            .execute(&mut *db)
+            .await?
         };
         if n.rows_affected() != 1 {
             return Err(STALE);
@@ -156,7 +171,7 @@ pub(super) async fn review(db: &mut PgConnection, p: Review) -> Result<Value> {
     }
     if invoice.status=="paid"&&(!invoice.credited||approved)||sqlx::query("select id from private.billing_payments where invoice_id=$1::text::uuid and voided_at is null limit 1")
   .bind(&invoice.key).fetch_optional(&mut *db).await?.is_some(){return Err(BAD);}
-    sqlx::query("update private.billing_lines set active=$1 where invoice_id=$2::text::uuid")
+    sqlx::query(crate::invoice_repository::business_activity::REVIEWED_UPDATED_BILLING_LINES)
         .bind(approved)
         .bind(&invoice.key)
         .execute(&mut *db)

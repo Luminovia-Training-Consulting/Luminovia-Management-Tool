@@ -5,6 +5,7 @@ use std::io::{self, Write};
 
 #[path = "business_activity.rs"]
 mod business_activity;
+pub(super) use business_activity::{activity_guard, activity_view};
 #[path = "claim_rules.rs"]
 mod claim_rules;
 #[path = "commission_hooks.rs"]

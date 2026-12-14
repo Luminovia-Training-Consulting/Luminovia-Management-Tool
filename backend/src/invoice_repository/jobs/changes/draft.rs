@@ -235,8 +235,23 @@ pub(in crate::invoice_repository::jobs) async fn save(
         }
         let previous =
             serde_json::from_str::<Value>(text(&row, "previous")?).map_err(|_| INVALID)?;
-        if sqlx::query("update private.amend_requests set reason=$2,proposed=$3::text::jsonb,requires_coordination=$4,version=$5,updated_at=$6::text::timestamptz where id=$1::text::uuid and version=$7")
- .bind(&key).bind(reason).bind(next.to_string()).bind(coordination).bind(version.checked_add(1).ok_or(STALE)?).bind(utc(Timestamp::now())).bind(version).execute(&mut *db).await?.rows_affected()!=1{return Err(STALE)}
+        if sqlx::query(
+            crate::invoice_repository::business_activity::REVIEWED_UPDATED_AMEND_REQUESTS,
+        )
+        .bind(&key)
+        .bind(reason)
+        .bind(next.to_string())
+        .bind(coordination)
+        .bind(version.checked_add(1).ok_or(STALE)?)
+        .bind(utc(Timestamp::now()))
+        .bind(version)
+        .execute(&mut *db)
+        .await?
+        .rows_affected()
+            != 1
+        {
+            return Err(STALE);
+        }
         (key, previous)
     } else {
         if version != 0 {

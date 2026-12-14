@@ -81,7 +81,7 @@ impl Scope {
     }
 }
 
-fn offset(value: &Value) -> Result<&str> {
+fn offset(value: &Value) -> Result<String> {
     let value = value.as_str().ok_or(BAD)?;
     let explicit = value.ends_with('Z')
         || value.as_bytes().last_chunk::<6>().is_some_and(|s| {
@@ -91,7 +91,8 @@ fn offset(value: &Value) -> Result<&str> {
         });
     (explicit && !value.contains('\0'))
         .then_some(value)
-        .ok_or(BAD)
+        .ok_or(BAD)?;
+    Ok(super::super::period::calendar_precision(value.parse().map_err(|_| BAD)?)?.to_string())
 }
 
 fn expected(value: Option<&str>) -> Result<i32> {
@@ -109,17 +110,15 @@ async fn calendar_window(db: &mut PgConnection, scope: Scope, values: &Value) ->
     }
     let from = offset(&values["from"])?;
     let to = offset(&values["to"])?;
-    let (from, to): (Option<String>, Option<String>) = sqlx::query_as(
-        "select case when pg_input_is_valid($1,'timestamptz') then to_jsonb($1::text::timestamptz)#>>'{}' end,
-                case when pg_input_is_valid($2,'timestamptz') then to_jsonb($2::text::timestamptz)#>>'{}' end",
-    ).bind(from).bind(to).fetch_one(&mut *db).await?;
+    // The target Rust snapshot handler parses both explicit instants,
+    // checks ordering and applies the same 93-day plus DST allowance.
     let snapshot = call(
         db,
         "json_calendar_snapshot",
         json!({
             "p_scope": scope.name(),
-            "p_from": from.ok_or(BAD)?,
-            "p_to": to.ok_or(BAD)?,
+            "p_from": from,
+            "p_to": to,
         }),
     )
     .await?;

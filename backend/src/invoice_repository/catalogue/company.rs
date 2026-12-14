@@ -179,18 +179,31 @@ pub(super) async fn store(db: &mut PgConnection, key: &str, v: &Value, create: b
             .await?
     };
     let date = archived.then(|| old.unwrap_or_else(|| utc(Timestamp::now())));
-    let n=sqlx::query(if create{
- crate::invoice_repository::business_activity::CREATED_CATALOGUE_ORG_COMPANY
- }else{"update private.catalogue_org_company set name=$2,country=$3,time_zone=$4,industry=$5,city=$6,tags=$7,archived_at=$8::text::timestamptz where id=$1::text::uuid"})
- .bind(key).bind(name).bind(country).bind(zone).bind(field("industry","",200)?).bind(field("city","",200)?).bind(tags).bind(date).execute(&mut *db).await?;
+    let n = sqlx::query(if create {
+        crate::invoice_repository::business_activity::CREATED_CATALOGUE_ORG_COMPANY
+    } else {
+        crate::invoice_repository::business_activity::REVIEWED_UPDATED_CATALOGUE_ORG_COMPANY
+    })
+    .bind(key)
+    .bind(name)
+    .bind(country)
+    .bind(zone)
+    .bind(field("industry", "", 200)?)
+    .bind(field("city", "", 200)?)
+    .bind(tags)
+    .bind(date)
+    .execute(&mut *db)
+    .await?;
     if n.rows_affected() != 1 {
         return Err(STALE);
     }
-    if sqlx::query("update private.catalogue_org_notes set private_notes=$1")
-        .bind(notes)
-        .execute(&mut *db)
-        .await?
-        .rows_affected()
+    if sqlx::query(
+        crate::invoice_repository::business_activity::REVIEWED_UPDATED_CATALOGUE_ORG_NOTES,
+    )
+    .bind(notes)
+    .execute(&mut *db)
+    .await?
+    .rows_affected()
         == 0
     {
         sqlx::query(crate::invoice_repository::business_activity::CREATED_CATALOGUE_ORG_NOTES)
@@ -256,7 +269,7 @@ pub(super) async fn save_contact(
     };
     let date = archived.then(|| old.unwrap_or_else(|| utc(Timestamp::now())));
     let sql = if key.is_some() {
-        "update private.catalogue_org_contacts set name=$2,position=$3,email=$4,phone=$5,notes=$6,archived_at=$7::text::timestamptz where id=$1::text::uuid returning id::text"
+        crate::invoice_repository::business_activity::REVIEWED_UPDATED_CATALOGUE_ORG_CONTACTS
     } else {
         crate::invoice_repository::business_activity::CREATED_CATALOGUE_ORG_CONTACTS
     };
