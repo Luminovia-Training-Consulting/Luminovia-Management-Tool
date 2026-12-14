@@ -6,7 +6,7 @@ pub(super) const PROJECTIONS: &[Projection] = &[
         "progress_scope",
         r#"select s.id,s.organisation_id,s.manager,s.teacher,s.client,s.learner,
  auth.uid() actor,nullif(current_setting('luminovia.progress_user',true),'')::uuid subject,
- current_setting('request.path',true) route,
+ case when current_setting('request.path',true)='/rpc/course_workspace_action' then '/rpc/course_completion_status' else current_setting('request.path',true) end route,
  i.edition='internal' internal,
  (i.edition='internal' or statement_timestamp()<i.expires_at) writable,
  (i.edition='internal' and exists(select from private.profile_premium p where p.id=s.organisation_id))

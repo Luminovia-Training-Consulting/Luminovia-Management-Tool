@@ -61,7 +61,7 @@ pub const PRICING_ROUTES: &[&str] = &[
 ];
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Offer {
+pub(super) struct Offer {
     p_job_id: String,
     p_action: String,
     p_expected_version: Option<i32>,
@@ -256,7 +256,7 @@ async fn save(db: &mut PgConnection, id: &str, version: i32, plan: &Value) -> Re
     .await?;
     Ok(next)
 }
-async fn offer(db: &mut PgConnection, o: Offer) -> Result<Value> {
+pub(super) async fn offer(db: &mut PgConnection, o: Offer) -> Result<Value> {
     let Some(row)=sqlx::query("select id::text,capacity,currency,time_zone,status,rate_unit,terms_version,delivery_type,organisation_id::text,gross_amount::text,gross_total_amount::text,regular_percent::text,training_components::text,claimed from private.pricing_jobs where id=$1::text::uuid")
         .bind(o.p_job_id).fetch_optional(&mut *db).await? else{return Ok(Value::Null)};
     let id = text(&row, "id")?;

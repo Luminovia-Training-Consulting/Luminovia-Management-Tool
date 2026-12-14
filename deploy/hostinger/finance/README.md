@@ -697,3 +697,5 @@ Taxonomy searches fetch linked courses in one scoped operation. Editors canonica
 Gradebooks and exports, coursework, examinations, completion policy, content studio, H5P, SCORM, block planning and Academy roles use the scoped Rust dispatcher. Block review and assignment share job commands and the surrounding transaction. Read-only course views and runtime changes have separate licence and membership rules. API payload limits are specific to the operation.
 
 The assessment and enrolment APIs enforce visibility, exam state and delivery access within the caller transaction. Integration keys are returned only once. The command role never selects signing secrets or the intermediate credential projections. Course instruction acknowledgements and readiness receipts use the current course revision.
+
+Workspace edits share the completion reader. Quiz solutions and unfiltered workspace facts are not granted to the caller. LTI deep links require the installation session table. Task retries verify the original payload, and training escalations pin the issue fingerprint, chosen deadline and course before generating history and an assignment notification.

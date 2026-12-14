@@ -208,6 +208,14 @@ pub(super) fn commands(c: &mut Commands<'_, impl std::io::Write>) -> std::io::Re
  ("instructions","course_run_id,instruction_version,instructions","private.course_readiness_settings","course_run_id=(select target from private.start_actor)","select,update(course_run_id)"),
  ("receipts","id,course_run_id,instruction_version,user_id","private.course_instruction_receipts","course_run_id=(select target from private.start_actor) and user_id=auth.uid()","select,insert(course_run_id,instruction_version,user_id)")
  ])?;
+    c.install("work_edit_", "current_setting('request.path',true) in ('/rpc/save_work_task','/rpc/escalate_training_issue') and exists(select from private.work_actor)",&[
+ ("tasks","*","private.work_tasks","creator_id=auth.uid() or (scope='operations' and exists(select from private.work_actor where staff and (jobs or id=assignee_id)))","select,insert(creator_id,assignee_id,scope,title,description,state,due_at,time_zone,source_message_id,client_id,request_payload),update(title,description,state,due_at,time_zone,scope,assignee_id,version,updated_at)"),
+ ("history","task_id,actor_id,before_state,after_state","private.work_task_history","actor_id=auth.uid() and task_id in(select id from private.work_visible)","insert"),
+ ("sources","id","public.messages","deleted_at is null and room_id in(select id from private.reader_task_rooms)","select"),
+ ("people","id","public.profiles","active and (id=auth.uid() or exists(select from private.work_actor where staff)) and exists(select from public.user_roles u where u.user_id=profiles.id and u.role in ('admin','owner','management','senior_lecturer','lecturer'))","select"),
+ ("profile","id","public.profiles","id=auth.uid() and active","select,update(id)"),
+ ("notice","user_id,kind,resource_id,created_at,read_at","public.notifications","kind='task_assigned' and exists(select from private.work_visible t where t.id=notifications.resource_id and t.assignee_id=notifications.user_id and t.scope='operations')","select,insert(user_id,kind,resource_id),update(created_at,read_at)")
+ ])?;
     c.install("training_check_","current_setting('request.path',true) in('/rpc/acknowledge_training_issue','/rpc/escalate_training_issue') and exists(select from private.work_actor where internal and jobs and courses)",&[
  ("run","id","public.course_runs","id=(select target from private.start_actor) and archived_at is null","select,update(id)"),
  ("receipts","run_id,actor_id,issue,fingerprint,acknowledged_at","private.training_control_acknowledgements","actor_id=auth.uid() and run_id in(select id from private.training_check_run)","select,insert,update(fingerprint,acknowledged_at),delete"),

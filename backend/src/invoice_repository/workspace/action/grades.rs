@@ -1,0 +1,163 @@
+use super::*;
+use std::collections::{BTreeMap, HashSet};
+fn bands(p: &Value) -> Result<Value> {
+    let input = p["bands"].as_array().ok_or(BAD)?;
+    if p.as_object().ok_or(BAD)?.len() != 2 {
+        return Err(BAD);
+    }
+    match string(&p["scheme"])? {
+        "percentage" if input.is_empty() => return Ok(json!([])),
+        "bands" if (2..=10).contains(&input.len()) => (),
+        _ => return Err(BAD),
+    }
+    let mut labels = HashSet::new();
+    let mut sorted = BTreeMap::new();
+    for item in input {
+        let min = item["minimum"].as_u64().ok_or(BAD)?;
+        let name = line(&item["label"], 1, 80)?;
+        if item.as_object().ok_or(BAD)?.len() != 2
+            || min > 100
+            || !labels.insert(name.to_lowercase())
+            || sorted.insert(min, name).is_some()
+        {
+            return Err(BAD);
+        }
+    }
+    if !sorted.contains_key(&0) {
+        return Err(BAD);
+    }
+    Ok(Value::Array(
+        sorted
+            .into_iter()
+            .rev()
+            .map(|(minimum, label)| json!({"minimum":minimum,"label":label}))
+            .collect(),
+    ))
+}
+pub(super) async fn execute(db: &mut PgConnection, c: &Change<'_>) -> Result<Value> {
+    require(c.has("staff"))?;
+    if c.expected < 0 {
+        return Err(BAD);
+    }
+    serial(db, format!("course-gradebook:{}", c.run)).await?;
+    let policy = one(
+        db,
+        "select to_jsonb(p)::text from private.ws_edit_policies p order by version desc limit 1",
+    )
+    .await?;
+    if policy["version"].as_i64().unwrap_or_default() != i64::from(c.expected) {
+        return Err(STALE);
+    }
+    let p = c.data;
+    if c.kind == "gradebook_policy" {
+        let next = c.expected.checked_add(1).ok_or(BAD)?;
+        let canonical = bands(p)?;
+        sqlx::query("insert into private.ws_edit_policies(run_id,version,scheme,bands,created_by) values($1::text::uuid,$2,$3,$4::text::jsonb,auth.uid())").bind(c.run).bind(next).bind(string(&p["scheme"])?).bind(canonical.to_string()).execute(&mut *db).await?;
+        audit(
+            db,
+            "course.gradebook_policy_published",
+            c.run,
+            json!({"version":next,"scheme":p["scheme"]}),
+        )
+        .await?;
+        return Ok(json!({"version":next}));
+    }
+    if policy.is_null() || p.as_object().ok_or(BAD)?.len() != 4 {
+        return Err(BAD);
+    }
+    let user = key(&p["user_id"])?;
+    let reason = string(&p["reason"])?.trim_matches(' ');
+    let expected = p["expected_revision"]
+        .as_u64()
+        .filter(|n| *n < 1_000_000_000)
+        .ok_or(BAD)?;
+    sqlx::query("select set_config('luminovia.ws_user',$1,true)")
+        .bind(&user)
+        .execute(&mut *db)
+        .await?;
+    lock(db, "select user_id from private.ws_lock_enrolled for share").await?;
+    let publish = c.kind == "gradebook_publish";
+    let best = if publish {
+        let chosen = key(&p["attempt_id"])?;
+        serial(db, format!("quiz-attempt:{}:{user}", c.run)).await?;
+        sqlx::query("select version from private.ws_edit_quiz for share")
+            .fetch_optional(&mut *db)
+            .await?;
+        let best = one(db, "select to_jsonb(b)::text from private.ws_best b").await?;
+        if best["attempt_id"] != chosen {
+            return Err(STALE);
+        }
+        best
+    } else {
+        Value::Null
+    };
+    let prior = one(
+        db,
+        "select to_jsonb(g)::text from private.ws_edit_grades g order by revision desc limit 1",
+    )
+    .await?;
+    if prior["revision"].as_u64().unwrap_or_default() != expected {
+        return Err(STALE);
+    }
+    if !publish && prior.is_null() {
+        return Err(BAD);
+    }
+    let reason = if !prior.is_null() {
+        if !(3..=500).contains(&reason.chars().count()) {
+            return Err(BAD);
+        }
+        Some(reason)
+    } else {
+        None
+    };
+    let basis = if publish { &best } else { &prior };
+    let revision = i32::try_from(expected + 1).map_err(|_| BAD)?;
+    let score = integer(&basis["source_score"])?;
+    let (percent, label) = mark(
+        &policy,
+        score,
+        if publish {
+            None
+        } else {
+            Some(string(&p["grade_value"])?.trim_matches(' '))
+        },
+    )?;
+    sqlx::query("insert into private.ws_edit_grades(run_id,user_id,revision,attempt_id,quiz_version,source_score,source_passed,policy_version,grade_percent,grade_label,correction_reason,created_by) values($1::text::uuid,$2::text::uuid,$3,$4::text::uuid,$5,$6,$7,$8,$9,$10,$11,auth.uid())")
+.bind(c.run).bind(&user).bind(revision).bind(string(&basis["attempt_id"])?).bind(integer(&basis["quiz_version"])?).bind(score).bind(flag(basis,"source_passed")).bind(c.expected).bind(percent).bind(label).bind(reason).execute(&mut *db).await?;
+    let event = if publish {
+        "course.gradebook_grade_published"
+    } else {
+        "course.gradebook_grade_corrected"
+    };
+    audit(db,event,c.run,json!({"user_id":user,"revision":revision,"attempt_id":basis["attempt_id"],"policy_version":c.expected})).await?;
+    Ok(json!({"revision":revision}))
+}
+fn mark<'a>(
+    policy: &'a Value,
+    score: i32,
+    correction: Option<&str>,
+) -> Result<(Option<i32>, Option<&'a str>)> {
+    if policy["scheme"] == "percentage" {
+        let number = match correction {
+            None => score,
+            Some(s)
+                if (s == "100" || (1..=2).contains(&s.len()))
+                    && s.bytes().all(|b| b.is_ascii_digit()) =>
+            {
+                s.parse().map_err(|_| BAD)?
+            }
+            _ => return Err(BAD),
+        };
+        return Ok((Some(number), None));
+    }
+    for band in policy["bands"].as_array().ok_or(INVALID)? {
+        let label = string(&band["label"])?;
+        if match correction {
+            Some(s) => label == s,
+            None => integer(&band["minimum"])? <= score,
+        } {
+            return Ok((None, Some(label)));
+        }
+    }
+    Err(BAD)
+}

@@ -102,3 +102,10 @@ async fn lock(db: &mut PgConnection, internal: bool, confirm: bool) -> Result<()
     }
     Ok(())
 }
+pub(super) async fn completion_status(db: &mut PgConnection, run: &str) -> Result<Value> {
+    status::read(
+        db,
+        serde_json::from_value(json!({"p_run_id":run})).map_err(|_| INVALID)?,
+    )
+    .await
+}

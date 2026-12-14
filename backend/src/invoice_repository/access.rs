@@ -20,6 +20,10 @@ pub(super) async fn authorize(
     all: bool,
 ) -> Result<(), ReadError> {
     let denied = ReadError::Denied;
+    if !all && path == "/rpc/academy_support_access" {
+        sqlx::query("select id from private.academy_support_actor where id=$1::text::uuid and id=auth.uid() and current_user='authenticated'").bind(id).fetch_optional(db).await?.ok_or(denied)?;
+        return Ok(());
+    }
     let r = sqlx::query(ACCESS)
         .bind(id)
         .fetch_optional(&mut *db)
@@ -37,7 +41,17 @@ pub(super) async fn authorize(
     let learner = (academy_delivery
         || matches!(
             path,
-            "/rpc/course_text_exam"
+            "/rpc/person_rating"
+                | "/rpc/save_person_rating"
+                | "/rpc/my_course_workspaces"
+                | "/rpc/course_workspace"
+                | "/rpc/course_workspace_action"
+                | "/rpc/course_workspace_navigation"
+                | "/rpc/academy_personal_settings"
+                | "/rpc/academy_save_display_name"
+                | "/rpc/academy_save_appearance"
+                | "/rpc/course_lti_tools"
+                | "/rpc/course_text_exam"
                 | "/rpc/course_text_exam_action"
                 | "/rpc/save_course_quiz_draft"
                 | "/rpc/start_course_quiz_pool"
@@ -114,6 +128,10 @@ pub(super) async fn authorize(
                 | "/rpc/set_course_meeting_link"
                 | "/rpc/set_course_company_platform"
                 | "/rpc/search_course_materials"
+                | "/rpc/my_course_workspaces"
+                | "/rpc/course_workspace"
+                | "/rpc/course_workspace_navigation"
+                | "/rpc/course_workspace_action"
                 | "/rpc/job_briefing"
                 | "/rpc/job_detail"
                 | "/rpc/job_substitutions"
@@ -172,7 +190,16 @@ fn check_edition(r: &sqlx::postgres::PgRow, path: &str) -> Result<(), ReadError>
         }
     }
     let grace_allowed = match path {
-        "/rpc/course_question_bank"
+        "/rpc/course_instructor_rating_overview"
+        | "/rpc/my_course_workspaces"
+        | "/rpc/course_workspace"
+        | "/rpc/course_workspace_entitlement"
+        | "/rpc/academy_personal_settings"
+        | "/rpc/course_lti_tools"
+        | "/rpc/course_lti_ags_grades"
+        | "/rpc/course_xapi_statements"
+        | "/rpc/course_xapi_delivery_monitor"
+        | "/rpc/course_question_bank"
         | "/rpc/course_text_exam"
         | "/rpc/course_enrolments"
         | "/rpc/course_welcome_content"
@@ -224,7 +251,18 @@ fn check_edition(r: &sqlx::postgres::PgRow, path: &str) -> Result<(), ReadError>
         | "/rpc/course_class_options"
         | "/rpc/course_evaluation_comments"
         | "/rpc/authenticator_settings_available" => true,
-        "/rpc/company_integration_keys"
+        "/rpc/academy_save_display_name"
+        | "/rpc/academy_save_appearance"
+        | "/rpc/clear_academy_public_logo"
+        | "/rpc/clear_academy_pwa_icon"
+        | "/rpc/save_academy_white_label"
+        | "/rpc/academy_student_exam_pdf_options"
+        | "/rpc/save_course_lti_tool"
+        | "/rpc/configure_course_lti_advantage"
+        | "/rpc/configure_course_lti_ags"
+        | "/rpc/configure_course_lti_deep_link"
+        | "/rpc/lti_deep_link_review"
+        | "/rpc/company_integration_keys"
         | "/rpc/issue_company_integration_key"
         | "/rpc/issue_scoped_company_integration_key"
         | "/rpc/revoke_company_integration_key"

@@ -70,12 +70,12 @@ async fn publisher(db: &mut PgConnection, run: &str) -> Result<PgRow> {
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-pub(super) struct Reuse {
+pub(in crate::invoice_repository) struct Reuse {
     p_resource_id: String,
     p_target_run_id: String,
     p_copy_metadata: bool,
 }
-pub(super) async fn reuse(db: &mut PgConnection, p: Reuse) -> Result<Value> {
+pub(in crate::invoice_repository) async fn reuse(db: &mut PgConnection, p: Reuse) -> Result<Value> {
     let key = id(&p.p_resource_id)?;
     let target = id(&p.p_target_run_id)?;
     let original = source(db, &key).await?;

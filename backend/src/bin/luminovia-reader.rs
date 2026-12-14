@@ -2,6 +2,8 @@
 //! owner pipes this into psql. The API process has no installation privilege.
 #[path = "reader/academy.rs"]
 mod academy;
+#[path = "reader/academy_profile.rs"]
+mod academy_profile;
 #[path = "reader/access.rs"]
 mod access;
 #[path = "reader/account.rs"]
@@ -112,6 +114,8 @@ mod learning;
 mod learning_files;
 #[path = "reader/lifecycle.rs"]
 mod lifecycle;
+#[path = "reader/lti.rs"]
+mod lti;
 #[path = "reader/materials.rs"]
 mod materials;
 #[path = "reader/messaging.rs"]
@@ -124,6 +128,8 @@ mod participants;
 mod pathways;
 #[path = "reader/payments.rs"]
 mod payments;
+#[path = "reader/people.rs"]
+mod people;
 #[path = "reader/placement.rs"]
 mod placement;
 #[path = "reader/planner.rs"]
@@ -168,6 +174,8 @@ mod topics;
 mod training;
 #[path = "reader/work.rs"]
 mod work;
+#[path = "reader/workspace.rs"]
+mod workspace;
 #[path = "reader/writers.rs"]
 mod writers;
 use std::io::{self, Write};
@@ -210,6 +218,7 @@ impl Projection {
         )?;
         // These intermediates are only consumed through narrower views.
         if name.starts_with("reader_chat_")
+            || name.starts_with("reader_ws_")
             || matches!(
                 name,
                 "notice_course_events"
@@ -371,11 +380,14 @@ fn main() -> io::Result<()> {
         .chain(assessments::PROJECTIONS)
         .chain(readiness::PROJECTIONS)
         .chain(learning_files::PROJECTIONS)
+        .chain(workspace::PROJECTIONS)
+        .chain(lti::PROJECTIONS)
         .chain(exams::PROJECTIONS)
         .chain(coursework::PROJECTIONS)
         .chain(knowledge::PROJECTIONS)
         .chain(attendance::PROJECTIONS)
         .chain(academy::PROJECTIONS)
+        .chain(academy_profile::PROJECTIONS)
         .chain(pathways::PROJECTIONS)
         .chain(enrolments::PROJECTIONS)
         .chain(grading::PROJECTIONS)
@@ -384,9 +396,14 @@ fn main() -> io::Result<()> {
         .chain(participants::PROJECTIONS)
         .chain(messaging::PROJECTIONS)
         .chain(topics::PROJECTIONS)
+        .chain(people::PROJECTIONS)
     {
         if view.name == "reader_identity" {
             identity::factors(&mut out, &login)?;
+        }
+        if view.name == "placement_session" {
+            lti::session(&mut out, &login)?;
+            continue;
         }
         if view.name == "dashboard_reader"
             && let Some(writer) = &writer
@@ -414,6 +431,8 @@ fn main() -> io::Result<()> {
                 | "materials_resources"
                 | "timed_exam_source"
                 | "enrol_welcome_files"
+                | "academy_exam_candidates"
+                | "ws_exam_files"
                 | "notice_course_files"
         ) {
             writeln!(
@@ -467,6 +486,10 @@ fn main() -> io::Result<()> {
     knowledge::commands(&mut access)?;
     classes::commands(&mut access)?;
     creator::commands(&mut access)?;
+    people::commands(&mut access)?;
+    workspace::commands(&mut access)?;
+    academy_profile::commands(&mut access)?;
+    lti::commands(&mut access)?;
     integrations::commands(&mut access)?;
     assessments::commands(&mut access)?;
     enrolments::commands(&mut access)?;

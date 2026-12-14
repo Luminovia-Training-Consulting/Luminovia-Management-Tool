@@ -342,3 +342,85 @@ pub(super) async fn issue(db: &mut PgConnection, p: Issue) -> Result<Value> {
     }
     Ok(json!(true))
 }
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Escalate {
+    p_run_id: String,
+    p_issue: String,
+    p_fingerprint: String,
+    p_from: String,
+    p_until: String,
+    p_assignee_id: String,
+    p_due_at: String,
+    p_reason: String,
+    p_organisation_id: Option<String>,
+    p_topic_id: Option<String>,
+}
+async fn escalated(db: &mut PgConnection, p: &Escalate) -> Result<Option<Value>> {
+    let rows=sqlx::query("select t.id::text,t.state,t.due_at::text,t.display_name,x.fingerprint from private.training_check_tasks x join private.work_visible t on t.id=x.task_id and t.scope='operations' where x.issue=$1 order by t.created_at desc,t.id")
+ .bind(&p.p_issue).fetch_all(db).await?;
+    let mut done = None;
+    for r in rows {
+        let state: &str = r.try_get("state")?;
+        let due = r
+            .try_get::<Option<&str>, _>("due_at")?
+            .map(instant)
+            .transpose()?;
+        let detail = json!({"id":r.try_get::<&str,_>("id")?,"state":state,"due_at":due,"assignee":r.try_get::<&str,_>("display_name")?});
+        if matches!(state, "open" | "doing") {
+            return Ok(Some(detail));
+        }
+        if state == "done" && r.try_get::<&str, _>("fingerprint")? == p.p_fingerprint {
+            done = Some(detail);
+        }
+    }
+    Ok(done)
+}
+pub(super) async fn escalate(db: &mut PgConnection, p: Escalate) -> Result<Value> {
+    use super::super::training;
+    let run = id(&p.p_run_id)?;
+    let assignee = id(&p.p_assignee_id)?;
+    let due: Timestamp = p.p_due_at.parse().map_err(|_| BAD)?;
+    let reason = p.p_reason.trim();
+    if !(3..=1000).contains(&reason.chars().count()) {
+        return Err(BAD);
+    }
+    check_issue(db, &run, &p.p_issue, &p.p_fingerprint).await?;
+    sqlx::query("select pg_advisory_xact_lock(hashtextextended($1,0))")
+        .bind(format!("training-escalation:{run}:{}", p.p_issue))
+        .execute(&mut *db)
+        .await?;
+    if let Some(task) = escalated(db, &p).await? {
+        return Ok(task);
+    }
+    let range=training::TrainingRequest::parse(json!({"p_from":p.p_from,"p_until":p.p_until,"p_organisation_id":p.p_organisation_id,"p_topic_id":p.p_topic_id}).to_string().as_bytes()).ok_or(BAD)?;
+    let facts = training::issues(db, range).await?;
+    let item = facts["issues"]
+        .as_array()
+        .ok_or(INVALID)?
+        .iter()
+        .find(|row| {
+            row["run_id"] == run
+                && row["code"] == p.p_issue
+                && row["fingerprint"] == p.p_fingerprint
+        })
+        .ok_or(STALE)?;
+    let a = actor(db).await?;
+    if due <= a.now || due > time(&item["starts_at"])?.ok_or(INVALID)? {
+        return Err(BAD);
+    }
+    let title: String = item["title"]
+        .as_str()
+        .ok_or(INVALID)?
+        .chars()
+        .take(200)
+        .collect();
+    let task=work_edit::save(db,work_edit::Save::new(json!({"title":title,"description":reason,"scope":"operations","state":"open","assignee_id":assignee,"due_at":utc(due),"time_zone":a.zone,"source_message_id":null}))?).await?;
+    let key = task["id"].as_str().ok_or(INVALID)?;
+    let changed=sqlx::query("update private.training_check_tasks set task_id=$1::text::uuid where issue=$2 and fingerprint=$3").bind(key).bind(&p.p_issue).bind(&p.p_fingerprint).execute(&mut *db).await?;
+    if changed.rows_affected() == 0 {
+        sqlx::query("insert into private.training_check_tasks(run_id,issue,fingerprint,task_id) values($1::text::uuid,$2,$3,$4::text::uuid)").bind(run).bind(&p.p_issue).bind(&p.p_fingerprint).bind(key).execute(&mut *db).await?;
+    }
+    escalated(db, &p).await?.ok_or(STALE)
+}

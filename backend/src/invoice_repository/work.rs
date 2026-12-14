@@ -149,10 +149,21 @@ async fn assignees(db: &mut PgConnection) -> Result<Value, ReadError> {
             .collect(),
     ))
 }
-const TASK_ROWS:&str="select id::text,title,description,scope,state,due_at::text,time_zone,version,
+pub(super) fn task_json(r: PgRow) -> Result<Value, ReadError> {
+    Ok(
+        json!({"id":text(&r,"id")?,"title":text(&r,"title")?,"description":text(&r,"description")?,
+ "scope":text(&r,"scope")?,"state":text(&r,"state")?,"due_at":when(&r,"due_at")?,"time_zone":text(&r,"time_zone")?,
+ "version":r.try_get::<i32,_>("version")?,"creator_id":text(&r,"creator_id")?,"assignee_id":text(&r,"assignee_id")?,
+ "assignee_name":text(&r,"display_name")?,"source_message_id":optional(&r,"source_message_id")?,
+ "source_room_id":optional(&r,"room_id")?,"created_at":when(&r,"created_at")?,"updated_at":when(&r,"updated_at")?}),
+    )
+}
+macro_rules! task_rows {($condition:literal)=>{concat!("select id::text,title,description,scope,state,due_at::text,time_zone,version,
  creator_id::text,assignee_id::text,display_name,source_message_id::text,room_id::text,created_at::text,updated_at::text
- from private.work_visible t where ($1='' or t.state=$1) and ($2::text is null or
- (t.created_at,t.id)<($2::text::timestamptz,$3::text::uuid)) order by t.created_at desc,t.id desc limit $4";
+ from private.work_visible t where ",$condition)}}
+pub(super) const ONE_TASK: &str = task_rows!("id=$1::text::uuid");
+const TASK_ROWS:&str=task_rows!("($1='' or t.state=$1) and ($2::text is null or
+ (t.created_at,t.id)<($2::text::timestamptz,$3::text::uuid)) order by t.created_at desc,t.id desc limit $4");
 const TEMPLATES: &str = "select id::text,title,shared,items::text,version,archived,creator_id::text
  from private.work_templates order by created_at desc,id limit $1";
 async fn tasks(db: &mut PgConnection, actor: &Actor, page: Page) -> Result<Value, ReadError> {
@@ -165,11 +176,7 @@ async fn tasks(db: &mut PgConnection, actor: &Actor, page: Page) -> Result<Value
         .await?;
     let mut items = vec![];
     for r in rows {
-        items.push(json!({"id":text(&r,"id")?,"title":text(&r,"title")?,"description":text(&r,"description")?,
- "scope":text(&r,"scope")?,"state":text(&r,"state")?,"due_at":when(&r,"due_at")?,"time_zone":text(&r,"time_zone")?,
- "version":r.try_get::<i32,_>("version")?,"creator_id":text(&r,"creator_id")?,"assignee_id":text(&r,"assignee_id")?,
- "assignee_name":text(&r,"display_name")?,"source_message_id":optional(&r,"source_message_id")?,
- "source_room_id":optional(&r,"room_id")?,"created_at":when(&r,"created_at")?,"updated_at":when(&r,"updated_at")?}));
+        items.push(task_json(r)?);
     }
     let mut templates = vec![];
     for r in bounded(

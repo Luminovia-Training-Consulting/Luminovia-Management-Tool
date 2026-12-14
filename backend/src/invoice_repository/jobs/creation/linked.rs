@@ -2,7 +2,7 @@ use super::*;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-pub(in crate::invoice_repository::jobs) struct Linked {
+pub(in crate::invoice_repository) struct Linked {
     p_course_run_id: String,
     p_payload: Value,
     p_client_id: String,
@@ -33,7 +33,7 @@ pub(in crate::invoice_repository::jobs) async fn preset(
     .create(db, Some(origin))
     .await
 }
-pub(in crate::invoice_repository::jobs) async fn linked(
+pub(in crate::invoice_repository) async fn linked(
     db: &mut PgConnection,
     p: Linked,
 ) -> Result<Value> {

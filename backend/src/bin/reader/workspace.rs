@@ -1,0 +1,322 @@
+use super::{Projection, commands::Commands};
+pub(super) const PROJECTIONS: &[Projection] = &[
+    Projection::new(
+        "reader_ws_scope",
+        r#"select scope.*, manager or teacher staff from (
+ select r.id,r.organisation_id,i.edition='internal' internal,
+ coalesce(i.edition='internal' or statement_timestamp()<i.expires_at,false) writable,
+ exists(select from private.reader_grants where permission='courses.manage') manager,
+ exists(select from public.jobs j join public.job_claims c on c.job_id=j.id
+ where j.course_run_id=r.id and c.lecturer_id=auth.uid() and c.status='confirmed'
+ and exists(select from private.reader_roles where role in ('lecturer','senior_lecturer'))
+ and not exists(select from private.reader_company_blocks b where b.organisation_id=r.organisation_id)
+ and (i.edition='internal' or exists(select from private.academy_course_instructors t where t.course_id=r.id
+ and t.claim_id=c.id and t.instructor_id=auth.uid() and t.released_at is null))) teacher,
+ exists(select from private.reader_lms_clients where organisation_id=r.organisation_id) client,
+ enabled.standard and exists(select from public.course_enrolments e join public.user_roles u on u.user_id=e.user_id and u.role='participant'
+ join private.company_participant_memberships m on m.user_id=e.user_id and m.organisation_id=r.organisation_id and m.status='active'
+ where e.user_id=auth.uid() and e.course_run_id=r.id and e.status in ('enrolled','completed')) learner,
+ enabled.standard,enabled.standard and ((i.edition='internal' and exists(select from private.company_premium_settings p
+ where p.organisation_id=r.organisation_id and p.enabled and p.activation))
+ or (i.edition<>'internal' and i.modules is distinct from '["lms-standard"]'::jsonb)) premium,
+ exists(select from private.reader_customer_runs v where v.id=r.id) disclosed
+ from public.course_runs r cross join private.reader_installation i
+ cross join lateral (select exists(select from public.organisations o where o.id=r.organisation_id and o.archived_at is null
+ and ((i.edition='internal' and i.enabled) or (i.edition<>'internal' and i.starts_at<=statement_timestamp()
+ and statement_timestamp()<i.grace_until and i.licensed_release=i.installed_release))) standard) enabled
+ where r.archived_at is null and exists(select from private.reader_identity where operational or participant)
+ and (r.id=nullif(current_setting('luminovia.workspace_run',true),'')::uuid or
+ (current_setting('request.path',true)='/rpc/my_course_workspaces' and (i.edition<>'internal' or i.enabled)))
+ ) scope where (manager or teacher or client or (learner and (premium or current_setting('request.path',true)<>'/rpc/course_workspace_entitlement')))
+ and (internal or standard or current_setting('request.path',true)='/rpc/course_workspace_entitlement')"#,
+    ),
+    Projection::new(
+        "ws_course",
+        r#"select a.*,t.title,t.description,t.syllabus,r.time_zone,
+ case when a.disclosed then r.venue else '' end venue,r.delivery_type,
+ case when a.disclosed then o.name end organisation_name,
+ schedule.*,coalesce(schedule.ends_at<now(),false) ended,
+ a.premium and exists(select from private.course_exam_settings e where e.run_id=r.id and e.required) exam_required
+ from private.reader_ws_scope a join public.course_runs r on r.id=a.id
+ join public.course_templates t on t.id=r.template_id left join public.organisations o on o.id=r.organisation_id
+ cross join lateral (select min(starts_at) starts_at,max(ends_at) ends_at,
+ min(starts_at) filter(where starts_at>statement_timestamp()) next_start_at,
+ count(*) session_count,count(*) filter(where ends_at<=statement_timestamp()) elapsed_session_count
+ from public.course_sessions where course_run_id=r.id) schedule"#,
+    ),
+    Projection::new(
+        "ws_catalogue",
+        r#"select c.*,array(select p.display_name from public.profiles p where p.active
+ and exists(select from public.job_claims claim join public.jobs j on j.id=claim.job_id
+ where claim.lecturer_id=p.id and j.course_run_id=c.id and claim.status='confirmed' and (c.internal or
+ exists(select from private.academy_course_instructors t where t.course_id=c.id and t.claim_id=claim.id
+ and t.instructor_id=p.id and t.released_at is null))) order by p.display_name,p.id) instructor_names
+ from private.ws_course c where current_setting('request.path',true)='/rpc/my_course_workspaces'"#,
+    ),
+    Projection::new(
+        "reader_ws_detail",
+        r#"select * from private.reader_ws_scope
+ where id=nullif(current_setting('luminovia.workspace_run',true),'')::uuid
+ and current_setting('request.path',true) in ('/rpc/course_workspace','/rpc/course_workspace_action')"#,
+    ),
+    Projection::new(
+        "ws_details",
+        r#"select c.id,now() snapshot,
+ case when c.learner then (select status from public.course_enrolments e where e.course_run_id=c.id and e.user_id=auth.uid() and status in('enrolled','completed')) end learner_status,
+ c.disclosed and (c.manager or c.client or exists(select from public.jobs j join private.reader_customer_jobs x on x.id=j.id where j.course_run_id=c.id)) inherited,
+ s.version settings_version,link.url,link.version link_version,link.company_platform,
+ (select b.job_id from private.training_block_imports b where b.course_run_id=c.id and c.internal
+ and ((c.manager and exists(select from private.reader_grants where permission='jobs.manage'))
+ or (c.teacher and exists(select from private.reader_visible_jobs v join public.job_claims j on j.job_id=v.id
+ where v.id=b.job_id and j.lecturer_id=auth.uid() and j.status='confirmed'))) limit 1) training_block_job_id,
+ es.version exam_version, coalesce(statement_timestamp()>=t.visible_from,true) visible
+ from private.reader_ws_detail c join public.course_runs r on r.id=c.id
+ left join private.course_workspace_settings s on s.run_id=c.id and c.premium
+ left join private.course_meeting_links link on link.course_run_id=c.id and c.disclosed and c.premium
+ and r.delivery_type='online' and not exists(select from public.course_sessions where course_run_id=c.id group by course_run_id having max(ends_at)<now())
+ left join private.course_exam_settings es on es.run_id=c.id and c.premium
+ left join private.course_timed_exams t on t.run_id=c.id and c.premium"#,
+    ),
+    Projection::new(
+        "ws_contacts",
+        r#"select p.id,p.name,p.email,p.phone,(p.id=s.contact_id) selected,
+ o.archived_at is null active,d.organisation_id is not null configured,p.id=d.contact_id preferred,
+ btrim(p.name)<>'' and ((p.email ~ '^[^[:space:]@]+@[^[:space:]@]+[.][^[:space:]@]+$' and strpos(p.email,chr(92))=0)
+ or (p.phone ~ '^[+0-9 ()./-]{3,50}$' and translate(p.phone,' ()./-','') ~ '^\+?[0-9]{3,20}$')) reachable
+ from private.reader_ws_detail c join private.ws_details w using(id)
+ join public.organisation_contacts p on p.organisation_id=c.organisation_id and p.archived_at is null
+ join public.organisations o on o.id=p.organisation_id
+ left join private.course_workspace_settings s on s.run_id=c.id left join private.company_dispatch_settings d on d.organisation_id=o.id
+ where c.disclosed and ((c.premium and (c.manager or p.id=s.contact_id)) or (w.inherited and (c.premium or c.internal)))"#,
+    ),
+    Projection::new(
+        "ws_sessions",
+        r#"select s.id,s.starts_at,s.ends_at,a.state attendance,a.minutes,coalesce(a.version,0) version,a.register_status personal_register_status
+ from private.reader_ws_detail c join public.course_sessions s on s.course_run_id=c.id
+ left join private.course_attendance a on a.user_id=auth.uid() and a.session_id=s.id and (c.premium or c.learner)"#,
+    ),
+    Projection::new(
+        "ws_roster",
+        r#"select e.user_id,p.display_name name,e.status,cr.id completion_id
+ from private.reader_ws_detail c join public.course_enrolments e on e.course_run_id=c.id and e.status in ('enrolled','completed')
+ join public.profiles p on p.id=e.user_id left join private.course_completion_records cr on cr.run_id=c.id and cr.user_id=e.user_id and cr.revoked_at is null
+ where c.premium and (c.staff or c.client) and (c.manager or (p.active and exists(select from public.user_roles where user_id=p.id and role='participant')
+ and exists(select from private.company_participant_memberships m where m.user_id=p.id and m.organisation_id=c.organisation_id and m.status='active')))"#,
+    ),
+    Projection::new(
+        "ws_register",
+        r#"select a.user_id,s.id session_id,a.state,a.minutes,a.version from private.ws_sessions s
+ join private.course_attendance a on a.session_id=s.id join private.ws_roster r on r.user_id=a.user_id"#,
+    ),
+    Projection::new(
+        "ws_audit",
+        r#"select a.id,a.user_id,a.session_id,a.reason,a.old_state,a.new_state,a.created_at
+ from private.course_attendance_audit a join private.ws_sessions s on s.id=a.session_id where exists(select from private.reader_ws_detail where premium and staff)"#,
+    ),
+    Projection::new(
+        "ws_preparation",
+        r#"select i.id,i.label,i.done,i.client_visible,i.version
+ from private.course_preparation_items i join private.reader_ws_detail c on i.run_id=c.id where c.premium and (c.staff or (c.client and i.client_visible))"#,
+    ),
+    Projection::new(
+        "ws_questions",
+        r#"select q.id,q.body,q.answer,q.version,q.author_id=auth.uid() mine,q.created_at
+ from private.course_questions q join private.reader_ws_detail c on q.run_id=c.id where c.premium and (c.staff or c.learner)"#,
+    ),
+    Projection::new(
+        "ws_notebook",
+        r#"select n.body,n.version from private.course_notebooks n join private.reader_ws_detail c on n.run_id=c.id where c.premium and n.user_id=auth.uid()"#,
+    ),
+    Projection::new(
+        "ws_feedback",
+        r#"select f.rating,f.comment,f.version from private.course_feedback f join private.reader_ws_detail c on f.run_id=c.id where c.premium and f.user_id=auth.uid()"#,
+    ),
+    Projection::new(
+        "ws_summary",
+        r#"select count(*) total,case when count(*)>=3 then round(avg(f.rating),2) end average,
+ case when count(*)>=3 then array_agg(f.comment) filter(where f.comment<>'') else array[]::text[] end comments
+ from private.course_feedback f join private.reader_ws_detail c on f.run_id=c.id where c.premium and (c.staff or c.client)"#,
+    ),
+    Projection::new(
+        "ws_completion",
+        r#"select x.id,x.created_at from private.course_completion_records x join private.reader_ws_detail c on x.run_id=c.id where c.premium and x.user_id=auth.uid() and x.revoked_at is null"#,
+    ),
+    Projection::new(
+        "ws_repeat",
+        r#"select x.id,x.payload->'sessions' sessions from private.client_course_requests x join public.jobs j on j.id=x.job_id
+ join private.reader_ws_detail c on j.course_run_id=c.id and c.organisation_id=x.organisation_id where c.premium and c.internal and c.client order by x.created_at limit 1"#,
+    ),
+    Projection::new(
+        "reader_ws_files",
+        r#"select x.id,x.run_id,x.ownership_kind,x.category,x.audience,x.created_at,
+ v.id version_id,v.original_name name,v.version,v.sha256,
+ exists(select from private.course_resource_acknowledgements a where a.resource_id=x.id and a.user_id=auth.uid()) acknowledged,
+ exists(select from private.course_attendance_evidence e where e.resource_id=x.id) evidence,
+ c.internal,c.client,c.manager,c.premium,c.standard,d.unfenced,
+ (c.staff or x.audience='all' or (c.client and x.audience='client') or (c.learner and x.audience='participants')) permitted,
+ c.teacher and x.created_by=auth.uid() and d.scope='personal' and d.kind='material' and d.owner_id=auth.uid() and d.uploaded_by=auth.uid() and v.uploaded_by=auth.uid() own_material,
+ x.created_by=auth.uid() and (c.manager or (c.client and x.ownership_kind='company') or (c.teacher and x.ownership_kind='lecturer')) academy_owner,
+ d.kind='material' and not exists(select from private.course_attendance_evidence e where e.version_id=v.id)
+ and not exists(select from private.course_exam_documents e where e.version_id=v.id) standard_file
+ from private.reader_ws_detail c join private.course_resources x on x.run_id=c.id and x.removed_at is null
+ join public.document_versions v on v.id=x.version_id and v.status='clean'
+ join private.learning_file_documents d on d.id=v.document_id and d.deleted_at is null
+ where c.standard and not exists(select from private.deletion_operations op where op.status<>'completed' and (op.target_id in(x.id,v.id,c.id,d.id,d.owner_id,d.uploaded_by,c.organisation_id,x.created_by)
+ or exists(select from jsonb_array_elements(op.scope) e where e->>'table'='private.course_resources')))"#,
+    ),
+    Projection::new(
+        "ws_files",
+        r#"select f.id,f.name,case when f.permitted then f.version_id end version_id,f.version,
+ case when f.permitted then f.sha256 end sha256,f.ownership_kind,f.category,f.audience,f.permitted and f.acknowledged acknowledged,
+ f.created_at,not f.permitted hidden,
+ not f.evidence and case when not f.internal then f.academy_owner else
+ f.manager or f.own_material or h.manage or (f.client and f.audience in ('client','all') and f.sha256 is not null and f.unfenced) end can_remove
+ from private.reader_ws_files f cross join lateral (select f.internal and f.client and f.ownership_kind='company' and f.audience in ('staff','participants')
+ and (f.category='material' or (f.category='report' and f.premium)) and f.standard_file and not f.evidence and f.sha256 is not null and f.unfenced manage) h
+ where (f.permitted and (f.premium or (f.category='material' and f.standard_file))) or h.manage"#,
+    ),
+    Projection::new(
+        "ws_share",
+        r#"select v.id,v.original_name name,v.version from private.reader_ws_detail c
+ join public.documents doc on (doc.scope='personal' and doc.owner_id=auth.uid()) or exists(select from public.jobs j where j.id=doc.job_id and j.course_run_id=c.id)
+ join private.learning_file_documents d on d.id=doc.id join public.document_versions v on v.document_id=d.id
+ where c.manager and d.kind='material' and d.deleted_at is null and v.status='clean' and (c.premium or
+ ((select edition<>'internal' or enabled from private.reader_installation) and d.unfenced
+ and not exists(select from private.course_attendance_evidence e where e.version_id=v.id)
+ and not exists(select from private.course_exam_documents e where e.version_id=v.id)))"#,
+    ),
+    Projection::new(
+        "ws_exam_files",
+        r#"select e.id,v.original_name name,v.id version_id,v.version,e.audience,e.created_at,
+ coalesce((c.staff or c.client) and c.writable and e.created_by=auth.uid() and d.owner_id=auth.uid(),false) can_remove
+ from private.reader_ws_detail c join private.course_exam_documents e on e.run_id=c.id and e.removed_at is null
+ join public.document_versions v on v.id=e.version_id and v.status='clean' and v.sha256 is not null and v.mime_type='application/pdf'
+ join public.documents d on d.id=v.document_id and d.deleted_at is null
+ left join private.course_exam_settings settings on settings.run_id=c.id
+ left join private.course_timed_exams t on t.run_id=c.id
+ where c.premium and (e.audience='students' or c.staff)
+ and (c.staff or c.client or (settings.required and (t.run_id is null or (t.published_at is null and statement_timestamp()>=t.starts_at
+ and statement_timestamp()<t.ends_at+make_interval(mins=>coalesce((select extra_minutes from private.course_exam_time_revisions
+ where run_id=c.id and participant_id=auth.uid() order by revision desc limit 1),0))))
+ and not exists(select from public.document_versions newer join private.course_exam_documents x on x.version_id=newer.id
+ where newer.document_id=d.id and newer.version>v.version and x.run_id=c.id and x.audience='students')))
+ and (c.internal or (v.sha256 ~ '^[0-9a-f]{64}$' and nullif(btrim(v.scanner_version),'') is not null
+ and not exists(select from private.learning_file_fences f where f.id=d.id)
+ and not exists(select from private.support_attachments x where x.document_id=d.id)
+ and not exists(select from private.accounting_customer_invoices x where x.document_id=d.id)
+ and not exists(select from private.accounting_customer_credit_notes x where x.document_id=d.id)
+ and ((e.audience='students' and settings.required and not exists(select from private.course_exam_documents x where x.version_id=v.id and x.audience='exam_staff'))
+ or (e.audience='exam_staff' and d.kind='material' and not exists(select from private.academy_course_material_intake x
+ join public.document_versions u on u.id=x.version_id where u.document_id=d.id and (x.purpose<>'exam_staff' or x.run_id<>c.id))
+ and not exists(select from private.course_resources x join public.document_versions u on u.id=x.version_id where u.document_id=d.id and x.removed_at is null)
+ and not exists(select from private.course_exam_documents x join public.document_versions u on u.id=x.version_id where u.document_id=d.id and (x.audience<>'exam_staff' or x.run_id<>c.id))))))"#,
+    ),
+    Projection::new(
+        "reader_ws_quiz",
+        r#"select q.run_id,q.version,v.questions,v.published,v.pass_percent,v.max_attempts,c.staff,c.learner,p.draw_count
+ from private.reader_ws_detail c join private.course_quizzes q on q.run_id=c.id
+ join private.course_quiz_versions v on v.run_id=q.run_id and v.version=q.version
+ left join private.course_quiz_pool_blueprints p on p.run_id=q.run_id and p.quiz_version=q.version
+ where c.premium and (c.staff or v.published)"#,
+    ),
+    Projection::new(
+        "ws_draw",
+        r#"select d.request_id,d.positions from private.course_quiz_pool_draws d join private.reader_ws_quiz q
+ on d.run_id=q.run_id and d.quiz_version=q.version where q.learner and d.user_id=auth.uid()
+ and not exists(select from private.course_quiz_attempts a where a.user_id=auth.uid() and a.request_id=d.request_id)
+ order by d.attempt_number desc limit 1"#,
+    ),
+    Projection::new(
+        "ws_quiz",
+        r#"select q.version,q.published,q.pass_percent,q.max_attempts,q.draw_count,
+ (select count(*) from private.course_quiz_attempts a where a.run_id=q.run_id and a.quiz_version=q.version and a.user_id=auth.uid()) attempts,
+ exists(select from private.course_quiz_attempts a where a.run_id=q.run_id and a.quiz_version=q.version and a.user_id=auth.uid() and a.passed) passed,
+ (select score from private.course_quiz_attempts a where a.run_id=q.run_id and a.quiz_version=q.version and a.user_id=auth.uid() order by created_at desc limit 1) last_score
+ from private.reader_ws_quiz q"#,
+    ),
+    Projection::new(
+        "ws_draft",
+        r#"select d.request_id,d.revision,d.answers from private.course_quiz_answer_drafts d join private.reader_ws_quiz q
+ on d.run_id=q.run_id and d.quiz_version=q.version where q.learner and not q.staff and d.user_id=auth.uid()"#,
+    ),
+    Projection::new(
+        "ws_prompts",
+        r#"select item.body->'prompt' prompt,item.body->'options' options,
+ case when q.staff then item.body->'correct' end correct,case when q.staff then s.question_id end question_id,
+ case when q.staff then s.question_revision end revision,h.attribution h5p_attribution,
+ case when q.staff or q.draw_count is null then item.ord else array_position(d.positions,item.ord::int-1) end position
+ from private.reader_ws_quiz q cross join lateral jsonb_array_elements(q.questions) with ordinality item(body,ord)
+ left join private.ws_draw d on true
+ left join private.course_quiz_bank_sources s on s.run_id=q.run_id and s.quiz_version=q.version and s.position=item.ord-1
+ left join private.lms_h5p_question_imports h on h.question_id=s.question_id
+ where q.staff or q.draw_count is null or (q.learner and item.ord-1=any(d.positions))"#,
+    ),
+    Projection::new(
+        "ws_writer",
+        r#"select c.*,auth.uid() actor,p.display_name,
+ nullif(current_setting('luminovia.ws_user',true),'')::uuid subject,
+ nullif(current_setting('luminovia.ws_session',true),'')::uuid session_key,
+ nullif(current_setting('luminovia.ws_version',true),'')::uuid version_key,
+ current_setting('luminovia.ws_action',true) operation
+ from private.reader_ws_detail c join public.profiles p on p.id=auth.uid() and p.active
+ where c.internal and c.standard and current_setting('request.path',true)='/rpc/course_workspace_action'"#,
+    ),
+    Projection::new(
+        "ws_share_source",
+        r#"select v.id,d.id document_id from private.ws_writer c
+ join public.document_versions v on v.id=c.version_key join private.learning_file_documents d on d.id=v.document_id
+ join public.documents doc on doc.id=d.id
+ where (c.staff or c.client) and c.operation='resource_share' and d.kind='material' and d.deleted_at is null and v.status='clean' and v.sha256 is not null
+ and ((d.scope='personal' and d.owner_id=auth.uid()) or (c.manager and exists(select from public.jobs j where j.id=doc.job_id and j.course_run_id=c.id)))
+ and (c.premium or (not exists(select from private.course_attendance_evidence e where e.version_id=v.id)
+ and not exists(select from private.course_exam_documents e where e.version_id=v.id)))"#,
+    ),
+    Projection::new(
+        "ws_scoring",
+        r#"select q.questions from private.reader_ws_quiz q join private.ws_writer w on w.id=q.run_id
+ where w.operation='quiz_attempt' and q.learner and q.published"#,
+    ),
+    Projection::new(
+        "ws_best",
+        r#"select a.id attempt_id,a.score source_score,a.passed source_passed,a.quiz_version
+ from private.ws_writer w join private.reader_ws_quiz q on q.run_id=w.id and q.published
+ join private.course_quiz_attempts a on a.user_id=w.subject and a.quiz_version=q.version and a.run_id=w.id
+ where w.staff and w.operation='gradebook_publish' order by a.score desc,a.created_at desc,a.id limit 1"#,
+    ),
+];
+pub(super) fn commands(c: &mut Commands<'_, impl std::io::Write>) -> std::io::Result<()> {
+    c.install("ws_lock_","exists(select from private.ws_writer)",&[
+("run","id","public.course_runs","id=(select id from private.ws_writer) and archived_at is null","select,update(id)"),
+("platform","singleton","private.platform_lms_settings","singleton and enabled","select,update(singleton)"),
+("company","id","public.organisations","id=(select organisation_id from private.ws_writer) and archived_at is null","select,update(id)"),
+("premium","organisation_id","private.company_premium_settings","organisation_id=(select organisation_id from private.ws_writer) and enabled and activation","select,update(organisation_id)"),
+("account","id","public.profiles","id=auth.uid() and active","select,update(id)"),
+("roles","role","public.user_roles","user_id=auth.uid()","select,update(role)"),
+("claims","id","public.job_claims","lecturer_id=auth.uid() and status='confirmed' and job_id in(select id from public.jobs where course_run_id=(select id from private.ws_writer))","select,update(id)"),
+("membership","organisation_id","public.client_organisation_memberships","user_id=auth.uid() and removed_at is null and organisation_id=(select organisation_id from private.ws_writer)","select,update(organisation_id)"),
+("enrolled","user_id","public.course_enrolments","status in ('enrolled','completed') and exists(select from private.ws_writer w where w.staff and w.premium and w.id=course_run_id and w.subject=user_id)","select,update(user_id)"),
+("document","id","public.documents","id in(select document_id from private.ws_share_source)","select,update(id)"),
+("version","id","public.document_versions","id in(select id from private.ws_share_source)","select,update(id)"),
+("resource","id,run_id,version_id,audience,category,ownership_kind,created_by,removed_at","private.course_resources",r#"exists(select from private.ws_writer w where w.id=course_resources.run_id and (w.staff or w.client)
+ and (w.premium or course_resources.category='material') and ((w.operation='resource_share' and course_resources.version_id in(select id from private.ws_share_source))
+ or (w.operation='resource_remove' and course_resources.id=nullif(current_setting('luminovia.ws_resource',true),'')::uuid)))"#,"select,insert,update(category,removed_at)"),
+("audit","actor_id,action,resource_id,details","public.audit_events","actor_id=auth.uid() and action in ('course.resource_share','course.resource_remove','course.completion_revoked','course.gradebook_policy_published','course.gradebook_grade_published','course.gradebook_grade_corrected')","insert")
+])?;
+    c.install("ws_edit_","exists(select from private.ws_writer where premium)",&[
+("preparation","id,run_id,label,client_visible,done,version,updated_at,updated_by","private.course_preparation_items","run_id in(select id from private.ws_writer where staff)","select,insert,update(done,version,updated_at,updated_by)"),
+("settings","run_id,contact_id,version","private.course_workspace_settings","run_id in(select id from private.ws_writer where manager)","select,insert,update(version,contact_id)"),
+("ack","resource_id,user_id","private.course_resource_acknowledgements","user_id=auth.uid() and resource_id in(select id from private.ws_files where not hidden)","select,insert"),
+("notes","run_id,user_id,body,version","private.course_notebooks","user_id=auth.uid() and run_id=(select id from private.ws_writer)","select,insert,update(body,version)"),
+("questions","id,run_id,body,author_id,answer,answered_by,version","private.course_questions","run_id in(select id from private.ws_writer where staff or (learner and author_id=auth.uid()))","select,insert,update(answer,answered_by,version)"),
+("feedback","run_id,user_id,kind,rating,comment,version","private.course_feedback","run_id in(select id from private.ws_writer where learner or client) and user_id=auth.uid()","select,insert,update(rating,comment,version)"),
+("attendance","*","private.course_attendance",r#"exists(select from private.ws_writer w join public.course_sessions s on s.course_run_id=w.id and s.id=w.session_key
+ where s.id=course_attendance.session_id and ((w.staff and w.subject=course_attendance.user_id) or (w.learner and course_attendance.user_id=auth.uid())))"#,"select,insert(session_id,user_id,state,minutes),update(state,minutes,version,updated_at)"),
+("history","session_id,user_id,actor_id,old_state,new_state,reason","private.course_attendance_audit","actor_id=auth.uid() and exists(select from private.ws_writer w where w.staff and course_attendance_audit.session_id=w.session_key and course_attendance_audit.user_id=w.subject)","insert"),
+("cert","id,run_id,user_id,revoked_at,revoked_by,revocation_reason,snapshot","private.course_completion_records","run_id in(select id from private.ws_writer where staff or (learner and course_completion_records.user_id=auth.uid()))","select,insert(run_id,user_id,snapshot),update(revoked_at,revoked_by,revocation_reason)"),
+("quiz","run_id,version","private.course_quizzes","run_id in(select id from private.ws_writer where staff)","select,insert,update(version)"),
+("versions","run_id,version,questions,pass_percent,max_attempts,published","private.course_quiz_versions","run_id in(select id from private.ws_writer where staff)","insert"),
+("attempt","id,run_id,quiz_version,user_id,request_id,answers,score,passed","private.course_quiz_attempts","user_id=auth.uid() and run_id in(select id from private.ws_writer where learner)","select,insert"),
+("policies","run_id,version,scheme,bands,created_by","private.course_gradebook_policies","run_id in(select id from private.ws_writer where staff)","select,insert"),
+("grades","run_id,user_id,revision,attempt_id,quiz_version,source_score,source_passed,policy_version,grade_percent,grade_label,correction_reason,created_by","private.course_gradebook_revisions","exists(select from private.ws_writer w where w.staff and w.subject=course_gradebook_revisions.user_id and w.id=course_gradebook_revisions.run_id)","select,insert")
+])
+}

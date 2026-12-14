@@ -68,7 +68,30 @@ struct Context {
 type Companies = BTreeSet<(String, String)>;
 type Topics = BTreeSet<(String, String, String)>;
 
+pub(super) async fn issues(
+    db: &mut PgConnection,
+    range: TrainingRequest,
+) -> Result<Value, ReadError> {
+    let name: String =
+        sqlx::query_scalar("select time_zone from private.training_actor where courses")
+            .fetch_optional(&mut *db)
+            .await?
+            .ok_or(ReadError::Denied)?;
+    let ctx = Context::new(range, &name)?;
+    operations::read(db, &ctx, &mut Companies::new(), &mut Topics::new()).await
+}
 impl Context {
+    fn new(range: TrainingRequest, name: &str) -> Result<Self, ReadError> {
+        let zone = TimeZone::get(name).map_err(|_| ReadError::Invalid)?;
+        Ok(Context {
+            begin: midnight(range.from, &zone)?,
+            end: midnight(range.until, &zone)?,
+            zone,
+            range,
+            now: Timestamp::now(),
+        })
+    }
+
     async fn window(
         &self,
         db: &mut PgConnection,
@@ -157,14 +180,7 @@ impl InvoiceRepository {
                 .fetch_optional(&mut *tx)
                 .await?
                 .ok_or(ReadError::Denied)?;
-        let zone = TimeZone::get(&name).map_err(|_| ReadError::Invalid)?;
-        let ctx = Context {
-            begin: midnight(range.from, &zone)?,
-            end: midnight(range.until, &zone)?,
-            zone,
-            range,
-            now: Timestamp::now(),
-        };
+        let ctx = Context::new(range, &name)?;
         let mut clients = Companies::new();
         let mut topics = Topics::new();
         let receivables = if gross {

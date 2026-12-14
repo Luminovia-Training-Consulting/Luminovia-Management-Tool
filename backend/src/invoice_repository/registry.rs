@@ -35,6 +35,10 @@ macro_rules! modules {
  }
 }
 modules! {
+    people, PEOPLE_ROUTES,PeopleRequest,people;
+    workspace, WORKSPACE_ROUTES,WorkspaceRequest,workspace;
+    academy_profile, ACADEMY_PROFILE_ROUTES,AcademyProfileRequest,academy_profile;
+    lti, LTI_ROUTES,LtiRequest,lti;
     integrations, INTEGRATIONS_ROUTES,IntegrationsRequest,integrations;
     assessments, ASSESSMENTS_ROUTES,AssessmentsRequest,assessments;
     enrolments, ENROLMENTS_ROUTES,EnrolmentsRequest,enrolments;

@@ -20,6 +20,7 @@ mod planning;
 mod schedule;
 mod tasks;
 mod teaching;
+mod work_edit;
 type Result<T> = std::result::Result<T, ReadError>;
 const INVALID: ReadError = ReadError::Invalid;
 const BAD: ReadError = ReadError::BadRequest;
@@ -29,6 +30,8 @@ super::api_routes::api_routes! {
  READINESS_ROUTES,ReadinessRequest,readiness;
  Instructions(tasks::Instructions),"acknowledge_course_instructions",true,tasks::acknowledge;
  Issue(tasks::Issue),"acknowledge_training_issue",true,tasks::issue;
+ Escalate(tasks::Escalate),"escalate_training_issue",true,tasks::escalate;
+ SaveTask(work_edit::Save),"save_work_task",true,work_edit::save;
  Readiness(Course),"course_readiness",false,planning::read;
  Planning(Course),"course_start_planning",false,planning::planning;
  Responsibility(planning::Assign),"set_course_start_responsibility",true,planning::assign;

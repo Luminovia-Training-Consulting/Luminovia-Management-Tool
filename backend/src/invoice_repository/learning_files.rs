@@ -10,7 +10,7 @@ use sqlx::{PgConnection, Row, postgres::PgRow};
 mod archive;
 mod library;
 mod metadata;
-mod publish;
+pub(super) mod publish;
 
 type Result<T> = std::result::Result<T, ReadError>;
 const INVALID: ReadError = ReadError::Invalid;
@@ -50,7 +50,7 @@ fn staff(r: &PgRow) -> Result<bool> {
 fn internal(r: &PgRow) -> Result<bool> {
     Ok(text(r, "edition")? == "internal")
 }
-fn reusable(r: &PgRow) -> Result<bool> {
+pub(super) fn reusable(r: &PgRow) -> Result<bool> {
     Ok(staff(r)?
         && flag(r, "mine")?
         && flag(r, "owned")?

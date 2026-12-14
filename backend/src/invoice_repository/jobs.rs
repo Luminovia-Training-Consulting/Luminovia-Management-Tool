@@ -14,7 +14,7 @@ mod discovery;
 mod dispatch;
 mod handoffs;
 mod lifecycle;
-mod matching;
+pub(super) mod matching;
 mod picker;
 mod publish;
 mod release;

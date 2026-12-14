@@ -20,7 +20,7 @@ struct Preferences {
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-pub(super) struct Edit {
+pub(in crate::invoice_repository) struct Edit {
     p_job_id: String,
     p_expected_version: i32,
     p_payload: Requirements,
@@ -142,7 +142,7 @@ pub(super) async fn requirements(db: &mut PgConnection, p: Job) -> Result<Value>
     authorize(db, Scope::Manager, false).await?;
     job(db, &id(&p.p_job_id)?).await
 }
-pub(super) async fn edit(db: &mut PgConnection, p: Edit) -> Result<Value> {
+pub(in crate::invoice_repository) async fn edit(db: &mut PgConnection, p: Edit) -> Result<Value> {
     authorize(db, Scope::Manager, true).await?;
     let key = id(&p.p_job_id)?;
     let version:i32=sqlx::query_scalar("select lifecycle_version from private.market_write_jobs where id=$1::text::uuid for update").bind(&key).fetch_optional(&mut *db).await?.ok_or(DENIED)?;
