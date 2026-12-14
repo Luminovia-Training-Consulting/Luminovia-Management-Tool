@@ -725,6 +725,8 @@ class NativeOnly:
     """Check an already provisioned strict installation. Never set a flag or grant."""
     DELIVERY_FLAGS = ("PORTAL_RUST_PUSH_DELIVERY", "PORTAL_RUST_NOTICE_DELIVERY", "PORTAL_RUST_WEBHOOK_DELIVERY")
     WEBSITE = "PORTAL_RUST_WEBSITE_INGRESS"
+    INTEGRATION = "PORTAL_RUST_INTEGRATION_INGRESS"
+    HTTP = "LUMINOVIA_INTEGRATION_HTTP"
     STORAGE = "PORTAL_RUST_STORAGE_ONLY"
     WEB = ("NATIVE_ONLY", "FINANCE", "PRICING", "CHAT", "XAPI", "MAIL", "DELETION", "PLANS", "CALENDAR")
     REMOTE = ("LUMINOVIA_CALENDAR_SERVICE_ROLE_KEY", "LUMINOVIA_CALENDAR_SUPABASE_URL",
@@ -824,8 +826,8 @@ class NativeOnly:
         path = host.private / "web.env"
         # Leave older Compose-only syntax alone when the switch is absent.
         web = {}
-        if path.is_file() and re.search(r"(?m)^\s*(?:export\s+)?PORTAL_RUST_(?:NATIVE_ONLY|STORAGE_ONLY|WEBSITE_INGRESS)\b", path.read_text(encoding="utf-8")):
-            web = read_environment(path, unique=("PORTAL_RUST_NATIVE_ONLY", cls.STORAGE, cls.WEBSITE))
+        if path.is_file() and re.search(r"(?m)^\s*(?:export\s+)?PORTAL_RUST_(?:NATIVE_ONLY|STORAGE_ONLY|WEBSITE_INGRESS|INTEGRATION_INGRESS)\b", path.read_text(encoding="utf-8")):
+            web = read_environment(path, unique=("PORTAL_RUST_NATIVE_ONLY", cls.STORAGE, cls.WEBSITE, cls.INTEGRATION))
         switch = web.get("PORTAL_RUST_NATIVE_ONLY", "0")
         cls.require(switch in ("0", "1") and os.environ.get("PORTAL_RUST_NATIVE_ONLY", switch) == switch
                     and env.get("PORTAL_RUST_NATIVE_ONLY", switch) == switch)
@@ -838,6 +840,10 @@ class NativeOnly:
             value = env.get(key, "0")
             cls.require(value in ("0", "1") and os.environ.get(key, value) == value
                         and (value == "0" or storage == "1"))
+        integration = env.get(cls.INTEGRATION, "0")
+        cls.require(integration in ("0", "1") and web.get(cls.INTEGRATION, "0") == integration
+                    and os.environ.get(cls.INTEGRATION, integration) == integration
+                    and (integration == "0" or storage == "1"))
         website = env.get(cls.WEBSITE, "0")
         cls.require(website in ("0", "1") and web.get(cls.WEBSITE, "0") == website
                     and os.environ.get(cls.WEBSITE, website) == website)
@@ -898,18 +904,24 @@ class NativeOnly:
         self.require(self.settings(host.private / "selfhost.env") == env)
         routes = {"PORTAL_RUST_" + flag: "1" for flag in self.WEB}
         self.storage_only = env.get(self.STORAGE, "0") == "1"
+        self.integration = env.get(self.INTEGRATION, "0") == "1"
+        if self.integration:
+            routes[self.INTEGRATION] = "1"
+            self.approval(self.ETC / "integration/ingress.approved")
         self.website = env.get(self.WEBSITE, "0") == "1"
         if self.website:
             routes[self.WEBSITE] = "1"
             self.website_settings()
         edge = {"PORTAL_RUST_" + name.upper() + "_WORKER": "1" for name in NativeRelease.EDGE}
+        if self.integration:
+            edge[self.INTEGRATION] = "1"
         edge.update(PORTAL_RUST_EDGE_USERS="1", PORTAL_RUST_FINANCE="1")
         if self.storage_only:
             routes[self.STORAGE] = edge[self.STORAGE] = "1"
         self.require(env.get("PORTAL_RUST_RUNTIME") == "1"
                      and all(web.get(k) == v and env.get(k, v) == v for k, v in routes.items())
                      and all(env.get(k) == v for k, v in edge.items())
-                     and all(not k.startswith("PORTAL_RUST_") or k in routes or k in (self.STORAGE, self.WEBSITE) for k in web)
+                     and all(not k.startswith("PORTAL_RUST_") or k in routes or k in (self.STORAGE, self.WEBSITE, self.INTEGRATION) for k in web)
                      and not any(k in env or k in web for k in self.REMOTE[:2]))
         domain = web.get("PORTAL_DOMAIN", "")
         origin = "https://" + domain
@@ -1009,7 +1021,14 @@ class NativeOnly:
                 if family == "mail":
                     roles["INVOICE"] = reader
             unit = "luminovia-worker@" + family + ".service"
-            self.service(unit, values, {**db, "LUMINOVIA_INSTALLATION_ID": ident}, roles,
+            expected = {**db, "LUMINOVIA_INSTALLATION_ID": ident}
+            if family == "integration":
+                self.require(values.get(self.HTTP, "0") == ("1" if self.integration else "0"))
+                if self.HTTP in values:
+                    expected[self.HTTP] = values[self.HTTP]
+            else:
+                self.require(self.HTTP not in values)
+            self.service(unit, values, expected, roles,
                          {"LUMINOVIA_WORKER": family,
                           "LUMINOVIA_WORKER_KEY_FILE": "/run/credentials/" + unit + "/ipc.key"})
 
@@ -1117,6 +1136,7 @@ class NativeOnly:
                 name = os.fsdecode(key)
                 self.require(name not in self.REMOTE
                              and (not name.startswith("LUMINOVIA_REMOVAL_") or name in expected))
+                self.require(name != self.HTTP or name in expected)
                 if name in expected:
                     self.require(name not in actual)
                     actual[name] = os.fsdecode(value)
@@ -1127,6 +1147,8 @@ class NativeOnly:
     def rendered(self, tree, kind, configuration):
         if kind == "web":
             caddy = (Path(tree) / "deploy/hostinger/Caddyfile").read_text(encoding="utf-8")
+            if self.integration:
+                self.require("{$PORTAL_RUST_INTEGRATION_INGRESS:0}" in caddy and "unix//srv/.company-integration.sock" in caddy)
             if self.website:
                 self.require("{$PORTAL_RUST_WEBSITE_INGRESS:0}" in caddy and "unix//srv/.website-enquiry.sock" in caddy)
             if self.storage_only:
@@ -1143,6 +1165,7 @@ class NativeOnly:
             if service in ("web", "functions", "mail-relay"):
                 self.require(values.get(self.STORAGE, "0") == expected.get(self.STORAGE, "0"))
             if service in ("web", "functions"):
+                self.require(values.get(self.INTEGRATION, "0") == expected.get(self.INTEGRATION, "0"))
                 self.require(values.get(self.WEBSITE, "0") == expected.get(self.WEBSITE, "0"))
             if service == "functions" and self.website:
                 self.require(not values.get("PORTAL_WEBSITE_INTEGRATION_TOKEN"))
@@ -1230,6 +1253,8 @@ class NativeOnly:
             names = " ".join('"' + k + '"' for k in expected)
             if service in ("web", "functions", "mail-relay") and not self.storage_only:
                 names += ' "' + self.STORAGE + '"'
+            if service in ("web", "functions") and not self.integration:
+                names += ' "' + self.INTEGRATION + '"'
             if service in ("web", "functions") and not self.website:
                 names += ' "' + self.WEBSITE + '"'
             if service == "functions" and not self.accounts:
@@ -1242,6 +1267,8 @@ class NativeOnly:
                 values.remove(self.STORAGE + "=0")
             if service in ("web", "functions") and not self.website and self.WEBSITE + "=0" in values:
                 values.remove(self.WEBSITE + "=0")
+            if service in ("web", "functions") and not self.integration and self.INTEGRATION + "=0" in values:
+                values.remove(self.INTEGRATION + "=0")
             if service == "functions" and not self.accounts and RemovalAccounts.FLAG + "=0" in values:
                 # Older functions containers predate this opt-in. Missing and 0
                 # both select the default. Reject duplicates and any other value.
@@ -1257,6 +1284,8 @@ class NativeRelease:
     WEBSITE_ENQUIRY_UNIT = "luminovia-website-enquiry.service"
     WEBSITE_PROXY_SOCKET = "luminovia-website-proxy.socket"
     WEBSITE_PROXY_SERVICE = "luminovia-website-proxy.service"
+    INTEGRATION_SOCKET = "luminovia-integration-proxy.socket"
+    INTEGRATION_SERVICE = "luminovia-integration-proxy.service"
     BINS = ("academy", "api", "maintenance", "reader", "worker")
     EDGE = ("entry", "files", "identity", "integration", "launch", "platform")
     API = "luminovia-finance.service"
@@ -1327,6 +1356,10 @@ class NativeRelease:
             not release.strict or not release.strict.storage_only or "entry" not in release.workers
         ):
             raise UpdateError("native_website_ingress_requires_storage_entry")
+        if release.integration_ingress:
+            if not release.strict or not release.strict.storage_only or "integration" not in release.workers:
+                raise UpdateError("native_integration_requires_storage_worker")
+            release.integration_units(stage, manifest)
         release.inventory(stage, manifest)
         if release.deliveries:
             if not release.strict or not release.strict.storage_only:
@@ -1391,6 +1424,7 @@ class NativeRelease:
             return value == "1"
 
         self.delivery_only = False
+        self.integration_ingress = enabled("integration_ingress")
         self.website_ingress = enabled("website_ingress")
         self.deliveries = {name for name, flag in (("notices", "notice_delivery"), ("webhook", "webhook_delivery"),
                                                    ("push", "push_delivery"))
@@ -1430,6 +1464,8 @@ class NativeRelease:
                 self.workers.append(family)
         if self.website_ingress:
             self.units.extend((self.WEBSITE_ENQUIRY_UNIT, self.WEBSITE_PROXY_SOCKET))
+        if self.integration_ingress:
+            self.units.append(self.INTEGRATION_SOCKET)
         # Only supervise this separately provisioned worker. Its approved
         # fence, Storage policy and executor grants are outside release DDL.
         if removal:
@@ -1636,6 +1672,37 @@ class NativeRelease:
         for unit in self.units:
             self.host.command(["systemctl", "is-active", "--quiet", unit], timeout=10)
 
+    def integration_units(self, stage, manifest):
+        paths = {f["path"]: f["sha256"] for f in manifest["files"]}
+        for unit in (self.INTEGRATION_SERVICE, self.INTEGRATION_SOCKET):
+            name = "deploy/hostinger/finance/" + unit
+            installed = Path("/etc/systemd/system") / unit
+            for path in (installed, Path(stage) / name):
+                info = path.lstat()
+                if (not stat.S_ISREG(info.st_mode) or info.st_uid != 0 or info.st_mode & 0o022
+                        or digest(path) != paths.get(name)):
+                    raise UpdateError("native_integration_unit_mismatch")
+            self.strict.files[installed] = paths[name]
+            for key, expected in (("FragmentPath", str(installed)), ("DropInPaths", ""), ("NeedDaemonReload", "no")):
+                actual = self.host.command(["systemctl", "show", unit, "-p", key, "--value"], timeout=10)
+                if actual.decode().strip() != expected:
+                    raise UpdateError("native_integration_unit_mismatch")
+
+    def verify_integration_sockets(self):
+        try:
+            proxy = (self.host.www / ".company-integration.sock").lstat()
+            directory = Path("/run/luminovia-edge/integration")
+            http = (directory / "http.sock").lstat()
+            ipc = (directory / "integration.sock").lstat()
+            if (not all(stat.S_ISSOCK(s.st_mode) and s.st_nlink == 1 for s in (proxy, http, ipc))
+                    or proxy.st_uid != 0 or stat.S_IMODE(proxy.st_mode) != 0o600
+                    or http.st_uid != pwd.getpwnam("luminovia-integration").pw_uid
+                    or http.st_gid != grp.getgrnam("luminovia-integration").gr_gid
+                    or stat.S_IMODE(http.st_mode) != 0o660 or http.st_uid != ipc.st_uid):
+                raise UpdateError("native_integration_proxy_not_ready")
+        except (OSError, KeyError) as error:
+            raise UpdateError("native_integration_proxy_not_ready") from error
+
     def verify_website_sockets(self):
         try:
             proxy = (self.host.www / ".website-enquiry.sock").lstat()
@@ -1665,6 +1732,8 @@ class NativeRelease:
         units = [*self.units, "luminovia-finance-proxy.service"]
         if self.website_ingress:
             units.append(self.WEBSITE_PROXY_SERVICE)
+        if self.integration_ingress:
+            units.append(self.INTEGRATION_SERVICE)
         units.extend(timer.removesuffix(".timer") + ".service" for timer in self.timers)
         self.host.command(["systemctl", "stop", *units], timeout=90)
 
@@ -1716,6 +1785,8 @@ class NativeRelease:
             raise UpdateError("native_service_binary_mismatch")
         if self.strict:
             self.strict.process(unit, pid)
+        if self.integration_ingress and unit == "luminovia-worker@integration.service":
+            self.verify_integration_sockets()
         if unit == self.WEBSITE_ENQUIRY_UNIT:
             self.verify_website_sockets()
         if unit == NativeOnly.REMOVAL_UNIT:
@@ -1740,6 +1811,8 @@ class NativeRelease:
         for family in self.workers:
             directory = Path("/run/luminovia-" + family) if family in ("mail", "webhook") else Path("/run/luminovia-edge") / family
             sockets.append(directory / (family + ".sock"))
+        if self.integration_ingress:
+            sockets.extend((Path("/run/luminovia-edge/integration/http.sock"), self.host.www / ".company-integration.sock"))
         if self.website_ingress:
             sockets.extend((
                 Path("/run/luminovia-website-enquiry/http.sock"),
@@ -1877,6 +1950,8 @@ commit;
     def resume(self):
         self.check_socket()
         self.verify_schedules()
+        if self.integration_ingress:
+            self.verify_process("luminovia-worker@integration.service", "worker")
         if self.website_ingress:
             self.verify_process(self.WEBSITE_ENQUIRY_UNIT, "website-enquiry")
         if "removal" in self.workers:
@@ -2063,7 +2138,7 @@ class Updater:
 
     # Match the public build URL and publishable-key digest to this instance's configuration.
     def verify_public_build(self, manifest):
-        env = read_environment(self.private / "selfhost.env", unique=("PORTAL_RUST_REMOVAL_", NativeOnly.WEBSITE, *NativeOnly.DELIVERY_FLAGS))
+        env = read_environment(self.private / "selfhost.env", unique=("PORTAL_RUST_REMOVAL_", NativeOnly.WEBSITE, NativeOnly.INTEGRATION, *NativeOnly.DELIVERY_FLAGS))
         expected = env.get("SUPABASE_PUBLISHABLE_KEY", "")
         url = env.get("SUPABASE_PUBLIC_URL", "")
         if not expected.startswith("sb_publishable_") or not url.startswith("https://"):
@@ -2378,14 +2453,27 @@ class Updater:
             raise UpdateError("runtime_change_requires_reviewed_bundle")
         return changed, images.get("db") != current.get("db")
 
+    def direct_edge_modules(self):
+        # The same release may also serve mixed installations. Omit an adapter
+        # only when both the worker and the gateway have handed over its route.
+        modules = set()
+        if self.native_only and self.native_only.storage_only:
+            if self.native_only.integration:
+                modules.add("supabase/functions/company-integration/index.ts")
+            if self.native_only.website:
+                modules.update("supabase/functions/website-enquiries/" + name
+                               for name in ("index.ts", "handler.ts", "runtime.ts"))
+        return modules
+
     # Distinguish runtime changes from site/controller changes using actual bytes and the prior inventory.
     def release_changes(self, manifest):
         changed = set()
         runtime_files = set()
         controller_changed = False
+        omitted = self.direct_edge_modules()
         for item in manifest["files"]:
             name = item["path"]
-            if name.startswith("site/"):
+            if name in omitted or name.startswith("site/"):
                 continue
             controller = name == CONTROLLER
             target = self.root / "control/updater.py" if controller else self.source / name
@@ -2533,13 +2621,14 @@ class Updater:
     # Capture the complete rollback map before atomically replacing any runtime source.
     def copy_runtime(self, tree, manifest, rollback, original, *, delivery_only=False):
         retirements = []
+        omitted = self.direct_edge_modules()
         if self.native_only and self.native_only.storage_only:
             previous = self.state.get("installedEdgeHashes", {})
             if not isinstance(previous, dict):
                 raise UpdateError("invalid_installed_edge_inventory")
-            incoming = {item["path"] for item in manifest["files"]}
+            incoming = {item["path"] for item in manifest["files"]} - omitted
             installed = set(self.state.get("installedRuntimeFiles", []))
-            candidates = {name: previous[name] for name in RETIRED_EDGE_MODULES.intersection(installed, previous)}
+            candidates = {name: previous[name] for name in (RETIRED_EDGE_MODULES | omitted).intersection(installed, previous)}
             if delivery_only:
                 old_delivery = self.state.get("installedDeliveryHashes", {})
                 if not isinstance(old_delivery, dict):
@@ -2570,7 +2659,7 @@ class Updater:
         replacements = []
         for item in manifest["files"]:
             name = item["path"]
-            if name.startswith("site/") or name == CONTROLLER:
+            if name in omitted or name.startswith("site/") or name == CONTROLLER:
                 continue
             source, target = Path(tree) / name, self.source / name
             if target.is_symlink() or any(parent.is_symlink() for parent in target.parents if parent != self.source.parent):
@@ -2867,9 +2956,10 @@ class Updater:
                 item["path"]: item["sha256"] for item in manifest["files"]
                 if item["path"] in LEGACY_DELIVERY_FILES
             }
+            omitted = self.direct_edge_modules()
             self.state["installedEdgeHashes"] = {
                 item["path"]: item["sha256"] for item in manifest["files"]
-                if item["path"].startswith("supabase/functions/") and item["path"].endswith(".ts")
+                if item["path"] not in omitted and item["path"].startswith("supabase/functions/") and item["path"].endswith(".ts")
             }
             self.state.update(
                 {"status": "updated", "currentCommit": commit, "previousCommit": self.state.get("currentCommit"), "lastSuccessAt": now(), "failedCommit": None, "failureCode": None, "manualRecoveryRequired": False, "forwardRetryAvailable": False, "bootstrapApproved": False, "appliedMigrationVersions": [item[0] for item in pending], "lastUpdateMode": mode, "lastAttemptMode": mode, "backupCreatedForCurrentUpdate": mode == "full", "installedRuntimeFiles": runtime_files, "networkRetryAttempts": 0, "nextNetworkRetryAt": None})

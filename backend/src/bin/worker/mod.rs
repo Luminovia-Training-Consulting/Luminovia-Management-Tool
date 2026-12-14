@@ -1,3 +1,4 @@
+mod company_http;
 mod dispatch;
 mod removal;
 mod transport;
@@ -18,6 +19,11 @@ pub async fn run() -> Result<(), &'static str> {
     let family = env::var("LUMINOVIA_WORKER").map_err(|_| "missing worker family")?;
     let secret = env::var_os("LUMINOVIA_WORKER_KEY_FILE").ok_or("missing worker key")?;
     let worker = dispatch::Worker::load(family).await?;
+    let http_enabled = match env::var("LUMINOVIA_INTEGRATION_HTTP").as_deref() {
+        Ok("1") => true,
+        Ok("0") | Err(env::VarError::NotPresent) => false,
+        _ => return Err("invalid integration HTTP setting"),
+    };
     let runtime = env::var_os("RUNTIME_DIRECTORY");
     let dir = runtime
         .as_deref()
@@ -31,6 +37,15 @@ pub async fn run() -> Result<(), &'static str> {
     {
         return Err(SOCKET);
     }
+    let http_path = Path::new("/run/luminovia-edge/integration/http.sock");
+    if http_enabled
+        && (worker.family() != "integration" || dir != http_path.parent().ok_or(SOCKET)?)
+    {
+        return Err(SOCKET);
+    }
+    if worker.family() != "integration" && env::var_os("LUMINOVIA_INTEGRATION_HTTP").is_some() {
+        return Err("integration HTTP setting on non-integration worker");
+    }
     if !dir.is_absolute() {
         return Err(SOCKET);
     }
@@ -39,12 +54,27 @@ pub async fn run() -> Result<(), &'static str> {
         return Err(SOCKET);
     }
     let socket = dir.join(format!("{}.sock", worker.family()));
+    let worker = Arc::new(worker);
     let peer = Arc::new(
-        transport::Peer::new(worker, Path::new(&secret)).map_err(|_| "invalid worker key")?,
+        transport::Peer::new(worker.clone(), Path::new(&secret))
+            .map_err(|_| "invalid worker key")?,
     );
     let listener = UnixListener::bind(&socket).map_err(|_| SOCKET)?;
     let own = fs::symlink_metadata(&socket).map_err(|_| SOCKET)?;
     fs::set_permissions(&socket, fs::Permissions::from_mode(0o660)).map_err(|_| SOCKET)?;
+    let http_listener = if http_enabled {
+        let http_dir = http_path.parent().ok_or(SOCKET)?;
+        let metadata = fs::symlink_metadata(http_dir).map_err(|_| SOCKET)?;
+        if !metadata.is_dir() || metadata.permissions().mode() & 0o027 != 0 {
+            return Err(SOCKET);
+        }
+        let listener = UnixListener::bind(http_path).map_err(|_| SOCKET)?;
+        let own = fs::symlink_metadata(http_path).map_err(|_| SOCKET)?;
+        fs::set_permissions(http_path, fs::Permissions::from_mode(0o660)).map_err(|_| SOCKET)?;
+        Some((listener, own))
+    } else {
+        None
+    };
     let limit = Arc::new(Semaphore::new(6));
     let mut tasks = JoinSet::new();
     let mut terminate = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
@@ -63,6 +93,15 @@ pub async fn run() -> Result<(), &'static str> {
                     let _=timeout(Duration::from_secs(12),auth.serve(stream)).await;
                 });
             }
+            connection=async { match &http_listener { Some((listener,_)) => listener.accept().await, None => std::future::pending().await } }=>{
+                let (stream,_) = connection.map_err(|_| SOCKET)?;
+                let Ok(permit)=limit.clone().try_acquire_owned() else {continue};
+                let shared = worker.clone();
+                tasks.spawn(async move {
+                    let _permit=permit;
+                    let _=timeout(Duration::from_secs(12), company_http::serve(stream, shared)).await;
+                });
+            }
         }
     }
     drop(listener);
@@ -70,6 +109,14 @@ pub async fn run() -> Result<(), &'static str> {
         .is_ok_and(|m| m.file_type().is_socket() && m.dev() == own.dev() && m.ino() == own.ino())
     {
         fs::remove_file(&socket).map_err(|_| SOCKET)?;
+    }
+    if let Some((http_listener, own)) = http_listener {
+        drop(http_listener);
+        if fs::symlink_metadata(http_path).is_ok_and(|m| {
+            m.file_type().is_socket() && m.dev() == own.dev() && m.ino() == own.ino()
+        }) {
+            fs::remove_file(http_path).map_err(|_| SOCKET)?;
+        }
     }
     while tasks.join_next().await.is_some() {}
     Ok(())

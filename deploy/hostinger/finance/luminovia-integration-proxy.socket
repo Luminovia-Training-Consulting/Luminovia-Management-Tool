@@ -1,0 +1,14 @@
+[Unit]
+Description=Private Caddy socket for the company integration API
+Requires=luminovia-worker@integration.service
+After=luminovia-worker@integration.service
+ConditionPathExists=/etc/luminovia/integration/ingress.approved
+ConditionPathIsDirectory=/opt/luminovia-portal/www
+
+[Socket]
+ListenStream=/opt/luminovia-portal/www/.company-integration.sock
+SocketMode=0600
+RemoveOnStop=yes
+
+[Install]
+WantedBy=sockets.target

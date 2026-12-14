@@ -127,6 +127,34 @@ impl Worker {
         })
     }
     pub async fn call(&self, name: &str, body: &[u8]) -> Reply {
+        if self.family == "integration" && name == "company_integration_http" {
+            return match serde_json::from_slice(body) {
+                Ok(request) => self.company(request).await,
+                Err(_) => Ok(serde_json::json!({"status":400,"body":{"error":"invalid_request"}})),
+            };
+        }
+        self.dispatch(name, body, None).await
+    }
+
+    pub(super) async fn company(&self, request: integration_worker::http::Envelope) -> Reply {
+        if self.family != "integration" {
+            return Err(ACCESS);
+        }
+        match integration_worker::http::prepare(request) {
+            Ok(command) => {
+                self.dispatch("company_integration_http", &[], Some(command))
+                    .await
+            }
+            Err(response) => Ok(response),
+        }
+    }
+
+    async fn dispatch(
+        &self,
+        name: &str,
+        body: &[u8],
+        company: Option<integration_worker::http::Prepared>,
+    ) -> Reply {
         let tenant = &self.installation;
         // Pure request projections never acquire a database connection.
         match (self.family.as_str(), name) {
@@ -229,7 +257,7 @@ impl Worker {
             }
             "integration" => match name {
                 "company_integration_http" => {
-                    integration_worker::http::execute(&mut tx, tenant, body)
+                    integration_worker::http::execute(&mut tx, tenant, company.ok_or(ACCESS)?)
                         .await
                         .map_err(code)
                 }

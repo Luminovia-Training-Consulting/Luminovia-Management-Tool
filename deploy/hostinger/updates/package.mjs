@@ -351,6 +351,8 @@ const RUST_OPTIONAL_FILES = [
     "deploy/hostinger/finance/luminovia-webhook.service.d/managed-runtime.conf",
     "deploy/hostinger/finance/luminovia-website-proxy.service",
     "deploy/hostinger/finance/luminovia-website-proxy.socket",
+    "deploy/hostinger/finance/luminovia-integration-proxy.service",
+    "deploy/hostinger/finance/luminovia-integration-proxy.socket",
     "deploy/hostinger/finance/luminovia-worker@.service",
     "deploy/hostinger/finance/luminovia-worker@mail.service.d/isolation.conf",
     "deploy/hostinger/finance/luminovia-worker@webhook.service.d/isolation.conf",

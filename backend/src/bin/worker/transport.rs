@@ -20,10 +20,10 @@ const MAX_RESPONSE: usize = 8 * 1024 * 1024;
 const AUTH: usize = 32;
 pub struct Peer {
     key: Zeroizing<Vec<u8>>,
-    worker: Worker,
+    worker: Arc<Worker>,
 }
 impl Peer {
-    pub fn new(worker: Worker, secret: &Path) -> io::Result<Self> {
+    pub fn new(worker: Arc<Worker>, secret: &Path) -> io::Result<Self> {
         use std::os::unix::fs::PermissionsExt;
         let meta = fs::symlink_metadata(secret)?;
         if !secret.is_absolute()

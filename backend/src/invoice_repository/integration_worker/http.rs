@@ -10,14 +10,14 @@ use sqlx::{Postgres, Transaction};
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Envelope {
-    method: String,
-    path: String,
-    origin: bool,
-    authorization: String,
-    search: String,
-    content_type: String,
-    body: Option<String>,
+pub struct Envelope {
+    pub method: String,
+    pub path: String,
+    pub origin: bool,
+    pub authorization: String,
+    pub search: String,
+    pub content_type: String,
+    pub body: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -82,15 +82,16 @@ fn mapped(value: Value, operation: Operation) -> Value {
     reply
 }
 
-pub async fn execute(
-    tx: &mut Transaction<'_, Postgres>,
-    tenant: &str,
-    bytes: &[u8],
-) -> Result<Value, ReadError> {
-    let request: Envelope = match serde_json::from_slice(bytes) {
-        Ok(v) => v,
-        Err(_) => return Ok(response(400, "invalid_request")),
-    };
+/// An authenticated key shape and validated parameters. The database still
+/// checks the key digest, scope and rate budget under lock.
+pub struct Prepared {
+    operation: Operation,
+    encoded: Vec<u8>,
+}
+
+/// Reject malformed HTTP input before reserving a connection or setting a role.
+/// No credential text is retained in the prepared operation.
+pub fn prepare(request: Envelope) -> Result<Prepared, Value> {
     let method = match request.method.as_str() {
         "GET" => Method::Get,
         "POST" => Method::Post,
@@ -98,15 +99,15 @@ pub async fn execute(
     };
     let route = company_integration::decide_route(&request.path, method, request.origin, true);
     let operation = match route {
-        RouteDecision::NotFound => return Ok(response(404, "not_found")),
+        RouteDecision::NotFound => return Err(response(404, "not_found")),
         RouteDecision::MethodNotAllowed { allow } => {
-            return Ok(json!({"status":405,"body":{"error":"method_not_allowed"},"allow":allow}));
+            return Err(json!({"status":405,"body":{"error":"method_not_allowed"},"allow":allow}));
         }
-        RouteDecision::BrowserOriginDenied => return Ok(response(403, "browser_origin_denied")),
+        RouteDecision::BrowserOriginDenied => return Err(response(403, "browser_origin_denied")),
         RouteDecision::Authenticate(op) => op,
     };
     let Some((id, secret_hash)) = bearer(&request.authorization) else {
-        return Ok(response(401, "invalid_credential"));
+        return Err(response(401, "invalid_credential"));
     };
 
     // Keep decoded query storage alive while the validator borrows its pairs.
@@ -149,10 +150,10 @@ pub async fn execute(
     ) {
         Ok(v) => v,
         Err(company_integration::RequestError::InvalidQuery) => {
-            return Ok(response(400, "invalid_query"));
+            return Err(response(400, "invalid_query"));
         }
         Err(company_integration::RequestError::InvalidRequest) => {
-            return Ok(response(400, "invalid_request"));
+            return Err(response(400, "invalid_request"));
         }
     };
     let payload = match validated {
@@ -169,7 +170,18 @@ pub async fn execute(
             json!({"p_id":id,"p_secret_hash":secret_hash,"p_action":"report","p_course_id":course_id,"p_participant_id":null})
         }
     };
-    let encoded = payload.to_string().into_bytes();
+    Ok(Prepared {
+        operation,
+        encoded: payload.to_string().into_bytes(),
+    })
+}
+
+pub async fn execute(
+    tx: &mut Transaction<'_, Postgres>,
+    tenant: &str,
+    prepared: Prepared,
+) -> Result<Value, ReadError> {
+    let Prepared { operation, encoded } = prepared;
     let result = match operation {
         Operation::Courses => integration_course_index(tx, tenant, &encoded).await,
         Operation::Enrol | Operation::Report => {

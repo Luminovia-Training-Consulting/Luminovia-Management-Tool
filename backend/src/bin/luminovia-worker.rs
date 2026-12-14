@@ -1,4 +1,4 @@
-//! Private, per-service IPC. No HTTP, TCP or browser-accessible route.
+//! Private, per-service IPC, with an opt-in integration-only HTTP Unix socket.
 #[cfg(unix)]
 #[path = "common/account_auth.rs"]
 mod account_auth;

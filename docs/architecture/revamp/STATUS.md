@@ -36,7 +36,7 @@ legacy RPC path could duplicate an enrolment or consume a second login attempt.
 | Capability | Rust owner | Remaining boundary |
 | --- | --- | --- |
 | Portal HTTP aliases | The platform worker resolves the operation, method and credential class and checks action, record ID and version selectors | Edge enforces allowed origins and body limits, authenticates the bearer and forwards original request bytes |
-| Company integrations | Integration worker validates the route, bearer, query and enrolment fields and returns a restricted response | Edge bounds the body and applies response headers |
+| Company integrations | Rust validates the HTTP request before acquiring a connection and authorizes the operation under lock | [Direct company ingress](../../../deploy/hostinger/finance/company-ingress.md) serves HTTP over a dedicated Unix socket. Mixed deployments use the Edge adapter. |
 | Sign-in | Entry worker normalizes the identifier and reserves the attempt budget | Supabase Auth receives the password and issues the session |
 | LTI protocol | The private launch worker validates tool registration, browser authorization and deep-link selection before any write | Edge authenticates signed requests, handles HTTP and distinguishes cancellation from rejected input |
 | LTI Advantage | Launch consumption derives resource and deep-link message claims, roster access and relative grade service paths. The roster worker checks the resource before allocating pseudonyms, then returns a bounded page, a cursor and a shared message template. The launch worker validates decoded list filters and pagination before reading grades | Edge supplies the configured HTTPS origin, signs the launch and returns protocol responses |

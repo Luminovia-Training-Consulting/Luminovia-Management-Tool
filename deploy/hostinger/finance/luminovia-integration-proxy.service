@@ -1,0 +1,17 @@
+[Unit]
+Description=Forward the private integration socket to the company integration API
+Requires=luminovia-worker@integration.service
+After=luminovia-worker@integration.service
+ConditionPathExists=/etc/luminovia/integration/ingress.approved
+
+[Service]
+ExecStart=/usr/lib/systemd/systemd-socket-proxyd --connections-max=32 /run/luminovia-edge/integration/http.sock
+DynamicUser=yes
+SupplementaryGroups=luminovia-integration
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+RestrictAddressFamilies=AF_UNIX
+CapabilityBoundingSet=
