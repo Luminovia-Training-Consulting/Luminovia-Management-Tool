@@ -8,6 +8,8 @@ mod accounting;
 mod allocation;
 #[path = "reader/analytics.rs"]
 mod analytics;
+#[path = "reader/appeals.rs"]
+mod appeals;
 #[path = "reader/audience.rs"]
 mod audience;
 #[path = "reader/catalogue.rs"]
@@ -251,6 +253,7 @@ fn main() -> io::Result<()> {
         .chain(pricing::PROJECTIONS)
         .chain(jobs::PROJECTIONS)
         .chain(release::PROJECTIONS)
+        .chain(appeals::PROJECTIONS)
         .chain(publication::PROJECTIONS)
         .chain(roster::PROJECTIONS)
         .chain(feedback::PROJECTIONS)
@@ -340,6 +343,7 @@ fn main() -> io::Result<()> {
     jobs::commands(&mut access)?;
     allocation::commands(&mut access)?;
     release::commands(&mut access)?;
+    appeals::commands(&mut access)?;
     dispatch::commands(&mut access)?;
     lifecycle::commands(&mut access)?;
     creation::commands(&mut access)?;

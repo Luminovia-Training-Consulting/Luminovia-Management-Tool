@@ -5,6 +5,7 @@ use super::{
 };
 use jiff::Timestamp;
 use sqlx::postgres::PgRow;
+pub(super) mod appeals;
 mod cancel;
 pub(super) mod decisions;
 pub(super) mod handover;
@@ -70,13 +71,7 @@ pub(super) async fn list(db: &mut PgConnection, p: Page) -> Result<Value> {
     let mut requests = Vec::with_capacity(items.len());
     for r in items {
         let state = text(&r, "status")?;
-        let can = manager
-            && !flag(&r, "own")?
-            && state == "pending"
-            && text(&r, "claim_status")? == "confirmed"
-            && !flag(&r, "invoiced")?
-            && !flag(&r, "emergency")?
-            && first(&r)?.is_some_and(|t| t > now);
+        let can = reviewable(&r, manager, now)?;
         requests.push(json!({"id":text(&r,"id")?,"claim_id":text(&r,"claim_id")?,"job_id":text(&r,"job_id")?,"job_title":text(&r,"title")?,
  "lecturer_id":text(&r,"lecturer_id")?,"lecturer_name":text(&r,"display_name")?,"status":state,"reason":text(&r,"reason")?,
  "review_reason":r.try_get::<Option<&str>,_>("review_reason")?,"created_at":instant(text(&r,"created_at")?)?,
@@ -244,4 +239,14 @@ pub(super) async fn cancel_amendment(
     )
     .await?;
     Ok(())
+}
+
+fn reviewable(r: &PgRow, manager: bool, now: Timestamp) -> Result<bool> {
+    Ok(manager
+        && !flag(r, "own")?
+        && text(r, "status")? == "pending"
+        && text(r, "claim_status")? == "confirmed"
+        && !flag(r, "invoiced")?
+        && !flag(r, "emergency")?
+        && first(r)?.is_some_and(|t| t > now))
 }
