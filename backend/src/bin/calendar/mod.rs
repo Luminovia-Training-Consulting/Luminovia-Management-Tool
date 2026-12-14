@@ -312,7 +312,7 @@ mod tests {
             .uri(ROUTE)
             .body(Body::empty())
             .unwrap();
-        let response = calendar_feed(State(client.clone()), head).await;
+        let response = calendar_feed(State(Source::Gateway(client.clone())), head).await;
         assert_eq!(response.status(), StatusCode::METHOD_NOT_ALLOWED);
         assert_eq!(response.headers()[header::ALLOW], "GET");
         assert_privacy_headers(&response);
@@ -322,7 +322,7 @@ mod tests {
             .uri(format!("{ROUTE}?token={TOKEN}&token={TOKEN}"))
             .body(Body::empty())
             .unwrap();
-        let response = calendar_feed(State(client), bad_query).await;
+        let response = calendar_feed(State(Source::Gateway(client)), bad_query).await;
         assert_eq!(response.status(), StatusCode::NOT_FOUND);
         assert_privacy_headers(&response);
     }
