@@ -401,6 +401,12 @@ async function runCommand(args, env) {
   }
   if (args.length > 1 || (args.length === 1 && args[0] !== "--watch"))
     throw new Error("invalid_webhook_arguments");
+  const rustDelivery = env.PORTAL_RUST_WEBHOOK_DELIVERY ?? "0";
+  if (!["0", "1"].includes(rustDelivery))
+    throw new Error("invalid_webhook_configuration");
+  // The native dispatcher owns delivery when enabled. Leave this legacy
+  // process idle so the other JavaScript workers continue to run normally.
+  if (rustDelivery === "1") return;
   const config = webhookConfiguration(env);
   if (!args.length) {
     const count = await dispatchCompanyWebhooks(config, {

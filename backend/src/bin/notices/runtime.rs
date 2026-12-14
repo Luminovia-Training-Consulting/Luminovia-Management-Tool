@@ -122,7 +122,28 @@ async fn execute(run: bool, check: bool, watch: bool) -> io::Result<i32> {
         println!("{{\"status\":\"configuration_valid\",\"network_calls\":0}}");
         return Ok(0);
     }
+    use tokio::signal::unix::{SignalKind, signal};
+    let mut terminate = signal(SignalKind::terminate())?;
+    let mut interrupt = signal(SignalKind::interrupt())?;
+    let shutdown = async {
+        tokio::select! {
+            _ = terminate.recv() => {},
+            _ = interrupt.recv() => {},
+        }
+    };
+    tokio::pin!(shutdown);
     loop {
+        // A signal received during the previous idle wait prevents another
+        // lease round from starting. Once a round starts, let it settle every
+        // lease it acquired before honoring shutdown.
+        if tokio::select! {
+            biased;
+            _ = &mut shutdown => true,
+            _ = std::future::ready(()) => false,
+        } {
+            println!("{{\"status\":\"shutdown\"}}");
+            return Ok(0);
+        }
         match run_round(
             &mut queue,
             &mut delivery,
@@ -152,6 +173,12 @@ async fn execute(run: bool, check: bool, watch: bool) -> io::Result<i32> {
                 }
             }
         }
-        tokio::time::sleep(Duration::from_secs(60)).await;
+        tokio::select! {
+            _ = &mut shutdown => {
+                println!("{{\"status\":\"shutdown\"}}");
+                return Ok(0);
+            }
+            _ = tokio::time::sleep(Duration::from_secs(60)) => {}
+        }
     }
 }

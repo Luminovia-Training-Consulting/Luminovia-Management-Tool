@@ -25,11 +25,38 @@ instance of the same oneshot service while one is already running, preventing
 overlap between timer invocations.
 
 The Rust connector fixes the relay endpoint: standard edition connects to
-`127.0.0.1:2526`; academy edition connects to `mail-relay:2526`. This worker
-must be coordinated with the existing legacy relay so both workers do not
-claim and deliver the same notice queue concurrently. Keep the timer dormant
-until the legacy notices relay is stopped or otherwise proven not to consume
-the same queue. No relay host, port, or provider is configurable here.
+`127.0.0.1:2526`; academy edition connects to `mail-relay:2526`. Hostinger's
+self-host mail relay serves the native host endpoint on loopback port 2526
+(`scripts/mail-relay.py`). No relay host, port, or provider is configurable
+here.
+
+## Managed delivery cutover
+
+Managed delivery requires the storage-only profile. Install the exact reviewed
+unit files under `/etc/systemd/system`, including the dedicated managed runtime
+drop-in, and reload systemd. The updater verifies these files against the
+candidate release and will reject unreviewed overrides. Apply
+`PORTAL_RUST_NOTICE_DELIVERY=1` to the old worker's own environment as well
+as the protected selfhost configuration. Stop the old scheduler and wait for
+in-flight deliveries to finish before activating the new consumer.
+
+The package's dormant unit is not a managed delivery installation. Native
+delivery is selected by `PORTAL_RUST_NOTICE_DELIVERY=1` in the protected
+`selfhost.env`. Before setting it, provision and verify the dedicated notices
+service account, binary, credentials, approval marker, worker socket access,
+and an active systemd timer. Install the service drop-in at
+`luminovia-notices.service.d/managed-runtime.conf`, sourced from the reviewed
+finance tree, so the managed runtime receives the required protected
+configuration. Provision and enable the timer through the approved host
+procedure; merely shipping these dormant unit files does not do that.
+
+Drain the notice queue before switching ownership. Disable and stop the legacy
+notices timer and service, and set the matching legacy-worker environment flag
+to disable its notice consumption. Confirm both that the legacy units remain
+stopped and that the legacy consumer is disabled before enabling native
+delivery. Do not run both consumers concurrently or allow either to claim
+while the queue is being drained. This document does not claim live work or
+perform the cutover.
 
 The sandbox permits Unix sockets for queue RPC and IPv4/IPv6 TCP for SMTP
 relay delivery. No capabilities are granted; the unit uses private devices

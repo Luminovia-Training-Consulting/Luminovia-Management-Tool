@@ -754,6 +754,14 @@ def main(argv=None, env=None) -> int:
     parser.add_argument("--watch-academy", action="store_true", help="Wait between finite batches inside the private academy worker")
     args = parser.parse_args(argv)
     env = dict(os.environ) if env is None else env
+    rust_notice_delivery = env.get("PORTAL_RUST_NOTICE_DELIVERY", "0")
+    if rust_notice_delivery not in ("0", "1"):
+        print('{"status":"configuration_error","error":"invalid_notice_delivery_setting"}')
+        return 2
+    if rust_notice_delivery == "1":
+        # Rust owns notice delivery; this worker remains available for config/auth duties.
+        print('{"status":"disabled","network_calls":0}')
+        return 0
     if not args.run and not args.check:
         print('{"status":"dry_run","network_calls":0}')
         return 0

@@ -42,7 +42,7 @@ file is absent by default. Set only reviewed non-secret values:
 ```dotenv
 PORTAL_RUST_WEBHOOK_WORKER=1
 LUMINOVIA_WEBHOOK_WORKER_UID=REVIEWED_WEBHOOK_WORKER_UID
-PORTAL_WEBHOOK_DESTINATIONS={"TENANT_UUID/course-slug":"https://hooks.example/path"}
+PORTAL_WEBHOOK_DESTINATIONS='{"TENANT_UUID/course-slug":"https://hooks.example/path"}'
 PORTAL_WEBHOOK_POLL_SECONDS=60
 ```
 
@@ -68,10 +68,29 @@ allowlisted destinations. Its network sender requires TLS and the resolver
 rejects IP literals and unsafe URL forms. The relay handles termination by
 stopping dispatch rounds and exits after the current bounded work completes.
 
-## Remaining integration work
+## Managed delivery cutover
 
-The package builder/updater does not yet install this executable, unit,
-account, groups, approval file, or configuration. Worker socket permissions,
-exact production destinations, and end-to-end readiness must be reviewed as
-separate integration work. The presence of these dormant files does not
-indicate that delivery is enabled or ready.
+Managed delivery requires the storage-only profile. Install the exact reviewed
+unit files under `/etc/systemd/system`, including the dedicated managed runtime
+drop-in, and reload systemd. The updater verifies these files against the
+candidate release and will reject unreviewed overrides. Apply
+`PORTAL_RUST_WEBHOOK_DELIVERY=1` to the old worker's own environment as well
+as the protected selfhost configuration. Stop the old scheduler and wait for
+in-flight deliveries to finish before activating the new consumer.
+
+The dormant unit alone does not install or activate managed delivery. Native
+delivery is selected by `PORTAL_RUST_WEBHOOK_DELIVERY=1` in the protected
+`selfhost.env`. Before setting it, provision and verify the dedicated service
+account, binary, credentials, approval marker, worker socket access, active
+worker service, and approved destination map. Install
+`luminovia-webhook.service.d/managed-runtime.conf` from the reviewed finance
+tree so the managed runtime receives the required protected configuration.
+Provision and start the dedicated webhook service through the approved host
+procedure; the presence of the source unit does not start it.
+
+Drain queued webhook work before switching ownership. Disable and stop the
+legacy webhook timer and service, and set the matching legacy-worker
+environment flag to disable its webhook consumption. Confirm the legacy units
+remain stopped and the legacy consumer is disabled before enabling the native
+relay. Avoid simultaneous consumers while draining or switching. This
+document does not claim live work or perform the cutover.

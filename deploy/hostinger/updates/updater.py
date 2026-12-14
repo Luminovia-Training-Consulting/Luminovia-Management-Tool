@@ -708,6 +708,7 @@ class RemovalAccounts:
 
 class NativeOnly:
     """Check an already provisioned strict installation. Never set a flag or grant."""
+    DELIVERY_FLAGS = ("PORTAL_RUST_NOTICE_DELIVERY", "PORTAL_RUST_WEBHOOK_DELIVERY")
     WEBSITE = "PORTAL_RUST_WEBSITE_INGRESS"
     STORAGE = "PORTAL_RUST_STORAGE_ONLY"
     WEB = ("NATIVE_ONLY", "FINANCE", "PRICING", "CHAT", "XAPI", "MAIL", "DELETION", "PLANS", "CALENDAR")
@@ -818,6 +819,10 @@ class NativeOnly:
         storage = env.get(cls.STORAGE, "0")
         cls.require(storage in ("0", "1") and web.get(cls.STORAGE, "0") == storage
                     and os.environ.get(cls.STORAGE, storage) == storage)
+        for key in cls.DELIVERY_FLAGS:
+            value = env.get(key, "0")
+            cls.require(value in ("0", "1") and os.environ.get(key, value) == value
+                        and (value == "0" or storage == "1"))
         website = env.get(cls.WEBSITE, "0")
         cls.require(website in ("0", "1") and web.get(cls.WEBSITE, "0") == website
                     and os.environ.get(cls.WEBSITE, website) == website)
@@ -933,6 +938,18 @@ class NativeOnly:
                 ):
                     self.require(os.environ.get(name, values[name]) == values[name])
 
+        if env.get("PORTAL_RUST_NOTICE_DELIVERY") == "1":
+            self.delivery_settings("notices", "mail.approved", "notices.env", "mail", {
+                "PORTAL_NOTIFICATION_MAIL_ENABLED": "true",
+                "PORTAL_NOTIFICATION_EDITION": "internal",
+                "PORTAL_NOTIFICATION_APP_ORIGIN": origin,
+            }, {"PORTAL_NOTIFICATION_SMTP_USERNAME", "PORTAL_NOTIFICATION_BATCH",
+                "PORTAL_NOTIFICATION_TIMEOUT_SECONDS"})
+        if env.get("PORTAL_RUST_WEBHOOK_DELIVERY") == "1":
+            self.delivery_settings("webhook", "delivery.approved", "delivery.env", "webhook", {
+                "PORTAL_RUST_WEBHOOK_WORKER": "1",
+            }, {"PORTAL_WEBHOOK_DESTINATIONS", "PORTAL_WEBHOOK_POLL_SECONDS"})
+
         api = self.settings(self.ETC / "finance.env")
         socket = api.get("LUMINOVIA_INVOICE_DB_SOCKET", "")
         self.require(self.absolute(socket) and env.get("POSTGRES_DB", "postgres") == "postgres"
@@ -1009,13 +1026,33 @@ class NativeOnly:
             self.require(stat.S_ISREG(password.st_mode) and password.st_uid == 0
                          and not password.st_mode & 0o077 and 0 < password.st_size <= 4096)
 
-    def website_settings(self):
-        directory = self.ETC / "website-enquiry"
-        gate = directory / "ingress.approved"
+    def delivery_settings(self, name, marker, filename, worker, required, optional):
+        directory = self.ETC / name
+        self.approval(directory / marker)
+        path = directory / filename
+        values = self.settings(path)
+        uid_key = "LUMINOVIA_" + worker.upper() + "_WORKER_UID"
+        required[uid_key] = str(pwd.getpwnam("luminovia-" + worker).pw_uid)
+        self.require(not path.lstat().st_mode & 0o077 and required[uid_key] != "0"
+                     and all(values.get(k) == v for k, v in required.items())
+                     and not set(values).difference(required, optional))
+        if worker == "webhook":
+            self.require(values.get("PORTAL_WEBHOOK_DESTINATIONS"))
+            self.services["luminovia-webhook.service"] = {
+                **values, "LUMINOVIA_WEBHOOK_WORKER_KEY_FILE": str(directory / "worker.key"),
+            }
+        else:
+            self.require(values.get("PORTAL_NOTIFICATION_SMTP_USERNAME"))
+
+    def approval(self, gate):
         info = gate.lstat()
         self.require(stat.S_ISREG(info.st_mode) and info.st_uid == 0
                      and not info.st_mode & 0o022 and info.st_size <= 4096)
         self.files[gate] = digest(gate)
+
+    def website_settings(self):
+        directory = self.ETC / "website-enquiry"
+        self.approval(directory / "ingress.approved")
         path = directory / "ingress.env"
         values = self.settings(path)
         prefix = "LUMINOVIA_WEBSITE_ENQUIRY_"
@@ -1267,6 +1304,10 @@ class NativeRelease:
         ):
             raise UpdateError("native_website_ingress_requires_storage_entry")
         release.inventory(stage, manifest)
+        if release.deliveries:
+            if not release.strict or not release.strict.storage_only:
+                raise UpdateError("native_delivery_requires_storage_only")
+            release.delivery_units(stage)
         if "removal" in release.workers:
             if not release.strict:
                 raise UpdateError("native_removal_strict_profile_required")
@@ -1295,6 +1336,8 @@ class NativeRelease:
                 release.verify_process("luminovia-worker@" + family + ".service", "worker")
             if release.website_ingress:
                 release.verify_process(cls.WEBSITE_ENQUIRY_UNIT, "website-enquiry")
+            if "webhook" in release.deliveries:
+                release.verify_process("luminovia-webhook.service", "webhook")
             if release.strict:
                 release.strict.running()
                 release.verify_schedules()
@@ -1324,6 +1367,8 @@ class NativeRelease:
             return value == "1"
 
         self.website_ingress = enabled("website_ingress")
+        self.deliveries = {name for name, flag in (("notices", "notice_delivery"), ("webhook", "webhook_delivery"))
+                           if enabled(flag)}
 
         installer = [dedicated("reader")]
         if env.get("PORTAL_RUST_COMMAND_LOGIN"):
@@ -1372,7 +1417,11 @@ class NativeRelease:
             raise UpdateError("native_dedicated_login_required")
         self.timers = ["luminovia-" + name.replace("_", "-") + ".timer"
                        for name in self.SCHEDULES if enabled(name)]
+        if "notices" in self.deliveries:
+            self.timers.append("luminovia-notices.timer")
         self.units.extend(self.timers)
+        if "webhook" in self.deliveries:
+            self.units.append("luminovia-webhook.service")
         self.socket_logins = ()
         if self.database_socket(env):
             for name in self.SCHEDULES:
@@ -1480,14 +1529,15 @@ class NativeRelease:
             if active:
                 self.binaries.append(entry)
         # Older packages may omit both sides. A staged auxiliary must have
-        # an exact build record. Only a provisioned website listener joins managed updates.
+        # an exact build record. Only explicitly provisioned services join managed updates.
         for key, path, error in (
             ("websiteEnquiry", self.WEBSITE_ENQUIRY, "native_website_enquiry_binary_required"),
             ("notices", "deploy/hostinger/finance/luminovia-notices", "native_notices_binary_required"),
             ("webhook", "deploy/hostinger/finance/luminovia-webhook", "native_webhook_binary_required"),
         ):
             entry = next((f for f in manifest["files"] if f["path"] == path), None)
-            if entry is None and key not in build and not (key == "websiteEnquiry" and self.website_ingress):
+            managed = key in self.deliveries or (key == "websiteEnquiry" and self.website_ingress)
+            if entry is None and key not in build and not managed:
                 continue
             record = build.get(key)
             if (entry is None or not isinstance(record, dict)
@@ -1495,16 +1545,48 @@ class NativeRelease:
                     or record != {k: entry[k] for k in ("path", "size", "sha256")}):
                 raise UpdateError(error)
             paths.append(path)
-            if key == "websiteEnquiry" and self.website_ingress:
-                # This executable is installed under finance/, outside the
-                # Rust service directory, and is only runnable on strict
-                # storage-only profiles with the entry worker enabled.
+            if managed:
                 self.binaries.append(entry)
         for path in paths:
             with (stage / path).open("rb") as binary:
                 head = binary.read(64)
             if len(head) != 64 or head[:7] != b"\x7fELF\x02\x01\x01" or head[16:20] != b"\x03\x00\x3e\x00":
                 raise UpdateError("invalid_native_binary")
+
+    def delivery_units(self, stage):
+        # The updater may refresh approved binaries but never installs units,
+        # creates identities or takes ownership of an existing delivery queue.
+        root = Path("/etc/systemd/system")
+        source = Path(stage) / "deploy/hostinger/finance"
+        for name in sorted(self.deliveries):
+            unit = "luminovia-" + name + ".service"
+            dropin = unit + ".d/managed-runtime.conf"
+            files = [unit, dropin]
+            if name == "notices":
+                files.append("luminovia-notices.timer")
+                for extension in ("timer", "service"):
+                    legacy = "luminovia-notification-mail." + extension
+                    state = self.host.command(["systemctl", "show", legacy, "-p", "ActiveState",
+                                               "--value"], timeout=10).strip()
+                    policy = self.host.command(["systemctl", "show", legacy, "-p", "UnitFileState",
+                                                "--value"], timeout=10).strip()
+                    if state != b"inactive" or policy not in (b"", b"disabled", b"masked", b"static"):
+                        raise UpdateError("legacy_mail_delivery_not_drained")
+            for filename in files:
+                installed = root / filename
+                info = installed.lstat()
+                if (not stat.S_ISREG(info.st_mode) or info.st_uid != 0 or info.st_mode & 0o022
+                        or digest(installed) != digest(source / filename)):
+                    raise UpdateError("native_delivery_unit_mismatch")
+                self.strict.files[installed] = digest(installed)
+            for service in (u for u in files if u.endswith((".service", ".timer"))):
+                for key, expected in (("FragmentPath", str(root / service)),
+                                      ("DropInPaths", str(root / dropin) if service == unit else ""),
+                                      ("NeedDaemonReload", "no")):
+                    actual = self.host.command(["systemctl", "show", service, "-p", key,
+                                                "--value"], timeout=10).decode().strip()
+                    if actual != expected:
+                        raise UpdateError("native_delivery_unit_mismatch")
 
     def require_active(self):
         for unit in self.units:
@@ -1526,6 +1608,14 @@ class NativeRelease:
         except (OSError, KeyError) as error:
             raise UpdateError("native_website_proxy_not_ready") from error
 
+    def drain_delivery(self):
+        # Drain delivery before stopping the IPC workers that finalize leases.
+        if "notices" in self.deliveries:
+            self.host.command(["systemctl", "stop", "luminovia-notices.timer"], timeout=30)
+            self.host.command(["systemctl", "stop", "luminovia-notices.service"], timeout=285)
+        if "webhook" in self.deliveries:
+            self.host.command(["systemctl", "stop", "luminovia-webhook.service"], timeout=80)
+
     def stop(self):
         units = [*self.units, "luminovia-finance-proxy.service"]
         if self.website_ingress:
@@ -1541,7 +1631,7 @@ class NativeRelease:
                     or info.st_mode & 0o022 or digest(path) != binary["sha256"]):
                 raise UpdateError("unsafe_native_binary")
             path.chmod(0o755)
-        if self.website_ingress:
+        if self.website_ingress or self.deliveries:
             directory = (self.host.source / self.WEBSITE_ENQUIRY).parent
             info = directory.lstat()
             if (not stat.S_ISDIR(info.st_mode) or info.st_uid != 0 or info.st_mode & 0o022
@@ -1571,7 +1661,9 @@ class NativeRelease:
 
     def verify_process(self, unit, name):
         pid = self.host.command(["systemctl", "show", "--property=MainPID", "--value", unit], timeout=10).decode().strip()
-        if unit == self.WEBSITE_ENQUIRY_UNIT:
+        if unit == "luminovia-webhook.service":
+            binary = self.host.source / "deploy/hostinger/finance/luminovia-webhook"
+        elif unit == self.WEBSITE_ENQUIRY_UNIT:
             binary = self.host.source / self.WEBSITE_ENQUIRY
         else:
             binary = self.host.source / self.PREFIX / ("luminovia-" + name)
@@ -1597,7 +1689,7 @@ class NativeRelease:
 
     def start(self):
         self.check_socket()
-        self.host.command(["systemctl", "start", *[u for u in self.units if u not in self.timers]], timeout=90)
+        self.host.command(["systemctl", "start", *[u for u in self.units if u not in self.timers and u != "luminovia-webhook.service"]], timeout=90)
         deadline = time.monotonic() + 30
         sockets = [self.host.www / ".platform-finance.sock"]
         for family in self.workers:
@@ -1747,6 +1839,11 @@ commit;
             # replay, finish or transfer a pending receipt during an update.
             self.verify_process(NativeOnly.REMOVAL_UNIT, "worker")
             self.strict.running()
+        if self.deliveries:
+            self.strict.unchanged()
+        if "webhook" in self.deliveries:
+            self.host.command(["systemctl", "start", "luminovia-webhook.service"], timeout=30)
+            self.verify_process("luminovia-webhook.service", "webhook")
         if self.timers:
             self.host.command(["systemctl", "start", *self.timers], timeout=30)
         self.require_active()
@@ -1921,7 +2018,7 @@ class Updater:
 
     # Match the public build URL and publishable-key digest to this instance's configuration.
     def verify_public_build(self, manifest):
-        env = read_environment(self.private / "selfhost.env", unique=("PORTAL_RUST_REMOVAL_", NativeOnly.WEBSITE))
+        env = read_environment(self.private / "selfhost.env", unique=("PORTAL_RUST_REMOVAL_", NativeOnly.WEBSITE, *NativeOnly.DELIVERY_FLAGS))
         expected = env.get("SUPABASE_PUBLISHABLE_KEY", "")
         url = env.get("SUPABASE_PUBLIC_URL", "")
         if not expected.startswith("sb_publishable_") or not url.startswith("https://"):
@@ -2649,6 +2746,8 @@ class Updater:
                 self.maintenance.chmod(0o644)
                 stopped = True
                 self.detach_removal_auth()
+                if native and native.deliveries:
+                    native.drain_delivery()
                 self.compose("backend", ["stop", *WRITERS, *previous_relay])
                 if native:
                     native.stop()
@@ -2733,6 +2832,8 @@ class Updater:
             if stopped and checkpoint is not None and not public_unblocked:
                 try:
                     if native:
+                        if native.deliveries:
+                            native.drain_delivery()
                         native.stop()
                     self.detach_removal_auth()
                     if runtime_mutated and not previous_relay and self.mail_relay():
