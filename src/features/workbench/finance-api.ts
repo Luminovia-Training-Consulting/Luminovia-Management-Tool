@@ -46,16 +46,26 @@ export const forecastQuery = (
         p_until: period.until,
         p_pipeline_probability: probability,
       };
-      // Both the installed Supabase contract and SQLx accept these projections.
-      // Payment dates are independent of the assignment window.
-      const call = projection
-        ? db().rpc("finance_forecast", {
-            ...request,
-            p_projection: projection === "payments" ? "full" : "confirmed",
-            p_pipeline_probability: 0,
-          })
-        : db().rpc("finance_forecast", request);
-      const { data, error } = await call.abortSignal(signal);
+      const client = db();
+      const load = (mode?: string) =>
+        client
+          .rpc(
+            "finance_forecast",
+            mode
+              ? { ...request, p_projection: mode, p_pipeline_probability: 0 }
+              : request,
+          )
+          .abortSignal(signal);
+      // The native projections skip open offers entirely. Only an explicit
+      // unsupported projection from the installed baseline permits a retry.
+      const snapshot = await load(projection && `browser_${projection}`);
+      const { data, error } =
+        projection &&
+        snapshot.error?.code === "22023" &&
+        snapshot.error.message === "Invalid forecast projection" &&
+        !signal.aborted
+          ? await load(projection === "payments" ? "full" : "confirmed")
+          : snapshot;
       if (error) throw error;
       if (!projection) return forecastSchema.parse(data);
       const report = browserForecast(data);

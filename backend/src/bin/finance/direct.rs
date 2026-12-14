@@ -21,7 +21,7 @@ pub(super) enum Query {
     Analytics(luminovia_backend::invoice_repository::AnalyticsRequest),
     Staff(luminovia_backend::invoice_repository::StaffRequest),
     Forecast(luminovia_backend::forecast_wire::Forecast),
-    Summary,
+    Summary { inputs: bool },
     Commission(luminovia_backend::invoice_repository::CommissionRequest),
     Earnings(luminovia_backend::invoice_repository::EarningsRequest),
     Timeline(luminovia_backend::invoice_repository::PaymentRequest),

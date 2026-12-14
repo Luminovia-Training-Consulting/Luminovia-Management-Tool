@@ -81,7 +81,9 @@ impl DashboardRepository {
             super::direct::Query::Learning(args) => reader.learning(session, args).await,
             super::direct::Query::Analytics(args) => reader.analytics(session, args).await,
             super::direct::Query::Staff(args) => reader.staff(session, args).await,
-            super::direct::Query::Summary => reader.summary(session).await,
+            super::direct::Query::Summary { inputs } => {
+                reader.dashboard_summary(session, inputs).await
+            }
             super::direct::Query::Records(request) => reader.records(session, *request).await,
         }
     }

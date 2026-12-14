@@ -145,6 +145,41 @@ impl Row {
         })
     }
 }
+/// The optional browser fold receives no company rows or private keys.
+/// A large snapshot is always reduced in full rather than truncated.
+#[cfg(feature = "finance-db")]
+pub(crate) fn project(
+    mut rows: Vec<Row>,
+    inputs: bool,
+    sort_currency: bool,
+) -> Result<Vec<u8>, InvalidSummary> {
+    if !inputs || rows.len() > 512 || rows.iter().any(|r| r.kind == Kind::Client) {
+        return summarize_rows(rows, sort_currency);
+    }
+    let kind = rows.first().map(|r| r.kind);
+    for row in &rows {
+        row.validate(kind)?;
+    }
+    rows.sort_by(|a, b| a.currency.cmp(&b.currency));
+    serde_json::to_vec(&rows).map_err(|_| InvalidSummary)
+}
+impl Row {
+    fn validate(&self, kind: Option<Kind>) -> Result<Option<OrganisationId>, InvalidSummary> {
+        if Some(self.kind) != kind
+            || !matches!(self.currency.as_str(), "AUD" | "CHF" | "EUR" | "USD")
+            || self.accepted_gross.is_some() != (self.kind == Kind::Platform)
+        {
+            return Err(InvalidSummary);
+        }
+        match (&self.organisation_id, &self.organisation_name, self.kind) {
+            (Some(id), Some(_), Kind::Client) => Ok(Some(
+                id.parse::<OrganisationId>().map_err(|_| InvalidSummary)?,
+            )),
+            (None, None, Kind::Lecturer | Kind::Platform) => Ok(None),
+            _ => Err(InvalidSummary),
+        }
+    }
+}
 pub(crate) fn summarize_rows(
     rows: impl IntoIterator<Item = Row>,
     sort_currency: bool,
@@ -154,19 +189,7 @@ pub(crate) fn summarize_rows(
     let mut indices = BTreeMap::new();
     let mut totals: Vec<(Row, i64, i64)> = Vec::new();
     for row in rows {
-        if Some(row.kind) != kind
-            || !matches!(row.currency.as_str(), "AUD" | "CHF" | "EUR" | "USD")
-            || row.accepted_gross.is_some() != (row.kind == Kind::Platform)
-        {
-            return Err(InvalidSummary);
-        }
-        let org = match (&row.organisation_id, &row.organisation_name, row.kind) {
-            (Some(id), Some(_), Kind::Client) => {
-                Some(id.parse::<OrganisationId>().map_err(|_| InvalidSummary)?)
-            }
-            (None, None, Kind::Lecturer | Kind::Platform) => None,
-            _ => return Err(InvalidSummary),
-        };
+        let org = row.validate(kind)?;
         let amount = cents(&row.amount)?;
         let gross = row
             .accepted_gross

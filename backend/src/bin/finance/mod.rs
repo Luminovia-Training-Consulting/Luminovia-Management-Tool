@@ -284,18 +284,32 @@ fn finance_query(path: &str, body: &[u8]) -> Option<direct::Query> {
             Some(direct::Query::Overview(args.p_all.unwrap_or_default()))
         }
         ROUTE => {
-            if !body.is_empty() {
-                let serde_json::Value::Object(args) = serde_json::from_slice(body).ok()? else {
-                    return None;
-                };
-                if !(args.is_empty()
-                    || (args.len() == 1
-                        && args.get("p_projection").and_then(|v| v.as_str()) == Some("inputs")))
-                {
+            #[derive(serde::Deserialize, Default)]
+            #[serde(rename_all = "lowercase")]
+            enum Projection {
+                #[default]
+                #[serde(skip)]
+                Totals,
+                Inputs,
+            }
+            #[derive(serde::Deserialize)]
+            #[serde(deny_unknown_fields)]
+            struct Args {
+                #[serde(default)]
+                p_projection: Projection,
+            }
+            let inputs = if body.is_empty() {
+                false
+            } else {
+                if body.iter().find(|c| !c.is_ascii_whitespace()) != Some(&b'{') {
                     return None;
                 }
-            }
-            Some(direct::Query::Summary)
+                matches!(
+                    serde_json::from_slice::<Args>(body).ok()?.p_projection,
+                    Projection::Inputs
+                )
+            };
+            Some(direct::Query::Summary { inputs })
         }
         _ => None,
     }

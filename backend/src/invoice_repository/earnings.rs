@@ -102,7 +102,7 @@ impl InvoiceRepository {
 pub(super) enum Output {
     Detail,
     Export,
-    Dashboard,
+    Dashboard { inputs: bool },
 }
 pub(super) async fn read(
     mut tx: sqlx::Transaction<'static, sqlx::Postgres>,
@@ -267,7 +267,7 @@ fn render(
         } else {
             maybe("revised_total")?.unwrap_or(text("total_amount")?)
         };
-        if matches!(mode, Output::Dashboard) {
+        if matches!(mode, Output::Dashboard { .. }) {
             let amount = if stage == "review" {
                 0
             } else {
@@ -308,8 +308,8 @@ fn render(
         }
         output.push(item);
     }
-    if matches!(mode, Output::Dashboard) {
-        return crate::dashboard::summarize_rows(dashboard, true).map_err(|_| ReadError::Invalid);
+    if let Output::Dashboard { inputs } = mode {
+        return crate::dashboard::project(dashboard, inputs, true).map_err(|_| ReadError::Invalid);
     }
     serde_json::to_vec(&output).map_err(|_| ReadError::Invalid)
 }

@@ -1,7 +1,8 @@
 //! Keep role selection and all inputs in the same authenticated snapshot.
-//! Only the final per-currency totals leave the process.
+//! Companies only receive grouped totals. Small own or platform snapshots
+//! can be reduced by the browser without exposing job or person IDs.
 use super::{InvoiceRepository, InvoiceSession, MAX_PAYMENTS, ReadError, earnings, records::cents};
-use crate::dashboard::{Row as Input, summarize_rows};
+use crate::dashboard::{Row as Input, project};
 use sqlx::{Row, postgres::PgRow};
 
 // A current membership selects company scope even before its first request.
@@ -18,6 +19,13 @@ const COMPANY: &str = "select organisation_id::text,organisation_name,currency,
 
 impl InvoiceRepository {
     pub async fn summary(&self, session: InvoiceSession) -> Result<Vec<u8>, ReadError> {
+        self.dashboard_summary(session, false).await
+    }
+    pub async fn dashboard_summary(
+        &self,
+        session: InvoiceSession,
+        browser_inputs: bool,
+    ) -> Result<Vec<u8>, ReadError> {
         let mut tx = self
             .scoped(&session, false, "/rpc/dashboard_financial_summary")
             .await?;
@@ -35,7 +43,9 @@ impl InvoiceRepository {
                 tx,
                 Some(session.actor.to_string()),
                 None,
-                earnings::Output::Dashboard,
+                earnings::Output::Dashboard {
+                    inputs: browser_inputs,
+                },
             )
             .await;
         } else {
@@ -59,7 +69,7 @@ impl InvoiceRepository {
                     inputs.push(input)
                 }
             }
-            summarize_rows(inputs, gross).map_err(|_| ReadError::Invalid)
+            project(inputs, browser_inputs, gross).map_err(|_| ReadError::Invalid)
         })
         .await
         .map_err(|_| ReadError::Unavailable)?
