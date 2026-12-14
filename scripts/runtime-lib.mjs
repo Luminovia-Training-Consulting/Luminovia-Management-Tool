@@ -142,6 +142,7 @@ export async function command(
         cwd = root,
         env = cleanEnvironment(),
         quiet = false,
+        input,
         log,
         timeoutMs = 300000,
         killGraceMs = 5000,
@@ -153,7 +154,7 @@ export async function command(
         const child = spawn(file, args, {
             cwd,
             env,
-            stdio: ["ignore", "pipe", "pipe"],
+            stdio: [input === undefined ? "ignore" : "pipe", "pipe", "pipe"],
             detached: process.platform !== "win32",
         });
         let output = "";
@@ -192,6 +193,10 @@ export async function command(
         // the bytes of any incomplete UTF-8 character until the next chunk.
         child.stdout.setEncoding("utf8").on("data", receive);
         child.stderr.setEncoding("utf8").on("data", receive);
+        if (input !== undefined) {
+            child.stdin.on("error", () => terminate("input failed"));
+            child.stdin.end(input);
+        }
         child.on("error", (error) => {
             // Node emits close after a spawn error too; use one settlement/cleanup
             // path so no cancellation timer is cleared while a child is still live.

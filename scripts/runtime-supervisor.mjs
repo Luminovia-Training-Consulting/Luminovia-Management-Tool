@@ -132,6 +132,44 @@ function background(file, args, env) {
     return child;
 }
 
+// Only the two static, legacy bootstrap plans below reach psql. No
+// request, environment or command-line value becomes an SQL identifier.
+function legacySchedules() {
+    const plan = (name, schema, key, slots, calls) => String.raw`
+begin;
+set local search_path=pg_catalog;
+select pg_advisory_xact_lock(hashtextextended('luminovia:${name}-cutover',0));
+\set legacy on
+select to_regnamespace('${schema}') is not null as managed \gset
+\if :managed
+  -- With ON_ERROR_STOP a zero-row gset aborts this transaction.
+  with expected(slot) as (values ${slots})
+  select not exists(select from ${schema}.schedule where enabled) as legacy
+  where exists(select from pg_roles where rolname=current_user and rolsuper)
+    and not exists(select from ${schema}.schedule s where not exists(select from expected e where s.${key}=e.slot))
+    and not exists(select from expected e where not exists(select from ${schema}.schedule s where s.${key}=e.slot)) \gset
+  \if :legacy
+  \else
+    select true as native_owner where not exists(select from ${schema}.schedule where not enabled)
+      and not exists(select from ${schema}.legacy) \gset
+  \endif
+\endif
+\if :legacy
+${calls}
+\endif
+commit;
+`;
+    return plan("publication", "portal_publication", "family", "('course'),('job')",
+        `select private.ensure_course_curriculum_schedule();
+select private.ensure_job_publication_schedule();`) +
+        plan("retention", "maintenance", "job",
+            "('administration-activity'),('chat'),('login-attempt'),('company-course-webhook')",
+            `select private.ensure_administration_activity_schedule();
+select private.ensure_chat_retention_schedule();
+select private.ensure_login_attempt_retention_schedule();
+select private.ensure_company_course_webhook_retention_schedule();`);
+}
+
 try {
     requireLegacyStartup();
     state({message: "Starting local Supabase services …"});
@@ -170,58 +208,15 @@ try {
         stage("Applying new local migrations without resetting data …");
         await supabase(["db", "push", "--yes"], {cwd, quiet: true, log, signal});
     });
+    // Locked, legacy-only bootstrap. Each schedule family must have a
+    // single owner. The same ownership check protects the self-hosted probe.
     await command("docker", [
-        "exec", `supabase_db_${config.id}`, "psql", "-X", "-qAt", "-U", "supabase_admin",
-        "-d", "postgres", "-v", "ON_ERROR_STOP=1", "-c",
-        `do $publication$
-begin
-  perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('luminovia:publication-cutover',0));
-  if pg_catalog.to_regnamespace('portal_publication') is not null then
-    if not exists (select from pg_catalog.pg_roles where rolname=current_user and rolsuper)
-       or not exists (select from portal_publication.schedule where family='course')
-       or not exists (select from portal_publication.schedule where family='job') then
-      raise exception 'Unexpected publication control state';
-    end if;
-    if exists (select from portal_publication.schedule where enabled) then
-      if exists (select from portal_publication.schedule where not enabled)
-         or exists (select from portal_publication.legacy) then
-        raise exception 'Conflicting publication schedules';
-      end if;
-      return;
-    end if;
-  end if;
-  perform private.ensure_course_curriculum_schedule();
-  perform private.ensure_job_publication_schedule();
-end;
-$publication$;`,
-        // The maintenance installer leaves all four rows disabled. Serialize the
-        // legacy bootstrap with an operator switching ownership of retention.
-        "-c", `do $retention$
-begin
-  perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('luminovia:retention-cutover',0));
-  if pg_catalog.to_regnamespace('maintenance') is not null then
-    if not exists (select from pg_catalog.pg_roles where rolname=current_user and rolsuper)
-       or exists (select from maintenance.schedule
-         where job not in ('administration-activity','chat','login-attempt','company-course-webhook'))
-       or exists (select from (values ('administration-activity'),('chat'),('login-attempt'),('company-course-webhook')) j(name)
-         where not exists (select from maintenance.schedule s where s.job=j.name)) then
-      raise exception 'Unexpected retention control state';
-    end if;
-    if exists (select from maintenance.schedule where enabled) then
-      if exists (select from maintenance.schedule where not enabled)
-         or exists (select from maintenance.legacy) then
-        raise exception 'Conflicting retention schedules';
-      end if;
-      return;
-    end if;
-  end if;
-  perform private.ensure_administration_activity_schedule();
-  perform private.ensure_chat_retention_schedule();
-  perform private.ensure_login_attempt_retention_schedule();
-  perform private.ensure_company_course_webhook_retention_schedule();
-end;
-$retention$;`,
-    ], {quiet: true, log, timeoutMs: 10000, signal});
+        "exec", "-i", `supabase_db_${config.id}`, "psql", "-X", "-qAt", "-U", "supabase_admin",
+        "-d", "postgres", "-v", "ON_ERROR_STOP=1", "-f", "-",
+    ], {
+        quiet: true, log, timeoutMs: 10000, signal,
+        input: legacySchedules(),
+    });
     await command(process.execPath, ["scripts/local-env.mjs"], {
         quiet: true,
         log,

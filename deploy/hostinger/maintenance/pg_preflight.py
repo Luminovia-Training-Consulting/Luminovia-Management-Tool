@@ -51,17 +51,22 @@ def fingerprint_sql():
     # Row values, role password hashes and definitions remain in the server-side
     # aggregate; only their digests leave PostgreSQL. Physical OIDs are retained.
     return """
-BEGIN;
+BEGIN ISOLATION LEVEL REPEATABLE READ;
+SET LOCAL search_path=pg_catalog,pg_temp;
 SET LOCAL TIME ZONE 'UTC';
 SET LOCAL extra_float_digits=3;
 CREATE TEMP TABLE cms_preflight_fingerprints(name text, rows bigint, hash text) ON COMMIT DROP;
-DO $check$ DECLARE r record; v_count bigint; v_hash text; BEGIN
-  FOR r IN SELECT n.nspname,c.relname FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
-    WHERE c.relkind IN ('r','p') AND """ + SCHEMAS + """ ORDER BY 1,2 LOOP
-    EXECUTE format('SELECT count(*),coalesce(md5(string_agg(h,%L ORDER BY h)),md5(%L)) FROM (SELECT md5(row_to_json(t)::text) h FROM %I.%I t) s','','',r.nspname,r.relname) INTO v_count,v_hash;
-    INSERT INTO cms_preflight_fingerprints VALUES(r.nspname||'.'||r.relname,v_count,v_hash);
-  END LOOP;
-END $check$;
+-- Keep raw rows inside their original database. Fixed DML and quoted
+-- identifiers let psql walk the catalogue without a procedural function.
+SELECT format(
+  'INSERT INTO pg_temp.cms_preflight_fingerprints(name,rows,hash)
+   SELECT %L,count(*),coalesce(md5(string_agg(h,%L ORDER BY h)),md5(%L))
+   FROM (SELECT md5(row_to_json(t)::text) h FROM %I.%I t) AS fingerprints',
+   n.nspname||'.'||c.relname,'','',n.nspname,c.relname)
+FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace
+WHERE c.relkind IN ('r','p') AND """ + SCHEMAS + """
+ORDER BY n.nspname,c.relname
+\\gexec
 SELECT json_build_object(
  'tables',(SELECT json_agg(t ORDER BY name) FROM cms_preflight_fingerprints t),
  'roles',(SELECT md5(coalesce(json_agg(t ORDER BY rolname)::text,'')) FROM

@@ -76,40 +76,46 @@ services:
           # Before migrations, the four scheduling routines may still be absent.
           # Recheck after cutover and rollback without container-local markers.
           psql -wXqAt -U supabase_admin -v ON_ERROR_STOP=1 <<'SQL'
-          do $$retention$$
-          begin
-            perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('luminovia:retention-cutover',0));
-            if pg_catalog.to_regnamespace('maintenance') is not null then
-              if not exists (select from pg_catalog.pg_roles where rolname=current_user and rolsuper)
-                 or exists (select from maintenance.schedule
-                   where job not in ('administration-activity','chat','login-attempt','company-course-webhook'))
-                 or exists (select from (values ('administration-activity'),('chat'),('login-attempt'),('company-course-webhook')) j(name)
-                   where not exists (select from maintenance.schedule s where s.job=j.name)) then
-                raise exception 'Unexpected retention control state';
-              end if;
-              if exists (select from maintenance.schedule where enabled) then
-                if exists (select from maintenance.schedule where not enabled)
-                   or exists (select from maintenance.legacy) then
-                  raise exception 'Conflicting retention schedules';
-                end if;
-                return;
-              end if;
-            end if;
-            if pg_catalog.to_regnamespace('private') is null then return; end if;
-            if pg_catalog.to_regprocedure('private.ensure_administration_activity_schedule()') is not null then
-              perform private.ensure_administration_activity_schedule();
-            end if;
-            if pg_catalog.to_regprocedure('private.ensure_chat_retention_schedule()') is not null then
-              perform private.ensure_chat_retention_schedule();
-            end if;
-            if pg_catalog.to_regprocedure('private.ensure_login_attempt_retention_schedule()') is not null then
-              perform private.ensure_login_attempt_retention_schedule();
-            end if;
-            if pg_catalog.to_regprocedure('private.ensure_company_course_webhook_retention_schedule()') is not null then
-              perform private.ensure_company_course_webhook_retention_schedule();
-            end if;
-          end;
-          $$retention$$;
+          begin;
+          set local search_path=pg_catalog;
+          select pg_advisory_xact_lock(hashtextextended('luminovia:retention-cutover',0));
+          \set legacy on
+          select to_regnamespace('maintenance') is not null as managed \gset
+          \if :managed
+            -- With ON_ERROR_STOP a zero-row gset aborts this transaction.
+            with expected(slot) as (values ('administration-activity'),('chat'),('login-attempt'),('company-course-webhook'))
+            select not exists(select from maintenance.schedule where enabled) as legacy
+            where exists(select from pg_roles where rolname=current_user and rolsuper)
+              and not exists(select from maintenance.schedule s where not exists(select from expected e where s.job=e.slot))
+              and not exists(select from expected e where not exists(select from maintenance.schedule s where s.job=e.slot)) \gset
+            \if :legacy
+            \else
+              select true as native_owner where not exists(select from maintenance.schedule where not enabled)
+                and not exists(select from maintenance.legacy) \gset
+            \endif
+          \endif
+          \if :legacy
+            select to_regnamespace('private') is not null as initialized \gset
+            \if :initialized
+              select to_regprocedure('private.ensure_administration_activity_schedule()') is not null as installed \gset
+              \if :installed
+                select private.ensure_administration_activity_schedule();
+              \endif
+              select to_regprocedure('private.ensure_chat_retention_schedule()') is not null as installed \gset
+              \if :installed
+                select private.ensure_chat_retention_schedule();
+              \endif
+              select to_regprocedure('private.ensure_login_attempt_retention_schedule()') is not null as installed \gset
+              \if :installed
+                select private.ensure_login_attempt_retention_schedule();
+              \endif
+              select to_regprocedure('private.ensure_company_course_webhook_retention_schedule()') is not null as installed \gset
+              \if :installed
+                select private.ensure_company_course_webhook_retention_schedule();
+              \endif
+            \endif
+          \endif
+          commit;
           SQL
       interval: 30s
       timeout: 5s
