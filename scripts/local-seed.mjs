@@ -117,7 +117,18 @@ if (process.env.PORTAL_TEST_MODE === "1") {
             "ON_ERROR_STOP=1",
         ],
         {
-            input: `begin;set local role authenticated;set local request.jwt.claims='${JSON.stringify({sub: admin.id, aal: "aal1", role: "authenticated"})}';do $$begin if not (public.commission_access()->>'policy_configured')::boolean then perform public.configure_compensation_policy(31,73,0);end if;end$$;commit;`,
+            // Keep the local compatibility transaction atomic. The psql
+            // client branches only on an explicit false configuration flag.
+            input: String.raw`begin;
+set local role authenticated;
+set local request.jwt.claims='${JSON.stringify({sub: admin.id, aal: "aal1", role: "authenticated"})}';
+select (public.commission_access()->>'policy_configured')::boolean is false as seed_policy
+\gset
+\if :seed_policy
+select public.configure_compensation_policy(31,73,0);
+\endif
+commit;
+`,
             stdio: ["pipe", "pipe", "pipe"],
         },
     );
