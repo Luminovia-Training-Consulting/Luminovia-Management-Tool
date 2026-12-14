@@ -221,8 +221,7 @@ fn root(kind: &str) -> Result<&'static str> {
         _ => return Err(DENIED),
     })
 }
-// These roots are reviewed and fenced only. They are intentionally absent
-// from the physical worker's root registry.
+// The worker separately allowlists the subset that has an execution adapter.
 fn review_root(kind: &str) -> Result<&'static str> {
     match kind {
         "account" => Ok("public.profiles"),
@@ -248,6 +247,12 @@ async fn review(
     } else {
         snapshot::review(db, cat, scope).await?
     };
+    if kind == "payment" {
+        snapshot["blockers"]
+            .as_array_mut()
+            .ok_or(INVALID)?
+            .push(json!({"code":"referenced","kind":"protected_payment_history","count":1}));
+    }
     if kind == "account" {
         other::extend(db, id, &mut snapshot).await?;
     }

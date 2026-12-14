@@ -1,0 +1,13 @@
+[Unit]
+Description=Luminovia alerts clock
+ConditionPathExists=/etc/luminovia/alerts/starts-v1.approved
+
+[Timer]
+OnCalendar=*-*-* *:00/10:00 UTC
+AccuracySec=1s
+RandomizedDelaySec=0
+Persistent=false
+Unit=luminovia-alerts.service
+
+[Install]
+WantedBy=timers.target

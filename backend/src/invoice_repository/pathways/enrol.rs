@@ -171,6 +171,9 @@ async fn activate(db: &mut PgConnection, course: &str, person: &str) -> Result<(
         None => {}
     }
     let (content, policy) = enrolment_pins::on_insert(db, course, person, "enrolled").await?;
+    let milestone = crate::invoice_repository::course_hooks::Milestone::Enrolment
+        .arm(db, true)
+        .await?;
     sqlx::query(crate::invoice_repository::business_activity::CREATED_PATH_ENROL_COURSES)
         .bind(course)
         .bind(person)
@@ -178,6 +181,7 @@ async fn activate(db: &mut PgConnection, course: &str, person: &str) -> Result<(
         .bind(policy)
         .execute(&mut *db)
         .await?;
+    milestone.finish(db, course).await?;
     audit(
         db,
         "course.enrolment.changed",

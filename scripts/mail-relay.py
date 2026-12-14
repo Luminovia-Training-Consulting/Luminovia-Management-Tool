@@ -861,6 +861,17 @@ class ControlHandler(http.server.BaseHTTPRequestHandler):
 
     def do_GET(self) -> None:
         if self.path == "/health":
+            if self.relay.config.native_key_file:
+                if self.client_address[0] != "127.0.0.1":
+                    self.send_json(404, {"error": "not_found"})
+                    return
+                try:
+                    ready = native_mail_call(self.relay.config.native_key_file, "mail_worker_health", {}, 1.5, 256)
+                except (OSError, ValueError, RecursionError):
+                    ready = False
+                if ready is not True:
+                    self.send_json(503, {"status": "unavailable"})
+                    return
             self.send_json(200, {"status": "ok"})
         else:
             self.send_json(404, {"error": "not_found"})

@@ -85,7 +85,7 @@ pub(super) async fn save(db: &mut PgConnection, input: Offer<'_>) -> Result<Stri
         .fetch_optional(&mut *db)
         .await?
         .ok_or(DENIED)?;
-    let r=sqlx::query("select r.delivery_type,r.time_zone,r.venue,t.title,t.description,c.name from private.plan_cat_runs r join private.plan_cat_templates t on t.id=r.template_id cross join private.plan_cat_company c where r.id=$1::text::uuid for update of r for share of t,c").bind(run).fetch_optional(&mut *db).await?.ok_or(BAD)?;
+    let r=sqlx::query("select r.delivery_type,r.time_zone,r.venue,r.published,t.title,t.description,c.name from private.plan_cat_runs r join private.plan_cat_templates t on t.id=r.template_id cross join private.plan_cat_company c where r.id=$1::text::uuid for update of r for share of t,c").bind(run).fetch_optional(&mut *db).await?.ok_or(BAD)?;
     let person = finish::assignee(db, v, true).await?.ok_or(BAD)?;
     let direct = v["assignee"].get("account_id").is_some();
     sqlx::query("select pg_advisory_xact_lock(hashtextextended($1,0)),set_config('luminovia.plan_lecturer',$1,true)").bind(&person).execute(&mut *db).await?;
@@ -142,10 +142,15 @@ pub(super) async fn save(db: &mut PgConnection, input: Offer<'_>) -> Result<Stri
     crate::invoice_repository::orders::recorded::defer(db, &claim).await?;
     sqlx::query("insert into private.plan_cat_assignments(claim_id,lecturer_id,starts_at,ends_at) select $1::text::uuid,$2::text::uuid,starts_at,ends_at from private.plan_cat_slots").bind(&claim).bind(&person).execute(&mut *db).await?;
     crate::invoice_repository::authoring::publish_run(db, run).await?;
-    sqlx::query(crate::invoice_repository::business_activity::REVIEWED_UPDATED_PLAN_CAT_RUNS)
-        .bind(run)
-        .execute(&mut *db)
-        .await?;
+    use crate::invoice_repository::schedule_webhooks as webhooks;
+    let notice = webhooks::visibility(r.try_get("published")?, false, true, false);
+    webhooks::arm(db, webhooks::Write::Run).await?;
+    let published =
+        sqlx::query(crate::invoice_repository::business_activity::REVIEWED_UPDATED_PLAN_CAT_RUNS)
+            .bind(run)
+            .execute(&mut *db)
+            .await?;
+    webhooks::finish_one(db, run, notice.filter(|_| published.rows_affected() == 1)).await?;
     crate::invoice_repository::authoring::clear(db).await?;
     sqlx::query("insert into private.plan_cat_record_audit(actor_id,action,resource_id,details) values(auth.uid(),'course.json.staffing_recorded',$1::text::uuid,$2::text::jsonb)").bind(claim).bind(json!({"job_id":job,"course_run_id":run,"lecturer_id":person}).to_string()).execute(&mut *db).await?;
     if direct {

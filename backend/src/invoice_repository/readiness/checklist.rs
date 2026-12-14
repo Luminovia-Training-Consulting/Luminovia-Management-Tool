@@ -39,8 +39,15 @@ fn progress(view: &mut Value, checks: Vec<Value>, overdue: bool, finished: bool)
 fn defaults(internal: bool) -> Value {
     json!({"version":0,"materials_required":internal,"customer_required":internal,"contact_required":true,"agreement_required":internal,"instructions_required":false,"instructions":"","instruction_version":1,"meeting_url":"","preparation_deadline":null,"sessions_confirmed":false})
 }
-async fn exam(db: &mut PgConnection, key: &str, can_confirm: bool) -> Result<Value> {
-    let row=sqlx::query("select written,required,timed,paper,without_exam_version,version from private.training_settings where run_id=$1::text::uuid").bind(key).fetch_one(db).await?;
+async fn exam(db: &mut PgConnection, key: &str, can_confirm: bool, scope: Facts) -> Result<Value> {
+    let row = sqlx::query(facts_query!(
+        scope,
+        "select written,required,timed,paper,without_exam_version,version from ",
+        "training_settings where run_id=$1::text::uuid"
+    ))
+    .bind(key)
+    .fetch_one(db)
+    .await?;
     let required: Option<bool> = row.try_get(1)?;
     let decision: Option<i32> = row.try_get(4)?;
     let version: Option<i32> = row.try_get(5)?;
@@ -79,8 +86,9 @@ async fn team(
     a: &Actor,
     delivery: &Value,
     open: bool,
+    scope: Facts,
 ) -> Result<Team> {
-    let days = schedule::days(db, key).await?;
+    let days = schedule::days_with(db, key, scope).await?;
     let assigned = !days.is_empty();
     let mut team = Team {
         assigned,
@@ -91,10 +99,20 @@ async fn team(
         ..Team::default()
     };
     let mut receipts = HashMap::<(String, String), String>::new();
-    for row in rows(db,"select lecturer_id::text,teaching_day::text,schedule_key from private.training_prepared where run_id=$1::text::uuid limit 50001",key).await?{
- receipts.insert((row.try_get(0)?,row.try_get(1)?),row.try_get(2)?);
- }
-    let people=rows(db,"select p.id::text,p.display_name,p.acknowledged,p.has_file,p.revision,p.file_id::text,p.file_name,c.access_key from private.start_people p left join private.training_access_checks c on c.run_id=p.run_id and c.lecturer_id=p.id where p.run_id=$1::text::uuid order by p.display_name,p.id limit 50001",key).await?;
+    for row in rows(
+        db,
+        facts_query!(
+            scope,
+            "select lecturer_id::text,teaching_day::text,schedule_key from ",
+            "training_prepared where run_id=$1::text::uuid limit 50001"
+        ),
+        key,
+    )
+    .await?
+    {
+        receipts.insert((row.try_get(0)?, row.try_get(1)?), row.try_get(2)?);
+    }
+    let people=rows(db,facts_query!(scope, "select p.id::text,p.display_name,p.acknowledged,p.has_file,p.revision,p.file_id::text,p.file_name,c.access_key from ", "start_people p left join ", "training_access_checks c on c.run_id=p.run_id and c.lecturer_id=p.id where p.run_id=$1::text::uuid order by p.display_name,p.id limit 50001"),key).await?;
     if people.len() != days.len() {
         return Err(INVALID);
     }
@@ -143,6 +161,15 @@ pub(super) async fn snapshot(
     course: &Value,
     summary: bool,
 ) -> Result<Value> {
+    snapshot_with(db, a, course, summary, Facts::Account).await
+}
+pub(super) async fn snapshot_with(
+    db: &mut PgConnection,
+    a: &Actor,
+    course: &Value,
+    summary: bool,
+    scope: Facts,
+) -> Result<Value> {
     let key = course["id"].as_str().ok_or(INVALID)?;
     let start = time(&course["starts_at"])?;
     let finish = time(&course["ends_at"])?;
@@ -158,9 +185,9 @@ pub(super) async fn snapshot(
     let overdue = deadline.is_some_and(|d| d <= a.now);
     let finished = finish.is_some_and(|d| d <= a.now);
     let open = finish.is_some_and(|d| d > a.now);
-    let delivery = schedule::delivery(db, key).await?;
+    let delivery = schedule::delivery_with(db, key, scope).await?;
     let delivered = delivery["ready"] == true;
-    let contact = schedule::contact_ready(&schedule::contact(db, key).await?);
+    let contact = schedule::contact_ready(&schedule::contact_with(db, key, scope).await?);
     let mut view = json!({"id":key,"title":course["title"],"organisation_name":course["organisation_name"],"time_zone":course["time_zone"],"delivery_type":course["delivery_type"],"venue":"","meeting_url":"","starts_at":course["starts_at"],"ends_at":course["ends_at"],"as_of":utc(a.now),"effective_deadline":deadline.map(utc),"can_manage":a.manager,"can_acknowledge":false,"tasks":[],"lecturers":[],"responsible_people":[],"documents":[],"jobs":[]});
     if course["company_only"] == true {
         view["company_preparation"] = json!(true);
@@ -191,9 +218,11 @@ pub(super) async fn snapshot(
         );
         return Ok(view);
     }
-    let raw: Option<String> = sqlx::query_scalar(
-        "select to_jsonb(s)::text from private.start_settings s where course_run_id=$1::text::uuid",
-    )
+    let raw: Option<String> = sqlx::query_scalar(facts_query!(
+        scope,
+        "select to_jsonb(s)::text from ",
+        "start_settings s where course_run_id=$1::text::uuid"
+    ))
     .bind(key)
     .fetch_optional(&mut *db)
     .await?;
@@ -202,9 +231,9 @@ pub(super) async fn snapshot(
         .map(decode)
         .transpose()?
         .unwrap_or_else(|| defaults(true));
-    let (staffed, confirmed) = schedule::staffing(db, key, &settings).await?;
-    let team = team(db, key, a, &delivery, open).await?;
-    let decision = exam(db, key, open && (a.manager || team.own)).await?;
+    let (staffed, confirmed) = schedule::staffing(db, key, &settings, scope).await?;
+    let team = team(db, key, a, &delivery, open, scope).await?;
+    let decision = exam(db, key, open && (a.manager || team.own), scope).await?;
     let exam_ready = matches!(decision["state"].as_str(), Some("prepared" | "none"));
     let company = !course["organisation_id"].is_null();
     progress(

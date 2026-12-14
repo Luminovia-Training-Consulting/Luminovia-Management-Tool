@@ -1,0 +1,35 @@
+[Unit]
+Description=Luminovia course start reminders and escalation
+After=docker.service
+Requisite=docker.service
+ConditionPathExists=/etc/luminovia/alerts/starts-v1.approved
+
+[Service]
+Type=oneshot
+User=luminovia-alerts
+Group=luminovia-alerts
+Environment=LUMINOVIA_ALERTS=0
+EnvironmentFile=/etc/luminovia/alerts/scheduled.env
+LoadCredential=database.password:/etc/luminovia/alerts/database.password
+Environment=LUMINOVIA_ALERTS_DB_PASSWORD_FILE=%d/database.password
+ExecStart=/opt/luminovia-portal/finance/luminovia-maintenance --alerts-tick
+TimeoutStartSec=55
+TimeoutStopSec=10
+Restart=no
+UMask=0077
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+RestrictAddressFamilies=AF_UNIX
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+MemoryMax=128M
+TasksMax=12
+LimitCORE=0

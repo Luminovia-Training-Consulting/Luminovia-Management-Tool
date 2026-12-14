@@ -22,7 +22,12 @@ const EFFECTS: &[Effect] = &[
         r#"
         current_setting('luminovia.milestone_write',true)='enrolment'
         and ((starts_with(current_query(),'insert into private.enrol_write_registration(') or starts_with(current_query(),'with changed as (insert into private.enrol_write_registration('))
-         or starts_with(current_query(),'update private.enrol_write_registration set status='))"#,
+         or starts_with(current_query(),'update private.enrol_write_registration set status=')
+         or (current_setting('request.path',true)='/rpc/assign_company_participant_courses'
+            and (starts_with(current_query(),'with changed as (insert into private.participant_assign_enrolments(')
+              or starts_with(current_query(),'with changed as (update private.participant_assign_enrolments set status=')))
+         or (current_setting('request.path',true) in ('/rpc/enrol_learning_program','/rpc/start_learning_program_course')
+            and starts_with(current_query(),'with changed as (insert into private.path_enrol_courses(')))"#,
     ),
     hook(
         "company_course_webhook_exam_document",
@@ -95,6 +100,17 @@ const fn hook(
     )
 }
 
+const TEXT_EXAM: Effect = Effect::new(
+    "private.course_text_exam_versions",
+    "AFTER UPDATE OF published_at",
+    "company_course_webhook_text_exam_published",
+    "company_course_webhook_text_exam_published",
+    "5ef045dab11223a496c84986a216287c8bde30c256a00d6e8dd2d764060f3a8c",
+    r#"current_setting('luminovia.milestone_write',true)='text_exam'
+    and current_setting('request.path',true)='/rpc/course_text_exam_action'
+    and current_query()=$stmt$update private.assess_text_papers set published_at=clock_timestamp() where revision=$1 returning revision$stmt$"#,
+);
+
 pub(super) fn install(out: &mut impl Write, login: &str) -> io::Result<()> {
     for (name, digest) in [
         (
@@ -112,6 +128,12 @@ pub(super) fn install(out: &mut impl Write, login: &str) -> io::Result<()> {
         )?;
     }
     super::job_effects::guard(out, login, EFFECTS)?;
+    super::job_effects::guard_retaining(
+        out,
+        login,
+        &TEXT_EXAM,
+        "((old.published_at IS NULL) AND (new.published_at IS NOT NULL))",
+    )?;
     sources(out, login)?;
     delivery(out, login)
 }
@@ -142,6 +164,22 @@ fn sources(out: &mut impl Write, login: &str) -> io::Result<()> {
       from scope s join private.enrol_write_registration e on e.course_run_id=s.key
       join public.course_enrolments c using(course_run_id,user_id)
       where s.kind='enrolment' and c.xmin in(select xid from writes)
+    union all
+    select s.key,s.kind,null,true,true
+      from scope s
+      where s.kind='enrolment' and (
+        (current_setting('request.path',true)='/rpc/assign_company_participant_courses' and exists(
+          select from private.participant_assign_enrolments a join public.course_enrolments e using(course_run_id,user_id)
+          where e.course_run_id=s.key and e.status='enrolled' and e.xmin in(select xid from writes)))
+        or (current_setting('request.path',true) in ('/rpc/enrol_learning_program','/rpc/start_learning_program_course') and exists(
+          select from private.path_enrol_courses a join public.course_enrolments e using(course_run_id,user_id)
+          where e.course_run_id=s.key and e.status='enrolled' and e.xmin in(select xid from writes))))
+    union all
+    select s.key,s.kind,null,true,true
+      from scope s
+      where s.kind='text_exam' and current_setting('request.path',true)='/rpc/course_text_exam_action'
+      and exists(select from private.assess_text_papers a join private.course_text_exam_versions v using(run_id,revision)
+        where v.run_id=s.key and v.published_at is not null and v.xmin in(select xid from writes))
     union all
     select d.run_id,s.kind,d.audience::text,v.status='clean' and v.sha256 is not null,
         exists(select from private.course_exam_settings e where e.run_id=d.run_id and e.required)
@@ -204,7 +242,7 @@ fn delivery(out: &mut impl Write, login: &str) -> io::Result<()> {
    or (not x.internal and k.purpose='academy-webhook' and a.academy_admin))
  and (x.kind in ('assigned','released') or (s.premium_events
    and ((x.internal and x.enabled and x.activation)
-     or (not x.internal and (not x.standard_only or x.kind not in ('exam_document','exam_setting','completion'))))))
+     or (not x.internal and (not x.standard_only or x.kind not in ('exam_document','exam_setting','text_exam','completion'))))))
  and x.clean and x.required
  and (x.kind<>'material' or x.audience in ('all','client') or (x.audience='participants' and not x.internal));
 revoke all on private.course_hook_recipients from public,anon,authenticated,service_role;
@@ -217,7 +255,7 @@ create or replace view private.course_hook_queue with (security_barrier=true) as
  and exists(select from private.course_hook_recipients x where x.id=d.subscription_id and x.course_id=d.course_id
    and ((x.kind in ('assigned','released') and d.event_type='course.assignment_changed')
      or (x.kind='enrolment' and d.event_type='course.enrolment_changed')
-     or (x.kind in ('exam_document','exam_setting') and d.event_type='course.exam_published')
+     or (x.kind in ('exam_document','exam_setting','text_exam') and d.event_type='course.exam_published')
      or (x.kind='attendance' and d.event_type='course.attendance_changed')
      or (x.kind='completion' and d.event_type='course.completion_changed')
      or (x.kind='material' and d.event_type='course.material_published'))

@@ -218,6 +218,8 @@ more_commands! {
             "update private.assist_edit_notices set archived_at=null,updated_at=clock_timestamp(),version=$2 where id=$1::text::uuid returning *", "c.id", "assist_edit_notices", "id", "1", "";
     }
     ("private", "qualification_states", "user_id", "all") {
+        REVIEWED_UPDATED_DESELECT_STATE: "'updated'",
+            "update private.deselect_state set version=$3,evidence_id=null where user_id=$1::text::uuid and topic_id=$2::text::uuid and version=$4 returning *", "c.user_id", "deselect_state", "user_id,topic_id", "version", "";
         REVIEWED_UPDATED_SKILL_WRITE_STATE: "'updated'",
             "update private.skill_write_state set version=$3,evidence_id=$4::text::uuid where user_id=$1::text::uuid and topic_id=$2::text::uuid returning *", "c.user_id", "skill_write_state", "user_id,topic_id", "version", "";
     }
@@ -478,7 +480,7 @@ more_commands! {
         REVIEWED_UPDATED_RELEASE_WRITE_JOBS_3: "'updated'",
             "update private.release_write_jobs set status='published',lifecycle_version=$1 returning *", "c.id", "release_write_jobs", "id", "lifecycle_version", "";
         REVIEWED_UPDATED_BLOCK_EDIT_JOBS: "'updated'",
-            "update private.block_edit_jobs set title=$2,description=$3,terms=$4,amount=$5::text::numeric,total_amount=$5::text::numeric,delivery_type=$6,location=coalesce($7,location) where id=$1::text::uuid returning *", "c.id", "block_edit_jobs", "id", "title,description,delivery_type,location", "";
+            "update private.block_edit_jobs set title=$2,description=$3,terms=$4,amount=$5::text::numeric,total_amount=$5::text::numeric,delivery_type=$6,location=coalesce($7,location),terms_version=$8 where id=$1::text::uuid returning *", "c.id", "block_edit_jobs", "id", "title,description,delivery_type,location", "";
         REVIEWED_UPDATED_IMPORT_JOBS: "updated",
             "update private.import_jobs set status='filled' where id=$1::text::uuid and status='published'", "id";
     }

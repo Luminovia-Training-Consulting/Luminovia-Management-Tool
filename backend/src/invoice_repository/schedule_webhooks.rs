@@ -13,18 +13,22 @@ pub(super) enum Notice {
     Update,
     #[serde(rename = "course.schedule_changed")]
     Schedule,
+    #[serde(rename = "template_title")]
+    TemplateTitle,
 }
 
 #[derive(Clone, Copy)]
 pub(super) enum Write {
     Run,
     Sessions,
+    Template,
 }
 
 pub(super) async fn arm(db: &mut PgConnection, write: Write) -> Result<(), ReadError> {
     let kind = match write {
         Write::Run => "run",
         Write::Sessions => "sessions",
+        Write::Template => "template",
     };
     sqlx::query("select set_config('luminovia.schedule_hook_write',$1,true)")
         .bind(kind)

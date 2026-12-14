@@ -1,3 +1,4 @@
+pub(crate) mod alerts;
 mod chat;
 mod provision;
 pub(crate) mod publication;
@@ -28,7 +29,7 @@ const ROLE:&str="select current_user=session_user and current_setting('role')='n
  and current_setting('session_replication_role')='origin' and r.rolcanlogin
  and not (r.rolinherit or r.rolsuper or r.rolcreaterole or r.rolcreatedb or r.rolreplication or r.rolbypassrls)
  and not exists(select from pg_catalog.pg_auth_members where member=r.oid or roleid=r.oid)
- and not exists(select from pg_catalog.pg_namespace n where n.nspname in ('private','public','maintenance','portal_publication','cron','auth')
+ and not exists(select from pg_catalog.pg_namespace n where n.nspname in ('private','public','maintenance','portal_publication','portal_alerts','cron','auth')
   and has_schema_privilege(r.oid,n.oid,'CREATE'))
  and not exists(select from pg_catalog.pg_class c join pg_catalog.pg_namespace n on n.oid=c.relnamespace
   where n.nspname in ('private','public','auth','cron') and c.relkind in ('r','p')

@@ -267,7 +267,18 @@ async fn publish(db: &mut PgConnection, key: &str, data: &Value, provisional: bo
     ) {
         return Err(BAD);
     }
-    let fee = fixed(i128::from(data["lecturer_fee_cents"].as_u64().ok_or(BAD)?))?;
+    let fee_cents =
+        i64::try_from(data["lecturer_fee_cents"].as_u64().ok_or(BAD)?).map_err(|_| BAD)?;
+    let fee = fixed(i128::from(fee_cents))?;
+    let (version,terms,amount,total):(i32,String,String,String)=sqlx::query_as("select terms_version,terms,amount::text,total_amount::text from private.block_edit_jobs where id=$1::text::uuid for update").bind(key).fetch_one(&mut *db).await?;
+    let next = if terms != text(data, "terms")?
+        || cents(&amount)? != fee_cents
+        || cents(&total)? != fee_cents
+    {
+        version.checked_add(1).ok_or(STALE)?
+    } else {
+        version
+    };
     sqlx::query("update private.block_edit_imports set authorized_publication=true where job_id=$1::text::uuid").bind(key).execute(&mut *db).await?;
     let (title, description, kind, venue): (String, String, String, Option<String>) =
         sqlx::query_as(
@@ -280,15 +291,35 @@ async fn publish(db: &mut PgConnection, key: &str, data: &Value, provisional: bo
         .bind(fee)
         .bind(text(data, "delivery_type")?)
         .bind(data["location"].as_str())
+        .bind(next)
         .fetch_one(&mut *db)
         .await?;
-    sqlx::query(
+    use crate::invoice_repository::schedule_webhooks as webhooks;
+    let existing: Option<(String, String)> =
+        sqlx::query_as("select id::text,title from private.block_edit_templates for update")
+            .fetch_optional(&mut *db)
+            .await?;
+    let renamed = existing
+        .filter(|(_, prior)| prior != &title)
+        .map(|(key, _)| key);
+    if renamed.is_some() {
+        webhooks::arm(db, webhooks::Write::Template).await?;
+    }
+    let saved = sqlx::query(
         crate::invoice_repository::business_activity::REVIEWED_UPDATED_BLOCK_EDIT_TEMPLATES,
     )
     .bind(title)
     .bind(description)
     .execute(&mut *db)
     .await?;
+    if let Some(template) = renamed {
+        webhooks::finish_one(
+            db,
+            &template,
+            (saved.rows_affected() == 1).then_some(webhooks::Notice::TemplateTitle),
+        )
+        .await?;
+    }
     sqlx::query(crate::invoice_repository::business_activity::REVIEWED_UPDATED_BLOCK_EDIT_RUNS)
         .bind(kind)
         .bind(venue)

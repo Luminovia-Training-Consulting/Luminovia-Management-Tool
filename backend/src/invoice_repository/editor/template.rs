@@ -2,6 +2,7 @@ use super::{
     BAD, DENIED, Deserialize, EditError, PgConnection, Result, Row, Timestamp, Value, audit,
     bounded, id, json, manager, optional, utc,
 };
+use crate::invoice_repository::schedule_webhooks as webhooks;
 use std::collections::BTreeSet;
 
 #[derive(Deserialize)]
@@ -102,7 +103,7 @@ pub(super) async fn save(db: &mut PgConnection, key: Option<String>, raw: Value)
     let archived = input.archived.then(|| utc(Timestamp::now()));
     let creating = key.is_none();
     let template: String = if let Some(current) = key {
-        let prior=sqlx::query("select owner_organisation_id::text,exam_required from private.edit_template where id=$1::text::uuid for update")
+        let prior=sqlx::query("select owner_organisation_id::text,exam_required,title from private.edit_template where id=$1::text::uuid for update")
             .bind(&current).fetch_optional(&mut *db).await?.ok_or(DENIED)?;
         let stored = prior.try_get::<Option<String>, _>("owner_organisation_id")?;
         if !set_owner {
@@ -137,7 +138,11 @@ pub(super) async fn save(db: &mut PgConnection, key: Option<String>, raw: Value)
         let exam = input
             .exam_required
             .unwrap_or(prior.try_get("exam_required")?);
-        sqlx::query_scalar(
+        let renamed = label != prior.try_get::<&str, _>("title")?;
+        if renamed {
+            webhooks::arm(db, webhooks::Write::Template).await?;
+        }
+        let saved: String = sqlx::query_scalar(
             crate::invoice_repository::business_activity::REVIEWED_UPDATED_EDIT_TEMPLATE,
         )
         .bind(label)
@@ -149,7 +154,11 @@ pub(super) async fn save(db: &mut PgConnection, key: Option<String>, raw: Value)
         .bind(&archived)
         .bind(current)
         .fetch_one(&mut *db)
-        .await?
+        .await?;
+        if renamed {
+            webhooks::finish_one(db, &saved, Some(webhooks::Notice::TemplateTitle)).await?;
+        }
+        saved
     } else {
         sqlx::query_scalar(crate::invoice_repository::business_activity::CREATED_EDIT_TEMPLATE)
             .bind(label)

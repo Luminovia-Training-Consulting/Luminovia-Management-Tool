@@ -276,10 +276,22 @@ impl Import {
             }
         }
         crate::invoice_repository::authoring::publish_run(db, &target.run).await?;
-        sqlx::query(crate::invoice_repository::business_activity::REVIEWED_UPDATED_IMPORT_RUNS)
-            .bind(&target.run)
-            .execute(&mut *db)
-            .await?;
+        use crate::invoice_repository::schedule_webhooks as webhooks;
+        let archived: bool = sqlx::query_scalar("select archived_at is not null from private.import_runs where id=$1::text::uuid for update")
+             .bind(&target.run).fetch_one(&mut *db).await?;
+        webhooks::arm(db, webhooks::Write::Run).await?;
+        let published =
+            sqlx::query(crate::invoice_repository::business_activity::REVIEWED_UPDATED_IMPORT_RUNS)
+                .bind(&target.run)
+                .execute(&mut *db)
+                .await?;
+        let notice = webhooks::visibility(false, archived, true, archived);
+        webhooks::finish_one(
+            db,
+            &target.run,
+            notice.filter(|_| published.rows_affected() == 1),
+        )
+        .await?;
         crate::invoice_repository::authoring::clear(db).await?;
         audit(
             db,

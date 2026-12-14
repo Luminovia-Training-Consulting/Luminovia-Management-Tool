@@ -4,9 +4,20 @@ use sha2::{Digest, Sha256};
 use std::io::{self, Write};
 #[path = "../../commission_sql.rs"]
 mod sql;
-pub(super) fn install(out: &mut impl Write, login: &str) -> io::Result<()> {
+pub(super) fn cleared_rate() -> String {
     let insert = format!("{:x}", Sha256::digest(sql::INSERT.as_bytes()));
     let update = format!("{:x}", Sha256::digest(sql::UPDATE.as_bytes()));
+    format!(
+        r#"current_setting('request.path',true) in ('/rpc/set_job_commission','/rpc/set_job_commission_daily','/rpc/set_job_commission_fixed_total')
+ and current_setting('luminovia.offer_split',true)='rust-v1'
+ and new.job_id::text=current_setting('luminovia.commission_job',true)
+ and new.organisation_id::text=current_setting('luminovia.commission_org',true)
+ and new.pricing_mode='role_split'
+ and encode(sha256(convert_to(current_query(),'UTF8')),'hex') in ('{insert}','{update}')"#
+    )
+}
+pub(super) fn install(out: &mut impl Write, login: &str) -> io::Result<()> {
+    let handled = cleared_rate();
     for (name, event, func, digest) in [
         (
             "company_internal_billing_guard",
@@ -39,12 +50,7 @@ pub(super) fn install(out: &mut impl Write, login: &str) -> io::Result<()> {
  then '{login}' else '' end)::regrole;
 create or replace trigger {name} {event} on {table} for each row
  when ((session_user='{login}'::name and current_user='authenticated'::name and pg_trigger_depth()=0
- and current_setting('request.path',true) in ('/rpc/set_job_commission','/rpc/set_job_commission_daily','/rpc/set_job_commission_fixed_total')
- and current_setting('luminovia.offer_split',true)='rust-v1'
- and new.job_id::text=current_setting('luminovia.commission_job',true)
- and new.organisation_id::text=current_setting('luminovia.commission_org',true)
- and new.pricing_mode='role_split'
- and encode(sha256(convert_to(current_query(),'UTF8')),'hex') in ('{insert}','{update}')) is not true)
+ and {handled}) is not true)
  {call};
 select format('comment on trigger {name} on {table} is %L',{seal})
  from pg_trigger t where t.tgrelid='{table}'::regclass and t.tgname='{name}'

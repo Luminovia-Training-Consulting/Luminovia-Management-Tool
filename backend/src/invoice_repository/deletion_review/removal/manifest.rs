@@ -1,5 +1,4 @@
 use super::*;
-use md5::{Digest, Md5};
 pub(super) async fn operation(
     db: &mut PgConnection,
     id: &str,
@@ -9,11 +8,28 @@ pub(super) async fn operation(
  o.authority,o.authorization_context::text,o.organisation_id::text,p.snapshot::text,(p.snapshot->'scope'=o.scope) scoped,
  exists(select from jsonb_array_elements(o.scope) e where e->>'table'='public.invoices') invoices
  from private.deletion_operations o left join private.deletion_plans p on p.id=o.plan_id and p.actor_id=o.actor_id and p.kind=o.kind and p.target_id=o.target_id
- where o.id=$1::text::uuid and o.actor_id=auth.uid() and o.kind in ('course_run','job','organisation','organisation_contact','course_template','personal_event','availability','global_event','topic','announcement')
+ where o.id=$1::text::uuid and o.actor_id=auth.uid()
  and ($2::text is null or exists(select from private.deletion_permits d where d.operation_id=o.id and d.actor_id=auth.uid()
  and d.id=$2::text::uuid and d.expires_at>clock_timestamp())) for update of o")
  .bind(id).bind(permit).fetch_optional(&mut *db).await?.ok_or(DENIED)?;
+    let kind: &str = row.try_get("kind")?;
+    let table = root(kind)?;
+    validate_context(&row, kind)?;
+    // Bind only this caller's locked operation. This setting scopes read views,
+    // never the physical deletion fence or its permit.
+    sqlx::query("select set_config('luminovia.removal_operation',$1,true)")
+        .bind(id)
+        .execute(&mut *db)
+        .await?;
     authority::replay(db, &row).await?;
+    if kind == "document" && !row.try_get::<bool, _>("applied")? {
+        let actor = authority::authorize(db, kind, row.try_get("target_id")?)
+            .await?
+            .ok_or(DENIED)?;
+        if actor.mode != row.try_get::<&str, _>("authority")? {
+            return Err(DENIED);
+        }
+    }
     let status = match row.try_get::<&str, _>("status")? {
         "completed" => DeletionStatus::Completed,
         "pending" => DeletionStatus::Pending,
@@ -57,7 +73,13 @@ pub(super) async fn operation(
         if raw.len() > BYTES {
             return Err(ReadError::TooLarge);
         }
-        Some(serde_json::from_str(raw).map_err(|_| INVALID)?)
+        let snapshot: Value = serde_json::from_str(raw).map_err(|_| INVALID)?;
+        if snapshot["counts"][table].as_u64() != Some(1)
+            || !snapshot["blockers"].as_array().is_some_and(Vec::is_empty)
+        {
+            return Err(CHANGED);
+        }
+        Some(snapshot)
     };
     let op = Operation {
         result: DeletionResult {
@@ -79,23 +101,68 @@ pub(super) async fn operation(
     Ok(op)
 }
 
-pub(super) async fn target_absent(db: &mut PgConnection, op: &Operation) -> Result<()> {
-    let sql = match op.result.kind.as_str() {
-        "job" => "select id from public.jobs where id=$1::text::uuid",
-        "course_run" => "select id from public.course_runs where id=$1::text::uuid",
-        "organisation" => "select id from public.organisations where id=$1::text::uuid",
-        "organisation_contact" => {
-            "select id from public.organisation_contacts where id=$1::text::uuid"
+// The target may be gone during retries. Bind persisted authority to exactly
+// the context shapes the native confirmation could issue, then replay current
+// permissions separately. Missing fields are never interpreted as false.
+fn validate_context(row: &sqlx::postgres::PgRow, kind: &str) -> Result<()> {
+    let mode: &str = row.try_get("authority")?;
+    let org: Option<&str> = row.try_get("organisation_id")?;
+    if org.is_some() != (mode == "company") {
+        return Err(DENIED);
+    }
+    let raw: &str = row.try_get("authorization_context")?;
+    if raw.len() > BYTES {
+        return Err(ReadError::TooLarge);
+    }
+    let ctx: Value = serde_json::from_str(raw).map_err(|_| DENIED)?;
+    let expected = match (kind, mode) {
+        ("invoice", "scoped") => json!({"permission":"finance.manage"}),
+        ("contract", "scoped") => {
+            let read = ctx["read_contracts"].as_bool().ok_or(DENIED)?;
+            json!({"permission":"contracts.manage","read_contracts":read})
         }
-        "course_template" => "select id from public.course_templates where id=$1::text::uuid",
-        "personal_event" => "select id from public.personal_events where id=$1::text::uuid",
-        "availability" => "select id from public.lecturer_availability where id=$1::text::uuid",
-        "global_event" => "select id from public.global_events where id=$1::text::uuid",
-        "topic" => "select id from public.topics where id=$1::text::uuid",
-        "announcement" => "select id from private.portal_announcements where id=$1::text::uuid",
+        ("chat_room" | "message", "scoped") => {
+            let room = uuid(ctx["room_id"].as_str().ok_or(DENIED)?)?;
+            let k = ctx["room_kind"].as_str().ok_or(DENIED)?;
+            let course = matches!(k, "participant_course" | "lecturer_course");
+            if !course && !matches!(k, "general" | "topic" | "dm") {
+                return Err(DENIED);
+            }
+            if kind == "chat_room" {
+                let owner = ctx["requires_owner"].as_bool().ok_or(DENIED)?;
+                if room != row.try_get::<&str, _>("target_id")? || (!owner && !course) {
+                    return Err(DENIED);
+                }
+                json!({"room_id":room,"room_kind":k,"requires_owner":owner,
+                       "permission":(!owner).then_some("courses.manage")})
+            } else {
+                let author = ctx["is_author"].as_bool().ok_or(DENIED)?;
+                let permission =
+                    (!author && !ctx["permission"].is_null()).then_some("chat.moderate");
+                if !author && k == "dm" {
+                    return Err(DENIED);
+                }
+                json!({"room_id":room,"room_kind":k,"is_author":author,"permission":permission})
+            }
+        }
+        ("course_run", "scoped") => json!({"permission":"courses.manage"}),
+        ("organisation_contact", "scoped") => json!({"permission":"organisations.manage"}),
+        (_, "admin" | "owner" | "company") => json!({}),
         _ => return Err(DENIED),
     };
-    if sqlx::query(sql)
+    if ctx != expected {
+        return Err(DENIED);
+    }
+    Ok(())
+}
+
+pub(super) async fn target_absent(db: &mut PgConnection, op: &Operation) -> Result<()> {
+    // Read the underlying relation, never an owner-filtered projection that
+    // could hide a replacement row. The name comes only from the fixed registry.
+    let table = root(&op.result.kind)?;
+    let sql = format!("select 1 from {table} where id=$1::text::uuid");
+    if sqlx::query(AssertSqlSafe(sql))
+        .persistent(false)
         .bind(&op.result.id)
         .fetch_optional(db)
         .await?
@@ -121,27 +188,18 @@ pub(super) async fn uploads(db: &mut PgConnection, s: &Scope) -> Result<u64> {
             .is_some(),
     ))
 }
-fn digest(data: &[u8]) -> String {
-    Md5::digest(data)
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect::<Vec<_>>()
-        .join("")
-}
 pub(super) async fn snapshot(
     db: &mut PgConnection,
     op: &Operation,
     c: &Catalog,
     s: &Scope,
+    actor: &authority::Actor,
 ) -> Result<()> {
+    use super::super::snapshot::digest;
     let expected = op.expected.as_ref().ok_or(CHANGED)?;
-    if !expected["blockers"].as_array().is_some_and(Vec::is_empty) {
-        return Err(CHANGED);
-    }
-    let mut now = super::super::snapshot::review(db, c, s).await?;
-    if op.result.kind == "organisation_contact" {
-        entities::extend(db, &op.result.id, &mut now).await?;
-    }
+    // Use exactly the preview dispatch (including restricted row digests,
+    // invoice authority, root cardinality and contact reassignment hashes).
+    let mut now = super::super::review(db, c, s, &op.result.kind, &op.result.id, actor).await?;
     // Confirmation marks eligible documents deleted. Reconcile only that one
     // field, and only if the resulting fingerprint exactly matches the review.
     if now["hashes"]["public.documents"] != expected["hashes"]["public.documents"] {

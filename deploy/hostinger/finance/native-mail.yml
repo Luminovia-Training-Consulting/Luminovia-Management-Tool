@@ -1,0 +1,24 @@
+# Optional selfhost overlay. Only the private SMTP relay gets this socket
+# and key. The worker authenticates both directions before any delivery.
+services:
+  mail-relay:
+    group_add:
+      - "${PORTAL_RUST_MAIL_GID:?Set the host luminovia-mail group ID}"
+    environment:
+      PORTAL_MAIL_RELAY_API_URL: ""
+      PORTAL_MAIL_RELAY_SERVICE_KEY: ""
+      PORTAL_RUST_MAIL_WORKER: "1"
+      LUMINOVIA_MAIL_WORKER_KEY_FILE: /run/luminovia-mail-key/ipc.key
+    volumes:
+      - type: bind
+        source: /run/luminovia-mail
+        target: /run/luminovia-mail
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: /etc/luminovia/mail-relay/ipc.key
+        target: /run/luminovia-mail-key/ipc.key
+        read_only: true
+        bind:
+          create_host_path: false

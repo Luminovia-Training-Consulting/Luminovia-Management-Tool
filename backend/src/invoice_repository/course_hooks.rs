@@ -10,6 +10,7 @@ pub(super) enum Milestone {
     Enrolment,
     ExamDocument,
     ExamSetting,
+    TextExam,
     Attendance,
     Completion,
     Material,
@@ -24,6 +25,7 @@ impl Milestone {
             Self::Enrolment => "enrolment",
             Self::ExamDocument => "exam_document",
             Self::ExamSetting => "exam_setting",
+            Self::TextExam => "text_exam",
             Self::Attendance => "attendance",
             Self::Completion => "completion",
             Self::Material => "material",
@@ -34,7 +36,7 @@ impl Milestone {
         match self {
             Self::Assigned | Self::Released => "course.assignment_changed",
             Self::Enrolment => "course.enrolment_changed",
-            Self::ExamDocument | Self::ExamSetting => "course.exam_published",
+            Self::ExamDocument | Self::ExamSetting | Self::TextExam => "course.exam_published",
             Self::Attendance => "course.attendance_changed",
             Self::Completion => "course.completion_changed",
             Self::Material => "course.material_published",
@@ -123,7 +125,10 @@ async fn enqueue(db: &mut PgConnection, kind: Milestone) -> Result<(), ReadError
         if row.try_get::<bool, _>("standard_only")?
             && matches!(
                 kind,
-                Milestone::ExamDocument | Milestone::ExamSetting | Milestone::Completion
+                Milestone::ExamDocument
+                    | Milestone::ExamSetting
+                    | Milestone::TextExam
+                    | Milestone::Completion
             )
         {
             return Ok(());

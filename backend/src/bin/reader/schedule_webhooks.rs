@@ -14,6 +14,10 @@ const EFFECTS: &[Effect] = &[
             and starts_with(current_query(),'update private.archive_write_runs r set published='))
          or (current_setting('request.path',true)='/rpc/academy_publish_course'
             and starts_with(current_query(),'with changed as (update private.academy_publish_run set published=true returning '))
+         or (current_setting('request.path',true) in ('/rpc/import_course_json','/rpc/import_course_json_batch_item')
+            and starts_with(current_query(),'with changed as (update private.import_runs set published=true '))
+         or (current_setting('request.path',true)='/rpc/platform_json_plan'
+            and starts_with(current_query(),'with changed as (update private.plan_cat_runs set published=true '))
          or (current_setting('request.path',true)='/rpc/save_course_run'
             and (starts_with(current_query(),'with changed as (update private.edit_run set template_id=')
               or starts_with(current_query(),'with changed as (update private.edit_run set published=true where id=')
@@ -43,6 +47,19 @@ const EFFECTS: &[Effect] = &[
     ),
 ];
 
+const TITLE_CHANGED: Effect = Effect::new(
+    "public.course_templates",
+    "AFTER UPDATE OF title",
+    "company_course_webhook_template_title_changed",
+    "company_course_webhook_template_title_changed",
+    "537f64472dc87a17422e41713469b217d61f2f565c46e95c09942385c4651eb6",
+    r#"current_setting('luminovia.schedule_hook_write',true)='template'
+    and ((current_setting('request.path',true)='/rpc/save_course_template'
+       and starts_with(current_query(),'with changed as (update private.edit_template set title='))
+      or (current_setting('request.path',true)='/rpc/review_training_block'
+       and starts_with(current_query(),'with changed as (update private.block_edit_templates set title=')))"#,
+);
+
 pub(super) fn install(out: &mut impl Write, login: &str) -> io::Result<()> {
     // The existing course_hooks installer verifies the shared enqueue and
     // issuer helpers. Validate the additional Academy event eligibility rule.
@@ -53,6 +70,12 @@ pub(super) fn install(out: &mut impl Write, login: &str) -> io::Result<()> {
          '8321cd0c1885769edc4c9a4eccf26732eaacd2f7a010c6aba56ce1790336ea69' then '{login}' else '' end)::regrole;"
     )?;
     super::job_effects::guard(out, login, EFFECTS)?;
+    super::job_effects::guard_retaining(
+        out,
+        login,
+        &TITLE_CHANGED,
+        "(old.title IS DISTINCT FROM new.title)",
+    )?;
     writeln!(
         out,
         r#"create or replace view private.schedule_hook_targets with (security_barrier=true) as
@@ -62,27 +85,43 @@ pub(super) fn install(out: &mut impl Write, login: &str) -> io::Result<()> {
    where session_user='{login}'::name and current_user='authenticated'::name
     and current_setting('request.method',true)='POST' and auth.jwt()->>'role'='authenticated'
     and exists(select from private.reader_identity where operational)
+ ), requested as (
+   select course_id,event_type,path from scope where event_type<>'template_title'
+   union all
+   select r.id,s.event_type,s.path
+   from scope s join public.course_templates t on t.id=s.course_id
+   join public.course_runs r on r.template_id=t.id and r.published and r.archived_at is null
+   where s.event_type='template_title'
+   and t.xmin in(select transactionid from pg_locks where locktype='transactionid'
+     and granted and mode='ExclusiveLock' and pid=pg_backend_pid())
+   and ((s.path='/rpc/save_course_template' and exists(select from private.edit_template a where a.id=t.id))
+     or (s.path='/rpc/review_training_block' and exists(select from private.block_edit_templates a where a.id=t.id)))
  )
- select r.id course_id,r.organisation_id,s.event_type,i.edition='internal' internal,
+ select r.id course_id,r.organisation_id,
+   case when s.event_type='template_title' then 'course.updated' else s.event_type end event_type,
+   i.edition='internal' internal,
    case when i.edition<>'internal' then i.installed_release end academy_release,
    i.edition='internal' or (i.licensed_release=i.installed_release and
      statement_timestamp()>=i.starts_at and statement_timestamp()<i.expires_at) enabled
- from scope s join public.course_runs r on r.id=s.course_id cross join private.reader_installation i
+ from requested s join public.course_runs r on r.id=s.course_id cross join private.reader_installation i
  where (case when s.event_type='cancel' then not r.published or r.archived_at is not null
         else r.published and r.archived_at is null and r.organisation_id is not null end)
- and (case when s.event_type<>'course.schedule_changed' then
+ and (case when s.event_type not in ('course.schedule_changed','template_title') then
       r.xmin in(select transactionid from pg_locks where locktype='transactionid'
         and granted and mode='ExclusiveLock' and pid=pg_backend_pid())
       else true end)
  and (
-   (s.event_type in ('cancel','course.published') and (
+   s.event_type='template_title'
+   or (s.event_type in ('cancel','course.published') and (
         (s.path in ('/rpc/archive_course_runs','/rpc/set_course_visibility')
           and exists(select from private.archive_write_runs a where a.id=r.id))
         or (s.path='/rpc/save_course_run' and (
           exists(select from private.edit_run a where a.id=r.id)
           or exists(select from private.catalogue_course_runs a where a.id=r.id)))
         or (s.path='/rpc/academy_publish_course' and s.event_type='course.published'
-          and exists(select from private.academy_publish_run a where a.id=r.id))))
+          and exists(select from private.academy_publish_run a where a.id=r.id))
+        or (s.path in ('/rpc/import_course_json','/rpc/import_course_json_batch_item','/rpc/platform_json_plan')
+          and exists(select from private.authoring_runs a where a.id=r.id))))
    or (s.event_type='course.schedule_changed' and (
         (s.path in ('/rpc/apply_job_direct_edit','/rpc/decide_company_assignment_change')
           and exists(select from private.correct_runs a where a.id=r.id))

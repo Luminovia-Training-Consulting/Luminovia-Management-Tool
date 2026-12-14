@@ -71,6 +71,35 @@ const EFFECTS: &[Effect] = &[
     Effect(
         "public.jobs",
         "BEFORE UPDATE",
+        "bump_job_terms",
+        "bump_terms_version",
+        "2d423576a222030cdca75483c9d78f40b6484c186ee39749946d4befa4be9eaa",
+        Some(("offer_revision", "lifecycle")),
+        "new.id=old.id and new.terms_version::bigint=old.terms_version::bigint+1",
+    ),
+    Effect(
+        "private.job_commission_offers",
+        "AFTER INSERT OR UPDATE",
+        "clear_role_offer_public_rate",
+        "clear_role_offer_public_rate",
+        "9aaa263aef5b987ffa0f6f4d119492374835ecc9c119c283aa550eca79706ac3",
+        Some(("offer_split", "replacement day")),
+        "false",
+    ),
+    Effect::new(
+        "public.lecturer_topics",
+        "AFTER DELETE",
+        "qualification_deselected",
+        "withdraw_deselected_qualification",
+        "f11bbb7c2617fcf5e832ce33973fbf417aa7e3831ba29bb49ee90cbca6f1dead",
+        r#"current_setting('request.path',true) in ('/rpc/course_catalogue_json_apply','/rpc/set_lecturer_expertise')
+ and not old.verified and old.user_id::text=current_setting('luminovia.deselect_user',true)
+ and old.topic_id::text=current_setting('luminovia.deselect_topic',true)
+ and current_query()=$command$delete from private.catalogue_edit_expertise where user_id=$1::text::uuid and topic_id=$2::text::uuid and not verified$command$"#,
+    ),
+    Effect(
+        "public.jobs",
+        "BEFORE UPDATE",
         "job_lifecycle_revision",
         "bump_job_lifecycle_version",
         "58bef9d6f2f31729a9b733e7e89a6bb485fe45c7f4560d9e203250ea71adb170",
@@ -157,35 +186,62 @@ impl Effect {
     }
 }
 pub(super) fn guard(out: &mut impl Write, login: &str, effects: &[Effect]) -> io::Result<()> {
-    for Effect(table, event, name, function, digest, legacy, handled) in effects {
-        let handled = super::activity_guard(handled);
-        let shape = format!("CREATE TRIGGER {name} {event} ON {table} FOR EACH ROW");
-        let call = format!("EXECUTE FUNCTION private.{function}()");
-        let old=legacy.map(|(flag,marker)|format!(
+    for effect in effects {
+        guard_retaining(out, login, effect, "")?;
+    }
+    Ok(())
+}
+
+pub(super) fn guard_retaining(
+    out: &mut impl Write,
+    login: &str,
+    effect: &Effect,
+    condition: &str,
+) -> io::Result<()> {
+    let Effect(table, event, name, function, digest, legacy, handled) = effect;
+    let original_when = if condition.is_empty() {
+        String::new()
+    } else {
+        format!(" WHEN ({condition})")
+    };
+    let retained = if condition.is_empty() {
+        String::new()
+    } else {
+        format!("({condition}) and ")
+    };
+    let handled = match *name {
+        "bump_job_terms" => format!(
+            "({handled}) and ({})",
+            super::business_activity::terms_commands()
+        ),
+        "clear_role_offer_public_rate" => super::commission_hooks::cleared_rate(),
+        _ => super::activity_guard(handled),
+    };
+    let shape = format!("CREATE TRIGGER {name} {event} ON {table} FOR EACH ROW");
+    let call = format!("EXECUTE FUNCTION private.{function}()");
+    let old=legacy.map(|(flag,marker)|format!(
         r#"or (obj_description(t.oid,'pg_trigger')='Luminovia Rust {marker} v1'
  and pg_get_triggerdef(t.oid)=$v1${shape} WHEN (((SESSION_USER <> '{login}'::name) OR (current_setting('luminovia.{flag}'::text, true) IS DISTINCT FROM 'rust-v1'::text))) {call}$v1$)"#)).unwrap_or_default();
-        let seal = format!(
-            "'Luminovia Rust {name} {login} v2 '||encode(sha256(convert_to(pg_get_triggerdef(t.oid),'UTF8')),'hex')"
-        );
-        writeln!(
-            out,
-            r#"select (case when exists(select from pg_trigger t where t.tgrelid='{table}'::regclass
+    let seal = format!(
+        "'Luminovia Rust {name} {login} v2 '||encode(sha256(convert_to(pg_get_triggerdef(t.oid),'UTF8')),'hex')"
+    );
+    writeln!(
+        out,
+        r#"select (case when exists(select from pg_trigger t where t.tgrelid='{table}'::regclass
  and t.tgname='{name}' and not t.tgisinternal and t.tgenabled='O'
  and t.tgfoid=to_regprocedure('private.{function}()')
  and encode(sha256(convert_to(pg_get_functiondef(t.tgfoid),'UTF8')),'hex')='{digest}'
- and (pg_get_triggerdef(t.oid)=$original${shape} {call}$original$
+ and (pg_get_triggerdef(t.oid)=$original${shape}{original_when} {call}$original$
  {old}
  or (starts_with(pg_get_triggerdef(t.oid),$start${shape} WHEN $start$)
  and obj_description(t.oid,'pg_trigger')=({seal}))))
  then '{login}' else '' end)::regrole;
 create or replace trigger {name} {event} on {table} for each row
- when ((session_user='{login}'::name and current_user='authenticated'::name
+ when ({retained}(session_user='{login}'::name and current_user='authenticated'::name
  and pg_trigger_depth()=0 and ({handled})) is not true)
  {call};
 select format('comment on trigger {name} on {table} is %L',{seal})
  from pg_trigger t where t.tgrelid='{table}'::regclass and t.tgname='{name}'
  \gexec"#
-        )?;
-    }
-    Ok(())
+    )
 }

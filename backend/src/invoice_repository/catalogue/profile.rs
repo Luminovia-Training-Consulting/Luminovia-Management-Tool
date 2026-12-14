@@ -143,7 +143,7 @@ pub(super) async fn select(
         sqlx::query("insert into private.catalogue_edit_expertise(user_id,topic_id) values($1::text::uuid,$2::text::uuid) on conflict do nothing")
  .bind(key).bind(topic).execute(&mut *db).await?
     } else {
-        sqlx::query("delete from private.catalogue_edit_expertise where topic_id=$1::text::uuid and not verified").bind(topic).execute(&mut *db).await?
+        deselect(db, key, topic).await?
     };
     if n.rows_affected() != 0 {
         audit(
@@ -164,5 +164,49 @@ pub(super) async fn select(
     {
         return Err(STALE);
     }
+    Ok(())
+}
+
+// The profile and topic selection are locked by the same transaction.
+// Unrelated deletes, including profile purge, keep the database hook.
+async fn deselect(
+    db: &mut PgConnection,
+    key: &str,
+    topic: &str,
+) -> Result<sqlx::postgres::PgQueryResult> {
+    let native:bool=sqlx::query_scalar("select coalesce(current_setting('request.path',true) in ('/rpc/course_catalogue_json_apply','/rpc/set_lecturer_expertise'),false)").fetch_one(&mut *db).await?;
+    if native {
+        sqlx::query("select set_config('luminovia.deselect_user',$1::text::uuid::text,true),set_config('luminovia.deselect_topic',$2::text::uuid::text,true)").bind(key).bind(topic).execute(&mut *db).await?;
+    }
+    let change=sqlx::query("delete from private.catalogue_edit_expertise where user_id=$1::text::uuid and topic_id=$2::text::uuid and not verified").bind(key).bind(topic).execute(&mut *db).await?;
+    if native {
+        if change.rows_affected() == 1 {
+            withdraw(db, key, topic).await?;
+        }
+        sqlx::query("select set_config('luminovia.deselect_user','',true),set_config('luminovia.deselect_topic','',true)").execute(db).await?;
+    }
+    Ok(change)
+}
+
+async fn withdraw(db: &mut PgConnection, key: &str, topic: &str) -> Result<()> {
+    let state:Option<(i32,Option<String>)>=sqlx::query_as("select version,evidence_id::text from private.deselect_state where user_id=$1::text::uuid and topic_id=$2::text::uuid for update").bind(key).bind(topic).fetch_optional(&mut *db).await?;
+    let Some((prior, proof)) = state else {
+        return Ok(());
+    };
+    let next = prior.checked_add(1).ok_or(INVALID)?;
+    if let Some(id) = proof.as_deref() {
+        let active:bool=sqlx::query_scalar("select withdrawn_at is null from private.deselect_proof where id=$1::text::uuid for update").bind(id).fetch_optional(&mut *db).await?.ok_or(STALE)?;
+        if active {
+            sqlx::query("update private.deselect_proof set withdrawn_at=clock_timestamp() where id=$1::text::uuid and withdrawn_at is null returning id").bind(id).fetch_one(&mut *db).await?;
+        }
+    }
+    sqlx::query(crate::invoice_repository::business_activity::REVIEWED_UPDATED_DESELECT_STATE)
+        .bind(key)
+        .bind(topic)
+        .bind(next)
+        .bind(prior)
+        .fetch_one(&mut *db)
+        .await?;
+    sqlx::query("insert into private.deselect_events(user_id,topic_id,actor_id,action,version,evidence_id) values($1::text::uuid,$2::text::uuid,auth.uid(),'deselect',$3,$4::text::uuid)").bind(key).bind(topic).bind(next).bind(proof).execute(db).await?;
     Ok(())
 }

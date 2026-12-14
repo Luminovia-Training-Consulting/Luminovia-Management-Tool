@@ -78,16 +78,6 @@ const GROUPS: &[(&str, &str, &[Hook])] = &[
         ],
     ),
     (
-        "offer_revision",
-        "lifecycle",
-        &[Hook(
-            "public.jobs",
-            "BEFORE UPDATE",
-            "bump_job_terms",
-            "bump_terms_version",
-        )],
-    ),
-    (
         "financial_amendment",
         "correction",
         &[Hook(
@@ -100,19 +90,11 @@ const GROUPS: &[(&str, &str, &[Hook])] = &[
     (
         "offer_split",
         "replacement day",
-        &[
-            Hook(
-                "private.job_commission_offers",
-                "BEFORE INSERT OR UPDATE",
-                "normalize_role_offer",
-                "normalize_role_offer",
-            ),
-            Hook(
-                "private.job_commission_offers",
-                "AFTER INSERT OR UPDATE",
-                "clear_role_offer_public_rate",
-                "clear_role_offer_public_rate",
-            ),
-        ],
+        &[Hook(
+            "private.job_commission_offers",
+            "BEFORE INSERT OR UPDATE",
+            "normalize_role_offer",
+            "normalize_role_offer",
+        )],
     ),
 ];

@@ -87,6 +87,11 @@ pub async fn execute(
     }
     let name = path.strip_prefix("/rest/v1/rpc/").ok_or(DENIED)?;
     Ok(match name {
+        "mail_worker_health" => {
+            read!(Empty);
+            scope(tx, installation, "health", None, None).await?;
+            Value::Bool(true)
+        }
         "get_mail_delivery_transport" => {
             read!(Empty);
             match get_mail_delivery_transport(tx, installation).await? {

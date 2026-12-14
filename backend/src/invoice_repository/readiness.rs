@@ -13,6 +13,21 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use sqlx::{PgConnection, Row, postgres::PgRow};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
+// Only internal Rust callers can choose a background projection. Both
+// query sets are compile-time literals with independent database grants.
+#[derive(Clone, Copy)]
+enum Facts {
+    Account,
+    Alerts,
+}
+macro_rules! facts_query {
+    ($scope:expr, $prefix:literal, $($part:literal),+) => {
+        match $scope {
+            Facts::Account => concat!($prefix, $("private.", $part),+),
+            Facts::Alerts => concat!($prefix, $("portal_alerts.", $part),+),
+        }
+    };
+}
 mod checklist;
 mod confirmations;
 mod meeting;
@@ -84,6 +99,28 @@ async fn actor(db: &mut PgConnection) -> Result<Actor> {
         now: stamp(row.try_get(4)?)?,
         zone: row.try_get(5)?,
     })
+}
+/// Only the maintenance login can read the single locked background run.
+/// Neither its raw facts nor its checklist leave this module.
+pub async fn course_start_ready(db: &mut PgConnection, key: &str, now: Timestamp) -> Result<bool> {
+    let row=sqlx::query("select organisation_id::text,starts_at::text,ends_at::text,preparation_deadline::text from portal_alerts.target where id=$1::text::uuid")
+        .bind(key).fetch_one(&mut *db).await?;
+    let course = json!({"id":key,"organisation_id":row.try_get::<Option<&str>,_>(0)?,
+        "starts_at":stamp(row.try_get(1)?)?.to_string(),"ends_at":stamp(row.try_get(2)?)?.to_string(),
+        "preparation_deadline":row.try_get::<Option<&str>,_>(3)?.map(stamp).transpose()?.map(|t|t.to_string())});
+    let background = Actor {
+        key: String::new(),
+        name: String::new(),
+        manager: false,
+        lecturer: false,
+        now,
+        zone: String::new(),
+    };
+    let view = checklist::snapshot_with(db, &background, &course, true, Facts::Alerts).await?;
+    Ok(matches!(
+        view["status"].as_str(),
+        Some("ready" | "completed")
+    ))
 }
 async fn account(db: &mut PgConnection) -> Result<Actor> {
     sqlx::query("select id from private.start_lock_profile for share")

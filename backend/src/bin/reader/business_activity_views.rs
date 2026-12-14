@@ -9,6 +9,22 @@ fn matching(statements: &[&str]) -> String {
     format!("encode(sha256(convert_to(current_query(),'UTF8')),'hex') in ({hashes})")
 }
 
+pub(super) fn terms_commands() -> String {
+    matching(&[
+        sql::REVIEWED_UPDATED_BLOCK_EDIT_JOBS,
+        sql::REVIEWED_UPDATED_CORRECT_JOBS,
+        sql::REVIEWED_UPDATED_CORRECT_JOBS_2,
+        sql::REVIEWED_UPDATED_LIFECYCLE_OFFER,
+        sql::REVIEWED_UPDATED_LIFECYCLE_OFFER_2,
+        sql::REVIEWED_UPDATED_LIFECYCLE_OFFER_3,
+        sql::REVIEWED_UPDATED_LIFECYCLE_OFFER_4,
+        sql::REVIEWED_UPDATED_REPLAN_JOBS,
+        sql::REVIEWED_UPDATED_REPLAN_JOBS_2,
+        sql::REVIEWED_UPDATED_REPLAN_JOBS_3,
+        "update private.commission_job set amount=0,total_amount=0,terms_version=$2 where id=$1::text::uuid and terms_version=$3",
+    ])
+}
+
 pub(crate) fn activity_guard(guard: &str) -> String {
     let mut guarded = guard.to_owned();
     let alternatives: &[(&str, &[&str])] = &[

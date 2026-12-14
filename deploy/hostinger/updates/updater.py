@@ -8,6 +8,7 @@ import argparse
 import contextlib
 import datetime as dt
 import fcntl
+import grp
 import hashlib
 import http.client
 import importlib.util
@@ -108,7 +109,7 @@ def atomic_json(path, value):
 
 
 # Read simple environment assignments as data without evaluating shell expressions.
-def read_environment(path):
+def read_environment(path, *, unique=()):
     result = {}
     for raw in Path(path).read_text(encoding="utf-8").splitlines():
         line = raw.strip()
@@ -118,6 +119,8 @@ def read_environment(path):
         if not match:
             raise UpdateError("invalid_private_environment")
         key, value = match.groups()
+        if key in result and key.startswith(unique):
+            raise UpdateError("duplicate_native_setting")
         if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
             value = value[1:-1]
         if any(ord(character) < 32 for character in value):
@@ -474,6 +477,11 @@ def migration_sql(source, version, name, *, operator_reviewed=False, transaction
     return command[:opening.end()] + limits + command[opening.end():]
 
 
+class NoHealthRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args):
+        return None
+
+
 # Restrict redirects to the release source's explicitly allowed HTTPS download targets.
 class SafeRedirect(urllib.request.HTTPRedirectHandler):
     # Revalidate the redirect target before allowing the base handler to follow it.
@@ -484,6 +492,216 @@ class SafeRedirect(urllib.request.HTTPRedirectHandler):
         return super().redirect_request(request, response, code, message, headers, new_url)
 
 
+class NativeOnly:
+    """Check an already provisioned strict installation. Never set a flag or grant."""
+    WEB = ("NATIVE_ONLY", "FINANCE", "PRICING", "CHAT", "MAIL", "DELETION", "PLANS", "CALENDAR")
+    REMOTE = ("LUMINOVIA_CALENDAR_SERVICE_ROLE_KEY", "LUMINOVIA_CALENDAR_SUPABASE_URL",
+              "SUPABASE_SERVICE_ROLE_KEY", "SERVICE_ROLE_KEY")
+    ETC = Path("/etc/luminovia")
+
+    @staticmethod
+    def require(ok):
+        if not ok:
+            raise UpdateError("native_only_configuration_mismatch")
+
+    @classmethod
+    def load(cls, host, env):
+        path = host.private / "web.env"
+        # Leave older Compose-only syntax alone when the switch is absent.
+        web = {}
+        if path.is_file() and re.search(r"(?m)^\s*(?:export\s+)?PORTAL_RUST_NATIVE_ONLY\b", path.read_text(encoding="utf-8")):
+            web = read_environment(path, unique=("PORTAL_RUST_NATIVE_ONLY",))
+        switch = web.get("PORTAL_RUST_NATIVE_ONLY", "0")
+        cls.require(switch in ("0", "1") and os.environ.get("PORTAL_RUST_NATIVE_ONLY", switch) == switch
+                    and env.get("PORTAL_RUST_NATIVE_ONLY", switch) == switch)
+        if switch == "0":
+            return None
+        return cls(host, env)
+
+    def settings(self, path):
+        try:
+            info = path.lstat()
+            self.require(stat.S_ISREG(info.st_mode) and info.st_uid == 0 and not info.st_mode & 0o022
+                         and info.st_size <= 1024 * 1024)
+            before = digest(path)
+            values = read_environment(path, unique=("",))
+            self.require(before == digest(path))
+            self.files[path] = before
+            return values
+        except (OSError, UnicodeError) as error:
+            raise UpdateError("native_only_settings_unavailable") from error
+
+    def unchanged(self):
+        try:
+            for path, expected in self.files.items():
+                self.require(not path.is_symlink() and digest(path) == expected)
+        except OSError as error:
+            raise UpdateError("native_only_settings_unavailable") from error
+
+    @staticmethod
+    def absolute(value):
+        return (value.startswith("/") and not value.startswith("//") and value != "/"
+                and ".." not in PurePosixPath(value).parts and str(PurePosixPath(value)) == value
+                and not any(c in value for c in "$%\\"))
+
+    def __init__(self, host, env):
+        self.host = host
+        self.files = {}
+        self.services = {}
+        web = self.settings(host.private / "web.env")
+        self.require(self.settings(host.private / "selfhost.env") == env)
+        routes = {"PORTAL_RUST_" + flag: "1" for flag in self.WEB}
+        edge = {"PORTAL_RUST_" + name.upper() + "_WORKER": "1" for name in NativeRelease.EDGE}
+        edge.update(PORTAL_RUST_EDGE_USERS="1", PORTAL_RUST_FINANCE="1")
+        self.require(env.get("PORTAL_RUST_RUNTIME") == "1"
+                     and all(web.get(k) == v and env.get(k, v) == v for k, v in routes.items())
+                     and all(env.get(k) == v for k, v in edge.items())
+                     and all(not k.startswith("PORTAL_RUST_") or k in routes for k in web)
+                     and not any(k in env or k in web for k in self.REMOTE[:2]))
+        domain = web.get("PORTAL_DOMAIN", "")
+        origin = "https://" + domain
+        public = env.get("SUPABASE_PUBLIC_URL", "")
+        key = env.get("SUPABASE_PUBLISHABLE_KEY", "")
+        self.require(re.fullmatch(r"[a-z0-9][a-z0-9.-]*[a-z0-9]", domain)
+                     and env.get("PORTAL_APP_ORIGIN") == origin and public == origin + "/backend"
+                     and re.fullmatch(r"sb_publishable_[a-zA-Z0-9_-]+", key))
+        self.expected = {
+            "web": {**routes, "PORTAL_DOMAIN": domain},
+            "functions": {**edge, "PORTAL_RUST_SOCKET_LAYOUT": "nested", "PORTAL_APP_ORIGIN": origin,
+                          "SUPABASE_PUBLIC_URL": public, "LUMINOVIA_FINANCE_PUBLISHABLE_KEY": key},
+        }
+        if env.get("PORTAL_RUST_MAIL_WORKER") == "1":
+            self.expected["mail-relay"] = {
+                "PORTAL_RUST_MAIL_WORKER": "1", "LUMINOVIA_MAIL_WORKER_KEY_FILE": "/run/luminovia-mail-key/ipc.key",
+                "PORTAL_MAIL_RELAY_API_URL": "", "PORTAL_MAIL_RELAY_SERVICE_KEY": "",
+            }
+            self.mail_gid = env.get("PORTAL_RUST_MAIL_GID", "")
+            self.require(re.fullmatch(r"[1-9][0-9]*", self.mail_gid))
+        # Compose gives ambient variables precedence over --env-file.
+        for values in (env, web):
+            for name in values:
+                if name.startswith("PORTAL_RUST_") or name in (
+                    "PORTAL_DOMAIN", "PORTAL_APP_ORIGIN", "SUPABASE_PUBLIC_URL", "SUPABASE_PUBLISHABLE_KEY"
+                ):
+                    self.require(os.environ.get(name, values[name]) == values[name])
+
+        api = self.settings(self.ETC / "finance.env")
+        socket = api.get("LUMINOVIA_INVOICE_DB_SOCKET", "")
+        self.require(self.absolute(socket) and env.get("POSTGRES_DB", "postgres") == "postgres"
+                     and env.get("POSTGRES_PORT", "5432") == "5432")
+        if NativeRelease.database_socket(env):
+            self.require(socket == "/run/luminovia-postgres/socket")
+        db = {"LUMINOVIA_INVOICE_DB_SOCKET": socket, "LUMINOVIA_INVOICE_DB_DATABASE": "postgres"}
+        reader = env.get("PORTAL_RUST_READER_LOGIN")
+        command = env.get("PORTAL_RUST_COMMAND_LOGIN")
+        self.require(command and env.get("PORTAL_RUST_MAIL_WRITER_LOGIN") == command)
+        roles = {"INVOICE": reader, "COMMAND": command}
+        for family in ("CHAT", "CALENDAR", "DELETION"):
+            roles[family] = env.get("PORTAL_RUST_" + family + "_LOGIN")
+        self.service(NativeRelease.API, api, {
+            **db, "LUMINOVIA_CALENDAR_DB_SOCKET": socket, "LUMINOVIA_CALENDAR_DB_DATABASE": "postgres",
+            "LUMINOVIA_FINANCE_SUPABASE_URL": public, "LUMINOVIA_FINANCE_PUBLISHABLE_KEY": key,
+            "LUMINOVIA_DASHBOARD_SQLX": "1",
+        }, roles, {"LUMINOVIA_API_BIND": "127.0.0.1:18765"})
+        installation = None
+        for family in (*NativeRelease.EDGE, "mail", "webhook"):
+            login = env.get("PORTAL_RUST_" + family.upper() + "_LOGIN")
+            if env.get("PORTAL_RUST_" + family.upper() + "_WORKER") != "1":
+                self.require(not login)
+                continue
+            values = self.settings(self.ETC / "workers" / (family + ".env"))
+            ident = values.get("LUMINOVIA_INSTALLATION_ID", "")
+            self.require(re.fullmatch(r"[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}", ident)
+                         and installation in (None, ident))
+            installation = ident
+            if family == "platform":
+                self.require(not login)
+                roles = {"INVOICE": reader, "COMMAND": command}
+            else:
+                roles = {"WORKER": login}
+                if family == "mail":
+                    roles["INVOICE"] = reader
+            unit = "luminovia-worker@" + family + ".service"
+            self.service(unit, values, {**db, "LUMINOVIA_INSTALLATION_ID": ident}, roles,
+                         {"LUMINOVIA_WORKER": family,
+                          "LUMINOVIA_WORKER_KEY_FILE": "/run/credentials/" + unit + "/ipc.key"})
+
+    def service(self, unit, values, expected, roles, defaults):
+        credentials = set()
+        for family, login in roles.items():
+            prefix = "LUMINOVIA_" + family + "_DB_"
+            secret = values.get(prefix + "PASSWORD_FILE", "")
+            self.require(login and self.absolute(secret) and secret not in credentials)
+            credentials.add(secret)
+            expected.update({prefix + "LOGIN": login, prefix + "PASSWORD_FILE": secret})
+        self.require(all(values.get(k) == v for k, v in expected.items())
+                     and all(values.get(k, v) == v for k, v in defaults.items())
+                     and not any(k in values for k in self.REMOTE))
+        self.services[unit] = {**expected, **defaults}
+
+    def process(self, unit, pid):
+        # Check effective settings too. Unit overrides must not change the
+        # reviewed route, login or credential path. Never read credentials.
+        expected = self.services[unit]
+        actual = {}
+        try:
+            with (Path("/proc") / pid / "environ").open("rb") as stream:
+                raw = stream.read(1024 * 1024 + 1)
+            self.require(len(raw) <= 1024 * 1024 and raw.endswith(b"\0"))
+            for item in raw.split(b"\0"):
+                key, _, value = item.partition(b"=")
+                name = os.fsdecode(key)
+                self.require(name not in self.REMOTE)
+                if name in expected:
+                    self.require(name not in actual)
+                    actual[name] = os.fsdecode(value)
+        except OSError as error:
+            raise UpdateError("native_only_service_unavailable") from error
+        self.require(actual == expected)
+
+    def rendered(self, tree, kind, configuration):
+        if kind == "web":
+            caddy = (Path(tree) / "deploy/hostinger/Caddyfile").read_text(encoding="utf-8")
+            self.require(all("{$PORTAL_RUST_" + flag + ":0}" in caddy for flag in self.WEB)
+                         and "header X-Luminovia-Editor course-v1" in caddy
+                         and "header X-Luminovia-Exchange internal-eur-v1" in caddy)
+        for service, expected in self.expected.items():
+            if (kind == "web") != (service == "web"):
+                continue
+            spec = configuration.get("services", {}).get(service, {})
+            values = spec.get("environment", {})
+            self.require(all(values.get(k) == v for k, v in expected.items()))
+            if service == "web":
+                continue
+            mounts = {v["target"]: v.get("source") for v in spec.get("volumes", [])
+                      if v.get("type") == "bind" and v.get("read_only") is True}
+            if service == "functions":
+                self.require(mounts.get("/run/luminovia/edge") == "/run/luminovia-edge"
+                             and mounts.get("/run/luminovia/keys") == "/etc/luminovia/edge-keys"
+                             and "LUMINOVIA_MAIL_WORKER_KEY_FILE" not in values
+                             and "LUMINOVIA_WEBHOOK_WORKER_KEY_FILE" not in values)
+            else:
+                self.require(spec.get("user") == "10001:10001" and spec.get("group_add") == [self.mail_gid]
+                             and mounts.get("/run/luminovia-mail") == "/run/luminovia-mail"
+                             and mounts.get("/run/luminovia-mail-key/ipc.key") == "/etc/luminovia/mail-relay/ipc.key")
+
+    def running(self):
+        # A site-only update does not recreate either container. Check actual
+        # switches before accepting one, and again after a full restart.
+        self.unchanged()
+        for service, expected in self.expected.items():
+            kind = "web" if service == "web" else "backend"
+            container = self.host.compose(kind, ["ps", "--quiet", service]).decode().strip()
+            self.require(re.fullmatch(r"[a-f0-9]{64}", container))
+            # Request only reviewed settings. No credentials in argv or logs.
+            names = " ".join('"' + k + '"' for k in expected)
+            template = ('{{range .Config.Env}}{{if eq (index (split . "=") 0) ' + names
+                        + '}}{{println .}}{{end}}{{end}}')
+            output = self.host.command(["docker", "inspect", "--type=container", "--format", template, container])
+            values = output.decode().strip().splitlines()
+            self.require(sorted(values) == sorted(k + "=" + v for k, v in expected.items()))
+
+
 # Native releases contain no login material. A separate operator opt-in binds
 # this controller to existing systemd units and their dedicated database roles.
 class NativeRelease:
@@ -492,7 +710,32 @@ class NativeRelease:
     EDGE = ("entry", "files", "identity", "integration", "launch", "platform")
     API = "luminovia-finance.service"
     SOCKET = "luminovia-finance-proxy.socket"
-    SCHEDULES = ("maintenance", "publication")
+    SCHEDULES = ("maintenance", "publication", "alerts")
+
+    @staticmethod
+    def mail_relay(env):
+        enabled = env.get("PORTAL_RUST_MAIL_WORKER", "0")
+        if enabled == "0":
+            return False
+        if enabled != "1" or env.get("PORTAL_RUST_RUNTIME") != "1":
+            raise UpdateError("invalid_native_mail_flag")
+        try:
+            gid = grp.getgrnam("luminovia-mail").gr_gid
+            key = Path("/etc/luminovia/mail-relay/ipc.key")
+            for directory in key.parents:
+                info = directory.lstat()
+                if (not stat.S_ISDIR(info.st_mode) or info.st_uid != 0 or info.st_mode & 0o022
+                        or directory == key.parent and stat.S_IMODE(info.st_mode) != 0o700):
+                    raise UpdateError("unsafe_native_relay_directory")
+            info = key.lstat()
+        except (KeyError, OSError) as error:
+            raise UpdateError("native_relay_provisioning_required") from error
+        if (gid == 0 or env.get("PORTAL_RUST_MAIL_GID") != str(gid)
+                or os.environ.get("PORTAL_RUST_MAIL_GID", str(gid)) != str(gid)
+                or not stat.S_ISREG(info.st_mode) or info.st_uid != 10001 or info.st_nlink != 1
+                or stat.S_IMODE(info.st_mode) != 0o600 or info.st_size not in (64, 65)):
+            raise UpdateError("unsafe_native_relay_configuration")
+        return True
 
     @staticmethod
     def database_socket(env):
@@ -504,6 +747,8 @@ class NativeRelease:
     @classmethod
     def prepare(cls, host, env, stage, manifest, recovering):
         cls.database_socket(env)
+        host.native_only = NativeOnly.load(host, env)
+        cls.mail_relay(env)
         required = env.get("PORTAL_RUST_RUNTIME", "0")
         if required not in ("0", "1"):
             raise UpdateError("invalid_native_runtime_flag")
@@ -512,7 +757,15 @@ class NativeRelease:
         if host.root != Path("/opt/luminovia-portal") or os.uname().machine != "x86_64":
             raise UpdateError("unsupported_native_host")
         release = cls(host, env)
+        release.strict = host.native_only
         release.inventory(stage, manifest)
+        if "mail" in release.workers:
+            name = "deploy/hostinger/finance/native-mail.yml"
+            entry = next((f for f in manifest["files"] if f["path"] == name), None)
+            overlay = Path(stage) / name
+            if (not entry or overlay.is_symlink() or not overlay.is_file()
+                    or digest(overlay) != entry["sha256"]):
+                raise UpdateError("native_relay_overlay_required")
         # Also bind locally supplied packages to the approved published bytes.
         if recovering:
             host.verify_forward_retry_identity(manifest)
@@ -525,9 +778,12 @@ class NativeRelease:
             release.verify_process(cls.API, "api")
             for family in release.workers:
                 release.verify_process("luminovia-worker@" + family + ".service", "worker")
+            if release.strict:
+                release.strict.running()
         return release
 
     def __init__(self, host, env):
+        self.strict = None
         self.host = host
         self.units = [self.API, self.SOCKET]
         self.workers = []
@@ -695,6 +951,8 @@ class NativeRelease:
         binary = self.host.source / self.PREFIX / ("luminovia-" + name)
         if not re.fullmatch(r"[1-9][0-9]*", pid) or not binary.samefile("/proc/" + pid + "/exe"):
             raise UpdateError("native_service_binary_mismatch")
+        if self.strict:
+            self.strict.process(unit, pid)
 
     def start(self):
         self.check_socket()
@@ -742,6 +1000,7 @@ class Updater:
         self.state = json.loads(self.state_file.read_text()) if self.state_file.exists() else {}
         self.opener = urllib.request.build_opener(SafeRedirect())
         self.maintenance = self.www / "maintenance.enabled"
+        self.native_only = None
 
     # Run the supplied process without a shell and preserve a real failure status.
     def command(self, arguments, *, data=None, output=None, timeout=300):
@@ -768,6 +1027,8 @@ class Updater:
                 or any(config.get("PORTAL_RUST_" + family.upper() + "_WORKER") == "1" for family in NativeRelease.EDGE)
             ):
                 configs.extend(["-f", str(directory.parent / "finance/native-compose.yml")])
+            if NativeRelease.mail_relay(config):
+                configs.extend(["-f", str(directory.parent / "finance/native-mail.yml")])
             if NativeRelease.database_socket(config) and not base_database:
                 configs.extend(["-f", str(directory.parent / "finance/native-database.yml")])
         return self.command(["docker", "compose", "--project-directory", str(directory), "--env-file", str(env), *configs, *arguments], timeout=600)
@@ -1159,6 +1420,11 @@ class Updater:
         images = {}
         for kind in ("backend", "web"):
             configuration = json.loads(self.compose(kind, ["config", "--format", "json"], tree=tree))
+            if self.native_only:
+                self.native_only.rendered(tree, kind, configuration)
+            elif kind == "web":
+                flag = configuration.get("services", {}).get("web", {}).get("environment", {}).get("PORTAL_RUST_NATIVE_ONLY", "0")
+                NativeOnly.require(flag == "0")
             for service, settings in configuration.get("services", {}).items():
                 image = settings.get("image", "")
                 if not IMAGE.fullmatch(image) or service in images:
@@ -1463,11 +1729,23 @@ class Updater:
                 raise
             except Exception as error:
                 raise UpdateError("public_api_health_failed") from error
-        request = urllib.request.Request(api_url + "/rest/v1/rpc/installation_capabilities", headers={
+        # While Caddy is fenced, probe the same native handler directly.
+        # The private gateway still owns Auth and JWKS.
+        runtime = env.get("PORTAL_RUST_RUNTIME", "0")
+        if runtime not in ("0", "1"):
+            raise UpdateError("invalid_native_runtime_flag")
+        capabilities_url = api_url
+        open_capabilities = urllib.request.urlopen
+        if private_api and runtime == "1":
+            capabilities_url = "http://127.0.0.1:18765"
+            open_capabilities = urllib.request.build_opener(
+                urllib.request.ProxyHandler({}), NoHealthRedirect(),
+            ).open
+        request = urllib.request.Request(capabilities_url + "/rest/v1/rpc/installation_capabilities", headers={
             "apikey": env["SUPABASE_PUBLISHABLE_KEY"], "Cache-Control": "no-cache", "Accept": "application/json",
         })
         try:
-            with urllib.request.urlopen(request, timeout=8) as response:
+            with open_capabilities(request, timeout=8) as response:
                 body = response.read(4097)
                 data = json.loads(body) if response.status == 200 and len(body) <= 4096 else None
                 if (not isinstance(data, dict) or data.get("edition") != "internal"
@@ -1536,6 +1814,8 @@ class Updater:
                 self.preflight_space(stage)
                 self.pull_runtime_images(stage)
                 self.preflight_space(stage)
+            if self.native_only:
+                self.native_only.unchanged()
             self.prepare_site(stage, commit)
             if mode == "full":
                 self.www.mkdir(parents=True, exist_ok=True, mode=0o755)
@@ -1567,6 +1847,8 @@ class Updater:
                     # candidate before spending this one-shot authorisation.
                     self.verify_reviewed_release_identity(manifest)
                     self.consume_reviewed_migration_plan(reviewed)
+                if self.native_only:
+                    self.native_only.unchanged()
                 runtime_mutated = True
                 self.copy_runtime(stage, manifest, rollback, original)
                 # Reconcile both services that remained running while writers
@@ -1583,6 +1865,8 @@ class Updater:
                 self.sql("NOTIFY pgrst, 'reload schema';")
                 self.compose("backend", ["up", "-d", "--wait", "--force-recreate", "--no-deps", *self.mail_relay(), *WRITERS])
                 self.activate_web(changed)
+            if self.native_only:
+                self.native_only.running()
             self.promote("releases/" + commit)
             promoted = True
             if mode == "full":
@@ -1590,6 +1874,8 @@ class Updater:
                 self.health(env, (stage / "site/index.html").read_bytes(), private_api=True)
                 if native:
                     native.resume()
+                if self.native_only:
+                    self.native_only.unchanged()
                 public_unblocked = True
                 self.maintenance.unlink(missing_ok=True)
             self.health(env, (stage / "site/index.html").read_bytes())

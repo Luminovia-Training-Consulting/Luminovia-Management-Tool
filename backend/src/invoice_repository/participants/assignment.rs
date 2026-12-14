@@ -2,7 +2,9 @@ use super::{
     changes::{CONFLICT, client_lock, company_lock, membership_lock, require},
     *,
 };
-use crate::invoice_repository::{enrolment_pins, learning_notices::Notice};
+use crate::invoice_repository::{
+    course_hooks::Milestone, enrolment_pins, learning_notices::Notice,
+};
 use std::collections::BTreeMap;
 
 #[derive(Deserialize)]
@@ -118,6 +120,7 @@ async fn store(db: &mut PgConnection, user: &str, run: &str) -> Result<()> {
     if let Some(notice) = notice {
         notice.arm(db, run).await?;
     }
+    let milestone = Milestone::Enrolment.arm(db, notice.is_some()).await?;
     if let Some((_, pinned)) = prior.as_ref() {
         let content = enrolment_pins::on_update(db, run, user, "enrolled", *pinned).await?;
         let changed=sqlx::query(crate::invoice_repository::business_activity::REVIEWED_UPDATED_PARTICIPANT_ASSIGN_ENROLMENTS)
@@ -130,6 +133,7 @@ async fn store(db: &mut PgConnection, user: &str, run: &str) -> Result<()> {
         sqlx::query(crate::invoice_repository::business_activity::REVIEWED_CREATED_PARTICIPANT_ASSIGN_ENROLMENTS)
             .bind(run).bind(user).bind(content).bind(policy).execute(&mut *db).await?;
     }
+    milestone.finish(db, run).await?;
     if let Some(notice) = notice {
         notice.emit(db, run).await?;
     }

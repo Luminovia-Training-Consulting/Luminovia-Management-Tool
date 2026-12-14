@@ -13,6 +13,43 @@ mod preflight;
 mod storage;
 
 pub use storage::ObjectStorage;
+
+/// Execution is opt-in per kind even when the preview registry grows. Accounts
+/// require a separate Auth phase. Assignment removal must reconcile lecturer
+/// membership, job capacity and audit history. Payments are voided, never removed.
+pub fn supports(kind: &str) -> bool {
+    root(kind).is_ok()
+}
+
+fn root(kind: &str) -> Result<&'static str> {
+    match kind {
+        "course_run"
+        | "job"
+        | "organisation"
+        | "organisation_contact"
+        | "course_template"
+        | "personal_event"
+        | "availability"
+        | "global_event"
+        | "topic"
+        | "announcement"
+        | "course_session"
+        | "wiki_page"
+        | "forum_thread"
+        | "forum_post"
+        | "chat_room"
+        | "message"
+        | "resource_comment"
+        | "course_review"
+        | "contract"
+        | "invoice"
+        | "building_block"
+        | "saved_job_view"
+        | "document" => review_root(kind),
+        _ => Err(DENIED),
+    }
+}
+
 type Tx = Transaction<'static, Postgres>;
 type Permit<'a> = ScopedPermit<'a, InvoiceSession, String>;
 struct Worker<'a> {
@@ -123,7 +160,7 @@ impl Worker<'_> {
                 }
                 uploads = manifest::uploads(&mut tx, &current).await?;
                 if uploads == 0 {
-                    manifest::snapshot(&mut tx, &operation, &catalog, &current).await?;
+                    manifest::snapshot(&mut tx, &operation, &catalog, &current, &a).await?;
                     apply::check_references(&mut tx, &catalog, &current).await?;
                 }
                 scope = Some(current);

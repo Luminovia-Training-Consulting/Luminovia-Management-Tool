@@ -1,5 +1,6 @@
 use super::exam::Paper;
 use super::*;
+use crate::invoice_repository::course_hooks::Milestone;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -80,8 +81,10 @@ async fn author(
         if e.overlaps(papers, e.closes) {
             return Err(CONFLICT);
         }
+        let milestone = Milestone::TextExam.arm(db, true).await?;
         sqlx::query("update private.assess_text_papers set published_at=clock_timestamp() where revision=$1 returning revision")
- .bind(expected).fetch_optional(db).await?.ok_or(CONFLICT)?;
+ .bind(expected).fetch_optional(&mut *db).await?.ok_or(CONFLICT)?;
+        milestone.finish(db, run).await?;
         return Ok(expected);
     }
     keys(

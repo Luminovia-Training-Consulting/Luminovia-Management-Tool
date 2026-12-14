@@ -317,6 +317,9 @@ const RUST_OPTIONAL_FILES = [
     "deploy/hostinger/finance/luminovia-maintenance.timer",
     "deploy/hostinger/finance/luminovia-publication.service",
     "deploy/hostinger/finance/luminovia-publication.timer",
+    "deploy/hostinger/finance/luminovia-alerts.service",
+    "deploy/hostinger/finance/luminovia-alerts.timer",
+    "deploy/hostinger/finance/course-start-alerts.md",
     "deploy/hostinger/finance/luminovia-finance.service",
     "deploy/hostinger/finance/luminovia-finance-proxy.service",
     "deploy/hostinger/finance/luminovia-finance-proxy.socket",
@@ -328,6 +331,7 @@ const RUST_OPTIONAL_FILES = [
     "deploy/hostinger/finance/native-database.md",
     "deploy/hostinger/finance/native-database.py",
     "deploy/hostinger/finance/native-database.yml",
+    "deploy/hostinger/finance/native-mail.yml",
 ];
 
 // Use only regular files in this commit's backend tree. Even ignored Cargo
