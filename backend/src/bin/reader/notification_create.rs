@@ -7,19 +7,46 @@ pub(super) fn commands(c: &mut Commands<'_, impl Write>) -> io::Result<()> {
     let gate = "current_user='authenticated' and current_setting('request.method',true)='POST'
  and exists(select from private.reader_installation where edition='internal')
  and nullif(current_setting('luminovia.notice_ids',true),'') is not null";
+    // Each INSERT ... RETURNING is already constrained by its source view.
+    // The returned keys must also belong to a row version written by this
+    // transaction. A savepoint can own a child XID with its own exclusive lock.
     c.install("native_notice_",gate,&[
         ("rows","id,user_id,resource_id,kind,created_at","public.notifications n",
           "n.id=any(string_to_array(nullif(current_setting('luminovia.notice_ids',true),''),',')::uuid[])
            and n.resource_id=nullif(current_setting('luminovia.notice_resource',true),'')::uuid
            and n.kind=current_setting('luminovia.notice_kind',true)
            and n.created_at=transaction_timestamp()
-           and ((current_setting('luminovia.notice_origin',true)='invoice' and n.id in(select id from private.billing_notices))
-             or (current_setting('luminovia.notice_origin',true)='claim' and n.id in(select id from private.allocate_notices))
-             or (current_setting('luminovia.notice_origin',true)='contract' and n.id in(select id from private.contract_notice))
-             or (current_setting('luminovia.notice_origin',true)='proposal' and n.id in(select id from private.proposal_notifications))
-             or (current_setting('luminovia.notice_origin',true)='correction' and n.id in(select id from private.correct_notify)))","select"),
-        ("preferences","user_id,case when current_setting('luminovia.notice_kind',true)='assignment_change' then events end as events,
-           case when current_setting('luminovia.notice_origin',true)='invoice' then invoices end as invoices","private.notification_preferences p",
+           and (n.xmin=pg_current_xact_id()::xid or n.xmin in(
+             select transactionid from pg_catalog.pg_locks where pid=pg_backend_pid()
+             and locktype='transactionid' and mode='ExclusiveLock' and granted))
+           and case current_setting('luminovia.notice_origin',true)
+             when 'invoice' then exists(select from private.billing_notices src where src.id=n.id)
+             when 'claim' then exists(select from private.allocate_notices src where src.id=n.id)
+             when 'contract' then exists(select from private.contract_notice src where src.id=n.id)
+             when 'proposal' then exists(select from private.proposal_notifications src where src.id=n.id)
+             when 'correction' then exists(select from private.correct_notify src where src.id=n.id)
+             when 'progress' then exists(select from private.progress_make_notice src where src.id=n.id)
+             when 'release' then exists(select from private.release_write_notices src where src.id=n.id)
+             when 'closed' then exists(select from private.handoff_close_notice src where src.id=n.id)
+             when 'handoff' then exists(select from private.handoff_write_notices src where src.id=n.id)
+             when 'appeal' then exists(select from private.appeal_write_notifications src where src.id=n.id)
+             when 'lifecycle' then exists(select from private.lifecycle_notices src where src.id=n.id)
+             when 'chat' then exists(select from private.chat_write_notices src where src.id=n.id)
+             when 'forum' then exists(select from private.forum_new_notice src where src.id=n.id)
+             when 'announcement' then exists(select from private.assist_edit_notifications src where src.id=n.id)
+             when 'task' then exists(select from private.work_edit_notice src where src.id=n.id)
+             when 'invitation' then exists(select from private.invite_notice src where src.id=n.id)
+             when 'manager' then exists(select from private.receipt_to_manager src where src.id=n.id)
+             else false end
+           and n.kind in ('invoice_approved','invoice_rejected','invoice_cancelled','invoice_paid','invoice_fully_credited','payment_received',
+             'invoice_review_requested','claim_confirmed','claim_cancelled','contract_available','assignment_change','calendar_invitation',
+             'job_reopened','substitution_closed','substitution_proposed','forum_reply','chat_message','portal_announcement','task_assigned')","select"),
+        ("preferences","user_id,case when current_setting('luminovia.notice_kind',true) in ('assignment_change','calendar_invitation') then events end as events,
+           case when current_setting('luminovia.notice_origin',true) in ('invoice','manager') then invoices end as invoices,
+           case when current_setting('luminovia.notice_kind',true)='chat_message' then chat end as chat,
+           case when current_setting('luminovia.notice_kind',true)='forum_reply' then forum end as forum,
+           case when current_setting('luminovia.notice_kind',true) in ('job_reopened','portal_announcement') then job_updates end as job_updates,
+           case when current_setting('luminovia.notice_kind',true)='task_assigned' then reminders end as reminders","private.notification_preferences p",
           "exists(select from private.native_notice_rows n join public.profiles a on a.id=n.user_id and a.active where n.user_id=p.user_id)","select"),
         ("delivery","user_id,email_enabled,version,exists(select from public.user_roles u where u.user_id=d.user_id
             and u.role in ('owner','admin','management','lecturer','senior_lecturer','client')) operational","private.delivery_preferences d",
@@ -81,7 +108,21 @@ pub(super) fn separate_writers(out: &mut impl Write, login: &str) -> io::Result<
        and new.kind in ('invoice_approved','invoice_rejected','invoice_cancelled','invoice_paid','invoice_fully_credited','payment_received'))
    or (current_setting('luminovia.notice_origin',true)='claim' and new.kind='claim_confirmed')
    or (current_setting('luminovia.notice_origin',true)='contract' and new.kind='contract_available')
-   or (current_setting('luminovia.notice_origin',true) in ('proposal','correction') and new.kind='assignment_change'))
+   or (current_setting('luminovia.notice_origin',true) in ('proposal','correction') and new.kind='assignment_change')
+   or (current_setting('luminovia.notice_origin',true)='release' and new.kind in ('job_reopened','claim_cancelled','assignment_withdrawal_requested','assignment_withdrawal_withdrawn','assignment_withdrawal_approved','assignment_withdrawal_rejected'))
+   or (current_setting('luminovia.notice_origin',true)='closed' and new.kind in ('substitution_closed'))
+   or (current_setting('luminovia.notice_origin',true)='handoff' and new.kind in ('substitution_closed','substitution_proposed'))
+   or (current_setting('luminovia.notice_origin',true)='market' and new.kind in ('replacement_available','replacement_completed'))
+   or (current_setting('luminovia.notice_origin',true)='appeal' and new.kind in ('course_assignment_removal_appeal','claim_cancelled'))
+   or (current_setting('luminovia.notice_origin',true)='lifecycle' and new.kind in ('job_reopened'))
+   or (current_setting('luminovia.notice_origin',true)='chat' and new.kind in ('chat_message'))
+   or (current_setting('luminovia.notice_origin',true)='forum' and new.kind in ('forum_reply'))
+   or (current_setting('luminovia.notice_origin',true)='feedback' and new.kind in ('course_assignment_feedback'))
+   or (current_setting('luminovia.notice_origin',true)='announcement' and new.kind in ('portal_announcement'))
+   or (current_setting('luminovia.notice_origin',true) in ('task','progress') and new.kind in ('task_assigned'))
+   or (current_setting('luminovia.notice_origin',true)='invitation' and new.kind in ('calendar_invitation'))
+   or (current_setting('luminovia.notice_origin',true)='manager' and new.kind in ('invoice_review_requested','invoice_correction_acknowledged','invoice_correction_disputed'))
+   or (current_setting('luminovia.notice_origin',true)='teacher' and new.kind in ('invoice_exception_available','invoice_exception_revoked','invoice_series_available','invoice_series_revoked','invoice_correction_proposed','invoice_correction_withdrawn','invoice_correction_repayment_recorded','invoice_correction_repayment_voided')))
  and new.kind=current_setting('luminovia.notice_kind',true)
  and new.resource_id::text=current_setting('luminovia.notice_resource',true))),false))
  {function};

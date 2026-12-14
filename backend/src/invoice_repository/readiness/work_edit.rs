@@ -163,7 +163,9 @@ pub(super) async fn save(db: &mut PgConnection, p: Save) -> Result<Value> {
     if target != me && before.as_ref().is_none_or(|o| o["assignee_id"] != target) {
         let changed=sqlx::query("update private.work_edit_notice set created_at=$3::text::timestamptz,read_at=null where user_id=$1::text::uuid and resource_id=$2::text::uuid").bind(&target).bind(&key).bind(utc(Timestamp::now())).execute(&mut *db).await?;
         if changed.rows_affected() == 0 {
-            sqlx::query("insert into private.work_edit_notice(user_id,kind,resource_id) values($1::text::uuid,'task_assigned',$2::text::uuid)").bind(target).bind(&key).execute(db).await?;
+            crate::invoice_repository::notification_create::Notice::Task { user: &target }
+                .insert(db, &key)
+                .await?;
         }
     }
     Ok(result)

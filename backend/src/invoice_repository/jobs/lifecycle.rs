@@ -96,7 +96,9 @@ async fn renew(db: &mut PgConnection, key: &str, teachers: BTreeSet<String>) -> 
         let updated=sqlx::query("update private.lifecycle_notices set read_at=null,created_at=$3::text::timestamptz where user_id=$1::text::uuid and kind='job_reopened' and resource_id=$2::text::uuid")
  .bind(&user).bind(key).bind(utc(Timestamp::now())).execute(&mut *db).await?;
         if updated.rows_affected() == 0 {
-            sqlx::query("insert into private.lifecycle_notices(user_id,kind,resource_id) values($1::text::uuid,'job_reopened',$2::text::uuid)").bind(user).bind(key).execute(&mut *db).await?;
+            crate::invoice_repository::notification_create::Notice::Reopened { user: &user }
+                .insert(db, key)
+                .await?;
         }
     }
     Ok(())

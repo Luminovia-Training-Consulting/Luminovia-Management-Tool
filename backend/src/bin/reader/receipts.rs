@@ -21,13 +21,13 @@ pub(super) const PROJECTIONS: &[Projection] = &[
 ];
 pub(super) fn commands(access: &mut Commands<'_, impl std::io::Write>) -> std::io::Result<()> {
     let defs:&[Definition]=&[
-        ("manager","user_id,kind,resource_id,created_at,read_at","public.notifications",
+        ("manager","user_id,kind,resource_id,created_at,read_at,id","public.notifications",
         "exists(select from private.receipt_managers m where m.id=notifications.user_id) and (
             (kind='invoice_review_requested' and exists(select from private.case_requests r where r.id=resource_id and r.status='pending'))
             or (kind in ('invoice_correction_acknowledged','invoice_correction_disputed') and user_id<>auth.uid()
             and exists(select from private.series_write_response c where c.id=resource_id and c.accepted is not null)))",
         "select,insert(user_id,kind,resource_id),update(created_at,read_at)"),
-        ("teacher","user_id,kind,resource_id","public.notifications",
+        ("teacher","user_id,kind,resource_id,id,created_at","public.notifications",
         "(select finance from private.case_actor) and exists(select from private.receipt_teachers t where t.lecturer_id=notifications.user_id and (
            (kind in ('invoice_exception_available','invoice_exception_revoked') and exists(select from private.series_exceptions x where x.id=resource_id and x.claim_id=t.id))
            or (kind in ('invoice_series_available','invoice_series_revoked') and exists(select from private.series_approvals a where a.id=resource_id and a.claim_id=t.id))

@@ -37,7 +37,7 @@ pub(super) fn commands(access: &mut Commands<'_, impl std::io::Write>) -> std::i
         ("reply","event_id,event_version,recipient_id,response,revision","private.global_event_invitations",
             "recipient_id=auth.uid() and not withdrawn and exists(select from private.invite_events e where e.id=event_id and e.version=event_version)",
             "select,update(response,revision)"),
-        ("notice","user_id,kind,resource_id,created_at,read_at","public.notifications",
+        ("notice","user_id,kind,resource_id,created_at,read_at,id","public.notifications",
             "kind='calendar_invitation' and (select manager from private.invite_actor) and exists(
                 select from private.invite_roster r where r.recipient_id=notifications.user_id and r.event_id=resource_id and not r.withdrawn)",
             "select,insert(user_id,kind,resource_id),update(read_at,created_at)"),

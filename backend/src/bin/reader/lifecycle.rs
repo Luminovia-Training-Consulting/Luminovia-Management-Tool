@@ -16,7 +16,7 @@ pub(super) fn commands(c: &mut Commands<'_, impl Write>) -> io::Result<()> {
  ("defaults","organisation_id,contact_id","private.company_dispatch_settings","contact_id is not null","select"),
  ("claims","id,job_id,status,lecturer_id","public.job_claims","true","select"),
  ("emergency","source_claim_id","private.emergency_assignment_days","true","select"),
- ("notices","user_id,kind,resource_id,created_at,read_at","public.notifications","kind='job_reopened' and exists(select from private.lifecycle_claims c where c.job_id=notifications.resource_id and c.lecturer_id=notifications.user_id and c.status='cancelled')","select,insert,update(created_at,read_at)"),
+ ("notices","user_id,kind,resource_id,created_at,read_at,id","public.notifications","kind='job_reopened' and exists(select from private.lifecycle_claims c where c.job_id=notifications.resource_id and c.lecturer_id=notifications.user_id and c.status='cancelled')","select,insert(user_id,kind,resource_id),update(created_at,read_at)"),
  ("events","actor_id,action,resource_id,details","public.audit_events","actor_id=auth.uid() and action in ('job.status.published','job.status.draft','job.status.archived','job.lifecycle.edit','job.lifecycle.edit_metadata','job.lifecycle.draft','job.lifecycle.published','job.lifecycle.archived','job.lifecycle.reopen','job.lifecycle.duplicate','job.company_assigned')","insert"),
  ])?;
     c.install("lifecycle_",&format!("{MANAGE} and ({COURSES})"),&[

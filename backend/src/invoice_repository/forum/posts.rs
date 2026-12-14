@@ -139,14 +139,9 @@ pub(super) async fn add(db: &mut PgConnection, input: Add) -> Result<Value> {
     rate(db).await?;
     let post = insert(db, &thread, Some(&client), &doc).await?;
     touch(db).await?;
-    sqlx::query(
-        "insert into private.forum_new_notice(user_id,kind,resource_id) select
-        user_id,'forum_reply',thread_id from private.forum_recipients on
-        conflict(user_id,kind,resource_id) do update set
-        read_at=null,created_at=clock_timestamp()",
-    )
-    .execute(db)
-    .await?;
+    crate::invoice_repository::notification_create::Notice::Reply
+        .insert(db, &thread)
+        .await?;
     Ok(Value::String(post))
 }
 

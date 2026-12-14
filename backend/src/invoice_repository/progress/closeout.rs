@@ -230,15 +230,9 @@ async fn task(
         return Err(DENIED);
     }
     if target != text(ctx, "actor")? {
-        sqlx::query(
-            "insert into private.progress_make_notice(user_id,kind,resource_id)
- values($1::text::uuid,'task_assigned',$2::text::uuid)
- on conflict(user_id,kind,resource_id) do update set created_at=now(),read_at=null",
-        )
-        .bind(target)
-        .bind(&key)
-        .execute(db)
-        .await?;
+        crate::invoice_repository::notification_create::Notice::Closeout { user: target }
+            .insert(db, &key)
+            .await?;
     }
     Ok(key)
 }

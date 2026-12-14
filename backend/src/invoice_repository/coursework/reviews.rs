@@ -112,8 +112,11 @@ pub(super) async fn review(
             let change=sqlx::query("update private.cw_assign_notifications set created_at=clock_timestamp(),read_at=null where user_id=$1::text::uuid and resource_id=$2::text::uuid")
                 .bind(&recipient).bind(&key).execute(&mut *db).await?;
             if change.rows_affected() == 0 {
-                sqlx::query("insert into private.cw_assign_notifications(user_id,kind,resource_id) values($1::text::uuid,'course_assignment_feedback',$2::text::uuid)")
-                    .bind(recipient).bind(&key).execute(&mut *db).await?;
+                crate::invoice_repository::notification_create::Notice::Feedback {
+                    user: &recipient,
+                }
+                .insert(db, &key)
+                .await?;
             }
         }
     }

@@ -134,9 +134,23 @@ pub(super) async fn register(
         return Err(DENIED);
     }
     classify(db).await?;
-    let entry:String=sqlx::query_scalar("insert into private.receivable_new(organisation_id,registered_by,number,issued_on,due_on,currency,total_amount,accepted_charge_total,difference_reason,claim_references,document_id,document_version_id,document_sha256)
- values($1::text::uuid,auth.uid(),$2,$3::text::date,$4::text::date,$5,$6::text::numeric,$7::text::numeric,$8,$9::text::jsonb,$10::text::uuid,$11::text::uuid,$12) returning id::text")
- .bind(group.org).bind(bill.number).bind(bill.issued).bind(bill.due).bind(bill.currency).bind(decimal(bill.total)).bind(decimal(group.accepted)).bind(bill.reason).bind(group.refs.to_string()).bind(doc).bind(bill.version).bind(hash).fetch_one(&mut *db).await?;
+    let event = commerce::Event::begin(db, &commerce::source::INVOICE, false).await?;
+    let entry: String = sqlx::query_scalar(event.query())
+        .bind(group.org)
+        .bind(bill.number)
+        .bind(bill.issued)
+        .bind(bill.due)
+        .bind(bill.currency)
+        .bind(decimal(bill.total))
+        .bind(decimal(group.accepted))
+        .bind(bill.reason)
+        .bind(group.refs.to_string())
+        .bind(doc)
+        .bind(bill.version)
+        .bind(hash)
+        .fetch_one(&mut *db)
+        .await?;
+    event.enqueue(db, &entry).await?;
     let n=sqlx::query("insert into private.receivable_items(claim_id,invoice_id) select x,$1::text::uuid from unnest($2::text[]::uuid[]) x")
  .bind(&entry).bind(&bill.ids).execute(&mut *db).await?.rows_affected();
     if n != bill.ids.len() as u64 {

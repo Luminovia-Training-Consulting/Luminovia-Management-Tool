@@ -60,6 +60,8 @@ mod classes;
 mod commands;
 #[path = "reader/comments.rs"]
 mod comments;
+#[path = "reader/commerce.rs"]
+mod commerce;
 #[path = "reader/commercial.rs"]
 mod commercial;
 #[path = "reader/company_changes.rs"]
@@ -815,6 +817,7 @@ fn main() -> io::Result<()> {
     if let Some(writer) = writer.as_deref() {
         chat_write::hooks(&mut out, writer)?;
         writers::install(&mut out, writer)?;
+        commerce::install(&mut out, writer)?;
         learning_effects::install(&mut out, writer)?;
         receipts::separate_writers(&mut out, writer)?;
         channels::separate_writers(&mut out, writer)?;

@@ -78,7 +78,7 @@ pub(super) const PROJECTIONS: &[Projection] = &[
 pub(super) fn commands(c: &mut Commands<'_, impl std::io::Write>) -> std::io::Result<()> {
     c.install("handoff_close_","exists(select from private.release_target)",&[
  ("pending","id,status,resolved_at,target_user_id","private.job_substitutions","original_claim_id=(select id from private.release_target)","select,update(status,resolved_at)"),
- ("notice","user_id,kind,resource_id","public.notifications","kind='substitution_closed' and exists(select from private.handoff_close_pending x where x.id=notifications.resource_id and x.target_user_id=notifications.user_id)","select,insert"),
+ ("notice","user_id,kind,resource_id,id,created_at","public.notifications","kind='substitution_closed' and exists(select from private.handoff_close_pending x where x.id=notifications.resource_id and x.target_user_id=notifications.user_id)","select,insert(user_id,kind,resource_id)"),
  ("market","id,status,version","private.replacement_offers","original_claim_id=(select id from private.release_target) and current_setting('request.path',true) in ('/rpc/respond_job_substitution','/rpc/report_assignment_sick_day')","select,update(status,version)"),
  ("events","actor_id,action,resource_id,details","public.audit_events","actor_id=auth.uid() and action='replacement.superseded_by_directed_handover' and resource_id in (select id from private.handoff_close_market)","insert")
  ])?;
@@ -88,7 +88,7 @@ pub(super) fn commands(c: &mut Commands<'_, impl std::io::Write>) -> std::io::Re
  ("new","id,job_id,original_claim_id,target_user_id,proposed_by,request_id,reason,quote,quote_hash,pricing_context,expires_at","private.job_substitutions","proposed_by=auth.uid() and original_claim_id=(select id from private.release_target) and job_id=(select job_id from private.release_target)","insert,select(id)"),
  ("jobs","id","public.jobs","id in (select job_id from private.handoff_parties) or id=(select job_id from private.release_target)","select,update(id)"),
  ("claims","id,status,lecturer_id,job_id","public.job_claims","id in (select original_claim_id from private.handoff_parties) or id=(select id from private.release_target) or lecturer_id=auth.uid()","select,update(id)"),
- ("notices","user_id,kind,resource_id","public.notifications","kind in ('substitution_proposed','substitution_closed') and exists(select from private.handoff_parties p where p.id=notifications.resource_id and notifications.user_id in (p.target_user_id,p.proposed_by,p.lecturer_id))","select,insert"),
+ ("notices","user_id,kind,resource_id,id,created_at","public.notifications","kind in ('substitution_proposed','substitution_closed') and exists(select from private.handoff_parties p where p.id=notifications.resource_id and notifications.user_id in (p.target_user_id,p.proposed_by,p.lecturer_id))","select,insert(user_id,kind,resource_id)"),
  ("audit","actor_id,action,resource_id,details","public.audit_events","actor_id=auth.uid() and action in ('assignment.substitution_proposed','assignment.substitution_accepted','assignment.substitution_decline','assignment.substitution_withdraw')","insert"),
  ("waiting","user_id,job_id","private.job_waitlist","user_id=auth.uid() and job_id=(select job_id from private.release_target)","select,delete")
  ])?;

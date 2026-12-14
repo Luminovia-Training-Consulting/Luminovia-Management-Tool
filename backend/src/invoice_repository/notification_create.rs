@@ -6,16 +6,85 @@ use sqlx::{PgConnection, Row};
 type Result<T> = std::result::Result<T, ReadError>;
 const INVALID: ReadError = ReadError::Invalid;
 pub(super) enum Notice<'a> {
-    Invoice { owner: &'a str, kind: &'a str },
+    Invoice {
+        owner: &'a str,
+        kind: &'a str,
+    },
     Contract(&'a str),
     Claim(&'a str),
     Reviewers,
     Client,
     Correction,
+    Release {
+        kind: &'a str,
+        people: &'a [String],
+    },
+    Closed {
+        user: &'a str,
+    },
+    Handoff {
+        kind: &'a str,
+        people: &'a [&'a str],
+    },
+    Market {
+        kind: &'a str,
+        people: &'a [String],
+    },
+    Appeal,
+    AppealDecision {
+        user: &'a str,
+    },
+    Reopened {
+        user: &'a str,
+    },
+    Mention {
+        people: &'a [&'a str],
+    },
+    Chat,
+    Reply,
+    Feedback {
+        user: &'a str,
+    },
+    Broadcast,
+    Closeout {
+        user: &'a str,
+    },
+    Task {
+        user: &'a str,
+    },
+    Invitation {
+        user: &'a str,
+    },
+    Managers {
+        kind: &'a str,
+        people: &'a [String],
+    },
+    Teacher {
+        kind: &'a str,
+        claim: &'a str,
+    },
 }
 impl Notice<'_> {
     fn source(&self) -> (&'static str, &str) {
         match self {
+            Self::Release { kind, .. } => ("release", kind),
+            Self::Closed { .. } => ("closed", "substitution_closed"),
+            Self::Handoff { kind, .. } => ("handoff", kind),
+            Self::Market { kind, .. } => ("market", kind),
+            Self::Appeal => ("appeal", "course_assignment_removal_appeal"),
+            Self::AppealDecision { .. } => ("appeal", "claim_cancelled"),
+            Self::Reopened { .. } => ("lifecycle", "job_reopened"),
+            Self::Mention { .. } => ("chat", "chat_message"),
+            Self::Chat => ("chat", "chat_message"),
+            Self::Reply => ("forum", "forum_reply"),
+            Self::Feedback { .. } => ("feedback", "course_assignment_feedback"),
+            Self::Broadcast => ("announcement", "portal_announcement"),
+            Self::Closeout { .. } => ("progress", "task_assigned"),
+            Self::Task { .. } => ("task", "task_assigned"),
+            Self::Invitation { .. } => ("invitation", "calendar_invitation"),
+            Self::Managers { kind, .. } => ("manager", kind),
+            Self::Teacher { kind, .. } => ("teacher", kind),
+
             Self::Invoice { kind, .. } => ("invoice", kind),
             Self::Contract(_) => ("contract", "contract_available"),
             Self::Claim(_) => ("claim", "claim_confirmed"),
@@ -35,7 +104,63 @@ impl Notice<'_> {
             .bind(origin).bind(kind).bind(resource).fetch_optional(&mut *db).await?.is_some();
 
         // Each source preserves its original conflict and fan-out semantics.
-        let insert=match &self{
+        let insert = match &self {
+    Self::Release{people,..}=>sqlx::query_as("insert into private.release_write_notices(user_id,kind,resource_id)
+ select person,$1,$2::text::uuid from unnest($3::text[]::uuid[]) person
+ where not exists(select from private.release_write_notices n where n.user_id=person and n.kind=$1 and n.resource_id=$2::text::uuid)
+ returning id::text,created_at::text").bind(kind).bind(resource).bind(*people),
+    Self::Closed{user}=>sqlx::query_as("insert into private.handoff_close_notice(user_id,kind,resource_id) values ($1::text::uuid,'substitution_closed',$2::text::uuid) on conflict do nothing
+ returning id::text,created_at::text").bind(*user).bind(resource),
+    Self::Handoff{people,..}=>sqlx::query_as("insert into private.handoff_write_notices(user_id,kind,resource_id)
+ select person,$1,$2::text::uuid from unnest($3::text[]::uuid[]) person
+ where not exists(select from private.handoff_write_notices n where n.user_id=person and n.kind=$1 and n.resource_id=$2::text::uuid)
+ returning id::text,created_at::text").bind(kind).bind(resource).bind(*people),
+    Self::Market{people,..}=>sqlx::query_as("insert into private.swap_write_notices(user_id,kind,resource_id) select p,$2,$1::text::uuid from unnest($3::text[]::uuid[]) p on conflict do nothing
+ returning id::text,created_at::text").bind(resource).bind(kind).bind(*people),
+    Self::Appeal=>sqlx::query_as("insert into private.appeal_write_notifications(user_id,kind,resource_id) select m.id,'course_assignment_removal_appeal',$1::text::uuid from private.appeal_managers m where not exists(select from private.appeal_write_notifications n where n.user_id=m.id and n.resource_id=$1::text::uuid and n.kind='course_assignment_removal_appeal')
+ returning id::text,created_at::text").bind(resource),
+    Self::AppealDecision{user}=>sqlx::query_as("insert into private.appeal_write_notifications(user_id,kind,resource_id) values($1::text::uuid,'claim_cancelled',$2::text::uuid)
+ returning id::text,created_at::text").bind(*user).bind(resource),
+    Self::Reopened{user}=>sqlx::query_as("insert into private.lifecycle_notices(user_id,kind,resource_id) values($1::text::uuid,'job_reopened',$2::text::uuid)
+ returning id::text,created_at::text").bind(*user).bind(resource),
+    Self::Mention{people}=>sqlx::query_as("insert into private.chat_write_notices(user_id,kind,resource_id)
+                select target::uuid,'chat_message',$1::text::uuid from unnest($2::text[]) target
+                on conflict(user_id,kind,resource_id) do update set read_at=null,created_at=clock_timestamp()
+ returning case when created_at=transaction_timestamp() then id::text end,created_at::text").bind(resource).bind(*people),
+    Self::Chat=>sqlx::query_as("insert into private.chat_write_notices(user_id,kind,resource_id)
+        select user_id,'chat_message',$1::text::uuid from private.chat_write_notification_targets where not muted
+        on conflict do nothing
+ returning id::text,created_at::text").bind(resource),
+    Self::Reply=>sqlx::query_as("insert into private.forum_new_notice(user_id,kind,resource_id) select
+        user_id,'forum_reply',thread_id from private.forum_recipients on
+        conflict(user_id,kind,resource_id) do update set
+        read_at=null,created_at=clock_timestamp()
+ returning case when created_at=transaction_timestamp() then id::text end,created_at::text"),
+    Self::Feedback{user}=>sqlx::query_as("insert into private.cw_assign_notifications(user_id,kind,resource_id) values($1::text::uuid,'course_assignment_feedback',$2::text::uuid)
+ returning id::text,created_at::text").bind(*user).bind(resource),
+    Self::Broadcast=>sqlx::query_as("insert into private.assist_edit_notifications(user_id,kind,resource_id) select id,'portal_announcement',revision_id from private.assist_recipients where revision_id=$1::text::uuid on conflict do nothing
+ returning id::text,created_at::text").bind(resource),
+    // A closeout conflict refreshes to now() too. The pre-statement
+    // snapshot still sees any old notice for this newly created task.
+    Self::Closeout{user}=>sqlx::query_as("insert into private.progress_make_notice(user_id,kind,resource_id)
+ values($1::text::uuid,'task_assigned',$2::text::uuid)
+ on conflict(user_id,kind,resource_id) do update set created_at=now(),read_at=null
+ returning case when not exists (select from private.progress_make_notice old_notice
+   where old_notice.resource_id=$2::text::uuid and old_notice.user_id=$1::text::uuid)
+   then id::text end,created_at::text").bind(*user).bind(resource),
+    Self::Task{user}=>sqlx::query_as("insert into private.work_edit_notice(user_id,kind,resource_id) values($1::text::uuid,'task_assigned',$2::text::uuid)
+ returning id::text,created_at::text").bind(*user).bind(resource),
+    Self::Invitation{user}=>sqlx::query_as("insert into private.invite_notice(user_id,kind,resource_id) values($1::text::uuid,'calendar_invitation',$2::text::uuid)
+ returning id::text,created_at::text").bind(*user).bind(resource),
+    Self::Managers{people,..}=>sqlx::query_as("insert into private.receipt_to_manager(user_id,kind,resource_id)
+        select dest.id,$2,$1::text::uuid from unnest($3::text[]::uuid[]) dest(id)
+        where not exists(select from private.receipt_to_manager r where r.user_id=dest.id and r.kind=$2 and r.resource_id=$1::text::uuid)
+ returning id::text,created_at::text").bind(resource).bind(kind).bind(*people),
+    Self::Teacher{claim,..}=>sqlx::query_as("insert into private.receipt_to_teacher(user_id,kind,resource_id)
+        select c.lecturer_id,$2,$1::text::uuid from private.receipt_teachers c where c.id=$3::text::uuid
+          and not exists(select from private.receipt_to_teacher r where r.user_id=c.lecturer_id and r.kind=$2 and r.resource_id=$1::text::uuid)
+ returning id::text,created_at::text").bind(resource).bind(kind).bind(*claim),
+
             Self::Invoice{owner,..}=>sqlx::query_as("insert into private.billing_notices(user_id,kind,resource_id)
  values($1::text::uuid,$2,$3::text::uuid) returning id::text,created_at::text").bind(*owner).bind(kind).bind(resource),
             Self::Claim(user)=>sqlx::query_as("insert into private.allocate_notices(user_id,kind,resource_id)
@@ -50,7 +175,13 @@ impl Notice<'_> {
  select id,'assignment_change',$1::text::uuid from (select id from private.correct_managers union select lecturer_id from private.correct_claims union select auth.uid()) recipients
  returning id::text,created_at::text").bind(resource),
         };
-        let rows: Vec<(String, String)> = bounded(insert.fetch_all(&mut *db).await?)?;
+        // On conflict, forum and mention updates use clock_timestamp(). Their
+        // AFTER UPDATE hooks own delivery, so only fresh inserts return an ID.
+        let outcomes: Vec<(Option<String>, String)> = bounded(insert.fetch_all(&mut *db).await?)?;
+        let rows: Vec<_> = outcomes
+            .into_iter()
+            .filter_map(|(id, at)| id.map(|id| (id, at)))
+            .collect();
         if !native {
             return Ok(());
         }
@@ -63,7 +194,7 @@ impl Notice<'_> {
             .join(",");
         sqlx::query("select set_config('luminovia.notice_insert','',true),set_config('luminovia.notice_ids',$1,true)")
             .bind(ids).execute(&mut *db).await?;
-        if !rows.is_empty() {
+        if !rows.is_empty() && categories(kind).1 != "never" {
             enqueue(db, kind, rows).await?;
         }
         sqlx::query("select set_config('luminovia.notice_origin','',true),set_config('luminovia.notice_kind','',true),
@@ -98,7 +229,7 @@ async fn enqueue(db: &mut PgConnection, kind: &str, rows: Vec<(String, String)>)
     let facts = bounded(
         sqlx::query(
             "select n.id::text,n.created_at::text,p.user_id is not null has_preferences,
- p.events,p.invoices,d.email_enabled,d.version,d.operational
+ p.events,p.invoices,p.chat,p.forum,p.job_updates,p.reminders,d.email_enabled,d.version,d.operational
  from private.native_notice_rows n
  left join private.native_notice_preferences p on p.user_id=n.user_id
  left join private.native_notice_delivery d on d.user_id=n.user_id limit 50001",
@@ -112,11 +243,13 @@ async fn enqueue(db: &mut PgConnection, kind: &str, rows: Vec<(String, String)>)
             return Err(INVALID);
         }
         let yes = |name: &str| r.try_get::<Option<bool>, _>(name).map(|v| v == Some(true));
-        // Only the categories selected by the six producers above are visible.
+        // Only the current notice category is visible.
         if !yes("has_preferences")?
             || !match category {
                 "always" => true,
-                "invoices" | "events" => yes(category)?,
+                "invoices" | "events" | "chat" | "forum" | "job_updates" | "reminders" => {
+                    yes(category)?
+                }
                 _ => return Err(INVALID),
             }
         {

@@ -147,7 +147,7 @@ pub(super) fn commands(c: &mut Commands<'_, impl io::Write>) -> io::Result<()> {
            "actor_id=auth.uid() and previous_body ~ '^chat-v[1-9][0-9]*:[0-9a-f]+:[0-9a-f]{64}$' and (
              (action='edited' and message_id in(select id from private.chat_write_edit_row where deleted_at is null))
              or (action='deleted' and message_id in(select id from private.chat_write_delete_row where deleted_at is null)))","insert"),
-          ("notices","user_id,kind,resource_id,read_at,created_at","public.notifications",
+          ("notices","user_id,kind,resource_id,read_at,created_at,id","public.notifications",
            "kind='chat_message' and resource_id in(select id from private.chat_write_authored_message)
             and user_id in(select user_id from private.chat_write_notification_targets where not muted or explicit_mention)",
            "select,insert(user_id,kind,resource_id),update(read_at,created_at)"),

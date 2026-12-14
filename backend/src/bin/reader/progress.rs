@@ -218,8 +218,8 @@ pub(super) fn commands(c: &mut Commands<'_, impl std::io::Write>) -> std::io::Re
  "select(id),insert(creator_id,assignee_id,scope,title,description,state,due_at,time_zone,source_message_id,client_id,request_payload)"),
  ("history","task_id,actor_id,before_state,after_state","private.work_task_history",
  "actor_id=auth.uid() and before_state is null and task_id=nullif(current_setting('luminovia.progress_task',true),'')::uuid and task_id in(select id from private.progress_own_tasks)","insert"),
- ("notice","user_id,kind,resource_id,created_at,read_at","public.notifications",
+ ("notice","user_id,kind,resource_id,created_at,read_at,id","public.notifications",
  "kind='task_assigned' and user_id<>auth.uid() and resource_id=nullif(current_setting('luminovia.progress_task',true),'')::uuid and (resource_id,user_id) in(select id,assignee_id from private.progress_own_tasks)",
- "insert(user_id,kind,resource_id),select(user_id,kind,resource_id),update(created_at,read_at)")
+ "insert(user_id,kind,resource_id),select(user_id,kind,resource_id,id,created_at),update(created_at,read_at)")
  ])
 }

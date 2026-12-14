@@ -217,7 +217,7 @@ pub(super) fn commands(c: &mut Commands<'_, impl std::io::Write>) -> std::io::Re
  ("sources","id","public.messages","deleted_at is null and room_id in(select id from private.reader_task_rooms)","select"),
  ("people","id","public.profiles","active and (id=auth.uid() or exists(select from private.work_actor where staff)) and exists(select from public.user_roles u where u.user_id=profiles.id and u.role in ('admin','owner','management','senior_lecturer','lecturer'))","select"),
  ("profile","id","public.profiles","id=auth.uid() and active","select,update(id)"),
- ("notice","user_id,kind,resource_id,created_at,read_at","public.notifications","kind='task_assigned' and exists(select from private.work_visible t where t.id=notifications.resource_id and t.assignee_id=notifications.user_id and t.scope='operations')","select,insert(user_id,kind,resource_id),update(created_at,read_at)")
+ ("notice","user_id,kind,resource_id,created_at,read_at,id","public.notifications","kind='task_assigned' and exists(select from private.work_visible t where t.id=notifications.resource_id and t.assignee_id=notifications.user_id and t.scope='operations')","select,insert(user_id,kind,resource_id),update(created_at,read_at)")
  ])?;
     c.install("training_check_","current_setting('request.path',true) in('/rpc/acknowledge_training_issue','/rpc/escalate_training_issue') and exists(select from private.work_actor where internal and jobs and courses)",&[
  ("run","id","public.course_runs","id=(select target from private.start_actor) and archived_at is null","select,update(id)"),

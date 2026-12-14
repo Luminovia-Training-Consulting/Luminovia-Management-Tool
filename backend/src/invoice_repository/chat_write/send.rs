@@ -258,9 +258,8 @@ pub(in crate::invoice_repository) async fn send_message(
         values($1::text::uuid,$2::text::uuid,auth.uid(),$3::text::uuid,$4,$5,$6::text::uuid)")
         .bind(&message).bind(room).bind(client_id).bind(signature).bind(ciphertext).bind(document)
         .execute(&mut *db).await?;
-    sqlx::query("insert into private.chat_write_notices(user_id,kind,resource_id)
-        select user_id,'chat_message',$1::text::uuid from private.chat_write_notification_targets where not muted
-        on conflict do nothing")
-        .bind(&message).execute(db).await?;
+    crate::invoice_repository::notification_create::Notice::Chat
+        .insert(db, &message)
+        .await?;
     Ok(message)
 }

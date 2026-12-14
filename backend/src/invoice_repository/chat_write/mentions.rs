@@ -96,12 +96,8 @@ impl Mentions {
         .execute(&mut *db)
         .await?;
         if !first.is_empty() {
-            sqlx::query("insert into private.chat_write_notices(user_id,kind,resource_id)
-                select target::uuid,'chat_message',$1::text::uuid from unnest($2::text[]) target
-                on conflict(user_id,kind,resource_id) do update set read_at=null,created_at=clock_timestamp()")
-                .bind(message)
-                .bind(first)
-                .execute(db)
+            crate::invoice_repository::notification_create::Notice::Mention { people: &first }
+                .insert(db, message)
                 .await?;
         }
         Ok(())

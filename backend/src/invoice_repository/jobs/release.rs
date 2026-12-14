@@ -171,10 +171,9 @@ async fn notify(
     resource: &str,
     people: &[String],
 ) -> Result<()> {
-    sqlx::query("insert into private.release_write_notices(user_id,kind,resource_id)
- select person,$1,$2::text::uuid from unnest($3::text[]::uuid[]) person
- where not exists(select from private.release_write_notices n where n.user_id=person and n.kind=$1 and n.resource_id=$2::text::uuid)")
- .bind(kind).bind(resource).bind(people).execute(db).await?;
+    crate::invoice_repository::notification_create::Notice::Release { kind, people }
+        .insert(db, resource)
+        .await?;
     Ok(())
 }
 
@@ -208,8 +207,9 @@ async fn retire_pending(db: &mut PgConnection) -> Result<()> {
         .execute(&mut *db).await?;
     let pending=sqlx::query_as::<_,(String,String)>("update private.handoff_close_pending set status='superseded',resolved_at=clock_timestamp() where status='pending' returning id::text,target_user_id::text").fetch_all(&mut *db).await?;
     for (offer, recipient) in bounded(pending)? {
-        sqlx::query("insert into private.handoff_close_notice(user_id,kind,resource_id) values ($1::text::uuid,'substitution_closed',$2::text::uuid) on conflict do nothing")
-            .bind(recipient).bind(offer).execute(&mut *db).await?;
+        crate::invoice_repository::notification_create::Notice::Closed { user: &recipient }
+            .insert(db, &offer)
+            .await?;
     }
     Ok(())
 }

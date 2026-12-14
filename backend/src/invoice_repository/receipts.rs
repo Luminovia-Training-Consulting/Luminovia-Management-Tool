@@ -41,10 +41,12 @@ async fn managers(
         .execute(&mut *db)
         .await?;
     }
-    sqlx::query("insert into private.receipt_to_manager(user_id,kind,resource_id)
-        select dest.id,$2,$1::text::uuid from unnest($3::text[]::uuid[]) dest(id)
-        where not exists(select from private.receipt_to_manager r where r.user_id=dest.id and r.kind=$2 and r.resource_id=$1::text::uuid)")
-        .bind(id).bind(kind).bind(users).execute(db).await?;
+    crate::invoice_repository::notification_create::Notice::Managers {
+        kind,
+        people: &users,
+    }
+    .insert(db, id)
+    .await?;
     Ok(())
 }
 pub(super) async fn decision(
@@ -84,9 +86,11 @@ pub(super) async fn decision(
         .fetch_one(&mut *db)
         .await?
     };
-    sqlx::query("insert into private.receipt_to_teacher(user_id,kind,resource_id)
-        select c.lecturer_id,$2,$1::text::uuid from private.receipt_teachers c where c.id=$3::text::uuid
-          and not exists(select from private.receipt_to_teacher r where r.user_id=c.lecturer_id and r.kind=$2 and r.resource_id=$1::text::uuid)")
-        .bind(id).bind(kind).bind(claim).execute(db).await?;
+    crate::invoice_repository::notification_create::Notice::Teacher {
+        kind,
+        claim: &claim,
+    }
+    .insert(db, id)
+    .await?;
     Ok(())
 }

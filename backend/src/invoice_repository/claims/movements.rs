@@ -171,8 +171,15 @@ async fn credit(
         }
         note
     };
-    let entry:String=sqlx::query_scalar("insert into private.receivable_applications(invoice_id,credit_note_id,reverses_id,reason,recorded_by) values($1::text::uuid,$2::text::uuid,$3::text::uuid,$4,auth.uid()) returning id::text")
- .bind(key).bind(note).bind(prior).bind(reason.trim_matches(' ')).fetch_one(&mut *db).await?;
+    let event = commerce::Event::begin(db, &commerce::source::CREDIT, prior.is_some()).await?;
+    let entry: String = sqlx::query_scalar(event.query())
+        .bind(key)
+        .bind(note)
+        .bind(prior)
+        .bind(reason.trim_matches(' '))
+        .fetch_one(&mut *db)
+        .await?;
+    event.enqueue(db, &entry).await?;
     finish(
         db,
         &request,
@@ -320,12 +327,13 @@ async fn cash(
         }
         n
     };
-    let query = if refund {
-        "insert into private.receivable_refunds(invoice_id,amount,refunded_at,reference,reverses_id,recorded_by) values($1::text::uuid,$2::text::numeric,$3::text::timestamptz,$4,$5::text::uuid,auth.uid()) returning id::text"
+    let source = if refund {
+        &commerce::source::REFUND
     } else {
-        "insert into private.receivable_payments(invoice_id,amount,paid_at,reference,reverses_id,recorded_by) values($1::text::uuid,$2::text::numeric,coalesce($3::text::timestamptz,clock_timestamp()),$4,$5::text::uuid,auth.uid()) returning id::text"
+        &commerce::source::PAYMENT
     };
-    let entry: String = sqlx::query_scalar(query)
+    let event = commerce::Event::begin(db, source, prior.is_some()).await?;
+    let entry: String = sqlx::query_scalar(event.query())
         .bind(key)
         .bind(decimal(n))
         .bind(at)
@@ -333,6 +341,7 @@ async fn cash(
         .bind(prior)
         .fetch_one(&mut *db)
         .await?;
+    event.enqueue(db, &entry).await?;
     finish(
         db,
         &request,

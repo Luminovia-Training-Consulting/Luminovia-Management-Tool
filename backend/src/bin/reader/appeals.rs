@@ -37,7 +37,7 @@ pub(super) fn commands(c: &mut Commands<'_, impl std::io::Write>) -> std::io::Re
  ("claims","id,lecturer_id","public.job_claims","id in(select id from private.appeal_subject)","select,update(id)"),
  ("own","claim_id,removal_event_id,reason","private.assignment_removal_appeals","claim_id in(select id from private.appeal_subject where own)","select,insert"),
  ("review","claim_id,decision,decision_reason,reviewed_by,reviewed_at","private.assignment_removal_appeals","claim_id in(select id from private.appeal_subject where not own)","select,update(decision,decision_reason,reviewed_by,reviewed_at)"),
- ("notifications","user_id,kind,resource_id,created_at,read_at","public.notifications","resource_id in(select id from private.appeal_subject) and ((kind='course_assignment_removal_appeal' and user_id in(select id from private.appeal_managers)) or (kind='claim_cancelled' and user_id in(select lecturer_id from private.appeal_subject where not own)))","select,insert(user_id,kind,resource_id),update(created_at,read_at)"),
+ ("notifications","user_id,kind,resource_id,created_at,read_at,id","public.notifications","resource_id in(select id from private.appeal_subject) and ((kind='course_assignment_removal_appeal' and user_id in(select id from private.appeal_managers)) or (kind='claim_cancelled' and user_id in(select lecturer_id from private.appeal_subject where not own)))","select,insert(user_id,kind,resource_id),update(created_at,read_at)"),
  ("audit","actor_id,action,resource_id,details","public.audit_events","actor_id=auth.uid() and resource_id in(select id from private.appeal_subject where not own) and action='assignment.removal_appeal_reviewed'","insert")
  ])
 }

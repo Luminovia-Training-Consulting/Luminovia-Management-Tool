@@ -110,7 +110,7 @@ pub(super) fn commands(c: &mut Commands<'_, impl std::io::Write>) -> std::io::Re
  ("notices","id,version,created_by,draft_revision_id,published_revision_id,updated_at,archived_at","private.portal_announcements","true","select,insert(created_by),update(version,draft_revision_id,published_revision_id,updated_at,archived_at)"),
  ("revisions","id,announcement_id,revision,title_de,title_en,body_de,body_en,important,audience_roles,starts_at,ends_at,time_zone,created_by","private.announcement_revisions","created_by=auth.uid()","select(id),insert(announcement_id,revision,title_de,title_en,body_de,body_en,important,audience_roles,starts_at,ends_at,time_zone,created_by)"),
  ("publications","revision_id,published_by","private.announcement_publications","published_by=auth.uid() and revision_id in(select draft_revision_id from private.assist_admin where archived_at is null)","insert"),
- ("notifications","user_id,kind,resource_id","public.notifications","kind='portal_announcement' and (user_id,resource_id) in(select id,revision_id from private.assist_recipients)","insert"),
+ ("notifications","user_id,kind,resource_id,id,created_at","public.notifications","kind='portal_announcement' and (user_id,resource_id) in(select id,revision_id from private.assist_recipients)","select(id,created_at),insert(user_id,kind,resource_id)"),
  ("requests","actor_id,request_id,payload,result","private.announcement_requests","actor_id=auth.uid()","select,insert")
  ])?;
     support_commands(c)

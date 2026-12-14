@@ -163,7 +163,9 @@ pub(in crate::invoice_repository::jobs) async fn submit(
         };
     }
     sqlx::query("insert into private.appeal_write_own(claim_id,removal_event_id,reason) values($1::text::uuid,$2::text::uuid,$3)").bind(&key).bind(removal).bind(why).execute(&mut *db).await?;
-    sqlx::query("insert into private.appeal_write_notifications(user_id,kind,resource_id) select m.id,'course_assignment_removal_appeal',$1::text::uuid from private.appeal_managers m where not exists(select from private.appeal_write_notifications n where n.user_id=m.id and n.resource_id=$1::text::uuid and n.kind='course_assignment_removal_appeal')").bind(key).execute(db).await?;
+    crate::invoice_repository::notification_create::Notice::Appeal
+        .insert(db, &key)
+        .await?;
     Ok(Value::Null)
 }
 pub(in crate::invoice_repository::jobs) async fn review(
@@ -190,7 +192,7 @@ pub(in crate::invoice_repository::jobs) async fn review(
     }
     sqlx::query("insert into private.appeal_write_audit(actor_id,action,resource_id,details) values(auth.uid(),'assignment.removal_appeal_reviewed',$1::text::uuid,$2::text::jsonb)").bind(&key).bind(json!({"approved":p.p_approve}).to_string()).execute(&mut *db).await?;
     if sqlx::query("update private.appeal_write_notifications set read_at=null,created_at=clock_timestamp() where kind='claim_cancelled' and user_id=$1::text::uuid and resource_id=$2::text::uuid").bind(&owner).bind(&key).execute(&mut *db).await?.rows_affected()==0{
-  sqlx::query("insert into private.appeal_write_notifications(user_id,kind,resource_id) values($1::text::uuid,'claim_cancelled',$2::text::uuid)").bind(owner).bind(key).execute(db).await?;
+  crate::invoice_repository::notification_create::Notice::AppealDecision{user:&owner}.insert(db,&key).await?;
  }
     Ok(Value::Null)
 }

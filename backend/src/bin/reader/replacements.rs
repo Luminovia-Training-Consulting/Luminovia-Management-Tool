@@ -46,7 +46,7 @@ pub(super) fn commands(c: &mut Commands<'_, impl std::io::Write>) -> std::io::Re
  ("own","id,status","public.job_claims","lecturer_id=auth.uid()","select"),
  ("offers","id,original_claim_id,status,version,replacement_claim_id,completed_at","private.replacement_offers","id in (select id from private.swap_parties)","select,update(status,version,replacement_claim_id,completed_at)"),
  ("new","id,original_claim_id,requested_by,reason,mode,invited_user_ids,emergency,job_version","private.replacement_offers","requested_by=auth.uid() and original_claim_id=(select id from private.release_target) and current_setting('request.path',true)='/rpc/request_replacement'","insert,select(id)"),
- ("notices","user_id,kind,resource_id","public.notifications","exists(select from private.swap_parties s where s.id=notifications.resource_id and ((notifications.kind='replacement_available' and s.can_manage) or (notifications.kind='replacement_completed' and s.lecturer_id=notifications.user_id)))","select,insert"),
+ ("notices","user_id,kind,resource_id,id,created_at","public.notifications","exists(select from private.swap_parties s where s.id=notifications.resource_id and ((notifications.kind='replacement_available' and s.can_manage) or (notifications.kind='replacement_completed' and s.lecturer_id=notifications.user_id)))","select,insert(user_id,kind,resource_id)"),
  ("events","actor_id,action,resource_id,details","public.audit_events","actor_id=auth.uid() and action in ('replacement.opened','replacement.cancelled','replacement.completed') and resource_id in (select id from private.swap_parties)","insert")
  ])
 }

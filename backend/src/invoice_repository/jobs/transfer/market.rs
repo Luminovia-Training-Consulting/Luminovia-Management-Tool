@@ -191,8 +191,9 @@ impl Request {
 
 async fn notify(db: &mut PgConnection, key: &str, kind: &str, people: &[String]) -> Result<()> {
     if !people.is_empty() {
-        sqlx::query("insert into private.swap_write_notices(user_id,kind,resource_id) select p,$2,$1::text::uuid from unnest($3::text[]::uuid[]) p on conflict do nothing")
- .bind(key).bind(kind).bind(people).execute(db).await?;
+        crate::invoice_repository::notification_create::Notice::Market { kind, people }
+            .insert(db, key)
+            .await?;
     }
     Ok(())
 }

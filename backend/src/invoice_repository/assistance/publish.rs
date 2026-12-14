@@ -72,7 +72,9 @@ async fn publish(db: &mut PgConnection, key: &str, draft: &str) -> Result<()> {
     sqlx::query("insert into private.assist_edit_publications(revision_id,published_by) values($1::text::uuid,auth.uid())").bind(draft).execute(&mut *db).await?;
     sqlx::query("update private.assist_edit_notices set published_revision_id=$1::text::uuid,version=version+1,updated_at=clock_timestamp() where id=$2::text::uuid").bind(draft).bind(key).execute(&mut *db).await?;
     if important {
-        sqlx::query("insert into private.assist_edit_notifications(user_id,kind,resource_id) select id,'portal_announcement',revision_id from private.assist_recipients where revision_id=$1::text::uuid on conflict do nothing").bind(draft).execute(db).await?;
+        crate::invoice_repository::notification_create::Notice::Broadcast
+            .insert(db, draft)
+            .await?;
     }
     Ok(())
 }

@@ -210,10 +210,9 @@ pub(super) async fn list(db: &mut PgConnection, p: Search) -> Result<Value> {
     Ok(Value::Array(out))
 }
 async fn notice(db: &mut PgConnection, key: &str, kind: &str, people: &[&str]) -> Result<()> {
-    sqlx::query("insert into private.handoff_write_notices(user_id,kind,resource_id)
- select person,$1,$2::text::uuid from unnest($3::text[]::uuid[]) person
- where not exists(select from private.handoff_write_notices n where n.user_id=person and n.kind=$1 and n.resource_id=$2::text::uuid)")
- .bind(kind).bind(key).bind(people).execute(db).await?;
+    crate::invoice_repository::notification_create::Notice::Handoff { kind, people }
+        .insert(db, key)
+        .await?;
     Ok(())
 }
 async fn audit(db: &mut PgConnection, key: &str, action: &str, details: Value) -> Result<()> {

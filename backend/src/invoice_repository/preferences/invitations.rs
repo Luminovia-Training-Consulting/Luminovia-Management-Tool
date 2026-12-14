@@ -175,8 +175,9 @@ async fn notify(db: &mut PgConnection, event: &str, recipient: &str) -> Result<(
     .execute(&mut *db)
     .await?;
     if result.rows_affected() == 0 {
-        sqlx::query("insert into private.invite_notice(user_id,kind,resource_id) values($1::text::uuid,'calendar_invitation',$2::text::uuid)")
-            .bind(recipient).bind(event).execute(db).await?;
+        crate::invoice_repository::notification_create::Notice::Invitation { user: recipient }
+            .insert(db, event)
+            .await?;
     }
     Ok(())
 }
