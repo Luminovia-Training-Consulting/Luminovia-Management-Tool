@@ -1,10 +1,12 @@
 //! Course library. Fetch child records once per bounded parent page.
 use super::super::records::instant;
 use super::*;
+mod runs;
 
 #[derive(Deserialize)]
 #[serde(tag = "p_lookup", rename_all = "snake_case", deny_unknown_fields)]
 pub(super) enum Query {
+    Runs(runs::Page),
     Export {
         company: String,
         run: Option<String>,
@@ -33,6 +35,7 @@ pub(super) enum Query {
 pub(super) async fn read(db: &mut PgConnection, q: Query) -> Result<Value> {
     let mut list = Vec::new();
     match q {
+        Query::Runs(page) => return runs::page(db, page).await,
         Query::Export {
             company,
             run,
@@ -88,44 +91,7 @@ pub(super) async fn read(db: &mut PgConnection, q: Query) -> Result<Value> {
  owner_organisation_id::text,building_block_id::text,building_block_source_id::text from private.library_templates t
  where ($1::text is null or t.id>$1::text::uuid) and ($2::text is null or owner_organisation_id=$2::text::uuid)
  order by t.id limit 50").bind(after.as_deref().map(id).transpose()?).bind(company.as_deref().map(id).transpose()?).fetch_all(&mut *db).await?;
-            let mut ids = Vec::new();
-            for row in rows {
-                let key = text(&row, "id")?;
-                ids.push(key.to_owned());
-                let mut item = json!({"id":key,"exam_required":flag(&row,"exam_required")?,
- "archived_at":row.try_get::<Option<&str>,_>("archived_at")?.map(instant).transpose()?,"course_template_topics":[]});
-                for k in [
-                    "title",
-                    "description",
-                    "syllabus",
-                    "prerequisites",
-                    "owner_organisation_id",
-                    "building_block_id",
-                    "building_block_source_id",
-                ] {
-                    item[k] = json!(row.try_get::<Option<&str>, _>(k)?);
-                }
-                list.push(item);
-            }
-            if !ids.is_empty() {
-                let topics = sqlx::query_as::<_, (String, String)>(
-                    "select template_id::text,topic_id::text from private.library_topics
- where template_id=any($1::text[]::uuid[]) order by template_id,topic_id limit 10001",
-                )
-                .bind(&ids)
-                .fetch_all(db)
-                .await?;
-                if topics.len() > 10000 {
-                    return Err(ReadError::TooLarge);
-                }
-                for (parent, topic) in topics {
-                    let pos = ids.binary_search(&parent).map_err(|_| INVALID)?;
-                    list[pos]["course_template_topics"]
-                        .as_array_mut()
-                        .ok_or(INVALID)?
-                        .push(json!({"topic_id":topic}));
-                }
-            }
+            return Ok(Value::Array(templates(db, rows).await?));
         }
         Query::Linked {
             template,
@@ -235,4 +201,47 @@ async fn export(
     "syllabus":text(&course,"syllabus")?,"prerequisites":text(&course,"prerequisites")?,
     "exam_required":flag(&course,"exam_required")?,"topics":topics});
     Ok(package)
+}
+
+async fn templates(db: &mut PgConnection, rows: Vec<PgRow>) -> Result<Vec<Value>> {
+    let mut list = Vec::with_capacity(rows.len());
+    let mut ids = Vec::new();
+    for row in rows {
+        let key = text(&row, "id")?;
+        ids.push(key.to_owned());
+        let mut item = json!({"id":key,"exam_required":flag(&row,"exam_required")?,
+ "archived_at":row.try_get::<Option<&str>,_>("archived_at")?.map(instant).transpose()?,"course_template_topics":[]});
+        for k in [
+            "title",
+            "description",
+            "syllabus",
+            "prerequisites",
+            "owner_organisation_id",
+            "building_block_id",
+            "building_block_source_id",
+        ] {
+            item[k] = json!(row.try_get::<Option<&str>, _>(k)?);
+        }
+        list.push(item);
+    }
+    if !ids.is_empty() {
+        let topics = sqlx::query_as::<_, (String, String)>(
+            "select template_id::text,topic_id::text from private.library_topics
+ where template_id=any($1::text[]::uuid[]) order by template_id,topic_id limit 10001",
+        )
+        .bind(&ids)
+        .fetch_all(db)
+        .await?;
+        if topics.len() > 10000 {
+            return Err(ReadError::TooLarge);
+        }
+        for (parent, topic) in topics {
+            let pos = ids.binary_search(&parent).map_err(|_| INVALID)?;
+            list[pos]["course_template_topics"]
+                .as_array_mut()
+                .ok_or(INVALID)?
+                .push(json!({"topic_id":topic}));
+        }
+    }
+    Ok(list)
 }

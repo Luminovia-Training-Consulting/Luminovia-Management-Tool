@@ -24,6 +24,43 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  join private.library_templates t on t.id=x.template_id"#,
     ),
     Projection::new(
+        "library_runs",
+        r#"select r.id,r.template_id,r.organisation_id,r.time_zone,r.delivery_type,r.venue,r.published,
+ r.teaching_language,r.creation_origin,r.own_lecturers_only,r.archived_at,r.created_at
+ from public.course_runs r join private.reader_customer_runs v on v.id=r.id
+ where current_setting('request.path',true)='/rpc/course_library'
+ and exists(select from private.reader_identity where operational)
+ and (exists(select from private.reader_grants where permission='courses.manage')
+ or exists(select from private.reader_lms_clients x where x.organisation_id=r.organisation_id)
+ or exists(select from private.delivery_scope s where s.id=r.id and s.teacher))"#,
+    ),
+    Projection::new(
+        "library_customers",
+        r#"select o.id,o.name,o.archived_at from public.organisations o where
+ exists(select from private.library_runs r where r.organisation_id=o.id)"#,
+    ),
+    Projection::new(
+        "library_slots",
+        r#"select s.id,s.course_run_id,s.starts_at,s.ends_at from public.course_sessions s
+ join private.library_runs r on r.id=s.course_run_id"#,
+    ),
+    Projection::new(
+        "library_offers",
+        r#"select j.id,j.course_run_id,j.title,j.status,j.company_internal,j.claim_deadline,j.capacity,
+ s.starts_at,j.id in (select job_id from public.job_claims where lecturer_id=auth.uid() and status='confirmed') as mine
+ from public.jobs j join private.library_runs r on r.id=j.course_run_id
+ join private.reader_visible_jobs v on v.id=j.id join private.reader_customer_jobs c on c.id=j.id
+ left join lateral (select starts_at from public.job_sessions where job_id=j.id order by starts_at limit 1) s on true"#,
+    ),
+    Projection::new(
+        "library_assignments",
+        r#"select c.job_id,c.lecturer_id,p.display_name,c.lecturer_id=auth.uid() as mine
+ from public.job_claims c join private.library_offers j on j.id=c.job_id
+ left join public.profiles p on p.id=c.lecturer_id
+ where c.status='confirmed' and (exists(select from private.reader_grants where permission='jobs.manage')
+ or (c.lecturer_id=auth.uid() and exists(select from private.reader_roles where role in ('lecturer','senior_lecturer'))))"#,
+    ),
+    Projection::new(
         "library_export_runs",
         r#"select r.id,r.organisation_id,r.template_id,r.venue,r.delivery_type,r.time_zone,r.teaching_language,e.required
  from public.course_runs r join private.framework_companies c on c.listed and c.id=r.organisation_id
