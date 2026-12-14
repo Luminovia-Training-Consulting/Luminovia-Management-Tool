@@ -12,6 +12,7 @@ mod courses;
 mod instructors;
 mod member_roles;
 mod reporting;
+pub(super) mod seat_revision;
 pub(super) mod seats;
 mod timetable;
 

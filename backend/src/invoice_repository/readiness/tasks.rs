@@ -132,6 +132,12 @@ pub(super) async fn settings(db: &mut PgConnection, p: Settings) -> Result<Value
         before["instructions"] != prefs.instructions
             || before["instructions_required"] != prefs.instructions_required,
     );
+    let instructions = before["instruction_version"]
+        .as_i64()
+        .and_then(|value| i32::try_from(value).ok())
+        .ok_or(INVALID)?
+        .checked_add(increment)
+        .ok_or(STALE)?;
     let after: String = sqlx::query_scalar(crate::activity_facts_sql::SETTINGS_UPDATE)
         .bind(&run)
         .bind(prefs.materials_required)
@@ -139,12 +145,15 @@ pub(super) async fn settings(db: &mut PgConnection, p: Settings) -> Result<Value
         .bind(prefs.contact_required)
         .bind(prefs.agreement_required)
         .bind(prefs.instructions_required)
-        .bind(increment)
+        .bind(instructions)
         .bind(prefs.instructions)
         .bind(link)
         .bind(deadline)
-        .fetch_one(&mut *db)
-        .await?;
+        .bind(p.p_expected_version.checked_add(1).ok_or(STALE)?)
+        .bind(p.p_expected_version)
+        .fetch_optional(&mut *db)
+        .await?
+        .ok_or(STALE)?;
     req.record(
         db,
         &run,
@@ -201,18 +210,24 @@ pub(super) async fn save(db: &mut PgConnection, p: Task) -> Result<Value> {
         let notify = !fields.archived
             && completed.is_none()
             && (changed || time(&before["due_at"])? != due_at || !before["archived_at"].is_null());
-        sqlx::query(crate::invoice_repository::business_activity::UPDATED_START_EDIT_TASKS)
-            .bind(title)
-            .bind(&responsible)
-            .bind(fields.required)
-            .bind(due)
-            .bind(completed)
-            .bind(owner)
-            .bind(fields.archived)
-            .bind(archived)
-            .bind(&key)
-            .execute(&mut *db)
-            .await?;
+        let updated =
+            sqlx::query(crate::invoice_repository::business_activity::UPDATED_START_EDIT_TASKS)
+                .bind(title)
+                .bind(&responsible)
+                .bind(fields.required)
+                .bind(due)
+                .bind(completed)
+                .bind(owner)
+                .bind(fields.archived)
+                .bind(archived)
+                .bind(&key)
+                .bind(p.p_expected_version.checked_add(1).ok_or(STALE)?)
+                .bind(p.p_expected_version)
+                .execute(&mut *db)
+                .await?;
+        if updated.rows_affected() != 1 {
+            return Err(STALE);
+        }
         (key, notify)
     } else {
         if p.p_expected_version != 0 || fields.archived {
@@ -270,7 +285,15 @@ pub(super) async fn complete(db: &mut PgConnection, p: Complete) -> Result<Value
     } else {
         crate::invoice_repository::business_activity::UPDATED_START_DONE_TASKS_2
     };
-    sqlx::query(sql).bind(&key).execute(&mut *db).await?;
+    let updated = sqlx::query(sql)
+        .bind(&key)
+        .bind(version.checked_add(1).ok_or(STALE)?)
+        .bind(version)
+        .execute(&mut *db)
+        .await?;
+    if updated.rows_affected() != 1 {
+        return Err(STALE);
+    }
     req.record(db,&key,"task_completed",json!({"task_id":key,"completed":p.p_completed,"previous_completed_at":previous.as_deref().map(instant).transpose()?})).await
 }
 #[derive(Deserialize)]

@@ -144,12 +144,9 @@ pub(super) async fn lock_administration(db: &mut PgConnection, seats: bool) -> R
         .await?
         .ok_or(DENIED)?;
     if seats {
-        sqlx::query(
-            "update private.academy_activation_seat set revision=revision+1 returning revision",
-        )
-        .fetch_optional(&mut *db)
-        .await?
-        .ok_or(DENIED)?;
+        super::seat_revision::SeatWriter::Activation
+            .advance(db)
+            .await?;
     }
     sqlx::query("select id from private.academy_admin_lock_actor for share")
         .fetch_optional(&mut *db)
@@ -330,12 +327,13 @@ pub(super) async fn set_management(db: &mut PgConnection, input: Delegation) -> 
         let changed = sqlx::query(
             "update private.academy_manage_delegation
              set enabled=$1,version=$2,updated_by=$3::text::uuid,updated_at=clock_timestamp()
-             where user_id=$4::text::uuid",
+             where user_id=$4::text::uuid and version=$5",
         )
         .bind(enable)
         .bind(revision)
         .bind(&actor.id)
         .bind(&member_id)
+        .bind(version)
         .execute(&mut *db)
         .await?;
         if changed.rows_affected() != 1 {

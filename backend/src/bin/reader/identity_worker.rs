@@ -50,6 +50,9 @@ pub(crate) fn service_views(
             "invalid identity worker login",
         ));
     }
+    if !provision_profiles {
+        super::profile_handoff::require_signup(out)?;
+    }
     let scope = scope(login, provision_profiles);
     writeln!(
         out,

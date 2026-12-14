@@ -115,7 +115,7 @@ pub const SETTINGS_INSERT: &str = journal!(
 );
 
 pub const SETTINGS_UPDATE: &str = journal!(
-    "update private.start_settings_row as s set version=version+1,materials_required=$2,customer_required=$3,contact_required=$4,agreement_required=$5,instructions_required=$6,instruction_version=instruction_version+$7,instructions=$8,meeting_url=$9,preparation_deadline=$10::text::timestamptz,updated_at=clock_timestamp() where course_run_id=$1::text::uuid",
+    "update private.start_settings_row as s set version=$11,materials_required=$2,customer_required=$3,contact_required=$4,agreement_required=$5,instructions_required=$6,instruction_version=$7,instructions=$8,meeting_url=$9,preparation_deadline=$10::text::timestamptz,updated_at=clock_timestamp() where course_run_id=$1::text::uuid and version=$12",
     "course_run_id",
     "course.readiness_changed",
     "to_jsonb(s)::text"
@@ -159,7 +159,7 @@ pub const ADD_TASK: &str = journal!(
 );
 
 pub const CHANGE_TASK: &str = journal!(
-    "update private.ws_edit_preparation set done=$1,version=version+1,updated_by=auth.uid(),updated_at=now() where id=$2::text::uuid and version=$3",
+    "update private.ws_edit_preparation set done=$1,version=$4,updated_by=auth.uid(),updated_at=now() where id=$2::text::uuid and version=$3",
     "run_id",
     "course.preparation_changed",
     "id"

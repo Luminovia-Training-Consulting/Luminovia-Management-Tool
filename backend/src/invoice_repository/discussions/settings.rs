@@ -111,10 +111,11 @@ pub(super) async fn change(db: &mut PgConnection, p: Change) -> Result<Value> {
         }
     } else if enabled != p.p_enabled {
         let update = sqlx::query(
-            "update private.discussion_change set enabled=$1,version=version+1 where version=$2",
+            "update private.discussion_change set enabled=$1,version=$3 where version=$2",
         )
         .bind(p.p_enabled)
         .bind(version)
+        .bind(version.checked_add(1).ok_or(STALE)?)
         .execute(&mut *db)
         .await?;
         if update.rows_affected() != 1 {

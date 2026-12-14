@@ -138,19 +138,50 @@ async fn grant(db: &mut PgConnection, role: Role, actor: &str) -> Result<()> {
                     .fetch_one(&mut *db)
                     .await?;
             if lecturer {
-                let existing = sqlx::query(
-                    crate::invoice_repository::business_activity::UPDATED_ACADEMY_ROLE_DELEGATION,
-                )
-                .bind(actor)
-                .execute(&mut *db)
-                .await?;
-                if existing.rows_affected() == 0 {
-                    sqlx::query(crate::invoice_repository::business_activity::CREATED_ACADEMY_ROLE_DELEGATION)
-                        .bind(actor).execute(db).await?;
-                }
+                delegation(db, actor, true).await?;
             }
         }
         Role::Lecturer => {}
+    }
+    Ok(())
+}
+
+// Membership and delegation views target one locked Academy account.
+// A missing grant may be created, but a stale update must never turn into
+// an insert. Revoking an absent or disabled grant is a no-op.
+async fn delegation(db: &mut PgConnection, actor: &str, grant: bool) -> Result<()> {
+    use crate::invoice_repository::business_activity as journal;
+    let version: Option<i32> = sqlx::query_scalar(
+        "select version from private.academy_role_delegation where $1 or enabled for update",
+    )
+    .bind(grant)
+    .fetch_optional(&mut *db)
+    .await?;
+    let Some(version) = version else {
+        if grant {
+            let added = sqlx::query(journal::CREATED_ACADEMY_ROLE_DELEGATION)
+                .bind(actor)
+                .execute(db)
+                .await?;
+            if added.rows_affected() != 1 {
+                return Err(CONFLICT);
+            }
+        }
+        return Ok(());
+    };
+    let statement = if grant {
+        journal::UPDATED_ACADEMY_ROLE_DELEGATION
+    } else {
+        journal::UPDATED_ACADEMY_ROLE_DELEGATION_2
+    };
+    let saved = sqlx::query(statement)
+        .bind(actor)
+        .bind(version.checked_add(1).ok_or(CONFLICT)?)
+        .bind(version)
+        .execute(db)
+        .await?;
+    if saved.rows_affected() != 1 {
+        return Err(CONFLICT);
     }
     Ok(())
 }
@@ -165,18 +196,27 @@ async fn grant_participant(db: &mut PgConnection, actor: &str) -> Result<()> {
     .bind(actor).bind(clock::deadline(clock::transaction_at(db).await?,7*86400)?)
     .fetch_one(&mut *db)
     .await?;
-    let existing =
+    let current: Option<i32> =
+        sqlx::query_scalar("select version from private.academy_role_participant for update")
+            .fetch_optional(&mut *db)
+            .await?;
+    let saved = if let Some(version) = current {
         sqlx::query(crate::invoice_repository::business_activity::UPDATED_ACADEMY_ROLE_PARTICIPANT)
             .bind(&link)
             .bind(actor)
-            .execute(&mut *db)
-            .await?;
-    if existing.rows_affected() == 0 {
+            .bind(version.checked_add(1).ok_or(CONFLICT)?)
+            .bind(version)
+            .execute(db)
+            .await?
+    } else {
         sqlx::query(crate::invoice_repository::business_activity::CREATED_ACADEMY_ROLE_PARTICIPANT)
             .bind(&link)
             .bind(actor)
             .execute(db)
-            .await?;
+            .await?
+    };
+    if saved.rows_affected() != 1 {
+        return Err(CONFLICT);
     }
     Ok(())
 }
@@ -194,11 +234,21 @@ async fn revoke(
                 .execute(&mut *db).await?;
         }
         (Role::Participant, true) => {
-            sqlx::query(
-                crate::invoice_repository::business_activity::UPDATED_ACADEMY_ROLE_PARTICIPANT_2,
-            )
-            .execute(&mut *db)
-            .await?;
+            let version:Option<i32>=sqlx::query_scalar(
+                "select version from private.academy_role_participant where status='active' for update"
+            ).fetch_optional(&mut *db).await?;
+            if let Some(version) = version {
+                let saved=sqlx::query(
+                    crate::invoice_repository::business_activity::UPDATED_ACADEMY_ROLE_PARTICIPANT_2,
+                )
+                .bind(version.checked_add(1).ok_or(CONFLICT)?)
+                .bind(version)
+                .execute(&mut *db)
+                .await?;
+                if saved.rows_affected() != 1 {
+                    return Err(CONFLICT);
+                }
+            }
             sqlx::query(crate::invoice_repository::business_activity::REVIEWED_UPDATED_ACADEMY_ROLE_ENROLMENTS)
                 .execute(&mut *db).await?;
         }
@@ -209,12 +259,7 @@ async fn revoke(
             .execute(&mut *db)
             .await?;
         if matches!(role, Role::Lecturer | Role::Management) {
-            sqlx::query(
-                crate::invoice_repository::business_activity::UPDATED_ACADEMY_ROLE_DELEGATION_2,
-            )
-            .bind(actor)
-            .execute(db)
-            .await?;
+            delegation(db, actor, false).await?;
         }
     }
     Ok(())

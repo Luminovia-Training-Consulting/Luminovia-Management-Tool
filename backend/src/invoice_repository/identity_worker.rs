@@ -43,14 +43,9 @@ async fn begin(db: &mut PgConnection, installation: &str, op: &str, key: &str) -
         .await?
         .ok_or(DENIED)?;
     if matches!(op, "academy" | "reserve") {
-        if sqlx::query("update private.identity_semaphore set revision=revision+1")
-            .execute(db)
-            .await?
-            .rows_affected()
-            != 1
-        {
-            return Err(DENIED);
-        }
+        super::academy::seat_revision::SeatWriter::Identity
+            .advance(db)
+            .await?;
     } else if matches!(op, "creation" | "invitation") {
         sqlx::query("select pg_advisory_xact_lock(hashtextextended('portal-user-activation',0))")
             .execute(db)

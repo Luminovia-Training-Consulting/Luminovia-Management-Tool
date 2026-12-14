@@ -346,6 +346,7 @@ async fn save_template(
             .bind(raw)
             .bind(key)
             .bind(version)
+            .bind(current.checked_add(1).ok_or(STALE)?)
             .fetch_optional(db)
             .await?
             .ok_or(STALE)

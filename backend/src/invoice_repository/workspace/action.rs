@@ -188,6 +188,7 @@ pub(in crate::invoice_repository) async fn apply(
                 .bind(done)
                 .bind(&target)
                 .bind(expected)
+                .bind(next_version(expected)?)
                 .fetch_optional(&mut *db)
                 .await?
                 .ok_or(STALE)?;
@@ -217,6 +218,7 @@ pub(in crate::invoice_repository) async fn apply(
             sqlx::query(crate::invoice_repository::business_activity::UPDATED_WS_EDIT_SETTINGS)
                 .bind(&target)
                 .bind(expected)
+                .bind(next_version(expected)?)
                 .fetch_optional(db)
                 .await?
                 .ok_or(STALE)?;

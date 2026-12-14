@@ -266,23 +266,39 @@ pub(super) struct Hide {
     p_message_id: String,
 }
 
-async fn lock_generation(db: &mut PgConnection, room: &str) -> Result<()> {
-    sqlx::query("select room_id from private.messaging_write_generation where room_id=$1::text::uuid for update")
-        .bind(room).fetch_optional(&mut *db).await?.ok_or(DENIED)?;
-    kind(db, room).await?;
-    Ok(())
-}
-
-async fn invalidate(db: &mut PgConnection, room: &str) -> Result<Value> {
-    sqlx::query(
-        "update private.messaging_write_generation set hidden_generation=hidden_generation+1
-        where room_id=$1::text::uuid returning room_id",
-    )
-    .bind(room)
-    .fetch_optional(db)
-    .await?
-    .ok_or(DENIED)?;
-    Ok(Value::Null)
+/// Retain the observed generation across the hide and membership update.
+/// Replaying an already hidden message must not invalidate the cursor twice.
+struct Generation(i64);
+impl Generation {
+    async fn lock(db: &mut PgConnection, room: &str) -> Result<Self> {
+        let version=sqlx::query_scalar("select hidden_generation from private.messaging_write_generation where room_id=$1::text::uuid for update")
+            .bind(room).fetch_optional(&mut *db).await?.ok_or(DENIED)?;
+        kind(db, room).await?;
+        Ok(Self(version))
+    }
+    async fn commit(self, db: &mut PgConnection, room: &str, clear: bool) -> Result<Value> {
+        let next = self.0.checked_add(1).ok_or(INVALID)?;
+        let query = if clear {
+            "update private.messaging_write_clear set personal_history_cleared=true,
+             personal_archived=false,pinned=false,pinned_rank=null,manual_unread_at=null,
+             hidden_generation=$3 where room_id=$1::text::uuid and hidden_generation=$2"
+        } else {
+            "update private.messaging_write_generation set hidden_generation=$3
+             where room_id=$1::text::uuid and hidden_generation=$2"
+        };
+        if sqlx::query(query)
+            .bind(room)
+            .bind(self.0)
+            .bind(next)
+            .execute(db)
+            .await?
+            .rows_affected()
+            != 1
+        {
+            return Err(DENIED);
+        }
+        Ok(Value::Null)
+    }
 }
 
 pub(super) async fn hide(db: &mut PgConnection, p: Hide) -> Result<Value> {
@@ -294,26 +310,17 @@ pub(super) async fn hide(db: &mut PgConnection, p: Hide) -> Result<Value> {
     .fetch_optional(&mut *db)
     .await?
     .ok_or(DENIED)?;
-    lock_generation(db, &room).await?;
+    let generation = Generation::lock(db, &room).await?;
     if !ArchiveHide::Message(&message).apply(db).await? {
         return Ok(Value::Null);
     }
-    invalidate(db, &room).await
+    generation.commit(db, &room, false).await
 }
 
 pub(super) async fn clear(db: &mut PgConnection, p: Room) -> Result<Value> {
     let room = id(&p.p_room_id)?;
     pins::lock(db).await?;
-    lock_generation(db, &room).await?;
+    let generation = Generation::lock(db, &room).await?;
     ArchiveHide::Room(&room).apply(db).await?;
-    sqlx::query(
-        "update private.messaging_write_clear set personal_history_cleared=true,
-        personal_archived=false,pinned=false,pinned_rank=null,manual_unread_at=null,
-        hidden_generation=hidden_generation+1 where room_id=$1::text::uuid returning room_id",
-    )
-    .bind(room)
-    .fetch_optional(db)
-    .await?
-    .ok_or(DENIED)?;
-    Ok(Value::Null)
+    generation.commit(db, &room, true).await
 }

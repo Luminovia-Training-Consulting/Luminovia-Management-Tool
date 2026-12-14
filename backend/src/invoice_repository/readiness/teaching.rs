@@ -11,13 +11,19 @@ pub(super) async fn prepare(db: &mut PgConnection, p: Preparation) -> Result<Val
     let claim = id(&p.p_claim_id)?;
     let update = match p.p_item.as_str() {
         "materials_ready" => {
-            "update private.start_teach_checks set materials_ready=$2,version=version+1,updated_at=now() where claim_id=$1::text::uuid"
+            "update private.start_teach_checks set materials_ready=$2,version=$4,updated_at=now()
+             where claim_id=$1::text::uuid and version=$3
+             returning materials_ready,location_ready,contact_ready,version"
         }
         "location_ready" => {
-            "update private.start_teach_checks set location_ready=$2,version=version+1,updated_at=now() where claim_id=$1::text::uuid"
+            "update private.start_teach_checks set location_ready=$2,version=$4,updated_at=now()
+             where claim_id=$1::text::uuid and version=$3
+             returning materials_ready,location_ready,contact_ready,version"
         }
         "contact_ready" => {
-            "update private.start_teach_checks set contact_ready=$2,version=version+1,updated_at=now() where claim_id=$1::text::uuid"
+            "update private.start_teach_checks set contact_ready=$2,version=$4,updated_at=now()
+             where claim_id=$1::text::uuid and version=$3
+             returning materials_ready,location_ready,contact_ready,version"
         }
         _ => return Err(BAD),
     };
@@ -36,12 +42,14 @@ pub(super) async fn prepare(db: &mut PgConnection, p: Preparation) -> Result<Val
     if version != p.p_expected_version {
         return Err(STALE);
     }
-    sqlx::query(update)
-        .bind(&claim)
+    let (m, l, c, v): (bool, bool, bool, i32) = sqlx::query_as(update)
+        .bind(claim)
         .bind(p.p_done)
-        .execute(&mut *db)
-        .await?;
-    let (m,l,c,v):(bool,bool,bool,i32)=sqlx::query_as("select materials_ready,location_ready,contact_ready,version from private.start_teach_checks where claim_id=$1::text::uuid").bind(claim).fetch_one(db).await?;
+        .bind(version)
+        .bind(version.checked_add(1).ok_or(STALE)?)
+        .fetch_optional(db)
+        .await?
+        .ok_or(STALE)?;
     Ok(json!({"materials_ready":m,"location_ready":l,"contact_ready":c,"version":v}))
 }
 async fn course_info(db: &mut PgConnection, key: &str) -> Result<(Value, Value, usize, Value)> {

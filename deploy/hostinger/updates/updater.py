@@ -779,7 +779,10 @@ class NativeOnly:
                     and env.get("PORTAL_RUST_NATIVE_ONLY", switch) == switch)
         RemovalAccounts.enabled(env)
         removal = cls.removal_enabled(env)
-        cls.require(not removal or switch == "1")
+        profiles = env.get("PORTAL_RUST_RESERVED_PROFILES", "0")
+        cls.require(profiles in ("0", "1")
+                    and os.environ.get("PORTAL_RUST_RESERVED_PROFILES", profiles) == profiles)
+        cls.require(not (removal or profiles == "1") or switch == "1")
         if switch == "0":
             return None
         return cls(host, env)
@@ -837,6 +840,14 @@ class NativeOnly:
             "functions": {**edge, "PORTAL_RUST_SOCKET_LAYOUT": "nested", "PORTAL_APP_ORIGIN": origin,
                           "SUPABASE_PUBLIC_URL": public, "LUMINOVIA_FINANCE_PUBLISHABLE_KEY": key},
         }
+        if env.get("PORTAL_RUST_RESERVED_PROFILES") == "1":
+            self.expected["auth"] = {
+                "GOTRUE_DISABLE_SIGNUP": "true",
+                "GOTRUE_EXTERNAL_EMAIL_ENABLED": "true",
+                "GOTRUE_EXTERNAL_PHONE_ENABLED": "false",
+                "GOTRUE_EXTERNAL_ANONYMOUS_USERS_ENABLED": "false",
+                "GOTRUE_MAILER_AUTOCONFIRM": "false",
+            }
         if env.get("PORTAL_RUST_MAIL_WORKER") == "1":
             self.expected["mail-relay"] = {
                 "PORTAL_RUST_MAIL_WORKER": "1", "LUMINOVIA_MAIL_WORKER_KEY_FILE": "/run/luminovia-mail-key/ipc.key",
@@ -945,7 +956,7 @@ class NativeOnly:
             spec = configuration.get("services", {}).get(service, {})
             values = spec.get("environment", {})
             self.require(all(values.get(k) == v for k, v in expected.items()))
-            if service == "web":
+            if service in ("web", "auth"):
                 continue
             mounts = {v["target"]: v.get("source") for v in spec.get("volumes", [])
                       if v.get("type") == "bind" and v.get("read_only") is True}
@@ -1164,6 +1175,7 @@ class NativeRelease:
         self.installers.append(installer)
         # Operator-only key custody. Preflight the dedicated role and HBA
         # without adding a key installer to automatic projection refresh.
+        self.reserved_profiles = env.get("PORTAL_RUST_RESERVED_PROFILES") == "1"
         self.xapi = bool(env.get("PORTAL_RUST_XAPI_LOGIN"))
         if self.xapi:
             dedicated("xapi")
@@ -1279,6 +1291,8 @@ class NativeRelease:
         )
         if (protected or "projections" in build) and build.get("projections") != self.PROJECTIONS:
             raise UpdateError("native_projection_inventory_required")
+        if self.reserved_profiles and build.get("profileHandoff") != "reserved-identity-v1":
+            raise UpdateError("native_profile_handoff_required")
         if self.xapi and build.get("xapiIdentity") != "operator-xapi-key-v1":
             raise UpdateError("native_xapi_identity_required")
         self.binaries = expected["binaries"]

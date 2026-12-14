@@ -119,7 +119,7 @@ async fn author(
         clean.push(json!({"prompt":trim(text(q,"prompt")?,2000)?,"max_points":number(&q["max_points"],1,999)?}));
     }
     let clean = Value::Array(clean);
-    let next = expected + 1;
+    let next = expected.checked_add(1).ok_or(INVALID)?;
     if let Some(e) = head
         && (expected..=next).contains(&e.revision)
         && e.title == title
@@ -164,7 +164,7 @@ async fn answers(
     }
     let prior:Option<(i32,String,bool)>=sqlx::query_as("select revision,answers::text,submitted_at is not null from private.assess_text_attempt where exam_revision=$1 for update")
  .bind(e.revision).fetch_optional(&mut *db).await?;
-    let next = expected + 1;
+    let next = expected.checked_add(1).ok_or(INVALID)?;
     if let Some((revision, answers, done)) = &prior {
         if *revision == next && *done == submit && decode(answers)? == v["answers"] {
             return Ok(next);
@@ -231,7 +231,7 @@ async fn extra(
     }
     let prior:Option<(i32,i32)>=sqlx::query_as("select revision,extra_minutes::int from private.assessment_text_extra where exam_revision=$1 and learner_id=$2::text::uuid")
  .bind(e.revision).bind(&target).fetch_optional(&mut *db).await?;
-    let next = expected + 1;
+    let next = expected.checked_add(1).ok_or(INVALID)?;
     if let Some((revision, old)) = prior
         && old == minutes
         && (expected..=next).contains(&revision)

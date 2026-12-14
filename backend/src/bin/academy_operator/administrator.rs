@@ -11,13 +11,9 @@ pub(super) async fn bootstrap(
             == id,
     )?;
     licence::stored_active(db, t).await?;
-    require(
-        sqlx::query("update private.academy_seat_revision set revision=revision+1 where singleton")
-            .execute(&mut *db)
-            .await?
-            .rows_affected()
-            == 1,
-    )?;
+    luminovia_backend::invoice_repository::advance_installation_seat_revision(db)
+        .await
+        .map_err(|_| "seat_revision")?;
     sqlx::query(
         "lock table auth.users,public.profiles,public.user_roles in share row exclusive mode",
     )

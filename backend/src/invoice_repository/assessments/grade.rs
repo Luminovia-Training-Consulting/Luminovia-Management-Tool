@@ -99,7 +99,7 @@ async fn review(
     for (value, question) in points.iter().zip(questions) {
         number(value, 0, number(&question["max_points"], 1, 999)?)?;
     }
-    let next = expected + 1;
+    let next = expected.checked_add(1).ok_or(INVALID)?;
     if revision > 0 && decode(&old_points)? == v["points"] {
         if import {
             return Err(BAD);

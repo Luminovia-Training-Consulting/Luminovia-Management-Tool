@@ -9,10 +9,9 @@ async fn admin(db: &mut PgConnection) -> Result<bool> {
         .fetch_optional(&mut *db)
         .await?
         .ok_or(DENIED)?;
-    sqlx::query("update private.invite_academy_seat set revision=revision+1 returning revision")
-        .fetch_optional(&mut *db)
-        .await?
-        .ok_or(DENIED)?;
+    super::super::academy::seat_revision::SeatWriter::Invitation
+        .advance(db)
+        .await?;
     actor(db).await?;
     lock(db, "academy-local-account:").await?;
     sqlx::query_scalar("select admin from private.invite_academy")

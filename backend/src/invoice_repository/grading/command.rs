@@ -186,7 +186,7 @@ impl Change<'_> {
         if existing[key]["revision"].as_i64().unwrap_or(0) != i64::from(expected) {
             return Err(STALE);
         }
-        let next = expected + 1;
+        let next = expected.checked_add(1).ok_or(STALE)?;
         sqlx::query("insert into private.grading_write_exemption(run_id,user_id,policy_version,item_key,revision,excused,reason,created_by)
  values($1::text::uuid,$2::text::uuid,$3,$4,$5,$6,$7,auth.uid())")
  .bind(self.run).bind(self.user).bind(self.version).bind(key).bind(next).bind(excused).bind(note).execute(db).await?;
@@ -224,7 +224,7 @@ impl Change<'_> {
             if data["fingerprint"] != result.fingerprint {
                 return Err(STALE);
             }
-            let next = expected + 1;
+            let next = expected.checked_add(1).ok_or(STALE)?;
             sqlx::query("insert into private.grading_write_review(run_id,user_id,revision,policy_version,prior_release,fingerprint,snapshot,reason,reviewed_by)
  values($1::text::uuid,$2::text::uuid,$3,$4,$5,$6,$7::text::jsonb,$8,auth.uid())")
  .bind(self.run).bind(self.user).bind(next).bind(self.version).bind(released).bind(result.fingerprint).bind(result.body).bind(explanation).execute(db).await?;
@@ -241,7 +241,7 @@ impl Change<'_> {
             if self.policy["separate_reviewer"] == true && draft["own_review"] == true {
                 return Err(DENIED);
             }
-            let next = released + 1;
+            let next = released.checked_add(1).ok_or(STALE)?;
             let notice = Notice::Weighted {
                 learner: self.user,
                 revision: next,

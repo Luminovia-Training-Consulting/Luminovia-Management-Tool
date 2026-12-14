@@ -298,7 +298,8 @@ pub(super) async fn update(db: &mut PgConnection, p: Update) -> Result<Value> {
         return Err(ReadError::Conflict);
     }
     let throttled=limited(db,"select created_at::text,now()::text from private.assist_write_requests t where created_at is not null order by t.created_at desc limit 30",30,1).await?;
-    if version == i32::MAX || throttled {
+    let next_version = version.checked_add(1).ok_or(ReadError::TooLarge)?;
+    if throttled {
         return Err(ReadError::TooLarge);
     }
     if !manager
@@ -398,10 +399,16 @@ pub(super) async fn update(db: &mut PgConnection, p: Update) -> Result<Value> {
         "attach" => internal = attach(db, &key, v, manager).await?,
         _ => return Err(BAD),
     }
-    sqlx::query(crate::invoice_repository::business_activity::UPDATED_ASSIST_UPDATE_TICKET)
-        .bind(&key)
-        .execute(&mut *db)
-        .await?;
+    let updated =
+        sqlx::query(crate::invoice_repository::business_activity::UPDATED_ASSIST_UPDATE_TICKET)
+            .bind(&key)
+            .bind(next_version)
+            .bind(version)
+            .execute(&mut *db)
+            .await?;
+    if updated.rows_affected() != 1 {
+        return Err(ReadError::Conflict);
+    }
     sqlx::query("insert into private.assist_write_events(ticket_id,actor_id,action,reason,previous_status,new_status,internal) values($1::text::uuid,auth.uid(),$2,$3,$4,$5,$6)")
  .bind(&key).bind(action).bind(reason).bind(previous).bind(target).bind(internal).execute(&mut *db).await?;
     receipt(db, &token, &signature, &key, action).await?;

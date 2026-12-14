@@ -105,7 +105,7 @@ async fn store(db: &mut PgConnection, p: &Payment, version: i32, custom: bool) -
     {
         return Err(BAD);
     }
-    let next = version + 1;
+    let next = version.checked_add(1).ok_or(super::INVALID)?;
     let sql = if custom {
         "update private.price_teacher set mode=$2,percent=$3::text::numeric,daily_rate=$4::text::numeric,currency=$5,version=$6,
          updated_by=auth.uid(),updated_at=$7::text::timestamptz where user_id=$1::text::uuid and version=$8"

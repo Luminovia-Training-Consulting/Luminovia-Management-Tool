@@ -254,6 +254,8 @@ mod portal;
 mod preferences;
 #[path = "reader/pricing.rs"]
 mod pricing;
+#[path = "reader/profile_handoff.rs"]
+mod profile_handoff;
 #[path = "reader/profiles.rs"]
 mod profiles;
 #[path = "reader/progress.rs"]
@@ -516,6 +518,17 @@ fn main() -> io::Result<()> {
             ));
         };
         return retirement::plan(&mut io::stdout().lock(), &catalogue, &review, &pin);
+    }
+    if first.as_deref() == Some("--profile-handoff") {
+        let login = args
+            .next()
+            .filter(valid)
+            .ok_or_else(|| io::Error::other("expected dedicated identity worker login"))?;
+        let installation = args
+            .next()
+            .filter(|_| args.next().is_none())
+            .ok_or_else(|| io::Error::other("expected installation UUID"))?;
+        return profile_handoff::emit(&mut io::stdout().lock(), &login, &installation);
     }
     if first.as_deref() == Some("--webhook-worker") {
         let login = args

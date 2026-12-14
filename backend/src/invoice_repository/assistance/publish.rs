@@ -77,7 +77,13 @@ async fn save(db: &mut PgConnection, key: &str, version: i32, payload: Value) ->
         .await?;
     Ok(())
 }
-async fn publish(db: &mut PgConnection, key: &str, draft: &str) -> Result<()> {
+async fn publish(
+    db: &mut PgConnection,
+    key: &str,
+    draft: &str,
+    version: i32,
+    next: i32,
+) -> Result<()> {
     let (roles,important,starts,ends,now):(Vec<String>,bool,String,String,String)=sqlx::query_as("select audience_roles,important,starts_at::text,ends_at::text,clock_timestamp()::text from private.assist_revisions where id=$1::text::uuid and announcement_id=$2::text::uuid")
  .bind(draft).bind(key).fetch_optional(&mut *db).await?.ok_or(BAD)?;
     let now = crate::invoice_repository::period::stamp(&now)?;
@@ -91,11 +97,17 @@ async fn publish(db: &mut PgConnection, key: &str, draft: &str) -> Result<()> {
         .bind(draft)
         .execute(&mut *db)
         .await?;
-    sqlx::query(crate::invoice_repository::business_activity::UPDATED_ASSIST_EDIT_NOTICES)
-        .bind(draft)
-        .bind(key)
-        .execute(&mut *db)
-        .await?;
+    let updated =
+        sqlx::query(crate::invoice_repository::business_activity::UPDATED_ASSIST_EDIT_NOTICES)
+            .bind(draft)
+            .bind(key)
+            .bind(next)
+            .bind(version)
+            .execute(&mut *db)
+            .await?;
+    if updated.rows_affected() != 1 {
+        return Err(ReadError::Conflict);
+    }
     if important {
         crate::invoice_repository::notification_create::Notice::Broadcast
             .insert(db, draft)
@@ -150,7 +162,7 @@ pub(super) async fn manage(db: &mut PgConnection, p: Input) -> Result<Value> {
             "announcement.draft_saved"
         }
         "publish" if !archived && draft != current => {
-            publish(db, &key, draft.as_deref().ok_or(BAD)?).await?;
+            publish(db, &key, draft.as_deref().ok_or(BAD)?, version, next).await?;
             "announcement.published"
         }
         "archive" if !archived => {

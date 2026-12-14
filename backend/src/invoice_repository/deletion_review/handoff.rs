@@ -25,9 +25,16 @@ async fn authorize(db: &mut PgConnection) -> Result<()> {
     Ok(())
 }
 pub(super) async fn assignments(db: &mut PgConnection, source: &str, org: &str) -> Result<Value> {
+    Ok(assignment_snapshot(db, source, org).await?.0)
+}
+async fn assignment_snapshot(
+    db: &mut PgConnection,
+    source: &str,
+    org: &str,
+) -> Result<(Value, BTreeSet<i32>)> {
     let rows = checked(
-        sqlx::query_as::<_, (String, i64, Option<String>)>(
-            "select s.run_id::text,s.version::bigint,r.organisation_id::text
+        sqlx::query_as::<_, (String, i32, Option<String>)>(
+            "select s.run_id::text,s.version,r.organisation_id::text
  from private.course_workspace_settings s join public.course_runs r on r.id=s.run_id
  where s.contact_id=$1::text::uuid order by r.id limit 50001 for share of r nowait",
         )
@@ -38,7 +45,9 @@ pub(super) async fn assignments(db: &mut PgConnection, source: &str, org: &str) 
     )?;
     let mut same = true;
     let mut courses = Vec::with_capacity(rows.len());
+    let mut versions = BTreeSet::new();
     for (run, version, company) in rows {
+        versions.insert(version);
         same &= company.as_deref() == Some(org);
         courses.push(crate::invoice_repository::canonical::canonical(&json!([
             run, version, company
@@ -47,10 +56,11 @@ pub(super) async fn assignments(db: &mut PgConnection, source: &str, org: &str) 
     let defaults=checked(sqlx::query_scalar::<_,String>("select organisation_id::text from private.company_dispatch_settings where contact_id=$1::text::uuid order by organisation_id limit 50001")
  .bind(source).fetch_all(db).await?)?;
     same &= defaults.iter().all(|owner| owner == org);
-    Ok(
+    Ok((
         json!({"compatible":same,"course_count":courses.len(),"course_hash":digest(&courses),
  "company_default_count":defaults.len(),"dispatch_hash":digest(&defaults)}),
-    )
+        versions,
+    ))
 }
 async fn check_fences(
     db: &mut PgConnection,
@@ -128,7 +138,7 @@ pub(in crate::invoice_repository) async fn run(
             return Err(BAD);
         }
     }
-    let review = assignments(db, &source, org).await?;
+    let (review, versions) = assignment_snapshot(db, &source, org).await?;
     let cat = Catalog::load(db).await?;
     let mut scope = Scope::default();
     scope.add(
@@ -150,10 +160,31 @@ pub(in crate::invoice_repository) async fn run(
         .bind(&plan)
         .execute(&mut *db)
         .await?;
-    let n=sqlx::query("update private.handover_workspace set contact_id=$2::text::uuid,version=version+1 where contact_id=$1::text::uuid")
- .bind(&source).bind(replacement).execute(&mut *db).await?.rows_affected();
-    if n != courses {
-        return Err(CHANGED);
+    // lock_graph holds the workspace table through this update. The
+    // verified digest pins every run, organisation and original version.
+    // One row per distinct version keeps a single bulk write without
+    // extending the handover projection or accepting IDs from the caller.
+    if courses > 0 {
+        let current: Vec<_> = versions.into_iter().collect();
+        let next = current
+            .iter()
+            .map(|v| v.checked_add(1).ok_or(CHANGED))
+            .collect::<Result<Vec<_>>>()?;
+        let n = sqlx::query(
+            "update private.handover_workspace w set contact_id=$2::text::uuid,version=v.successor
+             from unnest($3::int[],$4::int[]) as v(previous,successor)
+             where w.contact_id=$1::text::uuid and w.version=v.previous",
+        )
+        .bind(&source)
+        .bind(replacement)
+        .bind(current)
+        .bind(next)
+        .execute(&mut *db)
+        .await?
+        .rows_affected();
+        if n != courses {
+            return Err(CHANGED);
+        }
     }
     let m=sqlx::query("update private.handover_dispatch set contact_id=$2::text::uuid where contact_id=$1::text::uuid")
  .bind(&source).bind(replacement).execute(&mut *db).await?.rows_affected();

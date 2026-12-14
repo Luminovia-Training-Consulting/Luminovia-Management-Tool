@@ -164,7 +164,7 @@ async fn publish(db: &mut PgConnection, run: &str, d: &Draft) -> Result<()> {
         return Err(CONFLICT);
     }
     validate::curriculum(&decode(content)?)?;
-    let next = d.published + 1;
+    let next = d.published.checked_add(1).ok_or(INVALID)?;
     sqlx::query(
         "insert into private.materials_edit_versions(course_run_id,version,content,published_by)
  values($1::text::uuid,$2,$3::text::jsonb,auth.uid())",

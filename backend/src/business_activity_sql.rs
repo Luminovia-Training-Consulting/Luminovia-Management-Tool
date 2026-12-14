@@ -74,13 +74,13 @@ commands! {
     ("private", "academy_management_delegations", "user_id", "all") {
         UPDATED_ACADEMY_ROLE_DELEGATION: "updated",
             "update private.academy_role_delegation
-                    set enabled=true,version=version+1,updated_by=$1::text::uuid,updated_at=clock_timestamp()", "user_id";
+                    set enabled=true,version=$2,updated_by=$1::text::uuid,updated_at=clock_timestamp() where version=$3", "user_id";
         CREATED_ACADEMY_ROLE_DELEGATION: "created",
             "insert into private.academy_role_delegation(user_id,enabled,version,updated_by)
                         select id,true,1,$1::text::uuid from private.academy_role_target", "user_id";
         UPDATED_ACADEMY_ROLE_DELEGATION_2: "updated",
-            "update private.academy_role_delegation set enabled=false,version=version+1,
-                updated_by=$1::text::uuid,updated_at=clock_timestamp() where enabled", "user_id";
+            "update private.academy_role_delegation set enabled=false,version=$2,
+                updated_by=$1::text::uuid,updated_at=clock_timestamp() where enabled and version=$3", "user_id";
         CREATED_ACADEMY_MANAGE_DELEGATION: "created",
             "insert into private.academy_manage_delegation(user_id,enabled,version,updated_by)
              values($1::text::uuid,$2,$3,$4::text::uuid)", "user_id";
@@ -135,13 +135,13 @@ commands! {
     ("private", "company_participant_memberships", "organisation_id", "all") {
         UPDATED_ACADEMY_ROLE_PARTICIPANT: "updated",
             "update private.academy_role_participant set status='active',invitation_id=null,
-           link_request_id=$1::text::uuid,invited_by=$2::text::uuid,joined_at=now(),removed_at=null,version=version+1", "organisation_id";
+           link_request_id=$1::text::uuid,invited_by=$2::text::uuid,joined_at=now(),removed_at=null,version=$3 where version=$4", "organisation_id";
         CREATED_ACADEMY_ROLE_PARTICIPANT: "created",
             "insert into private.academy_role_participant(organisation_id,user_id,status,link_request_id,invited_by,joined_at)
             select organisation_id,id,'active',$1::text::uuid,$2::text::uuid,now() from private.academy_role_target", "organisation_id";
         UPDATED_ACADEMY_ROLE_PARTICIPANT_2: "updated",
-            "update private.academy_role_participant set status='removed',removed_at=clock_timestamp(),version=version+1
-                where status='active'", "organisation_id";
+            "update private.academy_role_participant set status='removed',removed_at=clock_timestamp(),version=$1
+                where status='active' and version=$2", "organisation_id";
         CREATED_GRANT_PLACE_MEMBERSHIP: "created",
             "insert into private.grant_place_membership(organisation_id,user_id,status,link_request_id,invited_by,class_id)
  values($1::text::uuid,$2::text::uuid,'pending',$3::text::uuid,auth.uid(),$4::text::uuid)", "organisation_id";
@@ -188,13 +188,13 @@ commands! {
     }
     ("private", "course_readiness_tasks", "id", "all") {
         UPDATED_START_EDIT_TASKS: "updated",
-            "update private.start_edit_tasks set title=$1,responsible_user_id=$2::text::uuid,required=$3,due_at=$4::text::timestamptz,completed_at=$5::text::timestamptz,completed_by=$6::text::uuid,archived_at=case when $7 then coalesce($8::text::timestamptz,clock_timestamp()) end,version=version+1 where id=$9::text::uuid", "id";
+            "update private.start_edit_tasks set title=$1,responsible_user_id=$2::text::uuid,required=$3,due_at=$4::text::timestamptz,completed_at=$5::text::timestamptz,completed_by=$6::text::uuid,archived_at=case when $7 then coalesce($8::text::timestamptz,clock_timestamp()) end,version=$10 where id=$9::text::uuid and version=$11", "id";
         CREATED_START_EDIT_TASKS: "created",
             "insert into private.start_edit_tasks(course_run_id,title,responsible_user_id,required,due_at) values($1::text::uuid,$2,$3::text::uuid,$4,$5::text::timestamptz) returning id::text", "id::uuid", "", "*";
         UPDATED_START_DONE_TASKS: "updated",
-            "update private.start_done_tasks set completed_at=clock_timestamp(),completed_by=auth.uid(),version=version+1 where id=$1::text::uuid", "id";
+            "update private.start_done_tasks set completed_at=clock_timestamp(),completed_by=auth.uid(),version=$2 where id=$1::text::uuid and version=$3", "id";
         UPDATED_START_DONE_TASKS_2: "updated",
-            "update private.start_done_tasks set completed_at=null,completed_by=null,version=version+1 where id=$1::text::uuid", "id";
+            "update private.start_done_tasks set completed_at=null,completed_by=null,version=$2 where id=$1::text::uuid and version=$3", "id";
     }
     ("private", "course_submission_settings", "run_id", "all") {
         CREATED_CW_SETTINGS_INTAKE: "created",
@@ -219,7 +219,7 @@ commands! {
         CREATED_WS_EDIT_SETTINGS: "created",
             "insert into private.ws_edit_settings(run_id) select $1::text::uuid where not exists(select from private.ws_edit_settings)", "run_id";
         UPDATED_WS_EDIT_SETTINGS: "updated",
-            "update private.ws_edit_settings set contact_id=$1::text::uuid,version=version+1 where version=$2 returning version,run_id,contact_id", "run_id", "", "version";
+            "update private.ws_edit_settings set contact_id=$1::text::uuid,version=$3 where version=$2 returning version,run_id,contact_id", "run_id", "", "version";
     }
     ("private", "delivery_submissions", "id", "all") {
         CREATED_EVIDENCE_WRITE_SUB: "created",
@@ -255,7 +255,7 @@ commands! {
     }
     ("private", "portal_announcements", "id", "all") {
         UPDATED_ASSIST_EDIT_NOTICES: "updated",
-            "update private.assist_edit_notices set published_revision_id=$1::text::uuid,version=version+1,updated_at=clock_timestamp() where id=$2::text::uuid", "id";
+            "update private.assist_edit_notices set published_revision_id=$1::text::uuid,version=$3,updated_at=clock_timestamp() where id=$2::text::uuid and version=$4", "id";
         CREATED_ASSIST_EDIT_NOTICES: "created",
             "insert into private.assist_edit_notices(created_by) values(auth.uid()) returning id::text", "id::uuid", "", "*";
     }
@@ -276,11 +276,11 @@ commands! {
             "insert into private.assist_write_tickets(requester_id,title,description,category,course_run_id,claim_id,organisation_id)
  values(auth.uid(),$1,$2,$3,$4::text::uuid,$5::text::uuid,$6::text::uuid) returning id::text", "id::uuid", "", "*";
         UPDATED_ASSIST_UPDATE_TICKET: "updated",
-            "update private.assist_update_ticket set version=version+1,updated_at=clock_timestamp() where id=$1::text::uuid", "id";
+            "update private.assist_update_ticket set version=$2,updated_at=clock_timestamp() where id=$1::text::uuid and version=$3", "id";
     }
     ("private", "work_task_templates", "id", "shared_template") {
         UPDATED_PLAN_OPS_WORKFLOW: "updated",
-            "update private.plan_ops_workflow set title=$1,shared=$2,archived=$3,items=$4::text::jsonb,version=version+1 where id=$5::text::uuid and version=$6 returning id::text,shared", "id::uuid", "where shared", "id";
+            "update private.plan_ops_workflow set title=$1,shared=$2,archived=$3,items=$4::text::jsonb,version=$7 where id=$5::text::uuid and version=$6 returning id::text,shared", "id::uuid", "where shared", "id";
         CREATED_PLAN_OPS_WORKFLOW: "created",
             "insert into private.plan_ops_workflow(creator_id,title,shared,archived,items) values(auth.uid(),$1,$2,$3,$4::text::jsonb) returning id::text,shared", "id::uuid", "where shared", "id";
         CREATED_WORKFLOW_TEMPLATE_WRITE_ROW: "created",
