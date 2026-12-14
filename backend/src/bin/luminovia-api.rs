@@ -27,7 +27,7 @@ use axum::{
     http::{HeaderValue, StatusCode, header},
     middleware::{self, Next},
     response::{IntoResponse, Response},
-    routing::get,
+    routing::{any, get},
 };
 use http_body_util::LengthLimitError;
 use serde::Serialize;
@@ -77,6 +77,17 @@ async fn method_not_allowed(Extension(id): Extension<RequestId>) -> Response {
     response
 }
 
+/// Keep the retired recovery alias inert while directing callers to native email Auth.
+async fn email_recovery_required() -> Response {
+    let mut response =
+        (StatusCode::GONE, "{\"error\":\"email_recovery_required\"}").into_response();
+    response.headers_mut().insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_static("application/json"),
+    );
+    response
+}
+
 /// Confirm that the process can receive and answer a local request.
 async fn live() -> &'static str {
     "ok\n"
@@ -86,6 +97,11 @@ async fn live() -> &'static str {
 /// Preserve request parts, including the server-owned ID, for downstream routing.
 async fn bounded_request(request: Request, next: Next, id: RequestId) -> Response {
     let (parts, body) = request.into_parts();
+    // The retired recovery route ignores all input. Dispatch it before reading
+    // or applying the ordinary body cap, discarding any request body.
+    if parts.uri.path() == "/functions/v1/human-recovery" {
+        return next.run(Request::from_parts(parts, Body::empty())).await;
+    }
     let limit = BODY_LIMIT;
     #[cfg(feature = "finance-db")]
     let limit =
@@ -248,6 +264,7 @@ async fn transport(mut request: Request, next: Next) -> Response {
 fn router(application: Router) -> Router {
     Router::new()
         .route("/health/live", get(live).head(live))
+        .route("/functions/v1/human-recovery", any(email_recovery_required))
         .merge(application)
         .fallback(not_found)
         .method_not_allowed_fallback(method_not_allowed)
@@ -475,6 +492,67 @@ mod tests {
         assert_ne!(live_id, error_id);
         assert!(body.contains("\"code\":\"method_not_allowed\""));
         assert!(body.contains(&format!("\"request_id\":{error_id}")));
+
+        stop.send(()).unwrap();
+        timeout(Duration::from_secs(10), server)
+            .await
+            .expect("server did not stop")
+            .expect("server task panicked")
+            .expect("server failed to drain");
+    }
+
+    /// The retired alias ignores request bodies, preserves JSON/no-store headers,
+    /// and applies to all methods at one exact path. Similar paths do not alias it.
+    #[tokio::test]
+    async fn retired_email_recovery_alias_is_inert() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let (stop, signal) = oneshot::channel();
+        let server = tokio::spawn(serve(listener, router(Router::new()), async {
+            signal.await.expect("test sends a shutdown signal");
+        }));
+
+        for method in ["GET", "POST", "PUT", "DELETE", "OPTIONS"] {
+            let request = format!(
+                "{method} /functions/v1/human-recovery?email=private%40example.invalid HTTP/1.1\r\nHost: localhost\r\nContent-Length: 20\r\nConnection: close\r\n\r\nprivate request body"
+            );
+            let response = exchange(address, request.as_bytes()).await;
+            let (headers, body) = response.split_once("\r\n\r\n").unwrap();
+            assert!(headers.starts_with("HTTP/1.1 410 "), "{headers}");
+            assert_eq!(header_value(headers, "cache-control"), "no-store");
+            assert_eq!(header_value(headers, "content-type"), "application/json");
+            assert_eq!(body, r#"{"error":"email_recovery_required"}"#);
+            assert!(!response.contains("private@example.invalid"));
+            assert!(!response.contains("private request body"));
+        }
+
+        let head_response = exchange(
+            address,
+            b"HEAD /functions/v1/human-recovery HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n",
+        )
+        .await;
+        let (headers, body) = head_response.split_once("\r\n\r\n").unwrap();
+        assert!(headers.starts_with("HTTP/1.1 410 "), "{headers}");
+        assert_eq!(header_value(headers, "content-type"), "application/json");
+        assert!(body.is_empty());
+
+        let oversized = exchange(
+            address,
+            b"POST /functions/v1/human-recovery HTTP/1.1\r\nHost: localhost\r\nContent-Length: 16777216\r\nConnection: close\r\n\r\n",
+        )
+        .await;
+        assert!(oversized.starts_with("HTTP/1.1 410 "), "{oversized}");
+        assert!(oversized.ends_with(r#"{"error":"email_recovery_required"}"#));
+
+        for path in [
+            "/functions/v1/human-recovery/",
+            "/functions/v1/human-recovery-extra",
+        ] {
+            let request =
+                format!("GET {path} HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n");
+            let response = exchange(address, request.as_bytes()).await;
+            assert!(response.starts_with("HTTP/1.1 404 "), "{response}");
+        }
 
         stop.send(()).unwrap();
         timeout(Duration::from_secs(10), server)
