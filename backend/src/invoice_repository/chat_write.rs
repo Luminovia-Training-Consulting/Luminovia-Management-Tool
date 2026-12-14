@@ -17,6 +17,8 @@ const STALE: ReadError = ReadError::Conflict;
 
 super::api_routes::api_routes! {
     CHAT_WRITE_ROUTES,ChatWriteRequest,chat_write;
+    SendPlain(send::Plain),"send_message",true,send::plain;
+    EditPlain(mutate::Plain),"edit_message",true,mutate::plain;
     SendMentions(send::WithMentions),"send_message_with_mentions",true,send::with_mentions;
     SendReply(send::Reply),"send_chat_reply",true,send::reply;
     EditMentions(mutate::WithMentions),"edit_message_with_mentions",true,mutate::with_mentions;

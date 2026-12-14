@@ -23,6 +23,7 @@ super::api_routes::api_routes! {
  Messages(messages::List),"chat_messages",false,messages::plain;
  Mentions(messages::List),"chat_messages_with_mentions",false,messages::mentions;
  Replies(replies::Selection),"chat_reply_previews",false,replies::previews;
+ RoomList(Empty),"chat_rooms_list",false,room_list;
  Rooms(Empty),"chat_rooms_with_manual_unread",false,rooms;
  Pins(Room),"chat_topic_pinned_messages",false,pins::list;
  Pin(pins::Change),"set_chat_topic_message_pin",true,pins::set;
@@ -85,6 +86,14 @@ fn preview(s: &str) -> String {
         .collect()
 }
 async fn rooms(db: &mut PgConnection, _: Empty) -> Result<Value> {
+    list(db, true).await
+}
+
+async fn room_list(db: &mut PgConnection, _: Empty) -> Result<Value> {
+    list(db, false).await
+}
+
+async fn list(db: &mut PgConnection, previews: bool) -> Result<Value> {
     let rows = bounded(
         sqlx::query(
             "select room_id::text,kind,job_id::text,owner_id::text,title,last_message_at::text,
@@ -106,7 +115,13 @@ async fn rooms(db: &mut PgConnection, _: Empty) -> Result<Value> {
             *unread.entry(key?).or_default() += 1;
         }
     }
-    let rows = projection::reveal(db, rows, projection::room).await?;
+    let rows = if previews {
+        projection::reveal(db, rows, projection::room).await?
+    } else {
+        rows.iter()
+            .map(projection::room)
+            .collect::<Result<Vec<_>>>()?
+    };
     let mut data = Vec::with_capacity(rows.len());
     for r in rows {
         let deleted = r["personal_history_cleared"] == true && r["id"].is_null();
@@ -118,9 +133,11 @@ async fn rooms(db: &mut PgConnection, _: Empty) -> Result<Value> {
                 .unwrap_or_default()
         );
         room["id"] = r["room_id"].clone();
-        room["personal_deleted"] = json!(deleted);
-        room["manual_unread"] = json!(!deleted && r["marked"] == true);
-        room["last_message_preview"] = json!(r["body"].as_str().map(preview));
+        if previews {
+            room["personal_deleted"] = json!(deleted);
+            room["manual_unread"] = json!(!deleted && r["marked"] == true);
+            room["last_message_preview"] = json!(r["body"].as_str().map(preview));
+        }
         data.push(room);
     }
     Ok(Value::Array(data))

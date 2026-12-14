@@ -48,6 +48,37 @@ pub(super) async fn with_mentions(db: &mut PgConnection, input: WithMentions) ->
         return Ok(result);
     }
 
+    let version = edit(db, &message, input.p_body.as_deref(), Some(expected)).await?;
+    mentions.record(db, &message, version).await?;
+    let result = json!({"id":message,"version":version});
+    mentions::save(db, &actor, &request, &parameters, &result).await?;
+    Ok(result)
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Plain {
+    p_message_id: String,
+    p_body: String,
+}
+
+// The original API has no request ID or expected version. Read the version
+// under the same row lock as the update. Never issue or consume mention
+// receipts for an edit that did not supply a mention list.
+pub(super) async fn plain(db: &mut PgConnection, input: Plain) -> Result<Value> {
+    let message = id(&input.p_message_id)?;
+    selected(db, &message).await?;
+    actor_lock(db).await?;
+    edit(db, &message, Some(&input.p_body), None).await?;
+    Ok(Value::Null)
+}
+
+async fn edit(
+    db: &mut PgConnection,
+    message: &str,
+    proposed: Option<&str>,
+    requested: Option<i32>,
+) -> Result<i32> {
     let current = sqlx::query(
         "select room_id::text,body,content_version,edited_at::text,document_id is not null attached,
        deleted_at is not null deleted,created_at::text,clock_timestamp()::text as observed
@@ -56,7 +87,8 @@ pub(super) async fn with_mentions(db: &mut PgConnection, input: WithMentions) ->
     .fetch_optional(&mut *db)
     .await?
     .ok_or(DENIED)?;
-    if current.try_get::<i32, _>("content_version")? != expected {
+    let expected = current.try_get::<i32, _>("content_version")?;
+    if requested.is_some_and(|v| v != expected) {
         return Err(STALE);
     }
     let times=sqlx::query_as::<_,(String,Option<String>)>(
@@ -81,9 +113,9 @@ pub(super) async fn with_mentions(db: &mut PgConnection, input: WithMentions) ->
     {
         return Err(BAD);
     }
-    let body = active_body(input.p_body.as_deref(), current.try_get("attached")?)?;
+    let body = active_body(proposed, current.try_get("attached")?)?;
     let room = current.try_get::<&str, _>("room_id")?;
-    save_revision(db, &message, room, &current, "edited").await?;
+    save_revision(db, message, room, &current, "edited").await?;
     let encrypted = encrypt(db, &format!("message:{message}:{room}:body"), body).await?;
     let edited: String = sqlx::query_scalar("select clock_timestamp()::text")
         .fetch_one(&mut *db)
@@ -92,7 +124,7 @@ pub(super) async fn with_mentions(db: &mut PgConnection, input: WithMentions) ->
         || current.try_get::<Option<&str>, _>("edited_at")? != Some(edited.as_str());
     let version = chat_effects::version(expected, changed)?;
     let effect = Mutation::Edit(version);
-    effect.begin(db, &message).await?;
+    effect.begin(db, message).await?;
     let row = sqlx::query(
         "update private.chat_write_edit_row
         set body=$1,edited_at=$2::text::timestamptz,content_version=$3 where content_version=$4",
@@ -107,10 +139,7 @@ pub(super) async fn with_mentions(db: &mut PgConnection, input: WithMentions) ->
         return Err(STALE);
     }
     effect.finish(db).await?;
-    mentions.record(db, &message, version).await?;
-    let result = json!({"id":message,"version":version});
-    mentions::save(db, &actor, &request, &parameters, &result).await?;
-    Ok(result)
+    Ok(version)
 }
 
 pub(super) async fn delete(db: &mut PgConnection, input: Message) -> Result<Value> {

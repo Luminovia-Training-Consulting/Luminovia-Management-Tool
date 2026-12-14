@@ -130,6 +130,8 @@ async fn bounded_request(request: Request, next: Next, id: RequestId) -> Respons
                 "/rest/v1/rpc/import_chat_message_drafts" => 512 * 1024,
                 "/rest/v1/rpc/send_course_chat_message"
                 | "/rest/v1/rpc/send_course_chat_attachment"
+                | "/rest/v1/rpc/send_message"
+                | "/rest/v1/rpc/edit_message"
                 | "/rest/v1/rpc/send_message_with_mentions"
                 | "/rest/v1/rpc/send_chat_reply"
                 | "/rest/v1/rpc/edit_message_with_mentions" => 64 * 1024,

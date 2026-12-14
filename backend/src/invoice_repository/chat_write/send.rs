@@ -9,6 +9,24 @@ use sqlx::{PgConnection, Row};
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+pub(super) struct Plain {
+    p_room_id: String,
+    p_client_id: String,
+    p_body: String,
+    p_document_id: Option<String>,
+}
+
+pub(super) async fn plain(db: &mut PgConnection, input: Plain) -> Result<Value> {
+    let room = id(&input.p_room_id)?;
+    let client = id(&input.p_client_id)?;
+    let document = input.p_document_id.as_deref().map(id).transpose()?;
+    send_message(db, &room, &input.p_body, &client, document.as_deref())
+        .await
+        .map(Value::String)
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 pub(super) struct WithMentions {
     p_room_id: Option<String>,
     p_body: Option<String>,

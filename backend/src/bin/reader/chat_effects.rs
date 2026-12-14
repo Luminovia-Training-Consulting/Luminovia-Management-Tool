@@ -43,12 +43,12 @@ pub(super) fn commands(c: &mut Commands<'_, impl Write>) -> io::Result<()> {
 
 pub(super) fn install(out: &mut impl Write, login: &str) -> io::Result<()> {
     let send="current_setting('luminovia.chat_effect',true)='send' and new.sender_id=auth.uid()
-        and current_setting('request.path',true) in ('/rpc/send_message_with_mentions','/rpc/send_chat_reply',
+        and current_setting('request.path',true) in ('/rpc/send_message','/rpc/send_message_with_mentions','/rpc/send_chat_reply',
          '/rpc/send_course_chat_message','/rpc/send_course_chat_attachment','/rpc/import_chat_message_drafts')
         and new.client_id::text=current_setting('luminovia.chat_write_request',true)
         and new.room_id::text=current_setting('luminovia.chat_write_room',true)";
     let edit = "current_setting('luminovia.chat_effect',true)='edit' and new.sender_id=auth.uid()
-        and current_setting('request.path',true)='/rpc/edit_message_with_mentions'";
+        and current_setting('request.path',true) in ('/rpc/edit_message','/rpc/edit_message_with_mentions')";
     let delete =
         "current_setting('luminovia.chat_effect',true)='delete' and new.deleted_at is not null
         and current_setting('request.path',true)='/rpc/delete_message'";

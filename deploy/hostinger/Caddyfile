@@ -285,7 +285,7 @@
 				@rustChatRead {
 					expression `"{$PORTAL_RUST_CHAT:0}" == "1" && "{$PORTAL_RUST_FINANCE:0}" == "1"`
 					method POST
-					path /rest/v1/rpc/chat_history_context /rest/v1/rpc/chat_history_page /rest/v1/rpc/chat_messages /rest/v1/rpc/chat_messages_with_mentions /rest/v1/rpc/chat_reply_previews /rest/v1/rpc/chat_rooms_with_manual_unread /rest/v1/rpc/chat_topic_pinned_messages /rest/v1/rpc/course_chat_messages /rest/v1/rpc/course_chat_protection /rest/v1/rpc/course_chat_rooms /rest/v1/rpc/export_chat_archive /rest/v1/rpc/export_chat_history /rest/v1/rpc/list_chat_archives /rest/v1/rpc/read_chat_archive /rest/v1/rpc/unified_search
+					path /rest/v1/rpc/chat_history_context /rest/v1/rpc/chat_history_page /rest/v1/rpc/chat_messages /rest/v1/rpc/chat_messages_with_mentions /rest/v1/rpc/chat_reply_previews /rest/v1/rpc/chat_rooms_list /rest/v1/rpc/chat_rooms_with_manual_unread /rest/v1/rpc/chat_topic_pinned_messages /rest/v1/rpc/course_chat_messages /rest/v1/rpc/course_chat_protection /rest/v1/rpc/course_chat_rooms /rest/v1/rpc/export_chat_archive /rest/v1/rpc/export_chat_history /rest/v1/rpc/list_chat_archives /rest/v1/rpc/read_chat_archive /rest/v1/rpc/unified_search
 				}
 				reverse_proxy @rustChatRead unix//srv/.platform-finance.sock {
 					header_up -Cookie
@@ -299,7 +299,7 @@
 				@rustChatWrite {
 					expression `"{$PORTAL_RUST_CHAT:0}" == "1" && "{$PORTAL_RUST_FINANCE:0}" == "1" && "{$PORTAL_RUST_PRICING:0}" == "1"`
 					method POST
-					path /rest/v1/rpc/delete_chat_archive /rest/v1/rpc/delete_message /rest/v1/rpc/edit_message_with_mentions /rest/v1/rpc/import_chat_archive /rest/v1/rpc/import_chat_message_drafts /rest/v1/rpc/inspect_company_course_chat /rest/v1/rpc/resolve_participant_chat_origin /rest/v1/rpc/send_chat_reply /rest/v1/rpc/send_course_chat_attachment /rest/v1/rpc/send_course_chat_message /rest/v1/rpc/send_message_with_mentions /rest/v1/rpc/set_chat_topic_message_pin /rest/v1/rpc/set_course_chat_protection
+					path /rest/v1/rpc/delete_chat_archive /rest/v1/rpc/delete_message /rest/v1/rpc/edit_message /rest/v1/rpc/edit_message_with_mentions /rest/v1/rpc/import_chat_archive /rest/v1/rpc/import_chat_message_drafts /rest/v1/rpc/inspect_company_course_chat /rest/v1/rpc/resolve_participant_chat_origin /rest/v1/rpc/send_chat_reply /rest/v1/rpc/send_course_chat_attachment /rest/v1/rpc/send_course_chat_message /rest/v1/rpc/send_message /rest/v1/rpc/send_message_with_mentions /rest/v1/rpc/set_chat_topic_message_pin /rest/v1/rpc/set_course_chat_protection
 				}
 				reverse_proxy @rustChatWrite unix//srv/.platform-finance.sock {
 					header_up -Cookie

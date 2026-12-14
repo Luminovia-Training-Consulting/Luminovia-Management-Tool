@@ -55,7 +55,7 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  else coalesce(nullif(r.title,''),j.title,'') end title,
  case when me.personal_history_cleared then latest.created_at else physical.created_at end last_message_at,
  me.muted,me.manual_unread_at is not null marked,me.personal_history_cleared,
- latest.id,case when latest.deleted_at is null then latest.body end ciphertext
+ latest.id,case when latest.deleted_at is null and current_setting('request.path',true)='/rpc/chat_rooms_with_manual_unread' then latest.body end ciphertext
  from private.reader_chat_scope s join public.chat_rooms r on r.id=s.id
  join public.chat_members me on me.room_id=r.id and me.user_id=auth.uid() and me.removed_at is null
  left join public.jobs j on j.id=r.job_id
@@ -63,7 +63,7 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  left join lateral (select x.id,x.created_at,x.deleted_at,x.body from public.messages x where x.room_id=r.id
  and not exists(select from private.chat_hidden_messages h where h.user_id=auth.uid() and h.message_id=x.id)
  order by x.created_at desc,x.id desc limit 1) latest on true
- where current_setting('request.path',true)='/rpc/chat_rooms_with_manual_unread'
+ where current_setting('request.path',true) in ('/rpc/chat_rooms_with_manual_unread','/rpc/chat_rooms_list')
  order by coalesce(physical.created_at,r.created_at) desc,r.id"#,
     ),
     Projection::new(
@@ -72,7 +72,7 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  from private.reader_chat_scope s join public.chat_members me on me.room_id=s.id and me.user_id=auth.uid() and me.removed_at is null
  join public.messages x on x.room_id=s.id and x.sender_id<>auth.uid() and x.deleted_at is null
  and (x.created_at,x.id)>(me.last_read_at,me.last_read_message_id)
- where current_setting('request.path',true)='/rpc/chat_rooms_with_manual_unread'
+ where current_setting('request.path',true) in ('/rpc/chat_rooms_with_manual_unread','/rpc/chat_rooms_list')
  and not exists(select from private.chat_hidden_messages h where h.user_id=auth.uid() and h.message_id=x.id)"#,
     ),
     Projection::new(
