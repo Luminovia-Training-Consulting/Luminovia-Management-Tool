@@ -13,6 +13,23 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  left join private.staff_contact_visibility v on v.user_id=a.id where p.singleton and a.operational"#,
     ),
     Projection::new(
+        "account_personal",
+        r#"select p.locale,u.theme,u.sidebar_collapsed,u.version
+ from private.reader_identity a join public.profiles p on p.id=a.id left join private.account_ui_preferences u on u.user_id=p.id
+ where a.operational or a.guest or a.participant"#,
+    ),
+    Projection::new(
+        "account_dashboard",
+        r#"select d.widget_order,d.hidden_widgets,d.version
+ from private.reader_identity a join private.dashboard_preferences d on d.user_id=a.id where a.operational"#,
+    ),
+    Projection::new(
+        "account_contacts",
+        r#"select p.phone,u.email::text,v.version,v.phone_visible,v.email_visible,a.staff
+ from private.account_options a join public.profiles p on p.id=a.id join auth.users u on u.id=p.id
+ left join private.staff_contact_visibility v on v.user_id=a.id"#,
+    ),
+    Projection::new(
         "account_pictures",
         r#"select p.id,v.id version_id,v.mime_type,v.size_bytes,a.updated_at
  from private.profile_people p left join public.profile_avatars a on a.user_id=p.id
@@ -23,6 +40,14 @@ pub(super) const PROJECTIONS: &[Projection] = &[
 pub(super) fn commands(
     c: &mut super::commands::Commands<'_, impl std::io::Write>,
 ) -> std::io::Result<()> {
+    c.install("settings_","current_setting('request.path',true)='/rpc/save_ui_preferences' and exists(select from private.reader_identity where operational or guest or participant)",&[
+ ("profile","id,locale","public.profiles","id=auth.uid() and active","select,update(locale)"),
+ ("ui","user_id,theme,sidebar_collapsed,version,updated_at","private.account_ui_preferences","user_id=auth.uid()","select,insert(user_id),update(theme,sidebar_collapsed,version,updated_at)")
+ ])?;
+    c.install("settings_","current_setting('request.path',true) in ('/rpc/save_dashboard_preferences','/rpc/save_contact_visibility_preferences') and exists(select from private.reader_identity where operational)",&[
+ ("widgets","user_id,widget_order,hidden_widgets,version,updated_at","private.dashboard_preferences","user_id=auth.uid()","select,insert(user_id),update(widget_order,hidden_widgets,version,updated_at)"),
+ ("contacts","user_id,phone_visible,email_visible,version,updated_at","private.staff_contact_visibility","user_id=auth.uid()","select,insert(user_id),update(phone_visible,email_visible,version,updated_at)")
+ ])?;
     c.install("account_write_","current_setting('request.path',true)='/rpc/save_profile_display_name' and exists(select from private.reader_identity where operational or guest or participant)",&[
  ("name","id,display_name","public.profiles","id=auth.uid() and active","select,update(display_name)")
  ])?;

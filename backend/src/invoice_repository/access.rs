@@ -29,8 +29,10 @@ pub(super) async fn authorize(
         path,
         "/rpc/delivery_preferences" | "/rpc/save_delivery_preferences"
     ) && r.try_get::<&str, _>("edition")? != "internal";
-    let own_name = path == "/rpc/save_profile_display_name"
-        && !all
+    let own_name = matches!(
+        path,
+        "/rpc/save_profile_display_name" | "/rpc/ui_preferences" | "/rpc/save_ui_preferences"
+    ) && !all
         && (r.try_get::<bool, _>("guest")? || r.try_get::<bool, _>("participant")?);
     let learner = (academy_delivery
         || matches!(
@@ -111,6 +113,9 @@ fn check_edition(r: &sqlx::postgres::PgRow, path: &str) -> Result<(), ReadError>
     // reads only, never venue or delivery access on these POST routes.
     let grace_allowed = match path {
         "/rpc/delivery_preferences"
+        | "/rpc/ui_preferences"
+        | "/rpc/dashboard_preferences"
+        | "/rpc/contact_visibility_preferences"
         | "/rpc/calendar_course_runs"
         | "/rpc/assignment_calendar_metadata"
         | "/rpc/notification_inbox"
@@ -129,6 +134,9 @@ fn check_edition(r: &sqlx::postgres::PgRow, path: &str) -> Result<(), ReadError>
         | "/rpc/duplicate_course_template"
         | "/rpc/archive_course_runs"
         | "/rpc/set_course_visibility"
+        | "/rpc/save_ui_preferences"
+        | "/rpc/save_dashboard_preferences"
+        | "/rpc/save_contact_visibility_preferences"
         | "/rpc/save_profile_display_name"
         | "/rpc/profile_avatar"
         | "/rpc/set_profile_avatar"

@@ -675,3 +675,5 @@ Website enquiry inbox, history, contact editing and available managers use the c
 The manage_enquiry route now shares the organisation, contact, template and run writers. A receipt belongs to one actor and input. Unlinking a run rechecks the linked jobs, enrolment and dates while holding the job and run locks.
 
 Course drafts support save, copy, discard, enquiry intake and single-transaction creation. Course managers and company authors use the same editor. Company authors remain restricted to owned templates and a valid framework for creation. A retry of a closed revision returns its receipt. Programme defaults are revision checked on application.
+
+Personal language, colour mode and navigation updates merge per account. Dashboard layout and contact sharing have independent expected versions. Guest and participant settings do not grant contact access.
