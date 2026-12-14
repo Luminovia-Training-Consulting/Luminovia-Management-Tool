@@ -135,23 +135,134 @@ export function legacyUpload(form: FormData, query: string): UploadInput {
     invalid();
   }
 
+  const plan = (
+    operation: string,
+    args: Record<string, unknown>,
+    mime = true,
+    digest = true,
+  ) => ({ operation, args, mime, digest });
+  const reservation = archiveRun
+    ? plan(
+      archiveFormat === "h5p"
+        ? "reserve_course_h5p_package"
+        : "reserve_course_scorm_package",
+      { p_run_id: archiveRun },
+      false,
+    )
+    : portfolioUpload || expenseUpload
+    ? plan(
+      expenseUpload
+        ? "reserve_expense_receipt"
+        : "reserve_learning_portfolio_evidence",
+      {},
+    )
+    : companyUpload
+    ? plan(
+      "reserve_organisation_contract",
+      { p_organisation_id: company },
+      false,
+    )
+    : submissionRun
+    ? plan(
+      assignmentSubmission
+        ? "reserve_course_assignment_submission"
+        : examSubmission
+        ? "reserve_course_exam_submission"
+        : "reserve_course_submission",
+      {
+        p_run_id: submissionRun,
+        ...(assignmentSubmission ? { p_assignment_id: assignmentId } : {}),
+      },
+    )
+    : attendanceSession
+    ? plan("reserve_academy_attendance_pdf", {
+      p_session_id: attendanceSession,
+    }, false)
+    : chatRoom
+    ? plan("reserve_academy_course_chat_file", { p_room_id: chatRoom })
+    : materialRun
+    ? plan(examReservation ?? "reserve_academy_course_material", {
+      p_run_id: materialRun,
+    }, !examReservation)
+    : messageOnly === "true"
+    ? plan(
+      courseChat === "true"
+        ? "reserve_course_chat_document"
+        : "reserve_message_document",
+      { p_room_id: roomId },
+      true,
+      false,
+    )
+    : plan(
+      "reserve_document",
+      {
+        p_scope: scope,
+        p_kind: kind,
+        p_room_id: roomId,
+        p_job_id: jobId,
+        p_replace_id: replaceId,
+        p_owner_id: ownerId,
+      },
+      true,
+      false,
+    );
+  const status = (
+    operation: string,
+    args: Record<string, unknown>,
+    kind: string | null = null,
+  ) => ({ operation, args, kind });
+  const lookup = archiveRun
+    ? archiveFormat === "h5p"
+      ? status(
+        "course_h5p_upload_status",
+        { p_run_id: archiveRun },
+        "h5p_package",
+      )
+      : status(
+        "course_scorm_upload_status",
+        { p_run_id: archiveRun },
+        "scorm_package",
+      )
+    : portfolioUpload
+    ? status(
+      "learning_portfolio_evidence_upload_status",
+      {},
+      "portfolio_evidence",
+    )
+    : expenseUpload
+    ? status("expense_receipt_upload_status", {}, "expense_receipt")
+    : companyUpload
+    ? status("organisation_contract_upload_status", {
+      p_organisation_id: company,
+    }, "organisation_contract")
+    : submissionRun
+    ? status("course_submission_status", { p_run_id: submissionRun })
+    : attendanceSession
+    ? status("academy_attendance_upload_status", {
+      p_session_id: attendanceSession,
+    })
+    : materialRun
+    ? status("academy_course_material_status", { p_run_id: materialRun })
+    : chatRoom || courseChat === "true"
+    ? status("course_chat_upload_status", { p_room_id: roomId })
+    : null;
+  const scan = submissionRun
+    ? "course_submission_scan"
+    : portfolioUpload || archiveRun
+    ? "learning_upload_scan"
+    : materialRun || chatRoom || attendanceSession
+    ? "academy_course_material_scan"
+    : null;
   return {
-    company,
-    companyUpload,
-    materialRun,
-    chatRoom,
-    attendanceSession,
+    reservation,
+    lookup,
+    scan,
+    pdf: Boolean(
+      examReservation || attendanceSession || kind === "invoice" ||
+        companyUpload,
+    ),
     submissionRun,
-    archiveRun,
-    assignmentId,
     clientId: rawClientId,
-    scope,
     kind,
-    roomId,
-    jobId,
-    replaceId,
-    ownerId,
-    messageOnly,
-    courseChat,
   };
 }

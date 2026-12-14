@@ -1,24 +1,74 @@
 import { nativeWorkerEnabled, workerRequest } from "../_shared/native.ts";
 
+// Only these caller-scoped operations may be dispatched by the upload gateway.
+const uploadReservations = new Set([
+  "reserve_academy_answer_key_pdf",
+  "reserve_academy_attendance_pdf",
+  "reserve_academy_course_chat_file",
+  "reserve_academy_course_material",
+  "reserve_academy_student_exam_pdf",
+  "reserve_course_assignment_submission",
+  "reserve_course_chat_document",
+  "reserve_course_exam_submission",
+  "reserve_course_h5p_package",
+  "reserve_course_scorm_package",
+  "reserve_course_submission",
+  "reserve_document",
+  "reserve_expense_receipt",
+  "reserve_learning_portfolio_evidence",
+  "reserve_message_document",
+  "reserve_organisation_contract",
+]);
+
+const uploadLookups = new Set([
+  "academy_attendance_upload_status",
+  "academy_course_material_status",
+  "course_chat_upload_status",
+  "course_h5p_upload_status",
+  "course_scorm_upload_status",
+  "course_submission_status",
+  "expense_receipt_upload_status",
+  "learning_portfolio_evidence_upload_status",
+  "organisation_contract_upload_status",
+]);
+const uploadScans = new Set([
+  "learning_upload_scan",
+  "course_submission_scan",
+  "academy_course_material_scan",
+]);
+
 export type UploadInput = {
-  company: string | null;
-  companyUpload: boolean;
-  materialRun: string | null;
-  chatRoom: string | null;
-  attendanceSession: string | null;
+  reservation: {
+    operation: string;
+    args: Record<string, unknown>;
+    mime: boolean;
+    digest: boolean;
+  };
+  lookup: {
+    operation: string;
+    args: Record<string, unknown>;
+    kind: string | null;
+  } | null;
+  scan: string | null;
+  pdf: boolean;
   submissionRun: string | null;
-  archiveRun: string | null;
-  assignmentId: string | null;
   clientId: string;
-  scope: string;
   kind: string;
-  roomId: string | null;
-  jobId: string | null;
-  replaceId: string | null;
-  ownerId: string | null;
-  messageOnly: string | null;
-  courseChat: string | null;
 };
+
+// Fail closed if a worker and gateway from different releases disagree.
+// Never interpret an unknown scoped reservation as a general document.
+export function validUploadPlan(input: UploadInput, scoped: boolean) {
+  const { reservation, lookup, scan } = input;
+  return !!reservation && uploadReservations.has(reservation.operation) &&
+    typeof reservation.mime === "boolean" &&
+    typeof reservation.digest === "boolean" &&
+    typeof input.pdf === "boolean" &&
+    (!scoped || !!lookup) &&
+    (!reservation.digest || !!lookup) &&
+    (lookup === null || uploadLookups.has(lookup?.operation)) &&
+    (scan === null || (reservation.digest && uploadScans.has(scan)));
+}
 
 // Send only recognized metadata to the worker. A file is represented by
 // null, never its contents. Retain unexpected keys for strict intake checks.

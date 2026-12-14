@@ -52,7 +52,7 @@ import {
   courseScormQuery,
   courseSubmissionQuery,
 } from "./upload-modes.ts";
-import { uploadInput } from "./upload-input.ts";
+import { uploadInput, validUploadPlan } from "./upload-input.ts";
 import {
   downloadDisposition,
   MAX_FILE_SIZE,
@@ -414,29 +414,19 @@ Deno.serve(withRequestLogging("files", async (request, diagnostic) => {
       const projected = await uploadInput(form, query);
       if (projected.error) return json(503, { error: "upload_failed" });
       if (!projected.data) return json(400, { error: "invalid_request" });
+      if (!validUploadPlan(projected.data, scopedIntake)) {
+        return json(503, { error: "upload_failed" });
+      }
       const {
-        company,
-        companyUpload,
-        materialRun,
-        chatRoom,
-        attendanceSession,
+        reservation: plan,
+        lookup,
+        scan,
+        pdf,
         submissionRun,
-        archiveRun,
-        assignmentId,
         clientId,
-        scope,
         kind,
-        roomId,
-        jobId,
-        replaceId,
-        ownerId,
-        messageOnly,
-        courseChat,
       } = projected.data;
-      const protectedUpload = Boolean(
-        materialRun || chatRoom || attendanceSession || submissionRun ||
-          portfolioUpload || archiveRun,
-      );
+      const protectedUpload = scan !== null;
       let file = form.get("file");
       if (!(file instanceof File)) {
         return json(400, { error: "invalid_request" });
@@ -452,124 +442,19 @@ Deno.serve(withRequestLogging("files", async (request, diagnostic) => {
       file = null;
       const size = bytes.byteLength;
       const mime = await validateFile(bytes, name, declaredMime, archiveFormat);
-      if (
-        (examReservation || attendanceSession) && mime !== "application/pdf"
-      ) return json(415, { error: "unsupported_type" });
-      if ((kind === "invoice" || companyUpload) && mime !== "application/pdf") {
+      if (pdf && mime !== "application/pdf") {
         return json(415, { error: "unsupported_type" });
       }
       if (kind === "avatar") await validateAvatar(bytes);
       const incomingDigest = await sha256FileHex(bytes);
-      const reserved = archiveRun
-        ? await userRpc(
-          archiveFormat === "h5p"
-            ? "reserve_course_h5p_package"
-            : "reserve_course_scorm_package",
-          {
-            p_run_id: archiveRun,
-            p_name: name,
-            p_size: size,
-            p_client_id: clientId,
-            p_sha256: incomingDigest,
-          },
-        )
-        : portfolioUpload || expenseUpload
-        ? await userRpc(
-          expenseUpload
-            ? "reserve_expense_receipt"
-            : "reserve_learning_portfolio_evidence",
-          {
-            p_name: name,
-            p_mime: mime,
-            p_size: size,
-            p_client_id: clientId,
-            p_sha256: incomingDigest,
-          },
-        )
-        : companyUpload
-        ? await userRpc("reserve_organisation_contract", {
-          p_organisation_id: company,
-          p_name: name,
-          p_size: size,
-          p_client_id: clientId,
-          p_sha256: incomingDigest,
-        })
-        : submissionRun
-        ? await userRpc(
-          assignmentSubmission
-            ? "reserve_course_assignment_submission"
-            : examSubmission
-            ? "reserve_course_exam_submission"
-            : "reserve_course_submission",
-          {
-            p_run_id: submissionRun,
-            p_name: name,
-            p_mime: mime,
-            p_size: size,
-            p_client_id: clientId,
-            p_sha256: incomingDigest,
-            ...(assignmentSubmission ? { p_assignment_id: assignmentId } : {}),
-          },
-        )
-        : attendanceSession
-        ? await userRpc("reserve_academy_attendance_pdf", {
-          p_session_id: attendanceSession,
-          p_name: name,
-          p_size: size,
-          p_client_id: clientId,
-          p_sha256: incomingDigest,
-        })
-        : chatRoom
-        ? await userRpc("reserve_academy_course_chat_file", {
-          p_room_id: chatRoom,
-          p_name: name,
-          p_mime: mime,
-          p_size: size,
-          p_client_id: clientId,
-          p_sha256: incomingDigest,
-        })
-        : materialRun && examReservation
-        ? await userRpc(examReservation, {
-          p_run_id: materialRun,
-          p_name: name,
-          p_size: size,
-          p_client_id: clientId,
-          p_sha256: incomingDigest,
-        })
-        : materialRun
-        ? await userRpc("reserve_academy_course_material", {
-          p_run_id: materialRun,
-          p_name: name,
-          p_mime: mime,
-          p_size: size,
-          p_client_id: clientId,
-          p_sha256: incomingDigest,
-        })
-        : messageOnly === "true"
-        ? await userRpc(
-          courseChat === "true"
-            ? "reserve_course_chat_document"
-            : "reserve_message_document",
-          {
-            p_name: name,
-            p_mime: mime,
-            p_size: size,
-            p_room_id: roomId,
-            p_client_id: clientId,
-          },
-        )
-        : await userRpc("reserve_document", {
-          p_name: name,
-          p_mime: mime,
-          p_size: size,
-          p_scope: scope,
-          p_kind: kind,
-          p_room_id: roomId,
-          p_job_id: jobId,
-          p_client_id: clientId,
-          p_replace_id: replaceId,
-          p_owner_id: ownerId,
-        });
+      const reserved = await userRpc(plan.operation, {
+        ...plan.args,
+        p_name: name,
+        p_size: size,
+        p_client_id: clientId,
+        ...(plan.mime ? { p_mime: mime } : {}),
+        ...(plan.digest ? { p_sha256: incomingDigest } : {}),
+      });
       if (reserved.error) {
         return reserved.error.code === "PT409"
           ? json(409, { error: "idempotency_conflict" })
@@ -588,8 +473,7 @@ Deno.serve(withRequestLogging("files", async (request, diagnostic) => {
         return json(503, { error: "upload_failed" });
       }
       if (
-        (protectedUpload || companyUpload || portfolioUpload || expenseUpload ||
-          archiveRun) &&
+        plan.digest &&
         reservation.object_path !==
           `${actor}/${reservation.document_id}/${reservation.version_id}`
       ) {
@@ -597,84 +481,18 @@ Deno.serve(withRequestLogging("files", async (request, diagnostic) => {
       }
       // Course participants deliberately have no REST access to general document
       // tables. The scoped caller RPC reads only their reservation in this room.
-      const courseStatus = async () => {
-        const target = submissionRun
-          ? { p_run_id: submissionRun }
-          : attendanceSession
-          ? { p_session_id: attendanceSession }
-          : materialRun
-          ? { p_run_id: materialRun }
-          : { p_room_id: roomId };
-        const endpoint = submissionRun
-          ? "course_submission_status"
-          : attendanceSession
-          ? "academy_attendance_upload_status"
-          : materialRun
-          ? "academy_course_material_status"
-          : "course_chat_upload_status";
-        const status = await userRpc(endpoint, {
-          ...target,
+      const scopedStatus = lookup ? async () => {
+        const status = await userRpc(lookup.operation, {
+          ...lookup.args,
           p_document_id: reservation.document_id,
           p_version_id: reservation.version_id,
         });
-        if (status.error || !status.data?.document) {
+        if (status.error || !status.data?.document ||
+          (lookup.kind !== null && status.data.document.kind !== lookup.kind)) {
           throw new Error("access_denied");
         }
         return status.data as { document: Document; sha256: string | null };
-      };
-      const scopedStatus = archiveRun
-        ? async () => {
-          const status = await userRpc(
-            archiveFormat === "h5p"
-              ? "course_h5p_upload_status"
-              : "course_scorm_upload_status",
-            {
-              p_run_id: archiveRun,
-              p_document_id: reservation.document_id,
-              p_version_id: reservation.version_id,
-            },
-          );
-          if (
-            status.error ||
-            status.data?.document?.kind !==
-              (archiveFormat === "h5p" ? "h5p_package" : "scorm_package")
-          ) throw new Error("access_denied");
-          return status.data as { document: Document; sha256: string | null };
-        }
-        : portfolioUpload || expenseUpload
-        ? async () => {
-          const status = await userRpc(
-            expenseUpload
-              ? "expense_receipt_upload_status"
-              : "learning_portfolio_evidence_upload_status",
-            {
-              p_document_id: reservation.document_id,
-              p_version_id: reservation.version_id,
-            },
-          );
-          if (
-            status.error ||
-            status.data?.document?.kind !==
-              (expenseUpload ? "expense_receipt" : "portfolio_evidence")
-          ) throw new Error("access_denied");
-          return status.data as { document: Document; sha256: string | null };
-        }
-        : companyUpload
-        ? async () => {
-          const status = await userRpc("organisation_contract_upload_status", {
-            p_organisation_id: company,
-            p_document_id: reservation.document_id,
-            p_version_id: reservation.version_id,
-          });
-          if (
-            status.error ||
-            status.data?.document?.kind !== "organisation_contract"
-          ) throw new Error("access_denied");
-          return status.data as { document: Document; sha256: string | null };
-        }
-        : protectedUpload || courseChat === "true"
-        ? courseStatus
-        : null;
+      } : null;
       const scoped = await scopedStatus?.();
       const doc = scoped?.document ?? await visible(reservation.document_id);
       if (doc.current_version_id !== reservation.version_id) {
@@ -739,12 +557,9 @@ Deno.serve(withRequestLogging("files", async (request, diagnostic) => {
         sha256: string | null,
         scannerVersion: string | null,
       ) => {
+        if (!scan) throw new Error("access_denied");
         const result = await filesRpc(
-          submissionRun
-            ? "course_submission_scan"
-            : portfolioUpload || archiveRun
-            ? "learning_upload_scan"
-            : "academy_course_material_scan",
+          scan,
           {
             p_document_id: doc.id,
             p_version_id: reservation.version_id,
