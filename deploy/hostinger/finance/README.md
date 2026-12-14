@@ -671,3 +671,5 @@ The creator list returns at most 120 owned summaries with editing drafts first. 
 Operational presets validate paired local times, time zone, organisation contacts and delivery configuration before saving. Rust serializes changes on the organisation and compares the requested revision. Archived settings cannot be overwritten by a stale tab.
 
 Website enquiry inbox, history, contact editing and available managers use the catalogue adapter. Website projections are installed only when the intake schema exists. Course links require course management access.
+
+The manage_enquiry route now shares the organisation, contact, template and run writers. A receipt belongs to one actor and input. Unlinking a run rechecks the linked jobs, enrolment and dates while holding the job and run locks.

@@ -1,7 +1,7 @@
 use super::Projection;
 use std::io::{self, Write};
 // Website intake is optional on installations that only host the Academy.
-pub(super) fn install(out: &mut impl Write, login: &str, _writer: Option<&str>) -> io::Result<()> {
+pub(super) fn install(out: &mut impl Write, login: &str, writer: Option<&str>) -> io::Result<()> {
     writeln!(
         out,
         r"select to_regclass('private.website_enquiries') is not null as website_relation \gset
@@ -10,6 +10,17 @@ pub(super) fn install(out: &mut impl Write, login: &str, _writer: Option<&str>) 
     for view in PROJECTIONS {
         view.emit(out, login)?;
     }
+    let mut access = super::commands::Commands::new(out, writer);
+    access.install("intake_write_","current_setting('request.path',true) in ('/rpc/manage_enquiry','/rpc/course_creator_draft_action') and (select companies from private.catalogue_actor)", &[
+ ("rows","id,payload,status,version,responsible_id,organisation_id,course_run_id,updated_at","private.website_enquiries","id::text=current_setting('luminovia.enquiry_id',true)","select,update(status,version,responsible_id,organisation_id,course_run_id,updated_at)"),
+ ("receipts","actor_id,request_id,signature,enquiry_id","private.website_enquiry_requests","actor_id=auth.uid()","select,insert"),
+ ("events","actor_id,enquiry_id,action,reason","private.website_enquiry_events","actor_id=auth.uid() and enquiry_id::text=current_setting('luminovia.enquiry_id',true)","insert"),
+ ("audit","actor_id,resource_id,action","public.audit_events","actor_id=auth.uid() and action like 'enquiry.%'","insert"),
+ ("jobs","id,course_run_id","public.jobs","course_run_id in(select course_run_id from private.intake_write_rows) and (select courses from private.catalogue_actor)","select,update(id)"),
+ ("courses","id","public.course_runs","id in(select course_run_id from private.intake_write_rows) and (select courses from private.catalogue_actor)","select,update(id)"),
+ ("clients","id","public.organisations","archived_at is null","select,update(id)"),
+ ("templates","id","public.course_templates","archived_at is null and (select courses from private.catalogue_actor)","select,update(id)")
+ ])?;
     writeln!(out, r"\endif")
 }
 const PROJECTIONS: &[Projection] = &[

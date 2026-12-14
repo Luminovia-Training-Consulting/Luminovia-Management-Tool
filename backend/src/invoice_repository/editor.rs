@@ -173,13 +173,33 @@ pub(super) async fn save_record(
     template: bool,
     values: Value,
 ) -> std::result::Result<(), ReadError> {
-    let id = Some(key.to_owned());
+    persist_record(db, Some(key.to_owned()), template, values)
+        .await
+        .map(|_| ())
+}
+pub(super) async fn create_record(
+    db: &mut PgConnection,
+    template: bool,
+    values: Value,
+) -> std::result::Result<String, ReadError> {
+    persist_record(db, None, template, values)
+        .await?
+        .as_str()
+        .map(str::to_owned)
+        .ok_or(ReadError::Invalid)
+}
+async fn persist_record(
+    db: &mut PgConnection,
+    id: Option<String>,
+    template: bool,
+    values: Value,
+) -> std::result::Result<Value, ReadError> {
     let result = if template {
         template::save(db, id, values).await
     } else {
         run::save(db, id, values).await
     };
-    result.map(|_| ()).map_err(|e| match e {
+    result.map_err(|e| match e {
         EditError::Storage(e) => e,
         EditError::Locked => ReadError::Conflict,
         EditError::Framework => ReadError::Denied,

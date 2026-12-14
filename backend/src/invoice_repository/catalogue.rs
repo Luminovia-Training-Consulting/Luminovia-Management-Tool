@@ -30,6 +30,7 @@ super::api_routes::api_routes! {
  EnquiryContext(account::Empty),"enquiry_context",false,enquiries::options;
  EnquiryPage(enquiries::Page),"enquiry_inbox",false,enquiries::inbox;
  EnquiryDetail(enquiries::Key),"enquiry_detail",false,enquiries::detail;
+ ManageEnquiry(enquiries::Command),"manage_enquiry",true,enquiries::manage;
  SaveContact(company::Contact),"save_organisation_contact",true,company::contact;
  OperationalPreset(operational::Save),"save_training_operational_preset",true,operational::save;
  DraftList(creator::Selector),"course_creator_drafts",false,creator::list;
@@ -138,4 +139,23 @@ pub(super) async fn context(db: &mut PgConnection, key: &str) -> Result<()> {
         .execute(db)
         .await?;
     Ok(())
+}
+fn fields(value: &Value, allowed: &[&str]) -> Result<()> {
+    if value
+        .as_object()
+        .ok_or(BAD)?
+        .keys()
+        .any(|k| !allowed.contains(&k.as_str()))
+    {
+        return Err(BAD);
+    }
+    Ok(())
+}
+fn optional_id(value: &Value, key: &str) -> Result<Option<String>> {
+    match &value[key] {
+        Value::Null => Ok(None),
+        Value::String(s) if s.is_empty() => Ok(None),
+        Value::String(s) => id(s).map(Some),
+        _ => Err(BAD),
+    }
 }
