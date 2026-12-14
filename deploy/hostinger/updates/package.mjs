@@ -3,6 +3,7 @@
  * allowed paths, exact file/migration hashes, public build values and pinned
  * images; worker artifacts retain locked dependencies and license evidence.
  */
+import {requirePortalRoutes} from "../../../scripts/revamp/portal-routes.mjs";
 import {installedHistory, matchesInstalledInventory, migrationSources, storageOnlyHistory, storageOnlyMode} from "../../../scripts/migration-history.mjs";
 import {execFileSync} from "node:child_process";
 import {createHash} from "node:crypto";
@@ -796,6 +797,11 @@ export function createRelease(options) {
             throw new Error("Release source has uncommitted tracked changes.");
     };
     verifyCheckout();
+    if (storageOnly) {
+        const gateway = join(sourceRoot, "deploy/hostinger/Caddyfile");
+        plainFile(gateway, sourceRoot);
+        requirePortalRoutes(readWorkerInput(gateway));
+    }
     const tracked =
         options.verifyGit === false
             ? null

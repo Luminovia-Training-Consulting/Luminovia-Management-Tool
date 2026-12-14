@@ -832,3 +832,18 @@ Native calendar windows accept explicit-offset ISO timestamps and use Rust for p
 The private webhook family uses a NOINHERIT login without memberships, provisioned with luminovia-reader --webhook-worker login. Configure PORTAL_RUST_WEBHOOK_WORKER=1 and PORTAL_RUST_WEBHOOK_LOGIN in the managed updater plus the corresponding worker key and database settings. Install the webhook isolation override so that the dedicated egress client has /run/luminovia-webhook/webhook.sock and LUMINOVIA_WEBHOOK_WORKER_KEY_FILE, never exposed in Edge. The client uses its own PORTAL_RUST_WEBHOOK_WORKER toggle. Preparation rechecks the live lease and account, subscription and resource facts. See native-database.md before considering the optional database socket. A separate operator retirement planner is documented in docs/architecture/revamp/rpc-retirement.md. No retirement, host provisioning or feature switch is automatic.
 
 Course start alerts require the explicit schedule in course-start-alerts.md. The optional mail overlay uses a dedicated relay identity. See docs/architecture/revamp/native-only-preflight.md before enabling strict transport. Reinstall writer projections with each change to guarded effects. Additional removal kinds are staged only, execution stays disabled.
+
+### Existing finance API clients
+
+In native mode the Edge HTTP facade continues to accept GET requests for
+`commission_report`, `finance_earnings` and `company_invoice_intake_candidates`.
+The facade forwards the authenticated request as a POST to the matching
+Rust route. Gross report permissions and the personal or finance-wide
+earnings scope are the same as for snapshot requests. The original earnings
+method accepts only `p_all`. Use the snapshot method for a specific claim.
+
+The company invoice picker returns at most 200 eligible agreements, newest
+first, after the same reservation and staffing exclusions as the paged
+picker. Decimal charges stay strings. The existing company membership
+check applies even to staff. Refresh the receivable projections with the
+gateway and binaries so both picker routes share those restrictions.

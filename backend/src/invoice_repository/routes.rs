@@ -28,6 +28,8 @@ pub const ANALYTICS_REPORT: &str = "/rest/v1/rpc/analytics_report";
 pub const STAFF_ACCOUNTS: &str = "/rest/v1/rpc/staff_lecturer_finance_accounts";
 pub const STAFF_REPORT: &str = "/rest/v1/rpc/staff_lecturer_finance_report";
 pub const STAFF_ASSIGNMENTS: &str = "/rest/v1/rpc/staff_lecturer_finance_assignments";
+pub const COMMISSION_ROWS: &str = "/rest/v1/rpc/commission_report";
+pub const EARNINGS_ROWS: &str = "/rest/v1/rpc/finance_earnings";
 pub const COMMISSION: &str = "/rest/v1/rpc/commission_report_snapshot";
 pub const JOB: &str = "/rest/v1/rpc/job_commission_report";
 pub const EARNINGS: &str = "/rest/v1/rpc/finance_earnings_snapshot";
@@ -72,6 +74,8 @@ pub const READER_ROUTES: &[&str] = &[
     STAFF_REPORT,
     STAFF_ASSIGNMENTS,
     COMMISSION,
+    COMMISSION_ROWS,
+    EARNINGS_ROWS,
     JOB,
     EARNINGS,
     EXPORT,

@@ -28,6 +28,7 @@ const LIMIT: i64 = MAX_PAYMENTS as i64 + 1;
 super::api_routes::api_routes! {
  CLAIMS_ROUTES,ClaimsRequest,claims;
  All(Empty),"accounting_customer_claims",false,ledger::all;
+ Agreements(ledger::Company),"company_invoice_intake_candidates",false,ledger::agreements;
  Candidates(ledger::Page),"company_invoice_intake_candidates_page",false,ledger::page;
  Intakes(intake::List),"company_invoice_intakes",false,intake::list;
  Submit(intake::Submit),"submit_company_invoice_intake",true,intake::submit;

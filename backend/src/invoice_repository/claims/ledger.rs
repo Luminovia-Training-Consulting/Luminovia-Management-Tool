@@ -126,6 +126,12 @@ pub(super) async fn group(
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+pub(super) struct Company {
+    p_organisation_id: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 pub(super) struct Page {
     p_organisation_id: String,
     p_search: String,
@@ -181,42 +187,71 @@ pub(super) async fn page(db: &mut PgConnection, p: Page) -> Result<Value> {
     {
         return Err(BAD);
     }
-    let mut cursor = Cursor::new(optional(p.p_before_at)?, optional(p.p_before_id)?, 25, 25)?;
+    let cursor = Cursor::new(optional(p.p_before_at)?, optional(p.p_before_id)?, 25, 25)?;
     let selected = p
         .p_selected_ids
         .iter()
         .map(|s| id(s))
         .collect::<Result<Vec<_>>>()?;
-    let mut items = vec![];
-    let mut seen = 0;
-    while items.len() <= 25 {
-        let rows=sqlx::query("select claim_id::text,job_id::text,title,currency,gross_total_amount::text,accepted_at::text from private.receivable_ledger l
- where not billed and reserved is null and strpos(lower(title),lower($1))>0
- and ($2::text is null or accepted_at<$2::text::timestamptz or (accepted_at=$2::text::timestamptz and claim_id>$3::text::uuid))
- order by l.accepted_at desc,l.claim_id limit 100").bind(p.p_search.trim_matches(' ')).bind(&cursor.at).bind(&cursor.key).fetch_all(&mut *db).await?;
-        seen += rows.len();
-        if seen > MAX_PAYMENTS {
-            return Err(ReadError::TooLarge);
-        }
-        items.extend(eligible(db, &rows, false).await?);
-        if rows.len() < 100 {
-            break;
-        }
-        let last = rows.last().ok_or(INVALID)?;
-        cursor.at = Some(instant(text(last, "accepted_at")?)?);
-        cursor.key = Some(text(last, "claim_id")?.to_owned());
-    }
+    let mut items = candidates(db, p.p_search.trim_matches(' '), cursor, 26).await?;
     let next = if items.len() > 25 {
         items.truncate(25);
         json!({"accepted_at":items[24]["accepted_at"],"claim_id":items[24]["claim_id"]})
     } else {
         Value::Null
     };
-    let rows=sqlx::query("select claim_id::text,job_id::text,title,currency,gross_total_amount::text,accepted_at::text from private.receivable_ledger l
+    let mut selected = if selected.is_empty() {
+        Vec::new()
+    } else {
+        let rows=sqlx::query("select claim_id::text,job_id::text,title,currency,gross_total_amount::text,accepted_at::text from private.receivable_ledger l
  where not billed and reserved is null and claim_id=any($1::text[]::uuid[]) order by l.accepted_at desc,l.claim_id limit 50").bind(selected).fetch_all(&mut *db).await?;
-    let mut selected = eligible(db, &rows, false).await?;
+        eligible(db, &rows, false).await?
+    };
     for item in items.iter_mut().chain(&mut selected) {
         item.as_object_mut().ok_or(INVALID)?.remove("accepted_at");
     }
     Ok(json!({"items":items,"next_cursor":next,"selected":selected}))
+}
+
+/// The cap applies to eligible claims after release and replacement checks.
+/// Sharing the cursor walk prevents the two API shapes disagreeing when
+/// the first batch contains ineligible or fully released assignments.
+async fn candidates(
+    db: &mut PgConnection,
+    search: &str,
+    mut cursor: Cursor,
+    requested: usize,
+) -> Result<Vec<Value>> {
+    let batch = if requested > 100 { 200_i64 } else { 100 };
+    let mut items = vec![];
+    let mut seen = 0;
+    while items.len() < requested {
+        let rows=sqlx::query("select claim_id::text,job_id::text,title,currency,gross_total_amount::text,accepted_at::text from private.receivable_ledger l
+ where not billed and reserved is null and strpos(lower(title),lower($1))>0
+ and ($2::text is null or accepted_at<$2::text::timestamptz or (accepted_at=$2::text::timestamptz and claim_id>$3::text::uuid))
+ order by l.accepted_at desc,l.claim_id limit $4").bind(search).bind(&cursor.at).bind(&cursor.key).bind(batch).fetch_all(&mut *db).await?;
+        seen += rows.len();
+        if seen > MAX_PAYMENTS {
+            return Err(ReadError::TooLarge);
+        }
+        items.extend(eligible(db, &rows, false).await?);
+        if rows.len() < batch as usize {
+            break;
+        }
+        let last = rows.last().ok_or(INVALID)?;
+        cursor.at = Some(instant(text(last, "accepted_at")?)?);
+        cursor.key = Some(text(last, "claim_id")?.to_owned());
+    }
+    items.truncate(requested);
+    Ok(items)
+}
+
+pub(super) async fn agreements(db: &mut PgConnection, p: Company) -> Result<Value> {
+    let org = id(&p.p_organisation_id)?;
+    scope(db, Some(&org), None, false).await?;
+    let mut items = candidates(db, "", Cursor::new(None, None, 25, 25)?, 200).await?;
+    for item in &mut items {
+        item.as_object_mut().ok_or(INVALID)?.remove("accepted_at");
+    }
+    Ok(Value::Array(items))
 }

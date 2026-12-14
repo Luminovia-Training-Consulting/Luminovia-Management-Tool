@@ -123,6 +123,11 @@ the original only when its contents change and rejects concurrent edits.
 Commit the generated Caddyfile with the handler. Generation requires no
 database connection and leaves the host switches unchanged.
 
-Special-purpose endpoint groups
-also require a corresponding change to the fixed route inventory. No
+Both route generation and storage-only packaging check the GET, PUT,
+PATCH and DELETE aliases from the Edge HTTP facade against the native
+POST matchers. A missing mapping stops generation before file replacement
+and packaging before a release archive is created. The compiled gateway
+verifier still checks the complete handler groups on KVM 1.
+
+Special-purpose endpoint groups also require a corresponding change to the fixed route inventory. No
 unregistered path is forwarded to PostgreSQL to compensate for a mismatch.

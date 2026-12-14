@@ -512,9 +512,10 @@ async fn summary(
                 )
                 .map(direct::Query::Staff)
             }
-            COMMISSION | JOB => {
+            COMMISSION | COMMISSION_ROWS | JOB => {
                 CommissionRequest::parse(&body, uri.path() == JOB).map(direct::Query::Commission)
             }
+            EARNINGS_ROWS => EarningsRequest::rows(&body).map(direct::Query::Earnings),
             EARNINGS | EXPORT => {
                 EarningsRequest::parse(&body, uri.path() == EXPORT).map(direct::Query::Earnings)
             }

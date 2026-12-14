@@ -2,6 +2,7 @@
  * Cargo diagnostics stay on stderr. Only a complete candidate can replace
  * the current file. The renderer also validates the immutable matcher shape.
  */
+import { requirePortalRoutes } from "./portal-routes.mjs";
 import { execFileSync } from "node:child_process";
 import {
   closeSync,
@@ -31,6 +32,7 @@ const output = execFileSync("cargo", [
   maxBuffer: 512 * 1024,
 });
 if (!output.length) throw new Error("Missing native gateway configuration");
+requirePortalRoutes(output);
 if (!input.equals(output)) {
   const next = target + "." + randomUUID();
   const fd = openSync(next, "wx", file.mode & 0o777);

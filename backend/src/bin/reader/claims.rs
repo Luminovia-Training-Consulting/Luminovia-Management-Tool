@@ -12,7 +12,7 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  where (a.gross and k.route in ('/rpc/accounting_customer_claims','/rpc/register_customer_invoice','/rpc/register_customer_credit_note',
  '/rpc/record_customer_invoice_payment','/rpc/reverse_customer_invoice_payment','/rpc/record_customer_invoice_refund',
  '/rpc/reverse_customer_invoice_refund','/rpc/apply_customer_invoice_credit_note','/rpc/reverse_customer_invoice_credit_note'))
- or (k.route in ('/rpc/company_invoice_intake_candidates_page','/rpc/submit_company_invoice_intake','/rpc/company_invoice_intakes')
+ or (k.route in ('/rpc/company_invoice_intake_candidates','/rpc/company_invoice_intake_candidates_page','/rpc/submit_company_invoice_intake','/rpc/company_invoice_intakes')
  and k.org in(select organisation_id from private.dashboard_memberships))
  or (k.route in ('/rpc/company_invoice_intakes','/rpc/review_company_invoice_intake')
  and (a.gross or (a.jobs and exists(select from private.reader_roles where role='management')
@@ -26,7 +26,7 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  cross join private.receivable_actor a left join private.accounting_customer_items x on x.claim_id=l.claim_id
  left join private.company_invoice_intake_claims r on r.claim_id=l.claim_id
  where a.route='/rpc/accounting_customer_claims'
- or (a.route='/rpc/company_invoice_intake_candidates_page' and l.organisation_id=a.org)
+ or (a.route in ('/rpc/company_invoice_intake_candidates','/rpc/company_invoice_intake_candidates_page') and l.organisation_id=a.org)
  or (l.claim_id=any(a.selected) and (a.route='/rpc/register_customer_invoice'
  or (a.route='/rpc/submit_company_invoice_intake' and l.organisation_id=a.org)
  or (a.route='/rpc/review_company_invoice_intake' and r.intake_id=a.key)))"#,
@@ -107,11 +107,11 @@ pub(super) const PROJECTIONS: &[Projection] = &[
     ),
 ];
 pub(super) fn commands(c: &mut Commands<'_, impl std::io::Write>) -> std::io::Result<()> {
-    c.install("receivable_","exists(select from private.receivable_actor where route not in ('/rpc/accounting_customer_claims','/rpc/company_invoice_intake_candidates_page','/rpc/company_invoice_intakes'))",&[
+    c.install("receivable_","exists(select from private.receivable_actor where route not in ('/rpc/accounting_customer_claims','/rpc/company_invoice_intake_candidates','/rpc/company_invoice_intake_candidates_page','/rpc/company_invoice_intakes'))",&[
  ("actor_lock","id","public.profiles","id=auth.uid() and active","select,update(id)"),
  ("audit","actor_id,action,resource_id","public.audit_events","actor_id=auth.uid() and action in ('accounting.customer_invoice_registered','accounting.customer_credit_note_registered','accounting.customer_credit_note_applied','accounting.customer_credit_application_reversed','accounting.customer_payment_recorded','accounting.customer_payment_reversed','accounting.customer_refund_recorded','accounting.customer_refund_reversed','accounting.company_invoice_submitted','accounting.company_invoice_approved','accounting.company_invoice_rejected')","insert")
  ])?;
-    c.install("receivable_","exists(select from private.receivable_actor where route not in ('/rpc/accounting_customer_claims','/rpc/company_invoice_intake_candidates_page','/rpc/company_invoice_intakes','/rpc/submit_company_invoice_intake'))",&[
+    c.install("receivable_","exists(select from private.receivable_actor where route not in ('/rpc/accounting_customer_claims','/rpc/company_invoice_intake_candidates','/rpc/company_invoice_intake_candidates_page','/rpc/company_invoice_intakes','/rpc/submit_company_invoice_intake'))",&[
  ("operations","actor_id,request_id,payload,result","private.accounting_operations","actor_id=auth.uid()","select,insert"),
  ("invoice_lock","id,organisation_id,total_amount,currency,issued_on","private.accounting_customer_invoices","id=(select key from private.receivable_actor where gross)","select,update(id)"),
  ("notes","id,invoice_id,amount","private.accounting_customer_credit_notes","invoice_id in(select id from private.receivable_invoice_lock)","select")

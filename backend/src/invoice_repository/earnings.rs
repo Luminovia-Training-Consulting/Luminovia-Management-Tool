@@ -22,6 +22,22 @@ pub struct EarningsRequest {
     compact: bool,
 }
 impl EarningsRequest {
+    /// Same detailed records and actor scope as the snapshot, but the
+    /// original table endpoint accepts only the p_all parameter.
+    pub fn rows(body: &[u8]) -> Option<Self> {
+        #[derive(Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct Rows {
+            p_all: Option<bool>,
+        }
+        let args: Rows = super::arguments(body)?;
+        Some(Self {
+            all: args.p_all.unwrap_or(false),
+            claim: None,
+            compact: false,
+        })
+    }
+
     pub fn parse(body: &[u8], compact: bool) -> Option<Self> {
         let args: Args = super::arguments(body)?;
         if compact
