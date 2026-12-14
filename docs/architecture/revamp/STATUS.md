@@ -13,6 +13,29 @@ and [host requirements](native-only-preflight.md). Building the binaries
 does not activate this profile or remove installed routines. The sections
 below describe earlier migration stages.
 
+## Native worker contracts
+
+Deploy the Rust API and workers from the same commit as the Edge adapters.
+A native worker failure ends the request. Replaying a write through the
+legacy RPC path could duplicate an enrolment or consume a second login attempt.
+
+| Capability | Rust owner | Remaining boundary |
+| --- | --- | --- |
+| Company integrations | Integration worker validates the route, bearer, query and enrolment fields and returns a restricted response | Edge bounds the body and applies response headers |
+| Sign-in | Entry worker normalizes the identifier and reserves the attempt budget | Supabase Auth receives the password and issues the session |
+| Website enquiries | Entry worker checks the form, consent, privacy version and submission ID | Edge checks the integration token, origin and request size |
+| Attendance exports | API renders CSV from the authorized single-session roster and fingerprints the source facts | Edge rechecks access and records delivery |
+| Qualification passports | API produces localized lines from the same signed facts | Edge embeds the text and font into the PDF |
+| Calendar subscriptions | Rust calendar reader handles the public feed through Caddy | Direct Edge calls in storage-only mode return 503 |
+
+The storage-only archive excludes the legacy handlers for these branches.
+Keep the source for installations that still use the legacy profile. The
+[mail dispatcher](../../../deploy/hostinger/finance/native-notices.md),
+[webhook relay](../../../deploy/hostinger/finance/webhook-delivery.md) and
+[website listener](../../../deploy/hostinger/finance/website-enquiry.md)
+ship as separately verified binaries. Each requires host configuration and
+a deliberate handover before the corresponding process can be retired.
+
 ## Historical baseline
 
 Reference revision: `9823c5aab6588d2a4e63e4ae0161b5288ab27e52` (2026-12-11).

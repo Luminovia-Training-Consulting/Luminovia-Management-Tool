@@ -26,6 +26,7 @@ super::api_routes::api_routes! {
 struct Course {
     p_kind: String,
     p_id: String,
+    p_format: Option<String>,
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -110,6 +111,13 @@ async fn document(db: &mut PgConnection, sql: &'static str) -> Result<Value> {
 }
 async fn course(db: &mut PgConnection, p: Course) -> Result<Value> {
     let kind = p.p_kind.as_str();
+    if p.p_format.as_deref().is_some_and(|format| format != "csv") {
+        return Err(BAD);
+    }
+    let csv = p.p_format.as_deref() == Some("csv");
+    if csv && !matches!(kind, "attendance" | "attendance_session") {
+        return Err(BAD);
+    }
     if !matches!(
         kind,
         "resource"
@@ -143,8 +151,8 @@ async fn course(db: &mut PgConnection, p: Course) -> Result<Value> {
  },
  "attendance_evidence" if !internal=>document(db,"select id::text,document_id::text,original_name,object_path,mime_type,sha256 from private.access_file_scan").await,
  "completion"=>reports::completion(db,internal).await,
- "attendance"=>reports::attendance(db,internal).await,
- "attendance_session" if internal=>reports::attendance(db,true).await,
+ "attendance"=>reports::attendance(db,internal,csv).await,
+ "attendance_session" if internal=>reports::attendance(db,true,csv).await,
  _ if internal=>Err(BAD),
  _=>Err(DENIED)
  }

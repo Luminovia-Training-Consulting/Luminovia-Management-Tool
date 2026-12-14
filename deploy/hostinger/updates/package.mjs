@@ -854,6 +854,9 @@ export function createRelease(options) {
         // The native gateway handles calendar feeds and the integration
         // worker owns routing, credential validation and response mapping.
         collected.delete("supabase/functions/human-login/legacy.ts");
+        collected.delete("supabase/functions/website-enquiries/legacy.ts");
+        collected.delete("supabase/functions/course-documents/attendance-csv.ts");
+        collected.delete("supabase/functions/course-documents/passport.ts");
         for (const service of ["calendar-feed", "company-integration"]) {
             collected.delete(`supabase/functions/${service}/legacy.ts`);
             collected.delete(`supabase/functions/${service}/handler.ts`);

@@ -6,14 +6,25 @@ struct Submission {
     p_submission_id: String,
     p_payload: Value,
 }
-// The public HTTP gateway strips the honeypot and sends the id separately.
-// Use the same input policy even for direct calls to the worker socket.
-fn normalized_payload(submission: &Submission) -> Result<Value> {
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct WebsiteForm {
+    p_sender_hash: String,
+    p_privacy_version: String,
+    p_form: Value,
+}
+// The protected gateway supplies a separate ID. Public forms include the
+// ID and honeypot in the body and must match the configured privacy notice.
+fn normalize(
+    form: &Value,
+    submission: Option<&str>,
+    privacy_version: Option<&str>,
+) -> Result<(String, Value)> {
     use crate::website_enquiry::{JsonValue, Object, validated_input};
-    let fields = submission.p_payload.as_object().ok_or(Invalid)?;
+    let fields = form.as_object().ok_or(Invalid)?;
     let mut input = Object::new();
     for (name, value) in fields {
-        if matches!(name.as_str(), "submission_id" | "website") {
+        if submission.is_some() && matches!(name.as_str(), "website" | "submission_id") {
             return Err(Invalid);
         }
         let field = match value {
@@ -23,16 +34,20 @@ fn normalized_payload(submission: &Submission) -> Result<Value> {
         };
         input.insert(name.as_str(), field);
     }
-    input.insert(
-        "submission_id",
-        JsonValue::String(&submission.p_submission_id),
-    );
+    if let Some(id) = submission {
+        input.insert("submission_id", JsonValue::String(id));
+    }
     let valid =
         validated_input(&input, crate::invoice_repository::period::known_zone).ok_or(Invalid)?;
-    if valid.payload.phone.chars().any(char::is_control) {
+    if valid.payload.phone.chars().any(char::is_control)
+        || privacy_version.is_some_and(|version| version != valid.payload.privacy_notice_version)
+    {
         return Err(Invalid);
     }
-    serde_json::to_value(valid.payload).map_err(|_| Unavailable)
+    Ok((
+        valid.submission.to_owned(),
+        serde_json::to_value(valid.payload).map_err(|_| Unavailable)?,
+    ))
 }
 
 pub async fn receive_website_enquiry(
@@ -46,7 +61,30 @@ pub async fn receive_website_enquiry(
     if !hash(sender) {
         return Err(Invalid);
     }
-    let payload = normalized_payload(&p)?;
+    let (_, payload) = normalize(&p.p_payload, Some(key), None)?;
+    persist_enquiry(tx, installation, sender, key, payload).await
+}
+
+pub async fn receive_website_form(
+    tx: &mut Transaction<'_, Postgres>,
+    installation: &str,
+    body: &[u8],
+) -> Result<Value> {
+    let p: WebsiteForm = arguments(body).ok_or(Invalid)?;
+    if !hash(&p.p_sender_hash) {
+        return Err(Invalid);
+    }
+    let (submission, payload) = normalize(&p.p_form, None, Some(&p.p_privacy_version))?;
+    persist_enquiry(tx, installation, &p.p_sender_hash, &submission, payload).await
+}
+
+async fn persist_enquiry(
+    tx: &mut Transaction<'_, Postgres>,
+    installation: &str,
+    sender: &str,
+    key: &str,
+    payload: Value,
+) -> Result<Value> {
     let db = &mut **tx;
     scope(
         db,

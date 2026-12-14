@@ -1,7 +1,6 @@
 /** Render explicit reviewed fact projections using the pinned Unicode font/PDF
  * runtime. Unsupported characters fail visibly instead of changing names. */
 import {fontkit, PDFDocument, rgb} from "./vendor/pdf-runtime.js";
-import {passportLines} from "./passport.ts";
 import {academyPdfBrand} from "./brand.ts";
 
 type Facts = Record<string, unknown>;
@@ -84,7 +83,16 @@ function assignmentConfirmationLines(data: Facts, hash: string, locale: unknown)
 }
 
 export function factLines(kind: string, facts: Facts): string[] {
-    if (kind === "qualification_passport") return passportLines(facts);
+    if (kind === "qualification_passport") {
+        if (Object.hasOwn(facts, "render_lines")) {
+            if (!Array.isArray(facts.render_lines) ||
+                !facts.render_lines.every((line) => typeof line === "string")) {
+                throw new Error("invalid_document_facts");
+            }
+            return [...facts.render_lines];
+        }
+        throw new Error("invalid_document_facts");
+    }
     if (kind === "completion") {
         return [
             `Teilnehmende Person / Participant: ${printable(facts.participant)}`,
@@ -272,7 +280,9 @@ export async function renderFactPdf(
         : titles[kind];
     if (!title) throw new Error("invalid_document_kind");
     const brand = academyPdfBrand(kind, facts);
-    const lines = factLines(kind, facts);
+    const lines = kind === "qualification_passport" && !Object.hasOwn(facts, "render_lines")
+        ? (await import("./passport.ts")).passportLines(facts)
+        : factLines(kind, facts);
     if (brand) lines.unshift('Herausgeber / Issuer: ' + brand.name);
     if (lines.length > 10000 || lines.some((line) => line.length > 20000)) {
         throw new Error("document_too_large");

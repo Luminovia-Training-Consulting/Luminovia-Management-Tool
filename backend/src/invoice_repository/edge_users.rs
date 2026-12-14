@@ -46,6 +46,8 @@ async fn invite(db: &mut PgConnection, p: Invite) -> Result<Value> {
 struct Passport {
     p_locale: String,
     p_as_of: String,
+    #[serde(default)]
+    p_render_lines: bool,
 }
 
 async fn passport(db: &mut PgConnection, p: Passport) -> Result<Value> {
@@ -96,7 +98,17 @@ async fn passport(db: &mut PgConnection, p: Passport) -> Result<Value> {
  "display_name":owner.try_get::<Option<&str>,_>("display_name")?,"time_zone":owner.try_get::<Option<&str>,_>("time_zone")?,
  "self_declared":declared,"qualifications":qualifications});
     let hash = format!("{:x}", Sha256::digest(canonical(&facts).as_bytes()));
-    Ok(json!({"issued_at":issued_at,"data":facts,"hash":hash}))
+    let lines = if p.p_render_lines {
+        Some(render_passport(&facts, &hash)?)
+    } else {
+        None
+    };
+    let mut result = json!({"issued_at":issued_at,"hash":hash});
+    result["data"] = facts;
+    if let Some(lines) = lines {
+        result["render_lines"] = Value::Array(lines.into_iter().map(Value::String).collect());
+    }
+    Ok(result)
 }
 
 fn entry(r: &PgRow, observed: jiff::Timestamp) -> Result<Value> {
@@ -141,4 +153,71 @@ fn entry(r: &PgRow, observed: jiff::Timestamp) -> Result<Value> {
  "archived":r.try_get::<bool,_>("archived")?,"status":status,"verified":verified,"valid_until":until.map(instant).transpose()?,
  "record_version":r.try_get::<Option<i64>,_>("record_version")?.unwrap_or_default(),"current_evidence_status":evidence_status,"current_evidence":evidence,"attestation":attestation}),
     )
+}
+
+// Use the same authorized snapshot for the fingerprint and the localized PDF.
+// Versions are rendered from integers, without passing through JS floats.
+fn render_passport(data: &Value, hash: &str) -> Result<Vec<String>> {
+    use crate::qualification_passport as doc;
+    let profile = &data["self_declared"];
+    let languages: Vec<_> = profile["languages"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .collect();
+    let entries = data["qualifications"].as_array().ok_or(INVALID)?;
+    let versions: Vec<_> = entries
+        .iter()
+        .map(|q| {
+            (
+                q["record_version"].as_i64().map(|n| n.to_string()),
+                q["current_evidence"]["version"]
+                    .as_i64()
+                    .map(|n| n.to_string()),
+            )
+        })
+        .collect();
+    let mut qualifications = Vec::with_capacity(entries.len());
+    for (q, (record, version)) in entries.iter().zip(&versions) {
+        let ev = &q["current_evidence"];
+        let att = &q["attestation"];
+        qualifications.push(doc::Qualification {
+            label_de: q["label_de"].as_str(),
+            label_en: q["label_en"].as_str(),
+            status: q["status"].as_str().ok_or(INVALID)?,
+            archived: q["archived"].as_bool().ok_or(INVALID)?,
+            valid_until: q["valid_until"].as_str(),
+            record_version: record.as_deref(),
+            current_evidence_status: q["current_evidence_status"].as_str().ok_or(INVALID)?,
+            current_evidence: ev.is_object().then(|| doc::CurrentEvidence {
+                name: ev["name"].as_str(),
+                version: version.as_deref(),
+                sha256: ev["sha256"].as_str(),
+                bound_at: ev["bound_at"].as_str(),
+            }),
+            attestation: att.is_object().then(|| doc::Attestation {
+                at: att["at"].as_str(),
+                basis: att["basis"].as_str().unwrap_or_default(),
+                verified: att["verified"].as_bool().unwrap_or(false),
+                evidence_sha256: att["evidence_sha256"].as_str(),
+                evidence_withdrawn: att["evidence_withdrawn"].as_bool().unwrap_or(false),
+            }),
+        });
+    }
+    doc::passport_lines(&doc::Passport {
+        hash,
+        locale: data["locale"].as_str().ok_or(INVALID)?,
+        document_type: data["type"].as_str().ok_or(INVALID)?,
+        display_name: data["display_name"].as_str(),
+        issued_at: data["issued_at"].as_str(),
+        time_zone: data["time_zone"].as_str(),
+        self_declared: doc::SelfDeclared {
+            country: profile["country"].as_str(),
+            languages: &languages,
+            teaching_experience: profile["teaching_experience"].as_str(),
+        },
+        qualifications: &qualifications,
+    })
+    .map_err(|_| INVALID)
 }

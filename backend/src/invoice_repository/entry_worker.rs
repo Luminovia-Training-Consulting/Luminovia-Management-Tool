@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 use sqlx::{PgConnection, Postgres, Row, Transaction};
 mod enquiry;
 mod login;
-pub use enquiry::receive_website_enquiry;
+pub use enquiry::{receive_website_enquiry, receive_website_form};
 pub use login::reserve_human_login;
 #[derive(Debug)]
 pub enum WorkerError {

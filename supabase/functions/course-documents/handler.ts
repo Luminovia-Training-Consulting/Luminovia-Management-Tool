@@ -2,7 +2,6 @@
  * authorization after rendering, private byte access and download receipts. */
 import {readMatchingFileBytes, sha256FileHex, webFileBytes} from "../_shared/file-bytes.ts";
 import {boundedBytes, boundedJson, RequestBodyTooLarge} from "../_shared/bounded-body.ts";
-import {renderAttendanceCsv} from "./attendance-csv.ts";
 import {academyPdfBrand} from "./brand.ts";
 
 interface Dependencies {
@@ -20,6 +19,7 @@ interface Dependencies {
     portfolioPath?: (version: string, sha256: string) => Promise<string | null>;
     submissionPath?: (course: string, version: string) => Promise<string | null>;
     render: (kind: string, facts: Record<string, unknown>) => Promise<Uint8Array>;
+    nativeDocumentRendering?: boolean;
 }
 
 const uuid = (value: unknown): value is string =>
@@ -102,14 +102,23 @@ export function createCourseDocumentHandler(dependencies: Dependencies) {
                 name = "own_qualification_passport";
                 // Capture server time once. Both permission/fact reads must receive the
                 // same snapshot label; the database still evaluates current expiry.
-                args = {p_locale: body.locale, p_as_of: new Date().toISOString()};
+                args = {
+                    p_locale: body.locale, p_as_of: new Date().toISOString(),
+                    ...(dependencies.nativeDocumentRendering ? {p_render_lines: true} : {}),
+                };
             } else if (
                 attendance && uuid(body.id) &&
                 (body.format === undefined || body.format === "pdf" || body.format === "csv") &&
                 Object.keys(body).every((key) => ["kind", "id", "format"].includes(key))
             ) {
                 name = "course_document_access";
-                args = {p_kind: kind, p_id: body.id};
+                args = {
+                    p_kind: kind,
+                    p_id: body.id,
+                    ...(dependencies.nativeDocumentRendering && attendance && body.format === "csv"
+                        ? {p_format: "csv"}
+                        : {}),
+                };
             } else if (
                 retained && uuid(body.organisation_id) && uuid(body.run_id) &&
                 uuid(body.id) && uuid(body.version_id) &&
@@ -229,6 +238,14 @@ export function createCourseDocumentHandler(dependencies: Dependencies) {
                     first.data.sessions[0]?.id !== String(body.id).toLowerCase())) {
                 return json(403, "document_unavailable");
             }
+            const passport = first.data.data as Record<string, unknown> | undefined;
+            if (kind === "qualification_passport" && dependencies.nativeDocumentRendering &&
+                (!Array.isArray(first.data.render_lines) || !first.data.render_lines.length ||
+                    passport?.type !== "qualification_passport" ||
+                    passport?.locale !== body.locale || typeof first.data.hash !== "string" ||
+                    !/^[a-f0-9]{64}$/.test(first.data.hash))) {
+                return json(403, "document_unavailable");
+            }
             const renderKind = attendance ? "attendance" : kind;
             const brandPrefix = academyPdfBrand(renderKind, first.data) ? "course" : "luminovia";
             let bytes: Uint8Array,
@@ -292,7 +309,16 @@ export function createCourseDocumentHandler(dependencies: Dependencies) {
                     .slice(0, 120);
             } else if (attendance && body.format === "csv") {
                 if (first.data.report_scope !== "session") return json(403, "document_unavailable");
-                bytes = renderAttendanceCsv(first.data);
+                if (dependencies.nativeDocumentRendering) {
+                    if (typeof first.data.csv !== "string" || !first.data.csv.startsWith("\uFEFF") ||
+                        typeof first.data.facts_sha256 !== "string" || !/^[a-f0-9]{64}$/.test(first.data.facts_sha256)) {
+                        return json(403, "document_unavailable");
+                    }
+                    bytes = new TextEncoder().encode(first.data.csv);
+                } else {
+                    const {renderAttendanceCsv} = await import("./attendance-csv.ts");
+                    bytes = renderAttendanceCsv(first.data);
+                }
                 mime = "text/csv; charset=utf-8";
                 filename = `${brandPrefix}-attendance-${body.id}.csv`;
             } else {

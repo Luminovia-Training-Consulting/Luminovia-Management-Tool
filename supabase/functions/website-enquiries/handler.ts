@@ -10,6 +10,7 @@ export interface EnquiryConfiguration {
 }
 
 export interface EnquiryDependencies {
+    receiveForm?: (sender: string, privacyVersion: string, form: unknown) => Promise<{ data: unknown; error: { code?: string; message?: string } | null }>;
     receive: (
         sender: string,
         submission: string,
@@ -47,73 +48,6 @@ function validOrigin(value: string) {
 }
 
 /** Normalise a small allowlist; no claimed identity/role/customer identifier is accepted. */
-function validatedInput(
-    value: unknown,
-): { submission: string; payload: Record<string, unknown> } | null {
-    if (!value || typeof value !== "object" || Array.isArray(value)) return null;
-    const input = value as Record<string, unknown>;
-    const fields = [
-        "company_name",
-        "contact_name",
-        "email",
-        "phone",
-        "topic",
-        "message",
-        "preferred_dates",
-        "duration",
-        "delivery_type",
-        "time_zone",
-        "locale",
-        "privacy_notice_version",
-    ];
-    if (
-        Object.keys(input).some(
-            (key) =>
-                ![...fields, "submission_id", "consent", "website"].includes(key),
-        ) ||
-        fields.some((key) => typeof input[key] !== "string") ||
-        typeof input.submission_id !== "string" ||
-        !uuid.test(input.submission_id) ||
-        input.consent !== true ||
-        (input.website !== undefined && input.website !== "")
-    )
-        return null;
-    const text = Object.fromEntries(
-        fields.map((key) => [key, (input[key] as string).trim()]),
-    );
-    if (
-        !text.company_name ||
-        text.company_name.length > 200 ||
-        !text.contact_name ||
-        text.contact_name.length > 120 ||
-        text.email.length > 254 ||
-        !/^(?:[A-Za-z0-9_+'-]+\.)*[A-Za-z0-9_+'-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9-]*\.)+[A-Za-z]{2,}$/.test(
-            text.email,
-        ) ||
-        text.phone.length > 60 ||
-        /[\u0000-\u001f\u007f]/.test(text.phone) ||
-        !text.topic ||
-        text.topic.length > 200 ||
-        !text.message ||
-        text.message.length > 12000 ||
-        text.preferred_dates.length > 1000 ||
-        text.duration.length > 200 ||
-        !["online", "onsite", "flexible"].includes(text.delivery_type) ||
-        !["de", "en"].includes(text.locale) ||
-        !text.privacy_notice_version ||
-        text.privacy_notice_version.length > 120
-    )
-        return null;
-    try {
-        new Intl.DateTimeFormat("en", {timeZone: text.time_zone});
-    } catch {
-        return null;
-    }
-    return {
-        submission: input.submission_id,
-        payload: {...text, email: text.email.toLowerCase(), consent: true},
-    };
-}
 
 /** Authenticated server-to-server intake; never embed its token in the Website. */
 export function createWebsiteEnquiryHandler(
@@ -164,30 +98,33 @@ export function createWebsiteEnquiryHandler(
                 .toLowerCase() !== "application/json"
         )
             return json(415, {error: "json_required"});
-        let input;
+        let raw: unknown;
         try {
-            input = validatedInput(await boundedJson(request, 24000));
+            raw = await boundedJson(request, 24000);
         } catch (error) {
             return json(
                 error instanceof RequestBodyTooLarge ? 413 : 400,
                 {error: "invalid_request"},
             );
         }
-        if (
-            !input ||
-            input.payload.privacy_notice_version !==
-            configuration.privacyNoticeVersion
-        )
-            return json(400, {error: "invalid_request"});
         const sender = [...(await digest(configuration.integrationToken))]
             .map((byte) => byte.toString(16).padStart(2, "0"))
             .join("");
         try {
-            const result = await dependencies.receive(
-                sender,
-                input.submission,
-                input.payload,
-            );
+            let receipt: string;
+            let result;
+            if (dependencies.receiveForm) {
+                const id = (raw as Record<string, unknown> | null)?.submission_id;
+                if (typeof id !== "string" || !uuid.test(id)) return json(400, {error: "invalid_request"});
+                receipt = id;
+                result = await dependencies.receiveForm(sender, configuration.privacyNoticeVersion, raw);
+            } else {
+                const {validatedInput} = await import("./legacy.ts");
+                const input = validatedInput(uuid, raw);
+                if (!input || input.payload.privacy_notice_version !== configuration.privacyNoticeVersion) return json(400, {error: "invalid_request"});
+                receipt = input.submission;
+                result = await dependencies.receive(sender, input.submission, input.payload);
+            }
             if (result.error?.code === "54000")
                 return json(429, {error: "rate_limited"});
             if (result.error?.message === "Website enquiry retry conflict")
@@ -202,7 +139,7 @@ export function createWebsiteEnquiryHandler(
                 return json(503, {error: "delivery_unavailable"});
             // An external sender receives its own receipt only, never an internal
             // customer ID, matching organisation, contact details or management state.
-            return json(202, {received: true, receipt: input.submission});
+            return json(202, {received: true, receipt});
         } catch {
             return json(503, {error: "delivery_unavailable"});
         }

@@ -19,8 +19,10 @@ const caller = (token: string) =>
     });
 const workerRpc = (name:string, args:Record<string,unknown>)=>
   nativeService("files",name,args,()=>service.rpc(name,args));
+const nativeDocumentRendering = nativeEnabled("PORTAL_RUST_EDGE_USERS");
 Deno.serve(withRequestLogging("course-documents",
     createCourseDocumentHandler({
+        nativeDocumentRendering,
         origins: (Deno.env.get("PORTAL_ALLOWED_ORIGINS") ?? "")
             .split(",")
             .map((item) => item.trim())
