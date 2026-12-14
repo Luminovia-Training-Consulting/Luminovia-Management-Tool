@@ -102,6 +102,45 @@ where
     receive_with_deadline(io, key, sender_hash, submission_id, payload, DEADLINE).await
 }
 
+/// Connect to the trusted local entry worker and authenticate its effective UID
+/// before sending the enquiry. Provisioning must supply an independently trusted
+/// absolute socket path, the correct stable nonroot worker UID, and a protected,
+/// validated per-family key. The peer check only bounds this trusted input; it
+/// does not establish trust in a caller-supplied path, UID, or key. The caller
+/// retains ownership of `key`.
+#[cfg(target_os = "linux")]
+pub async fn receive_website_enquiry_unix(
+    socket_path: &std::path::Path,
+    expected_uid: u32,
+    key: &[u8],
+    sender_hash: &str,
+    submission_id: &str,
+    payload: &Value,
+) -> ReceiveResult {
+    use tokio::{net::UnixStream, time::timeout};
+
+    if expected_uid == 0 || !socket_path.is_absolute() || !valid_key(key) {
+        return unavailable();
+    }
+    let connected = timeout(Duration::from_secs(2), UnixStream::connect(socket_path)).await;
+    let mut stream = match connected {
+        Ok(Ok(stream)) => stream,
+        _ => return unavailable(),
+    };
+    let credentials = match stream.peer_cred() {
+        Ok(credentials) => credentials,
+        Err(_) => return unavailable(),
+    };
+    if credentials.uid() != expected_uid {
+        return unavailable();
+    }
+    receive_website_enquiry(&mut stream, key, sender_hash, submission_id, payload).await
+}
+
+fn valid_key(key: &[u8]) -> bool {
+    key.len() == 64 && key.iter().all(u8::is_ascii_hexdigit)
+}
+
 async fn receive_with_deadline<S>(
     io: &mut S,
     key: &[u8],
@@ -113,7 +152,7 @@ async fn receive_with_deadline<S>(
 where
     S: AsyncRead + AsyncWrite + Unpin,
 {
-    if key.len() != 64 || !key.iter().all(u8::is_ascii_hexdigit) {
+    if !valid_key(key) {
         return unavailable();
     }
     let result = timeout(deadline, async {
@@ -186,6 +225,169 @@ mod tests {
     use super::*;
     use serde_json::json;
     use tokio::io::duplex;
+
+    #[cfg(target_os = "linux")]
+    struct TestSocketDir(std::path::PathBuf);
+
+    #[cfg(target_os = "linux")]
+    impl Drop for TestSocketDir {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    fn test_socket_path() -> (TestSocketDir, std::path::PathBuf) {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        use std::{fs, os::unix::fs::DirBuilderExt};
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        loop {
+            let dir = std::env::temp_dir().join(format!(
+                "luminovia-entry-test-{}-{}",
+                std::process::id(),
+                NEXT.fetch_add(1, Ordering::Relaxed)
+            ));
+            let mut builder = fs::DirBuilder::new();
+            builder.mode(0o700);
+            match builder.create(&dir) {
+                Ok(()) => {
+                    let socket = dir.join("worker.sock");
+                    return (TestSocketDir(dir), socket);
+                }
+                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                Err(error) => panic!("test socket directory creation failed: {error}"),
+            }
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    async fn test_effective_uid() -> u32 {
+        use tokio::time::{Duration, timeout};
+        timeout(Duration::from_secs(2), async {
+            use tokio::net::UnixListener;
+            let (_dir, path) = test_socket_path();
+            let listener = UnixListener::bind(&path).unwrap();
+            let client_path = path.clone();
+            let client =
+                tokio::spawn(async move { tokio::net::UnixStream::connect(client_path).await });
+            let (peer, _) = listener.accept().await.unwrap();
+            let uid = peer.peer_cred().unwrap().uid();
+            client.await.unwrap().unwrap();
+            uid
+        })
+        .await
+        .expect("effective UID helper timed out")
+    }
+
+    #[cfg(target_os = "linux")]
+    #[tokio::test]
+    async fn unix_wrapper_rejects_peer_uid_before_writing_and_sanitizes_missing_socket() {
+        use tokio::time::{Duration, timeout};
+        timeout(Duration::from_secs(5), async {
+            use tokio::{io::AsyncReadExt, net::UnixListener};
+            let (_missing_dir, missing) = test_socket_path();
+            let missing_result =
+                receive_website_enquiry_unix(&missing, 1, &[b'a'; 64], "h", "i", &json!({})).await;
+            assert_eq!(missing_result.error.unwrap().code.as_deref(), Some("08006"));
+
+            let (_dir, path) = test_socket_path();
+            let listener = UnixListener::bind(&path).unwrap();
+            let client_path = path.clone();
+            let uid = test_effective_uid().await;
+            let server = tokio::spawn(async move {
+                timeout(Duration::from_secs(2), async {
+                    let (mut peer, _) = listener.accept().await.unwrap();
+                    let mut first = [0u8; 1];
+                    peer.read(&mut first).await.unwrap()
+                })
+                .await
+                .expect("test server operation timed out")
+            });
+            let expected = if uid == u32::MAX { uid - 1 } else { uid + 1 };
+            let got = receive_website_enquiry_unix(
+                &client_path,
+                expected,
+                &[b'a'; 64],
+                "h",
+                "i",
+                &json!({}),
+            )
+            .await;
+            assert_eq!(got.error.unwrap().code.as_deref(), Some("08006"));
+            let count = server.await.unwrap();
+            assert_eq!(count, 0);
+            assert_ne!(uid, expected);
+        })
+        .await
+        .expect("peer UID rejection test timed out");
+    }
+
+    #[cfg(target_os = "linux")]
+    #[tokio::test]
+    async fn unix_wrapper_completes_authenticated_exchange() {
+        use tokio::time::{Duration, timeout};
+        timeout(Duration::from_secs(5), async {
+            use tokio::{
+                io::{AsyncReadExt, AsyncWriteExt},
+                net::UnixListener,
+            };
+            let uid = test_effective_uid().await;
+            if uid == 0 {
+                // The Linux fixture must also run under a nonroot UID to exercise this branch.
+                return;
+            }
+            let (_dir, path) = test_socket_path();
+            let listener = UnixListener::bind(&path).unwrap();
+            let client_path = path.clone();
+            let key = [b'c'; 64];
+            let server_key = key;
+            let server = tokio::spawn(async move {
+                timeout(Duration::from_secs(2), async {
+                    let (mut peer, _) = listener.accept().await.unwrap();
+                    let challenge = [8u8; 32];
+                    peer.write_all(&challenge).await.unwrap();
+                    let mut size = [0; 4];
+                    peer.read_exact(&mut size).await.unwrap();
+                    let size = u32::from_be_bytes(size) as usize;
+                    let mut tag = [0; TAG_LEN];
+                    peer.read_exact(&mut tag).await.unwrap();
+                    let mut request = vec![0; size];
+                    peer.read_exact(&mut request).await.unwrap();
+                    mac(&server_key, 1, &challenge, &request)
+                        .verify_slice(&tag)
+                        .unwrap();
+                    let reply = br#"{"data":"receipt","error":null}"#;
+                    peer.write_all(&(reply.len() as u32).to_be_bytes())
+                        .await
+                        .unwrap();
+                    peer.write_all(
+                        &mac(&server_key, 2, &challenge, reply)
+                            .finalize()
+                            .into_bytes(),
+                    )
+                    .await
+                    .unwrap();
+                    peer.write_all(reply).await.unwrap();
+                })
+                .await
+                .expect("test server operation timed out");
+            });
+            let result = receive_website_enquiry_unix(
+                &client_path,
+                uid,
+                &key,
+                "hash",
+                "id",
+                &json!({"name":"A"}),
+            )
+            .await;
+            assert_eq!(result.data.as_deref(), Some("receipt"));
+            assert!(result.error.is_none());
+            server.await.unwrap();
+        })
+        .await
+        .expect("authenticated exchange test timed out");
+    }
 
     #[tokio::test]
     async fn signs_exact_request_and_verifies_reply() {
