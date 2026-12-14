@@ -53,7 +53,7 @@ pub(super) fn commands(access: &mut Commands<'_, impl std::io::Write>) -> std::i
  ])
 }
 
-/// Only the four self-service reminder kinds use the new queue producer.
+/// Only the four self-service reminder kinds bypass optional filtering.
 /// Preserve ordinary Supabase writes and all other notice sources.
 pub(super) fn separate_writers(out: &mut impl std::io::Write, login: &str) -> std::io::Result<()> {
     for (name, event, table, filter) in [
@@ -66,18 +66,6 @@ pub(super) fn separate_writers(out: &mut impl std::io::Write, login: &str) -> st
         (
             "filter_optional_notification",
             "BEFORE INSERT",
-            "public.notifications",
-            true,
-        ),
-        (
-            "queue_notification_email",
-            "AFTER INSERT OR UPDATE OF created_at",
-            "public.notifications",
-            true,
-        ),
-        (
-            "queue_notification_push",
-            "AFTER INSERT OR UPDATE OF created_at",
             "public.notifications",
             true,
         ),
@@ -104,5 +92,5 @@ comment on trigger {name} on {table} is 'Luminovia Rust channel split v1';
 \endif"#
         )?;
     }
-    Ok(())
+    super::notification_create::separate_writers(out, login)
 }

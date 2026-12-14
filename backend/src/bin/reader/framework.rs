@@ -109,10 +109,10 @@ pub(super) fn commands(
         ),
         (
             "notice",
-            "user_id,kind,resource_id",
+            "user_id,kind,resource_id,id,created_at",
             "public.notifications",
             "kind='contract_available' and exists(select from private.contract_versions v where v.id=resource_id and v.user_id=notifications.user_id and v.registered_by=auth.uid())",
-            "insert",
+            "select(id,created_at),insert(user_id,kind,resource_id)",
         ),
     ];
     access.install(

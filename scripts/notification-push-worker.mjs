@@ -204,7 +204,7 @@ async function nativeRpc(config, name, payload, signal) {
         const timeout = AbortSignal.any([signal, AbortSignal.timeout(15000)].filter(Boolean));
         timeout.throwIfAborted();
         return await new Promise((resolve, reject) => {
-            const stream = createConnection({path: "/run/luminovia/mail.sock"});
+            const stream = createConnection({path: "/run/luminovia-mail/mail.sock"});
             let challenge, header;
             const sign = (tag, data) => createHmac("sha256", key)
                 .update(Buffer.from([tag])).update("mail").update(challenge).update(data).digest();

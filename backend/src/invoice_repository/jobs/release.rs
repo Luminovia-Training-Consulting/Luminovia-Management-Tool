@@ -204,20 +204,21 @@ pub(super) async fn transfer(db: &mut PgConnection, key: &str, directed: bool) -
 }
 
 async fn retire_pending(db: &mut PgConnection) -> Result<()> {
-    let now = Timestamp::now().to_string();
-    sqlx::query("update private.release_write_items set status='superseded',resolved_at=$1::text::timestamptz where status='pending'")
- .bind(&now).execute(&mut *db).await?;
-    for (offer,recipient) in bounded(sqlx::query_as::<_,(String,String)>("update private.handoff_close_pending set status='superseded',resolved_at=$1::text::timestamptz where status='pending' returning id::text,target_user_id::text").bind(&now).fetch_all(&mut *db).await?)?{
- sqlx::query("insert into private.handoff_close_notice(user_id,kind,resource_id) select $1::text::uuid,'substitution_closed',$2::text::uuid
- where not exists(select from private.handoff_close_notice where user_id=$1::text::uuid and resource_id=$2::text::uuid)")
- .bind(recipient).bind(offer).execute(&mut *db).await?;
- }
+    sqlx::query("update private.release_write_items set status='superseded',resolved_at=clock_timestamp() where status='pending'")
+        .execute(&mut *db).await?;
+    let pending=sqlx::query_as::<_,(String,String)>("update private.handoff_close_pending set status='superseded',resolved_at=clock_timestamp() where status='pending' returning id::text,target_user_id::text").fetch_all(&mut *db).await?;
+    for (offer, recipient) in bounded(pending)? {
+        sqlx::query("insert into private.handoff_close_notice(user_id,kind,resource_id) values ($1::text::uuid,'substitution_closed',$2::text::uuid) on conflict do nothing")
+            .bind(recipient).bind(offer).execute(&mut *db).await?;
+    }
     Ok(())
 }
 async fn close_assignment(db: &mut PgConnection) -> Result<()> {
     retire_pending(db).await?;
     let now = Timestamp::now().to_string();
-    sqlx::query("select set_config('luminovia.handoff','rust-v1',true)")
+    let retired:Option<String>=sqlx::query_scalar("select id::text from private.release_target where (select allowed from private.release_retired)").fetch_optional(&mut *db).await?;
+    sqlx::query("select set_config('luminovia.handoff','rust-v1',true),set_config('luminovia.retired_claim',$1,true)")
+        .bind(retired.unwrap_or_default())
         .execute(&mut *db)
         .await?;
     if sqlx::query(
@@ -230,6 +231,9 @@ async fn close_assignment(db: &mut PgConnection) -> Result<()> {
     {
         return Err(STALE);
     }
+    sqlx::query("select set_config('luminovia.retired_claim','',true)")
+        .execute(&mut *db)
+        .await?;
     sqlx::query("update private.release_write_slots set released_at=$1::text::timestamptz where released_at is null").bind(&now).execute(db).await?;
     Ok(())
 }

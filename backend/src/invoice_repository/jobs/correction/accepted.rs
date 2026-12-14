@@ -307,7 +307,8 @@ async fn finish(db: &mut PgConnection, key: &str, reason: &str) -> Result<()> {
         json!({}),
     )
     .await?;
-    sqlx::query("insert into private.correct_notify(user_id,kind,resource_id) select id,'assignment_change',$1::text::uuid from (select id from private.correct_managers union select lecturer_id from private.correct_claims union select auth.uid()) recipients")
- .bind(key).execute(db).await?;
+    crate::invoice_repository::notification_create::Notice::Correction
+        .insert(db, key)
+        .await?;
     Ok(())
 }

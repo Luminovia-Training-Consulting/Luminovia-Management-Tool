@@ -3,9 +3,13 @@
 //! does the command login outside the corresponding scoped operation.
 use std::io::{self, Write};
 
+#[path = "job_effects.rs"]
+mod job_effects;
+
 struct Hook(&'static str, &'static str, &'static str, &'static str);
 
 pub(super) fn install(out: &mut impl Write, login: &str) -> io::Result<()> {
+    job_effects::install(out, login)?;
     for (flag, marker, hooks) in GROUPS {
         for Hook(table, event, name, func) in *hooks {
             let shape = format!("CREATE TRIGGER {name} {event} ON {table} FOR EACH ROW");
@@ -75,20 +79,12 @@ const GROUPS: &[(&str, &str, &[Hook])] = &[
     (
         "offer_revision",
         "lifecycle",
-        &[
-            Hook(
-                "public.jobs",
-                "BEFORE UPDATE",
-                "job_lifecycle_revision",
-                "bump_job_lifecycle_version",
-            ),
-            Hook(
-                "public.jobs",
-                "BEFORE UPDATE",
-                "bump_job_terms",
-                "bump_terms_version",
-            ),
-        ],
+        &[Hook(
+            "public.jobs",
+            "BEFORE UPDATE",
+            "bump_job_terms",
+            "bump_terms_version",
+        )],
     ),
     (
         "financial_amendment",
@@ -103,26 +99,12 @@ const GROUPS: &[(&str, &str, &[Hook])] = &[
     (
         "handoff",
         "handoff",
-        &[
-            Hook(
-                "public.job_claims",
-                "AFTER UPDATE OF status",
-                "close_cancelled_substitutions",
-                "close_cancelled_substitutions",
-            ),
-            Hook(
-                "public.job_claims",
-                "AFTER UPDATE OF status",
-                "supersede_assignment_withdrawals",
-                "supersede_assignment_withdrawals",
-            ),
-            Hook(
-                "private.job_substitutions",
-                "AFTER UPDATE OF status",
-                "reconcile_directed_marketplace_offer",
-                "reconcile_directed_marketplace_offer_trigger",
-            ),
-        ],
+        &[Hook(
+            "private.job_substitutions",
+            "AFTER UPDATE OF status",
+            "reconcile_directed_marketplace_offer",
+            "reconcile_directed_marketplace_offer_trigger",
+        )],
     ),
     (
         "offer_split",

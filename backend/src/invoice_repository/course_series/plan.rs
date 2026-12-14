@@ -146,8 +146,11 @@ pub(super) async fn plan(db: &mut PgConnection, p: Input) -> Result<Value> {
     let mut ids = Vec::new();
     let mut patterns = json!({});
     for ((input, run), (contact, delivery)) in p.p_runs.iter().zip(runs).zip(defaults) {
+        let origin = crate::invoice_repository::job_effects::origin(db, Some(&org)).await?;
         let key:String=sqlx::query_scalar("insert into private.calendar_new_run(template_id,organisation_id,time_zone,delivery_type,venue,published,creation_origin) values($1::text::uuid,$2::text::uuid,$3,$4,$5,false,$6) returning id::text")
- .bind(&template).bind(&org).bind(&p.p_time_zone).bind(text(&input["delivery_type"])?).bind(text(&input["venue"])?).bind(if manager{"staff"}else{"company"}).fetch_one(&mut *db).await?;
+ .bind(&template).bind(&org).bind(&p.p_time_zone).bind(text(&input["delivery_type"])?).bind(text(&input["venue"])?).bind(origin).fetch_one(&mut *db).await?;
+        crate::invoice_repository::job_effects::inserted(db).await?;
+
         target(db, &key).await?;
         for &slot in &run.slots {
             insert_slot(db, &key, slot).await?;

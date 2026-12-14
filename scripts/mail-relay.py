@@ -130,7 +130,7 @@ def native_mail_call(key_file: str, name: str, args: dict[str, Any], timeout: fl
             return bytes(data)
 
         bounded()
-        peer.connect("/run/luminovia/mail.sock")
+        peer.connect("/run/luminovia-mail/mail.sock")
         challenge = receive(32)
         tag = hmac.digest(key, b"\x01mail" + challenge + payload, "sha256")
         bounded()

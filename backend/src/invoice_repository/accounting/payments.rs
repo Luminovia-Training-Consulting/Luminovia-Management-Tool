@@ -104,7 +104,12 @@ impl Invoice {
         let n=sqlx::query("update private.billing_notices set read_at=null,created_at=clock_timestamp() where user_id=$1::text::uuid and kind=$2 and resource_id=$3::text::uuid")
    .bind(&self.owner).bind(kind).bind(&self.key).execute(&mut *db).await?;
         if n.rows_affected() == 0 {
-            sqlx::query("insert into private.billing_notices(user_id,kind,resource_id) values($1::text::uuid,$2,$3::text::uuid)").bind(&self.owner).bind(kind).bind(&self.key).execute(db).await?;
+            crate::invoice_repository::notification_create::Notice::Invoice {
+                owner: &self.owner,
+                kind,
+            }
+            .insert(db, &self.key)
+            .await?;
         }
         Ok(())
     }

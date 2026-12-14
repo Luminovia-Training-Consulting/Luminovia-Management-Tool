@@ -11,13 +11,24 @@ use std::{
 use tokio::{net::UnixListener, sync::Semaphore, task::JoinSet, time::timeout};
 
 // Restrict the socket directory to the operator-created worker directory.
-// systemd removes this directory on stop. Never unlink a path on startup.
+// systemd removes the instance directory on stop. Never unlink a path on startup.
 pub async fn run() -> Result<(), &'static str> {
     const SOCKET: &str = "invalid private socket";
     let family = env::var("LUMINOVIA_WORKER").map_err(|_| "missing worker family")?;
     let secret = env::var_os("LUMINOVIA_WORKER_KEY_FILE").ok_or("missing worker key")?;
     let worker = dispatch::Worker::load(family).await?;
-    let dir = Path::new("/run/luminovia");
+    let runtime = env::var_os("RUNTIME_DIRECTORY");
+    let dir = runtime
+        .as_deref()
+        .map_or_else(|| Path::new("/run/luminovia"), Path::new);
+    if (worker.family() == "mail" && dir.starts_with("/run/luminovia-edge"))
+        || (worker.family() != "mail" && dir == Path::new("/run/luminovia-mail"))
+    {
+        return Err(SOCKET);
+    }
+    if !dir.is_absolute() {
+        return Err(SOCKET);
+    }
     let meta = fs::symlink_metadata(dir).map_err(|_| SOCKET)?;
     if !meta.is_dir() || meta.permissions().mode() & 0o027 != 0 {
         return Err(SOCKET);

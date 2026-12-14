@@ -203,9 +203,11 @@ async fn configure(db: &mut PgConnection, run: &str, v: &Value, expected: i32) -
     .fetch_optional(&mut *db)
     .await?
     .ok_or(CONFLICT)?;
+    arm_quiz_draft_cleanup(db, run, next, None).await?;
     sqlx::query("insert into private.assess_bank_versions(run_id,version,questions,pass_percent,max_attempts,published)
  values($1::text::uuid,$2,$3::text::jsonb,$4,$5,$6)").bind(run).bind(next).bind(Value::Array(questions).to_string())
  .bind(threshold).bind(attempts).bind(published).execute(&mut *db).await?;
+    clear_superseded_quiz_drafts(db).await?;
     if !links.is_empty() {
         sqlx::query("insert into private.assess_bank_links(run_id,quiz_version,position,question_id,question_revision)
  select $1::text::uuid,$2,x.position,x.question_id,x.question_revision from jsonb_to_recordset($3::text::jsonb) x(position int,question_id uuid,question_revision int)")

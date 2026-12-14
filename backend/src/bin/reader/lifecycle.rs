@@ -26,7 +26,7 @@ pub(super) fn commands(c: &mut Commands<'_, impl Write>) -> io::Result<()> {
  ])?;
     c.install("duplicate_", &format!("({COURSES}) and current_setting('request.path',true) in ('/rpc/duplicate_course_run','/rpc/manage_job_offer')"),&[
  ("source","id,template_id,organisation_id,time_zone,delivery_type,venue,teaching_language,own_lecturers_only","public.course_runs","true","select,update(id)"),
- ("target","id,template_id,organisation_id,time_zone,delivery_type,venue,published,teaching_language,own_lecturers_only","public.course_runs","not published","select(id),insert"),
+ ("target","id,template_id,organisation_id,time_zone,delivery_type,venue,published,teaching_language,own_lecturers_only,creation_origin","public.course_runs","not published","select(id),insert"),
  ("times","course_run_id,starts_at,ends_at","public.course_sessions","true","select,insert"),
  ("events","actor_id,action,resource_id,details","public.audit_events","actor_id=auth.uid() and action='course.run.duplicated'","insert"),
  ])

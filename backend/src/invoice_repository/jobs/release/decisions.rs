@@ -127,14 +127,20 @@ impl Decision {
         }
         let clear = matches!(self.state.as_str(), "filled" | "published")
             && self.deadline.is_some_and(|t| t <= Timestamp::now());
-        if clear {
+        let version = if clear {
             sqlx::query("select set_config('luminovia.offer_revision','rust-v1',true)")
                 .execute(&mut *db)
                 .await?;
-            sqlx::query("update private.release_write_jobs set claim_deadline=null")
-                .execute(&mut *db)
-                .await?;
-        }
+            let next = self.version.checked_add(1).ok_or(STALE)?;
+            let changed=sqlx::query("update private.release_write_jobs set claim_deadline=null,lifecycle_version=$1 where lifecycle_version=$2")
+                .bind(next).bind(self.version).execute(&mut *db).await?;
+            if changed.rows_affected() != 1 {
+                return Err(STALE);
+            }
+            next
+        } else {
+            self.version
+        };
         let source = Locked {
             claim: self.claim.clone(),
             teacher: self.teacher.clone(),
@@ -143,7 +149,7 @@ impl Decision {
             first,
             state: self.state.clone(),
             capacity: self.capacity,
-            version: self.version,
+            version,
         };
         source.company_release(db, why).await?;
         Ok(clear)

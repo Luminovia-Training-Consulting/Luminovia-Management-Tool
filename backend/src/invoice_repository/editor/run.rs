@@ -158,11 +158,14 @@ pub(super) async fn save(db: &mut PgConnection, key: Option<String>, raw: Value)
         if input.expected_revision.is_some() {
             return Err(BAD);
         }
-        sqlx::query_scalar("insert into private.edit_run(template_id,organisation_id,time_zone,delivery_type,venue,teaching_language,
+        let origin = crate::invoice_repository::job_effects::origin(db, org.as_deref()).await?;
+        let inserted:String=sqlx::query_scalar("insert into private.edit_run(template_id,organisation_id,time_zone,delivery_type,venue,teaching_language,
                 published,archived_at,creation_origin) values($1::text::uuid,$2::text::uuid,$3,$4,$5,$6,false,$7::text::timestamptz,$8)
                 returning id::text")
             .bind(template).bind(org).bind(input.time_zone).bind(input.delivery_type).bind(input.venue).bind(language)
-            .bind(archived).bind(if staff{"staff"}else{"company"}).fetch_one(&mut *db).await?
+            .bind(archived).bind(origin).fetch_one(&mut *db).await?;
+        crate::invoice_repository::job_effects::inserted(db).await?;
+        inserted
     };
     update_slots(db, &run, &slots).await?;
     if creating && input.exam_required.unwrap_or(t.try_get("exam_required")?) {

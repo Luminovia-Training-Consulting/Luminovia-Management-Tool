@@ -128,7 +128,8 @@ pub(super) async fn register(db: &mut PgConnection, input: Registration) -> Resu
     .bind(detail.to_string())
     .execute(&mut *db)
     .await?;
-    sqlx::query("insert into private.contract_notice(user_id,kind,resource_id) values($1::text::uuid,'contract_available',$2::text::uuid)")
-        .bind(user).bind(&saved).execute(db).await?;
+    crate::invoice_repository::notification_create::Notice::Contract(&user)
+        .insert(db, &saved)
+        .await?;
     Ok(json!(saved))
 }

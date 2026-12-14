@@ -115,9 +115,14 @@ pub(super) async fn save(db: &mut PgConnection, p: Save) -> Result<Value> {
     }
     check_rate(db).await?;
     let (key, next, previous) = head(db, optional(p.p_id)?, p.p_expected_version).await?;
-    // Revision insert triggers copy prior file and template links atomically.
+    sqlx::query("select set_config('luminovia.wiki_revision_effect','rust-v1',true),
+     set_config('luminovia.wiki_effect_version',$1,true),set_config('luminovia.wiki_effect_previous',$2,true)")
+        .bind(next.to_string()).bind((next - 1).to_string()).execute(&mut *db).await?;
     sqlx::query("insert into private.wiki_author_revision(page_id,version,title,locale,category_id,content,content_text,editor_id,published) values($1::text::uuid,$2,$3,$4,$5::text::uuid,$6::text::jsonb,$7,auth.uid(),$8)")
  .bind(&key).bind(next).bind(title).bind(p.p_locale).bind(category).bind(source).bind(text).bind(published).execute(&mut *db).await?;
+    if next > 1 {
+        copy_revision_links(db, next).await?;
+    }
     let published_version = if published { Some(next) } else { previous };
     let updated=sqlx::query("update private.wiki_author_page set current_version=$1,published_version=$2,archived=$3,updated_at=clock_timestamp() where id=$4::text::uuid")
  .bind(next).bind(published_version).bind(archived).bind(&key).execute(&mut *db).await?;
@@ -127,6 +132,28 @@ pub(super) async fn save(db: &mut PgConnection, p: Save) -> Result<Value> {
     let details = json!({"version":next,"published":published,"archived":archived});
     sqlx::query("insert into private.wiki_author_audit(actor_id,action,resource_id,details) values(auth.uid(),'wiki.revision_saved',$1::text::uuid,$2::text::jsonb)").bind(&key).bind(details.to_string()).execute(db).await?;
     Ok(json!({"page_id":key,"version":next,"published_version":published_version}))
+}
+
+async fn copy_revision_links(db: &mut PgConnection, next: i32) -> Result<()> {
+    // The page stays locked until both copies and the head change commit.
+    // Prior attachment attribution is intentionally retained.
+    sqlx::query(
+        "insert into private.learning_effect_wiki_attachments(page_id,revision,version_id,added_by)
+     select page_id,$1,version_id,added_by from private.learning_effect_previous_attachments
+     on conflict do nothing",
+    )
+    .bind(next)
+    .execute(&mut *db)
+    .await?;
+    sqlx::query(
+        "insert into private.learning_effect_wiki_templates(page_id,revision,template_id)
+     select page_id,$1,template_id from private.learning_effect_previous_templates
+     on conflict do nothing",
+    )
+    .bind(next)
+    .execute(db)
+    .await?;
+    Ok(())
 }
 
 pub(super) async fn attach(db: &mut PgConnection, p: Attach) -> Result<Value> {

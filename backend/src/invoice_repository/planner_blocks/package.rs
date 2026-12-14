@@ -203,8 +203,11 @@ async fn insert(
     let title = text(item, "title")?.trim_matches(' ');
     let template:String=sqlx::query_scalar("insert into private.block_load_templates(title,owner_organisation_id) values($1,$2::text::uuid) returning id::text")
  .bind(title).bind(org).fetch_one(&mut *db).await?;
-    let run:String=sqlx::query_scalar("insert into private.block_load_runs(template_id,organisation_id,time_zone,creation_origin) values($1::text::uuid,$2::text::uuid,'Europe/Berlin','staff') returning id::text")
- .bind(template).bind(org).fetch_one(&mut *db).await?;
+    let origin = crate::invoice_repository::job_effects::origin(db, None).await?;
+    let run:String=sqlx::query_scalar("insert into private.block_load_runs(template_id,organisation_id,time_zone,creation_origin) values($1::text::uuid,$2::text::uuid,'Europe/Berlin',$3) returning id::text")
+ .bind(template).bind(org).bind(origin).fetch_one(&mut *db).await?;
+    crate::invoice_repository::job_effects::inserted(db).await?;
+
     let starts = times.iter().map(|s| utc(s.0)).collect::<Vec<_>>();
     let ends = times.iter().map(|s| utc(s.1)).collect::<Vec<_>>();
     sqlx::query("insert into private.block_load_times(course_run_id,starts_at,ends_at) select $1::text::uuid,x.a::timestamptz,x.b::timestamptz from unnest($2::text[],$3::text[]) x(a,b)").bind(&run).bind(starts).bind(ends).execute(&mut *db).await?;

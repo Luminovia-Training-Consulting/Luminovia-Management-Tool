@@ -1,4 +1,7 @@
 use super::*;
+use crate::invoice_repository::assessments::{
+    arm_quiz_draft_cleanup, clear_superseded_quiz_drafts,
+};
 pub(super) async fn configure(db: &mut PgConnection, c: &Change<'_>) -> Result<()> {
     require(c.has("staff"))?;
     let p = c.data;
@@ -28,7 +31,9 @@ pub(super) async fn configure(db: &mut PgConnection, c: &Change<'_>) -> Result<(
     .fetch_optional(&mut *db)
     .await?
     .ok_or(STALE)?;
-    sqlx::query("insert into private.ws_edit_versions(run_id,version,questions,pass_percent,max_attempts,published) values($1::text::uuid,$2,$3::text::jsonb,$4,$5,$6)").bind(c.run).bind(next).bind(p["questions"].to_string()).bind(integer(&p["pass_percent"])?).bind(integer(&p["max_attempts"])?).bind(published).execute(db).await?;
+    arm_quiz_draft_cleanup(db, c.run, next, None).await?;
+    sqlx::query("insert into private.ws_edit_versions(run_id,version,questions,pass_percent,max_attempts,published) values($1::text::uuid,$2,$3::text::jsonb,$4,$5,$6)").bind(c.run).bind(next).bind(p["questions"].to_string()).bind(integer(&p["pass_percent"])?).bind(integer(&p["max_attempts"])?).bind(published).execute(&mut *db).await?;
+    clear_superseded_quiz_drafts(db).await?;
     Ok(())
 }
 pub(super) async fn submit(db: &mut PgConnection, c: &Change<'_>) -> Result<Value> {
@@ -100,6 +105,10 @@ pub(super) async fn submit(db: &mut PgConnection, c: &Change<'_>) -> Result<Valu
     }
     let score = 100 * correct / i32::try_from(items.len()).map_err(|_| INVALID)?;
     let passed = score >= integer(&q["pass_percent"])?;
-    let target=sqlx::query_scalar::<_,String>("insert into private.ws_edit_attempt(run_id,quiz_version,user_id,request_id,answers,score,passed) values($1::text::uuid,$2,auth.uid(),$3::text::uuid,$4::text::jsonb,$5,$6) returning id::text").bind(c.run).bind(c.expected).bind(request).bind(answers.to_string()).bind(score).bind(passed).fetch_one(db).await?;
+    arm_quiz_draft_cleanup(db, c.run, c.expected, Some(&request)).await?;
+    let target=sqlx::query_scalar::<_,String>("insert into private.ws_edit_attempt(run_id,quiz_version,user_id,request_id,answers,score,passed) values($1::text::uuid,$2,auth.uid(),$3::text::uuid,$4::text::jsonb,$5,$6) returning id::text").bind(c.run).bind(c.expected).bind(request).bind(answers.to_string()).bind(score).bind(passed).fetch_one(&mut *db).await?;
+    sqlx::query("delete from private.learning_effect_accepted_quiz_draft")
+        .execute(db)
+        .await?;
     Ok(json!({"id":target,"score":score,"passed":passed}))
 }

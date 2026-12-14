@@ -88,3 +88,8 @@ required-features = ["finance-db"]
 name = "luminovia-academy"
 path = "src/bin/luminovia-academy.rs"
 required-features = ["finance-db"]
+
+[[bin]]
+name = "luminovia-maintenance"
+path = "src/bin/luminovia-maintenance.rs"
+required-features = ["finance-db"]

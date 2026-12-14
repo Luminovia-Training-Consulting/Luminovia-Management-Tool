@@ -33,6 +33,30 @@ super::api_routes::api_routes! {
  Read(exam::Read),"course_text_exam",false,exam::read;
  Write(written::Change),"course_text_exam_action",true,written::apply;
 }
+// Arm only the immediately following, already-authorized revision or attempt
+// insert. The offline trigger guard also matches the route and inserted row.
+pub(super) async fn arm_quiz_draft_cleanup(
+    db: &mut PgConnection,
+    run: &str,
+    version: i32,
+    request: Option<&str>,
+) -> Result<()> {
+    sqlx::query("select set_config('luminovia.quiz_draft_effect',$1,true),
+     set_config('luminovia.quiz_effect_run',$2,true),set_config('luminovia.quiz_effect_version',$3,true),
+     set_config('luminovia.quiz_effect_request',$4,true)")
+        .bind(if request.is_some() { "accepted-v1" } else { "superseded-v1" })
+        .bind(run).bind(version.to_string()).bind(request.unwrap_or_default())
+        .execute(db).await?;
+    Ok(())
+}
+
+pub(super) async fn clear_superseded_quiz_drafts(db: &mut PgConnection) -> Result<()> {
+    sqlx::query("delete from private.learning_effect_superseded_quiz_drafts")
+        .execute(db)
+        .await?;
+    Ok(())
+}
+
 fn id(s: &str) -> Result<String> {
     parse_uuid_bytes(s).map_err(|_| BAD)?;
     Ok(s.to_ascii_lowercase())

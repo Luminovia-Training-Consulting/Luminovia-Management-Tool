@@ -158,6 +158,8 @@ mod launch_worker;
 mod launches;
 #[path = "reader/learning.rs"]
 mod learning;
+#[path = "reader/learning_effects.rs"]
+mod learning_effects;
 #[path = "reader/learning_files.rs"]
 mod learning_files;
 #[path = "reader/learning_scan.rs"]
@@ -174,6 +176,8 @@ mod mail_worker;
 mod materials;
 #[path = "reader/messaging.rs"]
 mod messaging;
+#[path = "reader/notification_create.rs"]
+mod notification_create;
 #[path = "reader/orders.rs"]
 mod orders;
 #[path = "reader/organisations.rs"]
@@ -806,9 +810,12 @@ fn main() -> io::Result<()> {
     orders::commands(&mut access)?;
     handoffs::commands(&mut access)?;
     replacements::commands(&mut access)?;
+    learning_effects::commands(&mut access)?;
+    notification_create::commands(&mut access)?;
     if let Some(writer) = writer.as_deref() {
         chat_write::hooks(&mut out, writer)?;
         writers::install(&mut out, writer)?;
+        learning_effects::install(&mut out, writer)?;
         receipts::separate_writers(&mut out, writer)?;
         channels::separate_writers(&mut out, writer)?;
         orders::separate_writers(&mut out, writer)?;

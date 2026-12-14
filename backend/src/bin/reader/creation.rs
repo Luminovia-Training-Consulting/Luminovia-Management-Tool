@@ -31,7 +31,7 @@ pub(super) fn commands(
     c.install("create_job_","(select manager from private.market_actor) and current_setting('request.path',true) in ('/rpc/training_offer_creator_draft_action','/rpc/create_job','/rpc/create_capacity_job','/rpc/create_commission_job','/rpc/publish_client_request','/rpc/create_course_run_job','/rpc/create_training_offer_from_preset')",&[
  ("companies","id,name,time_zone","public.organisations","archived_at is null","select,insert,update(id)"),
  ("templates","id,title,description,owner_organisation_id","public.course_templates","archived_at is null","select,insert,update(id)"),
- ("runs","id,organisation_id,template_id,time_zone,delivery_type,venue,published,own_lecturers_only","public.course_runs","archived_at is null","select,insert,update(id)"),
+ ("runs","id,organisation_id,template_id,time_zone,delivery_type,venue,published,own_lecturers_only,creation_origin","public.course_runs","archived_at is null","select,insert,update(id)"),
  ("courses","id,course_run_id,starts_at,ends_at","public.course_sessions","true","select,insert(course_run_id,starts_at,ends_at),update(id)"),
  ("drafts","id,course_run_id","public.jobs","status='draft'","select"),
  ("jobs","id,course_run_id,title,description,customer_name,delivery_type,location,time_zone,status,amount,currency,rate_unit,total_amount,terms,requires_contract,claim_deadline,created_by,capacity,capacity_basis,company_internal,terms_version,lifecycle_version","public.jobs","created_by=auth.uid() and status in ('draft','published')","select,insert,update(status,lifecycle_version)"),

@@ -15,6 +15,6 @@ pub(super) fn commands(c: &mut Commands<'_, impl Write>) -> io::Result<()> {
  ("corrections","credited_payment_ids","private.invoice_series_corrections","withdrawn_at is null","select"),
  ("credits","payment_id","private.invoice_series_credits","exists(select from public.invoice_items x where x.active and x.invoice_id=invoice_series_credits.invoice_id)","select"),
  ("audit","actor_id,action,resource_id,details","public.audit_events","actor_id=auth.uid() and ((action='invoice.reviewed' and resource_id in(select id from private.billing_invoices)) or (action in ('invoice.payment_recorded','invoice.payment_voided') and resource_id in(select id from private.billing_payments)))","insert"),
- ("notices","user_id,kind,resource_id,created_at,read_at","public.notifications","kind in ('invoice_approved','invoice_rejected','invoice_cancelled','invoice_paid','invoice_fully_credited','payment_received') and exists(select from private.billing_invoices i where i.user_id=notifications.user_id and i.id=notifications.resource_id)","select,insert(user_id,kind,resource_id),update(created_at,read_at)")
+ ("notices","user_id,kind,resource_id,created_at,read_at,id","public.notifications","kind in ('invoice_approved','invoice_rejected','invoice_cancelled','invoice_paid','invoice_fully_credited','payment_received') and exists(select from private.billing_invoices i where i.user_id=notifications.user_id and i.id=notifications.resource_id)","select,insert(user_id,kind,resource_id),update(created_at,read_at)")
  ])
 }

@@ -1,0 +1,28 @@
+# Optional second compose file, paired only with selfhost/compose.yml.
+# Mount directories so a worker restart never leaves a stale socket bind.
+# Deliberately exclude the mail worker, DB credentials and database socket.
+services:
+  functions:
+    environment:
+      LUMINOVIA_FINANCE_PUBLISHABLE_KEY: ${SUPABASE_PUBLISHABLE_KEY:?Missing CMS public key}
+      PORTAL_RUST_EDGE_USERS: ${PORTAL_RUST_EDGE_USERS:-0}
+      PORTAL_RUST_ENTRY_WORKER: ${PORTAL_RUST_ENTRY_WORKER:-0}
+      PORTAL_RUST_FILES_WORKER: ${PORTAL_RUST_FILES_WORKER:-0}
+      PORTAL_RUST_IDENTITY_WORKER: ${PORTAL_RUST_IDENTITY_WORKER:-0}
+      PORTAL_RUST_LAUNCH_WORKER: ${PORTAL_RUST_LAUNCH_WORKER:-0}
+      PORTAL_RUST_PLATFORM_WORKER: ${PORTAL_RUST_PLATFORM_WORKER:-0}
+      PORTAL_RUST_INTEGRATION_WORKER: ${PORTAL_RUST_INTEGRATION_WORKER:-0}
+      PORTAL_RUST_SOCKET_LAYOUT: nested
+    volumes:
+      - type: bind
+        source: /run/luminovia-edge
+        target: /run/luminovia/edge
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: /etc/luminovia/edge-keys
+        target: /run/luminovia/keys
+        read_only: true
+        bind:
+          create_host_path: false

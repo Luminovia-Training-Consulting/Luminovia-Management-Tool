@@ -1,0 +1,35 @@
+[Unit]
+Description=Luminovia scheduled retention batch
+After=docker.service
+Requisite=docker.service
+ConditionPathExists=/etc/luminovia/maintenance/retention-v1.approved
+
+[Service]
+Type=oneshot
+User=luminovia-maintenance
+Group=luminovia-maintenance
+Environment=LUMINOVIA_MAINTENANCE=0
+EnvironmentFile=/etc/luminovia/maintenance/retention.env
+LoadCredential=database.password:/etc/luminovia/maintenance/database.password
+Environment=LUMINOVIA_MAINTENANCE_DB_PASSWORD_FILE=%d/database.password
+ExecStart=/opt/luminovia-portal/finance/luminovia-maintenance --tick
+TimeoutStartSec=65
+TimeoutStopSec=10
+Restart=no
+UMask=0077
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+RestrictAddressFamilies=AF_UNIX
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+MemoryMax=128M
+TasksMax=12
+LimitCORE=0

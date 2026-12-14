@@ -172,7 +172,34 @@ try {
     await command("docker", [
         "exec", `supabase_db_${config.id}`, "psql", "-X", "-qAt", "-U", "supabase_admin",
         "-d", "postgres", "-v", "ON_ERROR_STOP=1", "-c",
-        "select private.ensure_administration_activity_schedule(); select private.ensure_course_curriculum_schedule(); select private.ensure_job_publication_schedule(); select private.ensure_chat_retention_schedule(); select private.ensure_login_attempt_retention_schedule(); select private.ensure_company_course_webhook_retention_schedule()",
+        "select private.ensure_course_curriculum_schedule(); select private.ensure_job_publication_schedule()",
+        // The maintenance installer leaves all four rows disabled. Serialize the
+        // legacy bootstrap with an operator switching ownership of retention.
+        "-c", `do $retention$
+begin
+  perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('luminovia:retention-cutover',0));
+  if pg_catalog.to_regnamespace('maintenance') is not null then
+    if not exists (select from pg_catalog.pg_roles where rolname=current_user and rolsuper)
+       or exists (select from maintenance.schedule
+         where job not in ('administration-activity','chat','login-attempt','company-course-webhook'))
+       or exists (select from (values ('administration-activity'),('chat'),('login-attempt'),('company-course-webhook')) j(name)
+         where not exists (select from maintenance.schedule s where s.job=j.name)) then
+      raise exception 'Unexpected retention control state';
+    end if;
+    if exists (select from maintenance.schedule where enabled) then
+      if exists (select from maintenance.schedule where not enabled)
+         or exists (select from maintenance.legacy) then
+        raise exception 'Conflicting retention schedules';
+      end if;
+      return;
+    end if;
+  end if;
+  perform private.ensure_administration_activity_schedule();
+  perform private.ensure_chat_retention_schedule();
+  perform private.ensure_login_attempt_retention_schedule();
+  perform private.ensure_company_course_webhook_retention_schedule();
+end;
+$retention$;`,
     ], {quiet: true, log, timeoutMs: 10000, signal});
     await command(process.execPath, ["scripts/local-env.mjs"], {
         quiet: true,

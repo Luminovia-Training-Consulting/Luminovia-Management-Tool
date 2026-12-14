@@ -78,7 +78,10 @@ export async function workerRequest<T>(
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     const path = "/run/luminovia/" + family;
-    const raw = await Deno.readFile(path + ".key");
+    const nested = Deno.env.get("PORTAL_RUST_SOCKET_LAYOUT") === "nested";
+    const raw = await Deno.readFile(
+      (nested ? "/run/luminovia/keys/" + family : path) + ".key",
+    );
     if (!/^[a-fA-F0-9]{64}\n?$/.test(decoder.decode(raw))) return unavailable;
     const key = await crypto.subtle.importKey(
       "raw",
@@ -88,7 +91,11 @@ export async function workerRequest<T>(
       ["sign", "verify"],
     );
     raw.fill(0);
-    conn = await Deno.connect({ transport: "unix", path: path + ".sock" });
+    conn = await Deno.connect({
+      transport: "unix",
+      path: (nested ? "/run/luminovia/edge/" + family + "/" + family : path) +
+        ".sock",
+    });
     timer = setTimeout(() => conn?.close(), 13000);
     const challenge = await read(conn, 32);
     const header = new Uint8Array(36);

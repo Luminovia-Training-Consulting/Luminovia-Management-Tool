@@ -108,7 +108,9 @@ impl Command {
         }
         crate::invoice_repository::orders::confirmed(db, claim).await?;
         sqlx::query("insert into private.allocate_events(claim_id,actor_id,event_type) values ($1::text::uuid,auth.uid(),'confirmed')").bind(claim).execute(&mut *db).await?;
-        sqlx::query("insert into private.allocate_notices(user_id,kind,resource_id) values ($1::text::uuid,'claim_confirmed',$2::text::uuid)").bind(&self.person).bind(claim).execute(&mut *db).await?;
+        crate::invoice_repository::notification_create::Notice::Claim(&self.person)
+            .insert(db, claim)
+            .await?;
         let room = sqlx::query_scalar::<_, String>(
             "select id::text from private.allocate_rooms where job_id=$1::text::uuid for update",
         )

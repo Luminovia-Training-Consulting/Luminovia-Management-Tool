@@ -333,8 +333,11 @@ pub(super) async fn copy(db: &mut PgConnection, p: Input) -> Result<Value> {
     } else {
         "online"
     };
-    let destination:String=sqlx::query_scalar("insert into private.calendar_new_run(template_id,organisation_id,time_zone,delivery_type,published,venue,teaching_language,creation_origin) values($1::text::uuid,$2::text::uuid,$3,$4,false,'',$5,'staff') returning id::text")
- .bind(template_id).bind(org).bind(zone).bind(mode).bind(language).fetch_one(&mut *db).await?;
+    let origin = crate::invoice_repository::job_effects::origin(db, None).await?;
+    let destination:String=sqlx::query_scalar("insert into private.calendar_new_run(template_id,organisation_id,time_zone,delivery_type,published,venue,teaching_language,creation_origin) values($1::text::uuid,$2::text::uuid,$3,$4,false,'',$5,$6) returning id::text")
+ .bind(template_id).bind(org).bind(zone).bind(mode).bind(language).bind(origin).fetch_one(&mut *db).await?;
+    crate::invoice_repository::job_effects::inserted(db).await?;
+
     target(db, &destination).await?;
     settings(
         db,
