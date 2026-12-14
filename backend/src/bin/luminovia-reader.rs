@@ -92,6 +92,8 @@ mod invitations;
 mod invoice_cases;
 #[path = "reader/jobs.rs"]
 mod jobs;
+#[path = "reader/knowledge.rs"]
+mod knowledge;
 #[path = "reader/learning.rs"]
 mod learning;
 #[path = "reader/learning_files.rs"]
@@ -340,6 +342,7 @@ fn main() -> io::Result<()> {
         .chain(replacements::PROJECTIONS)
         .chain(readiness::PROJECTIONS)
         .chain(learning_files::PROJECTIONS)
+        .chain(knowledge::PROJECTIONS)
         .chain(attendance::PROJECTIONS)
         .chain(academy::PROJECTIONS)
         .chain(pathways::PROJECTIONS)
@@ -425,6 +428,7 @@ fn main() -> io::Result<()> {
     lifecycle::commands(&mut access)?;
     creation::commands(&mut access)?;
     catalogue::commands(&mut access)?;
+    knowledge::commands(&mut access)?;
     classes::commands(&mut access)?;
     creator::commands(&mut access)?;
     readiness::commands(&mut access)?;
