@@ -1,0 +1,161 @@
+//! Strict registries take precedence over ordinary ownership. A personal
+//! annotation is always joined by both document and authenticated account.
+use super::{Projection, commands::Commands};
+pub(super) const PROJECTIONS: &[Projection] = &[
+    Projection::new(
+        "filing_actor",
+        r#"select a.id,i.edition='internal' internal,current_setting('request.path',true) route,
+ nullif(current_setting('luminovia.filing_target',true),'')::uuid target,
+ nullif(current_setting('luminovia.filing_version',true),'')::uuid version_key,
+ nullif(current_setting('luminovia.filing_session',true),'')::uuid session_key,
+ exists(select from private.reader_grants where permission='jobs.manage') jobs,
+ exists(select from private.reader_roles where role in ('lecturer','senior_lecturer')) teacher,
+ exists(select from private.reader_grants where permission='finance.gross.read') gross,
+ exists(select from private.reader_grants where permission='support.manage') support,
+ exists(select from private.reader_grants where permission='users.manage') users
+ from private.reader_identity a cross join private.reader_installation i where a.operational
+ and ((i.edition='internal' and current_setting('request.path',true) in ('/rpc/document_discovery','/rpc/rename_document',
+ '/rpc/save_document_organisation','/rpc/save_course_teaching_outline'))
+ or current_setting('request.path',true)='/rpc/attach_course_session_evidence')"#,
+    ),
+    // An admin may manage any other account. Management can only manage
+    // lower roles, and lecturers cannot outrank a lecturer target.
+    Projection::new(
+        "filing_certificate_targets",
+        r#"select p.id from public.profiles p cross join private.filing_actor a
+ where a.internal and a.users and p.active and p.id<>a.id
+ and exists(select from private.reader_grants where permission='qualifications.verify')
+ and exists(select from private.reader_grants where permission='users.roles.manage')
+ and exists(select from public.user_roles where user_id=p.id and role in ('lecturer','senior_lecturer'))
+ and (exists(select from private.reader_roles where role='admin')
+ or (exists(select from private.reader_roles where role='management')
+ and not exists(select from public.user_roles where user_id=p.id and role in ('admin','management'))))"#,
+    ),
+    // Installer also excludes the optional website attachment registry.
+    Projection::new(
+        "filing_visible",
+        r#"select d.id,d.owner_id,d.uploaded_by,d.scope,d.kind,d.room_id,d.job_id,d.original_name,
+ d.mime_type,d.size_bytes,d.status,d.current_version_id,d.created_at,d.deleted_at,d.client_id,d.message_only
+ from private.filing_actor a cross join public.documents d
+ where a.internal and (a.route='/rpc/document_discovery' or (a.route in ('/rpc/rename_document','/rpc/save_document_organisation') and d.id=a.target))
+ and d.deleted_at is null and d.kind in ('material','chat','cv','certificate','contract','invoice','avatar')
+ and not exists(select from private.learning_file_fences f where f.id=d.id)
+ and case
+ when exists(select from private.accounting_customer_credit_notes n where n.document_id=d.id) then
+ a.gross and d.status='clean' and d.kind='invoice'
+ when exists(select from private.company_invoice_intakes x where x.document_id=d.id) then
+ d.status='clean' and exists(select from private.company_invoice_intakes x
+ join public.document_versions v on v.id=x.document_version_id and v.document_id=x.document_id
+ where x.document_id=d.id and x.status in ('pending','approved') and v.status='clean' and d.current_version_id=v.id
+ and (a.gross or (a.jobs and exists(select from private.reader_roles where role='management')
+ and exists(select from private.reader_grants where permission='organisations.manage'))
+ or x.organisation_id in(select organisation_id from private.dashboard_memberships)))
+ when exists(select from private.accounting_customer_invoices i where i.document_id=d.id) then
+ d.status='clean' and d.kind='invoice' and exists(select from private.accounting_customer_invoices i
+ where i.document_id=d.id and (a.gross or i.organisation_id in(select organisation_id from private.dashboard_memberships)))
+ when d.kind='material' and d.scope in ('job_before','job_after') and not exists(select from private.reader_visible_jobs j where j.id=d.job_id) then false
+ when d.scope='personal' and d.kind='certificate' and d.uploaded_by=a.id and d.owner_id in(select id from private.filing_certificate_targets) then true
+ else (d.scope not in ('job_before','job_after') or a.jobs or a.teacher)
+ and (d.scope<>'personal' or d.kind<>'contract' or d.owner_id=a.id
+ or (d.uploaded_by=a.id and exists(select from private.reader_grants where permission='contracts.manage')))
+ and (not d.message_only or (d.scope='room' and d.kind='chat' and d.room_id in(select id from private.reader_task_rooms)
+ and (d.owner_id=a.id or exists(select from public.messages m where m.document_id=d.id and m.room_id=d.room_id and m.deleted_at is null))))
+ and case
+ when exists(select from private.support_attachments x where x.document_id=d.id) then
+ exists(select from private.support_attachments x join private.support_tickets t on t.id=x.ticket_id
+ where x.document_id=d.id and (a.support or (not x.internal and t.requester_id=a.id)))
+ when d.scope='room' then d.room_id in(select id from private.reader_task_rooms)
+ when d.scope='personal' then d.owner_id=a.id or (d.kind='cv' and a.users)
+ or (d.kind='contract' and exists(select from private.reader_grants where permission='contracts.read'))
+ or (d.kind='invoice' and exists(select from private.reader_grants where permission='finance.manage'))
+ else a.jobs or exists(select from public.job_claims c where c.job_id=d.job_id and c.lecturer_id=a.id and c.status='confirmed')
+ or (d.scope='job_before' and a.teacher and exists(select from public.jobs j where j.id=d.job_id and j.status='published'))
+ end end"#,
+    ),
+    Projection::new(
+        "filing_search",
+        r#"select d.*,coalesce(o.tags,'{}'::text[]) personal_tags,
+ coalesce(o.folder,'') personal_folder,coalesce(o.version,0) personal_version
+ from private.filing_visible d left join private.document_organisation o on o.document_id=d.id and o.user_id=auth.uid()
+ where current_setting('request.path',true)='/rpc/document_discovery'"#,
+    ),
+    Projection::new(
+        "filing_outline",
+        r#"select r.id run_id,v.id version_id,d.id document_id
+ from private.filing_actor a join public.course_runs r on r.id=a.target and r.archived_at is null
+ join public.document_versions v on v.id=a.version_key and v.uploaded_by=a.id and v.status='clean' and v.sha256 ~ '^[0-9a-f]{64}$'
+ join private.learning_file_documents d on d.id=v.document_id and d.unfenced and d.deleted_at is null
+ and d.owner_id=a.id and d.uploaded_by=a.id and d.scope='personal' and d.kind='material'
+ where a.route='/rpc/save_course_teaching_outline' and a.internal
+ and (a.teacher or (a.jobs and exists(select from private.reader_roles where role='admin')))
+ and exists(select from public.course_sessions s where s.course_run_id=r.id and s.ends_at>now())
+ and exists(select from public.jobs j join public.job_claims c on c.job_id=j.id and c.lecturer_id=a.id and c.status='confirmed'
+ join public.assignment_sessions s on s.claim_id=c.id and s.released_at is null where j.course_run_id=r.id and j.status<>'archived')"#,
+    ),
+    Projection::new(
+        "filing_course",
+        r#"select c.id,c.organisation_id,a.internal,c.installed_release,c.edition,a.session_key,a.version_key
+ from private.filing_actor a join private.learning_file_context c on c.id=a.target
+ join public.course_sessions s on s.id=a.session_key and s.course_run_id=c.id
+ where a.route='/rpc/attach_course_session_evidence' and c.premium and c.writable
+ and (c.manager or c.teacher or (c.client and (a.internal or not exists(select from private.reader_roles where role in ('management','lecturer','senior_lecturer')))))"#,
+    ),
+    // Academy uploads are dedicated evidence and cannot be ordinary course materials.
+    Projection::new(
+        "filing_evidence",
+        r#"select c.id run_id,c.internal,c.session_key session_id,d.id document_id,v.id version_id
+ from private.filing_course c join public.document_versions v on v.id=c.version_key
+ join public.documents d on d.id=v.document_id and d.current_version_id=v.id
+ where d.owner_id=auth.uid() and d.uploaded_by=auth.uid() and d.deleted_at is null and d.scope='personal' and d.kind='material'
+ and d.status='clean' and v.status='clean' and v.sha256 is not null and d.mime_type='application/pdf' and v.mime_type='application/pdf'
+ and not exists(select from private.learning_file_fences f where f.id=d.id)
+ and not exists(select from private.support_attachments x where x.document_id=d.id)
+ and not exists(select from private.accounting_customer_invoices x where x.document_id=d.id)
+ and not exists(select from private.accounting_customer_credit_notes x where x.document_id=d.id)
+ and not exists(select from private.company_invoice_intakes x where x.document_id=d.id and x.status='pending')
+ and (c.internal or (v.uploaded_by=auth.uid() and v.version=1
+ and (v.scanner_version like 'ClamAV %' or v.scanner_version='Luminovia file format validation v1'
+ or (c.edition in ('customer-managed','customer-self-hosted') and v.scanner_version='Academy file validation v1 (no malware scan)'))
+ and exists(select from private.academy_course_material_intake x
+ where x.run_id=c.id and x.session_id=c.session_key and x.version_id=v.id and x.purpose='attendance_evidence'
+ and x.expected_sha256=v.sha256 and x.release_commit=c.installed_release)))"#,
+    ),
+];
+pub(super) fn commands(c: &mut Commands<'_, impl std::io::Write>) -> std::io::Result<()> {
+    c.install("filing_","exists(select from private.filing_actor where route<>'/rpc/document_discovery')",&[
+ ("actor_lock","id","public.profiles","id=auth.uid() and active","select,update(id)"),
+ ("audit","actor_id,action,resource_id,details","public.audit_events","actor_id=auth.uid() and exists(select from private.filing_actor a where (a.route='/rpc/rename_document' and resource_id=a.target and action in ('document.deleted','document.renamed')) or (a.route='/rpc/save_document_organisation' and resource_id=a.target and action='document.personal_organisation_changed') or (a.route='/rpc/save_course_teaching_outline' and resource_id=a.target and action='course.teaching_outline_saved') or (a.route='/rpc/attach_course_session_evidence' and resource_id=a.session_key and action='course.attendance_evidence_attached'))","insert"),
+ ])?;
+    c.install("filing_","current_setting('request.path',true)='/rpc/rename_document'",&[
+ ("owned","id,original_name,deleted_at","public.documents","id in(select id from private.filing_visible) and owner_id=auth.uid()","select,update(original_name,deleted_at)"),
+ ("archive","id,deleted_at","public.documents","id in(select id from private.filing_visible) and owner_id<>auth.uid() and scope in ('job_before','job_after') and kind='material' and job_id is not null and (select jobs from private.filing_actor)","select,update(deleted_at)")
+ ])?;
+    c.install("filing_","current_setting('request.path',true)='/rpc/save_document_organisation'",&[
+ ("label_lock","id","public.documents","id in(select id from private.filing_visible) and deleted_at is null","select,update(id)"),
+ ("labels","user_id,document_id,tags,folder,version,updated_at","private.document_organisation","user_id=auth.uid() and document_id in(select id from private.filing_visible)","select,insert(user_id,document_id,tags,folder),update(tags,folder,version,updated_at)")
+ ])?;
+    c.install("filing_","exists(select from private.filing_outline) or exists(select from private.filing_evidence)",&[
+ ("document","id","public.documents","owner_id=auth.uid() and id in(select document_id from private.filing_outline union all select document_id from private.filing_evidence)","select,update(id)"),
+ ("version","id","public.document_versions","id in(select version_id from private.filing_outline union all select version_id from private.filing_evidence)","select,update(id)")
+ ])?;
+    c.install("filing_","exists(select from private.filing_outline)",&[
+ ("outline_run","id","public.course_runs","id=(select run_id from private.filing_outline) and archived_at is null","select,update(id)"),
+ ("outlines","course_run_id,lecturer_id,version_id,revision,updated_at","private.course_teaching_outlines","course_run_id=(select run_id from private.filing_outline) and lecturer_id=auth.uid()","select,insert(course_run_id,lecturer_id,version_id,revision),update(version_id,revision,updated_at)")
+ ])?;
+    c.install("filing_","exists(select from private.filing_course)",&[
+ ("identity","singleton","private.installation_identity","singleton and edition<>'internal'","select,update(singleton)"),
+ ("roles","role","public.user_roles","user_id=auth.uid()","select,update(role)"),
+ ("run","id","public.course_runs","id=(select id from private.filing_course) and archived_at is null","select,update(id)"),
+ ("platform","singleton","private.platform_lms_settings","singleton and enabled","select,update(singleton)"),
+ ("company","id","public.organisations","id=(select organisation_id from private.filing_course) and archived_at is null","select,update(id)"),
+ ("premium","organisation_id","private.company_premium_settings","organisation_id=(select organisation_id from private.filing_course) and enabled and activation","select,update(organisation_id)"),
+ ("clients","organisation_id","public.client_organisation_memberships","user_id=auth.uid() and organisation_id=(select organisation_id from private.filing_course)","select,update(organisation_id)"),
+ ("session","id","public.course_sessions","(id,course_run_id) in(select session_key,id from private.filing_course)","select,update(id)")
+ ])?;
+    c.install("filing_","exists(select from private.filing_evidence)",&[
+ ("resources","id,run_id,version_id,audience,category,created_by,removed_at","private.course_resources","audience='client' and (run_id,version_id) in(select run_id,version_id from private.filing_evidence where internal)","select,insert(run_id,version_id,audience,category,created_by),update(removed_at)"),
+ ("attachments","id,session_id,resource_id,version_id,attached_by,source","private.course_attendance_evidence","(session_id,version_id) in(select session_id,version_id from private.filing_evidence where internal or course_attendance_evidence.source='academy_scan')","select"),
+ ("attach_internal","id,session_id,resource_id,version_id,attached_by","private.course_attendance_evidence","attached_by=auth.uid() and (session_id,version_id) in(select session_id,version_id from private.filing_evidence where internal) and resource_id in(select id from private.filing_resources where removed_at is null)","select,insert(session_id,resource_id,version_id,attached_by)"),
+ ("attach_scan","id,session_id,version_id,attached_by,source","private.course_attendance_evidence","attached_by=auth.uid() and source='academy_scan' and (session_id,version_id) in(select session_id,version_id from private.filing_evidence where not internal)","select,insert(session_id,version_id,attached_by,source)")
+ ])
+}

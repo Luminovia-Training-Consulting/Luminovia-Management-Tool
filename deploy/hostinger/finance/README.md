@@ -699,3 +699,5 @@ Gradebooks and exports, coursework, examinations, completion policy, content stu
 The assessment and enrolment APIs enforce visibility, exam state and delivery access within the caller transaction. Integration keys are returned only once. The command role never selects signing secrets or the intermediate credential projections. Course instruction acknowledgements and readiness receipts use the current course revision.
 
 Workspace edits share the completion reader. Quiz solutions and unfiltered workspace facts are not granted to the caller. LTI deep links require the installation session table. Task retries verify the original payload, and training escalations pin the issue fingerprint, chosen deadline and course before generating history and an assignment notification.
+
+Company import receipts retain the caller and target. A duplicate course and a changed receipt produce distinct PT409 messages. Table rows dispatch to the same guarded Rust handlers as form submissions. Mail delivery diagnostics also retain the existing no-argument GET endpoint.

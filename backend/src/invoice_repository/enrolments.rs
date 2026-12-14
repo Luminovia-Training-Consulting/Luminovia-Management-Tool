@@ -113,3 +113,27 @@ impl Context {
         Ok(())
     }
 }
+pub(super) async fn import_learner(db: &mut PgConnection, run: &str, number: &str) -> Result<()> {
+    let list = attendance::candidates(
+        db,
+        serde_json::from_value(json!({"p_course_run_id":run,"p_search":number}))
+            .map_err(|_| BAD)?,
+    )
+    .await?;
+    let user = list
+        .as_array()
+        .ok_or(INVALID)?
+        .iter()
+        .find(|row| row["luminovia_user_id"] == number)
+        .and_then(|row| row["user_id"].as_str())
+        .ok_or(BAD)?;
+    attendance::manage(
+        db,
+        serde_json::from_value(
+            json!({"p_course_run_id":run,"p_user_id":user,"p_status":"enrolled"}),
+        )
+        .map_err(|_| BAD)?,
+    )
+    .await?;
+    Ok(())
+}

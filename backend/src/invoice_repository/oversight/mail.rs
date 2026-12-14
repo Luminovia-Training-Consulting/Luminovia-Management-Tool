@@ -1,0 +1,122 @@
+use super::*;
+use std::cmp::Reverse;
+use std::collections::HashMap;
+
+pub(super) async fn configuration(db: &mut PgConnection, _: Empty) -> Result<Value> {
+    let settings=sqlx::query("select version::int,smtp_enabled,smtp_host,smtp_port::int,smtp_security,smtp_sender_email,smtp_sender_name,
+ smtp_configured,imap_enabled,imap_host,imap_port::int,imap_security,imap_configured from private.oversight_transport")
+ .fetch_optional(&mut *db).await?.ok_or(DENIED)?;
+    let mut tests = HashMap::new();
+    for r in sqlx::query("select distinct on(t.protocol) protocol::text,status::text,error_code,created_at::text,finished_at::text from private.oversight_tests t order by t.protocol,t.created_at desc").fetch_all(db).await?{
+ tests.insert(text(&r,"protocol")?,json!({"status":text(&r,"status")?,"error_code":optional(&r,"error_code")?,
+ "created_at":at(&r,"created_at")?,"finished_at":optional(&r,"finished_at")?.as_deref().map(instant).transpose()?}));
+ }
+    let mut out = json!({"version":settings.try_get::<i32,_>("version")?});
+    for protocol in ["smtp", "imap"] {
+        let key = |field: &str| format!("{protocol}_{field}");
+        out[protocol] = json!({"enabled":flag(&settings,&key("enabled"))?,"host":optional(&settings,&key("host"))?,
+ "port":settings.try_get::<Option<i32>,_>(key("port").as_str())?,"security":optional(&settings,&key("security"))?,
+ "credentials_configured":flag(&settings,&key("configured"))?,"last_test":tests.remove(protocol)});
+    }
+    out["smtp"]["sender_name"] = json!(optional(&settings, "smtp_sender_name")?);
+    out["smtp"]["sender_email"] = json!(optional(&settings, "smtp_sender_email")?);
+    Ok(out)
+}
+
+type Failure = (Reverse<jiff::Timestamp>, String, Value);
+fn invitation(r: &PgRow, retry: bool) -> Result<Failure> {
+    let id = text(r, "id")?;
+    let failed = text(r, "failed_at")?;
+    let rejected = flag(r, "delivery_rejected")?;
+    Ok((
+        Reverse(stamp(&failed)?),
+        id.clone(),
+        json!({"id":id,"kind":"invitation","status":if rejected{"failed"}else{"uncertain"},
+ "recipient":text(r,"email")?,"created_at":at(r,"created_at")?,"failed_at":instant(&failed)?,"error_code":null,
+ "retry_allowed":retry&&rejected&&flag(r,"unclaimed")?}),
+    ))
+}
+async fn internal(db: &mut PgConnection, actor: &PgRow, out: &mut Vec<Failure>) -> Result<()> {
+    let access = flag(actor, "users")? && flag(actor, "roles")?;
+    let admin = flag(actor, "admin")?;
+    let management = flag(actor, "management")?;
+    let gross = flag(actor, "gross")?;
+    let invitations=sqlx::query("select i.id::text,email,created_at::text,coalesce(completed_at,created_at)::text as failed_at,delivery_rejected,unclaimed,
+ requested_role::text,organisation_id is not null as linked from private.oversight_invites i order by coalesce(i.completed_at,i.created_at) desc,i.id limit 80")
+ .fetch_all(&mut *db).await?;
+    let ids = invitations
+        .iter()
+        .map(|r| text(r, "id"))
+        .collect::<Result<Vec<_>>>()?;
+    let mut dispatches = HashMap::new();
+    for r in sqlx::query("select id::text,status::text,delivery_class_bound,placed from private.oversight_dispatch where id=any($1::text[]::uuid[])").bind(&ids).fetch_all(db).await?{
+ let valid=text(&r,"status")?=="failed"&&(!flag(&r,"delivery_class_bound")?||flag(&r,"placed")?);
+ dispatches.entry(text(&r,"id")?).and_modify(|v|*v=false).or_insert(valid);
+ }
+    for row in invitations {
+        let role = text(&row, "requested_role")?;
+        let assignable = match role.as_str() {
+            "admin" | "management" => admin,
+            "senior_lecturer" | "lecturer" | "guest" | "client" | "participant" => {
+                admin || management
+            }
+            _ => false,
+        };
+        let scoped = !flag(&row, "linked")?
+            || match role.as_str() {
+                "participant" => dispatches.get(&text(&row, "id")?) == Some(&true),
+                "client" => gross,
+                _ => true,
+            };
+        out.push(invitation(&row, access && assignable && scoped)?);
+    }
+    Ok(())
+}
+async fn academy(db: &mut PgConnection, out: &mut Vec<Failure>) -> Result<()> {
+    for row in sqlx::query("select id::text,email,created_at::text,created_at::text as failed_at,delivery_rejected,status::text,unclaimed,company_invitation,delivery_course_bound,current_course
+ from private.oversight_academy i order by i.created_at desc,i.id limit 80").fetch_all(db).await?{
+ let scoped=flag(&row,"current_course")?||(!flag(&row,"company_invitation")?&&!flag(&row,"delivery_course_bound")?);
+ out.push(invitation(&row,scoped&&text(&row,"status")?=="failed")?);
+ }
+    Ok(())
+}
+pub(super) async fn failures(db: &mut PgConnection, _: Empty) -> Result<Value> {
+    let actor = sqlx::query(
+        "select edition,users,roles,gross,admin,management from private.oversight_actor where mail",
+    )
+    .fetch_optional(&mut *db)
+    .await?
+    .ok_or(DENIED)?;
+    let mut out = Vec::new();
+    if text(&actor, "edition")? == "internal" {
+        internal(db, &actor, &mut out).await?
+    } else {
+        academy(db, &mut out).await?
+    }
+    let rows=sqlx::query("select id::text,state::text,created_at::text,finished_at::text,error_code,active,confirmed,recipient
+ from private.oversight_failures f order by f.finished_at desc,f.id limit 80").fetch_all(&mut *db).await?;
+    let ids = rows
+        .iter()
+        .map(|r| text(r, "id"))
+        .collect::<Result<Vec<_>>>()?;
+    let mut tries = HashMap::new();
+    let retries:Vec<String>=sqlx::query_scalar("select outbox_id::text from private.oversight_retries where outbox_id=any($1::text[]::uuid[])").bind(&ids).fetch_all(db).await?;
+    for key in retries {
+        *tries.entry(key).or_insert(0) += 1;
+    }
+    for row in rows {
+        let key = text(&row, "id")?;
+        let state = text(&row, "state")?;
+        let retry = state == "failed"
+            && flag(&row, "active")?
+            && flag(&row, "confirmed")?
+            && tries.get(&key).copied().unwrap_or(0) < 3;
+        let failed = text(&row, "finished_at")?;
+        out.push((Reverse(stamp(&failed)?),key.clone(),json!({"id":key,"kind":"course","status":state,
+ "recipient":optional(&row,"recipient")?,"created_at":at(&row,"created_at")?,"failed_at":instant(&failed)?,"error_code":optional(&row,"error_code")?,"retry_allowed":retry})));
+    }
+    out.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
+    Ok(Value::Array(
+        out.into_iter().take(80).map(|(_, _, row)| row).collect(),
+    ))
+}

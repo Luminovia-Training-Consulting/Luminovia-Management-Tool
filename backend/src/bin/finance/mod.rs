@@ -266,7 +266,15 @@ async fn summary(
     if requires_reader && direct_reader.is_none() {
         return api_error(StatusCode::NOT_FOUND, "not_found", id);
     }
-    if method != Method::POST {
+    #[cfg(not(feature = "finance-db"))]
+    let mail_read = false;
+    #[cfg(feature = "finance-db")]
+    let mail_read = requires_reader
+        && uri.path() == "/rest/v1/rpc/mail_delivery_failures"
+        && method == Method::GET
+        && body.is_empty()
+        && uri.query().is_none();
+    if method != Method::POST && !mail_read {
         let mut response = api_error(StatusCode::METHOD_NOT_ALLOWED, "method_not_allowed", id);
         response
             .headers_mut()
@@ -453,6 +461,9 @@ async fn summary(
         };
         return match repository.direct_read(reader, authorization, args).await {
             Err(StatusCode::TOO_MANY_REQUESTS) => (StatusCode::TOO_MANY_REQUESTS,axum::Json(serde_json::json!({"code":"PT429","message":"Request limit reached","details":null,"hint":null}))).into_response(),
+            Err(StatusCode::ALREADY_REPORTED) => (StatusCode::CONFLICT,axum::Json(serde_json::json!({"code":"PT409","message":"course_json_existing_match","details":null,"hint":null}))).into_response(),
+            Err(StatusCode::CONFLICT) if matches!(uri.path(),"/rest/v1/rpc/company_import_course_json"|"/rest/v1/rpc/company_import_course_json_batch_item") => (StatusCode::CONFLICT,axum::Json(serde_json::json!({"code":"PT409","message":"Course exchange request changed or is no longer available","details":null,"hint":null}))).into_response(),
+            Ok(_) if uri.path()=="/rest/v1/rpc/rename_document" => StatusCode::NO_CONTENT.into_response(),
             Ok(output) => ([(header::CONTENT_TYPE, "application/json")], output).into_response(),
             Err(StatusCode::UNPROCESSABLE_ENTITY) if uri.path()=="/rest/v1/rpc/report_assignment_sick_day" => (StatusCode::BAD_REQUEST,axum::Json(serde_json::json!({"code":"22023","message":"emergency_financial_review_required","details":null,"hint":null}))).into_response(),
             Err(StatusCode::CONFLICT) if uri.path()=="/rest/v1/rpc/course_creator_draft_action" => (StatusCode::CONFLICT,axum::Json(serde_json::json!({"code":"40001","message":"Course draft changed","details":null,"hint":null}))).into_response(),

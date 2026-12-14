@@ -164,6 +164,7 @@ impl DashboardRepository {
             super::direct::Query::Records(request) => reader.records(session, *request).await,
         }
         .map_err(|error| match error {
+            ReadError::ExistingCourse => StatusCode::ALREADY_REPORTED,
             ReadError::Conflict => StatusCode::CONFLICT,
             ReadError::RateLimited => StatusCode::TOO_MANY_REQUESTS,
             ReadError::FinancialReview => StatusCode::UNPROCESSABLE_ENTITY,

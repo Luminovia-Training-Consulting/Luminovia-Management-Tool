@@ -14,13 +14,17 @@ mod capabilities;
 mod coursework;
 mod enrolments;
 mod exams;
+mod files_admin;
 mod forum;
 mod grading;
+mod import_orders;
 mod integrations;
 mod learning_files;
 mod lti;
 mod materials;
 mod messaging;
+mod organisations;
+mod oversight;
 mod participants;
 mod pathways;
 mod people;
@@ -103,6 +107,7 @@ pub struct InvoiceSession {
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum ReadError {
+    ExistingCourse,
     RateLimited,
     FinancialReview,
     BadRequest,

@@ -190,7 +190,11 @@ fn check_edition(r: &sqlx::postgres::PgRow, path: &str) -> Result<(), ReadError>
         }
     }
     let grace_allowed = match path {
-        "/rpc/course_instructor_rating_overview"
+        "/rpc/admin_audit_events"
+        | "/rpc/export_admin_audit_events"
+        | "/rpc/get_mail_configuration"
+        | "/rpc/mail_delivery_failures"
+        | "/rpc/course_instructor_rating_overview"
         | "/rpc/my_course_workspaces"
         | "/rpc/course_workspace"
         | "/rpc/course_workspace_entitlement"
@@ -251,7 +255,9 @@ fn check_edition(r: &sqlx::postgres::PgRow, path: &str) -> Result<(), ReadError>
         | "/rpc/course_class_options"
         | "/rpc/course_evaluation_comments"
         | "/rpc/authenticator_settings_available" => true,
-        "/rpc/academy_save_display_name"
+        "/rpc/clear_administration_activity"
+        | "/rpc/attach_course_session_evidence"
+        | "/rpc/academy_save_display_name"
         | "/rpc/academy_save_appearance"
         | "/rpc/clear_academy_public_logo"
         | "/rpc/clear_academy_pwa_icon"
@@ -276,6 +282,7 @@ fn check_edition(r: &sqlx::postgres::PgRow, path: &str) -> Result<(), ReadError>
         | "/rpc/submit_course_exam"
         | "/rpc/course_enrolment_candidates"
         | "/rpc/manage_course_enrolment"
+        | "/rpc/import_table_row"
         | "/rpc/cancel_own_course_enrolment"
         | "/rpc/publish_course_welcome_content"
         | "/rpc/set_course_exam_extra_time"

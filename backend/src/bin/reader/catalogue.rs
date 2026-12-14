@@ -71,6 +71,7 @@ pub(super) const PROJECTIONS: &[Projection] = &[
     ),
 ];
 pub(super) fn commands(c: &mut Commands<'_, impl std::io::Write>) -> std::io::Result<()> {
+    c.install("table_input_","current_setting('request.path',true)='/rpc/import_table_row' and exists(select from private.reader_identity where operational)",&[("receipts","actor_id,row_key,fingerprint","private.table_import_receipts","actor_id=auth.uid()","select,insert")])?;
     c.install("grant_edit_","current_setting('request.path',true)='/rpc/set_account_roles_checked' and (select roles from private.catalogue_actor)", &[
  ("profiles","id,active,luminovia_user_id","public.profiles","id=(select target from private.catalogue_actor)","select,update(id)"),
  ("roles","user_id,role","public.user_roles","user_id=(select target from private.catalogue_actor)","select,insert,delete"),

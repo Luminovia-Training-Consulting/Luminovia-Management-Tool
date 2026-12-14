@@ -1,0 +1,209 @@
+use super::*;
+use jiff::Timestamp;
+pub(super) fn keys(v: &Value, allowed: &str) -> Result<()> {
+    if v.as_object()
+        .ok_or(BAD)?
+        .keys()
+        .any(|k| !allowed.split_whitespace().any(|field| field == k))
+    {
+        return Err(BAD);
+    }
+    Ok(())
+}
+pub(super) fn has_nul(v: &Value) -> bool {
+    match v {
+        Value::String(s) => s.contains('\0'),
+        Value::Array(a) => a.iter().any(has_nul),
+        Value::Object(o) => o.iter().any(|(k, v)| k.contains('\0') || has_nul(v)),
+        _ => false,
+    }
+}
+pub(super) fn envelope(p: &Value) -> Result<()> {
+    keys(
+        p,
+        "format version organisation_name course run offer materials",
+    )?;
+    keys(
+        &p["course"],
+        "title description syllabus prerequisites exam_required topics planning_budget",
+    )?;
+    if p["format"] != "luminovia.course"
+        || p["version"].as_f64() != Some(1.0)
+        || !p["course"]["title"].is_string()
+        || !matches!(&p["organisation_name"], Value::Null | Value::String(_))
+        || p.get("materials")
+            .is_some_and(|v| v.as_array().is_none_or(|a| !a.is_empty()))
+    {
+        return Err(BAD);
+    }
+    Ok(())
+}
+pub(super) fn location(v: &Value) -> Result<()> {
+    let s = v.as_str().ok_or(BAD)?;
+    if s.chars().count() > 500
+        || s.to_lowercase().contains("www.")
+        || s.match_indices("://").any(|(i, _)| {
+            s[..i]
+                .chars()
+                .rev()
+                .take_while(|c| c.is_alphanumeric() || matches!(*c, '+' | '.' | '-'))
+                .any(char::is_alphabetic)
+        })
+    {
+        return Err(BAD);
+    }
+    Ok(())
+}
+// Match the legacy RPC's timestamp grammar. The request service stores
+// microseconds, so reject finer precision when inferring a rate quantity.
+pub(super) fn instant(v: &Value, strict: bool) -> Result<String> {
+    let raw = v.as_str().ok_or(BAD)?;
+    if !raw.is_ascii() || raw.len() < 17 || raw.as_bytes()[10] != b'T' {
+        return Err(BAD);
+    }
+    let end = if raw.ends_with('Z') {
+        raw.len() - 1
+    } else {
+        let n = raw.len() - 6;
+        if !matches!(raw.as_bytes()[n], b'+' | b'-') || raw.as_bytes()[n + 3] != b':' {
+            return Err(BAD);
+        }
+        n
+    };
+    if !matches!(end, 16 | 19)
+        && (end < 21
+            || raw.as_bytes()[19] != b'.'
+            || !raw[20..end].bytes().all(|b| b.is_ascii_digit())
+            || strict && end > 26)
+    {
+        return Err(BAD);
+    }
+    let expanded = if end == 16 {
+        format!("{}:00{}", &raw[..16], &raw[16..])
+    } else {
+        raw.to_owned()
+    };
+    let t = expanded.parse::<Timestamp>().map_err(|_| BAD)?;
+    let ns = t.as_nanosecond();
+    let us = ns.div_euclid(1000);
+    let tail = ns.rem_euclid(1000);
+    let rounded = i64::try_from(us + i128::from(tail > 500 || (tail == 500 && us % 2 != 0)))
+        .map_err(|_| BAD)?;
+    Ok(utc(Timestamp::from_microsecond(rounded).map_err(|_| BAD)?))
+}
+pub(super) fn validate(p: &mut Value) -> Result<()> {
+    let course = &p["course"];
+    if ["description", "syllabus", "prerequisites"]
+        .iter()
+        .any(|k| course.get(*k).is_some_and(|v| !v.is_string()))
+        || course.get("exam_required").is_some_and(|v| !v.is_boolean())
+        || !matches!(&course["planning_budget"], Value::Null | Value::Object(_))
+    {
+        return Err(BAD);
+    }
+    let inferred = !p["offer"].is_null() && p["offer"]["pricing"].get("total_amount").is_none();
+    let r = &mut p["run"];
+    if r.is_null() {
+        return Ok(());
+    }
+    keys(
+        r,
+        "time_zone delivery_type venue teaching_language exam_required sessions",
+    )?;
+    if !r["time_zone"].is_string()
+        || !matches!(r["delivery_type"].as_str(), Some("online" | "onsite"))
+        || r.get("exam_required").is_some_and(|v| !v.is_boolean())
+        || (!r["teaching_language"].is_null()
+            && !matches!(r["teaching_language"].as_str(), Some("de" | "en")))
+    {
+        return Err(BAD);
+    }
+    if let Some(v) = r.get("venue") {
+        location(v)?;
+    }
+    let slots = r["sessions"].as_array_mut().ok_or(BAD)?;
+    if !(1..=60).contains(&slots.len()) {
+        return Err(BAD);
+    }
+    for s in slots {
+        keys(s, "starts_at ends_at")?;
+        for k in ["starts_at", "ends_at"] {
+            s[k] = json!(instant(&s[k], inferred)?);
+        }
+    }
+    exchange::schedule(&r["sessions"], true)?;
+    Ok(())
+}
+pub(super) async fn batch_lock(db: &mut PgConnection, company: &str, p: &Value) -> Result<Value> {
+    let course = &p["course"];
+    let offer = &p["offer"];
+    let run = &p["run"];
+    let kind = if !offer.is_null() {
+        "job"
+    } else if run.is_null() {
+        "course_template"
+    } else {
+        "course_run"
+    };
+    let title = offer
+        .get("title")
+        .unwrap_or(&course["title"])
+        .as_str()
+        .ok_or(BAD)?;
+    let sessions = if run.is_null() {
+        json!([])
+    } else {
+        run["sessions"].clone()
+    };
+    let slots = exchange::schedule(&sessions, true)?;
+    if !(1..=200).contains(&title.trim().chars().count())
+        || (kind == "course_template") != slots.is_empty()
+    {
+        return Err(BAD);
+    }
+    // Keep the advisory key byte-compatible with PostgreSQL's UTC range
+    // rendering while both generations of the importer share the receipts.
+    sqlx::query("select pg_advisory_xact_lock(hashtextextended('course-json-batch:'||jsonb_build_array(
+ $1::text::uuid,$2::text,lower(btrim($3::text)),array(select tstzrange(starts_at,ends_at,'[)')
+ from jsonb_to_recordset($4::text::jsonb) slot(starts_at timestamptz,ends_at timestamptz) order by starts_at,ends_at))::text,0))")
+.bind(company).bind(kind).bind(title).bind(sessions.to_string()).execute(db).await?;
+    Ok(
+        json!({"key":"item","kind":kind,"organisation_id":company,"title":title,"sessions":sessions}),
+    )
+}
+pub(super) async fn topics(db: &mut PgConnection, items: Option<&Value>) -> Result<Vec<String>> {
+    let Some(items) = items else {
+        return Ok(vec![]);
+    };
+    let list = items.as_array().ok_or(BAD)?;
+    if list.len() > 50 {
+        return Err(BAD);
+    }
+    let mut labels = Vec::with_capacity(list.len());
+    for item in list {
+        keys(item, "kind label_de label_en")?;
+        let field = |k: &str, n: usize| -> Result<&str> {
+            let text = item[k].as_str().ok_or(BAD)?.trim_matches(' ');
+            if !(1..=n).contains(&text.chars().count()) {
+                return Err(BAD);
+            }
+            Ok(text)
+        };
+        labels.push((
+            field("kind", 80)?,
+            field("label_de", 200)?,
+            field("label_en", 200)?,
+        ));
+    }
+    labels.sort_unstable();
+    let mut ids = Vec::with_capacity(list.len());
+    for (kind, de, en) in labels {
+        let found=sqlx::query_scalar::<_,String>(r#"select id::text from private.order_import_topics
+ where kind collate "C"=$1 and label_de collate "C"=$2 and label_en collate "C"=$3 order by id limit 2 for share"#).bind(kind).bind(de).bind(en).fetch_all(&mut *db).await?;
+        if found.len() != 1 || ids.contains(&found[0]) {
+            return Err(BAD);
+        }
+        ids.push(found.into_iter().next().ok_or(BAD)?);
+    }
+    Ok(ids)
+}

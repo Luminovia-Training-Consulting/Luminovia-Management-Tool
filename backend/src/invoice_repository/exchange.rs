@@ -442,3 +442,21 @@ impl InvoiceRepository {
         serde_json::to_vec(&result).map_err(|_| ReadError::Invalid)
     }
 }
+pub(super) async fn company_match(
+    db: &mut PgConnection,
+    company: &str,
+    item: Value,
+) -> Result<bool> {
+    let mut review = Review::new(
+        Batch {
+            p_items: vec![item],
+        },
+        false,
+        false,
+        &BTreeSet::from([company.to_owned()]),
+    )?;
+    for kind in ["course_template", "course_run", "client_request", "job"] {
+        review.match_kind(db, kind).await?;
+    }
+    Ok(review.results.values().any(|items| !items.is_empty()))
+}

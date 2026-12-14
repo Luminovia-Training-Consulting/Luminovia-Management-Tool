@@ -86,6 +86,8 @@ mod expenses;
 mod feed;
 #[path = "reader/feedback.rs"]
 mod feedback;
+#[path = "reader/files_admin.rs"]
+mod files_admin;
 #[path = "reader/forum.rs"]
 mod forum;
 #[path = "reader/framework.rs"]
@@ -96,6 +98,8 @@ mod grading;
 mod handoffs;
 #[path = "reader/identity.rs"]
 mod identity;
+#[path = "reader/import_orders.rs"]
+mod import_orders;
 #[path = "reader/inbox.rs"]
 mod inbox;
 #[path = "reader/integrations.rs"]
@@ -122,6 +126,10 @@ mod materials;
 mod messaging;
 #[path = "reader/orders.rs"]
 mod orders;
+#[path = "reader/organisations.rs"]
+mod organisations;
+#[path = "reader/oversight.rs"]
+mod oversight;
 #[path = "reader/participants.rs"]
 mod participants;
 #[path = "reader/pathways.rs"]
@@ -396,6 +404,10 @@ fn main() -> io::Result<()> {
         .chain(participants::PROJECTIONS)
         .chain(messaging::PROJECTIONS)
         .chain(topics::PROJECTIONS)
+        .chain(import_orders::PROJECTIONS)
+        .chain(oversight::PROJECTIONS)
+        .chain(organisations::PROJECTIONS)
+        .chain(files_admin::PROJECTIONS)
         .chain(people::PROJECTIONS)
     {
         if view.name == "reader_identity" {
@@ -433,6 +445,8 @@ fn main() -> io::Result<()> {
                 | "enrol_welcome_files"
                 | "academy_exam_candidates"
                 | "ws_exam_files"
+                | "filing_visible"
+                | "filing_evidence"
                 | "notice_course_files"
         ) {
             writeln!(
@@ -486,6 +500,10 @@ fn main() -> io::Result<()> {
     knowledge::commands(&mut access)?;
     classes::commands(&mut access)?;
     creator::commands(&mut access)?;
+    import_orders::commands(&mut access)?;
+    organisations::commands(&mut access)?;
+    oversight::commands(&mut access)?;
+    files_admin::commands(&mut access)?;
     people::commands(&mut access)?;
     workspace::commands(&mut access)?;
     academy_profile::commands(&mut access)?;

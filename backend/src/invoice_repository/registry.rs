@@ -35,6 +35,10 @@ macro_rules! modules {
  }
 }
 modules! {
+    import_orders, IMPORT_ORDERS_ROUTES,ImportOrdersRequest,import_orders;
+    organisations, ORGANISATIONS_ROUTES,OrganisationsRequest,organisations;
+    oversight, OVERSIGHT_ROUTES,OversightRequest,oversight;
+    files_admin, FILES_ADMIN_ROUTES,FilesAdminRequest,files_admin;
     people, PEOPLE_ROUTES,PeopleRequest,people;
     workspace, WORKSPACE_ROUTES,WorkspaceRequest,workspace;
     academy_profile, ACADEMY_PROFILE_ROUTES,AcademyProfileRequest,academy_profile;

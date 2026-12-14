@@ -24,6 +24,7 @@ mod ratings;
 mod records;
 mod requests;
 mod settings;
+mod table;
 mod tokens;
 type Result<T> = std::result::Result<T, ReadError>;
 const BAD: ReadError = ReadError::BadRequest;
@@ -32,6 +33,7 @@ const STALE: ReadError = ReadError::Conflict;
 const DENIED: ReadError = ReadError::Denied;
 super::api_routes::api_routes! {
  CATALOGUE_ROUTES,CatalogueRequest,catalogue;
+ ImportRow(table::RowInput),"import_table_row",true,table::import;
  Personal(account::Empty),"ui_preferences",false,settings::personal;
  PatchPersonal(settings::Patch),"save_ui_preferences",true,settings::patch;
  Widgets(account::Empty),"dashboard_preferences",false,settings::widgets;
@@ -185,4 +187,7 @@ fn optional_id(value: &Value, key: &str) -> Result<Option<String>> {
         Value::String(s) => id(s).map(Some),
         _ => Err(BAD),
     }
+}
+pub(super) async fn import_request(db: &mut PgConnection, args: Value) -> Result<Value> {
+    requests::entry::create(db, serde_json::from_value(args).map_err(|_| BAD)?).await
 }

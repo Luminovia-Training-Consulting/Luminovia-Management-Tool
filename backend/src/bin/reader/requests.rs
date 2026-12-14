@@ -34,7 +34,7 @@ pub(super) const PROJECTIONS: &[Projection] = &[
     ),
 ];
 pub(super) fn commands(c: &mut Commands<'_, impl std::io::Write>) -> std::io::Result<()> {
-    c.install("request_write_","current_setting('request.path',true) in ('/rpc/cancel_client_request','/rpc/save_client_request_brief','/rpc/create_client_request','/rpc/create_client_request_with_brief','/rpc/repeat_client_request','/rpc/publish_client_request')",&[
+    c.install("request_write_","current_setting('request.path',true) in ('/rpc/company_import_course_json','/rpc/company_import_course_json_batch_item','/rpc/cancel_client_request','/rpc/save_client_request_brief','/rpc/create_client_request','/rpc/create_client_request_with_brief','/rpc/repeat_client_request','/rpc/publish_client_request')",&[
  ("publication","id,job_id,status,creation_options,publication_options,published_platform_percent,requested_by,organisation_id","private.client_course_requests","current_setting('request.path',true)='/rpc/publish_client_request' and id in(select id from private.request_selection) and ((select gross from private.pricing_capabilities) or (requested_by=auth.uid() and (select price_own from private.pricing_capabilities)))","select,update(status,job_id,publication_options,published_platform_percent)"),
  ("posted","id,terms,requires_contract,claim_deadline","public.jobs","id in(select job_id from private.request_write_publication)","select"),
  ("commissions","job_id,pricing_mode","private.job_commission_offers","job_id in(select job_id from private.request_write_publication)","select"),
