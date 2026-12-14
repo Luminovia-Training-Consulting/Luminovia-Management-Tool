@@ -11,6 +11,7 @@ mod classes;
 mod company;
 pub(super) mod courses;
 mod creator;
+mod operational;
 mod placement;
 mod premium;
 mod profile;
@@ -25,6 +26,7 @@ const STALE: ReadError = ReadError::Conflict;
 const DENIED: ReadError = ReadError::Denied;
 super::api_routes::api_routes! {
  CATALOGUE_ROUTES,CatalogueRequest,catalogue;
+ OperationalPreset(operational::Save),"save_training_operational_preset",true,operational::save;
  DraftList(creator::Selector),"course_creator_drafts",false,creator::list;
  TemplateBudget(creator::Template),"course_template_planning_budget",false,creator::budget;
  TemplateCopy(creator::Copy),"duplicate_course_template",true,creator::copy;

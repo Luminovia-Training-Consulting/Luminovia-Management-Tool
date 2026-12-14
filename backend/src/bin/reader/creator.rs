@@ -27,6 +27,12 @@ pub(super) const PROJECTIONS: &[Projection] = &[
 pub(super) fn commands(
     c: &mut super::commands::Commands<'_, impl std::io::Write>,
 ) -> std::io::Result<()> {
+    c.install("operational_","current_setting('request.path',true) in ('/rpc/save_training_operational_preset','/rpc/course_creator_draft_action') and exists(select from private.creator_actor where manager and internal)",&[
+ ("company","id","public.organisations","archived_at is null and id::text=current_setting('luminovia.preset_org',true)","select,update(id)"),
+ ("presets","id,organisation_id,name,revision,config,archived_at","private.training_operational_presets","organisation_id in(select id from private.operational_company)","select,insert(organisation_id,name,config),update(name,config,revision,archived_at)"),
+ ("contacts","id,organisation_id","public.organisation_contacts","archived_at is null and organisation_id in(select id from private.operational_company)","select,update(id)"),
+ ("workspace","run_id,contact_id,version","private.course_workspace_settings","contact_id in(select id from private.operational_contacts) and exists(select from public.course_runs r where r.id=run_id and r.organisation_id in(select id from private.operational_company) and r.archived_at is null and not r.published)","insert")
+ ])?;
     c.install("creator_copy_","current_setting('request.path',true)='/rpc/duplicate_course_template' and (select manager from private.creator_actor)",&[
  ("templates","id,title,description,syllabus,prerequisites,building_block_id,building_block_source_id,owner_organisation_id,exam_required","public.course_templates","true","select,insert,update(id)"),
  ("topics","template_id,topic_id","public.course_template_topics","true","select,insert"),

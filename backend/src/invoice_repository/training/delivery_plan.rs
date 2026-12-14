@@ -23,7 +23,12 @@ pub(in crate::invoice_repository) struct Plan {
     pub overrides_enabled: bool,
     pub overrides: BTreeMap<String, Value>,
 }
-fn resolve(mut input: Value, prior: &Value, base: bool, locations: &[Value]) -> Result<Value> {
+pub(in crate::invoice_repository) fn resolve(
+    mut input: Value,
+    prior: &Value,
+    base: bool,
+    locations: &[Value],
+) -> Result<Value> {
     let obj = input.as_object_mut().ok_or(BAD)?;
     if (base || obj.contains_key("mode"))
         && !matches!(

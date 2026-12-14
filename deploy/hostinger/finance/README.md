@@ -667,3 +667,5 @@ The emergency day command groups future assignment sessions by local teaching da
 The installer uses one definition registry for 14 migrated row hooks. Resolved commissions, default rate changes, copies, component updates and sick-day replacements no longer run the legacy normalizer when written by the designated command login. Other logins and transaction paths retain their existing hook behaviour.
 
 The creator list returns at most 120 owned summaries with editing drafts first. Only the exact selection returns an editing payload. The planning budget response shares catalogue amount and rate formatting. Template duplication preserves topic links, exam requirement, owner and building block provenance.
+
+Operational presets validate paired local times, time zone, organisation contacts and delivery configuration before saving. Rust serializes changes on the organisation and compares the requested revision. Archived settings cannot be overwritten by a stale tab.
