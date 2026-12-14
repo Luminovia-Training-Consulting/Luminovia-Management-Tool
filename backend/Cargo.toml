@@ -106,3 +106,8 @@ required-features = ["finance-db"]
 name = "luminovia-maintenance"
 path = "src/bin/luminovia-maintenance.rs"
 required-features = ["finance-db"]
+
+[[bin]]
+name = "luminovia-release-check"
+path = "src/bin/luminovia-release-check.rs"
+required-features = ["revamp-tools"]
