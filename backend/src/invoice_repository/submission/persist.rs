@@ -118,6 +118,7 @@ pub(super) async fn insert(
     .fetch_one(&mut *db)
     .await
     .map_err(failure)?;
+    crate::invoice_repository::invoice_item::authorise(db, &key).await?;
     let mut claims = Vec::new();
     let mut amendments = Vec::new();
     let mut interim = Vec::new();

@@ -90,3 +90,13 @@ impl Authority {
         Ok(())
     }
 }
+
+/// Bind only the invoice validated by this transaction. The installer
+/// additionally restricts the writer role, isolation and exact statements.
+pub(super) async fn authorise(db: &mut sqlx::PgConnection, invoice: &str) -> Result<()> {
+    sqlx::query("select set_config('luminovia.authorised_invoice',$1,true)")
+        .bind(invoice)
+        .execute(db)
+        .await?;
+    Ok(())
+}

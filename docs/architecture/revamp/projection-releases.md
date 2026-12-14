@@ -52,3 +52,15 @@ private record and emits sorted, unique field names to the activity feed.
 The journal view constrains that column to the allowed keys and action.
 Reinstall the command projections while writes are fenced before admitting
 traffic to this revision. Historical records require no rewrite.
+
+### Lecturer invoice lines
+
+Install the matching writer projections before retiring invoice routines. The
+reader pins the original active-line trigger, including its function digest.
+Rust compares the locked claim or approval with the actual invoice amount,
+credit, due date, currency and interim status. It binds the invoice only after
+all lines pass. The native path requires a serializable writer transaction,
+a matching submission or review route and the exact compiled line statement.
+Existing writers and nested changes retain their original checks. The
+immutable snapshot, amendment, internal billing and deletion guards stay in
+place. No application update removes those guards.

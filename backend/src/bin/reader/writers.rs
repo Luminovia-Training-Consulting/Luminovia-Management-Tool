@@ -24,6 +24,8 @@ mod commission_hooks;
 mod course_hooks;
 #[path = "course_ownership.rs"]
 mod course_ownership;
+#[path = "invoice_authority.rs"]
+mod invoice_authority;
 #[path = "job_effects.rs"]
 mod job_effects;
 #[path = "participant_activity.rs"]
@@ -46,6 +48,7 @@ pub(super) fn install(out: &mut impl Write, login: &str) -> io::Result<()> {
     avatar::install(out, login)?;
     assignment_snapshot::install(out, login)?;
     commission_hooks::install(out, login)?;
+    invoice_authority::install(out, login)?;
     job_effects::install(out, login)?;
     single_capacity::install(out, login)?;
     business_activity::install(out, login)?;

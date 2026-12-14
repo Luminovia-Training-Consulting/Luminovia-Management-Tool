@@ -34,7 +34,7 @@ pub(super) async fn validate(db: &mut PgConnection, key: &str) -> Result<usize> 
             from private.invoice_review_terms t order by t.claim_id limit $1",
         )
         .bind(LIMIT)
-        .fetch_all(db)
+        .fetch_all(&mut *db)
         .await?,
     )?;
     if rows.len() != locked.len() {
@@ -46,6 +46,7 @@ pub(super) async fn validate(db: &mut PgConnection, key: &str) -> Result<usize> 
         }
         line(row)?;
     }
+    crate::invoice_repository::invoice_item::authorise(db, key).await?;
     Ok(rows.len())
 }
 
