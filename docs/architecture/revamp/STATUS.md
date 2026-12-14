@@ -909,3 +909,10 @@ line item URLs come from the configured platform endpoint and matched route.
 Rust verifies item identity and parses time values. The identity worker
 classifies explicit Auth invitation refusals using status and code only.
 Inconclusive delivery remains reserved when the worker is unavailable.
+
+Private Rust workers validate direct account creation metadata, academy logo
+and icon version parameters, and LTI membership query parameters. These
+operations run before a database connection is acquired. The account gateway
+passes only allowlisted scalar metadata to the identity worker and keeps the
+password in the Auth flow. The launch worker receives ordered query pairs to
+detect duplicate role, limit, resource and cursor parameters.

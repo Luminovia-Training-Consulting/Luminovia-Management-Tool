@@ -25,17 +25,26 @@ const nrpsScope =
 const membershipType =
   "application/vnd.ims.lti-nrps.v2.membershipcontainer+json";
 const roles = ["Instructor", "Learner"];
-const rolePrefix = "http://purl.imsglobal.org/vocab/lis/v2/membership#";
 type Member = { user_id: string; status: "Active"; roles: string[] };
 type Memberships = {
   context_id: string;
   members: Member[];
   resource_custom?: Record<string, string>;
 };
+export type RosterInput = {
+  roleName: string | null;
+  role: string | null;
+  after: string | null;
+  limit: number;
+  rlid: string | null;
+};
 
 export type AdvantageBackend = {
   ags?: AgsBackend;
   nativeQuery?: boolean;
+  normalizeRosterInput?: (
+    query: [string, string][],
+  ) => Promise<RosterInput | null>;
   registration: (
     client: string,
     deployment: string | null,
@@ -151,32 +160,48 @@ export function createLtiAdvantage(base: string, backend: AdvantageBackend) {
         "WWW-Authenticate": "Bearer",
       });
     }
-    const input = new URL(request.url).searchParams;
-    const readOnce = (name: string) => {
-      const values = input.getAll(name);
-      if (values.length > 1) throw new Error("query_parameter");
-      return values[0] ?? null;
-    };
-    const roleName = readOnce("role");
-    const role = roleName?.startsWith(rolePrefix)
-      ? roleName.slice(rolePrefix.length)
-      : roleName;
-    const rlid = readOnce("rlid");
-    const after = readOnce("after");
-    const limit = readOnce("limit") ?? "100";
-    if (
-      (role !== null && !roles.includes(role)) ||
-      (after !== null && !uuid.test(after)) ||
-      (rlid !== null && !uuid.test(rlid)) ||
-      !/^(?:[1-9][0-9]?|1[0-9]{2}|200)$/.test(limit)
-    ) return response(400, { error: "invalid_request" });
+    const search = new URL(request.url).searchParams;
+    let parsed: RosterInput | null;
+    if (backend.nativeQuery) {
+      try {
+        if (!backend.normalizeRosterInput) {
+          return response(503, { error: "service_unavailable" });
+        }
+        parsed = await backend.normalizeRosterInput(
+          [...search.entries()],
+        );
+      } catch {
+        return response(503, { error: "service_unavailable" });
+      }
+      if (parsed === null) return response(400, { error: "invalid_request" });
+      if (
+        !parsed || typeof parsed !== "object" ||
+        Object.keys(parsed).length !== 5 ||
+        (parsed.roleName !== null &&
+          (typeof parsed.roleName !== "string" ||
+            parsed.roleName.length > 500)) ||
+        (parsed.role !== null && !roles.includes(parsed.role)) ||
+        (parsed.after !== null &&
+          (typeof parsed.after !== "string" || !uuid.test(parsed.after))) ||
+        !Number.isInteger(parsed.limit) || parsed.limit < 1 ||
+        parsed.limit > 200 ||
+        (parsed.rlid !== null &&
+          (typeof parsed.rlid !== "string" || !uuid.test(parsed.rlid)))
+      ) {
+        return response(503, { error: "service_unavailable" });
+      }
+    } else {
+      parsed = (await import("./advantage-legacy.ts")).parseRosterInput(search);
+      if (!parsed) return response(400, { error: "invalid_request" });
+    }
+    const { roleName, role, after, limit, rlid } = parsed;
 
     const roster = await backend.memberships(
       deployment,
       credential,
       role,
       after,
-      Number(limit),
+      limit,
       rlid,
     );
     if (roster === false) {
@@ -190,11 +215,11 @@ export function createLtiAdvantage(base: string, backend: AdvantageBackend) {
     const canonical = new URL(`${endpoint.href}/memberships/${deployment}`);
     if (roleName !== null) canonical.searchParams.set("role", roleName);
     if (rlid !== null) canonical.searchParams.set("rlid", rlid);
-    const page = roster.members.slice(0, Number(limit));
+    const page = roster.members.slice(0, limit);
     const headers = new Headers({ "Content-Type": membershipType });
     if (roster.members.length > page.length) {
       const next = new URL(canonical);
-      next.searchParams.set("limit", limit);
+      next.searchParams.set("limit", String(limit));
       next.searchParams.set("after", page.at(-1)!.user_id);
       headers.set("Link", `<${next.href}>; rel="next"`);
     }

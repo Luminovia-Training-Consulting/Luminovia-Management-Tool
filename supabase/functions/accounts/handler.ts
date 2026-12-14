@@ -30,6 +30,12 @@ export interface Invitation<Role = AccountRole> {
 }
 
 // Bounded RPC result; do not expose internal database errors to HTTP clients.
+export interface AccountCreation {
+    creation: Invitation;
+    participantCompany: string | null;
+    class_id: string | null;
+}
+
 interface RpcResult {
     data: unknown;
     error?: { code?: string; details?: string | null } | null;
@@ -42,6 +48,7 @@ export interface AccountDependencies {
     invitationsEnabled: boolean;
     invitationRejected?: (error: unknown) => Promise<boolean>;
     normalizeInvitation?: <T>(kind: "account" | "participant", input: unknown) => Promise<T | null>;
+    accountCreationInput?: (input: unknown) => Promise<AccountCreation | null>;
     roleCommand?: (target: string, input: Record<string, unknown>) => Promise<{name: string; args: Record<string, unknown>} | null>;
     authenticate: (token: string) => Promise<boolean>;
     authenticateAcademy?: (token: string) => Promise<boolean>;
@@ -617,24 +624,23 @@ export function createAccountHandler(deps: AccountDependencies) {
                 )
                     return response(503, {error: "creation_disabled"});
                 const payload = await body(request);
-                if (!object(payload) || typeof payload.role !== "string" || !validAccountPassword(payload.password))
+                if (!object(payload) || !validAccountPassword(payload.password))
                     return response(400, {error: "invalid_request"});
-                const {password, organisation_id, class_id, ...metadata} = payload;
-                const participantCompany = payload.role === "participant" ? organisation_id : null;
-                if (
-                    (participantCompany != null && !uuid(participantCompany)) ||
-                    (class_id != null && (!uuid(class_id) || !uuid(participantCompany)))
-                ) return response(400, {error: "invalid_request"});
-                const creation = await normalizedInvitation<Invitation>(deps, "account", {
-                    ...metadata,
-                    organisation_id: payload.role === "participant" ? null : organisation_id,
-                });
-                if (
-                    !creation ||
-                    !creation.display_name ||
-                    (creation.role === "client" && !creation.organisation_id)
-                )
-                    return response(400, {error: "invalid_request"});
+                const {password, ...input} = payload;
+                const projected = deps.accountCreationInput
+                    ? await deps.accountCreationInput(input)
+                    : (await import("./invitation-legacy.ts")).parseAccountCreation(input);
+                if (!projected) return response(400, {error: "invalid_request"});
+                const {creation, participantCompany, class_id: classId} = projected;
+                if (!object(creation) || typeof creation.email !== "string" ||
+                    typeof creation.display_name !== "string" || !creation.display_name ||
+                    !roles.includes(creation.role) || creation.role !== input.role ||
+                    !uuid(creation.idempotency_key) ||
+                    (creation.role === "client" ? !uuid(creation.organisation_id) : creation.organisation_id !== null) ||
+                    (participantCompany !== null && (creation.role !== "participant" || !uuid(participantCompany))) ||
+                    (classId !== null && (!uuid(classId) || !participantCompany))) {
+                    throw new Error("creation_unavailable");
+                }
                 const reservation = {
                     p_email: creation.email,
                     p_display_name: creation.display_name,
@@ -642,7 +648,7 @@ export function createAccountHandler(deps: AccountDependencies) {
                 };
                 const reserved = participantCompany
                     ? await deps.rpc(token, "reserve_participant_account_creation", {
-                        ...reservation, p_organisation_id: participantCompany, p_class_id: class_id ?? null,
+                        ...reservation, p_organisation_id: participantCompany, p_class_id: classId,
                     })
                     : await deps.rpc(token, "reserve_account_creation", {
                         ...reservation, p_role: creation.role, p_organisation_id: creation.organisation_id,

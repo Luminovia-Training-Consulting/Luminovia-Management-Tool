@@ -168,3 +168,38 @@ pub fn normalize_invitation(body: &[u8]) -> Value {
     }
     .unwrap_or(Value::Null)
 }
+
+/// Resolve a direct creation without receiving any credentials. Participant
+/// placement belongs to the reservation, never to the Auth account payload.
+pub fn account_creation_input(body: &[u8]) -> Value {
+    serde_json::from_slice::<Value>(body)
+        .ok()
+        .and_then(creation)
+        .unwrap_or(Value::Null)
+}
+
+fn creation(mut envelope: Value) -> Option<Value> {
+    if envelope.as_object()?.len() != 1 {
+        return None;
+    }
+    let input = envelope.get_mut("input")?;
+    let fields = input.as_object_mut()?;
+    let class = fields.remove("class_id").unwrap_or(Value::Null);
+    let company = if fields.get("role")?.as_str()? == "participant" {
+        fields.remove("organisation_id").unwrap_or(Value::Null)
+    } else {
+        Value::Null
+    };
+    if (!company.is_null() && !uuid(company.as_str()?))
+        || (!class.is_null() && (company.is_null() || !uuid(class.as_str()?)))
+    {
+        return None;
+    }
+    let account = account(input)?;
+    if account["display_name"].as_str()?.is_empty()
+        || (account["role"] == "client" && account["organisation_id"].is_null())
+    {
+        return None;
+    }
+    Some(json!({"creation":account, "participantCompany":company,"class_id":class}))
+}

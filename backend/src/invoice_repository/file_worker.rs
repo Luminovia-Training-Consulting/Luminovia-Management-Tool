@@ -6,6 +6,7 @@ use serde::{Deserialize, de::DeserializeOwned};
 use serde_json::{Value, json};
 use sqlx::{PgConnection, Postgres, Row, Transaction};
 
+mod academy_asset_input;
 mod document_input;
 mod evidence;
 mod licence;
@@ -13,6 +14,7 @@ mod lifecycle;
 mod paths;
 mod upload_input;
 
+pub use academy_asset_input::academy_asset_input;
 pub use document_input::document_input;
 pub use upload_input::upload_input;
 

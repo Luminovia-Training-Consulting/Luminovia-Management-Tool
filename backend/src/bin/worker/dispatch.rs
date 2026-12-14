@@ -128,29 +128,28 @@ impl Worker {
     }
     pub async fn call(&self, name: &str, body: &[u8]) -> Reply {
         let tenant = &self.installation;
-        if self.family == "platform" && name == "portal_route" {
-            return Ok(luminovia_backend::portal_route::resolve(body));
-        }
-        if self.family == "launch" && name == "project_lti_protocol" {
-            return Ok(launch_worker::project_protocol(body));
-        }
-        if self.family == "identity" && name == "normalize_invitation" {
-            return Ok(identity_worker::normalize_invitation(body));
-        }
-        if self.family == "identity" && name == "mail_test_input" {
-            return Ok(identity_worker::mail_test_input(body));
-        }
-        if self.family == "identity" && name == "role_command" {
-            return Ok(identity_worker::role_command(body));
-        }
-        if self.family == "files" && name == "document_input" {
-            return Ok(file_worker::document_input(body));
-        }
-        if self.family == "identity" && name == "invitation_rejection" {
-            return Ok(identity_worker::invitation_rejection(body));
-        }
-        if self.family == "files" && name == "upload_input" {
-            return Ok(file_worker::upload_input(body));
+        // Pure request projections never acquire a database connection.
+        match (self.family.as_str(), name) {
+            ("files", "academy_asset_input") => return Ok(file_worker::academy_asset_input(body)),
+            ("files", "document_input") => return Ok(file_worker::document_input(body)),
+            ("files", "upload_input") => return Ok(file_worker::upload_input(body)),
+            ("identity", "account_creation_input") => {
+                return Ok(identity_worker::account_creation_input(body));
+            }
+            ("identity", "invitation_rejection") => {
+                return Ok(identity_worker::invitation_rejection(body));
+            }
+            ("identity", "mail_test_input") => return Ok(identity_worker::mail_test_input(body)),
+            ("identity", "normalize_invitation") => {
+                return Ok(identity_worker::normalize_invitation(body));
+            }
+            ("identity", "role_command") => return Ok(identity_worker::role_command(body)),
+            ("launch", "project_lti_protocol") => return Ok(launch_worker::project_protocol(body)),
+            ("launch", "roster_input") => return Ok(launch_worker::roster_input(body)),
+            ("platform", "portal_route") => {
+                return Ok(luminovia_backend::portal_route::resolve(body));
+            }
+            _ => {}
         }
         let pool = match &self.store {
             Store::Removal(worker) => return worker.call(tenant, name, body).await,

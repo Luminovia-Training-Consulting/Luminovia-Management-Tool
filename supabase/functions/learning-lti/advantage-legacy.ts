@@ -1,0 +1,30 @@
+import type { RosterInput } from "./advantage.ts";
+const roles = ["Instructor", "Learner"];
+const rolePrefix = "http://purl.imsglobal.org/vocab/lis/v2/membership#";
+const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export function parseRosterInput(input: URLSearchParams): RosterInput | null {
+  const readOnce = (name: string) => {
+    const values = input.getAll(name);
+    if (values.length > 1) throw new Error("query_parameter");
+    return values[0] ?? null;
+  };
+  try {
+    const roleName = readOnce("role");
+    const role = roleName?.startsWith(rolePrefix)
+      ? roleName.slice(rolePrefix.length)
+      : roleName;
+    const rlid = readOnce("rlid");
+    const after = readOnce("after");
+    const limitString = readOnce("limit") ?? "100";
+    if (
+      (role !== null && !roles.includes(role)) ||
+      (after !== null && !uuid.test(after)) ||
+      (rlid !== null && !uuid.test(rlid)) ||
+      !/^(?:[1-9][0-9]?|1[0-9]{2}|200)$/.test(limitString)
+    ) return null;
+    return { roleName, role, after, limit: Number(limitString), rlid };
+  } catch {
+    return null;
+  }
+}

@@ -2,7 +2,6 @@ import {
   boundedFormData,
   RequestBodyTooLarge,
 } from "../_shared/bounded-body.ts";
-import { academyAssetVersion } from "./academy-logo.ts";
 import { validateAvatar } from "./avatar.ts";
 import { fileValidationReceipt } from "./file-validation-receipt.ts";
 
@@ -24,6 +23,7 @@ interface ScannedIcons {
   scanners: string[];
 }
 interface Dependencies {
+  version?: () => Promise<number | null>;
   check: (version: number) => PromiseLike<{ error: { code: string } | null }>;
   publish: (version: number, icons: ScannedIcons) => PromiseLike<{
     data: unknown;
@@ -45,10 +45,12 @@ export async function uploadAcademyPwaIcon(
   dependencies: Dependencies,
   json: (status: number, body: unknown) => Response,
 ) {
-  const version = academyAssetVersion(
-    new URL(request.url).searchParams,
-    "academy-pwa-icon",
-  );
+  const version = dependencies.version
+    ? await dependencies.version()
+    : (await import("./asset-query-legacy.ts")).academyAssetVersion(
+      new URL(request.url).searchParams,
+      "academy-pwa-icon",
+    );
   if (version === null) return json(400, { error: "invalid_request" });
   const contentType = request.headers.get("content-type");
   if (

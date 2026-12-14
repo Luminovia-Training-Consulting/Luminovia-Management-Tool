@@ -7,7 +7,7 @@ import {
 /** Bind LTI launch HTTP handling to the caller's live Supabase Auth session. */
 import {withRequestLogging} from "../_shared/request-logging.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.119.0";
-import { createLtiAdvantage } from "./advantage.ts";
+import { createLtiAdvantage, type RosterInput } from "./advantage.ts";
 import { createLtiDeepLink } from "./deep-link.ts";
 import { createDynamicRegistration } from "./dynamic-registration.ts";
 import type { ToolRegistration } from "./tool-jwt.ts";
@@ -40,6 +40,13 @@ const registrationFor = async (
 const advantage = workerRpc && serviceUrl
   ? createLtiAdvantage(serviceUrl, {
     nativeQuery: nativeWorkerEnabled("launch"),
+    normalizeRosterInput: nativeWorkerEnabled("launch")
+      ? async (query) => {
+        const result = await workerRpc("roster_input", {query});
+        if (result.error) throw new Error("roster_input_unavailable");
+        return result.data as RosterInput | null;
+      }
+      : undefined,
     ags: async (deployment, token, action, item, input, query, canonical) => {
       const result = await workerRpc("lti_ags_service", {
         p_deployment: deployment,

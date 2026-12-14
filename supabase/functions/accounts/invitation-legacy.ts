@@ -1,4 +1,4 @@
-import {roles, type AccountRole, type Invitation} from "./handler.ts";
+import {type AccountCreation, roles, type AccountRole, type Invitation} from "./handler.ts";
 
 // Validate an input UUID's format; a valid identifier grants no access.
 const uuid = (value: unknown): value is string =>
@@ -89,4 +89,18 @@ export function parseCompanyParticipantInvitation(
         ...(class_id === undefined ? {} : {class_id}),
         idempotency_key,
     };
+}
+
+export function parseAccountCreation(input: Record<string, unknown>): AccountCreation | null {
+    if (typeof input.role !== "string") return null;
+    const {organisation_id, class_id, ...metadata} = input;
+    const company = input.role === "participant" ? organisation_id ?? null : null;
+    if ((company !== null && !uuid(company)) ||
+        (class_id != null && (!uuid(class_id) || !company))) return null;
+    const creation = parseInvitation({
+        ...metadata,
+        organisation_id: input.role === "participant" ? null : organisation_id,
+    });
+    if (!creation?.display_name || (creation.role === "client" && !creation.organisation_id)) return null;
+    return {creation, participantCompany: company, class_id: class_id ?? null};
 }

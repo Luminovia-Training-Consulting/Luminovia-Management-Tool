@@ -3,10 +3,10 @@
  * reserved invitations and database-confirmed permanent deletion operations.
  */
 import {nativeService, nativeUser, nativePublic, nativeWorkerEnabled, workerRequest, storageOnly} from "../_shared/native.ts";
-import {nativeInvitations, normalizeInvitation, nativeInvitationRejection} from "../_shared/invitation-input.ts";
+import {nativeInvitations, normalizeInvitation, nativeInvitationRejection, accountCreationInput} from "../_shared/invitation-input.ts";
 import {withRequestLogging} from "../_shared/request-logging.ts";
 import {createClient} from "npm:@supabase/supabase-js@2.119.0";
-import {createAccountHandler} from "./handler.ts";
+import {type AccountCreation, createAccountHandler} from "./handler.ts";
 import { invitationsAvailable } from "../_shared/invitation-availability.ts";
 import {accountOpenApi} from "./openapi.ts";
 import type {DeletionResult} from "./deletion-result.ts";
@@ -143,6 +143,7 @@ Deno.serve(withRequestLogging("accounts",
             }
             : undefined,
         normalizeInvitation: nativeInvitations ? normalizeInvitation : undefined,
+        accountCreationInput: nativeInvitations ? accountCreationInput<AccountCreation> : undefined,
         invitationRejected: nativeInvitationRejection,
         authenticateAcademy: async (token) => {
             const user = await caller(token).auth.getUser(token);

@@ -35,7 +35,6 @@ import { fileVerification } from "./file-validation-receipt.ts";
 import { validateAvatar } from "./avatar.ts";
 import { uploadAcademyPwaIcon } from "./academy-pwa-icon.ts";
 import {
-  academyLogoVersion,
   logoMaxBytes,
   verifyAcademyLogo,
 } from "./academy-logo.ts";
@@ -228,8 +227,23 @@ Deno.serve(withRequestLogging("files", async (request, diagnostic) => {
         throw new Error("access_denied");
       }
     };
+    const assetVersion = async (mode: "academy-logo" | "academy-pwa-icon") => {
+      if (!nativeEnabled("PORTAL_RUST_FILES_WORKER")) {
+        return (await import("./asset-query-legacy.ts")).academyAssetVersion(requestUrl.searchParams, mode);
+      }
+      const result = await workerRequest<number>("files", "academy_asset_input",
+        JSON.stringify({mode, query: [...requestUrl.searchParams]}));
+      if (result.error) throw new Error("upload_failed");
+      const version = result.data;
+      if (version === null) return null;
+      if (!Number.isInteger(version) || version < 0 || version > 2_147_483_647) {
+        throw new Error("upload_failed");
+      }
+      return version;
+    };
     if (requestUrl.searchParams.get("mode") === "academy-pwa-icon") {
       return await uploadAcademyPwaIcon(request, {
+        version: () => assetVersion("academy-pwa-icon"),
         check: (version) =>
           userRpc("check_academy_pwa_icon_write", {
             p_expected_version: version,
@@ -246,7 +260,7 @@ Deno.serve(withRequestLogging("files", async (request, diagnostic) => {
       }, json);
     }
     if (requestUrl.searchParams.get("mode") === "academy-logo") {
-      const version = academyLogoVersion(requestUrl.searchParams);
+      const version = await assetVersion("academy-logo");
       if (version === null) return json(400, { error: "invalid_request" });
       if (
         request.headers.get("content-type")?.split(";", 1)[0].trim()

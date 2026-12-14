@@ -1,9 +1,6 @@
 import { assertEquals } from "jsr:@std/assert@1.0.15";
-import {
-  academyLogoVersion,
-  logoMaxBytes,
-  verifyAcademyLogo,
-} from "./academy-logo.ts";
+import { academyLogoVersion } from "./asset-query-legacy.ts";
+import { logoMaxBytes, verifyAcademyLogo } from "./academy-logo.ts";
 import { fileValidationReceipt } from "./file-validation-receipt.ts";
 
 const fixture = Uint8Array.from(
