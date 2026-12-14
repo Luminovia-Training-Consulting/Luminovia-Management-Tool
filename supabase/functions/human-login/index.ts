@@ -2,15 +2,26 @@ import { serviceRpc } from "../_shared/service-rpc.ts";
 import {withRequestLogging} from "../_shared/request-logging.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.119.0";
 import { createHumanLoginHandler } from "./handler.ts";
+import { nativeWorkerEnabled, workerRequest } from "../_shared/native.ts";
 
 const url = Deno.env.get("SUPABASE_URL") ?? "";
 const anon = Deno.env.get("SUPABASE_ANON_KEY") ?? "";
 const workerRpc = serviceRpc("entry");
 if (!workerRpc) throw new Error("service unavailable");
+const nativeEntry = nativeWorkerEnabled("entry");
 const allowedOrigins = (Deno.env.get("PORTAL_ALLOWED_ORIGINS") ?? "")
   .split(",").map((item) => item.trim()).filter(Boolean);
 
 Deno.serve(withRequestLogging("human-login", createHumanLoginHandler({
+  ...(nativeEntry ? {
+    reserveHuman: async (identifier: string, passwordLength: number) => {
+      const result = await workerRequest<{ status: "ok"; identifier: string } | { status: "rate_limited" } | { status: "invalid_credentials" }>(
+        "entry", "reserve_human_login", JSON.stringify({ identifier, password_length: passwordLength }),
+      );
+      if (result.error || !result.data) throw new Error("rate_unavailable");
+      return result.data;
+    },
+  } : {}),
   reserve: async (hash) => {
     const result = await workerRpc("reserve_login_attempt", { p_identifier_hash: hash });
     if (result.error) throw new Error("rate_unavailable");

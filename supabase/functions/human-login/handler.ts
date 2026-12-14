@@ -3,6 +3,9 @@ import { boundedJson } from "../_shared/bounded-body.ts";
 /** Credential exchange: only Supabase Auth verifies passwords and issues sessions. */
 export interface LoginDependencies {
   reserve: (hash: string) => Promise<boolean>;
+  reserveHuman?: (identifier: string, passwordLength: number) => Promise<
+    { status: "ok"; identifier: string } | { status: "rate_limited" } | { status: "invalid_credentials" }
+  >;
   signIn: (email: string, password: string) => Promise<{
     access_token: string;
     refresh_token: string;
@@ -12,7 +15,6 @@ export interface LoginDependencies {
   active: (userId: string) => Promise<boolean>;
 }
 
-const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const failure = { error: "invalid_credentials" };
 
@@ -53,14 +55,20 @@ export function createHumanLoginHandler(
       typeof input.identifier !== "string" || typeof input.password !== "string" ||
       input.password.length < 1 || input.password.length > 128 ||
       /[\x00-\x1f\x7f]/.test(input.password)) return json(400, { error: "invalid_request" });
-    const identifier = input.identifier.trim().toLowerCase();
-    if (identifier.length > 254 ||
-      !emailPattern.test(identifier))
-      return json(401, failure);
-    const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(identifier));
-    const hash = [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
     try {
-      if (!await deps.reserve(hash)) return json(429, { error: "rate_limited" });
+      let identifier: string;
+      if (deps.reserveHuman) {
+        const reserved = await deps.reserveHuman(input.identifier, input.password.length);
+        if (reserved.status === "rate_limited") return json(429, { error: "rate_limited" });
+        if (reserved.status !== "ok") return json(401, failure);
+        identifier = reserved.identifier;
+      } else {
+        const { reserveLegacy } = await import("./legacy.ts");
+        const reserved = await reserveLegacy(input.identifier, deps.reserve);
+        if (!reserved) return json(401, failure);
+        if (reserved.limited) return json(429, { error: "rate_limited" });
+        identifier = reserved.identifier;
+      }
       const session = await deps.signIn(identifier, input.password);
       if (session === "rate_limited") return json(429, { error: "rate_limited" });
       if (!session || !uuid.test(session.user_id) || !await deps.active(session.user_id))

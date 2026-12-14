@@ -5,6 +5,7 @@
 //! Use a fresh transaction, SET LOCAL ROLE service_role, pass the installation
 //! from worker configuration and commit every Ok response, including conflicts,
 //! so authenticated unsuccessful operations still count against the key.
+pub mod http;
 use super::{
     ReadError, arguments,
     period::{stamp, utc},

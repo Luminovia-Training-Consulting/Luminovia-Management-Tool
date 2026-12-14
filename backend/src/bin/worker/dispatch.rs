@@ -199,9 +199,14 @@ impl Worker {
                     .map_err(code)
             }
             "entry" => {
-                invoke!(entry_worker:human_login_profile_active,reserve_login_attempt,receive_website_enquiry,_record_account_access_mail)
+                invoke!(entry_worker:human_login_profile_active,reserve_human_login,reserve_login_attempt,receive_website_enquiry,_record_account_access_mail)
             }
             "integration" => match name {
+                "company_integration_http" => {
+                    integration_worker::http::execute(&mut tx, tenant, body)
+                        .await
+                        .map_err(code)
+                }
                 "integration_course_index" => {
                     integration_worker::integration_course_index(&mut tx, tenant, body)
                         .await

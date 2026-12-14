@@ -851,9 +851,13 @@ export function createRelease(options) {
     // build-only imports belong to the checkout.
     collected.delete("supabase/functions/course-documents/vendor-source.ts");
     if (storageOnly) {
-        // Caddy sends calendar feeds to Rust. Keep only the direct-call refusal.
-        collected.delete("supabase/functions/calendar-feed/legacy.ts");
-        collected.delete("supabase/functions/calendar-feed/handler.ts");
+        // The native gateway handles calendar feeds and the integration
+        // worker owns routing, credential validation and response mapping.
+        collected.delete("supabase/functions/human-login/legacy.ts");
+        for (const service of ["calendar-feed", "company-integration"]) {
+            collected.delete(`supabase/functions/${service}/legacy.ts`);
+            collected.delete(`supabase/functions/${service}/handler.ts`);
+        }
     }
     const incremental = options.installedBaseline !== undefined;
     const history = releaseHistory(sourceRoot, tracked, options.installedBaseline, storageOnly);
