@@ -43,12 +43,16 @@ async fn scope(
  where current_user='service_role' and current_setting('role',true)='service_role'")
  .bind(id(installation)?).bind(op).bind(target.map(id).transpose()?.unwrap_or_default()).bind(token.map(id).transpose()?.unwrap_or_default())
  .fetch_optional(&mut *db).await?.ok_or(DENIED)?;
-    let r=sqlx::query("select internal,starts_at::text,expires_at::text,grace_until::text,
- statement_timestamp()::text observed,coalesce(release_matches,false) matching from private.relay_scope")
-        .fetch_optional(&mut *db).await?.ok_or(DENIED)?;
+    let r = sqlx::query(
+        "select internal,starts_at::text,expires_at::text,grace_until::text,
+ statement_timestamp()::text observed,release_matches matching from private.relay_scope",
+    )
+    .fetch_optional(&mut *db)
+    .await?
+    .ok_or(DENIED)?;
     let internal: bool = r.try_get("internal")?;
     if !internal {
-        let period = if r.try_get::<bool, _>("matching")? {
+        let period = if r.try_get::<Option<bool>, _>("matching")? == Some(true) {
             super::portal::licence_period(&r)?
         } else {
             "unlicensed"
@@ -61,6 +65,76 @@ async fn scope(
             .await?;
     }
     Ok(internal)
+}
+
+/// The scoped views still enforce credential access independently. The
+/// worker decides whether an Academy delivery may enter the queue.
+async fn academy_mail_enabled(db: &mut PgConnection) -> Result<bool> {
+    let Some(row) = sqlx::query(
+        "select licence::text,release_commit::text,smtp_enabled,configured
+         from private.relay_scope cross join private.relay_config",
+    )
+    .fetch_optional(db)
+    .await?
+    else {
+        return Ok(false);
+    };
+    Ok(row.try_get::<Option<&str>, _>("licence")? == Some("active")
+        && row.try_get::<Option<&str>, _>("release_commit")?.is_some()
+        && row.try_get::<Option<bool>, _>("smtp_enabled")? == Some(true)
+        && row.try_get::<Option<bool>, _>("configured")? == Some(true))
+}
+
+// Only for a single target already scoped by message ID and lease token.
+// Never use the batch leasing scope here.
+struct DeliveryState {
+    state: String,
+    clock: String,
+    now: jiff::Timestamp,
+    until: Option<jiff::Timestamp>,
+    attempts: i32,
+    last: Option<String>,
+    release_bound: bool,
+    authorized: bool,
+}
+impl DeliveryState {
+    fn active(&self, expected: &str) -> bool {
+        self.state == expected && self.until.is_some_and(|end| end > self.now)
+    }
+}
+
+async fn lock_delivery(db: &mut PgConnection, push: bool) -> Result<Option<DeliveryState>> {
+    let select = if push {
+        "select state::text,now()::text as observed,lease_until::text,attempts::int,
+                last_outcome::text from private.relay_push for update"
+    } else {
+        "select state::text,now()::text as observed,lease_until::text,attempts::int,
+                last_outcome::text,academy_release_commit::text,academy_authorized_at::text
+         from private.relay_email for update"
+    };
+    let Some(row) = sqlx::query(select).fetch_optional(db).await? else {
+        return Ok(None);
+    };
+    let clock: String = row.try_get("observed")?;
+    Ok(Some(DeliveryState {
+        state: row.try_get("state")?,
+        now: super::period::stamp(&clock)?,
+        clock,
+        until: row
+            .try_get::<Option<&str>, _>("lease_until")?
+            .map(super::period::stamp)
+            .transpose()?,
+        attempts: row.try_get("attempts")?,
+        last: row.try_get("last_outcome")?,
+        release_bound: !push
+            && row
+                .try_get::<Option<&str>, _>("academy_release_commit")?
+                .is_some(),
+        authorized: !push
+            && row
+                .try_get::<Option<&str>, _>("academy_authorized_at")?
+                .is_some(),
+    }))
 }
 
 // No Debug or Serialize for credential-bearing types.
@@ -135,7 +209,26 @@ pub async fn claim_mail_connection_test(
             .await?
             .ok_or(DENIED)?;
     }
-    let Some((protocol,version))=sqlx::query_as::<_,(String,i32)>("select protocol::text,settings_version::int from private.relay_test where status='pending' and expires_at>now() for update").fetch_optional(&mut **tx).await? else{return Ok(TestClaim::Failed{error_code:"configuration_changed"})};
+    let candidate = sqlx::query(
+        "select protocol::text,settings_version::int,status::text,expires_at::text,now()::text as observed
+         from private.relay_test for update",
+    ).fetch_optional(&mut **tx).await?;
+    let unavailable = || TestClaim::Failed {
+        error_code: "configuration_changed",
+    };
+    let Some(row) = candidate else {
+        return Ok(unavailable());
+    };
+    let expires = row
+        .try_get::<Option<&str>, _>("expires_at")?
+        .map(super::period::stamp)
+        .transpose()?;
+    let observed = super::period::stamp(row.try_get("observed")?)?;
+    if row.try_get::<&str, _>("status")? != "pending" || expires.is_none_or(|end| end <= observed) {
+        return Ok(unavailable());
+    }
+    let protocol: String = row.try_get("protocol")?;
+    let version: i32 = row.try_get("settings_version")?;
     if !internal {
         sqlx::query("select id from private.relay_profile for share")
             .execute(&mut **tx)
@@ -143,7 +236,15 @@ pub async fn claim_mail_connection_test(
         sqlx::query("select role from private.relay_roles order by role for share")
             .execute(&mut **tx)
             .await?;
-        if protocol!="smtp"||sqlx::query("select id from private.relay_admin where exists(select from private.relay_scope where licence='active')").fetch_optional(&mut **tx).await?.is_none(){return failed(tx,"configuration_changed").await}
+        let licence = sqlx::query_scalar::<_, Option<String>>(
+            "select s.licence::text from private.relay_admin cross join private.relay_scope s",
+        )
+        .fetch_optional(&mut **tx)
+        .await?
+        .flatten();
+        if protocol != "smtp" || licence.as_deref() != Some("active") {
+            return failed(tx, "configuration_changed").await;
+        }
     }
     let (current, smtp, imap): (i32, bool, bool) =
         sqlx::query_as("select version::int,smtp_enabled,imap_enabled from private.relay_config")
@@ -197,10 +298,17 @@ pub async fn complete_mail_connection_test(
     ) {
         return Err(BAD);
     }
-    let Some((actor,version,protocol))=sqlx::query_as::<_,(String,i32,String)>("select requested_by::text,settings_version::int,protocol::text from private.relay_test where status='running' for update").fetch_optional(&mut **tx).await? else{return Ok(false)};
-    let current: i32 = sqlx::query_scalar("select version::int from private.relay_config")
-        .fetch_one(&mut **tx)
-        .await?;
+    let Some(row) = sqlx::query(
+        "select t.requested_by::text,t.settings_version::int,t.protocol::text,t.status::text,c.version::int
+         from private.relay_test t cross join private.relay_config c for update of t",
+    ).fetch_optional(&mut **tx).await? else {return Ok(false)};
+    if row.try_get::<&str, _>("status")? != "running" {
+        return Ok(false);
+    }
+    let actor: String = row.try_get("requested_by")?;
+    let protocol: String = row.try_get("protocol")?;
+    let version: i32 = row.try_get("settings_version")?;
+    let current: i32 = row.try_get("version")?;
     let error = if version != current {
         Some("configuration_changed")
     } else {
@@ -235,7 +343,7 @@ pub async fn record_auth_mail_activity(
     if !matches!(outcome, "accepted" | "failed" | "uncertain") {
         return Err(BAD);
     }
-    sqlx::query("insert into private.relay_activity(id,action,created_at) values(gen_random_uuid(),$1,clock_timestamp())")
- .bind(format!("mail.auth.{outcome}")).execute(&mut **tx).await?;
+    sqlx::query("insert into private.relay_activity(id,action,created_at) values($2::text::uuid,$1,clock_timestamp())")
+ .bind(format!("mail.auth.{outcome}")).bind(super::request_keys::fresh()?).execute(&mut **tx).await?;
     Ok(())
 }

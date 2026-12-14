@@ -174,8 +174,13 @@ pub(super) async fn target(
                 payload["offer"] = offer;
             }
             "customer_order_submitted" | "customer_order_lecturer_confirmed" => {
-                let request:Option<String>=sqlx::query_scalar("select coalesce(request_id,linked_id)::text from private.notice_orders where id=$1::text::uuid").bind(key).fetch_one(&mut *tx).await?;
-                if let Some(id) = request {
+                let (request, linked) = sqlx::query_as::<_, (Option<String>, Option<String>)>(
+                    "select request_id::text,linked_id::text from private.notice_orders where id=$1::text::uuid",
+                )
+                .bind(key)
+                .fetch_one(&mut *tx)
+                .await?;
+                if let Some(id) = request.or(linked) {
                     payload["customer_order_request_id"] = json!(id)
                 }
             }

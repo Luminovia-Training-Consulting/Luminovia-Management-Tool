@@ -208,19 +208,17 @@ async fn prepare(
         Some(token),
     )
     .await?;
-    if !internal&&(push||sqlx::query("select release_commit from private.relay_scope cross join private.relay_config where licence='active' and release_commit is not null and smtp_enabled and configured").fetch_optional(&mut *db).await?.is_none()){return Err(DENIED)}
-    let lock = if push {
-        "select attempts::int,now()::text from private.relay_push where state='leased' and lease_until>now() for update"
-    } else {
-        "select attempts::int,now()::text from private.relay_email where state='leased' and lease_until>now() for update"
-    };
-    let Some((attempts, clock)) = sqlx::query_as::<_, (i32, String)>(lock)
-        .fetch_optional(&mut *db)
-        .await?
-    else {
+    if !internal && (push || !academy_mail_enabled(db).await?) {
+        return Err(DENIED);
+    }
+    let Some(delivery) = lock_delivery(db, push).await? else {
         return Ok(None);
     };
-    let now = super::super::period::stamp(&clock)?;
+    if !delivery.active("leased") {
+        return Ok(None);
+    }
+    let attempts = delivery.attempts;
+    let now = delivery.now;
     let n = facts(db, now).await?.unwrap_or(Value::Null);
     let mut out = json!({"id":id(key)?,"lease_token":id(token)?});
     if !recipient::allowed(&n, internal, push)
@@ -287,18 +285,21 @@ pub async fn authorize_academy_notification_email(
     if scope(tx, installation, "authorize_email", Some(key), Some(token)).await? {
         return Ok(false);
     }
-    if sqlx::query("select id from private.relay_email where state='sending' and lease_until>now() and academy_authorized_at is null and academy_release_commit is not null for update").fetch_optional(&mut **tx).await?.is_none(){return Ok(false)}
-    if sqlx::query(
-        "select version from private.relay_config where version=$1 and smtp_enabled and configured",
-    )
-    .bind(transport_version)
-    .fetch_optional(&mut **tx)
-    .await?
-    .is_none()
-    {
+    let Some(delivery) = lock_delivery(tx, false).await? else {
+        return Ok(false);
+    };
+    if !delivery.active("sending") || delivery.authorized || !delivery.release_bound {
         return Ok(false);
     }
-    let now = super::super::period::transaction_at(tx).await?;
+    let config = sqlx::query_as::<_, (i32, Option<bool>, Option<bool>)>(
+        "select version::int,smtp_enabled,configured from private.relay_config",
+    )
+    .fetch_optional(&mut **tx)
+    .await?;
+    if config != Some((transport_version, Some(true), Some(true))) {
+        return Ok(false);
+    }
+    let now = delivery.now;
     let Some(n) = facts(tx, now).await? else {
         return Ok(false);
     };

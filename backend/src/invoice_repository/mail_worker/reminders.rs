@@ -25,6 +25,37 @@ const SOURCES:&str="(select 'session_reminder' as kind,id::text from private.not
  union all (select 'qualification_expiring',id::text from private.notice_topics l where valid_until>$1::text::timestamptz and
  valid_until<=$3::text::timestamptz order by l.valid_until,l.id limit 100)";
 
+/// Keep the authorization snapshot per recipient, but batch writes on the
+/// scoped worker connection. All three columns advance together.
+#[derive(Default)]
+struct PendingReminders {
+    users: Vec<String>,
+    kinds: Vec<String>,
+    resources: Vec<String>,
+}
+impl PendingReminders {
+    async fn flush(&mut self, db: &mut PgConnection) -> Result<u64> {
+        if self.users.is_empty() {
+            return Ok(0);
+        }
+        let result = sqlx::query(
+            "insert into private.relay_reminder_insert(user_id,kind,resource_id)
+             select r.recipient::uuid,r.kind,r.id::uuid
+             from unnest($1::text[],$2::text[],$3::text[]) as r(recipient,kind,id)
+             on conflict do nothing",
+        )
+        .bind(&self.users)
+        .bind(&self.kinds)
+        .bind(&self.resources)
+        .execute(db)
+        .await?;
+        self.users.clear();
+        self.kinds.clear();
+        self.resources.clear();
+        Ok(result.rows_affected())
+    }
+}
+
 pub(super) async fn refresh(
     db: &mut PgConnection,
     installation: &str,
@@ -77,6 +108,7 @@ pub(super) async fn refresh(
     let last_week = after(reference, -7 * 86400)?;
     let mut read = recipient::as_recipient(db, reader, first).await?;
     let mut count = 0;
+    let mut pending = PendingReminders::default();
     for user in &users {
         if user != first {
             sqlx::query("select set_config('request.jwt.claims',$1,true)")
@@ -91,14 +123,17 @@ pub(super) async fn refresh(
             .bind(&last_week)
             .fetch_all(&mut *read)
             .await?;
-        if !rows.is_empty() {
-            let (kinds, ids): (Vec<_>, Vec<_>) = rows.into_iter().unzip();
-            count+=sqlx::query("insert into private.relay_reminder_insert(user_id,kind,resource_id)
- select $1::text::uuid,r.kind,r.id::uuid from unnest($2::text[],$3::text[]) as r(kind,id) on conflict do nothing")
- .bind(user).bind(kinds).bind(ids).execute(&mut *db).await?.rows_affected();
+        for (kind, resource) in rows {
+            pending.users.push(user.clone());
+            pending.kinds.push(kind);
+            pending.resources.push(resource);
+            if pending.users.len() == 1024 {
+                count += pending.flush(db).await?;
+            }
         }
     }
     read.commit().await?;
+    count += pending.flush(db).await?;
     if !push {
         sqlx::query("update private.relay_reminder_email set last_reminder_scan_at=now() where user_id=any($1::text[]::uuid[])").bind(users).execute(db).await?;
     }

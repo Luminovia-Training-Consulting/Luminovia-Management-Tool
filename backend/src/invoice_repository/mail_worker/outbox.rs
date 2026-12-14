@@ -37,7 +37,9 @@ async fn lease(
         if push {
             return Err(DENIED);
         }
-        if sqlx::query("select release_commit from private.relay_scope cross join private.relay_config where licence='active' and release_commit is not null and smtp_enabled and configured").fetch_optional(&mut *db).await?.is_none(){return Ok(vec![])}
+        if !academy_mail_enabled(db).await? {
+            return Ok(vec![]);
+        }
     }
     if !(1..=100).contains(&limit) {
         return Err(BAD);
@@ -197,33 +199,20 @@ async fn finish(
     {
         return Err(BAD);
     }
-    let select = if push {
-        "select now()::text,last_outcome::text,state='sending' and lease_until>now(),attempts::int,true from private.relay_push for update"
-    } else {
-        "select now()::text,last_outcome::text,state='sending' and lease_until>now(),attempts::int,academy_release_commit is null or academy_authorized_at is not null from private.relay_email for update"
-    };
-    let Some((clock, last, sending, attempts, authorized)) =
-        sqlx::query_as::<_, (String, Option<String>, Option<bool>, i32, bool)>(select)
-            .fetch_optional(&mut *db)
-            .await?
-    else {
+    let Some(delivery) = lock_delivery(db, push).await? else {
         return Ok(false);
     };
-    if last.as_deref() == Some(outcome) {
+    // A replay of a confirmed completion is idempotent even after expiry.
+    if delivery.last.as_deref() == Some(outcome) {
         return Ok(true);
     }
-    if sending != Some(true) || (!push && outcome == "accepted" && !authorized) {
-        return Ok(false);
-    }
-    if !internal
-        && outcome == "accepted"
-        && sqlx::query("select id from private.relay_email where academy_authorized_at is not null")
-            .fetch_optional(&mut *db)
-            .await?
-            .is_none()
+    let needs_authorization = !push && (!internal || delivery.release_bound);
+    if !delivery.active("sending")
+        || (outcome == "accepted" && needs_authorization && !delivery.authorized)
     {
         return Ok(false);
     }
+    let attempts = delivery.attempts;
     let state = match outcome {
         "gone" => {
             deactivate_gone(db).await?;
@@ -236,7 +225,7 @@ async fn finish(
     let delay = if outcome == "retry" {
         let base = (30_i32 << attempts.clamp(0, 7)).min(3600);
         Some(after(
-            super::super::period::stamp(&clock)?,
+            delivery.now,
             base.max(retry_after.unwrap_or_default()),
         )?)
     } else {
@@ -252,7 +241,7 @@ async fn finish(
         .bind(delay)
         .bind(outcome)
         .bind(error)
-        .bind((state != "pending").then_some(clock))
+        .bind((state != "pending").then_some(delivery.clock))
         .execute(db)
         .await?;
     if changed.rows_affected() != 1 {
