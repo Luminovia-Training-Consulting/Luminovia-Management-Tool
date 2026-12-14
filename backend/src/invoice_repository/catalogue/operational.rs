@@ -163,3 +163,43 @@ pub(super) async fn save(db: &mut PgConnection, p: Save) -> Result<Value> {
  "revision":r.try_get::<i32,_>("revision")?,"archived_at":r.try_get::<Option<&str>,_>("archived_at")?.map(instant).transpose()?}),
     )
 }
+pub(super) async fn apply(
+    db: &mut PgConnection,
+    org: &str,
+    run: &str,
+    mode: &str,
+    selection: &Value,
+) -> Result<()> {
+    use crate::invoice_repository::training::delivery_plan::{Plan, apply};
+    fields(selection, &["id", "revision", "apply_delivery"])?;
+    let key = optional_id(selection, "id")?.ok_or(BAD)?;
+    let expected = selection["revision"]
+        .as_i64()
+        .and_then(|v| i32::try_from(v).ok())
+        .ok_or(BAD)?;
+    let delivery = selection["apply_delivery"].as_bool().ok_or(BAD)?;
+    company(db, org, false).await?;
+    let config = current(db, &key, expected, false).await?;
+    if let Some(contact) = validate(db, org, &config).await? {
+        sqlx::query("insert into private.operational_workspace(run_id,contact_id,version) values($1::text::uuid,$2::text::uuid,1)")
+ .bind(run).bind(contact).execute(&mut *db).await?;
+    }
+    if delivery && config["delivery"].is_object() {
+        if (config["delivery"]["mode"] == "onsite") != (mode == "onsite") {
+            return Err(BAD);
+        }
+        apply(
+            db,
+            run,
+            0,
+            Plan {
+                defaults: config["delivery"].clone(),
+                overrides_enabled: false,
+                overrides: Default::default(),
+            },
+            false,
+        )
+        .await?;
+    }
+    Ok(())
+}

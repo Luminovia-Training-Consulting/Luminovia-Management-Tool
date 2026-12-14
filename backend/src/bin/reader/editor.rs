@@ -5,7 +5,8 @@ pub(super) const PROJECTIONS: &[Projection] = &[
     Projection::new(
         "editor_actor",
         r#"select courses as manager,jobs from private.work_actor
-        where internal and (courses or exists(select from private.dashboard_memberships))"#,
+        where (internal and (courses or exists(select from private.dashboard_memberships)))
+        or (not internal and courses and current_setting('request.path',true)='/rpc/course_creator_draft_action')"#,
     ),
     Projection::new(
         "editor_companies",

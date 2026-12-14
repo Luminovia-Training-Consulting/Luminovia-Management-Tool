@@ -34,6 +34,7 @@ super::api_routes::api_routes! {
  SaveContact(company::Contact),"save_organisation_contact",true,company::contact;
  OperationalPreset(operational::Save),"save_training_operational_preset",true,operational::save;
  DraftList(creator::Selector),"course_creator_drafts",false,creator::list;
+ DraftCommand(creator::Command),"course_creator_draft_action",true,creator::command;
  TemplateBudget(creator::Template),"course_template_planning_budget",false,creator::budget;
  TemplateCopy(creator::Copy),"duplicate_course_template",true,creator::copy;
  ArchiveRuns(archive::Batch),"archive_course_runs",true,archive::execute;

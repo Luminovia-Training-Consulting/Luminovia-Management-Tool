@@ -673,3 +673,5 @@ Operational presets validate paired local times, time zone, organisation contact
 Website enquiry inbox, history, contact editing and available managers use the catalogue adapter. Website projections are installed only when the intake schema exists. Course links require course management access.
 
 The manage_enquiry route now shares the organisation, contact, template and run writers. A receipt belongs to one actor and input. Unlinking a run rechecks the linked jobs, enrolment and dates while holding the job and run locks.
+
+Course drafts support save, copy, discard, enquiry intake and single-transaction creation. Course managers and company authors use the same editor. Company authors remain restricted to owned templates and a valid framework for creation. A retry of a closed revision returns its receipt. Programme defaults are revision checked on application.

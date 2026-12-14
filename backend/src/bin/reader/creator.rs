@@ -27,6 +27,14 @@ pub(super) const PROJECTIONS: &[Projection] = &[
 pub(super) fn commands(
     c: &mut super::commands::Commands<'_, impl std::io::Write>,
 ) -> std::io::Result<()> {
+    c.install("creator_edit_","current_setting('request.path',true)='/rpc/course_creator_draft_action' and exists(select from private.creator_actor)",&[
+ ("drafts","id,owner_id,revision,payload,updated_at,state,course_run_id,next_action,enquiry_id,enquiry_version","private.course_creator_drafts",
+ "owner_id=auth.uid() and (enquiry_id is null or (select enquiries from private.creator_actor)) and (next_action is distinct from 'offer' or (select internal from private.creator_actor))",
+ "select,insert(id,owner_id,payload,enquiry_id,enquiry_version),update(payload,state,revision,updated_at,course_run_id,next_action)"),
+ ("members","user_id,organisation_id","public.client_organisation_memberships","user_id=auth.uid() and removed_at is null","select,update(user_id)"),
+ ("companies","id","public.organisations","archived_at is null and id in(select id from private.editor_companies)","select,update(id)"),
+ ("templates","id,owner_organisation_id","public.course_templates","archived_at is null and id in(select id from private.editor_templates)","select,update(id)")
+ ])?;
     c.install("operational_","current_setting('request.path',true) in ('/rpc/save_training_operational_preset','/rpc/course_creator_draft_action') and exists(select from private.creator_actor where manager and internal)",&[
  ("company","id","public.organisations","archived_at is null and id::text=current_setting('luminovia.preset_org',true)","select,update(id)"),
  ("presets","id,organisation_id,name,revision,config,archived_at","private.training_operational_presets","organisation_id in(select id from private.operational_company)","select,insert(organisation_id,name,config),update(name,config,revision,archived_at)"),

@@ -124,6 +124,7 @@ fn check_edition(r: &sqlx::postgres::PgRow, path: &str) -> Result<(), ReadError>
         | "/rpc/course_series_classes"
         | "/rpc/set_course_class"
         | "/rpc/course_creator_drafts"
+        | "/rpc/course_creator_draft_action"
         | "/rpc/course_template_planning_budget"
         | "/rpc/duplicate_course_template"
         | "/rpc/archive_course_runs"
