@@ -8,6 +8,8 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use sqlx::{PgConnection, Row};
 
+mod changes;
+mod directory;
 mod markers;
 mod pins;
 
@@ -19,6 +21,14 @@ const LIMIT: i64 = MAX_PAYMENTS as i64 + 1;
 
 super::api_routes::api_routes! {
     MESSAGING_ROUTES,MessagingRequest,messaging;
+    Filters(Empty),"chat_directory_filters",false,directory::filters;
+    Direct(changes::Direct),"create_dm",true,changes::direct;
+    General(Empty),"ensure_general_chat",true,changes::general;
+    EditSettings(changes::Settings),"update_chat_group_settings",true,changes::settings;
+    React(changes::Reaction),"react_to_message",true,changes::react;
+    Hide(changes::Hide),"hide_chat_message",true,changes::hide;
+    ClearHistory(Room),"clear_personal_chat",true,changes::clear;
+    Retention(changes::Retention),"set_chat_retention_policy",true,changes::retention;
     Contacts(Empty),"chat_contacts",false,contacts;
     Members(Room),"chat_room_members",false,members;
     Mentions(Room),"chat_mention_candidates",false,mentions;

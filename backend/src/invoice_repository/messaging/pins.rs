@@ -24,7 +24,7 @@ pub(super) struct Move {
     p_expected_order: Vec<String>,
 }
 
-async fn lock(db: &mut PgConnection) -> Result<()> {
+pub(super) async fn lock(db: &mut PgConnection) -> Result<()> {
     sqlx::query("select pg_advisory_xact_lock(hashtextextended('chat-pins:'||auth.uid()::text,0))")
         .execute(db)
         .await?;

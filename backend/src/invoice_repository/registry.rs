@@ -35,6 +35,9 @@ macro_rules! modules {
  }
 }
 modules! {
+    pathways, PATHWAYS_ROUTES,PathwaysRequest,pathways;
+    assistance, ASSISTANCE_ROUTES,AssistanceRequest,assistance;
+    forum, FORUM_ROUTES,ForumRequest,forum;
     participants, PARTICIPANTS_ROUTES,ParticipantsRequest,participants;
     messaging, MESSAGING_ROUTES,MessagingRequest,messaging;
     jobs, JOB_ROUTES, JobRequest, jobs;

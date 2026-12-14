@@ -53,10 +53,10 @@ pub(super) const PROJECTIONS: &[Projection] = &[
     Projection::new(
         "reader_installation",
         r#"select i.edition,s.enabled,l.starts_at,l.expires_at,l.grace_until,
-        l.terms->>'release_commit' as licensed_release,a.release_commit as installed_release
+        l.terms->>'release_commit' as licensed_release,a.release_commit as installed_release,l.terms->'modules' modules
         from private.installation_identity i left join private.platform_lms_settings s using(singleton)
         left join private.installation_verified_licence l using(installation_id)
         left join private.academy_course_access a using(installation_id)
-        where i.singleton and exists(select from private.reader_identity where operational or participant or (guest and current_setting('request.path',true)='/rpc/save_profile_display_name'))"#,
+        where i.singleton and exists(select from private.reader_identity where operational or participant or (guest and current_setting('request.path',true) in ('/rpc/save_profile_display_name','/rpc/ui_preferences','/rpc/save_ui_preferences')))"#,
     ),
 ];

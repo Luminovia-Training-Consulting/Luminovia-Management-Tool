@@ -89,8 +89,20 @@ async fn bounded_request(request: Request, next: Next, id: RequestId) -> Respons
         if parts.method == axum::http::Method::POST {
             match parts.uri.path() {
                 luminovia_backend::invoice_repository::BATCH => 2 * 1024 * 1024,
+                "/rest/v1/rpc/configure_learning_program_curriculum" => 512 * 1024,
                 path if luminovia_backend::invoice_repository::IMPORT_ROUTES.contains(&path)
                     || luminovia_backend::invoice_repository::CATALOGUE_ROUTES.contains(&path)
+                    || matches!(
+                        path,
+                        "/rest/v1/rpc/create_forum_thread"
+                            | "/rest/v1/rpc/edit_forum_post"
+                            | "/rest/v1/rpc/add_forum_post"
+                            | "/rest/v1/rpc/manage_announcement"
+                            | "/rest/v1/rpc/create_support_ticket"
+                            | "/rest/v1/rpc/update_support_ticket"
+                            | "/rest/v1/rpc/save_learning_program"
+                            | "/rest/v1/rpc/configure_learning_program_curriculum"
+                    )
                     || luminovia_backend::invoice_repository::EDITOR_ROUTES.contains(&path) =>
                 {
                     256 * 1024

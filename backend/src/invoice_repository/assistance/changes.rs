@@ -1,0 +1,361 @@
+//! Support mutations share a request ledger and one serialisation key per actor.
+use super::*;
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Create {
+    p_request_id: String,
+    p_payload: Value,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Update {
+    p_request_id: String,
+    p_payload: Value,
+    p_action: String,
+    p_ticket_id: String,
+    p_expected_version: i32,
+}
+
+fn keys(v: &Value, allowed: &[&str]) -> Result<()> {
+    if v.as_object()
+        .ok_or(BAD)?
+        .keys()
+        .any(|k| !allowed.contains(&k.as_str()))
+    {
+        return Err(BAD);
+    }
+    Ok(())
+}
+fn text<'a>(v: &'a Value, k: &str, max: usize) -> Result<&'a str> {
+    let s = v[k].as_str().ok_or(BAD)?.trim_matches(' ');
+    if s.is_empty() {
+        return Err(BAD);
+    }
+    search(s, max)?;
+    Ok(s)
+}
+fn optional(v: &Value) -> Result<Option<String>> {
+    match v {
+        Value::Null => Ok(None),
+        Value::String(s) if s.is_empty() => Ok(None),
+        Value::String(s) => Ok(Some(id(s)?)),
+        _ => Err(BAD),
+    }
+}
+async fn serialise(db: &mut PgConnection) -> Result<()> {
+    sqlx::query("select pg_advisory_xact_lock(hashtextextended('support:'||auth.uid()::text,0))")
+        .execute(db)
+        .await?;
+    Ok(())
+}
+async fn retry(db: &mut PgConnection, token: &str, signature: &str) -> Result<Option<Value>> {
+    let prior:Option<(bool,String)>=sqlx::query_as("select signature=$2::text::jsonb,ticket_id::text from private.assist_write_requests where request_id=$1::text::uuid")
+ .bind(token).bind(signature).fetch_optional(db).await?;
+    match prior {
+        Some((false, _)) => Err(BAD),
+        Some((true, key)) => Ok(Some(json!(key))),
+        None => Ok(None),
+    }
+}
+async fn receipt(
+    db: &mut PgConnection,
+    token: &str,
+    signature: &str,
+    key: &str,
+    action: &str,
+) -> Result<()> {
+    sqlx::query("insert into private.assist_write_requests(actor_id,request_id,signature,ticket_id,created_at) values(auth.uid(),$1::text::uuid,$2::text::jsonb,$3::text::uuid,clock_timestamp())")
+ .bind(token).bind(signature).bind(key).execute(&mut *db).await?;
+    audit(db, &format!("support.{action}"), key).await
+}
+type Links = [Option<String>; 3];
+const RELATED: [&str; 3] = ["course_run_id", "claim_id", "organisation_id"];
+async fn links(db: &mut PgConnection, v: &Value, old: Links) -> Result<Links> {
+    let partial = v.get("partial").is_some();
+    if partial && (v["partial"] != true || !RELATED.iter().any(|k| v.get(*k).is_some())) {
+        return Err(BAD);
+    }
+    let mut next = old.clone();
+    for (i, column) in RELATED.iter().enumerate() {
+        if partial && v.get(*column).is_none() {
+            continue;
+        }
+        if partial && v[*column] == "" {
+            return Err(BAD);
+        }
+        next[i] = optional(&v[*column])?;
+        let query = [
+            "select id from private.assist_courses where id=$1::text::uuid",
+            "select id from private.assist_claims where id=$1::text::uuid",
+            "select id from private.assist_organisations where id=$1::text::uuid",
+        ][i];
+        // A hidden link cannot be cleared by a legacy replacement or overwritten by a partial edit.
+        for key in old[i]
+            .iter()
+            .filter(|_| old[i] != next[i])
+            .chain(next[i].iter())
+        {
+            sqlx::query(query)
+                .bind(key)
+                .fetch_optional(&mut *db)
+                .await?
+                .ok_or(DENIED)?;
+        }
+    }
+    Ok(next)
+}
+pub(super) async fn create(db: &mut PgConnection, p: Create) -> Result<Value> {
+    lock(db).await?;
+    let token = id(&p.p_request_id)?;
+    let v = &p.p_payload;
+    keys(
+        v,
+        &[
+            "title",
+            "description",
+            "category",
+            "course_run_id",
+            "claim_id",
+            "organisation_id",
+        ],
+    )?;
+    let title = text(v, "title", 200)?;
+    let description = text(v, "description", 12000)?;
+    let category = v["category"].as_str().ok_or(BAD)?;
+    if !matches!(
+        category,
+        "technical"
+            | "account"
+            | "assignment"
+            | "scheduling"
+            | "documents"
+            | "contract"
+            | "invoice"
+            | "general"
+            | "feature"
+    ) {
+        return Err(BAD);
+    }
+    let signature = json!({"action":"create","payload":v}).to_string();
+    serialise(db).await?;
+    if let Some(result) = retry(db, &token, &signature).await? {
+        return Ok(result);
+    }
+    let count:i64=sqlx::query_scalar("select count(*) from private.assist_write_tickets where created_at>now()-interval '15 minutes'").fetch_one(&mut *db).await?;
+    if count >= 10 {
+        return Err(ReadError::TooLarge);
+    }
+    let [course, claim, organisation] = links(db, v, [None, None, None]).await?;
+    let key:String=sqlx::query_scalar("insert into private.assist_write_tickets(requester_id,title,description,category,course_run_id,claim_id,organisation_id)
+ values(auth.uid(),$1,$2,$3,$4::text::uuid,$5::text::uuid,$6::text::uuid) returning id::text")
+ .bind(title).bind(description).bind(category).bind(course).bind(claim).bind(organisation).fetch_one(&mut *db).await?;
+    sqlx::query("insert into private.assist_write_events(ticket_id,actor_id,action) values($1::text::uuid,auth.uid(),'created')").bind(&key).execute(&mut *db).await?;
+    receipt(db, &token, &signature, &key, "created").await?;
+    sqlx::query("insert into private.assist_write_alerts(user_id,kind,resource_id) select id,'support_update',$1::text::uuid from private.assist_write_staff where id<>auth.uid() on conflict do nothing").bind(&key).execute(db).await?;
+    Ok(json!(key))
+}
+
+async fn attach(db: &mut PgConnection, key: &str, v: &Value, manager: bool) -> Result<bool> {
+    keys(v, &["document_id", "internal"])?;
+    let internal = v["internal"].as_bool().ok_or(BAD)?;
+    if internal && !manager {
+        return Err(DENIED);
+    }
+    let document = id(v["document_id"].as_str().ok_or(BAD)?)?;
+    let current:Option<String>=sqlx::query_scalar("select current_version_id::text from private.assist_update_documents where id=$1::text::uuid for update")
+ .bind(&document).fetch_optional(&mut *db).await?.ok_or(DENIED)?;
+    let current = current.ok_or(DENIED)?;
+    let versions:Vec<(String,String,bool,i32)>=sqlx::query_as("select id::text,status::text,sha256 is not null,version from private.assist_update_versions where document_id=$1::text::uuid limit 2").bind(&document).fetch_all(&mut *db).await?;
+    if !matches!(versions.as_slice(),[(version,status,true,1)] if *version==current && status=="clean")
+    {
+        return Err(DENIED);
+    }
+    sqlx::query("insert into private.assist_update_files(ticket_id,document_id,version_id,attached_by,internal) values($1::text::uuid,$2::text::uuid,$3::text::uuid,auth.uid(),$4)").bind(key).bind(document).bind(current).bind(internal).execute(db).await?;
+    Ok(internal)
+}
+async fn notify(
+    db: &mut PgConnection,
+    key: &str,
+    requester: &str,
+    assignee: Option<&str>,
+) -> Result<()> {
+    let target: Option<String> = sqlx::query_scalar(
+        "select id::text from private.assist_write_staff where id=$1::text::uuid",
+    )
+    .bind(assignee)
+    .fetch_optional(&mut *db)
+    .await?;
+    sqlx::query("insert into private.assist_write_alerts(user_id,kind,resource_id)
+ select recipient,'support_update',$1::text::uuid from (select $2::text::uuid recipient union select id from private.assist_write_staff where $3::text is null or id=$3::text::uuid) recipients where recipient<>auth.uid()
+ on conflict(user_id,kind,resource_id) do update set read_at=null,created_at=clock_timestamp()")
+ .bind(key).bind(requester).bind(target).execute(db).await?;
+    Ok(())
+}
+async fn transition(
+    db: &mut PgConnection,
+    key: &str,
+    from: &str,
+    to: &str,
+    reopen: bool,
+    expired: bool,
+) -> Result<()> {
+    let query = if reopen {
+        if expired || !matches!(from, "resolved" | "closed") {
+            return Err(BAD);
+        }
+        "update private.assist_update_status set status=$2,resolved_at=null,closed_at=null where id=$1::text::uuid"
+    } else {
+        match (from, to) {
+            ("open" | "waiting_for_user", "in_progress") | ("in_progress", "waiting_for_user") => {
+                "update private.assist_update_status set status=$2 where id=$1::text::uuid"
+            }
+            ("in_progress" | "waiting_for_user", "resolved") => {
+                "update private.assist_update_status set status=$2,resolved_at=clock_timestamp() where id=$1::text::uuid"
+            }
+            ("resolved", "closed") => {
+                "update private.assist_update_status set status=$2,closed_at=clock_timestamp() where id=$1::text::uuid"
+            }
+            _ => return Err(BAD),
+        }
+    };
+    sqlx::query(query).bind(key).bind(to).execute(db).await?;
+    Ok(())
+}
+pub(super) async fn update(db: &mut PgConnection, p: Update) -> Result<Value> {
+    let manager = lock(db).await?.0;
+    let key = id(&p.p_ticket_id)?;
+    let token = id(&p.p_request_id)?;
+    let action = p.p_action.as_str();
+    let v = &p.p_payload;
+    if !v.is_object()
+        || !matches!(
+            action,
+            "reply"
+                | "internal_note"
+                | "status"
+                | "assign"
+                | "priority"
+                | "reopen"
+                | "links"
+                | "attach"
+        )
+    {
+        return Err(BAD);
+    }
+    let signature =
+        json!({"ticket":key,"action":action,"payload":v,"version":p.p_expected_version})
+            .to_string();
+    sqlx::query("select set_config('luminovia.support_ticket',$1,true)")
+        .bind(&key)
+        .execute(&mut *db)
+        .await?;
+    sqlx::query("select id from private.assist_tickets where id=$1::text::uuid")
+        .bind(&key)
+        .fetch_optional(&mut *db)
+        .await?
+        .ok_or(DENIED)?;
+    serialise(db).await?;
+    let ticket=sqlx::query("select requester_id::text,status::text,assigned_to::text,version,closed_at<=now()-interval '30 days',course_run_id::text,claim_id::text,organisation_id::text from private.assist_update_ticket for update")
+ .fetch_optional(&mut *db).await?.ok_or(DENIED)?;
+    if let Some(result) = retry(db, &token, &signature).await? {
+        return Ok(result);
+    }
+    let version: i32 = ticket.try_get(3)?;
+    if version != p.p_expected_version {
+        return Err(ReadError::Conflict);
+    }
+    let count:i64=sqlx::query_scalar("select count(*) from private.assist_write_requests where created_at>now()-interval '1 minute'").fetch_one(&mut *db).await?;
+    if version == i32::MAX || count >= 30 {
+        return Err(ReadError::TooLarge);
+    }
+    if !manager
+        && matches!(
+            action,
+            "internal_note" | "status" | "assign" | "priority" | "links"
+        )
+    {
+        return Err(DENIED);
+    }
+    let status: &str = ticket.try_get(1)?;
+    let mut assignee: Option<String> = ticket.try_get(2)?;
+    if matches!(action, "reply" | "internal_note" | "attach")
+        && matches!(status, "resolved" | "closed")
+    {
+        return Err(BAD);
+    }
+    let mut internal = false;
+    let mut reason = "";
+    let mut previous = None;
+    let mut target = None;
+    match action {
+        "reply" | "internal_note" => {
+            keys(v, &["body"])?;
+            internal = action == "internal_note";
+            sqlx::query("insert into private.assist_update_messages(ticket_id,author_id,body,internal) values($1::text::uuid,auth.uid(),$2,$3)").bind(&key).bind(text(v,"body",12000)?).bind(internal).execute(&mut *db).await?;
+        }
+        "status" | "reopen" => {
+            keys(v, &["reason", "status"])?;
+            reason = text(v, "reason", 2000)?;
+            let reopen = action == "reopen";
+            let next = if reopen {
+                "open"
+            } else {
+                v["status"].as_str().ok_or(BAD)?
+            };
+            let expired = !manager && ticket.try_get::<Option<bool>, _>(4)?.unwrap_or(false);
+            transition(db, &key, status, next, reopen, expired).await?;
+            previous = Some(status);
+            target = Some(next);
+        }
+        "assign" => {
+            keys(v, &["user_id"])?;
+            assignee = optional(&v["user_id"])?;
+            if let Some(user) = &assignee {
+                sqlx::query("select id from private.assist_write_staff where id=$1::text::uuid")
+                    .bind(user)
+                    .fetch_optional(&mut *db)
+                    .await?
+                    .ok_or(BAD)?;
+            }
+            sqlx::query("update private.assist_update_manager set assigned_to=$1::text::uuid where id=$2::text::uuid").bind(&assignee).bind(&key).execute(&mut *db).await?;
+        }
+        "priority" => {
+            keys(v, &["priority"])?;
+            let priority = v["priority"].as_str().ok_or(BAD)?;
+            if !matches!(priority, "low" | "normal" | "high" | "urgent") {
+                return Err(BAD);
+            }
+            sqlx::query(
+                "update private.assist_update_manager set priority=$1 where id=$2::text::uuid",
+            )
+            .bind(priority)
+            .bind(&key)
+            .execute(&mut *db)
+            .await?;
+        }
+        "links" => {
+            keys(
+                v,
+                &["partial", "course_run_id", "claim_id", "organisation_id"],
+            )?;
+            let [course, claim, organisation] = links(
+                db,
+                v,
+                [ticket.try_get(5)?, ticket.try_get(6)?, ticket.try_get(7)?],
+            )
+            .await?;
+            sqlx::query("update private.assist_update_manager set course_run_id=$1::text::uuid,claim_id=$2::text::uuid,organisation_id=$3::text::uuid where id=$4::text::uuid").bind(course).bind(claim).bind(organisation).bind(&key).execute(&mut *db).await?;
+            internal = true;
+        }
+        "attach" => internal = attach(db, &key, v, manager).await?,
+        _ => return Err(BAD),
+    }
+    sqlx::query("update private.assist_update_ticket set version=version+1,updated_at=clock_timestamp() where id=$1::text::uuid").bind(&key).execute(&mut *db).await?;
+    sqlx::query("insert into private.assist_write_events(ticket_id,actor_id,action,reason,previous_status,new_status,internal) values($1::text::uuid,auth.uid(),$2,$3,$4,$5,$6)")
+ .bind(&key).bind(action).bind(reason).bind(previous).bind(target).bind(internal).execute(&mut *db).await?;
+    receipt(db, &token, &signature, &key, action).await?;
+    if !internal {
+        notify(db, &key, ticket.try_get(0)?, assignee.as_deref()).await?
+    }
+    Ok(json!(key))
+}

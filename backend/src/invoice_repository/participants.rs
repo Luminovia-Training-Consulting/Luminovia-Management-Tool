@@ -9,7 +9,10 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use sqlx::{PgConnection, Row};
 
+mod assignment;
+mod changes;
 mod courses;
+mod links;
 mod reference;
 mod timeline;
 
@@ -30,6 +33,12 @@ super::api_routes::api_routes! {
  Overview(courses::Overview),"company_participant_overview",false,courses::overview;
  Assignable(courses::Search),"company_participant_assignable_courses",false,courses::available;
  Reference(reference::Input),"set_company_participant_reference",true,reference::save;
+Save(changes::Profile),"save_company_participant_profile",true,changes::save;
+ Class(changes::Class),"set_company_participant_class",true,changes::class;
+ Link(links::Link),"request_company_participant_link",true,links::link;
+ Accept(links::Accept),"accept_company_participant_invitation",true,links::accept;
+ Remove(links::Remove),"remove_company_participant",true,links::remove;
+ Assign(assignment::Selection),"assign_company_participant_courses",true,assignment::assign;
 }
 
 #[derive(Deserialize)]

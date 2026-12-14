@@ -14,6 +14,8 @@ mod analytics;
 mod appeals;
 #[path = "reader/archive.rs"]
 mod archive;
+#[path = "reader/assistance.rs"]
+mod assistance;
 #[path = "reader/audience.rs"]
 mod audience;
 #[path = "reader/catalogue.rs"]
@@ -68,6 +70,8 @@ mod expenses;
 mod feed;
 #[path = "reader/feedback.rs"]
 mod feedback;
+#[path = "reader/forum.rs"]
+mod forum;
 #[path = "reader/framework.rs"]
 mod framework;
 #[path = "reader/handoffs.rs"]
@@ -92,6 +96,8 @@ mod messaging;
 mod orders;
 #[path = "reader/participants.rs"]
 mod participants;
+#[path = "reader/pathways.rs"]
+mod pathways;
 #[path = "reader/payments.rs"]
 mod payments;
 #[path = "reader/placement.rs"]
@@ -315,6 +321,9 @@ fn main() -> io::Result<()> {
         .chain(changes::PROJECTIONS)
         .chain(correction::PROJECTIONS)
         .chain(replacements::PROJECTIONS)
+        .chain(pathways::PROJECTIONS)
+        .chain(assistance::PROJECTIONS)
+        .chain(forum::PROJECTIONS)
         .chain(participants::PROJECTIONS)
         .chain(messaging::PROJECTIONS)
     {
@@ -391,6 +400,9 @@ fn main() -> io::Result<()> {
     catalogue::commands(&mut access)?;
     classes::commands(&mut access)?;
     creator::commands(&mut access)?;
+    pathways::commands(&mut access)?;
+    assistance::commands(&mut access)?;
+    forum::commands(&mut access)?;
     participants::commands(&mut access)?;
     messaging::commands(&mut access)?;
     archive::commands(&mut access)?;

@@ -53,12 +53,37 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  (exists(select from private.dashboard_memberships m where m.organisation_id=o.id)
  and not exists(select from private.dashboard_memberships other where other.organisation_id<>o.id)))"#,
     ),
+    Projection::new(
+        "takeover_people",
+        r#"select p.id,exists(select from private.lecturer_takeover_exemptions e where e.lecturer_id=p.id) exempt
+ from private.catalogue_actor a join public.profiles p on p.id=a.target and p.active where (a.admin or a.owner) and
+ exists(select from public.user_roles u where u.user_id=p.id and u.role in ('lecturer','senior_lecturer'))"#,
+    ),
+    Projection::new(
+        "takeover_companies",
+        r#"select o.id,exists(select from private.organisation_takeover_exemptions e where e.organisation_id=o.id) exempt
+ from private.catalogue_actor a join public.organisations o on o.id=a.target and o.archived_at is null where a.admin or a.owner"#,
+    ),
+    Projection::new(
+        "other_active_admin",
+        r#"select exists(select from public.user_roles u join public.profiles p on p.id=u.user_id and p.active
+ where u.role in ('admin','owner') and u.user_id<>a.target) available from private.catalogue_actor a where a.roles"#,
+    ),
 ];
 pub(super) fn commands(c: &mut Commands<'_, impl std::io::Write>) -> std::io::Result<()> {
+    c.install("takeover_write_","current_setting('request.path',true)='/rpc/set_takeover_exemption' and (select admin or owner from private.catalogue_actor)",&[
+ ("profiles","id","public.profiles","id in(select id from private.takeover_people)","select,update(id)"),
+ ("companies","id","public.organisations","id in(select id from private.takeover_companies)","select,update(id)"),
+ ("people","lecturer_id","private.lecturer_takeover_exemptions","lecturer_id in(select id from private.takeover_people)","insert,delete,select"),
+ ("orgs","organisation_id","private.organisation_takeover_exemptions","organisation_id in(select id from private.takeover_companies)","insert,delete,select")
+ ])?;
+    c.install("activation_","current_setting('request.path',true)='/rpc/set_user_active' and (select users and roles from private.catalogue_actor)",&[
+ ("profile","id,active","public.profiles","id=(select target from private.catalogue_actor) and id<>auth.uid()","select,update(active)")
+ ])?;
     c.install("catalogue_lock_","exists(select from private.catalogue_actor)",&[
  ("profile","id","public.profiles","id=auth.uid() and active","select,update(id)"),
  ("roles","role","public.user_roles","user_id=auth.uid()","select,update(role)"),
- ("audit","actor_id,action,resource_id,details","public.audit_events","actor_id=auth.uid() and action in ('course.visibility.changed','catalogue.json.saved','qualification.expertise_selection_changed','account.profile_updated','organisation.saved','organisation.contact.saved','assignment.customer_visibility_changed','company.lms_activation','company.lms_delegation','company.premium.updated','company.premium.conflict','company.premium.unchanged')","insert"),
+ ("audit","actor_id,action,resource_id,details","public.audit_events","actor_id=auth.uid() and action in ('user.activated','user.deactivated','assignment.takeover_exemption_changed','course.visibility.changed','catalogue.json.saved','qualification.expertise_selection_changed','account.profile_updated','organisation.saved','organisation.contact.saved','assignment.customer_visibility_changed','company.lms_activation','company.lms_delegation','company.premium.updated','company.premium.conflict','company.premium.unchanged')","insert"),
  ("receipts","actor_id,request_id,request_digest","private.course_catalogue_json_receipts","actor_id=auth.uid()","select,insert"),
  ])?;
     c.install("catalogue_org_","(select companies from private.catalogue_actor)",&[

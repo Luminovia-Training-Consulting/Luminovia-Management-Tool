@@ -3,7 +3,7 @@
 use super::{ReadError, period::stamp};
 use sqlx::{PgConnection, Row};
 
-const ACCESS:&str="select a.operational,a.participant,a.guest,i.edition,i.enabled,i.starts_at::text,i.expires_at::text,
+const ACCESS:&str="select a.operational,a.participant,a.guest,i.edition,i.enabled,i.modules::text,i.starts_at::text,i.expires_at::text,
     i.grace_until::text,i.licensed_release,i.installed_release,statement_timestamp()::text as observed,
     exists(select from private.reader_roles where role in ('lecturer','senior_lecturer')) as teacher,
     exists(select from private.reader_grants where permission='jobs.manage') as jobs,
@@ -37,18 +37,9 @@ pub(super) async fn authorize(
     let learner = (academy_delivery
         || matches!(
             path,
-            "/rpc/chat_personal_archives"
-                | "/rpc/chat_pinned_rooms"
-                | "/rpc/chat_group_settings"
-                | "/rpc/chat_room_members"
-                | "/rpc/chat_mention_candidates"
-                | "/rpc/set_chat_pin"
-                | "/rpc/move_chat_pin"
-                | "/rpc/set_chat_personal_archive"
-                | "/rpc/mark_chat_unread"
-                | "/rpc/clear_chat_manual_unread"
-                | "/rpc/mark_chat_read"
-                | "/rpc/chat_contacts"
+            "/rpc/accept_company_participant_invitation"
+                | "/rpc/learning_programs"
+                | "/rpc/learning_program_grade_report"
                 | "/rpc/my_company_participant_invitations"
                 | "/rpc/calendar_course_runs"
                 | "/rpc/notification_inbox"
@@ -75,6 +66,7 @@ pub(super) async fn authorize(
         && matches!(
             path,
             "/rpc/job_lifecycle"
+                | "/rpc/chat_directory_filters"
                 | "/rpc/job_briefing"
                 | "/rpc/job_detail"
                 | "/rpc/job_substitutions"
@@ -112,10 +104,8 @@ pub(super) async fn authorize(
 fn check_edition(r: &sqlx::postgres::PgRow, path: &str) -> Result<(), ReadError> {
     let denied = ReadError::Denied;
     if r.try_get::<&str, _>("edition")? == "internal" {
-        return if matches!(
-            path,
-            "/rpc/course_closeout_followup" | "/rpc/learning_analytics_report"
-        ) && r.try_get::<Option<bool>, _>("enabled")? != Some(true)
+        return if super::capabilities::requires_lms(path)
+            && r.try_get::<Option<bool>, _>("enabled")? != Some(true)
         {
             Err(denied)
         } else {
@@ -124,42 +114,41 @@ fn check_edition(r: &sqlx::postgres::PgRow, path: &str) -> Result<(), ReadError>
     }
     // Academy editions have a narrow allowlist. Grace permits reporting
     // reads only, never venue or delivery access on these POST routes.
+    if super::capabilities::requires_full_licence(path) {
+        let modules = r
+            .try_get::<Option<&str>, _>("modules")?
+            .map(serde_json::from_str::<serde_json::Value>)
+            .transpose()
+            .map_err(|_| ReadError::Denied)?;
+        if modules == Some(serde_json::json!(["lms-standard"])) {
+            return Err(denied);
+        }
+    }
     let grace_allowed = match path {
-        "/rpc/my_company_participant_invitations"
-        | "/rpc/company_participants"
-        | "/rpc/company_participant_access"
-        | "/rpc/company_employee_accounts"
+        "/rpc/learning_programs"
+        | "/rpc/learning_program_class_progress"
+        | "/rpc/learning_program_grade_report"
+        | "/rpc/learning_program_cohort_grades"
         | "/rpc/delivery_preferences"
-        | "/rpc/ui_preferences"
-        | "/rpc/dashboard_preferences"
-        | "/rpc/contact_visibility_preferences"
-        | "/rpc/calendar_course_runs"
-        | "/rpc/assignment_calendar_metadata"
         | "/rpc/notification_inbox"
         | "/rpc/learning_analytics_report"
         | "/rpc/learning_analytics_access"
         | "/rpc/company_lecturer_blocks"
         | "/rpc/course_evaluations"
         | "/rpc/course_class_options"
-        | "/rpc/course_evaluation_comments" => true,
-        "/rpc/save_delivery_preferences"
+        | "/rpc/course_evaluation_comments"
+        | "/rpc/authenticator_settings_available" => true,
+        "/rpc/set_company_participant_class"
+        | "/rpc/save_learning_program"
+        | "/rpc/configure_learning_program_curriculum"
+        | "/rpc/set_learning_program_prerequisite"
+        | "/rpc/set_learning_program_path_exception"
+        | "/rpc/save_delivery_preferences"
         | "/rpc/course_series_classes"
         | "/rpc/set_course_class"
         | "/rpc/course_creator_drafts"
         | "/rpc/course_creator_draft_action"
-        | "/rpc/course_template_planning_budget"
-        | "/rpc/duplicate_course_template"
         | "/rpc/archive_course_runs"
-        | "/rpc/set_course_visibility"
-        | "/rpc/save_ui_preferences"
-        | "/rpc/save_dashboard_preferences"
-        | "/rpc/save_contact_visibility_preferences"
-        | "/rpc/save_profile_display_name"
-        | "/rpc/profile_avatar"
-        | "/rpc/set_profile_avatar"
-        | "/rpc/profile_topic_preferences"
-        | "/rpc/save_profile_topic_preferences"
-        | "/rpc/authenticator_settings_available"
         | "/rpc/mark_notifications"
         | "/rpc/training_delivery_view"
         | "/rpc/training_venue_directory"
