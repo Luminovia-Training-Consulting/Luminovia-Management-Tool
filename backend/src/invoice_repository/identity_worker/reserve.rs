@@ -67,19 +67,7 @@ pub async fn reserve_academy_company_invitation(
     if count("sent")? >= 20 || count("mine")? >= 5 || count("address")? > 0 {
         return Err(ReadError::RateLimited);
     }
-    let seats = sqlx::query("select seat_limit,occupied,reserved from private.identity_seats")
-        .fetch_optional(&mut *db)
-        .await?
-        .ok_or(DENIED)?;
-    let usage = seats
-        .try_get::<i64, _>("occupied")?
-        .checked_add(seats.try_get("reserved")?)
-        .ok_or(INVALID)?;
-    if usage
-        >= seats
-            .try_get::<Option<i64>, _>("seat_limit")?
-            .ok_or(DENIED)?
-    {
+    if super::super::academy::seats::worker(db).await?.full() {
         return Ok(requested);
     }
     let id:Option<String>=sqlx::query_scalar("insert into private.identity_reserve(installation_id,actor_id,request_id,email,display_name,role,organisation_id,mode,company_invitation,delivery_course_bound,delivery_course_id)

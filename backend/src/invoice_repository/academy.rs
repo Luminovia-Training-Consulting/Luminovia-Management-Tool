@@ -12,6 +12,7 @@ mod courses;
 mod instructors;
 mod member_roles;
 mod reporting;
+pub(super) mod seats;
 mod timetable;
 
 type Result<T> = std::result::Result<T, ReadError>;

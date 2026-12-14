@@ -1,0 +1,212 @@
+//! Each process serves one explicit set of service operations and one
+//! installation. No request parameter can change the selected login.
+use luminovia_backend::invoice_repository::{
+    InvoiceRepository, ReadError, billing_worker, entry_worker, file_worker, identity_worker,
+    integration_worker, launch_worker, learning_worker,
+};
+use serde_json::Value;
+use sqlx::{
+    PgPool,
+    postgres::{PgConnectOptions, PgPoolOptions},
+};
+use std::{env, time::Duration};
+
+type Reply = Result<Value, &'static str>;
+const ACCESS: &str = "42501";
+const STORAGE: &str = "08006";
+const ROLE:&str="select current_user=session_user and r.rolcanlogin
+ and not (r.rolsuper or r.rolinherit or r.rolcreatedb or r.rolcreaterole or r.rolreplication or r.rolbypassrls)
+ and r.rolname not in ('authenticated','service_role','authenticator','anon','supabase_admin')
+ and not exists(select from pg_catalog.pg_auth_members m where m.roleid=r.oid or (m.member=r.oid
+ and (m.roleid<>'service_role'::regrole or m.admin_option or m.inherit_option)))
+ and pg_has_role(r.oid,'service_role','SET')=$1 from pg_catalog.pg_roles r where r.rolname=session_user";
+fn code(e: ReadError) -> &'static str {
+    match e {
+        ReadError::Denied => ACCESS,
+        ReadError::Conflict => "40001",
+        ReadError::RateLimited => "PT429",
+        ReadError::TooLarge => "54000",
+        ReadError::BadRequest => "22023",
+        ReadError::AcademySeatLimit => "PT409",
+        _ => STORAGE,
+    }
+}
+fn db(prefix: &str) -> Result<PgConnectOptions, &'static str> {
+    crate::storage::options(
+        [
+            env::var_os("LUMINOVIA_INVOICE_DB_SOCKET"),
+            env::var_os("LUMINOVIA_INVOICE_DB_DATABASE"),
+            env::var_os(format!("LUMINOVIA_{prefix}_DB_LOGIN")),
+            env::var_os(format!("LUMINOVIA_{prefix}_DB_PASSWORD_FILE")),
+        ],
+        "invalid worker database settings",
+    )
+}
+enum Store {
+    Queue(PgPool),
+    Portal(InvoiceRepository),
+}
+pub struct Worker {
+    store: Store,
+    installation: String,
+    family: String,
+}
+impl Worker {
+    pub fn family(&self) -> &str {
+        &self.family
+    }
+    pub async fn load(family: String) -> Result<Self, &'static str> {
+        let installation =
+            env::var("LUMINOVIA_INSTALLATION_ID").map_err(|_| "missing installation")?;
+        if installation
+            .parse::<luminovia_backend::identifiers::UserId>()
+            .is_err()
+        {
+            return Err("invalid installation");
+        }
+        let store = match family.as_str() {
+            "platform" => {
+                if env::var_os("LUMINOVIA_INVOICE_DB_LOGIN")
+                    == env::var_os("LUMINOVIA_COMMAND_DB_LOGIN")
+                {
+                    return Err("separate command login required");
+                }
+                let read = InvoiceRepository::connect(db("INVOICE")?, 1)
+                    .await
+                    .map_err(|_| STORAGE)?;
+                let command = InvoiceRepository::connect(db("COMMAND")?, 2)
+                    .await
+                    .map_err(|_| STORAGE)?;
+                Store::Portal(read.with_commands(command))
+            }
+            "entry" | "integration" | "launch" | "files" | "identity" => {
+                let role = family != "identity";
+                let pool = PgPoolOptions::new()
+                    .max_connections(2)
+                    .acquire_timeout(Duration::from_secs(2))
+                    .after_connect(move |conn, _| {
+                        Box::pin(async move {
+                            let ok: bool =
+                                sqlx::query_scalar(ROLE).bind(role).fetch_one(conn).await?;
+                            if !ok {
+                                return Err(sqlx::Error::Protocol(
+                                    "invalid worker identity".into(),
+                                ));
+                            }
+                            Ok(())
+                        })
+                    })
+                    .connect_with(db("WORKER")?)
+                    .await
+                    .map_err(|_| STORAGE)?;
+                Store::Queue(pool)
+            }
+            _ => return Err("invalid worker family"),
+        };
+        Ok(Self {
+            store,
+            installation,
+            family,
+        })
+    }
+    pub async fn call(&self, name: &str, body: &[u8]) -> Reply {
+        let tenant = &self.installation;
+        let pool = match &self.store {
+            Store::Portal(repository) => {
+                let bytes = match name {
+                    "use_account_api_token" => repository.use_account_api_token(body).await,
+                    "publish_academy_scanned_logo" => {
+                        repository.publish_academy_scanned_logo(body).await
+                    }
+                    "publish_academy_scanned_pwa_icon" => {
+                        repository.publish_academy_scanned_pwa_icon(body).await
+                    }
+                    _ => return Err(ACCESS),
+                }
+                .map_err(code)?;
+                return serde_json::from_slice(&bytes).map_err(|_| STORAGE);
+            }
+            Store::Queue(pool) => pool,
+        };
+        let mut tx = pool.begin().await.map_err(|_| STORAGE)?;
+        let identity = self.family == "identity";
+        let mode = if identity {
+            "set transaction isolation level serializable, read write"
+        } else {
+            "set transaction isolation level read committed, read write"
+        };
+        sqlx::query(mode)
+            .execute(&mut *tx)
+            .await
+            .map_err(|_| STORAGE)?;
+        if !identity {
+            sqlx::query("set local role service_role")
+                .execute(&mut *tx)
+                .await
+                .map_err(|_| STORAGE)?;
+        }
+        for q in [
+            "set local statement_timeout='5s'",
+            "set local lock_timeout='2s'",
+            "set local datestyle='ISO, YMD'",
+            "set local time zone 'UTC'",
+            "set local search_path=pg_catalog",
+        ] {
+            sqlx::query(q)
+                .execute(&mut *tx)
+                .await
+                .map_err(|_| STORAGE)?;
+        }
+        let route = format!("/rest/v1/rpc/{name}");
+        let path = route.as_str();
+        macro_rules! invoke {
+ ($module:ident:$($op:ident),+)=>{match name{
+ $(stringify!($op)=>$module::$op(&mut tx,tenant,body).await.map_err(|e|e.code()),)+ _=>Err(ACCESS)
+ }};
+ }
+        let result = match self.family.as_str() {
+            "entry" => {
+                invoke!(entry_worker:human_login_profile_active,reserve_login_attempt,receive_website_enquiry,_record_account_access_mail)
+            }
+            "integration" => match name {
+                "integration_course_index" => {
+                    integration_worker::integration_course_index(&mut tx, tenant, body)
+                        .await
+                        .map_err(code)
+                }
+                "integration_course_operation" => {
+                    integration_worker::integration_course_operation(&mut tx, tenant, body)
+                        .await
+                        .map_err(code)
+                }
+                _ => Err(ACCESS),
+            },
+            "launch" => {
+                invoke!(launch_worker:lti_ags_service,lti_complete_dynamic_registration,lti_issue_service_token,lti_resource_memberships,lti_service_registration,receive_lti_deep_link,lti_course_memberships)
+            }
+            "files" if file_worker::FILE_WORKER_ROUTES.contains(&path) => {
+                file_worker::execute(&mut tx, tenant, path, body)
+                    .await
+                    .map_err(|e| e.code())
+            }
+            "files" if learning_worker::LEARNING_WORKER_ROUTES.contains(&path) => {
+                learning_worker::execute(&mut tx, tenant, path, body)
+                    .await
+                    .map_err(code)
+            }
+            "files" if billing_worker::BILLING_WORKER_ROUTES.contains(&path) => {
+                billing_worker::execute(&mut tx, tenant, path, body)
+                    .await
+                    .map_err(code)
+            }
+            "identity" if identity_worker::IDENTITY_WORKER_ROUTES.contains(&path) => {
+                identity_worker::execute(&mut tx, tenant, path, body)
+                    .await
+                    .map_err(code)
+            }
+            _ => Err(ACCESS),
+        }?;
+        tx.commit().await.map_err(|e| code(e.into()))?;
+        Ok(result)
+    }
+}

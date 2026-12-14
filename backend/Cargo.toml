@@ -78,3 +78,8 @@ required-features = ["finance-api"]
 [[example]]
 name = "invoice_db_probe"
 required-features = ["finance-db"]
+
+[[bin]]
+name = "luminovia-worker"
+path = "src/bin/luminovia-worker.rs"
+required-features = ["finance-db"]

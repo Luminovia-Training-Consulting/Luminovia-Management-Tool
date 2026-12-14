@@ -175,15 +175,7 @@ async fn limits(db: &mut PgConnection, mode: &str) -> Result<()> {
     if mode == "invite" && (count("sent")? >= 20 || count("mine")? >= 5 || count("address")? > 0) {
         return Err(ReadError::RateLimited);
     }
-    let seats = sqlx::query("select occupied,seat_limit from private.academy_seat_usage")
-        .fetch_optional(db)
-        .await?
-        .ok_or(DENIED)?;
-    if seats.try_get::<i64, _>("occupied")?
-        >= seats
-            .try_get::<Option<i64>, _>("seat_limit")?
-            .ok_or(DENIED)?
-    {
+    if super::super::academy::seats::signed(db).await?.full() {
         return Err(ReadError::AcademySeatLimit);
     }
     Ok(())

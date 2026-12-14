@@ -388,13 +388,6 @@ pub(super) struct Activation {
     p_expected_active: Option<bool>,
 }
 
-async fn seat_usage(db: &mut PgConnection) -> Result<PgRow> {
-    sqlx::query("select seat_limit,occupied,reserved from private.academy_seat_usage")
-        .fetch_optional(db)
-        .await?
-        .ok_or(DENIED)
-}
-
 pub(super) async fn set_active(db: &mut PgConnection, input: Activation) -> Result<Value> {
     let member_id = uuid(input.p_user_id.as_deref().ok_or(BAD)?)?;
     let desired = input.p_active.ok_or(BAD)?;
@@ -420,11 +413,8 @@ pub(super) async fn set_active(db: &mut PgConnection, input: Activation) -> Resu
         return Err(CONFLICT);
     }
     if desired {
-        let seat = seat_usage(db).await?;
-        let limit = seat
-            .try_get::<Option<i64>, _>("seat_limit")?
-            .ok_or(DENIED)?;
-        if seat.try_get::<i64, _>("occupied")? >= limit && !seat.try_get::<bool, _>("reserved")? {
+        let seat = super::seats::signed(db).await?;
+        if seat.full() && !seat.reserved {
             return Err(CONFLICT);
         }
     }
@@ -458,9 +448,9 @@ pub(super) async fn licence_receipt(db: &mut PgConnection, _: Empty) -> Result<V
         "select issued_at::text,starts_at::text,expires_at::text,grace_until::text,storage_limit,storage_used,api_requests_per_minute
          from private.academy_licence_limits",
     ).fetch_optional(&mut *db).await?.ok_or(DENIED)?;
-    let seat = seat_usage(db).await?;
-    let seat_limit: i64 = seat.try_get("seat_limit")?;
-    let occupied: i64 = seat.try_get("occupied")?;
+    let seat = super::seats::signed(db).await?;
+    let seat_limit = seat.limit;
+    let occupied = seat.occupied;
     let storage_limit: i64 = limits.try_get("storage_limit")?;
     let used: i64 = limits.try_get("storage_used")?;
     Ok(json!({

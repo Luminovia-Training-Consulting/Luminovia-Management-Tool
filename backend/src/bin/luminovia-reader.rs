@@ -136,6 +136,8 @@ mod identity_worker;
 mod import_orders;
 #[path = "reader/inbox.rs"]
 mod inbox;
+#[path = "reader/integration_worker.rs"]
+mod integration_worker;
 #[path = "reader/integrations.rs"]
 mod integrations;
 #[path = "reader/invitations.rs"]
@@ -164,6 +166,8 @@ mod lifecycle;
 mod lti;
 #[path = "reader/mail_settings.rs"]
 mod mail_settings;
+#[path = "reader/mail_worker.rs"]
+mod mail_worker;
 #[path = "reader/materials.rs"]
 mod materials;
 #[path = "reader/messaging.rs"]
@@ -374,8 +378,20 @@ fn main() -> io::Result<()> {
             )
     };
     let first = args.next();
+    if first.as_deref() == Some("--mail-worker") {
+        let login = args
+            .next()
+            .filter(valid)
+            .filter(|_| args.next().is_none())
+            .ok_or_else(|| io::Error::other("Expected dedicated mail login"))?;
+        return mail_worker::service_views(&mut io::stdout().lock(), &login);
+    }
     if let Some(
-        flag @ ("--billing-worker" | "--files-worker" | "--entry-worker" | "--launch-worker"
+        flag @ ("--billing-worker"
+        | "--files-worker"
+        | "--entry-worker"
+        | "--integration-worker"
+        | "--launch-worker"
         | "--identity-worker"),
     ) = first.as_deref()
     {
@@ -395,6 +411,7 @@ fn main() -> io::Result<()> {
              and not exists(select from pg_auth_members m where m.member=r.oid and (m.roleid<>'service_role'::regrole or m.inherit_option or m.admin_option)))
              then '{login}' else '' end)::regrole;")?;
             match flag {
+                "--integration-worker" => integration_worker::service_views(&mut out, &login)?,
                 "--entry-worker" => entry_worker::service_views(&mut out, &login)?,
                 "--launch-worker" => launch_worker::service_views(&mut out, &login)?,
                 "--files-worker" => {

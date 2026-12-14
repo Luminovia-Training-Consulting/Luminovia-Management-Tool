@@ -1,0 +1,20 @@
+//! Private, per-service IPC. No HTTP, TCP or browser-accessible route.
+#[cfg(unix)]
+mod storage;
+#[cfg(unix)]
+mod worker;
+#[cfg(unix)]
+#[tokio::main(flavor = "current_thread")]
+async fn main() -> std::process::ExitCode {
+    match worker::run().await {
+        Ok(()) => std::process::ExitCode::SUCCESS,
+        Err(message) => {
+            eprintln!("worker unavailable: {message}");
+            std::process::ExitCode::FAILURE
+        }
+    }
+}
+#[cfg(not(unix))]
+fn main() -> std::process::ExitCode {
+    std::process::ExitCode::FAILURE
+}

@@ -68,14 +68,15 @@ pub(crate) fn service_views(out: &mut impl Write, login: &str) -> io::Result<()>
             "select l.starts_at,l.expires_at,l.terms->>'release_commit' licensed,a.release_commit installed from private.installation_verified_licence l join private.academy_course_access a using(installation_id) join private.identity_scope s using(installation_id) where s.edition<>'internal'",
         ),
         (
-            "seats",
-            r#"with holders as materialized (
- select u.id,u.email,u.created_at from auth.users u join public.profiles p on p.id=u.id and p.active
- where exists(select from public.user_roles r where r.user_id=p.id) and exists(select from private.identity_scope where op='reserve'))
- select (l.terms#>>'{limits,seat_count}')::bigint seat_limit,(select count(*) from holders) occupied,
- (select count(*) from private.academy_account_requests q where q.installation_id=s.installation_id and q.status in ('reserved','cleanup')
- and not exists(select from holders h where q.user_id=h.id or (q.user_id is null and lower(h.email)=q.email and h.created_at>=q.created_at))) reserved
- from private.identity_scope s join private.installation_verified_licence l using(installation_id) where s.op='reserve'"#,
+            "seat_facts",
+            super::academy::seat_facts!(
+                r#"select s.installation_id,null::uuid member_id,
+ (l.terms#>>'{limits,seat_count}')::bigint seat_limit
+ from private.identity_scope s join private.installation_verified_licence l using(installation_id)
+ join private.academy_course_access a using(installation_id)
+ where s.op='reserve' and l.terms->>'release_commit'=a.release_commit
+ and l.starts_at<=statement_timestamp() and statement_timestamp()<l.expires_at"#
+            ),
         ),
         (
             "recent",

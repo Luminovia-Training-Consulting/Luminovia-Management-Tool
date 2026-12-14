@@ -1,6 +1,39 @@
 //! Paid Academy facts, with account, licence and target scoping at the reader boundary.
 use super::{Projection, commands::Commands};
 
+// One licence row even for an empty installation. The remaining rows
+// contain no contact data, persistent IDs or timestamps. A per-statement
+// token keeps alternative email matches for one reservation together.
+macro_rules! seat_facts {
+    ($scope:literal) => {
+        concat!("with scope as materialized (", $scope, r#"),
+ holders as materialized (
+    select u.id,lower(u.email) email,u.created_at
+    from auth.users u join public.profiles p on p.id=u.id and p.active
+    where exists(select from scope) and exists(select from public.user_roles r where r.user_id=u.id)
+ ),
+ requests as materialized (
+    select gen_random_uuid() token,q.user_id,q.email,q.created_at
+    from private.academy_account_requests q join scope s using(installation_id)
+    where q.status in ('reserved','cleanup')
+ )
+ select 'licence'::text kind,seat_limit,null::uuid token,null::boolean bound,
+    null::boolean holder_id,null::boolean holder_email,null::boolean holder_new,
+    null::boolean member_id,null::boolean member_email,null::boolean member_new from scope
+ union all
+ select 'holder',null,null,null,null,null,null,null,null,null from holders
+ union all
+ select 'request',null,q.token,q.user_id is not null,
+    by_id.id is not null,by_mail.id is not null,by_mail.created_at>=q.created_at,
+    u.id=q.user_id,lower(u.email)=q.email,u.created_at>=q.created_at
+ from requests q cross join scope s
+ left join holders by_id on by_id.id=q.user_id
+ left join holders by_mail on by_mail.email=q.email
+ left join auth.users u on u.id=s.member_id"#)
+    }
+}
+pub(super) use seat_facts;
+
 pub(super) const PROJECTIONS: &[Projection] = &[
     Projection::new(
         "academy_actor",
@@ -94,20 +127,9 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  where pin.singleton and a.admin and current_setting('request.path',true)='/rpc/academy_licence_receipt'"#,
     ),
     Projection::new(
-        "academy_seat_usage",
-        r#"with role_holders as materialized (
-    select u.id,u.email,u.created_at from auth.users u
-    join public.profiles p on p.id=u.id and p.active
-    where exists(select from public.user_roles r where r.user_id=u.id)
- )
- select (licence.terms #>> '{limits,seat_count}')::bigint seat_limit,
- (select count(*) from role_holders) +
- (select count(*) from private.academy_account_requests q where q.installation_id=pin.installation_id
-  and q.status in ('reserved','cleanup') and not exists(select from role_holders h where
-  case when q.user_id is not null then q.user_id=h.id else lower(h.email)=q.email and h.created_at>=q.created_at end)) occupied,
- exists(select from private.academy_account_requests q join auth.users u on u.id=a.member_id
-   where q.installation_id=pin.installation_id and q.status in ('reserved','cleanup')
-   and case when q.user_id is not null then q.user_id=u.id else lower(u.email)=q.email and u.created_at>=q.created_at end) reserved
+        "academy_seat_facts",
+        seat_facts!(
+            r#"select pin.installation_id,a.member_id,(licence.terms #>> '{limits,seat_count}')::bigint seat_limit
  from private.installation_identity pin
  join private.installation_verified_licence licence using(installation_id)
  cross join private.academy_actor a
@@ -115,7 +137,8 @@ pub(super) const PROJECTIONS: &[Projection] = &[
   (a.administrator and statement_timestamp()<a.expires_at and current_setting('request.path',true) in ('/rpc/reserve_academy_account','/rpc/academy_reserve_invitation_delivery_retry')) or
   (a.admin and current_setting('request.path',true)='/rpc/academy_licence_receipt') or
   (a.administrator and current_setting('request.path',true)='/rpc/academy_set_member_active'
-   and statement_timestamp()<a.expires_at and exists(select from private.academy_members)))"#,
+   and statement_timestamp()<a.expires_at and exists(select from private.academy_members)))"#
+        ),
     ),
     Projection::new(
         "academy_archive_courses",
