@@ -15,8 +15,7 @@ pub(crate) const LEARNING: &[Projection] = &[
  join auth.users u on u.id=auth.uid() cross join private.reader_installation i
  where (s.manager or s.teacher or s.client or s.learner)
  and (i.edition<>'internal' or i.enabled)
- and not exists(select from private.deletion_operations op where (op.kind='course_run' and op.target_id=r.id)
- or (op.status<>'completed' and op.target_id in (r.template_id,r.organisation_id)))"#,
+ and not exists(select from private.reader_fenced_runs f where f.id=r.id)"#,
     ),
     Projection::new(
         "notice_chats",

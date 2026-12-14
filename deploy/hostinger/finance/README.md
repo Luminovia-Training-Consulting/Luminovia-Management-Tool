@@ -625,3 +625,5 @@ The Rust assignment_change_action transaction locks all affected lecturers, jobs
 A client can submit a reviewed assignment change for its current company. Staff decisions compare the company, version and claim fingerprint before reusing the staff edit transaction. Accepted gross repricing requires a separate financial decision. The linked course and catalogue editors now have the required job lifecycle command scope for actors with jobs.manage.
 
 The direct finance statement endpoint accepts an exclusive civil-date range of up to 93 days. Management scope requires finance.manage. The document worker requests the statement from the configured HTTPS site before rendering and again before release when PORTAL_RUST_FINANCE is enabled. Reinstall the reader projections first. The same integer largest-remainder allocator handles reconciliation and PDF output.
+
+The reader installer uses a shared private course deletion boundary for feedback, evaluations and notifications. It checks the course ID and the typed organisation and template references. An unrelated pending deletion no longer hides all feedback.

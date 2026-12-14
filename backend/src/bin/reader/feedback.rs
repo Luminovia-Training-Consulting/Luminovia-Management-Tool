@@ -2,6 +2,18 @@
 //! or free text are present in the company feedback projection.
 use super::Projection;
 pub(super) const PROJECTIONS: &[Projection] = &[
+    // The deletion registry targets these three tables by primary key.
+    // Course runs have only two parent references. Never execute predicates
+    // stored in operation.scope or block other courses of the same kind.
+    Projection::new(
+        "reader_fenced_runs",
+        r#"select r.id from public.course_runs r
+      where exists(select from private.deletion_operations op where
+          (op.kind='course_run' and op.target_id=r.id)
+          or (op.status<>'completed' and (
+            (op.kind='organisation' and op.target_id=r.organisation_id)
+            or (op.kind='course_template' and op.target_id=r.template_id))))"#,
+    ),
     Projection::new(
         "feedback_people",
         r#"select p.id,p.display_name from public.profiles p where p.active
@@ -30,9 +42,7 @@ pub(super) const PROJECTIONS: &[Projection] = &[
     Projection::new(
         "feedback_runs",
         r#"select r.id from public.course_runs r join private.dashboard_memberships m on m.organisation_id=r.organisation_id
-        where r.archived_at is null and not exists(select from private.deletion_operations op where (op.kind='course_run' and op.target_id=r.id)
-            or (op.status<>'completed' and (op.target_id in (r.organisation_id,r.template_id)
-            or exists(select from jsonb_array_elements(op.scope) e where e->>'table' in ('public.course_runs','public.course_templates','public.organisations')))))"#,
+        where r.archived_at is null and not exists(select from private.reader_fenced_runs f where f.id=r.id)"#,
     ),
     Projection::new(
         "feedback_scores",

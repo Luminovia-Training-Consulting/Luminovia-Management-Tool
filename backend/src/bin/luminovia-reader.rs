@@ -160,6 +160,7 @@ impl Projection {
                     | "reader_visible_jobs"
                     | "reader_customer_jobs"
                     | "reader_customer_runs"
+                    | "reader_fenced_runs"
                     | "reader_mfa"
                     | "portable_clean_files"
             )

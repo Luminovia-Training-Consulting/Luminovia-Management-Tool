@@ -18,9 +18,7 @@ pub(super) const PROJECTIONS: &[Projection] = &[
           or (i.edition<>'internal' and exists(select from private.installation_verified_licence l
               join private.academy_course_access a using(installation_id) where l.terms->>'release_commit'=a.release_commit
               and l.terms->'modules' is distinct from '["lms-standard"]'::jsonb)))
-        and not exists(select from private.deletion_operations op where (op.kind='course_run' and op.target_id=r.id)
-            or (op.status<>'completed' and (op.target_id in (r.organisation_id,r.template_id)
-              or exists(select from jsonb_array_elements(op.scope) e where e->>'table' in ('public.course_runs','public.course_templates','public.organisations')))))"#,
+        and not exists(select from private.reader_fenced_runs f where f.id=r.id)"#,
     ),
     Projection::new(
         "evaluation_slots",
