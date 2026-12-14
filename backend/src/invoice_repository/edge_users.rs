@@ -1,0 +1,135 @@
+//! Signed legacy Edge calls. No delivery credentials or service routes.
+use super::{
+    InvoiceRepository, InvoiceSession, ReadError, arguments, canonical::canonical,
+    invitations_admin::InvitationsAdminRequest, period::stamp, records::instant,
+};
+use serde::Deserialize;
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+use sqlx::{PgConnection, Row, postgres::PgRow};
+use time::{OffsetDateTime, format_description::well_known::Rfc3339};
+type Result<T> = std::result::Result<T, ReadError>;
+const INVALID: ReadError = ReadError::Invalid;
+const BAD: ReadError = ReadError::BadRequest;
+super::api_routes::api_routes! {
+ EDGE_USERS_ROUTES,EdgeUsersRequest,edge_users;
+ Passport(Passport),"own_qualification_passport",false,passport;
+ Lecturer(Invite),"reserve_invitation",true,invite;
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Invite {
+    p_email: String,
+    p_idempotency_key: String,
+}
+async fn invite(db: &mut PgConnection, p: Invite) -> Result<Value> {
+    // Historical wrapper for reserve_account_invitation. Both the actual
+    // reservation and all path-bound permissions belong to the canonical call.
+    let input=serde_json::to_vec(&json!({"p_email":p.p_email,"p_display_name":"","p_role":"lecturer","p_organisation_id":null,"p_idempotency_key":p.p_idempotency_key})).map_err(|_|INVALID)?;
+    let request = InvitationsAdminRequest::parse("/rest/v1/rpc/reserve_account_invitation", &input)
+        .ok_or(INVALID)?;
+    let actor:String=sqlx::query_scalar("select auth.uid()::text where current_setting('request.path',true)='/rpc/reserve_invitation'").fetch_optional(&mut *db).await?.ok_or(ReadError::Denied)?;
+    sqlx::query("select set_config('request.path','/rpc/reserve_account_invitation',true)")
+        .execute(&mut *db)
+        .await?;
+    super::access::authorize(db, &actor, "/rpc/reserve_account_invitation", false).await?;
+    let result = request.invoke(db).await?;
+    sqlx::query("select set_config('request.path','/rpc/reserve_invitation',true)")
+        .execute(db)
+        .await?;
+    Ok(result)
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Passport {
+    p_locale: String,
+    p_as_of: String,
+}
+
+async fn passport(db: &mut PgConnection, p: Passport) -> Result<Value> {
+    let owner=sqlx::query("select display_name,time_zone,declared,country,languages,teaching_experience,now()::text observed from private.passport_owner").fetch_optional(&mut *db).await?.ok_or(ReadError::Denied)?;
+    let observed = stamp(owner.try_get("observed")?)?;
+    let issued = OffsetDateTime::parse(&p.p_as_of, &Rfc3339).map_err(|_| BAD)?;
+    let age = i128::from(observed.as_microsecond()) * 1000 - issued.unix_timestamp_nanos();
+    if !matches!(p.p_locale.as_str(), "de" | "en")
+        || !(-30_000_000_000..=300_000_000_000).contains(&age)
+        || issued.nanosecond() % 1000 != 0
+    {
+        return Err(BAD);
+    }
+    let issued_at = super::period::utc(
+        jiff::Timestamp::from_microsecond(
+            (issued.unix_timestamp_nanos() / 1000)
+                .try_into()
+                .map_err(|_| BAD)?,
+        )
+        .map_err(|_| BAD)?,
+    );
+    let rows=sqlx::query("select id::text,label_de,label_en,archived,verified,valid_until::text,record_version::bigint,bound,withdrawn,original_name,version::bigint,sha256,bound_at::text,
+ attested_at::text,basis::text,attested,attested_until::text,evidence_sha256,evidence_withdrawn
+ from private.passport_entries order by lower(case when $1='de' then label_de else label_en end),passport_entries.id limit 251")
+ .bind(&p.p_locale).fetch_all(db).await?;
+    if rows.len() > 250 {
+        return Err(ReadError::TooLarge);
+    }
+    let qualifications = rows
+        .iter()
+        .map(|r| entry(r, observed))
+        .collect::<Result<Vec<_>>>()?;
+    let declared = if owner.try_get::<bool, _>("declared")? {
+        json!({"country":owner.try_get::<Option<&str>,_>("country")?,"languages":owner.try_get::<Option<Vec<String>>,_>("languages")?,"teaching_experience":owner.try_get::<Option<&str>,_>("teaching_experience")?})
+    } else {
+        json!({"country":"","languages":[],"teaching_experience":""})
+    };
+    let facts = json!({"type":"qualification_passport","schema_version":1,"locale":p.p_locale,"issued_at":issued_at,
+ "display_name":owner.try_get::<Option<&str>,_>("display_name")?,"time_zone":owner.try_get::<Option<&str>,_>("time_zone")?,
+ "self_declared":declared,"qualifications":qualifications});
+    let hash = format!("{:x}", Sha256::digest(canonical(&facts).as_bytes()));
+    Ok(json!({"issued_at":issued_at,"data":facts,"hash":hash}))
+}
+
+fn entry(r: &PgRow, observed: jiff::Timestamp) -> Result<Value> {
+    let verified = r.try_get::<bool, _>("verified")?;
+    let until = r.try_get::<Option<&str>, _>("valid_until")?;
+    let expired = match until {
+        None | Some("infinity") => false,
+        Some("-infinity") => true,
+        Some(t) => stamp(t)? <= observed,
+    };
+    let status = if !verified {
+        "unverified"
+    } else if expired {
+        "expired"
+    } else {
+        "verified"
+    };
+    let (evidence_status, evidence) = if !r.try_get::<bool, _>("bound")? {
+        ("none", Value::Null)
+    } else if r.try_get::<bool, _>("withdrawn")? {
+        ("withdrawn", Value::Null)
+    } else if let Some(hash) = r.try_get::<Option<&str>, _>("sha256")? {
+        (
+            "available",
+            json!({
+            "name":r.try_get::<&str,_>("original_name")?,"version":r.try_get::<i64,_>("version")?,"sha256":hash,"bound_at":instant(r.try_get("bound_at")?)?
+            }),
+        )
+    } else {
+        ("unavailable", Value::Null)
+    };
+    // Historical evidence can be withdrawn independently of a later binding.
+    let attestation = if let Some(at) = r.try_get::<Option<&str>, _>("attested_at")? {
+        json!({"at":instant(at)?,"basis":r.try_get::<Option<&str>,_>("basis")?,"verified":r.try_get::<Option<bool>,_>("attested")?,
+ "valid_until":r.try_get::<Option<&str>,_>("attested_until")?.map(instant).transpose()?,
+ "evidence_sha256":r.try_get::<Option<&str>,_>("evidence_sha256")?,"evidence_withdrawn":r.try_get::<bool,_>("evidence_withdrawn")?})
+    } else {
+        Value::Null
+    };
+    Ok(
+        json!({"topic_id":r.try_get::<&str,_>("id")?,"label_de":r.try_get::<Option<&str>,_>("label_de")?,"label_en":r.try_get::<Option<&str>,_>("label_en")?,
+ "archived":r.try_get::<bool,_>("archived")?,"status":status,"verified":verified,"valid_until":until.map(instant).transpose()?,
+ "record_version":r.try_get::<Option<i64>,_>("record_version")?.unwrap_or_default(),"current_evidence_status":evidence_status,"current_evidence":evidence,"attestation":attestation}),
+    )
+}

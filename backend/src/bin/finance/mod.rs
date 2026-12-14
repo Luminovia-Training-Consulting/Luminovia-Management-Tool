@@ -338,7 +338,7 @@ fn operation_failure(
             ("PT409","Account reservation changed"),
         (E::Conflict, "reserve_account_creation" | "reserve_company_participant_invitation" |
          "reserve_class_participant_invitation" | "reserve_participant_account_creation" |
-         "reserve_account_invitation" | "reserve_invitation_delivery_retry") =>
+         "reserve_invitation" | "reserve_account_invitation" | "reserve_invitation_delivery_retry") =>
             ("40001","Account reservation changed"),
         (E::RateLimited, "add_resource_comment" | "reserve_account_creation") => ("54000", "Request rate limit reached"),
         (E::RateLimited, _) => ("PT429", "Request limit reached"),

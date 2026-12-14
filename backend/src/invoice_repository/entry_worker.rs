@@ -1,0 +1,180 @@
+//! Dedicated trusted service transactions, outside user RPC dispatch.
+//! The caller authenticates the service, accepts only POST with the public
+//! schema, and supplies its configured installation independently of the body.
+//! Commit successful results (including false). Roll back every error.
+use super::{arguments, parse_uuid_bytes, period::stamp};
+use serde::Deserialize;
+use serde_json::{Value, json};
+use sqlx::{PgConnection, Postgres, Row, Transaction};
+mod enquiry;
+pub use enquiry::receive_website_enquiry;
+#[derive(Debug)]
+pub enum WorkerError {
+    Denied,
+    Invalid,
+    RateLimit,
+    Missing,
+    Conflict,
+    Unavailable,
+}
+impl WorkerError {
+    pub fn code(&self) -> &'static str {
+        match self {
+            Self::Denied => "42501",
+            Self::Invalid => "22023",
+            Self::RateLimit => "54000",
+            Self::Missing => "P0002",
+            Self::Conflict => "40001",
+            Self::Unavailable => "08006",
+        }
+    }
+}
+impl From<sqlx::Error> for WorkerError {
+    fn from(error: sqlx::Error) -> Self {
+        match error.as_database_error().and_then(|e| e.code()).as_deref() {
+            Some("42501") => Self::Denied,
+            Some("22023" | "23514") => Self::Invalid,
+            Some("40001" | "40P01" | "23505") => Self::Conflict,
+            _ => Self::Unavailable,
+        }
+    }
+}
+type Result<T> = std::result::Result<T, WorkerError>;
+use WorkerError::{Denied, Invalid, Unavailable};
+fn hash(s: &str) -> bool {
+    s.len() == 64
+        && s.bytes()
+            .all(|b| b.is_ascii_digit() || matches!(b, b'a'..=b'f'))
+}
+async fn scope(
+    db: &mut PgConnection,
+    installation: &str,
+    op: &'static str,
+    target: Option<&str>,
+    digest: Option<&str>,
+) -> Result<bool> {
+    parse_uuid_bytes(installation).map_err(|_| Denied)?;
+    if let Some(id) = target {
+        parse_uuid_bytes(id).map_err(|_| Invalid)?;
+    }
+    sqlx::query("select set_config('luminovia.entry_installation',$1,true),set_config('luminovia.entry_op',$2,true),
+        set_config('luminovia.entry_target',$3,true),set_config('luminovia.entry_hash',$4,true),
+        set_config('TimeZone','UTC',true),set_config('DateStyle','ISO, YMD',true)
+        where current_user='service_role' and current_setting('role',true)='service_role'")
+        .bind(installation).bind(op).bind(target.unwrap_or_default()).bind(digest.unwrap_or_default())
+        .fetch_optional(&mut *db).await?.ok_or(Denied)?;
+    sqlx::query_scalar(
+        "select edition='internal' from private.entry_worker_scope where operation=$1",
+    )
+    .bind(op)
+    .fetch_optional(db)
+    .await?
+    .ok_or(Denied)
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Profile {
+    p_user_id: String,
+}
+pub async fn human_login_profile_active(
+    tx: &mut Transaction<'_, Postgres>,
+    installation: &str,
+    body: &[u8],
+) -> Result<Value> {
+    let p: Profile = arguments(body).ok_or(Invalid)?;
+    let internal = scope(
+        tx,
+        installation,
+        "human_login_profile_active",
+        Some(&p.p_user_id),
+        None,
+    )
+    .await?;
+    let Some(row) =
+        sqlx::query("select active,confirmed,has_email from private.entry_worker_active")
+            .fetch_optional(&mut **tx)
+            .await?
+    else {
+        return Ok(Value::Bool(false));
+    };
+    Ok(Value::Bool(
+        row.try_get("active")?
+            && (internal
+                || row.try_get::<bool, _>("confirmed")? && row.try_get::<bool, _>("has_email")?),
+    ))
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Attempt {
+    #[serde(deserialize_with = "Option::deserialize")]
+    p_identifier_hash: Option<String>,
+}
+pub async fn reserve_login_attempt(
+    tx: &mut Transaction<'_, Postgres>,
+    installation: &str,
+    body: &[u8],
+) -> Result<Value> {
+    let p: Attempt = arguments(body).ok_or(Invalid)?;
+    let digest = p.p_identifier_hash.as_deref().filter(|s| hash(s));
+    scope(tx, installation, "reserve_login_attempt", None, digest).await?;
+    let Some(digest) = digest else {
+        return Ok(Value::Bool(false));
+    };
+    let db = &mut **tx;
+    // The unique key serializes concurrent first attempts. Existing windows
+    // are read under a row lock, shared with the legacy atomic upsert.
+    let inserted=sqlx::query("insert into private.entry_worker_budget(identifier_hash,window_start,attempts) values($1,transaction_timestamp(),1) on conflict do nothing")
+        .bind(digest).execute(&mut *db).await?;
+    if inserted.rows_affected() == 1 {
+        return Ok(Value::Bool(true));
+    }
+    let (start,now,attempts):(String,String,i32)=sqlx::query_as("select window_start::text,transaction_timestamp()::text,attempts::int from private.entry_worker_budget where identifier_hash=$1 for update")
+        .bind(digest).fetch_optional(&mut *db).await?.ok_or(WorkerError::Conflict)?;
+    let elapsed = stamp(&now).map_err(|_| Unavailable)?.as_nanosecond()
+        - stamp(&start).map_err(|_| Unavailable)?.as_nanosecond();
+    let reset = elapsed > 600_000_000_000;
+    let next = if reset {
+        1
+    } else {
+        attempts.saturating_add(1).min(11)
+    };
+    let updated=sqlx::query("update private.entry_worker_budget set window_start=$1::text::timestamptz,attempts=$2 where identifier_hash=$3")
+        .bind(if reset{now}else{start}).bind(next).bind(digest).execute(db).await?;
+    if updated.rows_affected() != 1 {
+        return Err(WorkerError::Conflict);
+    }
+    Ok(Value::Bool(next <= 10))
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AccessMail {
+    p_creation_id: String,
+    p_requested: bool,
+}
+pub async fn _record_account_access_mail(
+    tx: &mut Transaction<'_, Postgres>,
+    installation: &str,
+    body: &[u8],
+) -> Result<Value> {
+    let p: AccessMail = arguments(body).ok_or(Invalid)?;
+    scope(
+        tx,
+        installation,
+        "_record_account_access_mail",
+        Some(&p.p_creation_id),
+        None,
+    )
+    .await?;
+    let event = if p.p_requested {
+        "account.access_mail_requested"
+    } else {
+        "account.access_mail_failed"
+    };
+    let result=sqlx::query("insert into private.entry_worker_activity(id,actor_id,action,resource_id,created_at)
+        select gen_random_uuid(),actor_id,$1,auth_user_id,clock_timestamp() from private.entry_worker_creation where id=$2::text::uuid")
+        .bind(event).bind(&p.p_creation_id).execute(&mut **tx).await?;
+    if result.rows_affected() != 1 {
+        return Err(WorkerError::Missing);
+    }
+    Ok(Value::Null)
+}

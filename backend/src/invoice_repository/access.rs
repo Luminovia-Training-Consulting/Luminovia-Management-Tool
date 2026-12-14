@@ -57,7 +57,8 @@ pub(super) async fn authorize(
     let learner = (academy_delivery
         || matches!(
             path,
-            "/rpc/reserve_course_assignment_submission"
+            "/rpc/learning_portfolio_evidence_upload_status"
+                | "/rpc/reserve_course_assignment_submission"
                 | "/rpc/reserve_course_exam_submission"
                 | "/rpc/reserve_course_submission"
                 | "/rpc/course_submission_status"
@@ -316,7 +317,8 @@ fn check_edition(r: &sqlx::postgres::PgRow, path: &str) -> Result<(), ReadError>
         | "/rpc/course_class_options"
         | "/rpc/course_evaluation_comments"
         | "/rpc/authenticator_settings_available" => true,
-        "/rpc/retry_course_mail_delivery"
+        "/rpc/learning_portfolio_evidence_upload_status"
+        | "/rpc/retry_course_mail_delivery"
         | "/rpc/reserve_course_assignment_submission"
         | "/rpc/reserve_course_exam_submission"
         | "/rpc/reserve_course_submission"

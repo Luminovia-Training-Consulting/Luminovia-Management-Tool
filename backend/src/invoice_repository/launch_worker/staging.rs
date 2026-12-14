@@ -1,0 +1,205 @@
+use super::*;
+use std::collections::BTreeSet;
+fn only(v: &Value, keys: &[&str]) -> bool {
+    v.as_object()
+        .is_some_and(|o| o.keys().all(|k| keys.contains(&k.as_str())))
+}
+fn validate_item(v: &Value, t: &PgRow) -> Result<()> {
+    let url = v["url"].as_str().ok_or(BAD)?;
+    if !only(v, &["title", "url", "custom", "lineItem"])
+        || !valid_title(v["title"].as_str().ok_or(BAD)?, 160)
+        || !https(url)
+        || origin(url) != origin(text(t, "target_uri")?)
+    {
+        return Err(BAD);
+    }
+    if let Some(args) = v.get("custom") {
+        if canonical(args).len() > 4096 {
+            return Err(BAD);
+        }
+        for (k, v) in args.as_object().ok_or(BAD)? {
+            let s = v.as_str().ok_or(BAD)?;
+            if !(1..=80).contains(&k.len())
+                || !k.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_')
+                || s.chars().count() > 512
+                || s.chars().any(char::is_control)
+            {
+                return Err(BAD);
+            }
+        }
+    }
+    if let Some(line) = v.get("lineItem") {
+        if !t.try_get::<bool, _>("ags_enabled")? {
+            return Err(DENIED);
+        }
+        if !only(
+            line,
+            &[
+                "label",
+                "scoreMaximum",
+                "resourceId",
+                "tag",
+                "gradesReleased",
+            ],
+        ) || line.get("gradesReleased").is_some_and(|v| !v.is_boolean())
+        {
+            return Err(BAD);
+        }
+        ags::maximum(&line["scoreMaximum"])?;
+        for (k, n) in [("label", 300), ("resourceId", 500), ("tag", 500)] {
+            if let Some(v) = line.get(k) {
+                let s = v.as_str().ok_or(BAD)?;
+                if !valid_title(s, n) || s.chars().count() > n {
+                    return Err(BAD);
+                }
+            }
+        }
+    }
+    Ok(())
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Receive {
+    p_deployment: String,
+    p_version: i32,
+    p_data: String,
+    p_item: Value,
+}
+pub async fn receive_lti_deep_link(
+    tx: &mut Transaction<'_, Postgres>,
+    installation: &str,
+    body: &[u8],
+) -> Result<Value> {
+    let s: Receive = arguments(body).ok_or(BAD)?;
+    if !proof(&s.p_data) {
+        return Err(BAD);
+    }
+    scope(
+        tx,
+        installation,
+        "receive",
+        Some(&s.p_deployment),
+        Some(&s.p_data),
+        None,
+    )
+    .await?;
+    let t = tool(tx).await?;
+    if t.try_get::<i32, _>("version")? != s.p_version || !t.try_get::<bool, _>("picker")? {
+        return Err(DENIED);
+    }
+    let selection = if s.p_item.is_null() {
+        None
+    } else {
+        validate_item(&s.p_item, &t)?;
+        Some(s.p_item.to_string())
+    };
+    let row=sqlx::query("update private.lw_stage set responded=true,selection=$1::text::jsonb where not responded returning id::text,portal_origin")
+      .bind(selection).fetch_optional(&mut **tx).await?.ok_or(DENIED)?;
+    Ok(json!({"id":text(&row,"id")?,"origin":text(&row,"portal_origin")?}))
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Register {
+    p_token: String,
+    p_input: Value,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Input {
+    title: String,
+    login: String,
+    redirect: String,
+    target: String,
+    picker: Option<String>,
+    jwks: String,
+    scopes: Vec<String>,
+}
+async fn lock(db: &mut PgConnection, sql: &'static str) -> Result<()> {
+    sqlx::query(sql).fetch_optional(db).await?.ok_or(DENIED)?;
+    Ok(())
+}
+pub async fn lti_complete_dynamic_registration(
+    tx: &mut Transaction<'_, Postgres>,
+    installation: &str,
+    body: &[u8],
+) -> Result<Value> {
+    let s: Register = arguments(body).ok_or(BAD)?;
+    if !proof(&s.p_token) || !s.p_input.is_object() || canonical(&s.p_input).len() > 16384 {
+        return Err(BAD);
+    }
+    let input: Input = serde_json::from_value(s.p_input).map_err(|_| BAD)?;
+    let title = input.title.trim_matches(' ');
+    if !valid_title(title, 140) {
+        return Err(BAD);
+    }
+    let db = &mut **tx;
+    scope(db, installation, "register", None, Some(&s.p_token), None).await?;
+    let internal: bool = sqlx::query_scalar("select edition='internal' from private.lw_course")
+        .fetch_optional(&mut *db)
+        .await?
+        .ok_or(DENIED)?;
+    lock(db, "select id from private.lw_run for no key update").await?;
+    if internal {
+        lock(db, "select singleton from private.lw_platform for share").await?;
+    }
+    lock(db, "select id from private.lw_org for share").await?;
+    if internal {
+        lock(
+            db,
+            "select organisation_id from private.lw_premium for share",
+        )
+        .await?;
+    }
+    let grant=sqlx::query("select provider_origin,jwks_uri,allow_roster,allow_grades from private.lw_grant for update")
+        .fetch_optional(&mut *db).await?.ok_or(DENIED)?;
+    lock(db, "select id from private.lw_session for share").await?;
+    lock(db, "select id from private.lw_profile for share").await?;
+    sqlx::query("select role from private.lw_roles order by role for share")
+        .fetch_all(&mut *db)
+        .await?;
+    lock(db, "select run_id from private.lw_manager").await?;
+    let provider = text(&grant, "provider_origin")?;
+    if input.jwks != text(&grant, "jwks_uri")?
+        || [&input.login, &input.redirect, &input.target]
+            .into_iter()
+            .chain(input.picker.iter())
+            .any(|u| !https(u) || origin(u).is_none_or(|o| format!("https://{o}") != provider))
+    {
+        return Err(BAD);
+    }
+    if sqlx::query("select id from private.lw_existing limit 20")
+        .fetch_all(&mut *db)
+        .await?
+        .len()
+        >= 20
+    {
+        return Err(BAD);
+    }
+    let roster = grant.try_get("allow_roster")?;
+    let grades = grant.try_get("allow_grades")?;
+    let scopes = input
+        .scopes
+        .into_iter()
+        .filter(|s| allowed(s, roster, grades))
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .collect::<Vec<_>>();
+    let row=sqlx::query("insert into private.lw_pending(id,run_id,title,client_id,login_uri,redirect_uri,target_uri,active,
+ tool_public_key,nrps_enabled,ags_enabled,deep_link_uri,registration_scopes)
+ select gen_random_uuid(),run_id,$1,gen_random_uuid()::text,$2,$3,$4,false,verification_key,$5,$6,$7,$8
+ from private.lw_manager returning id::text,client_id")
+        .bind(title).bind(input.login).bind(input.redirect).bind(input.target).bind(scopes.iter().any(|s|s==ROSTER))
+        .bind(scopes.iter().any(|s|s.starts_with(AGS))).bind(input.picker).bind(&scopes).fetch_optional(&mut *db).await?.ok_or(DENIED)?;
+    let deployment = text(&row, "id")?;
+    if sqlx::query("insert into private.lw_audit(actor_id,action,resource_id,details) select actor,'course.lti_dynamic_registration_staged',run_id,$1::text::jsonb from private.lw_manager")
+        .bind(json!({"registration":deployment,"active":false}).to_string()).execute(&mut *db).await?.rows_affected()!=1{return Err(DENIED)}
+    if sqlx::query("delete from private.lw_grant")
+        .execute(db)
+        .await?
+        .rows_affected()
+        != 1
+    {
+        return Err(DENIED);
+    }
+    Ok(json!({"id":deployment,"client_id":text(&row,"client_id")?,"scopes":scopes}))
+}

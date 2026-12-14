@@ -1,0 +1,205 @@
+//! Offline provisioning for the dedicated file worker login. The HTTP
+//! reader/writer login has no relation to this service-only scope.
+use std::io::{self, Write};
+
+pub(super) fn service_views(out: &mut impl Write, login: &str) -> io::Result<()> {
+    if login.is_empty()
+        || login.len() > 63
+        || !login.starts_with(|c: char| c.is_ascii_lowercase())
+        || !login
+            .bytes()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'_')
+        || matches!(
+            login,
+            "anon"
+                | "postgres"
+                | "supabase_admin"
+                | "authenticated"
+                | "authenticator"
+                | "service_role"
+        )
+    {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "invalid file worker login",
+        ));
+    }
+
+    // Only the NOINHERIT login can call these two existing boolean predicates.
+    // The Rust worker switches back to service_role before any scoped writes.
+    writeln!(out,"grant usage on schema private to \"{login}\";
+        grant execute on function private.deletion_document_fenced(uuid),private.course_document_is_dedicated(uuid) to \"{login}\";
+        create or replace view private.file_worker_installation with (security_barrier=true) as
+        select i.edition,coalesce(l.terms->>'release_commit'=a.release_commit and l.starts_at<=statement_timestamp()
+        and statement_timestamp()<l.expires_at,false) licensed_active,
+        coalesce(l.terms->>'release_commit'=a.release_commit and l.starts_at<=statement_timestamp()
+        and statement_timestamp()<greatest(l.expires_at,l.grace_until),false) licensed_read,
+        i.installation_id,current_setting('luminovia.file_worker_route',true) route
+        from private.installation_identity i left join private.installation_verified_licence l using(installation_id)
+        left join private.academy_course_access a using(installation_id)
+        where i.singleton and i.installation_id=nullif(current_setting('luminovia.file_worker_installation',true),'')::uuid
+        and session_user='{login}'::name and current_user='service_role' and current_setting('role',true)='service_role';
+        revoke all on private.file_worker_installation from public,anon,authenticated,service_role;
+        grant select on private.file_worker_installation to service_role;")?;
+
+    for (name, query) in READS {
+        writeln!(out,"create or replace view private.file_worker_{name} with (security_barrier=true) as {query};
+        revoke all on private.file_worker_{name} from public,anon,authenticated,service_role;
+        grant select on private.file_worker_{name} to service_role;")?;
+    }
+    for (name, columns, table, restriction, grants) in WRITES {
+        writeln!(
+            out,
+            "create or replace view private.file_worker_{name} with (security_barrier=true) as
+        select {columns} from {table} where exists(select from private.file_worker_installation)
+        and ({restriction}) with local check option;
+        revoke all on private.file_worker_{name} from public,anon,authenticated,service_role;
+        grant {grants} on private.file_worker_{name} to service_role;"
+        )?;
+    }
+    Ok(())
+}
+
+const READS: &[(&str, &str)] = &[
+    (
+        "request",
+        r#"select i.*,
+    nullif(current_setting('luminovia.file_worker_document',true),'')::uuid document_id,
+    nullif(current_setting('luminovia.file_worker_version',true),'')::uuid version_id,
+    nullif(current_setting('luminovia.file_worker_lease',true),'')::uuid lease_id,
+    nullif(current_setting('luminovia.file_worker_actor',true),'')::uuid actor_id,
+    nullif(current_setting('luminovia.file_worker_run',true),'')::uuid run_id,
+    nullif(current_setting('luminovia.file_worker_round',true),'')::integer round_number,
+    nullif(current_setting('luminovia.file_worker_attachment',true),'')::uuid attachment_id,
+    current_setting('luminovia.file_worker_kind',true) kind,
+    current_setting('luminovia.file_worker_hash',true) digest,
+    current_setting('luminovia.file_worker_verdict',true) verdict
+    from private.file_worker_installation i"#,
+    ),
+    (
+        "origin",
+        r#"select a.route,a.verdict,a.lease_id,d.id document_id,v.id version_id,v.uploaded_by uploader_id,d.kind,
+    exists(select from private.academy_course_material_intake x where x.version_id=v.id) academy_intake,
+    exists(select from private.course_submissions x where x.version_id=v.id) course_submission,
+    p.expected_sha256 portfolio_sha,s.expected_sha256 scorm_sha,h.expected_sha256 h5p_sha,
+    e.expected_sha256 expense_sha,(s.withdrawn_at is not null or h.withdrawn_at is not null) package_withdrawn
+    from private.file_worker_request a join public.document_versions v on v.id=a.version_id and v.document_id=a.document_id
+    join public.documents d on d.id=v.document_id
+    left join private.learning_portfolio_uploads p on p.version_id=v.id
+    left join private.course_scorm_packages s on s.version_id=v.id
+    left join private.course_h5p_packages h on h.version_id=v.id
+    left join private.expense_receipt_reservations e on e.version_id=v.id
+    where a.route in ('start_document_upload_scan','complete_document_upload','record_document_upload_scan_failure')"#,
+    ),
+    (
+        "audit_profile",
+        r#"select p.id from private.file_worker_request a join public.profiles p on p.id=a.actor_id and p.active
+    where a.route='record_admin_file_download' and a.document_id is not null"#,
+    ),
+    (
+        "learning_path",
+        r#"select d.id document_id,v.object_path,v.scanner_version,a.edition
+    from private.file_worker_request a join public.document_versions v on v.id=a.version_id and v.sha256=a.digest
+    and v.status='clean' and v.scanner_version is not null
+    join public.documents d on d.id=v.document_id and d.current_version_id=v.id
+    and d.status='clean' and d.deleted_at is null and d.scope='personal'
+    where a.route='learning_file_storage_path' and (a.edition='internal' or a.licensed_read)
+    and (case a.kind
+        when 'portfolio_evidence' then d.kind='portfolio_evidence' and a.run_id is null and a.round_number is null
+            and exists(select from private.learning_portfolio_uploads x where x.version_id=v.id and x.expected_sha256=a.digest)
+        when 'peer_feedback' then d.kind='portfolio_evidence'
+            and exists(select from private.learning_portfolio_uploads x where x.version_id=v.id and x.expected_sha256=a.digest)
+            and exists(select from private.lms_peer_entries x where x.run_id=a.run_id and x.round_number=a.round_number
+                and x.attachment_version=v.id and x.user_id=d.owner_id)
+        when 'scorm_package' then d.kind='scorm_package' and a.round_number is null
+            and exists(select from private.course_scorm_packages x where x.version_id=v.id and x.run_id=a.run_id
+                and x.expected_sha256=a.digest and x.published_at is not null and x.withdrawn_at is null)
+        when 'h5p_package' then d.kind='h5p_package' and a.round_number is null
+            and exists(select from private.course_h5p_packages x where x.version_id=v.id and x.run_id=a.run_id
+                and x.expected_sha256=a.digest and x.published_at is not null and x.withdrawn_at is null)
+        else false end)"#,
+    ),
+    (
+        "submission_path",
+        r#"select d.id document_id,v.object_path
+    from private.file_worker_request a join private.course_submissions s on s.run_id=a.run_id
+    and s.version_id=a.version_id and s.withdrawn_at is null
+    join public.document_versions v on v.id=s.version_id and v.status='clean' and v.version=1 and v.sha256=s.expected_sha256
+    join public.documents d on d.id=v.document_id and d.current_version_id=v.id and d.kind='participant_submission'
+    and d.status='clean' and d.deleted_at is null
+    where a.route='course_submission_storage_path' and (a.edition='internal' or a.licensed_read)
+    and v.object_path=d.owner_id::text||'/'||d.id::text||'/'||v.id::text"#,
+    ),
+    (
+        "wiki_path",
+        r#"select d.id document_id,v.object_path
+    from private.file_worker_request a join private.wiki_revision_attachments w on w.id=a.attachment_id
+    and w.version_id=a.version_id
+    join public.document_versions v on v.id=w.version_id and v.status='clean' and v.sha256 is not null
+    join public.documents d on d.id=v.document_id and d.deleted_at is null and d.status='clean'
+    and d.scope='personal' and d.kind='material'
+    where a.route='wiki_attachment_storage_path'"#,
+    ),
+];
+
+const WRITES:&[(&str,&str,&str,&str,&str)]=&[
+    ("lock_installation","singleton","private.installation_identity",
+     "singleton and edition<>'internal' and exists(select from private.file_worker_installation a
+     where a.installation_id=installation_identity.installation_id and a.route='complete_document_upload')",
+     "select,update(singleton)"),
+    ("begin_document","id","public.documents",
+     "exists(select from private.file_worker_request a join public.document_versions v
+     on v.id=a.version_id and v.document_id=a.document_id where a.route='deletion_upload_begin' and a.document_id=documents.id)",
+     "select,update(id)"),
+    ("lease","id,document_id,version_id","private.deletion_upload_leases",
+     "exists(select from private.file_worker_request a where
+     (a.route='deletion_upload_end' and a.lease_id=deletion_upload_leases.id)
+     or (a.route='deletion_upload_begin' and a.document_id=deletion_upload_leases.document_id
+     and a.version_id=deletion_upload_leases.version_id)
+     or (a.route in ('start_document_upload_scan','complete_document_upload','record_document_upload_scan_failure')
+     and a.lease_id=deletion_upload_leases.id and a.document_id=deletion_upload_leases.document_id
+     and a.version_id=deletion_upload_leases.version_id))",
+     "select,update(id),insert(document_id,version_id),delete"),
+    ("profile","id","public.profiles",
+     "active and id in(select uploader_id from private.file_worker_origin)","select,update(id)"),
+    ("scan_document","id,status","public.documents",
+     "deleted_at is null and exists(select from private.file_worker_origin a where a.document_id=documents.id
+     and a.version_id=documents.current_version_id and exists(select from private.file_worker_lease))",
+     "select,update(status)"),
+    ("scan_version","id,status,sha256,scanner_version","public.document_versions",
+     "exists(select from private.file_worker_origin a join public.documents d on d.id=a.document_id
+     and d.current_version_id=a.version_id and d.deleted_at is null
+     where a.version_id=document_versions.id and a.uploader_id=document_versions.uploaded_by
+     and not a.academy_intake and not a.course_submission and (a.kind<>'invoice' or a.route<>'complete_document_upload')
+     and exists(select from private.file_worker_lease))","select,update(status,sha256,scanner_version)"),
+    ("scan_audit","actor_id,action,resource_id","public.audit_events",
+     "exists(select from private.file_worker_origin a join public.documents d on d.id=a.document_id
+     and d.current_version_id=a.version_id and d.status=a.verdict
+     where a.uploader_id=audit_events.actor_id and a.document_id=audit_events.resource_id
+     and ((a.verdict='clean' and audit_events.action in ('document.format_validated','document.scan_clean'))
+     or (a.verdict='rejected' and audit_events.action='document.scan_rejected'))
+     and exists(select from private.file_worker_lease))","insert"),
+    ("contract","document_id,version_id,organisation_id,expected_sha256,retained_at,shared_with_company",
+     "private.organisation_contract_files",
+     "exists(select from private.file_worker_origin a where a.route='complete_document_upload'
+     and a.kind='organisation_contract' and a.document_id=organisation_contract_files.document_id
+     and a.version_id=organisation_contract_files.version_id)",
+     "select,update(retained_at)"),
+    ("contract_roles","role","public.user_roles",
+     "exists(select from private.file_worker_origin a where a.route='complete_document_upload'
+     and a.kind='organisation_contract' and a.uploader_id=user_roles.user_id)","select,update(role)"),
+    ("contract_permissions","role,permission","public.role_permissions",
+     "permission in ('organisations.manage','contracts.manage') and exists(select from private.file_worker_contract_roles r
+     where r.role=role_permissions.role)","select,update(role)"),
+    ("contract_membership","user_id","public.client_organisation_memberships",
+     "removed_at is null and exists(select from private.file_worker_origin a join private.file_worker_contract b
+     on b.document_id=a.document_id and b.version_id=a.version_id where a.uploader_id=client_organisation_memberships.user_id
+     and b.shared_with_company and b.organisation_id=client_organisation_memberships.organisation_id)","select,update(user_id)"),
+    ("contract_company","id","public.organisations",
+     "archived_at is null and exists(select from private.file_worker_contract where organisation_id=organisations.id)
+     and not exists(select from private.deletion_operations op where op.target_id=organisations.id and op.kind='organisation')",
+     "select,update(id)"),
+    ("admin_audit","actor_id,action,resource_id","private.administration_activity",
+     "action='document.file_downloaded' and actor_id in(select id from private.file_worker_audit_profile)
+     and resource_id in(select document_id from private.file_worker_request where route='record_admin_file_download')","insert"),
+];

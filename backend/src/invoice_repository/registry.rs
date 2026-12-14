@@ -35,6 +35,8 @@ macro_rules! modules {
  }
 }
 modules! {
+    learning_scan, LEARNING_SCAN_ROUTES,LearningScanRequest,learning_scan;
+    edge_users, EDGE_USERS_ROUTES,EdgeUsersRequest,edge_users;
     deletion_review, DELETION_REVIEW_ROUTES, DeletionReviewRequest,deletion_review;
     handover,HANDOVER_ROUTES,HandoverRequest,handover;
     mail_settings, MAIL_SETTINGS_ROUTES,MailSettingsRequest,mail_settings;

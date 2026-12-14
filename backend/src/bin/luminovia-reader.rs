@@ -88,6 +88,8 @@ mod discovery;
 mod discussions;
 #[path = "reader/dispatch.rs"]
 mod dispatch;
+#[path = "reader/edge_users.rs"]
+mod edge_users;
 #[path = "reader/editor.rs"]
 mod editor;
 #[path = "reader/emergency.rs"]
@@ -96,6 +98,8 @@ mod emergency;
 mod enquiries;
 #[path = "reader/enrolments.rs"]
 mod enrolments;
+#[path = "reader/entry_worker.rs"]
+mod entry_worker;
 #[path = "reader/evaluation.rs"]
 mod evaluation;
 #[path = "reader/evidence.rs"]
@@ -110,6 +114,8 @@ mod expenses;
 mod feed;
 #[path = "reader/feedback.rs"]
 mod feedback;
+#[path = "reader/file_worker.rs"]
+mod file_worker;
 #[path = "reader/files_admin.rs"]
 mod files_admin;
 #[path = "reader/forum.rs"]
@@ -124,6 +130,8 @@ mod handoffs;
 mod handover;
 #[path = "reader/identity.rs"]
 mod identity;
+#[path = "reader/identity_worker.rs"]
+mod identity_worker;
 #[path = "reader/import_orders.rs"]
 mod import_orders;
 #[path = "reader/inbox.rs"]
@@ -140,12 +148,16 @@ mod invoice_cases;
 mod jobs;
 #[path = "reader/knowledge.rs"]
 mod knowledge;
+#[path = "reader/launch_worker.rs"]
+mod launch_worker;
 #[path = "reader/launches.rs"]
 mod launches;
 #[path = "reader/learning.rs"]
 mod learning;
 #[path = "reader/learning_files.rs"]
 mod learning_files;
+#[path = "reader/learning_scan.rs"]
+mod learning_scan;
 #[path = "reader/lifecycle.rs"]
 mod lifecycle;
 #[path = "reader/lti.rs"]
@@ -362,15 +374,38 @@ fn main() -> io::Result<()> {
             )
     };
     let first = args.next();
-    if first.as_deref() == Some("--billing-worker") {
+    if let Some(
+        flag @ ("--billing-worker" | "--files-worker" | "--entry-worker" | "--launch-worker"
+        | "--identity-worker"),
+    ) = first.as_deref()
+    {
         let login = args
             .next()
             .filter(valid)
             .filter(|_| args.next().is_none())
-            .ok_or_else(|| {
-                io::Error::other("Usage: luminovia-reader --billing-worker dedicated_login")
-            })?;
-        return billing_upload::service_views(&mut io::stdout().lock(), &login);
+            .ok_or_else(|| io::Error::other("Expected dedicated worker login"))?;
+        let mut out = io::stdout().lock();
+        writeln!(out, "begin; set local search_path=pg_catalog;")?;
+        if flag == "--identity-worker" {
+            identity_worker::service_views(&mut out, &login)?;
+        } else {
+            writeln!(out,"select (case when exists(select from pg_roles r where r.rolname='{login}' and r.rolcanlogin
+             and not(r.rolsuper or r.rolinherit or r.rolcreaterole or r.rolcreatedb or r.rolreplication or r.rolbypassrls)
+             and pg_has_role(r.oid,'service_role','SET')
+             and not exists(select from pg_auth_members m where m.member=r.oid and (m.roleid<>'service_role'::regrole or m.inherit_option or m.admin_option)))
+             then '{login}' else '' end)::regrole;")?;
+            match flag {
+                "--entry-worker" => entry_worker::service_views(&mut out, &login)?,
+                "--launch-worker" => launch_worker::service_views(&mut out, &login)?,
+                "--files-worker" => {
+                    file_worker::service_views(&mut out, &login)?;
+                    learning_scan::service_views(&mut out, &login)?;
+                    billing_upload::service_views(&mut out, &login)?;
+                }
+                _ => billing_upload::service_views(&mut out, &login)?,
+            }
+        }
+        return writeln!(out, "commit;");
     }
     if matches!(first.as_deref(), Some("--deletion" | "--mail-writer")) {
         let login = args
@@ -550,6 +585,8 @@ fn main() -> io::Result<()> {
         .chain(mail_settings::PROJECTIONS)
         .chain(deletion_review::PROJECTIONS)
         .chain(handover::PROJECTIONS)
+        .chain(edge_users::PROJECTIONS)
+        .chain(learning_scan::PROJECTIONS)
     {
         if view.name == "reader_identity" {
             identity::factors(&mut out, &login)?;

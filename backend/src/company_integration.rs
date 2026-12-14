@@ -245,7 +245,7 @@ fn trim_ecmascript_whitespace(value: &str) -> &str {
 }
 
 /// Matches the legacy lower-case UUID expression exactly.
-fn is_uuid(value: &str) -> bool {
+pub(crate) fn is_uuid(value: &str) -> bool {
     let bytes = value.as_bytes();
     bytes.len() == 36
         && [8, 13, 18, 23].into_iter().all(|i| bytes[i] == b'-')
@@ -254,7 +254,7 @@ fn is_uuid(value: &str) -> bool {
         })
 }
 
-fn is_participant_id(value: &str) -> bool {
+pub(crate) fn is_participant_id(value: &str) -> bool {
     let bytes = value.as_bytes();
     bytes.len() == 27
         && bytes[0..2] == *b"LV"

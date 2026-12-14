@@ -126,3 +126,48 @@ async fn complete(
     }
     Ok(())
 }
+pub const BILLING_WORKER_ROUTES: &[&str] = &["/rest/v1/rpc/complete_invoice_upload"];
+
+/// Only for the verified Edge files worker. The ordinary document worker
+/// handles complete_document_upload, including expense receipts.
+pub async fn execute(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    installation: &str,
+    path: &str,
+    body: &[u8],
+) -> Result<serde_json::Value, ReadError> {
+    if !BILLING_WORKER_ROUTES.contains(&path) {
+        return Err(DENIED);
+    }
+    #[derive(serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Payload {
+        p_document_id: String,
+        p_version_id: String,
+        p_lease_id: String,
+        p_sha256: String,
+        p_scanner_version: String,
+    }
+    let p: Payload = super::arguments(body).ok_or(BAD)?;
+    let actor = super::super::learning_scan::worker::verified_uploader(
+        tx,
+        installation,
+        &p.p_document_id,
+        &p.p_version_id,
+    )
+    .await?;
+    complete_invoice_upload(
+        tx,
+        Completion {
+            installation,
+            actor: &actor,
+            document_id: &p.p_document_id,
+            version_id: &p.p_version_id,
+            lease_id: &p.p_lease_id,
+            sha256: &p.p_sha256,
+            scanner_version: &p.p_scanner_version,
+        },
+    )
+    .await?;
+    Ok(serde_json::Value::Null)
+}
