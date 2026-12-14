@@ -187,7 +187,10 @@ pub(super) async fn access(db: &mut PgConnection, p: Access) -> Result<Value> {
             .await?
             .ok_or(DENIED)?;
     if p.p_record.unwrap_or(false) && review {
-        sqlx::query("insert into private.upload_review_audit(actor_id,action,resource_id) values(auth.uid(),'course_submissions.review_accessed',$1::text::uuid)").bind(version).execute(db).await?;
+        sqlx::query(crate::admin_activity::UPLOAD_REVIEW_AUDIT)
+            .bind(version)
+            .execute(db)
+            .await?;
     }
     parse(&data)
 }

@@ -170,16 +170,13 @@ async fn audit(
     action: &str,
     details: Value,
 ) -> Result<()> {
-    sqlx::query(
-        "insert into private.academy_course_lock_audit(actor_id,action,resource_id,details)
-        values($1::text::uuid,$2,$3::text::uuid,$4::text::jsonb)",
-    )
-    .bind(actor)
-    .bind(action)
-    .bind(course)
-    .bind(details.to_string())
-    .execute(db)
-    .await?;
+    sqlx::query(crate::admin_activity::ACADEMY_COURSE_LOCK_AUDIT)
+        .bind(actor)
+        .bind(action)
+        .bind(course)
+        .bind(details.to_string())
+        .execute(db)
+        .await?;
     Ok(())
 }
 

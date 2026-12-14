@@ -93,9 +93,10 @@ pub(crate) fn service_views(out: &mut impl Write, login: &str) -> io::Result<()>
  join public.profiles p on p.id=e.user_id and p.active where a.purpose='course-report' and e.status in ('enrolled','completed')
  and exists(select from public.user_roles u where u.user_id=p.id and u.role='participant')
  and exists(select from private.company_participant_memberships m where m.user_id=p.id and m.organisation_id=a.organisation_id and m.status='active')","select")?;
-    enrolment(out)
+    enrolment(out, login)?;
+    super::writers::install_capacity_worker(out, login)
 }
-fn enrolment(out: &mut impl Write) -> io::Result<()> {
+fn enrolment(out: &mut impl Write, login: &str) -> io::Result<()> {
     view(out,"profile","select id from public.profiles where active and luminovia_user_id=current_setting('luminovia.ciw_person',true)
  and exists(select from private.ciw_access where purpose='course-enrolment')","select,update(id)")?;
     view(
@@ -120,8 +121,16 @@ fn enrolment(out: &mut impl Write) -> io::Result<()> {
     )?;
     view(out,"enrol","select course_run_id,user_id,status,enrolled_by from public.course_enrolments where status='enrolled'
  and (course_run_id,user_id,enrolled_by) in(select course,user_id,issued_by from private.ciw_target)","select,insert")?;
-    view(out,"audit","select actor_id,action,resource_id,details from public.audit_events where action='course.enrolment.changed' and details->>'status'='enrolled'
- and (actor_id,resource_id,details->>'user_id',details->>'integration_key_id') in(select issued_by,course,user_id::text,key_id::text from private.ciw_target)","insert")?;
+    let rows = "select actor_id,action,resource_id,details from public.audit_events where action='course.enrolment.changed' and details->>'status'='enrolled'
+ and (actor_id,resource_id,details->>'user_id',details->>'integration_key_id') in(select issued_by,course,user_id::text,key_id::text from private.ciw_target)";
+    view(out, "audit", rows, "insert")?;
+    super::audit_producers::INTEGRATION.source(
+        out,
+        login,
+        "private.ciw_journal_source",
+        rows,
+        luminovia_backend::admin_activity::INTEGRATION,
+    )?;
     view(
         out,
         "rooms",

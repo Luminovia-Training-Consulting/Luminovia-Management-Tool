@@ -109,13 +109,10 @@ pub(super) async fn open(db: &mut PgConnection, input: CourseRoom) -> Result<Val
     .bind(&room)
     .execute(&mut *db)
     .await?;
-    sqlx::query(
-        "insert into private.academy_chat_open_audit(actor_id,action,resource_id,details)
-        values(auth.uid(),'course.chat.opened',$1::text::uuid,$2::text::jsonb)",
-    )
-    .bind(&room)
-    .bind(json!({"run_id":course}).to_string())
-    .execute(db)
-    .await?;
+    sqlx::query(crate::admin_activity::ACADEMY_CHAT_OPEN_AUDIT)
+        .bind(&room)
+        .bind(json!({"run_id":course}).to_string())
+        .execute(db)
+        .await?;
     Ok(json!(room))
 }

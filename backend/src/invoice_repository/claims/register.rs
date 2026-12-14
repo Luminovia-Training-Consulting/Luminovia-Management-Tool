@@ -179,12 +179,11 @@ pub(super) async fn credit(db: &mut PgConnection, p: Credit) -> Result<Value> {
     let amount = money(&f.amount)?;
     let version = id(&f.document_version_id)?;
     let issued = date(&f.issued_on)?;
-    let today: String = sqlx::query_scalar(
-        "select (clock_timestamp() at time zone 'Pacific/Kiritimati')::date::text",
-    )
-    .fetch_one(&mut *db)
-    .await?;
-    if !f.issued_and_reviewed || !valid(&f.reason, 5, 1000) || issued > date(&today)? {
+    let today = Timestamp::now()
+        .in_tz("Pacific/Kiritimati")
+        .map_err(|_| INVALID)?
+        .date();
+    if !f.issued_and_reviewed || !valid(&f.reason, 5, 1000) || issued > today {
         return Err(BAD);
     }
     let command =

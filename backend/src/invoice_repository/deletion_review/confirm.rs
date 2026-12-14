@@ -87,14 +87,15 @@ pub(super) async fn scoped(
  exists(select from jsonb_array_elements(scope) entry where entry->>'table'='public.invoices') invoices
  from private.deletion_operations where actor_id=auth.uid() and request_id=$1::text::uuid").bind(&request).fetch_optional(&mut *db).await?{
  if row.try_get::<&str,_>("plan_id")?!=plan{return Err(BAD)}
- if removal_only && !removal::supports(row.try_get("kind")?) {return Err(DENIED)}
+ let kind: &str = row.try_get("kind")?;
+ if kind == "account" && !removal_only || removal_only && !removal::supports(kind) {return Err(DENIED)}
  authority::replay(db,&row).await?;
  return operation(&row)
  }
     let (kind,id,raw)=sqlx::query_as::<_,(String,String,String)>("select kind,target_id::text,snapshot::text from private.deletion_plans p
  where p.id=$1::text::uuid and p.actor_id=auth.uid() and p.expires_at>clock_timestamp() and not exists(select from private.deletion_operations o where o.plan_id=p.id) for update")
  .bind(&plan).fetch_optional(&mut *db).await?.ok_or(BAD)?;
-    if removal_only && !removal::supports(&kind) {
+    if kind == "account" && !removal_only || removal_only && !removal::supports(&kind) {
         return Err(DENIED);
     }
     review_root(&kind)?;
@@ -156,8 +157,11 @@ pub(super) async fn scoped(
  .bind(expected["scope"].to_string()).bind(objects.to_string()).bind(actor.mode).bind(actor.organisation).bind(context.to_string()).fetch_one(&mut *db).await?
     };
     let result = operation(&row)?;
-    sqlx::query("insert into public.audit_events(actor_id,action,resource_id,details) values(auth.uid(),'resource.deletion.confirmed',$1::text::uuid,$2::text::jsonb)")
- .bind(&id).bind(json!({"kind":kind,"operation_id":result["operation_id"]}).to_string()).execute(db).await?;
+    sqlx::query(crate::admin_activity::CONFIRMED)
+        .bind(&id)
+        .bind(json!({"kind":kind,"operation_id":result["operation_id"]}).to_string())
+        .execute(db)
+        .await?;
     Ok(result)
 }
 async fn fence(db: &mut PgConnection, s: &Scope) -> Result<Value> {

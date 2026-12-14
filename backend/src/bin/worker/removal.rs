@@ -45,6 +45,8 @@ pub(super) struct Worker {
 struct Envelope<'a> {
     token: &'a str,
     args: Value,
+    #[serde(default)]
+    accounts: bool,
 }
 
 #[derive(Deserialize)]
@@ -104,6 +106,11 @@ fn request(name: &str, body: &[u8]) -> Result<Plan, &'static str> {
         _ => return Err(ACCESS),
     };
     let envelope: Envelope<'_> = serde_json::from_slice(body).map_err(|_| BAD)?;
+    // Confirmation and retry expose only opaque IDs. Both ends must agree
+    // on enabling account removal before accepting even an opaque request.
+    if envelope.accounts != removal::supports("account") {
+        return Err(ACCESS);
+    }
     jwt_payload(envelope.token).ok_or(ACCESS)?;
     if !envelope.args.is_object() {
         return Err(BAD);
@@ -221,6 +228,21 @@ impl Worker {
             .connect_with(execute)
             .await
             .map_err(|_| MISCONFIGURED)?;
+        match env::var_os("LUMINOVIA_REMOVAL_ACCOUNT_ENABLED").as_deref() {
+            None => {}
+            Some(v) if v == "0" => {}
+            Some(v) if v == "1" => {
+                let mut db = pool.acquire().await.map_err(|_| MISCONFIGURED)?;
+                sqlx::query("select 1 from private.removal_account_mode a cross join private.removal_storage_mode s where a.enabled and s.enabled")
+                    .fetch_one(&mut *db)
+                    .await
+                    .map_err(|_| MISCONFIGURED)?;
+                removal::configure(&mut db)
+                    .await
+                    .map_err(|_| MISCONFIGURED)?;
+            }
+            Some(_) => return Err(MISCONFIGURED),
+        }
         Ok(Self {
             repository,
             pool,

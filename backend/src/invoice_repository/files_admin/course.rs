@@ -103,7 +103,14 @@ async fn lock_course(db: &mut PgConnection) -> Result<bool> {
             .await?;
     }
     require(db, "select id from private.filing_session for share").await?;
-    file(db).await?;
+    if internal {
+        // The internal action publishes a share. Serialize against every
+        // other document registry before taking the version lock.
+        require(db, "select id from private.filing_document for update").await?;
+        require(db, "select id from private.filing_version for share").await?;
+    } else {
+        file(db).await?;
+    }
     require(db, "select version_id from private.filing_evidence").await?;
     Ok(internal)
 }
@@ -112,18 +119,27 @@ async fn share(db: &mut PgConnection, run: &str, version: &str) -> Result<String
         sqlx::query_scalar("select id::text from private.filing_resources for update")
             .fetch_optional(&mut *db)
             .await?;
-    if let Some(key) = previous {
-        sqlx::query("update private.filing_resources set removed_at=null where id=$1::text::uuid")
-            .bind(&key)
-            .execute(db)
-            .await?;
-        return Ok(key);
-    }
-    Ok(sqlx::query_scalar(crate::activity_facts_sql::FILE)
-        .bind(run)
-        .bind(version)
-        .fetch_one(db)
-        .await?)
+    crate::invoice_repository::course_ownership::sharing(db, run, version).await?;
+    let key = if let Some(key) = previous {
+        let changed = sqlx::query(
+            "update private.filing_resources set removed_at=null where id=$1::text::uuid",
+        )
+        .bind(&key)
+        .execute(&mut *db)
+        .await?;
+        if changed.rows_affected() != 1 {
+            return Err(STALE);
+        }
+        key
+    } else {
+        sqlx::query_scalar(crate::activity_facts_sql::FILE)
+            .bind(run)
+            .bind(version)
+            .fetch_one(&mut *db)
+            .await?
+    };
+    crate::invoice_repository::course_ownership::shared(db).await?;
+    Ok(key)
 }
 pub(super) async fn attach(db: &mut PgConnection, p: Evidence) -> Result<Value> {
     let run = id(&p.p_run_id)?;

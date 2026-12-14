@@ -15,6 +15,7 @@ import importlib.util
 import ipaddress
 import json
 import os
+import pwd
 import re
 import shutil
 import stat
@@ -492,6 +493,183 @@ class SafeRedirect(urllib.request.HTTPRedirectHandler):
         return super().redirect_request(request, response, code, message, headers, new_url)
 
 
+class RemovalAccounts:
+    """Optional, isolated GoTrue client. No automatic provisioning or fallback."""
+    ADMIN = "service_role,luminovia_removal_auth"
+    SERVICE = "removal-auth"
+    BINARY = "luminovia-removal-auth"
+    COMMAND = ["/app/" + BINARY]
+    DIRECTORY = Path("/run/luminovia-removal-auth")
+    ETC = Path("/etc/luminovia/removal-auth")
+    FINANCE = Path("deploy/hostinger/finance")
+    DROPIN = Path("luminovia-worker@removal.service.d/account.conf")
+    FLAG = "PORTAL_RUST_REMOVAL_ACCOUNT"
+
+    @staticmethod
+    def require(ok):
+        if not ok:
+            raise UpdateError("native_account_removal_review_required")
+
+    @classmethod
+    def enabled(cls, env):
+        flag = env.get(cls.FLAG, "0")
+        cls.require(flag in ("0", "1") and os.environ.get(cls.FLAG, flag) == flag)
+        if flag == "0":
+            cls.require(not os.path.lexists(cls.DIRECTORY / "auth.sock"))
+            return False
+        cls.require(env.get("PORTAL_RUST_REMOVAL_WORKER") == "1"
+                    and env.get("PORTAL_RUST_RUNTIME") == "1")
+        return True
+
+    @classmethod
+    def disabled(cls, services):
+        # Reject an overlay left active without the corresponding worker.
+        functions = services.get("functions", {}).get("environment", {})
+        auth = services.get("auth", {}).get("environment", {})
+        cls.require(cls.SERVICE not in services and functions.get(cls.FLAG, "0") == "0"
+                    and "luminovia_removal_auth" not in auth.get("GOTRUE_JWT_ADMIN_ROLES", ""))
+
+    def __init__(self, env, ident):
+        try:
+            self.uid = pwd.getpwnam("luminovia-removal").pw_uid
+            self.gid = grp.getgrnam("luminovia-removal").gr_gid
+        except KeyError as error:
+            raise UpdateError("native_account_removal_identity_required") from error
+        self.require(self.uid not in (0, 10001, 10002) and self.gid > 0
+                     and ident != str(uuid.UUID(int=0))
+                     and env.get("PORTAL_RUST_REMOVAL_UID") == str(self.uid)
+                     and env.get("PORTAL_RUST_REMOVAL_GID") == str(self.gid)
+                     and env.get("PORTAL_RUST_INSTALLATION_ID") == ident)
+        self.environment = {"LUMINOVIA_INSTALLATION_ID": ident, "LUMINOVIA_REMOVAL_UID": str(self.uid)}
+
+    def provisioned(self, manifest, files):
+        inventory = {item["path"]: item["sha256"] for item in manifest["files"]}
+        for relative in (self.DROPIN, "native-removal-auth.yml", self.BINARY):
+            self.require(str(self.FINANCE / relative) in inventory)
+        dropin = Path("/etc/systemd/system") / self.DROPIN
+        local = self.ETC.parent / "removal/auth.key"
+        try:
+            for path, uid, mode in ((self.ETC, 0, 0o700), (self.DIRECTORY, 10002, 0o750)):
+                info = path.lstat()
+                self.require(stat.S_ISDIR(info.st_mode) and info.st_uid == uid and stat.S_IMODE(info.st_mode) == mode)
+            self.require(self.DIRECTORY.lstat().st_gid == self.gid)
+            info = dropin.lstat()
+            self.require(stat.S_ISREG(info.st_mode) and info.st_uid == 0 and not info.st_mode & 0o022
+                         and digest(dropin) == inventory[str(self.FINANCE / self.DROPIN)])
+            files[dropin] = inventory[str(self.FINANCE / self.DROPIN)]
+            for path, uid in ((local, 0), (self.ETC / "auth.key", 10002), (self.ETC / "auth.jwt", 10002)):
+                info = path.lstat()
+                self.require(stat.S_ISREG(info.st_mode) and info.st_uid == uid and info.st_nlink == 1
+                             and stat.S_IMODE(info.st_mode) == 0o600 and 0 < info.st_size <= 16385)
+                if path.name == "auth.key":
+                    self.require(info.st_size in (64, 65))
+            # Compare the two separately delivered IPC keys, never the JWT.
+            files[local] = digest(local)
+            self.require(files[local] == digest(self.ETC / "auth.key"))
+            files[self.ETC / "auth.key"] = files[local]
+            # Neither copy may reuse the Edge-facing IPC secret. Compare
+            # normalized bytes to account for a trailing newline.
+            worker_key = self.ETC.parent / "workers/removal.key"
+            edge_key = self.ETC.parent / "edge-keys/removal.key"
+            secret = local.read_bytes().removesuffix(b"\n")
+            self.require(re.fullmatch(rb"[a-fA-F0-9]{64}", secret)
+                         and all(secret != k.read_bytes().removesuffix(b"\n") for k in (worker_key, edge_key)))
+        except OSError as error:
+            raise UpdateError("native_account_removal_credentials_required") from error
+
+    def mounts(self, tree):
+        return {self.COMMAND[0]: (str(Path(tree) / self.FINANCE / self.BINARY), True),
+                "/run/credentials/auth.key": (str(self.ETC / "auth.key"), True),
+                "/run/credentials/auth.jwt": (str(self.ETC / "auth.jwt"), True),
+                str(self.DIRECTORY): (str(self.DIRECTORY), False)}
+
+    def rendered(self, tree, services):
+        bridge = services.get(self.SERVICE, {})
+        mounts = bridge.get("volumes", [])
+        auth = services.get("auth", {}).get("environment", {})
+        binary = Path(tree) / self.FINANCE / self.BINARY
+        self.require(binary.is_file() and not binary.is_symlink())
+        self.require(auth.get("GOTRUE_JWT_ADMIN_ROLES") == self.ADMIN
+                     and bridge.get("image") == services.get("api-gw", {}).get("image")
+                     and bridge.get("network_mode") == "service:auth"
+                     and bridge.get("user") == "10002:" + str(self.gid)
+                     and bridge.get("environment") == self.environment
+                     and bridge.get("entrypoint") == self.COMMAND and not bridge.get("command")
+                     and bridge.get("healthcheck", {}).get("test") == ["CMD", *self.COMMAND, "--health"]
+                     and bridge.get("read_only") is True and not bridge.get("privileged")
+                     and bridge.get("cap_drop") == ["ALL"]
+                     and "no-new-privileges:true" in bridge.get("security_opt", [])
+                     and all(not bridge.get(k) for k in ("ports", "cap_add", "devices",
+                                                        "group_add", "volumes_from", "secrets", "configs"))
+                     and len(mounts) == 4 and all(v.get("type") == "bind" for v in mounts)
+                     and {v["target"]: (v["source"], v.get("read_only", False)) for v in mounts} == self.mounts(tree))
+        accounts = Path(tree) / "supabase/functions/accounts/index.ts"
+        self.require(self.FLAG in accounts.read_text(encoding="utf-8"))
+
+    def running(self, host):
+        # Compare only public role and installation settings. Never print
+        # GoTrue's environment, which also contains the signing secret.
+        def service_id(name):
+            value = host.compose("backend", ["ps", "--quiet", name]).decode().strip()
+            self.require(re.fullmatch(r"[a-f0-9]{64}", value))
+            return value
+
+        def configured(container, expected):
+            fields = " ".join('"' + k + '"' for k in expected)
+            template = ('{{range .Config.Env}}{{if eq (index (split . "=") 0) ' + fields
+                        + '}}{{println .}}{{end}}{{end}}')
+            lines = host.command(["docker", "inspect", "--type=container", "--format", template, container])
+            self.require(sorted(lines.decode().strip().splitlines()) == sorted(k + "=" + v for k, v in expected.items()))
+
+        container = service_id(self.SERVICE)
+        auth = service_id("auth")
+        configured(auth, {"GOTRUE_JWT_ADMIN_ROLES": self.ADMIN})
+        configured(container, self.environment)
+
+        def inspect(template):
+            return json.loads(host.command(["docker", "inspect", "--type=container", "--format",
+                                            "{{json " + template + "}}", container]))
+
+        # Docker binds a specific inode. Check the live executable against
+        # the installed release, including after restoring an earlier version.
+        pid = inspect(".State.Pid")
+        binary = host.source / self.FINANCE / self.BINARY
+        metadata = host.source / NativeRelease.PREFIX / "build.json"
+        try:
+            info = binary.lstat()
+            build = metadata.lstat()
+            self.require(stat.S_ISREG(build.st_mode) and build.st_uid == 0 and build.st_nlink == 1
+                         and not build.st_mode & 0o022 and 1 <= build.st_size <= 16384)
+            record = json.loads(metadata.read_bytes())["removalAuth"]
+            self.require(type(pid) is int and pid > 1 and binary.samefile(f"/proc/{pid}/exe")
+                         and stat.S_ISREG(info.st_mode) and info.st_uid == 0 and info.st_nlink == 1
+                         and stat.S_IMODE(info.st_mode) == 0o755
+                         and record == {"path": str(self.FINANCE / self.BINARY),
+                                        "size": info.st_size, "sha256": digest(binary)})
+        except (OSError, ValueError, KeyError, TypeError) as error:
+            raise UpdateError("native_account_removal_binary_required") from error
+        gateway = service_id("api-gw")
+        image = host.command(["docker", "inspect", "--type=container", "--format", "{{.Image}}", gateway])
+        mounts = inspect(".Mounts")
+        self.require(inspect(".Image") == image.decode().strip()
+                     and inspect(".HostConfig.NetworkMode") == "container:" + auth
+                     and inspect(".Config.User") == "10002:" + str(self.gid)
+                     and inspect(".Config.Entrypoint") == self.COMMAND
+                     and not inspect(".Config.Cmd")
+                     and inspect(".HostConfig.ReadonlyRootfs") is True
+                     and inspect(".HostConfig.Privileged") is False
+                     and not inspect(".HostConfig.CapAdd")
+                     and inspect(".HostConfig.CapDrop") == ["ALL"]
+                     and "no-new-privileges:true" in inspect(".HostConfig.SecurityOpt")
+                     and inspect(".Config.Healthcheck.Test") == ["CMD", *self.COMMAND, "--health"]
+                     and inspect(".State.Health.Status") == "healthy"
+                     and len(mounts) == 4 and all(v["Type"] == "bind" for v in mounts)
+                     and {v["Destination"]: (v["Source"], not v["RW"]) for v in mounts} == self.mounts(host.source))
+        socket = (self.DIRECTORY / "auth.sock").lstat()
+        self.require(stat.S_ISSOCK(socket.st_mode) and socket.st_uid == 10002 and socket.st_gid == self.gid
+                     and stat.S_IMODE(socket.st_mode) == 0o660)
+
+
 class NativeOnly:
     """Check an already provisioned strict installation. Never set a flag or grant."""
     WEB = ("NATIVE_ONLY", "FINANCE", "PRICING", "CHAT", "MAIL", "DELETION", "PLANS", "CALENDAR")
@@ -523,7 +701,7 @@ class NativeOnly:
     def removal_service(self, env, values, db, reader, login, public, key, ident):
         pin = env.get("PORTAL_RUST_REMOVAL_FENCE_SHA256", "")
         storage = env.get("PORTAL_RUST_REMOVAL_STORAGE_ORIGIN", "")
-        self.require(login and not login.startswith("supabase_") and login != "luminovia_removal_storage"
+        self.require(login and not login.startswith("supabase_") and login not in ("luminovia_removal_storage", "luminovia_removal_auth")
                      and HASH.fullmatch(pin) and pin != "0" * 64
                      and re.fullmatch(r"https://[a-z0-9][a-z0-9.-]*[a-z0-9]", storage)
                      and storage != env["PORTAL_APP_ORIGIN"])
@@ -541,6 +719,11 @@ class NativeOnly:
             "LUMINOVIA_DELETION_DB_PASSWORD_FILE": credentials + "review.password",
             "LUMINOVIA_REMOVAL_DB_PASSWORD_FILE": credentials + "executor.password",
         }
+        if RemovalAccounts.enabled(env):
+            self.accounts = RemovalAccounts(env, ident)
+            expected["LUMINOVIA_REMOVAL_ACCOUNT_ENABLED"] = "1"
+            defaults["LUMINOVIA_REMOVAL_AUTH_KEY_FILE"] = credentials + "auth.key"
+            self.expected["functions"][RemovalAccounts.FLAG] = "1"
         self.require(set(values) == set(expected) | {"LUMINOVIA_" + role + "_DB_LOGIN" for role in roles})
         self.service(self.REMOVAL_UNIT, values, expected, roles, defaults)
         self.expected["functions"]["PORTAL_RUST_REMOVAL_WORKER"] = "1"
@@ -573,6 +756,8 @@ class NativeOnly:
             self.files[dropin] = expected
         except OSError as error:
             raise UpdateError("native_removal_provisioning_required") from error
+        if self.accounts:
+            self.accounts.provisioned(manifest, self.files)
         for service in self.services:
             if service.startswith("luminovia-worker@"):
                 families = self.host.command(["systemctl", "show", "--property=RestrictAddressFamilies",
@@ -590,6 +775,7 @@ class NativeOnly:
         switch = web.get("PORTAL_RUST_NATIVE_ONLY", "0")
         cls.require(switch in ("0", "1") and os.environ.get("PORTAL_RUST_NATIVE_ONLY", switch) == switch
                     and env.get("PORTAL_RUST_NATIVE_ONLY", switch) == switch)
+        RemovalAccounts.enabled(env)
         removal = cls.removal_enabled(env)
         cls.require(not removal or switch == "1")
         if switch == "0":
@@ -626,6 +812,7 @@ class NativeOnly:
         self.host = host
         self.files = {}
         self.services = {}
+        self.accounts = None
         web = self.settings(host.private / "web.env")
         self.require(self.settings(host.private / "selfhost.env") == env)
         routes = {"PORTAL_RUST_" + flag: "1" for flag in self.WEB}
@@ -763,6 +950,10 @@ class NativeOnly:
             if service == "functions":
                 self.require(values.get("PORTAL_RUST_REMOVAL_WORKER", "0") ==
                              expected.get("PORTAL_RUST_REMOVAL_WORKER", "0"))
+                if self.accounts:
+                    self.accounts.rendered(tree, configuration["services"])
+                else:
+                    RemovalAccounts.disabled(configuration["services"])
                 if self.REMOVAL_UNIT in self.services:
                     self.removal_stack(tree, configuration)
                 self.require(mounts.get("/run/luminovia/edge") == "/run/luminovia-edge"
@@ -782,7 +973,11 @@ class NativeOnly:
         self.require("PORTAL_RUST_REMOVAL_WORKER" in accounts.read_text(encoding="utf-8")
                      and '"removal"' in ipc.read_text(encoding="utf-8"))
         protected = (self.ETC / "removal", self.ETC / "workers", Path("/run/credentials"))
+        protected += (RemovalAccounts.ETC, RemovalAccounts.DIRECTORY)
         for service, spec in configuration["services"].items():
+            if self.accounts and service == RemovalAccounts.SERVICE:
+                # Its complete mount and environment allowlists were checked above.
+                continue
             values = spec.get("environment", {})
             self.require(not any(k.startswith("LUMINOVIA_REMOVAL_") for k in values))
             for mount in spec.get("volumes", []):
@@ -811,6 +1006,17 @@ class NativeOnly:
         # A site-only update does not recreate either container. Check actual
         # switches before accepting one, and again after a full restart.
         self.unchanged()
+        if self.accounts:
+            self.accounts.running(self.host)
+        elif self.REMOVAL_UNIT in self.services:
+            # An operator may have changed the env file before recreating Auth.
+            # Refuse a stale admin grant even if its bridge has stopped.
+            auth = self.host.compose("backend", ["ps", "--quiet", "auth"]).decode().strip()
+            self.require(re.fullmatch(r"[a-f0-9]{64}", auth))
+            template = ('{{range .Config.Env}}{{if eq (index (split . "=") 0) "GOTRUE_JWT_ADMIN_ROLES"}}'
+                        '{{println .}}{{end}}{{end}}')
+            roles = self.host.command(["docker", "inspect", "--type=container", "--format", template, auth])
+            self.require(roles.decode().strip() == "GOTRUE_JWT_ADMIN_ROLES=service_role")
         for service, expected in self.expected.items():
             kind = "web" if service == "web" else "backend"
             container = self.host.compose(kind, ["ps", "--quiet", service]).decode().strip()
@@ -819,10 +1025,16 @@ class NativeOnly:
                 self.removal_mounts(container)
             # Request only reviewed settings. No credentials in argv or logs.
             names = " ".join('"' + k + '"' for k in expected)
+            if service == "functions" and not self.accounts:
+                names += ' "' + RemovalAccounts.FLAG + '"'
             template = ('{{range .Config.Env}}{{if eq (index (split . "=") 0) ' + names
                         + '}}{{println .}}{{end}}{{end}}')
             output = self.host.command(["docker", "inspect", "--type=container", "--format", template, container])
             values = output.decode().strip().splitlines()
+            if service == "functions" and not self.accounts and RemovalAccounts.FLAG + "=0" in values:
+                # Older functions containers predate this opt-in. Missing and 0
+                # both select the default. Reject duplicates and any other value.
+                values.remove(RemovalAccounts.FLAG + "=0")
             self.require(sorted(values) == sorted(k + "=" + v for k, v in expected.items()))
 
 
@@ -1036,6 +1248,18 @@ class NativeRelease:
                 or not HASH.fullmatch(str(build.get("cargoLockSha256", "")))):
             raise UpdateError("native_package_identity_mismatch")
         self.binaries = expected["binaries"]
+        # Keep the systemd directory closed to additional binaries. The
+        # bridge has exactly one separate, fixed bind source and build record.
+        # A five-binary bundle remains valid only outside the account profile.
+        bridge = str(RemovalAccounts.FINANCE / RemovalAccounts.BINARY)
+        entry = next((f for f in manifest["files"] if f["path"] == bridge), None)
+        active = self.strict and self.strict.accounts
+        if active or entry is not None or "removalAuth" in build:
+            if not entry or build.get("removalAuth") != {k: entry[k] for k in ("path", "size", "sha256")}:
+                raise UpdateError("native_account_removal_binary_required")
+            paths.append(bridge)
+            if active:
+                self.binaries.append(entry)
         for path in paths:
             with (stage / path).open("rb") as binary:
                 head = binary.read(64)
@@ -1165,11 +1389,27 @@ class Updater:
                 or any(config.get("PORTAL_RUST_" + family.upper() + "_WORKER") == "1" for family in NativeRelease.EDGE)
             ):
                 configs.extend(["-f", str(directory.parent / "finance/native-compose.yml")])
+            if RemovalAccounts.enabled(config):
+                configs.extend(["-f", str(directory.parent / "finance/native-removal-auth.yml")])
             if NativeRelease.mail_relay(config):
                 configs.extend(["-f", str(directory.parent / "finance/native-mail.yml")])
             if NativeRelease.database_socket(config) and not base_database:
                 configs.extend(["-f", str(directory.parent / "finance/native-database.yml")])
         return self.command(["docker", "compose", "--project-directory", str(directory), "--env-file", str(env), *configs, *arguments], timeout=600)
+
+    def detach_removal_auth(self):
+        # The namespace belongs to GoTrue. Detach before replacing its
+        # container, including when reverting a partially started candidate.
+        if self.native_only and self.native_only.accounts:
+            self.compose("backend", ["rm", "--force", "--stop", RemovalAccounts.SERVICE])
+
+    def start_writers(self):
+        # Wait for the new GoTrue namespace before attaching the bridge.
+        # The maintenance fence stays in place through both health checks.
+        start = ["up", "-d", "--wait", "--force-recreate", "--no-deps"]
+        self.compose("backend", [*start, *self.mail_relay(), *WRITERS])
+        if self.native_only and self.native_only.accounts:
+            self.compose("backend", [*start, RemovalAccounts.SERVICE])
 
     def mail_relay(self, tree=None):
         """Read the optional stateless relay from trusted Compose source."""
@@ -1563,6 +1803,7 @@ class Updater:
             elif kind == "backend":
                 functions = configuration.get("services", {}).get("functions", {}).get("environment", {})
                 NativeOnly.require(functions.get("PORTAL_RUST_REMOVAL_WORKER", "0") == "0")
+                RemovalAccounts.disabled(configuration.get("services", {}))
             elif kind == "web":
                 flag = configuration.get("services", {}).get("web", {}).get("environment", {}).get("PORTAL_RUST_NATIVE_ONLY", "0")
                 NativeOnly.require(flag == "0")
@@ -1577,6 +1818,10 @@ class Updater:
     def verify_runtime(self, tree, manifest):
         images = self.rendered_images(tree)
         declared = {item["service"]: item["image"] for item in manifest["runtime"]["images"]}
+        if self.native_only and self.native_only.accounts:
+            # Bind the optional service to the exact reviewed GNU image.
+            NativeOnly.require(RemovalAccounts.SERVICE not in declared and "api-gw" in declared)
+            declared[RemovalAccounts.SERVICE] = declared["api-gw"]
         if images != declared:
             raise UpdateError("runtime_image_manifest_mismatch")
         if not re.fullmatch(r"supabase/postgres:17\.[^@]+@sha256:[a-f0-9]{64}", images.get("db", "")):
@@ -1963,6 +2208,7 @@ class Updater:
                 self.maintenance.write_text("Development update in progress.\n", encoding="utf-8")
                 self.maintenance.chmod(0o644)
                 stopped = True
+                self.detach_removal_auth()
                 self.compose("backend", ["stop", *WRITERS, *previous_relay])
                 if native:
                     native.stop()
@@ -2004,7 +2250,7 @@ class Updater:
                     native.install()
                     native.start()
                 self.sql("NOTIFY pgrst, 'reload schema';")
-                self.compose("backend", ["up", "-d", "--wait", "--force-recreate", "--no-deps", *self.mail_relay(), *WRITERS])
+                self.start_writers()
                 self.activate_web(changed)
             if self.native_only:
                 self.native_only.running()
@@ -2043,6 +2289,7 @@ class Updater:
                 try:
                     if native:
                         native.stop()
+                    self.detach_removal_auth()
                     if runtime_mutated and not previous_relay and self.mail_relay():
                         self.compose("backend", ["rm", "--force", "--stop", "mail-relay"])
                     self.rollback_runtime(original, rollback)
@@ -2052,7 +2299,7 @@ class Updater:
                         self.compose("backend", ["up", "-d", "--wait", "--force-recreate", "db", "mailpit"])
                         if native:
                             native.start()
-                        self.compose("backend", ["up", "-d", "--wait", "--force-recreate", "--no-deps", *self.mail_relay(), *WRITERS])
+                        self.start_writers()
                         self.compose("web", ["up", "-d", "--wait", "--force-recreate", "--no-deps", "web"])
 
                     self.restore_checkpoint(stage, checkpoint, public_unblocked=False, restart_old_runtime=restart_old_runtime, verify_health=lambda: self.health(env, private_api=True))
@@ -2066,6 +2313,7 @@ class Updater:
                     recovered = False
             elif stopped and not runtime_mutated:
                 try:
+                    self.detach_removal_auth()
                     self.rollback_runtime(original, rollback)
                     # A checkpoint/preflight failure can leave db/mailpit
                     # stopped or the web paused, even before copying
@@ -2073,7 +2321,7 @@ class Updater:
                     self.compose("backend", ["up", "-d", "--wait", "db", "mailpit"])
                     if native:
                         native.start()
-                    self.compose("backend", ["up", "-d", "--wait", "--force-recreate", "--no-deps", *self.mail_relay(), *WRITERS])
+                    self.start_writers()
                     self.compose("web", ["up", "-d", "--wait", "--force-recreate", "--no-deps", "web"])
                     self.health(env, private_api=True)
                     if not recovering:

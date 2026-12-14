@@ -146,6 +146,15 @@ revoke all on private.removal_assignment_links from public,anon,authenticated,se
     ] {
         writeln!(out,"create or replace view private.removal_assignment_{name} with(security_barrier=true) as {query};
  revoke all on private.removal_assignment_{name} from public,anon,authenticated,service_role,\"{login}\";")?;
+        if name == "audit" {
+            super::audit_producers::REMOVAL.source(
+                out,
+                login,
+                "private.removal_assignment_journal_source",
+                query,
+                luminovia_backend::admin_activity::ASSIGNMENT,
+            )?;
+        }
         if !grants.is_empty() {
             writeln!(
                 out,

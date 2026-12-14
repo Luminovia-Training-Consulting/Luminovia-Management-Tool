@@ -147,18 +147,18 @@ async fn audit(
     details: Option<Value>,
 ) -> Result<()> {
     if let Some(data) = details {
-        sqlx::query(
-            "insert into private.timed_lock_audit(actor_id,action,resource_id,details)
- values(auth.uid(),$1,$2::text::uuid,$3::text::jsonb)",
-        )
-        .bind(action)
-        .bind(key)
-        .bind(data.to_string())
-        .execute(db)
-        .await?;
+        sqlx::query(crate::admin_activity::TIMED_LOCK_AUDIT)
+            .bind(action)
+            .bind(key)
+            .bind(data.to_string())
+            .execute(db)
+            .await?;
     } else {
-        sqlx::query("insert into private.timed_lock_audit(actor_id,action,resource_id) values(auth.uid(),$1,$2::text::uuid)")
- .bind(action).bind(key).execute(db).await?;
+        sqlx::query(crate::admin_activity::TIMED_LOCK_AUDIT_BRIEF)
+            .bind(action)
+            .bind(key)
+            .execute(db)
+            .await?;
     }
     Ok(())
 }

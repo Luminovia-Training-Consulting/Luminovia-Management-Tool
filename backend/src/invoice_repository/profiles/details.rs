@@ -51,7 +51,9 @@ pub(super) async fn save(db: &mut PgConnection, q: Save) -> Result<Value> {
     .bind(labels)
     .execute(&mut *db)
     .await?;
-    sqlx::query("insert into private.profiles_write_audit(actor_id,action,resource_id) values(auth.uid(),'profile.details.saved',auth.uid())").execute(db).await?;
+    sqlx::query(crate::admin_activity::PROFILES_WRITE_AUDIT)
+        .execute(db)
+        .await?;
     Ok(Value::Null)
 }
 async fn minutes(db: &mut PgConnection) -> Result<i64> {

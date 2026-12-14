@@ -49,6 +49,14 @@ impl<'a, W: Write> Commands<'a, W> {
                 where {gate} and ({permission}) and ({restriction}) with local check option;
                 revoke all on private.{name} from public,anon,service_role,authenticated;"
             )?;
+            super::admin_activity::source(
+                self.out,
+                gate,
+                permission,
+                &name,
+                (suffix, fields, table, restriction, permissions),
+                self.enabled,
+            )?;
             super::writers::activity_view(
                 self.out,
                 gate,

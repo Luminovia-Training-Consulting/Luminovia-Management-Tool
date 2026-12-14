@@ -275,10 +275,13 @@ async fn finish(db: &mut PgConnection, p: Finish) -> Result<Value> {
         "retry" => "failed",
         value => value,
     };
-    sqlx::query("update private.webhook_queue set state=$3,lease_token=null,available_at=$4::text::timestamptz
-         where id=$1::text::uuid and lease_token=$2::text::uuid and state='pending' and available_at>statement_timestamp()")
-         .bind(p.p_id).bind(p.p_token).bind(state).bind(after(Timestamp::now(),60_i64<<attempts)?)
-         .execute(db).await?;
+    sqlx::query(super::delivery_activity::WEBHOOK)
+        .bind(p.p_id)
+        .bind(p.p_token)
+        .bind(state)
+        .bind(after(Timestamp::now(), 60_i64 << attempts)?)
+        .execute(db)
+        .await?;
     Ok(Value::Null)
 }
 

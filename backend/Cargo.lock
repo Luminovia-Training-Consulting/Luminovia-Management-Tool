@@ -1521,6 +1521,8 @@ dependencies = [
  "getrandom 0.4.4",
  "hmac 0.12.1",
  "http-body-util",
+ "hyper",
+ "hyper-util",
  "jiff",
  "libc",
  "md-5 0.11.0",

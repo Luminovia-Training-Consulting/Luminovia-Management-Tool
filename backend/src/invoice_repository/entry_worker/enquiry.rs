@@ -133,8 +133,12 @@ pub async fn receive_website_enquiry(
     {
         return Err(WorkerError::RateLimit);
     }
-    let id:String=sqlx::query_scalar("insert into private.entry_worker_enquiry(sender_hash,submission_id,payload) values($1,$2::text::uuid,$3::text::jsonb) returning id::text")
-        .bind(sender).bind(key).bind(p.p_payload.to_string()).fetch_one(&mut *db).await?;
+    let id: String = sqlx::query_scalar(crate::admin_activity::ENQUIRY)
+        .bind(sender)
+        .bind(key)
+        .bind(p.p_payload.to_string())
+        .fetch_one(&mut *db)
+        .await?;
     sqlx::query("insert into private.entry_worker_events(enquiry_id,action) values($1::text::uuid,'received')").bind(&id).execute(&mut *db).await?;
     sqlx::query("insert into private.entry_worker_notice(user_id,kind,resource_id) select id,'website_enquiry',$1::text::uuid from private.entry_worker_recipients on conflict do nothing")
         .bind(&id).execute(db).await?;

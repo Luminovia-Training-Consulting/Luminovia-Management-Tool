@@ -235,14 +235,11 @@ pub(super) async fn reserve(
     .bind(&version_id)
     .execute(&mut *db)
     .await?;
-    sqlx::query(
-        "insert into private.reservation_write_audit(actor_id,action,resource_id,details)
-        values(auth.uid(),'document.quarantined',$1::text::uuid,$2::text::jsonb)",
-    )
-    .bind(&document)
-    .bind(json!({"version":version,"scope":input.scope}).to_string())
-    .execute(db)
-    .await?;
+    sqlx::query(crate::admin_activity::RESERVATION_WRITE_AUDIT)
+        .bind(&document)
+        .bind(json!({"version":version,"scope":input.scope}).to_string())
+        .execute(db)
+        .await?;
     Ok(
         json!({"document_id":document,"version_id":version_id,"object_path":path,"status":"quarantined"}),
     )

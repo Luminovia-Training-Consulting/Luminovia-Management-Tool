@@ -61,9 +61,11 @@ pub(in crate::invoice_repository::jobs) async fn directed(
         "migration_reconciliation":false})
     .to_string();
     for offer in cancel_open(db).await? {
-        sqlx::query("insert into private.handoff_close_events(actor_id,action,resource_id,details)
-            values(auth.uid(),'replacement.superseded_by_directed_handover',$1::text::uuid,$2::text::jsonb)")
-            .bind(offer).bind(&details).execute(&mut *db).await?;
+        sqlx::query(crate::admin_activity::HANDOFF_CLOSE_EVENTS)
+            .bind(offer)
+            .bind(&details)
+            .execute(&mut *db)
+            .await?;
     }
     sqlx::query("select set_config('luminovia.reconciled_claim',$1,true)")
         .bind(replacement)

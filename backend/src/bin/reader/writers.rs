@@ -3,6 +3,11 @@
 //! does the command login outside the corresponding scoped operation.
 use std::io::{self, Write};
 
+#[path = "academy_capacity.rs"]
+mod academy_capacity;
+pub(super) use academy_capacity::install_worker as install_capacity_worker;
+#[path = "assignment_snapshot.rs"]
+mod assignment_snapshot;
 #[path = "authoring.rs"]
 mod authoring;
 #[path = "business_activity.rs"]
@@ -14,8 +19,12 @@ mod claim_rules;
 mod commission_hooks;
 #[path = "course_hooks.rs"]
 mod course_hooks;
+#[path = "course_ownership.rs"]
+mod course_ownership;
 #[path = "job_effects.rs"]
 mod job_effects;
+#[path = "participant_activity.rs"]
+mod participant_activity;
 #[path = "schedule_webhooks.rs"]
 mod schedule_webhooks;
 
@@ -23,12 +32,15 @@ struct Hook(&'static str, &'static str, &'static str, &'static str);
 
 pub(super) fn install(out: &mut impl Write, login: &str) -> io::Result<()> {
     authoring::install(out, login)?;
+    assignment_snapshot::install(out, login)?;
     commission_hooks::install(out, login)?;
     job_effects::install(out, login)?;
     business_activity::install(out, login)?;
     course_hooks::install(out, login)?;
+    course_ownership::install(out, login)?;
     schedule_webhooks::install(out, login)?;
     claim_rules::install(out, login)?;
+    academy_capacity::install(out, login)?;
     for (flag, marker, hooks) in GROUPS {
         for Hook(table, event, name, func) in *hooks {
             let shape = format!("CREATE TRIGGER {name} {event} ON {table} FOR EACH ROW");

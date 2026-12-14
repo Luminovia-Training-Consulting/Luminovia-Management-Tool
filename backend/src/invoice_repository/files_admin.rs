@@ -41,7 +41,11 @@ async fn actor(db: &mut PgConnection) -> Result<()> {
     require(db, "select id from private.filing_actor_lock for share").await
 }
 async fn audit(db: &mut PgConnection, action: &str, key: &str, details: Value) -> Result<()> {
-    sqlx::query("insert into private.filing_audit(actor_id,action,resource_id,details) values(auth.uid(),$1,$2::text::uuid,$3::text::jsonb)")
- .bind(action).bind(key).bind(details.to_string()).execute(db).await?;
+    sqlx::query(crate::admin_activity::FILING_AUDIT)
+        .bind(action)
+        .bind(key)
+        .bind(details.to_string())
+        .execute(db)
+        .await?;
     Ok(())
 }

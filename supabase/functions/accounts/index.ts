@@ -45,6 +45,10 @@ function deletionError(error: { code?: string } | null): void {
 // Pin the issuer for this isolate. An invalid flag or a later configuration
 // change must never turn a native attempt into a second, legacy operation.
 const removalMode = Deno.env.get("PORTAL_RUST_REMOVAL_WORKER") ?? "0";
+// An isolated account switch is invalid. Fence the whole removal path
+// until the operator restores a consistent issuer across both processes.
+const accountMode = Deno.env.get("PORTAL_RUST_REMOVAL_ACCOUNT") ?? "0";
+const useRemoval = removalMode !== "0" || accountMode !== "0";
 const unavailableRemoval = {data: null, error: {code: "08006"}};
 const removalId = (value: unknown): value is string =>
     typeof value === "string" &&
@@ -56,7 +60,7 @@ function receipt(data: unknown, operationId?: string): DeletionResult {
         !removalId(value.operation_id) || !removalId(value.id) ||
         (operationId !== undefined && value.operation_id !== operationId.toLowerCase()) ||
         typeof value.kind !== "string" || !/^[a-z_]{1,40}$/.test(value.kind) ||
-        value.kind === "account" ||
+        (value.kind === "account" && accountMode !== "1") ||
         (value.status !== "pending" && value.status !== "failed" && value.status !== "completed")) {
         throw new Error("deletion_unavailable");
     }
@@ -68,17 +72,21 @@ async function removal(
     name: "deletion_preview" | "deletion_confirm" | "deletion_execution",
     args: Record<string, unknown>,
 ) {
-    if (removalMode !== "1" || !/^[\w-]+\.[\w-]+\.[\w-]+$/.test(token) ||
+    if (removalMode !== "1" || (accountMode !== "0" && accountMode !== "1") ||
+        !/^[\w-]+\.[\w-]+\.[\w-]+$/.test(token) ||
         token === publicKey || token === Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")) {
         return unavailableRemoval;
     }
     // Confirmation accepts an opaque plan ID. The worker must check the
     // stored target under lock before fencing any unsupported operation.
-    if (name === "deletion_preview" && args.p_kind === "account") {
+    if (name === "deletion_preview" && args.p_kind === "account" && accountMode !== "1") {
         return {data: null, error: {code: "42501"}};
     }
+    // Bind even opaque confirmation and execution requests to the current
+    // mode. This field is outside the user arguments and covered by IPC HMAC.
+    const envelope = accountMode === "1" ? {token, args, accounts: true} : {token, args};
     return await nativeService<unknown>(
-        "removal", name, {token, args}, () => Promise.resolve(unavailableRemoval),
+        "removal", name, envelope, () => Promise.resolve(unavailableRemoval),
     );
 }
 
@@ -151,7 +159,7 @@ Deno.serve(withRequestLogging("accounts",
             const legacy = () => caller(token).rpc(name, args);
             // Snapshot, confirmation and execution must use the same permit issuer.
             if (name.startsWith("deletion_") && !["deletion_access","deletion_resources","deletion_operations"].includes(name)) {
-                if (removalMode !== "0") return await reviewRemoval(token, name, args);
+                if (useRemoval) return await reviewRemoval(token, name, args);
                 const {data, error} = await legacy();
                 return {data, error};
             }
@@ -162,7 +170,7 @@ Deno.serve(withRequestLogging("accounts",
             return nativeService(family, name, args ?? {}, () => service.rpc(name, args));
         },
         executeDeletion: async (token, operationId) => {
-            if (removalMode !== "0") {
+            if (useRemoval) {
                 const result = await removal(token, "deletion_execution", {p_operation_id: operationId});
                 deletionError(result.error);
                 return receipt(result.data, operationId);

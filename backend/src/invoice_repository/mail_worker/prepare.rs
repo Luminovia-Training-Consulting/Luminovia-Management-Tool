@@ -12,7 +12,7 @@ async fn facts(db: &mut PgConnection) -> Result<Option<Value>> {
         .transpose()
 }
 
-async fn quiet(db: &mut PgConnection, n: &Value) -> Result<Option<String>> {
+fn quiet(now: jiff::Timestamp, n: &Value) -> Result<Option<String>> {
     let (Some(zone), Some(start), Some(end)) = (
         n["time_zone"].as_str(),
         n["quiet_start"].as_str(),
@@ -22,11 +22,9 @@ async fn quiet(db: &mut PgConnection, n: &Value) -> Result<Option<String>> {
     };
     let begin = start.parse::<Time>().map_err(|_| INVALID)?;
     let until = end.parse::<Time>().map_err(|_| INVALID)?;
-    let now: String = sqlx::query_scalar("select (now() at time zone $1::text)::time::text")
-        .bind(zone)
-        .fetch_one(&mut *db)
-        .await?;
-    let local = now.parse::<Time>().map_err(|_| INVALID)?;
+    let zone = jiff::tz::TimeZone::get(zone).map_err(|_| INVALID)?;
+    let local_time = zone.to_datetime(now);
+    let local = local_time.time();
     let days = if begin < until {
         if local < begin || local >= until {
             return Ok(None);
@@ -39,7 +37,20 @@ async fn quiet(db: &mut PgConnection, n: &Value) -> Result<Option<String>> {
     } else {
         return Ok(None);
     };
-    Ok(Some(sqlx::query_scalar("select greatest((((now() at time zone $1::text)::date+$2::int)+$3::text::time) at time zone $1::text,now()+interval '1 minute')::text").bind(zone).bind(days).bind(end).fetch_one(db).await?))
+    let mut date = local_time.date();
+    if days == 1 {
+        date = date.tomorrow().map_err(|_| INVALID)?
+    }
+    // The old relay resolved repeated hours to the later instant and
+    // advanced nonexistent wall times by the length of the DST gap.
+    let resume = zone
+        .to_ambiguous_timestamp(date.to_datetime(until))
+        .later()
+        .map_err(|_| INVALID)?;
+    let earliest = now
+        .checked_add(jiff::SignedDuration::from_secs(60))
+        .map_err(|_| INVALID)?;
+    Ok(Some(super::super::period::utc(resume.max(earliest))))
 }
 fn endpoint(s: &str) -> bool {
     if !(20..=2048).contains(&s.chars().count()) {
@@ -139,13 +150,17 @@ async fn prepare(
     .await?;
     if !internal&&(push||sqlx::query("select release_commit from private.relay_scope cross join private.relay_config where licence='active' and release_commit is not null and smtp_enabled and configured").fetch_optional(&mut *db).await?.is_none()){return Err(DENIED)}
     let lock = if push {
-        "select id from private.relay_push where state='leased' and lease_until>now() for update"
+        "select attempts::int,now()::text from private.relay_push where state='leased' and lease_until>now() for update"
     } else {
-        "select id from private.relay_email where state='leased' and lease_until>now() for update"
+        "select attempts::int,now()::text from private.relay_email where state='leased' and lease_until>now() for update"
     };
-    if sqlx::query(lock).fetch_optional(&mut *db).await?.is_none() {
+    let Some((attempts, clock)) = sqlx::query_as::<_, (i32, String)>(lock)
+        .fetch_optional(&mut *db)
+        .await?
+    else {
         return Ok(None);
-    }
+    };
+    let now = super::super::period::stamp(&clock)?;
     let n = facts(db).await?.unwrap_or(Value::Null);
     let mut out = json!({"id":id(key)?,"lease_token":id(token)?});
     if !recipient::allowed(&n, internal, push)
@@ -153,20 +168,24 @@ async fn prepare(
         || push && !device(db, &mut out).await?
     {
         let suppress = if push {
-            "update private.relay_push set state='suppressed',finished_at=now(),lease_until=null"
+            crate::invoice_repository::delivery_activity::SUPPRESSED
         } else {
             "update private.relay_email set state='suppressed',finished_at=now(),lease_until=null,error_code='recipient_or_preferences_changed'"
         };
         sqlx::query(suppress).execute(db).await?;
         return Ok(None);
     }
-    if let Some(until) = quiet(db, &n).await? {
+    if let Some(until) = quiet(now, &n)? {
         let defer = if push {
-            "update private.relay_push set state='pending',available_at=$1::text::timestamptz,lease_until=null,attempts=greatest(0,attempts-1)"
+            "update private.relay_push set state='pending',available_at=$1::text::timestamptz,lease_until=null,attempts=$2"
         } else {
-            "update private.relay_email set state='pending',available_at=$1::text::timestamptz,lease_until=null,attempts=greatest(0,attempts-1),error_code='quiet_hours'"
+            "update private.relay_email set state='pending',available_at=$1::text::timestamptz,lease_until=null,attempts=$2,error_code='quiet_hours'"
         };
-        sqlx::query(defer).bind(until).execute(db).await?;
+        sqlx::query(defer)
+            .bind(until)
+            .bind(attempts.saturating_sub(1).max(0))
+            .execute(db)
+            .await?;
         return Ok(None);
     }
     out["locale"] = json!(n["locale"].as_str().ok_or(INVALID)?.split('-').next());
@@ -180,11 +199,17 @@ async fn prepare(
         heading(db, &n, &mut out).await?;
     }
     let send = if push {
-        "update private.relay_push set state='sending',lease_until=now()+interval '5 minutes' where state='leased'"
+        "update private.relay_push set state='sending',lease_until=$1::text::timestamptz where state='leased'"
     } else {
-        "update private.relay_email set state='sending',lease_until=now()+interval '5 minutes',error_code=null where state='leased'"
+        "update private.relay_email set state='sending',lease_until=$1::text::timestamptz,error_code=null where state='leased'"
     };
-    if sqlx::query(send).execute(db).await?.rows_affected() != 1 {
+    if sqlx::query(send)
+        .bind(after(now, 300)?)
+        .execute(db)
+        .await?
+        .rows_affected()
+        != 1
+    {
         return Err(INVALID);
     }
     Ok(Some(out))
@@ -219,7 +244,15 @@ pub async fn authorize_academy_notification_email(
     let mut out = json!({});
     if n["email"] != recipient
         || !recipient::allowed(&n, false, false)
-        || quiet(tx, &n).await?.is_some()
+        || quiet(
+            super::super::period::stamp(
+                &sqlx::query_scalar::<_, String>("select now()::text")
+                    .fetch_one(&mut **tx)
+                    .await?,
+            )?,
+            &n,
+        )?
+        .is_some()
         || !recipient::target(tx, reader, &n, &mut out, false).await?
     {
         return Ok(false);

@@ -60,7 +60,10 @@ pub(super) async fn labels(db: &mut PgConnection, p: Labels) -> Result<Value> {
             .bind(&key)
             .execute(&mut *db)
             .await?;
-        sqlx::query("insert into private.billing_label_audit(actor_id,action,resource_id) values(auth.uid(),'invoice.labels_changed',$1::text::uuid)").bind(key).execute(db).await?;
+        sqlx::query(crate::admin_activity::BILLING_LABEL_AUDIT)
+            .bind(key)
+            .execute(db)
+            .await?;
     }
     Ok(Value::Null)
 }
@@ -69,8 +72,12 @@ async fn finance(db: &mut PgConnection) -> Result<()> {
     Ok(())
 }
 async fn audit(db: &mut PgConnection, action: &str, key: &str, details: Value) -> Result<()> {
-    sqlx::query("insert into private.billing_audit(actor_id,action,resource_id,details) values(auth.uid(),$1,$2::text::uuid,$3::text::jsonb)")
- .bind(action).bind(key).bind(details.to_string()).execute(db).await?;
+    sqlx::query(crate::admin_activity::BILLING_AUDIT)
+        .bind(action)
+        .bind(key)
+        .bind(details.to_string())
+        .execute(db)
+        .await?;
     Ok(())
 }
 struct Invoice {

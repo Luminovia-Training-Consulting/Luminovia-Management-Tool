@@ -108,6 +108,9 @@ pub(super) async fn retry(db: &mut PgConnection, p: Input) -> Result<Value> {
     if changed.rows_affected() != 1 {
         return Err(CONFLICT);
     }
-    sqlx::query("insert into private.mail_retry_audit(actor_id,action,resource_id) values(auth.uid(),'mail.course_delivery_requeued',$1::text::uuid)").bind(&key).execute(db).await?;
+    sqlx::query(crate::admin_activity::MAIL_RETRY_AUDIT)
+        .bind(&key)
+        .execute(db)
+        .await?;
     Ok(json!(key))
 }

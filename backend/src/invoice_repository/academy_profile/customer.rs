@@ -84,13 +84,10 @@ pub(super) async fn save(db: &mut PgConnection, input: Settings) -> Result<Value
         .execute(&mut *db)
         .await?;
     }
-    sqlx::query(
-        "insert into private.academy_customer_mutate_audit(actor_id,action,resource_id,details)
-        values(auth.uid(),'academy.white_label.changed',$1::text::uuid,'{}'::jsonb)",
-    )
-    .bind(&org)
-    .execute(db)
-    .await?;
+    sqlx::query(crate::admin_activity::ACADEMY_CUSTOMER_MUTATE_AUDIT)
+        .bind(&org)
+        .execute(db)
+        .await?;
     Ok(json!({"revision":revision,"settings":settings}))
 }
 

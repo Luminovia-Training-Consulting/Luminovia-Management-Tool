@@ -105,7 +105,9 @@ pub(super) async fn save(db: &mut PgConnection, value: Defaults) -> Result<Value
             return Err(ReadError::Conflict);
         }
     }
-    sqlx::query("insert into private.price_audit(actor_id,action,details) values(auth.uid(),'compensation.policy_changed',$1::text::jsonb)")
-        .bind(json!({"version":version}).to_string()).execute(&mut *db).await?;
+    sqlx::query(crate::admin_activity::PRICE_AUDIT_COMPENSATION_POLICY_CHANGED)
+        .bind(json!({"version":version}).to_string())
+        .execute(&mut *db)
+        .await?;
     policy::access(db).await
 }

@@ -229,7 +229,9 @@ pub(super) async fn save(db: &mut PgConnection, mut r: Request) -> Result<Value>
     if result.rows_affected() != 1 {
         return Err(ReadError::Conflict);
     }
-    sqlx::query("insert into private.commission_audit(actor_id,action,resource_id,details) values(auth.uid(),'job.commission_configured',$1::text::uuid,'{}'::jsonb)")
-        .bind(&r.id).execute(db).await?;
+    sqlx::query(crate::admin_activity::COMMISSION_AUDIT)
+        .bind(&r.id)
+        .execute(db)
+        .await?;
     Ok(Value::Null)
 }

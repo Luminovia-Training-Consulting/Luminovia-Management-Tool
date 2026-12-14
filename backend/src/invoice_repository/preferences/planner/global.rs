@@ -255,7 +255,10 @@ pub(in super::super) async fn manage(db: &mut PgConnection, p: Command) -> Resul
     .bind(result.to_string())
     .execute(&mut *db)
     .await?;
-    sqlx::query("insert into private.planner_write_audit(actor_id,action,resource_id) values(auth.uid(),$1,$2::text::uuid)")
- .bind(format!("calendar.global_{action}")).bind(id).execute(db).await?;
+    sqlx::query(crate::admin_activity::PLANNER_WRITE_AUDIT)
+        .bind(format!("calendar.global_{action}"))
+        .bind(id)
+        .execute(db)
+        .await?;
     Ok(result)
 }

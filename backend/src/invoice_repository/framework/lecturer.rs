@@ -120,14 +120,11 @@ pub(super) async fn register(db: &mut PgConnection, input: Registration) -> Resu
         .bind(&user).bind(status).bind(utc(from)).bind(end.map(utc)).bind(version).bind(name).bind(kind)
         .bind(parent).bind(&document).bind(sha).bind(&client).fetch_one(&mut *db).await?;
     let detail = json!({"user_id":user,"version":version,"document_version_id":document,"basis":"externally_executed_document"});
-    sqlx::query(
-        "insert into private.contract_audit(actor_id,action,resource_id,details)
-        values(auth.uid(),'contract.executed_version_registered',$1::text::uuid,$2::text::jsonb)",
-    )
-    .bind(&saved)
-    .bind(detail.to_string())
-    .execute(&mut *db)
-    .await?;
+    sqlx::query(crate::admin_activity::CONTRACT_AUDIT)
+        .bind(&saved)
+        .bind(detail.to_string())
+        .execute(&mut *db)
+        .await?;
     crate::invoice_repository::notification_create::Notice::Contract(&user)
         .insert(db, &saved)
         .await?;

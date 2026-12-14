@@ -110,10 +110,14 @@ async fn review_with(
         }
         for fk in cat.references(t) {
             catalog::table(&fk.child)?;
+            // Only the exact room ownership FK is released by the worker.
+            if other && t == "public.profiles" && fk.chat_owner() {
+                continue;
+            }
             let excluded = s
                 .selector(&fk.child)
                 .map(|p| {
-                    if extra {
+                    if extra || other {
                         format!(" and ({p}) is not true")
                     } else {
                         format!(" and not ({p})")

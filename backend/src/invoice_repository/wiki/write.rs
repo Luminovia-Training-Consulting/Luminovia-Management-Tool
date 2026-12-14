@@ -151,7 +151,11 @@ pub(super) async fn save(db: &mut PgConnection, p: Save) -> Result<Value> {
         return Err(STALE);
     }
     let details = json!({"version":next,"published":published,"archived":archived});
-    sqlx::query("insert into private.wiki_author_audit(actor_id,action,resource_id,details) values(auth.uid(),'wiki.revision_saved',$1::text::uuid,$2::text::jsonb)").bind(&key).bind(details.to_string()).execute(db).await?;
+    sqlx::query(crate::admin_activity::WIKI_AUTHOR_AUDIT)
+        .bind(&key)
+        .bind(details.to_string())
+        .execute(db)
+        .await?;
     Ok(json!({"page_id":key,"version":next,"published_version":published_version}))
 }
 

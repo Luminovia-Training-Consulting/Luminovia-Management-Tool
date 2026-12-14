@@ -33,7 +33,7 @@ const STALE: ReadError = ReadError::Conflict;
 const DENIED: ReadError = ReadError::Denied;
 super::api_routes::api_routes! {
  CATALOGUE_ROUTES,CatalogueRequest,catalogue;
- ImportRow(table::RowInput),"import_table_row",true,table::import;
+ ImportRow(table::RowInput),"import_table_row",true,table::import,table::enrolment;
  Personal(account::Empty),"ui_preferences",false,settings::personal;
  PatchPersonal(settings::Patch),"save_ui_preferences",true,settings::patch;
  Widgets(account::Empty),"dashboard_preferences",false,settings::widgets;
@@ -154,7 +154,12 @@ async fn actor(
     Ok(sqlx::query("select id::text,admin,management,owner,jobs,lms,users,roles,verify,companies,courses from private.catalogue_actor").fetch_optional(db).await?.ok_or(DENIED)?)
 }
 async fn audit(db: &mut PgConnection, key: &str, action: &str, details: Value) -> Result<()> {
-    sqlx::query("insert into private.catalogue_lock_audit(actor_id,action,resource_id,details) values(auth.uid(),$1,$2::text::uuid,$3::text::jsonb)").bind(action).bind(key).bind(details.to_string()).execute(db).await?;
+    sqlx::query(crate::admin_activity::CATALOGUE_LOCK_AUDIT)
+        .bind(action)
+        .bind(key)
+        .bind(details.to_string())
+        .execute(db)
+        .await?;
     Ok(())
 }
 #[derive(Deserialize)]

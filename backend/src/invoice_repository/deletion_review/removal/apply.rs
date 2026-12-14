@@ -2,11 +2,42 @@ use super::*;
 
 // SQL three-valued predicates cannot be used as evidence that a referenced
 // row is owned. Even a cascading FK must point into the exact reviewed set.
-pub(super) async fn check_references(db: &mut PgConnection, c: &Catalog, s: &Scope) -> Result<()> {
+pub(super) async fn check_before_release(
+    db: &mut PgConnection,
+    c: &Catalog,
+    s: &Scope,
+    op: &Operation,
+) -> Result<()> {
+    let account = op.result.kind == "account";
+    if account {
+        let expected = op.expected.as_ref().ok_or(CHANGED)?;
+        if expected["counts"]["public.profiles"].as_u64() != Some(1)
+            || expected["counts"]["released_chat_ownership"]
+                .as_u64()
+                .is_none()
+            || !expected["hashes"]["released_chat_ownership"].is_string()
+        {
+            return Err(CHANGED);
+        }
+    }
+    check_references(db, c, s, account).await
+}
+
+async fn check_references(
+    db: &mut PgConnection,
+    c: &Catalog,
+    s: &Scope,
+    before_handover: bool,
+) -> Result<()> {
     s.preserve_payments(c)?;
     for (parent, predicate) in &s.0 {
         catalog::table(parent)?;
         for fk in c.references(parent) {
+            // Only the reviewed account's ownership edge can be released.
+            // Every other room reference blocks, even during preflight.
+            if before_handover && parent == "public.profiles" && fk.chat_owner() {
+                continue;
+            }
             catalog::table(&fk.child)?;
             let covered = s.selector(&fk.child).unwrap_or_else(|| "false".into());
             let sql = format!(
@@ -51,6 +82,7 @@ pub(super) async fn run(mut state: Verified, p: &Permit<'_>) -> Result<()> {
         .execute(&mut *db)
         .await?;
     let assignment = assignment::capture(db, op).await?;
+    let dependents = dependents::capture(db, op).await?;
     // Freeze exact identities once. Parent links can disappear while processing
     // the reverse-order queue. Never rerun a stored or user-provided selector.
     let mut pending = Vec::new();
@@ -102,7 +134,8 @@ pub(super) async fn run(mut state: Verified, p: &Permit<'_>) -> Result<()> {
     }
     // A write trigger may have changed a reference when breaking a version
     // cycle. Recheck all dependencies before the first physical deletion.
-    check_references(db, &state.catalog, s).await?;
+    check_references(db, &state.catalog, s, false).await?;
+    let cleanup = cleanup::Cleanup::begin(db, s, op, p).await?;
     let mut remaining: Vec<_> = pending.iter().collect();
     while !remaining.is_empty() {
         let n = remaining.len();
@@ -141,6 +174,7 @@ pub(super) async fn run(mut state: Verified, p: &Permit<'_>) -> Result<()> {
         }
         remaining = retry;
     }
+    cleanup.finish(db).await?;
     for (table, keys, ids, _) in pending {
         let sql =
             format!("select 1 from {table} x where row({keys})::text=any($1::text[]) limit 1");
@@ -155,8 +189,14 @@ pub(super) async fn run(mut state: Verified, p: &Permit<'_>) -> Result<()> {
         }
     }
     manifest::target_absent(db, op).await?;
+    if op.result.kind == "account" {
+        account::check_auth_references(db, &op.result.id).await?;
+    }
     if let Some(claim) = assignment {
         claim.reconcile(db, op).await?;
+    }
+    if let Some(retained) = dependents {
+        retained.reconcile(db, op).await?;
     }
     manifest::storage_absent(db, op).await?;
     preflight::permit(db, p).await?;
@@ -168,7 +208,7 @@ pub(super) async fn run(mut state: Verified, p: &Permit<'_>) -> Result<()> {
     state.tx.commit().await?;
     Ok(())
 }
-async fn primary_key(db: &mut PgConnection, table: &str) -> Result<String> {
+pub(super) async fn primary_key(db: &mut PgConnection, table: &str) -> Result<String> {
     let keys=sqlx::query_scalar::<_,String>("select a.attname::text from pg_catalog.pg_constraint c
  cross join lateral unnest(c.conkey) with ordinality k(att,n) join pg_catalog.pg_attribute a on a.attrelid=c.conrelid and a.attnum=k.att
  where c.contype='p' and c.conrelid=$1::text::regclass order by k.n")

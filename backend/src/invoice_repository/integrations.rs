@@ -72,8 +72,12 @@ async fn setting(db: &mut PgConnection, k: &str, value: &str) -> Result<()> {
     Ok(())
 }
 async fn audit(db: &mut PgConnection, action: &str, key: &str, details: Value) -> Result<()> {
-    sqlx::query("insert into private.integration_lock_audit(actor_id,action,resource_id,details) values(auth.uid(),$1,$2::text::uuid,$3::text::jsonb)")
-        .bind(action).bind(key).bind(details.to_string()).execute(db).await?;
+    sqlx::query(crate::admin_activity::INTEGRATION_LOCK_AUDIT)
+        .bind(action)
+        .bind(key)
+        .bind(details.to_string())
+        .execute(db)
+        .await?;
     Ok(())
 }
 struct CompanyScope {

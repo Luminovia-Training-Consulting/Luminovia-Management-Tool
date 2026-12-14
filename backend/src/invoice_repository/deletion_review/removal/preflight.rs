@@ -65,6 +65,21 @@ async fn check_policy(db: &mut PgConnection) -> Result<()> {
  and has_table_privilege(r.oid,'private.removal_permits','DELETE')
  and has_table_privilege(r.oid,'private.removal_plans','DELETE')
  and has_column_privilege(r.oid,'private.removal_operations','applied','UPDATE')
+ and not has_column_privilege(r.oid,'private.removal_operations','scope','UPDATE')
+ and not has_column_privilege(r.oid,'private.removal_operations','status','UPDATE')
+ and not has_any_column_privilege(r.oid,'private.deletion_operations','UPDATE')
+ and not has_any_column_privilege(r.oid,'private.removal_completion_guard','UPDATE')
+ and has_column_privilege(r.oid,'private.removal_completion','scope','UPDATE')
+ and has_column_privilege(r.oid,'private.removal_completion','status','UPDATE')
+ and has_column_privilege(r.oid,'private.removal_completion','completed_at','UPDATE')
+ and has_column_privilege(r.oid,'private.removal_completion','objects','UPDATE')
+ and 3=(select count(*) from pg_trigger t
+ where (t.tgrelid,t.tgname) in (('public.jobs'::regclass,'clean_deleted_job_notifications'),
+ ('private.customer_order_receipts'::regclass,'clean_customer_order_receipt'),
+ ('private.deletion_operations'::regclass,'clear_completed_deletion_review'))
+ and t.tgenabled='O' and not t.tgisinternal
+ and obj_description(t.oid,'pg_trigger')='native-cleanup-v1:'||session_user::text||':'||
+ encode(sha256(convert_to(pg_get_triggerdef(t.oid),'UTF8')),'hex'))
  and has_column_privilege(r.oid,'storage.objects','name','SELECT')").bind(&approval.login).fetch_optional(&mut *db).await?;
     if role.is_none() {
         return Err(DENIED);

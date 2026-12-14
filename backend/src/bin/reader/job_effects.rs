@@ -214,6 +214,9 @@ pub(super) fn guard_retaining(
             "({handled}) and ({})",
             super::business_activity::terms_commands()
         ),
+        "guard_course_dedicated_document" | "support_course_resource_guard" => {
+            super::course_ownership::command(handled)
+        }
         "clear_role_offer_public_rate" => super::commission_hooks::cleared_rate(),
         _ => super::activity_guard(handled),
     };

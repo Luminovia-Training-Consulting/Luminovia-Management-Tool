@@ -198,22 +198,52 @@ async fn progress(db: &mut PgConnection, p: &Package, v: &Value) -> Result<()> {
                 .as_f64()
                 .is_some_and(|n| (0.0..=1.0).contains(&n)),
         )?;
-        Some(v["score"].to_string())
+        Some(v["score"].as_f64().ok_or(BAD)?.abs().to_string())
     };
     learner(db).await?;
-    let updated=sqlx::query("update private.materials_do_score set updated_at=statement_timestamp(),
- completed_at=coalesce(completed_at,case when $2 then statement_timestamp() end),best_score=greatest(best_score,$3::text::numeric)
- where version_id=$1::text::uuid").bind(&p.id).bind(done).bind(&score).execute(&mut *db).await?;
-    if updated.rows_affected() == 0 {
-        sqlx::query(
-            "insert into private.materials_do_score(version_id,user_id,completed_at,best_score)
- values($1::text::uuid,auth.uid(),case when $2 then statement_timestamp() end,$3::text::numeric)",
-        )
+    let existing=sqlx::query_as::<_,(Option<String>,bool)>("select best_score::text,completed_at is not null from private.materials_do_score where version_id=$1::text::uuid for update")
+        .bind(&p.id).fetch_optional(&mut *db).await?;
+    // Numeric values in [0,1] have one integer digit. Compare their decimal
+    // expansions without narrowing an existing high-precision score to f64.
+    let canonical = |s: &str| {
+        if s.contains('.') {
+            s.trim_end_matches('0').trim_end_matches('.').to_owned()
+        } else {
+            s.to_owned()
+        }
+    };
+    let best = if let Some((Some(previous), _)) = &existing
+        && score
+            .as_deref()
+            .is_none_or(|s| canonical(s) <= canonical(previous))
+    {
+        Some(previous.as_str())
+    } else {
+        score.as_deref()
+    };
+    let save = match (&existing, done) {
+        (Some((_, false)), true) => {
+            "update private.materials_do_score set updated_at=statement_timestamp(),completed_at=statement_timestamp(),best_score=$2::text::numeric where version_id=$1::text::uuid"
+        }
+        (Some(_), _) => {
+            "update private.materials_do_score set updated_at=statement_timestamp(),best_score=$2::text::numeric where version_id=$1::text::uuid"
+        }
+        (None, true) => {
+            "insert into private.materials_do_score(version_id,user_id,completed_at,best_score) values($1::text::uuid,auth.uid(),statement_timestamp(),$2::text::numeric)"
+        }
+        (None, false) => {
+            "insert into private.materials_do_score(version_id,user_id,best_score) values($1::text::uuid,auth.uid(),$2::text::numeric)"
+        }
+    };
+    if sqlx::query(save)
         .bind(&p.id)
-        .bind(done)
-        .bind(score)
+        .bind(best)
         .execute(db)
-        .await?;
+        .await?
+        .rows_affected()
+        != 1
+    {
+        return Err(CONFLICT);
     }
     Ok(())
 }

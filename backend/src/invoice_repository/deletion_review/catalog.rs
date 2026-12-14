@@ -12,6 +12,12 @@ pub(super) struct Foreign {
     columns: Vec<(String, String)>,
 }
 impl Foreign {
+    // Caller must separately match the parent public.profiles.
+    pub(super) fn chat_owner(&self) -> bool {
+        self.child == "public.chat_rooms"
+            && matches!(self.columns.as_slice(), [(local, remote)] if local=="owner_id" && remote=="id")
+    }
+
     pub(super) fn join(&self, alias: &str) -> String {
         self.columns
             .iter()

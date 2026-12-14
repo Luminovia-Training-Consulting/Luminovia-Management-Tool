@@ -116,6 +116,7 @@ pub(crate) fn service_views(out: &mut impl Write, login: &str) -> io::Result<()>
             ),
         ],
     )?;
+    super::admin_activity::enquiry(out, login)?;
     writeln!(out, r"\endif")
 }
 type View = (

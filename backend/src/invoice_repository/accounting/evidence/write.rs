@@ -270,7 +270,12 @@ async fn transition(
     }
     let details =
         json!({"claim_id":text(r,"claim_id")?,"submission_id":submission,"event_id":event_id});
-    sqlx::query("insert into private.evidence_write_audit(actor_id,action,resource_id,details) values(auth.uid(),$1,$2::text::uuid,$3::text::jsonb)").bind(format!("delivery.{action}")).bind(key).bind(details.to_string()).execute(db).await?;
+    sqlx::query(crate::admin_activity::EVIDENCE_WRITE_AUDIT)
+        .bind(format!("delivery.{action}"))
+        .bind(key)
+        .bind(details.to_string())
+        .execute(db)
+        .await?;
     Ok(())
 }
 async fn apply(db: &mut PgConnection, p: Request, action: &str, payload: Value) -> Result<Value> {

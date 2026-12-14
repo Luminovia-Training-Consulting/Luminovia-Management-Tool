@@ -62,7 +62,14 @@ pub(super) async fn restore(db: &mut PgConnection, p: Restore) -> Result<Value> 
     )
     .await?;
     if archived {
-        audit(db,"insert into private.material_restore_audit(actor_id,action,resource_id,details) values(auth.uid(),$1,$2::text::uuid,$3::text::jsonb)","document.restored",&key,json!({})).await?;
+        audit(
+            db,
+            crate::admin_activity::MATERIAL_RESTORE_AUDIT,
+            "document.restored",
+            &key,
+            json!({}),
+        )
+        .await?;
     }
     Ok(Value::Null)
 }
@@ -109,7 +116,13 @@ pub(super) async fn inspect(db: &mut PgConnection, p: Inspect) -> Result<Value> 
     } else {
         Value::Null
     };
-    audit(db,"insert into private.material_inspect_audit(actor_id,action,resource_id,details) values(auth.uid(),$1,$2::text::uuid,$3::text::jsonb)",
-        "course.retained_files_inspected",&run,json!({"organisation_id":org,"purpose":reason,"returned_count":items.len()})).await?;
+    audit(
+        db,
+        crate::admin_activity::MATERIAL_INSPECT_AUDIT,
+        "course.retained_files_inspected",
+        &run,
+        json!({"organisation_id":org,"purpose":reason,"returned_count":items.len()}),
+    )
+    .await?;
     Ok(json!({"items":items,"next_cursor":next}))
 }

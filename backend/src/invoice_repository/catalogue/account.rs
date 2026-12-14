@@ -114,7 +114,11 @@ pub(super) async fn set_avatar(db: &mut PgConnection, p: Version) -> Result<Valu
             sqlx::query("delete from private.account_write_avatar where user_id=auth.uid() returning user_id").fetch_optional(&mut *db).await?.ok_or(STALE)?;
             "profile.avatar_removed"
         };
-        sqlx::query("insert into private.account_write_audit(actor_id,action,resource_id,details) values(auth.uid(),$1,auth.uid(),$2::text::jsonb)").bind(action).bind(json!({"version_id":target}).to_string()).execute(&mut *db).await?;
+        sqlx::query(crate::admin_activity::ACCOUNT_WRITE_AUDIT)
+            .bind(action)
+            .bind(json!({"version_id":target}).to_string())
+            .execute(&mut *db)
+            .await?;
     }
     avatar(db, Person { p_user_id: owner }).await
 }

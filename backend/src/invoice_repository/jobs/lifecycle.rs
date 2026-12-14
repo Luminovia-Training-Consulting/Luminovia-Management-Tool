@@ -88,8 +88,12 @@ impl Request {
     }
 }
 async fn audit(db: &mut PgConnection, action: &str, key: &str, data: Value) -> Result<()> {
-    sqlx::query("insert into private.lifecycle_events(actor_id,action,resource_id,details) values(auth.uid(),$1,$2::text::uuid,$3::text::jsonb)")
- .bind(action).bind(key).bind(data.to_string()).execute(db).await?;
+    sqlx::query(crate::admin_activity::LIFECYCLE_EVENTS)
+        .bind(action)
+        .bind(key)
+        .bind(data.to_string())
+        .execute(db)
+        .await?;
     Ok(())
 }
 async fn renew(db: &mut PgConnection, key: &str, teachers: BTreeSet<String>) -> Result<()> {

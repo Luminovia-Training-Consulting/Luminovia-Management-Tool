@@ -77,16 +77,13 @@ async fn audit(
     installation: bool,
     details: Value,
 ) -> Result<()> {
-    sqlx::query(
-        "insert into private.academy_brand_mutate_audit(actor_id,action,resource_id,details)
-        values($1::text::uuid,$2,$3::text::uuid,$4::text::jsonb)",
-    )
-    .bind(&actor.id)
-    .bind(action)
-    .bind(installation.then_some(actor.installation.as_str()))
-    .bind(details.to_string())
-    .execute(db)
-    .await?;
+    sqlx::query(crate::admin_activity::ACADEMY_BRAND_MUTATE_AUDIT)
+        .bind(&actor.id)
+        .bind(action)
+        .bind(installation.then_some(actor.installation.as_str()))
+        .bind(details.to_string())
+        .execute(db)
+        .await?;
     Ok(())
 }
 

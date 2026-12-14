@@ -166,7 +166,10 @@ pub(in crate::invoice_repository) async fn run(
         return Err(CHANGED);
     }
     let details = json!({"plan_id":plan,"cleared":replacement.is_none(),"course_count":courses,"company_default_count":defaults});
-    sqlx::query("insert into public.audit_events(actor_id,action,resource_id,details) values(auth.uid(),'organisation.contact.reassigned',$1::text::uuid,$2::text::jsonb)")
- .bind(&source).bind(details.to_string()).execute(db).await?;
+    sqlx::query(crate::admin_activity::HANDOFF)
+        .bind(&source)
+        .bind(details.to_string())
+        .execute(db)
+        .await?;
     Ok(json!({"course_count":courses,"company_default_count":defaults}))
 }

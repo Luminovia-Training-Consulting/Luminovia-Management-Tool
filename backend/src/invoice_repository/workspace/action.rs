@@ -66,7 +66,12 @@ async fn serial(db: &mut PgConnection, k: String) -> Result<()> {
     Ok(())
 }
 async fn audit(db: &mut PgConnection, event: &str, target: &str, data: Value) -> Result<()> {
-    sqlx::query("insert into private.ws_lock_audit(actor_id,action,resource_id,details) values(auth.uid(),$1,$2::text::uuid,$3::text::jsonb)").bind(event).bind(target).bind(data.to_string()).execute(db).await?;
+    sqlx::query(crate::admin_activity::WS_LOCK_AUDIT)
+        .bind(event)
+        .bind(target)
+        .bind(data.to_string())
+        .execute(db)
+        .await?;
     Ok(())
 }
 async fn lock(db: &mut PgConnection, q: &'static str) -> Result<()> {

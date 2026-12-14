@@ -39,13 +39,23 @@ pub(super) fn pin(login: &str, socket: &str, database: &str) -> io::Result<()> {
         })
 }
 
-pub(super) fn install(out: &mut impl Write, reviewer: &str, worker: &str) -> io::Result<()> {
+pub(super) fn install(
+    out: &mut impl Write,
+    reviewer: &str,
+    worker: &str,
+    accounts: bool,
+) -> io::Result<()> {
     if reviewer == worker || !fence::valid(reviewer) {
         return Err(invalid());
     }
     let condition = fence::condition(worker).ok_or_else(invalid)?;
     let base = fence::BASE;
     let original = fence::ORIGINAL;
+    let account = if accounts {
+        super::removal_account::OPERATION
+    } else {
+        ""
+    };
     writeln!(
         out,
         r#"\set ON_ERROR_STOP 1
@@ -95,21 +105,30 @@ create or replace view private.removal_operations with(security_barrier=true) as
  select * from private.deletion_operations o where session_user='{worker}' and current_user=session_user
  and current_setting('request.path',true)='/rpc/deletion_execution'
  and o.id::text=current_setting('luminovia.removal_operation',true) and o.actor_id=auth.uid()
- and o.kind not in ('payment','account') with local check option;
+ and (o.kind not in ('payment','account'){account}) with local check option;
+create or replace view private.removal_account_mode with(security_barrier=true) as
+ select {accounts} as enabled where current_user=session_user
+ and session_user in ('{worker}','{reviewer}');
+revoke all on private.removal_account_mode from public,anon,authenticated,service_role;
+grant select on private.removal_account_mode to "{worker}","{reviewer}";
 create or replace view private.removal_permits with(security_barrier=true) as
  select id,operation_id,actor_id from private.deletion_permits p where actor_id=auth.uid()
  and exists(select from private.removal_operations o where o.id=p.operation_id) with local check option;
-create or replace view private.removal_plans with(security_barrier=true) as
- select id,actor_id from private.deletion_plans p where actor_id=auth.uid()
- and exists(select from private.removal_operations o where o.plan_id=p.id and o.status='completed' and o.applied);
-revoke all on private.removal_operations,private.removal_permits,private.removal_plans from public,anon,authenticated,service_role;
-grant select,update(applied,status,completed_at,objects) on private.removal_operations to "{worker}";
+revoke all on private.removal_operations,private.removal_permits from public,anon,authenticated,service_role;
+grant select,update(applied) on private.removal_operations to "{worker}";
 grant select,insert(actor_id,operation_id),delete on private.removal_permits to "{worker}";
-grant select,delete on private.removal_plans to "{worker}";
 "#
     )?;
-    super::deletion_review::execution::install(out, reviewer, worker)?;
+    super::deletion_review::execution::install(out, reviewer, worker, accounts)?;
+    if accounts {
+        super::removal_account::install(out, reviewer, worker)?;
+        super::removal_dependents::install(out, worker)?;
+        super::removal_auth::install(out, reviewer, worker)?;
+    }
     super::removal_assignment::install(out, worker)?;
+    super::audit_producers::REMOVAL.target(out, worker)?;
+    super::audit_producers::install(out, worker)?;
+    super::removal_cleanup::install(out, worker)?;
     targets(out, reviewer, worker)?;
     writeln!(out, "commit;")
 }

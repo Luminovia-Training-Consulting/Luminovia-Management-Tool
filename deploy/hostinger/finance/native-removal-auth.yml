@@ -1,0 +1,57 @@
+# Pair only with the strict, explicitly approved account removal profile.
+# No published ports. The bridge shares only GoTrue's network namespace.
+services:
+  auth:
+    environment:
+      GOTRUE_JWT_ADMIN_ROLES: service_role,luminovia_removal_auth
+  removal-auth:
+    # Reuse the reviewed gateway image for its GNU runtime only. Recheck
+    # the executable's linked libraries before changing the shared pin.
+    image: envoyproxy/envoy:v1.40.2@sha256:8de97e654644827d62afdbf7e1d3dc9fee01a8690d410dd1c63a30dc6b6cecbb
+    user: "10002:${PORTAL_RUST_REMOVAL_GID:?Set removal worker GID}"
+    entrypoint: ["/app/luminovia-removal-auth"]
+    command: []
+    network_mode: service:auth
+    restart: unless-stopped
+    environment:
+      LUMINOVIA_INSTALLATION_ID: "${PORTAL_RUST_INSTALLATION_ID:?Set installation ID}"
+      LUMINOVIA_REMOVAL_UID: "${PORTAL_RUST_REMOVAL_UID:?Set removal worker UID}"
+    volumes:
+      - type: bind
+        source: ../finance/luminovia-removal-auth
+        target: /app/luminovia-removal-auth
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: /etc/luminovia/removal-auth/auth.key
+        target: /run/credentials/auth.key
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: /etc/luminovia/removal-auth/auth.jwt
+        target: /run/credentials/auth.jwt
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: /run/luminovia-removal-auth
+        target: /run/luminovia-removal-auth
+        bind:
+          create_host_path: false
+    read_only: true
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 64m
+    pids_limit: 16
+    healthcheck:
+      test: ["CMD", "/app/luminovia-removal-auth", "--health"]
+      timeout: 5s
+      interval: 30s
+      retries: 3
+      start_period: 15s
+      start_interval: 3s
+    logging:
+      driver: json-file
+      options: { max-size: "5m", max-file: "2" }

@@ -133,13 +133,13 @@ async fn store(db: &mut PgConnection, user: &str, run: &str) -> Result<()> {
         sqlx::query(crate::invoice_repository::business_activity::REVIEWED_CREATED_PARTICIPANT_ASSIGN_ENROLMENTS)
             .bind(run).bind(user).bind(content).bind(policy).execute(&mut *db).await?;
     }
+    crate::invoice_repository::academy_capacity::finish(db).await?;
     milestone.finish(db, run).await?;
     if let Some(notice) = notice {
         notice.emit(db, run).await?;
     }
     sqlx::query(
-        "insert into private.participant_assign_audit(actor_id,action,resource_id,details)
-        values(auth.uid(),'course.enrolment.changed',$1::text::uuid,$2::text::jsonb)",
+        crate::admin_activity::PARTICIPANT_ASSIGN_AUDIT,
     )
     .bind(run)
     .bind(json!({"user_id":user,"previous":prior.as_ref().map(|(status,_)|status),"status":"enrolled"}).to_string())

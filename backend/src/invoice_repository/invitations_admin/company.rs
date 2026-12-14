@@ -127,14 +127,11 @@ async fn dispatch(
     .fetch_one(&mut *db)
     .await?;
     if invitation.is_some() {
-        sqlx::query(
-            "insert into private.invite_audit(actor_id,action,resource_id,details)
-      values(auth.uid(),'company.participant_invitation_reserved',$1::text::uuid,$2::text::jsonb)",
-        )
-        .bind(&id)
-        .bind(json!({"organisation_id":org}).to_string())
-        .execute(db)
-        .await?;
+        sqlx::query(crate::admin_activity::INVITE_AUDIT_COMPANY_PARTICIPANT_INVITATION_RESERVED)
+            .bind(&id)
+            .bind(json!({"organisation_id":org}).to_string())
+            .execute(db)
+            .await?;
     }
     if req.source.is_some() {
         Ok(json!({"status":"reserved","invitation_id":invitation,"dispatch_id":id}))

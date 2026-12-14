@@ -75,12 +75,9 @@ pub(super) async fn resolve(db: &mut PgConnection, input: Resolve) -> Result<Val
     if changes.rows_affected() != 1 {
         return Err(BAD);
     }
-    sqlx::query(
-        "insert into private.forum_log_events(actor_id,action,resource_id)
-        values(auth.uid(),'forum.report_reviewed',$1::text::uuid)",
-    )
-    .bind(key)
-    .execute(db)
-    .await?;
+    sqlx::query(crate::admin_activity::FORUM_LOG_EVENTS_FORUM_REPORT_REVIEWED)
+        .bind(key)
+        .execute(db)
+        .await?;
     Ok(Value::Null)
 }

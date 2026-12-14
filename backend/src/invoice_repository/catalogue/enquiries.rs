@@ -392,6 +392,10 @@ pub(super) async fn manage(db: &mut PgConnection, args: Command) -> Result<Value
     sqlx::query("insert into private.intake_write_receipts(actor_id,request_id,signature,enquiry_id) values(auth.uid(),$1::text::uuid,$2::text::jsonb,$3::text::uuid)")
  .bind(req).bind(signature.to_string()).bind(&key).execute(&mut *db).await?;
     sqlx::query("insert into private.intake_write_events(enquiry_id,actor_id,action,reason) values($1::text::uuid,auth.uid(),$2,$3)").bind(&key).bind(action).bind(reason).execute(&mut *db).await?;
-    sqlx::query("insert into private.intake_write_audit(actor_id,action,resource_id) values(auth.uid(),$1,$2::text::uuid)").bind(format!("enquiry.{action}")).bind(&key).execute(db).await?;
+    sqlx::query(crate::admin_activity::INTAKE_WRITE_AUDIT)
+        .bind(format!("enquiry.{action}"))
+        .bind(&key)
+        .execute(db)
+        .await?;
     Ok(json!(key))
 }

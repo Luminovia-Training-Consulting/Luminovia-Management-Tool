@@ -97,22 +97,30 @@ async fn issues(db: &mut PgConnection) -> Result<Value> {
     Ok(Value::Array(items))
 }
 
+// Historical closeout tokens use exact six-place decimal seconds.
+// Keep the sign even for instants between -1 second and the Unix epoch.
+fn epoch(value: jiff::Timestamp) -> String {
+    let us = value.as_microsecond();
+    let sign = if us < 0 { "-" } else { "" };
+    let n = us.unsigned_abs();
+    format!("{sign}{}.{:06}", n / 1_000_000, n % 1_000_000)
+}
 async fn plan(db: &mut PgConnection, ctx: &PgRow) -> Result<Value> {
     let issues = issues(db).await?;
-    let sessions=sqlx::query("select s.id::text,extract(epoch from starts_at)::text as start_epoch,
- extract(epoch from ends_at)::text as end_epoch,ends_at<=now() as ended from private.progress_sessions s order by s.id")
- .fetch_all(&mut *db).await?;
+    use crate::invoice_repository::{canonical::canonical, period::stamp};
+    let sessions=sqlx::query("select s.id::text,starts_at::text,ends_at::text,now()::text as reference from private.progress_sessions s order by s.id")
+        .fetch_all(&mut *db).await?;
     let mut can_close = ctx.try_get::<bool, _>("jobs")? && !sessions.is_empty();
-    let mut entries = vec![];
+    let mut entries = Vec::with_capacity(sessions.len());
     for slot in sessions {
-        can_close &= slot.try_get::<bool, _>("ended")?;
-        // Leave the epoch numerals intact: PostgreSQL includes six fractional
-        // digits in this legacy digest, even for integral seconds.
+        let start = stamp(text(&slot, "starts_at")?)?;
+        let end = stamp(text(&slot, "ends_at")?)?;
+        can_close &= end <= stamp(text(&slot, "reference")?)?;
         entries.push(format!(
-            r#"["{}",{},{}]"#,
+            r#"["{}", {}, {}]"#,
             text(&slot, "id")?,
-            text(&slot, "start_epoch")?,
-            text(&slot, "end_epoch")?
+            epoch(start),
+            epoch(end)
         ));
     }
     let saved: Option<(String, String)> = sqlx::query_as(
@@ -126,13 +134,10 @@ async fn plan(db: &mut PgConnection, ctx: &PgRow) -> Result<Value> {
         let times = if entries.is_empty() {
             "null".into()
         } else {
-            format!("[{}]", entries.join(","))
+            format!("[{}]", entries.join(", "))
         };
-        let canonical: String = sqlx::query_scalar("select $1::text::jsonb::text")
-            .bind(format!("[{times},{issues}]"))
-            .fetch_one(&mut *db)
-            .await?;
-        (fingerprint(&canonical), Value::Null)
+        let source = format!("[{times}, {}]", canonical(&issues));
+        (fingerprint(&source), Value::Null)
     };
     let staff = array(
         sqlx::query_scalar(
@@ -195,6 +200,7 @@ async fn task(
     ctx: &PgRow,
     kind: &str,
     target: &str,
+    due: &str,
 ) -> Result<String> {
     let title = label(kind, text(ctx, "locale")?.starts_with("de"))?;
     let description = format!(
@@ -205,12 +211,6 @@ async fn task(
         return Err(BAD);
     }
     let zone = text(ctx, "time_zone")?;
-    let due:String=sqlx::query_scalar("select to_json(now()+interval '7 days')::text from pg_catalog.pg_timezone_names where name=$1").bind(zone).fetch_optional(&mut *db).await?.ok_or(BAD)?;
-    let due = parse(&due)?;
-    let due = due.as_str().ok_or(INVALID)?;
-    if !("2000".."2101").contains(&due) {
-        return Err(BAD);
-    }
     let payload = json!({"scope":"operations","state":"open","assignee_id":target,"title":title,"description":description,
  "due_at":due,"time_zone":zone,"source_message_id":null});
     let key: String = sqlx::query_scalar(
@@ -315,8 +315,20 @@ pub(super) async fn confirm(db: &mut PgConnection, input: Confirm) -> Result<Val
         if existing.len() > remaining {
             return Err(ReadError::TooLarge);
         }
+        let zone = text(&ctx, "time_zone")?;
+        jiff::tz::TimeZone::get(zone).map_err(|_| BAD)?;
+        let clock: String = sqlx::query_scalar("select now()::text")
+            .fetch_one(&mut *db)
+            .await?;
+        let due = crate::invoice_repository::period::stamp(&clock)?
+            .checked_add(jiff::SignedDuration::from_secs(7 * 86400))
+            .map_err(|_| BAD)?;
+        let due = crate::invoice_repository::period::utc(due);
+        if !("2000".."2101").contains(&due.as_str()) {
+            return Err(BAD);
+        }
         for (kind, who) in requested {
-            tasks[kind.as_str()] = json!(task(db, &run, &ctx, &kind, &who).await?);
+            tasks[kind.as_str()] = json!(task(db, &run, &ctx, &kind, &who, &due).await?);
         }
     }
     sqlx::query(crate::activity_facts_sql::REVIEW)

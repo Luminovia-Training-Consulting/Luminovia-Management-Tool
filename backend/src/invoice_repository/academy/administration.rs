@@ -238,14 +238,11 @@ pub(super) async fn create_organisation(
     .bind(id)
     .execute(&mut *db)
     .await?;
-    sqlx::query(
-        "insert into private.academy_create_audit(actor_id,action,resource_id,details)
-         values($1::text::uuid,'academy.organisation.created',$2::text::uuid,'{}'::jsonb)",
-    )
-    .bind(&actor.id)
-    .bind(id)
-    .execute(db)
-    .await?;
+    sqlx::query(crate::admin_activity::ACADEMY_CREATE_AUDIT)
+        .bind(&actor.id)
+        .bind(id)
+        .execute(db)
+        .await?;
     organisation(&company)
 }
 
@@ -357,16 +354,13 @@ pub(super) async fn set_management(db: &mut PgConnection, input: Delegation) -> 
         .execute(&mut *db)
         .await?;
     }
-    sqlx::query(
-        "insert into private.academy_manage_audit(actor_id,action,resource_id,details)
-         values($1::text::uuid,$2,$3::text::uuid,$4::text::jsonb)",
-    )
-    .bind(&actor.id)
-    .bind(action)
-    .bind(&member_id)
-    .bind(json!({"enabled":enable}).to_string())
-    .execute(&mut *db)
-    .await?;
+    sqlx::query(crate::admin_activity::ACADEMY_MANAGE_AUDIT)
+        .bind(&actor.id)
+        .bind(action)
+        .bind(&member_id)
+        .bind(json!({"enabled":enable}).to_string())
+        .execute(&mut *db)
+        .await?;
     member(managed_member(db).await?, &actor)
 }
 
@@ -429,16 +423,13 @@ pub(super) async fn set_active(db: &mut PgConnection, input: Activation) -> Resu
     } else {
         "academy.account.suspended"
     };
-    sqlx::query(
-        "insert into private.academy_activation_audit(actor_id,action,resource_id,details)
-        values($1::text::uuid,$2,$3::text::uuid,$4::text::jsonb)",
-    )
-    .bind(&actor.id)
-    .bind(action)
-    .bind(&member_id)
-    .bind(json!({"previous_active":previous,"active":desired}).to_string())
-    .execute(&mut *db)
-    .await?;
+    sqlx::query(crate::admin_activity::ACADEMY_ACTIVATION_AUDIT)
+        .bind(&actor.id)
+        .bind(action)
+        .bind(&member_id)
+        .bind(json!({"previous_active":previous,"active":desired}).to_string())
+        .execute(&mut *db)
+        .await?;
     member(managed_member(db).await?, &actor)
 }
 

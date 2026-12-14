@@ -115,14 +115,11 @@ impl Assignment {
             .execute(&mut *db)
             .await?)?;
             let details = json!({"operation_id":op.result.operation_id,"remaining_confirmed":remaining.len()});
-            one(sqlx::query(
-                "insert into private.removal_assignment_audit(actor_id,action,resource_id,details)
-                values(auth.uid(),'assignment.deletion.applied',$1::text::uuid,$2::text::jsonb)",
-            )
-            .bind(&self.job)
-            .bind(details.to_string())
-            .execute(&mut *db)
-            .await?)?;
+            one(sqlx::query(crate::admin_activity::ASSIGNMENT)
+                .bind(&self.job)
+                .bind(details.to_string())
+                .execute(&mut *db)
+                .await?)?;
         }
         one(sqlx::query(
             "delete from private.removal_assignment_release where operation_id=$1::text::uuid",

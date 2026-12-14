@@ -247,13 +247,20 @@ async fn grant(db: &mut PgConnection, id: &str, payload: Value) -> Result<Value>
     let expires = moment
         .checked_add(jiff::SignedDuration::from_secs(i64::from(minutes) * 60))
         .map_err(|_| INVALID)?;
-    sqlx::query("insert into private.academy_support_mutate_issue
-        (id,installation_id,grantee_id,grantee_email,granted_by,scope,course_id,purpose,duration_minutes,granted_at,expires_at)
-        values($1::text::uuid,$2::text::uuid,$3::text::uuid,$4,$5::text::uuid,$6,$7::text::uuid,$8,$9,$10::text::timestamptz,$11::text::timestamptz)
-        on conflict do nothing")
-        .bind(id).bind(&subject.installation).bind(&recipient).bind(&email).bind(&subject.id)
-        .bind(scope).bind(&course).bind(purpose).bind(minutes).bind(utc(moment)).bind(utc(expires))
-        .execute(&mut *db).await?;
+    sqlx::query(crate::admin_activity::ISSUE)
+        .bind(id)
+        .bind(&subject.installation)
+        .bind(&recipient)
+        .bind(&email)
+        .bind(&subject.id)
+        .bind(scope)
+        .bind(&course)
+        .bind(purpose)
+        .bind(minutes)
+        .bind(utc(moment))
+        .bind(utc(expires))
+        .execute(&mut *db)
+        .await?;
     let row = sqlx::query(
         "select id::text,grantee_id::text,grantee_email,granted_by::text,scope,course_id::text,
         purpose,duration_minutes,granted_at::text,expires_at::text,revoked_at::text,revoked_by::text
@@ -292,8 +299,9 @@ async fn revoke(db: &mut PgConnection, id: &str) -> Result<Value> {
         "select id from private.academy_support_mutate_revoke for update",
     )
     .await?;
-    sqlx::query("update private.academy_support_mutate_revoke set revoked_at=clock_timestamp(),revoked_by=auth.uid()
-        where revoked_at is null").execute(db).await?;
+    sqlx::query(crate::admin_activity::REVOKE)
+        .execute(db)
+        .await?;
     Ok(subject.decision("revoke", id))
 }
 

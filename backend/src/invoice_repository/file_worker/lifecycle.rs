@@ -226,14 +226,12 @@ pub(super) async fn scan(
             .execute(&mut *db)
             .await?
     } else {
-        sqlx::query(
-            "update private.file_worker_scan_version set status=$1,sha256=$2,scanner_version=$3",
-        )
-        .bind(state)
-        .bind(hash)
-        .bind(scanner)
-        .execute(&mut *db)
-        .await?
+        sqlx::query(crate::admin_activity::FILE)
+            .bind(state)
+            .bind(hash)
+            .bind(scanner)
+            .execute(&mut *db)
+            .await?
     };
     if updated.rows_affected() != 1 {
         return Err(STATE);
@@ -254,15 +252,12 @@ pub(super) async fn scan(
     }
     if let Some(action) = audit {
         let user: &str = origin.try_get("uploader_id")?;
-        sqlx::query(
-            "insert into private.file_worker_scan_audit(actor_id,action,resource_id)
-            values($1::text::uuid,$2,$3::text::uuid)",
-        )
-        .bind(user)
-        .bind(action)
-        .bind(document)
-        .execute(db)
-        .await?;
+        sqlx::query(crate::admin_activity::FILE_SCAN)
+            .bind(user)
+            .bind(action)
+            .bind(document)
+            .execute(db)
+            .await?;
     }
     Ok(Value::Null)
 }

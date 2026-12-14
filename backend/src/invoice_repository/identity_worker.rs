@@ -165,7 +165,13 @@ async fn audit(
     resource: &str,
     details: Value,
 ) -> Result<()> {
-    sqlx::query("insert into private.identity_audit(actor_id,action,resource_id,details) values($1::text::uuid,$2,$3::text::uuid,$4::text::jsonb)").bind(actor).bind(event).bind(resource).bind(details.to_string()).execute(db).await?;
+    sqlx::query(crate::admin_activity::IDENTITY)
+        .bind(actor)
+        .bind(event)
+        .bind(resource)
+        .bind(details.to_string())
+        .execute(db)
+        .await?;
     Ok(())
 }
 async fn roles(db: &mut PgConnection, user: &str) -> Result<Vec<String>> {

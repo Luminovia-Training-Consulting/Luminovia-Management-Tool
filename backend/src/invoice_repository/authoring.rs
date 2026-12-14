@@ -12,9 +12,14 @@ fn flag(r: &PgRow, name: &str) -> Result<bool> {
     Ok(r.try_get::<Option<bool>, _>(name)?.unwrap_or(false))
 }
 
-async fn delivery(db: &mut PgConnection, run: &str) -> Result<()> {
+pub(super) async fn lock_delivery(db: &mut PgConnection, run: &str) -> Result<()> {
     sqlx::query("select pg_advisory_xact_lock(hashtextextended('training-delivery:'||$1::text::uuid::text,0))")
-        .bind(run).execute(&mut *db).await?;
+        .bind(run).execute(db).await?;
+    Ok(())
+}
+
+async fn delivery(db: &mut PgConnection, run: &str) -> Result<()> {
+    lock_delivery(db, run).await?;
     let rows = bounded(
         sqlx::query(
             "select mode,venue_type,platform,meeting_url,company_platform
@@ -24,6 +29,10 @@ async fn delivery(db: &mut PgConnection, run: &str) -> Result<()> {
         .fetch_all(db)
         .await?,
     )?;
+    validate_delivery(rows)
+}
+
+pub(super) fn validate_delivery(rows: Vec<PgRow>) -> Result<()> {
     for r in rows {
         let mode = text(&r, "mode")?;
         if matches!(mode, Some("onsite" | "hybrid")) && text(&r, "venue_type")? != Some("object") {

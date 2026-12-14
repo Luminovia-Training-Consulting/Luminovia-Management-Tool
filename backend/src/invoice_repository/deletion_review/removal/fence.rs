@@ -15,6 +15,7 @@ pub fn valid(login: &str) -> bool {
                 | "authenticated"
                 | "authenticator"
                 | "service_role"
+                | "luminovia_removal_auth"
                 | "luminovia_removal_storage"
         )
         && login.len() <= 63

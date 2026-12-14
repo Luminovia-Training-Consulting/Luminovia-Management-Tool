@@ -18,6 +18,9 @@ async fn ranks(db: &mut PgConnection, target: &str) -> Result<(i32, i32)> {
     let mut actor = 0;
     let mut subject = 0;
     for (own, role) in rows {
+        if rank(&role) == 0 {
+            return Err(DENIED);
+        }
         if own {
             actor = actor.max(rank(&role))
         } else {
@@ -145,7 +148,7 @@ pub(super) async fn extend(db: &mut PgConnection, id: &str, value: &mut Value) -
     let blockers = value["blockers"].as_array_mut().ok_or(INVALID)?;
     // Room ownership is released by the accounts worker. No room is added
     // to this scope and the reviewed room digests are rechecked on confirm.
-    blockers.retain(|b| b["kind"] != "public.chat_rooms");
+    // snapshot::review_other already excluded just the ownership FK.
     let pending=checked(sqlx::query("select id from private.deletion_operations where actor_id=$1::text::uuid and authority in ('owner','scoped') and status<>'completed' limit 50001")
         .bind(id).fetch_all(db).await?)?.len();
     if pending > 0 {

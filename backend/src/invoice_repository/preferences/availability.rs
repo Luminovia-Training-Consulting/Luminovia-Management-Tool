@@ -103,15 +103,12 @@ async fn list(db: &mut PgConnection, w: Window, shared: bool) -> Result<Value> {
     Ok(Value::Array(list))
 }
 async fn audit(db: &mut PgConnection, action: &str, id: &str, details: Value) -> Result<()> {
-    sqlx::query(
-        "insert into private.personal_write_events(actor_id,action,resource_id,details)
-        values(auth.uid(),$1,$2::text::uuid,$3::text::jsonb)",
-    )
-    .bind(action)
-    .bind(id)
-    .bind(details.to_string())
-    .execute(db)
-    .await?;
+    sqlx::query(crate::admin_activity::PERSONAL_WRITE_EVENTS)
+        .bind(action)
+        .bind(id)
+        .bind(details.to_string())
+        .execute(db)
+        .await?;
     Ok(())
 }
 pub(super) async fn save(db: &mut PgConnection, input: Input) -> Result<Value> {

@@ -118,8 +118,11 @@ pub(super) async fn update(
     .execute(&mut *db)
     .await?;
     if archive {
-        sqlx::query("insert into private.path_skill_audit(actor_id,action,resource_id,details) values(auth.uid(),'competency.framework_archive_changed',$1::text::uuid,$2::text::jsonb)")
- .bind(&key).bind(json!({"archived":desired,"revision":next}).to_string()).execute(db).await?;
+        sqlx::query(crate::admin_activity::PATH_SKILL_AUDIT)
+            .bind(&key)
+            .bind(json!({"archived":desired,"revision":next}).to_string())
+            .execute(db)
+            .await?;
     }
     Ok(json!({"id":key,"revision":next}))
 }

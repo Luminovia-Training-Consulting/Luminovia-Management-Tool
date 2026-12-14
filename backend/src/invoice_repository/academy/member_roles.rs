@@ -102,15 +102,12 @@ pub(super) async fn change(db: &mut PgConnection, input: Change) -> Result<Value
             .any(|item| item["organisation_id"].as_str() != company.as_deref());
         revoke(db, role, &actor.id, company.is_some(), remaining).await?;
     }
-    sqlx::query(
-        "insert into private.academy_role_audit(actor_id,action,resource_id,details)
-         values($1::text::uuid,'academy.account.role_changed',$2::text::uuid,$3::text::jsonb)",
-    )
-    .bind(&actor.id)
-    .bind(&member)
-    .bind(json!({"role":role.as_str(),"organisation_id":company,"enabled":enabled}).to_string())
-    .execute(&mut *db)
-    .await?;
+    sqlx::query(crate::admin_activity::ACADEMY_ROLE_AUDIT)
+        .bind(&actor.id)
+        .bind(&member)
+        .bind(json!({"role":role.as_str(),"organisation_id":company,"enabled":enabled}).to_string())
+        .execute(&mut *db)
+        .await?;
     administration::role_state(db, true).await
 }
 

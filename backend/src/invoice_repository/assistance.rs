@@ -72,6 +72,10 @@ async fn lock(db: &mut PgConnection) -> Result<(bool, bool)> {
     actor(db).await
 }
 async fn audit(db: &mut PgConnection, action: &str, key: &str) -> Result<()> {
-    sqlx::query("insert into private.assist_lock_audit(actor_id,action,resource_id) values(auth.uid(),$1,$2::text::uuid)").bind(action).bind(key).execute(db).await?;
+    sqlx::query(crate::admin_activity::ASSIST_LOCK_AUDIT)
+        .bind(action)
+        .bind(key)
+        .execute(db)
+        .await?;
     Ok(())
 }

@@ -28,7 +28,9 @@ pub(super) fn code(e: ReadError) -> &'static str {
         ReadError::RateLimited => "PT429",
         ReadError::TooLarge => "54000",
         ReadError::BadRequest => "22023",
-        ReadError::AcademySeatLimit => "PT409",
+        ReadError::AcademySeatLimit
+        | ReadError::AcademyCourseUnpublished
+        | ReadError::AcademyCourseCapacityReached => "PT409",
         _ => STORAGE,
     }
 }

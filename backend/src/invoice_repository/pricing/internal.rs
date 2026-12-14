@@ -312,9 +312,11 @@ pub(super) async fn save(db: &mut PgConnection, batch: Batch) -> Result<Value> {
         .into_iter()
         .collect::<Vec<_>>();
     if !ids.is_empty() {
-        let audit=sqlx::query("insert into private.price_audit(actor_id,action,resource_id,details)
-            select auth.uid(),'finance.internal_course_price_saved',id::uuid,'{}'::jsonb from unnest($1::text[]) as t(id)")
-            .bind(&ids).execute(db).await?;
+        let audit =
+            sqlx::query(crate::admin_activity::PRICE_AUDIT_FINANCE_INTERNAL_COURSE_PRICE_SAVED)
+                .bind(&ids)
+                .execute(db)
+                .await?;
         if audit.rows_affected() != ids.len() as u64 {
             return Err(INVALID);
         }

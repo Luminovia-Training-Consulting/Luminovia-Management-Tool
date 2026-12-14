@@ -2,7 +2,7 @@
 //! An authenticated browser, another login, a nested trigger or a different
 //! statement always takes the original trigger path.
 #[path = "../../business_activity_sql.rs"]
-mod sql;
+pub(super) mod sql;
 use sha2::{Digest, Sha256};
 include!("business_activity_views.rs");
 use std::io::{self, Write};

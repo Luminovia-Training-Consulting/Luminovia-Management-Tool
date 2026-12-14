@@ -11,6 +11,10 @@ pub(super) struct RowInput {
     p_scope: Option<String>,
     p_payload: Value,
 }
+pub(super) fn enrolment(input: &RowInput) -> bool {
+    input.p_kind == "enrolment"
+}
+
 pub(super) async fn import(db: &mut PgConnection, p: RowInput) -> Result<Value> {
     let key = id(&p.p_row_key)?;
     let scope = p.p_scope.as_deref().map(id).transpose()?;

@@ -310,14 +310,11 @@ pub(super) async fn change(db: &mut PgConnection, input: Change) -> Result<Value
         learner = Some(user);
     }
     let details = json!({"learner":learner,"revision":revision,"requirement":requirement});
-    sqlx::query(
-        "insert into private.progress_set_audit(actor_id,action,resource_id,details)
- values(auth.uid(),$1,$2::text::uuid,$3::text::jsonb)",
-    )
-    .bind(format!("course_completion_policy.{action}"))
-    .bind(run)
-    .bind(details.to_string())
-    .execute(db)
-    .await?;
+    sqlx::query(crate::admin_activity::PROGRESS_SET_AUDIT)
+        .bind(format!("course_completion_policy.{action}"))
+        .bind(run)
+        .bind(details.to_string())
+        .execute(db)
+        .await?;
     Ok(json!(revision))
 }

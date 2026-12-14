@@ -136,8 +136,11 @@ pub(super) async fn create(db: &mut PgConnection, p: Create) -> Result<Value> {
  };
     sqlx::query("insert into private.register_write_operations(actor_id,request_id,payload,result) values(auth.uid(),$1::text::uuid,$2::text::jsonb,$3::text::jsonb)")
  .bind(token).bind(operation.to_string()).bind(json!({"id":key}).to_string()).execute(&mut *db).await?;
-    sqlx::query("insert into private.register_write_audit(actor_id,action,resource_id,details) values(auth.uid(),'accounting.export_created',$1::text::uuid,$2::text::jsonb)")
- .bind(&key).bind(json!({"count":keys.len(),"source":source.name()}).to_string()).execute(&mut *db).await?;
+    sqlx::query(crate::admin_activity::REGISTER_WRITE_AUDIT)
+        .bind(&key)
+        .bind(json!({"count":keys.len(),"source":source.name()}).to_string())
+        .execute(&mut *db)
+        .await?;
     let created: String = sqlx::query_scalar(
         "select created_at::text from private.register_snapshots where id=$1::text::uuid",
     )

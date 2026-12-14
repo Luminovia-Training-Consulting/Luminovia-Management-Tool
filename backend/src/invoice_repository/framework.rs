@@ -325,14 +325,11 @@ async fn review(db: &mut PgConnection, args: Review) -> Result<Value> {
         return Err(ReadError::Conflict);
     }
     let details = json!({"organisation_id":args.p_organisation_id,"approved":args.p_approved,"valid_until":until});
-    sqlx::query(
-        "insert into private.framework_audit(actor_id,action,resource_id,details)
-        values(auth.uid(),'organisation.contract_reviewed',$1::text::uuid,$2::text::jsonb)",
-    )
-    .bind(doc)
-    .bind(details.to_string())
-    .execute(db)
-    .await?;
+    sqlx::query(crate::admin_activity::FRAMEWORK_AUDIT)
+        .bind(doc)
+        .bind(details.to_string())
+        .execute(db)
+        .await?;
     Ok(Value::Null)
 }
 impl InvoiceRepository {

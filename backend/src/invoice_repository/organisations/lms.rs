@@ -73,9 +73,10 @@ pub(super) async fn set(db: &mut PgConnection, input: Set) -> Result<Value> {
         .bind(next)
         .execute(&mut *db)
         .await?;
-    sqlx::query("insert into private.organisation_platform_write_audit(actor_id,action,resource_id,details)
-        select id,'platform.lms_changed',installation_id,$1::text::jsonb from private.organisation_action_actor")
-        .bind(state(desired,next).to_string()).execute(db).await?;
+    sqlx::query(crate::admin_activity::ORGANISATION_PLATFORM_WRITE_AUDIT)
+        .bind(state(desired, next).to_string())
+        .execute(db)
+        .await?;
     Ok(state(desired, next))
 }
 
@@ -155,14 +156,11 @@ pub(super) async fn retained(db: &mut PgConnection, input: Company) -> Result<Va
             "completion_records":completion_records,
         }));
     }
-    sqlx::query(
-        "insert into private.organisation_retained_audit(actor_id,action,resource_id,details)
-        values(auth.uid(),'company.premium_retained_data_viewed',$1::text::uuid,$2::text::jsonb)",
-    )
-    .bind(&id)
-    .bind(json!({"course_count":course_count,"premium_enabled":premium}).to_string())
-    .execute(db)
-    .await?;
+    sqlx::query(crate::admin_activity::ORGANISATION_RETAINED_AUDIT)
+        .bind(&id)
+        .bind(json!({"course_count":course_count,"premium_enabled":premium}).to_string())
+        .execute(db)
+        .await?;
     Ok(
         json!({"organisation_id":id,"premium_enabled":premium,"course_count":course_count,"courses":output}),
     )

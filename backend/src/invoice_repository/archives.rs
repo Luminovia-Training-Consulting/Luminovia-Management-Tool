@@ -159,6 +159,10 @@ async fn attachments(db: &mut PgConnection, ids: &[String]) -> Result<HashMap<St
     Ok(files)
 }
 async fn audit(db: &mut PgConnection, action: &str, id: &str) -> Result<()> {
-    sqlx::query("insert into private.archives_write_audit(actor_id,action,resource_id,details) values(auth.uid(),$1,$2::text::uuid,'{}'::jsonb)").bind(action).bind(id).execute(db).await?;
+    sqlx::query(crate::admin_activity::ARCHIVES_WRITE_AUDIT)
+        .bind(action)
+        .bind(id)
+        .execute(db)
+        .await?;
     Ok(())
 }

@@ -94,15 +94,12 @@ async fn audit(db: &mut PgConnection, room: &str, action: &str, details: Value) 
         .bind(room)
         .execute(&mut *db)
         .await?;
-    sqlx::query(
-        "insert into private.topics_write_log(actor_id,action,resource_id,details)
- values(auth.uid(),$1,$2::text::uuid,$3::text::jsonb)",
-    )
-    .bind(action)
-    .bind(room)
-    .bind(details.to_string())
-    .execute(db)
-    .await?;
+    sqlx::query(crate::admin_activity::TOPICS_WRITE_LOG)
+        .bind(action)
+        .bind(room)
+        .bind(details.to_string())
+        .execute(db)
+        .await?;
     Ok(Value::Null)
 }
 

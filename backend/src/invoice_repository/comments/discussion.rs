@@ -179,13 +179,10 @@ pub(super) async fn add(db: &mut PgConnection, input: Add) -> Result<Value> {
     .fetch_one(&mut *db)
     .await?;
     super::context(db, "luminovia.comment_id", &id).await?;
-    sqlx::query(
-        "insert into private.comment_add_audit(actor_id,action,resource_id)
-        values(auth.uid(),'comment.created',$1::text::uuid)",
-    )
-    .bind(&id)
-    .execute(db)
-    .await?;
+    sqlx::query(crate::admin_activity::COMMENT_ADD_AUDIT)
+        .bind(&id)
+        .execute(db)
+        .await?;
     Ok(json!(id))
 }
 
@@ -226,13 +223,10 @@ pub(super) async fn edit(db: &mut PgConnection, input: Edit) -> Result<Value> {
     .bind(next)
     .execute(&mut *db)
     .await?;
-    sqlx::query(
-        "insert into private.comment_edit_audit(actor_id,action,resource_id)
-        values(auth.uid(),'comment.edited',$1::text::uuid)",
-    )
-    .bind(&id)
-    .execute(db)
-    .await?;
+    sqlx::query(crate::admin_activity::COMMENT_EDIT_AUDIT)
+        .bind(&id)
+        .execute(db)
+        .await?;
     Ok(Value::Null)
 }
 
@@ -261,14 +255,11 @@ pub(super) async fn moderate(db: &mut PgConnection, input: Moderate) -> Result<V
         .execute(&mut *db).await?;
     sqlx::query("update private.comment_moderate_row set hidden=$1,moderation_reason=$2,version=$3,updated_at=clock_timestamp()")
         .bind(hidden).bind(reason).bind(next).execute(&mut *db).await?;
-    sqlx::query(
-        "insert into private.comment_moderate_audit(actor_id,action,resource_id,details)
-        values(auth.uid(),$1,$2::text::uuid,$3::text::jsonb)",
-    )
-    .bind(audit)
-    .bind(&id)
-    .bind(json!({"reason":reason}).to_string())
-    .execute(db)
-    .await?;
+    sqlx::query(crate::admin_activity::COMMENT_MODERATE_AUDIT)
+        .bind(audit)
+        .bind(&id)
+        .bind(json!({"reason":reason}).to_string())
+        .execute(db)
+        .await?;
     Ok(Value::Null)
 }

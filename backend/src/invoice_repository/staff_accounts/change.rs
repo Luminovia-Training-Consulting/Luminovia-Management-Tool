@@ -107,7 +107,12 @@ pub(super) async fn membership(db: &mut PgConnection, p: Membership) -> Result<V
     } else {
         "client.membership_added"
     };
-    sqlx::query("insert into private.staff_accounts_audit(actor_id,resource_id,action,details) values(auth.uid(),$1::text::uuid,$2,$3::text::jsonb)").bind(&user).bind(event).bind(json!({"organisation_id":org}).to_string()).execute(db).await?;
+    sqlx::query(crate::admin_activity::STAFF_ACCOUNTS_AUDIT)
+        .bind(&user)
+        .bind(event)
+        .bind(json!({"organisation_id":org}).to_string())
+        .execute(db)
+        .await?;
     Ok(Value::Null)
 }
 async fn update(

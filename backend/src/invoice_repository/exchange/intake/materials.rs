@@ -123,6 +123,8 @@ impl Import {
                         return Err(DENIED);
                     }
                 } else {
+                    crate::invoice_repository::course_ownership::sharing(db, &target.run, version)
+                        .await?;
                     let resource: String =
                         sqlx::query_scalar(crate::activity_facts_sql::IMPORT_FILE)
                             .bind(&target.run)
@@ -131,6 +133,7 @@ impl Import {
                             .bind(&file.category)
                             .fetch_one(&mut *db)
                             .await?;
+                    crate::invoice_repository::course_ownership::shared(db).await?;
                     audit(
                         db,
                         "course.resource_share",

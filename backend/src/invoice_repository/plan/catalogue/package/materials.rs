@@ -138,6 +138,8 @@ pub(super) async fn attach(
                     return Err(DENIED);
                 }
             } else {
+                crate::invoice_repository::course_ownership::sharing(db, run.ok_or(BAD)?, version)
+                    .await?;
                 let resource: String = sqlx::query_scalar(crate::activity_facts_sql::PLAN)
                     .bind(run.ok_or(BAD)?)
                     .bind(version)
@@ -145,7 +147,15 @@ pub(super) async fn attach(
                     .bind(&file.category)
                     .fetch_one(&mut *db)
                     .await?;
-                sqlx::query("insert into private.plan_cat_files_audit(actor_id,action,resource_id,details) values(auth.uid(),'course.resource_share',$1::text::uuid,$2::text::jsonb)").bind(resource).bind(json!({"run_id":run,"ownership_kind":"staff","version_id":version}).to_string()).execute(&mut *db).await?;
+                crate::invoice_repository::course_ownership::shared(db).await?;
+                sqlx::query(crate::admin_activity::PLAN_CAT_FILES_AUDIT)
+                    .bind(resource)
+                    .bind(
+                        json!({"run_id":run,"ownership_kind":"staff","version_id":version})
+                            .to_string(),
+                    )
+                    .execute(&mut *db)
+                    .await?;
             }
         }
     }

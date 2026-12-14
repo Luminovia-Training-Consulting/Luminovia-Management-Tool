@@ -16,6 +16,8 @@ mod account;
 mod accounting;
 #[path = "reader/activity_facts.rs"]
 mod activity_facts;
+#[path = "reader/admin_activity.rs"]
+mod admin_activity;
 #[path = "reader/allocation.rs"]
 mod allocation;
 #[path = "reader/analytics.rs"]
@@ -36,6 +38,8 @@ mod assistance;
 mod attendance;
 #[path = "reader/audience.rs"]
 mod audience;
+#[path = "reader/audit_producers.rs"]
+mod audit_producers;
 #[path = "reader/billing_upload.rs"]
 mod billing_upload;
 #[path = "reader/branding.rs"]
@@ -94,6 +98,8 @@ mod deletion_index;
 mod deletion_review;
 #[path = "reader/delivery.rs"]
 mod delivery;
+#[path = "reader/delivery_events.rs"]
+mod delivery_events;
 #[path = "reader/discovery.rs"]
 mod discovery;
 #[path = "reader/discussions.rs"]
@@ -210,6 +216,8 @@ mod oversight;
 mod package_upload;
 #[path = "reader/packages.rs"]
 mod packages;
+#[path = "reader/participant_hooks.rs"]
+mod participant_hooks;
 #[path = "reader/participants.rs"]
 mod participants;
 #[path = "reader/pathways.rs"]
@@ -268,8 +276,16 @@ mod reconciliation;
 mod release;
 #[path = "reader/removal.rs"]
 mod removal;
+#[path = "reader/removal_account.rs"]
+mod removal_account;
 #[path = "reader/removal_assignment.rs"]
 mod removal_assignment;
+#[path = "reader/removal_auth.rs"]
+mod removal_auth;
+#[path = "reader/removal_cleanup.rs"]
+mod removal_cleanup;
+#[path = "reader/removal_dependents.rs"]
+mod removal_dependents;
 #[path = "reader/removal_storage.rs"]
 mod removal_storage;
 #[path = "reader/replacements.rs"]
@@ -423,10 +439,13 @@ fn main() -> io::Result<()> {
             )
     };
     let first = args.next();
-    if matches!(first.as_deref(), Some("--removal-worker" | "--removal-pin")) {
+    if matches!(
+        first.as_deref(),
+        Some("--removal-worker" | "--removal-account-worker" | "--removal-pin")
+    ) {
         let usage = || {
             io::Error::other(
-                "expected --removal-worker REVIEW EXECUTOR or --removal-pin EXECUTOR SOCKET DATABASE",
+                "expected --removal-worker REVIEW EXECUTOR or --removal-account-worker REVIEW EXECUTOR or --removal-pin EXECUTOR SOCKET DATABASE",
             )
         };
         let login = args.next().filter(valid).ok_or_else(usage)?;
@@ -443,7 +462,8 @@ fn main() -> io::Result<()> {
             .filter(valid)
             .filter(|_| args.next().is_none())
             .ok_or_else(usage)?;
-        return removal::install(&mut io::stdout().lock(), &login, &worker);
+        let accounts = first.as_deref() == Some("--removal-account-worker");
+        return removal::install(&mut io::stdout().lock(), &login, &worker, accounts);
     }
     if first.as_deref() == Some("--private-retirement-catalogue") {
         let names = args
@@ -548,6 +568,22 @@ fn main() -> io::Result<()> {
                 }
                 _ => billing_upload::service_views(&mut out, &login)?,
             }
+            if matches!(flag, "--files-worker" | "--billing-worker") {
+                admin_activity::upload(&mut out, &login)?;
+            }
+        }
+        if flag != "--entry-worker" {
+            match flag {
+                "--files-worker" => {
+                    audit_producers::FILES.mark(&mut out, &login)?;
+                    audit_producers::BILLING.mark(&mut out, &login)?;
+                }
+                "--billing-worker" => audit_producers::BILLING.mark(&mut out, &login)?,
+                "--launch-worker" => audit_producers::LAUNCH.mark(&mut out, &login)?,
+                "--integration-worker" => audit_producers::INTEGRATION.target(&mut out, &login)?,
+                _ => audit_producers::IDENTITY.target(&mut out, &login)?,
+            }
+            audit_producers::install(&mut out, &login)?;
         }
         return writeln!(out, "commit;");
     }
@@ -571,6 +607,8 @@ fn main() -> io::Result<()> {
         if first.as_deref() != Some("--mail-writer") {
             deletion_review::install(&mut out, &login)?;
             handover::install(&mut out, &login)?;
+            audit_producers::REVIEW.target(&mut out, &login)?;
+            audit_producers::install(&mut out, &login)?;
             if matches!(
                 first.as_deref(),
                 Some("--deletion-platform" | "--deletion-accounts" | "--deletion-all")
@@ -959,6 +997,7 @@ fn main() -> io::Result<()> {
         writers::install(&mut out, writer)?;
         slot_write::install(&mut out, writer)?;
         activity_facts::install(&mut out, writer)?;
+        admin_activity::commands(&mut out, writer)?;
         calendar_effects::install(&mut out, writer)?;
         commerce::install(&mut out, writer)?;
         learning_effects::install(&mut out, writer)?;

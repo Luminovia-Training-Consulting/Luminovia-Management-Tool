@@ -76,8 +76,12 @@ pub(super) async fn list(db: &mut PgConnection) -> Result<Value> {
     Ok(Value::Array(items.into_values().collect()))
 }
 async fn audit(db: &mut PgConnection, id: &str, event: &str, details: Value) -> Result<()> {
-    sqlx::query("insert into private.evaluation_audit(actor_id,action,resource_id,details) values(auth.uid(),$1,$2::text::uuid,$3::text::jsonb)")
-        .bind(event).bind(id).bind(details.to_string()).execute(db).await?;
+    sqlx::query(crate::admin_activity::EVALUATION_AUDIT)
+        .bind(event)
+        .bind(id)
+        .bind(details.to_string())
+        .execute(db)
+        .await?;
     Ok(())
 }
 pub(super) async fn submit(db: &mut PgConnection, s: Submit) -> Result<Value> {

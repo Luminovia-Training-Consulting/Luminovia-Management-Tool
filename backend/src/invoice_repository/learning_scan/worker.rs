@@ -221,8 +221,13 @@ async fn run(tx: &mut Transaction<'_, Postgres>, s: Scan<'_>, scope: &str) -> Re
             return Err(DENIED);
         }
     }
-    let ver=sqlx::query("update private.learning_worker_version set status=$1,sha256=$2,scanner_version=$3 where status=$4")
- .bind(state).bind(hash.filter(|_|scanner.is_some())).bind(scanner).bind(previous).execute(&mut *db).await?;
+    let ver = sqlx::query(crate::admin_activity::LEARNING)
+        .bind(state)
+        .bind(hash.filter(|_| scanner.is_some()))
+        .bind(scanner)
+        .bind(previous)
+        .execute(&mut *db)
+        .await?;
     if ver.rows_affected() != 1 {
         return Err(DENIED);
     }
@@ -243,7 +248,12 @@ async fn run(tx: &mut Transaction<'_, Postgres>, s: Scan<'_>, scope: &str) -> Re
         } else {
             "document.scan_rejected"
         };
-        sqlx::query("insert into private.learning_worker_audit(actor_id,action,resource_id) values ($1::text::uuid,$2,$3::text::uuid)").bind(actor).bind(action).bind(doc).execute(db).await?;
+        sqlx::query(crate::admin_activity::LEARNING_SCAN)
+            .bind(actor)
+            .bind(action)
+            .bind(doc)
+            .execute(db)
+            .await?;
     }
     Ok(lease)
 }

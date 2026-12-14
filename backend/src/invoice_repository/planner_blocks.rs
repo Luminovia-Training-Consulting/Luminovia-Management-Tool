@@ -78,7 +78,12 @@ async fn target(db: &mut PgConnection, key: &str) -> Result<()> {
     Ok(())
 }
 async fn audit(db: &mut PgConnection, key: &str, action: &str, details: Value) -> Result<()> {
-    sqlx::query("insert into private.block_log_events(actor_id,action,resource_id,details) values(auth.uid(),$1,$2::text::uuid,$3::text::jsonb)").bind(format!("training_block.{action}")).bind(key).bind(details.to_string()).execute(db).await?;
+    sqlx::query(crate::admin_activity::BLOCK_LOG_EVENTS)
+        .bind(format!("training_block.{action}"))
+        .bind(key)
+        .bind(details.to_string())
+        .execute(db)
+        .await?;
     Ok(())
 }
 async fn rows(db: &mut PgConnection, query: &'static str, key: &str) -> Result<Vec<PgRow>> {

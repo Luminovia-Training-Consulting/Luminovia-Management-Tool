@@ -197,7 +197,10 @@ pub(super) async fn set(db: &mut PgConnection, p: Set) -> Result<Value> {
         .await?;
     }
     let details = json!({"previous_class_id":s.current,"class_id":target});
-    sqlx::query("insert into private.placement_write_audit(actor_id,action,resource_id,details) values(auth.uid(),'course.class.changed',$1::text::uuid,$2::text::jsonb)")
- .bind(&key).bind(details.to_string()).execute(&mut *db).await?;
+    sqlx::query(crate::admin_activity::PLACEMENT_WRITE_AUDIT)
+        .bind(&key)
+        .bind(details.to_string())
+        .execute(&mut *db)
+        .await?;
     options(db, Key { p_course_id: key }).await
 }

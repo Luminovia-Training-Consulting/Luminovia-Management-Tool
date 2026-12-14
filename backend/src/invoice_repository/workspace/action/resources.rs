@@ -49,6 +49,14 @@ async fn share(db: &mut PgConnection, c: &Change<'_>) -> Result<(String, String,
     )
     .await?;
     let existing:Option<(String,String,bool,bool)>=sqlx::query_as("select id::text,ownership_kind::text,created_by=auth.uid(),removed_at is not null from private.ws_lock_resource where audience=$1 for update").bind(audience).fetch_optional(&mut *db).await?;
+    if let Some((_, kind, mine, _)) = &existing {
+        crate::invoice_repository::course_ownership::retain_owner(
+            kind,
+            owner,
+            flag(&scope, "manager"),
+            *mine,
+        )?;
+    }
     let notice = existing
         .as_ref()
         .is_none_or(|(_, _, _, removed)| *removed)
@@ -62,8 +70,8 @@ async fn share(db: &mut PgConnection, c: &Change<'_>) -> Result<(String, String,
     let milestone = Milestone::Material
         .arm(db, existing.as_ref().is_none_or(|v| v.3))
         .await?;
-    let (target, actual) = if let Some((target, kind, mine, _)) = existing {
-        require(flag(&scope, "manager") || (mine && kind == owner))?;
+    crate::invoice_repository::course_ownership::sharing(db, c.run, &version).await?;
+    let (target, actual) = if let Some((target, kind, _, _)) = existing {
         sqlx::query("update private.ws_lock_resource set category=$1,removed_at=null where id=$2::text::uuid returning id").bind(category).bind(&target).fetch_optional(&mut *db).await?.ok_or(DENIED)?;
         (target, kind)
     } else {
@@ -77,6 +85,7 @@ async fn share(db: &mut PgConnection, c: &Change<'_>) -> Result<(String, String,
             .await?;
         (target, owner.to_string())
     };
+    crate::invoice_repository::course_ownership::shared(db).await?;
     milestone.finish(db, &target).await?;
     if let Some(notice) = notice {
         notice.emit(db, &target).await?;

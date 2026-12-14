@@ -88,8 +88,12 @@ fn day(value: &str) -> Result<Date> {
 }
 async fn audit(db: &mut PgConnection, event: &str, id: &str, details: Value) -> Result<()> {
     crate::invoice_repository::receipts::decision(db, event, id, &details).await?;
-    sqlx::query("insert into private.series_write_audit(actor_id,action,resource_id,details) values(auth.uid(),$1,$2::text::uuid,$3::text::jsonb)")
-        .bind(event).bind(id).bind(details.to_string()).execute(db).await?;
+    sqlx::query(crate::admin_activity::SERIES_WRITE_AUDIT)
+        .bind(event)
+        .bind(id)
+        .bind(details.to_string())
+        .execute(db)
+        .await?;
     Ok(())
 }
 async fn facts(db: &mut PgConnection, id: &str) -> Result<Facts> {

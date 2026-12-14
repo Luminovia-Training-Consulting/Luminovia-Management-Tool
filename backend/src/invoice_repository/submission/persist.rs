@@ -114,14 +114,11 @@ pub(super) async fn insert(
     }
     invoice.audit["currency"] = Value::String(invoice.currency);
     invoice.audit["accepted_compensation"] = money(invoice.amount)?;
-    sqlx::query(
-        "insert into private.submission_write_audit(actor_id,action,resource_id,details)
- values(auth.uid(),'invoice.submitted',$1::text::uuid,$2::text::jsonb)",
-    )
-    .bind(&key)
-    .bind(invoice.audit.to_string())
-    .execute(db)
-    .await
-    .map_err(failure)?;
+    sqlx::query(crate::admin_activity::SUBMISSION_WRITE_AUDIT)
+        .bind(&key)
+        .bind(invoice.audit.to_string())
+        .execute(db)
+        .await
+        .map_err(failure)?;
     Ok(Value::String(key))
 }

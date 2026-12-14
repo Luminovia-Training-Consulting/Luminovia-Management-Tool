@@ -184,8 +184,13 @@ async fn portfolio(db: &mut PgConnection, p: Portfolio) -> Result<Value> {
     metadata(&row)
 }
 async fn audit(db: &mut PgConnection, action: &str, run: &str, details: Value) -> Result<()> {
-    let n=sqlx::query("insert into private.access_file_audit(actor_id,action,resource_id,details) values(auth.uid(),$1,$2::text::uuid,$3::text::jsonb)")
- .bind(action).bind(run).bind(details.to_string()).execute(db).await?.rows_affected();
+    let n = sqlx::query(crate::admin_activity::ACCESS_FILE_AUDIT)
+        .bind(action)
+        .bind(run)
+        .bind(details.to_string())
+        .execute(db)
+        .await?
+        .rows_affected();
     if n != 1 {
         return Err(DENIED);
     }

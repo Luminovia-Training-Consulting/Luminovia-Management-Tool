@@ -142,6 +142,7 @@ pub(super) async fn assign(db: &mut PgConnection, input: Assign) -> Result<Value
     let mut savepoint = db.begin().await?;
     match create_position(&mut savepoint, &position, &claim).await {
         Ok(()) => {
+            crate::invoice_repository::assignment_snapshot::capture(&mut savepoint, &claim).await?;
             let slots=sqlx::query_as("select s.starts_at::text,s.ends_at::text from private.academy_staff_target t join private.academy_assign_job_sessions s on s.job_id=t.position_id limit 50001").fetch_all(&mut *savepoint).await?;
             match crate::invoice_repository::slot_write::Target::Academy
                 .write(&mut savepoint, &claim, &teacher, slots)
@@ -390,13 +391,10 @@ async fn release_chat(db: &mut PgConnection, room: &str, teacher: &str) -> Resul
 }
 
 async fn audit(db: &mut PgConnection, action: &str, course: &str, instructor: &str) -> Result<()> {
-    sqlx::query(
-        "insert into private.academy_staff_audit(actor_id,action,resource_id,details)
-        select actor_id,$1,claim_id,$2::text::jsonb from private.academy_staff_target",
-    )
-    .bind(action)
-    .bind(json!({"course_id":course,"instructor_id":instructor}).to_string())
-    .execute(db)
-    .await?;
+    sqlx::query(crate::admin_activity::ACADEMY_STAFF_AUDIT)
+        .bind(action)
+        .bind(json!({"course_id":course,"instructor_id":instructor}).to_string())
+        .execute(db)
+        .await?;
     Ok(())
 }

@@ -4,6 +4,7 @@ mod pricing;
 pub use pricing::{PRICING_ROUTES, PricingRequest};
 mod academy;
 pub use academy::seats::installation_occupancy;
+mod academy_capacity;
 mod academy_profile;
 mod academy_upload;
 mod access;
@@ -12,6 +13,7 @@ mod accounting;
 mod api_routes;
 mod archives;
 mod assessments;
+mod assignment_snapshot;
 mod assistance;
 mod attendance;
 mod authoring;
@@ -28,10 +30,13 @@ mod claim_rules;
 mod claims;
 mod comments;
 mod course_hooks;
+mod course_ownership;
 mod course_series;
 mod coursework;
 mod deletion_index;
 mod deletion_review;
+#[path = "delivery_activity.rs"]
+mod delivery_activity;
 mod discussions;
 mod enrolment_pins;
 mod enrolments;
@@ -175,6 +180,8 @@ pub struct InvoiceSession {
 #[derive(Debug, PartialEq, Eq, Clone, Copy)]
 pub enum ReadError {
     AcademySeatLimit,
+    AcademyCourseUnpublished,
+    AcademyCourseCapacityReached,
     InvoiceReviewRequired,
     InvoiceNotReady,
     InvoiceNumberConflict,
@@ -306,30 +313,51 @@ impl InvoiceRepository {
         path: &'static str,
         write: bool,
     ) -> Result<sqlx::Transaction<'static, sqlx::Postgres>, ReadError> {
+        self.request_transaction(session, all, path, write, false)
+            .await
+    }
+
+    async fn request_transaction(
+        &self,
+        session: &InvoiceSession,
+        all: bool,
+        path: &'static str,
+        write: bool,
+        enrolment_import: bool,
+    ) -> Result<sqlx::Transaction<'static, sqlx::Postgres>, ReadError> {
         parse_uuid_bytes(&session.session_id).map_err(|_| ReadError::Denied)?;
         let (pool, isolation) = if write {
             (
                 self.writer.as_ref().ok_or(ReadError::Unavailable)?,
-                // Upload quotas must be read after the per-tenant lock is acquired.
-                if matches!(
-                    path,
-                    "/rpc/reserve_academy_course_material"
-                        | "/rpc/reserve_academy_student_exam_pdf"
-                        | "/rpc/reserve_academy_answer_key_pdf"
-                        | "/rpc/reserve_academy_attendance_pdf"
-                        | "/rpc/reserve_academy_course_chat_file"
-                        | "/rpc/reserve_document"
-                        | "/rpc/reserve_message_document"
-                        | "/rpc/reserve_course_chat_document"
-                        | "/rpc/reserve_organisation_contract"
-                        | "/rpc/reserve_learning_portfolio_evidence"
-                        | "/rpc/reserve_course_h5p_package"
-                        | "/rpc/reserve_course_scorm_package"
-                        | "/rpc/reserve_course_assignment_submission"
-                        | "/rpc/reserve_course_exam_submission"
-                        | "/rpc/reserve_course_submission"
-                        | "/rpc/reserve_expense_receipt"
-                ) {
+                // Quotas and course occupancy need a fresh snapshot after
+                // waiting for the tenant or course row lock. An enrolment
+                // spreadsheet row delegates to manage_course_enrolment.
+                if enrolment_import
+                    || matches!(
+                        path,
+                        "/rpc/manage_course_enrolment"
+                            | "/rpc/assign_company_participant_courses"
+                            | "/rpc/enrol_learning_program"
+                            | "/rpc/start_learning_program_course"
+                            | "/rpc/academy_set_course_capacity"
+                            | "/rpc/reserve_academy_course_material"
+                            | "/rpc/reserve_academy_student_exam_pdf"
+                            | "/rpc/reserve_academy_answer_key_pdf"
+                            | "/rpc/reserve_academy_attendance_pdf"
+                            | "/rpc/reserve_academy_course_chat_file"
+                            | "/rpc/reserve_document"
+                            | "/rpc/reserve_message_document"
+                            | "/rpc/reserve_course_chat_document"
+                            | "/rpc/reserve_organisation_contract"
+                            | "/rpc/reserve_learning_portfolio_evidence"
+                            | "/rpc/reserve_course_h5p_package"
+                            | "/rpc/reserve_course_scorm_package"
+                            | "/rpc/reserve_course_assignment_submission"
+                            | "/rpc/reserve_course_exam_submission"
+                            | "/rpc/reserve_course_submission"
+                            | "/rpc/reserve_expense_receipt"
+                    )
+                {
                     "set transaction isolation level read committed, read write"
                 } else {
                     "set transaction isolation level serializable, read write"

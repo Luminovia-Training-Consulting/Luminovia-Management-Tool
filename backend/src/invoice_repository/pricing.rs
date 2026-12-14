@@ -192,8 +192,12 @@ async fn personal(db: &mut PgConnection, id: &str) -> Result<Value> {
     )
 }
 async fn audit(db: &mut PgConnection, event: &str, id: &str, details: Value) -> Result<()> {
-    sqlx::query("insert into private.price_audit(actor_id,action,resource_id,details) values(auth.uid(),$1,$2::text::uuid,$3::text::jsonb)")
-        .bind(event).bind(id).bind(details.to_string()).execute(db).await?;
+    sqlx::query(crate::admin_activity::PRICE_AUDIT)
+        .bind(event)
+        .bind(id)
+        .bind(details.to_string())
+        .execute(db)
+        .await?;
     Ok(())
 }
 pub(super) async fn schedule(db: &mut PgConnection, id: &str, onsite: bool) -> Result<Vec<Value>> {

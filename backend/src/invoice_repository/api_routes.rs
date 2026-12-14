@@ -1,6 +1,8 @@
 // Path, parameter type, transaction mode and handler are kept together.
 macro_rules! api_routes{
-    ($paths:ident,$request:ident,$execute:ident; $($name:ident($input:ty),$route:literal,$write:literal,$handler:path);+ $(;)?)=>{
+    (@fresh $input:ident) => {false};
+    (@fresh $input:ident, $predicate:path) => {$predicate($input)};
+    ($paths:ident,$request:ident,$execute:ident; $($name:ident($input:ty),$route:literal,$write:literal,$handler:path $(, $fresh:path)?);+ $(;)?)=>{
         pub const $paths:&[&str]=&[$(concat!("/rest/v1/rpc/",$route)),+];
         enum Action{$($name($input)),+}
         pub struct $request(Action);
@@ -18,8 +20,11 @@ macro_rules! api_routes{
         }
         impl InvoiceRepository{
             pub async fn $execute(&self,session:InvoiceSession,req:$request)->Result<Vec<u8>>{
-                let (path,write)=match &req.0{$(Action::$name(_)=>(concat!("/rpc/",$route),$write),)+};
-                let mut tx=self.transaction(&session,false,path,write).await?;
+                let (path,write,fresh)=match &req.0{
+                    $(Action::$name(_input)=>(concat!("/rpc/",$route),$write,
+                        super::api_routes::api_routes!(@fresh _input $(, $fresh)?)),)+
+                };
+                let mut tx=self.request_transaction(&session,false,path,write,fresh).await?;
                 let data=req.invoke(&mut tx).await?;
                 tx.commit().await?;
                 serde_json::to_vec(&data).map_err(|_|INVALID)

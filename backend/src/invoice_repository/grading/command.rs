@@ -309,7 +309,11 @@ pub(super) async fn execute(db: &mut PgConnection, q: Request) -> Result<Value> 
             next,
         )
     };
-    sqlx::query("insert into private.grading_write_audit(actor_id,action,resource_id,details) values(auth.uid(),$1,$2::text::uuid,$3::text::jsonb)")
- .bind(event).bind(&ctx.run).bind(details.to_string()).execute(db).await?;
+    sqlx::query(crate::admin_activity::GRADING_WRITE_AUDIT)
+        .bind(event)
+        .bind(&ctx.run)
+        .bind(details.to_string())
+        .execute(db)
+        .await?;
     Ok(json!({"version":next}))
 }

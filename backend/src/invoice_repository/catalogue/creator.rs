@@ -66,8 +66,11 @@ pub(super) async fn copy(db: &mut PgConnection, p: Copy) -> Result<Value> {
     .await?;
     sqlx::query("insert into private.creator_copy_topics(template_id,topic_id) select $2::text::uuid,topic_id from private.creator_copy_topics where template_id=$1::text::uuid")
  .bind(&source).bind(&target).execute(&mut *db).await?;
-    sqlx::query("insert into private.creator_copy_audit(actor_id,action,resource_id,details) values(auth.uid(),'course.template.duplicated',$1::text::uuid,$2::text::jsonb)")
- .bind(&target).bind(json!({"source":source}).to_string()).execute(db).await?;
+    sqlx::query(crate::admin_activity::CREATOR_COPY_AUDIT)
+        .bind(&target)
+        .bind(json!({"source":source}).to_string())
+        .execute(db)
+        .await?;
     Ok(Value::String(target))
 }
 fn receipt(r: &PgRow) -> Result<Value> {

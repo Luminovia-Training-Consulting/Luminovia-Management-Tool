@@ -81,14 +81,11 @@ async fn lms(db: &mut PgConnection) -> Result<()> {
     Ok(())
 }
 async fn audit(db: &mut PgConnection, action: &str, key: &str, details: Value) -> Result<()> {
-    sqlx::query(
-        "insert into private.att_lock_events(actor_id,action,resource_id,details)
- values(auth.uid(),$1,$2::text::uuid,$3::text::jsonb)",
-    )
-    .bind(action)
-    .bind(key)
-    .bind(details.to_string())
-    .execute(db)
-    .await?;
+    sqlx::query(crate::admin_activity::ATT_LOCK_EVENTS)
+        .bind(action)
+        .bind(key)
+        .bind(details.to_string())
+        .execute(db)
+        .await?;
     Ok(())
 }

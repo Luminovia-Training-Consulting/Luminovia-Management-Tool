@@ -24,6 +24,12 @@ const DENIED: ReadError = ReadError::Denied;
 const INVALID: ReadError = ReadError::Invalid;
 const BAD: ReadError = ReadError::BadRequest;
 
+fn after(now: jiff::Timestamp, seconds: i32) -> Result<String> {
+    let next = now
+        .checked_add(jiff::SignedDuration::from_secs(i64::from(seconds)))
+        .map_err(|_| INVALID)?;
+    Ok(super::period::utc(next))
+}
 fn id(s: &str) -> Result<String> {
     parse_uuid_bytes(s).map_err(|_| BAD)?;
     Ok(s.to_ascii_lowercase())

@@ -28,12 +28,9 @@ pub(super) async fn withdraw(db: &mut PgConnection, input: Withdraw) -> Result<V
         .bind(&key).bind(version).bind(row.try_get::<&str,_>("body")?).execute(&mut *db).await?;
     sqlx::query("update private.workflow_comment_row set body='',deleted_at=clock_timestamp(),version=$1,updated_at=clock_timestamp()")
         .bind(next).execute(&mut *db).await?;
-    sqlx::query(
-        "insert into private.workflow_comment_audit(actor_id,action,resource_id)
-        values(auth.uid(),'comment.withdrawn',$1::text::uuid)",
-    )
-    .bind(&key)
-    .execute(db)
-    .await?;
+    sqlx::query(crate::admin_activity::WORKFLOW_COMMENT_AUDIT)
+        .bind(&key)
+        .execute(db)
+        .await?;
     Ok(Value::Null)
 }

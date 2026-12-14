@@ -233,12 +233,17 @@ async fn share(db: &mut PgConnection, scope: &PgRow, p: Share<'_>) -> Result<(St
                 return Ok((text(r, "id")?.to_owned(), false));
             }
         }
-        if (!premium && text(r, "category")? != "material")
-            || (!manager && (!flag(r, "mine")? || text(r, "ownership_kind")? != kind))
-        {
+        if !premium && text(r, "category")? != "material" {
             return Err(DENIED);
         }
-        kind = text(r, "ownership_kind")?.to_owned();
+        let stored = text(r, "ownership_kind")?;
+        crate::invoice_repository::course_ownership::retain_owner(
+            stored,
+            &kind,
+            manager,
+            flag(r, "mine")?,
+        )?;
+        kind = stored.to_owned();
     }
     if !premium {
         if category != "material" {
@@ -255,6 +260,7 @@ async fn share(db: &mut PgConnection, scope: &PgRow, p: Share<'_>) -> Result<(St
         None => true,
     };
     let milestone = Milestone::Material.arm(db, published).await?;
+    crate::invoice_repository::course_ownership::sharing(db, run, version).await?;
     let key: String = if previous.is_some() {
         sqlx::query_scalar("update private.material_publish_shares set category=$1,removed_at=null returning id::text")
             .bind(category).fetch_one(&mut *db).await?
@@ -268,6 +274,7 @@ async fn share(db: &mut PgConnection, scope: &PgRow, p: Share<'_>) -> Result<(St
             .fetch_one(&mut *db)
             .await?
     };
+    crate::invoice_repository::course_ownership::shared(db).await?;
     milestone.finish(db, &key).await?;
     evidence(db, &key, "course.resource_share", run, &kind, version).await?;
     Ok((key, true))
@@ -280,6 +287,12 @@ async fn evidence(
     kind: &str,
     version: &str,
 ) -> Result<()> {
-    audit(db,"insert into private.material_publish_audit(actor_id,action,resource_id,details) values(auth.uid(),$1,$2::text::uuid,$3::text::jsonb)",
-        action,key,json!({"run_id":run,"ownership_kind":kind,"version_id":version})).await
+    audit(
+        db,
+        crate::admin_activity::MATERIAL_PUBLISH_AUDIT,
+        action,
+        key,
+        json!({"run_id":run,"ownership_kind":kind,"version_id":version}),
+    )
+    .await
 }

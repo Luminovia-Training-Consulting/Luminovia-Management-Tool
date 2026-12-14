@@ -320,6 +320,8 @@ fn operation_failure(
     let name = path.strip_prefix("/rest/v1/rpc/").unwrap_or("");
     let status = DashboardRepository::status(error);
     let (code, message) = match (error, name) {
+        (E::AcademyCourseUnpublished, _) => return (status, axum::Json(serde_json::json!({"code":"PT409","message":"Publish the course before enrolling participants","details":"academy_course_unpublished","hint":null}))).into_response(),
+        (E::AcademyCourseCapacityReached, _) => return (status, axum::Json(serde_json::json!({"code":"PT409","message":"Course capacity reached","details":"academy_course_capacity_reached","hint":null}))).into_response(),
         (E::AcademySeatLimit, _) => return (status, axum::Json(serde_json::json!({"code":"PT409","message":"Academy seat limit reached","details":"academy_seat_limit","hint":null}))).into_response(),
         (E::Conflict, "platform_json_plan") => ("PT409","Plan changed. Reload before saving."),
         (E::BadRequest, "platform_json_plan" | "own_qualification_passport") => ("22023","Invalid request"),

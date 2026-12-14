@@ -161,6 +161,10 @@ pub(super) async fn import(
     let count = materials::attach(db, key, run_id.as_deref(), &job, p).await?;
     sqlx::query("insert into private.plan_cat_receipts(actor_id,request_id,request_digest,template_id,course_run_id,job_id,published) values(auth.uid(),$1::text::uuid,$2,$3::text::uuid,$4::text::uuid,$5::text::uuid,$6)").bind(key).bind(hash).bind(&template_id).bind(&run_id).bind(&job).bind(publish).execute(&mut *db).await?;
     let detail = json!({"template_id":template_id,"course_run_id":run_id,"job_id":job,"published":publish,"file_count":count});
-    sqlx::query("insert into private.plan_cat_audit(actor_id,action,resource_id,details) values(auth.uid(),'course.json.imported',$1::text::uuid,$2::text::jsonb)").bind(&job).bind(detail.to_string()).execute(db).await?;
+    sqlx::query(crate::admin_activity::PLAN_CAT_AUDIT)
+        .bind(&job)
+        .bind(detail.to_string())
+        .execute(db)
+        .await?;
     Ok(job)
 }

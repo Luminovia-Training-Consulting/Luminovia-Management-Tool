@@ -191,6 +191,10 @@ async fn apply(
         return Err(STALE);
     }
     webhooks::finish(db, &deliveries).await?;
-    sqlx::query("insert into private.archive_write_audit(actor_id,action,resource_id,details) select auth.uid(),'course.visibility.changed',v.key::uuid,v.details::jsonb from unnest($1::text[],$2::text[]) v(key,details)").bind(keys).bind(events).execute(db).await?;
+    sqlx::query(crate::admin_activity::ARCHIVE_WRITE_AUDIT)
+        .bind(keys)
+        .bind(events)
+        .execute(db)
+        .await?;
     Ok(())
 }

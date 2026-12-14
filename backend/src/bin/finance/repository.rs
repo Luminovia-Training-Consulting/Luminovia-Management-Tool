@@ -129,7 +129,10 @@ impl DashboardRepository {
             ReadError::ExistingCourse => StatusCode::CONFLICT,
             ReadError::PasswordSetup => StatusCode::PRECONDITION_REQUIRED,
             ReadError::AuthenticatorRequired => StatusCode::PRECONDITION_FAILED,
-            ReadError::Conflict | ReadError::AcademySeatLimit => StatusCode::CONFLICT,
+            ReadError::Conflict
+            | ReadError::AcademySeatLimit
+            | ReadError::AcademyCourseUnpublished
+            | ReadError::AcademyCourseCapacityReached => StatusCode::CONFLICT,
             ReadError::RateLimited => StatusCode::TOO_MANY_REQUESTS,
             ReadError::FinancialReview => StatusCode::UNPROCESSABLE_ENTITY,
             ReadError::BadRequest => StatusCode::BAD_REQUEST,

@@ -304,6 +304,9 @@ function workerArtifacts(sourceRoot, tracked) {
 const RUST_TOOLCHAIN = "1.100.1";
 const RUST_TARGET = "x86_64-unknown-linux-gnu";
 const RUST_FEATURES = ["calendar-api", "finance-db"];
+// Keep the five systemd binaries and their mount unchanged. This sixth
+// artifact has its own fixed destination, outside that shared directory.
+const REMOVAL_AUTH = "luminovia-removal-auth";
 const RUST_BINS = [
     "luminovia-academy",
     "luminovia-api",
@@ -327,6 +330,8 @@ const RUST_OPTIONAL_FILES = [
     "deploy/hostinger/finance/luminovia-worker@mail.service.d/isolation.conf",
     "deploy/hostinger/finance/luminovia-worker@webhook.service.d/isolation.conf",
     "deploy/hostinger/finance/luminovia-worker@removal.service.d/isolation.conf",
+    "deploy/hostinger/finance/luminovia-worker@removal.service.d/account.conf",
+    "deploy/hostinger/finance/native-removal-auth.yml",
     "deploy/hostinger/finance/native-compose.yml",
     "deploy/hostinger/finance/native-database.conf",
     "deploy/hostinger/finance/native-database.md",
@@ -410,15 +415,17 @@ function rustArtifacts(sourceRoot, commit) {
         if (!version.includes("release: " + RUST_TOOLCHAIN) || !version.includes("host: " + RUST_TARGET))
             throw new Error("Incompatible KVM1 Rust compiler.");
         execFileSync(cargo, ["fetch", "--locked", "--target", RUST_TARGET], build);
+        const targets = [...RUST_BINS, REMOVAL_AUTH];
         execFileSync(cargo, [
             "build", "--release", "--frozen", "--target", RUST_TARGET,
             "--features", RUST_FEATURES.join(","),
-            ...RUST_BINS.flatMap((name) => ["--bin", name]),
+            ...targets.flatMap((name) => ["--bin", name]),
         ], build);
 
         const artifacts = new Map();
         const binaries = [];
-        for (const name of RUST_BINS) {
+        let removalAuth;
+        for (const name of targets) {
             const input = join(workspace, "target", RUST_TARGET, "release", name);
             plainFile(input, workspace);
             const data = readWorkerInput(input);
@@ -426,13 +433,15 @@ function rustArtifacts(sourceRoot, commit) {
                 data[4] !== 2 || data[5] !== 1 || data.readUInt16LE(16) !== 3 ||
                 data.readUInt16LE(18) !== 62)
                 throw new Error("Expected an x86-64 Linux PIE executable.");
-            const path = "deploy/hostinger/rust/" + name;
-            binaries.push({path, sha256: hash(data), size: data.length});
+            const path = (name === REMOVAL_AUTH ? "deploy/hostinger/finance/" : "deploy/hostinger/rust/") + name;
+            const record = {path, sha256: hash(data), size: data.length};
+            if (name === REMOVAL_AUTH) removalAuth = record;
+            else binaries.push(record);
             artifacts.set(path, data);
         }
         const metadata = Buffer.from(JSON.stringify({
             schemaVersion: 1, commit, toolchain: RUST_TOOLCHAIN, target: RUST_TARGET,
-            profile: "release", features: RUST_FEATURES, cargoLockSha256, sourceTree, binaries,
+            profile: "release", features: RUST_FEATURES, cargoLockSha256, sourceTree, binaries, removalAuth,
         }) + "\n");
         if (metadata.length > 16384) throw new Error("Oversized Rust build metadata.");
         artifacts.set("deploy/hostinger/rust/build.json", metadata);

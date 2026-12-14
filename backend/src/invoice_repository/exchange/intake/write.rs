@@ -11,8 +11,12 @@ pub(super) async fn audit(
     resource: &str,
     details: Value,
 ) -> Result<()> {
-    sqlx::query("insert into private.import_audit(actor_id,action,resource_id,details) values(auth.uid(),$1,$2::text::uuid,$3::text::jsonb)")
-        .bind(action).bind(resource).bind(details.to_string()).execute(db).await?;
+    sqlx::query(crate::admin_activity::IMPORT_AUDIT)
+        .bind(action)
+        .bind(resource)
+        .bind(details.to_string())
+        .execute(db)
+        .await?;
     Ok(())
 }
 async fn topics(
@@ -258,8 +262,9 @@ impl Import {
                 .bind(&target.job)
                 .fetch_one(&mut *db)
                 .await?;
-        crate::invoice_repository::claim_rules::clear(db).await?;
         let claim: &str = claim.try_get("id")?;
+        crate::invoice_repository::assignment_snapshot::capture(db, claim).await?;
+        crate::invoice_repository::claim_rules::clear(db).await?;
         crate::invoice_repository::orders::confirmed(db, claim).await?;
         let sessions=sqlx::query_as("select starts_at::text,ends_at::text from private.import_slots where job_id=$1::text::uuid limit 50001").bind(&target.job).fetch_all(&mut *db).await?;
         crate::invoice_repository::slot_write::Target::Import

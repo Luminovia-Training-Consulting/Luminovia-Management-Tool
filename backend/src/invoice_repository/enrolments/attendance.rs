@@ -132,8 +132,11 @@ async fn lock(
     )
 }
 async fn audit(db: &mut PgConnection, run: &str, details: Value) -> Result<Value> {
-    sqlx::query("insert into private.enrol_write_audit(actor_id,action,resource_id,details) values(auth.uid(),'course.enrolment.changed',$1::text::uuid,$2::text::jsonb)")
- .bind(run).bind(details.to_string()).execute(db).await?;
+    sqlx::query(crate::admin_activity::ENROL_WRITE_AUDIT)
+        .bind(run)
+        .bind(details.to_string())
+        .execute(db)
+        .await?;
     Ok(Value::Null)
 }
 pub(super) async fn manage(db: &mut PgConnection, q: Change) -> Result<Value> {
@@ -187,6 +190,7 @@ pub(super) async fn manage(db: &mut PgConnection, q: Change) -> Result<Value> {
             .execute(&mut *db)
             .await?;
     }
+    crate::invoice_repository::academy_capacity::finish(db).await?;
     if let Some(notice) = notice {
         notice.emit(db, &c.run).await?;
     }

@@ -162,8 +162,12 @@ async fn request_lock(db: &mut PgConnection, request: &str) -> Result<()> {
     Ok(())
 }
 async fn audit(db: &mut PgConnection, action: &str, resource: &str, details: Value) -> Result<()> {
-    sqlx::query("insert into private.release_write_audit(actor_id,action,resource_id,details) values(auth.uid(),$1,$2::text::uuid,$3::text::jsonb)")
- .bind(action).bind(resource).bind(details.to_string()).execute(db).await?;
+    sqlx::query(crate::admin_activity::RELEASE_WRITE_AUDIT)
+        .bind(action)
+        .bind(resource)
+        .bind(details.to_string())
+        .execute(db)
+        .await?;
     Ok(())
 }
 async fn notify(

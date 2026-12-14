@@ -40,8 +40,11 @@ async fn duplicate(db: &mut PgConnection, source: &str, internal: bool) -> Resul
         .bind(&target)
         .execute(&mut *db)
         .await?;
-    sqlx::query("insert into private.duplicate_events(actor_id,action,resource_id,details) values(auth.uid(),'course.run.duplicated',$1::text::uuid,$2::text::jsonb)")
- .bind(&target).bind(json!({"source":source}).to_string()).execute(db).await?;
+    sqlx::query(crate::admin_activity::DUPLICATE_EVENTS)
+        .bind(&target)
+        .bind(json!({"source":source}).to_string())
+        .execute(db)
+        .await?;
     Ok(target)
 }
 

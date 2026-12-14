@@ -96,16 +96,13 @@ async fn complete(
     if state.as_deref() != Some("scanning") || (!invoice && doc != "scanning") {
         return Err(if invoice { DENIED } else { STALE });
     }
-    let updated = sqlx::query(
-        "update private.billing_worker_version set status='clean',sha256=$1,scanner_version=$2
- where id=$3::text::uuid and document_id=$4::text::uuid and status='scanning'",
-    )
-    .bind(input.sha256)
-    .bind(scanner)
-    .bind(&version)
-    .bind(&document)
-    .execute(&mut *db)
-    .await?;
+    let updated = sqlx::query(crate::admin_activity::BILLING)
+        .bind(input.sha256)
+        .bind(scanner)
+        .bind(&version)
+        .bind(&document)
+        .execute(&mut *db)
+        .await?;
     if updated.rows_affected() != 1 {
         return Err(STALE);
     }
@@ -119,8 +116,12 @@ async fn complete(
     } else {
         "document.scan_clean"
     };
-    let event=sqlx::query("insert into private.billing_worker_audit(actor_id,action,resource_id) values($1::text::uuid,$2,$3::text::uuid)")
- .bind(&actor).bind(action).bind(&document).execute(&mut *db).await?;
+    let event = sqlx::query(crate::admin_activity::BILLING_SCAN)
+        .bind(&actor)
+        .bind(action)
+        .bind(&document)
+        .execute(&mut *db)
+        .await?;
     if event.rows_affected() != 1 {
         return Err(INVALID);
     }

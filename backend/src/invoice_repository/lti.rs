@@ -76,8 +76,12 @@ async fn writer(
     Ok(text(&r, "id")?.to_owned())
 }
 async fn audit(db: &mut PgConnection, run: &str, action: &str, details: Value) -> Result<()> {
-    sqlx::query("insert into private.placement_audit(actor_id,action,resource_id,details) values(auth.uid(),$1,$2::text::uuid,$3::text::jsonb)")
- .bind(action).bind(run).bind(details.to_string()).execute(db).await?;
+    sqlx::query(crate::admin_activity::PLACEMENT_AUDIT)
+        .bind(action)
+        .bind(run)
+        .bind(details.to_string())
+        .execute(db)
+        .await?;
     Ok(())
 }
 pub(super) fn origin(uri: &str) -> Option<String> {

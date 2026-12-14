@@ -183,7 +183,12 @@ impl Request {
         details: Value,
         result: &Value,
     ) -> Result<()> {
-        sqlx::query("insert into private.swap_write_events(actor_id,action,resource_id,details) values(auth.uid(),$1,$2::text::uuid,$3::text::jsonb)").bind(event).bind(key).bind(details.to_string()).execute(&mut *db).await?;
+        sqlx::query(crate::admin_activity::SWAP_WRITE_EVENTS)
+            .bind(event)
+            .bind(key)
+            .bind(details.to_string())
+            .execute(&mut *db)
+            .await?;
         sqlx::query("insert into private.swap_write_receipts(actor_id,request_id,payload,result) values(auth.uid(),$1::text::uuid,$2::text::jsonb,$3::text::jsonb)").bind(&self.key).bind(self.payload.to_string()).bind(result.to_string()).execute(db).await?;
         Ok(())
     }

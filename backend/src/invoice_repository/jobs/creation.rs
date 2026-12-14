@@ -295,6 +295,11 @@ async fn client_lock(db: &mut PgConnection) -> Result<()> {
     Ok(())
 }
 async fn audit(db: &mut PgConnection, key: &str, event: &str, facts: Value) -> Result<()> {
-    sqlx::query("insert into private.create_job_audit(actor_id,action,resource_id,details) values(auth.uid(),$1,$2::text::uuid,$3::text::jsonb)").bind(event).bind(key).bind(facts.to_string()).execute(db).await?;
+    sqlx::query(crate::admin_activity::CREATE_JOB_AUDIT)
+        .bind(event)
+        .bind(key)
+        .bind(facts.to_string())
+        .execute(db)
+        .await?;
     Ok(())
 }

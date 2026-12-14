@@ -110,14 +110,11 @@ pub(super) async fn class(db: &mut PgConnection, p: Class) -> Result<Value> {
         if changed.rows_affected() != 1 {
             return Err(CONFLICT);
         }
-        sqlx::query(
-            "insert into private.participant_class_audit(actor_id,action,resource_id,details)
-            values(auth.uid(),'company.participant_class_changed',$1::text::uuid,$2::text::jsonb)",
-        )
-        .bind(p.p_organisation_id)
-        .bind(json!({"user_id":user,"class_id":selected}).to_string())
-        .execute(db)
-        .await?;
+        sqlx::query(crate::admin_activity::PARTICIPANT_CLASS_AUDIT)
+            .bind(p.p_organisation_id)
+            .bind(json!({"user_id":user,"class_id":selected}).to_string())
+            .execute(db)
+            .await?;
     }
     Ok(Value::Null)
 }
@@ -186,8 +183,7 @@ pub(super) async fn save(db: &mut PgConnection, p: Profile) -> Result<Value> {
     if changed.rows_affected() != 1 {
         return Err(CONFLICT);
     }
-    sqlx::query("insert into private.participant_profile_audit(actor_id,action,resource_id,details)
-        values(auth.uid(),'account.profile_updated',$1::text::uuid,$2::text::jsonb)")
+    sqlx::query(crate::admin_activity::PARTICIPANT_PROFILE_AUDIT)
         .bind(&person.p_user_id).bind(json!({"fields":["display_name","locale","time_zone"],"organisation_id":person.p_organisation_id}).to_string()).execute(&mut *db).await?;
     profile(db, person).await
 }

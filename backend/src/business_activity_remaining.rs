@@ -33,11 +33,13 @@ macro_rules! guarded {
     };
 }
 
+include!("participant_activity_sql.rs");
+
 macro_rules! more_commands {
     ($(($schema:literal,$kind:literal,$column:literal,$mode:literal) {
         $($name:ident: $operation:literal, $query:literal, $key:literal $(,$args:literal)*;)+
     })+) => {
-        $($(pub(crate) const $name: &str = guarded!($kind,$operation,$query,$key $(,$args)*);)+)+
+        $($(pub(crate) const $name: &str = participant_statement!($name,$kind,$operation,$query,$key $(,$args)*);)+)+
         #[allow(dead_code)]
         pub(crate) const ADDITIONAL: &[Hook] = &[
             $((concat!($schema,".",$kind),$column,$mode,&[$($name),+]),)+

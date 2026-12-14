@@ -1,6 +1,8 @@
 //! Print-only, single-use provisioning. Writable projections are restricted
 //! to due work in the selected database and never confer base-table access.
 use super::LOGIN;
+#[path = "../../reader/audit_producers.rs"]
+mod audit_producers;
 use std::io::{self, Write};
 
 pub(crate) fn emit(w: &mut impl Write) -> io::Result<()> {
@@ -202,17 +204,22 @@ insert into portal_publication.schedule(family) values ('course'),('job');"#
  where e.course_run_id=t.target and (e.course_content_version is null or e.course_content_version=r.version)) with local check option"#,
         "select,update(course_content_version)",
     )?;
-    view(
-        w,
-        "audit",
-        r#"select actor_id,action,resource_id,details from public.audit_events a
+    let rows = r#"select actor_id,action,resource_id,details from public.audit_events a
  where exists(select from portal_publication.target t where t.target=a.resource_id
  and ((a.actor_id is null and ((t.family='course' and a.action='course.content.review_blocked') or
  (t.family='job' and a.action='job.publication.blocked'))) or (a.actor_id=t.actor and
  ((t.family='course' and a.action='course.content.published') or (t.family='job' and a.action='job.lifecycle.published')))))
- with local check option"#,
-        "insert",
+ with local check option"#;
+    view(w, "audit", rows, "insert")?;
+    audit_producers::PUBLICATION.source(
+        w,
+        LOGIN,
+        "portal_publication.journal_source",
+        rows,
+        luminovia_backend::admin_activity::PUBLICATION,
     )?;
+    audit_producers::PUBLICATION.target(w, LOGIN)?;
+    audit_producers::install(w, LOGIN)?;
     super::job_views::install(w)?;
     writeln!(w, "commit;")
 }

@@ -193,7 +193,11 @@ async fn import(db: &mut PgConnection, p: Input, group: bool) -> Result<Value> {
             let title = topic.trim_matches(' ');
             ensure(!title.is_empty())?;
             sqlx::query("insert into private.package_write_revisions(question_id,revision,content,topic,difficulty,archived,created_by) values($1::text::uuid,1,$2::text::jsonb,$3,'introductory',false,auth.uid())").bind(&key).bind(question.to_string()).bind(title).execute(&mut *db).await?;
-            sqlx::query("insert into private.assess_lock_audit(actor_id,action,resource_id,details) values(auth.uid(),'course.question_bank.save',$1::text::uuid,$2::text::jsonb)").bind(&key).bind(json!({"run_id":run,"revision":1,"archived":false}).to_string()).execute(&mut *db).await?;
+            sqlx::query(crate::admin_activity::ASSESS_LOCK_AUDIT_COURSE_QUESTION_BANK_SAVE)
+                .bind(&key)
+                .bind(json!({"run_id":run,"revision":1,"archived":false}).to_string())
+                .execute(&mut *db)
+                .await?;
             sqlx::query("insert into private.package_write_imports(organisation_id,package_sha256,package_position,question_id,attribution,imported_by) values($1::text::uuid,$2,$3,$4::text::uuid,$5::text::jsonb,auth.uid())").bind(&org).bind(hash).bind(position).bind(&key).bind(attribution.to_string()).execute(&mut *db).await?;
             key
         };

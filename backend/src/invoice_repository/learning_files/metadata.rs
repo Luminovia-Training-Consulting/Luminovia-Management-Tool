@@ -275,7 +275,13 @@ async fn save(
     .bind(content.to_string())
     .execute(&mut *db)
     .await?;
-    audit(db,"insert into private.material_edit_audit(actor_id,action,resource_id,details) values(auth.uid(),$1,$2::text::uuid,$3::text::jsonb)",
-        "course.material_metadata_revised",key,json!({"run_id":run,"version_id":text(&row,"file")?,"revision":next})).await?;
+    audit(
+        db,
+        crate::admin_activity::MATERIAL_EDIT_AUDIT,
+        "course.material_metadata_revised",
+        key,
+        json!({"run_id":run,"version_id":text(&row,"file")?,"revision":next}),
+    )
+    .await?;
     Ok(json!(next))
 }

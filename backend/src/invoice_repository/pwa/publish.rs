@@ -180,8 +180,12 @@ impl InvoiceRepository {
                 json!({"installation_id":installation,"version":version,"custom":true})
             }
         };
-        sqlx::query("insert into private.pwa_publish_audit(actor_id,action,details) values($1::text::uuid,$2,$3::text::jsonb)")
-            .bind(actor).bind(event).bind(json!({"version":version,"using_release_default":false}).to_string()).execute(&mut *tx).await?;
+        sqlx::query(crate::admin_activity::PWA_PUBLISH_AUDIT)
+            .bind(actor)
+            .bind(event)
+            .bind(json!({"version":version,"using_release_default":false}).to_string())
+            .execute(&mut *tx)
+            .await?;
         let data = serde_json::to_vec(&response).map_err(|_| INVALID)?;
         tx.commit().await?;
         Ok(data)

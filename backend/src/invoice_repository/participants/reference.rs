@@ -68,8 +68,11 @@ pub(super) async fn save(db: &mut PgConnection, p: Input) -> Result<Value> {
     if changed.rows_affected() != 1 {
         return Err(ReadError::Conflict);
     }
-    sqlx::query("insert into private.participant_edit_audit(actor_id,action,resource_id,details)
-        values ($1::text::uuid,'company.participant_reference_changed',$2::text::uuid,$3::text::jsonb)")
-        .bind(actor).bind(org).bind(json!({"user_id":user,"version":next}).to_string()).execute(db).await?;
+    sqlx::query(crate::admin_activity::PARTICIPANT_EDIT_AUDIT)
+        .bind(actor)
+        .bind(org)
+        .bind(json!({"user_id":user,"version":next}).to_string())
+        .execute(db)
+        .await?;
     Ok(json!({"company_reference":reference,"version":next}))
 }

@@ -21,6 +21,9 @@ pub(super) async fn operation(
     let table = root(kind)?;
     validate_context(&row, kind)?;
     authority::replay(db, &row).await?;
+    if kind == "account" {
+        account::bind(db, row.try_get("target_id")?).await?;
+    }
     if kind == "document" && !row.try_get::<bool, _>("applied")? {
         let actor = authority::authorize(db, kind, row.try_get("target_id")?)
             .await?
@@ -88,6 +91,9 @@ pub(super) async fn operation(
             || !snapshot["blockers"].as_array().is_some_and(Vec::is_empty)
         {
             return Err(CHANGED);
+        }
+        if kind == "account" {
+            account::reviewed(&snapshot)?;
         }
         Some(snapshot)
     };
@@ -210,6 +216,9 @@ pub(super) async fn snapshot(
     // Use exactly the preview dispatch (including restricted row digests,
     // invoice authority, root cardinality and contact reassignment hashes).
     let mut now = super::super::review(db, c, s, &op.result.kind, &op.result.id, actor).await?;
+    if op.result.kind == "account" {
+        account::reconcile(db, &op.result.id, &mut now, expected).await?;
+    }
     // A non-owner can only review an unmarked job material. A matching
     // already-marked digest would bypass that prerequisite. Force a fresh
     // comparison with the pre-confirmation null marker in that case.

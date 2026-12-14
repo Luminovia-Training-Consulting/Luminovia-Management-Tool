@@ -10,6 +10,8 @@ use super::{
     period::{stamp, utc},
 };
 use crate::company_integration::{is_participant_id, is_uuid};
+#[path = "../enrolment_sql.rs"]
+mod enrolment_sql;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -249,6 +251,18 @@ async fn enrol(db: &mut PgConnection, course: &str, person: &str, key: &str) -> 
         Some(_) => return Ok(status("conflict")),
         None => {
             let mut savepoint = db.begin().await?;
+            match super::academy_capacity::Writer::Integration
+                .check(&mut savepoint, "enrolled")
+                .await
+            {
+                Err(
+                    ReadError::AcademyCourseUnpublished | ReadError::AcademyCourseCapacityReached,
+                ) => {
+                    savepoint.rollback().await?;
+                    return Ok(status("conflict"));
+                }
+                result => result?,
+            }
             match create(&mut savepoint, key).await {
                 Ok(()) => savepoint.commit().await?,
                 Err(e)
@@ -277,28 +291,23 @@ async fn create(db: &mut PgConnection, key: &str) -> WriteResult {
             .fetch_one(&mut *db)
             .await?;
     changed(
-        sqlx::query(
-            "insert into private.ciw_enrol(course_run_id,user_id,status,enrolled_by)
-        values($1::text::uuid,$2::text::uuid,'enrolled',$3::text::uuid)",
-        )
-        .bind(&course)
-        .bind(&user)
-        .bind(&actor)
-        .execute(&mut *db)
-        .await?,
+        sqlx::query(enrolment_sql::INTEGRATION_ENROL)
+            .bind(&course)
+            .bind(&user)
+            .bind(&actor)
+            .execute(&mut *db)
+            .await?,
     )?;
+    super::academy_capacity::finish(db).await?;
     let details =
         json!({"status":"enrolled","previous":null,"user_id":user,"integration_key_id":key});
     changed(
-        sqlx::query(
-            "insert into private.ciw_audit(actor_id,action,resource_id,details)
-        values($1::text::uuid,'course.enrolment.changed',$2::text::uuid,$3::text::jsonb)",
-        )
-        .bind(actor)
-        .bind(course)
-        .bind(details.to_string())
-        .execute(&mut *db)
-        .await?,
+        sqlx::query(crate::admin_activity::INTEGRATION)
+            .bind(actor)
+            .bind(course)
+            .bind(details.to_string())
+            .execute(&mut *db)
+            .await?,
     )?;
     let rooms: Vec<String> =
         sqlx::query_scalar("select id::text from private.ciw_rooms r order by r.id for update")

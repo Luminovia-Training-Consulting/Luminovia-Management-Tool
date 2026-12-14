@@ -110,6 +110,7 @@ impl Scope {
         if kind == "account" {
             s.merge();
         }
+        removal::cleanup::Cleanup::include(db, &mut s).await?;
         Ok(s)
     }
     pub(super) fn base(c: &Catalog, kind: &str, id: &str) -> Result<Self> {

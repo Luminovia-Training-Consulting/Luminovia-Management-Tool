@@ -191,8 +191,15 @@ pub async fn lti_complete_dynamic_registration(
         .bind(title).bind(input.login).bind(input.redirect).bind(input.target).bind(scopes.iter().any(|s|s==ROSTER))
         .bind(scopes.iter().any(|s|s.starts_with(AGS))).bind(input.picker).bind(&scopes).fetch_optional(&mut *db).await?.ok_or(DENIED)?;
     let deployment = text(&row, "id")?;
-    if sqlx::query("insert into private.lw_audit(actor_id,action,resource_id,details) select actor,'course.lti_dynamic_registration_staged',run_id,$1::text::jsonb from private.lw_manager")
-        .bind(json!({"registration":deployment,"active":false}).to_string()).execute(&mut *db).await?.rows_affected()!=1{return Err(DENIED)}
+    if sqlx::query(crate::admin_activity::STAGED)
+        .bind(json!({"registration":deployment,"active":false}).to_string())
+        .execute(&mut *db)
+        .await?
+        .rows_affected()
+        != 1
+    {
+        return Err(DENIED);
+    }
     if sqlx::query("delete from private.lw_grant")
         .execute(db)
         .await?

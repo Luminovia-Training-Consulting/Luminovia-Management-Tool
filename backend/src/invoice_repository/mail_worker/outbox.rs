@@ -43,48 +43,74 @@ async fn lease(
         return Err(BAD);
     }
     let expired = if push {
-        "select id::text,state::text from private.relay_push where state in('leased','sending') and lease_until<=now() order by lease_until,id limit 100 for update skip locked"
+        "select id::text,state::text,attempts::int from private.relay_push where state in('leased','sending') and lease_until<=now() order by lease_until,id limit 100 for update skip locked"
     } else {
-        "select id::text,state::text from private.relay_email where state in('leased','sending') and lease_until<=now() order by lease_until,id limit 100 for update skip locked"
+        "select id::text,state::text,attempts::int from private.relay_email where state in('leased','sending') and lease_until<=now() order by lease_until,id limit 100 for update skip locked"
     };
-    let rows: Vec<(String, String)> = sqlx::query_as(expired).fetch_all(&mut *db).await?;
+    let rows: Vec<(String, String, i32)> = sqlx::query_as(expired).fetch_all(&mut *db).await?;
     // A crashed sender may have transmitted DATA. Never return an expired
     // sending lease to the queue. A leased-only attempt did not touch the wire.
     let mut pending = Vec::new();
+    let mut restored = Vec::new();
     let mut uncertain = Vec::new();
-    for (key, state) in rows {
+    for (key, state, attempts) in rows {
         if state == "sending" {
             uncertain.push(key)
         } else {
+            restored.push(attempts.saturating_sub(1).max(0));
             pending.push(key)
         }
     }
     if !pending.is_empty() {
         let reset = if push {
-            "update private.relay_push set state='pending',attempts=greatest(0,attempts-1),lease_until=null,error_code='lease_expired',finished_at=null where id=any($1::text[]::uuid[])"
+            "update private.relay_push set state='pending',attempts=v.n,lease_until=null,error_code='lease_expired',finished_at=null from unnest($1::text[],$2::int[]) as v(k,n) where id=v.k::uuid"
         } else {
-            "update private.relay_email set state='pending',attempts=greatest(0,attempts-1),lease_until=null,error_code='lease_expired',finished_at=null,available_at=now() where id=any($1::text[]::uuid[])"
+            "update private.relay_email set state='pending',attempts=v.n,lease_until=null,error_code='lease_expired',finished_at=null,available_at=now() from unnest($1::text[],$2::int[]) as v(k,n) where id=v.k::uuid"
         };
-        sqlx::query(reset).bind(pending).execute(&mut *db).await?;
+        sqlx::query(reset)
+            .bind(pending)
+            .bind(restored)
+            .execute(&mut *db)
+            .await?;
     }
     if !uncertain.is_empty() {
         let stop = if push {
-            "update private.relay_push set state='uncertain',lease_until=null,error_code='lease_expired',finished_at=now() where id=any($1::text[]::uuid[])"
+            crate::invoice_repository::delivery_activity::EXPIRED
         } else {
             "update private.relay_email set state='uncertain',lease_until=null,error_code='send_lease_expired',finished_at=now(),available_at=now() where id=any($1::text[]::uuid[])"
         };
         sqlx::query(stop).bind(uncertain).execute(&mut *db).await?;
     }
-    let claim = if push {
-        "with candidate as (select id from private.relay_push where state='pending' and available_at<=now() and attempts<5 order by available_at,id limit $1 for update skip locked)
- update private.relay_push set state='leased',attempts=attempts+1,lease_token=gen_random_uuid(),lease_until=now()+interval '5 minutes',last_outcome=null
- where id in(select id from candidate) returning id::text,lease_token::text"
+    let candidates = if push {
+        "select id::text,attempts::int,now()::text from private.relay_push where state='pending' and available_at<=now() and attempts<5 order by available_at,id limit $1 for update skip locked"
     } else {
-        "with candidate as (select id from private.relay_email where state='pending' and available_at<=now() and attempts<5 order by available_at,id limit $1 for update skip locked)
- update private.relay_email set state='leased',attempts=attempts+1,lease_token=gen_random_uuid(),lease_until=now()+interval '5 minutes',last_outcome=null,academy_authorized_at=null
- where id in(select id from candidate) returning id::text,lease_token::text"
+        "select id::text,attempts::int,now()::text from private.relay_email where state='pending' and available_at<=now() and attempts<5 order by available_at,id limit $1 for update skip locked"
     };
-    let rows: Vec<(String, String)> = sqlx::query_as(claim).bind(limit).fetch_all(db).await?;
+    let rows = sqlx::query_as::<_, (String, i32, String)>(candidates)
+        .bind(limit)
+        .fetch_all(&mut *db)
+        .await?;
+    let Some((_, _, reference)) = rows.first() else {
+        return Ok(vec![]);
+    };
+    let deadline = after(super::super::period::stamp(reference)?, 300)?;
+    let (ids, attempts): (Vec<_>, Vec<_>) = rows.into_iter().map(|(id, a, _)| (id, a + 1)).unzip();
+    let claim = if push {
+        "update private.relay_push set state='leased',attempts=v.n,lease_token=gen_random_uuid(),lease_until=$3::text::timestamptz,last_outcome=null
+         from unnest($1::text[],$2::int[]) as v(k,n) where id=v.k::uuid and state='pending' returning id::text,lease_token::text"
+    } else {
+        "update private.relay_email set state='leased',attempts=v.n,lease_token=gen_random_uuid(),lease_until=$3::text::timestamptz,last_outcome=null,academy_authorized_at=null
+         from unnest($1::text[],$2::int[]) as v(k,n) where id=v.k::uuid and state='pending' returning id::text,lease_token::text"
+    };
+    let rows: Vec<(String, String)> = sqlx::query_as(claim)
+        .bind(&ids)
+        .bind(attempts)
+        .bind(deadline)
+        .fetch_all(db)
+        .await?;
+    if rows.len() != ids.len() {
+        return Err(INVALID);
+    }
     Ok(rows
         .into_iter()
         .map(|(id, lease_token)| Lease { id, lease_token })
@@ -137,12 +163,12 @@ async fn finish(
         return Err(BAD);
     }
     let select = if push {
-        "select last_outcome::text,state='sending' and lease_until>now(),attempts::int,true from private.relay_push for update"
+        "select now()::text,last_outcome::text,state='sending' and lease_until>now(),attempts::int,true from private.relay_push for update"
     } else {
-        "select last_outcome::text,state='sending' and lease_until>now(),attempts::int,academy_release_commit is null or academy_authorized_at is not null from private.relay_email for update"
+        "select now()::text,last_outcome::text,state='sending' and lease_until>now(),attempts::int,academy_release_commit is null or academy_authorized_at is not null from private.relay_email for update"
     };
-    let Some((last, sending, attempts, authorized)) =
-        sqlx::query_as::<_, (Option<String>, Option<bool>, i32, bool)>(select)
+    let Some((clock, last, sending, attempts, authorized)) =
+        sqlx::query_as::<_, (String, Option<String>, Option<bool>, i32, bool)>(select)
             .fetch_optional(&mut *db)
             .await?
     else {
@@ -178,21 +204,24 @@ async fn finish(
     };
     let delay = if outcome == "retry" {
         let base = (30_i32 << attempts.clamp(0, 7)).min(3600);
-        Some(base.max(retry_after.unwrap_or_default()))
+        Some(after(
+            super::super::period::stamp(&clock)?,
+            base.max(retry_after.unwrap_or_default()),
+        )?)
     } else {
         None
     };
     let update = if push {
-        "update private.relay_push set state=$1,available_at=coalesce(now()+$2::int*interval '1 second',available_at),lease_until=null,last_outcome=$3,error_code=$4,finished_at=case when $5 then null else now() end"
+        crate::invoice_repository::delivery_activity::FINISHED
     } else {
-        "update private.relay_email set state=$1,available_at=coalesce(now()+$2::int*interval '1 second',available_at),lease_until=null,last_outcome=$3,error_code=$4,finished_at=case when $5 then null else now() end"
+        "update private.relay_email set state=$1,available_at=coalesce($2::text::timestamptz,available_at),lease_until=null,last_outcome=$3,error_code=$4,finished_at=$5::text::timestamptz"
     };
     let changed = sqlx::query(update)
         .bind(state)
         .bind(delay)
         .bind(outcome)
         .bind(error)
-        .bind(state == "pending")
+        .bind((state != "pending").then_some(clock))
         .execute(db)
         .await?;
     if changed.rows_affected() != 1 {

@@ -193,7 +193,10 @@ pub(in crate::invoice_repository) async fn edit(db: &mut PgConnection, p: Edit) 
         return Err(STALE);
     }
     let details = json!({"qualification_topics":topics,"teaching_languages":languages,"document_evidence_required":r.document_evidence_required});
-    sqlx::query("insert into private.market_write_audit(actor_id,action,resource_id,details) values(auth.uid(),'job.matching_requirements_changed',$1::text::uuid,$2::text::jsonb)")
- .bind(&key).bind(details.to_string()).execute(&mut *db).await?;
+    sqlx::query(crate::admin_activity::MARKET_WRITE_AUDIT_JOB_MATCHING_REQUIREMENTS_CHANGED)
+        .bind(&key)
+        .bind(details.to_string())
+        .execute(&mut *db)
+        .await?;
     job(db, &key).await
 }

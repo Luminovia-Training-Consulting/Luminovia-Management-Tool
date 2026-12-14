@@ -45,7 +45,11 @@ fn next(version: i32) -> Result<i32> {
     version.checked_add(1).ok_or(STALE)
 }
 async fn audit(db: &mut PgConnection, event: &'static str, detail: Value) -> Result<()> {
-    sqlx::query("insert into private.branding_edit_audit(actor_id,action,details) values(auth.uid(),$1,$2::text::jsonb)").bind(event).bind(detail.to_string()).execute(db).await?;
+    sqlx::query(crate::admin_activity::BRANDING_EDIT_AUDIT)
+        .bind(event)
+        .bind(detail.to_string())
+        .execute(db)
+        .await?;
     Ok(())
 }
 fn visible(s: &str, limit: usize) -> bool {

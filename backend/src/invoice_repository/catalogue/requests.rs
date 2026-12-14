@@ -206,7 +206,10 @@ pub(super) async fn cancel(db: &mut PgConnection, args: Key) -> Result<Value> {
     }
     request.status = "cancelled".to_owned();
     request.revision(db, "cancelled").await?;
-    sqlx::query("insert into private.request_write_audit(actor_id,action,resource_id) values(auth.uid(),'client.request_cancelled',$1::text::uuid)").bind(&request.key).execute(db).await?;
+    sqlx::query(crate::admin_activity::REQUEST_WRITE_AUDIT_CLIENT_REQUEST_CANCELLED)
+        .bind(&request.key)
+        .execute(db)
+        .await?;
     Ok(Value::Null)
 }
 pub(super) async fn read(db: &mut PgConnection, args: Key) -> Result<Value> {
@@ -376,6 +379,9 @@ pub(super) async fn publish(db: &mut PgConnection, mut p: Publish) -> Result<Val
     request.job = Some(job.clone());
     request.status = "published".into();
     request.revision(db, "published").await?;
-    sqlx::query("insert into private.request_write_audit(actor_id,action,resource_id) values(auth.uid(),'client.request_published',$1::text::uuid)").bind(&request.key).execute(db).await?;
+    sqlx::query(crate::admin_activity::REQUEST_WRITE_AUDIT_CLIENT_REQUEST_PUBLISHED)
+        .bind(&request.key)
+        .execute(db)
+        .await?;
     Ok(json!(job))
 }

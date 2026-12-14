@@ -146,8 +146,12 @@ async fn list_people(db: &mut PgConnection, org: &str) -> Result<Value> {
     Ok(json!({"members":members,"candidates":candidates,"can_add":role.manager}))
 }
 async fn record(db: &mut PgConnection, id: &str, event: &str, details: Value) -> Result<()> {
-    sqlx::query("insert into private.roster_audit(actor_id,action,resource_id,details) values(auth.uid(),$1,$2::text::uuid,$3::text::jsonb)")
-        .bind(event).bind(id).bind(details.to_string()).execute(db).await?;
+    sqlx::query(crate::admin_activity::ROSTER_AUDIT)
+        .bind(event)
+        .bind(id)
+        .bind(details.to_string())
+        .execute(db)
+        .await?;
     Ok(())
 }
 async fn change(db: &mut PgConnection, input: Change) -> Result<Value> {

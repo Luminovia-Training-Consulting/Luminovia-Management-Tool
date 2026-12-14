@@ -49,6 +49,7 @@ impl Command {
         .bind(contract)
         .fetch_one(&mut *db)
         .await?;
+        crate::invoice_repository::assignment_snapshot::capture(db, &claim).await?;
         crate::invoice_repository::claim_rules::clear(db).await?;
         milestone.finish(db, &claim).await?;
         if self.override_missing {
@@ -141,17 +142,20 @@ impl Command {
         .bind(&self.key)
         .fetch_optional(&mut *db)
         .await?;
-        let room=match room{
- Some(r)=>r,
- None=>sqlx::query_scalar("insert into private.allocate_rooms(job_id) values($1::text::uuid) returning id::text").bind(&self.key).fetch_one(&mut *db).await?
- };
+        let room = match room {
+            Some(room) => room,
+            None => crate::invoice_repository::course_ownership::create_room(db, &self.key).await?,
+        };
         self.join(db, &room, false).await?;
         sqlx::query("update private.allocate_rooms set owner_id=$1::text::uuid where id=$2::text::uuid and owner_id is null")
  .bind(&self.person).bind(room).execute(&mut *db).await?;
         if self.review.is_some() {
             let details = json!({"job_id":self.key,"lecturer_id":self.person});
-            sqlx::query("insert into private.allocate_audit(actor_id,action,resource_id,details) values(auth.uid(),'assignment.manually_confirmed',$1::text::uuid,$2::text::jsonb)")
- .bind(claim).bind(details.to_string()).execute(&mut *db).await?;
+            sqlx::query(crate::admin_activity::ALLOCATE_AUDIT)
+                .bind(claim)
+                .bind(details.to_string())
+                .execute(&mut *db)
+                .await?;
         }
         if let Some(run)=sqlx::query_scalar::<_,String>("select id::text from private.allocate_runs for no key update").fetch_optional(&mut *db).await?
  &&let Some(room)=sqlx::query_scalar::<_,String>("select id::text from private.allocate_rooms where course_run_id=$1::text::uuid and kind='participant_course' for update")

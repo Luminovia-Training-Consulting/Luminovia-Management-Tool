@@ -49,7 +49,7 @@ macro_rules! commands {
     ($(($schema:literal,$kind:literal,$column:literal,$mode:literal) {
         $($name:ident: $operation:literal, $query:literal, $key:literal $(,$filter:literal,$result:literal)?;)+
     })+) => {
-        $($(pub(crate) const $name: &str = command!($kind,$operation,$query,$key $(,$filter,$result)?);)+)+
+        $($(pub(crate) const $name: &str = participant_statement!($name,$kind,$operation,$query,$key $(,$filter,$result)?);)+)+
         // This index is consumed only in the reader installer binary.
         #[allow(dead_code)]
         pub(crate) const HOOKS: &[Hook] = &[

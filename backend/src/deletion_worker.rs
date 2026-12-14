@@ -197,6 +197,9 @@ fn validate_work(operation_id: &str, work: &DeletionWork) -> Result<(), Deletion
         || !valid_uuid(&work.operation_id)
         || !valid_kind(&work.kind)
         || !valid_uuid(&work.id)
+        || work.auth_user_id.as_deref()
+            != (work.kind == "account" && work.status != DeletionStatus::Completed)
+                .then_some(work.id.as_str())
         || work
             .auth_user_id
             .as_deref()

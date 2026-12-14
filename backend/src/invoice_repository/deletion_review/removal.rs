@@ -7,7 +7,12 @@ use crate::deletion_worker::{
     ScopedPermit, ServiceFuture, execute_deletion,
 };
 use sqlx::{PgPool, Postgres, Transaction};
+pub(super) mod account;
 mod apply;
+mod auth;
+pub(super) mod cleanup;
+mod dependents;
+pub use auth::configure;
 mod assignment;
 mod manifest;
 mod preflight;
@@ -18,14 +23,14 @@ pub use preflight::{approve, verify};
 pub use storage::{ObjectStorage, verify_storage};
 
 /// Execution is opt-in per kind even when the preview registry grows. Accounts
-/// require a separate Auth phase. Assignment removal must reconcile lecturer
-/// membership, job capacity and audit history. Payments are voided, never removed.
+/// require the separately configured Auth bridge. Payments are voided, never removed.
 pub fn supports(kind: &str) -> bool {
     root(kind).is_ok()
 }
 
 fn root(kind: &str) -> Result<&'static str> {
     match kind {
+        "account" if auth::ready() => review_root(kind),
         "course_run"
         | "job"
         | "assignment"
@@ -121,7 +126,7 @@ impl Worker<'_> {
     }
     async fn issue(&self, session: &InvoiceSession, id: &str) -> Result<String> {
         let mut tx = self.start(session).await?;
-        manifest::operation(&mut tx, id, None).await?;
+        let operation = manifest::operation(&mut tx, id, None).await?;
         let permit = sqlx::query_scalar(
             "insert into private.removal_permits(operation_id,actor_id)
  values($1::text::uuid,auth.uid()) returning id::text",
@@ -130,6 +135,9 @@ impl Worker<'_> {
         .fetch_one(&mut *tx)
         .await?;
         tx.commit().await?;
+        if operation.result.kind == "account" && !operation.applied {
+            account::precheck().await?;
+        }
         Ok(permit)
     }
     async fn verified(&self, p: &Permit<'_>) -> Result<Verified> {
@@ -166,7 +174,7 @@ impl Worker<'_> {
                 if uploads == 0 {
                     manifest::snapshot(&mut tx, &operation, &catalog, &current, &a).await?;
                     apply::check_access(&mut tx, &operation, &current).await?;
-                    apply::check_references(&mut tx, &catalog, &current).await?;
+                    apply::check_before_release(&mut tx, &catalog, &current, &operation).await?;
                 }
                 scope = Some(current);
             } else {
@@ -220,22 +228,20 @@ impl Worker<'_> {
         let db = &mut *state.tx;
         manifest::target_absent(db, op).await?;
         manifest::storage_absent(db, op).await?;
-        preflight::permit(db, p).await?;
-        let id = p.operation_id();
-        let changed=sqlx::query("update private.removal_operations set status='completed',completed_at=clock_timestamp(),objects='[]'::jsonb
- where id=$1::text::uuid and applied and status in ('pending','failed') and actor_id=auth.uid()").bind(id).execute(&mut *db).await?;
-        if changed.rows_affected() != 1 {
-            return Err(CHANGED);
+        if op.result.kind == "account" {
+            account::check_auth_references(db, &op.result.id).await?;
+            if !auth::absent(db, &op.result.id).await? {
+                return Err(CHANGED);
+            }
         }
+        cleanup::complete(db, op, p).await?;
+        let id = p.operation_id();
         sqlx::query("delete from private.removal_permits where operation_id=$1::text::uuid and id<>$2::text::uuid").bind(id).bind(p.permit()).execute(&mut *db).await?;
-        sqlx::query(
-            "delete from private.removal_plans where id=$1::text::uuid and actor_id=auth.uid()",
-        )
-        .bind(&op.plan)
-        .execute(&mut *db)
-        .await?;
-        sqlx::query("insert into public.audit_events(actor_id,action,resource_id,details) values(auth.uid(),'resource.deletion.completed',$1::text::uuid,$2::text::jsonb)")
- .bind(&op.result.id).bind(json!({"operation_id":id,"kind":op.result.kind}).to_string()).execute(db).await?;
+        sqlx::query(crate::admin_activity::COMPLETED)
+            .bind(&op.result.id)
+            .bind(json!({"operation_id":id,"kind":op.result.kind}).to_string())
+            .execute(db)
+            .await?;
         state.tx.commit().await?;
         Ok(DeletionResult {
             status: DeletionStatus::Completed,
@@ -262,12 +268,15 @@ impl DeletionServices for Worker<'_> {
                 .await
                 .map_err(|_| DeletionError::Unavailable)?;
             let result = state.operation.result;
+            let auth_user_id = (result.kind == "account"
+                && result.status != DeletionStatus::Completed)
+                .then(|| result.id.clone());
             Ok(DeletionWork {
                 operation_id: result.operation_id,
                 status: result.status,
                 kind: result.kind,
+                auth_user_id,
                 id: result.id,
-                auth_user_id: None,
                 objects: state.operation.objects,
                 pending_uploads: state.uploads,
             })
@@ -293,11 +302,20 @@ impl DeletionServices for Worker<'_> {
             apply::run(state, p).await.map_err(error)
         })
     }
-    fn delete_auth_user<'a>(&'a self, _: &'a Permit<'a>, _: &'a str) -> ServiceFuture<'a, ()> {
-        Box::pin(async { Err(DeletionError::Unauthorized) })
+    fn delete_auth_user<'a>(&'a self, p: &'a Permit<'a>, user: &'a str) -> ServiceFuture<'a, ()> {
+        Box::pin(async move {
+            let state = self.verified(p).await.map_err(error)?;
+            auth::invoke(state, p, user, true)
+                .await
+                .map(|_| ())
+                .map_err(error)
+        })
     }
-    fn auth_user_absent<'a>(&'a self, _: &'a Permit<'a>, _: &'a str) -> ServiceFuture<'a, bool> {
-        Box::pin(async { Err(DeletionError::Unauthorized) })
+    fn auth_user_absent<'a>(&'a self, p: &'a Permit<'a>, user: &'a str) -> ServiceFuture<'a, bool> {
+        Box::pin(async move {
+            let state = self.verified(p).await.map_err(error)?;
+            auth::invoke(state, p, user, false).await.map_err(error)
+        })
     }
     fn complete<'a>(&'a self, p: &'a Permit<'a>) -> ServiceFuture<'a, DeletionResult> {
         Box::pin(async move { self.finish(p).await.map_err(error) })

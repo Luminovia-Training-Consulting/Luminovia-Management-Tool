@@ -106,8 +106,12 @@ async fn bump(db: &mut PgConnection, key: &str, version: i32) -> Result<i32> {
     Ok(next)
 }
 async fn audit(db: &mut PgConnection, key: &str, action: &str, details: Value) -> Result<()> {
-    sqlx::query("insert into private.market_write_audit(actor_id,action,resource_id,details) values(auth.uid(),$1,$2::text::uuid,$3::text::jsonb)")
- .bind(key).bind(action).bind(details.to_string()).execute(db).await?;
+    sqlx::query(crate::admin_activity::MARKET_WRITE_AUDIT)
+        .bind(key)
+        .bind(action)
+        .bind(details.to_string())
+        .execute(db)
+        .await?;
     Ok(())
 }
 

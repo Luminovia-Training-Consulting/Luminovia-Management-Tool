@@ -349,7 +349,11 @@ pub(super) async fn exam(db: &mut PgConnection, p: Exam) -> Result<Value> {
     }
     milestone.finish(db, &key).await?;
     let result = json!({"required":p.p_required,"version":next});
-    sqlx::query("insert into private.exam_lock_audit(actor_id,action,resource_id,details) values(auth.uid(),'course.exam_requirement_changed',$1::text::uuid,$2::text::jsonb)").bind(key).bind(result.to_string()).execute(db).await?;
+    sqlx::query(crate::admin_activity::EXAM_LOCK_AUDIT)
+        .bind(key)
+        .bind(result.to_string())
+        .execute(db)
+        .await?;
     Ok(result)
 }
 

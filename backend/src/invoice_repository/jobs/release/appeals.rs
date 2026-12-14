@@ -190,7 +190,11 @@ pub(in crate::invoice_repository::jobs) async fn review(
     if changed.rows_affected() != 1 {
         return Err(STALE);
     }
-    sqlx::query("insert into private.appeal_write_audit(actor_id,action,resource_id,details) values(auth.uid(),'assignment.removal_appeal_reviewed',$1::text::uuid,$2::text::jsonb)").bind(&key).bind(json!({"approved":p.p_approve}).to_string()).execute(&mut *db).await?;
+    sqlx::query(crate::admin_activity::APPEAL_WRITE_AUDIT)
+        .bind(&key)
+        .bind(json!({"approved":p.p_approve}).to_string())
+        .execute(&mut *db)
+        .await?;
     if sqlx::query("update private.appeal_write_notifications set read_at=null,created_at=clock_timestamp() where kind='claim_cancelled' and user_id=$1::text::uuid and resource_id=$2::text::uuid").bind(&owner).bind(&key).execute(&mut *db).await?.rows_affected()==0{
   crate::invoice_repository::notification_create::Notice::AppealDecision{user:&owner}.insert(db,&key).await?;
  }

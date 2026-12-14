@@ -84,5 +84,5 @@ pub(super) fn install(out: &mut impl Write, login: &str) -> io::Result<()> {
  grant {grants} on private.webhook_{name} to "{login}";"#
         )?;
     }
-    Ok(())
+    super::delivery_events::install(out, login, false)
 }

@@ -79,7 +79,7 @@ pub(super) async fn enrol(db: &mut PgConnection, q: Enrol) -> Result<Value> {
     }
     scope(db, &pid, &text(&program, "organisation_id")?, &person).await?;
     let courses = edit::steps(db).await?;
-    let locked=sqlx::query("select id from private.path_lock_run where id in(select course_id from private.paths_steps) order by id for no key update").fetch_all(&mut *db).await?;
+    let locked=sqlx::query("select id from private.path_lock_run where id in(select course_id from private.paths_steps) order by id for update").fetch_all(&mut *db).await?;
     if courses.len() != locked.len() {
         return Err(STALE);
     }
@@ -131,7 +131,7 @@ pub(super) async fn start(db: &mut PgConnection, q: Start) -> Result<Value> {
     let program = selected(db).await?;
     scope(db, &pid, &text(&program, "organisation_id")?, &person).await?;
     target(db, &course).await?;
-    sqlx::query("select id from private.path_enrol_run for no key update")
+    sqlx::query("select id from private.path_enrol_run for update")
         .fetch_optional(&mut *db)
         .await?
         .ok_or(DENIED)?;
@@ -157,7 +157,12 @@ pub(super) async fn start(db: &mut PgConnection, q: Start) -> Result<Value> {
     Ok(Value::Null)
 }
 async fn audit(db: &mut PgConnection, action: &str, key: &str, data: Value) -> Result<()> {
-    sqlx::query("insert into private.path_enrol_audit(actor_id,action,resource_id,details) values(auth.uid(),$1,$2::text::uuid,$3::text::jsonb)").bind(action).bind(key).bind(data.to_string()).execute(db).await?;
+    sqlx::query(crate::admin_activity::PATH_ENROL_AUDIT)
+        .bind(action)
+        .bind(key)
+        .bind(data.to_string())
+        .execute(db)
+        .await?;
     Ok(())
 }
 async fn activate(db: &mut PgConnection, course: &str, person: &str) -> Result<()> {
@@ -181,6 +186,7 @@ async fn activate(db: &mut PgConnection, course: &str, person: &str) -> Result<(
         .bind(policy)
         .execute(&mut *db)
         .await?;
+    crate::invoice_repository::academy_capacity::finish(db).await?;
     milestone.finish(db, course).await?;
     audit(
         db,

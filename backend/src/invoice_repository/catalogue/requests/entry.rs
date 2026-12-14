@@ -279,7 +279,10 @@ async fn submit(db: &mut PgConnection, args: Input, brief: Option<Brief>) -> Res
     if !request.content(db).await? {
         return Err(BAD);
     }
-    sqlx::query("insert into private.request_write_audit(actor_id,action,resource_id) values(auth.uid(),'client.request_submitted',$1::text::uuid)").bind(&key).execute(db).await?;
+    sqlx::query(crate::admin_activity::REQUEST_WRITE_AUDIT_CLIENT_REQUEST_SUBMITTED)
+        .bind(&key)
+        .execute(db)
+        .await?;
     Ok(json!(key))
 }
 pub(in crate::invoice_repository::catalogue) async fn create(

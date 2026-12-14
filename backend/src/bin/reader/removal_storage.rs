@@ -60,6 +60,9 @@ create table if not exists private.native_removal_storage_permits (
 revoke all on private.native_removal_storage_permits from public,anon,authenticated,service_role,luminovia_removal_storage;
 grant insert(permit_id,bucket,path) on private.native_removal_storage_permits to "{login}";
 
+create or replace view private.removal_storage_mode with(security_barrier=true) as select {accounts}::boolean as enabled;
+revoke all on private.removal_storage_mode from public,anon,authenticated,service_role;
+grant select on private.removal_storage_mode to "{login}";
 create or replace view private.removal_storage_access with(security_barrier=true) as
       with headers as materialized (
         select nullif(current_setting('request.headers',true),'')::jsonb body

@@ -58,7 +58,12 @@ fn document(sql: &str) -> io::Result<String> {
     ))
 }
 
-pub(crate) fn install(out: &mut impl Write, reviewer: &str, worker: &str) -> io::Result<()> {
+pub(crate) fn install(
+    out: &mut impl Write,
+    reviewer: &str,
+    worker: &str,
+    accounts: bool,
+) -> io::Result<()> {
     super::validate(reviewer)?;
     super::validate(worker)?;
     if reviewer == worker {
@@ -76,6 +81,13 @@ pub(crate) fn install(out: &mut impl Write, reviewer: &str, worker: &str) -> io:
     let review_actor = actor(remaining, "review")?;
     let other_actor = actor(other, "other")?;
     let document_target = document(other)?;
+    let account_kind = if accounts { ",'account'" } else { "" };
+    let account_actor = if accounts {
+        super::super::removal_account::REVIEW
+    } else {
+        ""
+    };
+
     writeln!(
         out,
         r#"
@@ -100,7 +112,7 @@ create or replace view private.deletion_execution_context with(security_barrier=
  and o.kind in ('course_run','job','organisation','organisation_contact','course_template',
  'personal_event','availability','global_event','topic','announcement','course_session','wiki_page',
  'forum_thread','forum_post','chat_room','message','resource_comment','course_review','contract',
- 'invoice','building_block','saved_job_view','document','assignment')
+ 'invoice','building_block','saved_job_view','document','assignment'{account_kind})
  and ((o.status in ('pending','failed') and exists(select from private.deletion_plans plan
  where plan.id=o.plan_id and plan.actor_id=p.id and plan.kind=o.kind and plan.target_id=o.target_id
  and plan.snapshot->'scope'=o.scope and plan.snapshot->'blockers'='[]'::jsonb))
@@ -137,7 +149,8 @@ revoke all on private.deletion_execution_context from public,anon,authenticated,
  or (other_op.kind='job' and other_op.target_id=d.job_id)
  or (other_op.kind='chat_room' and other_op.target_id=d.room_id)
  or exists(select from jsonb_array_elements(other_op.objects) entry
- join public.document_versions v on v.object_path=entry->>'path' where v.document_id=d.id)))));
+ join public.document_versions v on v.object_path=entry->>'path' where v.document_id=d.id)))))
+{account_actor};
 -- The manifest independently verifies both storage fences for each current
 -- version against this exact operation before allowing any object removal.
 
@@ -151,8 +164,8 @@ grant select on private.deletion_visible_room,private.deletion_block_label,
  private.deletion_keys_forum_post_revisions to "{worker}";
 "#
     )?;
-    digests(out, platform, reviewer, worker, false)?;
-    digests(out, other, reviewer, worker, true)
+    digests(out, platform, reviewer, worker, false, accounts)?;
+    digests(out, other, reviewer, worker, true, accounts)
 }
 
 // Reuse the two reviewed catalogue inventories, including their key exclusions.
@@ -165,6 +178,7 @@ fn digests(
     reviewer: &str,
     worker: &str,
     document: bool,
+    accounts: bool,
 ) -> io::Result<()> {
     let start = "with roots as (select unnest(array[";
     let cte = section(sql, start, "select format('grant select(%s)")?;
@@ -172,13 +186,16 @@ fn digests(
         return Err(invalid());
     }
     let family = if document { "other_digest" } else { "digest" };
-    let gate = if document {
+    let gate = if document && accounts {
+        "((e.kind=''document'' and exists(select from private.deletion_document_target d where d.id=e.target))
+         or (e.kind=''account'' and exists(select from private.deletion_account_target t where t.id=e.target)))"
+    } else if document {
         "e.kind=''document'' and exists(select from private.deletion_document_target d where d.id=e.target)"
     } else {
-        "e.kind<>''document''"
+        "e.kind not in (''document'',''account'')"
     };
     // No account-only key or audit projection is part of document removal.
-    let subset = if document {
+    let subset = if document && !accounts {
         "and t.id::regclass::text in ('public.documents','public.document_versions',
  'public.profile_avatars','private.document_organisation','private.qualification_evidence',
  'private.qualification_events','private.course_submissions','private.course_exam_results',

@@ -150,7 +150,10 @@ fn code(e: ReadError) -> &'static str {
         ReadError::Denied => "42501",
         ReadError::PasswordSetup | ReadError::AuthenticatorRequired => "PT401",
         ReadError::RateLimited => "PT429",
-        ReadError::Conflict | ReadError::ExistingCourse => "PT409",
+        ReadError::Conflict
+        | ReadError::ExistingCourse
+        | ReadError::AcademyCourseUnpublished
+        | ReadError::AcademyCourseCapacityReached => "PT409",
         ReadError::BadRequest => "22023",
         ReadError::TooLarge => "54000",
         ReadError::FinancialReview => "PT403",

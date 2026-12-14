@@ -89,7 +89,11 @@ impl Saved {
             .or(self.run.as_ref())
             .or(self.template.as_ref())
             .ok_or(INVALID)?;
-        sqlx::query("insert into private.order_import_audit(actor_id,action,resource_id,details) values(auth.uid(),'course.json.company_imported',$1::text::uuid,$2::text::jsonb)").bind(target).bind(json!({"organisation_id":company,"client_request_id":self.request}).to_string()).execute(db).await?;
+        sqlx::query(crate::admin_activity::ORDER_IMPORT_AUDIT)
+            .bind(target)
+            .bind(json!({"organisation_id":company,"client_request_id":self.request}).to_string())
+            .execute(db)
+            .await?;
         Ok(())
     }
 }

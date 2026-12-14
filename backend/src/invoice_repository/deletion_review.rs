@@ -116,6 +116,34 @@ impl InvoiceRepository {
             Action::Preview(_) => "/rpc/deletion_preview",
             Action::Confirm(_) => "/rpc/deletion_confirm",
         };
+        // Probe the separate identity service without holding SQL locks.
+        // Never consult it for another actor's plan or an unrelated operation.
+        if matches!(&request.0, Action::Preview(t) if t.p_kind == "account")
+            && (request.1.is_none() || !removal::supports("account"))
+        {
+            return Err(DENIED);
+        }
+        if request.1.is_some() && removal::supports("account") {
+            let account = match &request.0 {
+                Action::Preview(target) => target.p_kind == "account",
+                Action::Confirm(input) => {
+                    let mut lookup = self.deletion_transaction(&session, path).await?;
+                    let found = sqlx::query("select 1 from private.deletion_plans
+                        where id=$1::text::uuid and actor_id=auth.uid() and kind='account'
+                        and not exists(select from private.deletion_operations o where o.plan_id=$1::text::uuid)")
+                        .bind(uuid(&input.p_plan_id)?)
+                        .fetch_optional(&mut *lookup)
+                        .await?
+                        .is_some();
+                    lookup.commit().await?;
+                    found
+                }
+                _ => false,
+            };
+            if account {
+                removal::account::precheck().await?;
+            }
+        }
         let mut db = if matches!(&request.0, Action::Jobs) {
             self.transaction(&session, false, path, false).await?
         } else {
@@ -284,6 +312,7 @@ async fn review(
     }
     if kind == "account" {
         other::extend(db, id, &mut snapshot).await?;
+        removal::account::extend(db, id, scope, &mut snapshot).await?;
     }
     if snapshot["counts"][review_root(kind)?]
         .as_u64()
