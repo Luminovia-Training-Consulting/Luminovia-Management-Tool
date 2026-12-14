@@ -16,6 +16,7 @@ type Reservation = { status: string; invitation_id?: string };
 // Testable boundary for actual caller permissions, reservation, delivery and durable completion.
 export type InviteDependencies = {
     enabled: boolean;
+    normalizeInvitation?: (input: unknown) => Promise<InviteBody | null>;
     allowedOrigins: readonly string[];
     appOrigin: string;
     authorize: (token: string) => Promise<boolean>;
@@ -104,7 +105,7 @@ export function createHandler(deps: InviteDependencies) {
                     return respond(413, {error: "request_too_large"});
                 return respond(400, {error: "invalid_request"});
             }
-            const body = parseBody(parsed);
+            const body = deps.normalizeInvitation ? await deps.normalizeInvitation(parsed) : parseBody(parsed);
             if (!body) return respond(400, {error: "invalid_request"});
             const reservation = await deps.reserve(token, body);
             if (reservation.status !== "reserved")

@@ -3,6 +3,7 @@
  * reserved invitations and database-confirmed permanent deletion operations.
  */
 import {nativeService, nativeUser, nativePublic, storageOnly} from "../_shared/native.ts";
+import {nativeInvitations, normalizeInvitation} from "../_shared/invitation-input.ts";
 import {withRequestLogging} from "../_shared/request-logging.ts";
 import {createClient} from "npm:@supabase/supabase-js@2.119.0";
 import {createAccountHandler} from "./handler.ts";
@@ -136,6 +137,7 @@ Deno.serve(withRequestLogging("accounts",
         invitationsEnabled: invitationsAvailable(
             Deno.env.get("PORTAL_INVITES_ENABLED"), appOrigin, origins,
         ),
+        normalizeInvitation: nativeInvitations ? normalizeInvitation : undefined,
         authenticateAcademy: async (token) => {
             const user = await caller(token).auth.getUser(token);
             return !user.error && Boolean(user.data.user);

@@ -128,6 +128,9 @@ impl Worker {
     }
     pub async fn call(&self, name: &str, body: &[u8]) -> Reply {
         let tenant = &self.installation;
+        if self.family == "identity" && name == "normalize_invitation" {
+            return Ok(identity_worker::normalize_invitation(body));
+        }
         let pool = match &self.store {
             Store::Removal(worker) => return worker.call(tenant, name, body).await,
             Store::Portal(repository) => {

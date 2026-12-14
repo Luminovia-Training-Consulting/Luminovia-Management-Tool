@@ -8,6 +8,7 @@ use sqlx::{PgConnection, Postgres, Row, Transaction};
 mod academy;
 mod execute;
 mod internal;
+mod invitation_input;
 mod password;
 mod placement;
 mod provision;
@@ -19,6 +20,7 @@ pub use internal::{
     complete_account_invitation as complete_invitation, complete_invitation_delivery_failure,
     finish_company_participant_invitation,
 };
+pub use invitation_input::normalize_invitation;
 pub use reserve::reserve_academy_company_invitation;
 type Tx<'a> = Transaction<'a, Postgres>;
 type Result<T> = std::result::Result<T, ReadError>;
