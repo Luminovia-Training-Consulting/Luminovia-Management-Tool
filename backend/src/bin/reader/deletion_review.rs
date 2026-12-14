@@ -1,7 +1,10 @@
 use super::Projection;
 #[path = "deletion_review/other.rs"]
 mod other;
+#[path = "deletion_review/remaining.rs"]
+mod remaining;
 pub(super) use other::install as install_other;
+pub(super) use remaining::install as install_remaining;
 pub(super) const PROJECTIONS: &[Projection] = &[Projection::new(
     "deletion_company_jobs",
     r#"select j.id,j.title,j.created_at,o.id organisation_id,o.name organisation_name

@@ -19,6 +19,12 @@ pub(super) async fn lock_actor(db: &mut PgConnection) -> Result<()> {
 pub(super) async fn lock_graph(db: &mut PgConnection, cat: &Catalog, s: &Scope) -> Result<()> {
     let mut tables = BTreeSet::new();
     let audit = String::from("public.audit_events");
+    let room = String::from("public.chat_rooms");
+    let memberships = String::from("public.chat_members");
+    if s.selector("public.messages").is_some() && s.selector("public.chat_rooms").is_none() {
+        tables.insert(&room);
+        tables.insert(&memberships);
+    }
     if s.selector("public.profiles").is_some() {
         tables.insert(&audit);
     }
@@ -118,6 +124,8 @@ pub(super) async fn run(db: &mut PgConnection, p: Confirmation) -> Result<Value>
         "organisation" | "organisation_contact" | "course_template"
     ) {
         entities::context(&kind, &actor)
+    } else if remaining::root(&kind).is_some() {
+        actor.review_context.clone()
     } else if actor.mode == "scoped" {
         json!({"permission":"courses.manage"})
     } else {

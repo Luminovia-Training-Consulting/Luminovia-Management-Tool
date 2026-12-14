@@ -12,6 +12,7 @@ import {
   academyDatabaseComposeArguments,
   readAcademyInstallationStatus,
 } from "./academy-installation.mjs";
+import { inventoryBytes } from "./academy-installation-facts.mjs";
 import { verifyAcademyLicence } from "./academy-licence.mjs";
 import {
   academyMigrationInventory,
@@ -63,7 +64,8 @@ function runDocker(args, input) {
       input,
       encoding: "utf8",
       timeout: 15_000,
-      maxBuffer: 1024 * 1024,
+      maxBuffer:
+        args[0] === "exec" && args[3] === "psql" ? inventoryBytes : 1024 * 1024,
       env: { PATH: process.env.PATH },
     },
   );

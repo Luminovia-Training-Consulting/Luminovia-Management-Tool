@@ -3,6 +3,7 @@
 mod pricing;
 pub use pricing::{PRICING_ROUTES, PricingRequest};
 mod academy;
+pub use academy::seats::installation_occupancy;
 mod academy_profile;
 mod academy_upload;
 mod access;

@@ -439,7 +439,13 @@ fn main() -> io::Result<()> {
     }
     if matches!(
         first.as_deref(),
-        Some("--deletion" | "--deletion-platform" | "--deletion-accounts" | "--mail-writer")
+        Some(
+            "--deletion"
+                | "--deletion-platform"
+                | "--deletion-accounts"
+                | "--deletion-all"
+                | "--mail-writer"
+        )
     ) {
         let login = args
             .next()
@@ -453,11 +459,17 @@ fn main() -> io::Result<()> {
             handover::install(&mut out, &login)?;
             if matches!(
                 first.as_deref(),
-                Some("--deletion-platform" | "--deletion-accounts")
+                Some("--deletion-platform" | "--deletion-accounts" | "--deletion-all")
             ) {
                 deletion_review::install_platform(&mut out, &login)?;
-                if first.as_deref() == Some("--deletion-accounts") {
+                if matches!(
+                    first.as_deref(),
+                    Some("--deletion-accounts" | "--deletion-all")
+                ) {
                     deletion_review::install_other(&mut out, &login)?;
+                    if first.as_deref() == Some("--deletion-all") {
+                        deletion_review::install_remaining(&mut out, &login)?;
+                    }
                 }
             }
         } else {

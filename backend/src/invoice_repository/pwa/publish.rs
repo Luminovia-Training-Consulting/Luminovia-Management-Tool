@@ -83,18 +83,22 @@ fn logo(s: &str) -> Result<Vec<u8>> {
 }
 impl InvoiceRepository {
     /// Service transport only. Never dispatch a caller's signed or anonymous RPC here.
-    pub async fn publish_academy_scanned_logo(&self, body: &[u8]) -> Result<Vec<u8>> {
+    pub async fn publish_academy_scanned_logo(&self, tenant: &str, body: &[u8]) -> Result<Vec<u8>> {
         let p: Logo = arguments(body).ok_or(BAD)?;
         receipt(&p.p_scanner)?;
         let asset = Asset::Logo {
             png: logo(&p.p_png_hex)?,
             scanner: p.p_scanner,
         };
-        self.publish_asset(&p.p_actor, p.p_expected_version, asset)
+        self.publish_asset(tenant, &p.p_actor, p.p_expected_version, asset)
             .await
     }
     /// Service transport only. All three scanner receipts accompany the same revision.
-    pub async fn publish_academy_scanned_pwa_icon(&self, body: &[u8]) -> Result<Vec<u8>> {
+    pub async fn publish_academy_scanned_pwa_icon(
+        &self,
+        tenant: &str,
+        body: &[u8],
+    ) -> Result<Vec<u8>> {
         let p: Icons = arguments(body).ok_or(BAD)?;
         for scanner in &p.p_scanners {
             receipt(scanner)?;
@@ -105,10 +109,16 @@ impl InvoiceRepository {
             mask: icon(&p.p_maskable_512_base64, 1000000, 512)?,
             scanners: p.p_scanners,
         };
-        self.publish_asset(&p.p_actor, p.p_expected_version, asset)
+        self.publish_asset(tenant, &p.p_actor, p.p_expected_version, asset)
             .await
     }
-    async fn publish_asset(&self, actor: &str, expected: i32, asset: Asset) -> Result<Vec<u8>> {
+    async fn publish_asset(
+        &self,
+        tenant: &str,
+        actor: &str,
+        expected: i32,
+        asset: Asset,
+    ) -> Result<Vec<u8>> {
         parse_uuid_bytes(actor).map_err(|_| BAD)?;
         if expected < 0 {
             return Err(BAD);
@@ -150,6 +160,9 @@ impl InvoiceRepository {
                 .fetch_optional(&mut *tx)
                 .await?
                 .ok_or(DENIED)?;
+        if !installation.eq_ignore_ascii_case(tenant) {
+            return Err(DENIED);
+        }
         let response = match asset {
             Asset::Logo { png, scanner } => {
                 sqlx::query("update private.pwa_publish_logo set version=$1,png=$2,scanner=$3 where version=$4 returning version")

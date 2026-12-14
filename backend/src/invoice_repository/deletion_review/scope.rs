@@ -62,6 +62,7 @@ impl Scope {
             "personal_event" | "availability" | "global_event" | "topic" | "announcement" => {
                 Self::base(c, kind, &id)?
             }
+            _ if remaining::root(kind).is_some() => remaining::scope(c, kind, &id)?,
             _ => return Err(DENIED),
         };
         if let Some(messages) = s.selector("public.messages") {
@@ -103,7 +104,7 @@ impl Scope {
             "document" => "public.documents",
             "resource_comment" => "private.resource_comments",
             "chat_room" => "public.chat_rooms",
-            _ => root(kind)?,
+            _ => remaining::root(kind).map_or_else(|| root(kind), Ok)?,
         };
         s.add(table, format!("x.id='{id}'::uuid"));
         match kind {

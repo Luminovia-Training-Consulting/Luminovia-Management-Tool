@@ -1,0 +1,130 @@
+use super::*;
+
+pub(super) async fn pin(db: &mut PgConnection, t: &Terms) -> Result<()> {
+    sqlx::query("lock table auth.users,public.profiles,public.organisations,public.course_runs,public.jobs,public.contracts,public.invoices,public.documents,public.messages in share row exclusive mode").execute(&mut *db).await?;
+    for query in [
+        "select 1 from auth.users limit 1",
+        "select 1 from public.profiles limit 1",
+        "select 1 from public.organisations limit 1",
+        "select 1 from public.course_runs limit 1",
+        "select 1 from public.jobs limit 1",
+        "select 1 from public.contracts limit 1",
+        "select 1 from public.invoices limit 1",
+        "select 1 from public.documents limit 1",
+        "select 1 from public.messages limit 1",
+    ] {
+        require(sqlx::query(query).fetch_optional(&mut *db).await?.is_none())?;
+    }
+    require(sqlx::query("update private.installation_identity set installation_id=$1::text::uuid,edition=$2,pinned_at=statement_timestamp() where singleton and edition='internal'")
+ .bind(&t.installation_id).bind(&t.edition).execute(db).await?.rows_affected()==1)
+}
+
+pub(super) fn instant(value: &str) -> Result<OffsetDateTime> {
+    let utc = value.strip_suffix("+00").ok_or("time")?;
+    Ok(OffsetDateTime::parse(
+        &format!("{}Z", utc.replace(' ', "T")),
+        &Rfc3339,
+    )?)
+}
+pub(super) async fn active(db: &mut PgConnection, t: &Terms) -> Result<()> {
+    let raw: String = sqlx::query_scalar("select clock_timestamp()::text")
+        .fetch_one(db)
+        .await?;
+    let now = instant(&raw)?;
+    require(
+        OffsetDateTime::parse(&t.starts_at, &Rfc3339)? <= now
+            && now < OffsetDateTime::parse(&t.expires_at, &Rfc3339)?,
+    )
+}
+
+// A newly signed release cannot re-enable a different or expired stored
+// release. This also covers a retained successor with the same commit.
+pub(super) async fn stored_active(db: &mut PgConnection, t: &Terms) -> Result<()> {
+    let r=sqlx::query("select terms->>'release_commit' release_id,starts_at::text,expires_at::text,clock_timestamp()::text observed
+ from private.installation_verified_licence where installation_id=$1::text::uuid for share")
+ .bind(&t.installation_id).fetch_one(db).await?;
+    let now = instant(r.try_get("observed")?)?;
+    require(
+        r.try_get::<&str, _>("release_id")? == t.release_commit
+            && instant(r.try_get("starts_at")?)? <= now
+            && now < instant(r.try_get("expires_at")?)?,
+    )
+}
+
+pub(super) async fn apply(
+    db: &mut PgConnection,
+    t: &Terms,
+    raw: &str,
+    previous: Option<&str>,
+    receipt_only: bool,
+) -> Result<()> {
+    let existing = sqlx::query(
+        "select issued_at::text,terms=$2::text::jsonb installed,terms=$3::text::jsonb predecessor
+ from private.installation_verified_licence where installation_id=$1::text::uuid for update",
+    )
+    .bind(&t.installation_id)
+    .bind(raw)
+    .bind(previous)
+    .fetch_optional(&mut *db)
+    .await?;
+    if let Some(row) = &existing {
+        if row.try_get::<bool, _>("installed")? {
+            return Ok(());
+        }
+        if previous.is_some() {
+            require(row.try_get::<bool, _>("predecessor")?)?;
+        }
+        require(
+            instant(row.try_get("issued_at")?)? < OffsetDateTime::parse(&t.issued_at, &Rfc3339)?,
+        )?;
+    } else {
+        require(previous.is_none())?;
+    }
+    require(!receipt_only)?;
+    active(db, t).await?;
+    // The identity lock also serializes the first write. The update compares
+    // the expected predecessor again, independently of the earlier read.
+    let sql = if existing.is_some() {
+        "update private.installation_verified_licence set terms=$2::text::jsonb,issued_at=$3::text::timestamptz,starts_at=$4::text::timestamptz,expires_at=$5::text::timestamptz,grace_until=$6::text::timestamptz
+ where installation_id=$1::text::uuid and issued_at<$3::text::timestamptz and ($7::text is null or terms=$7::text::jsonb)"
+    } else {
+        "insert into private.installation_verified_licence(installation_id,terms,issued_at,starts_at,expires_at,grace_until)
+ select $1::text::uuid,$2::text::jsonb,$3::text::timestamptz,$4::text::timestamptz,$5::text::timestamptz,$6::text::timestamptz where $7::text is null"
+    };
+    require(
+        sqlx::query(sql)
+            .bind(&t.installation_id)
+            .bind(raw)
+            .bind(&t.issued_at)
+            .bind(&t.starts_at)
+            .bind(&t.expires_at)
+            .bind(&t.grace_until)
+            .bind(previous)
+            .execute(&mut *db)
+            .await?
+            .rows_affected()
+            == 1,
+    )?;
+    sqlx::query("select installation_id from private.installation_verified_licence where installation_id=$1::text::uuid and terms=$2::text::jsonb")
+ .bind(&t.installation_id).bind(raw).fetch_one(&mut *db).await?;
+    stored_active(db, t).await
+}
+
+pub(super) async fn prepared(
+    db: &mut PgConnection,
+    t: &Terms,
+    admin: Option<&str>,
+) -> Result<Value> {
+    stored_active(db, t).await?;
+    let access:Option<String>=sqlx::query_scalar("select release_commit from private.academy_course_access where installation_id=$1::text::uuid")
+ .bind(&t.installation_id).fetch_optional(db).await?;
+    let mut receipt = json!({"installation_id":t.installation_id,"edition":t.edition,"licence_status":"active","customer_ready":false,
+ "lms_available":false,"marketplace_available":false,"company_premium_switch_available":false});
+    if t.modules[0] == "lms-standard" && access.as_deref() == Some(t.release_commit.as_str()) {
+        receipt["academy_standard_only"] = Value::Bool(true);
+    }
+    if let Some(id) = admin {
+        receipt["first_administrator"] = json!(id);
+    }
+    Ok(receipt)
+}

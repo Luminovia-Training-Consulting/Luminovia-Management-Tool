@@ -125,12 +125,14 @@ impl Worker {
         let pool = match &self.store {
             Store::Portal(repository) => {
                 let bytes = match name {
-                    "use_account_api_token" => repository.use_account_api_token(body).await,
+                    "use_account_api_token" => repository.use_account_api_token(tenant, body).await,
                     "publish_academy_scanned_logo" => {
-                        repository.publish_academy_scanned_logo(body).await
+                        repository.publish_academy_scanned_logo(tenant, body).await
                     }
                     "publish_academy_scanned_pwa_icon" => {
-                        repository.publish_academy_scanned_pwa_icon(body).await
+                        repository
+                            .publish_academy_scanned_pwa_icon(tenant, body)
+                            .await
                     }
                     _ => return Err(ACCESS),
                 }

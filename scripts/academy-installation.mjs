@@ -4,7 +4,7 @@
  * confirmed as the first administrator once the dedicated instance is prepared.
  */
 import { spawnSync } from "node:child_process";
-import { createHash } from "node:crypto";
+import { createHash, createPublicKey, KeyObject } from "node:crypto";
 import { lstatSync, realpathSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
@@ -14,6 +14,13 @@ import {
   requireStoppedAcademyIngress,
   verifyAcademyLicenceRenewal,
 } from "./academy-install-browser.mjs";
+import {
+  capacityFacts,
+  installationInventory,
+  licenceFields,
+  licenceTables,
+  preparedReceipt,
+} from "./academy-installation-facts.mjs";
 import { verifyAcademyLicence } from "./academy-licence.mjs";
 import {
   academyMigrationsScript,
@@ -78,11 +85,21 @@ export async function readStagedAcademyDocumentBrand(root, expected) {
   };
 }
 
-function pinPdfBrand(terms, brand) {
-  if (!brand) return "";
+function validatedBrand(brand) {
+  if (!brand) return undefined;
   const name = academyBrandName.parse(brand.name);
   const shortName = academyBrandShortName.parse(brand.short_name);
   const color = academyBrandColor.parse(brand.theme_color);
+  return { name, short_name: shortName, theme_color: color };
+}
+
+function pinPdfBrand(terms, brand) {
+  if (!brand) return "";
+  const {
+    name,
+    short_name: shortName,
+    theme_color: color,
+  } = validatedBrand(brand);
   return `select private.pin_academy_pdf_release_brand(
     ${sqlText(terms.installation_id)}::uuid, ${sqlText(terms.release_commit)},
     ${sqlText(name)}, ${sqlText(shortName)}, ${sqlText(color)});`;
@@ -107,19 +124,30 @@ export async function prepareAcademyInstallation(
   )
     throw new Error("academy_first_administrator_id_invalid");
   const adminId = firstAdministrator?.toLowerCase();
-  const receipt = adminId
-    ? ` || jsonb_build_object('first_administrator', private.bootstrap_academy_first_administrator(
+  let current;
+  if (executeSql[nativeOperator]) {
+    current = executeSql[nativeOperator](terms, envelope, publicKey, {
+      action: "prepare",
+      first_administrator: adminId,
+      brand: validatedBrand(releasePdfBrand),
+    });
+  } else {
+    const receipt = adminId
+      ? ` || jsonb_build_object('first_administrator', private.bootstrap_academy_first_administrator(
         ${sqlText(terms.installation_id)}::uuid, ${sqlText(terms.release_commit)}, ${sqlText(adminId)}::uuid))`
-    : "";
-  const result = await executeSql(`
+      : "";
+    const result = await executeSql(`
     begin;
     select private.provision_customer_installation(${sqlText(terms.installation_id)}::uuid,${sqlText(terms.edition)});
     select private.apply_verified_installation_licence(${sqlText(JSON.stringify(terms))}::jsonb);
     ${pinPdfBrand(terms, releasePdfBrand)}
-    select public.installation_capabilities()${receipt};
+    select jsonb_build_object(${licenceFields})${receipt}
+    ${licenceTables}
+    where identity.singleton;
     commit;
   `);
-  const current = JSON.parse(result.trim());
+    current = preparedReceipt(JSON.parse(result.trim()), terms);
+  }
   if (
     current.installation_id !== terms.installation_id ||
     current.edition !== terms.edition ||
@@ -134,6 +162,20 @@ export async function prepareAcademyInstallation(
 /** Update only the pinned licence. A precise successor is safe to resume on retry. */
 export async function renewAcademyInstallationLicence(input, executeSql) {
   const { previous, state, terms } = verifyAcademyLicenceRenewal(input);
+  if (executeSql[nativeOperator]) {
+    const current = executeSql[nativeOperator](
+      terms,
+      input.envelope,
+      input.publicKey,
+      {
+        action: state === "active" ? "renew" : "renew_check",
+        previous_envelope: input.previousEnvelope,
+      },
+    );
+    if (current.renewed !== true)
+      throw new Error("academy_install_renewal_database_receipt");
+    return;
+  }
   const installation = sqlText(terms.installation_id);
   const edition = sqlText(terms.edition);
   const newTerms = sqlText(JSON.stringify(terms));
@@ -203,48 +245,44 @@ export async function readAcademyInstallationStatus(
   executeSql,
 ) {
   const { terms } = verifyAcademyLicence(envelope, publicKey, expected, now);
-  const ledgerDigest = operationalInventory
-    ? String.raw`, 'sha256', case when count(*) = count(statements[1]) then
-        encode(sha256(convert_to(coalesce(string_agg(version || ':' ||
-          encode(sha256(convert_to(statements[1], 'UTF8')), 'hex'), E'\n' order by version), ''), 'UTF8')), 'hex')
-        end`
-    : "";
-  const capacity = operationalInventory
-    ? `, 'quota_usage', jsonb_build_object(
-        'occupied_seats', (select occupied from private.academy_seat_usage()),
-        'used_storage_bytes', (select coalesce(sum(size_bytes), 0) from public.document_versions)
-      )`
+  if (executeSql[nativeOperator]) {
+    if (requireExactLicence || operationalInventory)
+      throw new Error("academy_status_target_mismatch");
+    return executeSql[nativeOperator](terms, envelope, publicKey, {
+      action: "status",
+    });
+  }
+  const installation = sqlText(terms.installation_id);
+  // Return fingerprints only. No migration statement crosses the process
+  // boundary. Older inventories without a statements column support --status.
+  const hash = operationalInventory
+    ? ", encode(sha256(convert_to(statements[1], 'UTF8')), 'hex')"
     : "";
   const output = await executeSql(String.raw`
     begin read only;
+    set transaction isolation level repeatable read;
+    select jsonb_build_object(${licenceFields})
+    ${licenceTables}
+    where identity.singleton and identity.installation_id = ${installation}::uuid
+      and identity.edition = ${sqlText(terms.edition)}
+      and licence.terms->>'release_commit' = ${sqlText(terms.release_commit)}
+      ${requireExactLicence ? `and licence.terms = ${sqlText(JSON.stringify(terms))}::jsonb` : ""};
+    \if :ROW_COUNT
     select to_regclass('supabase_migrations.schema_migrations') is not null
       as academy_has_ledger \gset
     \if :academy_has_ledger
-    select jsonb_build_object('count',count(*),'last_version',max(version)${ledgerDigest})
-      as academy_ledger from supabase_migrations.schema_migrations \gset
+    select 'ledger';
+    select json_build_array(version${hash}) from supabase_migrations.schema_migrations order by version;
+    select 'ledger-end';
     \else
-    \set academy_ledger 'null'
+    select 'absent';
     \endif
-    select jsonb_build_object(
-      'installation_id', capability.installation_id,
-      'edition', capability.edition,
-      'release_commit', licence.terms->>'release_commit',
-      'licence_status', capability.licence_status,
-      'licence_expires_at', licence.expires_at,
-      'licence_grace_until', licence.grace_until,
-      'course_access_status', private.academy_course_access_status(),
-      'migration_ledger', :'academy_ledger'::jsonb${capacity}
-    )
-    from public.installation_capability_state capability
-    join private.installation_verified_licence licence using (installation_id)
-    where capability.installation_id = ${sqlText(terms.installation_id)}::uuid
-      and capability.edition = ${sqlText(terms.edition)}
-      and licence.terms->>'release_commit' = ${sqlText(terms.release_commit)}
-      ${requireExactLicence ? `and licence.terms = ${sqlText(JSON.stringify(terms))}::jsonb` : ""};
+    ${operationalInventory ? capacityFacts(installation) + "\n    select 'capacity-end';" : ""}
+    select 'inventory-end';
+    \endif
     commit;
   `);
-  if (!output.trim()) throw new Error("academy_status_target_mismatch");
-  return JSON.parse(output.trim());
+  return installationInventory(output, terms, operationalInventory);
 }
 
 /** Open or close only the course profile for a prepared, exact licensed release.
@@ -264,9 +302,17 @@ export async function configureAcademyCourseAccess(
     throw new Error("academy_course_access_option_invalid");
   if (enabled && state !== "active")
     throw new Error("academy_licence_is_not_active");
-  const installation = sqlText(terms.installation_id);
-  const release = sqlText(terms.release_commit);
-  const result = await executeSql(`
+  let current;
+  if (executeSql[nativeOperator]) {
+    current = executeSql[nativeOperator](terms, envelope, publicKey, {
+      action: "access",
+      enabled,
+      brand: enabled ? validatedBrand(releasePdfBrand) : undefined,
+    });
+  } else {
+    const installation = sqlText(terms.installation_id);
+    const release = sqlText(terms.release_commit);
+    const result = await executeSql(`
     begin;
     ${enabled ? pinPdfBrand(terms, releasePdfBrand) : ""}
     select private.configure_academy_course_access(${installation}::uuid, ${release}, ${enabled})
@@ -275,15 +321,21 @@ export async function configureAcademyCourseAccess(
     select jsonb_build_object(
       'installation_id', identity.installation_id,
       'edition', identity.edition,
-      'release_commit', ${release}::text,
-      'enabled', access.release_commit is not distinct from ${release}::text
+      'access_release', access.release_commit
     )
     from private.installation_identity identity
     left join private.academy_course_access access using (installation_id)
     where identity.singleton;
     commit;
   `);
-  const current = JSON.parse(result.trim());
+    const stored = JSON.parse(result.trim());
+    current = {
+      installation_id: stored.installation_id,
+      edition: stored.edition,
+      release_commit: terms.release_commit,
+      enabled: stored.access_release === terms.release_commit,
+    };
+  }
   if (
     current.installation_id !== terms.installation_id ||
     current.edition !== terms.edition ||
@@ -365,6 +417,130 @@ export async function academyDatabaseComposeArguments(
 }
 
 /** Always use an explicit private libpq target or the staged Compose project. */
+// Only operatorSql creates this private capability. Injected executors and
+// staged Compose health checks keep their separate connection contract.
+const nativeOperator = Symbol("academy operator");
+function localOperator(binary, root, timeout) {
+  return (terms, envelope, publicKey, command) => {
+    const reject = () => {
+      throw new Error("academy_installation_database_rejected");
+    };
+    const { PGHOST, PGDATABASE, PGUSER, PGPORT, PGPASSWORD, PGPASSFILE } =
+      process.env;
+    if (
+      root ||
+      !PGHOST ||
+      !isAbsolute(PGHOST) ||
+      !PGUSER ||
+      !PGDATABASE ||
+      ["PGHOSTADDR", "PGOPTIONS", "PGSERVICE"].some((key) =>
+        Object.hasOwn(process.env, key),
+      ) ||
+      !isAbsolute(binary) ||
+      realpathSync(binary) !== binary
+    )
+      reject();
+    const file = lstatSync(binary);
+    if (
+      !file.isFile() ||
+      (file.mode & 0o6022) !== 0 ||
+      ![0, process.getuid()].includes(file.uid)
+    )
+      reject();
+    const { installation_id, edition, release_commit } = terms;
+    const key =
+      publicKey instanceof KeyObject ? publicKey : createPublicKey(publicKey);
+    const result = spawnSync(binary, [], {
+      encoding: "utf8",
+      timeout,
+      maxBuffer: 16384,
+      input: JSON.stringify({
+        installation_id,
+        edition,
+        release_commit,
+        envelope,
+        ...command,
+      }),
+      env: {
+        PGHOST,
+        PGDATABASE,
+        PGUSER,
+        PGPORT,
+        PGPASSWORD,
+        PGPASSFILE,
+        PORTAL_ACADEMY_NODE: process.execPath,
+        PORTAL_ACADEMY_VERIFY_KEY: key
+          .export({ type: "spki", format: "pem" })
+          .toString(),
+      },
+    });
+    if (result.status !== 0) reject();
+    const row = JSON.parse(result.stdout);
+    if (
+      row.installation_id !== installation_id ||
+      row.edition !== edition ||
+      (command.action !== "prepare" && row.release_commit !== release_commit)
+    )
+      reject();
+    switch (command.action) {
+      case "status": {
+        const clean = installationInventory(result.stdout, terms, false);
+        const { licence_expires_at, licence_grace_until } = row;
+        if (
+          ![licence_expires_at, licence_grace_until].every(
+            (v) =>
+              typeof v === "string" &&
+              v.length <= 40 &&
+              Number.isFinite(Date.parse(v)),
+          )
+        )
+          reject();
+        return { ...clean, licence_expires_at, licence_grace_until };
+      }
+      case "prepare": {
+        if (
+          row.first_administrator !== command.first_administrator ||
+          row.licence_status !== "active" ||
+          [
+            row.customer_ready,
+            row.lms_available,
+            row.marketplace_available,
+            row.company_premium_switch_available,
+          ].some((value) => value !== false)
+        )
+          reject();
+        return {
+          installation_id,
+          edition,
+          licence_status: "active",
+          customer_ready: false,
+          lms_available: false,
+          marketplace_available: false,
+          company_premium_switch_available: false,
+          ...(row.first_administrator
+            ? { first_administrator: row.first_administrator }
+            : {}),
+          ...(row.academy_standard_only === true
+            ? { academy_standard_only: true }
+            : {}),
+        };
+      }
+      case "access":
+        return {
+          installation_id,
+          edition,
+          release_commit,
+          enabled: row.enabled,
+        };
+      case "renew":
+      case "renew_check":
+        return { renewed: row.renewed };
+      default:
+        return reject();
+    }
+  };
+}
+
 async function operatorSql(
   expected,
   timeout = 30000,
@@ -378,7 +554,7 @@ async function operatorSql(
   const target = root
     ? await academyDatabaseComposeArguments(root, expected)
     : [];
-  return (sql) => {
+  const executeSql = (sql) => {
     const result = spawnSync(
       command,
       [...target, "-X", "-qAt", "-v", "ON_ERROR_STOP=1", "-f", "-"],
@@ -394,6 +570,13 @@ async function operatorSql(
       throw new Error("academy_installation_database_rejected");
     return result.stdout;
   };
+  if (process.env.PORTAL_ACADEMY_OPERATOR_BIN !== undefined)
+    executeSql[nativeOperator] = localOperator(
+      process.env.PORTAL_ACADEMY_OPERATOR_BIN,
+      root,
+      timeout,
+    );
+  return executeSql;
 }
 
 export async function renewAcademyLicenceInRuntime(root, input) {
@@ -433,6 +616,7 @@ async function migrateAcademyInstallation(input) {
       "deploy/academy",
       "deploy/hostinger/selfhost",
       "scripts/academy-installation.mjs",
+      "scripts/academy-installation-facts.mjs",
       "scripts/academy-migrations.mjs",
     ])
   )

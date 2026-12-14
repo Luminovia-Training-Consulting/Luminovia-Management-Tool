@@ -16,6 +16,7 @@ mod entities;
 pub(super) mod handoff;
 mod other;
 pub(super) mod platform;
+mod remaining;
 pub mod removal;
 mod scope;
 mod snapshot;
@@ -226,7 +227,7 @@ fn review_root(kind: &str) -> Result<&'static str> {
     match kind {
         "account" => Ok("public.profiles"),
         "document" => Ok("public.documents"),
-        _ => root(kind),
+        _ => remaining::root(kind).map_or_else(|| root(kind), Ok),
     }
 }
 async fn review(
@@ -242,6 +243,8 @@ async fn review(
     }
     let mut snapshot = if matches!(kind, "account" | "document") {
         snapshot::review_other(db, cat, scope).await?
+    } else if remaining::root(kind).is_some() {
+        snapshot::review_remaining(db, cat, scope).await?
     } else {
         snapshot::review(db, cat, scope).await?
     };

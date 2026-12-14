@@ -21,7 +21,7 @@ const LIFECYCLE: [&str; 3] = ["status", "published", "archived"];
 impl InvoiceRepository {
     /// Invoke only after the service credential has been verified by the edge
     /// adapter. Never register this method in signed-user RPC dispatch.
-    pub async fn use_account_api_token(&self, body: &[u8]) -> Result<Vec<u8>> {
+    pub async fn use_account_api_token(&self, tenant: &str, body: &[u8]) -> Result<Vec<u8>> {
         let p: Envelope = arguments(body).ok_or(BAD)?;
         if parse_uuid_bytes(&p.p_id).is_err()
             || p.p_secret_hash.len() != 64
@@ -50,6 +50,12 @@ impl InvoiceRepository {
         sqlx::query("set local datestyle = 'ISO, YMD'")
             .execute(&mut *tx)
             .await?;
+        sqlx::query(REQUEST)
+            .bind("{}")
+            .bind("/rpc/installation_capabilities")
+            .execute(&mut *tx)
+            .await?;
+        sqlx::query("select installation_id from private.portal_installation where installation_id=$1::text::uuid").bind(tenant).fetch_optional(&mut *tx).await?.ok_or(ReadError::Denied)?;
         sqlx::query(REQUEST)
             .bind("{}")
             .bind(PATH)

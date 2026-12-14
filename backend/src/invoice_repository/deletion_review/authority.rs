@@ -1,6 +1,7 @@
 use super::*;
 pub(super) struct Actor {
     pub(super) admin: bool,
+    pub(super) review_context: Value,
     pub(super) grants: BTreeSet<String>,
     pub(super) label: Option<String>,
     pub(super) organisation: Option<String>,
@@ -19,6 +20,7 @@ async fn actor(db: &mut PgConnection) -> Result<Actor> {
         .any(|(role, key)| matches!(role.as_str(), "admin" | "owner") && key == "users.manage");
     Ok(Actor {
         admin,
+        review_context: json!({}),
         grants: rows.into_iter().map(|(_, key)| key).collect(),
         label: None,
         organisation: None,
@@ -37,6 +39,11 @@ pub(super) async fn authorize(
 ) -> Result<Option<Actor>> {
     let mut actor = actor(db).await?;
     match kind {
+        _ if remaining::root(kind).is_some() => {
+            if !remaining::authorize(db, &mut actor, kind, id).await? {
+                return Ok(None);
+            }
+        }
         "account" | "document" => {
             if !other::authorize(db, &mut actor, kind, id).await? {
                 return Ok(None);
@@ -141,6 +148,9 @@ pub(super) async fn replay(db: &mut PgConnection, r: &sqlx::postgres::PgRow) -> 
     let kind = r.try_get::<&str, _>("kind")?;
     if matches!(kind, "account" | "document") {
         return other::replay(db, &a, r).await;
+    }
+    if remaining::root(kind).is_some() {
+        return remaining::replay(db, &a, r).await;
     }
     if matches!(
         kind,

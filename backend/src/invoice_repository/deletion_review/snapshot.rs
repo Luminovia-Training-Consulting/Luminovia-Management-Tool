@@ -8,16 +8,24 @@ pub(super) fn digest(data: &[u8]) -> String {
         .join("")
 }
 pub(super) async fn review(db: &mut PgConnection, cat: &Catalog, s: &Scope) -> Result<Value> {
-    review_with(db, cat, s, false).await
+    review_with(db, cat, s, false, false).await
 }
 pub(super) async fn review_other(db: &mut PgConnection, cat: &Catalog, s: &Scope) -> Result<Value> {
-    review_with(db, cat, s, true).await
+    review_with(db, cat, s, true, false).await
+}
+pub(super) async fn review_remaining(
+    db: &mut PgConnection,
+    cat: &Catalog,
+    s: &Scope,
+) -> Result<Value> {
+    review_with(db, cat, s, false, true).await
 }
 async fn review_with(
     db: &mut PgConnection,
     cat: &Catalog,
     s: &Scope,
     other: bool,
+    extra: bool,
 ) -> Result<Value> {
     let mut counts = json!({});
     let mut hashes = json!({});
@@ -41,7 +49,13 @@ async fn review_with(
         // Extra platform relations grant only identifiers and a row digest.
         // Never fetch integration secrets or other protected row contents.
         let (oid,raw):(i64,bool)=sqlx::query_as("select $1::text::regclass::oid::bigint,has_table_privilege(current_user,$1::text::regclass,'SELECT')").bind(t).fetch_one(&mut *db).await?;
-        let select = if raw {
+        let keys = extra && remaining::projection(t).is_some();
+        let raw = raw && !keys;
+        let select = if keys {
+            remaining::query(format!(
+                "declare deletion_rows no scroll cursor for select x.review_hash,{state} from {t} x where {p}"
+            ))
+        } else if raw {
             format!(
                 "declare deletion_rows no scroll cursor for select to_jsonb(x)::text,{state} from {t} x where {p}"
             )
@@ -98,7 +112,13 @@ async fn review_with(
             catalog::table(&fk.child)?;
             let excluded = s
                 .selector(&fk.child)
-                .map(|p| format!(" and not ({p})"))
+                .map(|p| {
+                    if extra {
+                        format!(" and ({p}) is not true")
+                    } else {
+                        format!(" and not ({p})")
+                    }
+                })
                 .unwrap_or_default();
             let sql = format!(
                 "select 1::int from {} x where exists(select 1 from {t} y where ({}) and {}){excluded} limit 50001",
@@ -106,6 +126,7 @@ async fn review_with(
                 p.replace("x.", "y."),
                 fk.join("y")
             );
+            let sql = if extra { remaining::query(sql) } else { sql };
             let n = checked(
                 sqlx::query_scalar::<_, i32>(AssertSqlSafe(sql))
                     .persistent(false)
