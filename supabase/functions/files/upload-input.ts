@@ -38,6 +38,7 @@ const uploadScans = new Set([
 ]);
 
 export type UploadInput = {
+  expectedMime?: string | null;
   reservation: {
     operation: string;
     args: Record<string, unknown>;
@@ -91,7 +92,12 @@ const metadata = new Set([
   "scorm_course_id",
   "h5p_course_id",
 ]);
-export async function uploadInput(form: FormData, query: string) {
+export async function uploadInput(
+  form: FormData,
+  query: string,
+  name: string,
+  declared: string,
+) {
   if (form.getAll("file").length !== 1 || !(form.get("file") instanceof File)) {
     return { data: null, error: null };
   }
@@ -115,9 +121,16 @@ export async function uploadInput(form: FormData, query: string) {
       typeof value !== "string" ? null : metadata.has(key) ? value : "",
     ]);
   }
-  return await workerRequest<UploadInput>(
+  const result = await workerRequest<UploadInput>(
     "files",
     "upload_input",
-    JSON.stringify({ query, fields }),
+    JSON.stringify({ query, fields, name, declared }),
   );
+  if (
+    result.data && result.data.expectedMime !== null &&
+    typeof result.data.expectedMime !== "string"
+  ) {
+    throw new Error("upload_failed");
+  }
+  return result;
 }

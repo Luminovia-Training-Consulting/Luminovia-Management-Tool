@@ -42,6 +42,31 @@ pub fn validate_file(
     if bytes.is_empty() || bytes.len() > MAX_FILE_SIZE {
         return Err(PolicyError::FileSize);
     }
+    let expected = expected_mime(name, declared, archive_format)?;
+    if archive_format.is_some() {
+        return bytes
+            .starts_with(b"PK\x03\x04")
+            .then_some(expected)
+            .ok_or(PolicyError::UnsupportedType);
+    }
+    match detection {
+        Detection::Matched(mime) if mime == expected => (),
+        Detection::NoMatch | Detection::Error if expected == "text/plain" => validate_text(bytes)?,
+        _ => return Err(PolicyError::UnsupportedType),
+    }
+    if expected.starts_with("application/vnd.openxmlformats-") && contains_macro_project(bytes) {
+        return Err(PolicyError::UnsupportedType);
+    }
+    Ok(expected)
+}
+
+/// Select the one MIME the independent detector must confirm. No file bytes
+/// cross the private worker socket and a declared MIME never grants access.
+pub(crate) fn expected_mime(
+    name: &str,
+    declared: &str,
+    archive_format: Option<ArchiveFormat>,
+) -> Result<&'static str, PolicyError> {
     let extension = name.rsplit('.').next().unwrap_or("");
     if let Some(format) = archive_format {
         let expected = match format {
@@ -52,56 +77,24 @@ pub fn validate_file(
             declared,
             "" | "application/zip" | "application/x-zip-compressed" | "application/octet-stream"
         ) || (format == ArchiveFormat::H5p && declared == "application/x-h5p");
-        if !extension.eq_ignore_ascii_case(expected)
-            || !declared_ok
-            || bytes.get(..4) != Some(&[0x50, 0x4b, 0x03, 0x04])
-        {
-            return Err(PolicyError::UnsupportedType);
-        }
-        return Ok("application/zip");
+        return (extension.eq_ignore_ascii_case(expected) && declared_ok)
+            .then_some("application/zip")
+            .ok_or(PolicyError::UnsupportedType);
     }
-
-    let actual = match detection {
-        Detection::Matched(mime) => mime,
-        Detection::NoMatch | Detection::Error if extension.eq_ignore_ascii_case("txt") => {
-            validate_text(bytes)?;
-            "text/plain"
-        }
-        Detection::NoMatch | Detection::Error => return Err(PolicyError::UnsupportedType),
+    let mime = match extension.to_ascii_lowercase().as_str() {
+        "pdf" => "application/pdf",
+        "png" => "image/png",
+        "jpg" | "jpeg" => "image/jpeg",
+        "webp" => "image/webp",
+        "txt" => "text/plain",
+        "docx" => "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        "xlsx" => "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        "pptx" => "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+        _ => return Err(PolicyError::UnsupportedType),
     };
-    if !extension_matches(actual, extension) || (!declared.is_empty() && declared != actual) {
-        return Err(PolicyError::UnsupportedType);
-    }
-    if ["docx", "xlsx", "pptx"]
-        .iter()
-        .any(|office| extension.eq_ignore_ascii_case(office))
-        && contains_macro_project(bytes)
-    {
-        return Err(PolicyError::UnsupportedType);
-    }
-    Ok(actual)
-}
-
-fn extension_matches(mime: &str, extension: &str) -> bool {
-    match mime {
-        "application/pdf" => extension.eq_ignore_ascii_case("pdf"),
-        "image/png" => extension.eq_ignore_ascii_case("png"),
-        "image/jpeg" => {
-            extension.eq_ignore_ascii_case("jpg") || extension.eq_ignore_ascii_case("jpeg")
-        }
-        "image/webp" => extension.eq_ignore_ascii_case("webp"),
-        "text/plain" => extension.eq_ignore_ascii_case("txt"),
-        "application/vnd.openxmlformats-officedocument.wordprocessingml.document" => {
-            extension.eq_ignore_ascii_case("docx")
-        }
-        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" => {
-            extension.eq_ignore_ascii_case("xlsx")
-        }
-        "application/vnd.openxmlformats-officedocument.presentationml.presentation" => {
-            extension.eq_ignore_ascii_case("pptx")
-        }
-        _ => false,
-    }
+    (declared.is_empty() || declared == mime)
+        .then_some(mime)
+        .ok_or(PolicyError::UnsupportedType)
 }
 
 fn validate_text(bytes: &[u8]) -> Result<(), PolicyError> {

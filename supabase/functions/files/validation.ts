@@ -4,20 +4,6 @@
 import { fileTypeFromBuffer } from "npm:file-type@22.3.0";
 
 export const MAX_FILE_SIZE = 100 * 1024 * 1024;
-const supported: Record<string, string[]> = {
-  "application/pdf": ["pdf"],
-  "image/png": ["png"],
-  "image/jpeg": ["jpg", "jpeg"],
-  "image/webp": ["webp"],
-  "text/plain": ["txt"],
-  "application/vnd.openxmlformats-officedocument.wordprocessingml.document": [
-    "docx",
-  ],
-  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": ["xlsx"],
-  "application/vnd.openxmlformats-officedocument.presentationml.presentation": [
-    "pptx",
-  ],
-};
 const macroProjectName = new TextEncoder().encode("vbaproject.bin");
 
 /** Preserve the case-insensitive VBA marker deny rule without turning an entire
@@ -63,18 +49,21 @@ export async function validateFile(
   if (bytes.length < 1 || bytes.length > MAX_FILE_SIZE) {
     throw new Error("file_size");
   }
-  const extension = name.split(".").pop()?.toLowerCase() ?? "";
-  if (archiveFormat) {
-    const allow = archiveFormat === "h5p" ? "h5p" : "zip";
+  const { expectedMime } = await import("./format-legacy.ts");
+  return verifyUploadBytes(bytes, expectedMime(name, declared, archiveFormat));
+}
+
+export async function verifyUploadBytes(
+  bytes: Uint8Array,
+  expected: string | null,
+): Promise<string> {
+  if (bytes.length < 1 || bytes.length > MAX_FILE_SIZE) {
+    throw new Error("file_size");
+  }
+  if (!expected) throw new Error("unsupported_type");
+  if (expected === "application/zip") {
     if (
-      bytes.length < 4 || extension !== allow ||
-      ![
-        "",
-        "application/zip",
-        "application/x-zip-compressed",
-        "application/octet-stream",
-        ...(archiveFormat === "h5p" ? ["application/x-h5p"] : []),
-      ].includes(declared) ||
+      bytes.length < 4 ||
       new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength).getUint32(
           0,
           true,
@@ -82,7 +71,7 @@ export async function validateFile(
     ) {
       throw new Error("unsupported_type");
     }
-    return "application/zip";
+    return expected;
   }
   let actual: string | undefined;
   try {
@@ -90,7 +79,7 @@ export async function validateFile(
   } catch {
     /* Very short text buffers have no binary signature. */
   }
-  if (!actual && extension === "txt") {
+  if (!actual && expected === "text/plain") {
     // Bound temporary strings while preserving strict UTF-8 across chunks.
     const decoder = new TextDecoder("utf-8", { fatal: true });
     const chunkSize = 64 * 1024;
@@ -106,11 +95,9 @@ export async function validateFile(
     actual = "text/plain";
   }
   if (
-    !actual || !supported[actual]?.includes(extension) ||
-    (declared && declared !== actual)
-  ) throw new Error("unsupported_type");
-  if (
-    ["docx", "xlsx", "pptx"].includes(extension) && containsMacroProject(bytes)
+    actual !== expected ||
+    (expected.startsWith("application/vnd.openxmlformats-") &&
+      containsMacroProject(bytes))
   ) throw new Error("unsupported_type");
   return actual;
 }

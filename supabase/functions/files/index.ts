@@ -58,6 +58,7 @@ import {
   MAX_FILE_SIZE,
   safeName,
   validateFile,
+  verifyUploadBytes,
 } from "./validation.ts";
 
 const url = Deno.env.get("SUPABASE_URL") ?? "";
@@ -411,7 +412,17 @@ Deno.serve(withRequestLogging("files", async (request, diagnostic) => {
         request,
         (scopedIntake ? academyMaterialMaxBytes : MAX_FILE_SIZE) + 16384,
       );
-      const projected = await uploadInput(form, query);
+      let file = form.get("file");
+      if (!(file instanceof File)) {
+        return json(400, { error: "invalid_request" });
+      }
+      const name = safeName(file.name);
+      if (!name) return json(400, { error: "invalid_request" });
+      if (
+        file.size > (scopedIntake ? academyMaterialMaxBytes : MAX_FILE_SIZE)
+      ) return json(413, { error: "file_size" });
+      const declaredMime = file.type;
+      const projected = await uploadInput(form, query, name, declaredMime);
       if (projected.error) return json(503, { error: "upload_failed" });
       if (!projected.data) return json(400, { error: "invalid_request" });
       if (!validUploadPlan(projected.data, scopedIntake)) {
@@ -426,22 +437,20 @@ Deno.serve(withRequestLogging("files", async (request, diagnostic) => {
         clientId,
         kind,
       } = projected.data;
-      const protectedUpload = scan !== null;
-      let file = form.get("file");
-      if (!(file instanceof File)) {
-        return json(400, { error: "invalid_request" });
+      const expected = projected.data.expectedMime;
+      if (file.size === 0) return json(413, { error: "file_size" });
+      // Reject impossible formats before allocating a second copy of the file.
+      if (expected === null || (pdf && expected !== undefined && expected !== "application/pdf")) {
+        return json(415, { error: "unsupported_type" });
       }
-      const name = safeName(file.name);
-      if (!name) return json(400, { error: "invalid_request" });
-      if (
-        file.size > (scopedIntake ? academyMaterialMaxBytes : MAX_FILE_SIZE)
-      ) return json(413, { error: "file_size" });
-      const declaredMime = file.type;
+      const protectedUpload = scan !== null;
       let bytes = new Uint8Array(await file.arrayBuffer());
       form.delete("file");
       file = null;
       const size = bytes.byteLength;
-      const mime = await validateFile(bytes, name, declaredMime, archiveFormat);
+      const mime = expected === undefined
+        ? await validateFile(bytes, name, declaredMime, archiveFormat)
+        : await verifyUploadBytes(bytes, expected);
       if (pdf && mime !== "application/pdf") {
         return json(415, { error: "unsupported_type" });
       }

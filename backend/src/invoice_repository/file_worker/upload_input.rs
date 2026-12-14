@@ -8,6 +8,8 @@ use std::collections::BTreeMap;
 #[serde(deny_unknown_fields)]
 struct Input {
     query: String,
+    name: String,
+    declared: String,
     fields: Vec<(String, Option<String>)>,
 }
 
@@ -261,7 +263,15 @@ fn project(input: Input) -> Option<Value> {
         _ if key.is_some() => Some("academy_course_material_scan"),
         _ => None,
     };
+    use crate::upload_policy::{ArchiveFormat, expected_mime};
+    let format = match query {
+        "?mode=scorm-package" => Some(ArchiveFormat::Scorm),
+        "?mode=h5p-package" => Some(ArchiveFormat::H5p),
+        _ => None,
+    };
+    let expected = expected_mime(&input.name, &input.declared, format).ok();
     Some(json!({
+        "expectedMime":expected,
         "reservation":{"operation":operation,"args":args,"mime":mime,"digest":digest},
         "lookup":lookup,"scan":scan,
         "pdf":company || kind == "invoice" || matches!(query,"?mode=academy-student-exam" | "?mode=academy-answer-key" | "?mode=academy-attendance"),
