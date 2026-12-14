@@ -336,19 +336,40 @@ await withTestDatabase(
               timeout: 30000,
             }),
           );
-        check(`deny:${staff}`);
-        await sql(
-          `update public.profiles set active=true where id=${q(staff)}`,
+        assert.deepEqual(check(`deny:${staff}:${randomUUID()}:aal2`), []);
+        const sessions = Object.fromEntries(
+          [owner, staff, outsider].map((id) => [id, randomUUID()]),
         );
-        const actual = check(
-          `all:${staff}`,
-          `deny:${owner}`,
-          `own:${outsider}`,
-          `own:${owner}`,
-          `own:${staff}`,
-          `deny:${outsider}`,
-          `all:${staff}`,
+        const cases = [
+          { scope: "all", who: staff, aal: "aal2" },
+          { scope: "deny", who: owner, aal: "aal1" },
+          { scope: "own", who: outsider, aal: "aal1" },
+          { scope: "own", who: owner, aal: "aal1" },
+          { scope: "own", who: staff, aal: "aal2" },
+          { scope: "deny", who: outsider, aal: "aal1" },
+          { scope: "own-check", who: owner, aal: "aal1" },
+          { scope: "all", who: staff, aal: "aal2" },
+        ].map((scenario) => ({ ...scenario, session_id: randomUUID() }));
+        assert.equal(
+          new Set(cases.map(({ session_id }) => session_id)).size,
+          cases.length,
         );
+        const sessionClaims = Object.fromEntries([
+          ...Object.entries(sessions).map(([who, session_id]) => [
+            session_id,
+            { sub: who, aal: who === staff ? "aal2" : "aal1" },
+          ]),
+          ...cases.map(({ who, session_id, aal }) => [
+            session_id,
+            { sub: who, aal },
+          ]),
+        ]);
+        const sessionIdsUsed = [
+          ...Object.values(sessions),
+          ...cases.map(({ session_id }) => session_id),
+        ];
+        assert.equal(new Set(sessionIdsUsed).size, sessionIdsUsed.length);
+        await sql(`update public.profiles set active=true where id=${q(staff)}`);
         const expected = await Promise.all(
           [
             [staff, true],
@@ -360,10 +381,11 @@ await withTestDatabase(
             rpc(who, `public.invoice_history_overview(${all})`),
           ),
         );
-        assert.deepEqual(actual, comparable(expected));
         const binary = process.env.PORTAL_INVOICE_HTTP_PROBE;
+        let history;
+        let timeline;
         if (binary) {
-          const history = [
+          history = [
             first,
             next,
             await read({ filters: { search: "urgent %_!" } }),
@@ -371,7 +393,7 @@ await withTestDatabase(
             await read({ filters: { label: "Inherited" } }),
             await read({ who: staff, all: true }),
           ];
-          const timeline = await rpc(
+          timeline = await rpc(
             owner,
             `(select jsonb_agg(p order by created_at,id) from public.invoice_payments(${q(late)}) p)`,
           );
@@ -406,16 +428,23 @@ await withTestDatabase(
             ),
             "f",
           );
-          const sessions = Object.fromEntries(
-            [owner, staff, outsider].map((id) => [id, randomUUID()]),
-          );
+        }
+        await sql(`create policy fixture_verify_session on public.invoices
+          as restrictive for select to authenticated using (
+            (${q(JSON.stringify(sessionClaims))}::jsonb -> (auth.jwt()->>'session_id') ->> 'sub') = auth.uid()::text
+            and (${q(JSON.stringify(sessionClaims))}::jsonb -> (auth.jwt()->>'session_id') ->> 'aal') = (auth.jwt()->>'aal')
+            and (auth.jwt()->>'aal') = (case when auth.uid()=${q(staff)} then 'aal2' else 'aal1' end)
+          )`);
+        const actual = check(
+          ...cases.map(
+            ({ scope, who, session_id, aal }) =>
+              `${scope}:${who}:${session_id}:${aal}`,
+          ),
+        );
+        assert.deepEqual(actual, comparable(expected));
+        if (binary) {
           // Bind each test identity to its expected session and assurance.
           // An adapter that passes only the subject would silently lose rows.
-          await sql(`create policy fixture_verify_session on public.invoices
-            as restrictive for select to authenticated using (
-              (auth.jwt()->>'session_id') = (${q(JSON.stringify(sessions))}::jsonb ->> (auth.uid()::text))
-              and (auth.jwt()->>'aal') = (case when auth.uid()=${q(staff)} then 'aal2' else 'aal1' end)
-            )`);
           await compareInvoiceHttp({
             sessionIds: sessions,
             timeline,
