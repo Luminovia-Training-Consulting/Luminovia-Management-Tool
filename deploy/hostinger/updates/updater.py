@@ -55,6 +55,7 @@ MIGRATION_TRANSACTION_TIMEOUT_MS = 240_000
 MIGRATION_BATCH_TIMEOUT_SECONDS = 900
 # Shared with package.mjs. Keep the list JSON-compatible for the release builder.
 RETIRED_EDGE_MODULES = frozenset([
+    "supabase/functions/_shared/invitation-rejection-legacy.ts",
     "supabase/functions/_shared/portal-http-methods.ts",
     "supabase/functions/accounts/invitation-legacy.ts",
     "supabase/functions/accounts/deletion-legacy.ts",
@@ -65,6 +66,7 @@ RETIRED_EDGE_MODULES = frozenset([
     "supabase/functions/company-integration/handler.ts",
     "supabase/functions/company-integration/legacy.ts",
     "supabase/functions/course-documents/attendance-csv.ts",
+    "supabase/functions/course-documents/legacy.ts",
     "supabase/functions/course-documents/passport.ts",
     "supabase/functions/course-documents/pdf.ts",
     "supabase/functions/files/evidence-legacy.ts",
@@ -73,6 +75,8 @@ RETIRED_EDGE_MODULES = frozenset([
     "supabase/functions/files/upload-legacy.ts",
     "supabase/functions/human-login/legacy.ts",
     "supabase/functions/human-recovery/index.ts",
+    "supabase/functions/invite-lecturer/invitation-legacy.ts",
+    "supabase/functions/learning-lti/ags-legacy.ts",
     "supabase/functions/learning-lti/authorization-legacy.ts",
     "supabase/functions/learning-lti/deep-link-legacy.ts",
     "supabase/functions/learning-lti/registration-legacy.ts",

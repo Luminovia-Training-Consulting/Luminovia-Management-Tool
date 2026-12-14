@@ -219,11 +219,11 @@ Deno.serve(withRequestLogging("files", async (request, diagnostic) => {
       hostname: Deno.env.get("PORTAL_CLAMAV_HOST"),
       port: Deno.env.get("PORTAL_CLAMAV_PORT"),
     });
+    const legacyEvidence = async () =>
+      (await import("./evidence-legacy.ts")).legacyEvidence(service, actor);
     const requireProfile = async () => {
-      const profile = await user.from("profiles").select("id,active").eq(
-        "id",
-        actor,
-      ).maybeSingle();
+      const profile = await (await import("./evidence-legacy.ts"))
+        .legacyProfileActive(user, actor);
       if (profile.error || !profile.data?.active) {
         throw new Error("access_denied");
       }
@@ -343,7 +343,8 @@ Deno.serve(withRequestLogging("files", async (request, diagnostic) => {
         token,
         "file_delivery_metadata",
         { p_document_id: id },
-        () => user.from("documents").select("*").eq("id", id).maybeSingle(),
+        () => import("./evidence-legacy.ts").then(({legacyVisibleDocument}) =>
+          legacyVisibleDocument(user, id)),
       );
       if (r.error || !r.data) throw new Error("access_denied");
       return r.data as Document;
@@ -361,10 +362,8 @@ Deno.serve(withRequestLogging("files", async (request, diagnostic) => {
         token,
         "file_delivery_metadata",
         { p_document_id: documentId, p_version_id: versionId },
-        () =>
-          user.from("document_versions").select(
-            "id,object_path,status,original_name,mime_type,size_bytes,sha256",
-          ).eq("id", versionId).eq("document_id", documentId).maybeSingle(),
+        () => import("./evidence-legacy.ts").then(({legacyVersionMetadata}) =>
+          legacyVersionMetadata(user, documentId, versionId)),
       );
     // Upload flow validates bounded actual bytes/formats before reserving a database-authorized version.
     if (multipart) {
@@ -996,25 +995,15 @@ Deno.serve(withRequestLogging("files", async (request, diagnostic) => {
             ) return null;
             const permissions = await userRpc("get_my_permissions");
             if (permissions.error) return null;
-            if (
-              !Array.isArray(permissions.data) ||
-              !permissions.data.includes("jobs.manage")
-            ) {
-              const assignment = await user.from("job_claims").select("id")
-                .eq("job_id", jobId).eq("lecturer_id", actor).eq(
-                  "status",
-                  "confirmed",
-                ).limit(1).maybeSingle();
-              if (assignment.error || !assignment.data) return null;
-            }
-            const source = await user.from("building_block_sources").select(
-              "sha256,file_name",
-            )
-              .eq("id", sourceId).eq(
-                "building_block_id",
-                reference.data.building_block_id,
-              ).maybeSingle();
-            return source.error ? null : source.data;
+            return (await import("./evidence-legacy.ts")).legacyJobSource(
+              user,
+              actor,
+              jobId,
+              sourceId,
+              reference.data.building_block_id,
+              Array.isArray(permissions.data) &&
+                permissions.data.includes("jobs.manage"),
+            );
           },
           exists: async (path) => {
             const result = await storage.info(path);
@@ -1037,13 +1026,7 @@ Deno.serve(withRequestLogging("files", async (request, diagnostic) => {
               );
               return !result.error && result.data === true;
             }
-            const audit = await service.from("audit_events").insert({
-              actor_id: actor,
-              action: "job.source_downloaded",
-              resource_id: jobId,
-              details: { source_id: sourceId },
-            });
-            return !audit.error;
+            return (await legacyEvidence()).jobSourceAudit(jobId, sourceId);
           },
         },
       );
@@ -1065,8 +1048,6 @@ Deno.serve(withRequestLogging("files", async (request, diagnostic) => {
         },
       });
     }
-    const legacyEvidence = async () =>
-      (await import("./evidence-legacy.ts")).legacyEvidence(service, actor);
     // Avatar selection is a narrow projection, not a general grant to personal files.
     if (data.action === "avatar") {
       if (
@@ -1449,12 +1430,9 @@ Deno.serve(withRequestLogging("files", async (request, diagnostic) => {
         return json(503, { error: "download_unavailable" });
       }
     } else {
-      const audit = await service.from("audit_events").insert({
-        actor_id: actor,
-        action: "document.downloaded",
-        resource_id: doc.id,
-      });
-      if (audit.error) return json(503, { error: "download_unavailable" });
+      if (!await (await legacyEvidence()).documentDownloadAudit(doc.id)) {
+        return json(503, { error: "download_unavailable" });
+      }
     }
     // The receipt itself is another network round trip. Recheck the exact
     // version after it, since access or scan status may have changed.

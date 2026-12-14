@@ -901,3 +901,11 @@ in local update state. A subsequent full storage-only update removes an absent
 listed module only when its path and digest match the previous installation.
 Untracked or locally edited files and files from a pre-inventory installation
 remain in place. The compatibility profile still ships the legacy adapters.
+
+The files worker now selects the authorization operation and parameters for
+course documents in storage-only mode. The Edge handler still authenticates,
+reads storage, renders output and rechecks access before release. LTI AGS
+line item URLs come from the configured platform endpoint and matched route.
+Rust verifies item identity and parses time values. The identity worker
+classifies explicit Auth invitation refusals using status and code only.
+Inconclusive delivery remains reserved when the worker is unavailable.

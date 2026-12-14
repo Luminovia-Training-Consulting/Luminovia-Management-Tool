@@ -1,5 +1,5 @@
 import {courseFilePath} from "../_shared/file-evidence.ts";
-import { nativeEnabled, nativeUser, nativeService, storageOnly } from "../_shared/native.ts";
+import { nativeEnabled, nativeUser, nativeService, storageOnly, workerRequest } from "../_shared/native.ts";
 import {documentFacts} from "./rust-facts.ts";
 import {withRequestLogging} from "../_shared/request-logging.ts";
 import {createClient} from "npm:@supabase/supabase-js@2.119.0";
@@ -23,6 +23,13 @@ const nativeFinanceRendering = storageOnly || Deno.env.get("PORTAL_RUST_FINANCE"
 const nativeDocumentRendering = nativeEnabled("PORTAL_RUST_EDGE_USERS");
 Deno.serve(withRequestLogging("course-documents",
     createCourseDocumentHandler({
+        documentInput: storageOnly ? async (input) => {
+            const result = await workerRequest<{name: string; args: Record<string, unknown>}>(
+                "files", "document_input", JSON.stringify(input),
+            );
+            if (result.error) throw new Error("document_unavailable");
+            return result.data;
+        } : undefined,
         nativeDocumentRendering,
         nativeFinanceRendering,
         origins: (Deno.env.get("PORTAL_ALLOWED_ORIGINS") ?? "")
@@ -62,11 +69,8 @@ Deno.serve(withRequestLogging("course-documents",
         },
         retainedPath: async (version, sha256) => {
             if (nativeEnabled("PORTAL_RUST_FILES_WORKER")) return courseFilePath(version, sha256);
-            const result = await service.from("document_versions")
-                .select("object_path")
-                .eq("id", version).eq("status", "clean").eq("sha256", sha256)
-                .maybeSingle();
-            return result.error ? null : result.data?.object_path ?? null;
+            const legacy = await import("./legacy.ts");
+            return await legacy.retainedPath(service, version, sha256);
         },
         portfolioPath: async (version, sha256) => {
             const result = await workerRpc("learning_file_storage_path", {

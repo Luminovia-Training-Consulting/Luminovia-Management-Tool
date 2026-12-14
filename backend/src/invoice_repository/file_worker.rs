@@ -6,12 +6,14 @@ use serde::{Deserialize, de::DeserializeOwned};
 use serde_json::{Value, json};
 use sqlx::{PgConnection, Postgres, Row, Transaction};
 
+mod document_input;
 mod evidence;
 mod licence;
 mod lifecycle;
 mod paths;
 mod upload_input;
 
+pub use document_input::document_input;
 pub use upload_input::upload_input;
 
 pub const FILE_WORKER_ROUTES: &[&str] = &[

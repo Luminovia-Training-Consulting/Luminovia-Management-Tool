@@ -2,7 +2,7 @@
  * Deno lecturer-invitation entry point. Authorization/reservation use the actual user JWT; only delivery/completion use server-side Auth administration privileges.
  */
 import {nativeService, nativeUser} from "../_shared/native.ts";
-import {nativeInvitations, normalizeInvitation} from "../_shared/invitation-input.ts";
+import {nativeInvitations, normalizeInvitation, nativeInvitationRejection} from "../_shared/invitation-input.ts";
 import {withRequestLogging} from "../_shared/request-logging.ts";
 import {createClient} from 'npm:@supabase/supabase-js@2.119.0';
 import {createHandler, type InviteBody} from './handler.ts';
@@ -16,8 +16,10 @@ const service = createClient(url, secret, {auth: {persistSession: false, autoRef
 const appOrigin = Deno.env.get('PORTAL_APP_ORIGIN') ?? '';
 const origins = (Deno.env.get('PORTAL_ALLOWED_ORIGINS') ?? '').split(',').map(x => x.trim()).filter(Boolean);
 const enabled = Deno.env.get('PORTAL_INVITES_ENABLED') === 'true' && origins.includes(appOrigin);
+
 Deno.serve(withRequestLogging("invite-lecturer", createHandler({
     enabled, allowedOrigins: origins, appOrigin,
+    invitationRejected: nativeInvitationRejection,
     normalizeInvitation: nativeInvitations
         ? (input) => normalizeInvitation<InviteBody>("lecturer", input)
         : undefined,

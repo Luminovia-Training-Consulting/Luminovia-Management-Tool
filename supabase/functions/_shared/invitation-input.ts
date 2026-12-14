@@ -16,3 +16,19 @@ export async function normalizeInvitation<T>(
     if (result.error) throw new Error("invitation_unavailable");
     return result.data;
 }
+
+export const nativeInvitationRejection = nativeInvitations
+    ? async (error: unknown) => {
+        if (!error || typeof error !== "object") return false;
+        const status = "status" in error ? error.status : null;
+        const code = "code" in error ? error.code : null;
+        if (![400, 422, 429].includes(status as number) ||
+            !["over_email_send_rate_limit", "email_address_invalid", "email_address_not_authorized"].includes(code as string)) return false;
+        try {
+            const result = await workerRequest<boolean>("identity", "invitation_rejection", JSON.stringify({status, code}));
+            return !result.error && result.data === true;
+        } catch {
+            return false;
+        }
+    }
+    : undefined;

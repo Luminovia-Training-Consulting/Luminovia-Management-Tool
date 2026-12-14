@@ -1,9 +1,10 @@
-/** Only explicit Auth request rejections exclude uncertainty about SMTP acceptance. */
-export function definiteInvitationRejection(error: unknown): boolean {
-    if (!error || typeof error !== "object" || !("status" in error) || !("code" in error)) {
-        return false;
-    }
-    return (error.status === 429 && error.code === "over_email_send_rate_limit") ||
-        ((error.status === 400 || error.status === 422) &&
-            (error.code === "email_address_invalid" || error.code === "email_address_not_authorized"));
+/** A failed worker request cannot establish non-delivery. Never release a
+ * reservation merely because the response to an Auth request was lost. */
+export async function invitationRejected(
+    error: unknown,
+    classify?: (error: unknown) => Promise<boolean>,
+): Promise<boolean> {
+    if (classify) return classify(error);
+    const legacy = await import("./invitation-rejection-legacy.ts");
+    return legacy.definiteInvitationRejection(error);
 }

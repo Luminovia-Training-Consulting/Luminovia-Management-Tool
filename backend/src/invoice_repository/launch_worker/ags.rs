@@ -20,6 +20,7 @@ struct Request {
     p_item: Option<String>,
     p_input: Value,
     p_query: Option<Vec<(String, String)>>,
+    p_canonical: Option<String>,
 }
 fn string<'a>(v: &'a Value, k: &str) -> Result<Option<&'a str>> {
     match &v[k] {
@@ -38,10 +39,24 @@ fn optional_text<'a>(v: &'a Value, k: &str) -> Result<Option<&'a str>> {
     }
     Ok(s)
 }
+// Jiff also accepts extended time-zone annotations. AGS accepts only
+// the RFC 3339 wire form with at most nanosecond precision.
+fn ags_timestamp(s: &str) -> Result<jiff::Timestamp> {
+    if !matches!(s.as_bytes().get(10), Some(b'T' | b't'))
+        || s.split_once('.')
+            .is_some_and(|(_, tail)| tail.bytes().take_while(u8::is_ascii_digit).count() > 9)
+    {
+        return Err(BAD);
+    }
+    let at = time::OffsetDateTime::parse(s, &time::format_description::well_known::Rfc3339)
+        .map_err(|_| BAD)?;
+    jiff::Timestamp::from_nanosecond(at.unix_timestamp_nanos()).map_err(|_| BAD)
+}
+
 fn optional_date(v: &Value, k: &str) -> Result<Option<jiff::Timestamp>> {
     string(v, k)?
         .filter(|s| !s.is_empty())
-        .map(date)
+        .map(ags_timestamp)
         .transpose()
 }
 pub(super) fn maximum(v: &Value) -> Result<f64> {
@@ -124,6 +139,37 @@ pub async fn lti_ags_service(
         || !v.is_object()
         || canonical(v).len() > 8192
     {
+        return Err(BAD);
+    }
+    if matches!(action, "create" | "update") {
+        let canonical_uri = s.p_canonical.as_deref().ok_or(BAD)?;
+        let parsed = reqwest::Url::parse(canonical_uri).map_err(|_| BAD)?;
+        let mut suffix = format!(
+            "/functions/v1/learning-lti/ags/{}/lineitems",
+            s.p_deployment
+        );
+        if let Some(item) = &s.p_item {
+            suffix.push('/');
+            suffix.push_str(item);
+        }
+        if parsed.scheme() != "https"
+            || parsed.host_str().is_none()
+            || parsed.username() != ""
+            || parsed.password().is_some()
+            || parsed.query().is_some()
+            || parsed.fragment().is_some()
+            || !parsed.path().ends_with(&suffix)
+        {
+            return Err(BAD);
+        }
+        if action == "create" && v.get("id").is_some()
+            || action == "update"
+                && v.get("id")
+                    .is_some_and(|id| id.as_str() != Some(canonical_uri))
+        {
+            return Err(BAD);
+        }
+    } else if s.p_canonical.is_some() {
         return Err(BAD);
     }
     let db = &mut **tx;
@@ -251,7 +297,7 @@ async fn score(
     now: jiff::Timestamp,
 ) -> Result<Value> {
     let subject = id(v["userId"].as_str().ok_or(BAD)?)?;
-    let at = date(v["timestamp"].as_str().ok_or(BAD)?)?;
+    let at = ags_timestamp(v["timestamp"].as_str().ok_or(BAD)?)?;
     let activity = v["activityProgress"].as_str().ok_or(BAD)?;
     let grading = v["gradingProgress"].as_str().ok_or(BAD)?;
     let comment = string(v, "comment")?;

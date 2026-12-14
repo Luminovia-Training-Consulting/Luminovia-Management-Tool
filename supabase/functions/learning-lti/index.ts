@@ -40,13 +40,14 @@ const registrationFor = async (
 const advantage = workerRpc && serviceUrl
   ? createLtiAdvantage(serviceUrl, {
     nativeQuery: nativeWorkerEnabled("launch"),
-    ags: async (deployment, token, action, item, input, query) => {
+    ags: async (deployment, token, action, item, input, query, canonical) => {
       const result = await workerRpc("lti_ags_service", {
         p_deployment: deployment,
         p_token: token,
         p_action: action,
         p_item: item,
         p_input: input,
+        ...(canonical === undefined ? {} : { p_canonical: canonical }),
         ...(query === undefined ? {} : { p_query: query }),
       });
       return { data: result.data, code: result.error?.code };

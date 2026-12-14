@@ -3,7 +3,7 @@
  */
 /** Dependency-injected invitation boundary. All sends require a durable DB reservation first. */
 import {boundedJson, RequestBodyTooLarge} from "../_shared/bounded-body.ts";
-import {definiteInvitationRejection} from "../_shared/invitation-delivery-rejection.ts";
+import {invitationRejected} from "../_shared/invitation-delivery-rejection.ts";
 
 // Validated request with normalized email and an explicit retry key.
 export type InviteBody = {
@@ -17,6 +17,7 @@ type Reservation = { status: string; invitation_id?: string };
 export type InviteDependencies = {
     enabled: boolean;
     normalizeInvitation?: (input: unknown) => Promise<InviteBody | null>;
+    invitationRejected?: (error: unknown) => Promise<boolean>;
     allowedOrigins: readonly string[];
     appOrigin: string;
     authorize: (token: string) => Promise<boolean>;
@@ -30,40 +31,6 @@ export type InviteDependencies = {
         success: boolean,
     ) => Promise<void>;
 };
-
-// Reject unknown fields and normalize email, display name and retry key.
-export function parseBody(value: unknown): InviteBody | null {
-    if (!value || typeof value !== "object" || Array.isArray(value)) return null;
-    const v = value as Record<string, unknown>;
-    if (
-        Object.keys(v).some(
-            (k) => !["email", "display_name", "idempotency_key"].includes(k),
-        )
-    )
-        return null;
-    if (typeof v.email !== "string" || typeof v.idempotency_key !== "string")
-        return null;
-    const email = v.email.trim().toLowerCase();
-    if (
-        email.length > 254 ||
-        !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ||
-        !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
-            v.idempotency_key,
-        )
-    )
-        return null;
-    if (
-        v.display_name !== undefined &&
-        (typeof v.display_name !== "string" || v.display_name.length > 120)
-    )
-        return null;
-    return {
-        email,
-        idempotency_key: v.idempotency_key,
-        display_name:
-            typeof v.display_name === "string" ? v.display_name.trim() : "",
-    };
-}
 
 // Check origin/Auth and reserve durably before sending; ambiguous delivery failures remain blocked against automatic retries.
 export function createHandler(deps: InviteDependencies) {
@@ -105,7 +72,8 @@ export function createHandler(deps: InviteDependencies) {
                     return respond(413, {error: "request_too_large"});
                 return respond(400, {error: "invalid_request"});
             }
-            const body = deps.normalizeInvitation ? await deps.normalizeInvitation(parsed) : parseBody(parsed);
+            const body = deps.normalizeInvitation ? await deps.normalizeInvitation(parsed)
+                : (await import("./invitation-legacy.ts")).parseBody(parsed);
             if (!body) return respond(400, {error: "invalid_request"});
             const reservation = await deps.reserve(token, body);
             if (reservation.status !== "reserved")
@@ -127,7 +95,7 @@ export function createHandler(deps: InviteDependencies) {
                 );
             } catch (error) {
                 if (deps.rejectDelivery) {
-                    await deps.rejectDelivery(reservation.invitation_id, definiteInvitationRejection(error));
+                    await deps.rejectDelivery(reservation.invitation_id, await invitationRejected(error, deps.invitationRejected));
                 } else {
                     await deps.complete(reservation.invitation_id, null, body.display_name, false);
                 }

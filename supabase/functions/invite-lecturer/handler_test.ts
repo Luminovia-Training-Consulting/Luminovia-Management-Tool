@@ -1,7 +1,8 @@
 /**
  * Injected invitation cases exercise origin, Auth, limits and idempotent reservation. Success/failure handling must not send twice after an ambiguous first result.
  */
-import {createHandler, type InviteDependencies, parseBody} from './handler.ts';
+import {createHandler, type InviteDependencies} from './handler.ts';
+import {parseBody} from './invitation-legacy.ts';
 
 function equal(a: unknown, b: unknown) {
     if (JSON.stringify(a) !== JSON.stringify(b)) throw new Error(`Expected ${JSON.stringify(b)}, got ${JSON.stringify(a)}`);

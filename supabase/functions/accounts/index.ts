@@ -3,7 +3,7 @@
  * reserved invitations and database-confirmed permanent deletion operations.
  */
 import {nativeService, nativeUser, nativePublic, nativeWorkerEnabled, workerRequest, storageOnly} from "../_shared/native.ts";
-import {nativeInvitations, normalizeInvitation} from "../_shared/invitation-input.ts";
+import {nativeInvitations, normalizeInvitation, nativeInvitationRejection} from "../_shared/invitation-input.ts";
 import {withRequestLogging} from "../_shared/request-logging.ts";
 import {createClient} from "npm:@supabase/supabase-js@2.119.0";
 import {createAccountHandler} from "./handler.ts";
@@ -54,6 +54,7 @@ const unavailableRemoval = {data: null, error: {code: "08006"}};
 const removalId = (value: unknown): value is string =>
     typeof value === "string" &&
     /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);
+
 
 function receipt(data: unknown, operationId?: string): DeletionResult {
     const value = data as Partial<DeletionResult> | null;
@@ -142,6 +143,7 @@ Deno.serve(withRequestLogging("accounts",
             }
             : undefined,
         normalizeInvitation: nativeInvitations ? normalizeInvitation : undefined,
+        invitationRejected: nativeInvitationRejection,
         authenticateAcademy: async (token) => {
             const user = await caller(token).auth.getUser(token);
             return !user.error && Boolean(user.data.user);

@@ -30,6 +30,7 @@ export type AgsBackend = (
   item: string | null,
   input: JsonObject,
   query?: [string, string][],
+  canonical?: string,
 ) => Promise<ServiceResponse>;
 
 const object = (value: unknown): value is JsonObject =>
@@ -56,52 +57,6 @@ const requiredError = () =>
   content(401, { error: "invalid_token" }, undefined, {
     "WWW-Authenticate": "Bearer",
   });
-
-function readInput(url: URL, results: boolean) {
-  const fields = results
-    ? ["user_id", "after", "limit"]
-    : ["resource_link_id", "resource_id", "tag", "after", "limit"];
-  const params: Record<string, string | number> = {};
-  for (const key of fields) {
-    const values = url.searchParams.getAll(key);
-    if (!values.length) continue;
-    const input = values[0];
-    if (
-      values.length !== 1 || input.length > 500 ||
-      /[\u0000-\u001f\u007f]/.test(input)
-    ) return null;
-    if (
-      (key === "after" || key.endsWith("_id") && key !== "resource_id") &&
-      !uuid.test(input)
-    ) return null;
-    if (key === "limit") {
-      if (!/^(?:[1-9][0-9]?|1[0-9]{2}|200)$/.test(input)) return null;
-      params.limit = Number(input);
-    } else params[key] = input;
-  }
-  return params;
-}
-
-function date(value: unknown) {
-  return typeof value === "string" &&
-    /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})$/i
-      .test(value) &&
-    Number.isFinite(Date.parse(value));
-}
-
-function checkedBody(action: string, payload: JsonObject, canonical: string) {
-  if (action === "score") {
-    return date(payload.timestamp) && typeof payload.userId === "string" &&
-      uuid.test(payload.userId);
-  }
-  if (
-    payload.id !== undefined &&
-    (action === "create" || payload.id !== canonical)
-  ) return false;
-  return ["startDateTime", "endDateTime"].every((name) =>
-    payload[name] == null || payload[name] === "" || date(payload[name])
-  );
-}
 
 const scopedUrl = (base: string, deployment: string) =>
   `${base}/ags/${deployment}/lineitems`;
@@ -183,7 +138,8 @@ export function createAgsRoute(
         query = [...new URL(request.url).searchParams.entries()]
           .map(([key, value]) => [key, value] as [string, string]);
       } else {
-        const parsed = readInput(new URL(request.url), action === "results");
+        const { readInput } = await import("./ags-legacy.ts");
+        const parsed = readInput(new URL(request.url), action === "results", uuid);
         if (parsed === null) return content(400, { error: "invalid_request" });
         input = parsed;
       }
@@ -199,9 +155,9 @@ export function createAgsRoute(
         const json: unknown = JSON.parse(
           utf8.decode(await boundedBytes(request, 8192)),
         );
-        // The native score writer validates the subject and timestamp before storing.
-        const nativeScore = nativeQuery && action === "score";
-        if (!object(json) || (!nativeScore && !checkedBody(action, json, canonical))) {
+        // The native writer checks IDs, timestamps and the route-bound item URL.
+        if (!object(json) || (!nativeQuery &&
+          !(await import("./ags-legacy.ts")).checkedBody(action, json, canonical, uuid))) {
           return content(400, { error: "invalid_request" });
         }
         input = json;
@@ -219,6 +175,7 @@ export function createAgsRoute(
       item ?? null,
       input,
       query,
+      nativeQuery && (action === "create" || action === "update") ? canonical : undefined,
     );
     if (result.code) {
       if (result.code === "42501") return requiredError();

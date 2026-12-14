@@ -3,7 +3,7 @@
  * injected invitation and confirmed-deletion adapters hold server privileges.
  */
 import {boundedJson} from "../_shared/bounded-body.ts";
-import {definiteInvitationRejection} from "../_shared/invitation-delivery-rejection.ts";
+import {invitationRejected} from "../_shared/invitation-delivery-rejection.ts";
 import type {RequestDiagnostic} from "../_shared/request-logging.ts";
 import type {DeletionResult} from "./deletion-result.ts";
 
@@ -40,6 +40,7 @@ export interface AccountDependencies {
     origins: string[];
     appOrigin: string;
     invitationsEnabled: boolean;
+    invitationRejected?: (error: unknown) => Promise<boolean>;
     normalizeInvitation?: <T>(kind: "account" | "participant", input: unknown) => Promise<T | null>;
     roleCommand?: (target: string, input: Record<string, unknown>) => Promise<{name: string; args: Record<string, unknown>} | null>;
     authenticate: (token: string) => Promise<boolean>;
@@ -160,7 +161,7 @@ async function deliverCompanyInvitation(
     try {
         userId = await deps.sendInvitation(invitation, new URL("/auth/callback", deps.appOrigin).toString());
     } catch (error) {
-        const rejected = definiteInvitationRejection(error);
+        const rejected = await invitationRejected(error, deps.invitationRejected);
         diagnostic("warn", rejected ? "company_invitation_rejected" : "company_invitation_provider_uncertain");
         try {
             if (deps.rejectInvitationDelivery) {
@@ -385,7 +386,7 @@ export function createAccountHandler(deps: AccountDependencies) {
                             completed.data.status === "created" && completed.data.user_id === identity)
                             return receipt(201, identity, mode === "password" ? await accessMail(diagnostic, invitation.email) : {});
                     } catch (error) {
-                        if (mode === "invite" && !createdId && definiteInvitationRejection(error)) {
+                        if (mode === "invite" && !createdId && (await invitationRejected(error, deps.invitationRejected))) {
                             const rejected = await deps.privilegedRpc("academy_reject_invitation_delivery", {
                                 p_creation_id: creationId,
                             });
@@ -886,7 +887,7 @@ export function createAccountHandler(deps: AccountDependencies) {
                     );
                 } catch (error) {
                     if (deps.rejectInvitationDelivery) {
-                        await deps.rejectInvitationDelivery(invitationId, definiteInvitationRejection(error));
+                        await deps.rejectInvitationDelivery(invitationId, await invitationRejected(error, deps.invitationRejected));
                     } else {
                         await deps.completeInvitation(invitationId, null, invitation.display_name, false);
                     }

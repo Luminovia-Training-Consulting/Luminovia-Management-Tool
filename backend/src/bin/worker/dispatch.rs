@@ -143,6 +143,12 @@ impl Worker {
         if self.family == "identity" && name == "role_command" {
             return Ok(identity_worker::role_command(body));
         }
+        if self.family == "files" && name == "document_input" {
+            return Ok(file_worker::document_input(body));
+        }
+        if self.family == "identity" && name == "invitation_rejection" {
+            return Ok(identity_worker::invitation_rejection(body));
+        }
         if self.family == "files" && name == "upload_input" {
             return Ok(file_worker::upload_input(body));
         }
