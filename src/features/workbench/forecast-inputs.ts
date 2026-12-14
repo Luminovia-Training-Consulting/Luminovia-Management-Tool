@@ -1,15 +1,16 @@
+import { exactAmount, exactCents } from "../../lib/exact-money";
 import { forecastSchema } from "./finance-schema";
 
 /** Subtract only fees paired with known income. A fee-only assignment must
  * remain in the cost column without reducing the margin of priced courses. */
 function margin(gross: number | null, paired: number | null) {
   if (gross === null || paired === null) return null;
-  const income = Math.round(gross * 100);
-  const fees = Math.round(paired * 100);
-  const difference = income - fees;
-  if (![income, fees, difference].every(Number.isSafeInteger))
-    throw new Error("forecast_amount_out_of_range");
-  return difference / 100;
+  const income = exactCents(gross);
+  const fees = exactCents(paired);
+  const difference =
+    income === null || fees === null ? null : exactAmount(income - fees);
+  if (difference === null) throw new Error("forecast_amount_out_of_range");
+  return difference;
 }
 
 /** Consume only authorised inputs. The optional full scenario stays server-calculated. */
@@ -74,12 +75,12 @@ export function forecastTotals(months: readonly Month[]) {
       for (const row of rows) {
         const value = row[key];
         if (value === null) return null;
-        const amount = Math.round(value * 100);
+        const amount = exactCents(value);
+        if (amount === null) return null;
         cents += amount;
-        if (!Number.isSafeInteger(amount) || !Number.isSafeInteger(cents))
-          return null;
+        if (!Number.isSafeInteger(cents)) return null;
       }
-      return cents / 100;
+      return exactAmount(cents);
     }
     return {
       currency,

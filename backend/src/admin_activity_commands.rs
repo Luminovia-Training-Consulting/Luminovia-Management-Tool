@@ -1,3 +1,6 @@
+// These statements only journal rows returned by their own INSERT. The
+// caller cannot supply created_at. Rust applies the 30-day window on read
+// and purge (oversight::audit), including records from older producers.
 // Registry of accepted audit writes. The source views retain the route,
 // resource, field and actor checks of the corresponding command. Returning
 // the generated keys internally preserves the audit ID and creation time.
@@ -22,8 +25,7 @@ macro_rules! audits {
                 " returning id,actor_id,action,resource_id,created_at),
  receipt as (insert into private.journal_event(id,actor_id,action,resource_id,created_at,changed_fields)
  select id,actor_id,action,resource_id,created_at,", journal_fields!($key), "
- from recorded where created_at>statement_timestamp()-interval '720 hours'
- and action in(select action from private.journal_actions)
+ from recorded where action in(select action from private.journal_actions)
  on conflict do nothing)
  select 1 from recorded"
             );

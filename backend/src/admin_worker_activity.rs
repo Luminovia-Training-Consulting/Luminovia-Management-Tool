@@ -1,3 +1,6 @@
+// These statements only journal rows returned by their own INSERT. The
+// caller cannot supply created_at. Rust applies the 30-day window on read
+// and purge (oversight::audit), including records from older producers.
 // The dedicated workers have independent logins. The same signed source
 // grants apply even if the browser command projections are absent. Preserve
 // the count of accepted source writes, including suppressed journal actions.
@@ -13,7 +16,7 @@ macro_rules! worker_receipt {
             $journal,
             "(id,actor_id,action,resource_id,created_at)
  select id,actor_id,action,resource_id,created_at from recorded
- where created_at>statement_timestamp()-interval '720 hours' and ",
+ where ",
             $filter,
             " on conflict do nothing) select 1 from recorded"
         )
@@ -60,7 +63,7 @@ macro_rules! deletion_receipt {
             $journal,
             "(id,actor_id,action,resource_id,created_at,resource_kind)
  select id,actor_id,action,resource_id,created_at,kind from recorded
- where created_at>statement_timestamp()-interval '720 hours' and kind in
+ where kind in
  ('account','job','assignment','organisation','organisation_contact','course_template',
  'course_run','course_session','topic','building_block','announcement','global_event')
  on conflict do nothing) select 1 from recorded"
@@ -82,4 +85,4 @@ pub const BILLING_SCAN: &str = "insert into private.billing_worker_audit(actor_i
 
 /// Publication is also an offer revision. The maintenance writer and the
 /// command-side trigger fence must agree on the exact, single-row statement.
-pub const SCHEDULED_OFFER_UPDATE:&str="update portal_publication.publish set status=$1,lifecycle_version=$3 where lifecycle_version=$2 and status='draft'";
+pub const SCHEDULED_OFFER_UPDATE: &str = "update portal_publication.publish set status=$1,lifecycle_version=$3 where lifecycle_version=$2 and status='draft'";

@@ -1,17 +1,19 @@
+import { exactAmount, exactCents } from "../../lib/exact-money";
 import { dashboardFinancialSummarySchema } from "./financial-summary-schema";
 import type { z } from "zod";
 
 type Summary = z.infer<typeof dashboardFinancialSummarySchema>[number];
 function cents(value: number) {
-  const scaled = Math.round(value * 100);
-  if (!Number.isSafeInteger(scaled) || scaled / 100 !== value)
+  const scaled = exactCents(value);
+  if (scaled === null)
     throw new Error("invalid_dashboard_amount");
   return scaled;
 }
 function amount(value: number) {
-  if (!Number.isSafeInteger(value) || cents(value / 100) !== value)
+  const total = exactAmount(value);
+  if (total === null)
     throw new Error("invalid_dashboard_total");
-  return value / 100;
+  return total;
 }
 
 /** Fold a complete authorised snapshot before it enters the query cache.
