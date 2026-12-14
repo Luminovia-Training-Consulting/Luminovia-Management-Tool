@@ -1,4 +1,7 @@
 use super::Projection;
+#[path = "deletion_review/other.rs"]
+mod other;
+pub(super) use other::install as install_other;
 pub(super) const PROJECTIONS: &[Projection] = &[Projection::new(
     "deletion_company_jobs",
     r#"select j.id,j.title,j.created_at,o.id organisation_id,o.name organisation_name

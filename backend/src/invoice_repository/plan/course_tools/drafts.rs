@@ -115,8 +115,19 @@ pub(super) async fn curriculum_change(
         .map(|key| id(key))
         .collect::<Result<_>>()?;
     if !added.is_empty() {
-        let available:i64=sqlx::query_scalar("select count(distinct id) from private.plan_tool_shares where id=any($1::text[]::uuid[])").bind(&added).fetch_one(&mut *db).await?;
-        if available != added.len() as i64 {
+        let available = sqlx::query_scalar::<_, String>(
+            "select requested.id::text from unnest($1::text[]::uuid[]) requested(id)
+            where exists(select from private.plan_tool_shares s where s.id=requested.id)",
+        )
+        .bind(&added)
+        .fetch_all(&mut *db)
+        .await?;
+        if available
+            .into_iter()
+            .collect::<std::collections::BTreeSet<_>>()
+            .len()
+            != added.len()
+        {
             return Err(DENIED);
         }
     }

@@ -1,6 +1,6 @@
 use super::*;
 use md5::{Digest, Md5};
-fn digest(data: &[u8]) -> String {
+pub(super) fn digest(data: &[u8]) -> String {
     Md5::digest(data)
         .iter()
         .map(|b| format!("{b:02x}"))
@@ -8,6 +8,17 @@ fn digest(data: &[u8]) -> String {
         .join("")
 }
 pub(super) async fn review(db: &mut PgConnection, cat: &Catalog, s: &Scope) -> Result<Value> {
+    review_with(db, cat, s, false).await
+}
+pub(super) async fn review_other(db: &mut PgConnection, cat: &Catalog, s: &Scope) -> Result<Value> {
+    review_with(db, cat, s, true).await
+}
+async fn review_with(
+    db: &mut PgConnection,
+    cat: &Catalog,
+    s: &Scope,
+    other: bool,
+) -> Result<Value> {
     let mut counts = json!({});
     let mut hashes = json!({});
     let mut blockers = Vec::new();
@@ -33,6 +44,10 @@ pub(super) async fn review(db: &mut PgConnection, cat: &Catalog, s: &Scope) -> R
         let select = if raw {
             format!(
                 "declare deletion_rows no scroll cursor for select to_jsonb(x)::text,{state} from {t} x where {p}"
+            )
+        } else if other {
+            format!(
+                "declare deletion_rows no scroll cursor for select x.review_hash,{state} from private.deletion_other_digest_{oid} x where {p}"
             )
         } else {
             format!(

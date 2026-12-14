@@ -48,6 +48,12 @@ impl Scope {
     ) -> Result<Self> {
         let id = uuid(id)?;
         let mut s = match kind {
+            "account" => other::account(db, c, &id).await?,
+            "document" => {
+                let mut doc = Self::child(db, c, kind, &id).await?;
+                other::document(db, &mut doc, &id).await?;
+                doc
+            }
             "course_run" => course::run(db, c, a, &id).await?,
             "job" => job::run(db, c, a, &id).await?,
             "organisation" | "organisation_contact" | "course_template" => {
@@ -81,6 +87,9 @@ impl Scope {
         }
         if !items.is_empty() {
             s.add("private.chat_archive_messages", items.join(" or "));
+        }
+        if kind == "account" {
+            s.merge();
         }
         Ok(s)
     }

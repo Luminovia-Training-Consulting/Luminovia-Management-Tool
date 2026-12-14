@@ -62,8 +62,8 @@ pub(super) async fn set(db: &mut PgConnection, p: Pin) -> Result<Value> {
     }
     let rank = if p.p_pinned {
         let highest: Option<i64> =
-            sqlx::query_scalar("select max(pinned_rank)::bigint from private.messaging_pin_ranks")
-                .fetch_one(&mut *db)
+            sqlx::query_scalar("select pinned_rank::bigint from private.messaging_pin_ranks where pinned_rank is not null order by pinned_rank desc limit 1")
+                .fetch_optional(&mut *db)
                 .await?;
         Some(highest.unwrap_or(0).checked_add(1).ok_or(INVALID)?)
     } else {

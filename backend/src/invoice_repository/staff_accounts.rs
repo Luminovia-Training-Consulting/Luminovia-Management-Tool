@@ -146,22 +146,33 @@ async fn directory(db: &mut PgConnection, p: Search) -> Result<Value> {
     let search = p.p_search.trim_matches(' ');
     let user = parse_uuid_bytes(search).is_ok().then_some(search);
     let code = reference(search).then(|| search.to_ascii_uppercase());
-    // Count and page share a snapshot, including offsets past the final result.
-    let rows=sqlx::query(r#"with matches as materialized (
-       select * from private.staff_accounts_people where id=$1::text::uuid or luminovia_user_id=$2
-       or ($1::text is null and $2::text is null and
-         (position(lower($3) in lower(display_name))>0 or position(lower($3) in lower(coalesce(email,'')))>0))
-     ), page as (select * from matches order by display_name,id limit $4 offset $5)
-     select n.total,p.id::text,p.luminovia_user_id,p.active,p.display_name,p.locale,p.time_zone,p.created_at::text,p.email,
-       array(select r.role::text from private.staff_accounts_roles r where r.user_id=p.id order by r.role) roles
-       from (select count(*) total from matches) n left join page p on true order by p.display_name,p.id"#)
-      .bind(user).bind(code).bind(search).bind(p.p_limit).bind(p.p_offset).fetch_all(db).await?;
-    let total: i64 = rows.first().ok_or(INVALID)?.try_get("total")?;
-    let mut items = Vec::new();
-    for row in rows {
-        if row.try_get::<Option<&str>, _>("id")?.is_some() {
-            items.push(person(row, &a)?)
-        }
+    // Stream only a marker for each match. Profile fields stay limited to the requested page.
+    macro_rules! matching {
+        ($columns:literal, $page:literal) => {
+            concat!("select ", $columns, " from private.staff_accounts_people p
+               where p.id=$1::text::uuid or p.luminovia_user_id=$2
+               or ($1::text is null and $2::text is null and
+               (position(lower($3) in lower(p.display_name))>0 or position(lower($3) in lower(coalesce(p.email,'')))>0)) ", $page)
+        };
     }
+    let mut total = 0_i64;
+    let mut matches = sqlx::query(matching!("1", ""))
+        .bind(user)
+        .bind(&code)
+        .bind(search)
+        .fetch(&mut *db);
+    while let Some(row) = std::future::poll_fn(|cx| matches.as_mut().poll_next(cx)).await {
+        row?;
+        total += 1;
+    }
+    drop(matches);
+    let rows=sqlx::query(matching!("p.id::text,p.luminovia_user_id,p.active,p.display_name,p.locale,p.time_zone,p.created_at::text,p.email,
+       array(select r.role::text from private.staff_accounts_roles r where r.user_id=p.id order by r.role) roles",
+       "order by p.display_name,p.id limit $4 offset $5"))
+      .bind(user).bind(code).bind(search).bind(p.p_limit).bind(p.p_offset).fetch_all(db).await?;
+    let items = rows
+        .into_iter()
+        .map(|row| person(row, &a))
+        .collect::<Result<Vec<_>>>()?;
     Ok(json!({"items":items,"total":total,"limit":p.p_limit,"offset":p.p_offset}))
 }

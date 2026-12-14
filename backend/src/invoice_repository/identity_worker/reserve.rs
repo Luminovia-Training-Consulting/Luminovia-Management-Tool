@@ -12,6 +12,9 @@ pub async fn reserve_academy_company_invitation(
     course: &str,
 ) -> Result<Value> {
     let db = &mut **tx;
+    sqlx::query("set local time zone 'UTC'")
+        .execute(&mut *db)
+        .await?;
     begin(db, installation, "reserve", request).await?;
     let course = uuid(course)?;
     let creator = uuid(creator)?;
@@ -39,23 +42,15 @@ pub async fn reserve_academy_company_invitation(
         .execute(&mut *db)
         .await?;
     if let Some(r)=sqlx::query("select id::text,email,display_name,role,organisation_id::text,mode,company_invitation,status,user_id::text,delivery_course_bound,delivery_course_id::text,
- created_at<clock_timestamp()-interval '10 minutes' stale from private.identity_academy for update").fetch_optional(&mut *db).await?{
+ created_at::text,clock_timestamp()::text observed from private.identity_academy for update").fetch_optional(&mut *db).await?{
  if r.try_get::<&str,_>("email")?!=email || r.try_get::<&str,_>("display_name")?!=name || r.try_get::<&str,_>("role")?!="participant" || r.try_get::<Option<&str>,_>("organisation_id")?!=Some(org.as_str()) || r.try_get::<&str,_>("mode")?!="invite" || !r.try_get::<bool,_>("company_invitation")? || (r.try_get::<bool,_>("delivery_course_bound")? && r.try_get::<Option<&str>,_>("delivery_course_id")?!=Some(course.as_str())){return Err(CONFLICT)}
- let status=match r.try_get::<&str,_>("status")?{"reserved" if r.try_get::<bool,_>("stale")?=>"cleanup","reserved"=>"in_progress",s=>s};
+ let status=match r.try_get::<&str,_>("status")?{"reserved" if super::super::InvoiceRepository::reservation_stale(&r)?=>"cleanup","reserved"=>"in_progress",s=>s};
  let user=if status=="created"{r.try_get::<Option<&str>,_>("user_id")?}else{None};
  return Ok(json!({"creation_id":r.try_get::<&str,_>("id")?,"status":status,"user_id":user}))
  }
     let requested = json!({"status":"requested"});
-    let r=sqlx::query("select count(*) filter(where own and created_at>clock_timestamp()-interval '1 hour') recent,
- count(*) filter(where destination and status in('reserved','cleanup')) pending,
- count(*) filter(where mode='invite' and local_installation and created_at>statement_timestamp()-interval '15 minutes') sent,
- count(*) filter(where mode='invite' and own and created_at>statement_timestamp()-interval '15 minutes') mine,
- count(*) filter(where mode='invite' and destination and created_at>statement_timestamp()-interval '15 minutes') address from private.identity_recent").fetch_one(&mut *db).await?;
-    let count = |field: &str| r.try_get::<i64, _>(field);
-    if count("recent")? >= 30 {
-        return Err(ReadError::RateLimited);
-    }
-    if count("pending")? > 0
+    let (pending, blocked) = super::super::InvoiceRepository::invitation_limits(db, true).await?;
+    if pending
         || sqlx::query("select id from private.identity_users where lower(email)=$1")
             .bind(&email)
             .fetch_optional(&mut *db)
@@ -64,7 +59,7 @@ pub async fn reserve_academy_company_invitation(
     {
         return Ok(requested);
     }
-    if count("sent")? >= 20 || count("mine")? >= 5 || count("address")? > 0 {
+    if blocked {
         return Err(ReadError::RateLimited);
     }
     if super::super::academy::seats::worker(db).await?.full() {

@@ -37,6 +37,11 @@ pub(super) async fn authorize(
 ) -> Result<Option<Actor>> {
     let mut actor = actor(db).await?;
     match kind {
+        "account" | "document" => {
+            if !other::authorize(db, &mut actor, kind, id).await? {
+                return Ok(None);
+            }
+        }
         "course_run" => {
             let Some((title,org))=sqlx::query_as::<_,(String,Option<String>)>("select t.title,r.organisation_id::text from public.course_runs r join public.course_templates t on t.id=r.template_id where r.id=$1::text::uuid").bind(id).fetch_optional(&mut *db).await? else{return Ok(None)};
             actor.label = Some(title);
@@ -134,6 +139,9 @@ pub(super) async fn replay(db: &mut PgConnection, r: &sqlx::postgres::PgRow) -> 
         return Err(DENIED);
     }
     let kind = r.try_get::<&str, _>("kind")?;
+    if matches!(kind, "account" | "document") {
+        return other::replay(db, &a, r).await;
+    }
     if matches!(
         kind,
         "organisation" | "organisation_contact" | "course_template"

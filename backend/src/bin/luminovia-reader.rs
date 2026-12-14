@@ -439,7 +439,7 @@ fn main() -> io::Result<()> {
     }
     if matches!(
         first.as_deref(),
-        Some("--deletion" | "--deletion-platform" | "--mail-writer")
+        Some("--deletion" | "--deletion-platform" | "--deletion-accounts" | "--mail-writer")
     ) {
         let login = args
             .next()
@@ -451,8 +451,14 @@ fn main() -> io::Result<()> {
         if first.as_deref() != Some("--mail-writer") {
             deletion_review::install(&mut out, &login)?;
             handover::install(&mut out, &login)?;
-            if first.as_deref() == Some("--deletion-platform") {
+            if matches!(
+                first.as_deref(),
+                Some("--deletion-platform" | "--deletion-accounts")
+            ) {
                 deletion_review::install_platform(&mut out, &login)?;
+                if first.as_deref() == Some("--deletion-accounts") {
+                    deletion_review::install_other(&mut out, &login)?;
+                }
             }
         } else {
             mail_settings::writer(&mut out, &login)?;

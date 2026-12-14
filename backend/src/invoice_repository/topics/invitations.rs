@@ -64,15 +64,15 @@ pub(super) async fn invite(db: &mut PgConnection, p: Invite) -> Result<Value> {
         .ok_or(DENIED)?;
     if sqlx::query("select user_id from private.messaging_members where room_id=$1::text::uuid and user_id=$2::text::uuid")
  .bind(&room).bind(&peer).fetch_optional(&mut *db).await?.is_some(){return Err(BAD);}
-    let count: i64 = sqlx::query_scalar(
-        "select count(*) from private.topics_write_invite where room_id=$1::text::uuid
- and inviter_id=auth.uid() and invitee_id<>$2::text::uuid and status='pending'",
+    let pending = sqlx::query(
+        "select id from private.topics_write_invite where room_id=$1::text::uuid
+ and inviter_id=auth.uid() and invitee_id<>$2::text::uuid and status='pending' limit 60",
     )
     .bind(&room)
     .bind(&peer)
-    .fetch_one(&mut *db)
+    .fetch_all(&mut *db)
     .await?;
-    if count >= 60 {
+    if pending.len() >= 60 {
         return Err(ReadError::TooLarge);
     }
     let prior: Option<(String, bool, String)> = sqlx::query_as(

@@ -24,7 +24,7 @@ fn good_email(s: &str) -> bool {
             .rsplit_once('.')
             .is_some_and(|(base, tld)| !base.is_empty() && !tld.is_empty())
 }
-fn categories(kind: &str) -> (&'static str, &'static str) {
+pub(in crate::invoice_repository) fn categories(kind: &str) -> (&'static str, &'static str) {
     match kind {
         "chat_message" | "course_question" | "course_answer" => ("chat", "chat"),
         "forum_reply" => ("forum", "forum"),
@@ -196,12 +196,16 @@ async fn offer(db: &mut PgConnection, key: &str) -> Result<Option<Value>> {
     let Some(first) = slots.first() else {
         return Ok(None);
     };
-    let end: String = sqlx::query_scalar(
-        "select max(ends_at)::text from private.discovery_times where job_id=$1::text::uuid",
-    )
-    .bind(key)
-    .fetch_one(&mut *db)
-    .await?;
+    let mut end = first.try_get::<&str, _>("ends_at")?;
+    let mut latest = crate::invoice_repository::period::stamp(end)?;
+    for slot in slots.iter().skip(1) {
+        let value = slot.try_get::<&str, _>("ends_at")?;
+        let at = crate::invoice_repository::period::stamp(value)?;
+        if at > latest {
+            latest = at;
+            end = value;
+        }
+    }
     let internal: bool = job.try_get("company_internal")?;
     let mut quote = Value::Null;
     if !internal {
@@ -212,7 +216,7 @@ async fn offer(db: &mut PgConnection, key: &str) -> Result<Option<Value>> {
     }
     Ok(Some(
         json!({"id":key,"title":job.try_get::<&str,_>("title")?,"description":job.try_get::<&str,_>("description")?,
- "period":{"starts_at":instant(first.try_get("starts_at")?)?,"ends_at":instant(&end)?,"time_zone":job.try_get::<&str,_>("time_zone")?},
+ "period":{"starts_at":instant(first.try_get("starts_at")?)?,"ends_at":instant(end)?,"time_zone":job.try_get::<&str,_>("time_zone")?},
  "internal":internal,"quote":quote}),
     ))
 }

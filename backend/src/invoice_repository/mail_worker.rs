@@ -6,7 +6,7 @@ use serde_json::json;
 use sqlx::{PgConnection, Postgres, Row, Transaction};
 use zeroize::Zeroizing;
 mod prepare;
-mod recipient;
+pub(super) mod recipient;
 pub use prepare::{
     authorize_academy_notification_email, prepare_notification_email, prepare_notification_push,
 };

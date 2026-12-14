@@ -155,14 +155,79 @@ async fn grades(db: &mut PgConnection, input: Grades) -> Result<Value> {
         _ => return Err(BAD),
     };
     scope(db, None, Some(&input.p_registration_id), "").await?;
+    let columns=sqlx::query("select id::text as item,label,maximum::text from private.placement_columns where ($1::text is null or id>$1::text::uuid) order by id limit $2")
+ .bind(after).bind(input.p_limit+1).fetch_all(&mut *db).await?;
+    let ids = columns
+        .iter()
+        .map(|r| text(r, "item"))
+        .collect::<Result<Vec<_>>>()?;
+    let mut counts = std::collections::BTreeMap::<String, usize>::new();
+    if !ids.is_empty() {
+        let mut grades=sqlx::query_scalar::<_,String>("select line_item_id::text from private.placement_scores where line_item_id=any($1::text[]::uuid[]) and score_ratio is not null")
+        .bind(ids).fetch(&mut *db);
+        while let Some(id) = std::future::poll_fn(|cx| grades.as_mut().poll_next(cx)).await {
+            *counts.entry(id?).or_default() += 1;
+        }
+    }
     let mut items = Vec::new();
-    for r in sqlx::query("select id::text as item,label,maximum::text from private.placement_columns where ($1::text is null or id>$1::text::uuid) order by id limit $2")
- .bind(after).bind(input.p_limit+1).fetch_all(&mut *db).await?{
- let item=text(&r,"item")?;
- let graded:i64=sqlx::query_scalar("select count(score_ratio) from private.placement_scores where line_item_id=$1::text::uuid").bind(item).fetch_one(&mut *db).await?;
- let results=sqlx::query_scalar::<_,String>("select row_to_json(g)::text from (select subject_id,name,score_ratio*score_maximum score,grading_progress,comment from private.placement_scores where line_item_id=$1::text::uuid order by name,subject_id limit 100) g").bind(item).fetch_all(&mut *db).await?
- .iter().map(|s|parse(s)).collect::<Result<Vec<_>>>()?;
- items.push(json!({"id":item,"label":text(&r,"label")?,"maximum":parse(text(&r,"maximum")?)?,"graded":graded,"results":results}))
- }
+    for r in columns {
+        let item = text(&r, "item")?;
+        let graded = counts.get(item).copied().unwrap_or_default();
+        let facts=sqlx::query("select subject_id::text,name,score_ratio::text,score_maximum::text,grading_progress,comment from private.placement_scores s where line_item_id=$1::text::uuid order by name,s.subject_id limit 100").bind(item).fetch_all(&mut *db).await?;
+        let mut results = Vec::new();
+        for row in facts {
+            let score = row
+                .try_get::<Option<&str>, _>("score_ratio")?
+                .map(|ratio| score_value(ratio, text(&row, "score_maximum")?))
+                .transpose()?;
+            results.push(json!({"subject_id":text(&row,"subject_id")?,"name":row.try_get::<Option<&str>,_>("name")?,"score":score,
+                "grading_progress":row.try_get::<Option<&str>,_>("grading_progress")?,"comment":row.try_get::<Option<&str>,_>("comment")?}));
+        }
+        items.push(json!({"id":item,"label":text(&r,"label")?,"maximum":parse(text(&r,"maximum")?)?,"graded":graded,"results":results}))
+    }
     Ok(Value::Array(items))
+}
+
+// Multiply non-negative numeric fields in decimal before the JSON conversion.
+// This avoids rounding both factors to floating point before multiplication.
+fn score_value(ratio: &str, maximum: &str) -> Result<Value> {
+    fn digits(input: &str) -> Result<(Vec<u32>, usize)> {
+        let (whole, frac) = input.split_once('.').unwrap_or((input, ""));
+        if whole.is_empty() || whole.len() + frac.len() > 1024 {
+            return Err(INVALID);
+        }
+        let digits = whole
+            .chars()
+            .chain(frac.chars())
+            .rev()
+            .map(|ch| ch.to_digit(10).ok_or(INVALID))
+            .collect::<Result<Vec<_>>>()?;
+        Ok((digits, frac.len()))
+    }
+    let (a, sa) = digits(ratio)?;
+    let (b, sb) = digits(maximum)?;
+    let mut product = vec![0_u32; a.len() + b.len()];
+    for (i, x) in a.iter().enumerate() {
+        for (j, y) in b.iter().enumerate() {
+            product[i + j] += x * y;
+        }
+    }
+    for i in 0..product.len() - 1 {
+        let carry = product[i] / 10;
+        product[i] %= 10;
+        product[i + 1] += carry;
+    }
+    let scale = sa + sb;
+    while product.len() > scale + 1 && product.last() == Some(&0) {
+        product.pop();
+    }
+    let mut number: String = product
+        .into_iter()
+        .rev()
+        .map(|d| char::from(b'0' + d as u8))
+        .collect();
+    if scale > 0 {
+        number.insert(number.len() - scale, '.');
+    }
+    parse(&number)
 }

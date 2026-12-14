@@ -18,6 +18,10 @@ pub(super) async fn lock_actor(db: &mut PgConnection) -> Result<()> {
 }
 pub(super) async fn lock_graph(db: &mut PgConnection, cat: &Catalog, s: &Scope) -> Result<()> {
     let mut tables = BTreeSet::new();
+    let audit = String::from("public.audit_events");
+    if s.selector("public.profiles").is_some() {
+        tables.insert(&audit);
+    }
     for (t, _) in &s.0 {
         tables.insert(t);
         for fk in cat.references(t) {
@@ -75,7 +79,7 @@ pub(super) async fn run(db: &mut PgConnection, p: Confirmation) -> Result<Value>
     let (kind,id,raw)=sqlx::query_as::<_,(String,String,String)>("select kind,target_id::text,snapshot::text from private.deletion_plans p
  where p.id=$1::text::uuid and p.actor_id=auth.uid() and p.expires_at>clock_timestamp() and not exists(select from private.deletion_operations o where o.plan_id=p.id) for update")
  .bind(&plan).fetch_optional(&mut *db).await?.ok_or(BAD)?;
-    root(&kind)?;
+    review_root(&kind)?;
     if raw.len() > BYTES {
         return Err(ReadError::TooLarge);
     }
@@ -119,10 +123,18 @@ pub(super) async fn run(db: &mut PgConnection, p: Confirmation) -> Result<Value>
     } else {
         json!({})
     };
-    let row=sqlx::query("insert into private.deletion_operations(actor_id,request_id,plan_id,kind,target_id,scope,objects,authority,organisation_id,authorization_context)
+    let row = if kind == "account" {
+        let rank = other::deactivate(db, &id, &plan).await?;
+        sqlx::query("insert into private.deletion_operations(actor_id,request_id,plan_id,kind,target_id,scope,objects,authority,target_rank,authorization_context)
+ values(auth.uid(),$1::text::uuid,$2::text::uuid,'account',$3::text::uuid,$4::text::jsonb,$5::text::jsonb,'admin',$6,'{}'::jsonb)
+ returning id::text,status::text,kind,target_id::text").bind(&request).bind(&plan).bind(&id)
+ .bind(expected["scope"].to_string()).bind(objects.to_string()).bind(rank).fetch_one(&mut *db).await?
+    } else {
+        sqlx::query("insert into private.deletion_operations(actor_id,request_id,plan_id,kind,target_id,scope,objects,authority,organisation_id,authorization_context)
  values(auth.uid(),$1::text::uuid,$2::text::uuid,$3,$4::text::uuid,$5::text::jsonb,$6::text::jsonb,$7,$8::text::uuid,$9::text::jsonb)
  returning id::text,status::text,kind,target_id::text").bind(&request).bind(&plan).bind(&kind).bind(&id)
- .bind(expected["scope"].to_string()).bind(objects.to_string()).bind(actor.mode).bind(actor.organisation).bind(context.to_string()).fetch_one(&mut *db).await?;
+ .bind(expected["scope"].to_string()).bind(objects.to_string()).bind(actor.mode).bind(actor.organisation).bind(context.to_string()).fetch_one(&mut *db).await?
+    };
     let result = operation(&row)?;
     sqlx::query("insert into public.audit_events(actor_id,action,resource_id,details) values(auth.uid(),'resource.deletion.confirmed',$1::text::uuid,$2::text::jsonb)")
  .bind(&id).bind(json!({"kind":kind,"operation_id":result["operation_id"]}).to_string()).execute(db).await?;

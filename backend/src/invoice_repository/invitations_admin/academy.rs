@@ -116,14 +116,14 @@ async fn reserve(
         return Err(BAD);
     }
     if let Some(r)=sqlx::query(
-"select id::text,user_id::text,email,display_name,role requested_role,organisation_id::text,mode,status,company_invitation,retry_of::text,created_at<clock_timestamp()-interval '10 minutes' stale
+"select id::text,user_id::text,email,display_name,role requested_role,organisation_id::text,mode,status,company_invitation,retry_of::text,created_at::text,clock_timestamp()::text observed
       from private.invite_academy_requests
       where actor_id=auth.uid()
       and request_id=$1::text::uuid for update",
 ).bind(&req.key).fetch_optional(&mut *db).await?{
  if !t.matches(&r,false)? || r.try_get::<&str,_>("email")?!=req.email || r.try_get::<&str,_>("mode")?!=mode || r.try_get::<bool,_>("company_invitation")? || (req.source.is_some() && r.try_get::<Option<String>,_>("retry_of")?!=req.source){return Err(CONFLICT)}
  let status=match r.try_get::<&str,_>("status")?{
- "reserved" if r.try_get::<bool,_>("stale")?=>"cleanup",
+ "reserved" if super::super::InvoiceRepository::reservation_stale(&r)?=>"cleanup",
  "reserved"=>"in_progress",
  s=>s};
  let user=if status=="created"{r.try_get::<Option<&str>,_>("user_id")?}else{None};
@@ -146,37 +146,69 @@ async fn reserve(
     Ok(json!({"status":"reserved","creation_id":id}))
 }
 async fn limits(db: &mut PgConnection, mode: &str) -> Result<()> {
-    let r = sqlx::query(
-        "select count(*) filter(where own
-      and created_at>clock_timestamp()-interval '1 hour') recent,
- count(*) filter(where destination
-      and status in('reserved','cleanup')) pending,
- count(*) filter(where mode='invite'
-      and local_installation
-      and created_at>statement_timestamp()-interval '15 minutes') sent,
- count(*) filter(where mode='invite'
-      and own
-      and created_at>statement_timestamp()-interval '15 minutes') mine,
- count(*) filter(where mode='invite'
-      and destination
-      and created_at>statement_timestamp()-interval '15 minutes') address
-
-      from private.invite_academy_activity",
-    )
-    .fetch_one(&mut *db)
-    .await?;
-    let count = |field: &str| r.try_get::<i64, _>(field);
-    if count("recent")? >= 30 {
-        return Err(ReadError::RateLimited);
-    }
-    if count("pending")? > 0 || taken(db).await? {
+    let (pending, blocked) = super::super::InvoiceRepository::invitation_limits(db, false).await?;
+    if pending || taken(db).await? {
         return Err(CONFLICT);
     }
-    if mode == "invite" && (count("sent")? >= 20 || count("mine")? >= 5 || count("address")? > 0) {
+    if mode == "invite" && blocked {
         return Err(ReadError::RateLimited);
     }
     if super::super::academy::seats::signed(db).await?.full() {
         return Err(ReadError::AcademySeatLimit);
     }
     Ok(())
+}
+
+impl InvoiceRepository {
+    pub(in crate::invoice_repository) fn reservation_stale(row: &PgRow) -> Result<bool> {
+        use super::super::period::stamp;
+        let observed = stamp(row.try_get("observed")?)?;
+        let cutoff = observed
+            .checked_sub(jiff::SignedDuration::from_secs(600))
+            .map_err(|_| INVALID)?;
+        Ok(stamp(row.try_get("created_at")?)? < cutoff)
+    }
+
+    // Both paths use their own actor-scoped view. Fetch at most one threshold's worth
+    // of rows per policy to keep the size independent of installation traffic.
+    pub(in crate::invoice_repository) async fn invitation_limits(
+        db: &mut PgConnection,
+        worker: bool,
+    ) -> Result<(bool, bool)> {
+        use super::super::period::stamp;
+        macro_rules! facts {
+    ($source:literal) => {concat!(
+    "with activity as materialized (select own,destination,local_installation,mode,status,created_at from ", $source, ")
+    (select 0 as kind,created_at::text,clock_timestamp()::text from activity a where own and created_at is not null order by a.created_at desc limit 30)
+    union all (select 1,null,null from activity where destination and status in ('reserved','cleanup') limit 1)
+    union all (select 2,created_at::text,statement_timestamp()::text from activity a where mode='invite' and local_installation and created_at is not null order by a.created_at desc limit 20)
+    union all (select 3,created_at::text,statement_timestamp()::text from activity a where mode='invite' and own and created_at is not null order by a.created_at desc limit 5)
+    union all (select 4,created_at::text,statement_timestamp()::text from activity a where mode='invite' and destination and created_at is not null order by a.created_at desc limit 1)"
+    )};
+ }
+        let sql = if worker {
+            facts!("private.identity_recent")
+        } else {
+            facts!("private.invite_academy_activity")
+        };
+        let mut totals = [0_usize; 5];
+        for row in sqlx::query(sql).fetch_all(db).await? {
+            let kind = row.try_get::<i32, _>(0)? as usize;
+            if kind != 1 {
+                let minutes = if kind == 0 { 60 } else { 15 };
+                let cutoff = stamp(row.try_get(2)?)?
+                    .checked_sub(jiff::SignedDuration::from_secs(minutes * 60))
+                    .map_err(|_| INVALID)?;
+                if stamp(row.try_get(1)?)? <= cutoff {
+                    continue;
+                }
+            }
+            *totals.get_mut(kind).ok_or(INVALID)? += 1;
+        }
+        let [recent, pending, sent, mine, address] = totals;
+        if recent >= 30 {
+            return Err(ReadError::RateLimited);
+        }
+        Ok((pending > 0, sent >= 20 || mine >= 5 || address > 0))
+    }
 }

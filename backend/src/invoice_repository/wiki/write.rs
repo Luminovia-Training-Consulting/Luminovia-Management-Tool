@@ -27,9 +27,20 @@ async fn check_rate(db: &mut PgConnection) -> Result<()> {
     )
     .execute(&mut *db)
     .await?;
-    let count:i64=sqlx::query_scalar("select count(*) from private.wiki_author_revisions where created_at>clock_timestamp()-interval '1 minute'").fetch_one(db).await?;
-    if count >= 20 {
-        return Err(ReadError::TooLarge);
+    let recent = sqlx::query_as::<_, (String, String)>(
+        "select created_at::text,clock_timestamp()::text from private.wiki_author_revisions r
+ where created_at is not null order by r.created_at desc limit 20",
+    )
+    .fetch_all(db)
+    .await?;
+    if let Some((at, now)) = recent.get(19) {
+        use crate::invoice_repository::period::stamp;
+        let cutoff = stamp(now)?
+            .checked_sub(jiff::SignedDuration::from_secs(60))
+            .map_err(|_| INVALID)?;
+        if stamp(at)? > cutoff {
+            return Err(ReadError::TooLarge);
+        }
     }
     Ok(())
 }
@@ -146,9 +157,11 @@ pub(super) async fn attach(db: &mut PgConnection, p: Attach) -> Result<Value> {
         .fetch_optional(&mut *db)
         .await?
         .ok_or(DENIED)?;
-    let (count,existing):(i64,i64)=sqlx::query_as("select count(*),count(*) filter(where version_id=$1::text::uuid) from private.wiki_edit_links").bind(&version).fetch_one(&mut *db).await?;
-    if existing == 0 {
-        if count >= 20 {
+    // Put the requested version first even if a legacy page exceeds the limit.
+    let links=sqlx::query_scalar::<_,String>("select version_id::text from private.wiki_edit_links order by (version_id=$1::text::uuid) desc nulls last limit 20")
+        .bind(&version).fetch_all(&mut *db).await?;
+    if !links.contains(&version) {
+        if links.len() >= 20 {
             return Err(ReadError::TooLarge);
         }
         sqlx::query("insert into private.wiki_edit_attach(page_id,revision,version_id,added_by) values($1::text::uuid,$2,$3::text::uuid,auth.uid()) on conflict do nothing")

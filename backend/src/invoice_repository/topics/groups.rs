@@ -101,11 +101,12 @@ pub(super) async fn restricted(db: &mut PgConnection, p: Restricted) -> Result<V
         return Err(BAD);
     }
     people(db, &ids).await?;
-    let valid: i64 =
-        sqlx::query_scalar("select count(*) from private.topics_candidates where staff")
-            .fetch_one(&mut *db)
-            .await?;
-    if valid != ids.len() as i64 {
+    let valid = sqlx::query_scalar::<_, String>(
+        "select id::text from private.topics_candidates where staff order by id limit 102",
+    )
+    .fetch_all(&mut *db)
+    .await?;
+    if valid != ids {
         return Err(DENIED);
     }
     let room = insert(db, title, None, true).await?;
@@ -184,13 +185,9 @@ pub(super) async fn create(db: &mut PgConnection, p: Create) -> Result<Value> {
     manual.sort();
     manual.dedup();
     people(db, &manual).await?;
-    let valid: i64 = sqlx::query_scalar(
-        "select count(*) from private.topics_candidates where staff or ($1 and participant)",
-    )
-    .bind(run.is_some())
-    .fetch_one(&mut *db)
-    .await?;
-    if valid != manual.len() as i64 {
+    let valid=sqlx::query_scalar::<_,String>("select id::text from private.topics_candidates where staff or ($1 and participant) order by id limit 102")
+        .bind(run.is_some()).fetch_all(&mut *db).await?;
+    if valid != manual {
         return Err(BAD);
     }
     let room = insert(db, title, run.as_deref(), false).await?;

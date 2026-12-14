@@ -1,5 +1,25 @@
 //! Support mutations share a request ledger and one serialisation key per actor.
+use super::super::period::stamp;
 use super::*;
+
+async fn limited(
+    db: &mut PgConnection,
+    sql: &'static str,
+    threshold: usize,
+    minutes: i64,
+) -> Result<bool> {
+    let facts = sqlx::query_as::<_, (String, String)>(sql)
+        .fetch_all(db)
+        .await?;
+    let Some((at, now)) = facts.get(threshold - 1) else {
+        return Ok(false);
+    };
+    Ok(stamp(at)?
+        > stamp(now)?
+            .checked_sub(jiff::SignedDuration::from_secs(minutes * 60))
+            .map_err(|_| INVALID)?)
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Create {
@@ -141,8 +161,8 @@ pub(super) async fn create(db: &mut PgConnection, p: Create) -> Result<Value> {
     if let Some(result) = retry(db, &token, &signature).await? {
         return Ok(result);
     }
-    let count:i64=sqlx::query_scalar("select count(*) from private.assist_write_tickets where created_at>now()-interval '15 minutes'").fetch_one(&mut *db).await?;
-    if count >= 10 {
+    let throttled=limited(db,"select created_at::text,now()::text from private.assist_write_tickets t where created_at is not null order by t.created_at desc limit 10",10,15).await?;
+    if throttled {
         return Err(ReadError::TooLarge);
     }
     let [course, claim, organisation] = links(db, v, [None, None, None]).await?;
@@ -255,7 +275,7 @@ pub(super) async fn update(db: &mut PgConnection, p: Update) -> Result<Value> {
         .await?
         .ok_or(DENIED)?;
     serialise(db).await?;
-    let ticket=sqlx::query("select requester_id::text,status::text,assigned_to::text,version,closed_at<=now()-interval '30 days',course_run_id::text,claim_id::text,organisation_id::text from private.assist_update_ticket for update")
+    let ticket=sqlx::query("select requester_id::text,status::text,assigned_to::text,version,closed_at::text,course_run_id::text,claim_id::text,organisation_id::text,now()::text from private.assist_update_ticket for update")
  .fetch_optional(&mut *db).await?.ok_or(DENIED)?;
     if let Some(result) = retry(db, &token, &signature).await? {
         return Ok(result);
@@ -264,8 +284,8 @@ pub(super) async fn update(db: &mut PgConnection, p: Update) -> Result<Value> {
     if version != p.p_expected_version {
         return Err(ReadError::Conflict);
     }
-    let count:i64=sqlx::query_scalar("select count(*) from private.assist_write_requests where created_at>now()-interval '1 minute'").fetch_one(&mut *db).await?;
-    if version == i32::MAX || count >= 30 {
+    let throttled=limited(db,"select created_at::text,now()::text from private.assist_write_requests t where created_at is not null order by t.created_at desc limit 30",30,1).await?;
+    if version == i32::MAX || throttled {
         return Err(ReadError::TooLarge);
     }
     if !manager
@@ -302,7 +322,15 @@ pub(super) async fn update(db: &mut PgConnection, p: Update) -> Result<Value> {
             } else {
                 v["status"].as_str().ok_or(BAD)?
             };
-            let expired = !manager && ticket.try_get::<Option<bool>, _>(4)?.unwrap_or(false);
+            let cutoff = stamp(ticket.try_get(8)?)?
+                .checked_sub(jiff::SignedDuration::from_hours(30 * 24))
+                .map_err(|_| INVALID)?;
+            let expired = !manager
+                && ticket
+                    .try_get::<Option<&str>, _>(4)?
+                    .map(stamp)
+                    .transpose()?
+                    .is_some_and(|t| t <= cutoff);
             transition(db, &key, status, next, reopen, expired).await?;
             previous = Some(status);
             target = Some(next);

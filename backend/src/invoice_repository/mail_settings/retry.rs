@@ -65,10 +65,12 @@ pub(super) async fn retry(db: &mut PgConnection, p: Input) -> Result<Value> {
     {
         return Err(CONFLICT);
     }
-    let count: i64 = sqlx::query_scalar("select count(outbox_id) from private.mail_retry_history")
-        .fetch_one(&mut *db)
-        .await?;
-    if count >= 3 {
+    let retries = sqlx::query(
+        "select outbox_id from private.mail_retry_history where outbox_id is not null limit 3",
+    )
+    .fetch_all(&mut *db)
+    .await?;
+    if retries.len() >= 3 {
         return Err(CONFLICT);
     }
     let recipient=sqlx::query("select opted,implicit,reminders,events,job_updates,chat,release_current from private.mail_retry_recipient").fetch_optional(&mut *db).await?.ok_or(CONFLICT)?;

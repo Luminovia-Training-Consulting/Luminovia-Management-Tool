@@ -14,6 +14,7 @@ mod confirm;
 mod connection;
 mod entities;
 pub(super) mod handoff;
+mod other;
 pub(super) mod platform;
 pub mod removal;
 mod scope;
@@ -219,6 +220,15 @@ fn root(kind: &str) -> Result<&'static str> {
         _ => return Err(DENIED),
     })
 }
+// These roots are reviewed and fenced only. They are intentionally absent
+// from the physical worker's root registry.
+fn review_root(kind: &str) -> Result<&'static str> {
+    match kind {
+        "account" => Ok("public.profiles"),
+        "document" => Ok("public.documents"),
+        _ => root(kind),
+    }
+}
 async fn review(
     db: &mut PgConnection,
     cat: &Catalog,
@@ -230,8 +240,19 @@ async fn review(
     if scope.selector("public.invoices").is_some() && !actor.has("finance.manage") {
         return Err(DENIED);
     }
-    let mut snapshot = snapshot::review(db, cat, scope).await?;
-    if snapshot["counts"][root(kind)?].as_u64().unwrap_or_default() == 0 {
+    let mut snapshot = if matches!(kind, "account" | "document") {
+        snapshot::review_other(db, cat, scope).await?
+    } else {
+        snapshot::review(db, cat, scope).await?
+    };
+    if kind == "account" {
+        other::extend(db, id, &mut snapshot).await?;
+    }
+    if snapshot["counts"][review_root(kind)?]
+        .as_u64()
+        .unwrap_or_default()
+        == 0
+    {
         return Err(CHANGED);
     }
     if kind == "organisation_contact" {
