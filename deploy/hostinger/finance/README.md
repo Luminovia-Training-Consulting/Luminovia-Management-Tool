@@ -639,3 +639,5 @@ Install the accounting projections before switching the direct reader on. The re
 Accounting exports serialize by actor, lock source rows in UUID order and deduplicate by source and content digest. Reopening a snapshot revalidates the current source, membership and gross permissions and verifies its checksum. Replaying a request key returns the original export even after payment changes.
 
 The direct settlement journals allocate reversals by their own UTC date, sum integer cents per kind and currency, and fail closed above 5,000 events. The customer claim picker scans keyset pages until the visible page is full and checks released amounts and overlapping billable replacements in Rust.
+
+The application calls lecturer expense reads by POST for the direct reader and keeps the existing report and export contracts. Personal submissions require the authenticated lecturer and their scanned reservation. Reviewer commands exclude the reviewer’s own expenses. Revision checks, reimbursement dates, invoice membership, audit and deduplication are enforced in the same writer transaction.

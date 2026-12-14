@@ -45,7 +45,7 @@ export const accountingKeys = {
       invoice,
     ] as const,
 };
-/** Capabilities come from current SQL authority; UI choices grant no access. */
+/** Capabilities come from current server permissions; UI choices grant no access. */
 export const accountingAccessQuery = (actor: string) =>
   queryOptions({
     queryKey: [...accountingKeys.all(actor), "access"],

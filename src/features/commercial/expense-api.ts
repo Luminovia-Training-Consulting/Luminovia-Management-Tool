@@ -37,7 +37,7 @@ export async function readExpenseReport(
   filters: ExpenseReportFilters,
   { signal, accessToken }: { signal: AbortSignal; accessToken?: string },
 ) {
-  // PostgREST GET serializes null as literal text. Omit optional filters.
+  // Preserve absent filters when sending a session-bound request.
   const request = db().rpc(
     "lecturer_expense_report",
     {
@@ -51,7 +51,6 @@ export async function readExpenseReport(
       p_customer: filters.p_customer ?? undefined,
       p_course: filters.p_course ?? undefined,
     },
-    { get: true },
   );
   if (accessToken !== undefined)
     request.setHeader("Authorization", `Bearer ${accessToken}`);
@@ -75,7 +74,7 @@ export const expenseOptionsQuery = (actor: string) =>
     queryKey: [...expenseKey(actor), "options"] as const,
     queryFn: async ({ signal }) => {
       const { data, error } = await db()
-        .rpc("lecturer_expense_options", {}, { get: true })
+        .rpc("lecturer_expense_options", {})
         .abortSignal(signal);
       if (error) throw error;
       return expenseOptionsSchema.parse(data);
@@ -90,7 +89,6 @@ export const expenseInvoicesQuery = (actor: string, expenseId: string) =>
         .rpc(
           "lecturer_expense_invoices",
           { p_expense_id: expenseId },
-          { get: true },
         )
         .abortSignal(signal);
       if (error) throw error;

@@ -46,6 +46,8 @@ mod editor;
 mod evaluation;
 #[path = "reader/exchange.rs"]
 mod exchange;
+#[path = "reader/expenses.rs"]
+mod expenses;
 #[path = "reader/feed.rs"]
 mod feed;
 #[path = "reader/feedback.rs"]
@@ -236,6 +238,7 @@ fn main() -> io::Result<()> {
         .chain(analytics::PROJECTIONS)
         .chain(settlement::PROJECTIONS)
         .chain(accounting::PROJECTIONS)
+        .chain(expenses::PROJECTIONS)
         .chain(reconciliation::PROJECTIONS)
         .chain(learning::PROJECTIONS)
         .chain(work::PROJECTIONS)
@@ -315,6 +318,7 @@ fn main() -> io::Result<()> {
     let mut access = commands::Commands::new(&mut out, writer.as_deref());
     pricing::commands(&mut access)?;
     accounting::commands(&mut access)?;
+    expenses::commands(&mut access)?;
     delivery::commands(&mut access)?;
     exchange::commands(&mut access)?;
     editor::commands(&mut access)?;
