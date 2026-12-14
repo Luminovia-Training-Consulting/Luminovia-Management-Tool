@@ -16,7 +16,7 @@ mod curriculum;
 mod packages;
 mod runtime;
 mod studio;
-mod validate;
+pub(super) mod validate;
 
 type Result<T> = std::result::Result<T, ReadError>;
 const INVALID: ReadError = ReadError::Invalid;

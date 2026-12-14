@@ -6,6 +6,7 @@ use jiff::Timestamp;
 use sqlx::postgres::PgRow;
 use std::collections::{BTreeSet, HashMap};
 mod detail;
+pub(in crate::invoice_repository) use detail::desk;
 mod schedule;
 mod source;
 pub(super) use detail::{Detail, Link, candidates, details, linked};

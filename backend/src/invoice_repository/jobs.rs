@@ -7,7 +7,7 @@ use sqlx::{PgConnection, Row};
 mod allocate;
 mod briefing;
 mod candidates;
-mod changes;
+pub(super) mod changes;
 mod correction;
 pub(super) mod creation;
 mod discovery;

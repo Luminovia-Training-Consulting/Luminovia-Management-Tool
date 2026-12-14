@@ -446,3 +446,19 @@ pub(super) async fn apply_preset(
     }
     Ok(())
 }
+pub(super) async fn in_plan(db: &mut PgConnection, path: &str, body: &[u8]) -> Result<Value> {
+    match PricingRequest::parse(path, body).ok_or(BAD)?.0 {
+        Action::Access => policy::access(db).await,
+        Action::Defaults(input) => {
+            if sqlx::query_scalar::<_, bool>("select allowed from private.pricing_writer")
+                .fetch_optional(&mut *db)
+                .await?
+                != Some(true)
+            {
+                return Err(ReadError::Denied);
+            }
+            defaults::save(db, input).await
+        }
+        _ => Err(BAD),
+    }
+}

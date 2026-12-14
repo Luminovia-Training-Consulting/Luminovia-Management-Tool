@@ -245,3 +245,19 @@ impl InvoiceRepository {
         Err(MATCH)
     }
 }
+pub(in crate::invoice_repository) async fn plan_price(
+    db: &mut PgConnection,
+    args: Value,
+) -> std::result::Result<Value, ReadError> {
+    let bytes = serde_json::to_vec(&args).map_err(|_| ReadError::BadRequest)?;
+    let map = |e: Failure| match e {
+        Failure::Storage(x) => x,
+        Failure::Conflict(_) | Failure::Gone => ReadError::Conflict,
+        _ => ReadError::BadRequest,
+    };
+    Import::parse(IMPORT, &bytes)
+        .map_err(map)?
+        .execute(db)
+        .await
+        .map_err(map)
+}

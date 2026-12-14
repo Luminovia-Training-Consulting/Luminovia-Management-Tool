@@ -35,6 +35,8 @@ macro_rules! modules {
  }
 }
 modules! {
+    plan, PLAN_ROUTES,PlanRequest,plan;
+    staff_api, STAFF_API_ROUTES,StaffApiRequest,staff_api;
     submission, SUBMISSION_ROUTES,SubmissionRequest,submission;
     workflow, WORKFLOW_ROUTES,WorkflowRequest,workflow;
     wiki, WIKI_ROUTES,WikiRequest,wiki;

@@ -1,0 +1,43 @@
+use super::{Projection, commands::Commands};
+pub(super) const PROJECTIONS: &[Projection] = &[
+    Projection::new(
+        "staff_time_actor",
+        r#"select p.id,p.time_zone,exists(select from private.reader_grants where permission='finance.manage') review
+ from private.reader_identity i join public.profiles p on p.id=i.id cross join private.reader_installation a
+ where i.operational and a.edition='internal' and current_setting('request.path',true)='/rpc/timesheets'"#,
+    ),
+    Projection::new(
+        "staff_time_items",
+        r#"select t.id,t.starts_at,t.ends_at,t.break_minutes,to_jsonb(t) item,c.id claim_id,j.id job_id,j.title,j.time_zone,p.display_name lecturer_name,t.lecturer_id=a.id own
+ from private.staff_time_actor a join private.teaching_timesheets t on a.review or t.lecturer_id=a.id
+ join public.assignment_sessions s on s.id=t.session_id join public.job_claims c on c.id=s.claim_id
+ join public.jobs j on j.id=c.job_id join public.profiles p on p.id=t.lecturer_id"#,
+    ),
+    Projection::new(
+        "staff_time_sessions",
+        r#"select s.id,c.id claim_id,j.id job_id,j.title,s.starts_at,s.ends_at,j.time_zone,
+ not exists(select from public.invoice_items i where i.claim_id=c.id) editable
+ from private.staff_time_actor a join public.assignment_sessions s on s.lecturer_id=a.id and s.released_at is null
+ join public.job_claims c on c.id=s.claim_id and c.lecturer_id=a.id and c.status='confirmed'
+ join public.jobs j on j.id=c.job_id"#,
+    ),
+];
+pub(super) fn commands(c: &mut Commands<'_, impl std::io::Write>) -> std::io::Result<()> {
+    c.install("staff_mail_","current_setting('request.path',true)='/rpc/queue_mail_connection_test' and exists(select from private.oversight_actor where mail and writable)",&[
+ ("installation","singleton","private.installation_identity","singleton and edition<>'internal'","select,update(singleton)"),
+ ("profile","id","public.profiles","id=auth.uid() and active","select,update(id)"),
+ ("roles","role,user_id","public.user_roles","user_id=auth.uid()","select,update(user_id)"),
+ ("tests","id,protocol,settings_version,requested_by","private.mail_connection_tests","requested_by=auth.uid() and (protocol='smtp' or (protocol='imap' and (select edition='internal' from private.oversight_actor)))","select(id),insert(protocol,settings_version,requested_by)"),
+ ("log","actor_id,settings_version,action,details","private.mail_configuration_audit","actor_id=auth.uid() and action in ('smtp_tested','imap_tested')","insert")
+ ])?;
+    // Only the command login can look up an exact match. No digest is selected.
+    c.install("staff_token_","current_setting('request.path',true)='/rpc/use_account_api_token' and exists(select from private.installation_identity where singleton and edition='internal')",&[
+ ("meter","id,user_id,scopes,expires_at,revoked_at,window_started_at,window_requests,last_used_at","private.account_api_tokens",
+ "id::text=current_setting('luminovia.service_token',true) and secret_hash=decode(nullif(current_setting('luminovia.service_digest',true),''),'hex')","select,update(window_started_at,window_requests,last_used_at)"),
+ ("profile","id","public.profiles","id in(select user_id from private.staff_token_meter) and active","select,update(id)"),
+ ("account","id","auth.users","id in(select id from private.staff_token_profile) and email_confirmed_at is not null and to_jsonb(users)->>'deleted_at' is null and coalesce((to_jsonb(users)->>'banned_until')::timestamptz<=now(),true)","select"),
+ ("grants","user_id,scopes","private.account_api_access","user_id in(select id from private.staff_token_profile)","select"),
+ ("rights","user_id,role","public.user_roles","user_id in(select id from private.staff_token_profile) and role in ('admin','management')","select"),
+ ("permissions","role,permission","public.role_permissions","role in(select role from private.staff_token_rights) and permission in ('courses.manage','jobs.manage')","select"),
+ ])
+}

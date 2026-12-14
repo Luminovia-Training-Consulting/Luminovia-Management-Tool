@@ -1,5 +1,5 @@
 use super::*;
-pub(super) fn field(k: &str, v: &Value) -> Result<()> {
+pub(in crate::invoice_repository) fn field(k: &str, v: &Value) -> Result<()> {
     if v.is_null()
         && matches!(
             k,

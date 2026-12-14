@@ -4,7 +4,7 @@ use super::super::{canonical::canonical, period::bounded, training::receipts::fi
 use super::*;
 use sha2::{Digest, Sha256};
 use std::collections::BTreeSet;
-mod validate;
+pub(in crate::invoice_repository) mod validate;
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Target {

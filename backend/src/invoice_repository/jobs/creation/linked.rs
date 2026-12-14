@@ -125,7 +125,17 @@ impl Linked {
             p["rate_unit"] = json!("fixed_total");
             p["requires_contract"] = json!(false);
             Model::Internal
-        } else if access.gross || price && access.allowed(&p, &percent) {
+        } else if access.gross
+            && !(p.get("amount").is_some()
+                && p.get("total_amount").is_some()
+                && !price
+                && sqlx::query_scalar::<_, bool>(
+                    "select current_setting('luminovia.plan_net',true) is not distinct from 'yes'",
+                )
+                .fetch_one(&mut *db)
+                .await?)
+            || price && access.allowed(&p, &percent)
+        {
             if p.get("amount").is_some() || p.get("total_amount").is_some() {
                 return Err(BAD);
             }

@@ -297,7 +297,8 @@ fn check_edition(r: &sqlx::postgres::PgRow, path: &str) -> Result<(), ReadError>
         | "/rpc/course_class_options"
         | "/rpc/course_evaluation_comments"
         | "/rpc/authenticator_settings_available" => true,
-        "/rpc/save_academy_public_brand_links"
+        "/rpc/queue_mail_connection_test"
+        | "/rpc/save_academy_public_brand_links"
         | "/rpc/save_academy_public_branding"
         | "/rpc/set_course_chat_protection"
         | "/rpc/send_course_chat_attachment"

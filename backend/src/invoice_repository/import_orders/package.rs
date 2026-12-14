@@ -38,7 +38,7 @@ pub(super) fn envelope(p: &Value) -> Result<()> {
     }
     Ok(())
 }
-pub(super) fn location(v: &Value) -> Result<()> {
+pub(in crate::invoice_repository) fn location(v: &Value) -> Result<()> {
     let s = v.as_str().ok_or(BAD)?;
     if s.chars().count() > 500
         || s.to_lowercase().contains("www.")
@@ -56,7 +56,7 @@ pub(super) fn location(v: &Value) -> Result<()> {
 }
 // Match the legacy RPC's timestamp grammar. The request service stores
 // microseconds, so reject finer precision when inferring a rate quantity.
-pub(super) fn instant(v: &Value, strict: bool) -> Result<String> {
+pub(in crate::invoice_repository) fn instant(v: &Value, strict: bool) -> Result<String> {
     let raw = v.as_str().ok_or(BAD)?;
     if !raw.is_ascii() || raw.len() < 17 || raw.as_bytes()[10] != b'T' {
         return Err(BAD);

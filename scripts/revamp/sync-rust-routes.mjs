@@ -27,7 +27,7 @@ for (const entry of registry.split(";")) {
     const match = entry.match(/\)\s*,\s*"([a-z0-9_]+)"\s*,\s*(true|false)\s*,/);
     if (!match || names.has(match[1])) throw new Error(`Invalid RPC entry ${entry}`);
     const write = match[2] === "true";
-    const label = protectedModules.has(module)
+    const label = module === "plan" ? "rustPlans" : protectedModules.has(module)
       ? write ? "rustChatWrite" : "rustChatRead"
       : write ? "rustPricing" : "rustFinance";
     names.set(match[1], label);
@@ -35,7 +35,7 @@ for (const entry of registry.split(";")) {
 }
 
 let source = readFileSync(file, "utf8");
-for (const label of ["rustFinance", "rustPricing", "rustChatRead", "rustChatWrite"]) {
+for (const label of ["rustFinance", "rustPricing", "rustChatRead", "rustChatWrite", "rustPlans"]) {
   const section = new RegExp(`(@${label} \\{[^\\n]*\\n[^\\n]*\\n[^\\n]*\\n\\s+path )([^\\n]+)`);
   if (!section.test(source)) throw new Error(`Missing @${label} matcher`);
   source = source.replace(section, (_, prefix, paths) => {

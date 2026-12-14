@@ -7,7 +7,7 @@ fn forty() -> i64 {
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-pub(super) struct Inbox {
+pub(in crate::invoice_repository) struct Inbox {
     p_scope: String,
     #[serde(default)]
     p_search: String,
@@ -24,7 +24,7 @@ pub(super) struct Key {
     p_ticket_id: String,
 }
 
-pub(super) async fn inbox(db: &mut PgConnection, p: Inbox) -> Result<Value> {
+pub(in crate::invoice_repository) async fn inbox(db: &mut PgConnection, p: Inbox) -> Result<Value> {
     let manager = actor(db).await?.0;
     let own = match p.p_scope.as_str() {
         "own" => true,

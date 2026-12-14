@@ -4,7 +4,7 @@ use crate::platform_split::Schedule;
 use jiff::{Timestamp, tz::TimeZone};
 use package::{instant, keys, location, topics};
 
-fn total(price: &Value, run: &Value) -> Result<Value> {
+pub(in crate::invoice_repository) fn total(price: &Value, run: &Value) -> Result<Value> {
     if let Some(value) = price.get("total_amount") {
         if !value.is_number() {
             return Err(BAD);

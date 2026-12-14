@@ -84,3 +84,6 @@ async fn search(db: &mut PgConnection, p: Search) -> Result<Value> {
         .collect::<Vec<_>>();
     Ok(json!({"items":items,"next_cursor":next}))
 }
+pub(super) async fn search_service(db: &mut PgConnection, args: Value) -> Result<Value> {
+    search(db, serde_json::from_value(args).map_err(|_| BAD)?).await
+}

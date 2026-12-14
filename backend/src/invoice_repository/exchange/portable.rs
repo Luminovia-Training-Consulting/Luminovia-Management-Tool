@@ -38,7 +38,7 @@ fn opt<'a>(r: &'a PgRow, k: &str) -> Result<Option<&'a str>> {
 fn amount(row: &PgRow, key: &str) -> Result<Value> {
     pricing::money(cents(txt(row, key)?)?.into())
 }
-pub(super) fn location(s: &str) -> bool {
+pub(in crate::invoice_repository) fn location(s: &str) -> bool {
     if s.trim().is_empty() || s.chars().count() > 500 {
         return false;
     }

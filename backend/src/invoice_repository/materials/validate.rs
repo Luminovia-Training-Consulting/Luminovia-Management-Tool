@@ -19,7 +19,7 @@ fn identity(v: &Value, seen: &mut BTreeSet<String>) -> Result<()> {
             && (1..=150).contains(&str_key(v, "title")?.trim_matches(' ').chars().count()),
     )
 }
-pub(super) fn curriculum(v: &Value) -> Result<()> {
+pub(in crate::invoice_repository) fn curriculum(v: &Value) -> Result<()> {
     keys(v, &["modules"])?;
     check(canonical(v).len() <= 500000)?;
     let mut seen = BTreeSet::new();

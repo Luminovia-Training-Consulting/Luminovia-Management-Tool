@@ -253,13 +253,31 @@ pub(in crate::invoice_repository::jobs) async fn details(
     db: &mut PgConnection,
     p: Detail,
 ) -> Result<Value> {
-    let actor = Actor::load(db).await?;
     let target = p.p_id.as_deref().map(id).transpose()?;
+    list(db, target, None).await
+}
+
+pub(in crate::invoice_repository) async fn desk(
+    db: &mut PgConnection,
+    history: bool,
+) -> Result<Value> {
+    list(db, None, Some(history)).await
+}
+
+async fn list(
+    db: &mut PgConnection,
+    target: Option<String>,
+    history: Option<bool>,
+) -> Result<Value> {
+    let actor = Actor::load(db).await?;
     let rows=sqlx::query("select v.id::text,claim_id::text,status::text,created_at::text,reason,requires_coordination,group_id::text,review,
  run_id,original::text,proposed::text,version,requester_id::text,lecturer_id::text,staff_direct,company_review_price::text,company_review_patch::text,
  manager_approved_by is not distinct from auth.uid() manager_self,manager_approved_at is not null manager_approved,
  lecturer_approved_at is not null lecturer_approved,updated_at::text,applied_at::text,requested_by_customer,corrected
- from private.change_details v where ($1::text is null or v.id=$1::text::uuid) order by v.created_at desc,v.id limit 250").bind(&target).fetch_all(&mut *db).await?;
+  ,(select x.lecturer_name from private.change_visible x where x.id=v.id) lecturer_name
+ from private.change_details v where ($1::text is null or v.id=$1::text::uuid)
+ and ($2::boolean is null or (status in ('applied','rejected','withdrawn'))=$2)
+ order by v.created_at desc,v.id limit 250").bind(&target).bind(history).fetch_all(&mut *db).await?;
     if rows.is_empty() {
         return if target.is_some() {
             Err(DENIED)
@@ -278,6 +296,7 @@ pub(in crate::invoice_repository::jobs) async fn details(
     for e in bounded(sqlx::query("select change_id::text,action,created_at::text,actor_id::text,note,display_name from private.change_events e where change_id=any($1::text[]::uuid[]) order by e.created_at,e.id limit 50001").bind(keys("id")?).fetch_all(&mut *db).await?)?{
  events.entry(text(&e,"change_id")?.to_owned()).or_default().push(e);
  }
+    let desk = history.is_some();
     let mut items = Vec::new();
     for r in rows {
         let source = sources.get(text(&r, "claim_id")?).ok_or(STALE)?;
@@ -290,7 +309,16 @@ pub(in crate::invoice_repository::jobs) async fn details(
             };
             history.push(json!({"action":text(&e,"action")?,"actor_name":text(&e,"display_name")?,"note":note,"created_at":instant(text(&e,"created_at")?)?}));
         }
-        items.push(project(&r, &ctx, source, &actor, history)?);
+        let mut item = project(&r, &ctx, source, &actor, history)?;
+        if desk {
+            item["lecturer_name"] =
+                if item["shared_schedule_only"] == true && item["customer_view"] == false {
+                    json!(optional(&r, "lecturer_name")?)
+                } else {
+                    Value::Null
+                };
+        }
+        items.push(item);
     }
     Ok(Value::Array(items))
 }

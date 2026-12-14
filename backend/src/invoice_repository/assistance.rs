@@ -10,7 +10,7 @@ use sqlx::{PgConnection, Row};
 mod bulletins;
 mod changes;
 mod publish;
-mod tickets;
+pub(super) mod tickets;
 
 type Result<T> = std::result::Result<T, ReadError>;
 const INVALID: ReadError = ReadError::Invalid;

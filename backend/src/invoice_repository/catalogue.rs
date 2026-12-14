@@ -21,7 +21,7 @@ mod premium;
 mod profile;
 mod qualifications;
 mod ratings;
-mod records;
+pub(super) mod records;
 mod requests;
 mod settings;
 mod table;

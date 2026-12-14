@@ -12,12 +12,15 @@ macro_rules! api_routes{
                     _=>return None,
                 }))
             }
+            pub(super) async fn invoke(self,db:&mut sqlx::PgConnection)->Result<serde_json::Value>{
+                match self.0{$(Action::$name(input)=>$handler(db,input).await,)+}
+            }
         }
         impl InvoiceRepository{
             pub async fn $execute(&self,session:InvoiceSession,req:$request)->Result<Vec<u8>>{
                 let (path,write)=match &req.0{$(Action::$name(_)=>(concat!("/rpc/",$route),$write),)+};
                 let mut tx=self.transaction(&session,false,path,write).await?;
-                let data=match req.0{$(Action::$name(input)=>$handler(&mut tx,input).await?,)+};
+                let data=req.invoke(&mut tx).await?;
                 tx.commit().await?;
                 serde_json::to_vec(&data).map_err(|_|INVALID)
             }

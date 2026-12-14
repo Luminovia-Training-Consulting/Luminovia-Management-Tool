@@ -265,3 +265,22 @@ impl InvoiceRepository {
         serde_json::to_vec(&response).map_err(|_| ReadError::Invalid)
     }
 }
+pub(in crate::invoice_repository) async fn in_plan(
+    db: &mut PgConnection,
+    name: &str,
+    body: &[u8],
+) -> Result<Value, ReadError> {
+    let request = match name {
+        "training_delivery_view" => DeliveryRequest::parse(body, false),
+        "save_training_delivery" => DeliveryRequest::edit(body, false),
+        "save_training_venue" => DeliveryRequest::edit(body, true),
+        _ => None,
+    }
+    .ok_or(ReadError::BadRequest)?;
+    match request.0 {
+        Operation::View(id) => delivery(db, &id).await,
+        Operation::Edit(req) => super::delivery_plan::save(db, req).await,
+        Operation::Venue(req) => super::venues::save(db, req).await,
+        _ => Err(ReadError::BadRequest),
+    }
+}

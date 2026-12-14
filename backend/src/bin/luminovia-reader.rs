@@ -158,6 +158,18 @@ mod payments;
 mod people;
 #[path = "reader/placement.rs"]
 mod placement;
+#[path = "reader/plan.rs"]
+mod plan;
+#[path = "reader/plan_catalogue.rs"]
+mod plan_catalogue;
+#[path = "reader/plan_course_tools.rs"]
+mod plan_course_tools;
+#[path = "reader/plan_learning.rs"]
+mod plan_learning;
+#[path = "reader/plan_operations.rs"]
+mod plan_operations;
+#[path = "reader/plan_preferences.rs"]
+mod plan_preferences;
 #[path = "reader/planner.rs"]
 mod planner;
 #[path = "reader/planner_blocks.rs"]
@@ -200,6 +212,8 @@ mod search;
 mod series;
 #[path = "reader/settlement.rs"]
 mod settlement;
+#[path = "reader/staff_api.rs"]
+mod staff_api;
 #[path = "reader/submission.rs"]
 mod submission;
 #[path = "reader/targets.rs"]
@@ -467,6 +481,13 @@ fn main() -> io::Result<()> {
         .chain(wiki::PROJECTIONS)
         .chain(workflow::PROJECTIONS)
         .chain(submission::PROJECTIONS)
+        .chain(plan_catalogue::PROJECTIONS)
+        .chain(plan_course_tools::PROJECTIONS)
+        .chain(plan_learning::PROJECTIONS)
+        .chain(plan_operations::PROJECTIONS)
+        .chain(plan_preferences::PROJECTIONS)
+        .chain(plan::PROJECTIONS)
+        .chain(staff_api::PROJECTIONS)
     {
         if view.name == "reader_identity" {
             identity::factors(&mut out, &login)?;
@@ -592,6 +613,13 @@ fn main() -> io::Result<()> {
     wiki::commands(&mut access)?;
     workflow::commands(&mut access)?;
     submission::commands(&mut access)?;
+    plan_catalogue::commands(&mut access)?;
+    plan_course_tools::commands(&mut access)?;
+    plan_learning::commands(&mut access)?;
+    plan_operations::commands(&mut access)?;
+    plan_preferences::commands(&mut access)?;
+    plan::commands(&mut access)?;
+    staff_api::commands(&mut access)?;
     packages::commands(&mut access)?;
     academy::commands(&mut access)?;
     pathways::commands(&mut access)?;
