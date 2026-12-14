@@ -1,0 +1,350 @@
+use super::*;
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Offers {
+    p_job_ids: Vec<String>,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Job {
+    p_job_id: String,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Edit {
+    p_job_id: String,
+    p_expected_version: i32,
+    p_action: String,
+    p_details: Value,
+}
+#[derive(Default)]
+struct Slots {
+    items: Vec<Value>,
+    micros: i128,
+    first: Option<Timestamp>,
+    last: Option<Timestamp>,
+}
+impl Slots {
+    fn add(&mut self, starts: &str, ends: &str) -> Result<()> {
+        let a = stamp(starts)?;
+        let b = stamp(ends)?;
+        self.first = Some(self.first.map_or(a, |t| t.min(a)));
+        self.last = Some(self.last.map_or(b, |t| t.max(b)));
+        self.micros += i128::from(b.as_microsecond()) - i128::from(a.as_microsecond());
+        self.items
+            .push(json!({"starts_at":utc(a),"ends_at":utc(b)}));
+        Ok(())
+    }
+    fn minutes(&self) -> Value {
+        if self.micros % 60_000_000 == 0 {
+            json!(self.micros / 60_000_000)
+        } else {
+            json!(self.micros as f64 / 60_000_000.0)
+        }
+    }
+}
+async fn sessions(db: &mut PgConnection, keys: &[String]) -> Result<HashMap<String, Slots>> {
+    let mut result = HashMap::<String, Slots>::new();
+    if keys.is_empty() {
+        return Ok(result);
+    }
+    let times=bounded(sqlx::query("select job_id::text,starts_at::text,ends_at::text from private.block_slots where job_id=any($1::text[]::uuid[]) order by starts_at,id limit 50001").bind(keys).fetch_all(db).await?)?;
+    for row in times {
+        result
+            .entry(row.try_get(0)?)
+            .or_default()
+            .add(row.try_get(1)?, row.try_get(2)?)?;
+    }
+    Ok(result)
+}
+async fn list(db: &mut PgConnection, rows: Vec<PgRow>, staff: bool) -> Result<Value> {
+    let keys = rows
+        .iter()
+        .map(|r| r.try_get::<String, _>("job_id"))
+        .collect::<std::result::Result<Vec<_>, _>>()?;
+    let mut times = sessions(db, &keys).await?;
+    let mut items = Vec::new();
+    for (r, key) in rows.iter().zip(keys) {
+        let slots = times.remove(&key).unwrap_or_default();
+        let mut item = decode(r.try_get("data")?)?;
+        item["session_count"] = json!(slots.items.len());
+        item["scheduled_minutes"] = slots.minutes();
+        item["starts_at"] = json!(slots.first.map(utc));
+        item["ends_at"] = json!(slots.last.map(utc));
+        let order = text(&item, if staff { "external_id" } else { "job_id" })?.to_string();
+        items.push((slots.first.is_none(), slots.first, order, item));
+    }
+    items.sort_by(|x, y| (x.0, x.1, &x.2).cmp(&(y.0, y.1, &y.2)));
+    Ok(Value::Array(items.into_iter().map(|x| x.3).collect()))
+}
+pub(super) async fn imports(db: &mut PgConnection, p: Company) -> Result<Value> {
+    manager(db).await?;
+    let org = id(&p.p_organisation_id)?;
+    let data=rows(db,"select x.job_id::text,to_jsonb(x)::text data from (select b.job_id,b.external_id,coalesce(b.reviewed->>'title',j.title) title,coalesce(b.reviewed->>'code',b.source->>'code') code,b.source->>'department' department,j.status,b.provisional from private.block_originals b join private.block_jobs j on j.job_id=b.job_id where b.organisation_id=$1::text::uuid limit 50001) x",&org).await?;
+    list(db, data, true).await
+}
+pub(super) async fn offers(db: &mut PgConnection, p: Offers) -> Result<Value> {
+    actor(db).await?;
+    if p.p_job_ids.len() > 100 {
+        return Err(BAD);
+    }
+    let keys = p
+        .p_job_ids
+        .iter()
+        .map(|s| id(s))
+        .collect::<Result<Vec<_>>>()?;
+    let data=sqlx::query("select x.job_id::text,to_jsonb(x)::text data from private.block_offers x where x.job_id=any($1::text[]::uuid[])").bind(keys).fetch_all(&mut *db).await?;
+    list(db, data, false).await
+}
+
+const WARNING: &str = "Unter Vorbehalt – Absage bis zu 1 Monat vorher möglich";
+fn ready(reviewed: &Value, provisional: bool, first: Option<Timestamp>, now: Timestamp) -> bool {
+    let field = |k: &str| reviewed[k].as_str().unwrap_or_default().trim_matches(' ');
+    !field("title").is_empty()
+        && !field("description").is_empty()
+        && (!provisional
+            || field("title").contains(WARNING) && field("description").contains(WARNING))
+        && !field("terms").is_empty()
+        && reviewed["lecturer_fee_cents"]
+            .as_u64()
+            .is_some_and(|x| x > 0)
+        && matches!(field("delivery_type"), "online" | "onsite")
+        && (!field("code").is_empty() || reviewed["code_reviewed_unknown"] == true)
+        && first.is_some_and(|t| t > now)
+}
+pub(super) async fn read(db: &mut PgConnection, p: Job) -> Result<Value> {
+    detail(db, &id(&p.p_job_id)?).await
+}
+pub(super) async fn detail(db: &mut PgConnection, key: &str) -> Result<Value> {
+    let (_, manager, _) = actor(db).await?;
+    target(db, key).await?;
+    let entry:Option<(String,String,String)>=sqlx::query_as("select to_jsonb(j)::text,j.total_amount::text,statement_timestamp()::text from private.block_jobs j where job_id=$1::text::uuid")
+ .bind(key).fetch_optional(&mut *db).await?;
+    let Some((raw, amount, now)) = entry else {
+        return Ok(Value::Null);
+    };
+    let mut value = decode(&raw)?;
+    value.as_object_mut().ok_or(INVALID)?.remove("total_amount");
+    let mut times = sessions(db, &[key.to_owned()]).await?;
+    let slots = times.remove(key).unwrap_or_default();
+    value["scheduled_minutes"] = slots.minutes();
+    value["sessions"] = Value::Array(slots.items);
+    value["eligibility"] = json!(assignment::eligibility(db, key).await?);
+    value["management"] = json!(manager);
+    value["contact"] = json!("Luminovia Management");
+    value["course_assistance"] = Value::Null;
+    if value["response"].is_null() {
+        value["response"] = json!("none")
+    }
+    if manager {
+        let b=sqlx::query("select external_id,source_version,module_key,source::text,reviewed::text from private.block_originals where job_id=$1::text::uuid").bind(key).fetch_one(&mut *db).await?;
+        let source = decode(b.try_get(3)?)?;
+        let reviewed = decode(b.try_get(4)?)?;
+        for field in ["external_id", "source_version", "module_key"] {
+            value[field] = json!(b.try_get::<&str, _>(field)?)
+        }
+        for field in [
+            "document_status",
+            "provisional_code",
+            "customer_fee_cents",
+            "target_margin_cents",
+            "lecturer_budget_cents",
+            "standard_fee_cents",
+        ] {
+            value[field] = source[field].clone()
+        }
+        for field in ["terms", "location", "delivery_type", "lecturer_fee_cents"] {
+            value[field] = reviewed[field].clone()
+        }
+        if !reviewed["title"].is_null() {
+            value["title"] = reviewed["title"].clone()
+        }
+        value["code"] = if reviewed["code"].is_null() {
+            source["code"].clone()
+        } else {
+            reviewed["code"].clone()
+        };
+        value["description"] = json!(
+            reviewed["description"]
+                .as_str()
+                .or_else(|| source["description"].as_str())
+                .unwrap_or_default()
+        );
+        value["code_reviewed_unknown"] = json!(reviewed["code_reviewed_unknown"] == true);
+        value["review_flags"] = json!(array(&source, "review_flags")?);
+        value["source_notes"] = source
+            .get("source_notes")
+            .cloned()
+            .unwrap_or_else(|| json!({}));
+        value["publication_ready"] = json!(ready(
+            &reviewed,
+            value["provisional"] == true,
+            slots.first,
+            stamp(&now)?
+        ));
+        value["documents"] = Value::Array(documents::files(db, key, Some(&source)).await?);
+        let mut responses = Vec::new();
+        for row in rows(db,"select lecturer_id::text,name,response from private.block_answers where job_id=$1::text::uuid order by changed_at,lecturer_id limit 50001",key).await?{
+ responses.push(json!({"lecturer_id":row.try_get::<&str,_>(0)?,"name":row.try_get::<&str,_>(1)?,"response":row.try_get::<&str,_>(2)?}));
+ }
+        value["responses"] = Value::Array(responses);
+    } else {
+        let docs = documents::files(db, key, None).await?;
+        value["document_status"] = json!(if docs.is_empty() {
+            "unavailable"
+        } else {
+            "released"
+        });
+        value["documents"] = Value::Array(docs);
+        value["lecturer_fee_cents"] = json!(cents(&amount)?);
+    }
+    Ok(value)
+}
+fn apply(
+    details: &Value,
+    draft: bool,
+    reason: &str,
+    reviewed: &mut Value,
+    provisional: &mut bool,
+) -> Result<()> {
+    for (name, input) in details.as_object().ok_or(BAD)? {
+        let k = name.as_str();
+        if matches!(k, "reason" | "document_links") {
+            continue;
+        }
+        if !draft {
+            return Err(BAD);
+        }
+        match k {
+            "title" | "code" | "description" | "terms" | "location" => {
+                let max = match k {
+                    "title" => 200,
+                    "code" => 80,
+                    "location" => 500,
+                    _ => 12000,
+                };
+                let s = input.as_str().ok_or(BAD)?;
+                if s.chars().count() > max
+                    || matches!(k, "title" | "description" | "terms")
+                        && s.trim_matches(' ').is_empty()
+                {
+                    return Err(BAD);
+                }
+                reviewed[k] = json!(s.trim_matches(' '));
+            }
+            "lecturer_fee_cents" if matches!(input.as_u64(), Some(1..=999_999_999_999)) => {
+                reviewed[k] = input.clone()
+            }
+            "delivery_type" if matches!(input.as_str(), Some("online" | "onsite")) => {
+                reviewed[k] = input.clone()
+            }
+            "code_reviewed_unknown" if input.is_boolean() => reviewed[k] = input.clone(),
+            "clear_provisional" => {
+                if input.as_bool().ok_or(BAD)? {
+                    if reason.chars().count() < 5 {
+                        return Err(BAD);
+                    }
+                    *provisional = false;
+                }
+            }
+            _ => return Err(BAD),
+        }
+    }
+    Ok(())
+}
+async fn lifecycle(db: &mut PgConnection, key: &str, action: &str, values: Value) -> Result<()> {
+    let (version,request):(i32,String)=sqlx::query_as("select lifecycle_version,gen_random_uuid()::text from private.block_edit_jobs where id=$1::text::uuid").bind(key).fetch_one(&mut *db).await?;
+    jobs::block_lifecycle(db,json!({"p_job_id":key,"p_expected_version":version,"p_action":action,"p_request_id":request,"p_payload":values})).await?;
+    Ok(())
+}
+async fn publish(db: &mut PgConnection, key: &str, data: &Value, provisional: bool) -> Result<()> {
+    let (starts,now):(Option<String>,String)=sqlx::query_as("select min(starts_at)::text,statement_timestamp()::text from private.block_slots where job_id=$1::text::uuid").bind(key).fetch_one(&mut *db).await?;
+    if !ready(
+        data,
+        provisional,
+        starts.as_deref().map(stamp).transpose()?,
+        stamp(&now)?,
+    ) {
+        return Err(BAD);
+    }
+    let fee = fixed(i128::from(data["lecturer_fee_cents"].as_u64().ok_or(BAD)?))?;
+    sqlx::query("update private.block_edit_imports set authorized_publication=true where job_id=$1::text::uuid").bind(key).execute(&mut *db).await?;
+    let (title,description,kind,venue):(String,String,String,Option<String>)=sqlx::query_as("update private.block_edit_jobs set title=$2,description=$3,terms=$4,amount=$5::text::numeric,total_amount=$5::text::numeric,delivery_type=$6,location=coalesce($7,location) where id=$1::text::uuid returning title,description,delivery_type,location")
+ .bind(key).bind(text(data,"title")?).bind(text(data,"description")?).bind(text(data,"terms")?).bind(fee).bind(text(data,"delivery_type")?).bind(data["location"].as_str()).fetch_one(&mut *db).await?;
+    sqlx::query("update private.block_edit_templates set title=$1,description=$2")
+        .bind(title)
+        .bind(description)
+        .execute(&mut *db)
+        .await?;
+    sqlx::query("update private.block_edit_runs set delivery_type=$1,venue=$2")
+        .bind(kind)
+        .bind(venue)
+        .execute(&mut *db)
+        .await?;
+    lifecycle(db, key, "published", json!({})).await
+}
+pub(super) async fn edit(db: &mut PgConnection, p: Edit) -> Result<Value> {
+    manager(db).await?;
+    let key = id(&p.p_job_id)?;
+    target(db, &key).await?;
+    let action = p.p_action.as_str();
+    let details = &p.p_details;
+    let reason = details["reason"]
+        .as_str()
+        .unwrap_or_default()
+        .trim_matches(' ');
+    if !matches!(action, "review" | "withdraw" | "publish")
+        || !details.is_object()
+        || canonical(details).len() > 40000
+        || reason.chars().count() > 1000
+    {
+        return Err(BAD);
+    }
+    let status: String = sqlx::query_scalar(
+        "select status from private.block_edit_jobs where id=$1::text::uuid for update",
+    )
+    .bind(&key)
+    .fetch_optional(&mut *db)
+    .await?
+    .ok_or(BAD)?;
+    let (version,raw,mut provisional,source):(i32,String,bool,String)=sqlx::query_as("select version,reviewed::text,provisional,source::text from private.block_edit_imports where job_id=$1::text::uuid for update").bind(&key).fetch_optional(&mut *db).await?.ok_or(BAD)?;
+    if version != p.p_expected_version {
+        return Err(STALE);
+    }
+    let mut reviewed = decode(&raw)?;
+    if action == "withdraw" {
+        if status != "published"
+            || reason.chars().count() < 5
+            || details.as_object().ok_or(BAD)?.len() != 1
+        {
+            return Err(BAD);
+        }
+        lifecycle(db, &key, "draft", json!({"reason":reason})).await?;
+    } else {
+        apply(
+            details,
+            status == "draft",
+            reason,
+            &mut reviewed,
+            &mut provisional,
+        )?;
+        if let Some(links) = details.get("document_links") {
+            documents::attach(db, &key, &decode(&source)?, links).await?
+        }
+        sqlx::query("update private.block_edit_imports set reviewed=$2::text::jsonb,provisional=$3 where job_id=$1::text::uuid").bind(&key).bind(reviewed.to_string()).bind(provisional).execute(&mut *db).await?;
+        if action == "publish" {
+            if status != "draft" {
+                return Err(BAD);
+            }
+            publish(db, &key, &reviewed, provisional).await?;
+        }
+    }
+    sqlx::query(
+        "update private.block_edit_imports set version=version+1 where job_id=$1::text::uuid",
+    )
+    .bind(&key)
+    .execute(&mut *db)
+    .await?;
+    audit(db,&key,action,json!({"previous_version":version,"reason":reason,"lecturer_fee_cents":reviewed["lecturer_fee_cents"],"provisional":provisional})).await?;
+    detail(db, &key).await
+}

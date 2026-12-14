@@ -1,0 +1,188 @@
+use super::*;
+use std::collections::BTreeMap;
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Save {
+    p_run_id: String,
+    p_scores: Value,
+    p_version: i32,
+    p_publish: bool,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Import {
+    p_run_id: String,
+    p_rows: Value,
+    p_version: i32,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RowInput {
+    participant_id: String,
+    expected_score: Value,
+    score: Value,
+}
+
+fn score(value: &Value) -> Result<i32> {
+    let n = value.as_u64().ok_or(BAD)?;
+    if n > 100 {
+        return Err(BAD);
+    }
+    Ok(n as i32)
+}
+
+async fn begin(db: &mut PgConnection, run: &str, version: i32, input: &Value) -> Result<()> {
+    if !lock(db, run, false).await?.grader() {
+        return Err(DENIED);
+    }
+    let (end,now,extra,current,published):(String,String,i32,i32,bool)=sqlx::query_as(
+ "select ends_at::text,clock_timestamp()::text,latest_extra,version,published from private.timed_info where required")
+ .fetch_optional(&mut *db).await?.ok_or(DENIED)?;
+    if stamp(&now)? < extend(stamp(&end)?, extra)? {
+        return Err(DENIED);
+    }
+    if current != version || published {
+        return Err(STALE);
+    }
+    let wire = input.to_string();
+    if wire.len() > 50000 || wire.contains("\\u0000") {
+        return Err(BAD);
+    }
+    let length: i32 = sqlx::query_scalar("select length($1::text::jsonb::text)")
+        .bind(wire)
+        .fetch_one(db)
+        .await?;
+    if length > 50000 {
+        return Err(BAD);
+    }
+    Ok(())
+}
+
+pub(super) async fn save(db: &mut PgConnection, input: Save) -> Result<Value> {
+    let run = id(&input.p_run_id)?;
+    begin(db, &run, input.p_version, &input.p_scores).await?;
+    let mut scores = BTreeMap::new();
+    for (key, value) in input.p_scores.as_object().ok_or(BAD)? {
+        if scores.insert(id(key)?, score(value)?).is_some() {
+            return Err(BAD);
+        }
+    }
+    persist(db, &run, input.p_version, scores, input.p_publish).await?;
+    Ok(Value::Bool(true))
+}
+
+pub(super) async fn import(db: &mut PgConnection, input: Import) -> Result<Value> {
+    let run = id(&input.p_run_id)?;
+    begin(db, &run, input.p_version, &input.p_rows).await?;
+    let rows = input.p_rows.as_array().ok_or(BAD)?;
+    if !(1..=200).contains(&rows.len()) {
+        return Err(BAD);
+    }
+    let mut changes = BTreeMap::new();
+    for row in rows {
+        if !row.is_object() {
+            return Err(BAD);
+        }
+        let entry: RowInput = serde_json::from_value(row.clone()).map_err(|_| BAD)?;
+        let key = id(&entry.participant_id)?;
+        let old = if entry.expected_score.is_null() {
+            None
+        } else {
+            Some(score(&entry.expected_score)?)
+        };
+        let new = score(&entry.score)?;
+        if old == Some(new) || changes.insert(key, (old, new)).is_some() {
+            return Err(BAD);
+        }
+    }
+    // Each lock class is acquired in the same UUID order. All candidates must
+    // still be active and have exactly the reviewed mark, including null.
+    let keys = changes.keys().cloned().collect::<Vec<_>>();
+    for sql in [
+        "select id from private.timed_import_profiles where id=any($1::text[]::uuid[]) order by id for share",
+        "select user_id from private.timed_import_roles where user_id=any($1::text[]::uuid[]) order by user_id for share",
+        "select user_id from private.timed_import_members where user_id=any($1::text[]::uuid[]) order by user_id for share",
+        "select user_id from private.timed_import_enrolments where user_id=any($1::text[]::uuid[]) order by user_id for share",
+    ] {
+        if sqlx::query(sql)
+            .bind(&keys)
+            .fetch_all(&mut *db)
+            .await?
+            .len()
+            != keys.len()
+        {
+            return Err(STALE);
+        }
+    }
+    let actual:Vec<(String,Option<i32>)>=sqlx::query_as(
+ "select participant_id::text,score::integer from private.timed_roster where participant_id=any($1::text[]::uuid[])")
+ .bind(&keys).fetch_all(&mut *db).await?;
+    if actual.len() != keys.len()
+        || actual.iter().any(|(key, value)| {
+            changes
+                .get(key)
+                .is_none_or(|(expected, _)| expected != value)
+        })
+    {
+        return Err(STALE);
+    }
+    let scores = changes
+        .into_iter()
+        .map(|(key, (_, new))| (key, new))
+        .collect();
+    persist(db, &run, input.p_version, scores, false).await?;
+    Ok(json!(rows.len()))
+}
+
+async fn persist(
+    db: &mut PgConnection,
+    run: &str,
+    version: i32,
+    scores: BTreeMap<String, i32>,
+    publish: bool,
+) -> Result<()> {
+    let (users, points): (Vec<_>, Vec<_>) = scores.into_iter().unzip();
+    if !users.is_empty() {
+        let written=sqlx::query("insert into private.timed_grade_results(run_id,participant_id,score)
+ select $1::text::uuid,input.id,input.score from unnest($2::text[]::uuid[],$3::integer[]) input(id,score)
+ join private.timed_roster r on r.participant_id=input.id where true
+ on conflict(run_id,participant_id) do update set score=excluded.score")
+ .bind(run).bind(&users).bind(points).execute(&mut *db).await?;
+        if written.rows_affected() != users.len() as u64 {
+            return Err(BAD);
+        }
+    }
+    if publish {
+        let (scored,missing):(i64,i64)=sqlx::query_as(
+ "select count(score),count(*) filter(where submitted_at is not null and score is null) from private.timed_roster")
+ .fetch_one(&mut *db).await?;
+        if scored == 0 || missing > 0 {
+            return Err(BAD);
+        }
+    }
+    let next = version.checked_add(1).ok_or(STALE)?;
+    let query = if publish {
+        "update private.timed_grade_exam set version=$1,published_at=clock_timestamp() where version=$2 and published_at is null"
+    } else {
+        "update private.timed_grade_exam set version=$1 where version=$2 and published_at is null"
+    };
+    let changed = sqlx::query(query)
+        .bind(next)
+        .bind(version)
+        .execute(&mut *db)
+        .await?;
+    if changed.rows_affected() != 1 {
+        return Err(STALE);
+    }
+    audit(
+        db,
+        run,
+        if publish {
+            "course_exam.grades_published"
+        } else {
+            "course_exam.grades_saved"
+        },
+        None,
+    )
+    .await
+}

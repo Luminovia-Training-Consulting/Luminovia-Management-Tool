@@ -51,8 +51,12 @@ pub(super) const PROJECTIONS: &[Projection] = &[
     and (a.admin or not (roles.names && array['management','client'])))
    or (a.admin and a.operational and p.id=a.member_id and p.id<>a.id and (
        current_setting('request.path',true)='/rpc/academy_member_roles'
-       or (current_setting('request.path',true)='/rpc/academy_set_management'
-           and statement_timestamp()<a.expires_at))))"#,
+       or (current_setting('request.path',true) in ('/rpc/academy_set_management','/rpc/academy_set_member_role')
+           and statement_timestamp()<a.expires_at)))
+   or (a.administrator and p.id=a.member_id and p.id<>a.id
+       and (a.admin or not (roles.names && array['management','client']))
+       and current_setting('request.path',true)='/rpc/academy_set_member_active'
+       and statement_timestamp()<a.expires_at))"#,
     ),
     Projection::new(
         "academy_member_assignments",
@@ -66,7 +70,51 @@ pub(super) const PROJECTIONS: &[Projection] = &[
    select o.id,o.name from private.company_participant_memberships m
    join public.organisations o on o.id=m.organisation_id
    where r.role='participant' and m.user_id=p.id and m.status='active'
- ) c on true where current_setting('request.path',true)='/rpc/academy_member_roles'"#,
+ ) c on true where current_setting('request.path',true) in ('/rpc/academy_member_roles','/rpc/academy_set_member_role')"#,
+    ),
+    Projection::new(
+        "academy_role_target",
+        r#"select p.id,p.roles,profile.luminovia_user_id,
+ nullif(current_setting('luminovia.academy_organisation',true),'')::uuid organisation_id,
+ current_setting('luminovia.academy_role',true) role
+ from private.academy_members p join public.profiles profile using(id)
+ where current_setting('request.path',true)='/rpc/academy_set_member_role'
+ and current_setting('luminovia.academy_role',true) in ('management','client','lecturer','participant')"#,
+    ),
+    Projection::new(
+        "academy_licence_limits",
+        r#"select licence.issued_at,licence.starts_at,licence.expires_at,licence.grace_until,
+ (licence.terms #>> '{limits,seat_count}')::bigint seat_limit,
+ (licence.terms #>> '{limits,storage_bytes}')::bigint storage_limit,
+ (licence.terms #>> '{limits,api_requests_per_minute}')::bigint api_requests_per_minute,
+ (select coalesce(sum(version.size_bytes),0)::bigint from public.document_versions version) storage_used
+ from private.installation_identity pin
+ join private.installation_verified_licence licence using(installation_id)
+ cross join private.academy_actor a
+ where pin.singleton and a.admin and current_setting('request.path',true)='/rpc/academy_licence_receipt'"#,
+    ),
+    Projection::new(
+        "academy_seat_usage",
+        r#"with role_holders as materialized (
+    select u.id,u.email,u.created_at from auth.users u
+    join public.profiles p on p.id=u.id and p.active
+    where exists(select from public.user_roles r where r.user_id=u.id)
+ )
+ select (licence.terms #>> '{limits,seat_count}')::bigint seat_limit,
+ (select count(*) from role_holders) +
+ (select count(*) from private.academy_account_requests q where q.installation_id=pin.installation_id
+  and q.status in ('reserved','cleanup') and not exists(select from role_holders h where
+  case when q.user_id is not null then q.user_id=h.id else lower(h.email)=q.email and h.created_at>=q.created_at end)) occupied,
+ exists(select from private.academy_account_requests q join auth.users u on u.id=a.member_id
+   where q.installation_id=pin.installation_id and q.status in ('reserved','cleanup')
+   and case when q.user_id is not null then q.user_id=u.id else lower(u.email)=q.email and u.created_at>=q.created_at end) reserved
+ from private.installation_identity pin
+ join private.installation_verified_licence licence using(installation_id)
+ cross join private.academy_actor a
+ where pin.singleton and (
+  (a.admin and current_setting('request.path',true)='/rpc/academy_licence_receipt') or
+  (a.administrator and current_setting('request.path',true)='/rpc/academy_set_member_active'
+   and statement_timestamp()<a.expires_at and exists(select from private.academy_members)))"#,
     ),
     Projection::new(
         "academy_archive_courses",
@@ -269,6 +317,45 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  join public.course_sessions s on s.course_run_id=r.id"#,
     ),
     Projection::new(
+        "academy_chat_course",
+        r#"select r.id,o.id organisation_id,t.title,a.id actor_id,i.edition,
+ case when i.edition='internal' then i.enabled and exists(select from private.company_premium_settings p
+     where p.organisation_id=o.id and p.enabled and p.activation)
+ else not exists(select from private.installation_verified_licence v join private.academy_course_access x using(installation_id)
+    where x.release_commit=v.terms->>'release_commit' and v.terms->'modules'='["lms-standard"]'::jsonb) end premium
+ from public.course_runs r join public.organisations o on o.id=r.organisation_id and o.archived_at is null
+ join public.course_templates t on t.id=r.template_id cross join private.reader_identity a
+ cross join private.reader_installation i
+ where r.archived_at is null and r.id=nullif(current_setting('luminovia.academy_course',true),'')::uuid
+ and a.operational and exists(select from private.reader_grants where permission='courses.manage')
+ and current_setting('request.path',true)='/rpc/academy_ensure_course_chat'
+ and (i.edition='internal' or (i.licensed_release=i.installed_release
+     and statement_timestamp()>=i.starts_at and statement_timestamp()<i.expires_at))"#,
+    ),
+    Projection::new(
+        "academy_chat_seed",
+        r#"select e.user_id from private.academy_chat_course r
+ join public.course_enrolments e on e.course_run_id=r.id and e.status in ('enrolled','completed')
+ join public.profiles p on p.id=e.user_id and p.active
+ join private.company_participant_memberships m on m.user_id=p.id and m.organisation_id=r.organisation_id and m.status='active'
+ where exists(select from public.user_roles u where u.user_id=p.id and u.role='participant')
+ union
+ select c.lecturer_id from private.academy_chat_course r
+ join public.jobs j on j.course_run_id=r.id join public.job_claims c on c.job_id=j.id and c.status='confirmed'
+ join public.profiles p on p.id=c.lecturer_id and p.active
+ where r.edition='internal'
+ and exists(select from public.user_roles u where u.user_id=p.id and u.role in ('lecturer','senior_lecturer'))
+ and not exists(select from private.company_lecturer_blocks b
+    where b.organisation_id=r.organisation_id and b.lecturer_id=p.id and b.blocked)
+ union
+ select h.instructor_id from private.academy_chat_course r
+ join private.academy_course_instructors h on h.course_id=r.id and h.released_at is null
+ join public.job_claims c on c.id=h.claim_id and c.status='confirmed'
+ join public.profiles p on p.id=h.instructor_id and p.active
+ where r.edition<>'internal'
+ and exists(select from public.user_roles u where u.user_id=p.id and u.role in ('lecturer','senior_lecturer','admin','owner','management'))"#,
+    ),
+    Projection::new(
         "academy_timetable_slots",
         r#"select s.id session_id,r.id course_run_id,t.title course_title,s.starts_at,s.ends_at,r.time_zone,r.venue,r.delivery_type
  from public.course_sessions s join public.course_runs r on r.id=s.course_run_id and r.archived_at is null
@@ -298,7 +385,7 @@ pub(super) const PROJECTIONS: &[Projection] = &[
 pub(super) fn commands(c: &mut Commands<'_, impl std::io::Write>) -> std::io::Result<()> {
     c.install(
         "academy_admin_lock_",
-        "current_setting('request.path',true) in ('/rpc/academy_create_organisation','/rpc/academy_set_management') and exists(select from private.academy_actor where administrator and statement_timestamp()<expires_at)",
+        "current_setting('request.path',true) in ('/rpc/academy_create_organisation','/rpc/academy_set_management','/rpc/academy_set_member_active','/rpc/academy_set_member_role') and exists(select from private.academy_actor where administrator and statement_timestamp()<expires_at)",
         &[
             ("installation","installation_id","private.installation_identity","singleton and edition<>'internal'","select,update(installation_id)"),
             ("actor","id","public.profiles","id=auth.uid() and active","select,update(id)"),
@@ -434,6 +521,79 @@ pub(super) fn commands(c: &mut Commands<'_, impl std::io::Write>) -> std::io::Re
        &[
           ("requests","actor_id,request_id,claim_id,reason","private.academy_instructor_release_requests",
            "(actor_id,request_id) in(select actor_id,request_id from private.academy_staff_target)","select,insert"),
+       ],
+    )?;
+    c.install(
+       "academy_activation_",
+       "current_setting('request.path',true) in ('/rpc/academy_set_member_active','/rpc/academy_set_member_role') and exists(select from private.academy_actor where administrator and statement_timestamp()<expires_at)",
+       &[
+          ("seat","revision","private.academy_seat_revision","singleton","select,update(revision)"),
+          ("member","id,active","public.profiles","current_setting('request.path',true)='/rpc/academy_set_member_active' and id in(select id from private.academy_members)","select,update(active)"),
+          ("member_roles","role","public.user_roles","current_setting('request.path',true)='/rpc/academy_set_member_active' and user_id in(select id from private.academy_members)","select,update(role)"),
+          ("audit","actor_id,action,resource_id,details","public.audit_events",
+           "actor_id=auth.uid() and resource_id in(select id from private.academy_members)
+            and current_setting('request.path',true)='/rpc/academy_set_member_active'
+            and action in ('academy.account.reactivated','academy.account.suspended')","insert"),
+       ],
+    )?;
+    c.install(
+       "academy_chat_open_",
+       "exists(select from private.academy_chat_course)",
+       &[
+          ("installation","installation_id","private.installation_identity",
+           "singleton and edition<>'internal'","select,update(installation_id)"),
+          ("run","id","public.course_runs","id in(select id from private.academy_chat_course)","select,update(id)"),
+          ("organisation","id","public.organisations",
+           "id in(select organisation_id from private.academy_chat_course)","select,update(id)"),
+          ("platform","enabled","private.platform_lms_settings",
+           "enabled and exists(select from private.academy_chat_course where edition='internal')","select,update(enabled)"),
+          ("premium","organisation_id","private.company_premium_settings",
+           "enabled and activation and organisation_id in(select organisation_id from private.academy_chat_course where edition='internal')",
+           "select,update(organisation_id)"),
+          ("actor","id","public.profiles","id=auth.uid() and active","select,update(id)"),
+          ("room","id,kind,title,owner_id,course_run_id","public.chat_rooms",
+           "kind='participant_course' and course_run_id in(select id from private.academy_chat_course)",
+           "select,insert(kind,title,owner_id,course_run_id),update(id)"),
+          ("members","room_id,user_id,removed_at","public.chat_members",
+           "room_id in(select id from private.academy_chat_open_room)
+            and (user_id=auth.uid() or user_id in(select user_id from private.academy_chat_seed))",
+           "select,insert(room_id,user_id)"),
+          ("origins","room_id,user_id,manual,assignment","private.participant_chat_origins",
+           "room_id in(select id from private.academy_chat_open_room)
+            and (user_id=auth.uid() or user_id in(select user_id from private.academy_chat_seed))",
+           "insert"),
+          ("audit","actor_id,action,resource_id,details","public.audit_events",
+           "actor_id=auth.uid() and action='course.chat.opened' and resource_id in(select id from private.academy_chat_open_room)","insert"),
+       ],
+    )?;
+    c.install(
+       "academy_role_",
+       "exists(select from private.academy_role_target)",
+       &[
+          ("organisation","id,archived_at","public.organisations",
+           "id in(select organisation_id from private.academy_role_target where role in ('client','participant'))","select,update(id)"),
+          ("member","id","public.profiles","id in(select id from private.academy_role_target)","select,update(id)"),
+          ("role_lock","role","public.user_roles","user_id in(select id from private.academy_role_target)","select,update(role)"),
+          ("assignment","user_id,role","public.user_roles","(user_id,role) in(select id,role from private.academy_role_target)","select,insert,delete"),
+          ("client","user_id,organisation_id,removed_at","public.client_organisation_memberships",
+           "(user_id,organisation_id) in(select id,organisation_id from private.academy_role_target where role='client')",
+           "select,insert(user_id,organisation_id),update(removed_at)"),
+          ("participant_link","id,organisation_id,requested_by,request_id,luminovia_user_id,target_user_id,status,expires_at","private.company_participant_link_requests",
+           "requested_by=auth.uid() and status='accepted' and (target_user_id,organisation_id) in(
+            select id,organisation_id from private.academy_role_target where role='participant')",
+           "select,insert(organisation_id,requested_by,request_id,luminovia_user_id,target_user_id,status,expires_at)"),
+          ("participant","organisation_id,user_id,status,link_request_id,invitation_id,invited_by,joined_at,removed_at,version","private.company_participant_memberships",
+           "(user_id,organisation_id) in(select id,organisation_id from private.academy_role_target where role='participant')",
+           "select,insert(organisation_id,user_id,status,link_request_id,invited_by,joined_at),update(status,link_request_id,invitation_id,invited_by,joined_at,removed_at,version)"),
+          ("enrolments","course_run_id,user_id,status,updated_at","public.course_enrolments",
+           "exists(select from private.academy_role_target t join public.course_runs r on r.organisation_id=t.organisation_id
+               where t.role='participant' and r.id=course_run_id and t.id=user_id)","select,update(status,updated_at)"),
+          ("delegation","user_id,enabled,version,updated_by,updated_at","private.academy_management_delegations",
+           "user_id in(select id from private.academy_role_target where role in ('lecturer','management'))",
+           "select,insert(user_id,enabled,version,updated_by),update(enabled,version,updated_by,updated_at)"),
+          ("audit","actor_id,action,resource_id,details","public.audit_events",
+           "actor_id=auth.uid() and action='academy.account.role_changed'
+            and resource_id in(select id from private.academy_role_target)","insert"),
        ],
     )
 }

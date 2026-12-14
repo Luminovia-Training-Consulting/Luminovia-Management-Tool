@@ -35,6 +35,12 @@ macro_rules! modules {
  }
 }
 modules! {
+    exams, EXAMS_ROUTES,ExamsRequest,exams;
+    coursework, COURSEWORK_ROUTES,CourseworkRequest,coursework;
+    planner_blocks, PLANNER_BLOCKS_ROUTES,PlannerBlocksRequest,planner_blocks;
+    grading, GRADING_ROUTES,GradingRequest,grading;
+    progress, PROGRESS_ROUTES,ProgressRequest,progress;
+    materials, MATERIALS_ROUTES,MaterialsRequest,materials;
     readiness, READINESS_ROUTES,ReadinessRequest,readiness;
     learning_files, LEARNING_FILES_ROUTES,LearningFilesRequest,learning_files;
     attendance, ATTENDANCE_ROUTES,AttendanceRequest,attendance;

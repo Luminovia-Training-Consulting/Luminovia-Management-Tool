@@ -169,7 +169,7 @@ export function CourseCloseout({
     queryKey: ["course-closeout", actor, run],
     queryFn: async ({ signal }) => {
       const { data, error } = await db()
-        .rpc("course_closeout", { p_course_run_id: run }, { get: true })
+        .rpc("course_closeout", { p_course_run_id: run })
         .abortSignal(signal);
       if (error) throw error;
       return courseCloseoutResponse.parse(data);

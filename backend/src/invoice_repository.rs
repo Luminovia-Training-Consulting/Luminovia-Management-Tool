@@ -9,11 +9,17 @@ mod api_routes;
 mod assistance;
 mod attendance;
 mod capabilities;
+mod coursework;
+mod exams;
 mod forum;
+mod grading;
 mod learning_files;
+mod materials;
 mod messaging;
 mod participants;
 mod pathways;
+mod planner_blocks;
+mod progress;
 mod readiness;
 mod registry;
 mod topics;
@@ -90,6 +96,7 @@ pub struct InvoiceSession {
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum ReadError {
+    RateLimited,
     FinancialReview,
     BadRequest,
     Conflict,

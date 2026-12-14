@@ -166,7 +166,7 @@ export function CourseScormPlayer({
     queryFn: async ({ signal }) => {
       requireOnline();
       const { data, error } = await db()
-        .rpc("course_scorm_packages", { p_run_id: course }, { get: true })
+        .rpc("course_scorm_packages", { p_run_id: course })
         .abortSignal(signal);
       if (error) throw error;
       return scormPackageList.parse(data);

@@ -195,7 +195,7 @@ function ScormLaunch({
     enabled: Boolean(runtime),
     queryFn: async ({ signal }) => {
       const state = await db()
-        .rpc("read_course_scorm_runtime", context, { get: true })
+        .rpc("read_course_scorm_runtime", context)
         .abortSignal(signal);
       if (state.error) throw state.error;
       return lessonRuntimeState.parse(state.data);

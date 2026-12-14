@@ -15,7 +15,7 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  or (current_setting('request.path',true) in ('/rpc/claim_replacement','/rpc/respond_job_substitution') and a.teacher
  and a.id=nullif(current_setting('luminovia.teacher_id',true),'')::uuid
  and exists(select from private.release_target where job_id=nullif(current_setting('luminovia.offer_id',true),'')::uuid))
- or (a.manager and current_setting('request.path',true) in ('/rpc/manual_assign_job','/rpc/manual_assign_job_with_exception','/rpc/replace_job_lecturer'))"#,
+ or (a.manager and current_setting('request.path',true) in ('/rpc/confirm_training_block_assignment','/rpc/manual_assign_job','/rpc/manual_assign_job_with_exception','/rpc/replace_job_lecturer'))"#,
     ),
     Projection::new(
         "allocation_person",

@@ -57,15 +57,11 @@ export function CourseCurriculumCatalogue({
     queryFn: async ({ signal }) => {
       requireOnline();
       const { data, error } = await db()
-        .rpc(
-          "course_curriculum_catalogue",
-          {
-            p_run_id: course,
-            p_search: search,
-            p_offset: offset,
-          },
-          { get: true },
-        )
+        .rpc("course_curriculum_catalogue", {
+          p_run_id: course,
+          p_search: search,
+          p_offset: offset,
+        })
         .abortSignal(signal);
       if (error) throw error;
       return cataloguePage.parse(data);
@@ -77,16 +73,12 @@ export function CourseCurriculumCatalogue({
   const transfer = useMutation({
     mutationFn: async (item: CatalogueItem) => {
       requireOnline();
-      const { data, error } = await db().rpc(
-        "course_curriculum_catalogue",
-        {
-          p_run_id: course,
-          p_source_run_id: item.source_run_id,
-          p_source_version: item.source_version,
-          p_lesson_id: item.lesson_id,
-        },
-        { get: true },
-      );
+      const { data, error } = await db().rpc("course_curriculum_catalogue", {
+        p_run_id: course,
+        p_source_run_id: item.source_run_id,
+        p_source_version: item.source_version,
+        p_lesson_id: item.lesson_id,
+      });
       if (error) throw error;
       const { lesson } = z.strictObject({ lesson: z.unknown() }).parse(data);
       return copyCourseLesson(normalizeCourseLesson(lesson));

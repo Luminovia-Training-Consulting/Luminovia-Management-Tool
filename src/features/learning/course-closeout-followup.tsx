@@ -57,15 +57,11 @@ function FollowupOverview() {
     initialPageParam: null as z.infer<typeof cursorSchema> | null,
     queryFn: async ({ signal, pageParam }) => {
       const { data, error } = await db()
-        .rpc(
-          "course_closeout_followups",
-          {
-            p_before_at: pageParam?.at ?? null,
-            p_before_id: pageParam?.id ?? null,
-            p_limit: 30,
-          },
-          { get: true },
-        )
+        .rpc("course_closeout_followups", {
+          p_before_at: pageParam?.at ?? null,
+          p_before_id: pageParam?.id ?? null,
+          p_limit: 30,
+        })
         .abortSignal(signal);
       if (error) throw error;
       return overviewSchema.parse(data);

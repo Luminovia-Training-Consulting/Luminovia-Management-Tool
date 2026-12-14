@@ -193,7 +193,7 @@ export function CourseH5pPlayback({
     gcTime: 0,
     queryFn: async ({ signal }) => {
       const { data, error } = await db()
-        .rpc("course_h5p_packages", { p_run_id: course }, { get: true })
+        .rpc("course_h5p_packages", { p_run_id: course })
         .abortSignal(signal);
       if (error) throw error;
       return h5pCatalogue.parse(data);

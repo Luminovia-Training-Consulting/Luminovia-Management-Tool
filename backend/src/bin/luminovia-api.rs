@@ -92,6 +92,17 @@ async fn bounded_request(request: Request, next: Next, id: RequestId) -> Respons
                 "/rest/v1/rpc/learning_portfolio_command"
                 | "/rest/v1/rpc/course_competency_action" => 64 * 1024,
                 "/rest/v1/rpc/academy_save_draft_schedule" => 256 * 1024,
+                "/rest/v1/rpc/course_content_action" => 1024 * 1024,
+                "/rest/v1/rpc/course_h5p_action" | "/rest/v1/rpc/course_scorm_action" => 256 * 1024,
+                "/rest/v1/rpc/save_course_scorm_runtime" => 64 * 1024,
+                "/rest/v1/rpc/course_weighted_gradebook_command" => 32 * 1024,
+                "/rest/v1/rpc/preview_training_block_import"
+                | "/rest/v1/rpc/import_training_blocks" => 2048 * 1024,
+                "/rest/v1/rpc/bind_training_block_internal_documents" => 256 * 1024,
+                "/rest/v1/rpc/review_training_block" => 64 * 1024,
+                "/rest/v1/rpc/course_assignment_action" => 96 * 1024,
+                "/rest/v1/rpc/save_course_exam_grades"
+                | "/rest/v1/rpc/import_course_exam_grades" => 64 * 1024,
                 luminovia_backend::invoice_repository::BATCH => 2 * 1024 * 1024,
                 "/rest/v1/rpc/configure_learning_program_curriculum" => 512 * 1024,
                 "/rest/v1/rpc/import_course_session_attendance"

@@ -48,6 +48,8 @@ mod consent;
 mod control;
 #[path = "reader/correction.rs"]
 mod correction;
+#[path = "reader/coursework.rs"]
+mod coursework;
 #[path = "reader/creation.rs"]
 mod creation;
 #[path = "reader/creator.rs"]
@@ -68,6 +70,8 @@ mod enquiries;
 mod evaluation;
 #[path = "reader/evidence.rs"]
 mod evidence;
+#[path = "reader/exams.rs"]
+mod exams;
 #[path = "reader/exchange.rs"]
 mod exchange;
 #[path = "reader/expenses.rs"]
@@ -80,6 +84,8 @@ mod feedback;
 mod forum;
 #[path = "reader/framework.rs"]
 mod framework;
+#[path = "reader/grading.rs"]
+mod grading;
 #[path = "reader/handoffs.rs"]
 mod handoffs;
 #[path = "reader/identity.rs"]
@@ -100,6 +106,8 @@ mod learning;
 mod learning_files;
 #[path = "reader/lifecycle.rs"]
 mod lifecycle;
+#[path = "reader/materials.rs"]
+mod materials;
 #[path = "reader/messaging.rs"]
 mod messaging;
 #[path = "reader/orders.rs"]
@@ -114,12 +122,16 @@ mod payments;
 mod placement;
 #[path = "reader/planner.rs"]
 mod planner;
+#[path = "reader/planner_blocks.rs"]
+mod planner_blocks;
 #[path = "reader/portable.rs"]
 mod portable;
 #[path = "reader/preferences.rs"]
 mod preferences;
 #[path = "reader/pricing.rs"]
 mod pricing;
+#[path = "reader/progress.rs"]
+mod progress;
 #[path = "reader/publication.rs"]
 mod publication;
 #[path = "reader/qualifications.rs"]
@@ -211,6 +223,9 @@ impl Projection {
                     | "learning_file_context"
                     | "learning_file_resources"
                     | "learning_file_retained_scope"
+                    | "reader_materials_scope"
+                    | "coursework_roster"
+                    | "coursework_attachments"
                     | "reader_job_links"
                     | "reader_job_owners"
                     | "reader_blocked_jobs"
@@ -340,12 +355,18 @@ fn main() -> io::Result<()> {
         .chain(changes::PROJECTIONS)
         .chain(correction::PROJECTIONS)
         .chain(replacements::PROJECTIONS)
+        .chain(planner_blocks::PROJECTIONS)
+        .chain(progress::PROJECTIONS)
+        .chain(materials::PROJECTIONS)
         .chain(readiness::PROJECTIONS)
         .chain(learning_files::PROJECTIONS)
+        .chain(exams::PROJECTIONS)
+        .chain(coursework::PROJECTIONS)
         .chain(knowledge::PROJECTIONS)
         .chain(attendance::PROJECTIONS)
         .chain(academy::PROJECTIONS)
         .chain(pathways::PROJECTIONS)
+        .chain(grading::PROJECTIONS)
         .chain(assistance::PROJECTIONS)
         .chain(forum::PROJECTIONS)
         .chain(participants::PROJECTIONS)
@@ -378,6 +399,8 @@ fn main() -> io::Result<()> {
             "training_outlines"
                 | "portable_clean_files"
                 | "learning_file_documents"
+                | "materials_resources"
+                | "timed_exam_source"
                 | "notice_course_files"
         ) {
             writeln!(
@@ -431,12 +454,18 @@ fn main() -> io::Result<()> {
     knowledge::commands(&mut access)?;
     classes::commands(&mut access)?;
     creator::commands(&mut access)?;
+    exams::commands(&mut access)?;
+    coursework::commands(&mut access)?;
+    planner_blocks::commands(&mut access)?;
+    progress::commands(&mut access)?;
+    materials::commands(&mut access)?;
     readiness::commands(&mut access)?;
     learning_files::commands(&mut access)?;
     attendance::commands(&mut access)?;
     topics::commands(&mut access)?;
     academy::commands(&mut access)?;
     pathways::commands(&mut access)?;
+    grading::commands(&mut access)?;
     assistance::commands(&mut access)?;
     forum::commands(&mut access)?;
     participants::commands(&mut access)?;

@@ -6,9 +6,11 @@ use serde::Deserialize;
 use sqlx::{PgConnection, Row};
 
 mod administration;
+mod chat;
 mod course_write;
 mod courses;
 mod instructors;
+mod member_roles;
 mod reporting;
 mod timetable;
 
@@ -23,6 +25,9 @@ super::api_routes::api_routes! {
     Administration(Empty),"academy_administration",false,administration::read;
     MemberRoles(administration::Member),"academy_member_roles",false,administration::roles;
     SetManagement(administration::Delegation),"academy_set_management",true,administration::set_management;
+    SetMemberActive(administration::Activation),"academy_set_member_active",true,administration::set_active;
+    SetMemberRole(member_roles::Change),"academy_set_member_role",true,member_roles::change;
+    LicenceReceipt(Empty),"academy_licence_receipt",false,administration::licence_receipt;
     CreateOrganisation(administration::Organisation),"academy_create_organisation",true,administration::create_organisation;
     ArchiveCourses(courses::Archive),"academy_course_archive_runs",false,courses::archive;
     DraftOptions(courses::Search),"academy_course_draft_options",false,courses::options;
@@ -37,6 +42,7 @@ super::api_routes::api_routes! {
     BlockOrganisations(Empty),"academy_lecturer_block_organisations",false,courses::block_organisations;
     Timetable(timetable::Window),"academy_timetable",false,timetable::read;
     ParticipationReport(reporting::Page),"academy_course_participation_report",false,reporting::participation;
+    EnsureCourseChat(chat::CourseRoom),"academy_ensure_course_chat",true,chat::open;
 }
 
 #[derive(Deserialize)]

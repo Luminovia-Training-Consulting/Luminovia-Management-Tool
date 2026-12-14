@@ -452,6 +452,7 @@ async fn summary(
             return api_error(StatusCode::SERVICE_UNAVAILABLE, "finance_busy", id);
         };
         return match repository.direct_read(reader, authorization, args).await {
+            Err(StatusCode::TOO_MANY_REQUESTS) => (StatusCode::TOO_MANY_REQUESTS,axum::Json(serde_json::json!({"code":"PT429","message":"Request limit reached","details":null,"hint":null}))).into_response(),
             Ok(output) => ([(header::CONTENT_TYPE, "application/json")], output).into_response(),
             Err(StatusCode::UNPROCESSABLE_ENTITY) if uri.path()=="/rest/v1/rpc/report_assignment_sick_day" => (StatusCode::BAD_REQUEST,axum::Json(serde_json::json!({"code":"22023","message":"emergency_financial_review_required","details":null,"hint":null}))).into_response(),
             Err(StatusCode::CONFLICT) if uri.path()=="/rest/v1/rpc/course_creator_draft_action" => (StatusCode::CONFLICT,axum::Json(serde_json::json!({"code":"40001","message":"Course draft changed","details":null,"hint":null}))).into_response(),

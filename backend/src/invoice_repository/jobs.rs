@@ -167,3 +167,12 @@ pub(super) async fn edit_linked(
 ) -> Result<()> {
     lifecycle::linked(db, job, version, req, patch).await
 }
+
+// Block review and assignment participate in the caller's transaction so
+// that the block receipt and the corresponding offer change commit together.
+pub(super) async fn block_manual(db: &mut PgConnection, value: Value) -> Result<Value> {
+    allocate::manual(db, serde_json::from_value(value).map_err(|_| BAD)?).await
+}
+pub(super) async fn block_lifecycle(db: &mut PgConnection, value: Value) -> Result<Value> {
+    lifecycle::manage(db, serde_json::from_value(value).map_err(|_| BAD)?).await
+}

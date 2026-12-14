@@ -93,6 +93,10 @@ pub(super) async fn roles(db: &mut PgConnection, input: Member) -> Result<Value>
         return Err(DENIED);
     }
     target(db, "luminovia.academy_member", &member_id).await?;
+    role_state(db, actor.active_licence).await
+}
+
+pub(super) async fn role_state(db: &mut PgConnection, writable: bool) -> Result<Value> {
     let person = sqlx::query("select active,confirmed from private.academy_members")
         .fetch_optional(&mut *db)
         .await?
@@ -123,8 +127,8 @@ pub(super) async fn roles(db: &mut PgConnection, input: Member) -> Result<Value>
     Ok(json!({
         "roles": assignments,
         "revision": revision,
-        "can_write": actor.active_licence,
-        "can_grant": actor.active_licence && active && confirmed,
+        "can_write": writable,
+        "can_grant": writable && active && confirmed,
     }))
 }
 
@@ -136,11 +140,19 @@ pub(super) struct Organisation {
     p_time_zone: Option<String>,
 }
 
-async fn lock_administration(db: &mut PgConnection) -> Result<Actor> {
+pub(super) async fn lock_administration(db: &mut PgConnection, seats: bool) -> Result<Actor> {
     sqlx::query("select installation_id from private.academy_admin_lock_installation for share")
         .fetch_optional(&mut *db)
         .await?
         .ok_or(DENIED)?;
+    if seats {
+        sqlx::query(
+            "update private.academy_activation_seat set revision=revision+1 returning revision",
+        )
+        .fetch_optional(&mut *db)
+        .await?
+        .ok_or(DENIED)?;
+    }
     sqlx::query("select id from private.academy_admin_lock_actor for share")
         .fetch_optional(&mut *db)
         .await?
@@ -157,7 +169,7 @@ pub(super) async fn create_organisation(
     db: &mut PgConnection,
     input: Organisation,
 ) -> Result<Value> {
-    let actor = lock_administration(db).await?;
+    let actor = lock_administration(db, false).await?;
     let request_id = uuid(input.p_request_id.as_deref().ok_or(BAD)?)?;
     let name = input.p_name.as_deref().ok_or(BAD)?.trim_matches(' ');
     let zone = input.p_time_zone.as_deref().ok_or(BAD)?;
@@ -250,7 +262,7 @@ pub(super) async fn set_management(db: &mut PgConnection, input: Delegation) -> 
     let member_id = uuid(input.p_user_id.as_deref().ok_or(BAD)?)?;
     let enable = input.p_enabled.ok_or(BAD)?;
     let expected = input.p_expected_version.filter(|v| *v >= 0).ok_or(BAD)?;
-    let actor = lock_administration(db).await?.require(|a| a.admin)?;
+    let actor = lock_administration(db, false).await?.require(|a| a.admin)?;
     if actor.id == member_id {
         return Err(DENIED);
     }
@@ -366,4 +378,99 @@ async fn managed_member(db: &mut PgConnection) -> Result<PgRow> {
     .fetch_optional(db)
     .await?
     .ok_or(DENIED)
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Activation {
+    p_user_id: Option<String>,
+    p_active: Option<bool>,
+    p_expected_active: Option<bool>,
+}
+
+async fn seat_usage(db: &mut PgConnection) -> Result<PgRow> {
+    sqlx::query("select seat_limit,occupied,reserved from private.academy_seat_usage")
+        .fetch_optional(db)
+        .await?
+        .ok_or(DENIED)
+}
+
+pub(super) async fn set_active(db: &mut PgConnection, input: Activation) -> Result<Value> {
+    let member_id = uuid(input.p_user_id.as_deref().ok_or(BAD)?)?;
+    let desired = input.p_active.ok_or(BAD)?;
+    let expected = input.p_expected_active.ok_or(BAD)?;
+    let actor = lock_administration(db, true).await?;
+    if actor.id == member_id {
+        return Err(DENIED);
+    }
+    target(db, "luminovia.academy_member", &member_id).await?;
+    let previous: bool =
+        sqlx::query_scalar("select active from private.academy_activation_member for update")
+            .fetch_optional(&mut *db)
+            .await?
+            .ok_or(DENIED)?;
+    sqlx::query("select role from private.academy_activation_member_roles order by role for share")
+        .fetch_all(&mut *db)
+        .await?;
+    let person = managed_member(db).await?;
+    if desired == previous {
+        return member(person, &actor);
+    }
+    if expected != previous {
+        return Err(CONFLICT);
+    }
+    if desired {
+        let seat = seat_usage(db).await?;
+        let limit = seat
+            .try_get::<Option<i64>, _>("seat_limit")?
+            .ok_or(DENIED)?;
+        if seat.try_get::<i64, _>("occupied")? >= limit && !seat.try_get::<bool, _>("reserved")? {
+            return Err(CONFLICT);
+        }
+    }
+    sqlx::query("update private.academy_activation_member set active=$1")
+        .bind(desired)
+        .execute(&mut *db)
+        .await?;
+    let action = if desired {
+        "academy.account.reactivated"
+    } else {
+        "academy.account.suspended"
+    };
+    sqlx::query(
+        "insert into private.academy_activation_audit(actor_id,action,resource_id,details)
+        values($1::text::uuid,$2,$3::text::uuid,$4::text::jsonb)",
+    )
+    .bind(&actor.id)
+    .bind(action)
+    .bind(&member_id)
+    .bind(json!({"previous_active":previous,"active":desired}).to_string())
+    .execute(&mut *db)
+    .await?;
+    member(managed_member(db).await?, &actor)
+}
+
+pub(super) async fn licence_receipt(db: &mut PgConnection, _: Empty) -> Result<Value> {
+    use crate::invoice_repository::records::instant;
+
+    let actor = Actor::read(db).await?.require(|a| a.admin)?;
+    let limits = sqlx::query(
+        "select issued_at::text,starts_at::text,expires_at::text,grace_until::text,storage_limit,storage_used,api_requests_per_minute
+         from private.academy_licence_limits",
+    ).fetch_optional(&mut *db).await?.ok_or(DENIED)?;
+    let seat = seat_usage(db).await?;
+    let seat_limit: i64 = seat.try_get("seat_limit")?;
+    let occupied: i64 = seat.try_get("occupied")?;
+    let storage_limit: i64 = limits.try_get("storage_limit")?;
+    let used: i64 = limits.try_get("storage_used")?;
+    Ok(json!({
+        "state":if actor.active_licence {"active"} else {"grace"},
+        "issued_at":instant(limits.try_get("issued_at")?)?,
+        "starts_at":instant(limits.try_get("starts_at")?)?,
+        "expires_at":instant(limits.try_get("expires_at")?)?,
+        "grace_until":instant(limits.try_get("grace_until")?)?,
+        "seats":{"limit":seat_limit,"occupied":occupied,"available":seat_limit.saturating_sub(occupied).max(0)},
+        "storage":{"limit_bytes":storage_limit,"used_bytes":used,"available_bytes":storage_limit.saturating_sub(used).max(0)},
+        "api_requests_per_minute":limits.try_get::<i64,_>("api_requests_per_minute")?,
+    }))
 }

@@ -27,6 +27,8 @@ pub(super) fn requires_lms(path: &str) -> bool {
             | "/rpc/course_chat_rooms"
             | "/rpc/course_class_options"
             | "/rpc/course_closeout"
+            | "/rpc/confirm_course_closeout"
+            | "/rpc/academy_ensure_course_chat"
             | "/rpc/course_closeout_followup"
             | "/rpc/course_closeout_followups"
             | "/rpc/course_competencies"
