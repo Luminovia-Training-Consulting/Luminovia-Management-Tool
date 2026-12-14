@@ -1,5 +1,22 @@
 # Native KVM 1 finance and calendar service
 
+## Direct portal API ingress
+
+Direct Rust portal routing is a strict storage-only opt-in for KVM 1. Set
+`PORTAL_RUST_PORTAL_INGRESS=1` in both `web.env` and `selfhost.env`, and keep
+`PORTAL_RUST_STORAGE_ONLY=1` enabled. The Caddy ingress and the platform worker must use the
+same portal origin and installation identity. In `/etc/luminovia/finance.env`,
+set `LUMINOVIA_PORTAL_ORIGIN` to the exact value of `PORTAL_APP_ORIGIN`, and set
+`LUMINOVIA_PORTAL_INSTALLATION_ID` to the same value configured as
+`LUMINOVIA_INSTALLATION_ID` for the platform worker. Do not enable this ingress
+on the Academy API profile or a non-storage-only deployment.
+
+The direct Rust router handles both token endpoints,
+`token_planning_targets` and `token_planning_plan`, along with the registered
+portal operations. Keep their requests on the Rust ingress when the opt-in is
+enabled. Do not route token endpoints through the legacy Edge handler. Verify
+the origin and installation ID match before enabling the flag.
+
 The managed deployment uses the [native-only preflight](../../../docs/architecture/revamp/native-only-preflight.md).
 This section also covers an isolated loopback rehearsal. Starting the standalone
 unit leaves gateway routing unchanged. Use a compatible Linux builder and

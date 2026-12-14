@@ -9,9 +9,8 @@ pub(super) fn resolve<'a>(
 ) -> Result<Option<Dispatch<'a>>, (StatusCode, &'static str)> {
     let outcome = portal_route::registered(path, method, origin);
     let allowed = match &outcome {
-        Outcome::Dispatch(d) if d.token_kind.is_none() => &d.allowed,
+        Outcome::Dispatch(d) => &d.allowed,
         Outcome::Preflight { allow, .. } | Outcome::Denied { allow, .. } => allow,
-        _ => return Err((StatusCode::NOT_FOUND, "not_found")),
     };
     if !allowed.is_empty() {
         let allow = allowed

@@ -992,6 +992,14 @@ class NativeOnly:
             }, {"PORTAL_WEBHOOK_DESTINATIONS", "PORTAL_WEBHOOK_POLL_SECONDS"})
 
         api = self.settings(self.ETC / "finance.env")
+        portal_config = {}
+        if self.portal:
+            platform = self.settings(self.ETC / "workers/platform.env")
+            portal_config = {"LUMINOVIA_PORTAL_ORIGIN": origin,
+                             "LUMINOVIA_PORTAL_INSTALLATION_ID": platform.get("LUMINOVIA_INSTALLATION_ID", "")}
+            self.require(re.fullmatch(r"[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}",
+                                      portal_config["LUMINOVIA_PORTAL_INSTALLATION_ID"]))
+        self.require(all(not k.startswith("LUMINOVIA_PORTAL_") or k in portal_config for k in api))
         socket = api.get("LUMINOVIA_INVOICE_DB_SOCKET", "")
         self.require(self.absolute(socket) and env.get("POSTGRES_DB", "postgres") == "postgres"
                      and env.get("POSTGRES_PORT", "5432") == "5432")
@@ -1005,7 +1013,7 @@ class NativeOnly:
         for family in ("CHAT", "XAPI", "CALENDAR", "DELETION"):
             roles[family] = env.get("PORTAL_RUST_" + family + "_LOGIN")
         self.service(NativeRelease.API, api, {
-            **({"LUMINOVIA_PORTAL_ORIGIN": origin} if self.portal else {}),
+            **portal_config,
             **db, "LUMINOVIA_CALENDAR_DB_SOCKET": socket, "LUMINOVIA_CALENDAR_DB_DATABASE": "postgres",
             "LUMINOVIA_FINANCE_SUPABASE_URL": public, "LUMINOVIA_FINANCE_PUBLISHABLE_KEY": key,
             "LUMINOVIA_DASHBOARD_SQLX": "1",
@@ -1148,6 +1156,7 @@ class NativeOnly:
                 self.require(name not in self.REMOTE
                              and (not name.startswith("LUMINOVIA_REMOVAL_") or name in expected))
                 self.require(name != self.HTTP or name in expected)
+                self.require(not name.startswith("LUMINOVIA_PORTAL_") or name in expected)
                 if name in expected:
                     self.require(name not in actual)
                     actual[name] = os.fsdecode(value)
@@ -2476,6 +2485,9 @@ class Updater:
         # only when both the worker and the gateway have handed over its route.
         modules = set()
         if self.native_only and self.native_only.storage_only:
+            if self.native_only.portal:
+                modules.update("supabase/functions/portal-api/" + name
+                               for name in ("index.ts", "handler.ts", "native-route.ts", "legacy-route.ts"))
             if self.native_only.integration:
                 modules.add("supabase/functions/company-integration/index.ts")
             if self.native_only.website:

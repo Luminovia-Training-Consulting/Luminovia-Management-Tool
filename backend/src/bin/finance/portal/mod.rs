@@ -3,6 +3,15 @@
 mod decision;
 mod input;
 mod response;
+mod token;
+use luminovia_backend::invoice_repository::InvoiceRepository;
+use std::sync::Arc;
+struct Gateway {
+    allowed: HeaderValue,
+    repository: InvoiceRepository,
+    tenant: String,
+    capacity: Arc<tokio::sync::Semaphore>,
+}
 
 use axum::{
     Json, Router,
@@ -15,8 +24,14 @@ use axum::{
 use luminovia_backend::portal_route::validate_arguments;
 use std::time::Duration;
 
-pub(crate) fn configured(app: Router) -> Result<Router, &'static str> {
+pub(crate) fn configured(
+    app: Router,
+    repository: Option<InvoiceRepository>,
+) -> Result<Router, &'static str> {
     let Some(value) = std::env::var_os("LUMINOVIA_PORTAL_ORIGIN") else {
+        if std::env::var_os("LUMINOVIA_PORTAL_INSTALLATION_ID").is_some() {
+            return Err("Missing portal origin");
+        }
         return Ok(app);
     };
     let invalid = "Invalid portal origin";
@@ -26,15 +41,26 @@ pub(crate) fn configured(app: Router) -> Result<Router, &'static str> {
         return Err(invalid);
     }
     let allowed = HeaderValue::from_str(origin).map_err(|_| invalid)?;
+    let invalid = "Invalid portal installation";
+    let tenant = std::env::var("LUMINOVIA_PORTAL_INSTALLATION_ID").map_err(|_| invalid)?;
+    if !token::uuid(&tenant) {
+        return Err(invalid);
+    }
+    let gateway = Arc::new(Gateway {
+        allowed,
+        repository: repository.ok_or(invalid)?,
+        tenant,
+        capacity: Arc::new(tokio::sync::Semaphore::new(super::IN_FLIGHT)),
+    });
     // The inner router must match the rewritten URI after the alias gate.
     Ok(Router::new()
         .fallback_service(app)
-        .layer(middleware::from_fn_with_state(allowed, ingress)))
+        .layer(middleware::from_fn_with_state(gateway, ingress)))
 }
 
 type Failure = (StatusCode, &'static str);
 
-async fn ingress(State(allowed): State<HeaderValue>, request: Request, next: Next) -> Response {
+async fn ingress(State(gateway): State<Arc<Gateway>>, request: Request, next: Next) -> Response {
     if !request
         .uri()
         .path()
@@ -56,7 +82,7 @@ async fn ingress(State(allowed): State<HeaderValue>, request: Request, next: Nex
         HeaderValue::from_static("nosniff"),
     );
     headers.insert(header::VARY, HeaderValue::from_static("Origin"));
-    let mut result = match dispatch(request, next, allowed, &mut headers).await {
+    let mut result = match dispatch(request, next, gateway, &mut headers).await {
         Ok(response) => response,
         Err((status, error)) => (status, Json(serde_json::json!({"error":error}))).into_response(),
     };
@@ -71,16 +97,16 @@ async fn ingress(State(allowed): State<HeaderValue>, request: Request, next: Nex
 async fn dispatch(
     request: Request,
     next: Next,
-    allowed: HeaderValue,
+    gateway: Arc<Gateway>,
     headers: &mut HeaderMap,
 ) -> Result<Response, Failure> {
     let mut origins = request.headers().get_all(header::ORIGIN).iter();
     let origin = origins.next();
     if let Some(value) = origin {
-        if value != allowed || origins.next().is_some() {
+        if value != gateway.allowed || origins.next().is_some() {
             return Err((StatusCode::FORBIDDEN, "origin_not_allowed"));
         }
-        headers.insert(header::ACCESS_CONTROL_ALLOW_ORIGIN, allowed);
+        headers.insert(header::ACCESS_CONTROL_ALLOW_ORIGIN, gateway.allowed.clone());
         headers.insert(
             header::ACCESS_CONTROL_EXPOSE_HEADERS,
             HeaderValue::from_static("Allow, X-Request-Id"),
@@ -101,8 +127,16 @@ async fn dispatch(
         return Ok(StatusCode::NO_CONTENT.into_response());
     };
     let auth = super::bearer(request.headers())
-        .filter(|v| !v.as_bytes()[7..].starts_with(b"lvp_"))
         .ok_or((StatusCode::UNAUTHORIZED, "authentication_required"))?;
+    let unauthorized = (StatusCode::UNAUTHORIZED, "authentication_required");
+    let credential = if route.token_kind.is_some() {
+        Some(token::credential(&auth).ok_or(unauthorized)?)
+    } else {
+        if auth.as_bytes()[7..].starts_with(b"lvp_") {
+            return Err(unauthorized);
+        }
+        None
+    };
     let read = request.method() == axum::http::Method::GET;
     let (body, fields) = tokio::time::timeout(Duration::from_secs(8), input::arguments(request))
         .await
@@ -115,6 +149,32 @@ async fn dispatch(
             .ok_or((StatusCode::BAD_REQUEST, "invalid_request"))?,
     )
     .map_err(|error| (StatusCode::BAD_REQUEST, error.as_str()))?;
+    if let Some(credential) = credential {
+        let permit = gateway
+            .capacity
+            .clone()
+            .try_acquire_owned()
+            .map_err(|_| (StatusCode::SERVICE_UNAVAILABLE, "service_unavailable"))?;
+        let operation = operation.to_owned();
+        return tokio::spawn(async move {
+            let _permit = permit;
+            tokio::time::timeout(
+                Duration::from_secs(8),
+                token::execute(
+                    gateway.repository.clone(),
+                    gateway.tenant.clone(),
+                    credential,
+                    operation,
+                    body,
+                ),
+            )
+            .await
+        })
+        .await
+        .ok()
+        .and_then(Result::ok)
+        .ok_or((StatusCode::SERVICE_UNAVAILABLE, "service_unavailable"));
+    }
     let rpc = axum::http::Request::post(format!("/rest/v1/rpc/{operation}"))
         .header(header::AUTHORIZATION, auth)
         .header(header::CONTENT_TYPE, "application/json")

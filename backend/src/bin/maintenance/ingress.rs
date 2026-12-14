@@ -308,10 +308,14 @@ expression `("{$PORTAL_RUST_PORTAL_INGRESS:0}" != "0" && "{$PORTAL_RUST_PORTAL_I
 path /functions/v1/portal-api/*
 }
 respond @nativePortalInvalid 503
-@nativePortal {
-expression `"{$PORTAL_RUST_PORTAL_INGRESS:0}" == "1" && "{$PORTAL_RUST_STORAGE_ONLY:0}" == "1" && {http.request.orig_uri}.matches("^/backend/functions/v1/portal-api/.+")`
+@nativePortalMalformed {
+expression `"{$PORTAL_RUST_PORTAL_INGRESS:0}" == "1" && "{$PORTAL_RUST_STORAGE_ONLY:0}" == "1" && !{http.request.orig_uri}.matches("^/backend/functions/v1/portal-api/v1/[a-z][a-z0-9_]*([?].*)?$")`
 path /functions/v1/portal-api/*
-not path /functions/v1/portal-api/v1/token_planning_targets /functions/v1/portal-api/v1/token_planning_plan
+}
+respond @nativePortalMalformed 404
+@nativePortal {
+expression `"{$PORTAL_RUST_PORTAL_INGRESS:0}" == "1" && "{$PORTAL_RUST_STORAGE_ONLY:0}" == "1" && {http.request.orig_uri}.matches("^/backend/functions/v1/portal-api/v1/[a-z][a-z0-9_]*([?].*)?$")`
+path /functions/v1/portal-api/*
 }
 reverse_proxy @nativePortal unix//srv/.platform-finance.sock {
 header_up -Cookie

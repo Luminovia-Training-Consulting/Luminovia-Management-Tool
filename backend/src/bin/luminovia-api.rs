@@ -374,20 +374,20 @@ async fn run() -> Result<(), &'static str> {
     #[cfg(not(feature = "calendar-api"))]
     let application = Router::new();
     #[cfg(feature = "finance-db")]
-    let application = application.merge(
-        finance::configured_routes(
-            std::env::var_os("LUMINOVIA_FINANCE_SUPABASE_URL"),
-            std::env::var_os("LUMINOVIA_FINANCE_PUBLISHABLE_KEY"),
-        )
-        .await?,
-    );
+    let (api, repository) = finance::configured_routes(
+        std::env::var_os("LUMINOVIA_FINANCE_SUPABASE_URL"),
+        std::env::var_os("LUMINOVIA_FINANCE_PUBLISHABLE_KEY"),
+    )
+    .await?;
+    #[cfg(feature = "finance-db")]
+    let application = application.merge(api);
     let signal = shutdown_signal().map_err(|_| "Could not register HTTP shutdown signals")?;
     let listener = TcpListener::bind(address)
         .await
         .map_err(|_| "Could not bind the HTTP listener")?;
     let app = router(application);
     #[cfg(feature = "finance-db")]
-    let app = finance::portal::configured(app)?;
+    let app = finance::portal::configured(app, repository)?;
     serve(listener, app, signal).await
 }
 

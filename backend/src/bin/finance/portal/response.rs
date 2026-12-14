@@ -78,7 +78,7 @@ fn failure(status: StatusCode, code: Option<&str>) -> Response {
         .into_response()
 }
 
-fn valid_code(code: &str) -> bool {
+pub(super) fn valid_code(code: &str) -> bool {
     (code.len() == 5
         && code
             .bytes()

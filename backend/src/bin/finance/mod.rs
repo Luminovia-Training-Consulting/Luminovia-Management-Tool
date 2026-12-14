@@ -33,7 +33,13 @@ use luminovia_backend::invoice_repository::{
 pub(super) async fn configured_routes(
     base: Option<OsString>,
     key: Option<OsString>,
-) -> Result<Router, &'static str> {
+) -> Result<
+    (
+        Router,
+        Option<luminovia_backend::invoice_repository::InvoiceRepository>,
+    ),
+    &'static str,
+> {
     let enabled = base.is_some() && key.is_some();
     let router = routes(base, key)?;
     let names = [
@@ -94,7 +100,7 @@ pub(super) async fn configured_routes(
         if enabled {
             return Err("The native backend requires dedicated invoice database settings");
         }
-        return Ok(router);
+        return Ok((router, None));
     }
     if !enabled {
         return Err("Invoice database requires finance authentication");
@@ -138,7 +144,10 @@ pub(super) async fn configured_routes(
         repository = repository
             .with_commands(direct::connect([socket, db, Some(login), Some(secret)]).await?);
     }
-    Ok(router.layer(Extension(repository)))
+    Ok((
+        router.layer(Extension(repository.clone())),
+        Some(repository),
+    ))
 }
 
 pub(super) fn routes(

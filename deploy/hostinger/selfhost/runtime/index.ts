@@ -370,10 +370,7 @@ Deno.serve({onError}, async (req: Request) => {
     const {pathname} = url;
     const path_parts = pathname.split("/");
     const service_name = path_parts[1];
-    const nativePortalEdgeException =
-        pathname === "/portal-api/v1/token_planning_targets" ||
-        pathname === "/portal-api/v1/token_planning_plan";
-    if (directPortalIngress && service_name === "portal-api" && !nativePortalEdgeException) {
+    if (directPortalIngress && service_name === "portal-api") {
         return Response.json({error: "not_found"}, {status: 404, headers: {"cache-control": "no-store"}});
     }
     // The login handler enforces online rate checks. The former recovery route
