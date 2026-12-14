@@ -148,8 +148,15 @@ async fn reserve(
     .await?;
     let version = result["version_id"].as_str().ok_or(INVALID)?;
     context(db, &run, version, &client).await?;
-    sqlx::query("insert into private.upload_new_submission(version_id,run_id,expected_sha256,is_exam,assignment_id,assignment_version) values($1::text::uuid,$2::text::uuid,$3,$4,$5::text::uuid,$6)")
- .bind(version).bind(run).bind(p.p_sha256).bind(exam).bind(assignment).bind(revision).execute(db).await?;
+    sqlx::query(crate::invoice_repository::business_activity::CREATED_UPLOAD_NEW_SUBMISSION)
+        .bind(version)
+        .bind(run)
+        .bind(p.p_sha256)
+        .bind(exam)
+        .bind(assignment)
+        .bind(revision)
+        .execute(db)
+        .await?;
     Ok(result)
 }
 

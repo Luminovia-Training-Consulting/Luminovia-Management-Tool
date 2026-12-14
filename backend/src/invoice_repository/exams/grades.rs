@@ -168,7 +168,7 @@ async fn persist(
     }
     let next = version.checked_add(1).ok_or(STALE)?;
     let query = if publish {
-        "update private.timed_grade_exam set version=$1,published_at=clock_timestamp() where version=$2 and published_at is null"
+        crate::invoice_repository::business_activity::UPDATED_TIMED_GRADE_EXAM
     } else {
         "update private.timed_grade_exam set version=$1 where version=$2 and published_at is null"
     };

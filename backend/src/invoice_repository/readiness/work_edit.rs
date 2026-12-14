@@ -155,8 +155,21 @@ pub(super) async fn save(db: &mut PgConnection, p: Save) -> Result<Value> {
             return Err(DENIED);
         }
         if sqlx::query("select id from private.work_edit_tasks where creator_id=auth.uid() offset 4999 limit 1").fetch_optional(&mut *db).await?.is_some(){return Err(ReadError::TooLarge)}
-        key=sqlx::query_scalar("insert into private.work_edit_tasks(creator_id,assignee_id,scope,title,description,state,due_at,time_zone,source_message_id,client_id,request_payload) values(auth.uid(),$1::text::uuid,$2,$3,$4,$5,$6::text::timestamptz,$7,$8::text::uuid,$9::text::uuid,$10::text::jsonb) returning id::text")
- .bind(&target).bind(f.scope).bind(title).bind(f.description).bind(f.state).bind(due.map(utc)).bind(f.time_zone).bind(source).bind(client).bind(p.p_payload.to_string()).fetch_one(&mut *db).await?;
+        key = sqlx::query_scalar(
+            crate::invoice_repository::business_activity::CREATED_WORK_EDIT_TASKS,
+        )
+        .bind(&target)
+        .bind(f.scope)
+        .bind(title)
+        .bind(f.description)
+        .bind(f.state)
+        .bind(due.map(utc))
+        .bind(f.time_zone)
+        .bind(source)
+        .bind(client)
+        .bind(p.p_payload.to_string())
+        .fetch_one(&mut *db)
+        .await?;
     }
     let result = one(db, &key).await?;
     sqlx::query("insert into private.work_edit_history(task_id,actor_id,before_state,after_state) values($1::text::uuid,auth.uid(),$2::text::jsonb,$3::text::jsonb)").bind(&key).bind(before.as_ref().map(Value::to_string)).bind(result.to_string()).execute(&mut *db).await?;

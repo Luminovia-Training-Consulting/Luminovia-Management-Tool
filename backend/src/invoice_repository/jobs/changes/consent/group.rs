@@ -47,9 +47,18 @@ pub(super) async fn submit(
         validation::validate(db, s, &proposed, Some(course), false).await?;
         let encoded = s.encoded()?;
         let teacher = text(&s.row, "lecturer_id")?;
-        let id=sqlx::query_scalar::<_,String>("insert into private.replan_siblings(claim_id,requester_id,lecturer_id,reason,status,original,proposed,source_hash,shared_schedule_group_id)
- values($1::text::uuid,auth.uid(),$2::text::uuid,$3,'submitted',$4::text::jsonb,$5::text::jsonb,$6,$7::text::uuid) returning id::text")
- .bind(&key).bind(teacher).bind(&root.reason).bind(&encoded).bind(proposed.to_string()).bind(fingerprint(&encoded)).bind(&root.key).fetch_one(&mut *db).await?;
+        let id = sqlx::query_scalar::<_, String>(
+            crate::invoice_repository::business_activity::CREATED_REPLAN_SIBLINGS,
+        )
+        .bind(&key)
+        .bind(teacher)
+        .bind(&root.reason)
+        .bind(&encoded)
+        .bind(proposed.to_string())
+        .bind(fingerprint(&encoded))
+        .bind(&root.key)
+        .fetch_one(&mut *db)
+        .await?;
         sqlx::query("insert into private.consent_events(change_id,actor_id,action,previous_version,snapshot) values($1::text::uuid,auth.uid(),'submit',0,$2::text::jsonb)")
  .bind(&id).bind(json!({"reason":root.reason,"proposed":proposed}).to_string()).execute(&mut *db).await?;
         notify(db, &id, BTreeSet::from([teacher.to_owned()]), false).await?;

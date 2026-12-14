@@ -43,19 +43,15 @@ async fn insert(
     client: Option<&str>,
     doc: &document::Document,
 ) -> Result<String> {
-    let key: String = sqlx::query_scalar(
-        "insert into private.forum_new_post
-        (thread_id,author_id,client_id,content,content_text,request_hash)
-        values($1::text::uuid,auth.uid(),coalesce($2::text::uuid,gen_random_uuid()),
-        $3::text::jsonb,$4,$5) returning id::text",
-    )
-    .bind(thread)
-    .bind(client)
-    .bind(&doc.source)
-    .bind(&doc.text)
-    .bind(&doc.hash)
-    .fetch_one(db)
-    .await?;
+    let key: String =
+        sqlx::query_scalar(crate::invoice_repository::business_activity::CREATED_FORUM_NEW_POST)
+            .bind(thread)
+            .bind(client)
+            .bind(&doc.source)
+            .bind(&doc.text)
+            .bind(&doc.hash)
+            .fetch_one(db)
+            .await?;
     Ok(key)
 }
 
@@ -70,14 +66,12 @@ pub(super) async fn create(db: &mut PgConnection, input: Create) -> Result<Value
     let doc = document::validate(db, input.p_content).await?;
     author_lock(db).await?;
     rate(db).await?;
-    let thread: String = sqlx::query_scalar(
-        "insert into private.forum_new_thread(category_id,title,owner_id)
-        values($1::text::uuid,$2,auth.uid()) returning id::text",
-    )
-    .bind(cat)
-    .bind(title)
-    .fetch_one(&mut *db)
-    .await?;
+    let thread: String =
+        sqlx::query_scalar(crate::invoice_repository::business_activity::CREATED_FORUM_NEW_THREAD)
+            .bind(cat)
+            .bind(title)
+            .fetch_one(&mut *db)
+            .await?;
     context(db, &thread, "").await?;
     insert(db, &thread, None, &doc).await?;
     sqlx::query(
@@ -221,17 +215,14 @@ pub(super) async fn edit(db: &mut PgConnection, input: Edit) -> Result<Value> {
         return Err(LIMIT);
     }
     let next = save_revision(db, &post, &old).await?;
-    let changes = sqlx::query(
-        "update private.forum_edit_post set
-        content=$1::text::jsonb,content_text=$2,version=$3,edited_at=clock_timestamp()
-        where version=$4",
-    )
-    .bind(doc.source)
-    .bind(doc.text)
-    .bind(next)
-    .bind(old.version)
-    .execute(&mut *db)
-    .await?;
+    let changes =
+        sqlx::query(crate::invoice_repository::business_activity::UPDATED_FORUM_EDIT_POST)
+            .bind(doc.source)
+            .bind(doc.text)
+            .bind(next)
+            .bind(old.version)
+            .execute(&mut *db)
+            .await?;
     if changes.rows_affected() != 1 {
         return Err(STALE);
     }
@@ -252,16 +243,13 @@ pub(super) async fn delete(db: &mut PgConnection, input: Delete) -> Result<Value
     }
     let next = save_revision(db, &post, &old).await?;
     let tombstone = json!({"type":"doc","content":[{"type":"paragraph"}]});
-    let changes = sqlx::query(
-        "update private.forum_edit_tombstone set
-        content=$1::text::jsonb,content_text='',version=$2,deleted_at=clock_timestamp()
-        where version=$3",
-    )
-    .bind(tombstone.to_string())
-    .bind(next)
-    .bind(old.version)
-    .execute(&mut *db)
-    .await?;
+    let changes =
+        sqlx::query(crate::invoice_repository::business_activity::UPDATED_FORUM_EDIT_TOMBSTONE)
+            .bind(tombstone.to_string())
+            .bind(next)
+            .bind(old.version)
+            .execute(&mut *db)
+            .await?;
     if changes.rows_affected() != 1 {
         return Err(STALE);
     }

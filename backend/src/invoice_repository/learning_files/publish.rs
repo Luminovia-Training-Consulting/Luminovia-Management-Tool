@@ -1,4 +1,5 @@
 use super::*;
+use crate::invoice_repository::course_hooks::Milestone;
 
 pub(super) async fn lock(db: &mut PgConnection, runs: &[&str]) -> Result<()> {
     setting(db, "runs", &format!("{{{}}}", runs.join(","))).await?;
@@ -169,7 +170,9 @@ pub(super) async fn academy(db: &mut PgConnection, p: Action) -> Result<Value> {
                 sqlx::query("select id from private.learning_file_withdraw_standard where id=$1::text::uuid")
                     .bind(&key).fetch_optional(&mut *db).await?.ok_or(DENIED)?;
             }
-            let change=sqlx::query("update private.material_publish_withdraw set removed_at=transaction_timestamp() where removed_at is null").execute(&mut *db).await?;
+            let change = sqlx::query(crate::activity_facts_sql::WITHDRAW)
+                .execute(&mut *db)
+                .await?;
             if change.rows_affected() != 1 {
                 return Err(STALE);
             }
@@ -247,14 +250,25 @@ async fn share(db: &mut PgConnection, scope: &PgRow, p: Share<'_>) -> Result<(St
         )
         .await?;
     }
+    let published = match &previous {
+        Some(row) => !flag(row, "live")?,
+        None => true,
+    };
+    let milestone = Milestone::Material.arm(db, published).await?;
     let key: String = if previous.is_some() {
         sqlx::query_scalar("update private.material_publish_shares set category=$1,removed_at=null returning id::text")
             .bind(category).fetch_one(&mut *db).await?
     } else {
-        sqlx::query_scalar("insert into private.material_publish_shares(run_id,version_id,audience,category,created_by,ownership_kind)
-            values($1::text::uuid,$2::text::uuid,$3,$4,auth.uid(),$5) returning id::text")
-            .bind(run).bind(version).bind(audience).bind(category).bind(&kind).fetch_one(&mut *db).await?
+        sqlx::query_scalar(crate::activity_facts_sql::PUBLISH)
+            .bind(run)
+            .bind(version)
+            .bind(audience)
+            .bind(category)
+            .bind(&kind)
+            .fetch_one(&mut *db)
+            .await?
     };
+    milestone.finish(db, &key).await?;
     evidence(db, &key, "course.resource_share", run, &kind, version).await?;
     Ok((key, true))
 }

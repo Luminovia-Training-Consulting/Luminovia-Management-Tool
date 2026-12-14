@@ -53,9 +53,22 @@ async fn save(db: &mut PgConnection, key: &str, version: i32, payload: Value) ->
     {
         return Err(BAD);
     }
-    let revision:String=sqlx::query_scalar("insert into private.assist_edit_revisions(announcement_id,revision,title_de,title_en,body_de,body_en,important,audience_roles,starts_at,ends_at,time_zone,created_by)
- values($1::text::uuid,$2,$3,$4,$5,$6,$7,$8,$9::text::timestamptz,$10::text::timestamptz,$11,auth.uid()) returning id::text")
- .bind(key).bind(version).bind(d.title_de.trim_matches(' ')).bind(d.title_en.trim_matches(' ')).bind(d.body_de.trim_matches(' ')).bind(d.body_en.trim_matches(' ')).bind(d.important).bind(&*roles).bind(starts.to_string()).bind(ends.to_string()).bind(d.time_zone).fetch_one(&mut *db).await?;
+    let revision: String = sqlx::query_scalar(
+        crate::invoice_repository::business_activity::CREATED_ASSIST_EDIT_REVISIONS,
+    )
+    .bind(key)
+    .bind(version)
+    .bind(d.title_de.trim_matches(' '))
+    .bind(d.title_en.trim_matches(' '))
+    .bind(d.body_de.trim_matches(' '))
+    .bind(d.body_en.trim_matches(' '))
+    .bind(d.important)
+    .bind(&*roles)
+    .bind(starts.to_string())
+    .bind(ends.to_string())
+    .bind(d.time_zone)
+    .fetch_one(&mut *db)
+    .await?;
     sqlx::query("update private.assist_edit_notices set draft_revision_id=$1::text::uuid,version=$2,updated_at=clock_timestamp() where id=$3::text::uuid").bind(revision).bind(version).bind(key).execute(db).await?;
     Ok(())
 }
@@ -69,8 +82,15 @@ async fn publish(db: &mut PgConnection, key: &str, draft: &str) -> Result<()> {
     {
         return Err(BAD);
     }
-    sqlx::query("insert into private.assist_edit_publications(revision_id,published_by) values($1::text::uuid,auth.uid())").bind(draft).execute(&mut *db).await?;
-    sqlx::query("update private.assist_edit_notices set published_revision_id=$1::text::uuid,version=version+1,updated_at=clock_timestamp() where id=$2::text::uuid").bind(draft).bind(key).execute(&mut *db).await?;
+    sqlx::query(crate::invoice_repository::business_activity::CREATED_ASSIST_EDIT_PUBLICATIONS)
+        .bind(draft)
+        .execute(&mut *db)
+        .await?;
+    sqlx::query(crate::invoice_repository::business_activity::UPDATED_ASSIST_EDIT_NOTICES)
+        .bind(draft)
+        .bind(key)
+        .execute(&mut *db)
+        .await?;
     if important {
         crate::invoice_repository::notification_create::Notice::Broadcast
             .insert(db, draft)
@@ -111,7 +131,11 @@ pub(super) async fn manage(db: &mut PgConnection, p: Input) -> Result<Value> {
         if action != "save" || version != 0 {
             return Err(BAD);
         }
-        let key:String=sqlx::query_scalar("insert into private.assist_edit_notices(created_by) values(auth.uid()) returning id::text").fetch_one(&mut *db).await?;
+        let key: String = sqlx::query_scalar(
+            crate::invoice_repository::business_activity::CREATED_ASSIST_EDIT_NOTICES,
+        )
+        .fetch_one(&mut *db)
+        .await?;
         (key, false, None, None)
     };
     let next = version.checked_add(1).ok_or(ReadError::TooLarge)?;

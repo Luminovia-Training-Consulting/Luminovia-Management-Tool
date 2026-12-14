@@ -156,7 +156,10 @@ pub(super) async fn plan(db: &mut PgConnection, p: Input) -> Result<Value> {
             insert_slot(db, &key, slot).await?;
         }
         if exam {
-            sqlx::query("insert into private.calendar_exam(run_id,required,updated_by) values($1::text::uuid,true,auth.uid())").bind(&key).execute(&mut *db).await?;
+            sqlx::query(crate::invoice_repository::business_activity::CREATED_CALENDAR_EXAM)
+                .bind(&key)
+                .execute(&mut *db)
+                .await?;
         }
         audit(
             db,
@@ -167,7 +170,12 @@ pub(super) async fn plan(db: &mut PgConnection, p: Input) -> Result<Value> {
         .await?;
         settings(db, &key, contact.as_deref(), &delivery, false).await?;
         if let Some(class) = run.class {
-            sqlx::query("insert into private.calendar_assignment(course_id,organisation_id,class_id,version) values($1::text::uuid,$2::text::uuid,$3::text::uuid,1)").bind(&key).bind(&org).bind(&class).execute(&mut *db).await?;
+            sqlx::query(crate::invoice_repository::business_activity::CREATED_CALENDAR_ASSIGNMENT)
+                .bind(&key)
+                .bind(&org)
+                .bind(&class)
+                .execute(&mut *db)
+                .await?;
             audit(
                 db,
                 &key,

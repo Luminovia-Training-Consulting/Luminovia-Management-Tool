@@ -201,8 +201,13 @@ async fn insert(
     times: &Times,
 ) -> Result<()> {
     let title = text(item, "title")?.trim_matches(' ');
-    let template:String=sqlx::query_scalar("insert into private.block_load_templates(title,owner_organisation_id) values($1,$2::text::uuid) returning id::text")
- .bind(title).bind(org).fetch_one(&mut *db).await?;
+    let template: String = sqlx::query_scalar(
+        crate::invoice_repository::business_activity::CREATED_BLOCK_LOAD_TEMPLATES,
+    )
+    .bind(title)
+    .bind(org)
+    .fetch_one(&mut *db)
+    .await?;
     let origin = crate::invoice_repository::job_effects::origin(db, None).await?;
     let run:String=sqlx::query_scalar("insert into private.block_load_runs(template_id,organisation_id,time_zone,creation_origin) values($1::text::uuid,$2::text::uuid,'Europe/Berlin',$3) returning id::text")
  .bind(template).bind(org).bind(origin).fetch_one(&mut *db).await?;
@@ -210,9 +215,18 @@ async fn insert(
 
     let starts = times.iter().map(|s| utc(s.0)).collect::<Vec<_>>();
     let ends = times.iter().map(|s| utc(s.1)).collect::<Vec<_>>();
-    sqlx::query("insert into private.block_load_times(course_run_id,starts_at,ends_at) select $1::text::uuid,x.a::timestamptz,x.b::timestamptz from unnest($2::text[],$3::text[]) x(a,b)").bind(&run).bind(starts).bind(ends).execute(&mut *db).await?;
-    let key:String=sqlx::query_scalar("insert into private.block_load_jobs(course_run_id,title,description,customer_name,delivery_type,time_zone,status,amount,total_amount,currency,rate_unit,terms,requires_contract,created_by) values($1::text::uuid,$2,'','Luminovia Management','online','Europe/Berlin','draft',0,0,'EUR','fixed_total','',true,auth.uid()) returning id::text")
- .bind(&run).bind(title).fetch_one(&mut *db).await?;
+    sqlx::query(crate::invoice_repository::business_activity::CREATED_BLOCK_LOAD_TIMES)
+        .bind(&run)
+        .bind(starts)
+        .bind(ends)
+        .execute(&mut *db)
+        .await?;
+    let key: String =
+        sqlx::query_scalar(crate::invoice_repository::business_activity::CREATED_BLOCK_LOAD_JOBS)
+            .bind(&run)
+            .bind(title)
+            .fetch_one(&mut *db)
+            .await?;
     sqlx::query("insert into private.block_load_slots(job_id,course_session_id,starts_at,ends_at) select $1::text::uuid,id,starts_at,ends_at from private.block_load_times where course_run_id=$2::text::uuid")
  .bind(&key).bind(&run).execute(&mut *db).await?;
     sqlx::query("insert into private.block_load_imports(job_id,course_run_id,organisation_id,source_key,source_version,external_id,module_key,source,provisional) values($1::text::uuid,$2::text::uuid,$3::text::uuid,$4,$5,$6,$7,$8::text::jsonb,$9)")

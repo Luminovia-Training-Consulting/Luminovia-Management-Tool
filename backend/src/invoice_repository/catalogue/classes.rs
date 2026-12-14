@@ -209,7 +209,12 @@ pub(super) async fn save(db: &mut PgConnection, p: Save) -> Result<Value> {
         {
             return Err(STALE);
         }
-        sqlx::query("insert into private.class_write_classes(organisation_id,name,meeting_url) values($1::text::uuid,$2,$3)").bind(&key).bind(name).bind(url).execute(&mut *db).await?;
+        sqlx::query(crate::invoice_repository::business_activity::CREATED_CLASS_WRITE_CLASSES)
+            .bind(&key)
+            .bind(name)
+            .bind(url)
+            .execute(&mut *db)
+            .await?;
     }
     read(db, &key).await
 }
@@ -230,8 +235,17 @@ pub(super) async fn contact(db: &mut PgConnection, p: Selection) -> Result<Value
             {
                 return Err(BAD);
             }
-            Some(sqlx::query_scalar::<_,String>("insert into private.class_write_contacts(organisation_id,name,email,phone) values($1::text::uuid,$2,$3,$4) returning id::text")
- .bind(&key).bind(name).bind(email).bind(phone).fetch_one(&mut *db).await?)
+            Some(
+                sqlx::query_scalar::<_, String>(
+                    crate::invoice_repository::business_activity::CREATED_CLASS_WRITE_CONTACTS,
+                )
+                .bind(&key)
+                .bind(name)
+                .bind(email)
+                .bind(phone)
+                .fetch_one(&mut *db)
+                .await?,
+            )
         }
         (None, Some(target)) => {
             let target = id(&target)?;
@@ -247,7 +261,7 @@ pub(super) async fn contact(db: &mut PgConnection, p: Selection) -> Result<Value
         (None, None) => None,
     };
     if sqlx::query("update private.class_write_defaults set contact_id=$1::text::uuid where organisation_id=$2::text::uuid returning organisation_id").bind(&selected).bind(&key).fetch_optional(&mut *db).await?.is_none(){
- sqlx::query("insert into private.class_write_defaults(organisation_id,contact_id) values($1::text::uuid,$2::text::uuid)").bind(&key).bind(selected).execute(&mut *db).await?;
+ sqlx::query(crate::invoice_repository::business_activity::CREATED_CLASS_WRITE_DEFAULTS).bind(&key).bind(selected).execute(&mut *db).await?;
  }
     read(db, &key).await
 }

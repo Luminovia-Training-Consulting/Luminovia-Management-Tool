@@ -40,12 +40,20 @@ async fn slots(db: &mut PgConnection, key: &str, run: Option<&str>, times: &Valu
  }
  }
     if !removed.is_empty() {
-        sqlx::query("delete from private.lifecycle_slots where job_id=$1::text::uuid and id=any($2::text[]::uuid[])").bind(key).bind(removed).execute(&mut *db).await?;
+        sqlx::query(crate::invoice_repository::business_activity::DELETED_LIFECYCLE_SLOTS_2)
+            .bind(key)
+            .bind(removed)
+            .execute(&mut *db)
+            .await?;
     }
     if let Some(course) = run
         && !unlinked.is_empty()
     {
-        sqlx::query("delete from private.lifecycle_course_slots where course_run_id=$1::text::uuid and id=any($2::text[]::uuid[])").bind(course).bind(unlinked).execute(&mut *db).await?;
+        sqlx::query(crate::invoice_repository::business_activity::DELETED_LIFECYCLE_COURSE_SLOTS)
+            .bind(course)
+            .bind(unlinked)
+            .execute(&mut *db)
+            .await?;
     }
     if desired.is_empty() {
         return Ok(());
@@ -62,7 +70,7 @@ async fn slots(db: &mut PgConnection, key: &str, run: Option<&str>, times: &Valu
  select $4::text::uuid,a,b from unnest($2::text[]::timestamptz[],$3::text[]::timestamptz[]) as slots(a,b) returning id,starts_at,ends_at)
  insert into private.lifecycle_slots(job_id,course_session_id,starts_at,ends_at) select $1::text::uuid,id,starts_at,ends_at from added"
     } else {
-        "insert into private.lifecycle_slots(job_id,starts_at,ends_at) select $1::text::uuid,a,b from unnest($2::text[]::timestamptz[],$3::text[]::timestamptz[]) as slots(a,b)"
+        crate::invoice_repository::business_activity::CREATED_LIFECYCLE_SLOTS_3
     };
     let mut q = sqlx::query(statement).bind(key).bind(&starts).bind(ends);
     if let Some(course) = run {

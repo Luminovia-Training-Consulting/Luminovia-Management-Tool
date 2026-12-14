@@ -156,7 +156,14 @@ pub(in crate::invoice_repository) async fn apply(
             require(change.has("manager"))?;
             let label = line(&data["label"], 1, 300)?;
             let visible = data["client_visible"].as_bool().ok_or(BAD)?;
-            Some(sqlx::query_scalar::<_,String>("insert into private.ws_edit_preparation(run_id,label,client_visible,updated_by) values($1::text::uuid,$2,$3,auth.uid()) returning id::text").bind(run).bind(label).bind(visible).fetch_one(db).await?)
+            Some(
+                sqlx::query_scalar::<_, String>(crate::activity_facts_sql::ADD_TASK)
+                    .bind(run)
+                    .bind(label)
+                    .bind(visible)
+                    .fetch_one(db)
+                    .await?,
+            )
         }
         "preparation_toggle" => {
             require(change.has("staff"))?;
@@ -168,8 +175,13 @@ pub(in crate::invoice_repository) async fn apply(
             if let Some(notice) = notice {
                 notice.arm(db, run).await?;
             }
-            sqlx::query("update private.ws_edit_preparation set done=$1,version=version+1,updated_by=auth.uid(),updated_at=now() where id=$2::text::uuid and version=$3 returning id")
-                .bind(done).bind(&target).bind(expected).fetch_optional(&mut *db).await?.ok_or(STALE)?;
+            sqlx::query(crate::activity_facts_sql::CHANGE_TASK)
+                .bind(done)
+                .bind(&target)
+                .bind(expected)
+                .fetch_optional(&mut *db)
+                .await?
+                .ok_or(STALE)?;
             if let Some(notice) = notice {
                 notice.emit(db, &target).await?;
             }
@@ -189,8 +201,16 @@ pub(in crate::invoice_repository) async fn apply(
                     .await?
                     .ok_or(DENIED)?;
             }
-            sqlx::query("insert into private.ws_edit_settings(run_id) select $1::text::uuid where not exists(select from private.ws_edit_settings)").bind(run).execute(&mut *db).await?;
-            sqlx::query("update private.ws_edit_settings set contact_id=$1::text::uuid,version=version+1 where version=$2 returning version").bind(&target).bind(expected).fetch_optional(db).await?.ok_or(STALE)?;
+            sqlx::query(crate::invoice_repository::business_activity::CREATED_WS_EDIT_SETTINGS)
+                .bind(run)
+                .execute(&mut *db)
+                .await?;
+            sqlx::query(crate::invoice_repository::business_activity::UPDATED_WS_EDIT_SETTINGS)
+                .bind(&target)
+                .bind(expected)
+                .fetch_optional(db)
+                .await?
+                .ok_or(STALE)?;
             target
         }
         "resource_acknowledge" => {

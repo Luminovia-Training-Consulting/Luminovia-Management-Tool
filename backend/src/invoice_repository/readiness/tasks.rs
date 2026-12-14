@@ -118,7 +118,10 @@ pub(super) async fn settings(db: &mut PgConnection, p: Settings) -> Result<Value
     if let Some(result) = req.prior(db).await? {
         return Ok(result);
     }
-    sqlx::query("insert into private.start_settings_row(course_run_id) values($1::text::uuid) on conflict do nothing").bind(&run).execute(&mut *db).await?;
+    sqlx::query(crate::activity_facts_sql::SETTINGS_INSERT)
+        .bind(&run)
+        .execute(&mut *db)
+        .await?;
     let before:String=sqlx::query_scalar("select to_jsonb(s)::text from private.start_settings_row s where course_run_id=$1::text::uuid for update").bind(&run).fetch_one(&mut *db).await?;
     let before = decode(&before)?;
     if before["version"] != p.p_expected_version {
@@ -128,8 +131,19 @@ pub(super) async fn settings(db: &mut PgConnection, p: Settings) -> Result<Value
         before["instructions"] != prefs.instructions
             || before["instructions_required"] != prefs.instructions_required,
     );
-    let after:String=sqlx::query_scalar("update private.start_settings_row as s set version=version+1,materials_required=$2,customer_required=$3,contact_required=$4,agreement_required=$5,instructions_required=$6,instruction_version=instruction_version+$7,instructions=$8,meeting_url=$9,preparation_deadline=$10::text::timestamptz,updated_at=clock_timestamp() where course_run_id=$1::text::uuid returning to_jsonb(s)::text")
- .bind(&run).bind(prefs.materials_required).bind(prefs.customer_required).bind(prefs.contact_required).bind(prefs.agreement_required).bind(prefs.instructions_required).bind(increment).bind(prefs.instructions).bind(link).bind(deadline).fetch_one(&mut *db).await?;
+    let after: String = sqlx::query_scalar(crate::activity_facts_sql::SETTINGS_UPDATE)
+        .bind(&run)
+        .bind(prefs.materials_required)
+        .bind(prefs.customer_required)
+        .bind(prefs.contact_required)
+        .bind(prefs.agreement_required)
+        .bind(prefs.instructions_required)
+        .bind(increment)
+        .bind(prefs.instructions)
+        .bind(link)
+        .bind(deadline)
+        .fetch_one(&mut *db)
+        .await?;
     req.record(
         db,
         &run,
@@ -182,15 +196,31 @@ pub(super) async fn save(db: &mut PgConnection, p: Task) -> Result<Value> {
             .archived
             .then(|| before["archived_at"].as_str())
             .flatten();
-        sqlx::query("update private.start_edit_tasks set title=$1,responsible_user_id=$2::text::uuid,required=$3,due_at=$4::text::timestamptz,completed_at=$5::text::timestamptz,completed_by=$6::text::uuid,archived_at=case when $7 then coalesce($8::text::timestamptz,clock_timestamp()) end,version=version+1 where id=$9::text::uuid")
- .bind(title).bind(&responsible).bind(fields.required).bind(due).bind(completed).bind(owner).bind(fields.archived).bind(archived).bind(&key).execute(&mut *db).await?;
+        sqlx::query(crate::invoice_repository::business_activity::UPDATED_START_EDIT_TASKS)
+            .bind(title)
+            .bind(&responsible)
+            .bind(fields.required)
+            .bind(due)
+            .bind(completed)
+            .bind(owner)
+            .bind(fields.archived)
+            .bind(archived)
+            .bind(&key)
+            .execute(&mut *db)
+            .await?;
         key
     } else {
         if p.p_expected_version != 0 || fields.archived {
             return Err(STALE);
         }
-        sqlx::query_scalar("insert into private.start_edit_tasks(course_run_id,title,responsible_user_id,required,due_at) values($1::text::uuid,$2,$3::text::uuid,$4,$5::text::timestamptz) returning id::text")
- .bind(&run).bind(title).bind(responsible).bind(fields.required).bind(due).fetch_one(&mut *db).await?
+        sqlx::query_scalar(crate::invoice_repository::business_activity::CREATED_START_EDIT_TASKS)
+            .bind(&run)
+            .bind(title)
+            .bind(responsible)
+            .bind(fields.required)
+            .bind(due)
+            .fetch_one(&mut *db)
+            .await?
     };
     let after: String = sqlx::query_scalar(
         "select to_jsonb(t)::text from private.start_edit_tasks t where id=$1::text::uuid",
@@ -225,9 +255,9 @@ pub(super) async fn complete(db: &mut PgConnection, p: Complete) -> Result<Value
         return Err(STALE);
     }
     let sql = if p.p_completed {
-        "update private.start_done_tasks set completed_at=clock_timestamp(),completed_by=auth.uid(),version=version+1 where id=$1::text::uuid"
+        crate::invoice_repository::business_activity::UPDATED_START_DONE_TASKS
     } else {
-        "update private.start_done_tasks set completed_at=null,completed_by=null,version=version+1 where id=$1::text::uuid"
+        crate::invoice_repository::business_activity::UPDATED_START_DONE_TASKS_2
     };
     sqlx::query(sql).bind(&key).execute(&mut *db).await?;
     req.record(db,&key,"task_completed",json!({"task_id":key,"completed":p.p_completed,"previous_completed_at":previous.as_deref().map(instant).transpose()?})).await

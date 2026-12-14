@@ -74,8 +74,10 @@ pub(super) async fn confirm(db: &mut PgConnection, input: Confirm) -> Result<Val
         return Ok(Value::String(result));
     }
     let (schedule, staff) = digests(db, &run).await?;
-    sqlx::query("insert into private.att_ready_settings(course_run_id) values($1::text::uuid) on conflict do nothing")
- .bind(&run).execute(&mut *db).await?;
+    sqlx::query(crate::activity_facts_sql::CONFIRM_INSERT)
+        .bind(&run)
+        .execute(&mut *db)
+        .await?;
     let version: i32 =
         sqlx::query_scalar("select version from private.att_ready_settings for update")
             .fetch_one(&mut *db)
@@ -83,9 +85,13 @@ pub(super) async fn confirm(db: &mut PgConnection, input: Confirm) -> Result<Val
     if version != input.p_expected_version {
         return Err(STALE);
     }
-    let updated=sqlx::query("update private.att_ready_settings set version=$1,confirmed_schedule=$2,confirmed_staffing=$3,
- confirmed_by=auth.uid(),confirmed_at=clock_timestamp(),updated_at=clock_timestamp() where version=$4")
- .bind(version.checked_add(1).ok_or(STALE)?).bind(&schedule).bind(staff).bind(version).execute(&mut *db).await?;
+    let updated = sqlx::query(crate::activity_facts_sql::CONFIRM_UPDATE)
+        .bind(version.checked_add(1).ok_or(STALE)?)
+        .bind(&schedule)
+        .bind(staff)
+        .bind(version)
+        .execute(&mut *db)
+        .await?;
     if updated.rows_affected() != 1 {
         return Err(STALE);
     }

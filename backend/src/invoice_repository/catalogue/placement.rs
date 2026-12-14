@@ -162,13 +162,20 @@ pub(super) async fn set(db: &mut PgConnection, p: Set) -> Result<Value> {
         {
             return Err(STALE);
         }
-        target=Some(sqlx::query_scalar("insert into private.placement_write_classes(organisation_id,name) values($1::text::uuid,$2) returning id::text")
- .bind(&s.org).bind(label).fetch_one(&mut *db).await?);
+        target = Some(
+            sqlx::query_scalar(
+                crate::invoice_repository::business_activity::CREATED_PLACEMENT_WRITE_CLASSES,
+            )
+            .bind(&s.org)
+            .bind(label)
+            .fetch_one(&mut *db)
+            .await?,
+        );
     }
     if sqlx::query("update private.placement_write_assignment set class_id=$2::text::uuid,version=$3 where course_id=$1::text::uuid and version=$4 returning version")
  .bind(&key).bind(&target).bind(next).bind(s.version).fetch_optional(&mut *db).await?.is_none(){
  if s.version!=0{return Err(STALE)}
- sqlx::query("insert into private.placement_write_assignment(course_id,organisation_id,class_id,version) values($1::text::uuid,$2::text::uuid,$3::text::uuid,$4)")
+ sqlx::query(crate::invoice_repository::business_activity::CREATED_PLACEMENT_WRITE_ASSIGNMENT)
  .bind(&key).bind(&s.org).bind(&target).bind(next).execute(&mut *db).await?;
  }
     let details = json!({"previous_class_id":s.current,"class_id":target});

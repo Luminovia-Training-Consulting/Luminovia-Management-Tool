@@ -339,8 +339,16 @@ async fn save_template(
         if current != version {
             return Err(STALE);
         }
-        sqlx::query_scalar("update private.plan_ops_workflow set title=$1,shared=$2,archived=$3,items=$4::text::jsonb,version=version+1 where id=$5::text::uuid and version=$6 returning id::text")
- .bind(name).bind(shared).bind(archived).bind(raw).bind(key).bind(version).fetch_optional(db).await?.ok_or(STALE)
+        sqlx::query_scalar(crate::invoice_repository::business_activity::UPDATED_PLAN_OPS_WORKFLOW)
+            .bind(name)
+            .bind(shared)
+            .bind(archived)
+            .bind(raw)
+            .bind(key)
+            .bind(version)
+            .fetch_optional(db)
+            .await?
+            .ok_or(STALE)
     } else {
         if version != 0 {
             return Err(STALE);
@@ -357,8 +365,15 @@ async fn save_template(
         {
             return Err(ReadError::TooLarge);
         }
-        Ok(sqlx::query_scalar("insert into private.plan_ops_workflow(creator_id,title,shared,archived,items) values(auth.uid(),$1,$2,$3,$4::text::jsonb) returning id::text")
- .bind(name).bind(shared).bind(archived).bind(raw).fetch_one(db).await?)
+        Ok(sqlx::query_scalar(
+            crate::invoice_repository::business_activity::CREATED_PLAN_OPS_WORKFLOW,
+        )
+        .bind(name)
+        .bind(shared)
+        .bind(archived)
+        .bind(raw)
+        .fetch_one(db)
+        .await?)
     }
 }
 async fn write(

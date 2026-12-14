@@ -57,13 +57,11 @@ pub(super) async fn set(db: &mut PgConnection, p: Settings) -> Result<Value> {
         .execute(&mut *db)
         .await?;
     if change.rows_affected() == 0 {
-        sqlx::query(
-            "insert into private.cw_settings_intake(run_id,enabled) values($1::text::uuid,$2)",
-        )
-        .bind(&s.run)
-        .bind(p.p_enabled)
-        .execute(&mut *db)
-        .await?;
+        sqlx::query(crate::invoice_repository::business_activity::CREATED_CW_SETTINGS_INTAKE)
+            .bind(&s.run)
+            .bind(p.p_enabled)
+            .execute(&mut *db)
+            .await?;
     }
     audit(
         db,

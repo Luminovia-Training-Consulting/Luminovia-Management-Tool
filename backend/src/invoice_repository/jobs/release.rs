@@ -10,6 +10,7 @@ mod cancel;
 pub(super) mod decisions;
 pub(super) mod emergency;
 pub(super) mod handover;
+pub(super) mod offers;
 mod review;
 
 pub(super) use cancel::cancel;
@@ -202,9 +203,16 @@ pub(super) async fn transfer(db: &mut PgConnection, key: &str, directed: bool) -
     Ok(())
 }
 
-async fn retire_pending(db: &mut PgConnection) -> Result<()> {
+async fn retire_pending(db: &mut PgConnection, cancelled: bool) -> Result<()> {
     sqlx::query("update private.release_write_items set status='superseded',resolved_at=clock_timestamp() where status='pending'")
         .execute(&mut *db).await?;
+    if !cancelled {
+        // A partial sick day keeps the assignment. The emergency hook
+        // retires pending handovers silently in this case.
+        sqlx::query("update private.handoff_close_pending set status='superseded',resolved_at=clock_timestamp() where status='pending'")
+            .execute(db).await?;
+        return Ok(());
+    }
     let pending=sqlx::query_as::<_,(String,String)>("update private.handoff_close_pending set status='superseded',resolved_at=clock_timestamp() where status='pending' returning id::text,target_user_id::text").fetch_all(&mut *db).await?;
     for (offer, recipient) in bounded(pending)? {
         crate::invoice_repository::notification_create::Notice::Closed { user: &recipient }
@@ -214,12 +222,15 @@ async fn retire_pending(db: &mut PgConnection) -> Result<()> {
     Ok(())
 }
 async fn close_assignment(db: &mut PgConnection) -> Result<()> {
-    retire_pending(db).await?;
+    retire_pending(db, true).await?;
     let now = Timestamp::now().to_string();
     let retired:Option<String>=sqlx::query_scalar("select id::text from private.release_target where (select allowed from private.release_retired)").fetch_optional(&mut *db).await?;
     sqlx::query("select set_config('luminovia.handoff','rust-v1',true),set_config('luminovia.retired_claim',$1,true)")
         .bind(retired.unwrap_or_default())
         .execute(&mut *db)
+        .await?;
+    let milestone = crate::invoice_repository::course_hooks::Milestone::Released
+        .arm(db, true)
         .await?;
     if sqlx::query(
         "update private.release_write_claims set status='cancelled' where status='confirmed'",
@@ -231,7 +242,8 @@ async fn close_assignment(db: &mut PgConnection) -> Result<()> {
     {
         return Err(STALE);
     }
-    sqlx::query("select set_config('luminovia.retired_claim','',true)")
+    milestone.finish(db, "").await?;
+    sqlx::query("select set_config('luminovia.retired_claim','',true),set_config('luminovia.handoff','',true)")
         .execute(&mut *db)
         .await?;
     sqlx::query("update private.release_write_slots set released_at=$1::text::timestamptz where released_at is null").bind(&now).execute(db).await?;

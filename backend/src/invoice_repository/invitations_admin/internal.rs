@@ -104,11 +104,16 @@ async fn creation(
     {
         return Err(ReadError::RateLimited);
     }
-    let id:String=sqlx::query_scalar(
-"insert into private.invite_creation(actor_id,request_id,email,display_name,requested_role,organisation_id,participant_organisation_id,participant_class_id)
-      values(auth.uid(),$1::text::uuid,$2,$3,$4,$5::text::uuid,$6::text::uuid,$7::text::uuid)
-      returning id::text",
-).bind(&req.key).bind(&req.email).bind(&t.name).bind(&t.role).bind(&t.org).bind(org).bind(class).fetch_one(db).await?;
+    let id: String = sqlx::query_scalar(crate::activity_facts_sql::CREATE_ACCOUNT)
+        .bind(&req.key)
+        .bind(&req.email)
+        .bind(&t.name)
+        .bind(&t.role)
+        .bind(&t.org)
+        .bind(org)
+        .bind(class)
+        .fetch_one(db)
+        .await?;
     Ok(json!({"status":"reserved","creation_id":id}))
 }
 pub(super) async fn invite(db: &mut PgConnection, p: Invitation) -> Result<Value> {

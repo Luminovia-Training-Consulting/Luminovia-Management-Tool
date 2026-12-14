@@ -14,6 +14,8 @@ mod access_files;
 mod account;
 #[path = "reader/accounting.rs"]
 mod accounting;
+#[path = "reader/activity_facts.rs"]
+mod activity_facts;
 #[path = "reader/allocation.rs"]
 mod allocation;
 #[path = "reader/analytics.rs"]
@@ -166,6 +168,8 @@ mod learning;
 mod learning_effects;
 #[path = "reader/learning_files.rs"]
 mod learning_files;
+#[path = "reader/learning_history.rs"]
+mod learning_history;
 #[path = "reader/learning_notices.rs"]
 mod learning_notices;
 #[path = "reader/learning_scan.rs"]
@@ -655,6 +659,7 @@ fn main() -> io::Result<()> {
         edge_users::PROJECTIONS,
         learning_scan::PROJECTIONS,
         learning_notices::PROJECTIONS,
+        learning_history::PROJECTIONS,
     ];
     for view in groups.iter().copied().flatten() {
         if view.name == "reader_identity" {
@@ -824,13 +829,16 @@ fn main() -> io::Result<()> {
     learning_effects::commands(&mut access)?;
     learning_notices::commands(&mut access)?;
     notification_create::commands(&mut access)?;
+    activity_facts::commands(&mut access)?;
     if let Some(writer) = writer.as_deref() {
         chat_write::hooks(&mut out, writer)?;
         chat_effects::install(&mut out, writer)?;
         writers::install(&mut out, writer)?;
+        activity_facts::install(&mut out, writer)?;
         commerce::install(&mut out, writer)?;
         learning_effects::install(&mut out, writer)?;
         learning_notices::install(&mut out, writer)?;
+        learning_history::install(&mut out, writer)?;
         receipts::separate_writers(&mut out, writer)?;
         channels::separate_writers(&mut out, writer)?;
         orders::separate_writers(&mut out, writer)?;

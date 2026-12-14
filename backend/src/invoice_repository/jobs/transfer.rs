@@ -267,9 +267,19 @@ pub(super) async fn propose(db: &mut PgConnection, p: Proposal) -> Result<Value>
     sqlx::query("update private.handoff_write_offers set status='expired',resolved_at=$2::text::timestamptz where original_claim_id=$1::text::uuid and status='pending' and expires_at<=$2::text::timestamptz")
  .bind(&claim).bind(utc(now)).execute(&mut *db).await?;
     let hash = format!("{:x}", Sha256::digest(canonical(&quote.terms).as_bytes()));
-    let key:String=sqlx::query_scalar("insert into private.handoff_write_new(original_claim_id,job_id,target_user_id,proposed_by,request_id,reason,quote,quote_hash,pricing_context,expires_at)
- values($1::text::uuid,$2::text::uuid,$3::text::uuid,auth.uid(),$4::text::uuid,$5,$6::text::jsonb,$7,$8::text::jsonb,$9::text::timestamptz) returning id::text")
- .bind(&claim).bind(job).bind(&target).bind(req).bind(reason).bind(quote.terms.to_string()).bind(hash).bind(quote.context.to_string()).bind(utc(until)).fetch_one(&mut *db).await?;
+    let key: String =
+        sqlx::query_scalar(crate::invoice_repository::business_activity::CREATED_HANDOFF_WRITE_NEW)
+            .bind(&claim)
+            .bind(job)
+            .bind(&target)
+            .bind(req)
+            .bind(reason)
+            .bind(quote.terms.to_string())
+            .bind(hash)
+            .bind(quote.context.to_string())
+            .bind(utc(until))
+            .fetch_one(&mut *db)
+            .await?;
     notice(db, &key, "substitution_proposed", &[&target]).await?;
     audit(
         db,

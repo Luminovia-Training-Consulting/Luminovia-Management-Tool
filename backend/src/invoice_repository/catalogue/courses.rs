@@ -297,20 +297,23 @@ pub(super) async fn exam(db: &mut PgConnection, p: Exam) -> Result<Value> {
     if edition != "internal" && stamp(&expires.ok_or(DENIED)?)? <= Timestamp::now() {
         return Err(DENIED);
     }
-    let previous = sqlx::query_scalar::<_, i32>(
-        "select version from private.exam_lock_settings where run_id=$1::text::uuid for update",
+    let previous = sqlx::query_as::<_, (i32,bool)>(
+        "select version,required from private.exam_lock_settings where run_id=$1::text::uuid for update",
     )
     .bind(&key)
     .fetch_optional(&mut *db)
     .await?;
-    if previous.unwrap_or_default() != p.p_expected_version {
+    if previous.map(|v| v.0).unwrap_or_default() != p.p_expected_version {
         return Err(STALE);
     }
     let next = p.p_expected_version.checked_add(1).ok_or(STALE)?;
+    let milestone = crate::invoice_repository::course_hooks::Milestone::ExamSetting
+        .arm(db, p.p_required && previous.is_none_or(|v| !v.1))
+        .await?;
     let sql = if previous.is_some() {
         "update private.exam_lock_settings set required=$2,version=$3,updated_by=auth.uid(),updated_at=$4::text::timestamptz where run_id=$1::text::uuid"
     } else {
-        "insert into private.exam_lock_settings(run_id,required,version,updated_by,updated_at) values($1::text::uuid,$2,$3,auth.uid(),$4::text::timestamptz)"
+        crate::invoice_repository::business_activity::CREATED_EXAM_LOCK_SETTINGS
     };
     if sqlx::query(sql)
         .bind(&key)
@@ -324,6 +327,7 @@ pub(super) async fn exam(db: &mut PgConnection, p: Exam) -> Result<Value> {
     {
         return Err(STALE);
     }
+    milestone.finish(db, &key).await?;
     let result = json!({"required":p.p_required,"version":next});
     sqlx::query("insert into private.exam_lock_audit(actor_id,action,resource_id,details) values(auth.uid(),'course.exam_requirement_changed',$1::text::uuid,$2::text::jsonb)").bind(key).bind(result.to_string()).execute(db).await?;
     Ok(result)

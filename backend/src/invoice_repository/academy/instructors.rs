@@ -151,9 +151,9 @@ pub(super) async fn assign(db: &mut PgConnection, input: Assign) -> Result<Value
         Err(error) => return Err(error.into()),
     }
 
-    sqlx::query("insert into private.academy_staff_allocation(course_id,instructor_id,claim_id,assigned_by,request_id)
-        select id,instructor_id,claim_id,actor_id,request_id from private.academy_staff_target")
-        .execute(&mut *db).await?;
+    sqlx::query(crate::invoice_repository::business_activity::CREATED_ACADEMY_STAFF_ALLOCATION)
+        .execute(&mut *db)
+        .await?;
     if let Some(room) = participant_room(db).await? {
         grant_chat(db, &room, &teacher).await?;
     }
@@ -166,11 +166,7 @@ async fn create_position(
     position: &str,
     claim: &str,
 ) -> std::result::Result<(), sqlx::Error> {
-    sqlx::query("insert into private.academy_staff_position(id,course_run_id,title,customer_name,delivery_type,
-        location,time_zone,status,capacity,amount,currency,rate_unit,total_amount,terms,requires_contract,created_by)
-        select $1::text::uuid,id,title,company_name,delivery_type,venue,time_zone,
-            'filled',1,0,'EUR','fixed_total',0,'Academy course allocation',false,actor_id
-        from private.academy_staff_target")
+    sqlx::query(crate::invoice_repository::business_activity::CREATED_ACADEMY_STAFF_POSITION)
         .bind(position)
         .execute(&mut *db)
         .await?;
@@ -179,10 +175,7 @@ async fn create_position(
         .bind(position)
         .execute(&mut *db)
         .await?;
-    sqlx::query("insert into private.academy_staff_claim(id,job_id,lecturer_id,idempotency_key,amount,total_amount,currency,
-        rate_unit,terms,terms_version)
-        select $1::text::uuid,position_id,instructor_id,request_id,0,0,'EUR','fixed_total','Academy course allocation',1
-        from private.academy_staff_target")
+    sqlx::query(crate::invoice_repository::business_activity::CREATED_ACADEMY_STAFF_CLAIM)
         .bind(claim)
         .execute(&mut *db)
         .await?;

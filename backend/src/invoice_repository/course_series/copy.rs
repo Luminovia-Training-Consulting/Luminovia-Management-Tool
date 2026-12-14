@@ -137,10 +137,21 @@ async fn template(
         return Ok(key.to_owned());
     }
     if mode == "blank" {
-        return Ok(sqlx::query_scalar("insert into private.copy_write_templates(title,owner_organisation_id) values($1,$2::text::uuid) returning id::text").bind(title).bind(org).fetch_one(db).await?);
+        return Ok(sqlx::query_scalar(
+            crate::invoice_repository::business_activity::CREATED_COPY_WRITE_TEMPLATES,
+        )
+        .bind(title)
+        .bind(org)
+        .fetch_one(db)
+        .await?);
     }
-    let result:String=sqlx::query_scalar("insert into private.copy_write_templates(title,description,syllabus,prerequisites,building_block_id,building_block_source_id,owner_organisation_id,exam_required)
- select $2,description,syllabus,prerequisites,building_block_id,building_block_source_id,owner_organisation_id,exam_required from private.copy_write_templates where id=$1::text::uuid returning id::text").bind(key).bind(title).fetch_one(&mut *db).await?;
+    let result: String = sqlx::query_scalar(
+        crate::invoice_repository::business_activity::CREATED_COPY_WRITE_TEMPLATES_2,
+    )
+    .bind(key)
+    .bind(title)
+    .fetch_one(&mut *db)
+    .await?;
     target(db, &result).await?;
     sqlx::query("insert into private.copy_write_topics(template_id,topic_id) select $1::text::uuid,topic_id from private.copy_write_topics where template_id=$2::text::uuid").bind(&result).bind(key).execute(&mut *db).await?;
     audit(
@@ -355,7 +366,12 @@ pub(super) async fn copy(db: &mut PgConnection, p: Input) -> Result<Value> {
         }
     }
     for task in tasks {
-        sqlx::query("insert into private.copy_write_tasks(run_id,label,client_visible,updated_by) values($1::text::uuid,$2,$3,auth.uid())").bind(&destination).bind(text(&task["label"])?).bind(task["client_visible"].as_bool().ok_or(INVALID)?).execute(&mut *db).await?;
+        sqlx::query(crate::activity_facts_sql::COPY_TASK)
+            .bind(&destination)
+            .bind(text(&task["label"])?)
+            .bind(task["client_visible"].as_bool().ok_or(INVALID)?)
+            .execute(&mut *db)
+            .await?;
     }
     offer::reuse(db, &destination, materials).await?;
     if price.is_object() {

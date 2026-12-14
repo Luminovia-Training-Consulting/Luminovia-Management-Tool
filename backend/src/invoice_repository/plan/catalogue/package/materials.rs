@@ -132,9 +132,13 @@ pub(super) async fn attach(
                     return Err(DENIED);
                 }
             } else {
-                let resource:String=sqlx::query_scalar("insert into private.plan_cat_resources(run_id,version_id,audience,category,created_by,ownership_kind)
-                        values($1::text::uuid,$2::text::uuid,$3,$4,auth.uid(),'staff') returning id::text")
-                        .bind(run.ok_or(BAD)?).bind(version).bind(&file.audience).bind(&file.category).fetch_one(&mut *db).await?;
+                let resource: String = sqlx::query_scalar(crate::activity_facts_sql::PLAN)
+                    .bind(run.ok_or(BAD)?)
+                    .bind(version)
+                    .bind(&file.audience)
+                    .bind(&file.category)
+                    .fetch_one(&mut *db)
+                    .await?;
                 sqlx::query("insert into private.plan_cat_files_audit(actor_id,action,resource_id,details) values(auth.uid(),'course.resource_share',$1::text::uuid,$2::text::jsonb)").bind(resource).bind(json!({"run_id":run,"ownership_kind":"staff","version_id":version}).to_string()).execute(&mut *db).await?;
             }
         }

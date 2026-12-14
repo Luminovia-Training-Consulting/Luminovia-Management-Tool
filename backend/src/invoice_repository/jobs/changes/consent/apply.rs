@@ -61,9 +61,23 @@ async fn record(
     sqlx::query("select set_config('luminovia.financial_amendment','rust-v1',true)")
         .execute(&mut *db)
         .await?;
-    let key=sqlx::query_scalar::<_,String>("insert into private.replan_amendments(claim_id,change_id,version,original,accepted,manager_id,lecturer_id,approval_mode)
- values($1::text::uuid,$2::text::uuid,$3,$4::text::jsonb,$5::text::jsonb,$6::text::uuid,$7::text::uuid,$8) returning id::text")
- .bind(&c.claim).bind(&c.key).bind(version).bind(s.encoded()?).bind(c.proposed.to_string()).bind(manager).bind(&c.teacher).bind(if direct{"staff_correction"}else{"consented"}).fetch_one(&mut *db).await?;
+    let key = sqlx::query_scalar::<_, String>(
+        crate::invoice_repository::business_activity::CREATED_REPLAN_AMENDMENTS,
+    )
+    .bind(&c.claim)
+    .bind(&c.key)
+    .bind(version)
+    .bind(s.encoded()?)
+    .bind(c.proposed.to_string())
+    .bind(manager)
+    .bind(&c.teacher)
+    .bind(if direct {
+        "staff_correction"
+    } else {
+        "consented"
+    })
+    .fetch_one(&mut *db)
+    .await?;
     sqlx::query("select set_config('luminovia.financial_amendment','',true)")
         .execute(&mut *db)
         .await?;
@@ -136,9 +150,18 @@ async fn update(db: &mut PgConnection, c: &Case, shared: bool, commissioned: boo
             .fetch_optional(&mut *db)
             .await?;
             if let Some(n) = old {
-                sqlx::query("update private.replan_readiness set meeting_url=$1,version=$2,updated_at=$3::text::timestamptz").bind(field("location")?).bind(n.checked_add(1).ok_or(STALE)?).bind(utc(Timestamp::now())).execute(&mut *db).await?;
+                sqlx::query(crate::activity_facts_sql::REPLAN_UPDATE)
+                    .bind(field("location")?)
+                    .bind(n.checked_add(1).ok_or(STALE)?)
+                    .bind(utc(Timestamp::now()))
+                    .execute(&mut *db)
+                    .await?;
             } else {
-                sqlx::query("insert into private.replan_readiness(course_run_id,meeting_url,version) values($1::text::uuid,$2,1)").bind(run).bind(field("location")?).execute(&mut *db).await?;
+                sqlx::query(crate::activity_facts_sql::REPLAN_INSERT)
+                    .bind(run)
+                    .bind(field("location")?)
+                    .execute(&mut *db)
+                    .await?;
             }
             sqlx::query("insert into private.replan_ready_events(course_run_id,actor_id,action,details) values($1::text::uuid,auth.uid(),'assignment_amendment',$2::text::jsonb)").bind(run).bind(json!({"change_id":c.key}).to_string()).execute(db).await?;
         }

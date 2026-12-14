@@ -180,7 +180,7 @@ pub(super) async fn store(db: &mut PgConnection, key: &str, v: &Value, create: b
     };
     let date = archived.then(|| old.unwrap_or_else(|| utc(Timestamp::now())));
     let n=sqlx::query(if create{
- "insert into private.catalogue_org_company(id,name,country,time_zone,industry,city,tags,archived_at) values($1::text::uuid,$2,$3,$4,$5,$6,$7,$8::text::timestamptz)"
+ crate::invoice_repository::business_activity::CREATED_CATALOGUE_ORG_COMPANY
  }else{"update private.catalogue_org_company set name=$2,country=$3,time_zone=$4,industry=$5,city=$6,tags=$7,archived_at=$8::text::timestamptz where id=$1::text::uuid"})
  .bind(key).bind(name).bind(country).bind(zone).bind(field("industry","",200)?).bind(field("city","",200)?).bind(tags).bind(date).execute(&mut *db).await?;
     if n.rows_affected() != 1 {
@@ -193,7 +193,11 @@ pub(super) async fn store(db: &mut PgConnection, key: &str, v: &Value, create: b
         .rows_affected()
         == 0
     {
-        sqlx::query("insert into private.catalogue_org_notes(organisation_id,private_notes) values($1::text::uuid,$2)").bind(key).bind(notes).execute(&mut *db).await?;
+        sqlx::query(crate::invoice_repository::business_activity::CREATED_CATALOGUE_ORG_NOTES)
+            .bind(key)
+            .bind(notes)
+            .execute(&mut *db)
+            .await?;
     }
     audit(db, key, "organisation.saved", json!({"created":create})).await
 }
@@ -254,7 +258,7 @@ pub(super) async fn save_contact(
     let sql = if key.is_some() {
         "update private.catalogue_org_contacts set name=$2,position=$3,email=$4,phone=$5,notes=$6,archived_at=$7::text::timestamptz where id=$1::text::uuid returning id::text"
     } else {
-        "insert into private.catalogue_org_contacts(organisation_id,name,position,email,phone,notes,archived_at) values($1::text::uuid,$2,$3,$4,$5,$6,$7::text::timestamptz) returning id::text"
+        crate::invoice_repository::business_activity::CREATED_CATALOGUE_ORG_CONTACTS
     };
     let saved: String = sqlx::query_scalar(sql)
         .bind(key.unwrap_or(company))

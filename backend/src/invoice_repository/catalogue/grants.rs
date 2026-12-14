@@ -87,8 +87,13 @@ async fn membership(
             sqlx::query("update private.grant_edit_memberships set removed_at=null where organisation_id=$1::text::uuid returning user_id")
  .bind(key).fetch_one(&mut *db).await?;
         } else {
-            sqlx::query("insert into private.grant_edit_memberships(user_id,organisation_id) values($1::text::uuid,$2::text::uuid)")
- .bind(user).bind(key).execute(&mut *db).await?;
+            sqlx::query(
+                crate::invoice_repository::business_activity::CREATED_GRANT_EDIT_MEMBERSHIPS,
+            )
+            .bind(user)
+            .bind(key)
+            .execute(&mut *db)
+            .await?;
         }
         audit(
             db,
@@ -255,8 +260,15 @@ async fn place(
             sqlx::query("update private.grant_place_membership set version=$1,invited_by=auth.uid(),status='pending',invitation_id=null,joined_at=null,removed_at=null,
  class_id=$2::text::uuid,link_request_id=$3::text::uuid returning user_id").bind(next).bind(class).bind(link).fetch_one(&mut *db).await?;
         } else {
-            sqlx::query("insert into private.grant_place_membership(organisation_id,user_id,status,link_request_id,invited_by,class_id)
- values($1::text::uuid,$2::text::uuid,'pending',$3::text::uuid,auth.uid(),$4::text::uuid)").bind(org).bind(user).bind(link).bind(class).execute(&mut *db).await?;
+            sqlx::query(
+                crate::invoice_repository::business_activity::CREATED_GRANT_PLACE_MEMBERSHIP,
+            )
+            .bind(org)
+            .bind(user)
+            .bind(link)
+            .bind(class)
+            .execute(&mut *db)
+            .await?;
         }
     }
     audit(

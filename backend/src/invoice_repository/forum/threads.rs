@@ -55,9 +55,7 @@ pub(super) async fn metadata(db: &mut PgConnection, input: Metadata) -> Result<V
     }
     let next = state.version.checked_add(1).ok_or(LIMIT)?;
     let version: i32 = sqlx::query_scalar(
-        "update private.forum_edit_metadata set
-        title=$1,category_id=$2::text::uuid,metadata_version=$3,updated_at=clock_timestamp()
-        where metadata_version=$4 returning metadata_version",
+        crate::invoice_repository::business_activity::UPDATED_FORUM_EDIT_METADATA,
     )
     .bind(title)
     .bind(&cat)

@@ -124,9 +124,14 @@ impl Import {
                         return Err(DENIED);
                     }
                 } else {
-                    let resource:String=sqlx::query_scalar("insert into private.import_resources(run_id,version_id,audience,category,created_by,ownership_kind)
-                        values($1::text::uuid,$2::text::uuid,$3,$4,auth.uid(),'staff') returning id::text")
-                        .bind(&target.run).bind(version).bind(&file.audience).bind(&file.category).fetch_one(&mut *db).await?;
+                    let resource: String =
+                        sqlx::query_scalar(crate::activity_facts_sql::IMPORT_FILE)
+                            .bind(&target.run)
+                            .bind(version)
+                            .bind(&file.audience)
+                            .bind(&file.category)
+                            .fetch_one(&mut *db)
+                            .await?;
                     audit(
                         db,
                         "course.resource_share",

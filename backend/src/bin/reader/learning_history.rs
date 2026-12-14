@@ -1,0 +1,107 @@
+//! Narrow revision heads for enrolment writes and guarded legacy hooks.
+use super::Projection;
+use std::io::{self, Write};
+
+pub(super) const PROJECTIONS: &[Projection] = &[Projection::new(
+    "learning_pin_heads",
+    r#"with target as (
+ select nullif(current_setting('luminovia.pin_run',true),'')::uuid run_id,
+ nullif(current_setting('luminovia.pin_learner',true),'')::uuid learner_id,
+ current_setting('luminovia.pin_status',true) status,
+ current_setting('luminovia.pin_operation',true) operation,
+ current_setting('request.path',true) route
+ from private.reader_identity a where a.operational or a.participant
+ )
+ select (select version from private.course_content_revisions c where c.course_run_id=t.run_id order by version desc limit 1) content,
+ case when t.operation='insert-v1' then (
+ select version from private.course_completion_policies p where p.run_id=t.run_id order by version desc limit 1
+ ) end completion_policy
+ from target t where t.status in ('enrolled','completed') and t.operation in ('insert-v1','update-v1')
+ and ((t.route='/rpc/manage_course_enrolment' and exists(
+ select from private.enrol_target e where e.id=t.run_id and e.person=t.learner_id))
+ or (t.route='/rpc/assign_company_participant_courses' and t.status='enrolled' and exists(
+ select from private.participant_target a join public.course_runs r on r.id=t.run_id and r.organisation_id=a.org and r.archived_at is null
+ where a.target=t.learner_id and r.id=any(nullif(current_setting('luminovia.participant_runs',true),'')::uuid[])))
+ or (t.route in ('/rpc/enrol_learning_program','/rpc/start_learning_program_course')
+ and t.operation='insert-v1' and t.status='enrolled'
+ and exists(select from private.paths_activation a where a.run=t.run_id)
+ and exists(select from private.paths_person p where p.id=t.learner_id)
+ and exists(select from private.paths_actor where writable)))"#,
+)];
+
+struct Hook {
+    event: &'static str,
+    name: &'static str,
+    routine: &'static str,
+    body: &'static str,
+    guard: &'static str,
+}
+
+const ROW: &str = r#"new.course_run_id::text=current_setting('luminovia.pin_run',true)
+ and new.user_id::text=current_setting('luminovia.pin_learner',true)
+ and new.status=current_setting('luminovia.pin_status',true) and new.status in ('enrolled','completed')
+ and current_setting('request.path',true) in ('/rpc/manage_course_enrolment','/rpc/assign_company_participant_courses',
+ '/rpc/enrol_learning_program','/rpc/start_learning_program_course')"#;
+
+const HOOKS: &[Hook] = &[
+    Hook {
+        event: "BEFORE INSERT OR UPDATE OF status",
+        name: "course_enrolment_pin_content_version",
+        routine: "pin_course_content_version",
+        body: "begin if new.status in ('enrolled', 'completed') and new.course_content_version is null then select max(revision.version) into new.course_content_version from private.course_content_revisions revision where revision.course_run_id = new.course_run_id; end if; return new; end;",
+        guard: r#"((current_setting('luminovia.pin_operation',true)='insert-v1' and (
+ starts_with(current_query(),'with changed as (insert into private.enrol_write_registration(') or
+ starts_with(current_query(),'insert into private.participant_assign_enrolments(') or
+ starts_with(current_query(),'with changed as (insert into private.path_enrol_courses(')))
+ or (current_setting('luminovia.pin_operation',true)='update-v1' and (
+ starts_with(current_query(),'update private.enrol_write_registration set status=$1,course_content_version=$2,')
+ or starts_with(current_query(),$insert$update private.participant_assign_enrolments set status='enrolled',course_content_version=$2,$insert$))))"#,
+    },
+    Hook {
+        event: "BEFORE INSERT",
+        name: "course_enrolment_pin_completion_policy",
+        routine: "pin_course_completion_policy",
+        body: "begin if new.status in ('enrolled', 'completed') then perform 1 from public.course_runs where id = new.course_run_id for no key update; select max(version) into new.course_completion_policy_version from private.course_completion_policies where run_id = new.course_run_id; end if; return new; end;",
+        guard: r#"current_setting('luminovia.pin_operation',true)='insert-v1' and (
+ starts_with(current_query(),'with changed as (insert into private.enrol_write_registration(') or
+ starts_with(current_query(),'insert into private.participant_assign_enrolments(') or
+ starts_with(current_query(),'with changed as (insert into private.path_enrol_courses('))"#,
+    },
+];
+
+pub(super) fn install(out: &mut impl Write, login: &str) -> io::Result<()> {
+    const PROBE: &str = "luminovia_learning_pin_check";
+    const TABLE: &str = "public.course_enrolments";
+    for Hook {
+        event,
+        name,
+        routine,
+        body,
+        guard,
+    } in HOOKS
+    {
+        let condition = format!(
+            "(session_user='{login}'::name and current_user='authenticated'::name and pg_trigger_depth()=0 and ({ROW}) and ({guard})) is not true"
+        );
+        writeln!(
+            out,
+            r#"create trigger {PROBE} {event} on {TABLE} for each row
+when ({condition}) execute function private.{routine}();
+select (case when exists(select from pg_trigger t join pg_proc p on p.oid=t.tgfoid
+ join pg_language l on l.oid=p.prolang join pg_trigger probe on probe.tgrelid=t.tgrelid and probe.tgname='{PROBE}'
+ where t.tgrelid='{TABLE}'::regclass and t.tgname='{name}' and not t.tgisinternal and t.tgenabled='O'
+ and t.tgfoid=to_regprocedure('private.{routine}()') and l.lanname='plpgsql'
+ and p.prokind='f' and p.provolatile='v' and p.proparallel='u' and not p.proretset and not p.proisstrict
+ and p.prorettype='trigger'::regtype and p.prosecdef and p.proconfig=array['search_path=""']::text[]
+ and btrim(regexp_replace(p.prosrc,'[[:space:]]+',' ','g'))=$body${body}$body$
+ and (pg_get_triggerdef(t.oid)=$expected$CREATE TRIGGER {name} {event} ON {TABLE} FOR EACH ROW EXECUTE FUNCTION private.{routine}()$expected$
+ or pg_get_triggerdef(t.oid)=replace(pg_get_triggerdef(probe.oid),'CREATE TRIGGER {PROBE} ','CREATE TRIGGER {name} ')))
+ then '{login}' else '' end)::regrole;
+drop trigger {PROBE} on {TABLE};
+create or replace trigger {name} {event} on {TABLE} for each row
+when ({condition}) execute function private.{routine}();
+comment on trigger {name} on {TABLE} is 'Luminovia Rust enrolment pins v1';"#
+        )?;
+    }
+    Ok(())
+}

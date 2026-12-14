@@ -213,10 +213,17 @@ async fn task(
     }
     let payload = json!({"scope":"operations","state":"open","assignee_id":target,"title":title,"description":description,
  "due_at":due,"time_zone":zone,"source_message_id":null});
-    let key:String=sqlx::query_scalar("insert into private.progress_make_task(creator_id,assignee_id,scope,title,description,state,due_at,time_zone,source_message_id,client_id,request_payload)
- values(auth.uid(),$1::text::uuid,'operations',$2,$3,'open',$4::text::timestamptz,$5,null,gen_random_uuid(),$6::text::jsonb)
- returning id::text")
- .bind(target).bind(title).bind(description).bind(due).bind(zone).bind(payload.to_string()).fetch_one(&mut *db).await?;
+    let key: String = sqlx::query_scalar(
+        crate::invoice_repository::business_activity::CREATED_PROGRESS_MAKE_TASK,
+    )
+    .bind(target)
+    .bind(title)
+    .bind(description)
+    .bind(due)
+    .bind(zone)
+    .bind(payload.to_string())
+    .fetch_one(&mut *db)
+    .await?;
     sqlx::query("select set_config('luminovia.progress_task',$1,true)")
         .bind(&key)
         .execute(&mut *db)
@@ -312,8 +319,12 @@ pub(super) async fn confirm(db: &mut PgConnection, input: Confirm) -> Result<Val
             tasks[kind.as_str()] = json!(task(db, &run, &ctx, &kind, &who).await?);
         }
     }
-    sqlx::query("insert into private.progress_make_review(course_run_id,reviewed_by,review_token,exceptions,followups)
- values($1::text::uuid,auth.uid(),$2,$3::text::jsonb,$4::text::jsonb)")
- .bind(run).bind(input.p_review_token).bind(before["items"].to_string()).bind(tasks.to_string()).execute(&mut *db).await?;
+    sqlx::query(crate::activity_facts_sql::REVIEW)
+        .bind(run)
+        .bind(input.p_review_token)
+        .bind(before["items"].to_string())
+        .bind(tasks.to_string())
+        .execute(&mut *db)
+        .await?;
     plan(db, &ctx).await
 }

@@ -1,4 +1,5 @@
 use super::*;
+use crate::invoice_repository::course_hooks::Milestone;
 pub(super) async fn save(db: &mut PgConnection, c: &Change<'_>) -> Result<Value> {
     require(c.has("staff") || c.has("client"))?;
     let (target, owner, version) = if c.kind == "resource_share" {
@@ -58,14 +59,25 @@ async fn share(db: &mut PgConnection, c: &Change<'_>) -> Result<(String, String,
     if let Some(notice) = notice {
         notice.arm(db, c.run).await?;
     }
+    let milestone = Milestone::Material
+        .arm(db, existing.as_ref().is_none_or(|v| v.3))
+        .await?;
     let (target, actual) = if let Some((target, kind, mine, _)) = existing {
         require(flag(&scope, "manager") || (mine && kind == owner))?;
         sqlx::query("update private.ws_lock_resource set category=$1,removed_at=null where id=$2::text::uuid returning id").bind(category).bind(&target).fetch_optional(&mut *db).await?.ok_or(DENIED)?;
         (target, kind)
     } else {
-        let target=sqlx::query_scalar("insert into private.ws_lock_resource(run_id,version_id,audience,category,created_by,ownership_kind) values($1::text::uuid,$2::text::uuid,$3,$4,auth.uid(),$5) returning id::text").bind(c.run).bind(&version).bind(audience).bind(category).bind(owner).fetch_one(&mut *db).await?;
+        let target = sqlx::query_scalar(crate::activity_facts_sql::SHARE)
+            .bind(c.run)
+            .bind(&version)
+            .bind(audience)
+            .bind(category)
+            .bind(owner)
+            .fetch_one(&mut *db)
+            .await?;
         (target, owner.to_string())
     };
+    milestone.finish(db, &target).await?;
     if let Some(notice) = notice {
         notice.emit(db, &target).await?;
     }
@@ -86,6 +98,10 @@ async fn remove(db: &mut PgConnection, c: &Change<'_>) -> Result<(String, String
         .fetch_optional(&mut *db)
         .await?
         .ok_or(DENIED)?;
-    sqlx::query("update private.ws_lock_resource set removed_at=now() where id=$1::text::uuid and removed_at is null returning id").bind(&target).fetch_optional(db).await?.ok_or(DENIED)?;
+    sqlx::query(crate::activity_facts_sql::REMOVE)
+        .bind(&target)
+        .fetch_optional(db)
+        .await?
+        .ok_or(DENIED)?;
     Ok((target, owner, version))
 }

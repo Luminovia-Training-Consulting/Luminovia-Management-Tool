@@ -190,16 +190,23 @@ impl Calendar {
                 sqlx::query("insert into private.correct_retired(course_session_id,group_id,course_session,offer_sessions) values($1::text::uuid,$2::text::uuid,$3::text::jsonb,$4::text::jsonb)")
  .bind(key).bind(change).bind(course.to_string()).bind(json!([offer]).to_string()).execute(&mut *db).await?;
             }
-            let n=sqlx::query("delete from private.lifecycle_slots where job_id=$1::text::uuid and id=$2::text::uuid").bind(job).bind(offer["id"].as_str().ok_or(INVALID)?).execute(&mut *db).await?;
+            let n =
+                sqlx::query(crate::invoice_repository::business_activity::DELETED_LIFECYCLE_SLOTS)
+                    .bind(job)
+                    .bind(offer["id"].as_str().ok_or(INVALID)?)
+                    .execute(&mut *db)
+                    .await?;
             if n.rows_affected() != 1 {
                 return Err(STALE);
             }
             if let Some(key) = course["id"].as_str() {
-                if sqlx::query("delete from private.correct_courses where id=$1::text::uuid")
-                    .bind(key)
-                    .execute(&mut *db)
-                    .await?
-                    .rows_affected()
+                if sqlx::query(
+                    crate::invoice_repository::business_activity::DELETED_CORRECT_COURSES,
+                )
+                .bind(key)
+                .execute(&mut *db)
+                .await?
+                .rows_affected()
                     != 1
                 {
                     return Err(STALE);
@@ -211,13 +218,26 @@ impl Calendar {
         for &(a, b) in &self.new {
             let (start, end) = (time(a)?, time(b)?);
             let course: Option<String> = if let Some(run) = run {
-                Some(sqlx::query_scalar("insert into private.correct_courses(course_run_id,starts_at,ends_at) values($1::text::uuid,$2::text::timestamptz,$3::text::timestamptz) returning id::text")
- .bind(run).bind(&start).bind(&end).fetch_one(&mut *db).await?)
+                Some(
+                    sqlx::query_scalar(
+                        crate::invoice_repository::business_activity::CREATED_CORRECT_COURSES,
+                    )
+                    .bind(run)
+                    .bind(&start)
+                    .bind(&end)
+                    .fetch_one(&mut *db)
+                    .await?,
+                )
             } else {
                 None
             };
-            sqlx::query("insert into private.lifecycle_slots(job_id,course_session_id,starts_at,ends_at) values($1::text::uuid,$2::text::uuid,$3::text::timestamptz,$4::text::timestamptz)")
- .bind(job).bind(course).bind(&start).bind(&end).execute(&mut *db).await?;
+            sqlx::query(crate::invoice_repository::business_activity::CREATED_LIFECYCLE_SLOTS)
+                .bind(job)
+                .bind(course)
+                .bind(&start)
+                .bind(&end)
+                .execute(&mut *db)
+                .await?;
             sqlx::query("insert into private.correct_slots(claim_id,lecturer_id,starts_at,ends_at) values($1::text::uuid,$2::text::uuid,$3::text::timestamptz,$4::text::timestamptz)")
  .bind(text(c,"id")?).bind(text(c,"lecturer_id")?).bind(&start).bind(&end).execute(&mut *db).await?;
         }

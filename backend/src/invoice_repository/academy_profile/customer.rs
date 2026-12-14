@@ -75,9 +75,14 @@ pub(super) async fn save(db: &mut PgConnection, input: Settings) -> Result<Value
         sqlx::query("update private.academy_customer_mutate_settings set revision=$1,settings=$2::text::jsonb")
             .bind(revision).bind(wire).execute(&mut *db).await?;
     } else {
-        sqlx::query("insert into private.academy_customer_mutate_settings(organisation_id,revision,settings)
-            values($1::text::uuid,$2,$3::text::jsonb)")
-            .bind(&org).bind(revision).bind(wire).execute(&mut *db).await?;
+        sqlx::query(
+            crate::invoice_repository::business_activity::CREATED_ACADEMY_CUSTOMER_MUTATE_SETTINGS,
+        )
+        .bind(&org)
+        .bind(revision)
+        .bind(wire)
+        .execute(&mut *db)
+        .await?;
     }
     sqlx::query(
         "insert into private.academy_customer_mutate_audit(actor_id,action,resource_id,details)

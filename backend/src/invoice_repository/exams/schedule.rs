@@ -98,26 +98,33 @@ pub(super) async fn save(db: &mut PgConnection, input: Save) -> Result<Value> {
         .execute(&mut *db)
         .await?;
     } else {
-        sqlx::query("insert into private.timed_schedule_exam(run_id,title,visible_from,starts_at,ends_at,pass_percent)
- values($1::text::uuid,$2,$3::text::timestamptz,$4::text::timestamptz,$5::text::timestamptz,$6)")
- .bind(&run).bind(title).bind(utc(visible)).bind(utc(start)).bind(utc(end)).bind(input.p_pass_percent).execute(&mut *db).await?;
+        sqlx::query(crate::invoice_repository::business_activity::CREATED_TIMED_SCHEDULE_EXAM)
+            .bind(&run)
+            .bind(title)
+            .bind(utc(visible))
+            .bind(utc(start))
+            .bind(utc(end))
+            .bind(input.p_pass_percent)
+            .execute(&mut *db)
+            .await?;
     }
-    let revision: Option<i32> =
-        sqlx::query_scalar("select version from private.timed_schedule_settings for update")
+    let revision: Option<(i32, bool)> =
+        sqlx::query_as("select version,required from private.timed_schedule_settings for update")
             .fetch_optional(&mut *db)
             .await?;
-    if let Some(n) = revision {
+    let milestone = crate::invoice_repository::course_hooks::Milestone::ExamSetting
+        .arm(db, revision.is_none_or(|v| !v.1))
+        .await?;
+    if let Some((n, _)) = revision {
         sqlx::query("update private.timed_schedule_settings set required=true,version=$1,updated_by=auth.uid(),
  updated_at=clock_timestamp(),allow_untimed_papers=false").bind(n.checked_add(1).ok_or(STALE)?).execute(&mut *db).await?;
     } else {
-        sqlx::query(
-            "insert into private.timed_schedule_settings(run_id,required,version,updated_by)
- values($1::text::uuid,true,1,auth.uid())",
-        )
-        .bind(&run)
-        .execute(&mut *db)
-        .await?;
+        sqlx::query(crate::invoice_repository::business_activity::CREATED_TIMED_SCHEDULE_SETTINGS)
+            .bind(&run)
+            .execute(&mut *db)
+            .await?;
     }
+    milestone.finish(db, &run).await?;
     audit(db, &run, "course_exam.schedule_saved", None).await?;
     Ok(Value::Bool(true))
 }
@@ -195,8 +202,10 @@ pub(super) async fn without(db: &mut PgConnection, input: Without) -> Result<Val
     {
         return Err(STALE);
     }
-    sqlx::query("insert into private.timed_without_settings(run_id) values($1::text::uuid) on conflict do nothing")
- .bind(&run).execute(&mut *db).await?;
+    sqlx::query(crate::invoice_repository::business_activity::CREATED_TIMED_WITHOUT_SETTINGS)
+        .bind(&run)
+        .execute(&mut *db)
+        .await?;
     let (version,required,prior):(i32,bool,Option<i32>)=sqlx::query_as("select version,required,without_exam_version from private.timed_without_settings for update")
  .fetch_one(&mut *db).await?;
     if required {

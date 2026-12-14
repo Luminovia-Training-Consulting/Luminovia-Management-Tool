@@ -159,7 +159,7 @@ pub(super) async fn revise(db: &mut PgConnection, p: Input) -> Result<Value> {
             if run.slots.contains(&slot) {
                 keep.push(slot)
             } else {
-                sqlx::query("delete from private.calendar_slots where id=$1::text::uuid")
+                sqlx::query(crate::invoice_repository::business_activity::DELETED_CALENDAR_SLOTS)
                     .bind(row.try_get::<String, _>(0)?)
                     .execute(&mut *db)
                     .await?;

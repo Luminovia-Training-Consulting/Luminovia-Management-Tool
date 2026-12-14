@@ -119,8 +119,11 @@ async fn share(db: &mut PgConnection, run: &str, version: &str) -> Result<String
             .await?;
         return Ok(key);
     }
-    Ok(sqlx::query_scalar("insert into private.filing_resources(run_id,version_id,audience,category,created_by) values($1::text::uuid,$2::text::uuid,'client','report',auth.uid()) returning id::text")
- .bind(run).bind(version).fetch_one(db).await?)
+    Ok(sqlx::query_scalar(crate::activity_facts_sql::FILE)
+        .bind(run)
+        .bind(version)
+        .fetch_one(db)
+        .await?)
 }
 pub(super) async fn attach(db: &mut PgConnection, p: Evidence) -> Result<Value> {
     let run = id(&p.p_run_id)?;

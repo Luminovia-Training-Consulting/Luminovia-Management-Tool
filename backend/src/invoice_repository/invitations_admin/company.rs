@@ -112,17 +112,20 @@ async fn dispatch(
     if req.source.is_some() && invitation.is_none() {
         return Ok(json!({"status":"idempotency_conflict"}));
     }
-    let status = if invitation.is_some() {
-        "pending"
+    let id: String = sqlx::query_scalar(if invitation.is_some() {
+        crate::activity_facts_sql::DISPATCH
     } else {
-        "duplicate"
-    };
-    let id:String=sqlx::query_scalar(
-"insert into private.invite_dispatch(actor_id,request_id,email,display_name,organisation_id,invitation_id,status,class_id,delivery_class_bound)
-      values(auth.uid(),$1::text::uuid,$2,$3,$4::text::uuid,$5::text::uuid,$6,$7::text::uuid,$8)
-      returning id::text",
-)
- .bind(&req.key).bind(&req.email).bind(&t.name).bind(org).bind(invitation.as_deref()).bind(status).bind(class).bind(class.is_some()).fetch_one(&mut *db).await?;
+        crate::activity_facts_sql::DUPLICATE
+    })
+    .bind(&req.key)
+    .bind(&req.email)
+    .bind(&t.name)
+    .bind(org)
+    .bind(invitation.as_deref())
+    .bind(class)
+    .bind(class.is_some())
+    .fetch_one(&mut *db)
+    .await?;
     if invitation.is_some() {
         sqlx::query(
             "insert into private.invite_audit(actor_id,action,resource_id,details)

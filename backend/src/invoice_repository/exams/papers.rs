@@ -78,6 +78,12 @@ pub(super) async fn share(db: &mut PgConnection, input: Share) -> Result<Value> 
     .bind(&version)
     .fetch_optional(&mut *db)
     .await?;
+    let milestone = crate::invoice_repository::course_hooks::Milestone::ExamDocument
+        .arm(
+            db,
+            audience == "students" && existing.as_ref().is_none_or(|v| !v.2),
+        )
+        .await?;
     let key = if let Some((key, previous, live)) = existing {
         if previous != audience {
             return Err(DENIED);
@@ -101,6 +107,7 @@ pub(super) async fn share(db: &mut PgConnection, input: Share) -> Result<Value> 
         .fetch_one(&mut *db)
         .await?
     };
+    milestone.finish(db, &key).await?;
     keys(db, &version, &key).await?;
     audit(
         db,

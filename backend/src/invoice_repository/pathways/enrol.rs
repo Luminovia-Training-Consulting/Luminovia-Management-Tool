@@ -1,4 +1,5 @@
 use super::*;
+use crate::invoice_repository::enrolment_pins;
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Enrol {
@@ -104,7 +105,11 @@ pub(super) async fn enrol(db: &mut PgConnection, q: Enrol) -> Result<Value> {
         .ok_or(INVALID)?;
     target(db, first).await?;
     activate(db, first, &person).await?;
-    sqlx::query("insert into private.path_enrol_members(program_id,user_id) values($1::text::uuid,$2::text::uuid)").bind(&pid).bind(&person).execute(&mut *db).await?;
+    sqlx::query(crate::invoice_repository::business_activity::CREATED_PATH_ENROL_MEMBERS)
+        .bind(&pid)
+        .bind(&person)
+        .execute(&mut *db)
+        .await?;
     audit(
         db,
         "learning.program.enrolled",
@@ -165,7 +170,14 @@ async fn activate(db: &mut PgConnection, course: &str, person: &str) -> Result<(
         Some(_) => return Err(STALE),
         None => {}
     }
-    sqlx::query("insert into private.path_enrol_courses(course_run_id,user_id,status,enrolled_by) values($1::text::uuid,$2::text::uuid,'enrolled',auth.uid())").bind(course).bind(person).execute(&mut *db).await?;
+    let (content, policy) = enrolment_pins::on_insert(db, course, person, "enrolled").await?;
+    sqlx::query(crate::invoice_repository::business_activity::CREATED_PATH_ENROL_COURSES)
+        .bind(course)
+        .bind(person)
+        .bind(content)
+        .bind(policy)
+        .execute(&mut *db)
+        .await?;
     audit(
         db,
         "course.enrolment.changed",

@@ -75,8 +75,7 @@ pub(super) async fn link(db: &mut PgConnection, p: Link) -> Result<Value> {
     if let Some(user) = target {
         match membership {
             None => {
-                sqlx::query("insert into private.participant_invite_membership(organisation_id,user_id,status,link_request_id,invited_by,version)
-                values($1::text::uuid,$2::text::uuid,'pending',$3::text::uuid,auth.uid(),1)")
+                sqlx::query(crate::invoice_repository::business_activity::CREATED_PARTICIPANT_INVITE_MEMBERSHIP)
                 .bind(org).bind(user).bind(id).execute(db).await?;
             }
             Some((state, version)) if state == "removed" => {

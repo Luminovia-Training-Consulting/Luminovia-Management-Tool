@@ -43,8 +43,13 @@ pub(super) async fn assign(db: &mut PgConnection, p: Assign) -> Result<Value> {
         return Err(STALE);
     }
     let next = p.p_version.checked_add(1).ok_or(STALE)?;
-    sqlx::query("insert into private.start_assign_policy(course_run_id,responsible_user_id,backup_user_id,version) values($1::text::uuid,$2::text::uuid,$3::text::uuid,$4) on conflict(course_run_id) do update set responsible_user_id=excluded.responsible_user_id,backup_user_id=excluded.backup_user_id,version=excluded.version,checked_at=null")
- .bind(key).bind(who).bind(backup).bind(next).execute(db).await?;
+    sqlx::query(crate::activity_facts_sql::START_POLICY)
+        .bind(key)
+        .bind(who)
+        .bind(backup)
+        .bind(next)
+        .execute(db)
+        .await?;
     Ok(json!(next))
 }
 async fn courses(db: &mut PgConnection, key: Option<&str>, planning: bool) -> Result<Vec<Value>> {

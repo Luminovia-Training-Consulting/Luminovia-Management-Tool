@@ -364,12 +364,10 @@ async fn write_slots(
             new_ends.push(end);
         }
     }
-    sqlx::query(
-        "delete from private.academy_schedule_slots where not (id=any($1::text[]::uuid[]))",
-    )
-    .bind(&retained)
-    .execute(&mut *db)
-    .await?;
+    sqlx::query(crate::invoice_repository::business_activity::DELETED_ACADEMY_SCHEDULE_SLOTS)
+        .bind(&retained)
+        .execute(&mut *db)
+        .await?;
     sqlx::query("update private.academy_schedule_slots s set starts_at=c.starts::timestamptz,ends_at=c.ends::timestamptz
         from unnest($1::text[],$2::text[],$3::text[]) c(id,starts,ends) where s.id=c.id::uuid")
         .bind(retained)
@@ -377,15 +375,11 @@ async fn write_slots(
         .bind(ends)
         .execute(&mut *db)
         .await?;
-    sqlx::query(
-        "insert into private.academy_schedule_slots(course_run_id,starts_at,ends_at)
-        select $1::text::uuid,c.starts::timestamptz,c.ends::timestamptz
-        from unnest($2::text[],$3::text[]) c(starts,ends)",
-    )
-    .bind(course)
-    .bind(new_starts)
-    .bind(new_ends)
-    .execute(db)
-    .await?;
+    sqlx::query(crate::invoice_repository::business_activity::CREATED_ACADEMY_SCHEDULE_SLOTS)
+        .bind(course)
+        .bind(new_starts)
+        .bind(new_ends)
+        .execute(db)
+        .await?;
     Ok(())
 }

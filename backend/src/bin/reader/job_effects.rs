@@ -9,12 +9,15 @@ const ORIGIN: &str = r#"new.creation_origin in ('staff','company')
  '/rpc/plan_course_series','/rpc/copy_training_course','/rpc/import_training_blocks',
  '/rpc/duplicate_course_run','/rpc/manage_job_offer','/rpc/training_offer_creator_draft_action',
  '/rpc/create_job','/rpc/create_capacity_job','/rpc/create_commission_job','/rpc/publish_client_request',
- '/rpc/create_course_run_job','/rpc/create_training_offer_from_preset')
+ '/rpc/create_course_run_job','/rpc/create_training_offer_from_preset',
+ '/rpc/platform_json_plan','/rpc/import_course_json','/rpc/import_course_json_batch_item')
  and (starts_with(current_query(),'insert into private.edit_run(')
  or starts_with(current_query(),'insert into private.calendar_new_run(')
  or starts_with(current_query(),'insert into private.block_load_runs(')
  or starts_with(current_query(),'insert into private.duplicate_target(')
- or starts_with(current_query(),'insert into private.create_job_runs('))"#;
+ or starts_with(current_query(),'insert into private.create_job_runs(')
+ or starts_with(current_query(),$import$insert into private.import_runs
+            ($import$))"#;
 
 // Command views enforce the individual route and target. An update that
 // omitted the exact next revision still runs the original hook.
@@ -36,10 +39,25 @@ const CANCEL: &str = r#"old.status='confirmed' and new.status='cancelled'
  and current_setting('request.path',true) in ('/rpc/claim_replacement','/rpc/respond_job_substitution',
  '/rpc/request_assignment_withdrawal','/rpc/cancel_job_assignment','/rpc/review_assignment_withdrawal',
  '/rpc/replace_job_lecturer','/rpc/assignment_change_action','/rpc/decide_company_lecturer',
- '/rpc/release_company_rejection','/rpc/resolve_company_invoice_rejection')
+ '/rpc/release_company_rejection','/rpc/resolve_company_invoice_rejection','/rpc/report_assignment_sick_day')
  and current_query()=$cancel$update private.release_write_claims set status='cancelled' where status='confirmed'$cancel$"#;
 
-struct Effect(
+const DIRECTED: &str = r#"current_setting('request.path',true)='/rpc/respond_job_substitution'
+ and old.status='accepting' and new.status='accepted' and old.id=new.id
+ and new.id::text=current_setting('luminovia.substitution_id',true)
+ and new.original_claim_id::text=current_setting('luminovia.release_id',true)
+ and new.accepted_claim_id::text=current_setting('luminovia.reconciled_claim',true)
+ and new.job_id::text=current_setting('luminovia.offer_id',true)
+ and new.target_user_id::text=current_setting('luminovia.teacher_id',true)
+ and current_query()=$directed$update private.handoff_write_offers set status='accepted',accepted_claim_id=$2::text::uuid,accept_request_id=$3::text::uuid,resolved_at=$4::text::timestamptz where id=$1::text::uuid and status='accepting'$directed$"#;
+
+const EMERGENCY: &str = r#"current_setting('request.path',true)='/rpc/report_assignment_sick_day'
+ and new.source_claim_id::text=current_setting('luminovia.release_id',true)
+ and new.source_claim_id::text=current_setting('luminovia.sick_day',true)
+ and new.job_id::text=current_setting('luminovia.sick_job',true)
+ and current_query()=$emergency$insert into private.sick_days(job_id,source_claim_id,teaching_date,released_count,released_gross) values($1::text::uuid,$2::text::uuid,$3::text::date,$4,$5::text::numeric)$emergency$"#;
+
+pub(super) struct Effect(
     &'static str,
     &'static str,
     &'static str,
@@ -86,10 +104,60 @@ const EFFECTS: &[Effect] = &[
         Some(("handoff", "handoff")),
         CANCEL,
     ),
+    Effect(
+        "private.job_substitutions",
+        "AFTER UPDATE OF status",
+        "reconcile_directed_marketplace_offer",
+        "reconcile_directed_marketplace_offer_trigger",
+        "2fa164d7f95f77c040145e18518e540da7802420630d9e439aa4f7474a2d968e",
+        Some(("handoff", "handoff")),
+        DIRECTED,
+    ),
+    Effect(
+        "private.emergency_assignment_days",
+        "AFTER INSERT",
+        "retire_emergency_legacy_handover",
+        "retire_new_emergency_legacy_handover",
+        "f8631119c9f6cf92399d0ca0e315a848383adc7b7413acc51f3349659a436f81",
+        Some(("sick_day", "replacement day")),
+        EMERGENCY,
+    ),
 ];
 
 pub(super) fn install(out: &mut impl Write, login: &str) -> io::Result<()> {
-    for Effect(table, event, name, function, digest, legacy, handled) in EFFECTS {
+    // The trigger wrappers delegate to these functions. A changed helper
+    // invalidates the native implementation even if its wrapper is intact.
+    for (name, digest) in [
+        (
+            "reconcile_directed_marketplace_offer",
+            "1c3b56d292e20f525a35a98aae76c02784085b67cec855c9337c8283b9c10a00",
+        ),
+        (
+            "retire_emergency_legacy_handover",
+            "e6e6038ec914a96906974d2035fc6aea422ec1c332af270249aa5d60ae74c62a",
+        ),
+    ] {
+        writeln!(
+            out,
+            "select (case when encode(sha256(convert_to(pg_get_functiondef('private.{name}(uuid)'::regprocedure),'UTF8')),'hex')='{digest}' then '{login}' else '' end)::regrole;"
+        )?;
+    }
+    guard(out, login, EFFECTS)
+}
+impl Effect {
+    pub(super) const fn new(
+        table: &'static str,
+        event: &'static str,
+        name: &'static str,
+        function: &'static str,
+        digest: &'static str,
+        handled: &'static str,
+    ) -> Self {
+        Self(table, event, name, function, digest, None, handled)
+    }
+}
+pub(super) fn guard(out: &mut impl Write, login: &str, effects: &[Effect]) -> io::Result<()> {
+    for Effect(table, event, name, function, digest, legacy, handled) in effects {
         let shape = format!("CREATE TRIGGER {name} {event} ON {table} FOR EACH ROW");
         let call = format!("EXECUTE FUNCTION private.{function}()");
         let old=legacy.map(|(flag,marker)|format!(

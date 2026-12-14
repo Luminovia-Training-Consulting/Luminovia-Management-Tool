@@ -52,9 +52,14 @@ pub(super) async fn job(
         .as_str()
         .unwrap_or(row.try_get("title")?)
         .trim();
-    let target:String=sqlx::query_scalar("insert into private.lifecycle_new_offer(course_run_id,title,description,customer_name,delivery_type,location,time_zone,status,amount,currency,rate_unit,total_amount,terms,requires_contract,created_by,capacity,capacity_basis,company_internal)
- select $2::text::uuid,$3,description,customer_name,delivery_type,location,time_zone,'draft',amount,currency,rate_unit,total_amount,terms,requires_contract,auth.uid(),capacity,capacity_basis,company_internal from private.lifecycle_offer where id=$1::text::uuid returning id::text")
- .bind(key).bind(&run).bind(title).fetch_one(&mut *db).await?;
+    let target: String = sqlx::query_scalar(
+        crate::invoice_repository::business_activity::CREATED_LIFECYCLE_NEW_OFFER,
+    )
+    .bind(key)
+    .bind(&run)
+    .bind(title)
+    .fetch_one(&mut *db)
+    .await?;
     let slots = bounded(
         sqlx::query_scalar::<_, String>(
             "select id::text from private.lifecycle_slots where job_id=$1::text::uuid limit 50001",
@@ -63,9 +68,13 @@ pub(super) async fn job(
         .fetch_all(&mut *db)
         .await?,
     )?;
-    let copied=sqlx::query("insert into private.lifecycle_slots(job_id,course_session_id,starts_at,ends_at)
- select $2::text::uuid,s.id,t.starts_at,t.ends_at from private.lifecycle_slots t join private.lifecycle_course_slots s on s.course_run_id=$3::text::uuid and s.starts_at=t.starts_at and s.ends_at=t.ends_at
- where t.job_id=$1::text::uuid").bind(key).bind(&target).bind(run).execute(&mut *db).await?;
+    let copied =
+        sqlx::query(crate::invoice_repository::business_activity::CREATED_LIFECYCLE_SLOTS_2)
+            .bind(key)
+            .bind(&target)
+            .bind(run)
+            .execute(&mut *db)
+            .await?;
     if slots.is_empty() || copied.rows_affected() != slots.len() as u64 {
         return Err(STALE);
     }

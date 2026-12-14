@@ -1,4 +1,5 @@
 use super::*;
+use crate::invoice_repository::enrolment_pins;
 use crate::invoice_repository::learning_notices::Notice;
 use jiff::{SignedDuration, Timestamp};
 #[derive(Deserialize)]
@@ -81,7 +82,7 @@ async fn lock(
     c: &Context,
     person: &str,
     cancel: bool,
-) -> Result<Option<String>> {
+) -> Result<Option<(String, Option<i32>)>> {
     sqlx::query("select set_config('luminovia.path_person',$1,true)")
         .bind(person)
         .execute(&mut *db)
@@ -125,7 +126,7 @@ async fn lock(
             .await?;
     }
     Ok(
-        sqlx::query_scalar("select status::text from private.enrol_write_registration for update")
+        sqlx::query_as("select status::text,course_content_version from private.enrol_write_registration for update")
             .fetch_optional(db)
             .await?,
     )
@@ -151,27 +152,44 @@ pub(super) async fn manage(db: &mut PgConnection, q: Change) -> Result<Value> {
             return Err(BAD);
         }
     }
-    let notice = (!c.internal && status == "enrolled" && previous.as_deref() != Some("enrolled"))
-        .then_some(Notice::Enrolment(&person));
+    let milestone = crate::invoice_repository::course_hooks::Milestone::Enrolment
+        .arm(
+            db,
+            previous.as_ref().is_none_or(|(prior, _)| prior != status),
+        )
+        .await?;
+    let notice = (!c.internal
+        && status == "enrolled"
+        && previous
+            .as_ref()
+            .is_none_or(|(status, _)| status != "enrolled"))
+    .then_some(Notice::Enrolment(&person));
     if let Some(notice) = notice {
         notice.arm(db, &c.run).await?;
     }
-    if previous.is_some() {
-        sqlx::query("update private.enrol_write_registration set status=$1,updated_at=now()")
+    if let Some((_, pinned)) = previous.as_ref() {
+        let content = enrolment_pins::on_update(db, &c.run, &person, status, *pinned).await?;
+        sqlx::query("update private.enrol_write_registration set status=$1,course_content_version=$2,updated_at=now()")
+            .bind(status).bind(content).execute(&mut *db).await?;
+    } else {
+        let (content, policy) = enrolment_pins::on_insert(db, &c.run, &person, status).await?;
+        sqlx::query(crate::invoice_repository::business_activity::CREATED_ENROL_WRITE_REGISTRATION)
+            .bind(&c.run)
+            .bind(&person)
             .bind(status)
+            .bind(content)
+            .bind(policy)
             .execute(&mut *db)
             .await?;
-    } else {
-        sqlx::query("insert into private.enrol_write_registration(course_run_id,user_id,status,enrolled_by) values($1::text::uuid,$2::text::uuid,$3,auth.uid())")
- .bind(&c.run).bind(&person).bind(status).execute(&mut *db).await?;
     }
     if let Some(notice) = notice {
         notice.emit(db, &c.run).await?;
     }
+    milestone.finish(db, &c.run).await?;
     audit(
         db,
         &c.run,
-        json!({"user_id":person,"previous":previous,"status":status}),
+        json!({"user_id":person,"previous":previous.as_ref().map(|(status,_)|status),"status":status}),
     )
     .await?;
     chat::sync(
@@ -192,7 +210,10 @@ pub(super) async fn cancel(db: &mut PgConnection, q: Course) -> Result<Value> {
         return Err(DENIED);
     }
     let previous = lock(db, &c, &c.actor, true).await?;
-    if previous.as_deref() != Some("enrolled") {
+    if previous
+        .as_ref()
+        .is_none_or(|(status, _)| status != "enrolled")
+    {
         return Err(DENIED);
     }
     let last = deadline(db).await?.ok_or(BAD)?;
@@ -202,10 +223,14 @@ pub(super) async fn cancel(db: &mut PgConnection, q: Course) -> Result<Value> {
     if last < stamp(&now)? {
         return Err(BAD);
     }
+    let milestone = crate::invoice_repository::course_hooks::Milestone::Enrolment
+        .arm(db, true)
+        .await?;
     let changed=sqlx::query("update private.enrol_write_registration set status='removed',updated_at=clock_timestamp() where status='enrolled'").execute(&mut *db).await?;
     if changed.rows_affected() != 1 {
         return Err(DENIED);
     }
+    milestone.finish(db, &c.run).await?;
     chat::sync(
         db,
         &c.actor,

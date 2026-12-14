@@ -174,12 +174,13 @@ impl Price {
         .fetch_one(&mut *db)
         .await?;
         crate::invoice_repository::pricing::resolved_split(db).await?;
-        sqlx::query("select set_config('luminovia.sick_day','rust-v1',true)")
+        let written = sqlx::query(crate::invoice_repository::business_activity::CREATED_SICK_NEW)
+            .bind(&key)
+            .bind(money(self.listed.rate)?)
+            .bind(money(self.listed.total)?)
+            .bind(utc(day.now))
             .execute(&mut *db)
             .await?;
-        let written=sqlx::query("insert into private.sick_new(id,course_run_id,title,description,customer_name,delivery_type,location,time_zone,status,capacity,capacity_basis,amount,total_amount,currency,rate_unit,terms,requires_contract,created_by,urgent_reopened_at,company_internal)
- select $1::text::uuid,j.course_run_id,j.title,j.description,j.customer_name,j.delivery_type,j.location,j.time_zone,'published',1,'single_position',$2::text::numeric,$3::text::numeric,c.currency,c.rate_unit,c.terms,j.requires_contract,null,$4::text::timestamptz,j.company_internal from private.sick_source j cross join private.sick_claim c")
- .bind(&key).bind(money(self.listed.rate)?).bind(money(self.listed.total)?).bind(utc(day.now)).execute(&mut *db).await?;
         if written.rows_affected() != 1 {
             return Err(STALE);
         }
@@ -207,13 +208,9 @@ async fn detach(db: &mut PgConnection, source: &Locked, day: &Day) -> Result<()>
     if freed.rows_affected() != day.ids.len() as u64 {
         return Err(STALE);
     }
-    let offers=bounded(sqlx::query_as::<_,(String,i32)>("select id::text,version from private.handoff_close_market where status='open' order by id limit 50001 for update").fetch_all(&mut *db).await?)?;
-    for (id, v) in offers {
-        sqlx::query("update private.handoff_close_market set status='cancelled',version=$2 where id=$1::text::uuid and version=$3 returning id")
- .bind(id).bind(v.checked_add(1).ok_or(INVALID)?).bind(v).fetch_optional(&mut *db).await?.ok_or(STALE)?;
-    }
+    offers::emergency(db).await?;
     if day.remaining {
-        return retire_pending(db).await;
+        return retire_pending(db, false).await;
     }
     close_assignment(db).await?;
     let capacity = source.capacity.saturating_sub(1).max(1);
@@ -264,8 +261,20 @@ async fn issue(
     let (key, gross) = price.publish(db, day).await?;
     detach(db, source, day).await?;
     let count = i32::try_from(day.ids.len()).map_err(|_| INVALID)?;
+    // An inconsistent withdrawal outside the lecturer view must still
+    // be handled by the original, claim-wide retirement hook.
+    let retired: bool = sqlx::query_scalar("select allowed from private.release_retired")
+        .fetch_one(&mut *db)
+        .await?;
+    sqlx::query("select set_config('luminovia.sick_day',$1,true)")
+        .bind(if retired { source.claim.as_str() } else { "" })
+        .execute(&mut *db)
+        .await?;
     sqlx::query("insert into private.sick_days(job_id,source_claim_id,teaching_date,released_count,released_gross) values($1::text::uuid,$2::text::uuid,$3::text::date,$4,$5::text::numeric)")
  .bind(&key).bind(&source.claim).bind(day.date.to_string()).bind(count).bind(money(gross)?).execute(&mut *db).await?;
+    sqlx::query("select set_config('luminovia.sick_day','',true)")
+        .execute(&mut *db)
+        .await?;
     sqlx::query("insert into private.release_write_events(claim_id,actor_id,event_type) values($1::text::uuid,auth.uid(),'emergency_day_released')").bind(&source.claim).execute(&mut *db).await?;
     audit(
         db,

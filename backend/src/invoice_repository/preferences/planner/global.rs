@@ -183,10 +183,19 @@ pub(in super::super) async fn manage(db: &mut PgConnection, p: Command) -> Resul
                 return Err(STALE);
             }
         } else {
-            target=Some(sqlx::query_scalar("insert into private.planner_write_global(title,description,link_url,starts_at,ends_at,time_zone)
- values($1,$2,$3,$4::text::timestamptz,$5::text::timestamptz,$6) returning id::text")
- .bind(event.title.trim_matches(' ')).bind(event.description).bind(event.link_url).bind(utc(a)).bind(utc(b)).bind(event.time_zone)
- .fetch_one(&mut *db).await?);
+            target = Some(
+                sqlx::query_scalar(
+                    crate::invoice_repository::business_activity::CREATED_PLANNER_WRITE_GLOBAL,
+                )
+                .bind(event.title.trim_matches(' '))
+                .bind(event.description)
+                .bind(event.link_url)
+                .bind(utc(a))
+                .bind(utc(b))
+                .bind(event.time_zone)
+                .fetch_one(&mut *db)
+                .await?,
+            );
         }
     } else {
         if p.p_payload != empty() {

@@ -233,6 +233,10 @@ pub(super) async fn save(db: &mut PgConnection, p: Input) -> Result<Value> {
         return Err(CONFLICT);
     }
     let details = json!({"smtp_enabled":smtp.enabled,"smtp_host":smtp.host,"smtp_sender_email":smtp.sender_email,"imap_enabled":imap.enabled,"imap_host":imap.host});
-    sqlx::query("insert into private.mail_save_audit(actor_id,settings_version,action,details) values(auth.uid(),$1,'saved',$2::text::jsonb)").bind(next).bind(details.to_string()).execute(&mut *db).await?;
+    sqlx::query(crate::activity_facts_sql::SAVE_MAIL)
+        .bind(next)
+        .bind(details.to_string())
+        .execute(&mut *db)
+        .await?;
     oversight::configuration(db).await
 }

@@ -66,8 +66,11 @@ impl Command {
         if sqlx::query("select created_at from private.skill_write_events where created_at>$1::text::timestamptz limit 30").bind(utc(cutoff)).fetch_all(&mut *db).await?.len()>=30{return Err(ReadError::TooLarge)}
         let old=sqlx::query("select verified,valid_until::text from private.skill_write_topics where user_id=$1::text::uuid and topic_id=$2::text::uuid for update")
  .bind(&self.user).bind(&self.topic).fetch_optional(&mut *db).await?.ok_or(BAD)?;
-        sqlx::query("insert into private.skill_write_state(user_id,topic_id) values($1::text::uuid,$2::text::uuid) on conflict do nothing")
- .bind(&self.user).bind(&self.topic).execute(&mut *db).await?;
+        sqlx::query(crate::invoice_repository::business_activity::CREATED_SKILL_WRITE_STATE)
+            .bind(&self.user)
+            .bind(&self.topic)
+            .execute(&mut *db)
+            .await?;
         let (version,evidence):(i32,Option<String>)=sqlx::query_as("select version,evidence_id::text from private.skill_write_state where user_id=$1::text::uuid and topic_id=$2::text::uuid for update")
  .bind(&self.user).bind(&self.topic).fetch_optional(db).await?.ok_or(STALE)?;
         if self.expected.is_some_and(|n| version != n) {

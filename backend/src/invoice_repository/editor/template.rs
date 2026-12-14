@@ -142,10 +142,16 @@ pub(super) async fn save(db: &mut PgConnection, key: Option<String>, raw: Value)
             .bind(label).bind(input.description).bind(input.syllabus).bind(input.prerequisites).bind(&owner).bind(exam)
             .bind(&archived).bind(current).fetch_one(&mut *db).await?
     } else {
-        sqlx::query_scalar("insert into private.edit_template(title,description,syllabus,prerequisites,owner_organisation_id,exam_required,archived_at)
-            values($1,$2,$3,$4,$5::text::uuid,$6,$7::text::timestamptz) returning id::text")
-            .bind(label).bind(input.description).bind(input.syllabus).bind(input.prerequisites).bind(&owner)
-            .bind(input.exam_required.unwrap_or(false)).bind(&archived).fetch_one(&mut *db).await?
+        sqlx::query_scalar(crate::invoice_repository::business_activity::CREATED_EDIT_TEMPLATE)
+            .bind(label)
+            .bind(input.description)
+            .bind(input.syllabus)
+            .bind(input.prerequisites)
+            .bind(&owner)
+            .bind(input.exam_required.unwrap_or(false))
+            .bind(&archived)
+            .fetch_one(&mut *db)
+            .await?
     };
     let prior = if creating {
         BTreeSet::new()

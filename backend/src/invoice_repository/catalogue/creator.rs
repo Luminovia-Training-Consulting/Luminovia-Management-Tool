@@ -57,9 +57,13 @@ pub(super) async fn copy(db: &mut PgConnection, p: Copy) -> Result<Value> {
         .fetch_optional(&mut *db)
         .await?
         .ok_or(BAD)?;
-    let target:String=sqlx::query_scalar("insert into private.creator_copy_templates(id,title,description,syllabus,prerequisites,building_block_id,building_block_source_id,owner_organisation_id,exam_required)
- select gen_random_uuid(),$2,description,syllabus,prerequisites,building_block_id,building_block_source_id,owner_organisation_id,exam_required from private.creator_copy_templates where id=$1::text::uuid returning id::text")
- .bind(&source).bind(title).fetch_one(&mut *db).await?;
+    let target: String = sqlx::query_scalar(
+        crate::invoice_repository::business_activity::CREATED_CREATOR_COPY_TEMPLATES,
+    )
+    .bind(&source)
+    .bind(title)
+    .fetch_one(&mut *db)
+    .await?;
     sqlx::query("insert into private.creator_copy_topics(template_id,topic_id) select $2::text::uuid,topic_id from private.creator_copy_topics where template_id=$1::text::uuid")
  .bind(&source).bind(&target).execute(&mut *db).await?;
     sqlx::query("insert into private.creator_copy_audit(actor_id,action,resource_id,details) values(auth.uid(),'course.template.duplicated',$1::text::uuid,$2::text::jsonb)")

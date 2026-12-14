@@ -172,7 +172,7 @@ pub(super) async fn attach(db: &mut PgConnection, key: &str, class_id: Option<&s
     let stmt = if exists {
         "update private.dispatch_write_details set organisation_id=$2::text::uuid,class_id=$3::text::uuid,class_name=$4,meeting_url=$5,contact=$6::text::jsonb where job_id=$1::text::uuid"
     } else {
-        "insert into private.dispatch_write_details(job_id,organisation_id,class_id,class_name,meeting_url,contact) values($1::text::uuid,$2::text::uuid,$3::text::uuid,$4,$5,$6::text::jsonb)"
+        crate::invoice_repository::business_activity::CREATED_DISPATCH_WRITE_DETAILS
     };
     sqlx::query(stmt)
         .bind(key)

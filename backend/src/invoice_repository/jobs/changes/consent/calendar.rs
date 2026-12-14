@@ -71,12 +71,17 @@ pub(super) async fn plan(db: &mut PgConnection, c: &Case) -> Result<()> {
         if jobs.len() != 1 {
             return Err(STALE);
         }
-        sqlx::query("delete from private.replan_offers where job_id=$1::text::uuid")
+        sqlx::query(crate::invoice_repository::business_activity::DELETED_REPLAN_OFFERS)
             .bind(&jobs[0])
             .execute(&mut *db)
             .await?;
         for (start, end) in next {
-            sqlx::query("insert into private.replan_offers(job_id,starts_at,ends_at) values($1::text::uuid,$2::text::timestamptz,$3::text::timestamptz)").bind(&jobs[0]).bind(time(start)?).bind(time(end)?).execute(&mut *db).await?;
+            sqlx::query(crate::invoice_repository::business_activity::CREATED_REPLAN_OFFERS)
+                .bind(&jobs[0])
+                .bind(time(start)?)
+                .bind(time(end)?)
+                .execute(&mut *db)
+                .await?;
         }
         return Ok(());
     };
@@ -112,11 +117,11 @@ pub(super) async fn plan(db: &mut PgConnection, c: &Case) -> Result<()> {
     if !remove.is_empty() {
         for (sql, n) in [
             (
-                "delete from private.replan_offers where course_session_id=any($1::text[]::uuid[])",
+                crate::invoice_repository::business_activity::DELETED_REPLAN_OFFERS_2,
                 jobs.len(),
             ),
             (
-                "delete from private.replan_courses where id=any($1::text[]::uuid[])",
+                crate::invoice_repository::business_activity::DELETED_REPLAN_COURSES,
                 1,
             ),
         ] {
@@ -132,10 +137,20 @@ pub(super) async fn plan(db: &mut PgConnection, c: &Case) -> Result<()> {
         }
     }
     for t in next.into_iter().filter(|s| !retained.contains(s)) {
-        let id=sqlx::query_scalar::<_,String>("insert into private.replan_courses(course_run_id,starts_at,ends_at) values($1::text::uuid,$2::text::timestamptz,$3::text::timestamptz) returning id::text")
- .bind(run).bind(time(t.0)?).bind(time(t.1)?).fetch_one(&mut *db).await?;
-        sqlx::query("insert into private.replan_offers(job_id,course_session_id,starts_at,ends_at) select id,$1::text::uuid,$2::text::timestamptz,$3::text::timestamptz from private.replan_jobs")
- .bind(id).bind(time(t.0)?).bind(time(t.1)?).execute(&mut *db).await?;
+        let id = sqlx::query_scalar::<_, String>(
+            crate::invoice_repository::business_activity::CREATED_REPLAN_COURSES,
+        )
+        .bind(run)
+        .bind(time(t.0)?)
+        .bind(time(t.1)?)
+        .fetch_one(&mut *db)
+        .await?;
+        sqlx::query(crate::invoice_repository::business_activity::CREATED_REPLAN_OFFERS_2)
+            .bind(id)
+            .bind(time(t.0)?)
+            .bind(time(t.1)?)
+            .execute(&mut *db)
+            .await?;
     }
     Ok(())
 }

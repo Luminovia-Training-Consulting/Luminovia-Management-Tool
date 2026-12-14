@@ -1,0 +1,66 @@
+//! Only commands compiled into this writer can supply a corresponding event.
+//! An authenticated browser, another login, a nested trigger or a different
+//! statement always takes the original trigger path.
+#[path = "../../business_activity_sql.rs"]
+mod sql;
+use sha2::{Digest, Sha256};
+use std::io::{self, Write};
+
+const CAPTURE: &str = "8adbaf14208f72bd3c14361cbe71bab8928ad7dff51eaeb2b80a0c8fc766a157";
+
+pub(super) fn install(out: &mut impl Write, login: &str) -> io::Result<()> {
+    let writer = format!(
+        "session_user='{login}'::name and current_user='authenticated'::name and pg_trigger_depth()=0"
+    );
+    let fingerprint = "encode(sha256(convert_to(current_query(),'UTF8')),'hex')";
+    let mut allowed = Vec::new();
+    for &(table, key, filter, commands) in sql::HOOKS {
+        let hashes = commands
+            .iter()
+            .map(|q| format!("'{:x}'", Sha256::digest(q.as_bytes())))
+            .collect::<Vec<_>>()
+            .join(",");
+        let matched = format!("{fingerprint} in ({hashes})");
+        let kind = table
+            .split_once('.')
+            .ok_or_else(|| io::Error::other("invalid activity table"))?
+            .1;
+        allowed.push(format!("(resource_kind='{kind}' and {matched})"));
+        let shape = format!(
+            "CREATE TRIGGER capture_business_activity AFTER INSERT OR DELETE OR UPDATE ON {table} FOR EACH ROW"
+        );
+        let call =
+            format!("EXECUTE FUNCTION private.capture_business_activity('{key}', '{filter}')");
+        let seal = format!(
+            "'Luminovia Rust business activity {login} v1 '||encode(sha256(convert_to(pg_get_triggerdef(t.oid),'UTF8')),'hex')"
+        );
+        writeln!(
+            out,
+            r#"select (case when exists(select from pg_trigger t where t.tgrelid='{table}'::regclass
+ and t.tgname='capture_business_activity' and not t.tgisinternal and t.tgenabled='O'
+ and t.tgfoid='private.capture_business_activity()'::regprocedure
+ and encode(sha256(convert_to(pg_get_functiondef(t.tgfoid),'UTF8')),'hex')='{CAPTURE}'
+ and (pg_get_triggerdef(t.oid)=$expected${shape} {call}$expected$
+ or (starts_with(pg_get_triggerdef(t.oid),$start${shape} WHEN $start$)
+ and obj_description(t.oid,'pg_trigger')=({seal}))))
+ then '{login}' else '' end)::regrole;
+create or replace trigger capture_business_activity after insert or delete or update on {table} for each row
+ when (({writer} and {matched}) is not true)
+ {call};
+select format('comment on trigger capture_business_activity on {table} is %L',{seal})
+ from pg_trigger t where t.tgrelid='{table}'::regclass and t.tgname='capture_business_activity'
+ \gexec"#
+        )?;
+    }
+    let allowed = allowed.join("\n or ");
+    writeln!(
+        out,
+        r#"create or replace view private.command_business_activity with(security_barrier=true) as
+ select actor_id,action,resource_id,resource_kind from private.administration_activity
+ where {writer} and actor_id=auth.uid()
+ and action in ('activity.'||resource_kind||'.created','activity.'||resource_kind||'.deleted','activity.'||resource_kind||'.updated')
+ and ({allowed}) with local check option;
+revoke all on private.command_business_activity from public,anon,authenticated,service_role;
+grant insert(actor_id,action,resource_id,resource_kind) on private.command_business_activity to authenticated;"#
+    )
+}

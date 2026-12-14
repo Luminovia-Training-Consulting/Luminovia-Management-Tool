@@ -64,12 +64,10 @@ async fn ensure(db: &mut PgConnection, key: &str) -> Result<()> {
         .await?
         .is_none()
     {
-        sqlx::query(
-            "insert into private.catalogue_lms_settings(organisation_id) values($1::text::uuid)",
-        )
-        .bind(key)
-        .execute(db)
-        .await?;
+        sqlx::query(crate::invoice_repository::business_activity::CREATED_CATALOGUE_LMS_SETTINGS)
+            .bind(key)
+            .execute(db)
+            .await?;
     }
     Ok(())
 }

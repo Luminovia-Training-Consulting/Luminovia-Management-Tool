@@ -83,7 +83,14 @@ pub(super) async fn mark(db: &mut PgConnection, c: &Change<'_>) -> Result<Option
         (select m.* from (values (1)) seed(n) left join private.ws_edit_attendance m on false) blank")
         .fetch_one(&mut *db).await?,
     };
-    sqlx::query("insert into private.ws_edit_history(session_id,user_id,actor_id,old_state,new_state,reason) values($1::text::uuid,$2::text::uuid,auth.uid(),$3::text::jsonb,$4::text::jsonb,$5)").bind(&session).bind(&user).bind(before).bind(json!({"state":state,"minutes":minutes}).to_string()).bind(reason).execute(&mut *db).await?;
+    sqlx::query(crate::activity_facts_sql::WORKSPACE_ATTENDANCE)
+        .bind(&session)
+        .bind(&user)
+        .bind(before)
+        .bind(json!({"state":state,"minutes":minutes}).to_string())
+        .bind(reason)
+        .execute(&mut *db)
+        .await?;
     let notice = old
         .as_ref()
         .is_none_or(|row| row["state"] != state || row["minutes"] != minutes)
@@ -94,11 +101,15 @@ pub(super) async fn mark(db: &mut PgConnection, c: &Change<'_>) -> Result<Option
     if let Some(notice) = notice {
         notice.arm(db, c.run).await?;
     }
+    let milestone = crate::invoice_repository::course_hooks::Milestone::Attendance
+        .arm(db, true)
+        .await?;
     if old.is_some() {
         sqlx::query("update private.ws_edit_attendance set state=$1,minutes=$2,version=version+1,updated_at=now() where user_id=$3::text::uuid and session_id=$4::text::uuid").bind(state).bind(minutes).bind(&user).bind(&session).execute(&mut *db).await?;
     } else {
         sqlx::query("insert into private.ws_edit_attendance(session_id,user_id,state,minutes) values($1::text::uuid,$2::text::uuid,$3,$4)").bind(&session).bind(&user).bind(state).bind(minutes).execute(&mut *db).await?;
     }
+    milestone.finish(db, &session).await?;
     if let Some(notice) = notice {
         notice.emit(db, &session).await?;
     }
@@ -119,7 +130,16 @@ pub(super) async fn certificate(db: &mut PgConnection, c: &Change<'_>) -> Result
         serial(db, format!("completion:{}:{user}", c.run)).await?;
         let notice = Notice::CompletionRevoked(&target);
         notice.arm(db, c.run).await?;
-        sqlx::query("update private.ws_edit_cert set revoked_at=now(),revoked_by=auth.uid(),revocation_reason=$1 where id=$2::text::uuid and revoked_at is null returning id").bind(reason).bind(&target).fetch_optional(&mut *db).await?.ok_or(BAD)?;
+        let milestone = crate::invoice_repository::course_hooks::Milestone::Completion
+            .arm(db, true)
+            .await?;
+        sqlx::query(crate::invoice_repository::business_activity::UPDATED_WS_EDIT_CERT)
+            .bind(reason)
+            .bind(&target)
+            .fetch_optional(&mut *db)
+            .await?
+            .ok_or(BAD)?;
+        milestone.finish(db, &target).await?;
         notice.emit(db, &target).await?;
         audit(
             db,
@@ -163,8 +183,16 @@ pub(super) async fn certificate(db: &mut PgConnection, c: &Change<'_>) -> Result
     if !c.has("internal") {
         Notice::CompletionIssued.arm(db, c.run).await?;
     }
-    let target:String=sqlx::query_scalar("insert into private.ws_edit_cert(run_id,user_id,snapshot) values($1::text::uuid,auth.uid(),$2::text::jsonb) returning id::text")
-        .bind(c.run).bind(facts.to_string()).fetch_one(&mut *db).await?;
+    let milestone = crate::invoice_repository::course_hooks::Milestone::Completion
+        .arm(db, true)
+        .await?;
+    let target: String =
+        sqlx::query_scalar(crate::invoice_repository::business_activity::CREATED_WS_EDIT_CERT)
+            .bind(c.run)
+            .bind(facts.to_string())
+            .fetch_one(&mut *db)
+            .await?;
+    milestone.finish(db, &target).await?;
     if !c.has("internal") {
         Notice::CompletionIssued.emit(db, &target).await?;
     }

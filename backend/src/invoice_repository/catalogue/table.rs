@@ -85,6 +85,10 @@ pub(super) async fn import(db: &mut PgConnection, p: RowInput) -> Result<Value> 
     sqlx::query("select set_config('request.path','/rpc/import_table_row',true)")
         .execute(&mut *db)
         .await?;
-    sqlx::query("insert into private.table_input_receipts(actor_id,row_key,fingerprint) values(auth.uid(),$1::text::uuid,$2)").bind(key).bind(hash).execute(db).await?;
+    sqlx::query(crate::activity_facts_sql::IMPORT)
+        .bind(key)
+        .bind(hash)
+        .execute(db)
+        .await?;
     Ok(json!(true))
 }

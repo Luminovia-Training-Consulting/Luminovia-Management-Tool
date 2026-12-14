@@ -179,11 +179,18 @@ pub(super) async fn save(db: &mut PgConnection, q: Save) -> Result<Value> {
             return Err(STALE);
         }
     } else {
-        sqlx::query("insert into private.path_write_program(id,organisation_id,title,description,sequential,archived_at) values($1::text::uuid,$2::text::uuid,$3,$4,$5,$6::text::timestamptz)")
- .bind(&pid).bind(&org).bind(title).bind(description).bind(q.p_sequential).bind(at).execute(&mut *db).await?;
+        sqlx::query(crate::invoice_repository::business_activity::CREATED_PATH_WRITE_PROGRAM)
+            .bind(&pid)
+            .bind(&org)
+            .bind(title)
+            .bind(description)
+            .bind(q.p_sequential)
+            .bind(at)
+            .execute(&mut *db)
+            .await?;
     }
     if !same {
-        sqlx::query("delete from private.path_write_steps where program_id=$1::text::uuid")
+        sqlx::query(crate::invoice_repository::business_activity::DELETED_PATH_WRITE_STEPS)
             .bind(&pid)
             .execute(&mut *db)
             .await?;
@@ -191,8 +198,12 @@ pub(super) async fn save(db: &mut PgConnection, q: Save) -> Result<Value> {
             .iter()
             .map(|key| titles.remove(key).ok_or(DENIED))
             .collect::<Result<_>>()?;
-        sqlx::query("insert into private.path_write_steps(program_id,position,course_id,title) select $1::text::uuid,x.pos::int,x.run::uuid,x.title from unnest($2::text[],$3::text[]) with ordinality as x(run,title,pos)")
- .bind(&pid).bind(&ids).bind(&names).execute(&mut *db).await?;
+        sqlx::query(crate::invoice_repository::business_activity::CREATED_PATH_WRITE_STEPS)
+            .bind(&pid)
+            .bind(&ids)
+            .bind(&names)
+            .execute(&mut *db)
+            .await?;
     }
     audit(
         db,

@@ -70,7 +70,10 @@ async fn head(
         .fetch_one(&mut *db)
         .await?;
     context(db, &key, None, None).await?;
-    sqlx::query("insert into private.wiki_author_create(id,owner_id,current_version) values($1::text::uuid,auth.uid(),1)").bind(&key).execute(db).await?;
+    sqlx::query(crate::invoice_repository::business_activity::CREATED_WIKI_AUTHOR_CREATE)
+        .bind(&key)
+        .execute(db)
+        .await?;
     Ok((key, 1, None))
 }
 

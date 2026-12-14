@@ -200,7 +200,7 @@ pub(super) async fn save(db: &mut PgConnection, p: Save) -> Result<Value> {
     let stmt = if current.is_some() {
         "update private.dispatch_write_brief set reference_url=$2,reference_label=$3,reference_description=$4,contact_name=$5,contact_email=$6,contact_phone=$7,contact_description=$8,contact_visibility=$9,version=$10,updated_by=auth.uid(),updated_at=clock_timestamp() where job_id=$1::text::uuid"
     } else {
-        "insert into private.dispatch_write_brief(job_id,reference_url,reference_label,reference_description,contact_name,contact_email,contact_phone,contact_description,contact_visibility,version,updated_by) values ($1::text::uuid,$2,$3,$4,$5,$6,$7,$8,$9,$10,auth.uid())"
+        crate::invoice_repository::business_activity::CREATED_DISPATCH_WRITE_BRIEF
     };
     let mut query = sqlx::query(stmt).bind(&key);
     for field in fields {

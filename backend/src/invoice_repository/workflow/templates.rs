@@ -98,10 +98,16 @@ pub(super) async fn save(db: &mut PgConnection, input: Save) -> Result<Value> {
             .fetch_one(&mut *db)
             .await?;
         context(db, "luminovia.workflow_template", &key).await?;
-        sqlx::query_as("insert into private.workflow_template_write_row(id,creator_id,title,shared,archived,items)
-            values($1::text::uuid,auth.uid(),$2,$3,$4,$5::text::jsonb) returning id::text,version")
-            .bind(&key).bind(title).bind(template.shared).bind(template.archived).bind(items)
-            .fetch_one(db).await?
+        sqlx::query_as(
+            crate::invoice_repository::business_activity::CREATED_WORKFLOW_TEMPLATE_WRITE_ROW,
+        )
+        .bind(&key)
+        .bind(title)
+        .bind(template.shared)
+        .bind(template.archived)
+        .bind(items)
+        .fetch_one(db)
+        .await?
     };
     Ok(json!({"id":key,"version":version}))
 }

@@ -133,16 +133,22 @@ async fn reserve(
         organisation(db, org).await?;
     }
     limits(db, mode).await?;
-    let id:String=sqlx::query_scalar(
-"insert into private.invite_academy_requests(installation_id,actor_id,request_id,email,display_name,role,organisation_id,mode,company_invitation,delivery_course_bound,delivery_course_id,retry_of)
-
-      select installation_id,id,$1::text::uuid,$2,$3,$4,$5::text::uuid,$6,false,$7,$8::text::uuid,$9::text::uuid
-      from private.invite_academy
-      where true
-      on conflict do nothing
-      returning id::text",
-)
- .bind(&req.key).bind(&req.email).bind(&t.name).bind(&t.role).bind(&t.org).bind(mode).bind(course.bound).bind(course.id).bind(&req.source).fetch_optional(db).await?.ok_or(CONFLICT)?;
+    let id: String = sqlx::query_scalar(if mode == "invite" {
+        crate::activity_facts_sql::INVITE
+    } else {
+        crate::activity_facts_sql::PASSWORD
+    })
+    .bind(&req.key)
+    .bind(&req.email)
+    .bind(&t.name)
+    .bind(&t.role)
+    .bind(&t.org)
+    .bind(course.bound)
+    .bind(course.id)
+    .bind(&req.source)
+    .fetch_optional(db)
+    .await?
+    .ok_or(CONFLICT)?;
     Ok(json!({"status":"reserved","creation_id":id}))
 }
 async fn limits(db: &mut PgConnection, mode: &str) -> Result<()> {

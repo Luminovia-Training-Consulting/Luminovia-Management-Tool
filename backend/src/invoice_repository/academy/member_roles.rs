@@ -115,12 +115,9 @@ pub(super) async fn change(db: &mut PgConnection, input: Change) -> Result<Value
 }
 
 async fn grant(db: &mut PgConnection, role: Role, actor: &str) -> Result<()> {
-    sqlx::query(
-        "insert into private.academy_role_assignment(user_id,role)
-        select id,role from private.academy_role_target on conflict do nothing",
-    )
-    .execute(&mut *db)
-    .await?;
+    sqlx::query(crate::invoice_repository::business_activity::CREATED_ACADEMY_ROLE_ASSIGNMENT)
+        .execute(&mut *db)
+        .await?;
     match role {
         Role::Client => {
             let existing = sqlx::query("update private.academy_role_client set removed_at=null")
@@ -128,8 +125,7 @@ async fn grant(db: &mut PgConnection, role: Role, actor: &str) -> Result<()> {
                 .await?;
             if existing.rows_affected() == 0 {
                 sqlx::query(
-                    "insert into private.academy_role_client(user_id,organisation_id)
-                    select id,organisation_id from private.academy_role_target",
+                    crate::invoice_repository::business_activity::CREATED_ACADEMY_ROLE_CLIENT,
                 )
                 .execute(db)
                 .await?;
@@ -142,12 +138,14 @@ async fn grant(db: &mut PgConnection, role: Role, actor: &str) -> Result<()> {
                     .fetch_one(&mut *db)
                     .await?;
             if lecturer {
-                let existing = sqlx::query("update private.academy_role_delegation
-                    set enabled=true,version=version+1,updated_by=$1::text::uuid,updated_at=clock_timestamp()")
-                    .bind(actor).execute(&mut *db).await?;
+                let existing = sqlx::query(
+                    crate::invoice_repository::business_activity::UPDATED_ACADEMY_ROLE_DELEGATION,
+                )
+                .bind(actor)
+                .execute(&mut *db)
+                .await?;
                 if existing.rows_affected() == 0 {
-                    sqlx::query("insert into private.academy_role_delegation(user_id,enabled,version,updated_by)
-                        select id,true,1,$1::text::uuid from private.academy_role_target")
+                    sqlx::query(crate::invoice_repository::business_activity::CREATED_ACADEMY_ROLE_DELEGATION)
                         .bind(actor).execute(db).await?;
                 }
             }
@@ -167,14 +165,18 @@ async fn grant_participant(db: &mut PgConnection, actor: &str) -> Result<()> {
     .bind(actor)
     .fetch_one(&mut *db)
     .await?;
-    let existing = sqlx::query(
-        "update private.academy_role_participant set status='active',invitation_id=null,
-           link_request_id=$1::text::uuid,invited_by=$2::text::uuid,joined_at=now(),removed_at=null,version=version+1",
-    ).bind(&link).bind(actor).execute(&mut *db).await?;
+    let existing =
+        sqlx::query(crate::invoice_repository::business_activity::UPDATED_ACADEMY_ROLE_PARTICIPANT)
+            .bind(&link)
+            .bind(actor)
+            .execute(&mut *db)
+            .await?;
     if existing.rows_affected() == 0 {
-        sqlx::query("insert into private.academy_role_participant(organisation_id,user_id,status,link_request_id,invited_by,joined_at)
-            select organisation_id,id,'active',$1::text::uuid,$2::text::uuid,now() from private.academy_role_target")
-            .bind(&link).bind(actor).execute(db).await?;
+        sqlx::query(crate::invoice_repository::business_activity::CREATED_ACADEMY_ROLE_PARTICIPANT)
+            .bind(&link)
+            .bind(actor)
+            .execute(db)
+            .await?;
     }
     Ok(())
 }
@@ -192,21 +194,23 @@ async fn revoke(
                 .execute(&mut *db).await?;
         }
         (Role::Participant, true) => {
-            sqlx::query("update private.academy_role_participant set status='removed',removed_at=clock_timestamp(),version=version+1
-                where status='active'").execute(&mut *db).await?;
+            sqlx::query(
+                crate::invoice_repository::business_activity::UPDATED_ACADEMY_ROLE_PARTICIPANT_2,
+            )
+            .execute(&mut *db)
+            .await?;
             sqlx::query("update private.academy_role_enrolments set status='removed',updated_at=clock_timestamp() where status='enrolled'")
                 .execute(&mut *db).await?;
         }
         _ => {}
     }
     if !remaining {
-        sqlx::query("delete from private.academy_role_assignment")
+        sqlx::query(crate::invoice_repository::business_activity::DELETED_ACADEMY_ROLE_ASSIGNMENT)
             .execute(&mut *db)
             .await?;
         if matches!(role, Role::Lecturer | Role::Management) {
             sqlx::query(
-                "update private.academy_role_delegation set enabled=false,version=version+1,
-                updated_by=$1::text::uuid,updated_at=clock_timestamp() where enabled",
+                crate::invoice_repository::business_activity::UPDATED_ACADEMY_ROLE_DELEGATION_2,
             )
             .bind(actor)
             .execute(db)

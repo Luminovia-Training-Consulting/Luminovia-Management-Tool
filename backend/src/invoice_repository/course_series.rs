@@ -123,7 +123,11 @@ async fn settings(
     overrides: bool,
 ) -> Result<()> {
     if let Some(key) = contact {
-        sqlx::query("insert into private.calendar_workspace(run_id,contact_id,version) values($1::text::uuid,$2::text::uuid,1)").bind(run).bind(key).execute(&mut *db).await?;
+        sqlx::query(crate::invoice_repository::business_activity::CREATED_CALENDAR_WORKSPACE)
+            .bind(run)
+            .bind(key)
+            .execute(&mut *db)
+            .await?;
     }
     if defaults.is_object() {
         sqlx::query("insert into private.calendar_delivery(course_run_id,defaults,overrides_enabled) values($1::text::uuid,$2::text::jsonb,$3)").bind(run).bind(defaults.to_string()).bind(overrides).execute(db).await?;
@@ -131,5 +135,12 @@ async fn settings(
     Ok(())
 }
 async fn insert_slot(db: &mut PgConnection, run: &str, slot: calendar::Slot) -> Result<String> {
-    Ok(sqlx::query_scalar("insert into private.calendar_slots(course_run_id,starts_at,ends_at) values($1::text::uuid,$2::text::timestamptz,$3::text::timestamptz) returning id::text").bind(run).bind(utc(slot.0)).bind(utc(slot.1)).fetch_one(db).await?)
+    Ok(
+        sqlx::query_scalar(crate::invoice_repository::business_activity::CREATED_CALENDAR_SLOTS)
+            .bind(run)
+            .bind(utc(slot.0))
+            .bind(utc(slot.1))
+            .fetch_one(db)
+            .await?,
+    )
 }

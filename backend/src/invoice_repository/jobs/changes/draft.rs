@@ -242,9 +242,19 @@ pub(in crate::invoice_repository::jobs) async fn save(
         if version != 0 {
             return Err(STALE);
         }
-        let key=sqlx::query_scalar::<_,String>("insert into private.amend_requests(claim_id,requester_id,lecturer_id,reason,original,proposed,source_hash,requested_by_customer,requires_coordination)
- values($1::text::uuid,auth.uid(),$2::text::uuid,$3,$4::text::jsonb,$5::text::jsonb,$6,$7,$8) returning id::text")
- .bind(claim).bind(text(&s.row,"lecturer_id")?).bind(reason).bind(encoded).bind(next.to_string()).bind(digest).bind(!s.staff).bind(coordination).fetch_one(&mut *db).await?;
+        let key = sqlx::query_scalar::<_, String>(
+            crate::invoice_repository::business_activity::CREATED_AMEND_REQUESTS,
+        )
+        .bind(claim)
+        .bind(text(&s.row, "lecturer_id")?)
+        .bind(reason)
+        .bind(encoded)
+        .bind(next.to_string())
+        .bind(digest)
+        .bind(!s.staff)
+        .bind(coordination)
+        .fetch_one(&mut *db)
+        .await?;
         (key, Value::Null)
     };
     let snapshot = json!({"before":before,"reason":reason,"proposed":next});

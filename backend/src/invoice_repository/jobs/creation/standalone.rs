@@ -206,8 +206,13 @@ async fn create(
         if name.is_empty() {
             return Err(BAD);
         }
-        let org:String=sqlx::query_scalar("insert into private.create_job_companies(name,time_zone) values($1,$2) returning id::text")
- .bind(name).bind(&zone).fetch_one(&mut *db).await?;
+        let org: String = sqlx::query_scalar(
+            crate::invoice_repository::business_activity::CREATED_CREATE_JOB_COMPANIES,
+        )
+        .bind(name)
+        .bind(&zone)
+        .fetch_one(&mut *db)
+        .await?;
         (org, name.to_owned())
     };
     if internal&&sqlx::query("select lecturer_id from private.create_job_roster where organisation_id=$1::text::uuid limit 1").bind(&org).fetch_optional(&mut *db).await?.is_none(){return Err(BAD)}
@@ -235,16 +240,26 @@ async fn save_course(
     company: bool,
     own: bool,
 ) -> Result<String> {
-    let template:String=sqlx::query_scalar("insert into private.create_job_templates(title,description,owner_organisation_id) values($1,$2,$3::text::uuid) returning id::text")
- .bind(plan.source["title"].as_str().ok_or(BAD)?).bind(plan.source["description"].as_str().ok_or(BAD)?).bind(company.then_some(org)).fetch_one(&mut *db).await?;
+    let template: String = sqlx::query_scalar(
+        crate::invoice_repository::business_activity::CREATED_CREATE_JOB_TEMPLATES,
+    )
+    .bind(plan.source["title"].as_str().ok_or(BAD)?)
+    .bind(plan.source["description"].as_str().ok_or(BAD)?)
+    .bind(company.then_some(org))
+    .fetch_one(&mut *db)
+    .await?;
     let origin = crate::invoice_repository::job_effects::origin(db, None).await?;
     let run:String=sqlx::query_scalar("insert into private.create_job_runs(template_id,organisation_id,time_zone,delivery_type,venue,published,own_lecturers_only,creation_origin) values($1::text::uuid,$2::text::uuid,$3,$4,$5,$6,$7,$8) returning id::text")
  .bind(&template).bind(org).bind(plan.source["time_zone"].as_str().ok_or(BAD)?).bind(plan.source["delivery_type"].as_str().ok_or(BAD)?).bind(plan.source["location"].as_str().ok_or(BAD)?).bind(company&&plan.status=="published").bind(own).bind(origin).fetch_one(&mut *db).await?;
     crate::invoice_repository::job_effects::inserted(db).await?;
 
     let (starts, ends): (Vec<_>, Vec<_>) = plan.sessions.iter().cloned().unzip();
-    sqlx::query("insert into private.create_job_courses(course_run_id,starts_at,ends_at) select $1::text::uuid,a,b from unnest($2::text[]::timestamptz[],$3::text[]::timestamptz[]) as slots(a,b)")
- .bind(&run).bind(starts).bind(ends).execute(&mut *db).await?;
+    sqlx::query(crate::invoice_repository::business_activity::CREATED_CREATE_JOB_COURSES)
+        .bind(&run)
+        .bind(starts)
+        .bind(ends)
+        .execute(&mut *db)
+        .await?;
     if company && !plan.topics.is_empty() {
         sqlx::query("insert into private.create_job_topics(template_id,topic_id) select $1::text::uuid,unnest($2::text[]::uuid[])").bind(template).bind(&plan.topics).execute(&mut *db).await?;
     }

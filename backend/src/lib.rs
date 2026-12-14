@@ -4,6 +4,8 @@
 //! Rust functions can be compared to its contract before any routing changes.
 
 pub mod account_scopes;
+#[cfg(feature = "finance-db")]
+pub mod activity_facts_sql;
 pub mod attendance_csv;
 pub mod calendar_feed;
 pub mod company_integration;

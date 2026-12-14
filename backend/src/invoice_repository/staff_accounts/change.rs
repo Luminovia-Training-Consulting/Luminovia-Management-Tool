@@ -87,8 +87,14 @@ pub(super) async fn membership(db: &mut PgConnection, p: Membership) -> Result<V
     let changed=sqlx::query("update private.staff_accounts_memberships set removed_at=$1::text::timestamptz where user_id=$2::text::uuid and organisation_id=$3::text::uuid")
        .bind(p.p_remove.then(||jiff::Timestamp::now().to_string())).bind(&user).bind(&org).execute(&mut *db).await?;
     if changed.rows_affected() == 0 {
-        sqlx::query("insert into private.staff_accounts_memberships(user_id,organisation_id,removed_at) values($1::text::uuid,$2::text::uuid,$3::text::timestamptz)")
-           .bind(&user).bind(&org).bind(p.p_remove.then(||jiff::Timestamp::now().to_string())).execute(&mut *db).await?;
+        sqlx::query(
+            crate::invoice_repository::business_activity::CREATED_STAFF_ACCOUNTS_MEMBERSHIPS,
+        )
+        .bind(&user)
+        .bind(&org)
+        .bind(p.p_remove.then(|| jiff::Timestamp::now().to_string()))
+        .execute(&mut *db)
+        .await?;
     }
     let event = if p.p_remove {
         "client.membership_removed"

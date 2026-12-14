@@ -192,10 +192,10 @@ pub(super) fn commands(
         ),
         (
             "runs",
-            "id,template_id,organisation_id,time_zone,delivery_type,venue,teaching_language,published,archived_at",
+            "id,template_id,organisation_id,time_zone,delivery_type,venue,teaching_language,published,archived_at,creation_origin",
             "public.course_runs",
             "organisation_id is not null",
-            "select,insert(template_id,organisation_id,time_zone,delivery_type,venue,teaching_language,published),update(published)",
+            "select,insert(template_id,organisation_id,time_zone,delivery_type,venue,teaching_language,published,creation_origin),update(published)",
         ),
         (
             "sessions",

@@ -2,7 +2,7 @@ use super::{
     changes::{CONFLICT, client_lock, company_lock, membership_lock, require},
     *,
 };
-use crate::invoice_repository::learning_notices::Notice;
+use crate::invoice_repository::{enrolment_pins, learning_notices::Notice};
 use std::collections::BTreeMap;
 
 #[derive(Deserialize)]
@@ -109,21 +109,27 @@ pub(super) async fn assign(db: &mut PgConnection, p: Selection) -> Result<Value>
 }
 
 async fn store(db: &mut PgConnection, user: &str, run: &str) -> Result<()> {
-    let prior:Option<String>=sqlx::query_scalar("select status::text from private.participant_assign_enrolments where course_run_id=$1::text::uuid for update")
+    let prior:Option<(String,Option<i32>)>=sqlx::query_as("select status::text,course_content_version from private.participant_assign_enrolments where course_run_id=$1::text::uuid for update")
         .bind(run).fetch_optional(&mut *db).await?;
-    let notice = (prior.as_deref() != Some("enrolled")).then_some(Notice::Enrolment(user));
+    let notice = (prior
+        .as_ref()
+        .is_none_or(|(status, _)| status != "enrolled"))
+    .then_some(Notice::Enrolment(user));
     if let Some(notice) = notice {
         notice.arm(db, run).await?;
     }
-    if prior.is_some() {
-        let changed=sqlx::query("update private.participant_assign_enrolments set status='enrolled',updated_at=transaction_timestamp() where course_run_id=$1::text::uuid")
-            .bind(run).execute(&mut *db).await?;
+    if let Some((_, pinned)) = prior.as_ref() {
+        let content = enrolment_pins::on_update(db, run, user, "enrolled", *pinned).await?;
+        let changed=sqlx::query("update private.participant_assign_enrolments set status='enrolled',course_content_version=$2,updated_at=transaction_timestamp() where course_run_id=$1::text::uuid")
+            .bind(run).bind(content).execute(&mut *db).await?;
         if changed.rows_affected() != 1 {
             return Err(CONFLICT);
         }
     } else {
-        sqlx::query("insert into private.participant_assign_enrolments(course_run_id,user_id,status,enrolled_by)
-            values($1::text::uuid,$2::text::uuid,'enrolled',auth.uid())").bind(run).bind(user).execute(&mut *db).await?;
+        let (content, policy) = enrolment_pins::on_insert(db, run, user, "enrolled").await?;
+        sqlx::query("insert into private.participant_assign_enrolments(course_run_id,user_id,status,enrolled_by,course_content_version,course_completion_policy_version)
+         values($1::text::uuid,$2::text::uuid,'enrolled',auth.uid(),$3,$4)")
+            .bind(run).bind(user).bind(content).bind(policy).execute(&mut *db).await?;
     }
     if let Some(notice) = notice {
         notice.emit(db, run).await?;
@@ -133,7 +139,7 @@ async fn store(db: &mut PgConnection, user: &str, run: &str) -> Result<()> {
         values(auth.uid(),'course.enrolment.changed',$1::text::uuid,$2::text::jsonb)",
     )
     .bind(run)
-    .bind(json!({"user_id":user,"previous":prior,"status":"enrolled"}).to_string())
+    .bind(json!({"user_id":user,"previous":prior.as_ref().map(|(status,_)|status),"status":"enrolled"}).to_string())
     .execute(&mut *db)
     .await?;
     let rooms:Vec<String>=bounded(sqlx::query_scalar("select id::text from private.participant_assign_rooms where course_run_id=$1::text::uuid order by id limit $2 for update")

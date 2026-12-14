@@ -275,7 +275,7 @@ pub(super) fn commands(c: &mut Commands<'_, impl std::io::Write>) -> std::io::Re
  ("run","id","public.course_runs","id in(select run from private.paths_activation)","select,update(id)"),
  ("receipts","run_id","private.course_completion_records","user_id=auth.uid() and run_id in(select run from private.paths_steps) and revoked_at is null","select,update(run_id)"),
  ("members","program_id,user_id","private.learning_program_members","program_id in(select id from private.paths_selected where manager and archived_at is null) and user_id in(select id from private.paths_person)","insert"),
- ("courses","course_run_id,user_id,status,enrolled_by","public.course_enrolments","course_run_id in(select run from private.paths_activation) and user_id in(select id from private.paths_person)","select,insert,update(user_id)"),
+ ("courses","course_run_id,user_id,status,enrolled_by,course_content_version,course_completion_policy_version","public.course_enrolments","course_run_id in(select run from private.paths_activation) and user_id in(select id from private.paths_person)","select,insert,update(user_id)"),
  ("rooms","id","public.chat_rooms","course_run_id in(select run from private.paths_activation) and kind='participant_course'","select,update(id)"),
  ("chat","room_id,user_id,removed_at,joined_at","public.chat_members","room_id in(select id from private.path_enrol_rooms) and user_id in(select id from private.paths_person)","select,insert,update(removed_at,joined_at)"),
  ("origins","room_id,user_id,assignment,manual,unknown","private.participant_chat_origins","room_id in(select id from private.path_enrol_rooms) and user_id in(select id from private.paths_person)","select,insert,update(assignment,manual,unknown)"),

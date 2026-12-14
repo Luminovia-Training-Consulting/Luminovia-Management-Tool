@@ -220,8 +220,7 @@ pub(super) async fn create_organisation(
         return Err(CONFLICT);
     }
     let company = sqlx::query(
-        "insert into private.academy_create_organisation(name,time_zone) values($1,$2)
-         returning id::text,name,time_zone",
+        crate::invoice_repository::business_activity::CREATED_ACADEMY_CREATE_ORGANISATION,
     )
     .bind(name)
     .bind(zone)
@@ -312,14 +311,16 @@ pub(super) async fn set_management(db: &mut PgConnection, input: Delegation) -> 
     }
 
     let action = if enable {
-        sqlx::query("insert into private.academy_manage_management_role(user_id,role) values($1::text::uuid,'management')")
-            .bind(&member_id)
-            .execute(&mut *db)
-            .await?;
+        sqlx::query(
+            crate::invoice_repository::business_activity::CREATED_ACADEMY_MANAGE_MANAGEMENT_ROLE,
+        )
+        .bind(&member_id)
+        .execute(&mut *db)
+        .await?;
         "academy.management.delegated"
     } else {
         let deleted = sqlx::query(
-            "delete from private.academy_manage_management_role where user_id=$1::text::uuid",
+            crate::invoice_repository::business_activity::DELETED_ACADEMY_MANAGE_MANAGEMENT_ROLE,
         )
         .bind(&member_id)
         .execute(&mut *db)
@@ -347,8 +348,7 @@ pub(super) async fn set_management(db: &mut PgConnection, input: Delegation) -> 
         }
     } else {
         sqlx::query(
-            "insert into private.academy_manage_delegation(user_id,enabled,version,updated_by)
-             values($1::text::uuid,$2,$3,$4::text::uuid)",
+            crate::invoice_repository::business_activity::CREATED_ACADEMY_MANAGE_DELEGATION,
         )
         .bind(&member_id)
         .bind(enable)

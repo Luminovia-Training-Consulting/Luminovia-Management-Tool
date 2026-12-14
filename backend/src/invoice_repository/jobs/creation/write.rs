@@ -25,12 +25,39 @@ impl Plan {
                 return Err(BAD);
             }
         }
-        let key:String=sqlx::query_scalar("insert into private.create_job_jobs(course_run_id,title,description,customer_name,delivery_type,location,time_zone,status,amount,currency,rate_unit,total_amount,terms,requires_contract,claim_deadline,created_by,capacity,capacity_basis,company_internal)
- values($1::text::uuid,$2,$3,$4,$5,$6,$7,'draft',$8::text::numeric,$9,$10,$11::text::numeric,$12,$13,$14::text::timestamptz,auth.uid(),1,$15,$16) returning id::text")
- .bind(run).bind(s("title")?).bind(s("description")?).bind(s("customer_name")?).bind(s("delivery_type")?).bind(s("location")?).bind(s("time_zone")?)
- .bind(if net{self.price["amount"].to_string()}else{"0".into()}).bind(self.price["currency"].as_str().ok_or(BAD)?).bind(self.price["rate_unit"].as_str().ok_or(BAD)?)
- .bind(if net{self.price["total_amount"].to_string()}else{"0".into()}).bind(&self.terms).bind(self.contract).bind(self.deadline.map(utc))
- .bind(if per_position{"per_position"}else{"single_position"}).bind(self.model==Model::Internal).fetch_one(&mut *db).await?;
+        let key: String = sqlx::query_scalar(
+            crate::invoice_repository::business_activity::CREATED_CREATE_JOB_JOBS,
+        )
+        .bind(run)
+        .bind(s("title")?)
+        .bind(s("description")?)
+        .bind(s("customer_name")?)
+        .bind(s("delivery_type")?)
+        .bind(s("location")?)
+        .bind(s("time_zone")?)
+        .bind(if net {
+            self.price["amount"].to_string()
+        } else {
+            "0".into()
+        })
+        .bind(self.price["currency"].as_str().ok_or(BAD)?)
+        .bind(self.price["rate_unit"].as_str().ok_or(BAD)?)
+        .bind(if net {
+            self.price["total_amount"].to_string()
+        } else {
+            "0".into()
+        })
+        .bind(&self.terms)
+        .bind(self.contract)
+        .bind(self.deadline.map(utc))
+        .bind(if per_position {
+            "per_position"
+        } else {
+            "single_position"
+        })
+        .bind(self.model == Model::Internal)
+        .fetch_one(&mut *db)
+        .await?;
         let n=sqlx::query("insert into private.create_job_sessions(job_id,course_session_id,starts_at,ends_at) select $1::text::uuid,id,starts_at,ends_at from private.create_job_courses where course_run_id=$2::text::uuid")
  .bind(&key).bind(run).execute(&mut *db).await?;
         if n.rows_affected() != self.sessions.len() as u64 {
@@ -120,9 +147,15 @@ impl Plan {
             Some(format!(r#"{encoded},"claim_deadline_epoch":{token}}}"#))
         };
         orders::begin(db).await?;
-        let key:String=sqlx::query_scalar("insert into private.create_job_requests(requested_by,client_id,organisation_id,payload,creation_options)
- values(auth.uid(),$1::text::uuid,$2::text::uuid,$3::text::jsonb,$4::text::jsonb) returning id::text")
- .bind(client).bind(f["organisation_id"].as_str().ok_or(BAD)?).bind(payload.to_string()).bind(options.to_string()).fetch_one(&mut *db).await?;
+        let key: String = sqlx::query_scalar(
+            crate::invoice_repository::business_activity::CREATED_CREATE_JOB_REQUESTS,
+        )
+        .bind(client)
+        .bind(f["organisation_id"].as_str().ok_or(BAD)?)
+        .bind(payload.to_string())
+        .bind(options.to_string())
+        .fetch_one(&mut *db)
+        .await?;
         orders::revision(db, &key, &payload, None).await?;
         orders::begin(db).await?;
         audit(db, &key, "client.request_submitted", json!({})).await?;

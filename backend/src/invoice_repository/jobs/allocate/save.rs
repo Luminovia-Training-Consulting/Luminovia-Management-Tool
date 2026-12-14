@@ -26,14 +26,28 @@ impl Command {
             .execute(&mut *db)
             .await?;
         crate::invoice_repository::orders::begin(db).await?;
-        let claim:String=sqlx::query_scalar("insert into private.allocate_claims(job_id,lecturer_id,idempotency_key,amount,total_amount,currency,rate_unit,terms,terms_version,contract_id)
- values($1::text::uuid,$2::text::uuid,$3::text::uuid,$4::text::numeric,$5::text::numeric,$6,$7,$8,$9,$10::text::uuid) returning id::text")
- .bind(&self.key).bind(&self.person).bind(&self.request).bind(decimal(net.rate)?).bind(decimal(net.total)?)
- .bind(text(job,"currency")?).bind(text(job,"rate_unit")?).bind(text(job,"terms")?).bind(job.try_get::<i32,_>("terms_version")?).bind(contract)
- .fetch_one(&mut *db).await?;
+        let milestone = crate::invoice_repository::course_hooks::Milestone::Assigned
+            .arm(db, true)
+            .await?;
+        let claim: String = sqlx::query_scalar(
+            crate::invoice_repository::business_activity::CREATED_ALLOCATE_CLAIMS,
+        )
+        .bind(&self.key)
+        .bind(&self.person)
+        .bind(&self.request)
+        .bind(decimal(net.rate)?)
+        .bind(decimal(net.total)?)
+        .bind(text(job, "currency")?)
+        .bind(text(job, "rate_unit")?)
+        .bind(text(job, "terms")?)
+        .bind(job.try_get::<i32, _>("terms_version")?)
+        .bind(contract)
+        .fetch_one(&mut *db)
+        .await?;
         sqlx::query("select set_config('luminovia.claim_ledger','',true)")
             .execute(&mut *db)
             .await?;
+        milestone.finish(db, &claim).await?;
         if self.override_missing {
             sqlx::query("insert into private.allocate_overrides(claim_id) values($1::text::uuid)")
                 .bind(&claim)

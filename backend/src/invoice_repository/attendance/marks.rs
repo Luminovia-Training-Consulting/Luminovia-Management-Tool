@@ -249,10 +249,18 @@ impl Mark {
                 .await?
             }
         };
-        sqlx::query("insert into private.att_write_audit(session_id,user_id,actor_id,old_state,new_state,reason)
- values($1::text::uuid,$2::text::uuid,auth.uid(),$3::text::jsonb,$4::text::jsonb,$5)")
- .bind(&session.key).bind(&self.user_id).bind(old_state).bind(new.to_string())
- .bind(if previous==0{"Initial marking"}else{reason}).execute(&mut *db).await?;
+        sqlx::query(crate::activity_facts_sql::MARK)
+            .bind(&session.key)
+            .bind(&self.user_id)
+            .bind(old_state)
+            .bind(new.to_string())
+            .bind(if previous == 0 {
+                "Initial marking"
+            } else {
+                reason
+            })
+            .execute(&mut *db)
+            .await?;
         if let Some(notice) = notice {
             notice.arm(db, &session.run).await?;
         }

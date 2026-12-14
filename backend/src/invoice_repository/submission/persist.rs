@@ -61,12 +61,21 @@ pub(super) async fn insert(
         Source::Exception(id) => (Some(id), None),
         Source::Series(id) => (None, Some(id)),
     };
-    let key:String=sqlx::query_scalar("insert into private.submission_write_invoice(user_id,number,issued_on,due_on,currency,total_amount,document_version_id,client_id,exception_approval_id,series_approval_id)
- values(auth.uid(),$1,$2::text::date,$3::text::date,$4,$5::text::numeric,$6::text::uuid,$7::text::uuid,$8::text::uuid,$9::text::uuid)
- returning id::text")
- .bind(&req.number).bind(&req.issued).bind(&invoice.due).bind(&invoice.currency)
- .bind(decimal(invoice.amount)).bind(&req.version).bind(&req.client).bind(exception).bind(series)
- .fetch_one(&mut *db).await.map_err(failure)?;
+    let key: String = sqlx::query_scalar(
+        crate::invoice_repository::business_activity::CREATED_SUBMISSION_WRITE_INVOICE,
+    )
+    .bind(&req.number)
+    .bind(&req.issued)
+    .bind(&invoice.due)
+    .bind(&invoice.currency)
+    .bind(decimal(invoice.amount))
+    .bind(&req.version)
+    .bind(&req.client)
+    .bind(exception)
+    .bind(series)
+    .fetch_one(&mut *db)
+    .await
+    .map_err(failure)?;
     let mut claims = Vec::new();
     let mut amendments = Vec::new();
     let mut interim = Vec::new();
@@ -75,9 +84,16 @@ pub(super) async fn insert(
         amendments.push(item.amendment);
         interim.push(item.interim);
     }
-    let rows=sqlx::query("insert into private.submission_write_items(invoice_id,claim_id,amendment_id,interim)
- select $1::text::uuid,x.claim::uuid,x.amendment::uuid,x.interim from unnest($2::text[],$3::text[],$4::boolean[]) as x(claim,amendment,interim)")
- .bind(&key).bind(&claims).bind(amendments).bind(interim).execute(&mut *db).await.map_err(failure)?.rows_affected();
+    let rows =
+        sqlx::query(crate::invoice_repository::business_activity::CREATED_SUBMISSION_WRITE_ITEMS)
+            .bind(&key)
+            .bind(&claims)
+            .bind(amendments)
+            .bind(interim)
+            .execute(&mut *db)
+            .await
+            .map_err(failure)?
+            .rows_affected();
     if rows != claims.len() as u64 {
         return Err(INVALID);
     }

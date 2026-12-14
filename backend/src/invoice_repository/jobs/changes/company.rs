@@ -145,9 +145,20 @@ pub(in crate::invoice_repository::jobs) async fn submit(
     }
     let (proposed, patch, price) = prepare(&s, &data["changes"])?;
     let encoded = s.encoded()?;
-    let key=sqlx::query_scalar::<_,String>("insert into private.proposal_submitted(claim_id,requester_id,lecturer_id,reason,status,original,proposed,source_hash,requested_by_customer,company_review_patch,company_review_organisation_id,company_review_price)
- values($1::text::uuid,auth.uid(),$2::text::uuid,$3,'submitted',$4::text::jsonb,$5::text::jsonb,$6,true,$7::text::jsonb,$8::text::uuid,$9::text::jsonb) returning id::text")
- .bind(&claim).bind(text(&s.row,"lecturer_id")?).bind(reason).bind(&encoded).bind(proposed.to_string()).bind(fingerprint(&encoded)).bind(patch.to_string()).bind(&company).bind(price.to_string()).fetch_one(&mut *db).await?;
+    let key = sqlx::query_scalar::<_, String>(
+        crate::invoice_repository::business_activity::CREATED_PROPOSAL_SUBMITTED,
+    )
+    .bind(&claim)
+    .bind(text(&s.row, "lecturer_id")?)
+    .bind(reason)
+    .bind(&encoded)
+    .bind(proposed.to_string())
+    .bind(fingerprint(&encoded))
+    .bind(patch.to_string())
+    .bind(&company)
+    .bind(price.to_string())
+    .fetch_one(&mut *db)
+    .await?;
     sqlx::query("insert into private.proposal_events(change_id,actor_id,action,previous_version,note) values($1::text::uuid,auth.uid(),'submitted',0,$2)").bind(&key).bind(reason).execute(&mut *db).await?;
     audit(
         db,

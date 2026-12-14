@@ -249,8 +249,16 @@ pub(in crate::invoice_repository::jobs) async fn open(
     {
         return Err(BAD);
     }
-    let key:String=sqlx::query_scalar("insert into private.swap_write_new(original_claim_id,requested_by,reason,mode,invited_user_ids,emergency,job_version) values($1::text::uuid,auth.uid(),$2,$3,$4::text[]::uuid[],$5,$6) returning id::text")
- .bind(&claim).bind(reason).bind(&p.p_mode).bind(&invited).bind(p.p_emergency).bind(source.row.try_get::<i32,_>("lifecycle_version")?).fetch_one(&mut *db).await?;
+    let key: String =
+        sqlx::query_scalar(crate::invoice_repository::business_activity::CREATED_SWAP_WRITE_NEW)
+            .bind(&claim)
+            .bind(reason)
+            .bind(&p.p_mode)
+            .bind(&invited)
+            .bind(p.p_emergency)
+            .bind(source.row.try_get::<i32, _>("lifecycle_version")?)
+            .fetch_one(&mut *db)
+            .await?;
     notify(db, &key, "replacement_available", &recipients).await?;
     request
         .record(

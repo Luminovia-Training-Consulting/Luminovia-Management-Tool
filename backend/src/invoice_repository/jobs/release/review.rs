@@ -93,8 +93,7 @@ pub(in crate::invoice_repository::jobs) async fn withdraw(
     let state = if review { "pending" } else { "withdrawn" };
     let resolved = (!review).then(|| Timestamp::now().to_string());
     let key: String = sqlx::query_scalar(
-        "insert into private.release_write_items(claim_id,lecturer_id,status,reason,resolved_at)
- values($1::text::uuid,auth.uid(),$2,$3,$4::text::timestamptz) returning id::text",
+        crate::invoice_repository::business_activity::CREATED_RELEASE_WRITE_ITEMS,
     )
     .bind(&source.claim)
     .bind(state)

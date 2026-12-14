@@ -262,7 +262,14 @@ async fn submit(db: &mut PgConnection, args: Input, brief: Option<Brief>) -> Res
         .map_err(|_| INVALID)?;
     if sqlx::query("select id from private.request_write_recent where created_at>$1::text::timestamptz limit 120").bind(utc(since)).fetch_all(&mut *db).await?.len()>=limit{return Err(ReadError::TooLarge);}
     orders::begin(db).await?;
-    let key:String=sqlx::query_scalar("insert into private.request_write_submissions(organisation_id,requested_by,client_id,payload) values($1::text::uuid,auth.uid(),$2::text::uuid,$3::text::jsonb) returning id::text").bind(&company).bind(&client).bind(payload.to_string()).fetch_one(&mut *db).await?;
+    let key: String = sqlx::query_scalar(
+        crate::invoice_repository::business_activity::CREATED_REQUEST_WRITE_SUBMISSIONS,
+    )
+    .bind(&company)
+    .bind(&client)
+    .bind(payload.to_string())
+    .fetch_one(&mut *db)
+    .await?;
     orders::revision(db, &key, &payload, None).await?;
     let mut request = Request::select(db, &key, true).await?;
     if let Some(b) = brief {

@@ -98,8 +98,16 @@ pub(super) async fn save(db: &mut PgConnection, p: Save) -> Result<Value> {
         sqlx::query_scalar::<_,String>("update private.knowledge_write_categories set slug=$1,label_de=$2,label_en=$3,archived=$4 where kind=$5 and id=$6::text::uuid returning id::text")
  .bind(&p.p_slug).bind(de).bind(en).bind(p.p_archived).bind(&p.p_kind).bind(id(&value)?).fetch_optional(&mut *db).await?.ok_or(BAD)?
     } else {
-        sqlx::query_scalar::<_,String>("insert into private.knowledge_write_categories(slug,label_de,label_en,archived,kind) values($1,$2,$3,$4,$5) returning id::text")
- .bind(&p.p_slug).bind(de).bind(en).bind(p.p_archived).bind(&p.p_kind).fetch_one(&mut *db).await?
+        sqlx::query_scalar::<_, String>(
+            crate::invoice_repository::business_activity::CREATED_KNOWLEDGE_WRITE_CATEGORIES,
+        )
+        .bind(&p.p_slug)
+        .bind(de)
+        .bind(en)
+        .bind(p.p_archived)
+        .bind(&p.p_kind)
+        .fetch_one(&mut *db)
+        .await?
     };
     audit(db, &key, "knowledge.category_saved", json!({})).await?;
     Ok(json!(key))
@@ -265,8 +273,18 @@ pub(super) async fn edit(db: &mut PgConnection, p: Topic) -> Result<Value> {
         if p.p_version != 0 {
             return Err(STALE);
         }
-        let k=sqlx::query_scalar::<_,String>("insert into private.knowledge_write_topics(id,label_de,label_en,kind,parent_id,aliases,description_de,description_en)
- values(gen_random_uuid(),$1,$2,$3,$4::text::uuid,$5,$6,$7) returning id::text").bind(de).bind(en).bind(kind).bind(parent).bind(list).bind(german).bind(english).fetch_one(&mut *db).await?;
+        let k = sqlx::query_scalar::<_, String>(
+            crate::invoice_repository::business_activity::CREATED_KNOWLEDGE_WRITE_TOPICS,
+        )
+        .bind(de)
+        .bind(en)
+        .bind(kind)
+        .bind(parent)
+        .bind(list)
+        .bind(german)
+        .bind(english)
+        .fetch_one(&mut *db)
+        .await?;
         (k, "taxonomy.created")
     };
     audit(db, &saved, event, json!({"previous_version":p.p_version})).await?;

@@ -151,6 +151,14 @@ async fn mail(db: &mut PgConnection, p: Mail) -> Result<Value> {
     }
     let version = row.try_get::<i32, _>("version")?;
     let ticket:String=sqlx::query_scalar("insert into private.staff_mail_tests(protocol,settings_version,requested_by) values($1,$2,auth.uid()) returning id::text").bind(&p.p_protocol).bind(version).fetch_one(&mut *db).await?;
-    sqlx::query("insert into private.staff_mail_log(actor_id,settings_version,action,details) values(auth.uid(),$1,$2,$3::text::jsonb)").bind(version).bind(format!("{}_tested",p.p_protocol)).bind(json!({"status":"requested"}).to_string()).execute(db).await?;
+    sqlx::query(if p.p_protocol == "smtp" {
+        crate::activity_facts_sql::SMTP
+    } else {
+        crate::activity_facts_sql::IMAP
+    })
+    .bind(version)
+    .bind(json!({"status":"requested"}).to_string())
+    .execute(db)
+    .await?;
     Ok(json!(ticket))
 }

@@ -181,8 +181,11 @@ pub(super) async fn apply(
     company(db, org, false).await?;
     let config = current(db, &key, expected, false).await?;
     if let Some(contact) = validate(db, org, &config).await? {
-        sqlx::query("insert into private.operational_workspace(run_id,contact_id,version) values($1::text::uuid,$2::text::uuid,1)")
- .bind(run).bind(contact).execute(&mut *db).await?;
+        sqlx::query(crate::invoice_repository::business_activity::CREATED_OPERATIONAL_WORKSPACE)
+            .bind(run)
+            .bind(contact)
+            .execute(&mut *db)
+            .await?;
     }
     if delivery && config["delivery"].is_object() {
         if (config["delivery"]["mode"] == "onsite") != (mode == "onsite") {

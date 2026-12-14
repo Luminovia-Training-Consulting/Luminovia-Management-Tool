@@ -101,9 +101,18 @@ pub(super) async fn save(db: &mut PgConnection, input: Offer<'_>) -> Result<Stri
         .as_str()
         .or(r.try_get::<Option<&str>, _>("description")?)
         .unwrap_or_default();
-    let (job,version):(String,i32)=sqlx::query_as("insert into private.plan_cat_records(course_run_id,title,description,customer_name,delivery_type,location,time_zone,status,amount,currency,rate_unit,total_amount,terms,requires_contract,created_by,company_internal)
-        values($1::text::uuid,$2,$3,$4,$5,$6,$7,'filled',0,'EUR','fixed_total',0,$8,false,auth.uid(),true) returning id::text,terms_version")
-        .bind(run).bind(title).bind(desc).bind(r.try_get::<&str,_>("name")?).bind(r.try_get::<&str,_>("delivery_type")?).bind(r.try_get::<Option<&str>,_>("venue")?).bind(r.try_get::<&str,_>("time_zone")?).bind(terms).fetch_one(&mut *db).await?;
+    let (job, version): (String, i32) =
+        sqlx::query_as(crate::invoice_repository::business_activity::CREATED_PLAN_CAT_RECORDS)
+            .bind(run)
+            .bind(title)
+            .bind(desc)
+            .bind(r.try_get::<&str, _>("name")?)
+            .bind(r.try_get::<&str, _>("delivery_type")?)
+            .bind(r.try_get::<Option<&str>, _>("venue")?)
+            .bind(r.try_get::<&str, _>("time_zone")?)
+            .bind(terms)
+            .fetch_one(&mut *db)
+            .await?;
     sqlx::query("select set_config('luminovia.plan_job',$1,true)")
         .bind(&job)
         .execute(&mut *db)
@@ -111,9 +120,15 @@ pub(super) async fn save(db: &mut PgConnection, input: Offer<'_>) -> Result<Stri
     sqlx::query("insert into private.plan_cat_slots(job_id,course_session_id,starts_at,ends_at) select $1::text::uuid,id,starts_at,ends_at from private.plan_cat_sessions").bind(&job).execute(&mut *db).await?;
     sqlx::query("insert into private.plan_cat_requirements(job_id,topic_id) select $1::text::uuid,unnest($2::text[]::uuid[])").bind(&job).bind(input.ids).execute(&mut *db).await?;
     crate::invoice_repository::orders::begin(db).await?;
-    let claim:String=sqlx::query_scalar("insert into private.plan_cat_claims(job_id,lecturer_id,idempotency_key,amount,total_amount,currency,rate_unit,terms,terms_version)
-        values($1::text::uuid,$2::text::uuid,md5('recorded-course-json:'||$3::text)::uuid,0,0,'EUR','fixed_total',$4,$5) returning id::text")
-        .bind(&job).bind(&person).bind(input.key).bind(terms).bind(version).fetch_one(&mut *db).await?;
+    let claim: String =
+        sqlx::query_scalar(crate::invoice_repository::business_activity::CREATED_PLAN_CAT_CLAIMS)
+            .bind(&job)
+            .bind(&person)
+            .bind(input.key)
+            .bind(terms)
+            .bind(version)
+            .fetch_one(&mut *db)
+            .await?;
     crate::invoice_repository::orders::recorded::defer(db, &claim).await?;
     sqlx::query("insert into private.plan_cat_assignments(claim_id,lecturer_id,starts_at,ends_at) select $1::text::uuid,$2::text::uuid,starts_at,ends_at from private.plan_cat_slots").bind(&claim).bind(&person).execute(&mut *db).await?;
     sqlx::query("update private.plan_cat_runs set published=true where id=$1::text::uuid")

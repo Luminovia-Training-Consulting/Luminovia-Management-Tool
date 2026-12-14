@@ -206,12 +206,22 @@ pub(super) async fn reserve(
             .bind(input.name).bind(input.mime).bind(input.size).execute(&mut *db).await?;
         previous.checked_add(1).ok_or(INVALID)?
     } else {
-        sqlx::query("insert into private.reservation_write_document(id,owner_id,uploaded_by,scope,kind,room_id,job_id,
-          original_name,mime_type,size_bytes,client_id,message_only)
-          values($1::text::uuid,$2::text::uuid,auth.uid(),$3,$4,$5::text::uuid,$6::text::uuid,$7,$8,$9,$10::text::uuid,$11)")
-            .bind(&document).bind(owner).bind(input.scope).bind(input.kind).bind(input.room).bind(input.job)
-            .bind(input.name).bind(input.mime).bind(input.size).bind(input.request).bind(input.message_only)
-            .execute(&mut *db).await?;
+        sqlx::query(
+            crate::invoice_repository::business_activity::CREATED_RESERVATION_WRITE_DOCUMENT,
+        )
+        .bind(&document)
+        .bind(owner)
+        .bind(input.scope)
+        .bind(input.kind)
+        .bind(input.room)
+        .bind(input.job)
+        .bind(input.name)
+        .bind(input.mime)
+        .bind(input.size)
+        .bind(input.request)
+        .bind(input.message_only)
+        .execute(&mut *db)
+        .await?;
         1
     };
     let path = format!("{}/{document}/{version_id}", actor.id);

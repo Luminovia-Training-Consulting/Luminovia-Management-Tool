@@ -167,10 +167,23 @@ async fn insert(db: &mut PgConnection, r: &PgRow, key: &str) -> Result<String> {
         .unwrap_or_default()
         .checked_add(1)
         .ok_or(INVALID)?;
-    Ok(sqlx::query_scalar("insert into private.evidence_write_sub(session_id,revision,lecturer_id,outcome,actual_start,actual_end,time_zone,notes,correction_reason,scheduled_start,scheduled_end)
- values($1::text::uuid,$2,auth.uid(),$3,$4::text::timestamptz,$5::text::timestamptz,$6,$7,$8,$9::text::timestamptz,$10::text::timestamptz) returning id::text")
- .bind(key).bind(revision).bind(field(&data,"outcome")?).bind(time_value(&data,"actual_start")?.map(utc)).bind(time_value(&data,"actual_end")?.map(utc))
- .bind(field(&data,"time_zone")?).bind(field(&data,"notes")?).bind(field(&data,"correction_reason")?).bind(text(r,"starts_at")?).bind(text(r,"ends_at")?).fetch_one(db).await?)
+    Ok(
+        sqlx::query_scalar(
+            crate::invoice_repository::business_activity::CREATED_EVIDENCE_WRITE_SUB,
+        )
+        .bind(key)
+        .bind(revision)
+        .bind(field(&data, "outcome")?)
+        .bind(time_value(&data, "actual_start")?.map(utc))
+        .bind(time_value(&data, "actual_end")?.map(utc))
+        .bind(field(&data, "time_zone")?)
+        .bind(field(&data, "notes")?)
+        .bind(field(&data, "correction_reason")?)
+        .bind(text(r, "starts_at")?)
+        .bind(text(r, "ends_at")?)
+        .fetch_one(db)
+        .await?,
+    )
 }
 async fn transition(
     db: &mut PgConnection,

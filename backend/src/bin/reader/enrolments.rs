@@ -136,7 +136,7 @@ pub(super) fn commands(c: &mut Commands<'_, impl std::io::Write>) -> std::io::Re
  ("member","user_id","private.company_participant_memberships","(user_id,organisation_id) in(select person,organisation_id from private.enrol_target) and status='active'","select,update(user_id)")
  ])?;
     c.install("enrol_write_","exists(select from private.enrol_target)",&[
- ("registration","course_run_id,user_id,status,enrolled_by,updated_at","public.course_enrolments","(course_run_id,user_id) in(select id,person from private.enrol_target)","select,insert(course_run_id,user_id,status,enrolled_by),update(status,updated_at)"),
+ ("registration","course_run_id,user_id,status,enrolled_by,updated_at,course_content_version,course_completion_policy_version","public.course_enrolments","(course_run_id,user_id) in(select id,person from private.enrol_target)","select,insert(course_run_id,user_id,status,enrolled_by,course_content_version,course_completion_policy_version),update(status,updated_at,course_content_version)"),
  ("audit","actor_id,action,resource_id,details","public.audit_events","actor_id=auth.uid() and action='course.enrolment.changed' and resource_id in(select id from private.enrol_target)","insert"),
  ("rooms","id,owner_id","public.chat_rooms","kind='participant_course' and course_run_id in(select id from private.enrol_target)","select,update(id)"),
  ("members","room_id,user_id,joined_at,removed_at","public.chat_members","room_id in(select id from private.enrol_write_rooms) and user_id in(select person from private.enrol_target)","select,insert(room_id,user_id),update(joined_at,removed_at)"),

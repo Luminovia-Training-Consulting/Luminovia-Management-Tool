@@ -166,9 +166,17 @@ pub(super) async fn create(db: &mut PgConnection, p: Create) -> Result<Value> {
         return Err(ReadError::TooLarge);
     }
     let [course, claim, organisation] = links(db, v, [None, None, None]).await?;
-    let key:String=sqlx::query_scalar("insert into private.assist_write_tickets(requester_id,title,description,category,course_run_id,claim_id,organisation_id)
- values(auth.uid(),$1,$2,$3,$4::text::uuid,$5::text::uuid,$6::text::uuid) returning id::text")
- .bind(title).bind(description).bind(category).bind(course).bind(claim).bind(organisation).fetch_one(&mut *db).await?;
+    let key: String = sqlx::query_scalar(
+        crate::invoice_repository::business_activity::CREATED_ASSIST_WRITE_TICKETS,
+    )
+    .bind(title)
+    .bind(description)
+    .bind(category)
+    .bind(course)
+    .bind(claim)
+    .bind(organisation)
+    .fetch_one(&mut *db)
+    .await?;
     sqlx::query("insert into private.assist_write_events(ticket_id,actor_id,action) values($1::text::uuid,auth.uid(),'created')").bind(&key).execute(&mut *db).await?;
     receipt(db, &token, &signature, &key, "created").await?;
     sqlx::query("insert into private.assist_write_alerts(user_id,kind,resource_id) select id,'support_update',$1::text::uuid from private.assist_write_staff where id<>auth.uid() on conflict do nothing").bind(&key).execute(db).await?;
@@ -311,7 +319,14 @@ pub(super) async fn update(db: &mut PgConnection, p: Update) -> Result<Value> {
         "reply" | "internal_note" => {
             keys(v, &["body"])?;
             internal = action == "internal_note";
-            sqlx::query("insert into private.assist_update_messages(ticket_id,author_id,body,internal) values($1::text::uuid,auth.uid(),$2,$3)").bind(&key).bind(text(v,"body",12000)?).bind(internal).execute(&mut *db).await?;
+            sqlx::query(
+                crate::invoice_repository::business_activity::CREATED_ASSIST_UPDATE_MESSAGES,
+            )
+            .bind(&key)
+            .bind(text(v, "body", 12000)?)
+            .bind(internal)
+            .execute(&mut *db)
+            .await?;
         }
         "status" | "reopen" => {
             keys(v, &["reason", "status"])?;
@@ -378,7 +393,10 @@ pub(super) async fn update(db: &mut PgConnection, p: Update) -> Result<Value> {
         "attach" => internal = attach(db, &key, v, manager).await?,
         _ => return Err(BAD),
     }
-    sqlx::query("update private.assist_update_ticket set version=version+1,updated_at=clock_timestamp() where id=$1::text::uuid").bind(&key).execute(&mut *db).await?;
+    sqlx::query(crate::invoice_repository::business_activity::UPDATED_ASSIST_UPDATE_TICKET)
+        .bind(&key)
+        .execute(&mut *db)
+        .await?;
     sqlx::query("insert into private.assist_write_events(ticket_id,actor_id,action,reason,previous_status,new_status,internal) values($1::text::uuid,auth.uid(),$2,$3,$4,$5,$6)")
  .bind(&key).bind(action).bind(reason).bind(previous).bind(target).bind(internal).execute(&mut *db).await?;
     receipt(db, &token, &signature, &key, action).await?;

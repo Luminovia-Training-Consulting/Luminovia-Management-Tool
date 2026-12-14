@@ -202,15 +202,32 @@ impl Amendment {
         let teacher = text(c, "lecturer_id")?;
         let source = self.original.to_string();
         let proposal = self.accepted.to_string();
-        let key:String=sqlx::query_scalar("insert into private.correct_changes(claim_id,requester_id,lecturer_id,reason,status,original,proposed,source_hash,manager_approved_by,manager_approved_at,staff_direct)
- values($1::text::uuid,auth.uid(),$2::text::uuid,$3,'draft',$4::text::jsonb,$5::text::jsonb,$6,auth.uid(),$7::text::timestamptz,true) returning id::text")
- .bind(claim).bind(teacher).bind(reason).bind(&source).bind(&proposal).bind(&self.hash).bind(utc(Timestamp::now())).fetch_one(&mut *db).await?;
+        let key: String = sqlx::query_scalar(
+            crate::invoice_repository::business_activity::CREATED_CORRECT_CHANGES,
+        )
+        .bind(claim)
+        .bind(teacher)
+        .bind(reason)
+        .bind(&source)
+        .bind(&proposal)
+        .bind(&self.hash)
+        .bind(utc(Timestamp::now()))
+        .fetch_one(&mut *db)
+        .await?;
         sqlx::query("select set_config('luminovia.financial_amendment','rust-v1',true)")
             .execute(&mut *db)
             .await?;
-        let amendment:String=sqlx::query_scalar("insert into private.correct_amendments(claim_id,change_id,version,original,accepted,manager_id,lecturer_id,approval_mode)
- values($1::text::uuid,$2::text::uuid,$3,$4::text::jsonb,$5::text::jsonb,auth.uid(),$6::text::uuid,'staff_correction') returning id::text")
- .bind(claim).bind(&key).bind(self.version).bind(source).bind(proposal).bind(teacher).fetch_one(&mut *db).await?;
+        let amendment: String = sqlx::query_scalar(
+            crate::invoice_repository::business_activity::CREATED_CORRECT_AMENDMENTS,
+        )
+        .bind(claim)
+        .bind(&key)
+        .bind(self.version)
+        .bind(source)
+        .bind(proposal)
+        .bind(teacher)
+        .fetch_one(&mut *db)
+        .await?;
         sqlx::query("select set_config('luminovia.financial_amendment','',true)")
             .execute(&mut *db)
             .await?;
@@ -277,9 +294,19 @@ impl Amendment {
                         .await?
                         .is_none()
                 {
-                    sqlx::query("insert into private.correct_readiness(course_run_id,meeting_url,version) values($1::text::uuid,$2,1)").bind(run).bind(s("location")?).execute(&mut *db).await?;
+                    sqlx::query(crate::activity_facts_sql::CORRECT_INSERT)
+                        .bind(run)
+                        .bind(s("location")?)
+                        .execute(&mut *db)
+                        .await?;
                 } else {
-                    let n=sqlx::query("update private.correct_readiness set meeting_url=$1,version=$2,updated_at=$3::text::timestamptz where version=$4").bind(s("location")?).bind(version.checked_add(1).ok_or(STALE)?).bind(utc(Timestamp::now())).bind(version).execute(&mut *db).await?;
+                    let n = sqlx::query(crate::activity_facts_sql::CORRECT_UPDATE)
+                        .bind(s("location")?)
+                        .bind(version.checked_add(1).ok_or(STALE)?)
+                        .bind(utc(Timestamp::now()))
+                        .bind(version)
+                        .execute(&mut *db)
+                        .await?;
                     if n.rows_affected() != 1 {
                         return Err(STALE);
                     }

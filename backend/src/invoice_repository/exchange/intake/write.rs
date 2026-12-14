@@ -92,9 +92,7 @@ impl Import {
         let (course_topics, job_topics) =
             topics(db, &course.topics, offer.topics.as_deref()).await?;
         let template: String = sqlx::query_scalar(
-            "insert into private.import_templates
-            (title,description,syllabus,prerequisites,owner_organisation_id,exam_required)
-            values($1,$2,$3,$4,$5::text::uuid,$6) returning id::text",
+            crate::invoice_repository::business_activity::CREATED_IMPORT_TEMPLATES,
         )
         .bind(course.title.trim())
         .bind(&course.description)
@@ -126,10 +124,12 @@ impl Import {
             json!({"created":true}),
         )
         .await?;
+        let origin =
+            crate::invoice_repository::job_effects::origin(db, Some(&self.company)).await?;
         let run_id: String = sqlx::query_scalar(
             "insert into private.import_runs
-            (template_id,organisation_id,time_zone,delivery_type,venue,teaching_language,published)
-            values($1::text::uuid,$2::text::uuid,$3,$4,$5,$6,false) returning id::text",
+            (template_id,organisation_id,time_zone,delivery_type,venue,teaching_language,published,creation_origin)
+            values($1::text::uuid,$2::text::uuid,$3,$4,$5,$6,false,$7) returning id::text",
         )
         .bind(&template)
         .bind(&self.company)
@@ -137,8 +137,10 @@ impl Import {
         .bind(&run.delivery_type)
         .bind(&run.venue)
         .bind(run.teaching_language.as_deref())
+        .bind(origin)
         .fetch_one(&mut *db)
         .await?;
+        crate::invoice_repository::job_effects::inserted(db).await?;
         let starts = self
             .slots
             .iter()
@@ -149,13 +151,18 @@ impl Import {
             .iter()
             .map(|s| instant(s.1))
             .collect::<Result<Vec<_>>>()?;
-        sqlx::query("insert into private.import_sessions(course_run_id,starts_at,ends_at)
-            select $1::text::uuid,a::timestamptz,b::timestamptz from unnest($2::text[],$3::text[]) as t(a,b)")
-            .bind(&run_id).bind(starts).bind(ends).execute(&mut *db).await?;
+        sqlx::query(crate::invoice_repository::business_activity::CREATED_IMPORT_SESSIONS)
+            .bind(&run_id)
+            .bind(starts)
+            .bind(ends)
+            .execute(&mut *db)
+            .await?;
         self.delivery(db, &run_id).await?;
         if run.exam_required.unwrap_or(course.exam_required) {
-            sqlx::query("insert into private.import_exams(run_id,required,updated_by) values($1::text::uuid,true,auth.uid())")
-                .bind(&run_id).execute(&mut *db).await?;
+            sqlx::query(crate::invoice_repository::business_activity::CREATED_IMPORT_EXAMS)
+                .bind(&run_id)
+                .execute(&mut *db)
+                .await?;
         }
         audit(
             db,
@@ -165,13 +172,25 @@ impl Import {
         )
         .await?;
         // Never expose an already assigned internal job as a marketplace vacancy.
-        let job:String=sqlx::query_scalar("insert into private.import_jobs(course_run_id,title,description,customer_name,
-            delivery_type,location,time_zone,status,amount,currency,rate_unit,total_amount,terms,requires_contract,created_by,company_internal,claim_deadline)
-            values($1::text::uuid,$2,$3,$4,$5,$6,$7,'filled',0,'EUR','fixed_total',0,$8,false,auth.uid(),true,$9::text::timestamptz) returning id::text")
-            .bind(&run_id).bind(self.data.job_title()).bind(offer.description.as_ref().unwrap_or(&course.description))
-            .bind(company).bind(&run.delivery_type).bind(offer.location.as_ref().unwrap_or(&run.venue)).bind(&run.time_zone)
-            .bind(offer.terms.as_deref().unwrap_or("Accepted lecturer assignment terms.").trim())
-            .bind(offer.claim_deadline.as_deref()).fetch_one(&mut *db).await?;
+        let job: String =
+            sqlx::query_scalar(crate::invoice_repository::business_activity::CREATED_IMPORT_JOBS)
+                .bind(&run_id)
+                .bind(self.data.job_title())
+                .bind(offer.description.as_ref().unwrap_or(&course.description))
+                .bind(company)
+                .bind(&run.delivery_type)
+                .bind(offer.location.as_ref().unwrap_or(&run.venue))
+                .bind(&run.time_zone)
+                .bind(
+                    offer
+                        .terms
+                        .as_deref()
+                        .unwrap_or("Accepted lecturer assignment terms.")
+                        .trim(),
+                )
+                .bind(offer.claim_deadline.as_deref())
+                .fetch_one(&mut *db)
+                .await?;
         sqlx::query("insert into private.import_slots(job_id,course_session_id,starts_at,ends_at)
             select $1::text::uuid,id,starts_at,ends_at from private.import_sessions where course_run_id=$2::text::uuid")
             .bind(&job).bind(&run_id).execute(&mut *db).await?;
@@ -229,11 +248,14 @@ impl Import {
             .map(|b| format!("{b:02x}"))
             .collect::<String>();
         crate::invoice_repository::orders::begin(db).await?;
-        let claim=sqlx::query("insert into private.import_claims(job_id,lecturer_id,idempotency_key,amount,total_amount,currency,
-            rate_unit,terms,terms_version,contract_id)
-            select id,$1::text::uuid,$2::text::uuid,0,0,'EUR','fixed_total',terms,terms_version,$3::text::uuid
-            from private.import_jobs where id=$4::text::uuid returning id::text")
-            .bind(teacher).bind(key).bind(contract).bind(&target.job).fetch_one(&mut *db).await?;
+        let claim =
+            sqlx::query(crate::invoice_repository::business_activity::CREATED_IMPORT_CLAIMS)
+                .bind(teacher)
+                .bind(key)
+                .bind(contract)
+                .bind(&target.job)
+                .fetch_one(&mut *db)
+                .await?;
         let claim: &str = claim.try_get("id")?;
         crate::invoice_repository::orders::confirmed(db, claim).await?;
         sqlx::query("insert into private.import_assignments(claim_id,lecturer_id,starts_at,ends_at)

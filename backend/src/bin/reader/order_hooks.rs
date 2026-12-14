@@ -39,14 +39,14 @@ const FUNCTIONS: &[(&str, &str)] = &[
 
 const JOB_PATHS: &str = "current_setting('request.path',true) in ('/rpc/training_offer_creator_draft_action','/rpc/create_job','/rpc/create_capacity_job','/rpc/create_commission_job','/rpc/publish_client_request','/rpc/create_course_run_job','/rpc/create_training_offer_from_preset')";
 const REQUEST_PATHS: &str = "current_setting('request.path',true) in ('/rpc/company_import_course_json','/rpc/company_import_course_json_batch_item','/rpc/create_client_request','/rpc/create_client_request_with_brief','/rpc/repeat_client_request')";
-const CLAIM: &str = r#"(starts_with(current_query(),'insert into private.allocate_claims(')
+const CLAIM: &str = r#"((starts_with(current_query(),'insert into private.allocate_claims(') or starts_with(current_query(),'with changed as (insert into private.allocate_claims('))
  and current_setting('request.path',true) in ('/rpc/claim_job','/rpc/claim_replacement','/rpc/respond_job_substitution',
  '/rpc/confirm_training_block_assignment','/rpc/manual_assign_job','/rpc/manual_assign_job_with_exception','/rpc/replace_job_lecturer')
  and new.job_id::text=lower(current_setting('luminovia.offer_id',true))
  and new.lecturer_id::text=lower(current_setting('luminovia.teacher_id',true)))
- or (starts_with(current_query(),'insert into private.import_claims(')
+ or ((starts_with(current_query(),'insert into private.import_claims(') or starts_with(current_query(),'with changed as (insert into private.import_claims('))
  and current_setting('request.path',true) in ('/rpc/import_course_json','/rpc/import_course_json_batch_item'))
- or (starts_with(current_query(),'insert into private.plan_cat_claims(')
+ or ((starts_with(current_query(),'insert into private.plan_cat_claims(') or starts_with(current_query(),'with changed as (insert into private.plan_cat_claims('))
  and current_setting('request.path',true)='/rpc/platform_json_plan'
  and new.job_id::text=lower(current_setting('luminovia.plan_job',true))
  and new.lecturer_id::text=lower(current_setting('luminovia.plan_lecturer',true)))"#;
@@ -58,8 +58,8 @@ pub(super) fn install(out: &mut impl Write, login: &str) -> io::Result<()> {
             "select (case when encode(sha256(convert_to(pg_get_functiondef('private.{signature}'::regprocedure),'UTF8')),'hex')='{digest}' then '{login}' else '' end)::regrole;"
         )?;
     }
-    let submitted=format!("({JOB_PATHS} and starts_with(current_query(),'insert into private.create_job_requests('))
- or ({REQUEST_PATHS} and starts_with(current_query(),'insert into private.request_write_submissions('))");
+    let submitted=format!("({JOB_PATHS} and (starts_with(current_query(),'insert into private.create_job_requests(') or starts_with(current_query(),'with changed as (insert into private.create_job_requests(')))
+ or ({REQUEST_PATHS} and (starts_with(current_query(),'insert into private.request_write_submissions(') or starts_with(current_query(),'with changed as (insert into private.request_write_submissions(')))");
     let revision=format!("{submitted}
  or ({JOB_PATHS} and starts_with(current_query(),'update private.create_job_requests set job_id=') and new.status='published')
  or (current_setting('request.path',true)='/rpc/publish_client_request' and starts_with(current_query(),'update private.request_write_publication set ') and new.status='published')

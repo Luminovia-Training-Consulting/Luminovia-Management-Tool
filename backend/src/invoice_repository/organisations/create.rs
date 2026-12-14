@@ -49,15 +49,17 @@ pub(super) async fn company(db: &mut PgConnection, input: Company) -> Result<Val
         .fetch_one(&mut *db)
         .await?;
     context(db, "luminovia.organisation_target", &company).await?;
-    sqlx::query("insert into private.organisation_create_org(id,name,country,time_zone,industry,city,tags,archived_at)
-        values($1::text::uuid,$2,null,'Europe/Berlin','','','{}'::text[],null)")
-        .bind(&company).bind(name).execute(&mut *db).await?;
+    sqlx::query(crate::invoice_repository::business_activity::CREATED_ORGANISATION_CREATE_ORG)
+        .bind(&company)
+        .bind(name)
+        .execute(&mut *db)
+        .await?;
     let updated = sqlx::query("update private.organisation_create_details set private_notes=''")
         .execute(&mut *db)
         .await?;
     if updated.rows_affected() == 0 {
         sqlx::query(
-            "insert into private.organisation_create_details(organisation_id,private_notes) values($1::text::uuid,'')",
+            crate::invoice_repository::business_activity::CREATED_ORGANISATION_CREATE_DETAILS,
         )
         .bind(&company)
         .execute(&mut *db)

@@ -183,17 +183,15 @@ pub(in crate::invoice_repository::jobs) async fn respond(
         .bind(job)
         .execute(&mut *tx)
         .await?;
-    for (offer_id,version) in bounded(sqlx::query_as::<_,(String,i32)>("select id::text,version from private.handoff_close_market where status='open' order by id for update").fetch_all(&mut *tx).await?)?{
- let changed=sqlx::query("update private.handoff_close_market set status='cancelled',version=$2 where id=$1::text::uuid and version=$3").bind(&offer_id).bind(version.checked_add(1).ok_or(STALE)?).bind(version).execute(&mut *tx).await?;
- if changed.rows_affected()!=1{return Err(STALE)}
- let info=json!({"substitution_id":key,"original_claim_id":claim,"replacement_claim_id":new,"basis":"accepted_directed_handover","migration_reconciliation":false});
- sqlx::query("insert into private.handoff_close_events(actor_id,action,resource_id,details) values(auth.uid(),'replacement.superseded_by_directed_handover',$1::text::uuid,$2::text::jsonb)").bind(offer_id).bind(info.to_string()).execute(&mut *tx).await?;
- }
+    release::offers::directed(&mut tx, &key, claim, &new).await?;
     let n=sqlx::query("update private.handoff_write_offers set status='accepted',accepted_claim_id=$2::text::uuid,accept_request_id=$3::text::uuid,resolved_at=$4::text::timestamptz where id=$1::text::uuid and status='accepting'")
  .bind(&key).bind(&new).bind(req).bind(utc(Timestamp::now())).execute(&mut *tx).await?;
     if n.rows_affected() != 1 {
         return Err(STALE);
     }
+    sqlx::query("select set_config('luminovia.reconciled_claim','',true)")
+        .execute(&mut *tx)
+        .await?;
     close(
         &mut tx,
         &key,
