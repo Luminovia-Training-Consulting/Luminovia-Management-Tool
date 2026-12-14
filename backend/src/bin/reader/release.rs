@@ -3,13 +3,41 @@
 use super::{Projection, commands::Commands};
 pub(super) const PROJECTIONS: &[Projection] = &[
     Projection::new(
+        "decision_target",
+        r#"select c.id,c.job_id,c.lecturer_id,c.status,c.lecturer_id=auth.uid() as own,
+ exists(select from public.invoice_items x where x.claim_id=c.id) billed,
+ exists(select from private.emergency_assignment_days e where e.source_claim_id=c.id) emergency
+ from public.job_claims c where c.id=nullif(current_setting('luminovia.release_id',true),'')::uuid and (
+ (current_setting('request.path',true) in ('/rpc/decide_company_lecturer','/rpc/release_company_rejection')
+  and exists(select from private.reader_job_owners o join private.dashboard_memberships m using(organisation_id) where o.job_id=c.job_id))
+ or (current_setting('request.path',true)='/rpc/resolve_company_invoice_rejection' and (select finance from private.analytics_actor)))"#,
+    ),
+    Projection::new(
+        "decision_pending",
+        r#"select c.id,c.job_id,j.title,p.display_name,d.decided_at
+ from private.company_lecturer_decisions d join public.job_claims c on c.id=d.claim_id
+ join public.jobs j on j.id=c.job_id join public.profiles p on p.id=c.lecturer_id
+ where d.decision='review_required' and (select finance from private.analytics_actor)"#,
+    ),
+    Projection::new(
+        "decision_invoices",
+        r#"select x.claim_id,i.id,i.number,i.status,i.created_at,x.active,
+ exists(select from public.payment_records p where p.invoice_id=i.id and p.voided_at is null) paid
+ from public.invoice_items x join private.decision_pending d on d.id=x.claim_id join public.invoices i on i.id=x.invoice_id"#,
+    ),
+    Projection::new(
+        "decision_sessions",
+        r#"select s.starts_at from public.assignment_sessions s join private.decision_target t on t.id=s.claim_id
+ where s.released_at is null"#,
+    ),
+    Projection::new(
         "release_claims",
         r#"select c.id,c.job_id,c.lecturer_id,c.status,c.lecturer_id=a.id as own,j.title,j.course_run_id,
  exists(select from public.invoice_items i where i.claim_id=c.id) as invoiced,
  exists(select from private.emergency_assignment_days e where e.source_claim_id=c.id) as emergency,
  (select s.starts_at from public.assignment_sessions s where s.claim_id=c.id order by s.starts_at limit 1) as first_start
  from public.job_claims c join public.jobs j on j.id=c.job_id cross join private.market_actor a
- where a.manager or a.id=c.lecturer_id or (current_setting('request.path',true)='/rpc/claim_replacement' and a.teacher and exists(select from private.replacement_offers o
+ where a.manager or a.id=c.lecturer_id or c.id in(select id from private.decision_target) or (current_setting('request.path',true)='/rpc/claim_replacement' and a.teacher and exists(select from private.replacement_offers o
  where o.original_claim_id=c.id and o.status='open' and o.id=nullif(current_setting('luminovia.replacement_id',true),'')::uuid and (o.mode='open' or a.id=any(o.invited_user_ids)))) or (current_setting('request.path',true)='/rpc/respond_job_substitution' and
  exists(select from private.job_substitutions sub where sub.original_claim_id=c.id and sub.target_user_id=a.id
  and sub.id=nullif(current_setting('luminovia.substitution_id',true),'')::uuid and sub.status in ('pending','accepting')))"#,
@@ -25,7 +53,7 @@ pub(super) const PROJECTIONS: &[Projection] = &[
         "release_target",
         r#"select c.id,c.job_id,c.lecturer_id,c.course_run_id from private.release_claims c cross join private.market_actor a
  where c.id=nullif(current_setting('luminovia.release_id',true),'')::uuid and (
- (current_setting('request.path',true)='/rpc/claim_replacement' and a.teacher and exists(select from private.replacement_offers o
+ c.id in(select id from private.decision_target) or (current_setting('request.path',true)='/rpc/claim_replacement' and a.teacher and exists(select from private.replacement_offers o
  where o.original_claim_id=c.id and o.status='open' and o.id=nullif(current_setting('luminovia.replacement_id',true),'')::uuid and (o.mode='open' or a.id=any(o.invited_user_ids)))) or (current_setting('request.path',true) in ('/rpc/request_replacement','/rpc/propose_job_substitution','/rpc/substitution_candidates') and (a.manager or (a.teacher and c.own)))
  or (current_setting('request.path',true)='/rpc/respond_job_substitution' and a.teacher and exists(select from private.job_substitutions sub
  where sub.original_claim_id=c.id and sub.target_user_id=a.id and sub.id=nullif(current_setting('luminovia.substitution_id',true),'')::uuid and sub.status in ('pending','accepting')))
@@ -88,6 +116,15 @@ pub(super) const PROJECTIONS: &[Projection] = &[
     ),
 ];
 pub(super) fn commands(c: &mut Commands<'_, impl std::io::Write>) -> std::io::Result<()> {
+    c.install("decision_write_","exists(select from private.decision_target)",&[
+ ("profiles","id","public.profiles","id=auth.uid() and active","select,update(id)"),
+ ("items","claim_id,decision,decided_by,decided_at","private.company_lecturer_decisions","claim_id in(select id from private.decision_target)","select,insert(claim_id,decision,decided_by),update(decision,decided_by,decided_at)"),
+ ("rejections","claim_id,rejection_released_at,rejection_released_by","private.company_lecturer_decisions","current_setting('request.path',true)='/rpc/release_company_rejection' and decision='rejected' and claim_id in(select c.id from public.job_claims c join private.decision_target d on d.job_id=c.job_id and d.lecturer_id=c.lecturer_id)","select,update(rejection_released_at,rejection_released_by)"),
+ ("invoices","id","public.invoices","current_setting('request.path',true)='/rpc/resolve_company_invoice_rejection' and id in(select i.id from private.decision_invoices i join private.decision_target d on d.id=i.claim_id)","select,update(id)"),
+ ("reviews","claim_id,reviewer_id,note","private.company_rejection_finance_resolutions","current_setting('request.path',true)='/rpc/resolve_company_invoice_rejection' and claim_id in(select id from private.decision_target)","select(claim_id),insert"),
+ ("actions","actor_id,request_id,payload,result","private.job_lifecycle_requests","actor_id=auth.uid() and result in(select id from private.decision_target)","insert"),
+ ("audit","actor_id,action,resource_id,details","public.audit_events","actor_id=auth.uid() and resource_id in(select id from private.decision_target) and action in ('company.lecturer_rejection_released','company.lecturer_rejection_finance_review','company.lecturer_accepted','company.lecturer_rejected','company.rejection_finance_resolved')","insert")
+ ])?;
     c.install("handover_write_","(select manager from private.market_actor) and current_setting('request.path',true)='/rpc/replace_job_lecturer'",&[
  ("blocks","job_id,authorized_publication","private.training_block_imports","job_id=(select job_id from private.release_target)","select,update(authorized_publication)"),
  ("approvals","job_id,lecturer_id,request_id,approved_by,reason","private.training_block_assignment_approvals","job_id=(select job_id from private.release_target) and lecturer_id=(select teacher from private.allocation_scope) and approved_by=auth.uid()","insert")
@@ -114,7 +151,7 @@ pub(super) fn commands(c: &mut Commands<'_, impl std::io::Write>) -> std::io::Re
     )?;
     c.install("release_write_","exists(select from private.release_target)",&[
  ("claims","id,status","public.job_claims","id=(select id from private.release_target)","select,update(status)"),
- ("jobs","id,status,capacity,lifecycle_version,claim_deadline","public.jobs","id=(select job_id from private.release_target)","select,update(status,lifecycle_version)"),
+ ("jobs","id,status,capacity,lifecycle_version,claim_deadline","public.jobs","id=(select job_id from private.release_target)","select,update(status,lifecycle_version,claim_deadline)"),
  ("slots","claim_id,released_at","public.assignment_sessions","claim_id=(select id from private.release_target)","select,update(released_at)"),
  ("events","claim_id,actor_id,event_type","public.claim_events","actor_id=auth.uid() and claim_id=(select id from private.release_target) and event_type in ('cancelled','substituted_out')","insert"),
  ("items","id,claim_id,lecturer_id,status,reason,review_reason,reviewed_by,resolved_at","private.assignment_withdrawals","claim_id=(select id from private.release_target) and lecturer_id=(select lecturer_id from private.release_target)","select,insert(claim_id,lecturer_id,status,reason,resolved_at),update(status,review_reason,reviewed_by,resolved_at)"),

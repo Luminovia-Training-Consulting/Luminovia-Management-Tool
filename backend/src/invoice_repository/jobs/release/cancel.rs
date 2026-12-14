@@ -31,6 +31,18 @@ impl Locked {
         why: &str,
         reopen: bool,
     ) -> Result<()> {
+        self.finish(db, Some(request), why, reopen).await
+    }
+    pub(super) async fn company_release(&self, db: &mut PgConnection, why: &str) -> Result<()> {
+        self.finish(db, None, why, true).await
+    }
+    async fn finish(
+        &self,
+        db: &mut PgConnection,
+        request: Option<&str>,
+        why: &str,
+        reopen: bool,
+    ) -> Result<()> {
         if self.first <= Timestamp::now() {
             return Err(BAD);
         }
@@ -44,7 +56,10 @@ impl Locked {
         } else {
             Vec::new()
         };
-        let state = if !recipients.is_empty() {
+        let public = matches!(self.state.as_str(), "published" | "filled");
+        let state = if request.is_none() && !public {
+            &self.state
+        } else if !recipients.is_empty() || request.is_none() {
             "published"
         } else if self.state == "archived" || other_draft {
             "archived"
@@ -52,6 +67,9 @@ impl Locked {
             "draft"
         };
         let version = self.version.checked_add(1).ok_or(STALE)?;
+        sqlx::query("select set_config('luminovia.offer_revision','rust-v1',true)")
+            .execute(&mut *db)
+            .await?;
         let n=sqlx::query("update private.release_write_jobs set status=$1,lifecycle_version=$2 where lifecycle_version=$3")
  .bind(state).bind(version).bind(self.version).execute(&mut *db).await?;
         if n.rows_affected() != 1 {
@@ -75,8 +93,12 @@ impl Locked {
         )
         .await?;
         let payload = json!({"action":"cancel","claim_id":self.claim,"reason":why});
-        sqlx::query("insert into private.release_write_actions(actor_id,request_id,payload,result) values(auth.uid(),$1::text::uuid,$2::text::jsonb,$3::text::uuid)")
+        if let Some(request) = request {
+            sqlx::query("insert into private.release_write_actions(actor_id,request_id,payload,result) values(auth.uid(),$1::text::uuid,$2::text::jsonb,$3::text::uuid)")
  .bind(request).bind(payload.to_string()).bind(&self.claim).execute(&mut *db).await?;
+        } else {
+            sqlx::query("insert into private.decision_write_actions(actor_id,request_id,payload,result) values(auth.uid(),gen_random_uuid(),$1::text::jsonb,$2::text::uuid)").bind(payload.to_string()).bind(&self.claim).execute(&mut *db).await?;
+        }
         if !recipients.is_empty() {
             sqlx::query("update private.release_write_notices set read_at=null,created_at=clock_timestamp()
  where kind='job_reopened' and resource_id=$1::text::uuid and user_id=any($2::text[]::uuid[]) and created_at<transaction_timestamp()")
