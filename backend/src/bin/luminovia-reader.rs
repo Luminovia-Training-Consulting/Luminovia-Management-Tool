@@ -2,6 +2,8 @@
 //! owner pipes this into psql. The API process has no installation privilege.
 #[path = "reader/access.rs"]
 mod access;
+#[path = "reader/accounting.rs"]
+mod accounting;
 #[path = "reader/allocation.rs"]
 mod allocation;
 #[path = "reader/analytics.rs"]
@@ -233,6 +235,7 @@ fn main() -> io::Result<()> {
         .chain(access::PROJECTIONS)
         .chain(analytics::PROJECTIONS)
         .chain(settlement::PROJECTIONS)
+        .chain(accounting::PROJECTIONS)
         .chain(reconciliation::PROJECTIONS)
         .chain(learning::PROJECTIONS)
         .chain(work::PROJECTIONS)

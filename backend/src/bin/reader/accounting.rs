@@ -1,0 +1,53 @@
+//! Invoice evidence is scoped by source and actor. Restrict company reads
+//! even when the actor also has global financial privileges.
+use super::Projection;
+pub(super) const PROJECTIONS: &[Projection] = &[
+    Projection::new(
+        "register_lecturer",
+        r#"select i.id,i.number,i.issued_on,i.due_on,i.currency,i.total_amount,i.status,i.created_at,
+ v.document_id,v.id document_version_id,v.sha256 document_sha256
+ from public.invoices i join public.document_versions v on v.id=i.document_version_id cross join private.analytics_actor a
+ where (current_setting('luminovia.register_source',true)='own' and i.user_id=a.id)
+ or (current_setting('luminovia.register_source',true)='lecturer_all' and a.finance)"#,
+    ),
+    Projection::new(
+        "register_lecturer_links",
+        r#"select x.invoice_id,x.claim_id,x.active,c.job_id,j.title,customer.customer_name
+ from public.invoice_items x join private.register_lecturer i on i.id=x.invoice_id
+ join public.job_claims c on c.id=x.claim_id join public.jobs j on j.id=c.job_id
+ left join public.jobs customer on customer.id=j.id and exists(select from private.reader_customer_jobs x where x.id=j.id)"#,
+    ),
+    Projection::new(
+        "register_lecturer_paid",
+        r#"select p.invoice_id,p.id,p.amount,p.currency,p.paid_at,p.reference,p.voided_at,p.void_reason,p.created_at
+ from public.payment_records p join private.register_lecturer i on i.id=p.invoice_id"#,
+    ),
+    Projection::new(
+        "register_customer",
+        r#"select i.id,i.number,i.issued_on,i.due_on,i.currency,i.total_amount,i.created_at,
+ i.document_id,i.document_version_id,i.document_sha256,i.organisation_id,o.name organisation_name,
+ case when a.gross and current_setting('luminovia.register_source',true)='customer' then i.accepted_charge_total end accepted_charge_total,
+ case when a.gross and current_setting('luminovia.register_source',true)='customer' then i.difference_reason end difference_reason
+ from private.accounting_customer_invoices i join public.organisations o on o.id=i.organisation_id cross join private.analytics_actor a
+ left join private.dashboard_memberships m on m.organisation_id=i.organisation_id
+ where (current_setting('luminovia.register_source',true)='company' and m.organisation_id is not null)
+ or (current_setting('luminovia.register_source',true)='customer' and (a.gross or m.organisation_id is not null))"#,
+    ),
+    Projection::new(
+        "register_customer_links",
+        r#"select i.id invoice_id,r.pos,r.item->>'job_id' job_id,r.item->>'title' title,
+ case when a.gross and current_setting('luminovia.register_source',true)='customer' then r.item->>'claim_id' end claim_id
+ from private.accounting_customer_invoices i join private.register_customer c on c.id=i.id cross join private.analytics_actor a
+ cross join lateral jsonb_array_elements(i.claim_references) with ordinality r(item,pos)"#,
+    ),
+    Projection::new(
+        "register_customer_paid",
+        r#"select p.invoice_id,p.id,p.amount,i.currency,p.paid_at,p.reference,p.reverses_id,p.created_at
+ from private.accounting_customer_payments p join private.register_customer i on i.id=p.invoice_id"#,
+    ),
+    Projection::new(
+        "register_notes",
+        r#"select c.invoice_id,c.id,c.reference,c.issued_on,c.currency,c.amount,c.reason,c.document_id,c.document_version_id,c.document_sha256,c.created_at
+ from private.accounting_customer_credit_notes c where exists(select from private.analytics_actor where gross)"#,
+    ),
+];

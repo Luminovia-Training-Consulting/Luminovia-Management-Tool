@@ -3,7 +3,9 @@
 mod pricing;
 pub use pricing::{PRICING_ROUTES, PricingRequest};
 mod access;
+mod accounting;
 mod api_routes;
+pub use accounting::{ACCOUNTING_ROUTES, AccountingRequest};
 mod catalogue;
 pub use catalogue::{CATALOGUE_ROUTES, CatalogueRequest};
 mod jobs;

@@ -6,7 +6,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 const root = new URL("../../", import.meta.url);
 const file = new URL("deploy/hostinger/Caddyfile", root);
 const names = new Map();
-for (const module of ["jobs", "preferences", "catalogue"]) {
+for (const module of ["jobs", "preferences", "catalogue", "accounting"]) {
   const source = readFileSync(
     new URL(`backend/src/invoice_repository/${module}.rs`, root),
     "utf8",

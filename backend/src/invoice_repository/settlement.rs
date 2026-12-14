@@ -38,7 +38,7 @@ pub(super) struct Balance {
     received: i128,
     refunded: i128,
 }
-fn fixed(n: i128) -> Result<String, ReadError> {
+pub(super) fn fixed(n: i128) -> Result<String, ReadError> {
     if n.unsigned_abs() > 999_999_999_999 {
         return Err(ReadError::Invalid);
     }
