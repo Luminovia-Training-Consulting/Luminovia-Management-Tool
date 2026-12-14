@@ -137,5 +137,26 @@ fn route(v: Value) -> Option<Value> {
     if lines {
         args["p_render_lines"] = Value::Bool(true);
     }
-    Some(json!({"name":name,"args":args,"renderLines":lines}))
+    // Only the authorized resource ID enters the admin journal. Neither
+    // private chat downloads nor qualification passports are journalled.
+    let journal = match kind {
+        "participant_submission" => Some(id("version_id")?),
+        "resource"
+        | "exam"
+        | "wiki_resource"
+        | "request_resource"
+        | "attendance"
+        | "attendance_session"
+        | "attendance_evidence"
+        | "completion"
+        | "assignment_confirmation"
+        | "retained_course_file" => Some(id("id")?),
+        _ => None,
+    };
+    let receipt = match kind {
+        "participant_submission" => "submission",
+        "retained_course_file" => "retained",
+        _ => "none",
+    };
+    Some(json!({"name":name,"args":args,"renderLines":lines,"journal":journal,"receipt":receipt}))
 }

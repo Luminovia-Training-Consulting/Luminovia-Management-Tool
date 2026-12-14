@@ -4,13 +4,17 @@ import {readMatchingFileBytes, sha256FileHex, webFileBytes} from "../_shared/fil
 import {boundedBytes, boundedJson, RequestBodyTooLarge} from "../_shared/bounded-body.ts";
 import {academyPdfBrand} from "./brand.ts";
 
+export interface DocumentCommand {
+    name: string;
+    renderLines: boolean;
+    journal: string | null;
+    receipt: "none" | "submission" | "retained";
+    args: Record<string, unknown>;
+}
+
 interface Dependencies {
     origins: string[];
-    documentInput?: (body: Record<string, unknown>) => Promise<{
-        name: string;
-        renderLines: boolean;
-        args: Record<string, unknown>;
-    } | null>;
+    documentInput?: (body: Record<string, unknown>) => Promise<DocumentCommand | null>;
     authenticate: (token: string) => Promise<boolean | string>;
     recordDownload?: (actor: string, resource: string) => Promise<void>;
     rpc: (
@@ -106,7 +110,9 @@ export function createCourseDocumentHandler(dependencies: Dependencies) {
                 );
             if (!command) return json(400, "invalid_request");
             const {name, args, renderLines: nativeLines} = command;
-            if (typeof nativeLines !== "boolean" || nativeLines !== (args.p_render_lines === true)) {
+            if ((command.journal !== null && !uuid(command.journal)) ||
+                !["none", "submission", "retained"].includes(command.receipt) ||
+                typeof nativeLines !== "boolean" || nativeLines !== (args.p_render_lines === true)) {
                 return json(503, "document_unavailable");
             }
             const first = await dependencies.rpc(token, name, args);
@@ -216,8 +222,8 @@ export function createCourseDocumentHandler(dependencies: Dependencies) {
             if (!actor) {
                 return json(403, "document_unavailable");
             }
-            const finalArgs = retained ? {...args, p_record_access: true}
-                : submission ? {...args, p_record: true} : args;
+            const finalArgs = command.receipt === "retained" ? {...args, p_record_access: true}
+                : command.receipt === "submission" ? {...args, p_record: true} : args;
             const preparedFacts = JSON.stringify(first.data);
             const final = await dependencies.rpc(token, name, finalArgs);
             if (
@@ -227,17 +233,8 @@ export function createCourseDocumentHandler(dependencies: Dependencies) {
             ) {
                 return json(403, "document_changed_or_revoked");
             }
-            // Do not turn private chat activity or a qualification passport into
-            // an administrative surveillance record. Nothing identifying the file
-            // beyond the authorised resource ID leaves this boundary.
-            const journalled = [
-                "resource", "exam", "wiki_resource", "request_resource",
-                "attendance", "attendance_session", "attendance_evidence",
-                "completion", "assignment_confirmation", "participant_submission",
-                "retained_course_file",
-            ].includes(kind);
-            const resource = submission ? body.version_id : body.id;
-            if (journalled && dependencies.recordDownload) {
+            const resource = command.journal;
+            if (resource !== null && dependencies.recordDownload) {
                 if (!uuid(actor) || !uuid(resource)) return json(503, "document_unavailable");
                 await dependencies.recordDownload(actor, resource);
                 // The receipt is another asynchronous boundary. Read the

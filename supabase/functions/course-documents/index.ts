@@ -3,7 +3,7 @@ import { nativeEnabled, nativeUser, nativeService, storageOnly, workerRequest } 
 import {documentFacts} from "./rust-facts.ts";
 import {withRequestLogging} from "../_shared/request-logging.ts";
 import {createClient} from "npm:@supabase/supabase-js@2.119.0";
-import {createCourseDocumentHandler} from "./handler.ts";
+import {createCourseDocumentHandler, type DocumentCommand} from "./handler.ts";
 
 const url = Deno.env.get("SUPABASE_URL") ?? "",
     key = Deno.env.get("SUPABASE_ANON_KEY") ?? "";
@@ -24,7 +24,7 @@ const nativeDocumentRendering = nativeEnabled("PORTAL_RUST_EDGE_USERS");
 Deno.serve(withRequestLogging("course-documents",
     createCourseDocumentHandler({
         documentInput: storageOnly ? async (input) => {
-            const result = await workerRequest<{name: string; renderLines: boolean; args: Record<string, unknown>}>(
+            const result = await workerRequest<DocumentCommand>(
                 "files", "document_input", JSON.stringify(input),
             );
             if (result.error) throw new Error("document_unavailable");
