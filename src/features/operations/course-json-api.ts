@@ -139,7 +139,7 @@ async function prepareCourseJsonMaterial(
       session.access_token,
     );
     if (indexed) return indexed;
-    if (indexed === undefined) {
+    if (!import.meta.env.PORTAL_STORAGE_ONLY && indexed === undefined) {
       const lookup = client
         .from("documents")
         .select("current_version_id")

@@ -34,9 +34,9 @@ export const topicsQuery = queryOptions({
   queryKey: ["topics"],
   queryFn: async ({ signal }) => {
     const topics = await directoryTopics(signal);
-    if (topics !== undefined) {
+    if (import.meta.env.PORTAL_STORAGE_ONLY || topics !== undefined) {
       const collator = new Intl.Collator("de");
-      return topics.sort((a, b) => collator.compare(a.label_de, b.label_de));
+      return topics!.sort((a, b) => collator.compare(a.label_de, b.label_de));
     }
     const { data, error } = await db()
       .from("topics")
@@ -71,7 +71,8 @@ export async function readOwnAllocation(
     signal,
     token,
   );
-  if (indexed !== undefined) return indexed;
+  if (import.meta.env.PORTAL_STORAGE_ONLY || indexed !== undefined)
+    return indexed ?? null;
   const query = db()
     .from("job_claims")
     .select(
@@ -98,7 +99,8 @@ export const userRolesQuery = (id: string) =>
         { p_lookup: "roles", user: id },
         signal,
       );
-      if (roles !== undefined) return roles;
+      if (import.meta.env.PORTAL_STORAGE_ONLY || roles !== undefined)
+        return roles!;
       const result = await db()
         .from("user_roles")
         .select("role")

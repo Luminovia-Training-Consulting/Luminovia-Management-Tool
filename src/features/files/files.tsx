@@ -3,7 +3,7 @@
  * dialogs recheck exact resource access independently of filtered result pages;
  * transferred upload bytes alone do not confirm server-side validation.
  */
-import { documentIndex, versionHistory } from "./document-index";
+import { documentVersion, versionHistory } from "./document-index";
 import { DismissiblePanel } from "../../components/dismissible-panel";
 import { isDatabasePermissionDenied } from "../../lib/database-errors";
 import {
@@ -314,25 +314,7 @@ function Versions({ file, actor }: { file: PortalDocument; actor: string }) {
   const [busy, setBusy] = useState(false);
   const versions = useQuery({
     queryKey: ["document-versions", file.id, actor],
-    queryFn: async ({ signal }) => {
-      const history = await versionHistory(file.id, signal);
-      if (history !== undefined) return history;
-      const { data, error } = await db()
-        .from("document_versions")
-        .select("id,version,status,created_at,original_name,sha256")
-        .eq("document_id", file.id)
-        .order("version", { ascending: false })
-        .abortSignal(signal);
-      if (error) throw error;
-      return data as {
-        id: string;
-        version: number;
-        status: string;
-        created_at: string;
-        original_name: string;
-        sha256: string;
-      }[];
-    },
+    queryFn: ({ signal }) => versionHistory(file.id, signal),
   });
   if (versions.isPending) return <Loading />;
   if (versions.isError)
@@ -466,26 +448,8 @@ export function DocumentDetails({
       file.id,
       file.current_version_id,
     ],
-    queryFn: async ({ signal }) => {
-      const indexed = await documentIndex(
-        "versions",
-        {
-          document: file.id,
-          version: file.current_version_id!,
-        },
-        signal,
-      );
-      if (indexed !== undefined) return indexed[0] ?? null;
-      const { data, error } = await db()
-        .from("document_versions")
-        .select("version")
-        .eq("document_id", file.id)
-        .eq("id", file.current_version_id!)
-        .abortSignal(signal)
-        .maybeSingle();
-      if (error) throw error;
-      return data as { version: number } | null;
-    },
+    queryFn: ({ signal }) =>
+      documentVersion(file.id, file.current_version_id!, signal),
     enabled: Boolean(file.current_version_id),
     staleTime: 0,
     refetchOnMount: "always",

@@ -36,8 +36,8 @@ async function readSelectedDocuments(
       signal,
       checked.session.access_token,
     );
-    if (indexed !== undefined) {
-      for (const row of indexed) rows.set(row.id, row);
+    if (import.meta.env.PORTAL_STORAGE_ONLY || indexed !== undefined) {
+      for (const row of indexed!) rows.set(row.id, row);
       continue;
     }
     const { data, error } = await checked.client

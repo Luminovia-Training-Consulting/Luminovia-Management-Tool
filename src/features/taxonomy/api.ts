@@ -105,7 +105,8 @@ export const taxonomyParentsQuery = (actor: string) =>
     queryFn: async ({ signal }) => {
       const pageSize = 500;
       const indexed = await directoryParents(signal);
-      if (indexed !== undefined) return indexed;
+      if (import.meta.env.PORTAL_STORAGE_ONLY || indexed !== undefined)
+        return indexed!;
       const parents: TaxonomyParent[] = [];
       let after: string | undefined;
       do {

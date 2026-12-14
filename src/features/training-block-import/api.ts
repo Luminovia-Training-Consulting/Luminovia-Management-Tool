@@ -230,7 +230,8 @@ export async function findStoredTrainingBlockPdf(
     sha256,
     bytes,
   });
-  if (indexed !== undefined) return indexed;
+  if (import.meta.env.PORTAL_STORAGE_ONLY || indexed !== undefined)
+    return indexed ?? null;
   const { data, error } = await db()
     .from("documents")
     .select(

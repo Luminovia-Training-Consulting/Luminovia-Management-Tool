@@ -251,7 +251,8 @@ function JobSourceDownload({
         { job: jobId, sha256: source.sha256 },
         signal,
       );
-      if (indexed !== undefined) return indexed;
+      if (import.meta.env.PORTAL_STORAGE_ONLY || indexed !== undefined)
+        return indexed ?? null;
       const { data, error } = await db()
         .from("document_versions")
         .select(

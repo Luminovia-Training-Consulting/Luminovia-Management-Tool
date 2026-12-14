@@ -79,7 +79,8 @@ export const dashboardAssignmentFeesQuery = (
       const indexed = await nativeRead<
         Pick<Claim, "job_id" | "total_amount" | "currency">[]
       >("my_assignment_fees", { p_actor: actor, p_job_ids: jobIds }, signal);
-      if (indexed !== undefined) return indexed;
+      if (import.meta.env.PORTAL_STORAGE_ONLY || indexed !== undefined)
+        return indexed!;
       const { data, error } = await db()
         .from("job_claims")
         .select("job_id,total_amount,currency")

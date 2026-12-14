@@ -85,9 +85,17 @@ export const privateCalendarEventsQuery = (
   queryOptions({
     // Editing, importing and recurring-event actions invalidate this actor prefix.
     queryKey: ["events", actor, window.from, window.to],
-    queryFn: async ({ signal }) =>
-      (await calendarRows(actor, window, "personal", personal, signal)) ??
-      readDirectoryPages<PersonalEvent>((start, end) =>
+    queryFn: async ({ signal }) => {
+      const rows = await calendarRows(
+        actor,
+        window,
+        "personal",
+        personal,
+        signal,
+      );
+      if (import.meta.env.PORTAL_STORAGE_ONLY || rows !== undefined)
+        return rows!;
+      return readDirectoryPages<PersonalEvent>((start, end) =>
         db()
           .from("personal_events")
           .select(
@@ -100,7 +108,8 @@ export const privateCalendarEventsQuery = (
           .order("id")
           .range(start, end)
           .abortSignal(signal),
-      ),
+      );
+    },
   });
 
 type AssignmentSlot = {
@@ -118,9 +127,17 @@ export const calendarAssignmentsQuery = (
   queryOptions({
     // Assignment and job mutations already invalidate the ["claims", actor] prefix.
     queryKey: ["claims", actor, "calendar", window.from, window.to],
-    queryFn: async ({ signal }) =>
-      (await calendarRows(actor, window, "assignments", assignment, signal)) ??
-      readDirectoryPages<AssignmentSlot>((start, end) =>
+    queryFn: async ({ signal }) => {
+      const rows = await calendarRows(
+        actor,
+        window,
+        "assignments",
+        assignment,
+        signal,
+      );
+      if (import.meta.env.PORTAL_STORAGE_ONLY || rows !== undefined)
+        return rows!;
+      return readDirectoryPages<AssignmentSlot>((start, end) =>
         db()
           .from("assignment_sessions")
           .select("id,starts_at,ends_at,job_claims!inner(job_id)")
@@ -134,7 +151,8 @@ export const calendarAssignmentsQuery = (
           .order("id")
           .range(start, end)
           .abortSignal(signal),
-      ),
+      );
+    },
   });
 
 /** Deep links can jump to an assignment outside the current window without loading its history. */

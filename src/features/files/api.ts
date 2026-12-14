@@ -720,7 +720,8 @@ export const documentQuery = (actor: string, id: string) =>
     queryKey: ["document", actor, id],
     queryFn: async ({ signal }) => {
       const indexed = await documentIndex("documents", { ids: [id] }, signal);
-      if (indexed !== undefined) return indexed[0] ?? null;
+      if (import.meta.env.PORTAL_STORAGE_ONLY || indexed !== undefined)
+        return indexed![0] ?? null;
       const { data, error } = await db()
         .from("documents")
         .select<string, PortalDocument>(documentMetadataColumns)
@@ -768,7 +769,7 @@ export const documentsQuery = (
           },
           signal,
         );
-        if (page === undefined) {
+        if (!import.meta.env.PORTAL_STORAGE_ONLY && page === undefined) {
           const query = db()
             .from("documents")
             .select<string, PortalDocument>(documentMetadataColumns)
@@ -792,6 +793,8 @@ export const documentsQuery = (
           if (error) throw error;
           page = data ?? [];
         }
+        if (!Array.isArray(page) || page.length > size)
+          throw new Error("invalid_document_page");
         const last = page.at(-1);
         if (last && (cursor || page.length >= size))
           assertDocumentProgress(

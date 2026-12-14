@@ -621,8 +621,8 @@ function ContractCards({
           },
           signal,
         );
-        if (indexed !== undefined) {
-          for (const row of indexed) allowed.set(row.id, row.document_id);
+        if (import.meta.env.PORTAL_STORAGE_ONLY || indexed !== undefined) {
+          for (const row of indexed!) allowed.set(row.id, row.document_id);
           continue;
         }
         const { data, error } = await db()

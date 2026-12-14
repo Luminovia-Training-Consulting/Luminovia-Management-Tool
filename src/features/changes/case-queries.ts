@@ -84,7 +84,7 @@ export const assignmentCaseHistoryQuery = (actor: string, page: number) =>
         { p_actor: actor, p_page: page },
         signal,
       );
-      if (indexed !== undefined) {
+      if (import.meta.env.PORTAL_STORAGE_ONLY || indexed !== undefined) {
         const rows = z.array(lifecycleEvent).parse(indexed);
         return { events: rows.slice(0, size), hasMore: rows.length > size };
       }
@@ -117,7 +117,7 @@ export const upcomingAssignmentCasesQuery = (actor: string) =>
         { p_actor: actor },
         signal,
       );
-      if (indexed !== undefined)
+      if (import.meta.env.PORTAL_STORAGE_ONLY || indexed !== undefined)
         return z.array(upcomingAssignment).parse(indexed);
       const { data, error } = await db()
         .from("job_claims")
