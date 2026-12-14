@@ -1,3 +1,4 @@
+/// <reference path="./edge-runtime.d.ts" />
 /**
  * Monitor Edge-router memory and retire idle workers under pressure. Configuration limits and bounded cleanup prevent an unbounded extra cleanup loop.
  */

@@ -1,0 +1,17 @@
+[Unit]
+Description=Forward the private website socket to the enquiry ingress
+Requires=luminovia-website-enquiry.service
+After=luminovia-website-enquiry.service
+ConditionPathExists=/etc/luminovia/website-enquiry/ingress.approved
+
+[Service]
+ExecStart=/usr/lib/systemd/systemd-socket-proxyd --connections-max=32 /run/luminovia-website-enquiry/http.sock
+DynamicUser=yes
+SupplementaryGroups=luminovia-website-gateway
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+RestrictAddressFamilies=AF_UNIX
+CapabilityBoundingSet=

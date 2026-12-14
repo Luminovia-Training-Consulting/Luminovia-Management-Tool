@@ -708,6 +708,7 @@ class RemovalAccounts:
 
 class NativeOnly:
     """Check an already provisioned strict installation. Never set a flag or grant."""
+    WEBSITE = "PORTAL_RUST_WEBSITE_INGRESS"
     STORAGE = "PORTAL_RUST_STORAGE_ONLY"
     WEB = ("NATIVE_ONLY", "FINANCE", "PRICING", "CHAT", "XAPI", "MAIL", "DELETION", "PLANS", "CALENDAR")
     REMOTE = ("LUMINOVIA_CALENDAR_SERVICE_ROLE_KEY", "LUMINOVIA_CALENDAR_SUPABASE_URL",
@@ -807,8 +808,8 @@ class NativeOnly:
         path = host.private / "web.env"
         # Leave older Compose-only syntax alone when the switch is absent.
         web = {}
-        if path.is_file() and re.search(r"(?m)^\s*(?:export\s+)?PORTAL_RUST_(?:NATIVE_ONLY|STORAGE_ONLY)\b", path.read_text(encoding="utf-8")):
-            web = read_environment(path, unique=("PORTAL_RUST_NATIVE_ONLY", cls.STORAGE))
+        if path.is_file() and re.search(r"(?m)^\s*(?:export\s+)?PORTAL_RUST_(?:NATIVE_ONLY|STORAGE_ONLY|WEBSITE_INGRESS)\b", path.read_text(encoding="utf-8")):
+            web = read_environment(path, unique=("PORTAL_RUST_NATIVE_ONLY", cls.STORAGE, cls.WEBSITE))
         switch = web.get("PORTAL_RUST_NATIVE_ONLY", "0")
         cls.require(switch in ("0", "1") and os.environ.get("PORTAL_RUST_NATIVE_ONLY", switch) == switch
                     and env.get("PORTAL_RUST_NATIVE_ONLY", switch) == switch)
@@ -817,6 +818,14 @@ class NativeOnly:
         storage = env.get(cls.STORAGE, "0")
         cls.require(storage in ("0", "1") and web.get(cls.STORAGE, "0") == storage
                     and os.environ.get(cls.STORAGE, storage) == storage)
+        website = env.get(cls.WEBSITE, "0")
+        cls.require(website in ("0", "1") and web.get(cls.WEBSITE, "0") == website
+                    and os.environ.get(cls.WEBSITE, website) == website)
+        if website == "1":
+            cls.require(storage == "1")
+            for settings in (env, web, os.environ):
+                cls.require(settings.get("PORTAL_WEBSITE_ENQUIRIES_ENABLED", "false") == "false"
+                            and not settings.get("PORTAL_WEBSITE_INTEGRATION_TOKEN"))
         if storage == "1":
             cls.require(switch == "1" and removal and accounts
                         and env.get("PORTAL_RUST_RESERVED_PROFILES") == "1"
@@ -869,6 +878,10 @@ class NativeOnly:
         self.require(self.settings(host.private / "selfhost.env") == env)
         routes = {"PORTAL_RUST_" + flag: "1" for flag in self.WEB}
         self.storage_only = env.get(self.STORAGE, "0") == "1"
+        self.website = env.get(self.WEBSITE, "0") == "1"
+        if self.website:
+            routes[self.WEBSITE] = "1"
+            self.website_settings()
         edge = {"PORTAL_RUST_" + name.upper() + "_WORKER": "1" for name in NativeRelease.EDGE}
         edge.update(PORTAL_RUST_EDGE_USERS="1", PORTAL_RUST_FINANCE="1")
         if self.storage_only:
@@ -876,7 +889,7 @@ class NativeOnly:
         self.require(env.get("PORTAL_RUST_RUNTIME") == "1"
                      and all(web.get(k) == v and env.get(k, v) == v for k, v in routes.items())
                      and all(env.get(k) == v for k, v in edge.items())
-                     and all(not k.startswith("PORTAL_RUST_") or k in routes or k == self.STORAGE for k in web)
+                     and all(not k.startswith("PORTAL_RUST_") or k in routes or k in (self.STORAGE, self.WEBSITE) for k in web)
                      and not any(k in env or k in web for k in self.REMOTE[:2]))
         domain = web.get("PORTAL_DOMAIN", "")
         origin = "https://" + domain
@@ -890,6 +903,9 @@ class NativeOnly:
             "functions": {**edge, "PORTAL_RUST_SOCKET_LAYOUT": "nested", "PORTAL_APP_ORIGIN": origin,
                           "SUPABASE_PUBLIC_URL": public, "LUMINOVIA_FINANCE_PUBLISHABLE_KEY": key},
         }
+        if self.website:
+            self.expected["functions"][self.WEBSITE] = "1"
+            self.expected["functions"]["PORTAL_WEBSITE_ENQUIRIES_ENABLED"] = "false"
         if self.storage_only:
             self.expected["db"] = {self.STORAGE: "1"}
         if env.get("PORTAL_RUST_RESERVED_PROFILES") == "1":
@@ -993,6 +1009,26 @@ class NativeOnly:
             self.require(stat.S_ISREG(password.st_mode) and password.st_uid == 0
                          and not password.st_mode & 0o077 and 0 < password.st_size <= 4096)
 
+    def website_settings(self):
+        directory = self.ETC / "website-enquiry"
+        gate = directory / "ingress.approved"
+        info = gate.lstat()
+        self.require(stat.S_ISREG(info.st_mode) and info.st_uid == 0
+                     and not info.st_mode & 0o022 and info.st_size <= 4096)
+        self.files[gate] = digest(gate)
+        path = directory / "ingress.env"
+        values = self.settings(path)
+        prefix = "LUMINOVIA_WEBSITE_ENQUIRY_"
+        self.require(not path.lstat().st_mode & 0o077
+                     and set(values) == {prefix + k for k in ("ENABLED", "ORIGIN", "PRIVACY_VERSION", "WORKER_UID")}
+                     and values[prefix + "ENABLED"] == "1"
+                     and re.fullmatch(r"[1-9][0-9]*", values[prefix + "WORKER_UID"])
+                     and all(values.values()))
+        self.services["luminovia-website-enquiry.service"] = {
+            **values, prefix + "TOKEN_FILE": str(directory / "website-token"),
+            prefix + "IPC_KEY_FILE": str(directory / "entry-ipc.key"),
+        }
+
     def service(self, unit, values, expected, roles, defaults):
         credentials = set()
         for family, login in roles.items():
@@ -1033,6 +1069,8 @@ class NativeOnly:
     def rendered(self, tree, kind, configuration):
         if kind == "web":
             caddy = (Path(tree) / "deploy/hostinger/Caddyfile").read_text(encoding="utf-8")
+            if self.website:
+                self.require("{$PORTAL_RUST_WEBSITE_INGRESS:0}" in caddy and "unix//srv/.website-enquiry.sock" in caddy)
             if self.storage_only:
                 self.require("{$PORTAL_RUST_STORAGE_ONLY:0}" in caddy and "respond @storageMutation 405" in caddy)
             self.require(all("{$PORTAL_RUST_" + flag + ":0}" in caddy for flag in self.WEB)
@@ -1046,6 +1084,10 @@ class NativeOnly:
             self.require(all(values.get(k) == v for k, v in expected.items()))
             if service in ("web", "functions", "mail-relay"):
                 self.require(values.get(self.STORAGE, "0") == expected.get(self.STORAGE, "0"))
+            if service in ("web", "functions"):
+                self.require(values.get(self.WEBSITE, "0") == expected.get(self.WEBSITE, "0"))
+            if service == "functions" and self.website:
+                self.require(not values.get("PORTAL_WEBSITE_INTEGRATION_TOKEN"))
             if service in ("web", "auth", "db"):
                 continue
             mounts = {v["target"]: v.get("source") for v in spec.get("volumes", [])
@@ -1130,6 +1172,8 @@ class NativeOnly:
             names = " ".join('"' + k + '"' for k in expected)
             if service in ("web", "functions", "mail-relay") and not self.storage_only:
                 names += ' "' + self.STORAGE + '"'
+            if service in ("web", "functions") and not self.website:
+                names += ' "' + self.WEBSITE + '"'
             if service == "functions" and not self.accounts:
                 names += ' "' + RemovalAccounts.FLAG + '"'
             template = ('{{range .Config.Env}}{{if eq (index (split . "=") 0) ' + names
@@ -1138,6 +1182,8 @@ class NativeOnly:
             values = output.decode().strip().splitlines()
             if service in ("web", "functions", "mail-relay") and not self.storage_only and self.STORAGE + "=0" in values:
                 values.remove(self.STORAGE + "=0")
+            if service in ("web", "functions") and not self.website and self.WEBSITE + "=0" in values:
+                values.remove(self.WEBSITE + "=0")
             if service == "functions" and not self.accounts and RemovalAccounts.FLAG + "=0" in values:
                 # Older functions containers predate this opt-in. Missing and 0
                 # both select the default. Reject duplicates and any other value.
@@ -1150,6 +1196,9 @@ class NativeOnly:
 class NativeRelease:
     PREFIX = "deploy/hostinger/rust/"
     WEBSITE_ENQUIRY = "deploy/hostinger/finance/luminovia-website-enquiry"
+    WEBSITE_ENQUIRY_UNIT = "luminovia-website-enquiry.service"
+    WEBSITE_PROXY_SOCKET = "luminovia-website-proxy.socket"
+    WEBSITE_PROXY_SERVICE = "luminovia-website-proxy.service"
     BINS = ("academy", "api", "maintenance", "reader", "worker")
     EDGE = ("entry", "files", "identity", "integration", "launch", "platform")
     API = "luminovia-finance.service"
@@ -1213,6 +1262,10 @@ class NativeRelease:
             raise UpdateError("unsupported_native_host")
         release = cls(host, env)
         release.strict = host.native_only
+        if release.website_ingress and (
+            not release.strict or not release.strict.storage_only or "entry" not in release.workers
+        ):
+            raise UpdateError("native_website_ingress_requires_storage_entry")
         release.inventory(stage, manifest)
         if "removal" in release.workers:
             if not release.strict:
@@ -1240,6 +1293,8 @@ class NativeRelease:
             release.verify_process(cls.API, "api")
             for family in release.workers:
                 release.verify_process("luminovia-worker@" + family + ".service", "worker")
+            if release.website_ingress:
+                release.verify_process(cls.WEBSITE_ENQUIRY_UNIT, "website-enquiry")
             if release.strict:
                 release.strict.running()
                 release.verify_schedules()
@@ -1267,6 +1322,8 @@ class NativeRelease:
             if value not in ("0", "1"):
                 raise UpdateError("invalid_native_option")
             return value == "1"
+
+        self.website_ingress = enabled("website_ingress")
 
         installer = [dedicated("reader")]
         if env.get("PORTAL_RUST_COMMAND_LOGIN"):
@@ -1300,6 +1357,8 @@ class NativeRelease:
                     self.installers.append(["--" + family + "-worker", dedicated(family)])
                 self.units.append("luminovia-worker@" + family + ".service")
                 self.workers.append(family)
+        if self.website_ingress:
+            self.units.extend((self.WEBSITE_ENQUIRY_UNIT, self.WEBSITE_PROXY_SOCKET))
         # Only supervise this separately provisioned worker. Its approved
         # fence, Storage policy and executor grants are outside release DDL.
         if removal:
@@ -1421,14 +1480,14 @@ class NativeRelease:
             if active:
                 self.binaries.append(entry)
         # Older packages may omit both sides. A staged auxiliary must have
-        # an exact build record, but never joins the auto-start inventory.
+        # an exact build record. Only a provisioned website listener joins managed updates.
         for key, path, error in (
             ("websiteEnquiry", self.WEBSITE_ENQUIRY, "native_website_enquiry_binary_required"),
             ("notices", "deploy/hostinger/finance/luminovia-notices", "native_notices_binary_required"),
             ("webhook", "deploy/hostinger/finance/luminovia-webhook", "native_webhook_binary_required"),
         ):
             entry = next((f for f in manifest["files"] if f["path"] == path), None)
-            if entry is None and key not in build:
+            if entry is None and key not in build and not (key == "websiteEnquiry" and self.website_ingress):
                 continue
             record = build.get(key)
             if (entry is None or not isinstance(record, dict)
@@ -1436,6 +1495,11 @@ class NativeRelease:
                     or record != {k: entry[k] for k in ("path", "size", "sha256")}):
                 raise UpdateError(error)
             paths.append(path)
+            if key == "websiteEnquiry" and self.website_ingress:
+                # This executable is installed under finance/, outside the
+                # Rust service directory, and is only runnable on strict
+                # storage-only profiles with the entry worker enabled.
+                self.binaries.append(entry)
         for path in paths:
             with (stage / path).open("rb") as binary:
                 head = binary.read(64)
@@ -1446,8 +1510,26 @@ class NativeRelease:
         for unit in self.units:
             self.host.command(["systemctl", "is-active", "--quiet", unit], timeout=10)
 
+    def verify_website_sockets(self):
+        try:
+            proxy = (self.host.www / ".website-enquiry.sock").lstat()
+            ingress = Path("/run/luminovia-website-enquiry/http.sock").lstat()
+            entry = Path("/run/luminovia-edge/entry/entry.sock").lstat()
+            expected = self.strict.services[self.WEBSITE_ENQUIRY_UNIT]
+            if (not all(stat.S_ISSOCK(info.st_mode) for info in (proxy, ingress, entry))
+                    or proxy.st_uid != 0 or stat.S_IMODE(proxy.st_mode) != 0o600
+                    or ingress.st_uid != pwd.getpwnam("luminovia-website-enquiry").pw_uid
+                    or ingress.st_gid != grp.getgrnam("luminovia-website-gateway").gr_gid
+                    or stat.S_IMODE(ingress.st_mode) != 0o660
+                    or str(entry.st_uid) != expected["LUMINOVIA_WEBSITE_ENQUIRY_WORKER_UID"]):
+                raise UpdateError("native_website_proxy_not_ready")
+        except (OSError, KeyError) as error:
+            raise UpdateError("native_website_proxy_not_ready") from error
+
     def stop(self):
         units = [*self.units, "luminovia-finance-proxy.service"]
+        if self.website_ingress:
+            units.append(self.WEBSITE_PROXY_SERVICE)
         units.extend(timer.removesuffix(".timer") + ".service" for timer in self.timers)
         self.host.command(["systemctl", "stop", *units], timeout=90)
 
@@ -1459,6 +1541,13 @@ class NativeRelease:
                     or info.st_mode & 0o022 or digest(path) != binary["sha256"]):
                 raise UpdateError("unsafe_native_binary")
             path.chmod(0o755)
+        if self.website_ingress:
+            directory = (self.host.source / self.WEBSITE_ENQUIRY).parent
+            info = directory.lstat()
+            if (not stat.S_ISDIR(info.st_mode) or info.st_uid != 0 or info.st_mode & 0o022
+                    or info.st_mode & 0o7000):
+                raise UpdateError("unsafe_native_website_directory")
+            directory.chmod(0o755)
         # Keep the host-side source tree private. The service receives only a
         # read-only bind of the executable directory in its own mount namespace.
         directory = self.host.source / self.PREFIX
@@ -1482,11 +1571,16 @@ class NativeRelease:
 
     def verify_process(self, unit, name):
         pid = self.host.command(["systemctl", "show", "--property=MainPID", "--value", unit], timeout=10).decode().strip()
-        binary = self.host.source / self.PREFIX / ("luminovia-" + name)
+        if unit == self.WEBSITE_ENQUIRY_UNIT:
+            binary = self.host.source / self.WEBSITE_ENQUIRY
+        else:
+            binary = self.host.source / self.PREFIX / ("luminovia-" + name)
         if not re.fullmatch(r"[1-9][0-9]*", pid) or not binary.samefile("/proc/" + pid + "/exe"):
             raise UpdateError("native_service_binary_mismatch")
         if self.strict:
             self.strict.process(unit, pid)
+        if unit == self.WEBSITE_ENQUIRY_UNIT:
+            self.verify_website_sockets()
         if unit == NativeOnly.REMOVAL_UNIT:
             # Rust binds only after validating the operator's existing fence
             # and Storage policy. A stale socket alone cannot attest readiness.
@@ -1509,6 +1603,11 @@ class NativeRelease:
         for family in self.workers:
             directory = Path("/run/luminovia-" + family) if family in ("mail", "webhook") else Path("/run/luminovia-edge") / family
             sockets.append(directory / (family + ".sock"))
+        if self.website_ingress:
+            sockets.extend((
+                Path("/run/luminovia-website-enquiry/http.sock"),
+                self.host.www / ".website-enquiry.sock",
+            ))
         while time.monotonic() < deadline:
             http = http.client.HTTPConnection("127.0.0.1", 18765, timeout=2)
             try:
@@ -1519,6 +1618,8 @@ class NativeRelease:
                     self.verify_process(self.API, "api")
                     for family in self.workers:
                         self.verify_process("luminovia-worker@" + family + ".service", "worker")
+                    if self.website_ingress:
+                        self.verify_process(self.WEBSITE_ENQUIRY_UNIT, "website-enquiry")
                     return
             except (OSError, http.client.HTTPException):
                 pass
@@ -1639,6 +1740,8 @@ commit;
     def resume(self):
         self.check_socket()
         self.verify_schedules()
+        if self.website_ingress:
+            self.verify_process(self.WEBSITE_ENQUIRY_UNIT, "website-enquiry")
         if "removal" in self.workers:
             # Also validate the restored stack on a fenced rollback. Never
             # replay, finish or transfer a pending receipt during an update.
@@ -1818,7 +1921,7 @@ class Updater:
 
     # Match the public build URL and publishable-key digest to this instance's configuration.
     def verify_public_build(self, manifest):
-        env = read_environment(self.private / "selfhost.env", unique=("PORTAL_RUST_REMOVAL_",))
+        env = read_environment(self.private / "selfhost.env", unique=("PORTAL_RUST_REMOVAL_", NativeOnly.WEBSITE))
         expected = env.get("SUPABASE_PUBLISHABLE_KEY", "")
         url = env.get("SUPABASE_PUBLIC_URL", "")
         if not expected.startswith("sb_publishable_") or not url.startswith("https://"):

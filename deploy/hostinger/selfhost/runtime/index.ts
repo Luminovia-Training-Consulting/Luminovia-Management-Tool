@@ -1,3 +1,4 @@
+/// <reference path="./edge-runtime.d.ts" />
 /**
  * Selfhost Edge router based on the documented Supabase template. Load only known portal functions; JWT checks and bounded worker restarts complement each handler's Auth/RLS checks.
  */
@@ -33,6 +34,11 @@ const PORTAL_FUNCTIONS = new Set([
     "company-integration",
     "portal-api",
 ]);
+
+// Only the dedicated Rust listener may receive submissions after handover.
+if ((Deno.env.get("PORTAL_RUST_WEBSITE_INGRESS") ?? "0") !== "0") {
+    PORTAL_FUNCTIONS.delete("website-enquiries");
+}
 
 const legacyJwtSigningKey = Deno.env.get("JWT_SECRET");
 const SUPABASE_JWKS = parseJwks(Deno.env.get("SUPABASE_JWKS"));
@@ -474,14 +480,17 @@ Deno.serve({onError}, async (req: Request) => {
     // SUPABASE_FUNCTION_SLUG is listed after the container env snapshot so
     // nothing in it can shadow the value, and it is per-request because only this
     // worker knows which function the request resolved to.
-    const envVarsObj = {
+    const envVarsObj: Record<string, string> = {
         ...Deno.env.toObject(),
         SUPABASE_FUNCTION_SLUG: service_name,
     };
     if (service_name !== "learning-lti") {
         delete envVarsObj.LTI_PLATFORM_RSA_PRIVATE_JWK;
     }
-    const envVars = Object.keys(envVarsObj).map((k) => [k, envVarsObj[k]]);
+    if (service_name !== "website-enquiries") {
+        delete envVarsObj.PORTAL_WEBSITE_INTEGRATION_TOKEN;
+    }
+    const envVars = Object.entries(envVarsObj);
 
     try {
         const response = await dispatchToWorker(req, {

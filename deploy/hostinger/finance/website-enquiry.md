@@ -81,11 +81,49 @@ dumps. Entry-family authorization and replay handling remain in the entry
 worker; the ingress forwards one bounded website enquiry over its private
 socket.
 
-## Remaining integration work
+## Storage-only Caddy gateway cutover
 
-The package builder and updater do not yet install this executable, unit,
-account, groups, approval file or configuration. The external website gateway
-has not been cut over, and exact end-to-end readiness has not been established.
-Those are subsequent tasks requiring their own reviewed package integration,
-permission inspection, parity checks and explicit operational approval. Do not
-infer readiness from the presence of these dormant files.
+`PORTAL_RUST_WEBSITE_INGRESS` is an opt-in storage-only Caddy route and
+defaults to `0` when unset. Keep it `0` in both the Caddy `web.env` and
+`selfhost.env` unless an operator has separately approved and activated the
+complete service and proxy chain described here. Set it consistently to `1`
+in both files only for the storage-only profile after review. Do not enable it
+in a normal Edge-backed profile or treat this flag as approval to install or
+start any service.
+
+Before enabling the route, require each of these conditions:
+
+1. The reviewed binary is installed and the approved
+   `/etc/luminovia/website-enquiry/ingress.approved` gate is explicitly
+   provisioned. `luminovia-website-enquiry.service` is active and healthy with
+   the dedicated `luminovia-website-enquiry.service.d/managed-runtime.conf` systemd drop-in. Verify its effective
+   executable, identity, sandbox and environment using `systemctl cat` and
+   `systemctl show`.
+2. The operator-provisioned `luminovia-website-proxy.socket` is active. It
+   exposes only the intended website endpoint at
+   `/opt/luminovia-portal/www/.website-enquiry.sock`; its
+   `luminovia-website-proxy.service` forwards to
+   `/run/luminovia-website-enquiry/http.sock`. Verify ownership, modes, path
+   traversal, ordering and both socket endpoints before routing traffic. The
+   proxy must not forward to the old Edge sender.
+3. Set `PORTAL_RUST_WEBSITE_INGRESS=1` in both protected `web.env` and
+   `selfhost.env`, and keep the values in sync. Validate and reload Caddy only
+   after the socket and service are ready. Keep the setting absent or `0` in
+   every other profile.
+4. Disable the old Edge website enquiry sender for the same public route by
+   clearing `PORTAL_WEBSITE_INTEGRATION_TOKEN` and setting `PORTAL_WEBSITE_ENQUIRIES_ENABLED=false` in its Edge runtime
+   configuration. Confirm it no longer accepts new submissions before
+   directing website traffic through the native gateway; do not run both
+   senders for the same route during cutover.
+
+Rollback by removing the website route or setting
+`PORTAL_RUST_WEBSITE_INGRESS=0` in both files and reloading Caddy. Re-enable the
+old Edge sender only after the native route has been withdrawn. The Caddy flag
+does not authorize service registration, approval-gate creation or activation.
+
+## Managed updates
+
+The dedicated bind mount uses the binary in the release's `deploy/hostinger/finance`
+directory. The generic Rust runtime mount points at a different directory.
+Provision the units and drop-in separately before enabling managed updates.
+The updater does not create accounts, settings, approval files or credentials.

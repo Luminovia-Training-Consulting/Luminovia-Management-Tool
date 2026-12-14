@@ -52,6 +52,8 @@ Keep the source for installations that still use the legacy profile. The
 ship as separately verified binaries. Each requires host configuration and
 a deliberate handover before the corresponding process can be retired.
 
+The optional website route uses `PORTAL_RUST_WEBSITE_INGRESS=1` in the storage-only profile. Keep the Edge sender disabled during native operation.
+
 ## Historical baseline
 
 Reference revision: `9823c5aab6588d2a4e63e4ae0161b5288ab27e52` (2026-12-11).

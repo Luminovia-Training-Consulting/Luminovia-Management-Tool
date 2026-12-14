@@ -73,6 +73,9 @@ where
             json!({"error":"method_not_allowed"}),
         );
     }
+    if request.uri().path() != ROUTE {
+        return json_response(StatusCode::BAD_REQUEST, json!({"error":"invalid_request"}));
+    }
     if !valid_configuration(&configuration) {
         return json_response(
             StatusCode::SERVICE_UNAVAILABLE,
@@ -108,14 +111,16 @@ where
         );
     }
 
-    if header_text(headers, header::CONTENT_LENGTH)
-        .and_then(|value| value.parse::<f64>().ok())
-        .is_some_and(|length| length > MAX_BODY_BYTES as f64)
-    {
-        return json_response(
-            StatusCode::PAYLOAD_TOO_LARGE,
-            json!({"error":"invalid_request"}),
-        );
+    if let Some(length) = header_text(headers, header::CONTENT_LENGTH) {
+        let Ok(length) = length.parse::<usize>() else {
+            return json_response(StatusCode::BAD_REQUEST, json!({"error":"invalid_request"}));
+        };
+        if length > MAX_BODY_BYTES {
+            return json_response(
+                StatusCode::PAYLOAD_TOO_LARGE,
+                json!({"error":"invalid_request"}),
+            );
+        }
     }
 
     let bytes = match to_bytes(request.into_body(), MAX_BODY_BYTES).await {

@@ -87,6 +87,9 @@ mod linux {
         let parent = path.parent().ok_or_else(denied)?;
         let mut current = PathBuf::from("/");
         for component in parent.components().skip(1) {
+            if !matches!(component, std::path::Component::Normal(_)) {
+                return Err(denied());
+            }
             current.push(component);
             let meta = fs::symlink_metadata(&current).map_err(|_| denied())?;
             if !meta.is_dir()

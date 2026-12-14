@@ -1,12 +1,16 @@
 {
   "version": "5",
   "specifiers": {
+    "jsr:@panva/jose@6.2.17": "6.2.17",
     "jsr:@std/assert@1.0.14": "1.0.14",
     "jsr:@std/assert@1.0.15": "1.0.15",
     "jsr:@std/internal@^1.0.10": "1.0.14",
     "jsr:@std/internal@^1.0.12": "1.0.14"
   },
   "jsr": {
+    "@panva/jose@6.2.17": {
+      "integrity": "1410fc825917a8fe47556cd10545685e20c4a6d44ba8a02436e927974a5f7cd9"
+    },
     "@std/assert@1.0.14": {
       "integrity": "68d0d4a43b365abc927f45a9b85c639ea18a9fab96ad92281e493e4ed84abaa4",
       "dependencies": [

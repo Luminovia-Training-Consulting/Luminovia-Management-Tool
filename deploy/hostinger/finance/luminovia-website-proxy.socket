@@ -1,0 +1,11 @@
+[Unit]
+Description=Private Caddy socket for the website enquiry ingress
+Requires=luminovia-website-enquiry.service
+After=luminovia-website-enquiry.service
+ConditionPathExists=/etc/luminovia/website-enquiry/ingress.approved
+ConditionPathIsDirectory=/opt/luminovia-portal/www
+
+[Socket]
+ListenStream=/opt/luminovia-portal/www/.website-enquiry.sock
+SocketMode=0600
+RemoveOnStop=yes
