@@ -36,6 +36,8 @@ pub mod invoice_snapshot;
 pub mod invoice_submission;
 pub mod job_source;
 pub mod lti_ags;
+#[cfg(feature = "finance-db")]
+pub mod mail_smtp_transport;
 pub mod platform_split;
 pub mod portal_route;
 pub mod qualification_passport;
