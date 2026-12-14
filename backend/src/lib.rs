@@ -51,6 +51,8 @@ pub mod website_enquiry;
 #[cfg(feature = "finance-db")]
 pub mod website_enquiry_http;
 #[cfg(feature = "finance-db")]
+pub mod website_enquiry_worker;
+#[cfg(feature = "finance-db")]
 #[path = "activity_tail/worker.rs"]
 pub mod worker_transitions;
 
