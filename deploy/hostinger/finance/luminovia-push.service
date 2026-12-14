@@ -1,0 +1,35 @@
+[Unit]
+Description=Luminovia protected push delivery worker
+After=luminovia-worker@mail.service
+Requisite=luminovia-worker@mail.service
+ConditionPathExists=/etc/luminovia/push/delivery.approved
+
+[Service]
+Type=oneshot
+TimeoutStartSec=270
+TimeoutStopSec=270
+User=luminovia-push
+Group=luminovia-mail
+Environment=PORTAL_PUSH_ENABLED=false
+EnvironmentFile=-/etc/luminovia/push/delivery.env
+Environment=LUMINOVIA_MAIL_WORKER_KEY_FILE=/etc/luminovia/push/mail-worker.key
+Environment=LUMINOVIA_PUSH_VAPID_PRIVATE_KEY_FILE=/etc/luminovia/push/vapid-private
+ExecStart=/opt/luminovia-portal/finance/luminovia-push --run
+UMask=0077
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+MemoryMax=256M
+TasksMax=16
+LimitCORE=0

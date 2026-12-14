@@ -47,7 +47,8 @@ This cache excludes token routes, credentials, permissions and response data.
 The storage-only archive excludes the legacy handlers for these branches.
 Keep the source for installations that still use the legacy profile. The
 [mail dispatcher](../../../deploy/hostinger/finance/native-notices.md),
-[webhook relay](../../../deploy/hostinger/finance/webhook-delivery.md) and
+[webhook relay](../../../deploy/hostinger/finance/webhook-delivery.md),
+[Web Push worker](../../../deploy/hostinger/finance/native-push.md) and
 [website listener](../../../deploy/hostinger/finance/website-enquiry.md)
 ship as separately verified binaries. Each requires host configuration and
 a deliberate handover before the corresponding process can be retired.

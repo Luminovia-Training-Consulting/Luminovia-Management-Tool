@@ -313,6 +313,7 @@ const FINANCE_TOOLS = new Map([
     ["luminovia-removal-auth", "removalAuth"],
     ["luminovia-website-enquiry", "websiteEnquiry"],
     ["luminovia-notices", "notices"],
+    ["luminovia-push", "pushDelivery"],
     ["luminovia-webhook", "webhook"],
 ]);
 const RELEASE_CHECK = "luminovia-release-check";
@@ -343,6 +344,9 @@ const RUST_OPTIONAL_FILES = [
     "deploy/hostinger/finance/luminovia-notices.service",
     "deploy/hostinger/finance/luminovia-notices.timer",
     "deploy/hostinger/finance/luminovia-notices.service.d/managed-runtime.conf",
+    "deploy/hostinger/finance/luminovia-push.service",
+    "deploy/hostinger/finance/luminovia-push.timer",
+    "deploy/hostinger/finance/luminovia-push.service.d/managed-runtime.conf",
     "deploy/hostinger/finance/luminovia-webhook.service",
     "deploy/hostinger/finance/luminovia-webhook.service.d/managed-runtime.conf",
     "deploy/hostinger/finance/luminovia-website-proxy.service",

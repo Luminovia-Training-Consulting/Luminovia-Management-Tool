@@ -539,6 +539,17 @@ export async function run(
 }
 
 export async function main(argv = process.argv.slice(2), env = process.env) {
+    const delivery = env.PORTAL_RUST_PUSH_DELIVERY ?? "0";
+    if (delivery !== "0" && delivery !== "1") {
+        console.error(JSON.stringify({status: "invalid_push_delivery_setting"}));
+        return 2;
+    }
+    if (delivery === "1") {
+        console.log(
+            JSON.stringify({status: "native_delivery_enabled", network_calls: 0}),
+        );
+        return 0;
+    }
     if (!argv.includes("--run") || env.PORTAL_PUSH_ENABLED !== "true") {
         console.log(
             JSON.stringify({status: "disabled_or_dry_run", network_calls: 0}),

@@ -14,7 +14,7 @@ revamp-tools = ["dep:serde_json", "dep:sha2", "dep:libc"]
 # uses scoped storage and may only contact Supabase Auth for identity.
 finance-api = ["finance-db"]
 calendar-api = ["finance-db"]
-finance-db = ["dep:hyper", "dep:hyper-util", "hyper/server", "hyper-util/service", "dep:libc", "dep:pgp", "dep:rand", "dep:hmac", "dep:zeroize", "dep:getrandom", "dep:form_urlencoded", "dep:sha2", "dep:sha1", "dep:md-5", "dep:jiff", "http-server", "dep:time", "dep:reqwest", "dep:serde_json", "dep:sqlx", "dep:base64", "dep:p256"]
+finance-db = ["dep:hyper", "dep:hyper-util", "hyper/server", "hyper-util/service", "dep:libc", "dep:pgp", "dep:rand", "dep:hmac", "dep:zeroize", "dep:getrandom", "dep:form_urlencoded", "dep:sha2", "dep:sha1", "dep:md-5", "dep:jiff", "http-server", "dep:time", "dep:reqwest", "dep:serde_json", "dep:sqlx", "dep:base64", "dep:p256", "dep:hkdf", "dep:aes-gcm", "dep:httpdate"]
 http-server = ["dep:axum", "dep:http-body-util", "dep:serde", "dep:tokio"]
 
 [[bin]]
@@ -44,7 +44,10 @@ name = "routine_classification"
 required-features = ["revamp-tools"]
 
 [dependencies]
-p256 = { version = "=0.13.2", default-features = false, features = ["arithmetic"], optional = true }
+aes-gcm = { version = "=0.10.3", optional = true }
+hkdf = { version = "=0.12.4", optional = true }
+httpdate = { version = "1", optional = true }
+p256 = { version = "=0.13.2", default-features = false, features = ["arithmetic", "ecdh", "ecdsa"], optional = true }
 pgp = { version = "=0.22.1", default-features = false, optional = true }
 rand = { version = "=0.8.6", optional = true }
 hmac = { version = "=0.12.1", optional = true }
@@ -125,4 +128,9 @@ required-features = ["finance-db"]
 [[bin]]
 name = "luminovia-webhook"
 path = "src/bin/luminovia-webhook.rs"
+required-features = ["finance-db"]
+
+[[bin]]
+name = "luminovia-push"
+path = "src/bin/luminovia-push.rs"
 required-features = ["finance-db"]

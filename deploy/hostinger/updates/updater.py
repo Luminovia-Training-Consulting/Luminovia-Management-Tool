@@ -708,7 +708,7 @@ class RemovalAccounts:
 
 class NativeOnly:
     """Check an already provisioned strict installation. Never set a flag or grant."""
-    DELIVERY_FLAGS = ("PORTAL_RUST_NOTICE_DELIVERY", "PORTAL_RUST_WEBHOOK_DELIVERY")
+    DELIVERY_FLAGS = ("PORTAL_RUST_PUSH_DELIVERY", "PORTAL_RUST_NOTICE_DELIVERY", "PORTAL_RUST_WEBHOOK_DELIVERY")
     WEBSITE = "PORTAL_RUST_WEBSITE_INGRESS"
     STORAGE = "PORTAL_RUST_STORAGE_ONLY"
     WEB = ("NATIVE_ONLY", "FINANCE", "PRICING", "CHAT", "XAPI", "MAIL", "DELETION", "PLANS", "CALENDAR")
@@ -938,6 +938,10 @@ class NativeOnly:
                 ):
                     self.require(os.environ.get(name, values[name]) == values[name])
 
+        if env.get("PORTAL_RUST_PUSH_DELIVERY") == "1":
+            self.delivery_settings("push", "delivery.approved", "delivery.env", "mail", {
+                "PORTAL_PUSH_ENABLED": "true",
+            }, {"PORTAL_PUSH_VAPID_PUBLIC_KEY", "PORTAL_PUSH_VAPID_SUBJECT"})
         if env.get("PORTAL_RUST_NOTICE_DELIVERY") == "1":
             self.delivery_settings("notices", "mail.approved", "notices.env", "mail", {
                 "PORTAL_NOTIFICATION_MAIL_ENABLED": "true",
@@ -1041,6 +1045,8 @@ class NativeOnly:
             self.services["luminovia-webhook.service"] = {
                 **values, "LUMINOVIA_WEBHOOK_WORKER_KEY_FILE": str(directory / "worker.key"),
             }
+        elif name == "push":
+            self.require(re.fullmatch(r"[a-zA-Z0-9_-]{87}", values.get("PORTAL_PUSH_VAPID_PUBLIC_KEY", "")))
         else:
             self.require(values.get("PORTAL_NOTIFICATION_SMTP_USERNAME"))
 
@@ -1367,7 +1373,8 @@ class NativeRelease:
             return value == "1"
 
         self.website_ingress = enabled("website_ingress")
-        self.deliveries = {name for name, flag in (("notices", "notice_delivery"), ("webhook", "webhook_delivery"))
+        self.deliveries = {name for name, flag in (("notices", "notice_delivery"), ("webhook", "webhook_delivery"),
+                                                   ("push", "push_delivery"))
                            if enabled(flag)}
 
         installer = [dedicated("reader")]
@@ -1417,8 +1424,9 @@ class NativeRelease:
             raise UpdateError("native_dedicated_login_required")
         self.timers = ["luminovia-" + name.replace("_", "-") + ".timer"
                        for name in self.SCHEDULES if enabled(name)]
-        if "notices" in self.deliveries:
-            self.timers.append("luminovia-notices.timer")
+        self.delivery_timers = ["luminovia-" + name + ".timer" for name in ("notices", "push")
+                                if name in self.deliveries]
+        self.timers.extend(self.delivery_timers)
         self.units.extend(self.timers)
         if "webhook" in self.deliveries:
             self.units.append("luminovia-webhook.service")
@@ -1532,11 +1540,13 @@ class NativeRelease:
         # an exact build record. Only explicitly provisioned services join managed updates.
         for key, path, error in (
             ("websiteEnquiry", self.WEBSITE_ENQUIRY, "native_website_enquiry_binary_required"),
+            ("pushDelivery", "deploy/hostinger/finance/luminovia-push", "native_push_binary_required"),
             ("notices", "deploy/hostinger/finance/luminovia-notices", "native_notices_binary_required"),
             ("webhook", "deploy/hostinger/finance/luminovia-webhook", "native_webhook_binary_required"),
         ):
             entry = next((f for f in manifest["files"] if f["path"] == path), None)
-            managed = key in self.deliveries or (key == "websiteEnquiry" and self.website_ingress)
+            service_name = "push" if key == "pushDelivery" else key
+            managed = service_name in self.deliveries or (key == "websiteEnquiry" and self.website_ingress)
             if entry is None and key not in build and not managed:
                 continue
             record = build.get(key)
@@ -1562,16 +1572,17 @@ class NativeRelease:
             unit = "luminovia-" + name + ".service"
             dropin = unit + ".d/managed-runtime.conf"
             files = [unit, dropin]
-            if name == "notices":
-                files.append("luminovia-notices.timer")
+            if name in ("notices", "push"):
+                files.append("luminovia-" + name + ".timer")
+                old_worker = "mail" if name == "notices" else "push"
                 for extension in ("timer", "service"):
-                    legacy = "luminovia-notification-mail." + extension
+                    legacy = "luminovia-notification-" + old_worker + "." + extension
                     state = self.host.command(["systemctl", "show", legacy, "-p", "ActiveState",
                                                "--value"], timeout=10).strip()
                     policy = self.host.command(["systemctl", "show", legacy, "-p", "UnitFileState",
                                                 "--value"], timeout=10).strip()
                     if state != b"inactive" or policy not in (b"", b"disabled", b"masked", b"static"):
-                        raise UpdateError("legacy_mail_delivery_not_drained")
+                        raise UpdateError("legacy_" + old_worker + "_delivery_not_drained")
             for filename in files:
                 installed = root / filename
                 info = installed.lstat()
@@ -1610,9 +1621,10 @@ class NativeRelease:
 
     def drain_delivery(self):
         # Drain delivery before stopping the IPC workers that finalize leases.
-        if "notices" in self.deliveries:
-            self.host.command(["systemctl", "stop", "luminovia-notices.timer"], timeout=30)
-            self.host.command(["systemctl", "stop", "luminovia-notices.service"], timeout=285)
+        if self.delivery_timers:
+            self.host.command(["systemctl", "stop", *self.delivery_timers], timeout=30)
+            batches = [timer.removesuffix(".timer") + ".service" for timer in self.delivery_timers]
+            self.host.command(["systemctl", "stop", *batches], timeout=285)
         if "webhook" in self.deliveries:
             self.host.command(["systemctl", "stop", "luminovia-webhook.service"], timeout=80)
 

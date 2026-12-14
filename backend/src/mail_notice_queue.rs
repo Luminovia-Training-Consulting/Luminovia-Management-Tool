@@ -142,6 +142,96 @@ mod linux {
                 .await
                 .map_err(map_ipc)
         }
+
+        /// Refresh queued push reminders. Each operation has a hard 15 second deadline.
+        pub async fn refresh_push(&mut self) -> Result<u64, QueueError> {
+            let started = Instant::now();
+            self.call(
+                started,
+                "refresh_push_reminders",
+                RefreshArgs { p_limit: 100 },
+                started + Duration::from_secs(15),
+                Duration::from_secs(15),
+                |value| {
+                    value
+                        .as_u64()
+                        .filter(|n| *n <= MAX_REFRESHED)
+                        .ok_or(QueueError::InvalidReply)
+                },
+            )
+            .await
+        }
+
+        pub async fn lease_push(&mut self) -> Result<Vec<Lease>, QueueError> {
+            let started = Instant::now();
+            self.call(
+                started,
+                "lease_notification_push",
+                LimitArgs {
+                    p_limit: MAX_BATCH as i32,
+                },
+                started + Duration::from_secs(15),
+                Duration::from_secs(15),
+                |value| decode_leases(value, MAX_BATCH),
+            )
+            .await
+        }
+
+        pub async fn prepare_push(&mut self, lease: &Lease) -> Result<Option<Value>, QueueError> {
+            let started = Instant::now();
+            validate_lease(lease)?;
+            self.call(
+                started,
+                "prepare_notification_push",
+                LeaseArgs {
+                    p_id: &lease.id,
+                    p_lease_token: &lease.lease_token,
+                },
+                started + Duration::from_secs(15),
+                Duration::from_secs(15),
+                |value| Ok((!value.is_null()).then_some(value)),
+            )
+            .await
+        }
+
+        pub async fn finish_push(
+            &mut self,
+            lease: &Lease,
+            outcome: &str,
+            code: Option<&str>,
+            retry: Option<u32>,
+        ) -> Result<bool, QueueError> {
+            let started = Instant::now();
+            validate_lease(lease)?;
+            if !matches!(
+                outcome,
+                "accepted" | "retry" | "failed" | "uncertain" | "gone"
+            ) || code.is_some_and(|v| {
+                v.is_empty()
+                    || v.len() > 64
+                    || !v
+                        .bytes()
+                        .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
+            }) || retry.is_some_and(|v| v > 86400)
+            {
+                return Err(QueueError::InvalidArgument);
+            }
+            self.call(
+                started,
+                "finish_notification_push",
+                PushFinishArgs {
+                    p_id: &lease.id,
+                    p_lease_token: &lease.lease_token,
+                    p_outcome: outcome,
+                    p_error_code: code,
+                    p_retry_after: retry,
+                },
+                started + Duration::from_secs(15),
+                Duration::from_secs(15),
+                decode_finish,
+            )
+            .await
+        }
     }
 
     impl NotificationQueue for MailNoticeQueue<'_> {
@@ -273,6 +363,15 @@ mod linux {
         p_lease_token: &'a str,
         p_outcome: &'a str,
         p_error_code: Option<&'a str>,
+    }
+
+    #[derive(Serialize)]
+    struct PushFinishArgs<'a> {
+        p_id: &'a str,
+        p_lease_token: &'a str,
+        p_outcome: &'a str,
+        p_error_code: Option<&'a str>,
+        p_retry_after: Option<u32>,
     }
 
     #[derive(Deserialize)]
