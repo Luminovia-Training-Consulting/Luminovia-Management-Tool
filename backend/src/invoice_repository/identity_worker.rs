@@ -139,6 +139,11 @@ async fn assign(
     {
         return Err(DENIED);
     }
+    // Updating display_name above locks the reserved profile before the grant.
+    if role == "admin" {
+        super::role_admission::administrator(db, user, super::role_admission::Channel::Identity)
+            .await?;
+    }
     sqlx::query("insert into private.identity_assign(user_id,role) values($1::text::uuid,$2) on conflict do nothing").bind(user).bind(role).execute(&mut *db).await?;
     if role == "client"
         && let Some(org) = org

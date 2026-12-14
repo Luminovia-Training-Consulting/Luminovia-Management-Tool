@@ -126,6 +126,11 @@ impl Command {
         .bind(next)
         .bind(&self.key)
         .bind(version)
+        .bind(
+            crate::invoice_repository::single_capacity::Source::Allocate
+                .capacity(db, &self.key)
+                .await?,
+        )
         .fetch_optional(&mut *db)
         .await?;
         if saved != Some(next) {

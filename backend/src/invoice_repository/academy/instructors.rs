@@ -237,10 +237,11 @@ pub(super) async fn release(db: &mut PgConnection, input: Release) -> Result<Val
         }
         return Ok(response("cancelled", &claim));
     }
-    sqlx::query("select id from private.academy_staff_position for update")
-        .fetch_optional(&mut *db)
-        .await?
-        .ok_or(DENIED)?;
+    let position: String =
+        sqlx::query_scalar("select id::text from private.academy_staff_position for update")
+            .fetch_optional(&mut *db)
+            .await?
+            .ok_or(DENIED)?;
     let current: String =
         sqlx::query_scalar("select status from private.academy_staff_claim for update")
             .fetch_optional(&mut *db)
@@ -266,6 +267,11 @@ pub(super) async fn release(db: &mut PgConnection, input: Release) -> Result<Val
         .bind(&released).execute(&mut *db).await?;
     sqlx::query(
         crate::invoice_repository::business_activity::REVIEWED_UPDATED_ACADEMY_STAFF_POSITION,
+    )
+    .bind(
+        crate::invoice_repository::single_capacity::Source::Academy
+            .capacity(db, &position)
+            .await?,
     )
     .execute(&mut *db)
     .await?;

@@ -156,7 +156,7 @@ pub(super) fn commands(c: &mut Commands<'_, impl std::io::Write>) -> std::io::Re
           and not exists(select from private.job_substitutions s where s.original_claim_id=t.id and s.status='pending'))")?;
     c.install("release_write_","exists(select from private.release_target)",&[
  ("claims","id,status","public.job_claims","id=(select id from private.release_target)","select,update(status)"),
- ("jobs","id,status,capacity,lifecycle_version,claim_deadline","public.jobs","id=(select job_id from private.release_target)","select,update(status,lifecycle_version,claim_deadline)"),
+ ("jobs","id,status,capacity,lifecycle_version,claim_deadline","public.jobs","id=(select job_id from private.release_target)","select,update(capacity,status,lifecycle_version,claim_deadline)"),
  ("slots","claim_id,released_at","public.assignment_sessions","claim_id=(select id from private.release_target)","select,update(released_at)"),
  ("events","claim_id,actor_id,event_type","public.claim_events","actor_id=auth.uid() and claim_id=(select id from private.release_target) and event_type in ('cancelled','substituted_out','emergency_day_released')","insert"),
  ("items","id,claim_id,lecturer_id,status,reason,review_reason,reviewed_by,resolved_at","private.assignment_withdrawals","claim_id=(select id from private.release_target) and lecturer_id=(select lecturer_id from private.release_target)","select,insert(claim_id,lecturer_id,status,reason,resolved_at),update(status,review_reason,reviewed_by,resolved_at)"),

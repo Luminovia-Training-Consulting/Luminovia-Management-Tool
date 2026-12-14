@@ -96,6 +96,11 @@ async fn links(db: &mut PgConnection, v: &Value, old: Links) -> Result<Links> {
         return Err(BAD);
     }
     let mut next = old.clone();
+    if (!partial || v.get("course_run_id").is_some())
+        && (old[0].is_some() || !v["course_run_id"].is_null())
+    {
+        topics::scope(db).await?;
+    }
     for (i, column) in RELATED.iter().enumerate() {
         if partial && v.get(*column).is_none() {
             continue;

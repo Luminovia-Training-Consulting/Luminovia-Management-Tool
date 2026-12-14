@@ -122,10 +122,10 @@ pub(super) fn commands(
     let definitions: &[super::commands::Definition] = &[
         (
             "commission_job",
-            "id,terms_version,amount,total_amount",
+            "id,terms_version,amount,total_amount,capacity",
             "public.jobs",
             "exists(select from private.pricing_editable e where e.id=jobs.id)",
-            "select,update(terms_version,amount,total_amount)",
+            "select,update(capacity,terms_version,amount,total_amount)",
         ),
         (
             "commission_quote",
@@ -157,10 +157,10 @@ pub(super) fn commands(
         ),
         (
             "price_unclaimed_jobs",
-            "id,terms_version",
+            "id,terms_version,capacity",
             "public.jobs",
             "not exists(select from public.job_claims c where c.job_id=jobs.id) and not exists(select from private.training_block_imports b where b.job_id=jobs.id)",
-            "select,update(terms_version)",
+            "select,update(capacity,terms_version)",
         ),
         (
             "price_unclaimed_offers",
@@ -171,10 +171,10 @@ pub(super) fn commands(
         ),
         (
             "price_job",
-            "id,terms_version",
+            "id,terms_version,capacity",
             "public.jobs",
             "status in ('draft','published') and not exists(select from public.job_claims c where c.job_id=jobs.id)",
-            "select,update(terms_version)",
+            "select,update(capacity,terms_version)",
         ),
         (
             "price_offer",

@@ -149,6 +149,11 @@ pub(super) async fn save(db: &mut PgConnection, p: Save) -> Result<Value> {
     .bind(&key)
     .bind(version.checked_add(1).ok_or(STALE)?)
     .bind(version)
+    .bind(
+        crate::invoice_repository::single_capacity::Source::Dispatch
+            .capacity(db, &key)
+            .await?,
+    )
     .fetch_optional(&mut *db)
     .await?
     .ok_or(STALE)?;

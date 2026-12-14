@@ -82,11 +82,18 @@ async fn academy(db: &mut PgConnection, out: &mut Vec<Failure>) -> Result<()> {
 }
 pub(super) async fn failures(db: &mut PgConnection, _: Empty) -> Result<Value> {
     let actor = sqlx::query(
-        "select edition,users,roles,gross,admin,management from private.oversight_actor where mail",
+        "select edition,users,roles,gross,admin,management,now()::text as observed from private.oversight_actor where mail",
     )
     .fetch_optional(&mut *db)
     .await?
     .ok_or(DENIED)?;
+    // Expire a reservation before sorting and applying the 80-row limit.
+    let cutoff =
+        crate::invoice_repository::period::deadline(stamp(actor.try_get("observed")?)?, -15 * 60)?;
+    sqlx::query("select set_config('luminovia.invite_stale_before',$1,true)")
+        .bind(cutoff)
+        .execute(&mut *db)
+        .await?;
     let mut out = Vec::new();
     if text(&actor, "edition")? == "internal" {
         internal(db, &actor, &mut out).await?

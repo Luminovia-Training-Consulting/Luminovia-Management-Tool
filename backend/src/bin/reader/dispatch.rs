@@ -114,7 +114,7 @@ pub(super) const PROJECTIONS: &[Projection] = &[
 ];
 pub(super) fn commands(c: &mut Commands<'_, impl std::io::Write>) -> std::io::Result<()> {
     c.install("dispatch_write_","exists(select from private.market_actor)",&[
- ("jobs","id,lifecycle_version,status","public.jobs","id in (select id from private.dispatch_scope where manager or company)","select,update(lifecycle_version)"),
+ ("jobs","id,lifecycle_version,status,capacity","public.jobs","id in (select id from private.dispatch_scope where manager or company)","select,update(capacity,lifecycle_version)"),
  ("classes","id,organisation_id,name,meeting_url","private.course_classes","organisation_id in (select id from private.dispatch_companies)","select,update(id)"),
  ("details","job_id,organisation_id,class_id,class_name,meeting_url,contact","private.job_dispatch","job_id in (select id from private.dispatch_scope where manager or company)","select,insert,update(organisation_id,class_id,class_name,meeting_url,contact)"),
  ("audit","actor_id,action,resource_id,details","public.audit_events","actor_id=auth.uid() and action in ('job.dispatch_saved','job.briefing.saved') and resource_id in (select id from private.dispatch_scope where manager or company)","insert")

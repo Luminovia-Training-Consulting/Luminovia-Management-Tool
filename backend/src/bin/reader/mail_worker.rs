@@ -169,5 +169,6 @@ pub(crate) fn service_views(out: &mut impl Write, login: &str) -> io::Result<()>
     preparation::views(out)?;
     reminders::views(out)?;
     super::delivery_events::install(out, login, true)?;
+    super::activity_facts::worker_transitions::install(out, login, true)?;
     writeln!(out, "commit;")
 }

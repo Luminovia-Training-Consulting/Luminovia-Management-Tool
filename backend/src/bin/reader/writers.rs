@@ -27,10 +27,16 @@ mod course_ownership;
 mod job_effects;
 #[path = "participant_activity.rs"]
 mod participant_activity;
+#[path = "role_locks.rs"]
+mod role_locks;
 #[path = "schedule_webhooks.rs"]
 mod schedule_webhooks;
+#[path = "single_capacity.rs"]
+mod single_capacity;
 #[path = "taxonomy.rs"]
 mod taxonomy;
+#[path = "transition_activity.rs"]
+mod transition_activity;
 
 struct Hook(&'static str, &'static str, &'static str, &'static str);
 
@@ -40,13 +46,17 @@ pub(super) fn install(out: &mut impl Write, login: &str) -> io::Result<()> {
     assignment_snapshot::install(out, login)?;
     commission_hooks::install(out, login)?;
     job_effects::install(out, login)?;
+    single_capacity::install(out, login)?;
     business_activity::install(out, login)?;
+    transition_activity::install(out, login)?;
     course_hooks::install(out, login)?;
     course_ownership::install(out, login)?;
     schedule_webhooks::install(out, login)?;
     taxonomy::install(out, login)?;
     claim_rules::install(out, login)?;
     academy_capacity::install(out, login)?;
+    super::role_admission::account(out, login)?;
+    role_locks::install(out, login)?;
     for (flag, marker, hooks) in GROUPS {
         for Hook(table, event, name, func) in *hooks {
             let shape = format!("CREATE TRIGGER {name} {event} ON {table} FOR EACH ROW");

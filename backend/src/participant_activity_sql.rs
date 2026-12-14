@@ -36,7 +36,23 @@ macro_rules! removal_event {
     };
 }
 
+include!("activity_tail/commands.rs");
+
 macro_rules! participant_statement {
+    (CREATED_ACADEMY_STAFF_CLAIM,$kind:literal,$op:literal,$query:literal,$key:literal) => { transition_create!($kind,$query,$key,"claim.confirmed") };
+    (CREATED_CLASS_WRITE_DEFAULTS,$kind:literal,$op:literal,$query:literal,$key:literal) => { transition_create!($kind,$query,$key,"company.dispatch_contact_changed") };
+    (CREATED_OPERATIONAL_WORKSPACE,$kind:literal,$op:literal,$query:literal,$key:literal) => { transition_create!($kind,$query,$key,"course.contact_changed") };
+    (CREATED_CALENDAR_WORKSPACE,$kind:literal,$op:literal,$query:literal,$key:literal) => { transition_create!($kind,$query,$key,"course.contact_changed") };
+    (CREATED_WS_EDIT_SETTINGS,$kind:literal,$op:literal,$query:literal,$key:literal) => { transition_create!($kind,$query,$key,"course.contact_changed") };
+    (CREATED_ALLOCATE_CLAIMS,$kind:literal,$op:literal,$query:literal,$($arg:literal),+) => { confirmed!($query) };
+    (CREATED_PLAN_CAT_CLAIMS,$kind:literal,$op:literal,$query:literal,$($arg:literal),+) => { confirmed!($query) };
+    (CREATED_IMPORT_CLAIMS,$kind:literal,$op:literal,$query:literal,$($arg:literal),+) => { confirmed!($query) };
+    (UPDATED_WS_EDIT_SETTINGS,$kind:literal,$op:literal,$query:literal,$($arg:literal),+) => {
+        contact_change!($kind,$query,"ws_edit_settings","run_id","course.contact_changed","version","")
+    };
+    (REVIEWED_UPDATED_CLASS_WRITE_DEFAULTS,$kind:literal,$op:literal,$query:literal,$($arg:literal),+) => {
+        contact_change!($kind,$query,"class_write_defaults","organisation_id","company.dispatch_contact_changed","organisation_id","where organisation_id in(select organisation_id from difference)")
+    };
     (CREATED_ENROL_WRITE_REGISTRATION,$kind:literal,$op:literal,$query:literal,$key:literal) => { enrolment_event!($query,"created") };
     (CREATED_PATH_ENROL_COURSES,$kind:literal,$op:literal,$query:literal,$key:literal) => { enrolment_event!($query,"created") };
     (REVIEWED_CREATED_PARTICIPANT_ASSIGN_ENROLMENTS,$kind:literal,$op:literal,$query:literal,$key:literal) => { enrolment_event!($query,"created") };

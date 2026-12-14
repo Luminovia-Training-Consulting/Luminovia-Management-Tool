@@ -129,9 +129,9 @@ revoke all on private.removal_assignment_links from public,anon,authenticated,se
         ),
         (
             "capacity",
-            r#"select id,status from public.jobs where status<>'archived'
+            r#"select id,status,capacity from public.jobs where status<>'archived'
  and id in(select job_id from private.removal_assignment_release) with local check option"#,
-            "select,update(status)",
+            "select,update(status,capacity)",
         ),
         (
             "audit",

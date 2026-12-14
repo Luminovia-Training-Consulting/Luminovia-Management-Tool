@@ -501,7 +501,7 @@ pub(super) fn commands(c: &mut Commands<'_, impl std::io::Write>) -> std::io::Re
            "(id,course_run_id) in(select position_id,id from private.academy_staff_target) and ((
               current_setting('request.path',true)='/rpc/academy_assign_course_instructor' and created_by=auth.uid())
               or (current_setting('request.path',true)='/rpc/academy_release_course_instructor' and id in(select job_id from private.academy_staff_link)))",
-           "select,insert,update(status)"),
+           "select,insert,update(capacity,status)"),
           ("claim","id,job_id,lecturer_id,idempotency_key,amount,total_amount,currency,rate_unit,terms,terms_version,status","public.job_claims",
            "(id,job_id,lecturer_id) in(select claim_id,position_id,instructor_id from private.academy_staff_target)
              and (current_setting('request.path',true)='/rpc/academy_assign_course_instructor'

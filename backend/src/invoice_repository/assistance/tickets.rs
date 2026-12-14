@@ -55,6 +55,7 @@ pub(in crate::invoice_repository) async fn inbox(db: &mut PgConnection, p: Inbox
 }
 pub(super) async fn detail(db: &mut PgConnection, p: Key) -> Result<Value> {
     let key = id(&p.p_ticket_id)?;
+    topics::scope(db).await?;
     let (raw,closed,at):(String,Option<String>,String)=sqlx::query_as("select to_jsonb(t)::text,closed_at::text,now()::text from private.assist_tickets t where id=$1::text::uuid").bind(&key).fetch_optional(&mut *db).await?.ok_or(DENIED)?;
     let cutoff = clock::shift(clock::stamp(&at)?, -30 * 86400)?;
     let mut ticket = decode(&raw)?;
@@ -129,6 +130,7 @@ async fn report(db: &mut PgConnection) -> Result<Vec<Value>> {
 }
 pub(super) async fn context(db: &mut PgConnection, _: Empty) -> Result<Value> {
     let manager = actor(db).await?.0;
+    topics::scope(db).await?;
     let stats = if manager {
         report(db).await?
     } else {

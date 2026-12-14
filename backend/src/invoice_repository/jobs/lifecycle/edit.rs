@@ -259,6 +259,11 @@ pub(super) async fn apply(
         .bind(deadline.map(utc))
         .bind(terms)
         .bind(version)
+        .bind(
+            crate::invoice_repository::single_capacity::Source::Edit
+                .capacity(db, key)
+                .await?,
+        )
         .execute(db)
         .await?;
     Ok(())

@@ -1,7 +1,7 @@
 //! Role edits bind the reviewed set, optional client membership and learner
 //! placement to one transaction. Never accept a caller-supplied actor.
 use super::*;
-use crate::invoice_repository::{participants, period::stamp};
+use crate::invoice_repository::{participants, period::stamp, role_admission};
 use jiff::SignedDuration;
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -169,6 +169,18 @@ pub(super) async fn apply(db: &mut PgConnection, p: Apply) -> Result<Value> {
     )
     .await?;
     if roles != before {
+        // The reviewed INSERT also presents retained roles to the BEFORE
+        // guard, before ON CONFLICT decides which rows actually change.
+        if contains(&roles, "admin") {
+            role_admission::administrator(db, &user, role_admission::Channel::Account).await?;
+        }
+        if contains(&before, "client") && !contains(&roles, "client") {
+            // The target profile remains locked until commit. Close every
+            // active company link, including links to archived companies.
+            sqlx::query(crate::invoice_repository::business_activity::REVOKE_CLIENT_MEMBERSHIPS)
+                .execute(&mut *db)
+                .await?;
+        }
         audit(
             db,
             &user,

@@ -292,6 +292,11 @@ async fn publish(db: &mut PgConnection, key: &str, data: &Value, provisional: bo
         .bind(text(data, "delivery_type")?)
         .bind(data["location"].as_str())
         .bind(next)
+        .bind(
+            crate::invoice_repository::single_capacity::Source::Training
+                .capacity(db, key)
+                .await?,
+        )
         .fetch_one(&mut *db)
         .await?;
     use crate::invoice_repository::schedule_webhooks as webhooks;

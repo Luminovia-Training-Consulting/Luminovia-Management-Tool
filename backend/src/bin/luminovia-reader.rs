@@ -300,6 +300,8 @@ mod reservations;
 mod retirement;
 #[path = "reader/retirement_private.rs"]
 mod retirement_private;
+#[path = "reader/role_admission.rs"]
+mod role_admission;
 #[path = "reader/roster.rs"]
 mod roster;
 #[path = "reader/search.rs"]
@@ -598,7 +600,10 @@ fn main() -> io::Result<()> {
                 "--billing-worker" => audit_producers::BILLING.mark(&mut out, &login)?,
                 "--launch-worker" => audit_producers::LAUNCH.mark(&mut out, &login)?,
                 "--integration-worker" => audit_producers::INTEGRATION.target(&mut out, &login)?,
-                _ => audit_producers::IDENTITY.target(&mut out, &login)?,
+                _ => {
+                    audit_producers::IDENTITY.target(&mut out, &login)?;
+                    activity_facts::worker_transitions::install(&mut out, &login, false)?;
+                }
             }
             audit_producers::install(&mut out, &login)?;
         }

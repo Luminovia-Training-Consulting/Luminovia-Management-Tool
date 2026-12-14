@@ -269,6 +269,8 @@ more_commands! {
             "update private.academy_role_client set removed_at=null returning *", "c.organisation_id", "academy_role_client", "user_id,organisation_id", "1", "";
         REVIEWED_UPDATED_ACADEMY_ROLE_CLIENT_2: "updated",
             "update private.academy_role_client set removed_at=clock_timestamp() where removed_at is null", "organisation_id";
+        REVOKE_CLIENT_MEMBERSHIPS: "updated",
+            "update private.grant_edit_memberships set removed_at=clock_timestamp() where removed_at is null", "organisation_id";
         REVIEWED_UPDATED_GRANT_EDIT_MEMBERSHIPS: "'updated'",
             "update private.grant_edit_memberships set removed_at=null where organisation_id=$1::text::uuid returning *", "c.organisation_id", "grant_edit_memberships", "user_id,organisation_id", "user_id", "";
         REVIEWED_UPDATED_STAFF_ACCOUNTS_MEMBERSHIPS: "'updated'",
@@ -441,48 +443,48 @@ more_commands! {
     }
     ("public", "jobs", "id", "all") {
         REVIEWED_UPDATED_ACADEMY_STAFF_POSITION: "'updated'",
-            "update private.academy_staff_position set status='archived' returning *", "c.id", "academy_staff_position", "id", "1", "";
+            "update private.academy_staff_position set status='archived',capacity=$1 returning *", "c.id", "academy_staff_position", "id", "1", "";
         REVIEWED_UPDATED_ALLOCATE_JOBS: "'updated'",
-            "update private.allocate_jobs set status=$1,lifecycle_version=$2 where id=$3::text::uuid and lifecycle_version=$4 returning *", "c.id", "allocate_jobs", "id", "lifecycle_version", "";
+            "update private.allocate_jobs set status=$1,lifecycle_version=$2,capacity=$5 where id=$3::text::uuid and lifecycle_version=$4 returning *", "c.id", "allocate_jobs", "id", "lifecycle_version", "";
         REVIEWED_UPDATED_REPLAN_JOBS: "'updated'",
-            "update private.replan_jobs set lifecycle_version=$2,terms_version=$3 where id=$1::text::uuid returning *", "c.id", "replan_jobs", "id", "1", "";
+            "update private.replan_jobs set lifecycle_version=$2,terms_version=$3,capacity=$4 where id=$1::text::uuid returning *", "c.id", "replan_jobs", "id", "1", "";
         REVIEWED_UPDATED_REPLAN_JOBS_2: "'updated'",
-            "update private.replan_jobs set lifecycle_version=$2,terms_version=$3,location=$4,description=$5,terms=$6 where id=$1::text::uuid returning *", "c.id", "replan_jobs", "id", "1", "";
+            "update private.replan_jobs set lifecycle_version=$2,terms_version=$3,location=$4,description=$5,terms=$6,capacity=$7 where id=$1::text::uuid returning *", "c.id", "replan_jobs", "id", "1", "";
         REVIEWED_UPDATED_REPLAN_JOBS_3: "'updated'",
-            "update private.replan_jobs set lifecycle_version=$2,terms_version=$3,location=$4,description=$5,terms=$6,rate_unit=$7,amount=$8::text::numeric,total_amount=$9::text::numeric where id=$1::text::uuid returning *", "c.id", "replan_jobs", "id", "1", "";
+            "update private.replan_jobs set lifecycle_version=$2,terms_version=$3,location=$4,description=$5,terms=$6,rate_unit=$7,amount=$8::text::numeric,total_amount=$9::text::numeric,capacity=$10 where id=$1::text::uuid returning *", "c.id", "replan_jobs", "id", "1", "";
         REVIEWED_UPDATED_CORRECT_JOBS: "'updated'",
-            "update private.correct_jobs set title=$1,description=$2,location=$3,terms=$4,claim_deadline=$5::text::timestamptz,rate_unit=$6,amount=$7::text::numeric,total_amount=$8::text::numeric,terms_version=$9,lifecycle_version=$10 returning *", "c.id", "correct_jobs", "id", "1", "";
+            "update private.correct_jobs set title=$1,description=$2,location=$3,terms=$4,claim_deadline=$5::text::timestamptz,rate_unit=$6,amount=$7::text::numeric,total_amount=$8::text::numeric,terms_version=$9,lifecycle_version=$10,capacity=$11 returning *", "c.id", "correct_jobs", "id", "1", "";
         REVIEWED_UPDATED_CORRECT_JOBS_2: "'updated'",
-            "update private.correct_jobs set amount=$1::text::numeric,total_amount=$2::text::numeric,currency=$3,rate_unit=$4,requires_contract=$5,terms_version=$6,lifecycle_version=$7 returning *", "c.id", "correct_jobs", "id", "1", "";
+            "update private.correct_jobs set amount=$1::text::numeric,total_amount=$2::text::numeric,currency=$3,rate_unit=$4,requires_contract=$5,terms_version=$6,lifecycle_version=$7,capacity=$8 returning *", "c.id", "correct_jobs", "id", "1", "";
         REVIEWED_UPDATED_CREATE_JOB_JOBS: "'updated'",
-            "update private.create_job_jobs set status=$1,lifecycle_version=$2 where id=$3::text::uuid and status='draft' returning *", "c.id", "create_job_jobs", "id", "1", "";
+            "update private.create_job_jobs set status=$1,lifecycle_version=$2,capacity=1 where id=$3::text::uuid and status='draft' returning *", "c.id", "create_job_jobs", "id", "1", "";
         REVIEWED_UPDATED_DISPATCH_WRITE_JOBS: "'updated'",
-            "update private.dispatch_write_jobs set lifecycle_version=$2 where id=$1::text::uuid and lifecycle_version=$3 returning *", "c.id", "dispatch_write_jobs", "id", "lifecycle_version", "";
+            "update private.dispatch_write_jobs set lifecycle_version=$2,capacity=$4 where id=$1::text::uuid and lifecycle_version=$3 returning *", "c.id", "dispatch_write_jobs", "id", "lifecycle_version", "";
         REVIEWED_UPDATED_LIFECYCLE_OFFER: "'updated'",
             "update private.lifecycle_offer set title=$2,description=$3,customer_name=$4,delivery_type=$5,location=$6,time_zone=$7,terms=$8,
- claim_deadline=$9::text::timestamptz,terms_version=$10,lifecycle_version=$11 where id=$1::text::uuid returning *", "c.id", "lifecycle_offer", "id", "1", "";
+ claim_deadline=$9::text::timestamptz,terms_version=$10,lifecycle_version=$11,capacity=$12 where id=$1::text::uuid returning *", "c.id", "lifecycle_offer", "id", "1", "";
         REVIEWED_UPDATED_LIFECYCLE_OFFER_2: "'updated'",
-            "update private.lifecycle_offer set status=$2,claim_deadline=$3::text::timestamptz,lifecycle_version=$4 where id=$1::text::uuid returning *", "c.id", "lifecycle_offer", "id", "1", "";
+            "update private.lifecycle_offer set status=$2,claim_deadline=$3::text::timestamptz,lifecycle_version=$4,capacity=$5 where id=$1::text::uuid returning *", "c.id", "lifecycle_offer", "id", "1", "";
         REVIEWED_UPDATED_LIFECYCLE_OFFER_3: "'updated'",
-            "update private.lifecycle_offer set title=$2,description=$3,lifecycle_version=$4 where id=$1::text::uuid returning *", "c.id", "lifecycle_offer", "id", "1", "";
+            "update private.lifecycle_offer set title=$2,description=$3,lifecycle_version=$4,capacity=$5 where id=$1::text::uuid returning *", "c.id", "lifecycle_offer", "id", "1", "";
         REVIEWED_UPDATED_LIFECYCLE_OFFER_4: "'updated'",
-            "update private.lifecycle_offer set status=$2,lifecycle_version=$3 where id=$1::text::uuid returning *", "c.id", "lifecycle_offer", "id", "1", "";
+            "update private.lifecycle_offer set status=$2,lifecycle_version=$3,capacity=$4 where id=$1::text::uuid returning *", "c.id", "lifecycle_offer", "id", "1", "";
         REVIEWED_UPDATED_MARKET_WRITE_JOBS: "'updated'",
-            "update private.market_write_jobs set lifecycle_version=$2 where id=$1::text::uuid and lifecycle_version=$3 returning *", "c.id", "market_write_jobs", "id", "lifecycle_version", "";
+            "update private.market_write_jobs set lifecycle_version=$2,capacity=$4 where id=$1::text::uuid and lifecycle_version=$3 returning *", "c.id", "market_write_jobs", "id", "lifecycle_version", "";
         REVIEWED_UPDATED_MARKET_WRITE_OFFERS: "'updated'",
-            "update private.market_write_offers set lifecycle_version=$2 where id=$1::text::uuid and lifecycle_version=$3 returning *", "c.id", "market_write_offers", "id", "lifecycle_version", "";
+            "update private.market_write_offers set lifecycle_version=$2,capacity=$4 where id=$1::text::uuid and lifecycle_version=$3 returning *", "c.id", "market_write_offers", "id", "lifecycle_version", "";
         REVIEWED_UPDATED_MARKET_WRITE_OFFERS_2: "updated",
-            "update private.market_write_offers set status=$2,lifecycle_version=$3 where id=$1::text::uuid and status='draft' and lifecycle_version=$4", "id";
+            "update private.market_write_offers set status=$2,lifecycle_version=$3,capacity=$5 where id=$1::text::uuid and status='draft' and lifecycle_version=$4", "id";
         REVIEWED_UPDATED_RELEASE_WRITE_JOBS: "updated",
-            "update private.release_write_jobs set status=$1,lifecycle_version=$2 where lifecycle_version=$3", "id";
+            "update private.release_write_jobs set status=$1,lifecycle_version=$2,capacity=$4 where lifecycle_version=$3", "id";
         REVIEWED_UPDATED_RELEASE_WRITE_JOBS_2: "updated",
-            "update private.release_write_jobs set claim_deadline=null,lifecycle_version=$1 where lifecycle_version=$2", "id";
+            "update private.release_write_jobs set claim_deadline=null,lifecycle_version=$1,capacity=$3 where lifecycle_version=$2", "id";
         REVIEWED_UPDATED_SICK_SOURCE: "'updated'",
             "update private.sick_source set capacity=$1,status=$2 returning *", "c.id", "sick_source", "id", "id", "";
         REVIEWED_UPDATED_RELEASE_WRITE_JOBS_3: "'updated'",
-            "update private.release_write_jobs set status='published',lifecycle_version=$1 returning *", "c.id", "release_write_jobs", "id", "lifecycle_version", "";
+            "update private.release_write_jobs set status='published',lifecycle_version=$1,capacity=$2 returning *", "c.id", "release_write_jobs", "id", "lifecycle_version", "";
         REVIEWED_UPDATED_BLOCK_EDIT_JOBS: "'updated'",
-            "update private.block_edit_jobs set title=$2,description=$3,terms=$4,amount=$5::text::numeric,total_amount=$5::text::numeric,delivery_type=$6,location=coalesce($7,location),terms_version=$8 where id=$1::text::uuid returning *", "c.id", "block_edit_jobs", "id", "title,description,delivery_type,location", "";
+            "update private.block_edit_jobs set title=$2,description=$3,terms=$4,amount=$5::text::numeric,total_amount=$5::text::numeric,delivery_type=$6,location=coalesce($7,location),terms_version=$8,capacity=$9 where id=$1::text::uuid returning *", "c.id", "block_edit_jobs", "id", "title,description,delivery_type,location", "";
         REVIEWED_UPDATED_IMPORT_JOBS: "updated",
             "update private.import_jobs set status='filled' where id=$1::text::uuid and status='published'", "id";
     }

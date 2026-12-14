@@ -97,6 +97,11 @@ async fn bump(db: &mut PgConnection, key: &str, version: i32) -> Result<i32> {
     .bind(key)
     .bind(next)
     .bind(version)
+    .bind(
+        crate::invoice_repository::single_capacity::Source::Publish
+            .capacity(db, key)
+            .await?,
+    )
     .fetch_optional(db)
     .await?
     .ok_or(STALE)?;
@@ -163,6 +168,11 @@ async fn publish_now(
     .bind(status)
     .bind(next)
     .bind(version)
+    .bind(
+        crate::invoice_repository::single_capacity::Source::Publish
+            .capacity(db, key)
+            .await?,
+    )
     .execute(&mut *db)
     .await?;
     crate::invoice_repository::authoring::clear(db).await?;

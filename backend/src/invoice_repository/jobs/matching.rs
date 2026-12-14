@@ -186,6 +186,11 @@ pub(in crate::invoice_repository) async fn edit(db: &mut PgConnection, p: Edit) 
     .bind(&key)
     .bind(next)
     .bind(version)
+    .bind(
+        crate::invoice_repository::single_capacity::Source::Match
+            .capacity(db, &key)
+            .await?,
+    )
     .fetch_optional(&mut *db)
     .await?
     .ok_or(STALE)?;

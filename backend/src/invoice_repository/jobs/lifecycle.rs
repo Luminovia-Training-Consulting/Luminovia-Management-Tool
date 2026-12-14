@@ -215,6 +215,11 @@ async fn transition(
         .bind(next)
         .bind(deadline.map(utc))
         .bind(p.p_expected_version.checked_add(1).ok_or(STALE)?)
+        .bind(
+            crate::invoice_repository::single_capacity::Source::Edit
+                .capacity(db, key)
+                .await?,
+        )
         .execute(&mut *db)
         .await?;
     crate::invoice_repository::authoring::clear(db).await?;
@@ -277,6 +282,11 @@ pub(super) async fn manage(db: &mut PgConnection, p: Request) -> Result<Value> {
                     .unwrap_or(row.try_get("description")?),
             )
             .bind(next)
+            .bind(
+                crate::invoice_repository::single_capacity::Source::Edit
+                    .capacity(db, &key)
+                    .await?,
+            )
             .execute(&mut *db)
             .await?;
             key.clone()
@@ -364,6 +374,11 @@ pub(super) async fn set_status(db: &mut PgConnection, p: Status) -> Result<Value
     .bind(&key)
     .bind(desired)
     .bind(version.checked_add(1).ok_or(STALE)?)
+    .bind(
+        crate::invoice_repository::single_capacity::Source::Edit
+            .capacity(db, &key)
+            .await?,
+    )
     .execute(&mut *db)
     .await?;
     crate::invoice_repository::authoring::clear(db).await?;

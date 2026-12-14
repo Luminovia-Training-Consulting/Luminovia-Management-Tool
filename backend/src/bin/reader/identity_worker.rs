@@ -276,6 +276,7 @@ select (case when (not exists(select from pg_trigger where tgrelid='private.acco
  grant {permissions} on private.identity_{name} to "{login}";"#
         )?;
     }
+    super::role_admission::identity(out, login)?;
     // Preserve all legacy paths. The dedicated login owns the two placement
     // transitions in Rust only when the exact tenant and target are bound.
     writeln!(

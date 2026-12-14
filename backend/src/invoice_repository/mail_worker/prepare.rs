@@ -183,7 +183,7 @@ async fn prepare(
         let suppress = if push {
             crate::invoice_repository::delivery_activity::SUPPRESSED
         } else {
-            "update private.relay_email set state='suppressed',finished_at=now(),lease_until=null,error_code='recipient_or_preferences_changed'"
+            crate::worker_transitions::SUPPRESSED
         };
         sqlx::query(suppress).execute(db).await?;
         return Ok(None);

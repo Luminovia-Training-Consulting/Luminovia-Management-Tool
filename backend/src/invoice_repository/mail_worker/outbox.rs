@@ -77,7 +77,7 @@ async fn lease(
         let stop = if push {
             crate::invoice_repository::delivery_activity::EXPIRED
         } else {
-            "update private.relay_email set state='uncertain',lease_until=null,error_code='send_lease_expired',finished_at=now(),available_at=now() where id=any($1::text[]::uuid[])"
+            crate::worker_transitions::EXPIRED
         };
         sqlx::query(stop).bind(uncertain).execute(&mut *db).await?;
     }
@@ -214,7 +214,7 @@ async fn finish(
     let update = if push {
         crate::invoice_repository::delivery_activity::FINISHED
     } else {
-        "update private.relay_email set state=$1,available_at=coalesce($2::text::timestamptz,available_at),lease_until=null,last_outcome=$3,error_code=$4,finished_at=$5::text::timestamptz"
+        crate::worker_transitions::FINISHED
     };
     let changed = sqlx::query(update)
         .bind(state)

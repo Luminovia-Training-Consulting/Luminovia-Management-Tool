@@ -56,7 +56,7 @@ pub(super) fn commands(c: &mut super::commands::Commands<'_, impl Write>) -> io:
  ("receipts","actor_id,request_id,request_digest,result,money_scope","private.job_direct_edit_receipts","actor_id=auth.uid()","select,insert"),
  ("people","id,active","public.profiles","id=auth.uid() or id in(select lecturer_id from private.correction_assignments)","select,update(id)"),
  ("topics","user_id,topic_id","public.lecturer_topics","user_id in(select lecturer_id from private.correction_assignments)","select,update(topic_id)"),
- ("jobs","id,title,description,location,terms,requires_contract,claim_deadline,currency,rate_unit,amount,total_amount,lifecycle_version,terms_version","public.jobs","id=nullif(current_setting('luminovia.edit_job',true),'')::uuid","select,update(title,description,location,terms,requires_contract,claim_deadline,currency,rate_unit,amount,total_amount,lifecycle_version,terms_version)"),
+ ("jobs","id,title,description,location,terms,requires_contract,claim_deadline,currency,rate_unit,amount,total_amount,lifecycle_version,terms_version,capacity","public.jobs","id=nullif(current_setting('luminovia.edit_job',true),'')::uuid","select,update(capacity,title,description,location,terms,requires_contract,claim_deadline,currency,rate_unit,amount,total_amount,lifecycle_version,terms_version)"),
  ("claims","id,lecturer_id","public.job_claims","job_id=(select id from private.correct_jobs) and status='confirmed'","select,update(id)"),
  ("runs","id,venue,archived_at","public.course_runs","id=(select course_run_id from private.correction_source)","select,update(venue)"),
  ("agreements","id,parent_contract_id,version,effective_from,expires_at,status,revoked_at","public.contracts","user_id in(select lecturer_id from private.correct_claims)","select"),

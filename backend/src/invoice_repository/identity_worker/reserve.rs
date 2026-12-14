@@ -65,9 +65,10 @@ pub async fn reserve_academy_company_invitation(
     if super::super::academy::seats::worker(db).await?.full() {
         return Ok(requested);
     }
-    let id:Option<String>=sqlx::query_scalar("insert into private.identity_reserve(installation_id,actor_id,request_id,email,display_name,role,organisation_id,mode,company_invitation,delivery_course_bound,delivery_course_id)
- select installation_id,actor,request_id,mail,$1,'participant',org,'invite',true,true,course from private.identity_scope where op='reserve'
- on conflict do nothing returning id::text").bind(name).fetch_optional(db).await?;
+    let id: Option<String> = sqlx::query_scalar(crate::worker_transitions::RESERVE)
+        .bind(name)
+        .fetch_optional(db)
+        .await?;
     Ok(match id {
         Some(id) => json!({"creation_id":id,"status":"reserved"}),
         None => requested,

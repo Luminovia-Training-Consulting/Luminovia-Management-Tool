@@ -11,6 +11,7 @@ mod bulletins;
 mod changes;
 mod publish;
 pub(super) mod tickets;
+mod topics;
 
 type Result<T> = std::result::Result<T, ReadError>;
 const INVALID: ReadError = ReadError::Invalid;

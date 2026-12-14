@@ -14,53 +14,53 @@ pub(super) const PROJECTIONS: &[Projection] = &[
     Projection::new(
         "target_catalogue_labels",
         r#"
- select o.id,o.name label from public.organisations o cross join private.target_catalogue_actor a
+ select o.id,o.name label,null::text as secondary,null::timestamptz as starts_at from public.organisations o cross join private.target_catalogue_actor a
  where (a.kind='company' and a.companies)
  or (a.kind='company_lms' and a.lms and o.archived_at is null and ((a.companies and (a.admin or a.management))
  or o.id in(select organisation_id from private.dashboard_memberships)))
  or (a.kind='company_dispatch_settings' and o.archived_at is null and (a.jobs or a.companies
  or o.id in(select organisation_id from private.dashboard_memberships)))
  union all
- select t.id,t.title from public.course_templates t cross join private.target_catalogue_actor a
+ select t.id,t.title,null,null from public.course_templates t cross join private.target_catalogue_actor a
  where a.kind='course_template' and a.courses
  union all
- select r.id,t.title||coalesce(' · '||to_char(first_slot.starts_at at time zone 'UTC','YYYY-MM-DD'),'')
+ select r.id,t.title,null,first_slot.starts_at
  from public.course_runs r join public.course_templates t on t.id=r.template_id cross join private.target_catalogue_actor a
  left join lateral (select s.starts_at from public.course_sessions s where s.course_run_id=r.id order by s.starts_at,s.id limit 1) first_slot on true
  where a.kind='course_run' and a.courses
  union all
- select j.id,j.title from public.jobs j cross join private.target_catalogue_actor a where a.kind='job' and a.jobs
+ select j.id,j.title,null,null from public.jobs j cross join private.target_catalogue_actor a where a.kind='job' and a.jobs
  union all
- select p.id,coalesce(nullif(btrim(p.display_name),''),p.id::text)
+ select p.id,coalesce(nullif(btrim(p.display_name),''),p.id::text),null,null
  from public.profiles p cross join private.target_catalogue_actor a
  where a.kind='lecturer' and a.users and a.roles and p.active and p.id<>a.id
  and exists(select from public.user_roles u where u.user_id=p.id and u.role in ('lecturer','senior_lecturer'))
  and (a.admin or (a.management and not exists(select from public.user_roles u where u.user_id=p.id and u.role in ('admin','management'))))
  union all
- select t.id,concat_ws(' / ',t.label_de,nullif(t.label_en,t.label_de)) from public.topics t cross join private.target_catalogue_actor a
+ select t.id,t.label_de,t.label_en,null from public.topics t cross join private.target_catalogue_actor a
  where a.kind='taxonomy_topic' and a.taxonomy
  union all
- select c.id,c.name from private.course_classes c join public.organisations o on o.id=c.organisation_id and o.archived_at is null
+ select c.id,c.name,null,null from private.course_classes c join public.organisations o on o.id=c.organisation_id and o.archived_at is null
  cross join private.target_catalogue_actor a
  where a.kind='company_class' and a.lms and (a.jobs or a.companies or c.organisation_id in(select organisation_id from private.reader_lms_clients))
  union all
- select c.id,c.name from public.organisation_contacts c cross join private.target_catalogue_actor a
+ select c.id,c.name,null,null from public.organisation_contacts c cross join private.target_catalogue_actor a
  where a.kind='company_contact' and a.companies
  union all
- select p.id,p.title from private.learning_programs p join public.organisations o on o.id=p.organisation_id and o.archived_at is null
+ select p.id,p.title,null,null from private.learning_programs p join public.organisations o on o.id=p.organisation_id and o.archived_at is null
  cross join private.target_catalogue_actor a
  where a.kind='learning_program' and a.lms and (a.courses or p.organisation_id in(select organisation_id from private.reader_lms_clients))
  union all
- select v.id,v.details->>'name' from private.training_venues v join public.organisations o on o.id=v.organisation_id and o.archived_at is null
+ select v.id,v.details->>'name',null,null from private.training_venues v join public.organisations o on o.id=v.organisation_id and o.archived_at is null
  cross join private.target_catalogue_actor a where a.kind='training_venue' and a.courses
  union all
- select t.id,t.title from private.work_task_templates t join private.target_catalogue_actor a on a.id=t.creator_id
+ select t.id,t.title,null,null from private.work_task_templates t join private.target_catalogue_actor a on a.id=t.creator_id
  where a.kind='work_template' and (not t.shared or a.jobs)
  union all
- select p.id,p.name from private.training_operational_presets p join public.organisations o on o.id=p.organisation_id and o.archived_at is null
+ select p.id,p.name,null,null from private.training_operational_presets p join public.organisations o on o.id=p.organisation_id and o.archived_at is null
  cross join private.target_catalogue_actor a where a.kind='training_operational_preset' and a.courses
  union all
- select n.id,concat_ws(' / ',d.title_de,nullif(d.title_en,d.title_de)) from private.portal_announcements n
+ select n.id,d.title_de,d.title_en,null from private.portal_announcements n
  join private.announcement_revisions d on d.id=n.draft_revision_id cross join private.target_catalogue_actor a
  where a.kind in ('announcement_draft','announcement_publication') and a.announcements"#,
     ),

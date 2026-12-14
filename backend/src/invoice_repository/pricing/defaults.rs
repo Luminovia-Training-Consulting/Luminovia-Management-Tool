@@ -93,14 +93,11 @@ pub(super) async fn save(db: &mut PgConnection, value: Defaults) -> Result<Value
             where o.job_id=x.id::uuid and o.policy_version is null")
             .bind(&ids).bind(rates).bind(totals).bind(margins).bind(scaled(regular)).bind(scaled(senior)).bind(version)
             .bind(scaled(10_000-regular)).execute(&mut *db).await?;
-        let jobs = sqlx::query(
-            "update private.price_unclaimed_jobs j set terms_version=x.revision
-            from unnest($1::text[],$2::integer[]) x(id,revision) where j.id=x.id::uuid",
-        )
-        .bind(&ids)
-        .bind(revisions)
-        .execute(&mut *db)
-        .await?;
+        let jobs = sqlx::query(crate::invoice_repository::single_capacity::DEFAULTS)
+            .bind(&ids)
+            .bind(revisions)
+            .execute(&mut *db)
+            .await?;
         if offers.rows_affected() != ids.len() as u64 || jobs.rows_affected() != ids.len() as u64 {
             return Err(ReadError::Conflict);
         }

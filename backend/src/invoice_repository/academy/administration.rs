@@ -119,11 +119,9 @@ pub(super) async fn role_state(db: &mut PgConnection, writable: bool) -> Result<
     .collect::<Result<Vec<_>>>()?;
     // The existing revision hashes PostgreSQL's canonical jsonb text. Both
     // old and new clients can continue using it when saving role changes.
-    let serialized = serde_json::to_string(&assignments).map_err(|_| INVALID)?;
-    let revision: String = sqlx::query_scalar("select md5(($1::text::jsonb)::text)")
-        .bind(serialized)
-        .fetch_one(db)
-        .await?;
+    let assignments = Value::Array(assignments);
+    let canonical = crate::invoice_repository::canonical::canonical(&assignments);
+    let revision = crate::invoice_repository::request_keys::fingerprint(canonical.as_bytes());
     Ok(json!({
         "roles": assignments,
         "revision": revision,

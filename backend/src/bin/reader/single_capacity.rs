@@ -1,0 +1,98 @@
+//! One position per new order, including copies of historical multi-position
+//! orders. Preserve the existing hook for older clients and nested writes.
+use super::business_activity::sql;
+use sha2::{Digest, Sha256};
+use std::io::{self, Write};
+#[path = "../../single_capacity_sql.rs"]
+pub(super) mod queries;
+
+fn matches(statements: &[&str]) -> String {
+    let hashes = statements
+        .iter()
+        .map(|q| format!("'{:x}'", Sha256::digest(q.as_bytes())))
+        .collect::<Vec<_>>()
+        .join(",");
+    format!("encode(sha256(convert_to(current_query(),'UTF8')),'hex') in ({hashes})")
+}
+
+pub(super) fn install(out: &mut impl Write, login: &str) -> io::Result<()> {
+    // Only expose occupancy for authorized historical multi-position orders.
+    for &(source, name) in queries::Source::ALL {
+        let lookup = source.lookup();
+        writeln!(
+            out,
+            r#"create or replace view private.retained_{name} with(security_barrier=true) as
+ select c.job_id,true as occupied from public.job_claims c join public.jobs j on j.id=c.job_id
+ where session_user='{login}'::name and current_user='authenticated'::name and auth.uid() is not null
+ and current_query() collate "C"='{lookup}'
+ and j.capacity>1 and c.status='confirmed' and j.id in(select id from private.{name});
+revoke all on private.retained_{name} from public,anon,service_role,authenticated;
+grant select on private.retained_{name} to authenticated;"#
+        )?;
+    }
+
+    let one = matches(&[
+        sql::CREATED_ACADEMY_STAFF_POSITION,
+        sql::CREATED_CREATE_JOB_JOBS,
+        sql::CREATED_LIFECYCLE_NEW_OFFER,
+        sql::CREATED_SICK_NEW,
+        sql::CREATED_PLAN_CAT_RECORDS,
+        sql::CREATED_BLOCK_LOAD_JOBS,
+        sql::CREATED_IMPORT_JOBS,
+        sql::REVIEWED_UPDATED_CREATE_JOB_JOBS,
+        sql::REVIEWED_UPDATED_IMPORT_JOBS,
+        queries::COMMISSION,
+        queries::PRICE,
+        queries::DEFAULTS,
+    ]);
+    let legacy = matches(&[
+        sql::REVIEWED_UPDATED_ACADEMY_STAFF_POSITION,
+        sql::REVIEWED_UPDATED_ALLOCATE_JOBS,
+        sql::REVIEWED_UPDATED_REPLAN_JOBS,
+        sql::REVIEWED_UPDATED_REPLAN_JOBS_2,
+        sql::REVIEWED_UPDATED_REPLAN_JOBS_3,
+        sql::REVIEWED_UPDATED_CORRECT_JOBS,
+        sql::REVIEWED_UPDATED_CORRECT_JOBS_2,
+        sql::REVIEWED_UPDATED_DISPATCH_WRITE_JOBS,
+        sql::REVIEWED_UPDATED_LIFECYCLE_OFFER,
+        sql::REVIEWED_UPDATED_LIFECYCLE_OFFER_2,
+        sql::REVIEWED_UPDATED_LIFECYCLE_OFFER_3,
+        sql::REVIEWED_UPDATED_LIFECYCLE_OFFER_4,
+        sql::REVIEWED_UPDATED_MARKET_WRITE_JOBS,
+        sql::REVIEWED_UPDATED_MARKET_WRITE_OFFERS,
+        sql::REVIEWED_UPDATED_MARKET_WRITE_OFFERS_2,
+        sql::REVIEWED_UPDATED_RELEASE_WRITE_JOBS,
+        sql::REVIEWED_UPDATED_RELEASE_WRITE_JOBS_2,
+        sql::REVIEWED_UPDATED_RELEASE_WRITE_JOBS_3,
+        sql::REVIEWED_UPDATED_SICK_SOURCE,
+        sql::REVIEWED_UPDATED_BLOCK_EDIT_JOBS,
+    ]);
+    // Only exact removal-view writes qualify. Their respective gates pin
+    // the separately provisioned login, operation, target and permit.
+    let removal = matches(&[queries::ASSIGNMENT, queries::DEPENDENTS]);
+    writeln!(
+        out,
+        r#"lock table public.jobs in share row exclusive mode;
+select (case when exists(select from pg_trigger t where t.tgrelid='public.jobs'::regclass
+ and t.tgname='keep_single_lecturer_capacity' and not t.tgisinternal and t.tgenabled='O'
+ and t.tgfoid='private.keep_single_lecturer_capacity()'::regprocedure
+ and encode(sha256(convert_to(pg_get_functiondef(t.tgfoid),'UTF8')),'hex')='5c818eb290d784aba1ec3d2891ed7b3ea5e5ed04ad2fef97629e2b5a87200763'
+ and (pg_get_triggerdef(t.oid)='CREATE TRIGGER keep_single_lecturer_capacity BEFORE INSERT OR UPDATE ON public.jobs FOR EACH ROW EXECUTE FUNCTION private.keep_single_lecturer_capacity()'
+ or obj_description(t.oid,'pg_trigger')='Luminovia Rust positions {login} v1 '||encode(sha256(convert_to(pg_get_triggerdef(t.oid),'UTF8')),'hex')))
+ then '{login}' else '' end)::regrole;
+create or replace trigger keep_single_lecturer_capacity before insert or update on public.jobs for each row
+ when ((pg_trigger_depth()=0 and new.capacity>=1 and (
+   (session_user='{login}'::name and current_user='authenticated'::name and auth.uid() is not null
+     and ((new.capacity=1 and {one}) or {legacy}))
+   or (current_user=session_user and current_setting('role')='none'
+     and current_setting('request.path',true)='/rpc/deletion_execution'
+     and nullif(current_setting('private.deletion_operation',true),'')=current_setting('luminovia.removal_operation',true)
+     and nullif(current_setting('private.deletion_permit',true),'') is not null and {removal})
+ )) is not true)
+ execute function private.keep_single_lecturer_capacity();
+select format('comment on trigger keep_single_lecturer_capacity on public.jobs is %L',
+ 'Luminovia Rust positions {login} v1 '||encode(sha256(convert_to(pg_get_triggerdef(t.oid),'UTF8')),'hex'))
+ from pg_trigger t where t.tgrelid='public.jobs'::regclass and t.tgname='keep_single_lecturer_capacity'
+\gexec"#
+    )
+}

@@ -34,7 +34,7 @@ pub(super) fn commands(
  ("runs","id,organisation_id,template_id,time_zone,delivery_type,venue,published,own_lecturers_only,creation_origin","public.course_runs","archived_at is null","select,insert,update(id)"),
  ("courses","id,course_run_id,starts_at,ends_at","public.course_sessions","true","select,insert(course_run_id,starts_at,ends_at),update(id)"),
  ("drafts","id,course_run_id","public.jobs","status='draft'","select"),
- ("jobs","id,course_run_id,title,description,customer_name,delivery_type,location,time_zone,status,amount,currency,rate_unit,total_amount,terms,requires_contract,claim_deadline,created_by,capacity,capacity_basis,company_internal,terms_version,lifecycle_version","public.jobs","created_by=auth.uid() and status in ('draft','published')","select,insert,update(status,lifecycle_version)"),
+ ("jobs","id,course_run_id,title,description,customer_name,delivery_type,location,time_zone,status,amount,currency,rate_unit,total_amount,terms,requires_contract,claim_deadline,created_by,capacity,capacity_basis,company_internal,terms_version,lifecycle_version","public.jobs","created_by=auth.uid() and status in ('draft','published')","select,insert,update(capacity,status,lifecycle_version)"),
  ("sessions","job_id,course_session_id,starts_at,ends_at","public.job_sessions","job_id in(select id from private.create_job_jobs)","insert"),
  ("requirements","job_id,topic_id","public.job_requirements","job_id in(select id from private.create_job_jobs)","insert"),
  ("topics","template_id,topic_id","public.course_template_topics","true","insert"),

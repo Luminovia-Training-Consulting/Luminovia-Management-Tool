@@ -125,9 +125,9 @@ revoke all on private.removal_dependent_links from public,anon,authenticated,ser
         ),
         (
             "capacity",
-            r#"select id,status from public.jobs where status in ('published','filled')
+            r#"select id,status,capacity from public.jobs where status in ('published','filled')
  and id in(select job_id from private.removal_dependent_release) with local check option"#,
-            "select,update(status)",
+            "select,update(status,capacity)",
         ),
     ] {
         writeln!(out,"create or replace view private.removal_dependent_{name} with(security_barrier=true) as {query};

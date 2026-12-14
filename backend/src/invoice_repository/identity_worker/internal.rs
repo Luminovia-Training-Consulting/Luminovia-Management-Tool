@@ -49,7 +49,7 @@ pub async fn complete_account_creation(
     let r=sqlx::query("select actor_id::text,email,display_name,requested_role,organisation_id::text,participant_organisation_id::text,participant_class_id::text
  from private.identity_creation where status='reserved' for update").fetch_optional(&mut *db).await?.ok_or(BAD)?;
     if !success {
-        sqlx::query("update private.identity_creation set status='failed'")
+        sqlx::query(crate::worker_transitions::CREATE_FAILED)
             .execute(db)
             .await?;
         return Ok(());
@@ -176,7 +176,17 @@ async fn complete(
             placement::invited(db, actor, target, company, &id).await?;
         }
     }
-    if sqlx::query("update private.identity_invitation set status=$1,auth_user_id=$2::text::uuid,completed_at=now(),delivery_rejected=$3 where status='reserved'").bind(if success{"sent"}else{"failed"}).bind(user).bind(rejected).execute(&mut *db).await?.rows_affected()!=1{return Err(CONFLICT)}
+    if sqlx::query(crate::worker_transitions::INVITED)
+        .bind(if success { "sent" } else { "failed" })
+        .bind(user)
+        .bind(rejected)
+        .execute(&mut *db)
+        .await?
+        .rows_affected()
+        != 1
+    {
+        return Err(CONFLICT);
+    }
     audit(
         db,
         actor,
@@ -205,7 +215,7 @@ pub async fn claim_company_participant_invitation(
         .execute(&mut *db)
         .await?;
     let r=sqlx::query("select email,display_name,idempotency_key::text from private.identity_invitation where status='reserved' and requested_role='participant' and organisation_id=$1::text::uuid for update").bind(org).fetch_optional(&mut *db).await?;
-    if sqlx::query("update private.identity_dispatch set status=$1 where status='pending'")
+    if sqlx::query(crate::worker_transitions::DISPATCH)
         .bind(if r.is_some() { "sending" } else { "failed" })
         .execute(db)
         .await?
@@ -230,7 +240,7 @@ pub async fn finish_company_participant_invitation(
 ) -> Result<()> {
     let db = &mut **tx;
     begin(db, installation, "dispatch", request).await?;
-    if sqlx::query("update private.identity_dispatch set status=$1 where status='sending'")
+    if sqlx::query(crate::worker_transitions::DELIVERED)
         .bind(if success { "sent" } else { "failed" })
         .execute(db)
         .await?

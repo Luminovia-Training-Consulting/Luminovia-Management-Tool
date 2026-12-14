@@ -7,7 +7,7 @@ pub(super) fn commands(c: &mut Commands<'_, impl Write>) -> io::Result<()> {
         "exists(select from private.reader_grants where permission='courses.manage')";
     const MANAGE: &str = "(select manager from private.market_actor) and current_setting('request.path',true) in ('/rpc/review_training_block','/rpc/manage_job_offer','/rpc/set_job_status','/rpc/apply_job_direct_edit','/rpc/decide_company_assignment_change','/rpc/course_catalogue_json_apply','/rpc/save_course_run')";
     c.install("lifecycle_",MANAGE,&[
- ("offer","id,status,lifecycle_version,course_run_id,title,description,customer_name,delivery_type,location,time_zone,amount,currency,rate_unit,total_amount,terms,terms_version,requires_contract,claim_deadline,created_by,capacity,capacity_basis,company_internal","public.jobs","true","select,update(status,lifecycle_version,title,description,customer_name,delivery_type,location,time_zone,terms,terms_version,claim_deadline)"),
+ ("offer","id,status,lifecycle_version,course_run_id,title,description,customer_name,delivery_type,location,time_zone,amount,currency,rate_unit,total_amount,terms,terms_version,requires_contract,claim_deadline,created_by,capacity,capacity_basis,company_internal","public.jobs","true","select,update(capacity,status,lifecycle_version,title,description,customer_name,delivery_type,location,time_zone,terms,terms_version,claim_deadline)"),
  ("slots","id,job_id,course_session_id,starts_at,ends_at","public.job_sessions","true","select,insert(job_id,course_session_id,starts_at,ends_at),delete"),
  ("subjects","job_id,topic_id","public.job_requirements","true","select,insert,delete"),
  ("company","id,name","public.organisations","archived_at is null","select,update(id)"),

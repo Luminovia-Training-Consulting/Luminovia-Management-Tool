@@ -219,7 +219,7 @@ commands! {
         CREATED_WS_EDIT_SETTINGS: "created",
             "insert into private.ws_edit_settings(run_id) select $1::text::uuid where not exists(select from private.ws_edit_settings)", "run_id";
         UPDATED_WS_EDIT_SETTINGS: "updated",
-            "update private.ws_edit_settings set contact_id=$1::text::uuid,version=version+1 where version=$2 returning version,run_id", "run_id", "", "version";
+            "update private.ws_edit_settings set contact_id=$1::text::uuid,version=version+1 where version=$2 returning version,run_id,contact_id", "run_id", "", "version";
     }
     ("private", "delivery_submissions", "id", "all") {
         CREATED_EVIDENCE_WRITE_SUB: "created",
@@ -465,7 +465,7 @@ commands! {
  values($1::text::uuid,$2,$3,$4,$5,$6,$7,'draft',$8::text::numeric,$9,$10,$11::text::numeric,$12,$13,$14::text::timestamptz,auth.uid(),1,$15,$16) returning id::text", "id::uuid", "", "*";
         CREATED_LIFECYCLE_NEW_OFFER: "created",
             "insert into private.lifecycle_new_offer(course_run_id,title,description,customer_name,delivery_type,location,time_zone,status,amount,currency,rate_unit,total_amount,terms,requires_contract,created_by,capacity,capacity_basis,company_internal)
- select $2::text::uuid,$3,description,customer_name,delivery_type,location,time_zone,'draft',amount,currency,rate_unit,total_amount,terms,requires_contract,auth.uid(),capacity,capacity_basis,company_internal from private.lifecycle_offer where id=$1::text::uuid returning id::text", "id::uuid", "", "*";
+ select $2::text::uuid,$3,description,customer_name,delivery_type,location,time_zone,'draft',amount,currency,rate_unit,total_amount,terms,requires_contract,auth.uid(),1,capacity_basis,company_internal from private.lifecycle_offer where id=$1::text::uuid returning id::text", "id::uuid", "", "*";
         CREATED_SICK_NEW: "created",
             "insert into private.sick_new(id,course_run_id,title,description,customer_name,delivery_type,location,time_zone,status,capacity,capacity_basis,amount,total_amount,currency,rate_unit,terms,requires_contract,created_by,urgent_reopened_at,company_internal)
  select $1::text::uuid,j.course_run_id,j.title,j.description,j.customer_name,j.delivery_type,j.location,j.time_zone,'published',1,'single_position',$2::text::numeric,$3::text::numeric,c.currency,c.rate_unit,c.terms,j.requires_contract,null,$4::text::timestamptz,j.company_internal from private.sick_source j cross join private.sick_claim c", "$1::text::uuid";

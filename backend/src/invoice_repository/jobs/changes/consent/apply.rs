@@ -124,6 +124,11 @@ async fn update(db: &mut PgConnection, c: &Case, shared: bool, commissioned: boo
                 .bind(job)
                 .bind(life)
                 .bind(terms)
+                .bind(
+                    crate::invoice_repository::single_capacity::Source::Replan
+                        .capacity(db, job)
+                        .await?,
+                )
                 .execute(&mut *db)
                 .await?
         } else if commissioned {
@@ -136,6 +141,11 @@ async fn update(db: &mut PgConnection, c: &Case, shared: bool, commissioned: boo
             .bind(field("location")?)
             .bind(field("scope")?)
             .bind(field("terms")?)
+            .bind(
+                crate::invoice_repository::single_capacity::Source::Replan
+                    .capacity(db, job)
+                    .await?,
+            )
             .execute(&mut *db)
             .await?
         } else {
@@ -151,6 +161,11 @@ async fn update(db: &mut PgConnection, c: &Case, shared: bool, commissioned: boo
             .bind(field("rate_unit")?)
             .bind(numeric(amounts::amount(&p["amount"])?))
             .bind(numeric(amounts::amount(&p["total_amount"])?))
+            .bind(
+                crate::invoice_repository::single_capacity::Source::Replan
+                    .capacity(db, job)
+                    .await?,
+            )
             .execute(&mut *db)
             .await?
         };

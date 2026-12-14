@@ -125,20 +125,27 @@ impl Dependents {
             if capacity <= 0 {
                 return Err(INVALID);
             }
-            if confirmed.get(&id).copied().unwrap_or_default() >= capacity {
-                filled.push(id);
+            let remaining = confirmed.get(&id).copied().unwrap_or_default();
+            let positions = if capacity > 1 { remaining.max(1) } else { 1 };
+            if remaining >= capacity {
+                filled.push((id, positions));
             } else {
                 // Even when the last confirmed teacher leaves, an account
                 // deletion keeps a published offer open.
-                published.push(id);
+                published.push((id, positions));
             }
         }
         for (status, ids) in [("published", published), ("filled", filled)] {
             if ids.is_empty() {
                 continue;
             }
-            let changed=sqlx::query("update private.removal_dependent_capacity set status=$1 where id=any($2::text[]::uuid[])")
-                .bind(status).bind(&ids).execute(&mut *db).await?;
+            let (ids, positions): (Vec<_>, Vec<_>) = ids.into_iter().unzip();
+            let changed = sqlx::query(crate::invoice_repository::single_capacity::DEPENDENTS)
+                .bind(status)
+                .bind(&ids)
+                .bind(positions)
+                .execute(&mut *db)
+                .await?;
             if changed.rows_affected() != ids.len() as u64 {
                 return Err(CHANGED);
             }

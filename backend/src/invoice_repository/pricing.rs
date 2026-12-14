@@ -246,8 +246,12 @@ async fn save(db: &mut PgConnection, id: &str, version: i32, plan: &Value) -> Re
     if changed.rows_affected() != 1 {
         return Err(ReadError::Conflict);
     }
-    let updated=sqlx::query("update private.price_job set terms_version=$3 where id=$1::text::uuid and terms_version=$2")
-        .bind(id).bind(version).bind(next).execute(&mut *db).await?;
+    let updated = sqlx::query(crate::invoice_repository::single_capacity::PRICE)
+        .bind(id)
+        .bind(version)
+        .bind(next)
+        .execute(&mut *db)
+        .await?;
     if updated.rows_affected() != 1 {
         return Err(ReadError::Conflict);
     }

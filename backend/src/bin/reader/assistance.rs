@@ -45,6 +45,14 @@ pub(super) const PROJECTIONS: &[Projection] = &[
         "assist_claims",
         "select c.id,j.title label,c.created_at,c.lecturer_id=a.id mine from public.job_claims c join public.jobs j on j.id=c.job_id cross join private.assist_actor a where c.lecturer_id=a.id or a.courses",
     ),
+    Projection::new(
+        "assist_topic_facts",
+        r#"select t.id,t.parent_id,t.archived_at is null and exists(
+ select from public.lecturer_topics q where q.user_id=a.id and q.topic_id=t.id) selected
+ from public.topics t cross join private.assist_actor a
+ where not a.courses and exists(select from private.installation_identity where edition<>'internal')
+ and exists(select from private.reader_roles where role in ('lecturer','senior_lecturer'))"#,
+    ),
     // A participant-only account cannot be an operational support actor.
     Projection::new(
         "assist_courses",
@@ -57,13 +65,11 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  or (i.edition<>'internal' and r.published and r.archived_at is null
  and (r.teaching_language is null or exists(select from private.lecturer_matching_preferences m where m.user_id=a.id and r.teaching_language=any(m.teaching_languages)))
  and not exists(select from public.jobs j join public.job_claims c on c.job_id=j.id where j.course_run_id=r.id and c.status='confirmed')
- and (with recursive selected(topic_id,offer) as (
- select q.topic_id,true from public.jobs j join public.job_requirements q on q.job_id=j.id where j.course_run_id=r.id and j.status='published'
- union select q.topic_id,true from public.course_template_topics q where q.template_id=r.template_id
- union select q.topic_id,false from public.lecturer_topics q join public.topics t on t.id=q.topic_id where q.user_id=a.id and t.archived_at is null),
- tree(topic_id,offer,ancestor) as (select topic_id,offer,topic_id from selected union select d.topic_id,d.offer,t.parent_id from tree d join public.topics t on t.id=d.ancestor where t.parent_id is not null),
- areas as (select topic_id,offer,coalesce(min(case ancestor when 'fbb0c720-bcdf-4c96-aac4-16931325ba01' then 1 when 'fbb0c720-bcdf-4c96-aac4-16931325ba02' then 2 else 3 end),3) area from tree group by topic_id,offer)
- select not exists(select from selected where offer) or exists(select from areas x join areas y using(area) where x.offer and not y.offer)))))"#,
+ and (with required(topic_id) as (
+ select q.topic_id from public.jobs j join public.job_requirements q on q.job_id=j.id where j.course_run_id=r.id and j.status='published'
+ union all select q.topic_id from public.course_template_topics q where q.template_id=r.template_id)
+ select not exists(select from required) or exists(select from required where topic_id in
+ (select unnest(nullif(current_setting('luminovia.support_topics',true),'')::uuid[])))))))"#,
     ),
     Projection::new(
         "assist_staff",

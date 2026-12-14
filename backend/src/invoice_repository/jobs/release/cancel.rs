@@ -66,6 +66,10 @@ impl Locked {
         } else {
             "draft"
         };
+        let retained = crate::invoice_repository::single_capacity::Source::Release
+            .retained(db, &self.job)
+            .await?;
+        let state = retained.state(&self.state, state);
         let version = self.version.checked_add(1).ok_or(STALE)?;
         sqlx::query("select set_config('luminovia.offer_revision','rust-v1',true)")
             .execute(&mut *db)
@@ -76,6 +80,7 @@ impl Locked {
         .bind(state)
         .bind(version)
         .bind(self.version)
+        .bind(retained.capacity())
         .execute(&mut *db)
         .await?;
         if n.rows_affected() != 1 {
@@ -116,7 +121,7 @@ impl Locked {
                 db,
                 "job.reopened_after_assignment_release",
                 &self.job,
-                json!({"claim_id":self.claim,"available_positions":self.capacity-occupied as i32}),
+                json!({"claim_id":self.claim,"available_positions":retained.capacity().saturating_sub(occupied as i32).max(0)}),
             )
             .await?;
         }

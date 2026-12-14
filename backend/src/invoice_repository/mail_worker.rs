@@ -216,8 +216,13 @@ pub async fn complete_mail_connection_test(
         .bind(error)
         .execute(&mut **tx)
         .await?;
-    sqlx::query("insert into private.relay_audit(actor_id,settings_version,action,details) values($1::text::uuid,$2,$3,$4::text::jsonb)")
- .bind(actor).bind(version).bind(format!("{protocol}_tested")).bind(json!({"status":status,"error_code":error}).to_string()).execute(&mut **tx).await?;
+    sqlx::query(crate::worker_transitions::CONNECTION)
+        .bind(actor)
+        .bind(version)
+        .bind(format!("{protocol}_tested"))
+        .bind(json!({"status":status,"error_code":error}).to_string())
+        .execute(&mut **tx)
+        .await?;
     Ok(error.is_none())
 }
 

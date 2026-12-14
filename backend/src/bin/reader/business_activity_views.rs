@@ -21,7 +21,7 @@ pub(super) fn terms_commands() -> String {
         sql::REVIEWED_UPDATED_REPLAN_JOBS,
         sql::REVIEWED_UPDATED_REPLAN_JOBS_2,
         sql::REVIEWED_UPDATED_REPLAN_JOBS_3,
-        "update private.commission_job set amount=0,total_amount=0,terms_version=$2 where id=$1::text::uuid and terms_version=$3",
+        super::single_capacity::queries::COMMISSION,
     ])
 }
 

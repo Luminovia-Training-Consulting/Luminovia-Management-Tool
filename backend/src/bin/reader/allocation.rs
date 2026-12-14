@@ -90,7 +90,7 @@ const SCOPE: &str = "exists(select from private.allocation_scope)";
 pub(super) fn commands(c: &mut Commands<'_, impl Write>) -> io::Result<()> {
     c.install("allocate_",SCOPE,&[
  ("profile","id","public.profiles","id=(select teacher from private.allocation_scope) and active","select,update(id)"),
- ("jobs","id,status,lifecycle_version","public.jobs","id=(select offer from private.allocation_scope)","select,update(status,lifecycle_version)"),
+ ("jobs","id,status,lifecycle_version,capacity","public.jobs","id=(select offer from private.allocation_scope)","select,update(capacity,status,lifecycle_version)"),
  ("claims","id,job_id,lecturer_id,idempotency_key,amount,total_amount,currency,rate_unit,terms,terms_version,contract_id","public.job_claims","job_id=(select offer from private.allocation_scope) and lecturer_id=(select teacher from private.allocation_scope)","select,insert(job_id,lecturer_id,idempotency_key,amount,total_amount,currency,rate_unit,terms,terms_version,contract_id)"),
  ("slots","claim_id,lecturer_id,starts_at,ends_at","public.assignment_sessions","lecturer_id=(select teacher from private.allocation_scope) and claim_id in (select id from private.allocate_claims)","insert"),
  ("overrides","claim_id","private.staff_assignment_requirement_overrides","current_setting('request.path',true)='/rpc/manual_assign_job_with_exception' and claim_id in (select id from private.allocate_claims)","insert"),

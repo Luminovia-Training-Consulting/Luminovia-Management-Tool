@@ -23,11 +23,13 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  and exists(select from private.reader_roles r join public.role_permissions p on p.role=r.role
  where r.role in ('admin','management') and p.permission='courses.manage'))"#,
     ),
+    // Cutoffs come exclusively from the actor-bound transaction's clock.
+    // Without the Rust command's setting no expired records are admitted.
     Projection::new(
         "oversight_activity",
         r#"select e.id,p.display_name,e.action,e.resource_id,e.created_at,e.resource_kind,e.changed_fields
  from private.administration_activity e left join public.profiles p on p.id=e.actor_id cross join private.oversight_actor a
- where e.created_at>now()-interval '720 hours' and (a.legacy or (a.activity and e.action not in
+ where e.created_at>nullif(current_setting('luminovia.audit_floor',true),'')::timestamptz and (a.legacy or (a.activity and e.action not in
  ('course.chat_inspected','course.retained_attendance_inspected','course.retained_files_inspected','course.retained_file_download_authorized','course_submissions.review_accessed')))"#,
     ),
     Projection::new(
@@ -59,7 +61,7 @@ pub(super) const PROJECTIONS: &[Projection] = &[
         "oversight_invites",
         r#"select i.id,i.email,i.created_at,i.completed_at,i.delivery_rejected,i.auth_user_id is null as unclaimed,
  i.requested_role,i.organisation_id from public.invitation_requests i
- where i.superseded_at is null and (i.status='failed' or (i.status='reserved' and i.created_at<now()-interval '15 minutes'))
+ where i.superseded_at is null and (i.status='failed' or (i.status='reserved' and i.created_at<nullif(current_setting('luminovia.invite_stale_before',true),'')::timestamptz))
  and exists(select from private.oversight_actor where mail and edition='internal')"#,
     ),
     Projection::new(
@@ -74,7 +76,7 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  i.company_invitation,i.delivery_course_bound,exists(select from public.course_runs c where c.id=i.delivery_course_id
  and c.organisation_id=i.organisation_id and c.archived_at is null) as current_course
  from private.academy_account_requests i where i.mode='invite'
- and (i.status in ('failed','cleanup') or (i.status='reserved' and i.created_at<now()-interval '15 minutes'))
+ and (i.status in ('failed','cleanup') or (i.status='reserved' and i.created_at<nullif(current_setting('luminovia.invite_stale_before',true),'')::timestamptz))
  and not exists(select from private.academy_account_requests later where later.retry_of=i.id)
  and exists(select from private.oversight_actor where mail and edition<>'internal')"#,
     ),

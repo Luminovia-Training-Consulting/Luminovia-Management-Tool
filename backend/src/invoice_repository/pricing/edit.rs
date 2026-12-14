@@ -187,8 +187,12 @@ pub(super) async fn save(db: &mut PgConnection, mut r: Request) -> Result<Value>
     }
     // Role-specific rates never belong on the public listing.
     super::resolved_split(db).await?;
-    let changed=sqlx::query("update private.commission_job set amount=0,total_amount=0,terms_version=$2 where id=$1::text::uuid and terms_version=$3")
-        .bind(&r.id).bind(version.checked_add(1).ok_or(INVALID)?).bind(version).execute(&mut *db).await?;
+    let changed = sqlx::query(crate::invoice_repository::single_capacity::COMMISSION)
+        .bind(&r.id)
+        .bind(version.checked_add(1).ok_or(INVALID)?)
+        .bind(version)
+        .execute(&mut *db)
+        .await?;
     if changed.rows_affected() != 1 {
         return Err(ReadError::Conflict);
     }

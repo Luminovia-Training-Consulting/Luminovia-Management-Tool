@@ -142,6 +142,11 @@ impl Decision {
             )
             .bind(next)
             .bind(self.version)
+            .bind(
+                crate::invoice_repository::single_capacity::Source::Release
+                    .capacity(db, &self.job)
+                    .await?,
+            )
             .execute(&mut *db)
             .await?;
             if changed.rows_affected() != 1 {

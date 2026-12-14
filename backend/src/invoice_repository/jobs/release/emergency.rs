@@ -246,7 +246,11 @@ async fn detach(db: &mut PgConnection, source: &Locked, day: &Day) -> Result<()>
         "published"
     };
     sqlx::query(crate::invoice_repository::business_activity::REVIEWED_UPDATED_SICK_SOURCE)
-        .bind(capacity)
+        .bind(if source.capacity > 1 {
+            i32::try_from(retained.max(1)).map_err(|_| STALE)?
+        } else {
+            1
+        })
         .bind(state)
         .fetch_optional(&mut *db)
         .await?

@@ -3,6 +3,8 @@
 //! still checks the exact route, actor, entitlement and resource. Every other
 //! caller, nested trigger, worker and non-migrated operation keeps its hook.
 use super::commands::Commands;
+#[path = "worker_transitions.rs"]
+pub(super) mod worker_transitions;
 use luminovia_backend::activity_facts_sql::*;
 use std::io::{self, Write};
 
@@ -155,15 +157,18 @@ pub(super) fn install(out: &mut impl Write, login: &str) -> io::Result<()> {
     // An unknown body, WHEN clause, disabled trigger or different login aborts
     // installation. Matching a version comment alone is not sufficient.
     const PROBE: &str = "luminovia_activity_state_check";
-    for Hook {
-        table,
-        event,
-        name,
-        routine,
-        digest,
-        statements,
-    } in HOOKS
-    {
+    for h in HOOKS {
+        if worker_transitions::paired(out, login, h)? {
+            continue;
+        }
+        let Hook {
+            table,
+            event,
+            name,
+            routine,
+            digest,
+            statements,
+        } = h;
         let handled = gate(statements.iter().copied());
         let body = format!(
             "after {event} on private.{table} for each row when ((session_user='{login}'::name and {handled}) is not true) execute function private.{routine}()"

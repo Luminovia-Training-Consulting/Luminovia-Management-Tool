@@ -149,6 +149,11 @@ impl Snapshot {
         .bind(contract)
         .bind(version)
         .bind(life.checked_add(1).ok_or(STALE)?)
+        .bind(
+            crate::invoice_repository::single_capacity::Source::Correct
+                .capacity(db, key)
+                .await?,
+        )
         .execute(&mut *db)
         .await?;
         if n.rows_affected() != 1 {

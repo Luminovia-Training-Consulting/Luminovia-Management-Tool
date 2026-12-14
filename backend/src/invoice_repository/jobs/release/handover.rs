@@ -194,6 +194,11 @@ pub(in crate::invoice_repository::jobs) async fn replace(
         crate::invoice_repository::business_activity::REVIEWED_UPDATED_RELEASE_WRITE_JOBS_3,
     )
     .bind(old.version.checked_add(2).ok_or(STALE)?)
+    .bind(
+        crate::invoice_repository::single_capacity::Source::Release
+            .capacity(&mut tx, &old.job)
+            .await?,
+    )
     .fetch_one(&mut *tx)
     .await?;
     let result = allocate::replace(

@@ -52,15 +52,17 @@ pub async fn academy_reject_invitation_delivery(
     {
         return Ok(false);
     }
-    Ok(sqlx::query("update private.identity_academy set status='failed',delivery_rejected=true where status='reserved' and user_id is null").execute(db).await?.rows_affected()==1)
+    Ok(sqlx::query(crate::worker_transitions::REJECTED)
+        .execute(db)
+        .await?
+        .rows_affected()
+        == 1)
 }
 async fn fail(db: &mut PgConnection) -> Result<Value> {
-    if sqlx::query(
-        "update private.identity_academy set status='failed' where status in('reserved','cleanup')",
-    )
-    .execute(db)
-    .await?
-    .rows_affected()
+    if sqlx::query(crate::worker_transitions::FAILED)
+        .execute(db)
+        .await?
+        .rows_affected()
         != 1
     {
         return Err(CONFLICT);
@@ -181,7 +183,15 @@ pub async fn finish_academy_account(
     if role == "participant" {
         placement::academy(db, actor, id, org.ok_or(DENIED)?, &creation).await?;
     }
-    if sqlx::query("update private.identity_academy set status='created',user_id=$1::text::uuid where status='reserved'").bind(id).execute(&mut *db).await?.rows_affected()!=1{return Err(CONFLICT)}
+    if sqlx::query(crate::worker_transitions::CREATED)
+        .bind(id)
+        .execute(&mut *db)
+        .await?
+        .rows_affected()
+        != 1
+    {
+        return Err(CONFLICT);
+    }
     audit(
         db,
         actor,

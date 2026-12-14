@@ -287,6 +287,11 @@ impl Amendment {
         })
         .bind(terms)
         .bind(life)
+        .bind(
+            crate::invoice_repository::single_capacity::Source::Correct
+                .capacity(db, text(j, "id")?)
+                .await?,
+        )
         .execute(&mut *db)
         .await?;
         if n.rows_affected() != 1 {
