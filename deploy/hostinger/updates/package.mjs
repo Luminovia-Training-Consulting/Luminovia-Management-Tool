@@ -439,8 +439,13 @@ function rustArtifacts(sourceRoot, commit) {
             else binaries.push(record);
             artifacts.set(path, data);
         }
+        // Read the exact inventory embedded in this commit's reader. Never
+        // run the candidate executable or accept selectors from the caller.
+        const projections = JSON.parse(readWorkerInput(
+            join(workspace, "backend/src/bin/reader/projection-inventory.json"),
+        ).toString("utf8"));
         const metadata = Buffer.from(JSON.stringify({
-            schemaVersion: 1, commit, toolchain: RUST_TOOLCHAIN, target: RUST_TARGET,
+            schemaVersion: 1, commit, toolchain: RUST_TOOLCHAIN, target: RUST_TARGET, projections,
             profile: "release", features: RUST_FEATURES, cargoLockSha256, sourceTree, binaries, removalAuth,
         }) + "\n");
         if (metadata.length > 16384) throw new Error("Oversized Rust build metadata.");

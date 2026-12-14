@@ -1,5 +1,6 @@
 //! Private identity handoff. No Auth admin credential enters this process.
 use super::*;
+use crate::invoice_repository::period as clock;
 use std::{sync::OnceLock, time::Duration};
 use tokio::time::timeout;
 
@@ -191,14 +192,13 @@ pub(super) async fn invoke(
     // Hold the verified operation and permit through the bounded exchange.
     // The handoff expires even if the original permit lasts much longer.
     let installation = &CLIENT.get().ok_or(DENIED)?.installation;
-    let expiry: i64 = sqlx::query_scalar(
-        "select floor(extract(epoch from clock_timestamp()))::bigint+10
+    let (observed, expires): (String, String) = sqlx::query_as(
+        "select clock_timestamp()::text,p.expires_at::text
          from private.deletion_permits p
          join private.removal_operations o on o.id=p.operation_id and o.actor_id=p.actor_id
          join private.deletion_plans d on d.id=o.plan_id and d.actor_id=o.actor_id
               and d.kind=o.kind and d.target_id=o.target_id and d.snapshot->'scope'=o.scope
          where p.id=$1::text::uuid and p.actor_id=auth.uid() and p.operation_id=$2::text::uuid
-         and p.expires_at>clock_timestamp()+interval '11 seconds'
          and o.kind='account' and o.applied and o.status in ('pending','failed')
          and o.target_id=$3::text::uuid and o.target_id<>auth.uid() and o.authority='admin'
          and d.snapshot->'hashes'->>'auth.users'=$4 and d.snapshot->'blockers'='[]'::jsonb
@@ -214,6 +214,11 @@ pub(super) async fn invoke(
     .fetch_optional(&mut *db)
     .await?
     .ok_or(DENIED)?;
+    let at = clock::stamp(&observed)?;
+    if clock::stamp(&expires)? <= clock::shift(at, 11)? {
+        return Err(DENIED);
+    }
+    let expiry = clock::shift(at, 10)?.as_second();
     let verb = if delete && current.is_some() {
         "remove"
     } else {

@@ -212,12 +212,19 @@ pub(super) async fn save(db: &mut PgConnection, q: Save) -> Result<Value> {
             .iter()
             .map(|key| titles.remove(key).ok_or(DENIED))
             .collect::<Result<_>>()?;
-        sqlx::query(crate::invoice_repository::business_activity::CREATED_PATH_WRITE_STEPS)
-            .bind(&pid)
-            .bind(&ids)
-            .bind(&names)
-            .execute(&mut *db)
-            .await?;
+        sqlx::query(
+            crate::invoice_repository::taxonomy::arm(
+                db,
+                crate::invoice_repository::business_activity::CREATED_PATH_WRITE_STEPS,
+            )
+            .await?,
+        )
+        .bind(&pid)
+        .bind(&ids)
+        .bind(&names)
+        .bind(&ids)
+        .execute(&mut *db)
+        .await?;
     }
     audit(
         db,

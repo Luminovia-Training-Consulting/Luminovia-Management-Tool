@@ -140,8 +140,18 @@ pub(super) async fn select(
         .fetch_optional(&mut *db)
         .await?
         .ok_or(BAD)?;
-        sqlx::query("insert into private.catalogue_edit_expertise(user_id,topic_id) values($1::text::uuid,$2::text::uuid) on conflict do nothing")
- .bind(key).bind(topic).execute(&mut *db).await?
+        sqlx::query(
+            crate::invoice_repository::taxonomy::topics(
+                db,
+                &[topic],
+                crate::invoice_repository::taxonomy::sql::LECTURER,
+            )
+            .await?,
+        )
+        .bind(key)
+        .bind(topic)
+        .execute(&mut *db)
+        .await?
     } else {
         deselect(db, key, topic).await?
     };

@@ -2,6 +2,29 @@
 //! deploying the accounts worker. Never use a PostgREST or portal login.
 use std::io::{self, Write};
 
+/// Share the exact projection text with the offline mode comparison.
+/// The CLI validates the login before either statement is emitted.
+pub(super) fn scope(login: &str, provision_profiles: bool) -> String {
+    format!(
+        r#" select i.installation_id,i.edition,
+ current_setting('luminovia.identity_op',true) op,
+ nullif(current_setting('luminovia.identity_request',true),'')::uuid request_id,
+ nullif(current_setting('luminovia.identity_invite',true),'')::uuid invitation,
+ nullif(current_setting('luminovia.identity_actor',true),'')::uuid actor,
+ nullif(current_setting('luminovia.identity_user',true),'')::uuid target,
+ nullif(current_setting('luminovia.identity_org',true),'')::uuid org,
+ nullif(current_setting('luminovia.identity_course',true),'')::uuid course,
+ current_setting('luminovia.identity_mail',true) mail,
+ {provision_profiles} as provision_profiles
+ from private.installation_identity i where i.singleton
+ and session_user='{login}'::name and current_user=session_user
+ and current_setting('transaction_isolation')='serializable'
+ and i.installation_id=nullif(current_setting('luminovia.identity_installation',true),'')::uuid
+ and ((i.edition='internal' and current_setting('luminovia.identity_op',true) in('creation','invitation','claim','dispatch'))
+ or (i.edition<>'internal' and current_setting('luminovia.identity_op',true) in('academy','reject','reserve')))"#
+    )
+}
+
 pub(crate) fn service_views(
     out: &mut impl Write,
     login: &str,
@@ -27,6 +50,7 @@ pub(crate) fn service_views(
             "invalid identity worker login",
         ));
     }
+    let scope = scope(login, provision_profiles);
     writeln!(
         out,
         r#"select (case when (not exists(select from pg_roles where rolname='{login}' and rolcanlogin and not (rolsuper or rolcreaterole or rolcreatedb or rolinherit or rolreplication or rolbypassrls))
@@ -34,23 +58,7 @@ pub(crate) fn service_views(
 select (case when (not exists(select from pg_trigger where tgrelid='private.account_creation_requests'::regclass and tgname='account_creation_participant_placement' and tgfoid='private.finalise_participant_placement()'::regprocedure and tgenabled='O')
  or not exists(select from pg_trigger where tgrelid='private.company_participant_memberships'::regclass and tgname='company_participant_class_origin' and tgfoid='private.resolve_invited_participant_class()'::regprocedure and tgenabled='O')) then '' else '{login}' end)::regrole;
  grant usage on schema private to "{login}";
- create or replace view private.identity_scope with (security_barrier=true) as
- select i.installation_id,i.edition,
- current_setting('luminovia.identity_op',true) op,
- nullif(current_setting('luminovia.identity_request',true),'')::uuid request_id,
- nullif(current_setting('luminovia.identity_invite',true),'')::uuid invitation,
- nullif(current_setting('luminovia.identity_actor',true),'')::uuid actor,
- nullif(current_setting('luminovia.identity_user',true),'')::uuid target,
- nullif(current_setting('luminovia.identity_org',true),'')::uuid org,
- nullif(current_setting('luminovia.identity_course',true),'')::uuid course,
- current_setting('luminovia.identity_mail',true) mail,
- {provision_profiles} as provision_profiles
- from private.installation_identity i where i.singleton
- and session_user='{login}'::name and current_user=session_user
- and current_setting('transaction_isolation')='serializable'
- and i.installation_id=nullif(current_setting('luminovia.identity_installation',true),'')::uuid
- and ((i.edition='internal' and current_setting('luminovia.identity_op',true) in('creation','invitation','claim','dispatch'))
- or (i.edition<>'internal' and current_setting('luminovia.identity_op',true) in('academy','reject','reserve')));
+ create or replace view private.identity_scope with (security_barrier=true) as {scope};
  revoke all on private.identity_scope from public,anon,authenticated,service_role;
  grant select on private.identity_scope to "{login}";"#
     )?;

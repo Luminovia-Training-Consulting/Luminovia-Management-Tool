@@ -13,8 +13,18 @@ async fn topics(db: &mut PgConnection, key: &str, raw: &Value) -> Result<()> {
         sqlx::query("delete from private.lifecycle_subjects where job_id=$1::text::uuid and topic_id=any($2::text[]::uuid[])").bind(key).bind(removals).execute(&mut *db).await?;
     }
     if !additions.is_empty() {
-        let n=sqlx::query("insert into private.lifecycle_subjects(job_id,topic_id) select $1::text::uuid,id from private.market_topics where id=any($2::text[]::uuid[])")
- .bind(key).bind(&additions).execute(db).await?;
+        let n = sqlx::query(
+            crate::invoice_repository::taxonomy::topics(
+                db,
+                &additions,
+                crate::invoice_repository::taxonomy::sql::EDIT_JOB,
+            )
+            .await?,
+        )
+        .bind(key)
+        .bind(&additions)
+        .execute(db)
+        .await?;
         if n.rows_affected() != additions.len() as u64 {
             return Err(BAD);
         }
@@ -171,7 +181,11 @@ pub(super) async fn apply(
         };
         webhooks::arm(db, webhooks::Write::Run).await?;
         let saved = sqlx::query(
-            crate::invoice_repository::business_activity::REVIEWED_UPDATED_LIFECYCLE_RUNS,
+            crate::invoice_repository::taxonomy::arm(
+                db,
+                crate::invoice_repository::business_activity::REVIEWED_UPDATED_LIFECYCLE_RUNS,
+            )
+            .await?,
         )
         .bind(course)
         .bind(template)
@@ -179,6 +193,7 @@ pub(super) async fn apply(
         .bind(delivery)
         .execute(&mut *db)
         .await?;
+        crate::invoice_repository::taxonomy::owners(db, &[course]).await?;
         webhooks::finish_one(db, course, notice.filter(|_| saved.rows_affected() == 1)).await?;
     }
     if let Some(times) = patch.get("sessions") {
@@ -197,12 +212,17 @@ pub(super) async fn apply(
         .ok_or(BAD)?;
         if s.try_get::<Option<&str>, _>("organisation_id")? != Some(company) {
             sqlx::query(
-                crate::invoice_repository::business_activity::REVIEWED_UPDATED_LIFECYCLE_RUNS_2,
+                crate::invoice_repository::taxonomy::arm(
+                    db,
+                    crate::invoice_repository::business_activity::REVIEWED_UPDATED_LIFECYCLE_RUNS_2,
+                )
+                .await?,
             )
             .bind(run.ok_or(BAD)?)
             .bind(company)
             .execute(&mut *db)
             .await?;
+            crate::invoice_repository::taxonomy::owners(db, &[run.ok_or(BAD)?]).await?;
             audit(
                 db,
                 "job.company_assigned",

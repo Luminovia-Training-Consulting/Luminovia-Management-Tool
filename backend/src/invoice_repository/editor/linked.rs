@@ -34,7 +34,8 @@ pub(super) async fn save_if_linked(
         if current != next.as_deref() {
             if sqlx::query("select id from private.catalogue_times where starts_at<=$1::text::timestamptz limit 1")
  .bind(utc(Timestamp::now())).fetch_optional(&mut *db).await?.is_some(){return Err(EditError::Locked)}
-            if sqlx::query(crate::invoice_repository::business_activity::REVIEWED_UPDATED_CATALOGUE_COURSE_MOVE).bind(key).bind(next).execute(db).await?.rows_affected()!=1{return Err(EditError::Locked)}
+            if sqlx::query(crate::invoice_repository::taxonomy::arm(db, crate::invoice_repository::business_activity::REVIEWED_UPDATED_CATALOGUE_COURSE_MOVE).await?).bind(key).bind(next).execute(&mut *db).await?.rows_affected()!=1{return Err(EditError::Locked)}
+            crate::invoice_repository::taxonomy::owners(db, &[key]).await?;
         }
         return Ok(false);
     }

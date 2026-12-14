@@ -1,4 +1,5 @@
 use super::*;
+use crate::invoice_repository::period as clock;
 use sqlx::Connection;
 
 async fn authorize(db: &mut PgConnection, t: &Target, retry: bool) -> Result<()> {
@@ -95,8 +96,16 @@ async fn creation(
     if sqlx::query(
         "select 1
       from private.invite_creation
-      where created_at>clock_timestamp()-interval '1 hour' limit 30",
+      where created_at>$1::text::timestamptz limit 30",
     )
+    .bind(clock::deadline(
+        clock::stamp(
+            &sqlx::query_scalar::<_, String>("select clock_timestamp()::text")
+                .fetch_one(&mut *db)
+                .await?,
+        )?,
+        -3600,
+    )?)
     .fetch_all(&mut *db)
     .await?
     .len()

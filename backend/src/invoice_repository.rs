@@ -100,6 +100,7 @@ mod staff_accounts;
 mod staff_api;
 mod submission;
 mod targets;
+mod taxonomy;
 mod topics;
 mod wiki;
 mod workflow;
@@ -323,19 +324,20 @@ impl InvoiceRepository {
         all: bool,
         path: &'static str,
         write: bool,
-        enrolment_import: bool,
+        locked_import: bool,
     ) -> Result<sqlx::Transaction<'static, sqlx::Postgres>, ReadError> {
         parse_uuid_bytes(&session.session_id).map_err(|_| ReadError::Denied)?;
         let (pool, isolation) = if write {
             (
                 self.writer.as_ref().ok_or(ReadError::Unavailable)?,
-                // Quotas and course occupancy need a fresh snapshot after
-                // waiting for the tenant or course row lock. An enrolment
-                // spreadsheet row delegates to manage_course_enrolment.
-                if enrolment_import
+                // Read fresh facts after waiting for a tenant, course or
+                // taxonomy lock, including spreadsheet row commands.
+                if locked_import
                     || matches!(
                         path,
-                        "/rpc/manage_course_enrolment"
+                        "/rpc/save_taxonomy_topic"
+                            | "/rpc/set_taxonomy_topic_archived"
+                            | "/rpc/manage_course_enrolment"
                             | "/rpc/assign_company_participant_courses"
                             | "/rpc/enrol_learning_program"
                             | "/rpc/start_learning_program_course"

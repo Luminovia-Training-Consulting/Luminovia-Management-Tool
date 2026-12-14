@@ -250,7 +250,11 @@ async fn save_course(
     .await?;
     let origin = crate::invoice_repository::job_effects::origin(db, None).await?;
     let run: String = sqlx::query_scalar(
-        crate::invoice_repository::business_activity::REVIEWED_CREATED_CREATE_JOB_RUNS,
+        crate::invoice_repository::taxonomy::arm(
+            db,
+            crate::invoice_repository::business_activity::REVIEWED_CREATED_CREATE_JOB_RUNS,
+        )
+        .await?,
     )
     .bind(&template)
     .bind(org)
@@ -262,6 +266,7 @@ async fn save_course(
     .bind(origin)
     .fetch_one(&mut *db)
     .await?;
+    crate::invoice_repository::taxonomy::owners(db, &[&run]).await?;
     crate::invoice_repository::job_effects::inserted(db).await?;
 
     let (starts, ends): (Vec<_>, Vec<_>) = plan.sessions.iter().cloned().unzip();
@@ -272,7 +277,18 @@ async fn save_course(
         .execute(&mut *db)
         .await?;
     if company && !plan.topics.is_empty() {
-        sqlx::query("insert into private.create_job_topics(template_id,topic_id) select $1::text::uuid,unnest($2::text[]::uuid[])").bind(template).bind(&plan.topics).execute(&mut *db).await?;
+        sqlx::query(
+            crate::invoice_repository::taxonomy::topics(
+                db,
+                &plan.topics,
+                crate::invoice_repository::taxonomy::sql::CREATE_TEMPLATE,
+            )
+            .await?,
+        )
+        .bind(template)
+        .bind(&plan.topics)
+        .execute(&mut *db)
+        .await?;
     }
 
     Ok(run)

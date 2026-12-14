@@ -344,7 +344,7 @@ pub(super) fn commands(c: &mut Commands<'_, impl std::io::Write>) -> std::io::Re
  ])?;
     c.install("path_write_","(select writable from private.paths_actor)",&[
  ("program","id,organisation_id,title,description,sequential,version,archived_at,path_rules","private.learning_programs","id=(select program from private.paths_actor) and organisation_id in(select id from private.paths_orgs where manager)","select,insert,update(title,description,sequential,version,archived_at,path_rules)"),
- ("steps","program_id,course_id,title,position","private.learning_program_courses","program_id in(select id from private.paths_selected where manager)","select,insert,delete"),
+ ("steps","program_id,course_id,title,position,curriculum_course_id","private.learning_program_courses","program_id in(select id from private.paths_selected where manager)","select,insert,delete"),
  ("curricula","program_id,revision,curriculum","private.learning_program_curriculum_revisions","program_id in(select id from private.paths_selected where manager)","insert"),
  ("member","program_id,user_id","private.learning_program_members","program_id in(select id from private.paths_selected where manager) and user_id=(select person from private.paths_actor)","select,update(user_id)"),
  ("exceptions","program_id,user_id,position,revision,active,reason,decided_by","private.learning_program_path_exceptions","program_id in(select id from private.paths_selected where manager) and user_id=(select person from private.paths_actor) and (select staff from private.paths_actor)","select,insert"),

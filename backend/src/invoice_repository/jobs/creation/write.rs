@@ -70,7 +70,18 @@ impl Plan {
             return Err(STALE);
         }
         if !self.topics.is_empty() {
-            sqlx::query("insert into private.create_job_requirements(job_id,topic_id) select $1::text::uuid,unnest($2::text[]::uuid[])").bind(&key).bind(&self.topics).execute(&mut *db).await?;
+            sqlx::query(
+                crate::invoice_repository::taxonomy::topics(
+                    db,
+                    &self.topics,
+                    crate::invoice_repository::taxonomy::sql::CREATE_JOB,
+                )
+                .await?,
+            )
+            .bind(&key)
+            .bind(&self.topics)
+            .execute(&mut *db)
+            .await?;
         }
         if self.model == Model::Gross {
             pricing::configure(db, &key, &self.price, &self.percent).await?;

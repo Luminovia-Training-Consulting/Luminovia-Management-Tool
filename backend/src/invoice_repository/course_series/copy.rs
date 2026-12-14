@@ -153,7 +153,19 @@ async fn template(
     .fetch_one(&mut *db)
     .await?;
     target(db, &result).await?;
-    sqlx::query("insert into private.copy_write_topics(template_id,topic_id) select $1::text::uuid,topic_id from private.copy_write_topics where template_id=$2::text::uuid").bind(&result).bind(key).execute(&mut *db).await?;
+    let selected: Vec<String> = sqlx::query_scalar("select topic_id::text from private.copy_write_topics where template_id=$1::text::uuid limit 50001").bind(key).fetch_all(&mut *db).await?;
+    sqlx::query(
+        crate::invoice_repository::taxonomy::topics(
+            db,
+            &selected,
+            crate::invoice_repository::taxonomy::sql::SERIES_COPY,
+        )
+        .await?,
+    )
+    .bind(&result)
+    .bind(key)
+    .execute(&mut *db)
+    .await?;
     audit(
         db,
         &result,
@@ -347,7 +359,11 @@ pub(super) async fn copy(db: &mut PgConnection, p: Input) -> Result<Value> {
     let origin = crate::invoice_repository::job_effects::origin(db, None).await?;
     crate::invoice_repository::authoring::template(db, &template_id, None).await?;
     let destination: String = sqlx::query_scalar(
-        crate::invoice_repository::business_activity::REVIEWED_CREATED_CALENDAR_NEW_RUN,
+        crate::invoice_repository::taxonomy::arm(
+            db,
+            crate::invoice_repository::business_activity::REVIEWED_CREATED_CALENDAR_NEW_RUN,
+        )
+        .await?,
     )
     .bind(template_id)
     .bind(org)
@@ -357,6 +373,7 @@ pub(super) async fn copy(db: &mut PgConnection, p: Input) -> Result<Value> {
     .bind(origin)
     .fetch_one(&mut *db)
     .await?;
+    crate::invoice_repository::taxonomy::owners(db, &[&destination]).await?;
     crate::invoice_repository::authoring::clear(db).await?;
     crate::invoice_repository::job_effects::inserted(db).await?;
 

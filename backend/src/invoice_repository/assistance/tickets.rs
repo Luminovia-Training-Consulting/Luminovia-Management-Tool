@@ -1,5 +1,6 @@
 //! Ticket pages, activity and support desk reporting.
 use super::*;
+use crate::invoice_repository::period as clock;
 use crate::invoice_repository::period::stamp;
 use std::collections::BTreeMap;
 fn forty() -> i64 {
@@ -54,11 +55,17 @@ pub(in crate::invoice_repository) async fn inbox(db: &mut PgConnection, p: Inbox
 }
 pub(super) async fn detail(db: &mut PgConnection, p: Key) -> Result<Value> {
     let key = id(&p.p_ticket_id)?;
-    let (raw,recent):(String,Option<bool>)=sqlx::query_as("select to_jsonb(t)::text,closed_at>now()-interval '30 days' from private.assist_tickets t where id=$1::text::uuid").bind(&key).fetch_optional(&mut *db).await?.ok_or(DENIED)?;
+    let (raw,closed,at):(String,Option<String>,String)=sqlx::query_as("select to_jsonb(t)::text,closed_at::text,now()::text from private.assist_tickets t where id=$1::text::uuid").bind(&key).fetch_optional(&mut *db).await?.ok_or(DENIED)?;
+    let cutoff = clock::shift(clock::stamp(&at)?, -30 * 86400)?;
     let mut ticket = decode(&raw)?;
     ticket["can_reopen"] = json!(
         matches!(ticket["status"].as_str(), Some("resolved" | "closed"))
-            && (ticket["can_manage"] == true || recent.unwrap_or(true))
+            && (ticket["can_manage"] == true
+                || closed
+                    .as_deref()
+                    .map(clock::stamp)
+                    .transpose()?
+                    .is_none_or(|t| t > cutoff))
     );
     for (name, query) in [
         (

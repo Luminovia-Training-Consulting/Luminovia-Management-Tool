@@ -193,7 +193,21 @@ impl Price {
         if copied.rows_affected() != day.ids.len() as u64 {
             return Err(STALE);
         }
-        sqlx::query("insert into private.sick_needs(job_id,topic_id) select $1::text::uuid,topic_id from private.sick_topics").bind(&key).execute(&mut *db).await?;
+        let selected: Vec<String> =
+            sqlx::query_scalar("select topic_id::text from private.sick_topics limit 50001")
+                .fetch_all(&mut *db)
+                .await?;
+        sqlx::query(
+            crate::invoice_repository::taxonomy::topics(
+                db,
+                &selected,
+                crate::invoice_repository::taxonomy::sql::REPLACEMENT,
+            )
+            .await?,
+        )
+        .bind(&key)
+        .execute(&mut *db)
+        .await?;
         let Some(o) = &self.offer else {
             return Ok((key, 0));
         };

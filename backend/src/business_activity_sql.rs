@@ -243,7 +243,7 @@ commands! {
         DELETED_PATH_WRITE_STEPS: "deleted",
             "delete from private.path_write_steps where program_id=$1::text::uuid", "program_id";
         CREATED_PATH_WRITE_STEPS: "created",
-            "insert into private.path_write_steps(program_id,position,course_id,title) select $1::text::uuid,x.pos::int,x.run::uuid,x.title from unnest($2::text[],$3::text[]) with ordinality as x(run,title,pos)", "program_id";
+            "insert into private.path_write_steps(program_id,position,course_id,title,curriculum_course_id) select $1::text::uuid,x.pos::int,x.run::uuid,x.title,x.original::uuid from unnest($2::text[],$3::text[],$4::text[]) with ordinality as x(run,title,original,pos)", "program_id";
     }
     ("private", "learning_program_members", "program_id", "all") {
         CREATED_PATH_ENROL_MEMBERS: "created",

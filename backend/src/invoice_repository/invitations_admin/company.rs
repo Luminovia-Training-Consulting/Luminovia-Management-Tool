@@ -1,4 +1,5 @@
 use super::*;
+use crate::invoice_repository::period as clock;
 
 pub(super) async fn check(db: &mut PgConnection, org: &str, class: Option<&str>) -> Result<()> {
     scope(db, org).await?;
@@ -98,8 +99,9 @@ async fn dispatch(
     let limited = sqlx::query(
         "select 1
       from private.invite_dispatch
-      where created_at>now()-interval '15 minutes' limit 5",
+      where created_at>$1::text::timestamptz limit 5",
     )
+    .bind(clock::deadline(clock::transaction_at(db).await?, -900)?)
     .fetch_all(&mut *db)
     .await?
     .len()

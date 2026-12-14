@@ -237,7 +237,11 @@ pub(in crate::invoice_repository) async fn set_visibility(
     use crate::invoice_repository::schedule_webhooks as webhooks;
     webhooks::arm(db, webhooks::Write::Run).await?;
     if sqlx::query(
-        crate::invoice_repository::business_activity::REVIEWED_UPDATED_CATALOGUE_COURSE_RUNS,
+        crate::invoice_repository::taxonomy::arm(
+            db,
+            crate::invoice_repository::business_activity::REVIEWED_UPDATED_CATALOGUE_COURSE_RUNS,
+        )
+        .await?,
     )
     .bind(published)
     .bind(date)
@@ -249,6 +253,12 @@ pub(in crate::invoice_repository) async fn set_visibility(
     {
         return Err(STALE);
     }
+    crate::invoice_repository::taxonomy::publication(
+        db,
+        key,
+        matches!(notice, Some(webhooks::Notice::Publish)),
+    )
+    .await?;
     webhooks::finish_one(db, key, notice).await?;
     audit(
         db,

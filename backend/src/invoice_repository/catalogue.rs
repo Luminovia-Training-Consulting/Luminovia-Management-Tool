@@ -33,7 +33,7 @@ const STALE: ReadError = ReadError::Conflict;
 const DENIED: ReadError = ReadError::Denied;
 super::api_routes::api_routes! {
  CATALOGUE_ROUTES,CatalogueRequest,catalogue;
- ImportRow(table::RowInput),"import_table_row",true,table::import,table::enrolment;
+ ImportRow(table::RowInput),"import_table_row",true,table::import,table::needs_fresh_snapshot;
  Personal(account::Empty),"ui_preferences",false,settings::personal;
  PatchPersonal(settings::Patch),"save_ui_preferences",true,settings::patch;
  Widgets(account::Empty),"dashboard_preferences",false,settings::widgets;

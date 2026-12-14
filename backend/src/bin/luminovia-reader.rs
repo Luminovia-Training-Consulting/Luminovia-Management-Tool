@@ -256,6 +256,8 @@ mod pricing;
 mod profiles;
 #[path = "reader/progress.rs"]
 mod progress;
+#[path = "reader/projection_refresh.rs"]
+mod projection_refresh;
 #[path = "reader/publication.rs"]
 mod publication;
 #[path = "reader/publication_notices.rs"]
@@ -439,6 +441,15 @@ fn main() -> io::Result<()> {
             )
     };
     let first = args.next();
+    // Same source as the package metadata. This command emits no DDL.
+    if first.as_deref() == Some("--projection-inventory") {
+        if args.next().is_some() {
+            return Err(io::Error::other("unexpected inventory argument"));
+        }
+        return io::stdout()
+            .lock()
+            .write_all(include_bytes!("reader/projection-inventory.json"));
+    }
     if matches!(
         first.as_deref(),
         Some("--removal-worker" | "--removal-account-worker" | "--removal-pin")
@@ -535,7 +546,8 @@ fn main() -> io::Result<()> {
         | "--integration-worker"
         | "--launch-worker"
         | "--identity-worker"
-        | "--identity-worker-profiles"),
+        | "--identity-worker-profiles"
+        | "--identity-worker-no-profiles"),
     ) = first.as_deref()
     {
         let login = args
@@ -545,7 +557,12 @@ fn main() -> io::Result<()> {
             .ok_or_else(|| io::Error::other("Expected dedicated worker login"))?;
         let mut out = io::stdout().lock();
         writeln!(out, "begin; set local search_path=pg_catalog;")?;
-        if matches!(flag, "--identity-worker" | "--identity-worker-profiles") {
+        if flag == "--identity-worker" {
+            projection_refresh::identity(&mut out, &login)?;
+        } else if matches!(
+            flag,
+            "--identity-worker-profiles" | "--identity-worker-no-profiles"
+        ) {
             let provision_profiles = flag == "--identity-worker-profiles";
             identity_worker::service_views(&mut out, &login, provision_profiles)?;
             if provision_profiles {
@@ -594,6 +611,7 @@ fn main() -> io::Result<()> {
                 | "--deletion-platform"
                 | "--deletion-accounts"
                 | "--deletion-all"
+                | "--deletion-review-only"
                 | "--mail-writer"
         )
     ) {
@@ -605,24 +623,36 @@ fn main() -> io::Result<()> {
         let mut out = io::stdout().lock();
         writeln!(out, "begin; set local search_path=pg_catalog;")?;
         if first.as_deref() != Some("--mail-writer") {
+            // Only an explicit operator reset may overwrite a paired review.
+            let reset = first.as_deref() == Some("--deletion-review-only");
+            if !reset {
+                projection_refresh::review(&mut out, &login)?;
+            }
             deletion_review::install(&mut out, &login)?;
             handover::install(&mut out, &login)?;
             audit_producers::REVIEW.target(&mut out, &login)?;
             audit_producers::install(&mut out, &login)?;
-            if matches!(
-                first.as_deref(),
-                Some("--deletion-platform" | "--deletion-accounts" | "--deletion-all")
-            ) {
-                deletion_review::install_platform(&mut out, &login)?;
-                if matches!(
+            if reset
+                || matches!(
                     first.as_deref(),
-                    Some("--deletion-accounts" | "--deletion-all")
-                ) {
+                    Some("--deletion-platform" | "--deletion-accounts" | "--deletion-all")
+                )
+            {
+                deletion_review::install_platform(&mut out, &login)?;
+                if reset
+                    || matches!(
+                        first.as_deref(),
+                        Some("--deletion-accounts" | "--deletion-all")
+                    )
+                {
                     deletion_review::install_other(&mut out, &login)?;
-                    if first.as_deref() == Some("--deletion-all") {
+                    if reset || first.as_deref() == Some("--deletion-all") {
                         deletion_review::install_remaining(&mut out, &login)?;
                     }
                 }
+            }
+            if !reset {
+                writeln!(out, r"\endif")?;
             }
         } else {
             mail_settings::writer(&mut out, &login)?;

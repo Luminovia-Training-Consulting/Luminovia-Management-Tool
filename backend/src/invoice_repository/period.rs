@@ -81,3 +81,19 @@ pub(super) fn reached(now: &str, nth: Option<&str>, seconds: i64) -> Result<bool
     Ok(elapsed(stamp(nth)?, stamp(now)?)
         < seconds.checked_mul(1_000_000).ok_or(ReadError::Invalid)?)
 }
+
+/// Use one persisted clock value for all policy cutoffs in the same command.
+/// The database supplies a timestamp only. All deadlines use elapsed UTC time.
+pub(super) async fn transaction_at(db: &mut sqlx::PgConnection) -> Result<Timestamp, ReadError> {
+    let raw: String = sqlx::query_scalar("select now()::text")
+        .fetch_one(db)
+        .await?;
+    stamp(&raw)
+}
+pub(super) fn shift(at: Timestamp, seconds: i64) -> Result<Timestamp, ReadError> {
+    at.checked_add(jiff::SignedDuration::from_secs(seconds))
+        .map_err(|_| ReadError::Invalid)
+}
+pub(super) fn deadline(at: Timestamp, seconds: i64) -> Result<String, ReadError> {
+    shift(at, seconds).map(utc)
+}

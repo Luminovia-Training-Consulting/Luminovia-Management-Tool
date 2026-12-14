@@ -186,10 +186,26 @@ async fn apply(
         );
     }
     webhooks::arm(db, webhooks::Write::Run).await?;
-    let changed=sqlx::query("update private.archive_write_runs r set published=v.published,archived_at=v.at_time::timestamptz from unnest($1::text[],$2::boolean[],$3::text[]) v(key,published,at_time) where r.id=v.key::uuid").bind(&keys).bind(visible).bind(dates).execute(&mut *db).await?;
+    let changed = sqlx::query(
+        crate::invoice_repository::taxonomy::arm(
+            db,
+            crate::invoice_repository::taxonomy::sql::ARCHIVE,
+        )
+        .await?,
+    )
+    .bind(&keys)
+    .bind(visible)
+    .bind(dates)
+    .execute(&mut *db)
+    .await?;
     if changed.rows_affected() != keys.len() as u64 {
         return Err(STALE);
     }
+    let opening: Vec<_> = deliveries
+        .iter()
+        .filter_map(|&(id, notice)| matches!(notice, webhooks::Notice::Publish).then_some(id))
+        .collect();
+    crate::invoice_repository::taxonomy::owners(db, &opening).await?;
     webhooks::finish(db, &deliveries).await?;
     sqlx::query(crate::admin_activity::ARCHIVE_WRITE_AUDIT)
         .bind(keys)

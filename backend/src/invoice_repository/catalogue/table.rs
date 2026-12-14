@@ -11,8 +11,8 @@ pub(super) struct RowInput {
     p_scope: Option<String>,
     p_payload: Value,
 }
-pub(super) fn enrolment(input: &RowInput) -> bool {
-    input.p_kind == "enrolment"
+pub(super) fn needs_fresh_snapshot(input: &RowInput) -> bool {
+    matches!(input.p_kind.as_str(), "enrolment" | "taxonomy")
 }
 
 pub(super) async fn import(db: &mut PgConnection, p: RowInput) -> Result<Value> {

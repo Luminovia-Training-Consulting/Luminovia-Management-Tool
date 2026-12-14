@@ -1,4 +1,5 @@
 use super::*;
+use crate::invoice_repository::period as clock;
 
 pub(super) async fn invited(
     db: &mut PgConnection,
@@ -50,10 +51,11 @@ pub(super) async fn managed(
     let r = sqlx::query("select status,class_id::text from private.identity_membership for update")
         .fetch_optional(&mut *db)
         .await?;
+    let at = clock::transaction_at(db).await?;
     let keep = if let Some(row) = &r {
         match row.try_get::<&str,_>("status")?{
  "active"=>true,
- "pending"=>sqlx::query("select 1 from private.identity_pending where (invitation_status='sent' and created_at>now()-interval '14 days') or (link_status='pending' and expires_at>now())").fetch_optional(&mut *db).await?.is_some(),
+ "pending"=>sqlx::query("select 1 from private.identity_pending where (invitation_status='sent' and created_at>$1::text::timestamptz) or (link_status='pending' and expires_at>now())").bind(clock::deadline(at,-14*86400)?).fetch_optional(&mut *db).await?.is_some(),
  _=>false
  }
     } else {
@@ -75,8 +77,8 @@ pub(super) async fn managed(
         .await?;
     } else {
         let link:String=sqlx::query_scalar("insert into private.identity_link(organisation_id,requested_by,request_id,luminovia_user_id,target_user_id,status,expires_at)
- select $1::text::uuid,$2::text::uuid,gen_random_uuid(),luminovia_user_id,id,'pending',now()+interval '14 days' from private.identity_profile where id=$3::text::uuid and active returning id::text")
- .bind(org).bind(actor).bind(user).fetch_optional(&mut *db).await?.ok_or(DENIED)?;
+ select $1::text::uuid,$2::text::uuid,gen_random_uuid(),luminovia_user_id,id,'pending',$4::text::timestamptz from private.identity_profile where id=$3::text::uuid and active returning id::text")
+ .bind(org).bind(actor).bind(user).bind(clock::deadline(at,14*86400)?).fetch_optional(&mut *db).await?.ok_or(DENIED)?;
         if r.is_some() {
             sqlx::query("update private.identity_membership set status='pending',invitation_id=null,link_request_id=$1::text::uuid,invited_by=$2::text::uuid,class_id=$3::text::uuid,joined_at=null,removed_at=null,version=version+1").bind(link).bind(actor).bind(class_id).execute(&mut *db).await?;
         } else {
@@ -102,8 +104,8 @@ pub(super) async fn academy(
 ) -> Result<()> {
     company(db).await?;
     let link:String=sqlx::query_scalar("insert into private.identity_link(organisation_id,requested_by,request_id,luminovia_user_id,target_user_id,status,expires_at)
- select $1::text::uuid,$2::text::uuid,$3::text::uuid,luminovia_user_id,id,'accepted',now()+interval '7 days' from private.identity_profile where id=$4::text::uuid and active returning id::text")
- .bind(org).bind(actor).bind(creation).bind(user).fetch_optional(&mut *db).await?.ok_or(DENIED)?;
+ select $1::text::uuid,$2::text::uuid,$3::text::uuid,luminovia_user_id,id,'accepted',$5::text::timestamptz from private.identity_profile where id=$4::text::uuid and active returning id::text")
+ .bind(org).bind(actor).bind(creation).bind(user).bind(clock::deadline(clock::transaction_at(db).await?,7*86400)?).fetch_optional(&mut *db).await?.ok_or(DENIED)?;
     sqlx::query("insert into private.identity_membership(organisation_id,user_id,status,link_request_id,invited_by,joined_at) values($1::text::uuid,$2::text::uuid,'active',$3::text::uuid,$4::text::uuid,now())").bind(org).bind(user).bind(link).bind(actor).execute(db).await?;
     Ok(())
 }

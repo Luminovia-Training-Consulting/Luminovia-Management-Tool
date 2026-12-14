@@ -1,0 +1,28 @@
+{
+  "format": "luminovia-projections-v1",
+  "refresh": [
+    "reader",
+    "command",
+    "--chat-keys",
+    "--calendar",
+    "--deletion-all",
+    "--mail-writer",
+    "--entry-worker",
+    "--files-worker",
+    "--identity-worker",
+    "--integration-worker",
+    "--launch-worker",
+    "--mail-worker",
+    "--webhook-worker"
+  ],
+  "operatorOnly": [
+    "--deletion-review-only",
+    "--identity-worker-profiles",
+    "--identity-worker-no-profiles",
+    "--removal-worker",
+    "--removal-account-worker",
+    "--removal-storage",
+    "--removal-account-storage",
+    "--removal-pin"
+  ]
+}

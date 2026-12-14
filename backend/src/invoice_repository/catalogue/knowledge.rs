@@ -3,7 +3,7 @@ use crate::invoice_repository::{
     period::{bounded, stamp},
     records::instant,
 };
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Kind {
@@ -183,6 +183,10 @@ async fn lock(db: &mut PgConnection) -> Result<()> {
     actor(db, None, true, false).await?;
     editor(db).await?;
     sqlx::query("select pg_advisory_xact_lock(hashtextextended('portal-taxonomy',0))")
+        .execute(&mut *db)
+        .await?;
+    // Interoperate with direct writers that take the same relation lock.
+    sqlx::query("lock table private.taxonomy_change_lock in share row exclusive mode")
         .execute(db)
         .await?;
     Ok(())
@@ -250,23 +254,24 @@ pub(super) async fn edit(db: &mut PgConnection, p: Topic) -> Result<Value> {
         {
             return Err(STALE);
         }
-        if parent.as_deref() == Some(other) && !flag(r, "active")? {
-            return Err(BAD);
-        }
-        parents.insert(other, r.try_get::<Option<&str>, _>("parent_id")?);
+        parents.insert(
+            other,
+            (
+                r.try_get::<Option<&str>, _>("parent_id")?,
+                flag(r, "active")?,
+            ),
+        );
     }
-    let mut chain = BTreeSet::new();
-    let mut next = parent.as_deref();
-    while let Some(k) = next {
-        if Some(k) == key.as_deref() || !chain.insert(k) {
-            return Err(BAD);
-        }
-        next = *parents.get(k).ok_or(BAD)?;
-    }
+    crate::invoice_repository::taxonomy::hierarchy(
+        &parents,
+        key.as_deref(),
+        parent.as_deref(),
+        false,
+    )?;
     let (saved, event) = if let Some(key) = key {
         let revision = p.p_version.checked_add(1).ok_or(STALE)?;
         sqlx::query(
-            crate::invoice_repository::business_activity::REVIEWED_UPDATED_KNOWLEDGE_WRITE_TOPICS,
+            crate::invoice_repository::taxonomy::arm(db, crate::invoice_repository::business_activity::REVIEWED_UPDATED_KNOWLEDGE_WRITE_TOPICS).await?,
         )
         .bind(de)
         .bind(en)
@@ -287,7 +292,11 @@ pub(super) async fn edit(db: &mut PgConnection, p: Topic) -> Result<Value> {
             return Err(STALE);
         }
         let k = sqlx::query_scalar::<_, String>(
-            crate::invoice_repository::business_activity::CREATED_KNOWLEDGE_WRITE_TOPICS,
+            crate::invoice_repository::taxonomy::arm(
+                db,
+                crate::invoice_repository::business_activity::CREATED_KNOWLEDGE_WRITE_TOPICS,
+            )
+            .await?,
         )
         .bind(de)
         .bind(en)
@@ -309,8 +318,22 @@ pub(super) async fn archive(db: &mut PgConnection, p: Archive) -> Result<Value> 
     let old=sqlx::query_scalar::<_,bool>("select archived_at is not null from private.knowledge_write_topics where id=$1::text::uuid and version=$2 for update")
  .bind(&key).bind(p.p_version).fetch_optional(&mut *db).await?.ok_or(STALE)?;
     if old != p.p_archived {
+        let rows = bounded(sqlx::query("select id::text,parent_id::text,archived_at is null active from private.knowledge_write_topics order by id limit 50001 for update")
+            .fetch_all(&mut *db).await?)?;
+        let mut tree = BTreeMap::new();
+        for row in &rows {
+            tree.insert(
+                text(row, "id")?,
+                (
+                    row.try_get::<Option<&str>, _>("parent_id")?,
+                    flag(row, "active")?,
+                ),
+            );
+        }
+        let (parent, _) = *tree.get(key.as_str()).ok_or(STALE)?;
+        crate::invoice_repository::taxonomy::hierarchy(&tree, Some(&key), parent, p.p_archived)?;
         sqlx::query(
-            crate::invoice_repository::business_activity::REVIEWED_UPDATED_KNOWLEDGE_WRITE_TOPICS_2,
+            crate::invoice_repository::taxonomy::arm(db, crate::invoice_repository::business_activity::REVIEWED_UPDATED_KNOWLEDGE_WRITE_TOPICS_2).await?,
         )
         .bind(&key)
         .bind(p.p_archived.then(|| utc(Timestamp::now())))

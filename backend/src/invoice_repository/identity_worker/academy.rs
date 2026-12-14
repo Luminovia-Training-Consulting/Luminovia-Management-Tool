@@ -1,4 +1,5 @@
 use super::*;
+use crate::invoice_repository::period as clock;
 
 pub(super) async fn authorize(
     db: &mut PgConnection,
@@ -80,7 +81,7 @@ pub async fn finish_academy_account(
     let creation = begin(db, installation, "academy", creation).await?;
     let user = user.map(uuid).transpose()?;
     let r=sqlx::query("select actor_id::text,user_id::text,email,display_name,role,organisation_id::text,mode,status,company_invitation,delivery_course_bound,delivery_course_id::text,
- created_at>=clock_timestamp()-interval '10 minutes' recent from private.identity_academy for update").fetch_optional(&mut *db).await?.ok_or(DENIED)?;
+ created_at::text,clock_timestamp()::text as observed from private.identity_academy for update").fetch_optional(&mut *db).await?.ok_or(DENIED)?;
     let actor = r.try_get::<&str, _>("actor_id")?;
     let stored = r.try_get::<Option<&str>, _>("user_id")?;
     let role = r.try_get::<&str, _>("role")?;
@@ -126,7 +127,10 @@ pub async fn finish_academy_account(
  where ($1::text::uuid is null or u.id=$1::text::uuid) and (a.user_id is null or a.user_id=u.id)
  and lower(u.email)=a.email and u.created_at>=a.created_at limit 2 for update of u").bind(&user).fetch_all(&mut *db).await?;
     if targets.is_empty() && decision == "cleanup" && user.is_none() {
-        if status == "reserved" && r.try_get::<bool, _>("recent")? {
+        if status == "reserved"
+            && clock::stamp(r.try_get("created_at")?)?
+                >= clock::shift(clock::stamp(r.try_get("observed")?)?, -600)?
+        {
             return Ok(json!({"status":"in_progress"}));
         }
         return fail(db).await;

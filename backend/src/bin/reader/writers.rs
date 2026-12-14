@@ -27,6 +27,8 @@ mod job_effects;
 mod participant_activity;
 #[path = "schedule_webhooks.rs"]
 mod schedule_webhooks;
+#[path = "taxonomy.rs"]
+mod taxonomy;
 
 struct Hook(&'static str, &'static str, &'static str, &'static str);
 
@@ -39,6 +41,7 @@ pub(super) fn install(out: &mut impl Write, login: &str) -> io::Result<()> {
     course_hooks::install(out, login)?;
     course_ownership::install(out, login)?;
     schedule_webhooks::install(out, login)?;
+    taxonomy::install(out, login)?;
     claim_rules::install(out, login)?;
     academy_capacity::install(out, login)?;
     for (flag, marker, hooks) in GROUPS {

@@ -112,6 +112,20 @@ pub(super) async fn save(db: &mut PgConnection, key: Option<String>, raw: Value)
         if (stored.is_some() || !staff) && stored != owner {
             return Err(DENIED);
         }
+        // The edit view cannot mutate either building-block column.
+        if stored != owner {
+            let (block, source): (bool, bool) = sqlx::query_as(
+                "select building_block_id is not null,building_block_source_id is not null
+                 from private.editor_templates where id=$1::text::uuid",
+            )
+            .bind(&current)
+            .fetch_optional(&mut *db)
+            .await?
+            .ok_or(DENIED)?;
+            if block || source {
+                return Err(BAD);
+            }
+        }
         let links = bounded(
             sqlx::query(
                 "select organisation_id::text,published,archived_at is null as active,status
@@ -143,7 +157,11 @@ pub(super) async fn save(db: &mut PgConnection, key: Option<String>, raw: Value)
             webhooks::arm(db, webhooks::Write::Template).await?;
         }
         let saved: String = sqlx::query_scalar(
-            crate::invoice_repository::business_activity::REVIEWED_UPDATED_EDIT_TEMPLATE,
+            crate::invoice_repository::taxonomy::arm(
+                db,
+                crate::invoice_repository::business_activity::REVIEWED_UPDATED_EDIT_TEMPLATE,
+            )
+            .await?,
         )
         .bind(label)
         .bind(input.description)
@@ -184,8 +202,18 @@ pub(super) async fn save(db: &mut PgConnection, key: Option<String>, raw: Value)
             .bind(&template).bind(remove).execute(&mut *db).await?;
     }
     if !add.is_empty() {
-        sqlx::query("insert into private.edit_topic(template_id,topic_id) select $1::text::uuid,id::uuid from unnest($2::text[]) as x(id)")
-            .bind(&template).bind(add).execute(&mut *db).await?;
+        sqlx::query(
+            crate::invoice_repository::taxonomy::topics(
+                db,
+                &add,
+                crate::invoice_repository::taxonomy::sql::EDIT_TEMPLATE,
+            )
+            .await?,
+        )
+        .bind(&template)
+        .bind(add)
+        .execute(&mut *db)
+        .await?;
     }
     if set_budget {
         budget(db, &template, &input.planning_budget).await?;

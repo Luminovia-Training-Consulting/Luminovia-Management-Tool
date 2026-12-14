@@ -108,8 +108,12 @@ impl Import {
         .await?;
         if !course_topics.is_empty() {
             sqlx::query(
-                "insert into private.import_taxonomy(template_id,topic_id)
-                select $1::text::uuid,t::uuid from unnest($2::text[]) as x(t)",
+                crate::invoice_repository::taxonomy::topics(
+                    db,
+                    &course_topics,
+                    crate::invoice_repository::taxonomy::sql::IMPORT_TEMPLATE,
+                )
+                .await?,
             )
             .bind(&template)
             .bind(course_topics)
@@ -131,7 +135,11 @@ impl Import {
         let origin =
             crate::invoice_repository::job_effects::origin(db, Some(&self.company)).await?;
         let run_id: String = sqlx::query_scalar(
-            crate::invoice_repository::business_activity::REVIEWED_CREATED_IMPORT_RUNS,
+            crate::invoice_repository::taxonomy::arm(
+                db,
+                crate::invoice_repository::business_activity::REVIEWED_CREATED_IMPORT_RUNS,
+            )
+            .await?,
         )
         .bind(&template)
         .bind(&self.company)
@@ -142,6 +150,7 @@ impl Import {
         .bind(origin)
         .fetch_one(&mut *db)
         .await?;
+        crate::invoice_repository::taxonomy::owners(db, &[&run_id]).await?;
         crate::invoice_repository::job_effects::inserted(db).await?;
         let starts = self
             .slots
@@ -200,8 +209,12 @@ impl Import {
             .await?;
         if !job_topics.is_empty() {
             sqlx::query(
-                "insert into private.import_requirements(job_id,topic_id)
-                select $1::text::uuid,t::uuid from unnest($2::text[]) as x(t)",
+                crate::invoice_repository::taxonomy::topics(
+                    db,
+                    &job_topics,
+                    crate::invoice_repository::taxonomy::sql::IMPORT_JOB,
+                )
+                .await?,
             )
             .bind(&job)
             .bind(job_topics)
@@ -286,11 +299,22 @@ impl Import {
         let archived: bool = sqlx::query_scalar("select archived_at is not null from private.import_runs where id=$1::text::uuid for update")
              .bind(&target.run).fetch_one(&mut *db).await?;
         webhooks::arm(db, webhooks::Write::Run).await?;
-        let published =
-            sqlx::query(crate::invoice_repository::business_activity::REVIEWED_UPDATED_IMPORT_RUNS)
-                .bind(&target.run)
-                .execute(&mut *db)
-                .await?;
+        let published = sqlx::query(
+            crate::invoice_repository::taxonomy::arm(
+                db,
+                crate::invoice_repository::business_activity::REVIEWED_UPDATED_IMPORT_RUNS,
+            )
+            .await?,
+        )
+        .bind(&target.run)
+        .execute(&mut *db)
+        .await?;
+        crate::invoice_repository::taxonomy::publication(
+            db,
+            &target.run,
+            !archived && published.rows_affected() == 1,
+        )
+        .await?;
         let notice = webhooks::visibility(false, archived, true, archived);
         webhooks::finish_one(
             db,

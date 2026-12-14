@@ -7,6 +7,25 @@ use std::io::{self, Write};
 #[path = "../../identity_profile_sql.rs"]
 mod sql;
 
+/// A managed refresh cannot authorize a new statement digest or reinstate
+/// revoked profile writes. Check the prior grant and both guarded triggers.
+pub(super) fn require_installed(out: &mut impl Write, login: &str) -> io::Result<()> {
+    let statement = format!("{:x}", Sha256::digest(sql::INITIALIZE.as_bytes()));
+    writeln!(
+        out,
+        r#"select 1/(case when strpos(pg_get_viewdef('private.identity_initial_target'::regclass,false),'{statement}')>0
+ and has_column_privilege('{login}','private.identity_initial_profile','id','INSERT')
+ and has_column_privilege('{login}','private.identity_initial_profile','luminovia_user_id','INSERT')
+ and has_column_privilege('{login}','private.identity_initial_delivery','user_id','INSERT')
+ and has_column_privilege('{login}','private.identity_initial_delivery','time_zone','INSERT')
+ and has_column_privilege('{login}','private.identity_initial_inbox','user_id','INSERT')
+ and 2=(select count(*) from pg_trigger t where t.tgrelid='public.profiles'::regclass
+ and t.tgname in ('initialize_delivery_preferences','initialize_notification_preferences')
+ and not t.tgisinternal and t.tgenabled='O' and strpos(pg_get_triggerdef(t.oid),'{statement}')>0)
+ then 1 else 0 end);"#
+    )
+}
+
 pub(super) fn install(out: &mut impl Write, login: &str) -> io::Result<()> {
     let statement = format!("{:x}", Sha256::digest(sql::INITIALIZE.as_bytes()));
     writeln!(

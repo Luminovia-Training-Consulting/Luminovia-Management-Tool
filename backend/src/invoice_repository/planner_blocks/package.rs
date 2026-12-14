@@ -210,13 +210,18 @@ async fn insert(
     .await?;
     let origin = crate::invoice_repository::job_effects::origin(db, None).await?;
     let run: String = sqlx::query_scalar(
-        crate::invoice_repository::business_activity::REVIEWED_CREATED_BLOCK_LOAD_RUNS,
+        crate::invoice_repository::taxonomy::arm(
+            db,
+            crate::invoice_repository::business_activity::REVIEWED_CREATED_BLOCK_LOAD_RUNS,
+        )
+        .await?,
     )
     .bind(template)
     .bind(org)
     .bind(origin)
     .fetch_one(&mut *db)
     .await?;
+    crate::invoice_repository::taxonomy::owners(db, &[&run]).await?;
     crate::invoice_repository::job_effects::inserted(db).await?;
 
     let starts = times.iter().map(|s| utc(s.0)).collect::<Vec<_>>();

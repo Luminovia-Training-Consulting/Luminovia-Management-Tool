@@ -1,6 +1,7 @@
 //! Change a single Academy role/company assignment while retaining the last
 //! role, completed-course history and account provisioning provenance.
 use super::{BAD, CONFLICT, DENIED, INVALID, Result, administration, target, uuid};
+use crate::invoice_repository::period as clock;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sqlx::PgConnection;
@@ -158,10 +159,10 @@ async fn grant_participant(db: &mut PgConnection, actor: &str) -> Result<()> {
     let link: String = sqlx::query_scalar(
         "insert into private.academy_role_participant_link
          (organisation_id,requested_by,request_id,luminovia_user_id,target_user_id,status,expires_at)
-         select organisation_id,$1::text::uuid,gen_random_uuid(),luminovia_user_id,id,'accepted',now()+interval '7 days'
+         select organisation_id,$1::text::uuid,gen_random_uuid(),luminovia_user_id,id,'accepted',$2::text::timestamptz
          from private.academy_role_target returning id::text",
     )
-    .bind(actor)
+    .bind(actor).bind(clock::deadline(clock::transaction_at(db).await?,7*86400)?)
     .fetch_one(&mut *db)
     .await?;
     let existing =

@@ -1,0 +1,61 @@
+//! Compatibility guards live in the emitted owner transaction. A controller
+//! from before this inventory may still invoke the two generic CLI selectors.
+//! Do not infer a request to change an installed mode from a package upgrade.
+use super::{identity_profiles, identity_worker};
+use std::io::{self, Write};
+
+/// Retain the execution-specific actor, target and digest branches as a unit.
+/// Partial provisioning must be resolved by the operator. No stored SQL is
+/// evaluated or copied into the generated installation.
+pub(super) fn review(out: &mut impl Write, login: &str) -> io::Result<()> {
+    writeln!(
+        out,
+        r#"select (to_regclass('private.deletion_execution_context') is not null
+ or to_regclass('private.removal_operations') is not null
+ or to_regclass('private.removal_account_mode') is not null) as paired_review \gset
+\if :paired_review
+select 1/(case when to_regclass('private.deletion_execution_context') is not null
+ and to_regclass('private.removal_operations') is not null
+ and has_column_privilege('{login}','private.deletion_plans','snapshot','INSERT')
+ and has_table_privilege('{login}','private.deletion_document_target','SELECT')
+ then 1 else 0 end);
+\else"#
+    )
+}
+
+/// Recreate the two possible scope definitions as temporary comparison views.
+/// PostgreSQL canonicalizes the same source and login on both sides. Never
+/// select a branch by grepping stored SQL or by finding leftover grants.
+pub(super) fn identity(out: &mut impl Write, login: &str) -> io::Result<()> {
+    let enabled = identity_worker::scope(login, true);
+    let disabled = identity_worker::scope(login, false);
+    writeln!(
+        out,
+        r#"select exists(select from pg_attribute where attrelid=to_regclass('private.identity_scope')
+ and attname='provision_profiles' and attnum>0 and not attisdropped) as identity_modes \gset
+\if :identity_modes
+create temporary view lv_enabled_scope as {enabled};
+create temporary view lv_disabled_scope as {disabled};
+with scope as (select pg_get_viewdef('private.identity_scope'::regclass,false) installed,
+ pg_get_viewdef('pg_temp.lv_enabled_scope'::regclass,false) enabled,
+ pg_get_viewdef('pg_temp.lv_disabled_scope'::regclass,false) disabled)
+select installed=enabled as keep_profiles,
+ 1/(case when installed in (enabled,disabled)
+ and has_table_privilege('{login}','private.identity_scope','SELECT') then 1 else 0 end) as scope_valid
+ from scope \gset
+drop view pg_temp.lv_enabled_scope,pg_temp.lv_disabled_scope;
+\else
+-- Bootstrap or upgrade from a reader that predates the profile mode.
+select 1/(case when to_regclass('private.identity_initial_target') is null then 1 else 0 end);
+\set keep_profiles false
+\endif
+\if :keep_profiles"#
+    )?;
+    // A missing or stale profile permission must not silently reappear.
+    // Only the explicit provisioning command can install those permissions.
+    identity_profiles::require_installed(out, login)?;
+    identity_worker::service_views(out, login, true)?;
+    writeln!(out, r"\else")?;
+    identity_worker::service_views(out, login, false)?;
+    writeln!(out, r"\endif")
+}

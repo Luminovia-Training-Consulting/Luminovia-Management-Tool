@@ -64,8 +64,19 @@ pub(super) async fn copy(db: &mut PgConnection, p: Copy) -> Result<Value> {
     .bind(title)
     .fetch_one(&mut *db)
     .await?;
-    sqlx::query("insert into private.creator_copy_topics(template_id,topic_id) select $2::text::uuid,topic_id from private.creator_copy_topics where template_id=$1::text::uuid")
- .bind(&source).bind(&target).execute(&mut *db).await?;
+    let selected: Vec<String> = sqlx::query_scalar("select topic_id::text from private.creator_copy_topics where template_id=$1::text::uuid limit 50001").bind(&source).fetch_all(&mut *db).await?;
+    sqlx::query(
+        crate::invoice_repository::taxonomy::topics(
+            db,
+            &selected,
+            crate::invoice_repository::taxonomy::sql::CREATOR_COPY,
+        )
+        .await?,
+    )
+    .bind(&source)
+    .bind(&target)
+    .execute(&mut *db)
+    .await?;
     sqlx::query(crate::admin_activity::CREATOR_COPY_AUDIT)
         .bind(&target)
         .bind(json!({"source":source}).to_string())

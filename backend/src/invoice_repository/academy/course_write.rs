@@ -91,10 +91,15 @@ pub(super) async fn publish(db: &mut PgConnection, input: Publish) -> Result<Val
     set_capacity(db, desired).await?;
     webhooks::arm(db, webhooks::Write::Run).await?;
     let saved = sqlx::query(
-        crate::invoice_repository::business_activity::REVIEWED_UPDATED_ACADEMY_PUBLISH_RUN,
+        crate::invoice_repository::taxonomy::arm(
+            db,
+            crate::invoice_repository::business_activity::REVIEWED_UPDATED_ACADEMY_PUBLISH_RUN,
+        )
+        .await?,
     )
     .execute(&mut *db)
     .await?;
+    crate::invoice_repository::taxonomy::owners(db, &[&course]).await?;
     webhooks::finish_one(
         db,
         &course,

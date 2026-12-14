@@ -121,7 +121,18 @@ pub(super) async fn save(db: &mut PgConnection, input: Offer<'_>) -> Result<Stri
         .bind(&job)
         .execute(&mut *db)
         .await?;
-    sqlx::query("insert into private.plan_cat_requirements(job_id,topic_id) select $1::text::uuid,unnest($2::text[]::uuid[])").bind(&job).bind(input.ids).execute(&mut *db).await?;
+    sqlx::query(
+        crate::invoice_repository::taxonomy::topics(
+            db,
+            &input.ids,
+            crate::invoice_repository::taxonomy::sql::PLAN_JOB,
+        )
+        .await?,
+    )
+    .bind(&job)
+    .bind(input.ids)
+    .execute(&mut *db)
+    .await?;
     let request: String =
         sqlx::query_scalar("select md5('recorded-course-json:'||$1::text)::uuid::text")
             .bind(input.key)
@@ -153,11 +164,22 @@ pub(super) async fn save(db: &mut PgConnection, input: Offer<'_>) -> Result<Stri
     use crate::invoice_repository::schedule_webhooks as webhooks;
     let notice = webhooks::visibility(r.try_get("published")?, false, true, false);
     webhooks::arm(db, webhooks::Write::Run).await?;
-    let published =
-        sqlx::query(crate::invoice_repository::business_activity::REVIEWED_UPDATED_PLAN_CAT_RUNS)
-            .bind(run)
-            .execute(&mut *db)
-            .await?;
+    let published = sqlx::query(
+        crate::invoice_repository::taxonomy::arm(
+            db,
+            crate::invoice_repository::business_activity::REVIEWED_UPDATED_PLAN_CAT_RUNS,
+        )
+        .await?,
+    )
+    .bind(run)
+    .execute(&mut *db)
+    .await?;
+    crate::invoice_repository::taxonomy::publication(
+        db,
+        run,
+        matches!(notice, Some(webhooks::Notice::Publish)) && published.rows_affected() == 1,
+    )
+    .await?;
     webhooks::finish_one(db, run, notice.filter(|_| published.rows_affected() == 1)).await?;
     crate::invoice_repository::authoring::clear(db).await?;
     sqlx::query(crate::admin_activity::PLAN_CAT_RECORD_AUDIT)

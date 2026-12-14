@@ -18,7 +18,9 @@ import os
 import pwd
 import re
 import shutil
+import socket
 import stat
+import struct
 import subprocess
 import sys
 import tarfile
@@ -1047,6 +1049,17 @@ class NativeRelease:
     API = "luminovia-finance.service"
     SOCKET = "luminovia-finance-proxy.socket"
     SCHEDULES = ("maintenance", "publication", "alerts")
+    # Capability check only. Never use an archive to construct argv or to
+    # enable a worker. Old controllers run this same reader with old flags.
+    PROJECTIONS = {
+        "format": "luminovia-projections-v1",
+        "refresh": ["reader", "command", "--chat-keys", "--calendar", "--deletion-all",
+                    "--mail-writer", "--entry-worker", "--files-worker", "--identity-worker",
+                    "--integration-worker", "--launch-worker", "--mail-worker", "--webhook-worker"],
+        "operatorOnly": ["--deletion-review-only", "--identity-worker-profiles",
+                         "--identity-worker-no-profiles", "--removal-worker", "--removal-account-worker",
+                         "--removal-storage", "--removal-account-storage", "--removal-pin"],
+    }
 
     @staticmethod
     def mail_relay(env):
@@ -1149,9 +1162,14 @@ class NativeRelease:
         if env.get("PORTAL_RUST_COMMAND_LOGIN"):
             installer.append(dedicated("command"))
         self.installers.append(installer)
+        removal = enabled("removal_worker")
         for family, option in (("chat", "--chat-keys"), ("calendar", "--calendar"), ("deletion", "--deletion-all")):
             if env.get("PORTAL_RUST_" + family.upper() + "_LOGIN"):
-                self.installers.append([option, dedicated(family)])
+                role = dedicated(family)
+                # Reserve and validate the login even when the reviewer and
+                # executor must remain operator-managed as one pinned pair.
+                if family != "deletion" or not removal:
+                    self.installers.append([option, role])
         if env.get("PORTAL_RUST_MAIL_WRITER_LOGIN"):
             if len(installer) != 2 or installer[1] != env["PORTAL_RUST_MAIL_WRITER_LOGIN"]:
                 raise UpdateError("mail_writer_requires_command_login")
@@ -1167,7 +1185,9 @@ class NativeRelease:
                 self.workers.append(family)
         # Only supervise this separately provisioned worker. Its approved
         # fence, Storage policy and executor grants are outside release DDL.
-        if enabled("removal_worker"):
+        if removal:
+            if not env.get("PORTAL_RUST_DELETION_LOGIN"):
+                raise UpdateError("native_removal_reviewer_required")
             dedicated("removal")
             self.units.append(NativeOnly.REMOVAL_UNIT)
             self.workers.append("removal")
@@ -1247,6 +1267,13 @@ class NativeRelease:
                 or not SHA.fullmatch(str(build.get("sourceTree", "")))
                 or not HASH.fullmatch(str(build.get("cargoLockSha256", "")))):
             raise UpdateError("native_package_identity_mismatch")
+        # A downgrade to a reader without these guards can close existing
+        # gates. A host using neither selector can still take older bundles.
+        protected = "identity" in self.workers or "removal" in self.workers or any(
+            args[0] == "--deletion-all" for args in self.installers
+        )
+        if (protected or "projections" in build) and build.get("projections") != self.PROJECTIONS:
+            raise UpdateError("native_projection_inventory_required")
         self.binaries = expected["binaries"]
         # Keep the systemd directory closed to additional binaries. The
         # bridge has exactly one separate, fixed bind source and build record.
@@ -1311,6 +1338,19 @@ class NativeRelease:
             raise UpdateError("native_service_binary_mismatch")
         if self.strict:
             self.strict.process(unit, pid)
+        if unit == NativeOnly.REMOVAL_UNIT:
+            # Rust binds only after validating the operator's existing fence
+            # and Storage policy. A stale socket alone cannot attest readiness.
+            # Never sign a request, consume a permit or compute a new pin.
+            try:
+                with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as probe:
+                    probe.settimeout(2)
+                    probe.connect("/run/luminovia-edge/removal/removal.sock")
+                    peer = probe.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, struct.calcsize("iII"))
+                    if struct.unpack("iII", peer)[0] != int(pid):
+                        raise UpdateError("native_removal_not_ready")
+            except OSError as error:
+                raise UpdateError("native_removal_not_ready") from error
 
     def start(self):
         self.check_socket()
@@ -1343,6 +1383,7 @@ class NativeRelease:
         if "removal" in self.workers:
             # Also validate the restored stack on a fenced rollback. Never
             # replay, finish or transfer a pending receipt during an update.
+            self.verify_process(NativeOnly.REMOVAL_UNIT, "worker")
             self.strict.running()
         if self.timers:
             self.host.command(["systemctl", "start", *self.timers], timeout=30)

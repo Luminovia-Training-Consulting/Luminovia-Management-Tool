@@ -25,13 +25,18 @@ async fn duplicate(db: &mut PgConnection, source: &str, internal: bool) -> Resul
     crate::invoice_repository::authoring::template(db, original.try_get::<&str, _>(1)?, None)
         .await?;
     let target: String = sqlx::query_scalar(
-        crate::invoice_repository::business_activity::REVIEWED_CREATED_DUPLICATE_TARGET,
+        crate::invoice_repository::taxonomy::arm(
+            db,
+            crate::invoice_repository::business_activity::REVIEWED_CREATED_DUPLICATE_TARGET,
+        )
+        .await?,
     )
     .bind(source)
     .bind(restricted)
     .bind(origin)
     .fetch_one(&mut *db)
     .await?;
+    crate::invoice_repository::taxonomy::owners(db, &[&target]).await?;
     crate::invoice_repository::authoring::clear(db).await?;
     crate::invoice_repository::job_effects::inserted(db).await?;
 
@@ -92,8 +97,19 @@ pub(super) async fn job(
     if slots.is_empty() || copied.rows_affected() != slots.len() as u64 {
         return Err(STALE);
     }
-    sqlx::query("insert into private.lifecycle_subjects(job_id,topic_id) select $2::text::uuid,topic_id from private.lifecycle_subjects where job_id=$1::text::uuid")
- .bind(key).bind(&target).execute(&mut *db).await?;
+    let selected: Vec<String> = sqlx::query_scalar("select topic_id::text from private.lifecycle_subjects where job_id=$1::text::uuid limit 50001").bind(key).fetch_all(&mut *db).await?;
+    sqlx::query(
+        crate::invoice_repository::taxonomy::topics(
+            db,
+            &selected,
+            crate::invoice_repository::taxonomy::sql::COPY_JOB,
+        )
+        .await?,
+    )
+    .bind(key)
+    .bind(&target)
+    .execute(&mut *db)
+    .await?;
     // Keep the entire pricing policy. In particular a zero placeholder on
     // role-based offers must never become a fixed zero fee on the copy.
     let charged: bool = sqlx::query_scalar(

@@ -1,4 +1,5 @@
 use super::*;
+use crate::invoice_repository::period as clock;
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Assign {
@@ -73,9 +74,10 @@ async fn courses(db: &mut PgConnection, key: Option<&str>, planning: bool) -> Re
         }
         rows
     } else if planning {
-        bounded(sqlx::query_scalar("select to_jsonb(r)::text from private.start_runs r where not company_only and offered and starts_at between now()-interval '1 day' and now()+interval '7 days' and ends_at>now()-interval '1 day' order by starts_at,id limit 50001").fetch_all(db).await?)?
+        let at = clock::transaction_at(db).await?;
+        bounded(sqlx::query_scalar("select to_jsonb(r)::text from private.start_runs r where not company_only and offered and starts_at between $1::text::timestamptz and $2::text::timestamptz and ends_at>$1::text::timestamptz order by starts_at,id limit 50001").bind(clock::deadline(at,-86400)?).bind(clock::deadline(at,7*86400)?).fetch_all(db).await?)?
     } else {
-        sqlx::query_scalar("select to_jsonb(r)::text from private.start_runs r where not company_only and (ends_at is null or ends_at>=now()-interval '30 days') order by starts_at nulls first,id limit 250").fetch_all(db).await?
+        sqlx::query_scalar("select to_jsonb(r)::text from private.start_runs r where not company_only and (ends_at is null or ends_at>=$1::text::timestamptz) order by starts_at nulls first,id limit 250").bind(clock::deadline(clock::transaction_at(db).await?,-30*86400)?).fetch_all(db).await?
     };
     rows.iter().map(|s| decode(s)).collect()
 }
