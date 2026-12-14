@@ -1,4 +1,4 @@
-# Edge accounts and files RPC consumer evidence
+# RPC consumer evidence
 
 ## Scope and method
 
@@ -326,3 +326,79 @@ cargo run --locked --manifest-path backend/Cargo.toml --features revamp-tools --
 The decoded output matched the complete JavaScript reference for the older
 778-source fixture. Reconciliation is by exact public name. Overloaded names
 remain ambiguous and routines without visible callers remain protected.
+
+## Calendar subscription callers
+
+At pinned base `e2f64de626b935e0f4988bee63f8a5ae33defbeb`,
+`src/features/calendar/subscriptions-api.ts:14-23` lists actor-scoped
+metadata with `my_calendar_subscriptions`. Lines 35-48 build the feed URL `GET {VITE_SUPABASE_URL}/functions/v1/calendar-feed?token=…`;
+Lines 51-76 save and revoke through `save_calendar_subscription` and
+`revoke_calendar_subscription`. `subscriptions.tsx:65-82,145-171` shows
+versioned create/rotation and revoke UI, while lines 220-232 keep the returned
+feed address only in component memory. The intended feed consumers are external
+calendar clients able to fetch a tokenized calendar URL. Source establishes
+intent only: deployed subscription population, actual client identities,
+request volume, installation routing and traffic are unknown.
+
+The legacy Deno entry `supabase/functions/calendar-feed/index.ts:1-27`
+creates the feed handler and requests `calendar_subscription_snapshot` through
+its database client. In this Rust source the outbound `CalendarRpc` adapter is
+`backend/src/bin/calendar/rpc.rs:115-130`, and
+`backend/src/bin/calendar/mod.rs:8-9,30-33` plus
+`backend/src/bin/luminovia-api.rs:278-292` gate its gateway route setup with
+`cfg(test)`: this is test/comparison evidence, not production route
+registration. The application configures `calendar::direct::configured` at
+`backend/src/bin/luminovia-api.rs:369-375`; the reader at
+`backend/src/bin/calendar/direct.rs:7-20,21-25` checks its dedicated login's
+read scope and rejects the service-role/HTTP configuration. `mod.rs:1-3`
+declares the direct reader in application builds and the RPC adapter only for
+tests. Rust also dispatches the three management RPCs in
+`backend/src/invoice_repository/preferences.rs:51-53`.
+
+Both `supabase/functions/calendar-feed/handler.ts:119-152` and
+`backend/src/bin/calendar/mod.rs:40-82,112-128` check GET and one
+lowercase hex capability, pass its SHA-256 digest to storage, and read
+the calendar facts twice before returning the feed.
+
+Grant evidence: `docs/API_REFERENCE.md:358` records the snapshot function as
+`service_role` / `INVOKER`. For browser management RPCs,
+`docs/architecture/revamp/native-api.md:491,623,635` records Rust provider
+dispatch (`rustFinance` for list; `rustPricing` for save/revoke) and the
+`FINANCE` / `PRICING` session grant categories. These are source/catalogue and
+provider metadata, not proof of effective grants in an installed database.
+The direct reader's `SAFE_LOGIN` predicate in
+`backend/src/bin/calendar/direct.rs:12-17` requires SELECT on the three
+`private.feed_*` projections and denies SELECT on subscription authorization
+tables and `public.personal_events`; `direct.rs:34-46` checks that predicate
+as the pool opens each connection. Effective grants, active provider dispatch,
+service mode and deployed parity remain unknown; no retirement is inferred.
+
+Ingress evidence is conditional. In `deploy/hostinger/Caddyfile:213-216`,
+native-only mode returns 404 for the feed unless it is GET under the accepted
+`/backend/functions/v1/calendar-feed` original-URI form. At lines 251-258,
+`PORTAL_RUST_CALENDAR` gates proxying the exact feed path to the private
+finance socket; line 254 is that path matcher. Line 452 includes feed and RPC
+paths in the strict-unavailable deny matcher. The systemd unit
+`deploy/hostinger/finance/luminovia-finance.service:1-18` describes an optional
+loopback comparison process with no public routing; the guide
+`deploy/hostinger/finance/README.md:300-314,527-536` describes the conditional
+calendar switch and separate direct database reader configuration. These files
+do not establish the effective production Caddy config, unit installation,
+flag value or route. OpenAPI contract evidence is at
+`src/features/developer-api/contract.ts:4080-4092,7985-8016`: it describes the
+management operations and feed URL contract as metadata. Browser tests in
+`src/features/calendar/subscriptions.test.tsx`, Deno handler tests in
+`supabase/functions/calendar-feed/handler_test.ts`, Rust adapter tests in
+`backend/src/bin/calendar/rpc.rs`, and `tests/e2e/calendar-connected.spec.ts`
+are present test evidence, not proof of deployed consumers or grants. The Rust
+gateway route fixture is guarded by `cfg(test)` as noted above.
+
+Repeatable bounded source search from the repository root:
+
+```sh
+rg -n 'calendarSubscriptionUrl|calendar-feed|my_calendar_subscriptions|save_calendar_subscription|revoke_calendar_subscription|calendar_subscription_snapshot|PORTAL_RUST_CALENDAR|LUMINOVIA_CALENDAR_DB|rustFinance|rustPricing' src/features/calendar backend/src/bin/calendar backend/src/invoice_repository/preferences.rs backend/src/bin/luminovia-api.rs backend/src/bin/maintenance/ingress.rs supabase/functions/calendar-feed deploy/hostinger/Caddyfile deploy/hostinger/compose.yml deploy/hostinger/finance/luminovia-finance.service deploy/hostinger/finance/README.md docs/architecture/revamp/native-api.md docs/API_REFERENCE.md src/features/developer-api/contract.ts tests/e2e/calendar-connected.spec.ts
+```
+
+This search does not enumerate arbitrary external clients, installed route
+rewrites, deployment state, traffic, database catalogue overloads, or effective
+grants. Do not infer that the legacy service or any RPC is unused or retired.
