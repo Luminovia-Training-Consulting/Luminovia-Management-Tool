@@ -141,18 +141,113 @@ pub(crate) fn render() -> Result<(), &'static str> {
         .map_err(|_| BAD)
 }
 
+// The storage profile depends on these blocks being consecutive and
+// ahead of the general Supabase proxy, even after future template changes.
+const STORAGE_ENTRY: &str = r#"route {
+header >Cache-Control "no-store, private"
+request_body {
+max_size 104873984
+}
+@invalidStorageProfile {
+expression `"{$PORTAL_RUST_STORAGE_ONLY:0}" != "0" && ("{$PORTAL_RUST_STORAGE_ONLY:0}" != "1" || "{$PORTAL_RUST_NATIVE_ONLY:0}" != "1")`
+}
+respond @invalidStorageProfile 503
+@authAdmin path /auth/v1/admin /auth/v1/admin/*
+respond @authAdmin 404
+@maintenance {
+file {
+root /srv
+try_files maintenance.enabled
+}
+}
+header @maintenance Retry-After "60"
+respond @maintenance "Kurze Wartung. Bitte gleich erneut versuchen. / Brief maintenance. Please try again shortly." 503
+@strictInvalidRest {
+path /rest/v1/*
+expression `"{$PORTAL_RUST_NATIVE_ONLY:0}" == "1" && !{http.request.orig_uri}.matches("^/backend/rest/v1/([A-Za-z_][A-Za-z0-9_]*/?|rpc/[a-z_][a-z0-9_]*)([?].*)?$")`
+}
+respond @strictInvalidRest 404
+@strictInvalidCalendar {
+path /functions/v1/calendar-feed
+expression `"{$PORTAL_RUST_NATIVE_ONLY:0}" == "1" && ({http.request.method} != "GET" || !{http.request.orig_uri}.matches("^/backend/functions/v1/calendar-feed([?].*)?$"))`
+}
+respond @strictInvalidCalendar 404
+@strictBrandMethod {
+expression `"{$PORTAL_RUST_NATIVE_ONLY:0}" == "1"`
+path /rest/v1/rpc/academy_public_brand_links /rest/v1/rpc/academy_public_branding /rest/v1/rpc/academy_public_logo /rest/v1/rpc/academy_pwa_icon
+not method GET HEAD
+}
+respond @strictBrandMethod 404
+@strictSignedBootstrap {
+expression `"{$PORTAL_RUST_NATIVE_ONLY:0}" == "1"`
+path /rest/v1/rpc/portal_access /rest/v1/rpc/get_my_permissions
+}
+request_header @strictSignedBootstrap -apikey"#;
+
+const STORAGE_BOUNDARY: &str = r#"expression `"{$PORTAL_RUST_NATIVE_ONLY:0}" == "1"`
+path /rest/v1/rpc /rest/v1/rpc/* /functions/v1/calendar-feed /functions/v1/calendar-feed/* /storage/v1/bucket /storage/v1/bucket/*
+}
+respond @strictUnavailable 404
+@storageMutation {
+expression `"{$PORTAL_RUST_STORAGE_ONLY:0}" == "1"`
+path /rest/v1/*
+not method GET HEAD
+}
+respond @storageMutation 405
+@strictTable {
+expression `"{$PORTAL_RUST_NATIVE_ONLY:0}" == "1"`
+path /rest/v1/*
+}
+request_header @strictTable -Cookie
+@publicApi path /auth/v1/* /rest/v1/* /realtime/v1/* /storage/v1/* /functions/v1/*
+reverse_proxy @publicApi {$PORTAL_API_UPSTREAM:api:8000} {
+header_up -Referer
+transport http {
+dial_timeout 5s
+response_header_timeout 150s
+}
+}
+respond 404
+}
+}"#;
+
 fn validate(raw: &str) -> Result<(), &'static str> {
     let mut pending = expected()?;
-    let mut lines = raw.lines().map(str::trim);
+    let mut lines = raw
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty() && !line.starts_with('#'));
+    let mut managed = false;
     let mut closed = false;
     while let Some(line) = lines.next() {
+        if line == "handle_path /backend/* {" {
+            if managed || closed || !STORAGE_ENTRY.lines().all(|part| lines.next() == Some(part)) {
+                return Err(BAD);
+            }
+            managed = true;
+            continue;
+        }
         if line == "@strictUnavailable {" {
-            if !pending.is_empty() || closed {
+            if !managed
+                || !pending.is_empty()
+                || closed
+                || !STORAGE_BOUNDARY
+                    .lines()
+                    .all(|part| lines.next() == Some(part))
+            {
                 return Err(BAD);
             }
             closed = true;
+            managed = false;
+            continue;
         }
-        if !line.starts_with("@rust") {
+        if !managed {
+            if line.starts_with("@rust")
+                || line.starts_with("@storageMutation")
+                || line.contains("@publicApi")
+            {
+                return Err(BAD);
+            }
             continue;
         }
         let group = line
@@ -176,6 +271,24 @@ fn validate(raw: &str) -> Result<(), &'static str> {
         }
         let proxy = format!("reverse_proxy @{group} unix//srv/.platform-finance.sock {{");
         if !paths.is_empty() || lines.next() != Some("}") || lines.next() != Some(proxy.as_str()) {
+            return Err(BAD);
+        }
+        if group == "rustCalendar" && lines.next() != Some("header_up -Authorization") {
+            return Err(BAD);
+        }
+        if lines.next() != Some("header_up -Cookie")
+            || lines.next() != Some("header_up -Referer")
+            || (group != "rustBootstrap" && lines.next() != Some("header_up -apikey"))
+            || ![
+                "transport http {",
+                "dial_timeout 2s",
+                "response_header_timeout 12s",
+                "}",
+                "}",
+            ]
+            .into_iter()
+            .all(|part| lines.next() == Some(part))
+        {
             return Err(BAD);
         }
     }

@@ -106,8 +106,12 @@ retirement catalogue share the same Rust path registry. The verifier checks
 the request method, feature switches, dedicated command headers and socket
 target of each managed matcher. It requires every path exactly once within
 its intended group. Public startup reads and the mail failure GET endpoint
-have explicit additional method mappings. Existing Caddy configuration
-checks still apply to the rest of the file.
+have explicit additional method mappings. The verifier also pins the managed backend
+route from the initial profile and maintenance checks through the socket
+proxies and final Supabase proxy. It rejects interleaved handlers, missing
+header filters or misplaced denial rules. In storage-only mode unmatched
+RPCs return 404 and direct table mutations return 405 before the proxy.
+Existing Caddy configuration checks still apply to the rest of the file.
 
 When adding an endpoint, declare its transaction mode in the Rust request
 module. Regenerate the explicit gateway paths with
