@@ -1,11 +1,14 @@
-//! Offline, bounded validation of a CMS release manifest from standard input.
-//! This tool deliberately does not inspect archives, paths, installed state or services.
+//! Offline, bounded validation of a CMS release manifest or archive digest from standard input.
+//! Archive bytes are hashed as-is; this tool does not extract or apply archives, inspect installed
+//! state or contact services.
 
 use serde_json::Value;
+use sha2::{Digest, Sha256};
 use std::io::{self, Read};
 use std::process::ExitCode;
 
 const MAX_INPUT: usize = 8 * 1024 * 1024;
+const MAX_ARCHIVE: u64 = 64 * 1024 * 1024;
 const MAX_FILE: u64 = 64 * 1024 * 1024;
 const MAX_TOTAL: u64 = 512 * 1024 * 1024;
 const MAX_PATH: usize = 250;
@@ -255,10 +258,53 @@ fn validate_manifest(v: &Value) -> Check<()> {
     Ok(())
 }
 
-fn run() -> Check<()> {
+fn validate_archive<R: Read>(mut reader: R, expected: &str) -> Check<()> {
+    let mut digest = Sha256::new();
+    let mut buffer = [0u8; 8192];
+    let mut size = 0u64;
+    loop {
+        // Never consume more than the archive allowance plus one byte. That
+        // final byte distinguishes an oversized archive without buffering it.
+        let remaining = MAX_ARCHIVE + 1 - size;
+        let limit = buffer.len().min(remaining as usize);
+        let count = match reader.read(&mut buffer[..limit]) {
+            Ok(0) => break,
+            Ok(count) => count,
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+            Err(_) => return err("archive_hash_or_size_mismatch"),
+        };
+        size += count as u64;
+        if size > MAX_ARCHIVE {
+            return err("archive_hash_or_size_mismatch");
+        }
+        digest.update(&buffer[..count]);
+    }
+    if format!("{:x}", digest.finalize()) != expected {
+        return err("archive_hash_or_size_mismatch");
+    }
+    Ok(())
+}
+
+fn run_with_args<R: Read>(args: &[std::ffi::OsString], reader: R) -> Check<()> {
+    if args.is_empty() {
+        return run_manifest(reader);
+    }
+    if args.len() != 2 || args[0] != "--archive-sha256" {
+        return err("usage: luminovia-release-check [--archive-sha256 <64-lowercase-hex>]");
+    }
+    let Some(expected) = args[1].to_str() else {
+        return err("invalid archive SHA-256 argument: expected 64 lowercase hex characters");
+    };
+    if !is_hex(expected, 64) {
+        return err("invalid archive SHA-256 argument: expected 64 lowercase hex characters");
+    }
+    validate_archive(reader, expected)
+}
+
+fn run_manifest<R: Read>(reader: R) -> Check<()> {
     let mut bytes = Vec::new();
     // Bound stdin before parsing to cap memory and parser work for this offline probe.
-    io::stdin()
+    reader
         .take((MAX_INPUT + 1) as u64)
         .read_to_end(&mut bytes)
         .map_err(|_| "invalid_release_manifest")?;
@@ -267,6 +313,10 @@ fn run() -> Check<()> {
     }
     let value: Value = serde_json::from_slice(&bytes).map_err(|_| "invalid_release_manifest")?;
     validate_manifest(&value)
+}
+fn run() -> Check<()> {
+    let args: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();
+    run_with_args(&args, io::stdin().lock())
 }
 fn main() -> ExitCode {
     match run() {
@@ -282,6 +332,60 @@ fn main() -> ExitCode {
 mod tests {
     use super::*;
     use serde_json::json;
+    use std::io::Cursor;
+
+    struct SyntheticReader {
+        remaining: u64,
+        byte: u8,
+        interrupted: bool,
+        fail_after: Option<u64>,
+        read: u64,
+    }
+
+    impl Read for SyntheticReader {
+        fn read(&mut self, out: &mut [u8]) -> io::Result<usize> {
+            if self.interrupted {
+                self.interrupted = false;
+                return Err(io::ErrorKind::Interrupted.into());
+            }
+            if self.fail_after.is_some_and(|limit| self.read >= limit) {
+                return Err(io::ErrorKind::Other.into());
+            }
+            if self.remaining == 0 {
+                return Ok(0);
+            }
+            let mut count = out.len().min(self.remaining as usize);
+            if let Some(limit) = self.fail_after {
+                count = count.min((limit - self.read) as usize);
+            }
+            out[..count].fill(self.byte);
+            self.remaining -= count as u64;
+            self.read += count as u64;
+            Ok(count)
+        }
+    }
+
+    fn synthetic(size: u64, byte: u8) -> SyntheticReader {
+        SyntheticReader {
+            remaining: size,
+            byte,
+            interrupted: false,
+            fail_after: None,
+            read: 0,
+        }
+    }
+
+    fn repeated_sha256(byte: u8, size: usize) -> String {
+        let mut digest = Sha256::new();
+        let block = [byte; 8192];
+        let mut remaining = size;
+        while remaining > 0 {
+            let count = remaining.min(block.len());
+            digest.update(&block[..count]);
+            remaining -= count;
+        }
+        format!("{:x}", digest.finalize())
+    }
     fn fixture() -> Value {
         let files = json!([
             {"path":"site/index.html","size":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"},
@@ -430,5 +534,79 @@ mod tests {
             validate_manifest(&precedence),
             Err("invalid_installed_migration_prefix")
         );
+    }
+
+    #[test]
+    fn archive_sha256_mode_checks_digest_size_and_read_errors() {
+        let payload = b"reviewed release archive";
+        let digest = format!("{:x}", Sha256::digest(payload));
+        assert!(
+            run_with_args(
+                &["--archive-sha256".into(), digest.clone().into()],
+                Cursor::new(payload)
+            )
+            .is_ok()
+        );
+        assert_eq!(
+            run_with_args(
+                &["--archive-sha256".into(), "0".repeat(64).into()],
+                Cursor::new(payload)
+            ),
+            Err("archive_hash_or_size_mismatch")
+        );
+
+        let max = MAX_ARCHIVE as usize;
+        let exact_digest = repeated_sha256(b'x', max);
+        assert!(validate_archive(synthetic(MAX_ARCHIVE, b'x'), &exact_digest).is_ok());
+        let mut oversized = synthetic(MAX_ARCHIVE + 1, b'x');
+        assert_eq!(
+            validate_archive(&mut oversized, &exact_digest),
+            Err("archive_hash_or_size_mismatch")
+        );
+        assert_eq!(oversized.read, MAX_ARCHIVE + 1);
+
+        let mut failed = synthetic(10, b'x');
+        failed.fail_after = Some(5);
+        assert_eq!(
+            validate_archive(failed, &repeated_sha256(b'x', 10)),
+            Err("archive_hash_or_size_mismatch")
+        );
+
+        let mut interrupted = synthetic(payload.len() as u64, b'x');
+        interrupted.interrupted = true;
+        assert_eq!(
+            validate_archive(interrupted, &repeated_sha256(b'x', payload.len())),
+            Ok(())
+        );
+    }
+
+    #[test]
+    fn argument_errors_and_manifest_mode_remain_stable() {
+        assert_eq!(
+            run_with_args(&["--other".into()], Cursor::new(b"")),
+            Err("usage: luminovia-release-check [--archive-sha256 <64-lowercase-hex>]")
+        );
+        assert_eq!(
+            run_with_args(
+                &["--archive-sha256".into(), "A".repeat(64).into()],
+                Cursor::new(b""),
+            ),
+            Err("invalid archive SHA-256 argument: expected 64 lowercase hex characters")
+        );
+        assert_eq!(
+            run_with_args(&[], Cursor::new(b"{}")),
+            Err("invalid_release_manifest")
+        );
+        assert!(run_with_args(&[], Cursor::new(serde_json::to_vec(&fixture()).unwrap())).is_ok());
+
+        #[cfg(unix)]
+        {
+            use std::os::unix::ffi::OsStringExt;
+            let invalid = std::ffi::OsString::from_vec(vec![0xff]);
+            assert_eq!(
+                run_with_args(&["--archive-sha256".into(), invalid], Cursor::new(b"")),
+                Err("invalid archive SHA-256 argument: expected 64 lowercase hex characters")
+            );
+        }
     }
 }
