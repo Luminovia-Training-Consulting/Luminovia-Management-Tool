@@ -206,7 +206,7 @@ fn parse_and_validate(value: &Value) -> Option<crate::website_enquiry::Validated
     validated_input(&object, |zone| jiff::tz::TimeZone::get(zone).is_ok())
 }
 
-fn valid_configuration(configuration: &Configuration) -> bool {
+pub(crate) fn valid_configuration(configuration: &Configuration) -> bool {
     configuration.enabled
         && valid_length(&configuration.integration_token, 32, 256)
         && valid_origin(&configuration.website_origin)
