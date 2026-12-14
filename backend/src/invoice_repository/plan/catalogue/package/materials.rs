@@ -1,6 +1,7 @@
 //! Only attach the exact, clean upload reviewed by this user. No file data
 //! crosses the command service, and an attachment cannot be silently replaced.
 use super::*;
+use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Deserialize)]

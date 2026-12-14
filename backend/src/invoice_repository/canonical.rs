@@ -1,5 +1,7 @@
 use serde_json::Value;
+mod course;
 mod numeric;
+pub(super) use course::CourseDigest;
 
 // Keep the original number spelling for previously issued Rust receipts.
 pub(super) fn canonical(value: &Value) -> String {

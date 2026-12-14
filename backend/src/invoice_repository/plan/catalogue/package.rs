@@ -1,7 +1,7 @@
 mod delivery;
 mod materials;
 use super::*;
-use sha2::{Digest, Sha256};
+use crate::invoice_repository::canonical::CourseDigest;
 fn check(p: &Value, linked: bool) -> Result<Value> {
     keys(
         p,
@@ -127,11 +127,7 @@ pub(super) async fn import(
 use exchange::intake::Failure;
 type ExchangeResult<T> = std::result::Result<T, Failure>;
 
-async fn replay(
-    db: &mut PgConnection,
-    digest: &[u8],
-    prior: &[u8],
-) -> ExchangeResult<Option<Value>> {
+async fn replay(db: &mut PgConnection, digest: &CourseDigest) -> ExchangeResult<Option<Value>> {
     let Some(row) = sqlx::query(
         "select request_digest,template_id::text,course_run_id::text,job_id::text,
         published,template_present,run_present,job_present from private.plan_cat_previous",
@@ -142,7 +138,7 @@ async fn replay(
         return Ok(None);
     };
     let stored: &[u8] = row.try_get("request_digest")?;
-    if stored != digest && stored != prior {
+    if !digest.matches(stored) {
         return Err(Failure::Conflict(
             "Course exchange request changed or is no longer available",
         ));
@@ -180,7 +176,6 @@ pub(in crate::invoice_repository) async fn exchange_item(
     p: &Value,
     copy: Option<bool>,
 ) -> ExchangeResult<Value> {
-    use crate::invoice_repository::canonical::jsonb;
     let offer = &p["offer"];
     let linked = if offer.is_null() {
         if publish {
@@ -194,7 +189,7 @@ pub(in crate::invoice_repository) async fn exchange_item(
         offer["linked_course"].as_bool().ok_or(BAD)?
     };
     let mut run = check(p, linked)?;
-    jsonb(p, 196608).ok_or(BAD)?;
+    let digest = CourseDigest::management(dest, publish, p, false)?;
     sqlx::query("select id from private.plan_cat_account for share")
         .fetch_optional(&mut *db)
         .await?
@@ -225,10 +220,7 @@ pub(in crate::invoice_repository) async fn exchange_item(
     .fetch_optional(&mut *db)
     .await?
     .ok_or(DENIED)?;
-    let identity = json!([dest, publish, p]);
-    let hash = Sha256::digest(jsonb(&identity, 197000).ok_or(BAD)?.as_bytes()).to_vec();
-    let prior = Sha256::digest(canonical(&identity).as_bytes());
-    if let Some(receipt) = replay(db, &hash, &prior).await? {
+    if let Some(receipt) = replay(db, &digest).await? {
         return Ok(receipt);
     }
     if let Some(dest) = dest {
@@ -292,7 +284,7 @@ pub(in crate::invoice_repository) async fn exchange_item(
     };
     sqlx::query(insert)
         .bind(key)
-        .bind(hash)
+        .bind(digest.bytes())
         .bind(&template_id)
         .bind(&run_id)
         .bind(&job)

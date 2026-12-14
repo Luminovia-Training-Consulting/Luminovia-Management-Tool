@@ -48,7 +48,9 @@ impl Import {
             left join private.import_jobs j on j.id=q.job_id where q.request_id=$1::text::uuid")
             .bind(&self.request).fetch_optional(db).await?;
         let Some(row) = row else { return Ok(None) };
-        if row.try_get::<Vec<u8>, _>("request_digest")? != self.digest
+        if !self
+            .digest
+            .matches(row.try_get::<&[u8], _>("request_digest")?)
             || !row.try_get::<bool, _>("published")?
         {
             return Err(CHANGED);

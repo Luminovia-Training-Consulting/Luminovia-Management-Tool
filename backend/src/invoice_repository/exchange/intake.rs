@@ -7,9 +7,9 @@ use super::{
 use crate::course_price_import::{
     self as rules, ExistingJobStatus, ExistingTarget, ImportDecision,
 };
+use crate::invoice_repository::canonical::CourseDigest;
 use serde::Deserialize;
 use serde_json::{Value, json};
-use sha2::{Digest, Sha256};
 use sqlx::{PgConnection, Row};
 
 mod delivery;
@@ -70,7 +70,7 @@ fn required_bool<'de, D: serde::Deserializer<'de>>(
 struct Import {
     request: String,
     company: String,
-    digest: Vec<u8>,
+    digest: CourseDigest,
     copy: Option<bool>,
     data: Package,
     slots: Schedule,
@@ -81,8 +81,7 @@ fn id(s: &str) -> Result<String> {
 }
 
 impl Import {
-    fn parse(path: &str, body: &[u8]) -> Result<Self> {
-        let args: Args = arguments(body).ok_or(BAD)?;
+    fn parse(path: &str, args: Args) -> Result<Self> {
         if !args.p_publish
             || !IMPORT_ROUTES.contains(&path)
             || (path == IMPORT_BATCH) != args.p_create_copy.is_some()
@@ -91,19 +90,13 @@ impl Import {
         }
         let request = id(&args.p_request_id)?;
         let company = id(args.p_organisation_id.as_deref().ok_or(BAD)?)?;
-        let payload = serde_json::to_vec(&args.p_payload).map_err(|_| BAD)?;
-        if payload.len() > 196608 || payload.windows(6).any(|s| s == br"\u0000") {
-            return Err(BAD);
-        }
-        // Preserve the deployed receipt bytes so a browser can resume an
-        // in-flight batch on either side of the switch. Copy consent adds a
-        // fourth field only when explicitly granted.
-        let mut receipt = vec![json!(company), Value::Bool(true), args.p_payload.clone()];
-        if args.p_create_copy == Some(true) {
-            receipt.push(Value::Bool(true));
-        }
-        let encoded = crate::invoice_repository::canonical::canonical(&Value::Array(receipt));
-        let digest = Sha256::digest(encoded.as_bytes()).to_vec();
+        let digest = CourseDigest::management(
+            Some(&company),
+            true,
+            &args.p_payload,
+            args.p_create_copy == Some(true),
+        )
+        .map_err(|_| BAD)?;
         let slots = super::schedule(&args.p_payload["run"]["sessions"], true)?;
         let data: Package = serde_json::from_value(args.p_payload).map_err(|_| BAD)?;
         data.validate(&slots)?;
@@ -206,7 +199,7 @@ impl Import {
             })?;
         sqlx::query("insert into private.import_receipts(actor_id,request_id,request_digest,template_id,course_run_id,job_id,published)
             values(auth.uid(),$1::text::uuid,$2,$3::text::uuid,$4::text::uuid,$5::text::uuid,true)")
-            .bind(&self.request).bind(&self.digest).bind(&target.template).bind(&target.run).bind(&target.job).execute(&mut *db).await?;
+            .bind(&self.request).bind(self.digest.bytes()).bind(&target.template).bind(&target.run).bind(&target.job).execute(&mut *db).await?;
         let result = target.response();
         let mut detail = result.clone();
         detail["file_count"] = json!(self.data.materials.len());
@@ -221,7 +214,7 @@ impl InvoiceRepository {
         path: &str,
         body: &[u8],
     ) -> Result<Vec<u8>> {
-        let args: Args = arguments(body).ok_or(ReadError::BadRequest)?;
+        let mut args: Args = arguments(body).ok_or(ReadError::BadRequest)?;
         if !IMPORT_ROUTES.contains(&path) || (path == IMPORT_BATCH) != args.p_create_copy.is_some()
         {
             return Err(ReadError::BadRequest.into());
@@ -232,7 +225,16 @@ impl InvoiceRepository {
             .get("internal_customer_price")
             .is_some()
         {
-            Some(Import::parse(path, body)?)
+            Some(Import::parse(
+                path,
+                Args {
+                    p_request_id: key.clone(),
+                    p_organisation_id: company.clone(),
+                    p_publish: args.p_publish,
+                    p_create_copy: args.p_create_copy,
+                    p_payload: args.p_payload.take(),
+                },
+            )?)
         } else {
             None
         };
@@ -281,13 +283,13 @@ pub(in crate::invoice_repository) async fn plan_price(
     db: &mut PgConnection,
     args: Value,
 ) -> std::result::Result<Value, ReadError> {
-    let bytes = serde_json::to_vec(&args).map_err(|_| ReadError::BadRequest)?;
+    let input = serde_json::from_value(args).map_err(|_| ReadError::BadRequest)?;
     let map = |e: Failure| match e {
         Failure::Storage(x) => x,
         Failure::Conflict(_) | Failure::Gone => ReadError::Conflict,
         _ => ReadError::BadRequest,
     };
-    Import::parse(IMPORT, &bytes)
+    Import::parse(IMPORT, input)
         .map_err(map)?
         .execute(db)
         .await

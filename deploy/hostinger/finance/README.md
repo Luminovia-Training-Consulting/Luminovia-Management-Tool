@@ -359,6 +359,14 @@ deleted targets have distinct error codes. A parallel group requires the
 existing job ID or explicit copy confirmation. Copy consent does not override
 a scheduling conflict.
 
+Course planning, internal imports and company requests encode the receipt
+identity in Rust with the original JSONB key ordering and decimal rules.
+The 196,608-byte payload limit applies after normalization. Retries also
+recognize the earlier Rust numeric spelling of that same request. The
+company request namespace, publishing decision, destination and explicit
+copy decision for priced assignments remain distinct. A changed payload
+cannot replace an existing receipt.
+
 The Rust service verifies reviewed file versions, audience and upload identity
 before associating any document with a job. Structured delivery uses destination
 venue names and exact session times. A missing required link blocks publication.

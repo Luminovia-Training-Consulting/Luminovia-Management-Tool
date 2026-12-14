@@ -10,14 +10,6 @@ pub(super) fn keys(v: &Value, allowed: &str) -> Result<()> {
     }
     Ok(())
 }
-pub(super) fn has_nul(v: &Value) -> bool {
-    match v {
-        Value::String(s) => s.contains('\0'),
-        Value::Array(a) => a.iter().any(has_nul),
-        Value::Object(o) => o.iter().any(|(k, v)| k.contains('\0') || has_nul(v)),
-        _ => false,
-    }
-}
 pub(super) fn envelope(p: &Value) -> Result<()> {
     keys(
         p,

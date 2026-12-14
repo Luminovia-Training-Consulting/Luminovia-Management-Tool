@@ -1,12 +1,12 @@
 //! Portable customer drafts and standalone marketplace requests. Reuse the
 //! editor and order workflow inside one transaction, including receipt replay.
+use super::canonical::CourseDigest;
 use super::{
     InvoiceRepository, InvoiceSession, ReadError, arguments, canonical::canonical, catalogue,
     editor, exchange, parse_uuid_bytes, period::utc,
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
-use sha2::{Digest, Sha256};
 use sqlx::{PgConnection, Row};
 pub(super) mod offer;
 pub(super) mod package;
@@ -60,9 +60,9 @@ impl Saved {
     fn output(&self) -> Value {
         json!({"template_id":self.template,"course_run_id":self.run,"client_request_id":self.request,"job_id":null,"published":false})
     }
-    async fn replay(db: &mut PgConnection, digest: &[u8]) -> Result<Option<Self>> {
+    async fn replay(db: &mut PgConnection, digest: &CourseDigest) -> Result<Option<Self>> {
         let Some(row)=sqlx::query("select request_digest,same_company,available,template_id::text,course_run_id::text,client_request_id::text from private.order_import_replay").fetch_optional(db).await? else{return Ok(None)};
-        if row.try_get::<Vec<u8>, _>("request_digest")? != digest
+        if !digest.matches(row.try_get::<&[u8], _>("request_digest")?)
             || row.try_get::<Option<bool>, _>("same_company")? != Some(true)
             || !row.try_get::<bool, _>("available")?
         {
@@ -107,10 +107,7 @@ impl Input {
             .fetch_optional(&mut *db)
             .await?
             .ok_or(DENIED)?;
-        let raw = canonical(&payload);
-        if raw.len() > 196608 || package::has_nul(&payload) {
-            return Err(BAD);
-        }
+        let digest = CourseDigest::company(&company, &payload)?;
         package::envelope(&payload)?;
         let candidate = if let Some(copy) = copy {
             Some((package::batch_lock(db, &company, &payload).await?, copy))
@@ -134,10 +131,6 @@ impl Input {
                 .ok_or(DENIED)?;
         }
         sqlx::query("select pg_advisory_xact_lock(hashtextextended('course-json:'||auth.uid()::text||':'||$1::text,0))").bind(&key).execute(&mut *db).await?;
-        let digest = Sha256::digest(
-            canonical(&json!(["company-course-json-v1", company, payload])).as_bytes(),
-        )
-        .to_vec();
         if let Some(prior) = Saved::replay(db, &digest).await? {
             return Ok(prior.output());
         }
@@ -179,7 +172,7 @@ impl Input {
                 request: Some(request),
             }
         };
-        saved.persist(db, &company, &key, &digest).await?;
+        saved.persist(db, &company, &key, digest.bytes()).await?;
         Ok(saved.output())
     }
 }
