@@ -28,6 +28,7 @@ mod materials;
 mod messaging;
 mod organisations;
 mod oversight;
+mod packages;
 mod participants;
 mod pathways;
 mod people;

@@ -136,6 +136,8 @@ mod orders;
 mod organisations;
 #[path = "reader/oversight.rs"]
 mod oversight;
+#[path = "reader/packages.rs"]
+mod packages;
 #[path = "reader/participants.rs"]
 mod participants;
 #[path = "reader/pathways.rs"]
@@ -415,6 +417,7 @@ fn main() -> io::Result<()> {
         .chain(participants::PROJECTIONS)
         .chain(messaging::PROJECTIONS)
         .chain(topics::PROJECTIONS)
+        .chain(packages::PROJECTIONS)
         .chain(claims::PROJECTIONS)
         .chain(comments::PROJECTIONS)
         .chain(course_series::PROJECTIONS)
@@ -541,6 +544,7 @@ fn main() -> io::Result<()> {
     learning_files::commands(&mut access)?;
     attendance::commands(&mut access)?;
     topics::commands(&mut access)?;
+    packages::commands(&mut access)?;
     academy::commands(&mut access)?;
     pathways::commands(&mut access)?;
     grading::commands(&mut access)?;

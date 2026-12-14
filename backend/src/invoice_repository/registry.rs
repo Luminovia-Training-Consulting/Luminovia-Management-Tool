@@ -35,6 +35,7 @@ macro_rules! modules {
  }
 }
 modules! {
+    packages, PACKAGES_ROUTES,PackagesRequest,packages;
     claims, CLAIMS_ROUTES,ClaimsRequest,claims;
     comments, COMMENTS_ROUTES,CommentsRequest,comments;
     portal, PORTAL_ROUTES,PortalAccessRequest,portal;

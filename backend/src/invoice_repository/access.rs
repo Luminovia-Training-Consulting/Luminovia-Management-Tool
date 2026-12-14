@@ -53,7 +53,11 @@ pub(super) async fn authorize(
     let learner = (academy_delivery
         || matches!(
             path,
-            "/rpc/person_rating"
+            "/rpc/course_h5p_download"
+                | "/rpc/course_scorm_download"
+                | "/rpc/course_peer_feedback_attachment"
+                | "/rpc/academy_learning_action"
+                | "/rpc/person_rating"
                 | "/rpc/save_person_rating"
                 | "/rpc/my_course_workspaces"
                 | "/rpc/course_workspace"
@@ -205,7 +209,10 @@ fn check_edition(r: &sqlx::postgres::PgRow, path: &str) -> Result<(), ReadError>
         }
     }
     let grace_allowed = match path {
-        "/rpc/course_series_for_run"
+        "/rpc/course_h5p_download"
+        | "/rpc/course_scorm_download"
+        | "/rpc/course_peer_feedback_attachment"
+        | "/rpc/course_series_for_run"
         | "/rpc/admin_audit_events"
         | "/rpc/export_admin_audit_events"
         | "/rpc/get_mail_configuration"
@@ -271,7 +278,12 @@ fn check_edition(r: &sqlx::postgres::PgRow, path: &str) -> Result<(), ReadError>
         | "/rpc/course_class_options"
         | "/rpc/course_evaluation_comments"
         | "/rpc/authenticator_settings_available" => true,
-        "/rpc/plan_course_series"
+        "/rpc/course_h5p_question_import"
+        | "/rpc/course_h5p_collection_import"
+        | "/rpc/report_course_xapi_delivery"
+        | "/rpc/academy_create_course_draft"
+        | "/rpc/academy_learning_action"
+        | "/rpc/plan_course_series"
         | "/rpc/revise_course_series"
         | "/rpc/clear_administration_activity"
         | "/rpc/attach_course_session_evidence"

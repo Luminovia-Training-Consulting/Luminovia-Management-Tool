@@ -5,7 +5,7 @@ use super::{
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sqlx::PgConnection;
-mod action;
+pub(super) mod action;
 mod detail;
 type Result<T> = std::result::Result<T, ReadError>;
 const INVALID: ReadError = ReadError::Invalid;

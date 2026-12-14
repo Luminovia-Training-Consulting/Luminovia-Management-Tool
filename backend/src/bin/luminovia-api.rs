@@ -121,6 +121,8 @@ async fn bounded_request(request: Request, next: Next, id: RequestId) -> Respons
                 "/rest/v1/rpc/submit_company_invoice_intake"
                 | "/rest/v1/rpc/register_customer_invoice"
                 | "/rest/v1/rpc/register_customer_credit_note" => 32 * 1024,
+                "/rest/v1/rpc/academy_learning_action" => 512 * 1024,
+                "/rest/v1/rpc/academy_create_course_draft" => 64 * 1024,
                 luminovia_backend::invoice_repository::BATCH => 2 * 1024 * 1024,
                 "/rest/v1/rpc/configure_learning_program_curriculum" => 512 * 1024,
                 "/rest/v1/rpc/import_course_session_attendance"

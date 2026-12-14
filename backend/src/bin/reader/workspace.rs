@@ -57,7 +57,7 @@ pub(super) const PROJECTIONS: &[Projection] = &[
         "reader_ws_detail",
         r#"select * from private.reader_ws_scope
  where id=nullif(current_setting('luminovia.workspace_run',true),'')::uuid
- and current_setting('request.path',true) in ('/rpc/course_workspace','/rpc/course_workspace_action')"#,
+ and current_setting('request.path',true) in ('/rpc/course_workspace','/rpc/course_workspace_action','/rpc/academy_learning_action')"#,
     ),
     Projection::new(
         "ws_details",
@@ -259,7 +259,10 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  nullif(current_setting('luminovia.ws_version',true),'')::uuid version_key,
  current_setting('luminovia.ws_action',true) operation
  from private.reader_ws_detail c join public.profiles p on p.id=auth.uid() and p.active
- where c.internal and c.standard and current_setting('request.path',true)='/rpc/course_workspace_action'"#,
+ where c.standard and ((c.internal and current_setting('request.path',true)='/rpc/course_workspace_action')
+ or (not c.internal and c.writable and current_setting('request.path',true)='/rpc/academy_learning_action'
+ and current_setting('luminovia.ws_action',true) in ('preparation_create','preparation_toggle','resource_acknowledge','feedback','notebook',
+ 'gradebook_policy','gradebook_publish','gradebook_correct','quiz_attempt','quiz_config','completion_issue','completion_revoke')))"#,
     ),
     Projection::new(
         "ws_share_source",
@@ -302,13 +305,15 @@ pub(super) fn commands(c: &mut Commands<'_, impl std::io::Write>) -> std::io::Re
  or (w.operation='resource_remove' and course_resources.id=nullif(current_setting('luminovia.ws_resource',true),'')::uuid)))"#,"select,insert,update(category,removed_at)"),
 ("audit","actor_id,action,resource_id,details","public.audit_events","actor_id=auth.uid() and action in ('course.resource_share','course.resource_remove','course.completion_revoked','course.gradebook_policy_published','course.gradebook_grade_published','course.gradebook_grade_corrected')","insert")
 ])?;
-    c.install("ws_edit_","exists(select from private.ws_writer where premium)",&[
+    c.install("ws_edit_","exists(select from private.ws_writer where premium or (not internal and operation in ('preparation_create','preparation_toggle','resource_acknowledge','feedback','notebook')))",&[
 ("preparation","id,run_id,label,client_visible,done,version,updated_at,updated_by","private.course_preparation_items","run_id in(select id from private.ws_writer where staff)","select,insert,update(done,version,updated_at,updated_by)"),
-("settings","run_id,contact_id,version","private.course_workspace_settings","run_id in(select id from private.ws_writer where manager)","select,insert,update(version,contact_id)"),
 ("ack","resource_id,user_id","private.course_resource_acknowledgements","user_id=auth.uid() and resource_id in(select id from private.ws_files where not hidden)","select,insert"),
 ("notes","run_id,user_id,body,version","private.course_notebooks","user_id=auth.uid() and run_id=(select id from private.ws_writer)","select,insert,update(body,version)"),
-("questions","id,run_id,body,author_id,answer,answered_by,version","private.course_questions","run_id in(select id from private.ws_writer where staff or (learner and author_id=auth.uid()))","select,insert,update(answer,answered_by,version)"),
 ("feedback","run_id,user_id,kind,rating,comment,version","private.course_feedback","run_id in(select id from private.ws_writer where learner or client) and user_id=auth.uid()","select,insert,update(rating,comment,version)"),
+])?;
+    c.install("ws_edit_","exists(select from private.ws_writer where premium)",&[
+("settings","run_id,contact_id,version","private.course_workspace_settings","run_id in(select id from private.ws_writer where manager)","select,insert,update(version,contact_id)"),
+("questions","id,run_id,body,author_id,answer,answered_by,version","private.course_questions","run_id in(select id from private.ws_writer where staff or (learner and author_id=auth.uid()))","select,insert,update(answer,answered_by,version)"),
 ("attendance","*","private.course_attendance",r#"exists(select from private.ws_writer w join public.course_sessions s on s.course_run_id=w.id and s.id=w.session_key
  where s.id=course_attendance.session_id and ((w.staff and w.subject=course_attendance.user_id) or (w.learner and course_attendance.user_id=auth.uid())))"#,"select,insert(session_id,user_id,state,minutes),update(state,minutes,version,updated_at)"),
 ("history","session_id,user_id,actor_id,old_state,new_state,reason","private.course_attendance_audit","actor_id=auth.uid() and exists(select from private.ws_writer w where w.staff and course_attendance_audit.session_id=w.session_key and course_attendance_audit.user_id=w.subject)","insert"),

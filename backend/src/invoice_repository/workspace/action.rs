@@ -110,12 +110,25 @@ pub(super) async fn execute(db: &mut PgConnection, p: Input) -> Result<Value> {
     authority(db).await?;
     let scope = context(db, &run).await?;
     require(flag(&scope, "internal") && flag(&scope, "standard"))?;
+    apply(db, &run, kind, data, expected, scope).await
+}
+
+// The Academy entry point validates the action whitelist and licence tier
+// before invoking the same workspace operations under its own row locks.
+pub(in crate::invoice_repository) async fn apply(
+    db: &mut PgConnection,
+    run: &str,
+    kind: &str,
+    data: &Value,
+    expected: i32,
+    scope: Value,
+) -> Result<Value> {
     let actor = sqlx::query_scalar("select actor::text from private.ws_writer")
         .fetch_optional(&mut *db)
         .await?
         .ok_or(DENIED)?;
     let change = Change {
-        run: &run,
+        run,
         kind,
         data,
         expected,
@@ -125,13 +138,24 @@ pub(super) async fn execute(db: &mut PgConnection, p: Input) -> Result<Value> {
     if matches!(kind, "resource_share" | "resource_remove") {
         return resources::save(db, &change).await;
     }
-    require(change.has("premium"))?;
+    require(
+        change.has("premium")
+            || (!change.has("internal")
+                && matches!(
+                    kind,
+                    "preparation_create"
+                        | "preparation_toggle"
+                        | "resource_acknowledge"
+                        | "feedback"
+                        | "notebook"
+                )),
+    )?;
     let target = match kind {
         "preparation_create" => {
             require(change.has("manager"))?;
             let label = line(&data["label"], 1, 300)?;
             let visible = data["client_visible"].as_bool().ok_or(BAD)?;
-            Some(sqlx::query_scalar::<_,String>("insert into private.ws_edit_preparation(run_id,label,client_visible,updated_by) values($1::text::uuid,$2,$3,auth.uid()) returning id::text").bind(&run).bind(label).bind(visible).fetch_one(db).await?)
+            Some(sqlx::query_scalar::<_,String>("insert into private.ws_edit_preparation(run_id,label,client_visible,updated_by) values($1::text::uuid,$2,$3,auth.uid()) returning id::text").bind(run).bind(label).bind(visible).fetch_one(db).await?)
         }
         "preparation_toggle" => {
             require(change.has("staff"))?;
@@ -153,7 +177,7 @@ pub(super) async fn execute(db: &mut PgConnection, p: Input) -> Result<Value> {
                     .await?
                     .ok_or(DENIED)?;
             }
-            sqlx::query("insert into private.ws_edit_settings(run_id) select $1::text::uuid where not exists(select from private.ws_edit_settings)").bind(&run).execute(&mut *db).await?;
+            sqlx::query("insert into private.ws_edit_settings(run_id) select $1::text::uuid where not exists(select from private.ws_edit_settings)").bind(run).execute(&mut *db).await?;
             sqlx::query("update private.ws_edit_settings set contact_id=$1::text::uuid,version=version+1 where version=$2 returning version").bind(&target).bind(expected).fetch_optional(db).await?.ok_or(STALE)?;
             target
         }
@@ -173,7 +197,7 @@ pub(super) async fn execute(db: &mut PgConnection, p: Input) -> Result<Value> {
         }
         "question" => {
             require(change.has("staff") || change.has("learner"))?;
-            Some(sqlx::query_scalar::<_,String>("insert into private.ws_edit_questions(run_id,author_id,body) values($1::text::uuid,auth.uid(),$2) returning id::text").bind(&run).bind(line(&data["body"],1,2000)?).fetch_one(db).await?)
+            Some(sqlx::query_scalar::<_,String>("insert into private.ws_edit_questions(run_id,author_id,body) values($1::text::uuid,auth.uid(),$2) returning id::text").bind(run).bind(line(&data["body"],1,2000)?).fetch_one(db).await?)
         }
         "answer" => {
             require(change.has("staff"))?;

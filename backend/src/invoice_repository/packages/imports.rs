@@ -1,0 +1,208 @@
+use super::*;
+use std::collections::BTreeSet;
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Input {
+    p_run_id: String,
+    p_package: Value,
+}
+const SET: &str = "H5P.SingleChoiceSet 1.11";
+const BINARY: &str = "H5P.TrueFalse 1.8";
+const MULTI: &str = "H5P.MultiChoice 1.16";
+fn label(v: &Value, max: usize) -> Result<()> {
+    ensure((1..=max).contains(&string(v)?.trim_matches(' ').chars().count()))
+}
+fn source(s: &str) -> bool {
+    if s.chars().count() > 500 || s.contains('\\') || s.chars().any(char::is_whitespace) {
+        return false;
+    }
+    let Some((scheme, rest)) = s.split_once("://") else {
+        return false;
+    };
+    if !(scheme.eq_ignore_ascii_case("https") || scheme.eq_ignore_ascii_case("http")) {
+        return false;
+    }
+    let Some(server) = rest.split(['/', '?', '#']).next() else {
+        return false;
+    };
+    let name = if let Some((name, port)) = server.split_once(':') {
+        if !(1..=5).contains(&port.len()) || !port.bytes().all(|b| b.is_ascii_digit()) {
+            return false;
+        }
+        name
+    } else {
+        server
+    };
+    !name.is_empty()
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-'))
+}
+fn credits(v: &Value) -> Result<&str> {
+    exact(
+        v,
+        &[
+            "title",
+            "language",
+            "library",
+            "license",
+            "authors",
+            "source_url",
+            "license_notice",
+            "changes",
+        ],
+    )?;
+    label(&v["title"], 150)?;
+    let language = string(&v["language"])?;
+    ensure(
+        language == "und"
+            || language.len() == 2 && language.bytes().all(|b| b.is_ascii_lowercase()),
+    )?;
+    let library = string(&v["library"])?;
+    ensure(matches!(
+        library,
+        SET | BINARY | MULTI | "H5P.QuestionSet 1.20" | "H5P.QuestionSet 1.21"
+    ))?;
+    let license = string(&v["license"])?;
+    ensure(matches!(license, "CC0-1.0" | "CC-BY-4.0"))?;
+    if !v["source_url"].is_null() {
+        ensure(source(string(&v["source_url"])?))?;
+    }
+    if !v["license_notice"].is_null() {
+        ensure(string(&v["license_notice"])?.chars().count() <= 1000)?;
+    }
+    let authors = v["authors"].as_array().ok_or(BAD)?;
+    let changes = v["changes"].as_array().ok_or(BAD)?;
+    ensure(
+        authors.len() <= 10
+            && changes.len() <= 10
+            && (license != "CC-BY-4.0" || !authors.is_empty()),
+    )?;
+    for a in authors {
+        exact(a, &["name", "role"])?;
+        label(&a["name"], 150)?;
+        ensure(matches!(
+            string(&a["role"])?,
+            "Author" | "Editor" | "Licensee" | "Originator"
+        ))?;
+    }
+    for c in changes {
+        exact(c, &["date", "author", "log"])?;
+        label(&c["date"], 100)?;
+        label(&c["author"], 150)?;
+        label(&c["log"], 500)?;
+    }
+    Ok(library)
+}
+fn entry(v: &Value, meta: &Value, group: bool) -> Result<(Value, Value)> {
+    exact(v, &["question", "library", "subcontent"])?;
+    let parent = string(&meta["library"])?;
+    let kind = string(&v["library"])?;
+    let item = assessments::bank::item(&v["question"])?;
+    let mut attribution = meta.clone();
+    if !v["subcontent"].is_null() {
+        ensure(group && credits(&v["subcontent"])? == kind)?;
+        attribution["subcontent"] = v["subcontent"].clone();
+    }
+    let options = item["options"].as_array().ok_or(INVALID)?;
+    if parent == SET {
+        ensure(
+            kind == SET && item["correct"] == 0 && options.len() <= 4 && v["subcontent"].is_null(),
+        )?;
+    } else {
+        ensure(
+            matches!(kind, BINARY | MULTI)
+                && (group || kind == parent)
+                && (kind != BINARY || options.len() == 2),
+        )?;
+    }
+    let mut labels = BTreeSet::new();
+    for option in options {
+        ensure(labels.insert(string(option)?.to_lowercase()))?;
+    }
+    Ok((item, attribution))
+}
+pub(super) async fn question(db: &mut PgConnection, p: Input) -> Result<Value> {
+    import(db, p, false).await
+}
+pub(super) async fn collection(db: &mut PgConnection, p: Input) -> Result<Value> {
+    import(db, p, true).await
+}
+async fn import(db: &mut PgConnection, p: Input, group: bool) -> Result<Value> {
+    let run = id(&p.p_run_id)?;
+    let v = p.p_package;
+    exact(
+        &v,
+        &[
+            "package_sha256",
+            "attribution",
+            if group { "questions" } else { "question" },
+        ],
+    )?;
+    ensure(canonical(&v).len() <= if group { 131072 } else { 65536 })?;
+    let hash = string(&v["package_sha256"])?;
+    ensure(
+        hash.len() == 64
+            && hash
+                .bytes()
+                .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase()),
+    )?;
+    let meta = &v["attribution"];
+    let library = credits(meta)?;
+    ensure(
+        group
+            == matches!(
+                library,
+                SET | "H5P.QuestionSet 1.20" | "H5P.QuestionSet 1.21"
+            ),
+    )?;
+    let rows = if group {
+        v["questions"].as_array().ok_or(BAD)?.clone()
+    } else {
+        vec![json!({"question":v["question"],"library":library,"subcontent":null})]
+    };
+    ensure((1..=20).contains(&rows.len()))?;
+    let items = rows
+        .iter()
+        .map(|row| entry(row, meta, group))
+        .collect::<Result<Vec<_>>>()?;
+    assessments::lock(db, &run, true).await?;
+    let (org,manager):(String,bool)=sqlx::query_as("select organisation_id::text,manager from private.assessment_course where staff and writable").fetch_optional(&mut *db).await?.ok_or(DENIED)?;
+    sqlx::query("select pg_advisory_xact_lock(hashtextextended('h5p-bank-import:'||$1::text||':'||$2::text,0))").bind(&org).bind(hash).execute(&mut *db).await?;
+    let existing=sqlx::query("select package_position::int,question_id::text,attribution::text,content::text from private.package_imports where package_sha256=$1 order by package_position limit 21").bind(hash).fetch_all(&mut *db).await?;
+    if !existing.is_empty() && existing.len() != items.len() {
+        return Err(CONFLICT);
+    }
+    let topic = string(&meta["title"])?
+        .chars()
+        .take(120)
+        .collect::<String>();
+    let mut receipts = vec![];
+    for (n, (question, attribution)) in items.into_iter().enumerate() {
+        let position = n as i32 + 1;
+        let key: String = if let Some(old) = existing.get(n) {
+            if old.try_get::<i32, _>(0)? != position
+                || decode(old.try_get(2)?)? != attribution
+                || decode(old.try_get::<Option<&str>, _>(3)?.ok_or(CONFLICT)?)? != question
+            {
+                return Err(CONFLICT);
+            }
+            old.try_get(1)?
+        } else {
+            let key:String=sqlx::query_scalar("insert into private.package_write_heads(id,organisation_id,author_id,revision) values(gen_random_uuid(),$1::text::uuid,auth.uid(),1) returning id::text").bind(&org).fetch_one(&mut *db).await?;
+            let title = topic.trim_matches(' ');
+            ensure(!title.is_empty())?;
+            sqlx::query("insert into private.package_write_revisions(question_id,revision,content,topic,difficulty,archived,created_by) values($1::text::uuid,1,$2::text::jsonb,$3,'introductory',false,auth.uid())").bind(&key).bind(question.to_string()).bind(title).execute(&mut *db).await?;
+            sqlx::query("insert into private.assess_lock_audit(actor_id,action,resource_id,details) values(auth.uid(),'course.question_bank.save',$1::text::uuid,$2::text::jsonb)").bind(&key).bind(json!({"run_id":run,"revision":1,"archived":false}).to_string()).execute(&mut *db).await?;
+            sqlx::query("insert into private.package_write_imports(organisation_id,package_sha256,package_position,question_id,attribution,imported_by) values($1::text::uuid,$2,$3,$4::text::uuid,$5::text::jsonb,auth.uid())").bind(&org).bind(hash).bind(position).bind(&key).bind(attribution.to_string()).execute(&mut *db).await?;
+            key
+        };
+        let r=sqlx::query("select revision,content::text,topic,difficulty,archived,own from private.assessment_bank where id=$1::text::uuid").bind(&key).fetch_one(&mut *db).await?;
+        receipts.push(json!({"id":key,"revision":r.try_get::<i32,_>(0)?,"content":decode(r.try_get(1)?)?,"topic":r.try_get::<&str,_>(2)?,"difficulty":r.try_get::<&str,_>(3)?,"archived":r.try_get::<bool,_>(4)?,"can_edit":manager||r.try_get::<Option<bool>,_>(5)?.unwrap_or(false),"h5p_attribution":attribution}));
+    }
+    if group {
+        Ok(json!({"questions":receipts}))
+    } else {
+        receipts.pop().ok_or(INVALID)
+    }
+}
