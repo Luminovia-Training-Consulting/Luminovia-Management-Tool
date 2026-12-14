@@ -86,8 +86,12 @@ mod jobs;
 mod learning;
 #[path = "reader/lifecycle.rs"]
 mod lifecycle;
+#[path = "reader/messaging.rs"]
+mod messaging;
 #[path = "reader/orders.rs"]
 mod orders;
+#[path = "reader/participants.rs"]
+mod participants;
 #[path = "reader/payments.rs"]
 mod payments;
 #[path = "reader/placement.rs"]
@@ -311,6 +315,8 @@ fn main() -> io::Result<()> {
         .chain(changes::PROJECTIONS)
         .chain(correction::PROJECTIONS)
         .chain(replacements::PROJECTIONS)
+        .chain(participants::PROJECTIONS)
+        .chain(messaging::PROJECTIONS)
     {
         if view.name == "reader_identity" {
             identity::factors(&mut out, &login)?;
@@ -385,6 +391,8 @@ fn main() -> io::Result<()> {
     catalogue::commands(&mut access)?;
     classes::commands(&mut access)?;
     creator::commands(&mut access)?;
+    participants::commands(&mut access)?;
+    messaging::commands(&mut access)?;
     archive::commands(&mut access)?;
     placement::commands(&mut access)?;
     ratings::commands(&mut access)?;

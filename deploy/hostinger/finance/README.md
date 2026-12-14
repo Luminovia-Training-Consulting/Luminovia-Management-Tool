@@ -679,3 +679,5 @@ Course drafts support save, copy, discard, enquiry intake and single-transaction
 Personal language, colour mode and navigation updates merge per account. Dashboard layout and contact sharing have independent expected versions. Guest and participant settings do not grant contact access.
 
 The Rust portal registry supplies an indexed POST dispatcher and the route generator. Each module declares its request, method and constant paths once. All other paths retain their dedicated route checks and request limits.
+
+Messaging uses room-scoped access for read state, pins, archives and mention candidates. The participants adapter binds company context before listing employees, learners and history or updating references. Participant invitation reads are bound to the current identity.

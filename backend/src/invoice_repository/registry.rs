@@ -35,6 +35,8 @@ macro_rules! modules {
  }
 }
 modules! {
+    participants, PARTICIPANTS_ROUTES,ParticipantsRequest,participants;
+    messaging, MESSAGING_ROUTES,MessagingRequest,messaging;
     jobs, JOB_ROUTES, JobRequest, jobs;
     preferences, PERSONAL_ROUTES, PersonalRequest, personal;
     catalogue, CATALOGUE_ROUTES, CatalogueRequest, catalogue;

@@ -37,7 +37,20 @@ pub(super) async fn authorize(
     let learner = (academy_delivery
         || matches!(
             path,
-            "/rpc/calendar_course_runs"
+            "/rpc/chat_personal_archives"
+                | "/rpc/chat_pinned_rooms"
+                | "/rpc/chat_group_settings"
+                | "/rpc/chat_room_members"
+                | "/rpc/chat_mention_candidates"
+                | "/rpc/set_chat_pin"
+                | "/rpc/move_chat_pin"
+                | "/rpc/set_chat_personal_archive"
+                | "/rpc/mark_chat_unread"
+                | "/rpc/clear_chat_manual_unread"
+                | "/rpc/mark_chat_read"
+                | "/rpc/chat_contacts"
+                | "/rpc/my_company_participant_invitations"
+                | "/rpc/calendar_course_runs"
                 | "/rpc/notification_inbox"
                 | "/rpc/mark_notifications"
                 | "/rpc/training_delivery_view"
@@ -112,7 +125,11 @@ fn check_edition(r: &sqlx::postgres::PgRow, path: &str) -> Result<(), ReadError>
     // Academy editions have a narrow allowlist. Grace permits reporting
     // reads only, never venue or delivery access on these POST routes.
     let grace_allowed = match path {
-        "/rpc/delivery_preferences"
+        "/rpc/my_company_participant_invitations"
+        | "/rpc/company_participants"
+        | "/rpc/company_participant_access"
+        | "/rpc/company_employee_accounts"
+        | "/rpc/delivery_preferences"
         | "/rpc/ui_preferences"
         | "/rpc/dashboard_preferences"
         | "/rpc/contact_visibility_preferences"

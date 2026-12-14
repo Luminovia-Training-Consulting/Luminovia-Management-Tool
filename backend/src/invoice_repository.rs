@@ -5,6 +5,8 @@ pub use pricing::{PRICING_ROUTES, PricingRequest};
 mod access;
 mod accounting;
 mod api_routes;
+mod messaging;
+mod participants;
 mod registry;
 pub use accounting::{ACCOUNTING_ROUTES, AccountingRequest};
 pub use registry::PortalRequest;
