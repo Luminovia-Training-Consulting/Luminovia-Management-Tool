@@ -41,9 +41,6 @@ pub(super) struct Manage {
     p_reason: String,
 }
 
-pub(super) fn fresh<T>(_: &T) -> bool {
-    true
-}
 fn id(value: &str) -> Result<String> {
     parse_uuid_bytes(value).map_err(|_| BAD)?;
     Ok(value.to_ascii_lowercase())

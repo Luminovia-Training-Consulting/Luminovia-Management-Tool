@@ -1,6 +1,36 @@
 use super::{Projection, commands::Commands};
 pub(super) const PROJECTIONS: &[Projection] = &[
     Projection::new(
+        "favourite_actor",
+        r#"select i.id from private.reader_identity i cross join private.reader_installation a
+ where i.operational and a.edition='internal'
+ and current_setting('request.path',true) in ('/rpc/my_favourites','/rpc/set_favourite')"#,
+    ),
+    Projection::new(
+        "favourite_organisations",
+        r#"select o.id,o.name from public.organisations o cross join private.favourite_actor a
+ where o.archived_at is null and (
+ exists(select from private.reader_grants where permission in ('organisations.manage','courses.manage') and
+     (permission='organisations.manage' or exists(select from public.course_runs r where r.organisation_id=o.id)))
+ or exists(select from private.dashboard_memberships m where m.organisation_id=o.id)
+ or (exists(select from private.reader_roles where role in ('lecturer','senior_lecturer'))
+     and not exists(select from private.reader_company_blocks b where b.organisation_id=o.id)
+     and exists(select from public.course_runs r join private.reader_customer_runs v on v.id=r.id
+       join public.jobs j on j.course_run_id=r.id join public.job_claims c on c.job_id=j.id
+       where r.organisation_id=o.id and c.lecturer_id=a.id and c.status='confirmed')))"#,
+    ),
+    Projection::new(
+        "favourite_targets",
+        r#"select 'topic'::text kind,t.id,t.label_de label from public.topics t
+ where t.archived_at is null and t.label_de is not null and exists(select from private.favourite_actor)
+ union all select 'organisation',id,name from private.favourite_organisations where name is not null"#,
+    ),
+    Projection::new(
+        "favourite_items",
+        r#"select f.kind,f.resource_id,f.created_at from private.personal_favourites f
+ join private.favourite_actor a on a.id=f.user_id"#,
+    ),
+    Projection::new(
         "staff_time_actor",
         r#"select p.id,p.time_zone,exists(select from private.reader_grants where permission='finance.manage') review
  from private.reader_identity i join public.profiles p on p.id=i.id cross join private.reader_installation a
@@ -37,6 +67,14 @@ pub(super) const PROJECTIONS: &[Projection] = &[
 ];
 pub(super) fn commands(c: &mut Commands<'_, impl std::io::Write>) -> std::io::Result<()> {
     clock_commands(c)?;
+    c.install("favourite_write_", "current_setting('request.path',true)='/rpc/set_favourite' and exists(select from private.favourite_actor)",&[
+        ("profile","id","public.profiles","id=auth.uid() and active","select,update(id)"),
+        ("add","user_id,kind,resource_id","private.personal_favourites",
+         "user_id=auth.uid() and (kind,resource_id) in(select kind,id from private.favourite_targets)",
+         "insert(user_id,kind,resource_id)"),
+        ("remove","user_id,kind,resource_id","private.personal_favourites",
+         "user_id=auth.uid() and kind in ('topic','organisation')","select,delete"),
+    ])?;
     c.install("staff_mail_","current_setting('request.path',true)='/rpc/queue_mail_connection_test' and exists(select from private.oversight_actor where mail and writable)",&[
  ("installation","singleton","private.installation_identity","singleton and edition<>'internal'","select,update(singleton)"),
  ("profile","id","public.profiles","id=auth.uid() and active","select,update(id)"),

@@ -8,6 +8,7 @@ use jiff::{civil::Date, tz::TimeZone};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sqlx::{PgConnection, Row};
+mod favourites;
 mod service;
 mod time_actions;
 mod timesheets;
@@ -21,8 +22,10 @@ super::api_routes::api_routes! {
  Tickets(Tickets),"support_tickets",false,tickets;
  Timesheets(Period),"timesheets",false,timesheets::read;
  TimeHistory(time_actions::History),"timesheet_history",false,time_actions::history;
- TimeSave(time_actions::Save),"save_timesheet",true,time_actions::save,time_actions::fresh;
- TimeManage(time_actions::Manage),"manage_timesheet",true,time_actions::manage,time_actions::fresh;
+ TimeSave(time_actions::Save),"save_timesheet",true,time_actions::save,fresh;
+ TimeManage(time_actions::Manage),"manage_timesheet",true,time_actions::manage,fresh;
+ Favourites(favourites::Search),"my_favourites",false,favourites::read;
+ SetFavourite(favourites::Change),"set_favourite",true,favourites::write,fresh;
  Mail(Mail),"queue_mail_connection_test",true,mail;
 }
 #[derive(Deserialize)]
@@ -120,4 +123,9 @@ async fn mail(db: &mut PgConnection, p: Mail) -> Result<Value> {
     .execute(db)
     .await?;
     Ok(json!(ticket))
+}
+
+// Commands that depend on the result of an advisory lock must read fresh facts.
+fn fresh<T>(_: &T) -> bool {
+    true
 }

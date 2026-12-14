@@ -169,7 +169,9 @@ pub(super) async fn authorize(
         && r.try_get::<bool, _>("teacher")?
         && matches!(
             path,
-            "/rpc/job_lifecycle"
+            "/rpc/my_favourites"
+                | "/rpc/set_favourite"
+                | "/rpc/job_lifecycle"
                 | "/rpc/course_attendance_summary"
                 | "/rpc/chat_directory_filters"
                 | "/rpc/course_readiness"
