@@ -1,3 +1,4 @@
+import { nativeRead } from "../../lib/native-read";
 /**
  * Forum threads, replies, accepted answers, subscriptions and visible moderation. Wait for
  * server confirmation and invalidate only the affected query scopes.
@@ -685,15 +686,20 @@ function ForumThreadView({
   const quote = useMutation({
     mutationFn: async (postId: string) => {
       requireOnline();
-      const { data, error } = await db()
-        .from("forum_posts")
-        .select("content")
-        .eq("thread_id", id)
-        .eq("id", postId)
-        .is("deleted_at", null)
-        .maybeSingle();
-      if (error || !data) throw error ?? new Error("unavailable");
-      const text = documentText(data.content).trim();
+      let text = await nativeRead<string>("forum_quote", {
+        p_thread_id: id,
+        p_post_id: postId,
+      });
+      if (!import.meta.env.PORTAL_STORAGE_ONLY && text === undefined) {
+        const { data, error } = await db()
+          .rpc("forum_posts", { p_thread_id: id })
+          .select("content")
+          .eq("id", postId)
+          .is("deleted_at", null)
+          .maybeSingle();
+        if (error || !data) throw error ?? new Error("unavailable");
+        text = documentText(data.content).trim();
+      }
       if (!text) throw new Error("unavailable");
       return text;
     },

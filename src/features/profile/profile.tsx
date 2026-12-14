@@ -276,7 +276,11 @@ export function ProfilePage() {
       // Only a definitive missing-function response from an older PostgREST
       // installation permits its original table write. Never retry an
       // uncertain commit, a conflict, an authorization error or a timeout.
-      if (error.code !== "PGRST202" || !error.message.includes("save_own_expertise"))
+      if (
+        import.meta.env.PORTAL_STORAGE_ONLY ||
+        error.code !== "PGRST202" ||
+        !error.message.includes("save_own_expertise")
+      )
         throw error;
       const result = add
         ? await db()

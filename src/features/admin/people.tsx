@@ -7,7 +7,6 @@ import { commercialPersonEligibleQuery } from "../commercial/api";
 import { qualificationKey } from "../qualifications/api";
 import { QualificationEvidenceReview } from "../qualifications/evidence";
 import { ProfileEvidence } from "../files/profile-evidence";
-import { managedProfileQuery, managedExpertiseQuery } from "./people-data";
 import { useState, useMemo } from "react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
@@ -16,7 +15,12 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { CheckCircle2, ShieldCheck } from "lucide-react";
 import { DateTime } from "luxon";
-import { permissionsQuery, topicsQuery } from "../../lib/queries";
+import {
+  managedProfileQuery,
+  managedExpertiseQuery,
+  permissionsQuery,
+  topicsQuery,
+} from "../../lib/queries";
 import { db } from "../../lib/supabase";
 import { dateTime, zonedInstant } from "../../lib/dates";
 import { requireOnline, useOnline } from "../../lib/online";

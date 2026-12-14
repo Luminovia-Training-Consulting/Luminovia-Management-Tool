@@ -16,17 +16,7 @@ import type { Claim, Expertise, Profile, Topic } from "./types";
 export const profileQuery = (id: string) =>
   queryOptions({
     queryKey: ["profile", id],
-    queryFn: async ({ signal }) => {
-      const profile = await directoryProfile(id, true, signal);
-      if (profile !== undefined) return profile;
-      const { data, error } = await db()
-        .from("profiles")
-        .select("*")
-        .eq("id", id)
-        .maybeSingle();
-      if (error) throw error;
-      return data as Profile | null;
-    },
+    queryFn: ({ signal }) => directoryProfile(id, true, signal),
   });
 /** Read the get_my_permissions server projection, propagate RPC errors and scope cached data to the actor and requested resource. */
 export const permissionsQuery = (id: string) =>
@@ -60,16 +50,7 @@ export const topicsQuery = queryOptions({
 export const expertiseQuery = (id: string) =>
   queryOptions({
     queryKey: ["expertise", id],
-    queryFn: async ({ signal }) => {
-      const skills = await directoryExpertise(id, signal);
-      if (skills !== undefined) return skills;
-      const { data, error } = await db()
-        .from("lecturer_topics")
-        .select("*")
-        .eq("user_id", id);
-      if (error) throw error;
-      return data as Expertise[];
-    },
+    queryFn: ({ signal }) => directoryExpertise(id, signal),
   });
 /** Read the actor’s currently confirmed allocation for this job and its session snapshots. */
 export const ownJobClaimQuery = (actor: string, jobId: string) =>
@@ -127,3 +108,28 @@ export const userRolesQuery = (id: string) =>
     },
     refetchInterval: 30000,
   });
+
+type ManagedProfile = Pick<Profile, "id" | "display_name" | "active"> &
+  Partial<Pick<Profile, "bio_de" | "bio_en" | "phone" | "time_zone">>;
+
+/** Keep private fields out of embedded qualification views and other actors' caches. */
+export function managedProfileQuery(
+  actor: string,
+  id: string,
+  details: boolean,
+) {
+  return queryOptions({
+    queryKey: ["admin-people", actor, id, details],
+    queryFn: async ({ signal }): Promise<ManagedProfile[]> => {
+      const profile = await directoryProfile(id, details, signal);
+      return profile ? [profile] : [];
+    },
+  });
+}
+export function managedExpertiseQuery(actor: string, id: string) {
+  return queryOptions({
+    queryKey: ["admin-expertise", actor, id],
+    queryFn: ({ signal }): Promise<Expertise[]> =>
+      directoryExpertise(id, signal),
+  });
+}

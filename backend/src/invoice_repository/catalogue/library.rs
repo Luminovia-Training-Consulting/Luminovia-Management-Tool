@@ -1,7 +1,6 @@
 //! Course library. Fetch child records once per bounded parent page.
 use super::super::records::instant;
 use super::*;
-use std::collections::HashMap;
 
 #[derive(Deserialize)]
 #[serde(tag = "p_lookup", rename_all = "snake_case", deny_unknown_fields)]
@@ -130,28 +129,23 @@ pub(super) async fn read(db: &mut PgConnection, q: Query) -> Result<Value> {
                 time::OffsetDateTime::parse(at, &time::format_description::well_known::Rfc3339)
                     .map_err(|_| BAD)?;
             }
-            let runs=sqlx::query("select r.id::text,r.created_at::text,time_zone from private.library_linked_runs r
- where template_id=$1::text::uuid and ($2::text is null or r.created_at<$2::text::timestamptz or
+            let runs=sqlx::query("select r.id::text,r.created_at::text,r.time_zone,first_slot.starts_at::text
+ from private.library_linked_runs r left join lateral (
+ select s.starts_at from private.library_linked_sessions s where s.course_run_id=r.id order by s.starts_at limit 1
+ ) first_slot on true
+ where r.template_id=$1::text::uuid and ($2::text is null or r.created_at<$2::text::timestamptz or
  (r.created_at=$2::text::timestamptz and r.id>$3::text::uuid)) order by r.created_at desc,r.id limit 250")
- .bind(id(&template)?).bind(before_at).bind(before_id.as_deref().map(id).transpose()?).fetch_all(&mut *db).await?;
-            let mut positions = HashMap::new();
+ .bind(id(&template)?).bind(before_at).bind(before_id.as_deref().map(id).transpose()?).fetch_all(db).await?;
             for r in runs {
-                let key = text(&r, "id")?;
-                positions.insert(key.to_owned(), list.len());
-                list.push(json!({"id":key,"created_at":instant(text(&r,"created_at")?)?,"time_zone":text(&r,"time_zone")?,"course_sessions":[]}));
-            }
-            if !positions.is_empty() {
-                let rows=sqlx::query_as::<_,(String,String)>("select course_run_id::text,starts_at::text from private.library_linked_sessions s
- where course_run_id=any($1::text[]::uuid[]) order by course_run_id,s.starts_at limit 50001")
- .bind(positions.keys().cloned().collect::<Vec<_>>()).fetch_all(db).await?;
-                if rows.len() > 50000 {
-                    return Err(ReadError::TooLarge);
-                }
-                for (key, at) in rows {
-                    if let Some(pos) = positions.remove(&key) {
-                        list[pos]["course_sessions"] = json!([{"starts_at":instant(&at)?}]);
-                    }
-                }
+                let first = r
+                    .try_get::<Option<&str>, _>("starts_at")?
+                    .map(instant)
+                    .transpose()?;
+                let sessions: Vec<_> = first
+                    .into_iter()
+                    .map(|at| json!({"starts_at":at}))
+                    .collect();
+                list.push(json!({"id":text(&r,"id")?,"created_at":instant(text(&r,"created_at")?)?,"time_zone":text(&r,"time_zone")?,"course_sessions":sessions}));
             }
         }
     }

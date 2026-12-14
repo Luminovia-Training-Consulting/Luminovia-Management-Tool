@@ -6,7 +6,6 @@ import { useTranslation } from "react-i18next";
 import { useAuth } from "../auth/auth-context";
 import { permissionsQuery } from "../../lib/queries";
 import { directoryProfile } from "../../lib/session-directory";
-import { db } from "../../lib/supabase";
 import { Button } from "../../components/ui/button";
 import { Dialog } from "../../components/ui/dialog";
 import { PermanentDeleteAction } from "../deletions/deletions";
@@ -40,14 +39,7 @@ export function PersonManagementActions({
     queryFn: async ({ signal }) => {
       const row = await directoryProfile(id, false, signal);
       if (row === null) throw new Error("account_unavailable");
-      if (row !== undefined) return { active: row.active };
-      const { data, error } = await db()
-        .from("profiles")
-        .select("active")
-        .eq("id", id)
-        .single();
-      if (error) throw error;
-      return data as { active: boolean };
+      return { active: row.active };
     },
   });
   return (

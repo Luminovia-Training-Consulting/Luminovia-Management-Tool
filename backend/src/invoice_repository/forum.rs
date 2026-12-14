@@ -22,6 +22,7 @@ super::api_routes::api_routes! {
  FORUM_ROUTES,ForumRequest,forum;
  List(read::List),"forum_threads_list",false,read::list;
  Thread(read::Key),"forum_thread",false,read::thread;
+ Quote(read::Quote),"forum_quote",false,read::quote;
  Posts(Thread),"forum_posts",false,read::posts;
  Reports(read::Empty),"forum_reports",false,read::reports;
  Create(posts::Create),"create_forum_thread",true,posts::create;

@@ -92,6 +92,29 @@ pub(super) async fn thread(db: &mut PgConnection, input: Key) -> Result<Value> {
     Ok(item)
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Quote {
+    p_thread_id: String,
+    p_post_id: String,
+}
+
+/// Resolve the current post through the actor's thread grant. Never send
+/// attachments, editor metadata or the content of withdrawn replies.
+pub(super) async fn quote(db: &mut PgConnection, input: Quote) -> Result<Value> {
+    let source = sqlx::query_scalar::<_, String>(
+        "select content::text from private.forum_entries
+         where thread_id=$1::text::uuid and id=$2::text::uuid and deleted_at is null",
+    )
+    .bind(id(&input.p_thread_id)?)
+    .bind(id(&input.p_post_id)?)
+    .fetch_optional(db)
+    .await?
+    .ok_or(DENIED)?;
+    let content = serde_json::from_str(&source).map_err(|_| INVALID)?;
+    Ok(json!(document::plain(&content)?.trim()))
+}
+
 pub(super) async fn posts(db: &mut PgConnection, input: Thread) -> Result<Value> {
     let key = id(&input.p_thread_id)?;
     readable(db, &key).await?;

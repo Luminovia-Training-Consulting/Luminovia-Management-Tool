@@ -53,6 +53,7 @@ async function calendarRows<T extends z.infer<typeof slot>>(
       .abortSignal(signal);
     signal.throwIfAborted();
     if (
+      !import.meta.env.PORTAL_STORAGE_ONLY &&
       !previous &&
       error?.code === "PGRST202" &&
       error.message.includes("personal_calendar_window")
@@ -156,6 +157,7 @@ export const calendarAssignmentStartQuery = (
       if (!result.error)
         return z.iso.datetime({ offset: true }).nullable().parse(result.data);
       if (
+        import.meta.env.PORTAL_STORAGE_ONLY ||
         result.error.code !== "PGRST202" ||
         !result.error.message.includes("calendar_assignment_start")
       )

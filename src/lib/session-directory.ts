@@ -1,26 +1,43 @@
+import { db } from "./supabase";
 import { nativeRead } from "./native-read";
 import type { Expertise, Profile, Topic } from "./types";
 
+type Summary = Pick<Profile, "id" | "display_name" | "active">;
 export function directoryProfile(
   user: string,
   details: true,
   signal: AbortSignal,
-): Promise<Profile | null | undefined>;
+): Promise<Profile | null>;
 export function directoryProfile(
   user: string,
   details: boolean,
   signal: AbortSignal,
-): Promise<Pick<Profile, "id" | "display_name" | "active"> | null | undefined>;
-export function directoryProfile(
+): Promise<Summary | null>;
+export async function directoryProfile(
   user: string,
   details: boolean,
   signal: AbortSignal,
-) {
-  return nativeRead<Profile | null>(
+): Promise<Summary | null> {
+  const row = await nativeRead<Profile | null>(
     "session_directory",
     { p_lookup: "profile", user, details },
     signal,
   );
+  if (!import.meta.env.PORTAL_STORAGE_ONLY && row === undefined) {
+    const fields = details
+      ? "id,display_name,active,bio_de,bio_en,phone,time_zone,locale,luminovia_user_id"
+      : "id,display_name,active";
+    const { data, error } = await db()
+      .from("profiles")
+      .select<string, Summary>(fields)
+      .eq("id", user)
+      .abortSignal(signal)
+      .maybeSingle();
+    if (error) throw error;
+    return data;
+  }
+  if (row === undefined) throw new Error("invalid_directory_profile");
+  return row;
 }
 
 export async function paged<T>(
@@ -55,12 +72,23 @@ export async function paged<T>(
     if (page.length < limit) return rows;
   }
 }
-export function directoryExpertise(user: string, signal: AbortSignal) {
-  return paged<Expertise>(
+export async function directoryExpertise(user: string, signal: AbortSignal) {
+  const rows = await paged<Expertise>(
     { p_lookup: "expertise", user },
     (r) => r.topic_id,
     signal,
   );
+  if (!import.meta.env.PORTAL_STORAGE_ONLY && rows === undefined) {
+    const { data, error } = await db()
+      .from("lecturer_topics")
+      .select("user_id,topic_id,verified,valid_until")
+      .eq("user_id", user)
+      .abortSignal(signal);
+    if (error) throw error;
+    return (data ?? []) as Expertise[];
+  }
+  if (!rows) throw new Error("invalid_directory_page");
+  return rows;
 }
 export function directoryTopics(signal: AbortSignal) {
   return paged<Topic>(
