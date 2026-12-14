@@ -38,9 +38,22 @@ pub(super) const PROJECTIONS: &[Projection] = &[
         r#"select r.request_digest,r.job_id,
  (r.template_id is null or exists(select from public.course_templates t where t.id=r.template_id))
  and (r.course_run_id is null or exists(select from public.course_runs c where c.id=r.course_run_id))
- and exists(select from public.jobs j where j.id=r.job_id) available
+ and (r.job_id is null or exists(select from public.jobs j where j.id=r.job_id)) available,
+ r.template_id,r.course_run_id,r.published,
+ exists(select from public.course_templates t where t.id=r.template_id) template_present,
+ exists(select from public.course_runs c where c.id=r.course_run_id) run_present,
+ exists(select from public.jobs j where j.id=r.job_id) job_present
  from private.course_json_import_receipts r join private.plan_cat_actor a on a.actor=r.actor_id and a.request_id=r.request_id
- where a.management and a.courses and a.jobs"#,
+ where a.management and a.courses and (r.job_id is null or a.jobs)"#,
+    ),
+    Projection::new(
+        "plan_cat_assigned",
+        r#"select j.id,j.course_run_id,c.lecturer_id,p.display_name
+ from public.job_claims c join public.jobs j on j.id=c.job_id
+ join public.profiles p on p.id=c.lecturer_id
+ join private.reader_job_owners o on o.job_id=j.id
+ join private.plan_cat_actor a on a.company=o.organisation_id and a.management and a.jobs and a.courses
+ where c.status='confirmed' and a.request_id is not null"#,
     ),
 ];
 pub(super) fn commands(c: &mut Commands<'_, impl std::io::Write>) -> std::io::Result<()> {
@@ -51,23 +64,31 @@ pub(super) fn commands(c: &mut Commands<'_, impl std::io::Write>) -> std::io::Re
  ("roles","role,user_id","public.user_roles","user_id=auth.uid()","select,update(user_id)"),
  ("company","id,name","public.organisations","archived_at is null and id=(select company from private.plan_cat_actor where courses)","select,update(id)"),
  ("templates","id,title,description","public.course_templates","archived_at is null and (select courses from private.plan_cat_actor)","select,update(id)"),
- ("runs","id,template_id,delivery_type,venue,time_zone,published","public.course_runs","archived_at is null and organisation_id=(select company from private.plan_cat_actor where courses and jobs) and id=nullif(current_setting('luminovia.plan_run',true),'')::uuid","select,update(id,published)"),
+ ("runs","id,template_id,delivery_type,venue,time_zone,published","public.course_runs","archived_at is null and exists(select from private.plan_cat_actor a where a.courses and (a.jobs or a.management) and course_runs.organisation_id is not distinct from a.company) and id=nullif(current_setting('luminovia.plan_run',true),'')::uuid","select,update(id,published)"),
  ("sessions","id,course_run_id,starts_at,ends_at","public.course_sessions","course_run_id in(select id from private.plan_cat_runs)","select"),
  ("staffing","transaction_id,course_run_id,lecturer_id","private.course_json_staffing_context","transaction_id=pg_current_xact_id_if_assigned() and course_run_id in(select id from private.plan_cat_runs) and lecturer_id in(select id from private.plan_cat_quote)","select,insert,delete"),
- ("topics","id,kind,label_de,label_en","public.topics","archived_at is null and (select courses and jobs from private.plan_cat_actor)","select,update(id)"),
+ ("topics","id,kind,label_de,label_en","public.topics","archived_at is null and (select courses and (jobs or management) from private.plan_cat_actor)","select,update(id)"),
  ("lecturers","id,display_name","public.profiles","active and exists(select from public.user_roles r where r.user_id=profiles.id and r.role in ('lecturer','senior_lecturer')) and (select courses and jobs from private.plan_cat_actor)","select,update(id)"),
  ("receipts","actor_id,request_id,request_digest,template_id,course_run_id,job_id,published","private.course_json_import_receipts",
  r#"actor_id=auth.uid() and request_id=(select request_id from private.plan_cat_actor where courses and jobs and management)
  and job_id in(select id from private.plan_cat_job)
  and (template_id is null or exists(select from public.course_templates t where t.id=course_json_import_receipts.template_id and t.owner_organisation_id=(select company from private.plan_cat_actor)))
  and (course_run_id is null or exists(select from public.course_runs r where r.id=course_json_import_receipts.course_run_id and r.organisation_id=(select company from private.plan_cat_actor)))"#,"insert"),
- ("audit","actor_id,action,resource_id,details","public.audit_events","actor_id=auth.uid() and action='course.json.imported' and resource_id in(select job_id from private.plan_cat_previous where available)","insert")
+ ("draft_receipts","actor_id,request_id,request_digest,template_id,course_run_id,job_id,published","private.course_json_import_receipts",
+ r#"actor_id=auth.uid() and job_id is null and published is false
+ and exists(select from private.plan_cat_actor a join public.course_templates t
+ on t.id=course_json_import_receipts.template_id and t.owner_organisation_id is not distinct from a.company
+ where a.courses and a.management and a.request_id=course_json_import_receipts.request_id
+ and (course_json_import_receipts.course_run_id is null or exists(select from public.course_runs r
+ where r.id=course_json_import_receipts.course_run_id and r.template_id=t.id
+ and r.organisation_id is not distinct from a.company and not r.published)))"#,"insert"),
+ ("audit","actor_id,action,resource_id,details","public.audit_events","actor_id=auth.uid() and action='course.json.imported' and resource_id in(select coalesce(job_id,course_run_id,template_id) from private.plan_cat_previous where available)","insert")
  ])?;
     files(c)?;
     recorded(c)
 }
 fn files(c: &mut Commands<'_, impl std::io::Write>) -> std::io::Result<()> {
-    c.install("plan_cat_","exists(select from private.plan_cat_actor where management and jobs and courses and request_id is not null)",&[
+    c.install("plan_cat_","exists(select from private.plan_cat_actor where management and courses and request_id is not null)",&[
  ("uploads","id,current_version_id,scope,job_id,client_id,uploaded_by","public.documents",
  "owner_id=auth.uid() and status='clean' and kind='material' and deleted_at is null and ((scope='personal' and job_id is null) or (scope in ('job_before','job_after') and job_id in(select id from private.plan_cat_job)))","select,update(scope,job_id)"),
  ("versions","id,document_id,client_id,original_name,mime_type,sha256,size_bytes,version","public.document_versions",

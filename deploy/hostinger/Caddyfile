@@ -410,6 +410,20 @@
 						response_header_timeout 12s
 					}
 				}
+				@rustStorageCourses {
+					expression `"{$PORTAL_RUST_STORAGE_ONLY:0}" == "1" && "{$PORTAL_RUST_NATIVE_ONLY:0}" == "1" && "{$PORTAL_RUST_FINANCE:0}" == "1" && "{$PORTAL_RUST_PRICING:0}" == "1"`
+					method POST
+					path /rest/v1/rpc/import_course_json /rest/v1/rpc/import_course_json_batch_item /rest/v1/rpc/save_course_run /rest/v1/rpc/save_course_template
+				}
+				reverse_proxy @rustStorageCourses unix//srv/.platform-finance.sock {
+					header_up -Cookie
+					header_up -Referer
+					header_up -apikey
+					transport http {
+						dial_timeout 2s
+						response_header_timeout 12s
+					}
+				}
 				# Only the explicit socket routes above may serve browser RPC and calendar requests.
 				@strictUnavailable {
 					expression `"{$PORTAL_RUST_NATIVE_ONLY:0}" == "1"`

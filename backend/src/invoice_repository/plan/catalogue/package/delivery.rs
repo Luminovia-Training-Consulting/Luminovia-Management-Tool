@@ -67,7 +67,7 @@ fn time(s: &str) -> Result<i64> {
 }
 pub(super) async fn save(
     db: &mut PgConnection,
-    company: &str,
+    company: Option<&str>,
     run: &str,
     data: &Value,
 ) -> Result<()> {
@@ -78,7 +78,10 @@ pub(super) async fn save(
     if input.overrides.len() > 60 {
         return Err(BAD);
     }
-    let directory = venues::locations(db, company).await?;
+    let directory = match company {
+        Some(id) => venues::locations(db, id).await?,
+        None => vec![],
+    };
     let defaults = config(
         &input.defaults,
         &directory,

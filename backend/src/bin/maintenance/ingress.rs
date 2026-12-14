@@ -26,6 +26,17 @@ fn expected() -> Result<BTreeMap<&'static str, BTreeSet<&'static str>>, &'static
             .or_default()
             .insert(path);
     }
+    // Clients predating the version headers still send valid editor,
+    // template, draft and marketplace commands. Strict hosts must route
+    // them to the same authenticated service instead of the final 404.
+    let courses = ["rustCourseEditor", "rustInternalImport"]
+        .into_iter()
+        .map(|group| groups.get(group).ok_or(BAD))
+        .collect::<Result<Vec<_>, _>>()?
+        .into_iter()
+        .flat_map(|paths| paths.iter().copied())
+        .collect();
+    groups.insert("rustStorageCourses", courses);
     for &path in BOOTSTRAP.iter().chain([&MAIL]) {
         if routes::all().binary_search(&path).is_err() {
             return Err(BAD);
@@ -46,6 +57,7 @@ fn expected() -> Result<BTreeMap<&'static str, BTreeSet<&'static str>>, &'static
 fn prefix(group: &str) -> Result<Vec<String>, &'static str> {
     let flags: &[&str] = match group {
         "rustCalendar" => &["CALENDAR"],
+        "rustStorageCourses" => &["STORAGE_ONLY", "NATIVE_ONLY", "FINANCE", "PRICING"],
         "rustBootstrap" | "rustMailFailures" | "rustFinance" => &["FINANCE"],
         "rustXapi" => &["XAPI", "FINANCE"],
         "rustChatRead" => &["CHAT", "FINANCE"],

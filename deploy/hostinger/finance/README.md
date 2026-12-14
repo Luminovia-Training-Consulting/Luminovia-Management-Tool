@@ -367,9 +367,14 @@ The same writer configuration routes `save_training_delivery` and
 and the current revision. Editing a directory entry leaves existing course
 snapshots intact.
 
-The browser continues to use the original gateway for other package types,
-including unpriced course drafts and marketplace offers. Do not remove their RPCs or existing
-constraint triggers while these callers are still in service.
+In the storage-only profile the gateway also routes unmarked course imports
+and editor requests to the same service. Template-only packages, course
+drafts, marketplace offers and unpriced company assignments share the
+native planning commands. The service selects the internal pricing path
+from the payload and applies the finance checks even without a header.
+The version headers still select the existing routes during staged rollout.
+Refresh the command projections and gateway together. Keep the earlier
+RPCs while any installation still relies on those callers.
 
 ### Course editor and company agreements
 

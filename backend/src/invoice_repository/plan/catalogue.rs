@@ -1,7 +1,7 @@
 use super::*;
 use crate::invoice_repository::{editor, exchange, import_orders};
 mod offer;
-mod package;
+pub(super) mod package;
 fn keys(v: &Value, fields: &str) -> Result<()> {
     if v.as_object()
         .ok_or(BAD)?

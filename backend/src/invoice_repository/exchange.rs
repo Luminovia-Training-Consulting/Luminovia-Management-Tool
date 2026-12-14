@@ -189,13 +189,15 @@ pub(super) fn schedule(v: &Value, strict: bool) -> Result<Schedule> {
     slots.sort_unstable();
     Ok(slots)
 }
-struct Review {
+pub(super) struct Review {
+    display_limit: usize,
     requests: BTreeMap<Key, BTreeMap<Schedule, Vec<String>>>,
     results: BTreeMap<String, Vec<Value>>,
 }
 impl Review {
     fn new(batch: Batch, staff: bool, jobs: bool, clients: &BTreeSet<String>) -> Result<Self> {
         let mut review = Self {
+            display_limit: 8,
             requests: BTreeMap::new(),
             results: BTreeMap::new(),
         };
@@ -252,7 +254,7 @@ impl Review {
         if let Some(keys) = self.requests.get(key).and_then(|q| q.get(slots)) {
             for token in keys {
                 if let Some(list) = self.results.get_mut(token)
-                    && list.len() < 8
+                    && list.len() < self.display_limit
                 {
                     list.push(json!({"id":id,"label":label,"kind":kind}));
                 }
@@ -459,4 +461,114 @@ pub(super) async fn company_match(
         review.match_kind(db, kind).await?;
     }
     Ok(review.results.values().any(|items| !items.is_empty()))
+}
+
+/// Use the same normalized slots, company and title for the write lock and
+/// the duplicate check. Lock order must agree with concurrent older writers.
+pub(super) async fn lock_candidates(
+    db: &mut PgConnection,
+    company: Option<&str>,
+    payload: &Value,
+) -> Result<Review> {
+    let offer = &payload["offer"];
+    let title = &payload["course"]["title"];
+    let run = &payload["run"];
+    let sessions = if run.is_null() {
+        json!([])
+    } else {
+        run["sessions"].clone()
+    };
+    let mut items = Vec::new();
+    let mut add = |kind: &str, label: &Value| {
+        items.push(json!({"kind":kind,"key":kind,"organisation_id":company,"title":label,"sessions":sessions}));
+    };
+    if run.is_null() {
+        add("course_template", title);
+    } else if offer.is_null() || offer["linked_course"] == true {
+        add("course_run", title);
+    }
+    if !offer.is_null() {
+        add("job", offer.get("title").unwrap_or(title));
+    }
+    let policy = super::text_case::Case::load(db).await?;
+    let slots = schedule(&sessions, true)?;
+    let mut keys = Vec::with_capacity(items.len());
+    for item in &items {
+        let label = policy.lower(item["title"].as_str().ok_or(BAD)?.trim_matches(' '));
+        keys.push(super::import_orders::package::batch_key(
+            company,
+            item["kind"].as_str().ok_or(BAD)?,
+            &label,
+            &slots,
+        )?);
+    }
+    let mut review = Review::new(Batch { p_items: items }, true, true, &BTreeSet::new())?;
+    // The UI preview is capped at eight. A ninth assignment by the same
+    // lecturer must still prevent an accidental second booking.
+    review.display_limit = MAX_PAYMENTS;
+    let mut locks =
+        sqlx::query_scalar::<_, i64>("select hashtextextended(k,0) from unnest($1::text[]) as k")
+            .bind(keys)
+            .fetch_all(&mut *db)
+            .await?;
+    locks.sort_unstable();
+    locks.dedup();
+    for lock in locks {
+        sqlx::query("select pg_advisory_xact_lock($1)")
+            .bind(lock)
+            .execute(&mut *db)
+            .await?;
+    }
+    Ok(review)
+}
+
+pub(super) async fn check_candidates(
+    db: &mut PgConnection,
+    mut review: Review,
+    copy: bool,
+    teacher: &Value,
+) -> std::result::Result<(), intake::Failure> {
+    for kind in ["course_template", "course_run", "job", "client_request"] {
+        review.match_kind(db, kind).await?;
+    }
+    if review.results.values().all(Vec::is_empty) {
+        return Ok(());
+    }
+    let duplicate = intake::Failure::Conflict("course_json_existing_match");
+    if !copy {
+        return Err(duplicate);
+    }
+    if teacher.is_null() {
+        return Ok(());
+    }
+    let mut jobs = Vec::new();
+    let mut runs = Vec::new();
+    for item in review.results.values().flatten() {
+        let id = item["id"].as_str().ok_or(BAD)?;
+        match item["kind"].as_str() {
+            Some("job") => jobs.push(id),
+            Some("course_run") => runs.push(id),
+            _ => {}
+        }
+    }
+    let account = teacher["account_id"].as_str();
+    let name = teacher["display_name"]
+        .as_str()
+        .ok_or(BAD)?
+        .trim_matches(' ');
+    let assigned = sqlx::query(
+        "select id from private.plan_cat_assigned
+        where (id=any($1::text[]::uuid[]) or course_run_id=any($2::text[]::uuid[]))
+        and (lecturer_id=$3::text::uuid or ($3::text is null and btrim(display_name)=$4)) limit 1",
+    )
+    .bind(jobs)
+    .bind(runs)
+    .bind(account)
+    .bind(name)
+    .fetch_optional(db)
+    .await?;
+    if assigned.is_some() {
+        return Err(duplicate);
+    }
+    Ok(())
 }

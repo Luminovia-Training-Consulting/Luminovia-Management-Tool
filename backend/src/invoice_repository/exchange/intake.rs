@@ -55,7 +55,8 @@ impl From<sqlx::Error> for Failure {
 #[serde(deny_unknown_fields)]
 struct Args {
     p_request_id: String,
-    p_organisation_id: String,
+    #[serde(deserialize_with = "Option::deserialize")]
+    p_organisation_id: Option<String>,
     p_payload: Value,
     p_publish: bool,
     #[serde(default, deserialize_with = "required_bool")]
@@ -89,7 +90,7 @@ impl Import {
             return Err(BAD);
         }
         let request = id(&args.p_request_id)?;
-        let company = id(&args.p_organisation_id)?;
+        let company = id(args.p_organisation_id.as_deref().ok_or(BAD)?)?;
         let payload = serde_json::to_vec(&args.p_payload).map_err(|_| BAD)?;
         if payload.len() > 196608 || payload.windows(6).any(|s| s == br"\u0000") {
             return Err(BAD);
@@ -220,8 +221,26 @@ impl InvoiceRepository {
         path: &str,
         body: &[u8],
     ) -> Result<Vec<u8>> {
-        let request = Import::parse(path, body)?;
-        let route = if path == IMPORT {
+        let args: Args = arguments(body).ok_or(ReadError::BadRequest)?;
+        if !IMPORT_ROUTES.contains(&path) || (path == IMPORT_BATCH) != args.p_create_copy.is_some()
+        {
+            return Err(ReadError::BadRequest.into());
+        }
+        let key = id(&args.p_request_id)?;
+        let company = args.p_organisation_id.as_deref().map(id).transpose()?;
+        let request = if args.p_payload["offer"]
+            .get("internal_customer_price")
+            .is_some()
+        {
+            Some(Import::parse(path, body)?)
+        } else {
+            None
+        };
+        let route = if request.is_none() {
+            // Select the same restricted command views as a course-package
+            // plan. The submitted payload cannot select a different operation.
+            "/rpc/platform_json_plan"
+        } else if path == IMPORT {
             "/rpc/import_course_json"
         } else {
             "/rpc/import_course_json_batch_item"
@@ -230,7 +249,20 @@ impl InvoiceRepository {
         // snapshot. Re-read everything once, with the original idempotency key.
         for attempt in 0..2 {
             let mut tx = self.transaction(&session, false, route, true).await?;
-            let result = match request.execute(&mut tx).await {
+            let outcome = if let Some(request) = &request {
+                request.execute(&mut tx).await
+            } else {
+                crate::invoice_repository::plan::exchange_item(
+                    &mut tx,
+                    company.as_deref(),
+                    &key,
+                    args.p_publish,
+                    &args.p_payload,
+                    args.p_create_copy,
+                )
+                .await
+            };
+            let result = match outcome {
                 Ok(data) => tx.commit().await.map(|_| data).map_err(Failure::from),
                 Err(e) => {
                     tx.rollback().await?;

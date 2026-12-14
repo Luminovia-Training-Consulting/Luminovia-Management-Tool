@@ -13,10 +13,12 @@ fn check(p: &Value, linked: bool) -> Result<Value> {
         c,
         "title description syllabus prerequisites exam_required topics planning_budget",
     )?;
-    keys(
-        &r,
-        "time_zone delivery_type venue teaching_language exam_required sessions delivery",
-    )?;
+    if !r.is_null() {
+        keys(
+            &r,
+            "time_zone delivery_type venue teaching_language exam_required sessions delivery",
+        )?;
+    }
     let name = |s: &Value| {
         s.as_str()
             .is_some_and(|s| (1..=200).contains(&s.trim_matches(' ').chars().count()))
@@ -41,7 +43,17 @@ fn check(p: &Value, linked: bool) -> Result<Value> {
             v.get("exam_required")
                 .is_some_and(|x| !x.is_boolean() || !linked && x == true)
         })
-        || !r["time_zone"].is_string()
+    {
+        return Err(BAD);
+    }
+    if r.is_null() {
+        return if p["offer"].is_null() {
+            Ok(r)
+        } else {
+            Err(BAD)
+        };
+    }
+    if !r["time_zone"].is_string()
         || !matches!(r["delivery_type"].as_str(), Some("online" | "onsite"))
         || !r["teaching_language"].is_null()
             && !matches!(r["teaching_language"].as_str(), Some("de" | "en"))
@@ -102,26 +114,129 @@ pub(super) async fn import(
         .await?;
         return uuid(&response["job_id"]);
     }
-    let linked = offer["linked_course"].as_bool().ok_or(BAD)?;
+    let receipt = exchange_item(db, Some(dest), key, publish, p, None)
+        .await
+        .map_err(|error| match error {
+            exchange::intake::Failure::Storage(e) => e,
+            exchange::intake::Failure::Conflict(_) | exchange::intake::Failure::Gone => STALE,
+            _ => BAD,
+        })?;
+    uuid(&receipt["job_id"])
+}
+
+use exchange::intake::Failure;
+type ExchangeResult<T> = std::result::Result<T, Failure>;
+
+async fn replay(
+    db: &mut PgConnection,
+    digest: &[u8],
+    prior: &[u8],
+) -> ExchangeResult<Option<Value>> {
+    let Some(row) = sqlx::query(
+        "select request_digest,template_id::text,course_run_id::text,job_id::text,
+        published,template_present,run_present,job_present from private.plan_cat_previous",
+    )
+    .fetch_optional(db)
+    .await?
+    else {
+        return Ok(None);
+    };
+    let stored: &[u8] = row.try_get("request_digest")?;
+    if stored != digest && stored != prior {
+        return Err(Failure::Conflict(
+            "Course exchange request changed or is no longer available",
+        ));
+    }
+    let template: Option<&str> = row.try_get("template_id")?;
+    let run: Option<&str> = row.try_get("course_run_id")?;
+    let job: Option<&str> = row.try_get("job_id")?;
+    let run_exists = row.try_get::<bool, _>("run_present")?;
+    let job_exists = row.try_get::<bool, _>("job_present")?;
+    if template.is_some() && !row.try_get::<bool, _>("template_present")?
+        || run.is_some() && !run_exists
+        || job.is_some() && !job_exists
+    {
+        return Err(if !run_exists && !job_exists {
+            Failure::Gone
+        } else {
+            Failure::Conflict("course_json_targets_partial")
+        });
+    }
+    if template.is_none() && job.is_none() {
+        return Err(Failure::Gone);
+    }
+    Ok(Some(
+        json!({"template_id":template,"course_run_id":run,"job_id":job,"published":row.try_get::<bool,_>("published")?}),
+    ))
+}
+
+/// Plan operations and the two direct import methods share one transaction,
+/// one receipt namespace and identical authorisation at the point of writing.
+pub(in crate::invoice_repository) async fn exchange_item(
+    db: &mut PgConnection,
+    dest: Option<&str>,
+    key: &str,
+    publish: bool,
+    p: &Value,
+    copy: Option<bool>,
+) -> ExchangeResult<Value> {
+    use crate::invoice_repository::canonical::jsonb;
+    let offer = &p["offer"];
+    let linked = if offer.is_null() {
+        if publish {
+            return Err(BAD.into());
+        }
+        true
+    } else {
+        if dest.is_none() || offer.get("internal_customer_price").is_some() {
+            return Err(BAD.into());
+        }
+        offer["linked_course"].as_bool().ok_or(BAD)?
+    };
     let mut run = check(p, linked)?;
+    jsonb(p, 196608).ok_or(BAD)?;
+    sqlx::query("select id from private.plan_cat_account for share")
+        .fetch_optional(&mut *db)
+        .await?
+        .ok_or(DENIED)?;
     sqlx::query("select user_id from private.plan_cat_roles order by role for share")
         .fetch_all(&mut *db)
         .await?;
-    sqlx::query("select pg_advisory_xact_lock(hashtextextended('course-json:'||actor::text||':'||$1,0)),set_config('luminovia.plan_key',$1,true) from private.plan_cat_actor where management and jobs and courses").bind(key).fetch_optional(&mut *db).await?.ok_or(DENIED)?;
-    let hash = Sha256::digest(canonical(&json!([dest, publish, p])).as_bytes()).to_vec();
-    if let Some(row) =
-        sqlx::query("select request_digest,job_id::text,available from private.plan_cat_previous")
-            .fetch_optional(&mut *db)
-            .await?
-    {
-        if row.try_get::<Vec<u8>, _>("request_digest")? != hash
-            || !row.try_get::<bool, _>("available")?
-        {
-            return Err(STALE);
-        }
-        return row.try_get::<Option<String>, _>("job_id")?.ok_or(STALE);
+    sqlx::query(
+        "select actor from private.plan_cat_actor where management and courses and ($1 or jobs)",
+    )
+    .bind(offer.is_null())
+    .fetch_optional(&mut *db)
+    .await?
+    .ok_or(DENIED)?;
+    let review = if copy.is_some() {
+        Some(exchange::lock_candidates(db, dest, p).await?)
+    } else {
+        None
+    };
+    sqlx::query(
+        "select pg_advisory_xact_lock(hashtextextended('course-json:'||actor::text||':'||$1,0)),
+        set_config('luminovia.plan_key',$1,true),set_config('luminovia.plan_company',$2,true),
+        set_config('luminovia.plan_run','',true),set_config('luminovia.plan_job','',true)
+        from private.plan_cat_actor where management and courses",
+    )
+    .bind(key)
+    .bind(dest.unwrap_or_default())
+    .fetch_optional(&mut *db)
+    .await?
+    .ok_or(DENIED)?;
+    let identity = json!([dest, publish, p]);
+    let hash = Sha256::digest(jsonb(&identity, 197000).ok_or(BAD)?.as_bytes()).to_vec();
+    let prior = Sha256::digest(canonical(&identity).as_bytes());
+    if let Some(receipt) = replay(db, &hash, &prior).await? {
+        return Ok(receipt);
     }
-    company(db, &json!(dest)).await?;
+    if let Some(dest) = dest {
+        company(db, &json!(dest)).await?;
+    }
+    if let Some(review) = review {
+        exchange::check_candidates(db, review, copy == Some(true), &offer["assignee"]).await?;
+    }
     let mut course = p["course"].clone();
     let course_ids = topics(db, course.get("topics")).await?;
     let ids = if offer.get("topics").is_some() {
@@ -134,37 +249,69 @@ pub(super) async fn import(
         course["topic_ids"] = json!(course_ids);
         course["owner_organisation_id"] = json!(dest);
         let t = editor::create_record(db, true, course).await?;
-        run["template_id"] = json!(t);
-        run["organisation_id"] = json!(dest);
-        let r = editor::create_record(db, false, run.take()).await?;
-        sqlx::query("select set_config('luminovia.plan_run',$1,true)")
-            .bind(&r)
-            .execute(&mut *db)
-            .await?;
-        delivery::save(db, dest, &r, &p["run"]).await?;
-        (Some(t), Some(r))
+        let r = if run.is_null() {
+            None
+        } else {
+            run["template_id"] = json!(t);
+            run["organisation_id"] = json!(dest);
+            let r = editor::create_record(db, false, run.take()).await?;
+            sqlx::query("select set_config('luminovia.plan_run',$1,true)")
+                .bind(&r)
+                .execute(&mut *db)
+                .await?;
+            delivery::save(db, dest, &r, &p["run"]).await?;
+            Some(r)
+        };
+        (Some(t), r)
     } else {
         run["title"] = course["title"].clone();
         run["description"] = course["description"].clone();
         (None, None)
     };
-    let job = offer::Offer {
-        dest,
-        key,
-        publish,
-        run: run_id.as_deref(),
-        offer,
-        ids,
-    }
-    .save(db, run)
-    .await?;
-    let count = materials::attach(db, key, run_id.as_deref(), &job, p).await?;
-    sqlx::query("insert into private.plan_cat_receipts(actor_id,request_id,request_digest,template_id,course_run_id,job_id,published) values(auth.uid(),$1::text::uuid,$2,$3::text::uuid,$4::text::uuid,$5::text::uuid,$6)").bind(key).bind(hash).bind(&template_id).bind(&run_id).bind(&job).bind(publish).execute(&mut *db).await?;
-    let detail = json!({"template_id":template_id,"course_run_id":run_id,"job_id":job,"published":publish,"file_count":count});
-    sqlx::query(crate::admin_activity::PLAN_CAT_AUDIT)
+    let job = if offer.is_null() {
+        None
+    } else {
+        Some(
+            offer::Offer {
+                dest: dest.ok_or(BAD)?,
+                key,
+                publish,
+                run: run_id.as_deref(),
+                offer,
+                ids,
+            }
+            .save(db, run)
+            .await?,
+        )
+    };
+    let count = materials::attach(db, key, run_id.as_deref(), job.as_deref(), p).await?;
+    let insert = if job.is_some() {
+        "insert into private.plan_cat_receipts(actor_id,request_id,request_digest,template_id,course_run_id,job_id,published) values(auth.uid(),$1::text::uuid,$2,$3::text::uuid,$4::text::uuid,$5::text::uuid,$6)"
+    } else {
+        "insert into private.plan_cat_draft_receipts(actor_id,request_id,request_digest,template_id,course_run_id,job_id,published) values(auth.uid(),$1::text::uuid,$2,$3::text::uuid,$4::text::uuid,$5::text::uuid,$6)"
+    };
+    sqlx::query(insert)
+        .bind(key)
+        .bind(hash)
+        .bind(&template_id)
+        .bind(&run_id)
         .bind(&job)
+        .bind(publish)
+        .execute(&mut *db)
+        .await?;
+    let receipt =
+        json!({"template_id":template_id,"course_run_id":run_id,"job_id":job,"published":publish});
+    let mut detail = receipt.clone();
+    detail["file_count"] = json!(count);
+    sqlx::query(crate::admin_activity::PLAN_CAT_AUDIT)
+        .bind(
+            job.as_deref()
+                .or(run_id.as_deref())
+                .or(template_id.as_deref())
+                .ok_or(BAD)?,
+        )
         .bind(detail.to_string())
         .execute(db)
         .await?;
-    Ok(job)
+    Ok(receipt)
 }

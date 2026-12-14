@@ -46,7 +46,7 @@ pub(super) async fn attach(
     db: &mut PgConnection,
     request: &str,
     run: Option<&str>,
-    job: &str,
+    job: Option<&str>,
     p: &Value,
 ) -> Result<usize> {
     let Some(raw) = p.get("materials") else {
@@ -129,7 +129,7 @@ pub(super) async fn attach(
                     crate::invoice_repository::business_activity::REVIEWED_UPDATED_PLAN_CAT_UPLOADS,
                 )
                 .bind(&file.audience)
-                .bind(job)
+                .bind(job.ok_or(BAD)?)
                 .bind(row.try_get::<&str, _>("id")?)
                 .bind(version)
                 .execute(&mut *db)

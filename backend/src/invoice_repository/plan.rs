@@ -12,6 +12,7 @@ use sqlx::{PgConnection, Row, postgres::PgRow};
 use std::collections::{BTreeMap, BTreeSet};
 mod calendar;
 mod catalogue;
+pub(super) use catalogue::package::exchange_item;
 mod course_tools;
 mod learning;
 mod operations;

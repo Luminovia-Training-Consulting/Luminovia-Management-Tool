@@ -147,7 +147,12 @@ fn lock_time(micros: i64) -> Result<String> {
     Ok(format!("{text}+00"))
 }
 
-fn batch_key(company: &str, kind: &str, title: &str, slots: &[(i64, i64)]) -> Result<String> {
+pub(in crate::invoice_repository) fn batch_key(
+    company: Option<&str>,
+    kind: &str,
+    title: &str,
+    slots: &[(i64, i64)],
+) -> Result<String> {
     let ranges = slots
         .iter()
         .map(|&(start, end)| {
@@ -193,7 +198,7 @@ pub(super) async fn batch_lock(db: &mut PgConnection, company: &str, p: &Value) 
     // the request or its receipt digest when deriving this separate lock key.
     let policy = super::super::text_case::Case::load(db).await?;
     let normalized = policy.lower(title.trim_matches(' '));
-    let key = batch_key(company, kind, &normalized, &slots)?;
+    let key = batch_key(Some(company), kind, &normalized, &slots)?;
     sqlx::query("select pg_advisory_xact_lock(hashtextextended($1::text,0))")
         .bind(key)
         .execute(db)
