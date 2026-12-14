@@ -89,6 +89,9 @@ select (case when (not exists(select from pg_trigger where tgrelid='private.acco
  and l.starts_at<=statement_timestamp() and statement_timestamp()<l.expires_at"#
             ),
         ),
+        // One hour is the visibility ceiling on request history. Keep it
+        // independent of any caller-supplied timestamp. Older rows are only
+        // visible for the matching unresolved destination, never as a history.
         (
             "recent",
             r#"select q.actor_id=s.actor own,q.email=s.mail destination,q.installation_id=s.installation_id local_installation,q.created_at,q.mode,q.status

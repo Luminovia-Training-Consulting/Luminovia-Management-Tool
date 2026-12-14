@@ -2,28 +2,57 @@ use super::*;
 
 pub(super) async fn read(db: &mut PgConnection, p: Run) -> Result<Value> {
     let a = access(db, &p.p_run_id).await?;
-    let last:Option<(i32,String,String)>=sqlx::query_as("select version,content::text,published_at::text from private.materials_revisions order by version desc limit 1")
- .fetch_optional(&mut *db).await?;
     let mut content = json!({"modules":[]});
     let mut at = None;
     let mut version = 0;
-    if let Some((n, text, date)) = last {
-        version = n;
-        content = decode(&text)?;
-        at = Some(instant(&date)?);
+    let mut history = Vec::new();
+    // A learner receives only their assigned revision. Staff need the latest
+    // body and the module count for each version, including archived modules.
+    // Never buffer or reconstruct all historic lesson bodies.
+    #[derive(Deserialize)]
+    struct Counts {
+        modules: Vec<serde::de::IgnoredAny>,
     }
-    let mut result = json!({"can_edit":a.staff,"published_version":version,"published_at":at,
- "draft_version":0,"draft_base_version":0,"draft_content":null,"versions":[]});
-    if a.staff {
-        let versions:Vec<(i32,String,i32)>=sqlx::query_as("select version,published_at::text,jsonb_array_length(content->'modules') from private.materials_revisions order by version desc limit $1")
- .bind(LIMIT).fetch_all(&mut *db).await?;
-        let mut history = Vec::new();
-        for (number, date, count) in bounded(versions)? {
-            history.push(
-                json!({"version":number,"published_at":instant(&date)?,"module_count":count}),
-            );
+    let mut revisions = sqlx::query(
+        "select version,content::text,published_at::text from private.materials_revisions
+         order by version desc limit $1",
+    )
+    .bind(if a.staff { LIMIT } else { 1 })
+    .fetch(&mut *db);
+    while let Some(row) = std::future::poll_fn(|cx| revisions.as_mut().poll_next(cx)).await {
+        let row = row?;
+        if history.len() == MAX_PAYMENTS {
+            return Err(ReadError::TooLarge);
         }
-        result["versions"] = Value::Array(history);
+        let number: i32 = row.try_get("version")?;
+        let published = instant(row.try_get("published_at")?)?;
+        let raw: &str = row.try_get("content")?;
+        if raw.len() > validate::CONTENT_BYTES {
+            return Err(ReadError::TooLarge);
+        }
+        let count = if at.is_none() {
+            version = number;
+            content = decode(raw)?;
+            at = Some(published.clone());
+            content["modules"].as_array().ok_or(INVALID)?.len()
+        } else {
+            serde_json::from_str::<Counts>(raw)
+                .map_err(|_| INVALID)?
+                .modules
+                .len()
+        };
+        if count > validate::MODULES {
+            return Err(INVALID);
+        }
+        if a.staff {
+            history.push(json!({"version":number,"published_at":published,"module_count":count}));
+        }
+    }
+    drop(revisions);
+    let mut result = json!({"can_edit":a.staff,"published_version":version,"published_at":at,
+ "draft_version":0,"draft_base_version":0,"draft_content":null,"versions":null});
+    result["versions"] = Value::Array(history);
+    if a.staff {
         result["draft_base_version"] = json!(version);
         result["review"] = Value::Null;
         let draft = sqlx::query(

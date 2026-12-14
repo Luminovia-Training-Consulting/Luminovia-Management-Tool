@@ -124,6 +124,38 @@ pub(super) async fn invited(
     Ok(())
 }
 
+const INVITATION_WINDOW: i64 = 14 * 86_400;
+
+fn after(value: Option<&str>, cutoff: jiff::Timestamp) -> Result<bool> {
+    match value {
+        None | Some("-infinity") => Ok(false),
+        Some("infinity") => Ok(true),
+        Some(value) => Ok(clock::stamp(value)? > cutoff),
+    }
+}
+
+// The membership is already locked. Its primary key and the two optional
+// foreign keys select at most one pair of invitation and link facts.
+async fn keep_pending(db: &mut PgConnection, at: jiff::Timestamp) -> Result<bool> {
+    let Some(row) = sqlx::query(
+        "select invitation_status,created_at::text,link_status,expires_at::text
+        from private.identity_pending",
+    )
+    .fetch_optional(db)
+    .await?
+    else {
+        return Ok(false);
+    };
+    let sent = row.try_get::<Option<&str>, _>("invitation_status")? == Some("sent");
+    let linked = row.try_get::<Option<&str>, _>("link_status")? == Some("pending");
+    Ok((sent
+        && after(
+            row.try_get("created_at")?,
+            clock::shift(at, -INVITATION_WINDOW)?,
+        )?)
+        || (linked && after(row.try_get("expires_at")?, at)?))
+}
+
 pub(super) async fn managed(
     db: &mut PgConnection,
     actor: &str,
@@ -141,16 +173,7 @@ pub(super) async fn managed(
     let at = clock::transaction_at(db).await?;
     let keep = match current.as_ref().map(|m| m.status.as_str()) {
         Some("active") => true,
-        Some("pending") => sqlx::query(
-            "select 1 from private.identity_pending where
-            (invitation_status='sent' and created_at>$1::text::timestamptz)
-            or (link_status='pending' and expires_at>$2::text::timestamptz)",
-        )
-        .bind(clock::deadline(at, -14 * 86400)?)
-        .bind(clock::utc(at))
-        .fetch_optional(&mut *db)
-        .await?
-        .is_some(),
+        Some("pending") => keep_pending(db, at).await?,
         _ => false,
     };
     if keep {
@@ -164,7 +187,7 @@ pub(super) async fn managed(
           "insert into private.identity_link(organisation_id,requested_by,request_id,luminovia_user_id,target_user_id,status,expires_at)
            select $1::text::uuid,$2::text::uuid,$5::text::uuid,luminovia_user_id,id,'pending',$4::text::timestamptz
            from private.identity_profile where id=$3::text::uuid and active returning id::text")
-           .bind(org).bind(actor).bind(user).bind(clock::deadline(at,14*86400)?)
+           .bind(org).bind(actor).bind(user).bind(clock::deadline(at, INVITATION_WINDOW)?)
            .bind(request_keys::fresh()?).fetch_optional(&mut *db).await?.ok_or(DENIED)?;
         pending(
             db,
@@ -195,9 +218,10 @@ pub(super) async fn academy(
     creation: &str,
 ) -> Result<()> {
     company(db).await?;
+    let joined = clock::transaction_at(db).await?;
     let link:String=sqlx::query_scalar("insert into private.identity_link(organisation_id,requested_by,request_id,luminovia_user_id,target_user_id,status,expires_at)
  select $1::text::uuid,$2::text::uuid,$3::text::uuid,luminovia_user_id,id,'accepted',$5::text::timestamptz from private.identity_profile where id=$4::text::uuid and active returning id::text")
- .bind(org).bind(actor).bind(creation).bind(user).bind(clock::deadline(clock::transaction_at(db).await?,7*86400)?).fetch_optional(&mut *db).await?.ok_or(DENIED)?;
-    sqlx::query("insert into private.identity_membership(organisation_id,user_id,status,link_request_id,invited_by,joined_at) values($1::text::uuid,$2::text::uuid,'active',$3::text::uuid,$4::text::uuid,now())").bind(org).bind(user).bind(link).bind(actor).execute(db).await?;
+ .bind(org).bind(actor).bind(creation).bind(user).bind(clock::deadline(joined,7*86400)?).fetch_optional(&mut *db).await?.ok_or(DENIED)?;
+    sqlx::query("insert into private.identity_membership(organisation_id,user_id,status,link_request_id,invited_by,joined_at) values($1::text::uuid,$2::text::uuid,'active',$3::text::uuid,$4::text::uuid,$5::text::timestamptz)").bind(org).bind(user).bind(link).bind(actor).bind(clock::utc(joined)).execute(db).await?;
     Ok(())
 }

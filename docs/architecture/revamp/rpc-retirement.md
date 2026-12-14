@@ -63,3 +63,39 @@ luminovia-reader --retirement-plan current.json review.json "$APPROVED_MANIFEST_
 ```
 
 Stop here for inspection. Never pipe this output directly to a database. Any later execution is a separately authorized operation. The script requires the independent pin in the psql variable `approved_retirement_sha256`. It requests a non-waiting share-row-exclusive lock on `pg_catalog.pg_proc`, checks database time and recomputes the full catalogue digest in the transaction. This lock can briefly block concurrent routine DDL. It cannot freeze external callers, unrelated DDL or routing. Keep the reviewed change freeze in effect. A missing privilege, lock conflict, changed catalogue or expired review aborts the transaction. The script contains one fully qualified `DROP FUNCTION … RESTRICT` statement for the complete batch and commits only on success. Never bypass a failed check or substitute cascading deletion.
+
+## Inventory before choosing a batch
+
+Use the deployed reader and an approved PostgreSQL 17 operator connection.
+Run in a private shell with pipeline failure propagation. The first command
+emits only read-only catalogue queries. Keep the stream private.
+
+```bash
+set -o pipefail
+umask 077
+luminovia-reader --retirement-inventory |
+  psql -XqAt -v ON_ERROR_STOP=1 |
+  luminovia-reader --retirement-queue > review-queue.json
+```
+
+Discard the result on any failure. Both route and implementation catalogues
+come from the same repeatable-read snapshot. Rust checks the registry,
+private pins, installation identity, metadata digest and coverage against
+the routine list before reporting any group. No function body is exported.
+The report is limited to the public and private application schemas.
+
+* `review_batches` groups names for the existing catalogue commands. The
+  names still require independent evidence and approval. Never pipe this
+  report to a DDL interpreter or use it as the approval manifest.
+* `blocked` records dependencies, source references, ACL restrictions,
+  overloads and other exclusions. A public entry also blocks removal of
+  the matching private routine.
+* `absent` includes Rust routes that have no SQL counterpart. Absence alone
+  proves neither successful migration nor historical installation.
+* `outside_review_scope` lists remaining SQL and PL/pgSQL names outside
+  the corresponding route or pin set. It includes infrastructure, access
+  policies, extension routines and integrity triggers. Keep these intact
+  until individually classified.
+
+Repeat the inventory after each approved change. A change to routine
+metadata invalidates the previous catalogue, including other batches.

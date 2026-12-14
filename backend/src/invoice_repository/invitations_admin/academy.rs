@@ -174,46 +174,63 @@ impl InvoiceRepository {
         Ok(stamp(row.try_get("created_at")?)? < cutoff)
     }
 
-    // Both paths use their own actor-scoped view. Fetch at most one threshold's worth
-    // of rows per policy to keep the size independent of installation traffic.
+    // A threshold is reached exactly when the Nth most recent event falls
+    // inside its window. Read only those timestamps from each scoped view.
     pub(in crate::invoice_repository) async fn invitation_limits(
         db: &mut PgConnection,
         worker: bool,
     ) -> Result<(bool, bool)> {
-        use super::super::period::stamp;
+        use super::super::period::reached;
+        const HOURLY_REQUESTS: i64 = 30;
+        const INSTALLATION_INVITES: i64 = 20;
+        const OWN_INVITES: i64 = 5;
+        const INVITE_WINDOW: i64 = 15 * 60;
         macro_rules! facts {
-    ($source:literal) => {concat!(
-    "with activity as materialized (select own,destination,local_installation,mode,status,created_at from ", $source, ")
-    (select 0 as kind,created_at::text,clock_timestamp()::text from activity a where own and created_at is not null order by a.created_at desc limit 30)
-    union all (select 1,null,null from activity where destination and status in ('reserved','cleanup') limit 1)
-    union all (select 2,created_at::text,statement_timestamp()::text from activity a where mode='invite' and local_installation and created_at is not null order by a.created_at desc limit 20)
-    union all (select 3,created_at::text,statement_timestamp()::text from activity a where mode='invite' and own and created_at is not null order by a.created_at desc limit 5)
-    union all (select 4,created_at::text,statement_timestamp()::text from activity a where mode='invite' and destination and created_at is not null order by a.created_at desc limit 1)"
-    )};
- }
+            ($source:literal) => {
+                concat!(
+                    "with activity as materialized (
+                        select own,destination,local_installation,mode,status,created_at from ", $source, "
+                    )
+                    select
+                        (select created_at::text from activity a where own and created_at is not null
+                            order by a.created_at desc limit 1 offset $1) as actor_request,
+                        (select status from activity where destination and status in ('reserved','cleanup')
+                            limit 1) as pending,
+                        (select created_at::text from activity a where mode='invite' and local_installation
+                            and created_at is not null order by a.created_at desc limit 1 offset $2) as installation_invite,
+                        (select created_at::text from activity a where mode='invite' and own
+                            and created_at is not null order by a.created_at desc limit 1 offset $3) as actor_invite,
+                        (select created_at::text from activity a where mode='invite' and destination
+                            and created_at is not null order by a.created_at desc limit 1) as address_invite,
+                        statement_timestamp()::text as observed,clock_timestamp()::text as current_at"
+                )
+            };
+        }
         let sql = if worker {
             facts!("private.identity_recent")
         } else {
             facts!("private.invite_academy_activity")
         };
-        let mut totals = [0_usize; 5];
-        for row in sqlx::query(sql).fetch_all(db).await? {
-            let kind = row.try_get::<i32, _>(0)? as usize;
-            if kind != 1 {
-                let minutes = if kind == 0 { 60 } else { 15 };
-                let cutoff = stamp(row.try_get(2)?)?
-                    .checked_sub(jiff::SignedDuration::from_secs(minutes * 60))
-                    .map_err(|_| INVALID)?;
-                if stamp(row.try_get(1)?)? <= cutoff {
-                    continue;
-                }
-            }
-            *totals.get_mut(kind).ok_or(INVALID)? += 1;
-        }
-        let [recent, pending, sent, mine, address] = totals;
-        if recent >= 30 {
+        let row = sqlx::query(sql)
+            .bind(HOURLY_REQUESTS - 1)
+            .bind(INSTALLATION_INVITES - 1)
+            .bind(OWN_INVITES - 1)
+            .fetch_one(db)
+            .await?;
+        if reached(
+            row.try_get("current_at")?,
+            row.try_get("actor_request")?,
+            60 * 60,
+        )? {
             return Err(ReadError::RateLimited);
         }
-        Ok((pending > 0, sent >= 20 || mine >= 5 || address > 0))
+        let observed = row.try_get("observed")?;
+        let blocked = reached(observed, row.try_get("installation_invite")?, INVITE_WINDOW)?
+            || reached(observed, row.try_get("actor_invite")?, INVITE_WINDOW)?
+            || reached(observed, row.try_get("address_invite")?, INVITE_WINDOW)?;
+        Ok((
+            row.try_get::<Option<&str>, _>("pending")?.is_some(),
+            blocked,
+        ))
     }
 }

@@ -1,6 +1,7 @@
 //! Copy only a lesson from the current revision. Never copy a source share ID
 //! into another course, even when both courses have the same organisation.
 use super::*;
+mod index;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -29,7 +30,7 @@ pub(super) async fn catalogue(db: &mut PgConnection, p: Search) -> Result<Value>
             && (0..=10000).contains(&p.p_offset),
     )?;
     match (p.p_source_run_id, p.p_source_version, p.p_lesson_id) {
-        (None, None, None) => list(db, &search, p.p_offset).await,
+        (None, None, None) => index::list(db, &search, p.p_offset).await,
         (Some(source), Some(version), Some(lesson))
             if version > 0 && p.p_offset == 0 && search.is_empty() =>
         {
@@ -37,23 +38,6 @@ pub(super) async fn catalogue(db: &mut PgConnection, p: Search) -> Result<Value>
         }
         _ => Err(BAD),
     }
-}
-async fn list(db: &mut PgConnection, search: &str, offset: i32) -> Result<Value> {
-    let rows=sqlx::query("select s.id::text,s.title as course,s.version,m.value->>'title' as module_title,l.value->>'title' as title,l.value->>'id' as lesson_id
- from private.materials_sources s cross join lateral jsonb_array_elements(s.content->'modules') m(value)
- cross join lateral jsonb_array_elements(m.value->'lessons') l(value)
- where m.value->'archived' is distinct from 'true'::jsonb and l.value->'archived' is distinct from 'true'::jsonb
- and (strpos(lower(s.title),$1)>0 or strpos(lower(m.value->>'title'),$1)>0 or strpos(lower(l.value->>'title'),$1)>0)
- order by course,module_title,title,s.id,lesson_id limit 21 offset $2")
- .bind(search).bind(offset).fetch_all(db).await?;
-    let next = (rows.len() > 20 && offset <= 9980).then_some(offset + 20);
-    let mut items = Vec::new();
-    for r in rows.iter().take(20) {
-        items.push(json!({"source_run_id":r.try_get::<&str,_>("id")?,"course_title":r.try_get::<&str,_>("course")?,
- "source_version":r.try_get::<i32,_>("version")?,"module_title":r.try_get::<&str,_>("module_title")?,
- "title":r.try_get::<&str,_>("title")?,"lesson_id":r.try_get::<&str,_>("lesson_id")?}));
-    }
-    Ok(json!({"items":items,"next_offset":next}))
 }
 async fn pick(
     db: &mut PgConnection,
@@ -72,7 +56,11 @@ async fn pick(
     if current != Some(version) {
         return Err(CONFLICT);
     }
-    let content = decode(&text.ok_or(INVALID)?)?;
+    let raw = text.ok_or(INVALID)?;
+    if raw.len() > validate::CONTENT_BYTES {
+        return Err(ReadError::TooLarge);
+    }
+    let content = decode(&raw)?;
     let mut lesson = content["modules"]
         .as_array()
         .ok_or(INVALID)?
@@ -94,6 +82,9 @@ async fn pick(
         .flatten()
         .filter_map(|v| v.as_str().map(str::to_owned))
         .collect();
+    if refs.len() > validate::MATERIALS {
+        return Err(INVALID);
+    }
     let matches: Vec<(String, String)> = sqlx::query_as(
         "select distinct on(s.id) s.id::text,d.id::text from private.materials_resources s
  join private.materials_resources d on d.version_id=s.version_id and d.run_id=$1::text::uuid

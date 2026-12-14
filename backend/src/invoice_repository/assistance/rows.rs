@@ -1,6 +1,7 @@
 //! Presentation and paging for already scoped support and announcement rows.
 //! Search-only descriptions and unpublished text never enter list responses.
 use super::*;
+use crate::invoice_repository::text_case::Case;
 use sqlx::postgres::PgRow;
 
 pub(super) fn at(row: &PgRow, field: &str) -> Result<Option<String>> {
@@ -25,16 +26,28 @@ pub(super) struct Page {
     pub(super) cursor: Cursor,
     column: &'static str,
     needle: String,
+    policy: Case,
     items: Vec<Value>,
 }
 impl Page {
-    pub(super) fn new(cursor: Cursor, column: &'static str, term: &str) -> Self {
-        Self {
+    pub(super) async fn new(
+        db: &mut PgConnection,
+        cursor: Cursor,
+        column: &'static str,
+        term: &str,
+    ) -> Result<Self> {
+        let policy = if term.is_empty() {
+            Case::Ascii
+        } else {
+            Case::load(db).await?
+        };
+        Ok(Self {
             cursor,
             column,
-            needle: term.to_lowercase(),
+            needle: policy.lower(term),
+            policy,
             items: Vec::new(),
-        }
+        })
     }
     pub(super) fn searching(&self) -> bool {
         !self.needle.is_empty()
@@ -64,7 +77,7 @@ impl Page {
                     }
                     text.push_str(row.try_get::<Option<&str>, _>(*key)?.unwrap_or_default());
                 }
-                if !text.to_lowercase().contains(&self.needle) {
+                if !self.policy.lower(&text).contains(&self.needle) {
                     continue;
                 }
             }

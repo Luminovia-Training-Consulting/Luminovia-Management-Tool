@@ -33,7 +33,8 @@ fn uuid(s: &str) -> Result<String> {
 
 async fn begin(db: &mut PgConnection, installation: &str, op: &str, key: &str) -> Result<String> {
     let key = uuid(key)?;
-    sqlx::query("select set_config('luminovia.identity_installation',$1,true),set_config('luminovia.identity_op',$2,true),
+    sqlx::query("select set_config('TimeZone','UTC',true),set_config('DateStyle','ISO, YMD',true),
+ set_config('luminovia.identity_installation',$1,true),set_config('luminovia.identity_op',$2,true),
  set_config('luminovia.identity_request',$3,true),set_config('luminovia.identity_invite',$4,true),
  set_config('luminovia.identity_actor','',true),set_config('luminovia.identity_user','',true),
  set_config('luminovia.identity_mail','',true),set_config('luminovia.identity_org','',true),set_config('luminovia.identity_course','',true)")

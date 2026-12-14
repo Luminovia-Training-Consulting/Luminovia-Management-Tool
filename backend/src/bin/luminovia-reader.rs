@@ -302,6 +302,8 @@ mod requests;
 mod reservations;
 #[path = "reader/retirement.rs"]
 mod retirement;
+#[path = "reader/retirement_inventory.rs"]
+mod retirement_inventory;
 #[path = "reader/retirement_private.rs"]
 mod retirement_private;
 #[path = "reader/role_admission.rs"]
@@ -484,6 +486,20 @@ fn main() -> io::Result<()> {
             .ok_or_else(usage)?;
         let accounts = first.as_deref() == Some("--removal-account-worker");
         return removal::install(&mut io::stdout().lock(), &login, &worker, accounts);
+    }
+    if matches!(
+        first.as_deref(),
+        Some("--retirement-inventory" | "--retirement-queue")
+    ) {
+        if args.next().is_some() {
+            return Err(retirement::reject());
+        }
+        let mut out = io::stdout().lock();
+        return if first.as_deref() == Some("--retirement-inventory") {
+            retirement_inventory::query(&mut out)
+        } else {
+            retirement_inventory::queue(&mut out)
+        };
     }
     if first.as_deref() == Some("--private-retirement-catalogue") {
         let names = args

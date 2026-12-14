@@ -11,7 +11,7 @@ use std::{
 };
 
 const LIMIT: u64 = 128 * 1024;
-const MAX_BATCH: usize = 32;
+pub(super) const MAX_BATCH: usize = 32;
 const MAX_WINDOW: u64 = 86400;
 
 pub(super) fn reject() -> io::Error {
@@ -193,6 +193,16 @@ impl Catalogue {
 // Never export a routine body, comment, ACL, config value or application row.
 fn query(names: &[&str]) -> io::Result<String> {
     names_ok(names)?;
+    snapshot(names)
+}
+
+// Full inventories are read-only. The separate execution planner still
+// validates its small, explicitly selected batch before composing any DDL.
+fn snapshot(names: &[&str]) -> io::Result<String> {
+    for chunk in names.chunks(MAX_BATCH) {
+        names_ok(chunk)?;
+    }
+    require(!names.is_empty() && names.windows(2).all(|pair| pair[0] < pair[1]))?;
     let requested = names.join("','");
     let routes = registry();
     Ok(format!(
@@ -345,4 +355,52 @@ from ({sql}) reviewed;
 drop function {signatures} restrict;
 commit;"#
     )
+}
+
+pub(super) fn inventory_query(names: &[&str]) -> io::Result<String> {
+    snapshot(names)
+}
+
+pub(super) fn inventory(
+    raw: &str,
+    names: &[&str],
+    report: &mut super::retirement_inventory::Report,
+) -> io::Result<()> {
+    let c: Catalogue = serde_json::from_str(raw).map_err(|_| reject())?;
+    require(c.format == 1 && c.requested == names && c.registry_sha256 == registry())?;
+    report.source(
+        &c.system_identifier,
+        &c.database,
+        c.database_oid,
+        c.server_version,
+        &c.routine_set_sha256,
+    )?;
+    for f in c.functions {
+        require(names.binary_search(&f.name.as_str()).is_ok())?;
+        let mut blocks = Vec::new();
+        if !f.independent {
+            blocks.push("dependency");
+        }
+        if !f.no_text_callers {
+            blocks.push("source-reference");
+        }
+        if f.input_oids.len() > 100 || f.input_oids.iter().any(|&v| input_type(v).is_err()) {
+            blocks.push("input-type");
+        }
+        if f.oid == 0 || !digest(&f.metadata_sha256) || !digest(&f.definition_sha256) {
+            blocks.push("definition");
+        }
+
+        if !f.unique_public_name {
+            blocks.push("overload");
+        }
+        if !f.ordinary_named_function {
+            blocks.push("routine-kind");
+        }
+        if !f.authenticated_only {
+            blocks.push("access");
+        }
+        report.record("public", f.name, f.oid, blocks)?;
+    }
+    Ok(())
 }

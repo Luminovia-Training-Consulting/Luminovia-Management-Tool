@@ -12,9 +12,6 @@ pub async fn reserve_academy_company_invitation(
     course: &str,
 ) -> Result<Value> {
     let db = &mut **tx;
-    sqlx::query("set local time zone 'UTC'")
-        .execute(&mut *db)
-        .await?;
     begin(db, installation, "reserve", request).await?;
     let course = uuid(course)?;
     let creator = uuid(creator)?;

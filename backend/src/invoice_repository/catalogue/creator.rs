@@ -104,20 +104,78 @@ fn receipt(r: &PgRow) -> Result<Value> {
  "course_run_id":r.try_get::<Option<&str>,_>("course_run_id")?,"next_action":r.try_get::<Option<&str>,_>("next_action")?,"payload":payload}),
     )
 }
-const SUMMARY:&str="select d.id::text,revision,updated_at::text,state,course_run_id::text,next_action,enquiry_id::text,enquiry_version,course_organisation::text,
- payload#>>'{content,title}' title,source_title,course_title,case when $1::text is not null and state='editing' then payload::text end data from private.creator_rows d
- where ($1::text is null or d.id=$1::text::uuid) and state<>'discarded' and (state='editing' or course_run_id is not null)
- order by (state='editing') desc,d.updated_at desc,d.id limit 120";
+macro_rules! receipt_rows {
+    ($data:literal,$filter:literal) => {
+        concat!(
+            "select d.id::text,d.revision,d.updated_at::text,d.state,d.course_run_id::text,
+                    d.next_action,d.enquiry_id::text,d.payload#>>'{content,title}' title,
+                    d.source_title,d.course_title,",
+            $data,
+            " as data
+             from private.creator_rows d where ",
+            $filter
+        )
+    };
+}
+
+// Only an explicit request for an editable draft reads its payload.
+// A completed run still has a receipt, even after editing has stopped.
+async fn selected(db: &mut PgConnection, key: &str) -> Result<Option<Value>> {
+    for query in [
+        receipt_rows!(
+            "d.payload::text",
+            "d.id=$1::text::uuid and d.state='editing'"
+        ),
+        receipt_rows!(
+            "null::text",
+            "d.id=$1::text::uuid and d.state not in ('editing','discarded') and d.course_run_id is not null"
+        ),
+    ] {
+        if let Some(row) = sqlx::query(query)
+            .bind(key)
+            .fetch_optional(&mut *db)
+            .await?
+        {
+            return receipt(&row).map(Some);
+        }
+    }
+    Ok(None)
+}
+
 pub(super) async fn list(db: &mut PgConnection, p: Selector) -> Result<Value> {
     sqlx::query("select id from private.creator_actor")
         .fetch_optional(&mut *db)
         .await?
         .ok_or(DENIED)?;
-    let key = p.p_draft_id.as_deref().map(id).transpose()?;
-    let rows = sqlx::query(SUMMARY).bind(key).fetch_all(db).await?;
-    Ok(Value::Array(
-        rows.iter().map(receipt).collect::<Result<Vec<_>>>()?,
-    ))
+    if let Some(key) = p.p_draft_id.as_deref() {
+        let item = selected(db, &id(key)?).await?;
+        return Ok(Value::Array(item.into_iter().collect()));
+    }
+    const CAP: usize = 120;
+    let mut items = Vec::new();
+    for query in [
+        receipt_rows!(
+            "null::text",
+            "d.state='editing' order by d.updated_at desc,d.id limit $1"
+        ),
+        receipt_rows!(
+            "null::text",
+            "d.state not in ('editing','discarded') and d.course_run_id is not null
+                                     order by d.updated_at desc,d.id limit $1"
+        ),
+    ] {
+        if items.len() == CAP {
+            break;
+        }
+        for row in sqlx::query(query)
+            .bind((CAP - items.len()) as i64)
+            .fetch_all(&mut *db)
+            .await?
+        {
+            items.push(receipt(&row)?);
+        }
+    }
+    Ok(Value::Array(items))
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -146,12 +204,7 @@ async fn load(db: &mut PgConnection, key: &str) -> Result<Option<Draft>> {
     }))
 }
 async fn response(db: &mut PgConnection, key: &str) -> Result<Value> {
-    let row = sqlx::query(SUMMARY)
-        .bind(key)
-        .fetch_optional(db)
-        .await?
-        .ok_or(DENIED)?;
-    receipt(&row)
+    selected(db, key).await?.ok_or(DENIED)
 }
 async fn insert(
     db: &mut PgConnection,
@@ -226,7 +279,10 @@ async fn company_scope(
     payload: &Value,
 ) -> Result<()> {
     let org = if let Some(row) = entry {
-        let receipt = sqlx::query(SUMMARY)
+        let receipt = sqlx::query(
+            "select course_organisation::text from private.creator_rows
+             where id=$1::text::uuid and state<>'discarded' and (state='editing' or course_run_id is not null)"
+        )
             .bind(key)
             .fetch_optional(&mut *db)
             .await?

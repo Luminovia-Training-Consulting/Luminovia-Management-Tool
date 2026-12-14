@@ -2,6 +2,11 @@
 //! archived content too because a later revision may republish it.
 use super::*;
 
+pub(super) const CONTENT_BYTES: usize = 500_000;
+pub(super) const MODULES: usize = 40;
+pub(super) const LESSONS: usize = 100;
+pub(super) const MATERIALS: usize = 12;
+
 fn array(v: &Value, max: usize) -> Result<&[Value]> {
     v.as_array()
         .filter(|items| items.len() <= max)
@@ -21,13 +26,13 @@ fn identity(v: &Value, seen: &mut BTreeSet<String>) -> Result<()> {
 }
 pub(in crate::invoice_repository) fn curriculum(v: &Value) -> Result<()> {
     keys(v, &["modules"])?;
-    check(canonical(v).len() <= 500000)?;
+    check(canonical(v).len() <= CONTENT_BYTES)?;
     let mut seen = BTreeSet::new();
-    for m in array(&v["modules"], 40)? {
+    for m in array(&v["modules"], MODULES)? {
         keys(m, &["id", "title", "description", "lessons", "archived"])?;
         identity(m, &mut seen)?;
         short(m, "description", 1000)?;
-        for l in array(&m["lessons"], 100)? {
+        for l in array(&m["lessons"], LESSONS)? {
             keys(
                 l,
                 &[
@@ -46,7 +51,7 @@ pub(in crate::invoice_repository) fn curriculum(v: &Value) -> Result<()> {
             check(l["duration_minutes"].as_u64().is_some_and(|n| n <= 1440))?;
             if let Some(refs) = l.get("material_ids") {
                 let mut ids = BTreeSet::new();
-                for item in array(refs, 12)? {
+                for item in array(refs, MATERIALS)? {
                     let key = item.as_str().ok_or(BAD)?;
                     check(id(key)? == key && ids.insert(key))?;
                 }

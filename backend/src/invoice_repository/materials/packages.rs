@@ -34,22 +34,25 @@ async fn load(
     h5p: bool,
     key: Option<&str>,
 ) -> Result<Vec<Package>> {
-    let rows = if h5p {
-        sqlx::query("select p.version_id::text as id,p.title,p.expected_sha256,p.practice,p.published_at is not null as published,
- p.withdrawn_at is not null as withdrawn,p.progress is not null as progress,p.completed_at is not null as completed,
- p.best_score::text as score,v.scanner_version,v.sha256,v.status,v.kind,v.document_status,v.mime_type
- from private.materials_h5p p left join private.materials_clean v on v.id=p.version_id
- where ($1::text is null or p.version_id=$1::text::uuid) order by p.published_at desc,p.version_id limit $2")
- .bind(key).bind(LIMIT).fetch_all(&mut *db).await?
+    let query = if h5p {
+        "select p.version_id::text as id,p.title,p.expected_sha256,p.practice,p.published_at::text,
+         p.withdrawn_at::text,p.progress::text,p.completed_at::text,p.best_score::text as score,
+         v.scanner_version,v.sha256,v.status,v.kind,v.document_status,v.mime_type
+         from private.materials_h5p p left join private.materials_clean v on v.id=p.version_id
+         where ($1::text is null or p.version_id=$1::text::uuid) order by p.published_at desc,p.version_id limit $2"
     } else {
-        sqlx::query("select p.version_id::text as id,p.title,p.expected_sha256,p.playback,p.lessons::text,p.published_at is not null as published,
- p.withdrawn_at is not null as withdrawn,v.scanner_version,v.sha256,v.status,v.kind,v.document_status,v.mime_type
- from private.materials_scorm p left join private.materials_clean v on v.id=p.version_id
- where ($1::text is null or p.version_id=$1::text::uuid) order by p.published_at desc,p.version_id limit $2")
- .bind(key).bind(LIMIT).fetch_all(&mut *db).await?
+        "select p.version_id::text as id,p.title,p.expected_sha256,p.playback,p.lessons::text,
+         p.published_at::text,p.withdrawn_at::text,v.scanner_version,v.sha256,v.status,v.kind,v.document_status,v.mime_type
+         from private.materials_scorm p left join private.materials_clean v on v.id=p.version_id
+         where ($1::text is null or p.version_id=$1::text::uuid) order by p.published_at desc,p.version_id limit $2"
     };
+    let mut rows = sqlx::query(query).bind(key).bind(LIMIT).fetch(db);
     let mut packages = Vec::new();
-    for r in bounded(rows)? {
+    while let Some(row) = std::future::poll_fn(|cx| rows.as_mut().poll_next(cx)).await {
+        let r = row?;
+        if packages.len() == MAX_PAYMENTS {
+            return Err(ReadError::TooLarge);
+        }
         let hash: String = r.try_get("expected_sha256")?;
         let field = |k: &'static str| r.try_get::<Option<&str>, _>(k);
         let clean = field("kind")? == Some(if h5p { "h5p_package" } else { "scorm_package" })
@@ -62,8 +65,8 @@ async fn load(
                     || v == "Luminovia file format validation v1"
                     || (!a.internal && v == "Academy file validation v1 (no malware scan)")
             });
-        let progress = if h5p && r.try_get::<bool, _>("progress")? {
-            json!({"completed":r.try_get::<bool,_>("completed")?,"score":field("score")?.map(decode).transpose()?})
+        let progress = if h5p && field("progress")?.is_some() {
+            json!({"completed":field("completed_at")?.is_some(),"score":field("score")?.map(decode).transpose()?})
         } else {
             Value::Null
         };
@@ -72,8 +75,8 @@ async fn load(
             title: r.try_get("title")?,
             hash,
             clean,
-            published: r.try_get("published")?,
-            withdrawn: r.try_get("withdrawn")?,
+            published: field("published_at")?.is_some(),
+            withdrawn: field("withdrawn_at")?.is_some(),
             practice: h5p && r.try_get("practice")?,
             runtime: !h5p && field("playback")? == Some("runtime"),
             lessons: if h5p {
@@ -201,7 +204,7 @@ async fn progress(db: &mut PgConnection, p: &Package, v: &Value) -> Result<()> {
         Some(v["score"].as_f64().ok_or(BAD)?.abs().to_string())
     };
     learner(db).await?;
-    let existing=sqlx::query_as::<_,(Option<String>,bool)>("select best_score::text,completed_at is not null from private.materials_do_score where version_id=$1::text::uuid for update")
+    let existing=sqlx::query_as::<_,(Option<String>,Option<String>)>("select best_score::text,completed_at::text from private.materials_do_score where version_id=$1::text::uuid for update")
         .bind(&p.id).fetch_optional(&mut *db).await?;
     // Numeric values in [0,1] have one integer digit. Compare their decimal
     // expansions without narrowing an existing high-precision score to f64.
@@ -222,7 +225,7 @@ async fn progress(db: &mut PgConnection, p: &Package, v: &Value) -> Result<()> {
         score.as_deref()
     };
     let save = match (&existing, done) {
-        (Some((_, false)), true) => {
+        (Some((_, None)), true) => {
             "update private.materials_do_score set updated_at=statement_timestamp(),completed_at=statement_timestamp(),best_score=$2::text::numeric where version_id=$1::text::uuid"
         }
         (Some(_), _) => {

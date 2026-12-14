@@ -60,6 +60,8 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  union all select true from public.invitation_requests r join private.invite_company a on r.email=a.address
  where r.superseded_at is null"#,
     ),
+    // Match the worker's one-hour visibility ceiling. The Rust policy
+    // checks the distinct rate windows inside this server-enforced scope.
     Projection::new(
         "invite_academy_activity",
         r#"select r.actor_id=a.id own,r.email=a.address destination,

@@ -3,6 +3,13 @@
 //! old plan is consumed and never authorizes deleting the source contact.
 use super::*;
 use md5::{Digest, Md5};
+mod fences;
+struct AssignmentSnapshot {
+    review: Value,
+    versions: BTreeSet<i32>,
+    runs: BTreeSet<String>,
+}
+
 fn digest(rows: &[String]) -> String {
     Md5::digest(rows.join(",").as_bytes())
         .iter()
@@ -25,13 +32,13 @@ async fn authorize(db: &mut PgConnection) -> Result<()> {
     Ok(())
 }
 pub(super) async fn assignments(db: &mut PgConnection, source: &str, org: &str) -> Result<Value> {
-    Ok(assignment_snapshot(db, source, org).await?.0)
+    Ok(assignment_snapshot(db, source, org).await?.review)
 }
 async fn assignment_snapshot(
     db: &mut PgConnection,
     source: &str,
     org: &str,
-) -> Result<(Value, BTreeSet<i32>)> {
+) -> Result<AssignmentSnapshot> {
     let rows = checked(
         sqlx::query_as::<_, (String, i32, Option<String>)>(
             "select s.run_id::text,s.version,r.organisation_id::text
@@ -46,67 +53,24 @@ async fn assignment_snapshot(
     let mut same = true;
     let mut courses = Vec::with_capacity(rows.len());
     let mut versions = BTreeSet::new();
+    let mut runs = BTreeSet::new();
     for (run, version, company) in rows {
         versions.insert(version);
         same &= company.as_deref() == Some(org);
         courses.push(crate::invoice_repository::canonical::canonical(&json!([
             run, version, company
         ])));
+        runs.insert(run);
     }
     let defaults=checked(sqlx::query_scalar::<_,String>("select organisation_id::text from private.company_dispatch_settings where contact_id=$1::text::uuid order by organisation_id limit 50001")
  .bind(source).fetch_all(db).await?)?;
     same &= defaults.iter().all(|owner| owner == org);
-    Ok((
-        json!({"compatible":same,"course_count":courses.len(),"course_hash":digest(&courses),
+    Ok(AssignmentSnapshot {
+        review: json!({"compatible":same,"course_count":courses.len(),"course_hash":digest(&courses),
  "company_default_count":defaults.len(),"dispatch_hash":digest(&defaults)}),
         versions,
-    ))
-}
-async fn check_fences(
-    db: &mut PgConnection,
-    source: &str,
-    replacement: Option<&str>,
-    org: &str,
-    courses: bool,
-    defaults: bool,
-) -> Result<()> {
-    // The assignment snapshot already holds both workspace locks. Project
-    // only relation names and direct matches, never stored SQL predicates.
-    let mut rows = sqlx::query_as::<_, (String, String, Option<String>, Option<String>)>(
-        "select o.kind,o.target_id::text,s.run_id::text,entry->>'table'
-         from private.deletion_operations o
-         left join private.course_workspace_settings s
-           on s.run_id=o.target_id and s.contact_id=$1::text::uuid and o.kind='course_run'
-         left join lateral jsonb_array_elements(o.scope) entry on true
-         where o.status<>'completed' or
-           (o.kind='organisation_contact' and o.target_id in ($1::text::uuid,$2::text::uuid))",
-    )
-    .bind(source)
-    .bind(replacement)
-    .fetch(db);
-    while let Some(row) = std::future::poll_fn(|cx| rows.as_mut().poll_next(cx)).await {
-        let (kind, id, run, table) = row?;
-        let kind = kind.as_str();
-        let direct = match kind {
-            "organisation_contact" => id == source || Some(id.as_str()) == replacement,
-            "organisation" => id == org,
-            "course_run" => run.is_some(),
-            _ => false,
-        };
-        let overlap = match table.as_deref() {
-            Some("public.organisation_contacts") => kind != "organisation_contact",
-            Some("private.course_workspace_settings") => kind != "course_run" && courses,
-            Some("private.company_dispatch_settings") => defaults,
-            Some("public.profiles" | "public.organisations" | "public.course_runs") => {
-                !matches!(kind, "course_run" | "organisation")
-            }
-            _ => false,
-        };
-        if direct || overlap {
-            return Err(CHANGED);
-        }
-    }
-    Ok(())
+        runs,
+    })
 }
 pub(in crate::invoice_repository) async fn run(
     db: &mut PgConnection,
@@ -159,7 +123,11 @@ pub(in crate::invoice_repository) async fn run(
             return Err(BAD);
         }
     }
-    let (review, versions) = assignment_snapshot(db, &source, org).await?;
+    let AssignmentSnapshot {
+        review,
+        versions,
+        runs,
+    } = assignment_snapshot(db, &source, org).await?;
     let cat = Catalog::load(db).await?;
     let mut scope = Scope::default();
     scope.add(
@@ -176,7 +144,7 @@ pub(in crate::invoice_repository) async fn run(
     if review["compatible"] != true || courses + defaults == 0 {
         return Err(BAD);
     }
-    check_fences(db, &source, replacement, org, courses > 0, defaults > 0).await?;
+    fences::check(db, &source, replacement, org, &runs, defaults > 0).await?;
     sqlx::query("select set_config('luminovia.handover_plan',$1,true)")
         .bind(&plan)
         .execute(&mut *db)

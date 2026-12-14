@@ -7,7 +7,21 @@ pub(super) async fn authorize(
     company_invitation: bool,
     role: &str,
 ) -> Result<()> {
-    sqlx::query("select 1 from private.identity_licence where licensed=installed and starts_at<=statement_timestamp() and statement_timestamp()<expires_at").fetch_optional(&mut *db).await?.ok_or(DENIED)?;
+    let licence = sqlx::query(
+        "select licensed,installed,starts_at::text,expires_at::text,
+        statement_timestamp()::text observed from private.identity_licence",
+    )
+    .fetch_optional(&mut *db)
+    .await?
+    .ok_or(DENIED)?;
+    let observed = clock::stamp(licence.try_get("observed")?)?;
+    if licence.try_get::<Option<&str>, _>("licensed")?
+        != Some(licence.try_get::<&str, _>("installed")?)
+        || observed < clock::stamp(licence.try_get("starts_at")?)?
+        || observed >= clock::stamp(licence.try_get("expires_at")?)?
+    {
+        return Err(DENIED);
+    }
     if company_invitation {
         company(db).await?;
     }
@@ -129,10 +143,7 @@ pub async fn finish_academy_account(
  where ($1::text::uuid is null or u.id=$1::text::uuid) and (a.user_id is null or a.user_id=u.id)
  and lower(u.email)=a.email and u.created_at>=a.created_at limit 2 for update of u").bind(&user).fetch_all(&mut *db).await?;
     if targets.is_empty() && decision == "cleanup" && user.is_none() {
-        if status == "reserved"
-            && clock::stamp(r.try_get("created_at")?)?
-                >= clock::shift(clock::stamp(r.try_get("observed")?)?, -600)?
-        {
+        if status == "reserved" && !super::super::InvoiceRepository::reservation_stale(&r)? {
             return Ok(json!({"status":"in_progress"}));
         }
         return fail(db).await;

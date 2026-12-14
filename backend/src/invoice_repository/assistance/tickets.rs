@@ -58,7 +58,7 @@ pub(in crate::invoice_repository) async fn inbox(db: &mut PgConnection, p: Inbox
     };
     search(&p.p_search, 200)?;
     let cursor = Cursor::new(p.p_before_at, p.p_before_id, p.p_limit, 100)?;
-    let mut pager = rows::Page::new(cursor, "updated_at", p.p_search.trim_matches(' '));
+    let mut pager = rows::Page::new(db, cursor, "updated_at", p.p_search.trim_matches(' ')).await?;
     let sql = rows::projection!(
         pager,
         "id::text,title,category,status,priority,version,created_at::text,updated_at::text,requester_name,assigned_name,mine",

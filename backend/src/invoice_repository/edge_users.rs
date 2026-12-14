@@ -53,10 +53,7 @@ async fn passport(db: &mut PgConnection, p: Passport) -> Result<Value> {
     let observed = stamp(owner.try_get("observed")?)?;
     let issued = OffsetDateTime::parse(&p.p_as_of, &Rfc3339).map_err(|_| BAD)?;
     let age = i128::from(observed.as_microsecond()) * 1000 - issued.unix_timestamp_nanos();
-    if !matches!(p.p_locale.as_str(), "de" | "en")
-        || !(-30_000_000_000..=300_000_000_000).contains(&age)
-        || issued.nanosecond() % 1000 != 0
-    {
+    if !(-30_000_000_000..=300_000_000_000).contains(&age) || issued.nanosecond() % 1000 != 0 {
         return Err(BAD);
     }
     let issued_at = super::period::utc(
@@ -67,10 +64,22 @@ async fn passport(db: &mut PgConnection, p: Passport) -> Result<Value> {
         )
         .map_err(|_| BAD)?,
     );
-    let rows=sqlx::query("select id::text,label_de,label_en,archived,verified,valid_until::text,record_version::bigint,bound,withdrawn,original_name,version::bigint,sha256,bound_at::text,
- attested_at::text,basis::text,attested,attested_until::text,evidence_sha256,evidence_withdrawn
- from private.passport_entries order by lower(case when $1='de' then label_de else label_en end),passport_entries.id limit 251")
- .bind(&p.p_locale).fetch_all(db).await?;
+    // Keep the database collation used by signed passports and the UUID
+    // tie-breaker. Only a verified locale can select a column.
+    macro_rules! entries {
+        ($label:literal)=>{concat!(
+            "select id::text,label_de,label_en,archived,verified,valid_until::text,record_version::bigint,
+                    bound,withdrawn,original_name,version::bigint,sha256,bound_at::text,
+                    attested_at::text,basis::text,attested,attested_until::text,evidence_sha256,evidence_withdrawn
+             from private.passport_entries order by lower(", $label, "),passport_entries.id limit 251"
+        )};
+    }
+    let query = match p.p_locale.as_str() {
+        "de" => entries!("label_de"),
+        "en" => entries!("label_en"),
+        _ => return Err(BAD),
+    };
+    let rows = sqlx::query(query).fetch_all(db).await?;
     if rows.len() > 250 {
         return Err(ReadError::TooLarge);
     }

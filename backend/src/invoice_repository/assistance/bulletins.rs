@@ -76,7 +76,7 @@ pub(super) async fn list(db: &mut PgConnection, p: List) -> Result<Value> {
     actor(db).await?;
     search(&p.p_search, 160)?;
     let cursor = Cursor::new(p.p_before_at, p.p_before_id, p.p_limit, 50)?;
-    let mut pager = rows::Page::new(cursor, "published_at", &p.p_search);
+    let mut pager = rows::Page::new(db, cursor, "published_at", &p.p_search).await?;
     loop {
         let batch = sqlx::query(notices!(
             "(not $1 or acknowledged_at is null)
@@ -202,7 +202,7 @@ pub(super) async fn admin_list(db: &mut PgConnection, p: AdminList) -> Result<Va
         "archived" => (Some(true), None),
         _ => return Err(BAD),
     };
-    let mut pager = rows::Page::new(cursor, "updated_at", &p.p_search);
+    let mut pager = rows::Page::new(db, cursor, "updated_at", &p.p_search).await?;
     let sql = rows::projection!(
         pager,
         "a.id::text,a.version,a.archived_at::text,a.updated_at::text,a.draft_revision_id::text,a.published_revision_id::text,d.title_de,d.title_en",

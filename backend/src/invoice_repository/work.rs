@@ -197,21 +197,28 @@ async fn tasks(db: &mut PgConnection, actor: &Actor, page: Page) -> Result<Value
     };
     Ok(json!({"can_manage":actor.jobs,"items":items,"assignees":people,"templates":templates}))
 }
-const DETAIL_ROW:&str="select t.title,t.description,t.due_at::text,t.time_zone,t.state,t.version,t.creator_id::text,t.assignee_id::text,v.run_id::text
- from private.work_visible t join (select id,run_id from private.work_closeout where $2
- union all select id,run_id from private.work_escalations where not $2) v on v.id=t.id where t.id=$1::text::uuid";
+// A closeout task must not retrieve escalation text or references.
+const CLOSEOUT_ROW: &str = "select t.title,t.due_at::text,t.time_zone,t.state,t.version,
+        t.creator_id::text,t.assignee_id::text,v.run_id::text
+ from private.work_visible t join private.work_closeout v on v.id=t.id where t.id=$1::text::uuid";
+const ESCALATION_ROW:&str="select t.title,t.description,t.due_at::text,t.time_zone,t.state,t.version,
+        t.creator_id::text,t.assignee_id::text,v.run_id::text
+ from private.work_visible t join private.work_escalations v on v.id=t.id where t.id=$1::text::uuid";
 async fn detail(
     db: &mut PgConnection,
     actor: &Actor,
     id: String,
     closeout: bool,
 ) -> Result<Value, ReadError> {
-    let r = sqlx::query(DETAIL_ROW)
-        .bind(id)
-        .bind(closeout)
-        .fetch_optional(db)
-        .await?
-        .ok_or(ReadError::Denied)?;
+    let r = sqlx::query(if closeout {
+        CLOSEOUT_ROW
+    } else {
+        ESCALATION_ROW
+    })
+    .bind(id)
+    .fetch_optional(db)
+    .await?
+    .ok_or(ReadError::Denied)?;
     let allowed =
         actor.jobs || actor.id == text(&r, "creator_id")? || actor.id == text(&r, "assignee_id")?;
     let mut result = json!({"course_run_id":text(&r,"run_id")?,"title":text(&r,"title")?,"due_at":when(&r,"due_at")?,
@@ -267,27 +274,67 @@ async fn directory(db: &mut PgConnection, id: String, presets: bool) -> Result<V
     entries.sort_unstable_by(|a, b| a.0.cmp(&b.0));
     Ok(Value::Array(entries.into_iter().map(|(_, v)| v).collect()))
 }
-const DRAFT_ROWS:&str="select id::text,revision,updated_at::text,state,job_id::text,payload#>>'{values,title}' as title,
- case when $2::text is not null and state='editing' then payload::text end as payload
- from private.work_drafts d where course_run_id is not distinct from $1::text::uuid and ($2::text is null or id=$2::text::uuid)
- order by (state='editing') desc,d.updated_at desc,d.id limit 100";
+macro_rules! draft_rows {
+    ($data:literal,$filter:literal) => {
+        concat!(
+            "select d.id::text,d.revision,d.updated_at::text,d.state,d.job_id::text,
+                    d.payload#>>'{values,title}' title,",
+            $data,
+            " as payload
+             from private.work_drafts d
+             where d.course_run_id is not distinct from $1::text::uuid and ",
+            $filter,
+            " order by d.updated_at desc,d.id limit $2"
+        )
+    };
+}
+
 async fn drafts(db: &mut PgConnection, args: Drafts) -> Result<Value, ReadError> {
-    let rows = sqlx::query(DRAFT_ROWS)
-        .bind(args.p_course_run_id)
-        .bind(args.p_draft_id)
-        .fetch_all(db)
-        .await?;
-    let mut list = vec![];
-    for r in rows {
-        let id = text(&r, "id")?;
-        let time = super::period::stamp(text(&r, "updated_at")?)?;
-        let data = optional(&r, "payload")?.map(parse_json).transpose()?;
-        list.push((
-            (std::cmp::Reverse(time), id.to_owned()),
-            json!({"id":id,"revision":r.try_get::<i32,_>("revision")?,
- "updated_at":super::period::utc(time),"title":optional(&r,"title")?.unwrap_or_default(),
- "state":text(&r,"state")?,"job_id":optional(&r,"job_id")?,"payload":data}),
-        ));
+    // Reserve space for editable drafts before filling the page with created
+    // offers. Return that selected page in chronological order as before.
+    // Only a targeted read of an editable draft can expose the full payload.
+    let (cap, queries) = if args.p_draft_id.is_some() {
+        (
+            1,
+            [
+                draft_rows!(
+                    "d.payload::text",
+                    "d.id=$3::text::uuid and d.state='editing'"
+                ),
+                draft_rows!("null::text", "d.id=$3::text::uuid and d.state<>'editing'"),
+            ],
+        )
+    } else {
+        (
+            100,
+            [
+                draft_rows!("null::text", "d.state='editing'"),
+                draft_rows!("null::text", "d.state<>'editing'"),
+            ],
+        )
+    };
+    let mut list = Vec::new();
+    for query in queries {
+        if list.len() == cap {
+            break;
+        }
+        let mut page = sqlx::query(query)
+            .bind(args.p_course_run_id.as_deref())
+            .bind((cap - list.len()) as i64);
+        if let Some(key) = args.p_draft_id.as_deref() {
+            page = page.bind(key);
+        }
+        for r in page.fetch_all(&mut *db).await? {
+            let id = text(&r, "id")?;
+            let time = super::period::stamp(text(&r, "updated_at")?)?;
+            let data = optional(&r, "payload")?.map(parse_json).transpose()?;
+            list.push((
+                (std::cmp::Reverse(time), id.to_owned()),
+                json!({"id":id,"revision":r.try_get::<i32,_>("revision")?,
+                    "updated_at":super::period::utc(time),"title":optional(&r,"title")?.unwrap_or_default(),
+                    "state":text(&r,"state")?,"job_id":optional(&r,"job_id")?,"payload":data}),
+            ));
+        }
     }
     list.sort_unstable_by(|a, b| a.0.cmp(&b.0));
     Ok(Value::Array(list.into_iter().map(|(_, v)| v).collect()))
