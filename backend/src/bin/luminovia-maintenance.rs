@@ -10,6 +10,15 @@ async fn main() -> std::process::ExitCode {
         [arg] if arg == "--emit-views" => maintenance::emit(&mut std::io::stdout().lock())
             .map_err(|_| "cannot emit maintenance views"),
         [arg] if arg == "--tick" => maintenance::tick().await,
+        [arg] if arg == "--auth-events-tick" => maintenance::auth_events::tick().await,
+        [arg] if arg == "--emit-auth-events-views" => {
+            maintenance::auth_events::emit(&mut std::io::stdout().lock())
+                .map_err(|_| "cannot emit auth event views")
+        }
+        [arg] if arg == "--emit-auth-events-handoff" => {
+            maintenance::auth_events::handoff(&mut std::io::stdout().lock())
+                .map_err(|_| "cannot emit auth event handoff")
+        }
         [arg] if arg == "--alerts-tick" => maintenance::alerts::tick().await,
         [arg] if arg == "--emit-alerts-views" => {
             maintenance::alerts::emit(&mut std::io::stdout().lock())
@@ -21,7 +30,7 @@ async fn main() -> std::process::ExitCode {
                 .map_err(|_| "cannot emit publication views")
         }
         _ => Err(
-            "expected --tick, --emit-views, --alerts-tick, --emit-alerts-views, --publication-tick or --emit-publication-views",
+            "expected --tick, --emit-views, --alerts-tick, --emit-alerts-views, --publication-tick, --emit-publication-views, --auth-events-tick, --emit-auth-events-views or --emit-auth-events-handoff",
         ),
     };
     if let Err(message) = result {

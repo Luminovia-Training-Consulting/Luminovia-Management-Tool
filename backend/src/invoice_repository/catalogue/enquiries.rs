@@ -332,9 +332,7 @@ pub(super) async fn manage(db: &mut PgConnection, args: Command) -> Result<Value
         }
         "create_customer" if org.is_none() && run.is_none() => {
             fields(payload, &[])?;
-            let target = sqlx::query_scalar::<_, String>("select gen_random_uuid()::text")
-                .fetch_one(&mut *db)
-                .await?;
+            let target = crate::invoice_repository::request_keys::fresh()?;
             context(db, &target).await?;
             company::store(
                 db,

@@ -248,9 +248,7 @@ pub(in crate::invoice_repository) async fn send_message(
     sqlx::query("select user_id from private.chat_write_lock_members where user_id=auth.uid() and removed_at is null for share")
         .fetch_optional(&mut *db).await?.ok_or(DENIED)?;
     let signature = fingerprint(db, &author, &digest, None).await?;
-    let message: String = sqlx::query_scalar("select gen_random_uuid()::text")
-        .fetch_one(&mut *db)
-        .await?;
+    let message: String = crate::invoice_repository::request_keys::fresh()?;
     context(db, "luminovia.chat_write_message", &message).await?;
     let ciphertext = encrypt(db, &format!("message:{message}:{room}:body"), body).await?;
     cipher_writer(db).await?;

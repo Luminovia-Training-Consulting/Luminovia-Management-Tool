@@ -132,10 +132,8 @@ pub(super) async fn assign(db: &mut PgConnection, input: Assign) -> Result<Value
     if conflicts {
         return Ok(status("conflict"));
     }
-    let (position, claim): (String, String) =
-        sqlx::query_as("select gen_random_uuid()::text,gen_random_uuid()::text")
-            .fetch_one(&mut *db)
-            .await?;
+    let position = crate::invoice_repository::request_keys::fresh()?;
+    let claim = crate::invoice_repository::request_keys::fresh()?;
     target(db, "luminovia.academy_position", &position).await?;
     target(db, "luminovia.academy_claim", &claim).await?;
 

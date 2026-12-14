@@ -93,12 +93,7 @@ pub(super) async fn save(
         .any(|k| changes.get(*k).is_some());
     let (target, rev) = match target {
         Some(key) => (key, version(db).await?),
-        None => (
-            sqlx::query_scalar::<_, String>("select gen_random_uuid()::text")
-                .fetch_one(&mut *db)
-                .await?,
-            0,
-        ),
+        None => (crate::invoice_repository::request_keys::fresh()?, 0),
     };
     if write_base {
         let result = call(

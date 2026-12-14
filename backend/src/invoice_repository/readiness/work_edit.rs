@@ -24,19 +24,7 @@ struct Fields {
 }
 impl Save {
     pub(super) fn new(payload: Value) -> Result<Self> {
-        let mut bytes = [0u8; 16];
-        getrandom::fill(&mut bytes).map_err(|_| ReadError::Unavailable)?;
-        bytes[6] = (bytes[6] & 15) | 64;
-        bytes[8] = (bytes[8] & 63) | 128;
-        let hex = format!("{:032x}", u128::from_be_bytes(bytes));
-        let key = format!(
-            "{}-{}-{}-{}-{}",
-            &hex[..8],
-            &hex[8..12],
-            &hex[12..16],
-            &hex[16..20],
-            &hex[20..]
-        );
+        let key = crate::invoice_repository::request_keys::fresh()?;
         Ok(Self {
             p_id: None,
             p_payload: payload,

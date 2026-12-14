@@ -216,6 +216,7 @@ pub struct InvoiceRepository {
     reader: PgPool,
     writer: Option<PgPool>,
     chat_keys: Option<PgPool>,
+    xapi_key: Option<PgPool>,
     deletion: Option<PgPool>,
 }
 
@@ -291,6 +292,7 @@ impl InvoiceRepository {
             reader: pool,
             writer: None,
             chat_keys: None,
+            xapi_key: None,
             deletion: None,
         })
     }
@@ -337,7 +339,8 @@ impl InvoiceRepository {
                 if locked_import
                     || matches!(
                         path,
-                        "/rpc/save_taxonomy_topic"
+                        "/rpc/clear_administration_activity"
+                            | "/rpc/save_taxonomy_topic"
                             | "/rpc/set_taxonomy_topic_archived"
                             | "/rpc/manage_course_enrolment"
                             | "/rpc/assign_company_participant_courses"
@@ -424,6 +427,9 @@ impl InvoiceRepository {
     }
     pub async fn close(&self) {
         self.reader.close().await;
+        if let Some(pool) = &self.xapi_key {
+            pool.close().await;
+        }
         if let Some(pool) = &self.chat_keys {
             pool.close().await;
         }

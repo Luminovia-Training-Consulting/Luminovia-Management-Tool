@@ -93,9 +93,7 @@ pub(super) async fn save(db: &mut PgConnection, input: Save) -> Result<Value> {
         {
             return Err(ReadError::TooLarge);
         }
-        let key: String = sqlx::query_scalar("select gen_random_uuid()::text")
-            .fetch_one(&mut *db)
-            .await?;
+        let key: String = crate::invoice_repository::request_keys::fresh()?;
         context(db, "luminovia.workflow_template", &key).await?;
         sqlx::query_as(
             crate::invoice_repository::business_activity::CREATED_WORKFLOW_TEMPLATE_WRITE_ROW,
@@ -153,13 +151,9 @@ pub(super) async fn apply(db: &mut PgConnection, input: Apply) -> Result<Value> 
         return Err(INVALID);
     }
     let dates = stamp(&at)?;
-    let clients: Vec<String> =
-        sqlx::query_scalar("select gen_random_uuid()::text from generate_series(1,$1)")
-            .bind(items.len() as i32)
-            .fetch_all(&mut *db)
-            .await?;
     let mut tasks = Vec::with_capacity(items.len());
-    for (item, task_client) in items.into_iter().zip(clients) {
+    for item in items {
+        let task_client = crate::invoice_repository::request_keys::fresh()?;
         let due = dates
             .checked_add(SignedDuration::from_secs(i64::from(item.days) * 86400))
             .map_err(|_| BAD)?;

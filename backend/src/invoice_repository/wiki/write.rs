@@ -66,9 +66,7 @@ async fn head(
     if expected.is_some() {
         return Err(BAD);
     }
-    let key: String = sqlx::query_scalar("select gen_random_uuid()::text")
-        .fetch_one(&mut *db)
-        .await?;
+    let key: String = crate::invoice_repository::request_keys::fresh()?;
     context(db, &key, None, None).await?;
     sqlx::query(crate::invoice_repository::business_activity::CREATED_WIKI_AUTHOR_CREATE)
         .bind(&key)

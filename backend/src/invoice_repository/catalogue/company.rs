@@ -95,11 +95,7 @@ pub(super) async fn save(db: &mut PgConnection, p: Save) -> Result<Value> {
     let create = p.p_id.is_none();
     let key = match p.p_id {
         Some(key) => id(&key)?,
-        None => {
-            sqlx::query_scalar("select gen_random_uuid()::text")
-                .fetch_one(&mut *db)
-                .await?
-        }
+        None => crate::invoice_repository::request_keys::fresh()?,
     };
     let a = actor(db, Some(&key), true, false).await?;
     if !flag(&a, "companies")? {

@@ -73,9 +73,7 @@ pub(super) async fn create(
 ) -> Result<()> {
     route(db, "/rpc/create_course_run_job").await?;
     let source = jobs::course_revision(db, run).await?;
-    let client: String = sqlx::query_scalar("select gen_random_uuid()::text")
-        .fetch_one(&mut *db)
-        .await?;
+    let client: String = crate::invoice_repository::request_keys::fresh()?;
     let mut payload = json!({"source_revision":source,"status":"draft","terms":""});
     for k in [
         "gross_amount",

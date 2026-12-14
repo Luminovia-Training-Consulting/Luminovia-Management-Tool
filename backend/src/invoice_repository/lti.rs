@@ -13,7 +13,7 @@ const DENIED: ReadError = ReadError::Denied;
 const STALE: ReadError = ReadError::Conflict;
 
 super::api_routes::api_routes! {
- LTI_ROUTES,LtiRequest,lti;
+ LTI_ROUTES,LtiRequest,invoke_lti;
  Tools(Run),"course_lti_tools",false,tools;
  Grades(Grades),"course_lti_ags_grades",false,grades;
  Save(setup::Save),"save_course_lti_tool",true,setup::save;

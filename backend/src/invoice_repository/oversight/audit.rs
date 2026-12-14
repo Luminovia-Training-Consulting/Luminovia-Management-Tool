@@ -47,6 +47,21 @@ pub(super) async fn clear(db: &mut PgConnection, q: Clear) -> Result<Value> {
         .fetch_optional(&mut *db)
         .await?
         .ok_or(DENIED)?;
+    // Read committed ensures the snapshot follows the journal lock even
+    // if a relay committed its batch while this clear was waiting.
+    if sqlx::query_scalar::<_, bool>(
+        "select to_regclass('private.auth_clear_receipts') is not null",
+    )
+    .fetch_one(&mut *db)
+    .await?
+    {
+        if !sqlx::query_scalar::<_, bool>(crate::auth_event_clear::CONSUME)
+            .fetch_one(&mut *db)
+            .await?
+        {
+            return Err(DENIED);
+        }
+    }
     let removed = sqlx::query("delete from private.oversight_write_activity where id is not null")
         .execute(db)
         .await?

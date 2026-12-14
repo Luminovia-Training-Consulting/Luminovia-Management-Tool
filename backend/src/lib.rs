@@ -10,6 +10,8 @@ pub mod activity_facts_sql;
 pub mod admin_activity;
 pub mod attendance_csv;
 #[cfg(feature = "finance-db")]
+pub mod auth_event_clear;
+#[cfg(feature = "finance-db")]
 pub mod calendar_effects_sql;
 pub mod calendar_feed;
 pub mod company_integration;

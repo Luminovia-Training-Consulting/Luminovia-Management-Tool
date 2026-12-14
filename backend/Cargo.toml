@@ -11,7 +11,7 @@ default = []
 contract-review = ["dep:sha2"]
 revamp-tools = ["dep:serde_json", "dep:sha2", "dep:libc"]
 finance-api = ["http-server", "dep:time", "dep:reqwest", "dep:serde_json"]
-finance-db = ["dep:hyper", "dep:hyper-util", "dep:libc", "dep:pgp", "dep:rand", "dep:hmac", "dep:zeroize", "dep:getrandom", "dep:form_urlencoded", "dep:sha2", "dep:md-5", "dep:jiff", "finance-api", "dep:sqlx", "dep:base64"]
+finance-db = ["dep:hyper", "dep:hyper-util", "dep:libc", "dep:pgp", "dep:rand", "dep:hmac", "dep:zeroize", "dep:getrandom", "dep:form_urlencoded", "dep:sha2", "dep:sha1", "dep:md-5", "dep:jiff", "finance-api", "dep:sqlx", "dep:base64"]
 calendar-api = ["http-server", "dep:time", "dep:form_urlencoded", "dep:reqwest", "dep:serde_json", "dep:sha2"]
 http-server = ["dep:axum", "dep:http-body-util", "dep:serde", "dep:tokio"]
 
@@ -56,6 +56,7 @@ time = { version = "0.3", default-features = false, features = ["parsing"], opti
 form_urlencoded = { version = "1.2", optional = true }
 reqwest = { version = "0.12", default-features = false, features = ["native-tls", "json"], optional = true }
 serde_json = { version = "1", optional = true }
+sha1 = { version = "=0.10.7", optional = true }
 sha2 = { version = "0.10", optional = true }
 # Axum provides the Tower-backed middleware interfaces used by this binary.
 axum = { version = "=0.8.9", default-features = false, features = ["http1", "json", "tokio"], optional = true }

@@ -674,7 +674,7 @@ class RemovalAccounts:
 
 class NativeOnly:
     """Check an already provisioned strict installation. Never set a flag or grant."""
-    WEB = ("NATIVE_ONLY", "FINANCE", "PRICING", "CHAT", "MAIL", "DELETION", "PLANS", "CALENDAR")
+    WEB = ("NATIVE_ONLY", "FINANCE", "PRICING", "CHAT", "XAPI", "MAIL", "DELETION", "PLANS", "CALENDAR")
     REMOTE = ("LUMINOVIA_CALENDAR_SERVICE_ROLE_KEY", "LUMINOVIA_CALENDAR_SUPABASE_URL",
               "SUPABASE_SERVICE_ROLE_KEY", "SERVICE_ROLE_KEY")
     ETC = Path("/etc/luminovia")
@@ -863,7 +863,7 @@ class NativeOnly:
         command = env.get("PORTAL_RUST_COMMAND_LOGIN")
         self.require(command and env.get("PORTAL_RUST_MAIL_WRITER_LOGIN") == command)
         roles = {"INVOICE": reader, "COMMAND": command}
-        for family in ("CHAT", "CALENDAR", "DELETION"):
+        for family in ("CHAT", "XAPI", "CALENDAR", "DELETION"):
             roles[family] = env.get("PORTAL_RUST_" + family + "_LOGIN")
         self.service(NativeRelease.API, api, {
             **db, "LUMINOVIA_CALENDAR_DB_SOCKET": socket, "LUMINOVIA_CALENDAR_DB_DATABASE": "postgres",
@@ -1162,6 +1162,11 @@ class NativeRelease:
         if env.get("PORTAL_RUST_COMMAND_LOGIN"):
             installer.append(dedicated("command"))
         self.installers.append(installer)
+        # Operator-only key custody. Preflight the dedicated role and HBA
+        # without adding a key installer to automatic projection refresh.
+        self.xapi = bool(env.get("PORTAL_RUST_XAPI_LOGIN"))
+        if self.xapi:
+            dedicated("xapi")
         removal = enabled("removal_worker")
         for family, option in (("chat", "--chat-keys"), ("calendar", "--calendar"), ("deletion", "--deletion-all")):
             if env.get("PORTAL_RUST_" + family.upper() + "_LOGIN"):
@@ -1274,6 +1279,8 @@ class NativeRelease:
         )
         if (protected or "projections" in build) and build.get("projections") != self.PROJECTIONS:
             raise UpdateError("native_projection_inventory_required")
+        if self.xapi and build.get("xapiIdentity") != "operator-xapi-key-v1":
+            raise UpdateError("native_xapi_identity_required")
         self.binaries = expected["binaries"]
         # Keep the systemd directory closed to additional binaries. The
         # bridge has exactly one separate, fixed bind source and build record.

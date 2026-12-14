@@ -4,7 +4,19 @@
 use md5::{Digest, Md5};
 
 pub(super) fn stable(input: &str) -> String {
-    let hex = fingerprint(input.as_bytes());
+    format_id(&fingerprint(input.as_bytes()))
+}
+
+/// Fresh identifiers for commands that need a key before writing a row.
+/// Entropy failures abort the command. Do not substitute a predictable key.
+pub(super) fn fresh() -> Result<String, super::ReadError> {
+    let mut bytes = [0u8; 16];
+    getrandom::fill(&mut bytes).map_err(|_| super::ReadError::Unavailable)?;
+    bytes[6] = (bytes[6] & 0x0f) | 0x40;
+    bytes[8] = (bytes[8] & 0x3f) | 0x80;
+    Ok(format_id(&format!("{:032x}", u128::from_be_bytes(bytes))))
+}
+fn format_id(hex: &str) -> String {
     format!(
         "{}-{}-{}-{}-{}",
         &hex[..8],

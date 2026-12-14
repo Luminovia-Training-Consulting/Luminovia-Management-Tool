@@ -2,6 +2,34 @@
 use super::{Projection, commands::Commands};
 use std::io::{self, Write};
 
+// Separate operator action. The API's normal reader, writer and chat pool
+// receive no grants here. Never seed, rotate or print an export identity.
+pub(super) fn key(out: &mut impl Write, login: &str) -> io::Result<()> {
+    writeln!(
+        out,
+        r#"begin;
+ set local search_path=pg_catalog;
+ set local lock_timeout='5s';
+ select (case when exists(select from pg_roles r where r.rolname='{login}' and r.rolcanlogin
+ and not(r.rolsuper or r.rolcreatedb or r.rolcreaterole or r.rolreplication or r.rolbypassrls or r.rolinherit)
+ and not exists(select from pg_auth_members m where r.oid in(m.member,m.roleid))
+ and not has_any_column_privilege(r.oid,'private.xapi_export_identity','SELECT')
+ and not exists(select from pg_class c join pg_namespace n on c.relnamespace=n.oid
+ where ((n.nspname='vault' and c.relname='decrypted_secrets') or (n.nspname='private' and c.relname='chat_backend_keys'))
+ and has_any_column_privilege(r.oid,c.oid,'SELECT')))
+ and exists(select from private.xapi_export_identity where singleton and pseudonym_key is not null)
+ then '{login}' else '' end)::regrole;
+ drop view if exists private.xapi_backend_identity;
+ create view private.xapi_backend_identity with (security_barrier=true) as
+ select pseudonym_key from private.xapi_export_identity
+ where singleton and current_user=session_user and session_user='{login}'::name;
+ revoke all on private.xapi_backend_identity from public,anon,authenticated,service_role;
+ grant usage on schema private to "{login}";
+ grant select on private.xapi_backend_identity to "{login}";
+ commit;"#
+    )
+}
+
 pub(super) fn session(out: &mut impl Write, login: &str) -> io::Result<()> {
     writeln!(
         out,
@@ -126,25 +154,26 @@ pub(super) fn commands(c: &mut Commands<'_, impl Write>) -> io::Result<()> {
  ])
 }
 
-// Hash only persisted, authorised facts. The pseudonym key never leaves its
-// owner. This preserves existing statement IDs and revocation references.
+// Only the native reader can fetch these rows. Expose no question text,
+// answer labels, scoring notes or pseudonym secrets to this connection.
 const EXPORT: Projection = Projection::new(
-    "placement_export",
+    "placement_statement_facts",
     r#"
 with roster as materialized (
  select run_id,organisation_id,user_id,
  nullif(current_setting('luminovia.xapi_start',true),'')::timestamptz lo,
  nullif(current_setting('luminovia.xapi_end',true),'')::timestamptz hi
  from private.placement_roster where route='/rpc/course_xapi_statements'
+ and current_query() collate "C"=$facts$select happened::text,kind,version::text,data::text,source_id::text,user_id::text,organisation_id::text,part from private.placement_statement_facts limit 2001$facts$
 ), attempts as materialized (
  select a.id,a.user_id,a.run_id,a.created_at,a.quiz_version,a.request_id,a.score,a.passed,a.answers
  from roster r join private.course_quiz_attempts a using(run_id,user_id)
- where a.created_at>=r.lo and a.created_at<r.hi
-), facts(id,user_id,happened,kind,suffix,version,package,data) as (
- select id,user_id,created_at,'attempt'::text,''::text,quiz_version,null::text,jsonb_build_array(score,passed)
+ where a.created_at>=r.lo and a.created_at<r.hi limit 2001
+), facts(id,user_id,happened,kind,part,version,data) as (
+ select id,user_id,created_at,'attempt'::text,''::text,quiz_version,jsonb_build_array(score,passed)
  from attempts
  union all
- select a.id,a.user_id,a.created_at,'h5p-answer',':'||s.position,a.quiz_version,null,
+ select a.id,a.user_id,a.created_at,'h5p-answer',s.position::text,a.quiz_version,
  jsonb_build_array(s.position,answer.value,jsonb_array_length(q.questions->s.position->'options'),q.questions->s.position->'correct')
  from attempts a join private.course_quiz_versions q on (q.run_id,q.version)=(a.run_id,a.quiz_version)
  left join private.course_quiz_pool_draws d on (d.run_id,d.quiz_version,d.user_id,d.request_id)=(a.run_id,a.quiz_version,a.user_id,a.request_id)
@@ -154,43 +183,34 @@ with roster as materialized (
  join private.lms_h5p_question_imports h on h.question_id=s.question_id
  where jsonb_typeof(answer.value)='number'
  union all
- select c.id,c.user_id,c.created_at,'completion','',null,null,null
+ select c.id,c.user_id,c.created_at,'completion','',null,null
  from roster r join private.course_completion_records c using(run_id,user_id) where c.created_at>=r.lo and c.created_at<r.hi
  union all
- select c.id,c.user_id,c.revoked_at,'revocation','',null,null,null
+ select c.id,c.user_id,c.revoked_at,'revocation','',null,null
  from roster r join private.course_completion_records c using(run_id,user_id) where c.revoked_at>=r.lo and c.revoked_at<r.hi
  union all
- select g.run_id,g.user_id,g.released_at,'weighted-grade',':'||g.user_id||':'||g.revision,null,null,
+ select g.run_id,g.user_id,g.released_at,'weighted-grade',g.revision::text,null,
  jsonb_build_array(v.snapshot->'percent',v.snapshot->'passed')
  from roster r join private.course_weighted_releases g using(run_id,user_id)
  join private.course_weighted_reviews v on (v.run_id,v.user_id,v.revision)=(g.run_id,g.user_id,g.review_revision)
  where g.released_at>=r.lo and g.released_at<r.hi
  union all
- select v.run_id,v.learner_id,v.released_at,'text-exam',':'||v.learner_id||':'||v.exam_revision||':'||v.revision,v.exam_revision,null,
+ select v.run_id,v.learner_id,v.released_at,'text-exam',v.revision::text,v.exam_revision,
  jsonb_build_array(v.points,jsonb_path_query_array(e.questions,'$[*].max_points'),e.pass_percent)
  from roster r join private.course_text_exam_reviews v on (v.run_id,v.learner_id)=(r.run_id,r.user_id)
  join private.course_text_exam_versions e on (e.run_id,e.revision)=(v.run_id,v.exam_revision)
  where v.released_at>=r.lo and v.released_at<r.hi
  union all
- select p.version_id,p.user_id,p.completed_at,'h5p-playback',':'||p.user_id,null,'h5p:'||p.version_id,null
+ select p.version_id,p.user_id,p.completed_at,'h5p-playback','',null,null
  from roster r join private.course_h5p_packages h on h.run_id=r.run_id and not h.practice and h.published_at is not null
  join private.course_h5p_progress p on p.version_id=h.version_id and p.user_id=r.user_id
  where p.completed_at>=r.lo and p.completed_at<r.hi
  union all
- select p.version_id,p.user_id,p.completed_at,'scorm-playback',':'||p.user_id||':'||p.item_id,null,'scorm:'||p.version_id||':'||p.item_id,null
+ select p.version_id,p.user_id,p.completed_at,'scorm-playback',p.item_id::text,null,null
  from roster r join private.course_scorm_packages h on h.run_id=r.run_id and h.published_at is not null
  join private.course_scorm_progress p on p.version_id=h.version_id and p.user_id=r.user_id and p.reportable
  where p.completed_at>=r.lo and p.completed_at<r.hi
-), bounded as materialized (
- select * from facts order by happened,kind,id,suffix limit 2001
 )
-select row_number() over(order by b.happened,b.kind,b.id,b.suffix) ordinal,b.happened,b.kind,b.version,b.data,
- extensions.digest(decode('6ba7b8109dad11d180b400c04fd430c8','hex')||
- convert_to(encode(k.pseudonym_key,'hex')||':'||b.kind||b.suffix||':'||b.id,'UTF8'),'sha1') statement_hash,
- case when b.kind='revocation' then extensions.digest(decode('6ba7b8109dad11d180b400c04fd430c8','hex')||
- convert_to(encode(k.pseudonym_key,'hex')||':completion:'||b.id,'UTF8'),'sha1') end original_hash,
- encode(extensions.hmac(convert_to('course:'||r.run_id,'UTF8'),k.pseudonym_key,'sha256'),'hex') course,
- encode(extensions.hmac(convert_to(r.organisation_id||':'||case when b.kind='revocation' then 'certificate-service' else b.user_id::text end,'UTF8'),k.pseudonym_key,'sha256'),'hex') actor,
- encode(extensions.hmac(convert_to(b.package,'UTF8'),k.pseudonym_key,'sha256'),'hex') package
- from bounded b join roster r using(user_id) cross join private.xapi_export_identity k"#,
+ select b.happened,b.kind,b.version,b.data,b.id source_id,b.user_id,r.organisation_id,b.part
+ from facts b join roster r using(user_id)"#,
 );

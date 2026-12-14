@@ -163,9 +163,7 @@ async fn save_revision(
         current.try_get("body")?,
     )
     .await?;
-    let revision: String = sqlx::query_scalar("select gen_random_uuid()::text")
-        .fetch_one(&mut *db)
-        .await?;
+    let revision: String = crate::invoice_repository::request_keys::fresh()?;
     let ciphertext = encrypt(
         db,
         &format!("revision:{revision}:{message}:previous_body"),

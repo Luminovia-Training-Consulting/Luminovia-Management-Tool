@@ -185,6 +185,14 @@ pub(super) async fn configured_routes(
     {
         return Err("Review requires its own login and complete reader configuration");
     }
+    let xapi = ["LUMINOVIA_XAPI_DB_LOGIN", "LUMINOVIA_XAPI_DB_PASSWORD_FILE"].map(std::env::var_os);
+    if xapi.iter().any(Option::is_some)
+        && (xapi.iter().any(Option::is_none)
+            || config.iter().any(Option::is_none)
+            || [&config[2], &keys[0], &command[0], &review[0]].contains(&&xapi[0]))
+    {
+        return Err("xAPI requires a dedicated identity login and complete reader configuration");
+    }
     let summary = std::env::var_os("LUMINOVIA_DASHBOARD_SQLX");
     if let Some(value) = summary.as_ref()
         && (value != "1" || config.iter().any(Option::is_none))
@@ -204,6 +212,17 @@ pub(super) async fn configured_routes(
     #[cfg(feature = "finance-db")]
     {
         let mut repository = direct::connect(config.clone()).await?;
+        if let [Some(login), Some(secret)] = xapi {
+            let [socket, db, _, _] = config.clone();
+            let options = crate::storage::options(
+                [socket, db, Some(login), Some(secret)],
+                "Invalid xAPI identity configuration",
+            )?;
+            repository = repository
+                .with_xapi_key(options)
+                .await
+                .map_err(|_| "Could not initialize xAPI identity storage")?;
+        }
         if let [Some(login), Some(secret)] = review {
             let [socket, db, _, _] = config.clone();
             let options = crate::storage::options(

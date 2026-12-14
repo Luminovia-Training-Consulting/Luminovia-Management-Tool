@@ -207,9 +207,7 @@ pub(super) async fn review(db: &mut PgConnection, p: Review) -> Result<Value> {
         .await?;
         let payload = json!({"claim_ids":claims,"number":text(&row,"number")?,"issued_on":text(&row,"issued_on")?,"due_on":text(&row,"due_on")?,
  "currency":text(&row,"currency")?,"total_amount":total,"document_version_id":text(&row,"document_version_id")?,"difference_reason":reason});
-        let fresh: String = sqlx::query_scalar("select gen_random_uuid()::text")
-            .fetch_one(&mut *db)
-            .await?;
+        let fresh: String = crate::invoice_repository::request_keys::fresh()?;
         if sqlx::query(
             "update private.receivable_review set status='approving' where status='pending'",
         )

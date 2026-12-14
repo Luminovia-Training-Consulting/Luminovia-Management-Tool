@@ -1,4 +1,5 @@
 pub(crate) mod alerts;
+pub(crate) mod auth_events;
 mod chat;
 mod provision;
 pub(crate) mod publication;

@@ -45,9 +45,7 @@ pub(super) async fn company(db: &mut PgConnection, input: Company) -> Result<Val
             .ok_or(BAD)?;
         return Ok(json!(company));
     }
-    let company: String = sqlx::query_scalar("select gen_random_uuid()::text")
-        .fetch_one(&mut *db)
-        .await?;
+    let company: String = crate::invoice_repository::request_keys::fresh()?;
     context(db, "luminovia.organisation_target", &company).await?;
     sqlx::query(crate::invoice_repository::business_activity::CREATED_ORGANISATION_CREATE_ORG)
         .bind(&company)

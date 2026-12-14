@@ -738,6 +738,36 @@ The boot endpoints preserve GET and HEAD with no query or request body. Only ins
 
 Exam preparation, H5P question imports, SCORM downloads and Academy course actions use the existing course locks and material scope. Whole collections and individual questions are validated by the question-bank implementation.
 
+### Optional native xAPI statement export
+
+Keep `PORTAL_RUST_XAPI=0` until the operator has provisioned the dedicated
+login and verified export parity. In ordinary mode the original authenticated
+Supabase RPC handles the route while this switch is off. Strict mode requires
+the switch and dedicated credentials. There is no retry through another
+backend after a native failure.
+
+1. Reserve an independent PostgreSQL login with NOINHERIT, no memberships,
+   no other grants, no administrative attributes and no access to Vault or
+   chat keys. Add `PORTAL_RUST_XAPI_LOGIN` to the private self-host configuration
+   and include this login in the approved Unix socket policy.
+2. Review the output of `luminovia-reader --xapi-key LOGIN` and apply it on
+   the intended database as the provisioning owner with ON_ERROR_STOP.
+   This is a separate operator action, never part of automatic projection
+   refresh. It binds a read-only security-barrier view to that login. The
+   existing singleton key remains in place. No key export or reseeding is
+   required. The release capability is `operator-xapi-key-v1`.
+3. Set `LUMINOVIA_XAPI_DB_LOGIN` and `LUMINOVIA_XAPI_DB_PASSWORD_FILE` in
+   the protected finance service configuration. Refresh the ordinary reader
+   projections from the same release. Restart the API under the host's
+   controlled rollout, then verify existing statement IDs, revocations and
+   pseudonyms before enabling `PORTAL_RUST_XAPI=1` with
+   `PORTAL_RUST_FINANCE=1` in web configuration.
+
+Only the dedicated pool can read the key. The export request first checks
+course management, premium access and the requested date range. The response
+contains neither raw account identifiers nor key bytes. Keep the previous
+RPC available until native export has been verified and approved separately.
+
 Encrypted conversations are separately gated by PORTAL_RUST_CHAT=1. Use luminovia-reader --chat-keys dedicated_login with a separate NOINHERIT, non-privileged login without memberships. Configure LUMINOVIA_CHAT_DB_LOGIN and LUMINOVIA_CHAT_DB_PASSWORD_FILE on the backend only. Neither authenticated nor the ordinary reader or writer gets the key view. The Rust service verifies context-bound HMACs before parsing OpenPGP and caches key versions only for the current request. Chat writes require PORTAL_RUST_PRICING=1 as well. Keep the chat switch off pending cross-version ciphertext and receipt verification.
 
 The invoice endpoints retain the distinct not-ready, review and duplicate conflict codes. Academy branding reads are restricted to GET and HEAD with no query or request body. Workflows, course closeout and template tasks reuse the scoped task writer. Wiki attachments return metadata only.

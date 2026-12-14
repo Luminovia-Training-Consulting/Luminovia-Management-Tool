@@ -37,7 +37,7 @@ for (const entry of registry.split(";")) {
     if (!match || names.has(match[1])) throw new Error(`Invalid RPC entry ${entry}`);
     if (module === "pwa") continue; // GET/HEAD + POST with public apikey via rustBootstrap
     const write = match[2] === "true";
-    const label = module === "mail_settings" ? "rustMailWriter" : module === "plan" ? "rustPlans" : protectedModules.has(module)
+    const label = match[1] === "course_xapi_statements" ? "rustXapi" : module === "mail_settings" ? "rustMailWriter" : module === "plan" ? "rustPlans" : protectedModules.has(module)
       ? write ? "rustChatWrite" : "rustChatRead"
       : write ? "rustPricing" : "rustFinance";
     names.set(match[1], label);
@@ -45,7 +45,7 @@ for (const entry of registry.split(";")) {
 }
 
 let source = readFileSync(file, "utf8");
-for (const label of ["rustFinance", "rustPricing", "rustChatRead", "rustChatWrite", "rustPlans", "rustDeletion", "rustMailWriter"]) {
+for (const label of ["rustFinance", "rustXapi", "rustPricing", "rustChatRead", "rustChatWrite", "rustPlans", "rustDeletion", "rustMailWriter"]) {
   const section = new RegExp(`(@${label} \\{[^\\n]*\\n[^\\n]*\\n[^\\n]*\\n\\s+path )([^\\n]+)`);
   if (!section.test(source)) throw new Error(`Missing @${label} matcher`);
   source = source.replace(section, (_, prefix, paths) => {

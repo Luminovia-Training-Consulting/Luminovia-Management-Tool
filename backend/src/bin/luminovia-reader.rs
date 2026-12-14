@@ -687,6 +687,14 @@ fn main() -> io::Result<()> {
             first.as_deref() == Some("--removal-account-storage"),
         );
     }
+    if first.as_deref() == Some("--xapi-key") {
+        if let Some(login) = args.next().filter(valid).filter(|_| args.next().is_none()) {
+            return lti::key(&mut io::stdout().lock(), &login);
+        }
+        return Err(io::Error::other(
+            "Usage: luminovia-reader --xapi-key dedicated_login",
+        ));
+    }
     if first.as_deref() == Some("--chat-keys") {
         if let Some(login) = args.next().filter(valid).filter(|_| args.next().is_none()) {
             return chat::keys(&mut io::stdout().lock(), &login);

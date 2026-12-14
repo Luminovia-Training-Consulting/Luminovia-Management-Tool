@@ -1,5 +1,6 @@
 use super::*;
 use jiff::Timestamp;
+mod identity;
 pub(super) async fn monitor(db: &mut PgConnection, p: Run) -> Result<Value> {
     scope(db, Some(&p.p_run_id), None, "").await?;
     let data: Option<String> =
@@ -23,17 +24,37 @@ pub(super) async fn statements(db: &mut PgConnection, p: Window) -> Result<Value
         return Err(BAD);
     }
     sqlx::query("select set_config('luminovia.xapi_start',$1,true),set_config('luminovia.xapi_end',$2,true)").bind(start.to_string()).bind(end.to_string()).execute(&mut *db).await?;
-    let facts=sqlx::query("select happened::text,kind,version::text,data::text,statement_hash,original_hash,course,actor,package from private.placement_export order by ordinal").fetch_all(db).await?;
+    let facts=sqlx::query("select happened::text,kind,version::text,data::text,source_id::text,user_id::text,organisation_id::text,part from private.placement_statement_facts limit 2001").fetch_all(db).await?;
     if facts.len() > 2000 {
         return Err(ReadError::TooLarge);
     }
-    let statements = facts.iter().map(statement).collect::<Result<Vec<_>>>()?;
+    let key = identity::Key::load().await?;
+    let course = key.pseudonym(&format!("course:{}", id(&p.p_run_id)?))?;
+    // Match the original ordering without constructing composite IDs in SQL.
+    let mut events = Vec::with_capacity(facts.len());
+    for fact in &facts {
+        let at = crate::invoice_repository::period::stamp(text(fact, "happened")?)?;
+        let kind = text(fact, "kind")?;
+        let source = text(fact, "source_id")?;
+        let user = text(fact, "user_id")?;
+        let suffix = match kind {
+            "attempt" | "completion" | "revocation" => String::new(),
+            "h5p-answer" => format!(":{}", text(fact, "part")?),
+            "h5p-playback" => format!(":{user}"),
+            "weighted-grade" | "scorm-playback" => format!(":{user}:{}", text(fact, "part")?),
+            "text-exam" => format!(":{user}:{}:{}", text(fact, "version")?, text(fact, "part")?),
+            _ => return Err(INVALID),
+        };
+        events.push(((at, kind, source, suffix), fact));
+    }
+    events.sort_unstable_by(|a, b| a.0.cmp(&b.0));
+    let statements = events
+        .into_iter()
+        .map(|((_, _, _, suffix), fact)| statement(fact, &key, &course, &suffix))
+        .collect::<Result<Vec<_>>>()?;
     Ok(json!({"profile":"luminovia-lms-1","xapi_version":"1.0.3","statements":statements}))
 }
-fn uuid(mut hash: Vec<u8>) -> Result<String> {
-    if hash.len() != 20 {
-        return Err(INVALID);
-    }
+fn uuid(mut hash: [u8; 20]) -> Result<String> {
     hash[6] = (hash[6] & 15) | 80;
     hash[8] = (hash[8] & 63) | 128;
     let n = u128::from_be_bytes(hash[..16].try_into().map_err(|_| INVALID)?);
@@ -56,7 +77,7 @@ fn number(v: &Value) -> Result<f64> {
 fn total(v: &Value) -> Result<f64> {
     v.as_array().ok_or(INVALID)?.iter().map(number).sum()
 }
-fn statement(row: &PgRow) -> Result<Value> {
+fn statement(row: &PgRow, key: &identity::Key, course: &str, suffix: &str) -> Result<Value> {
     let kind = text(row, "kind")?;
     let verb = match kind {
         "revocation" => "voided",
@@ -66,24 +87,31 @@ fn statement(row: &PgRow) -> Result<Value> {
         "weighted-grade" | "text-exam" => "scored",
         _ => return Err(INVALID),
     };
-    let mut result = json!({"id":uuid(row.try_get("statement_hash")?)?,"timestamp":instant(text(row,"happened")?)?,
- "actor":{"objectType":"Agent","account":{"homePage":"https://luminovia.org","name":text(row,"actor")?}},
+    let source = text(row, "source_id")?;
+    let subject = if kind == "revocation" {
+        "certificate-service"
+    } else {
+        text(row, "user_id")?
+    };
+    let actor = key.pseudonym(&format!("{}:{subject}", text(row, "organisation_id")?))?;
+    let mut result = json!({"id":key.statement_id(kind,suffix,source)?,"timestamp":instant(text(row,"happened")?)?,
+ "actor":{"objectType":"Agent","account":{"homePage":"https://luminovia.org","name":actor}},
  "verb":{"id":format!("http://adlnet.gov/expapi/verbs/{verb}")}});
     if kind == "revocation" {
         result["object"] =
-            json!({"objectType":"StatementRef","id":uuid(row.try_get("original_hash")?)?});
+            json!({"objectType":"StatementRef","id":key.statement_id("completion","",source)?});
         return Ok(result);
     }
-    let course = format!(
-        "https://luminovia.org/xapi/activities/course/{}",
-        text(row, "course")?
-    );
+    let course = format!("https://luminovia.org/xapi/activities/course/{course}");
     let activity = match kind {
         "attempt" | "h5p-answer" => format!("{course}/quiz/{}", text(row, "version")?),
         "text-exam" => format!("{course}/text-exam/{}", text(row, "version")?),
         "weighted-grade" => format!("{course}/weighted-grade"),
-        "h5p-playback" => format!("{course}/h5p/{}", text(row, "package")?),
-        "scorm-playback" => format!("{course}/scorm/{}", text(row, "package")?),
+        "h5p-playback" => format!("{course}/h5p/{}", key.pseudonym(&format!("h5p:{source}"))?),
+        "scorm-playback" => format!(
+            "{course}/scorm/{}",
+            key.pseudonym(&format!("scorm:{source}:{}", text(row, "part")?))?
+        ),
         _ => course,
     };
     result["object"] = json!({"objectType":"Activity","id":activity});

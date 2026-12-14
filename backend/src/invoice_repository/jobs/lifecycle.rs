@@ -405,9 +405,7 @@ pub(super) async fn staff_edit(
     .bind(key)
     .fetch_one(&mut *db)
     .await?;
-    let request = sqlx::query_scalar("select gen_random_uuid()::text")
-        .fetch_one(&mut *db)
-        .await?;
+    let request = crate::invoice_repository::request_keys::fresh()?;
     manage(
         db,
         Request {

@@ -181,9 +181,7 @@ pub(in crate::invoice_repository::jobs) async fn replace(
         return Err(BAD);
     }
     let mut tx = db.begin().await?;
-    let cancellation: String = sqlx::query_scalar("select gen_random_uuid()::text")
-        .fetch_one(&mut *tx)
-        .await?;
+    let cancellation: String = crate::invoice_repository::request_keys::fresh()?;
     old.release(&mut tx, &cancellation, why, false).await?;
     if allowed.is_some() {
         sqlx::query("update private.handover_write_blocks set authorized_publication=true where job_id=$1::text::uuid and not authorized_publication").bind(&old.job).execute(&mut *tx).await?;
