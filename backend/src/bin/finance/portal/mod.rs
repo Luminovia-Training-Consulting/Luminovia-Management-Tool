@@ -1,0 +1,132 @@
+//! Browser and session API aliases use exactly the same authenticated router,
+//! limits and scoped database connections as the native POST endpoints.
+mod decision;
+mod input;
+mod response;
+
+use axum::{
+    Json, Router,
+    body::Body,
+    extract::{Request, State},
+    http::{HeaderMap, HeaderValue, StatusCode, header},
+    middleware::{self, Next},
+    response::{IntoResponse, Response},
+};
+use luminovia_backend::portal_route::validate_arguments;
+use std::time::Duration;
+
+pub(crate) fn configured(app: Router) -> Result<Router, &'static str> {
+    let Some(value) = std::env::var_os("LUMINOVIA_PORTAL_ORIGIN") else {
+        return Ok(app);
+    };
+    let invalid = "Invalid portal origin";
+    let origin = value.to_str().ok_or(invalid)?;
+    let url = crate::account_auth::endpoint(origin).ok_or(invalid)?;
+    if url.origin().ascii_serialization() != origin {
+        return Err(invalid);
+    }
+    let allowed = HeaderValue::from_str(origin).map_err(|_| invalid)?;
+    // The inner router must match the rewritten URI after the alias gate.
+    Ok(Router::new()
+        .fallback_service(app)
+        .layer(middleware::from_fn_with_state(allowed, ingress)))
+}
+
+type Failure = (StatusCode, &'static str);
+
+async fn ingress(State(allowed): State<HeaderValue>, request: Request, next: Next) -> Response {
+    if !request
+        .uri()
+        .path()
+        .starts_with("/functions/v1/portal-api/")
+    {
+        return next.run(request).await;
+    }
+    let mut headers = HeaderMap::new();
+    headers.insert(
+        header::CACHE_CONTROL,
+        HeaderValue::from_static("no-store, private"),
+    );
+    headers.insert(
+        header::REFERRER_POLICY,
+        HeaderValue::from_static("no-referrer"),
+    );
+    headers.insert(
+        header::X_CONTENT_TYPE_OPTIONS,
+        HeaderValue::from_static("nosniff"),
+    );
+    headers.insert(header::VARY, HeaderValue::from_static("Origin"));
+    let mut result = match dispatch(request, next, allowed, &mut headers).await {
+        Ok(response) => response,
+        Err((status, error)) => (status, Json(serde_json::json!({"error":error}))).into_response(),
+    };
+    headers.insert(
+        "x-request-id",
+        HeaderValue::from(crate::NEXT_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed)),
+    );
+    result.headers_mut().extend(headers);
+    result
+}
+
+async fn dispatch(
+    request: Request,
+    next: Next,
+    allowed: HeaderValue,
+    headers: &mut HeaderMap,
+) -> Result<Response, Failure> {
+    let mut origins = request.headers().get_all(header::ORIGIN).iter();
+    let origin = origins.next();
+    if let Some(value) = origin {
+        if value != allowed || origins.next().is_some() {
+            return Err((StatusCode::FORBIDDEN, "origin_not_allowed"));
+        }
+        headers.insert(header::ACCESS_CONTROL_ALLOW_ORIGIN, allowed);
+        headers.insert(
+            header::ACCESS_CONTROL_EXPOSE_HEADERS,
+            HeaderValue::from_static("Allow, X-Request-Id"),
+        );
+        headers.insert(
+            header::ACCESS_CONTROL_ALLOW_HEADERS,
+            HeaderValue::from_static("authorization,apikey,content-type,x-client-info"),
+        );
+    }
+    let uri = request.uri().clone();
+    let Some(route) = decision::resolve(
+        uri.path(),
+        request.method().as_str(),
+        origin.is_some(),
+        headers,
+    )?
+    else {
+        return Ok(StatusCode::NO_CONTENT.into_response());
+    };
+    let auth = super::bearer(request.headers())
+        .filter(|v| !v.as_bytes()[7..].starts_with(b"lvp_"))
+        .ok_or((StatusCode::UNAUTHORIZED, "authentication_required"))?;
+    let read = request.method() == axum::http::Method::GET;
+    let (body, fields) = tokio::time::timeout(Duration::from_secs(8), input::arguments(request))
+        .await
+        .map_err(|_| (StatusCode::REQUEST_TIMEOUT, "request_timeout"))??;
+    let operation = route.operation;
+    validate_arguments(
+        route,
+        fields
+            .as_object()
+            .ok_or((StatusCode::BAD_REQUEST, "invalid_request"))?,
+    )
+    .map_err(|error| (StatusCode::BAD_REQUEST, error.as_str()))?;
+    let rpc = axum::http::Request::post(format!("/rest/v1/rpc/{operation}"))
+        .header(header::AUTHORIZATION, auth)
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from(body))
+        .map_err(|_| (StatusCode::SERVICE_UNAVAILABLE, "service_unavailable"))?;
+    // A disconnected client must not cancel an admitted write mid-receipt.
+    let response = if read {
+        next.run(rpc).await
+    } else {
+        tokio::spawn(next.run(rpc))
+            .await
+            .map_err(|_| (StatusCode::SERVICE_UNAVAILABLE, "service_unavailable"))?
+    };
+    Ok(response::translate(response).await)
+}

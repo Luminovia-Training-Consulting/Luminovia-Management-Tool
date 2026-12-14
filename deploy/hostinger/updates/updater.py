@@ -725,6 +725,7 @@ class NativeOnly:
     """Check an already provisioned strict installation. Never set a flag or grant."""
     DELIVERY_FLAGS = ("PORTAL_RUST_PUSH_DELIVERY", "PORTAL_RUST_NOTICE_DELIVERY", "PORTAL_RUST_WEBHOOK_DELIVERY")
     WEBSITE = "PORTAL_RUST_WEBSITE_INGRESS"
+    PORTAL = "PORTAL_RUST_PORTAL_INGRESS"
     INTEGRATION = "PORTAL_RUST_INTEGRATION_INGRESS"
     HTTP = "LUMINOVIA_INTEGRATION_HTTP"
     STORAGE = "PORTAL_RUST_STORAGE_ONLY"
@@ -826,8 +827,8 @@ class NativeOnly:
         path = host.private / "web.env"
         # Leave older Compose-only syntax alone when the switch is absent.
         web = {}
-        if path.is_file() and re.search(r"(?m)^\s*(?:export\s+)?PORTAL_RUST_(?:NATIVE_ONLY|STORAGE_ONLY|WEBSITE_INGRESS|INTEGRATION_INGRESS)\b", path.read_text(encoding="utf-8")):
-            web = read_environment(path, unique=("PORTAL_RUST_NATIVE_ONLY", cls.STORAGE, cls.WEBSITE, cls.INTEGRATION))
+        if path.is_file() and re.search(r"(?m)^\s*(?:export\s+)?PORTAL_RUST_(?:NATIVE_ONLY|STORAGE_ONLY|WEBSITE_INGRESS|PORTAL_INGRESS|INTEGRATION_INGRESS)\b", path.read_text(encoding="utf-8")):
+            web = read_environment(path, unique=("PORTAL_RUST_NATIVE_ONLY", cls.STORAGE, cls.WEBSITE, cls.PORTAL, cls.INTEGRATION))
         switch = web.get("PORTAL_RUST_NATIVE_ONLY", "0")
         cls.require(switch in ("0", "1") and os.environ.get("PORTAL_RUST_NATIVE_ONLY", switch) == switch
                     and env.get("PORTAL_RUST_NATIVE_ONLY", switch) == switch)
@@ -840,6 +841,10 @@ class NativeOnly:
             value = env.get(key, "0")
             cls.require(value in ("0", "1") and os.environ.get(key, value) == value
                         and (value == "0" or storage == "1"))
+        portal = env.get(cls.PORTAL, "0")
+        cls.require(portal in ("0", "1") and web.get(cls.PORTAL, "0") == portal
+                    and os.environ.get(cls.PORTAL, portal) == portal
+                    and (portal == "0" or storage == "1"))
         integration = env.get(cls.INTEGRATION, "0")
         cls.require(integration in ("0", "1") and web.get(cls.INTEGRATION, "0") == integration
                     and os.environ.get(cls.INTEGRATION, integration) == integration
@@ -904,6 +909,9 @@ class NativeOnly:
         self.require(self.settings(host.private / "selfhost.env") == env)
         routes = {"PORTAL_RUST_" + flag: "1" for flag in self.WEB}
         self.storage_only = env.get(self.STORAGE, "0") == "1"
+        self.portal = env.get(self.PORTAL, "0") == "1"
+        if self.portal:
+            routes[self.PORTAL] = "1"
         self.integration = env.get(self.INTEGRATION, "0") == "1"
         if self.integration:
             routes[self.INTEGRATION] = "1"
@@ -915,13 +923,15 @@ class NativeOnly:
         edge = {"PORTAL_RUST_" + name.upper() + "_WORKER": "1" for name in NativeRelease.EDGE}
         if self.integration:
             edge[self.INTEGRATION] = "1"
+        if self.portal:
+            edge[self.PORTAL] = "1"
         edge.update(PORTAL_RUST_EDGE_USERS="1", PORTAL_RUST_FINANCE="1")
         if self.storage_only:
             routes[self.STORAGE] = edge[self.STORAGE] = "1"
         self.require(env.get("PORTAL_RUST_RUNTIME") == "1"
                      and all(web.get(k) == v and env.get(k, v) == v for k, v in routes.items())
                      and all(env.get(k) == v for k, v in edge.items())
-                     and all(not k.startswith("PORTAL_RUST_") or k in routes or k in (self.STORAGE, self.WEBSITE, self.INTEGRATION) for k in web)
+                     and all(not k.startswith("PORTAL_RUST_") or k in routes or k in (self.STORAGE, self.WEBSITE, self.PORTAL, self.INTEGRATION) for k in web)
                      and not any(k in env or k in web for k in self.REMOTE[:2]))
         domain = web.get("PORTAL_DOMAIN", "")
         origin = "https://" + domain
@@ -995,6 +1005,7 @@ class NativeOnly:
         for family in ("CHAT", "XAPI", "CALENDAR", "DELETION"):
             roles[family] = env.get("PORTAL_RUST_" + family + "_LOGIN")
         self.service(NativeRelease.API, api, {
+            **({"LUMINOVIA_PORTAL_ORIGIN": origin} if self.portal else {}),
             **db, "LUMINOVIA_CALENDAR_DB_SOCKET": socket, "LUMINOVIA_CALENDAR_DB_DATABASE": "postgres",
             "LUMINOVIA_FINANCE_SUPABASE_URL": public, "LUMINOVIA_FINANCE_PUBLISHABLE_KEY": key,
             "LUMINOVIA_DASHBOARD_SQLX": "1",
@@ -1147,6 +1158,8 @@ class NativeOnly:
     def rendered(self, tree, kind, configuration):
         if kind == "web":
             caddy = (Path(tree) / "deploy/hostinger/Caddyfile").read_text(encoding="utf-8")
+            if self.portal:
+                self.require("{$PORTAL_RUST_PORTAL_INGRESS:0}" in caddy and "reverse_proxy @nativePortal unix//srv/.platform-finance.sock" in caddy)
             if self.integration:
                 self.require("{$PORTAL_RUST_INTEGRATION_INGRESS:0}" in caddy and "unix//srv/.company-integration.sock" in caddy)
             if self.website:
@@ -1166,6 +1179,7 @@ class NativeOnly:
                 self.require(values.get(self.STORAGE, "0") == expected.get(self.STORAGE, "0"))
             if service in ("web", "functions"):
                 self.require(values.get(self.INTEGRATION, "0") == expected.get(self.INTEGRATION, "0"))
+                self.require(values.get(self.PORTAL, "0") == expected.get(self.PORTAL, "0"))
                 self.require(values.get(self.WEBSITE, "0") == expected.get(self.WEBSITE, "0"))
             if service == "functions" and self.website:
                 self.require(not values.get("PORTAL_WEBSITE_INTEGRATION_TOKEN"))
@@ -1255,6 +1269,8 @@ class NativeOnly:
                 names += ' "' + self.STORAGE + '"'
             if service in ("web", "functions") and not self.integration:
                 names += ' "' + self.INTEGRATION + '"'
+            if service in ("web", "functions") and not self.portal:
+                names += ' "' + self.PORTAL + '"'
             if service in ("web", "functions") and not self.website:
                 names += ' "' + self.WEBSITE + '"'
             if service == "functions" and not self.accounts:
@@ -1269,6 +1285,8 @@ class NativeOnly:
                 values.remove(self.WEBSITE + "=0")
             if service in ("web", "functions") and not self.integration and self.INTEGRATION + "=0" in values:
                 values.remove(self.INTEGRATION + "=0")
+            if service in ("web", "functions") and not self.portal and self.PORTAL + "=0" in values:
+                values.remove(self.PORTAL + "=0")
             if service == "functions" and not self.accounts and RemovalAccounts.FLAG + "=0" in values:
                 # Older functions containers predate this opt-in. Missing and 0
                 # both select the default. Reject duplicates and any other value.
@@ -2138,7 +2156,7 @@ class Updater:
 
     # Match the public build URL and publishable-key digest to this instance's configuration.
     def verify_public_build(self, manifest):
-        env = read_environment(self.private / "selfhost.env", unique=("PORTAL_RUST_REMOVAL_", NativeOnly.WEBSITE, NativeOnly.INTEGRATION, *NativeOnly.DELIVERY_FLAGS))
+        env = read_environment(self.private / "selfhost.env", unique=("PORTAL_RUST_REMOVAL_", NativeOnly.WEBSITE, NativeOnly.PORTAL, NativeOnly.INTEGRATION, *NativeOnly.DELIVERY_FLAGS))
         expected = env.get("SUPABASE_PUBLISHABLE_KEY", "")
         url = env.get("SUPABASE_PUBLIC_URL", "")
         if not expected.startswith("sb_publishable_") or not url.startswith("https://"):

@@ -38,7 +38,7 @@ fn method(value: &str) -> Method {
         _ => Method::Other,
     }
 }
-fn method_name(value: Method) -> &'static str {
+pub fn method_name(value: Method) -> &'static str {
     match value {
         Method::Get => "GET",
         Method::Put => "PUT",
@@ -74,6 +74,47 @@ pub fn resolve(body: &[u8]) -> Value {
     let Ok(input) = serde_json::from_slice::<Request>(body) else {
         return Value::Null;
     };
+    let mut fields = Vec::with_capacity(3);
+    let (operation, allowed, error) = match registered(&input.path, &input.method, input.origin) {
+        Outcome::Denied {
+            error,
+            operation,
+            allow,
+        } => (operation, allow, Some(error)),
+        Outcome::Preflight { operation, allow } => (Some(operation), allow, None),
+        Outcome::Dispatch(mut d) => {
+            if let Some(action) = d.action {
+                fields.push(action.argument);
+            }
+            fields.extend(
+                [
+                    d.action.and_then(|a| a.target).or(d.put_target),
+                    d.action.and_then(|a| a.version).or(d.put_version),
+                ]
+                .into_iter()
+                .flatten()
+                .filter(|v| !v.is_empty()),
+            );
+            let operation = d.operation;
+            let allowed = std::mem::take(&mut d.allowed);
+            let error = input.fields.as_ref().and_then(|values| {
+                let parsed = values
+                    .iter()
+                    .map(|(key, value)| (key.as_str(), field(value)))
+                    .collect();
+                validate_object(&after_bearer_format_gate(d), &parsed).err()
+            });
+            (Some(operation), allowed, error)
+        }
+    };
+    let token = TOKEN_ROUTES
+        .iter()
+        .any(|(name, _)| Some(*name) == operation);
+    let allowed = allowed.into_iter().map(method_name).collect::<Vec<_>>();
+    json!({"operation":operation,"allowed":allowed,"token":token,"fields":fields,"error":error.map(|e|e.as_str())})
+}
+
+pub fn registered<'a>(path: &'a str, verb: &str, origin: bool) -> Outcome<'a> {
     let registries = Registries {
         tokens: TOKEN_ROUTES,
         actions: &ACTIONS_MAP,
@@ -81,43 +122,15 @@ pub fn resolve(body: &[u8]) -> Value {
         put_targets: &TARGETS_MAP,
         put_versions: &VERSIONS_MAP,
     };
-    let mut fields = Vec::with_capacity(3);
-    let (operation, allowed, error) =
-        match dispatch(&input.path, method(&input.method), input.origin, registries) {
-            Outcome::Denied {
-                error,
-                operation,
-                allow,
-            } => (operation, allow, Some(error)),
-            Outcome::Preflight { operation, allow } => (Some(operation), allow, None),
-            Outcome::Dispatch(mut d) => {
-                if let Some(action) = d.action {
-                    fields.push(action.argument);
-                }
-                fields.extend(
-                    [
-                        d.action.and_then(|a| a.target).or(d.put_target),
-                        d.action.and_then(|a| a.version).or(d.put_version),
-                    ]
-                    .into_iter()
-                    .flatten()
-                    .filter(|v| !v.is_empty()),
-                );
-                let operation = d.operation;
-                let allowed = std::mem::take(&mut d.allowed);
-                let error = input.fields.as_ref().and_then(|values| {
-                    let parsed = values
-                        .iter()
-                        .map(|(key, value)| (key.as_str(), field(value)))
-                        .collect();
-                    validate_object(&after_bearer_format_gate(d), &parsed).err()
-                });
-                (Some(operation), allowed, error)
-            }
-        };
-    let token = TOKEN_ROUTES
+    dispatch(path, method(verb), origin, registries)
+}
+pub fn validate_arguments(
+    d: Dispatch<'_>,
+    object: &serde_json::Map<String, Value>,
+) -> Result<(), ErrorCode> {
+    let parsed = object
         .iter()
-        .any(|(name, _)| Some(*name) == operation);
-    let allowed = allowed.into_iter().map(method_name).collect::<Vec<_>>();
-    json!({"operation":operation,"allowed":allowed,"token":token,"fields":fields,"error":error.map(|e|e.as_str())})
+        .map(|(key, value)| (key.as_str(), field(value)))
+        .collect();
+    validate_object(&after_bearer_format_gate(d), &parsed)
 }

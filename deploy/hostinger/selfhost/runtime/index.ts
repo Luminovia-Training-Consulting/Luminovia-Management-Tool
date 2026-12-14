@@ -42,6 +42,8 @@ if ((Deno.env.get("PORTAL_RUST_WEBSITE_INGRESS") ?? "0") !== "0") {
 if ((Deno.env.get("PORTAL_RUST_INTEGRATION_INGRESS") ?? "0") !== "0") {
     PORTAL_FUNCTIONS.delete("company-integration");
 }
+const directPortalIngress =
+    (Deno.env.get("PORTAL_RUST_PORTAL_INGRESS") ?? "0") !== "0";
 
 const legacyJwtSigningKey = Deno.env.get("JWT_SECRET");
 const SUPABASE_JWKS = parseJwks(Deno.env.get("SUPABASE_JWKS"));
@@ -368,6 +370,12 @@ Deno.serve({onError}, async (req: Request) => {
     const {pathname} = url;
     const path_parts = pathname.split("/");
     const service_name = path_parts[1];
+    const nativePortalEdgeException =
+        pathname === "/portal-api/v1/token_planning_targets" ||
+        pathname === "/portal-api/v1/token_planning_plan";
+    if (directPortalIngress && service_name === "portal-api" && !nativePortalEdgeException) {
+        return Response.json({error: "not_found"}, {status: 404, headers: {"cache-control": "no-store"}});
+    }
     // The login handler enforces online rate checks. The former recovery route
     // returns 410. The calendar GET uses an owner-issued revocable capability.
     // Other methods and suffixes retain the normal JWT boundary.

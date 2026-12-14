@@ -385,7 +385,10 @@ async fn run() -> Result<(), &'static str> {
     let listener = TcpListener::bind(address)
         .await
         .map_err(|_| "Could not bind the HTTP listener")?;
-    serve(listener, router(application), signal).await
+    let app = router(application);
+    #[cfg(feature = "finance-db")]
+    let app = finance::portal::configured(app)?;
+    serve(listener, app, signal).await
 }
 
 /// Report startup or drain failure through the process exit status.

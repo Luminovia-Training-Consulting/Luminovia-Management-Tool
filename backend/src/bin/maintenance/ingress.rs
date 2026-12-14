@@ -302,6 +302,35 @@ transport http {
 dial_timeout 2s
 response_header_timeout 12s
 }
+}
+@nativePortalInvalid {
+expression `("{$PORTAL_RUST_PORTAL_INGRESS:0}" != "0" && "{$PORTAL_RUST_PORTAL_INGRESS:0}" != "1") || ("{$PORTAL_RUST_PORTAL_INGRESS:0}" == "1" && "{$PORTAL_RUST_STORAGE_ONLY:0}" != "1")`
+path /functions/v1/portal-api/*
+}
+respond @nativePortalInvalid 503
+@nativePortal {
+expression `"{$PORTAL_RUST_PORTAL_INGRESS:0}" == "1" && "{$PORTAL_RUST_STORAGE_ONLY:0}" == "1" && {http.request.orig_uri}.matches("^/backend/functions/v1/portal-api/.+")`
+path /functions/v1/portal-api/*
+not path /functions/v1/portal-api/v1/token_planning_targets /functions/v1/portal-api/v1/token_planning_plan
+}
+reverse_proxy @nativePortal unix//srv/.platform-finance.sock {
+header_up -Cookie
+header_up -Referer
+header_up -apikey
+header_up -sb-api-key
+header_up -Forwarded
+header_up -X-Forwarded-For
+header_up -X-Forwarded-Host
+header_up -X-Forwarded-Proto
+header_up -X-Real-IP
+header_up -Proxy-Authorization
+header_up -X-API-Key
+header_up -X-Supabase-Api-Key
+header_up -X-Auth-Token
+transport http {
+dial_timeout 2s
+response_header_timeout 12s
+}
 }"#;
 
 const ACADEMY_OVERLAY: &str = r#"(academy_pwa_asset) {
@@ -436,6 +465,7 @@ fn validate(raw: &str) -> Result<(), &'static str> {
                 || line.contains("@nativeAcademy")
                 || line.contains("@nativeWebsite")
                 || line.contains("@nativeIntegration")
+                || line.contains("@nativePortal")
                 || line.contains("@storageRecovery")
                 || line.contains("@publicApi")
             {

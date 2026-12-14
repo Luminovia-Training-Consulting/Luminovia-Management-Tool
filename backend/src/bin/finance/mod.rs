@@ -2,6 +2,7 @@
 //! requests use the scoped Rust repository, even when a connection fails.
 
 mod direct;
+pub(super) mod portal;
 mod repository;
 #[cfg(test)]
 mod tests;

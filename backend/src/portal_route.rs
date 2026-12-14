@@ -11,7 +11,7 @@ mod generated;
 #[cfg(feature = "finance-db")]
 mod wire;
 #[cfg(feature = "finance-db")]
-pub use wire::resolve;
+pub use wire::{method_name, registered, resolve, validate_arguments};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Method {
