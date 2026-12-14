@@ -119,7 +119,7 @@ pub(super) const PROJECTIONS: &[Projection] = &[
 ];
 pub(super) fn commands(c: &mut Commands<'_, impl std::io::Write>) -> std::io::Result<()> {
     c.install("assess_lock_","exists(select from private.assessment_course where writable) and current_setting('request.path',true) in
- ('/rpc/course_question_bank_action','/rpc/start_course_quiz_pool','/rpc/save_course_quiz_draft','/rpc/submit_course_exam','/rpc/course_text_exam_action')",&[
+ ('/rpc/course_h5p_question_import','/rpc/course_h5p_collection_import','/rpc/report_course_xapi_delivery','/rpc/course_question_bank_action','/rpc/start_course_quiz_pool','/rpc/save_course_quiz_draft','/rpc/submit_course_exam','/rpc/course_text_exam_action')",&[
  ("installation","singleton","private.installation_identity","singleton","select,update(singleton)"),
  ("run","id","public.course_runs","id in(select id from private.assessment_course)","select,update(id)"),
  ("platform","enabled","private.platform_lms_settings","enabled","select,update(enabled)"),

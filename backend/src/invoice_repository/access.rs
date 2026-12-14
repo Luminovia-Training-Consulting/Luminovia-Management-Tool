@@ -20,15 +20,27 @@ pub(super) async fn authorize(
     all: bool,
 ) -> Result<(), ReadError> {
     let denied = ReadError::Denied;
-    if !all && path == "/rpc/academy_support_access" {
-        sqlx::query("select id from private.academy_support_actor where id=$1::text::uuid and id=auth.uid() and current_user='authenticated'").bind(id).fetch_optional(db).await?.ok_or(denied)?;
-        return Ok(());
+    if super::portal::bootstrap(path) {
+        return super::portal::authorize(db, id, path, all)
+            .await?
+            .then_some(())
+            .ok_or(denied);
     }
-    let r = sqlx::query(ACCESS)
+    if !all && path == "/rpc/academy_support_access" {
+        if sqlx::query("select id from private.academy_support_actor where id=$1::text::uuid and id=auth.uid() and current_user='authenticated'").bind(id).fetch_optional(&mut *db).await?.is_some(){return Ok(())}
+        super::portal::authorize(db, id, path, all).await?;
+        return Err(denied);
+    }
+    // A row already proves password and authenticator clearance. Only a
+    // missing identity needs a second read to expose the precise challenge.
+    let Some(r) = sqlx::query(ACCESS)
         .bind(id)
         .fetch_optional(&mut *db)
         .await?
-        .ok_or(ReadError::Denied)?;
+    else {
+        super::portal::authorize(db, id, path, all).await?;
+        return Err(denied);
+    };
     let academy_delivery = matches!(
         path,
         "/rpc/delivery_preferences" | "/rpc/save_delivery_preferences"
@@ -109,7 +121,10 @@ pub(super) async fn authorize(
         ))
         && !all
         && r.try_get::<bool, _>("participant")?;
-    if !(own_name || learner || r.try_get::<bool, _>("operational")?)
+    let guest_profile = !all
+        && matches!(path, "/rpc/account_me" | "/rpc/save_account_profile")
+        && r.try_get::<bool, _>("guest")?;
+    if !(guest_profile || own_name || learner || r.try_get::<bool, _>("operational")?)
         || (all && !r.try_get::<bool, _>("finance")?)
     {
         return Err(denied);
@@ -190,7 +205,8 @@ fn check_edition(r: &sqlx::postgres::PgRow, path: &str) -> Result<(), ReadError>
         }
     }
     let grace_allowed = match path {
-        "/rpc/admin_audit_events"
+        "/rpc/course_series_for_run"
+        | "/rpc/admin_audit_events"
         | "/rpc/export_admin_audit_events"
         | "/rpc/get_mail_configuration"
         | "/rpc/mail_delivery_failures"
@@ -255,7 +271,9 @@ fn check_edition(r: &sqlx::postgres::PgRow, path: &str) -> Result<(), ReadError>
         | "/rpc/course_class_options"
         | "/rpc/course_evaluation_comments"
         | "/rpc/authenticator_settings_available" => true,
-        "/rpc/clear_administration_activity"
+        "/rpc/plan_course_series"
+        | "/rpc/revise_course_series"
+        | "/rpc/clear_administration_activity"
         | "/rpc/attach_course_session_evidence"
         | "/rpc/academy_save_display_name"
         | "/rpc/academy_save_appearance"

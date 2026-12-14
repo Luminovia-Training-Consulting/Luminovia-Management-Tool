@@ -248,6 +248,14 @@ fn bearer(headers: &HeaderMap) -> Option<HeaderValue> {
     Some(value)
 }
 
+#[cfg(feature = "finance-db")]
+fn rpc_failure(status: StatusCode, code: &str, message: &str) -> Response {
+    (
+        status,
+        axum::Json(serde_json::json!({"code":code,"message":message,"details":null,"hint":null})),
+    )
+        .into_response()
+}
 async fn summary(
     State((repository, capacity)): State<(DashboardRepository, Arc<Semaphore>)>,
     Extension(id): Extension<RequestId>,
@@ -274,12 +282,50 @@ async fn summary(
         && method == Method::GET
         && body.is_empty()
         && uri.query().is_none();
-    if method != Method::POST && !mail_read {
+    let bootstrap = matches!(
+        uri.path(),
+        "/rest/v1/rpc/installation_capabilities"
+            | "/rest/v1/rpc/portal_access"
+            | "/rest/v1/rpc/get_my_permissions"
+    );
+    let probe_read = cfg!(feature = "finance-db")
+        && bootstrap
+        && matches!(method, Method::GET | Method::HEAD)
+        && body.is_empty()
+        && uri.query().is_none();
+    if method != Method::POST && !mail_read && !probe_read {
         let mut response = api_error(StatusCode::METHOD_NOT_ALLOWED, "method_not_allowed", id);
         response
             .headers_mut()
             .insert(header::ALLOW, HeaderValue::from_static("POST"));
         return response;
+    }
+    #[cfg(feature = "finance-db")]
+    if uri.path() == "/rest/v1/rpc/installation_capabilities"
+        && repository.public_probe(&headers)
+        && let Some(Extension(reader)) = direct_reader.as_ref()
+    {
+        if uri.query().is_some()
+            || (!body.is_empty()
+                && !serde_json::from_slice::<serde_json::Value>(&body)
+                    .is_ok_and(|v| v.as_object().is_some_and(|o| o.is_empty())))
+        {
+            return api_error(StatusCode::BAD_REQUEST, "invalid_arguments", id);
+        }
+        let Ok(_permit) = capacity.try_acquire_owned() else {
+            return api_error(StatusCode::SERVICE_UNAVAILABLE, "portal_busy", id);
+        };
+        return match reader.public_installation_capabilities().await {
+            Ok(data) => (
+                [
+                    (header::CONTENT_TYPE, "application/json"),
+                    (header::CACHE_CONTROL, "no-store"),
+                ],
+                data,
+            )
+                .into_response(),
+            Err(_) => api_error(StatusCode::SERVICE_UNAVAILABLE, "portal_unavailable", id),
+        };
     }
     let Some(authorization) = bearer(&headers) else {
         return api_error(StatusCode::UNAUTHORIZED, "authentication_required", id);
@@ -461,9 +507,14 @@ async fn summary(
         };
         return match repository.direct_read(reader, authorization, args).await {
             Err(StatusCode::TOO_MANY_REQUESTS) => (StatusCode::TOO_MANY_REQUESTS,axum::Json(serde_json::json!({"code":"PT429","message":"Request limit reached","details":null,"hint":null}))).into_response(),
+            Err(StatusCode::PRECONDITION_REQUIRED) => rpc_failure(StatusCode::PRECONDITION_REQUIRED,"PT428","Personal password setup required"),
+            Err(StatusCode::PRECONDITION_FAILED) => rpc_failure(StatusCode::PRECONDITION_FAILED,"PT412","Authenticator verification required"),
+            Err(StatusCode::FORBIDDEN) if bootstrap => rpc_failure(StatusCode::FORBIDDEN,"42501","Access denied"),
+            Err(StatusCode::CONFLICT) if matches!(uri.path(),"/rest/v1/rpc/edit_resource_comment"|"/rest/v1/rpc/moderate_resource_comment")=>rpc_failure(StatusCode::CONFLICT,"40001","Comment changed"),
+            Err(StatusCode::TOO_MANY_REQUESTS) if uri.path()=="/rest/v1/rpc/add_resource_comment"=>rpc_failure(StatusCode::TOO_MANY_REQUESTS,"54000","Request rate limit reached"),
             Err(StatusCode::ALREADY_REPORTED) => (StatusCode::CONFLICT,axum::Json(serde_json::json!({"code":"PT409","message":"course_json_existing_match","details":null,"hint":null}))).into_response(),
             Err(StatusCode::CONFLICT) if matches!(uri.path(),"/rest/v1/rpc/company_import_course_json"|"/rest/v1/rpc/company_import_course_json_batch_item") => (StatusCode::CONFLICT,axum::Json(serde_json::json!({"code":"PT409","message":"Course exchange request changed or is no longer available","details":null,"hint":null}))).into_response(),
-            Ok(_) if uri.path()=="/rest/v1/rpc/rename_document" => StatusCode::NO_CONTENT.into_response(),
+            Ok(_) if matches!(uri.path(),"/rest/v1/rpc/rename_document"|"/rest/v1/rpc/save_profile_details"|"/rest/v1/rpc/edit_resource_comment"|"/rest/v1/rpc/moderate_resource_comment") => StatusCode::NO_CONTENT.into_response(),
             Ok(output) => ([(header::CONTENT_TYPE, "application/json")], output).into_response(),
             Err(StatusCode::UNPROCESSABLE_ENTITY) if uri.path()=="/rest/v1/rpc/report_assignment_sick_day" => (StatusCode::BAD_REQUEST,axum::Json(serde_json::json!({"code":"22023","message":"emergency_financial_review_required","details":null,"hint":null}))).into_response(),
             Err(StatusCode::CONFLICT) if uri.path()=="/rest/v1/rpc/course_creator_draft_action" => (StatusCode::CONFLICT,axum::Json(serde_json::json!({"code":"40001","message":"Course draft changed","details":null,"hint":null}))).into_response(),

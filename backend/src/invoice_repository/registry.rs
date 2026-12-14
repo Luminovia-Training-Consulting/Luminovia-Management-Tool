@@ -35,6 +35,11 @@ macro_rules! modules {
  }
 }
 modules! {
+    claims, CLAIMS_ROUTES,ClaimsRequest,claims;
+    comments, COMMENTS_ROUTES,CommentsRequest,comments;
+    portal, PORTAL_ROUTES,PortalAccessRequest,portal;
+    profiles, PROFILES_ROUTES,ProfilesRequest,profiles;
+    course_series, COURSE_SERIES_ROUTES,CourseSeriesRequest,course_series;
     import_orders, IMPORT_ORDERS_ROUTES,ImportOrdersRequest,import_orders;
     organisations, ORGANISATIONS_ROUTES,OrganisationsRequest,organisations;
     oversight, OVERSIGHT_ROUTES,OversightRequest,oversight;

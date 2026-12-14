@@ -38,10 +38,14 @@ mod changes;
 mod channels;
 #[path = "reader/chat.rs"]
 mod chat;
+#[path = "reader/claims.rs"]
+mod claims;
 #[path = "reader/classes.rs"]
 mod classes;
 #[path = "reader/commands.rs"]
 mod commands;
+#[path = "reader/comments.rs"]
+mod comments;
 #[path = "reader/commercial.rs"]
 mod commercial;
 #[path = "reader/company_changes.rs"]
@@ -52,6 +56,8 @@ mod consent;
 mod control;
 #[path = "reader/correction.rs"]
 mod correction;
+#[path = "reader/course_series.rs"]
+mod course_series;
 #[path = "reader/coursework.rs"]
 mod coursework;
 #[path = "reader/creation.rs"]
@@ -146,10 +152,14 @@ mod planner;
 mod planner_blocks;
 #[path = "reader/portable.rs"]
 mod portable;
+#[path = "reader/portal.rs"]
+mod portal;
 #[path = "reader/preferences.rs"]
 mod preferences;
 #[path = "reader/pricing.rs"]
 mod pricing;
+#[path = "reader/profiles.rs"]
+mod profiles;
 #[path = "reader/progress.rs"]
 mod progress;
 #[path = "reader/publication.rs"]
@@ -381,6 +391,7 @@ fn main() -> io::Result<()> {
         .chain(changes::PROJECTIONS)
         .chain(correction::PROJECTIONS)
         .chain(replacements::PROJECTIONS)
+        .chain(portal::PROJECTIONS)
         .chain(integrations::PROJECTIONS)
         .chain(planner_blocks::PROJECTIONS)
         .chain(progress::PROJECTIONS)
@@ -404,6 +415,10 @@ fn main() -> io::Result<()> {
         .chain(participants::PROJECTIONS)
         .chain(messaging::PROJECTIONS)
         .chain(topics::PROJECTIONS)
+        .chain(claims::PROJECTIONS)
+        .chain(comments::PROJECTIONS)
+        .chain(course_series::PROJECTIONS)
+        .chain(profiles::PROJECTIONS)
         .chain(import_orders::PROJECTIONS)
         .chain(oversight::PROJECTIONS)
         .chain(organisations::PROJECTIONS)
@@ -447,6 +462,7 @@ fn main() -> io::Result<()> {
                 | "ws_exam_files"
                 | "filing_visible"
                 | "filing_evidence"
+                | "comment_teaching_outline"
                 | "notice_course_files"
         ) {
             writeln!(
@@ -500,6 +516,11 @@ fn main() -> io::Result<()> {
     knowledge::commands(&mut access)?;
     classes::commands(&mut access)?;
     creator::commands(&mut access)?;
+    claims::commands(&mut access)?;
+    comments::commands(&mut access)?;
+    portal::commands(&mut access)?;
+    profiles::commands(&mut access)?;
+    course_series::commands(&mut access)?;
     import_orders::commands(&mut access)?;
     organisations::commands(&mut access)?;
     oversight::commands(&mut access)?;

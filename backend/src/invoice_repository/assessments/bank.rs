@@ -39,7 +39,7 @@ pub(super) async fn search(db: &mut PgConnection, p: Search) -> Result<Value> {
     }
     Ok(json!({"items":items,"has_more":rows.len()>20}))
 }
-fn item(v: &Value) -> Result<Value> {
+pub(in crate::invoice_repository) fn item(v: &Value) -> Result<Value> {
     keys(v, &["prompt", "options", "correct"])?;
     let prompt = trim(text(v, "prompt")?, 500)?;
     let raw = v["options"].as_array().ok_or(BAD)?;

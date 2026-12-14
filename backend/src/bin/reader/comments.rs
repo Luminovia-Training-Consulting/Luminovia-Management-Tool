@@ -1,0 +1,173 @@
+//! Internal discussion and teaching facts. Visibility gates apply before any
+//! hidden comment or private document data can leave the database.
+use super::{Projection, commands::Commands};
+
+pub(super) const PROJECTIONS: &[Projection] = &[
+    Projection::new(
+        "comment_resource_scope",
+        r#"with requested as (
+ select a.id actor_id,
+   exists(select from private.reader_grants where permission='jobs.manage') jobs,
+   exists(select from private.reader_grants where permission='courses.manage') courses,
+   exists(select from private.reader_roles where role in ('lecturer','senior_lecturer')) teacher,
+   case when op.mutation then c.id end comment_id,
+   case when op.mutation then case when c.job_id is not null then 'job' else 'template' end
+     else current_setting('luminovia.comment_kind',true) end kind,
+   case when op.mutation then coalesce(c.job_id,c.template_id)
+     else nullif(current_setting('luminovia.comment_resource',true),'')::uuid end resource_id
+ from private.reader_identity a cross join private.reader_installation i
+ cross join lateral (select current_setting('request.path',true) in ('/rpc/edit_resource_comment','/rpc/moderate_resource_comment') mutation) op
+ left join private.resource_comments c on op.mutation and c.id=nullif(current_setting('luminovia.comment_id',true),'')::uuid
+ where a.operational and i.edition='internal' and current_setting('request.path',true) in
+ ('/rpc/resource_comments','/rpc/comment_context','/rpc/add_resource_comment','/rpc/edit_resource_comment','/rpc/moderate_resource_comment')
+ )
+ select a.actor_id,a.comment_id,a.kind,j.id resource_id,j.status='archived' archived,a.jobs moderator
+ from requested a join public.jobs j on a.kind='job' and j.id=a.resource_id
+ join private.reader_visible_jobs v on v.id=j.id
+ where a.jobs or a.teacher
+ union all
+ select a.actor_id,a.comment_id,a.kind,t.id,t.archived_at is not null,a.courses
+ from requested a join public.course_templates t on a.kind='template' and t.id=a.resource_id
+ where a.courses or (a.teacher and (
+    t.owner_organisation_id in(select organisation_id from private.reader_lms_clients)
+    or (t.owner_organisation_id is null and exists(select from private.reader_lms_clients m
+       where exists(select from public.course_runs r where r.template_id=t.id and r.organisation_id=m.organisation_id)
+       and not exists(select from public.course_runs r where r.template_id=t.id and r.organisation_id is distinct from m.organisation_id)))
+    or exists(select from public.course_runs r join public.jobs j on j.course_run_id=r.id
+       join public.job_claims c on c.job_id=j.id and c.lecturer_id=a.actor_id and c.status='confirmed'
+       where r.template_id=t.id and (t.owner_organisation_id is null or r.organisation_id=t.owner_organisation_id)
+       and not exists(select from private.reader_company_blocks b where b.organisation_id=r.organisation_id))
+ ))"#,
+    ),
+    Projection::new(
+        "comment_visible",
+        r#"select c.id,c.author_id,p.display_name author_name,
+ case when c.deleted_at is null then c.body else '' end body,
+ c.version,c.hidden,c.deleted_at is not null withdrawn,
+ case when c.hidden and (a.actor_id=c.author_id or a.moderator) then c.moderation_reason else '' end moderation_reason,
+ c.created_at,c.updated_at,c.author_id=a.actor_id mine
+ from private.comment_resource_scope a join private.resource_comments c
+ on (a.kind='job' and c.job_id=a.resource_id) or (a.kind='template' and c.template_id=a.resource_id)
+ join public.profiles p on p.id=c.author_id
+ where (not c.hidden or c.author_id=a.actor_id or a.moderator) and current_setting('request.path',true)='/rpc/resource_comments'"#,
+    ),
+    Projection::new(
+        "comment_actor_receipt",
+        r#"select c.id,c.job_id,c.template_id,c.body,c.version from private.comment_resource_scope a
+ join private.resource_comments c on c.author_id=a.actor_id
+ and c.request_id=nullif(current_setting('luminovia.comment_request',true),'')::uuid
+ where not a.archived and current_setting('request.path',true)='/rpc/add_resource_comment'"#,
+    ),
+    Projection::new(
+        "comment_actor_rate",
+        r#"select (select count(*) from private.resource_comments c
+ where c.author_id=a.actor_id and c.created_at>statement_timestamp()-interval '1 minute') minute,
+ (select count(*) from private.resource_comments c
+ where c.author_id=a.actor_id and c.created_at>statement_timestamp()-interval '1 day') day
+ from private.comment_resource_scope a
+ where not a.archived and current_setting('request.path',true)='/rpc/add_resource_comment'"#,
+    ),
+    Projection::new(
+        "comment_teaching_run",
+        r#"select r.id,r.time_zone,a.id actor_id,
+ exists(select from private.reader_grants where permission='courses.manage') manager
+ from private.reader_identity a cross join private.reader_installation i
+ join public.course_runs r on r.id=nullif(current_setting('luminovia.comment_teaching_run',true),'')::uuid
+ where a.operational and i.edition='internal' and r.archived_at is null and (
+ current_setting('request.path',true)='/rpc/course_teaching_outline_access' or
+ (current_setting('request.path',true)='/rpc/mark_course_exam_prepared' and i.enabled))"#,
+    ),
+    Projection::new(
+        "comment_teaching_staff",
+        r#"select distinct r.id,p.id lecturer_id
+ from private.comment_teaching_run r join public.jobs j on j.course_run_id=r.id and j.status<>'archived'
+ join public.job_claims c on c.job_id=j.id and c.status='confirmed'
+ join public.profiles p on p.id=c.lecturer_id and p.active
+ join public.assignment_sessions s on s.claim_id=c.id and s.released_at is null
+ where (p.id=r.actor_id or (r.manager and current_setting('request.path',true)='/rpc/course_teaching_outline_access'))
+ and (exists(select from public.user_roles u where u.user_id=p.id and u.role in ('lecturer','senior_lecturer'))
+   or (exists(select from public.user_roles u where u.user_id=p.id and u.role='admin')
+   and exists(select from public.user_roles u join public.role_permissions rp on rp.role=u.role
+      where u.user_id=p.id and rp.permission='jobs.manage')))
+ and date_trunc('day',s.starts_at at time zone r.time_zone)
+   <= date_trunc('day',(s.ends_at-interval '1 microsecond') at time zone r.time_zone)"#,
+    ),
+    Projection::new(
+        "comment_teaching_outline",
+        r#"select v.id version_id,v.original_name name,v.mime_type,v.size_bytes,v.sha256
+ from private.comment_teaching_staff s join private.course_teaching_outlines o
+   on o.course_run_id=s.id and o.lecturer_id=s.lecturer_id
+ join public.document_versions v on v.id=o.version_id and v.uploaded_by=o.lecturer_id
+ join public.documents d on d.id=v.document_id
+ where current_setting('request.path',true)='/rpc/course_teaching_outline_access'
+ and v.id=nullif(current_setting('luminovia.comment_teaching_version',true),'')::uuid
+ and d.scope='personal' and d.kind='material' and d.owner_id=o.lecturer_id and d.uploaded_by=o.lecturer_id
+ and d.deleted_at is null and v.status='clean' and v.sha256 ~ '^[0-9a-f]{64}$'
+ and not exists(select from private.learning_file_fences f where f.id=d.id)
+ and not exists(select from private.support_attachments x where x.document_id=d.id)
+ and not exists(select from private.accounting_customer_invoices x where x.document_id=d.id)
+ and not exists(select from private.accounting_customer_credit_notes x where x.document_id=d.id)
+ and not exists(select from private.company_invoice_intakes x where x.document_id=d.id and x.status='pending')"#,
+    ),
+];
+
+pub(super) fn commands(c: &mut Commands<'_, impl std::io::Write>) -> std::io::Result<()> {
+    c.install(
+       "comment_add_",
+       "current_setting('request.path',true)='/rpc/add_resource_comment' and exists(select from private.comment_resource_scope where not archived)",
+       &[
+          ("row","id,job_id,template_id,author_id,request_id,body","private.resource_comments",
+           "author_id=auth.uid() and request_id=nullif(current_setting('luminovia.comment_request',true),'')::uuid
+            and exists(select from private.comment_resource_scope a where not a.archived and (
+             (a.kind='job' and job_id=a.resource_id and template_id is null)
+             or (a.kind='template' and template_id=a.resource_id and job_id is null)))",
+           "select(id),insert(job_id,template_id,author_id,request_id,body)"),
+          ("audit","actor_id,action,resource_id","public.audit_events",
+           "actor_id=auth.uid() and action='comment.created' and resource_id in(select id from private.comment_actor_receipt)","insert"),
+       ],
+    )?;
+    c.install(
+       "comment_edit_",
+       "current_setting('request.path',true)='/rpc/edit_resource_comment' and exists(select from private.comment_resource_scope where not archived)",
+       &[
+          ("row","id,version,body,hidden,moderation_reason,deleted_at,updated_at","private.resource_comments",
+           "author_id=auth.uid() and id in(select comment_id from private.comment_resource_scope where not archived)",
+           "select,update(version,body,updated_at)"),
+          ("revision","comment_id,version,actor_id,previous_body,action","private.resource_comment_revisions",
+           "actor_id=auth.uid() and action='edit' and comment_id in(select id from private.comment_edit_row where deleted_at is null)",
+           "insert"),
+          ("audit","actor_id,action,resource_id","public.audit_events",
+           "actor_id=auth.uid() and action='comment.edited' and resource_id in(select id from private.comment_edit_row where deleted_at is null)",
+           "insert"),
+       ],
+    )?;
+    c.install(
+       "comment_moderate_",
+       "current_setting('request.path',true)='/rpc/moderate_resource_comment' and exists(select from private.comment_resource_scope where moderator)",
+       &[
+          ("row","id,version,body,hidden,moderation_reason,deleted_at,updated_at","private.resource_comments",
+           "id in(select comment_id from private.comment_resource_scope where moderator)",
+           "select,update(version,hidden,moderation_reason,updated_at)"),
+          ("revision","comment_id,version,actor_id,previous_body,action,reason","private.resource_comment_revisions",
+           "actor_id=auth.uid() and action in ('hide','restore') and comment_id in(select id from private.comment_moderate_row where deleted_at is null)",
+           "insert"),
+          ("audit","actor_id,action,resource_id,details","public.audit_events",
+           "actor_id=auth.uid() and action in ('comment.hidden','comment.restored')
+            and resource_id in(select id from private.comment_moderate_row where deleted_at is null)",
+           "insert"),
+       ],
+    )?;
+    c.install(
+       "comment_teaching_write_",
+       "current_setting('request.path',true)='/rpc/mark_course_exam_prepared' and exists(select from private.comment_teaching_run)",
+       &[
+          ("actor","id","public.profiles","id=auth.uid() and active","select,update(id)"),
+          ("exam","run_id,version","private.course_exam_settings",
+           "required and run_id in(select id from private.comment_teaching_staff where lecturer_id=auth.uid())",
+           "select,update(run_id)"),
+          ("preparation","run_id,lecturer_id,exam_version,prepared_at","private.course_exam_preparation",
+           "(run_id,lecturer_id) in(select id,lecturer_id from private.comment_teaching_staff where lecturer_id=auth.uid())",
+           "select,insert(run_id,lecturer_id,exam_version),update(exam_version,prepared_at)"),
+       ],
+    )
+}

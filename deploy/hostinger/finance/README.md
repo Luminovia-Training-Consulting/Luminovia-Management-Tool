@@ -701,3 +701,5 @@ The assessment and enrolment APIs enforce visibility, exam state and delivery ac
 Workspace edits share the completion reader. Quiz solutions and unfiltered workspace facts are not granted to the caller. LTI deep links require the installation session table. Task retries verify the original payload, and training escalations pin the issue fingerprint, chosen deadline and course before generating history and an assignment notification.
 
 Company import receipts retain the caller and target. A duplicate course and a changed receipt produce distinct PT409 messages. Table rows dispatch to the same guarded Rust handlers as form submissions. Mail delivery diagnostics also retain the existing no-argument GET endpoint.
+
+The boot endpoints preserve GET and HEAD with no query or request body. Only installation capabilities accept the configured public key as anonymous access. A bad bearer cannot downgrade to a public request. Authenticated requests return the password and authenticator challenges when applicable. Series revisions and linked copies reuse the existing Rust editor, pricing and material handlers.

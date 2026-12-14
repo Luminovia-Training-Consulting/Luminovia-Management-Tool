@@ -11,6 +11,9 @@ mod assessments;
 mod assistance;
 mod attendance;
 mod capabilities;
+mod claims;
+mod comments;
+mod course_series;
 mod coursework;
 mod enrolments;
 mod exams;
@@ -29,6 +32,8 @@ mod participants;
 mod pathways;
 mod people;
 mod planner_blocks;
+mod portal;
+mod profiles;
 mod progress;
 mod readiness;
 mod registry;
@@ -107,6 +112,8 @@ pub struct InvoiceSession {
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum ReadError {
+    PasswordSetup,
+    AuthenticatorRequired,
     ExistingCourse,
     RateLimited,
     FinancialReview,

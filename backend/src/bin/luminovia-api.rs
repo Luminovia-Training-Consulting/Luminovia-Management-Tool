@@ -112,6 +112,15 @@ async fn bounded_request(request: Request, next: Next, id: RequestId) -> Respons
                 "/rest/v1/rpc/company_import_course_json"
                 | "/rest/v1/rpc/company_import_course_json_batch_item" => 256 * 1024,
                 "/rest/v1/rpc/import_table_row" => 128 * 1024,
+                "/rest/v1/rpc/save_profile_details" => 80 * 1024,
+                "/rest/v1/rpc/save_account_profile" => 128 * 1024,
+                "/rest/v1/rpc/plan_course_series"
+                | "/rest/v1/rpc/revise_course_series"
+                | "/rest/v1/rpc/course_h5p_question_import"
+                | "/rest/v1/rpc/course_h5p_collection_import" => 256 * 1024,
+                "/rest/v1/rpc/submit_company_invoice_intake"
+                | "/rest/v1/rpc/register_customer_invoice"
+                | "/rest/v1/rpc/register_customer_credit_note" => 32 * 1024,
                 luminovia_backend::invoice_repository::BATCH => 2 * 1024 * 1024,
                 "/rest/v1/rpc/configure_learning_program_curriculum" => 512 * 1024,
                 "/rest/v1/rpc/import_course_session_attendance"

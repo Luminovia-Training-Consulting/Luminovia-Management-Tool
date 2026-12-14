@@ -10,7 +10,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use sqlx::{PgConnection, Row};
 use std::collections::BTreeSet;
-mod bank;
+pub(super) mod bank;
 mod exam;
 mod grade;
 mod quiz;
@@ -73,7 +73,7 @@ fn deadline(base: Timestamp, minutes: i32) -> Result<Timestamp> {
     Timestamp::from_microsecond(base.as_microsecond() + i64::from(minutes) * 60000000)
         .map_err(|_| INVALID)
 }
-struct Access {
+pub(super) struct Access {
     run: String,
     actor: String,
     internal: bool,
@@ -100,7 +100,7 @@ async fn access(db: &mut PgConnection, run: &str) -> Result<Access> {
         writable: r.try_get("writable")?,
     })
 }
-async fn lock(db: &mut PgConnection, run: &str, staff: bool) -> Result<Access> {
+pub(super) async fn lock(db: &mut PgConnection, run: &str, staff: bool) -> Result<Access> {
     let a = access(db, run).await?;
     if !a.writable || if staff { !a.staff } else { !a.learner } {
         return Err(DENIED);

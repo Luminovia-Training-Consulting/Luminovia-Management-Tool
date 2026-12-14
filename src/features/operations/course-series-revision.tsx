@@ -542,7 +542,7 @@ export default function CourseSeriesRevision({
     refetchOnWindowFocus: false,
     queryFn: async ({ signal }) => {
       const { data, error } = await db()
-        .rpc("course_series_for_run", { p_course_id: courseId }, { get: true })
+        .rpc("course_series_for_run", { p_course_id: courseId })
         .abortSignal(signal);
       if (error) throw error;
       return courseSeriesSnapshot.parse(data);

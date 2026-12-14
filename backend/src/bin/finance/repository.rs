@@ -60,6 +60,20 @@ fn endpoint(base: &str) -> Option<Url> {
 }
 
 impl DashboardRepository {
+    // A bad or duplicate bearer must never be treated as an anonymous probe.
+    #[cfg(feature = "finance-db")]
+    pub(super) fn public_probe(&self, headers: &axum::http::HeaderMap) -> bool {
+        let mut keys = headers.get_all("apikey").iter();
+        if keys.next() != Some(&self.key) || keys.next().is_some() {
+            return false;
+        }
+        let mut auth = headers.get_all(AUTHORIZATION).iter();
+        let Some(token) = auth.next() else {
+            return true;
+        };
+        auth.next().is_none()
+            && token.as_bytes().strip_prefix(b"Bearer ") == Some(self.key.as_bytes())
+    }
     pub(super) fn new(base: &str, key: &str) -> Option<Self> {
         let endpoint = endpoint(base)?;
         let suffix = key.strip_prefix("sb_publishable_")?;
@@ -165,6 +179,8 @@ impl DashboardRepository {
         }
         .map_err(|error| match error {
             ReadError::ExistingCourse => StatusCode::ALREADY_REPORTED,
+            ReadError::PasswordSetup => StatusCode::PRECONDITION_REQUIRED,
+            ReadError::AuthenticatorRequired => StatusCode::PRECONDITION_FAILED,
             ReadError::Conflict => StatusCode::CONFLICT,
             ReadError::RateLimited => StatusCode::TOO_MANY_REQUESTS,
             ReadError::FinancialReview => StatusCode::UNPROCESSABLE_ENTITY,

@@ -1,0 +1,179 @@
+use super::*;
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Input {
+    p_organisation_id: String,
+    p_template_id: String,
+    p_time_zone: String,
+    p_runs: Vec<Value>,
+    p_request_id: Option<String>,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Selection {
+    id: String,
+    revision: i32,
+    apply_delivery: bool,
+}
+async fn preset(db: &mut PgConnection, org: &str, row: &Value) -> Result<(Option<String>, Value)> {
+    if row["operational_preset"].is_null() {
+        return Ok((None, Value::Null));
+    }
+    let s: Selection = parse(row["operational_preset"].clone())?;
+    let (revision,archived,raw):(i32,bool,String)=sqlx::query_as("select revision,archived_at is not null,config::text from private.calendar_presets where id=$1::text::uuid for share").bind(id(&s.id)?).fetch_optional(&mut *db).await?.ok_or(DENIED)?;
+    if archived || revision != s.revision {
+        return Err(CONFLICT);
+    }
+    let config = decode(raw)?;
+    let contact = config["contact_id"].as_str().map(id).transpose()?;
+    if let Some(key) = &contact {
+        sqlx::query("select id from private.calendar_contacts where id=$1::text::uuid for share")
+            .bind(key)
+            .fetch_optional(&mut *db)
+            .await?
+            .ok_or(DENIED)?;
+    }
+    let mut delivery = Value::Null;
+    if !config["delivery"].is_null() {
+        let locations = if config["delivery"]["venue_id"].is_string() {
+            venues::locations(db, org).await?
+        } else {
+            vec![]
+        };
+        let resolved =
+            delivery_plan::resolve(config["delivery"].clone(), &Value::Null, true, &locations)?;
+        if s.apply_delivery {
+            let expected = if resolved["mode"] == "onsite" {
+                "onsite"
+            } else {
+                "online"
+            };
+            if row["delivery_type"] != expected {
+                return Err(BAD);
+            }
+            delivery = resolved;
+        }
+    }
+    Ok((contact, delivery))
+}
+pub(super) async fn plan(db: &mut PgConnection, p: Input) -> Result<Value> {
+    let (manager, internal, _) = actor(db, true).await?;
+    let org = id(&p.p_organisation_id)?;
+    let template = id(&p.p_template_id)?;
+    let zone = TimeZone::get(&p.p_time_zone).map_err(|_| BAD)?;
+    let key = p.p_request_id.as_deref().map(id).transpose()?;
+    if !(2..=12).contains(&p.p_runs.len()) {
+        return Err(BAD);
+    }
+    if internal && p.p_runs.iter().any(|r| r["class_id"].is_string()) {
+        if !manager {
+            sqlx::query("select organisation_id from private.reader_lms_clients where organisation_id=$1::text::uuid").bind(&org).fetch_optional(&mut *db).await?.ok_or(DENIED)?;
+        }
+        sqlx::query("select enabled from private.calendar_platform for share")
+            .fetch_optional(&mut *db)
+            .await?
+            .ok_or(DENIED)?;
+    }
+    company(db, &org).await?;
+    let digest =
+        Sha256::digest(canonical(&json!([org, template, p.p_time_zone, p.p_runs])).as_bytes())
+            .to_vec();
+    if let Some(request) = &key {
+        sqlx::query("select pg_advisory_xact_lock(hashtextextended('course-series-request:'||auth.uid()::text||':'||$1::text,0))").bind(request).execute(&mut *db).await?;
+        let previous:Option<(Vec<u8>,String,bool)>=sqlx::query_as("select request_digest,to_jsonb(run_ids)::text,(select count(*) from private.calendar_runs r where r.id=any(q.run_ids) and r.organisation_id=$2::text::uuid)=cardinality(run_ids) from private.calendar_requests q where request_id=$1::text::uuid and actor_id=auth.uid()").bind(request).bind(&org).fetch_optional(&mut *db).await?;
+        if let Some((hash, ids, available)) = previous {
+            if hash != digest || !available {
+                return Err(CONFLICT);
+            }
+            return Ok(json!({"run_ids":decode(ids)?,"conflicts":[]}));
+        }
+    }
+    let exam:bool=sqlx::query_scalar("select exam_required from private.calendar_templates where id=$1::text::uuid and archived_at is null and (owner_organisation_id=$2::text::uuid or ($3 and owner_organisation_id is null)) and ($3 or (building_block_id is null and building_block_source_id is null)) for share").bind(&template).bind(&org).bind(manager).fetch_optional(&mut *db).await?.ok_or(DENIED)?;
+    let mut runs = vec![];
+    let mut defaults = vec![];
+    for row in &p.p_runs {
+        if row.as_object().is_none_or(|o| {
+            o.keys().any(|k| {
+                !matches!(
+                    k.as_str(),
+                    "delivery_type"
+                        | "venue"
+                        | "class_id"
+                        | "sessions"
+                        | "operational_preset"
+                        | "pattern"
+                )
+            })
+        }) {
+            return Err(BAD);
+        }
+        let (mode, venue) = (text(&row["delivery_type"])?, text(&row["venue"])?);
+        if !matches!(mode, "online" | "onsite")
+            || venue.chars().count() > 500
+            || venue.chars().any(char::is_control)
+        {
+            return Err(BAD);
+        }
+        let slots = calendar::sessions(row, &zone, false)?;
+        let class = if row["class_id"].is_null() {
+            None
+        } else {
+            let key = id(text(&row["class_id"])?)?;
+            sqlx::query(
+                "select id from private.calendar_classes where id=$1::text::uuid for key share",
+            )
+            .bind(&key)
+            .fetch_optional(&mut *db)
+            .await?
+            .ok_or(DENIED)?;
+            Some(key)
+        };
+        let config = preset(db, &org, row).await?;
+        runs.push(calendar::Run::new(class, mode, venue, &config.1, slots));
+        defaults.push(config);
+    }
+    if key.is_some() {
+        lock(db, &org).await?
+    }
+    let conflicts = calendar::conflicts(db, &runs, &[]).await?;
+    if key.is_none() || !conflicts.is_empty() {
+        return Ok(json!({"run_ids":[],"conflicts":conflicts}));
+    }
+    let mut ids = Vec::new();
+    let mut patterns = json!({});
+    for ((input, run), (contact, delivery)) in p.p_runs.iter().zip(runs).zip(defaults) {
+        let key:String=sqlx::query_scalar("insert into private.calendar_new_run(template_id,organisation_id,time_zone,delivery_type,venue,published,creation_origin) values($1::text::uuid,$2::text::uuid,$3,$4,$5,false,$6) returning id::text")
+ .bind(&template).bind(&org).bind(&p.p_time_zone).bind(text(&input["delivery_type"])?).bind(text(&input["venue"])?).bind(if manager{"staff"}else{"company"}).fetch_one(&mut *db).await?;
+        target(db, &key).await?;
+        for &slot in &run.slots {
+            insert_slot(db, &key, slot).await?;
+        }
+        if exam {
+            sqlx::query("insert into private.calendar_exam(run_id,required,updated_by) values($1::text::uuid,true,auth.uid())").bind(&key).execute(&mut *db).await?;
+        }
+        audit(
+            db,
+            &key,
+            "course.run.saved",
+            json!({"created":true,"session_count":run.slots.len()}),
+        )
+        .await?;
+        settings(db, &key, contact.as_deref(), &delivery, false).await?;
+        if let Some(class) = run.class {
+            sqlx::query("insert into private.calendar_assignment(course_id,organisation_id,class_id,version) values($1::text::uuid,$2::text::uuid,$3::text::uuid,1)").bind(&key).bind(&org).bind(&class).execute(&mut *db).await?;
+            audit(
+                db,
+                &key,
+                "course.class.changed",
+                json!({"previous_class_id":null,"class_id":class}),
+            )
+            .await?;
+        }
+        if let Some(pattern) = input.get("pattern") {
+            patterns[&key] = pattern.clone()
+        }
+        ids.push(key);
+    }
+    sqlx::query("insert into private.calendar_requests(actor_id,request_id,request_digest,run_ids,organisation_id,time_zone,patterns) values(auth.uid(),$1::text::uuid,$2,$3::text::uuid[],$4::text::uuid,$5,$6::text::jsonb)").bind(key).bind(digest).bind(format!("{{{}}}",ids.join(","))).bind(org).bind(p.p_time_zone).bind(patterns.to_string()).execute(db).await?;
+    Ok(json!({"run_ids":ids,"conflicts":[]}))
+}
