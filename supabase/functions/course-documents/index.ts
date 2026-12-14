@@ -1,4 +1,4 @@
-import { nativeUser, nativeService } from "../_shared/native.ts";
+import { nativeUser, nativeService, storageOnly } from "../_shared/native.ts";
 import {documentFacts} from "./rust-facts.ts";
 import {withRequestLogging} from "../_shared/request-logging.ts";
 import {createClient} from "npm:@supabase/supabase-js@2.119.0";
@@ -39,7 +39,8 @@ Deno.serve(withRequestLogging("course-documents",
             if (error) throw new Error("document_unavailable");
         },
         rpc: async (token, name, args) => {
-            if ((name === "assignment_confirmation" || name === "finance_statement") && Deno.env.get("PORTAL_RUST_FINANCE") === "1") {
+            if ((name === "assignment_confirmation" || name === "finance_statement") &&
+                (storageOnly || Deno.env.get("PORTAL_RUST_FINANCE") === "1")) {
                 return await documentFacts(token, name, args);
             }
             const {data, error} = await nativeUser(token,name,args,()=>caller(token).rpc(name, args));

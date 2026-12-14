@@ -16,3 +16,31 @@ Provision the [dedicated xAPI login](../../../deploy/hostinger/finance/README.md
 * Each enabled worker's `/etc/luminovia/workers/<family>.env` must specify the same lowercase `LUMINOVIA_INSTALLATION_ID` UUID, invoice socket and database. Set `LUMINOVIA_WORKER_DB_LOGIN` and `LUMINOVIA_WORKER_DB_PASSWORD_FILE` for dedicated workers, invoice credentials additionally for mail and invoice plus command credentials for platform. Keep the systemd worker identity and per-unit IPC credential path from the template.
 
 The updater checks the current and staged Compose models, effective container switches, active Rust process configuration and selected release binaries. The optional account bridge checks that its HMAC copies match and differ from the Edge key. It never prints them. Review the [projection release gates](projection-releases.md) before a binary upgrade. Runtime authentication and the normal application health checks remain necessary. The strict profile covers the browser gateway and the listed native Edge paths. Other internal clients and separately approved workers need independent review. This profile authorizes no RPC or trigger retirement.
+
+## Disable legacy business transports
+
+Use `PORTAL_RUST_STORAGE_ONLY=1` in **both** web.env and selfhost.env only
+after the native-only gateway, all native Edge workers, the isolated removal
+service with its separate Auth issuer, the mail relay and the webhook worker
+have been provisioned, reviewed and activated. Keep `PORTAL_RUST_NATIVE_ONLY=1`
+and the other switches above. The updater compares flags on disk, in rendered
+Compose and in running services. It never turns the profile on automatically.
+
+Refresh the command projections and the API together, including
+`save_own_expertise`. Update all active clients first. In this mode only
+GET and HEAD reach PostgREST tables from the browser. The gateway rejects
+unhandled writes. A strict Edge isolate refuses incomplete switches before
+starting. Calendar subscriptions terminate in the Rust service. The internal
+calendar Edge endpoint no longer processes subscription tokens.
+
+Pass `PORTAL_RUST_STORAGE_ONLY=1` to separately managed push, notification
+mail, xAPI and webhook dispatchers as well. Set their respective native
+transports first and remove all superseded notification, push and webhook
+service credentials. Keep the xAPI operator login and destination
+credentials separate. The updater cannot assert the environment of
+independently managed consumers.
+
+This switch selects transports. It does not remove database routines, change
+row policies, revoke other database clients, disable scheduled jobs, or prove
+that every integration has migrated. Reconcile the live catalogue and all
+consumers before any retirement.

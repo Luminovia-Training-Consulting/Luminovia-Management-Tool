@@ -116,7 +116,26 @@ pub(super) fn commands(c: &mut Commands<'_, impl std::io::Write>) -> std::io::Re
  ("settings","organisation_id,enabled,activation,self_service,version,updated_by,updated_at,webhook_access_epoch","private.company_premium_settings","organisation_id in(select id from private.catalogue_licence)","select,insert(organisation_id),update(activation,version,updated_by,updated_at,webhook_access_epoch)"),
  ("entitled","organisation_id,enabled,version,self_service,updated_by,updated_at,webhook_access_epoch","private.company_premium_settings","organisation_id in(select id from private.catalogue_licence where staff)","select,update(enabled,self_service,version,updated_by,updated_at,webhook_access_epoch)")
  ])?;
-    c.install("deselect_","current_setting('request.path',true) in ('/rpc/course_catalogue_json_apply','/rpc/set_lecturer_expertise') and (select roles and verify from private.catalogue_actor) and exists(select from private.catalogue_people where active and id::text=current_setting('luminovia.deselect_user',true)) and not exists(select from public.lecturer_topics where user_id::text=current_setting('luminovia.deselect_user',true) and topic_id::text=current_setting('luminovia.deselect_topic',true))",&[
+    // The self-service path uses the operational account predicate, with
+    // neither a caller-supplied target nor access to verification fields.
+    let own = "current_user='authenticated' and current_setting('request.method',true)='POST'
+        and current_setting('request.path',true)='/rpc/save_own_expertise'
+        and exists(select from private.catalogue_actor where id=auth.uid())";
+    c.install("own_expertise_",own,&[
+        ("selected","topic_id","public.lecturer_topics","user_id=auth.uid()","select"),
+        ("links","user_id,topic_id,verified","public.lecturer_topics",
+            "user_id=auth.uid() and not verified and (valid_until is null or topic_id::text=current_setting('luminovia.deselect_topic',true))",
+            "select,insert(user_id,topic_id),delete"),
+    ])?;
+    let deselect = format!("(
+        (current_setting('request.path',true) in ('/rpc/course_catalogue_json_apply','/rpc/set_lecturer_expertise')
+            and (select roles and verify from private.catalogue_actor)
+            and exists(select from private.catalogue_people where active and id::text=current_setting('luminovia.deselect_user',true)))
+        or ({own} and auth.uid()::text=current_setting('luminovia.deselect_user',true)))
+        and not exists(select from public.lecturer_topics
+            where user_id::text=current_setting('luminovia.deselect_user',true)
+            and topic_id::text=current_setting('luminovia.deselect_topic',true))");
+    c.install("deselect_",&deselect,&[
  ("state","user_id,topic_id,version,evidence_id","private.qualification_states","user_id::text=current_setting('luminovia.deselect_user',true) and topic_id::text=current_setting('luminovia.deselect_topic',true)","select,update(version,evidence_id)"),
  ("proof","id,user_id,topic_id,withdrawn_at","private.qualification_evidence","user_id::text=current_setting('luminovia.deselect_user',true) and topic_id::text=current_setting('luminovia.deselect_topic',true) and id in(select evidence_id from private.deselect_state)","select(id,withdrawn_at),update(withdrawn_at)"),
  ("events","user_id,topic_id,actor_id,action,version,evidence_id","private.qualification_events","user_id::text=current_setting('luminovia.deselect_user',true) and topic_id::text=current_setting('luminovia.deselect_topic',true) and actor_id=auth.uid() and action='deselect' and version in(select version from private.deselect_state)","insert(user_id,topic_id,actor_id,action,version,evidence_id)")

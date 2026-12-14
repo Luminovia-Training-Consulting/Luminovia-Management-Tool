@@ -6,6 +6,7 @@ pub(crate) const TOPIC_LOCK: &str =
     "select archived_at is null from private.taxonomy_selected_topics t
  where t.id=any($1::text[]::uuid[]) order by t.id for share";
 // Topic writes
+pub(crate) const OWN_EXPERTISE: &str = "insert into private.own_expertise_links(user_id,topic_id) values(auth.uid(),$1::text::uuid) on conflict do nothing";
 pub(crate) const LECTURER: &str = "insert into private.catalogue_edit_expertise(user_id,topic_id) values($1::text::uuid,$2::text::uuid) on conflict do nothing";
 pub(crate) const EDIT_TEMPLATE: &str = "insert into private.edit_topic(template_id,topic_id) select $1::text::uuid,id::uuid from unnest($2::text[]) as x(id)";
 pub(crate) const IMPORT_TEMPLATE: &str = "insert into private.import_taxonomy(template_id,topic_id)

@@ -21,6 +21,11 @@ const destinationName =
 /** Require an exact operator-configured HTTPS destination for each tenant and alias. */
 export function webhookConfiguration(env) {
   const flag = env.PORTAL_RUST_WEBHOOK_WORKER ?? "0";
+  const storage = env.PORTAL_RUST_STORAGE_ONLY ?? "0";
+  if (!["0", "1"].includes(storage) ||
+    (storage === "1" && (flag !== "1" || env.PORTAL_WEBHOOK_SERVICE_KEY))) {
+    throw new Error("invalid_webhook_configuration");
+  }
   if (flag === "1") {
     const nativeKeyFile = env.LUMINOVIA_WEBHOOK_WORKER_KEY_FILE;
     if (typeof nativeKeyFile !== "string" || !isAbsolute(nativeKeyFile) ||

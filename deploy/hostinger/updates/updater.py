@@ -674,6 +674,7 @@ class RemovalAccounts:
 
 class NativeOnly:
     """Check an already provisioned strict installation. Never set a flag or grant."""
+    STORAGE = "PORTAL_RUST_STORAGE_ONLY"
     WEB = ("NATIVE_ONLY", "FINANCE", "PRICING", "CHAT", "XAPI", "MAIL", "DELETION", "PLANS", "CALENDAR")
     REMOTE = ("LUMINOVIA_CALENDAR_SERVICE_ROLE_KEY", "LUMINOVIA_CALENDAR_SUPABASE_URL",
               "SUPABASE_SERVICE_ROLE_KEY", "SERVICE_ROLE_KEY")
@@ -772,13 +773,20 @@ class NativeOnly:
         path = host.private / "web.env"
         # Leave older Compose-only syntax alone when the switch is absent.
         web = {}
-        if path.is_file() and re.search(r"(?m)^\s*(?:export\s+)?PORTAL_RUST_NATIVE_ONLY\b", path.read_text(encoding="utf-8")):
-            web = read_environment(path, unique=("PORTAL_RUST_NATIVE_ONLY",))
+        if path.is_file() and re.search(r"(?m)^\s*(?:export\s+)?PORTAL_RUST_(?:NATIVE_ONLY|STORAGE_ONLY)\b", path.read_text(encoding="utf-8")):
+            web = read_environment(path, unique=("PORTAL_RUST_NATIVE_ONLY", cls.STORAGE))
         switch = web.get("PORTAL_RUST_NATIVE_ONLY", "0")
         cls.require(switch in ("0", "1") and os.environ.get("PORTAL_RUST_NATIVE_ONLY", switch) == switch
                     and env.get("PORTAL_RUST_NATIVE_ONLY", switch) == switch)
-        RemovalAccounts.enabled(env)
+        accounts = RemovalAccounts.enabled(env)
         removal = cls.removal_enabled(env)
+        storage = env.get(cls.STORAGE, "0")
+        cls.require(storage in ("0", "1") and web.get(cls.STORAGE, "0") == storage
+                    and os.environ.get(cls.STORAGE, storage) == storage)
+        if storage == "1":
+            cls.require(switch == "1" and removal and accounts
+                        and env.get("PORTAL_RUST_MAIL_WORKER") == "1"
+                        and env.get("PORTAL_RUST_WEBHOOK_WORKER") == "1")
         audit = env.get("PORTAL_RUST_AUTH_EVENTS", "0")
         cls.require(audit in ("0", "1") and os.environ.get("PORTAL_RUST_AUTH_EVENTS", audit) == audit)
         cls.require(audit == "0" or switch == "1")
@@ -824,12 +832,15 @@ class NativeOnly:
         web = self.settings(host.private / "web.env")
         self.require(self.settings(host.private / "selfhost.env") == env)
         routes = {"PORTAL_RUST_" + flag: "1" for flag in self.WEB}
+        self.storage_only = env.get(self.STORAGE, "0") == "1"
         edge = {"PORTAL_RUST_" + name.upper() + "_WORKER": "1" for name in NativeRelease.EDGE}
         edge.update(PORTAL_RUST_EDGE_USERS="1", PORTAL_RUST_FINANCE="1")
+        if self.storage_only:
+            routes[self.STORAGE] = edge[self.STORAGE] = "1"
         self.require(env.get("PORTAL_RUST_RUNTIME") == "1"
                      and all(web.get(k) == v and env.get(k, v) == v for k, v in routes.items())
                      and all(env.get(k) == v for k, v in edge.items())
-                     and all(not k.startswith("PORTAL_RUST_") or k in routes for k in web)
+                     and all(not k.startswith("PORTAL_RUST_") or k in routes or k == self.STORAGE for k in web)
                      and not any(k in env or k in web for k in self.REMOTE[:2]))
         domain = web.get("PORTAL_DOMAIN", "")
         origin = "https://" + domain
@@ -856,6 +867,8 @@ class NativeOnly:
                 "PORTAL_RUST_MAIL_WORKER": "1", "LUMINOVIA_MAIL_WORKER_KEY_FILE": "/run/luminovia-mail-key/ipc.key",
                 "PORTAL_MAIL_RELAY_API_URL": "", "PORTAL_MAIL_RELAY_SERVICE_KEY": "",
             }
+            if self.storage_only:
+                self.expected["mail-relay"][self.STORAGE] = "1"
             self.mail_gid = env.get("PORTAL_RUST_MAIL_GID", "")
             self.require(re.fullmatch(r"[1-9][0-9]*", self.mail_gid))
         # Compose gives ambient variables precedence over --env-file.
@@ -963,6 +976,8 @@ class NativeOnly:
     def rendered(self, tree, kind, configuration):
         if kind == "web":
             caddy = (Path(tree) / "deploy/hostinger/Caddyfile").read_text(encoding="utf-8")
+            if self.storage_only:
+                self.require("{$PORTAL_RUST_STORAGE_ONLY:0}" in caddy and "respond @storageMutation 405" in caddy)
             self.require(all("{$PORTAL_RUST_" + flag + ":0}" in caddy for flag in self.WEB)
                          and "header X-Luminovia-Editor course-v1" in caddy
                          and "header X-Luminovia-Exchange internal-eur-v1" in caddy)
@@ -972,6 +987,8 @@ class NativeOnly:
             spec = configuration.get("services", {}).get(service, {})
             values = spec.get("environment", {})
             self.require(all(values.get(k) == v for k, v in expected.items()))
+            if service in ("web", "functions", "mail-relay"):
+                self.require(values.get(self.STORAGE, "0") == expected.get(self.STORAGE, "0"))
             if service in ("web", "auth"):
                 continue
             mounts = {v["target"]: v.get("source") for v in spec.get("volumes", [])
@@ -1054,12 +1071,16 @@ class NativeOnly:
                 self.removal_mounts(container)
             # Request only reviewed settings. No credentials in argv or logs.
             names = " ".join('"' + k + '"' for k in expected)
+            if service in ("web", "functions", "mail-relay") and not self.storage_only:
+                names += ' "' + self.STORAGE + '"'
             if service == "functions" and not self.accounts:
                 names += ' "' + RemovalAccounts.FLAG + '"'
             template = ('{{range .Config.Env}}{{if eq (index (split . "=") 0) ' + names
                         + '}}{{println .}}{{end}}{{end}}')
             output = self.host.command(["docker", "inspect", "--type=container", "--format", template, container])
             values = output.decode().strip().splitlines()
+            if service in ("web", "functions", "mail-relay") and not self.storage_only and self.STORAGE + "=0" in values:
+                values.remove(self.STORAGE + "=0")
             if service == "functions" and not self.accounts and RemovalAccounts.FLAG + "=0" in values:
                 # Older functions containers predate this opt-in. Missing and 0
                 # both select the default. Reject duplicates and any other value.

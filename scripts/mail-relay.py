@@ -77,6 +77,9 @@ class AcademyScopeRejected(Exception):
 # must remain self-contained in each artifact. Never fall back after dispatch.
 def native_mail_key(env: dict[str, str]) -> str | None:
     enabled = env.get("PORTAL_RUST_MAIL_WORKER", "0")
+    storage = env.get("PORTAL_RUST_STORAGE_ONLY", "0")
+    if storage not in ("0", "1") or (storage == "1" and (enabled != "1" or env.get("PORTAL_MAIL_RELAY_SERVICE_KEY"))):
+        raise RuntimeError("invalid_native_mail_configuration")
     if enabled == "0":
         return None
     path = env.get("LUMINOVIA_MAIL_WORKER_KEY_FILE", "")

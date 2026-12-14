@@ -114,14 +114,22 @@ function ProfileForm({
   const mutation = useMutation({
     mutationFn: async (patch: Partial<ProfileFields>) => {
       requireOnline();
-      const { data, error } = await db()
-        .from("profiles")
-        .update(patch)
-        .eq("id", profile.id)
-        .select("display_name,bio_de,bio_en,phone,time_zone")
-        .single();
-      if (error || !data) throw error ?? new Error("not_saved");
-      return data;
+      const { data, error } = await db().rpc("save_account_profile", {
+        p_payload: patch,
+      });
+      if (error) throw error;
+      const saved = data?.profile;
+      if (saved?.id !== profile.id) throw new Error("not_saved");
+      // The account envelope contains private data. Cache only the same
+      // editable fields as the profile query, never roles or contact email.
+      const fields: Pick<Profile, keyof ProfileFields> = {
+        display_name: saved.display_name,
+        bio_de: saved.bio_de,
+        bio_en: saved.bio_en,
+        phone: saved.phone,
+        time_zone: saved.time_zone,
+      };
+      return fields;
     },
     onSuccess: async (saved) => {
       reset(editableProfile(saved));
@@ -260,6 +268,16 @@ export function ProfilePage() {
   const edit = useMutation({
     mutationFn: async ({ topic, add }: { topic: string; add: boolean }) => {
       requireOnline();
+      const { error } = await db().rpc("save_own_expertise", {
+        p_topic_id: topic,
+        p_selected: add,
+      });
+      if (!error) return;
+      // Only a definitive missing-function response from an older PostgREST
+      // installation permits its original table write. Never retry an
+      // uncertain commit, a conflict, an authorization error or a timeout.
+      if (error.code !== "PGRST202" || !error.message.includes("save_own_expertise"))
+        throw error;
       const result = add
         ? await db()
             .from("lecturer_topics")

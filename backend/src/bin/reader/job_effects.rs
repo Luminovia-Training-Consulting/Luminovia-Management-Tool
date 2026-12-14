@@ -92,10 +92,12 @@ const EFFECTS: &[Effect] = &[
         "qualification_deselected",
         "withdraw_deselected_qualification",
         "f11bbb7c2617fcf5e832ce33973fbf417aa7e3831ba29bb49ee90cbca6f1dead",
-        r#"current_setting('request.path',true) in ('/rpc/course_catalogue_json_apply','/rpc/set_lecturer_expertise')
- and not old.verified and old.user_id::text=current_setting('luminovia.deselect_user',true)
+        r#"not old.verified and old.user_id::text=current_setting('luminovia.deselect_user',true)
  and old.topic_id::text=current_setting('luminovia.deselect_topic',true)
- and current_query()=$command$delete from private.catalogue_edit_expertise where user_id=$1::text::uuid and topic_id=$2::text::uuid and not verified$command$"#,
+ and ((current_setting('request.path',true) in ('/rpc/course_catalogue_json_apply','/rpc/set_lecturer_expertise')
+       and current_query()=$command$delete from private.catalogue_edit_expertise where user_id=$1::text::uuid and topic_id=$2::text::uuid and not verified$command$)
+   or (current_setting('request.path',true)='/rpc/save_own_expertise' and old.user_id=auth.uid()
+       and current_query()=$command$delete from private.own_expertise_links where user_id=$1::text::uuid and topic_id=$2::text::uuid and not verified$command$))"#,
     ),
     Effect(
         "public.jobs",

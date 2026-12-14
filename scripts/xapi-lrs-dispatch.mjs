@@ -195,6 +195,11 @@ async function saveCheckpoint(path, state) {
 // password, service credential or a redirect to another origin.
 function nativePortal(portal, env) {
   const flag = env.PORTAL_RUST_EDGE_USERS ?? "0";
+  const storage = env.PORTAL_RUST_STORAGE_ONLY ?? "0";
+  if (!["0", "1"].includes(storage) ||
+    (storage === "1" && (flag !== "1"))) {
+    throw new Error("Invalid portal transport mode");
+  }
   if (flag === "0") return false;
   if (flag !== "1") throw new Error("Invalid portal transport mode");
   const app = xapiServiceUrl(env.PORTAL_APP_ORIGIN ?? portal.origin);

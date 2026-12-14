@@ -31,10 +31,34 @@ const field = (family: string) =>
   "PORTAL_RUST_" + family.toUpperCase() + "_WORKER";
 // An absent switch keeps older installations on their configured runtime.
 // A malformed explicit switch must never route a write through legacy RPCs.
-export function nativeEnabled(key: string) {
+function enabled(key: string) {
   const value = Deno.env.get(key) ?? "0";
   if (value !== "0" && value !== "1") throw new Error("invalid worker flag");
   return value === "1";
+}
+
+// Pin policy before binding any HTTP handler. The host runtime maps an
+// invalid worker boot to 503. Reject a partial overlay before any Auth,
+// Storage or external mail effects, including on account deletion.
+export const storageOnly = enabled("PORTAL_RUST_STORAGE_ONLY");
+if (storageOnly) {
+  const required = [
+    "PORTAL_RUST_EDGE_USERS",
+    "PORTAL_RUST_FINANCE",
+    "PORTAL_RUST_REMOVAL_ACCOUNT",
+    ...Array.from(families, field),
+  ];
+  if (
+    Deno.env.get("PORTAL_RUST_SOCKET_LAYOUT") !== "nested" ||
+    !required.every(enabled)
+  ) throw new Error("incomplete native storage profile");
+}
+
+export function nativeEnabled(key: string) {
+  const useNative = enabled(key);
+  // A switch lost after boot must never enable the legacy callback.
+  if (storageOnly && !useNative) throw new Error("native worker required");
+  return useNative;
 }
 
 function readSize(bytes: Uint8Array) {
@@ -88,7 +112,9 @@ export async function workerRequest<T>(
   try {
     const path = "/run/luminovia/" + family;
     const layout = Deno.env.get("PORTAL_RUST_SOCKET_LAYOUT") ?? "flat";
-    if (layout !== "nested" && layout !== "flat") return unavailable;
+    if (layout !== "nested" && (storageOnly || layout !== "flat")) {
+      return unavailable;
+    }
     const nested = layout === "nested";
     if (family === "removal" && (!nested || ![
       "deletion_preview", "deletion_confirm", "deletion_execution",

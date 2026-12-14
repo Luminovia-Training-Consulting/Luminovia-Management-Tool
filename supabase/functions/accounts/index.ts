@@ -2,7 +2,7 @@
  * Deno account API connecting the handler to native Auth, caller-scoped RPCs,
  * reserved invitations and database-confirmed permanent deletion operations.
  */
-import {nativeService, nativeUser, nativePublic} from "../_shared/native.ts";
+import {nativeService, nativeUser, nativePublic, storageOnly} from "../_shared/native.ts";
 import {withRequestLogging} from "../_shared/request-logging.ts";
 import {createClient} from "npm:@supabase/supabase-js@2.119.0";
 import {createAccountHandler} from "./handler.ts";
@@ -48,7 +48,7 @@ const removalMode = Deno.env.get("PORTAL_RUST_REMOVAL_WORKER") ?? "0";
 // An isolated account switch is invalid. Fence the whole removal path
 // until the operator restores a consistent issuer across both processes.
 const accountMode = Deno.env.get("PORTAL_RUST_REMOVAL_ACCOUNT") ?? "0";
-const useRemoval = removalMode !== "0" || accountMode !== "0";
+const useRemoval = storageOnly || removalMode !== "0" || accountMode !== "0";
 const unavailableRemoval = {data: null, error: {code: "08006"}};
 const removalId = (value: unknown): value is string =>
     typeof value === "string" &&
@@ -73,6 +73,7 @@ async function removal(
     args: Record<string, unknown>,
 ) {
     if (removalMode !== "1" || (accountMode !== "0" && accountMode !== "1") ||
+        (storageOnly && accountMode !== "1") ||
         !/^[\w-]+\.[\w-]+\.[\w-]+$/.test(token) ||
         token === publicKey || token === Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")) {
         return unavailableRemoval;

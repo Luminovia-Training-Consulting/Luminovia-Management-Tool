@@ -84,6 +84,11 @@ function apiUrl(value) {
 
 export function configuration(env) {
     const flag = env.PORTAL_RUST_MAIL_WORKER ?? "0";
+    const storage = env.PORTAL_RUST_STORAGE_ONLY ?? "0";
+    if (!["0", "1"].includes(storage) ||
+      (storage === "1" && (flag !== "1" || env.PORTAL_PUSH_SERVICE_KEY))) {
+      throw new Error("push_config_invalid");
+    }
     if (!["0", "1"].includes(flag)) throw new Error("push_config_invalid");
     const nativeKeyFile = flag === "1" ? env.LUMINOVIA_MAIL_WORKER_KEY_FILE : null;
     if (flag === "1" && (!nativeKeyFile || !isAbsolute(nativeKeyFile) || nativeKeyFile.includes("\0")))

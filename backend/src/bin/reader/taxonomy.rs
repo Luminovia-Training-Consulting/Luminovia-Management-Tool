@@ -130,7 +130,7 @@ const HOOKS: &[Hook] = &[
         digest: "ec73507825915a9207dffe41618a7976f44b7583c7830a35a1491840bd40ce84",
         original: "",
         guard: SELECTED,
-        statements: &[queries::LECTURER],
+        statements: &[queries::LECTURER, queries::OWN_EXPERTISE],
     },
     Hook {
         table: "public.course_template_topics",

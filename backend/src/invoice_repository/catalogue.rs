@@ -108,6 +108,7 @@ Record(records::Target),"course_catalogue_json_read",false,records::read;
  Premium(premium::Toggle),"set_company_premium",true,premium::toggle;
  Profile(profile::Target),"managed_profile",false,profile::read;
  SetProfile(profile::Update),"save_managed_profile",true,profile::save;
+ OwnExpertise(profile::OwnExpertise),"save_own_expertise",true,profile::save_own;
  Expertise(profile::Expertise),"set_lecturer_expertise",true,profile::change;
 }
 fn id(s: &str) -> Result<String> {

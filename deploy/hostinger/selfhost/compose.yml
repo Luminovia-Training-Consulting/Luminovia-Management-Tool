@@ -12,6 +12,7 @@ services:
     working_dir: /app
     command: [ "python", "-I", "/app/mail-relay.py", "--serve" ]
     environment:
+      PORTAL_RUST_STORAGE_ONLY: ${PORTAL_RUST_STORAGE_ONLY-0}
       PORTAL_MAIL_RELAY_API_URL: http://api-gw:8000/rest/v1
       PORTAL_MAIL_RELAY_SERVICE_KEY: ${SERVICE_ROLE_KEY:?Set SERVICE_ROLE_KEY}
       PORTAL_MAIL_RELAY_USERNAME: ${MAIL_RELAY_USERNAME:?Set MAIL_RELAY_USERNAME}
@@ -437,6 +438,8 @@ services:
       SUPABASE_JWKS: ${JWT_JWKS:?Set JWT_JWKS}
       PORTAL_APP_ORIGIN: ${PORTAL_APP_ORIGIN:?Set PORTAL_APP_ORIGIN}
       PORTAL_ALLOWED_ORIGINS: ${PORTAL_APP_ORIGIN:?Set PORTAL_APP_ORIGIN}
+      # Explicit mode must survive even when an overlay was omitted.
+      PORTAL_RUST_STORAGE_ONLY: ${PORTAL_RUST_STORAGE_ONLY-0}
       PORTAL_RUST_FINANCE: ${PORTAL_RUST_FINANCE:-0}
       # Pass the explicit opt-in even if the private overlay is missing.
       # Missing worker transport must fail closed after operator cutover.

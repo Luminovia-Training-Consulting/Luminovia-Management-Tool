@@ -116,6 +116,47 @@ pub(super) async fn update(db: &mut PgConnection, key: &str, v: &Value) -> Resul
     .await?;
     Ok(json!({"display_name":name,"locale":locale,"time_zone":zone}))
 }
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct OwnExpertise {
+    p_topic_id: String,
+    p_selected: bool,
+}
+
+pub(super) async fn save_own(db: &mut PgConnection, p: OwnExpertise) -> Result<Value> {
+    use crate::invoice_repository::taxonomy;
+
+    let topic = id(&p.p_topic_id)?;
+    // Serialize even when the link does not exist yet. Management changes
+    // and evidence commands take this profile lock before the topic link.
+    let key: String =
+        sqlx::query_scalar("select id::text from private.catalogue_lock_profile for no key update")
+            .fetch_optional(&mut *db)
+            .await?
+            .ok_or(DENIED)?;
+    let roles =
+        sqlx::query("select role from private.catalogue_lock_roles order by role for share")
+            .fetch_all(&mut *db)
+            .await?;
+    if roles.is_empty() {
+        return Err(DENIED);
+    }
+
+    let change = if p.p_selected {
+        // Active topics only for new links. A repeat must not reset a verification.
+        let statement = taxonomy::topics(db, &[&topic], taxonomy::sql::OWN_EXPERTISE).await?;
+        sqlx::query(statement)
+            .bind(&topic)
+            .execute(&mut *db)
+            .await?
+    } else {
+        // An archived topic may still be removed from the user's own selections.
+        deselect(db, &key, &topic, Selection::Own).await?
+    };
+    record_selection(db, &key, &topic, p.p_selected, change, Selection::Own).await?;
+    Ok(Value::Null)
+}
+
 pub(super) async fn change(db: &mut PgConnection, p: Expertise) -> Result<Value> {
     let key = id(&p.p_user_id)?;
     let a = actor(db, Some(&key), true, true).await?;
@@ -153,9 +194,20 @@ pub(super) async fn select(
         .execute(&mut *db)
         .await?
     } else {
-        deselect(db, key, topic).await?
+        deselect(db, key, topic, Selection::Managed).await?
     };
-    if n.rows_affected() != 0 {
+    record_selection(db, key, topic, selected, n, Selection::Managed).await
+}
+
+async fn record_selection(
+    db: &mut PgConnection,
+    key: &str,
+    topic: &str,
+    selected: bool,
+    change: sqlx::postgres::PgQueryResult,
+    scope: Selection,
+) -> Result<()> {
+    if change.rows_affected() != 0 {
         audit(
             db,
             key,
@@ -163,18 +215,31 @@ pub(super) async fn select(
             json!({"topic_id":topic,"selected":selected}),
         )
         .await?;
-    } else if !selected
-        && sqlx::query(
-            "select topic_id from private.catalogue_topics where topic_id=$1::text::uuid",
-        )
-        .bind(topic)
-        .fetch_optional(db)
-        .await?
-        .is_some()
-    {
-        return Err(STALE);
+    } else if !selected {
+        // Repeated removals are a no-op. Never present a verified link as removed.
+        let existing = match scope {
+            Selection::Own => {
+                "select topic_id from private.own_expertise_selected where topic_id=$1::text::uuid"
+            }
+            Selection::Managed => {
+                "select topic_id from private.catalogue_topics where topic_id=$1::text::uuid"
+            }
+        };
+        if sqlx::query(existing)
+            .bind(topic)
+            .fetch_optional(db)
+            .await?
+            .is_some()
+        {
+            return Err(STALE);
+        }
     }
     Ok(())
+}
+
+enum Selection {
+    Own,
+    Managed,
 }
 
 // The profile and topic selection are locked by the same transaction.
@@ -183,12 +248,27 @@ async fn deselect(
     db: &mut PgConnection,
     key: &str,
     topic: &str,
+    scope: Selection,
 ) -> Result<sqlx::postgres::PgQueryResult> {
-    let native:bool=sqlx::query_scalar("select coalesce(current_setting('request.path',true) in ('/rpc/course_catalogue_json_apply','/rpc/set_lecturer_expertise'),false)").fetch_one(&mut *db).await?;
+    let (statement, native) = match scope {
+        Selection::Own => (
+            "delete from private.own_expertise_links where user_id=$1::text::uuid and topic_id=$2::text::uuid and not verified",
+            true,
+        ),
+        Selection::Managed => (
+            "delete from private.catalogue_edit_expertise where user_id=$1::text::uuid and topic_id=$2::text::uuid and not verified",
+            sqlx::query_scalar::<_, bool>("select coalesce(current_setting('request.path',true) in ('/rpc/course_catalogue_json_apply','/rpc/set_lecturer_expertise'),false)")
+                .fetch_one(&mut *db).await?,
+        ),
+    };
     if native {
         sqlx::query("select set_config('luminovia.deselect_user',$1::text::uuid::text,true),set_config('luminovia.deselect_topic',$2::text::uuid::text,true)").bind(key).bind(topic).execute(&mut *db).await?;
     }
-    let change=sqlx::query("delete from private.catalogue_edit_expertise where user_id=$1::text::uuid and topic_id=$2::text::uuid and not verified").bind(key).bind(topic).execute(&mut *db).await?;
+    let change = sqlx::query(statement)
+        .bind(key)
+        .bind(topic)
+        .execute(&mut *db)
+        .await?;
     if native {
         if change.rows_affected() == 1 {
             withdraw(db, key, topic).await?;
