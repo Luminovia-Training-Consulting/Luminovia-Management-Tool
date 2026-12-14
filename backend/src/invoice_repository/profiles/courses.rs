@@ -14,10 +14,7 @@ struct Run {
 pub(super) async fn list(db: &mut PgConnection, q: Person) -> Result<Value> {
     select_person(db, q).await?;
     let mut runs = BTreeMap::new();
-    let now: String = sqlx::query_scalar("select now()::text")
-        .fetch_one(&mut *db)
-        .await?;
-    let now = stamp(&now)?;
+    let now = Timestamp::now();
     let rows = sqlx::query(
         "select id::text,template_id::text,title,time_zone,starts_at::text,ends_at::text,can_open
          from private.profiles_courses limit $1",

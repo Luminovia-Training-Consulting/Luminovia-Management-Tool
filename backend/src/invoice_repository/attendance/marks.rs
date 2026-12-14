@@ -127,14 +127,14 @@ impl Session {
                 .await?
                 .ok_or(DENIED)?;
         }
-        let (start, end, now): (String, String, String) = sqlx::query_as(
-            "select starts_at::text,ends_at::text,now()::text from private.att_session",
+        let (start, end): (String, String) = sqlx::query_as(
+            "select starts_at::text,ends_at::text from private.att_session",
         )
         .fetch_optional(db)
         .await?
         .ok_or(DENIED)?;
         let start = stamp(&start)?;
-        if start > stamp(&now)? {
+        if start > jiff::Timestamp::now() {
             return Err(DENIED);
         }
         Ok(Self {

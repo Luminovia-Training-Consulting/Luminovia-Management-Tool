@@ -7,15 +7,14 @@ async fn limited(
     sql: &'static str,
     threshold: usize,
     minutes: i64,
+    now: jiff::Timestamp,
 ) -> Result<bool> {
-    let facts = sqlx::query_as::<_, (String, String)>(sql)
-        .fetch_all(db)
-        .await?;
-    let Some((at, now)) = facts.get(threshold - 1) else {
+    let facts = sqlx::query_scalar::<_, String>(sql).fetch_all(db).await?;
+    let Some(at) = facts.get(threshold - 1) else {
         return Ok(false);
     };
     Ok(stamp(at)?
-        > stamp(now)?
+        > now
             .checked_sub(jiff::SignedDuration::from_secs(minutes * 60))
             .map_err(|_| INVALID)?)
 }
@@ -167,7 +166,8 @@ pub(super) async fn create(db: &mut PgConnection, p: Create) -> Result<Value> {
     if let Some(result) = retry(db, &token, &signature).await? {
         return Ok(result);
     }
-    let throttled=limited(db,"select created_at::text,now()::text from private.assist_write_tickets t where created_at is not null order by t.created_at desc limit 10",10,15).await?;
+    let observed = jiff::Timestamp::now();
+    let throttled=limited(db,"select created_at::text from private.assist_write_tickets t where created_at is not null order by t.created_at desc limit 10",10,15,observed).await?;
     if throttled {
         return Err(ReadError::TooLarge);
     }
@@ -290,16 +290,17 @@ pub(super) async fn update(db: &mut PgConnection, p: Update) -> Result<Value> {
         .await?
         .ok_or(DENIED)?;
     serialise(db).await?;
-    let ticket=sqlx::query("select requester_id::text,status::text,assigned_to::text,version,closed_at::text,course_run_id::text,claim_id::text,organisation_id::text,now()::text from private.assist_update_ticket for update")
+    let ticket=sqlx::query("select requester_id::text,status::text,assigned_to::text,version,closed_at::text,course_run_id::text,claim_id::text,organisation_id::text from private.assist_update_ticket for update")
  .fetch_optional(&mut *db).await?.ok_or(DENIED)?;
     if let Some(result) = retry(db, &token, &signature).await? {
         return Ok(result);
     }
+    let observed = jiff::Timestamp::now();
     let version: i32 = ticket.try_get(3)?;
     if version != p.p_expected_version {
         return Err(ReadError::Conflict);
     }
-    let throttled=limited(db,"select created_at::text,now()::text from private.assist_write_requests t where created_at is not null order by t.created_at desc limit 30",30,1).await?;
+    let throttled=limited(db,"select created_at::text from private.assist_write_requests t where created_at is not null order by t.created_at desc limit 30",30,1,observed).await?;
     let next_version = version.checked_add(1).ok_or(ReadError::TooLarge)?;
     if throttled {
         return Err(ReadError::TooLarge);
@@ -345,9 +346,7 @@ pub(super) async fn update(db: &mut PgConnection, p: Update) -> Result<Value> {
             } else {
                 v["status"].as_str().ok_or(BAD)?
             };
-            let cutoff = stamp(ticket.try_get(8)?)?
-                .checked_sub(jiff::SignedDuration::from_hours(30 * 24))
-                .map_err(|_| INVALID)?;
+            let cutoff = reopen_cutoff(observed)?;
             let expired = !manager
                 && ticket
                     .try_get::<Option<&str>, _>(4)?

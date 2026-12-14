@@ -146,9 +146,10 @@ pub(super) async fn manage(db: &mut PgConnection, q: Change) -> Result<Value> {
     }
     let previous = lock(db, &c, &person, false).await?;
     if status == "completed" {
-        let row=sqlx::query("select ends_at::text,now()::text as current_time_utc from private.enrol_slots s where ends_at is not null order by s.ends_at desc limit 1")
+        let observed = Timestamp::now();
+        let row=sqlx::query("select ends_at::text from private.enrol_slots s where ends_at is not null order by s.ends_at desc limit 1")
  .fetch_optional(&mut *db).await?.ok_or(BAD)?;
-        if stamp(&text(&row, "ends_at")?)? > stamp(&text(&row, "current_time_utc")?)? {
+        if stamp(&text(&row, "ends_at")?)? > observed {
             return Err(BAD);
         }
     }

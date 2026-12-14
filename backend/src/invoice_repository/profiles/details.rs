@@ -78,6 +78,7 @@ pub(super) async fn person(db: &mut PgConnection, q: Person) -> Result<Value> {
     read(db, true).await
 }
 async fn read(db: &mut PgConnection, full: bool) -> Result<Value> {
+    let observed_at = jiff::Timestamp::now();
     let r=sqlx::query("select id::text,lecturer,moderator,luminovia_user_id::text,display_name,bio_de,bio_en,time_zone,country,teaching_experience,languages,labels from private.profiles_details")
  .fetch_optional(&mut *db).await?.ok_or(DENIED)?;
     let minutes = if r.try_get::<bool, _>("lecturer")? {
@@ -103,8 +104,8 @@ async fn read(db: &mut PgConnection, full: bool) -> Result<Value> {
         data["can_moderate"] = json!(r.try_get::<bool, _>("moderator")?);
         let mut topics = Vec::new();
         let rows = sqlx::query(
-            "select id::text,label_de,label_en,kind::text,verified,valid_until::text,
-             now()::text as observed from private.profiles_topics order by id limit $1",
+            "select id::text,label_de,label_en,kind::text,verified,valid_until::text
+             from private.profiles_topics order by id limit $1",
         )
         .bind(LIMIT)
         .fetch_all(db)
@@ -113,7 +114,7 @@ async fn read(db: &mut PgConnection, full: bool) -> Result<Value> {
             let current = match t.try_get::<Option<String>, _>("valid_until")?.as_deref() {
                 None | Some("infinity") => true,
                 Some("-infinity") => false,
-                Some(until) => stamp(until)? > stamp(t.try_get("observed")?)?,
+                Some(until) => stamp(until)? > observed_at,
             };
             topics.push(json!({
                 "id": t.try_get::<String,_>("id")?,

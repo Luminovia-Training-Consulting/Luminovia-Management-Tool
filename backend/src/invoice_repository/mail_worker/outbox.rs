@@ -44,12 +44,18 @@ async fn lease(
     if !(1..=100).contains(&limit) {
         return Err(BAD);
     }
+    // Reclaim, requeue and lease against the same microsecond boundary.
+    let reference = super::super::period::calendar_precision(jiff::Timestamp::now())?;
+    let at = super::super::period::utc(reference);
     let expired = if push {
-        "select id::text,state::text,attempts::int from private.relay_push where state in('leased','sending') and lease_until<=now() order by lease_until,id limit 100 for update skip locked"
+        "select id::text,state::text,attempts::int from private.relay_push where state in('leased','sending') and lease_until<=$1::text::timestamptz order by lease_until,id limit 100 for update skip locked"
     } else {
-        "select id::text,state::text,attempts::int from private.relay_email where state in('leased','sending') and lease_until<=now() order by lease_until,id limit 100 for update skip locked"
+        "select id::text,state::text,attempts::int from private.relay_email where state in('leased','sending') and lease_until<=$1::text::timestamptz order by lease_until,id limit 100 for update skip locked"
     };
-    let rows: Vec<(String, String, i32)> = sqlx::query_as(expired).fetch_all(&mut *db).await?;
+    let rows: Vec<(String, String, i32)> = sqlx::query_as(expired)
+        .bind(&at)
+        .fetch_all(&mut *db)
+        .await?;
     // A crashed sender may have transmitted DATA. Never return an expired
     // sending lease to the queue. A leased-only attempt did not touch the wire.
     let mut pending = Vec::new();
@@ -67,13 +73,11 @@ async fn lease(
         let reset = if push {
             "update private.relay_push set state='pending',attempts=v.n,lease_until=null,error_code='lease_expired',finished_at=null from unnest($1::text[],$2::int[]) as v(k,n) where id=v.k::uuid"
         } else {
-            "update private.relay_email set state='pending',attempts=v.n,lease_until=null,error_code='lease_expired',finished_at=null,available_at=now() from unnest($1::text[],$2::int[]) as v(k,n) where id=v.k::uuid"
+            "update private.relay_email set state='pending',attempts=v.n,lease_until=null,error_code='lease_expired',finished_at=null,available_at=$3::text::timestamptz from unnest($1::text[],$2::int[]) as v(k,n) where id=v.k::uuid"
         };
-        sqlx::query(reset)
-            .bind(pending)
-            .bind(restored)
-            .execute(&mut *db)
-            .await?;
+        let reset = sqlx::query(reset).bind(pending).bind(restored);
+        let reset = if push { reset } else { reset.bind(&at) };
+        reset.execute(&mut *db).await?;
     }
     if !uncertain.is_empty() {
         let stop = if push {
@@ -84,19 +88,20 @@ async fn lease(
         sqlx::query(stop).bind(uncertain).execute(&mut *db).await?;
     }
     let candidates = if push {
-        "select id::text,attempts::int,now()::text from private.relay_push where state='pending' and available_at<=now() and attempts<5 order by available_at,id limit $1 for update skip locked"
+        "select id::text,attempts::int from private.relay_push where state='pending' and available_at<=$2::text::timestamptz and attempts<5 order by available_at,id limit $1 for update skip locked"
     } else {
-        "select id::text,attempts::int,now()::text from private.relay_email where state='pending' and available_at<=now() and attempts<5 order by available_at,id limit $1 for update skip locked"
+        "select id::text,attempts::int from private.relay_email where state='pending' and available_at<=$2::text::timestamptz and attempts<5 order by available_at,id limit $1 for update skip locked"
     };
-    let rows = sqlx::query_as::<_, (String, i32, String)>(candidates)
+    let rows = sqlx::query_as::<_, (String, i32)>(candidates)
         .bind(limit)
+        .bind(&at)
         .fetch_all(&mut *db)
         .await?;
-    let Some((_, _, reference)) = rows.first() else {
+    if rows.is_empty() {
         return Ok(vec![]);
     };
-    let deadline = after(super::super::period::stamp(reference)?, 300)?;
-    let (ids, attempts): (Vec<_>, Vec<_>) = rows.into_iter().map(|(id, a, _)| (id, a + 1)).unzip();
+    let deadline = after(reference, 300)?;
+    let (ids, attempts): (Vec<_>, Vec<_>) = rows.into_iter().map(|(id, a)| (id, a + 1)).unzip();
     let leases = (0..ids.len())
         .map(|_| super::super::request_keys::fresh())
         .collect::<Result<Vec<_>>>()?;
@@ -241,7 +246,7 @@ async fn finish(
         .bind(delay)
         .bind(outcome)
         .bind(error)
-        .bind((state != "pending").then_some(delivery.clock))
+        .bind((state != "pending").then(|| super::super::period::utc(delivery.now)))
         .execute(db)
         .await?;
     if changed.rows_affected() != 1 {

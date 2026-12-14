@@ -89,7 +89,6 @@ async fn academy_mail_enabled(db: &mut PgConnection) -> Result<bool> {
 // Never use the batch leasing scope here.
 struct DeliveryState {
     state: String,
-    clock: String,
     now: jiff::Timestamp,
     until: Option<jiff::Timestamp>,
     attempts: i32,
@@ -105,21 +104,19 @@ impl DeliveryState {
 
 async fn lock_delivery(db: &mut PgConnection, push: bool) -> Result<Option<DeliveryState>> {
     let select = if push {
-        "select state::text,now()::text as observed,lease_until::text,attempts::int,
+        "select state::text,lease_until::text,attempts::int,
                 last_outcome::text from private.relay_push for update"
     } else {
-        "select state::text,now()::text as observed,lease_until::text,attempts::int,
+        "select state::text,lease_until::text,attempts::int,
                 last_outcome::text,academy_release_commit::text,academy_authorized_at::text
          from private.relay_email for update"
     };
     let Some(row) = sqlx::query(select).fetch_optional(db).await? else {
         return Ok(None);
     };
-    let clock: String = row.try_get("observed")?;
     Ok(Some(DeliveryState {
         state: row.try_get("state")?,
-        now: super::period::stamp(&clock)?,
-        clock,
+        now: jiff::Timestamp::now(),
         until: row
             .try_get::<Option<&str>, _>("lease_until")?
             .map(super::period::stamp)
@@ -210,9 +207,11 @@ pub async fn claim_mail_connection_test(
             .ok_or(DENIED)?;
     }
     let candidate = sqlx::query(
-        "select protocol::text,settings_version::int,status::text,expires_at::text,now()::text as observed
+        "select protocol::text,settings_version::int,status::text,expires_at::text
          from private.relay_test for update",
-    ).fetch_optional(&mut **tx).await?;
+    )
+    .fetch_optional(&mut **tx)
+    .await?;
     let unavailable = || TestClaim::Failed {
         error_code: "configuration_changed",
     };
@@ -223,7 +222,7 @@ pub async fn claim_mail_connection_test(
         .try_get::<Option<&str>, _>("expires_at")?
         .map(super::period::stamp)
         .transpose()?;
-    let observed = super::period::stamp(row.try_get("observed")?)?;
+    let observed = jiff::Timestamp::now();
     if row.try_get::<&str, _>("status")? != "pending" || expires.is_none_or(|end| end <= observed) {
         return Ok(unavailable());
     }

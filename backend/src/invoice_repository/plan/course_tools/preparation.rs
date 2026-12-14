@@ -1,4 +1,5 @@
 use super::*;
+use jiff::Timestamp;
 use crate::invoice_repository::period::stamp;
 const SETTINGS: [&str; 6] = [
     "materials_required",
@@ -11,7 +12,7 @@ const SETTINGS: [&str; 6] = [
 
 pub(super) async fn outline(db: &mut PgConnection, run: &str) -> Result<Value> {
     let course = sqlx::query(
-        "select manager,outline_revision,last_end::text,now()::text as observed
+        "select manager,outline_revision,last_end::text
          from private.plan_tool_run",
     )
     .fetch_optional(&mut *db)
@@ -19,7 +20,7 @@ pub(super) async fn outline(db: &mut PgConnection, run: &str) -> Result<Value> {
     .ok_or(DENIED)?;
     let manager: bool = course.try_get("manager")?;
     let version: Option<i32> = course.try_get("outline_revision")?;
-    let observed = stamp(course.try_get("observed")?)?;
+    let observed = Timestamp::now();
     let future = course
         .try_get::<Option<&str>, _>("last_end")?
         .map(stamp)

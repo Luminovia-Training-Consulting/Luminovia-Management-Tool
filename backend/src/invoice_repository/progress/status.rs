@@ -91,12 +91,12 @@ async fn requirements(db: &mut PgConnection, rules: &Value) -> Result<Value> {
 }
 
 pub(super) async fn read(db: &mut PgConnection, input: Key) -> Result<Value> {
+    let now = jiff::Timestamp::now();
     let user = input.p_user_id.as_deref().map(id).transpose()?;
     context(db, &id(&input.p_run_id)?, user.as_deref()).await?;
-    let facts=sqlx::query(policy_fields!("select s.status::text,now()::text as observed,","from private.progress_subject s left join private.progress_policies p on p.version=s.policy_version"))
+    let facts=sqlx::query(policy_fields!("select s.status::text,","from private.progress_subject s left join private.progress_policies p on p.version=s.policy_version"))
  .fetch_optional(&mut *db).await?.ok_or(DENIED)?;
     let completed = text(&facts, "status")? == "completed";
-    let now = stamp(text(&facts, "observed")?)?;
     let rules = policy_record(&facts)?;
     let percent = rules["attendance_percent"].as_i64().unwrap_or(80);
     let policy = requirements(db, &rules).await?;

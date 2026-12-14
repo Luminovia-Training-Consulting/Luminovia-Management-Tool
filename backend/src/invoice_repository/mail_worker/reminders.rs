@@ -14,7 +14,7 @@ const PUSH:&str="select p.user_id::text from private.relay_reminder_push p
 const CLAIM:&str="with locked as (select id from private.relay_reminder_devices where user_id=any($1::text[]::uuid[])
  and (last_reminder_scan_at is null or last_reminder_scan_at<=$2::text::timestamptz)
  order by user_id,id for update skip locked)
- update private.relay_reminder_devices set last_reminder_scan_at=now() where id in(select id from locked) returning user_id::text";
+ update private.relay_reminder_devices set last_reminder_scan_at=$3::text::timestamptz where id in(select id from locked) returning user_id::text";
 const SOURCES:&str="(select 'session_reminder' as kind,id::text from private.notice_upcoming s
  where starts_at>$1::text::timestamptz and starts_at<=$2::text::timestamptz order by s.starts_at,s.id limit 200)
  union all (select 'contract_expiring',id::text from private.notice_agreements c
@@ -81,10 +81,8 @@ pub(super) async fn refresh(
     if !(1..=100).contains(&limit) {
         return Err(BAD);
     }
-    let at: String = sqlx::query_scalar("select now()::text")
-        .fetch_one(&mut *db)
-        .await?;
-    let reference = super::super::period::stamp(&at)?;
+    let reference = super::super::period::calendar_precision(jiff::Timestamp::now())?;
+    let at = super::super::period::utc(reference);
     let stale = after(reference, -900)?;
     let mut users: Vec<String> = sqlx::query_scalar(if push { PUSH } else { MAIL })
         .bind(limit)
@@ -95,6 +93,7 @@ pub(super) async fn refresh(
         users = sqlx::query_scalar(CLAIM)
             .bind(&users)
             .bind(&stale)
+            .bind(&at)
             .fetch_all(&mut *db)
             .await?;
         users.sort_unstable();
@@ -135,7 +134,7 @@ pub(super) async fn refresh(
     read.commit().await?;
     count += pending.flush(db).await?;
     if !push {
-        sqlx::query("update private.relay_reminder_email set last_reminder_scan_at=now() where user_id=any($1::text[]::uuid[])").bind(users).execute(db).await?;
+        sqlx::query("update private.relay_reminder_email set last_reminder_scan_at=$2::text::timestamptz where user_id=any($1::text[]::uuid[])").bind(users).bind(at).execute(db).await?;
     }
     Ok(count)
 }

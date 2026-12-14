@@ -1,6 +1,5 @@
 //! Ticket pages, activity and support desk reporting.
 use super::*;
-use crate::invoice_repository::period as clock;
 use crate::invoice_repository::period::stamp;
 use std::collections::BTreeMap;
 fn forty() -> i64 {
@@ -88,10 +87,10 @@ pub(super) async fn detail(db: &mut PgConnection, p: Key) -> Result<Value> {
     let row=sqlx::query(
         "select id::text,title,category,status,priority,version,created_at::text,updated_at::text,
          requester_name,assigned_name,mine,description,closed_at::text,resolved_at::text,assigned_to::text,
-         can_manage,course_run_id::text,claim_id::text,organisation_id::text,now()::text as observed
+         can_manage,course_run_id::text,claim_id::text,organisation_id::text
          from private.assist_tickets where id=$1::text::uuid"
     ).bind(&key).fetch_optional(&mut *db).await?.ok_or(DENIED)?;
-    let cutoff = clock::shift(stamp(row.try_get("observed")?)?, -30 * 86400)?;
+    let cutoff = reopen_cutoff(jiff::Timestamp::now())?;
     let mut ticket = summary(&row)?;
     for field in [
         "description",

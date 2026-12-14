@@ -49,14 +49,15 @@ struct Viewer {
 }
 impl Viewer {
     async fn load(db: &mut PgConnection, detail: bool) -> Result<Self> {
-        let row=sqlx::query("select id::text,teacher,manager,admin,senior,mode,percent::text,daily_rate::text,currency,compensation_version,policy_version::text,now()::text as observed from private.discovery_identity").fetch_optional(db).await?.ok_or(DENIED)?;
+        let now = Timestamp::now();
+        let row=sqlx::query("select id::text,teacher,manager,admin,senior,mode,percent::text,daily_rate::text,currency,compensation_version,policy_version::text from private.discovery_identity").fetch_optional(db).await?.ok_or(DENIED)?;
         let manager: bool = row.try_get("manager")?;
         let teacher: bool = row.try_get("teacher")?;
         if !detail && !(manager || teacher) {
             return Err(DENIED);
         }
         Ok(Self {
-            now: stamp(row.try_get("observed")?)?,
+            now,
             claim: teacher || (manager && row.try_get("admin")?),
             row,
         })

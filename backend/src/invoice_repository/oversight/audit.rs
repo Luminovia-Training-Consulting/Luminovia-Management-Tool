@@ -91,13 +91,13 @@ fn timestamp(s: String) -> Result<Timestamp> {
     s.parse().map_err(|_| BAD)
 }
 async fn query(db: &mut PgConnection, q: Page, exporting: bool) -> Result<Value> {
-    let (legacy, can_clear, now): (bool, bool, String) = sqlx::query_as(
-        "select legacy,can_clear,now()::text from private.oversight_actor where legacy or activity",
+    let (legacy, can_clear): (bool, bool) = sqlx::query_as(
+        "select legacy,can_clear from private.oversight_actor where legacy or activity",
     )
     .fetch_optional(&mut *db)
     .await?
     .ok_or(DENIED)?;
-    let now = stamp(&now)?;
+    let now = Timestamp::now();
     let actions = actions::allowed(legacy);
     let to = q.p_to.map(timestamp).transpose()?.unwrap_or(now);
     let from = match q.p_from {

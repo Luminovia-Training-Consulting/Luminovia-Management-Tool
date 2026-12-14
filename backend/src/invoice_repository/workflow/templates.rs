@@ -1,6 +1,6 @@
 use super::{BAD, DENIED, INVALID, ReadError, Result, STALE, advisory, context, id, save_task};
-use crate::invoice_repository::period::{stamp, utc};
-use jiff::SignedDuration;
+use crate::invoice_repository::period::utc;
+use jiff::{SignedDuration, Timestamp};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sqlx::{PgConnection, Row};
@@ -110,8 +110,8 @@ pub(super) async fn save(db: &mut PgConnection, input: Save) -> Result<Value> {
 }
 
 pub(super) async fn apply(db: &mut PgConnection, input: Apply) -> Result<Value> {
-    let (actor, zone, at): (String, String, String) =
-        sqlx::query_as("select id::text,time_zone,now()::text from private.workflow_actor")
+    let (actor, zone): (String, String) =
+        sqlx::query_as("select id::text,time_zone from private.workflow_actor")
             .fetch_optional(&mut *db)
             .await?
             .ok_or(DENIED)?;
@@ -150,7 +150,7 @@ pub(super) async fn apply(db: &mut PgConnection, input: Apply) -> Result<Value> 
     if !(1..=30).contains(&items.len()) {
         return Err(INVALID);
     }
-    let dates = stamp(&at)?;
+    let dates = Timestamp::now();
     let mut tasks = Vec::with_capacity(items.len());
     for item in items {
         let task_client = crate::invoice_repository::request_keys::fresh()?;

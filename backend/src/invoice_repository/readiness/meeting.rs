@@ -69,8 +69,8 @@ async fn edit(
     company: bool,
 ) -> Result<Value> {
     target(db, &key).await?;
-    let (internal,last,now):(bool,Option<String>,String)=sqlx::query_as(
-        "select internal,final_end::text,now()::text from private.start_meeting_candidate where id=$1::text::uuid",
+    let (internal,last):(bool,Option<String>)=sqlx::query_as(
+        "select internal,final_end::text from private.start_meeting_candidate where id=$1::text::uuid",
     )
     .bind(&key)
     .fetch_optional(&mut *db)
@@ -80,7 +80,7 @@ async fn edit(
     // no deadline. The exact value is rechecked on each guarded write.
     let end = last.as_deref().unwrap_or("unscheduled");
     if end == "-infinity"
-        || (!matches!(end, "unscheduled" | "infinity") && stamp(end)? < stamp(&now)?)
+        || (!matches!(end, "unscheduled" | "infinity") && stamp(end)? < Timestamp::now())
     {
         return Err(DENIED);
     }

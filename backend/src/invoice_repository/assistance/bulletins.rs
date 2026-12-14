@@ -98,10 +98,7 @@ pub(super) async fn list(db: &mut PgConnection, p: List) -> Result<Value> {
         }
     }
     let mut result = pager.finish();
-    let now: String = sqlx::query_scalar("select now()::text")
-        .fetch_one(db)
-        .await?;
-    result["as_of"] = json!(instant(&now)?);
+    result["as_of"] = json!(jiff::Timestamp::now().to_string());
     Ok(result)
 }
 pub(super) async fn one(db: &mut PgConnection, p: Revision) -> Result<Value> {

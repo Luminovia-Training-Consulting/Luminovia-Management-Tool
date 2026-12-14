@@ -91,14 +91,14 @@ struct Actor {
     zone: String,
 }
 async fn actor(db: &mut PgConnection) -> Result<Actor> {
-    let row=sqlx::query("select id::text,display_name,manager,lecturer,now()::text,time_zone from private.start_actor").fetch_optional(db).await?.ok_or(DENIED)?;
+    let row=sqlx::query("select id::text,display_name,manager,lecturer,time_zone from private.start_actor").fetch_optional(db).await?.ok_or(DENIED)?;
     Ok(Actor {
         key: row.try_get(0)?,
         name: row.try_get(1)?,
         manager: row.try_get(2)?,
         lecturer: row.try_get(3)?,
-        now: stamp(row.try_get(4)?)?,
-        zone: row.try_get(5)?,
+        now: Timestamp::now(),
+        zone: row.try_get(4)?,
     })
 }
 /// Only the maintenance login can read the single locked background run.

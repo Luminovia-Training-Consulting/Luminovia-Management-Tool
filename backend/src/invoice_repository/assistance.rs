@@ -18,6 +18,11 @@ type Result<T> = std::result::Result<T, ReadError>;
 const INVALID: ReadError = ReadError::Invalid;
 const BAD: ReadError = ReadError::BadRequest;
 const DENIED: ReadError = ReadError::Denied;
+// Both the UI projection and locked mutation use the same reopen window.
+fn reopen_cutoff(now: jiff::Timestamp) -> Result<jiff::Timestamp> {
+    super::period::shift(now, -30 * 86400)
+}
+
 super::api_routes::api_routes! {
  ASSISTANCE_ROUTES,AssistanceRequest,assistance;
  Context(Empty),"support_context",false,tickets::context;

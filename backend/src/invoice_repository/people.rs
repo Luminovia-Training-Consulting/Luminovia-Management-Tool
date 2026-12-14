@@ -210,12 +210,13 @@ async fn directory(db: &mut PgConnection, p: Directory) -> Result<Value> {
         .iter()
         .map(|r| r.try_get::<String, _>("id"))
         .collect::<std::result::Result<Vec<_>, _>>()?;
+    let observed_at = jiff::Timestamp::now();
     let mut topics: HashMap<String, Vec<Value>> = HashMap::new();
-    for row in bounded(sqlx::query("select user_id::text,id::text,label_de,label_en,kind::text,verified,valid_until::text,now()::text as at_time
+    for row in bounded(sqlx::query("select user_id::text,id::text,label_de,label_en,kind::text,verified,valid_until::text
  from private.people_topics where user_id=any($1::text[]::uuid[]) order by user_id,id limit $2").bind(&ids).bind(LIMIT).fetch_all(&mut *db).await?)? {
  let current=match row.try_get::<Option<String>,_>("valid_until")?.as_deref(){
  None|Some("infinity")=>true,Some("-infinity")=>false,
- Some(until) => stamp(until)? > stamp(row.try_get::<&str,_>("at_time")?)?
+ Some(until) => stamp(until)? > observed_at
  };
  topics.entry(row.try_get("user_id")?).or_default().push(json!({
  "id":row.try_get::<String,_>("id")?,"label_de":row.try_get::<Option<String>,_>("label_de")?,

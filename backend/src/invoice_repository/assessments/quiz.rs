@@ -42,6 +42,7 @@ pub(super) fn shuffle<T>(values: &mut [T]) -> Result<()> {
 }
 
 async fn attempt(db: &mut PgConnection, run: &str, version: i32) -> Result<Attempt> {
+    let observed = jiff::Timestamp::now();
     check(version > 0)?;
     let a = lock(db, run, false).await?;
     sqlx::query("select pg_advisory_xact_lock(hashtextextended($1,0))")
@@ -51,7 +52,7 @@ async fn attempt(db: &mut PgConnection, run: &str, version: i32) -> Result<Attem
     // No option text or answer key crosses this boundary. A malformed
     // shape or oversized bank cannot create a partial draw.
     let shape = sqlx::query(
-        "select max_attempts::int,draw_count::int,starts_at::text,now()::text observed,
+        "select max_attempts::int,draw_count::int,starts_at::text,
          question_ordinal,option_ordinal from private.assessment_quiz_shape
          where version=$1 order by question_ordinal,option_ordinal limit $2",
     )
@@ -63,7 +64,7 @@ async fn attempt(db: &mut PgConnection, run: &str, version: i32) -> Result<Attem
     let max: i32 = first.try_get("max_attempts")?;
     let draw: Option<i32> = first.try_get("draw_count")?;
     let starts = first.try_get::<Option<&str>, _>("starts_at")?.ok_or(BAD)?;
-    check(stamp(starts)? <= stamp(first.try_get("observed")?)?)?;
+    check(stamp(starts)? <= observed)?;
     let pairs = shape
         .iter()
         .map(|row| {
