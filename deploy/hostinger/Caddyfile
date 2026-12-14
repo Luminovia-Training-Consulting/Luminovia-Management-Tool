@@ -226,10 +226,20 @@
 					path /rest/v1/rpc/portal_access /rest/v1/rpc/get_my_permissions
 				}
 				request_header @strictSignedBootstrap -apikey
-				# Retain the legacy Envoy path whenever client credentials are
-				# present; only credential-free requests may use the Rust 410 alias.
+				# Storage-only retires the alias at the gateway. Respond locally so
+				# credentials, cookies, query values, and request bodies are discarded.
+				@storageRecovery {
+					expression `"{$PORTAL_RUST_STORAGE_ONLY:0}" == "1" && {http.request.orig_uri}.matches("^/backend/functions/v1/human-recovery([?].*)?$")`
+					path /functions/v1/human-recovery
+				}
+				header @storageRecovery Content-Type application/json
+				header @storageRecovery Cache-Control no-store
+				respond @storageRecovery `{"error":"email_recovery_required"}` 410
+				# Keep the old-profile path only when storage-only mode is disabled.
+				# Legacy Envoy keeps credentialed requests; only credential-free
+				# POST/OPTIONS requests use the Rust 410 alias.
 				@recoveryIngress {
-					expression `"{$PORTAL_RUST_RECOVERY_INGRESS:0}" == "1" && "{$PORTAL_API_UPSTREAM:api:8000}" == "api:8000" && {http.request.orig_uri}.matches("^/backend/functions/v1/human-recovery([?].*)?$")`
+					expression `"{$PORTAL_RUST_STORAGE_ONLY:0}" == "0" && "{$PORTAL_RUST_RECOVERY_INGRESS:0}" == "1" && "{$PORTAL_API_UPSTREAM:api:8000}" == "api:8000" && {http.request.orig_uri}.matches("^/backend/functions/v1/human-recovery([?].*)?$")`
 					method POST OPTIONS
 					path /functions/v1/human-recovery
 					header !Authorization

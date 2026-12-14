@@ -15,6 +15,7 @@ interface Evidence {
   mime_type: string;
   size_bytes: number;
   sha256: string;
+  grant_verified?: boolean;
   document: {
     owner_id: string;
     scope: string;
@@ -53,18 +54,22 @@ export function evidenceReader(
     p_version_id: version,
     p_sha256: sha,
   });
-  const version = (id: string) => {
+  const version = (id: string, grant?: Record<string, unknown>) => {
     selected = id;
     pending = workerRequest<Evidence>(
       "files",
       "file_evidence_metadata",
-      JSON.stringify(args(id)),
+      JSON.stringify({ ...args(id), p_grant: grant }),
     )
       .then((result) => result.error ? null : result.data);
     return pending;
   };
   return {
     version,
+    async grantedVersion(id: string, grant: Record<string, unknown>) {
+      const row = await version(id, grant);
+      return row?.grant_verified === true ? row : null;
+    },
     async document(id: string) {
       const row = await pending;
       return row?.document_id === id ? row.document : null;

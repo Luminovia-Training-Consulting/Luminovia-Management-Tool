@@ -27,6 +27,8 @@ legacy RPC path could duplicate an enrolment or consume a second login attempt.
 | Attendance exports | API renders CSV from the authorized single-session roster and fingerprints the source facts | Edge rechecks access and records delivery |
 | Assignment confirmations, earnings, attendance and completion PDFs | Rust formats authorized facts, applying locale and time zone where applicable | Edge embeds the text, rechecks access and audits delivery |
 | Qualification passports | API produces localized lines from the same signed facts | Edge embeds the text and font into the PDF |
+| Qualification and organisation contract downloads | Files worker matches the caller grant against the clean version, owner or organisation document, size and digest | Edge verifies streamed bytes and rechecks the grant before and after the audit receipt |
+| Retired recovery alias | Storage-only Caddy returns 410 locally | Existing profiles keep the old ingress |
 | Calendar subscriptions | Rust calendar reader handles the public feed through Caddy | Direct Edge calls in storage-only mode return 503 |
 
 The storage-only archive excludes the legacy handlers for these branches.

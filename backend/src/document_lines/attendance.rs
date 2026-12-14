@@ -1,5 +1,6 @@
 use jiff::{Timestamp, tz::TimeZone};
 use serde_json::Value;
+use std::collections::HashMap;
 
 fn array(value: &Value) -> &[Value] {
     value.as_array().map_or(&[], Vec::as_slice)
@@ -60,6 +61,14 @@ pub(super) fn lines(facts: &Value) -> Option<Vec<String>> {
     let sessions = array(&facts["sessions"]);
     let roster = array(&facts["roster"]);
     let exact = facts["report_scope"] == "session";
+    let exact_session_id = if exact {
+        if sessions.len() != 1 {
+            return None;
+        }
+        Some(sessions[0]["id"].as_str()?)
+    } else {
+        None
+    };
     let zone = if exact {
         Some(TimeZone::get(facts["time_zone"].as_str()?).ok()?)
     } else {
@@ -69,12 +78,11 @@ pub(super) fn lines(facts: &Value) -> Option<Vec<String>> {
         format!("Kurs / Course: {}", super::printable(&facts["course"])),
         format!("Kurs-ID / Course ID: {}", super::printable(&facts["id"])),
     ];
-    let mut starts_by_session = Vec::<(Value, Value)>::new();
+    let mut starts_by_session = HashMap::<&str, &Value>::new();
     if !exact {
         for session in sessions {
-            let id = &session["id"];
-            if !starts_by_session.iter().any(|(known, _)| known == id) {
-                starts_by_session.push((id.clone(), session["starts_at"].clone()));
+            if let Some(id) = session["id"].as_str() {
+                starts_by_session.entry(id).or_insert(&session["starts_at"]);
             }
         }
     }
@@ -106,6 +114,9 @@ pub(super) fn lines(facts: &Value) -> Option<Vec<String>> {
         lines.push(format!("Teilnehmende Person / Participant: {participant}"));
         for attendance in array(&person["sessions"]) {
             if exact {
+                if attendance["session_id"].as_str() != exact_session_id {
+                    return None;
+                }
                 lines.push(format!(
                     "Status: {} | {} min",
                     status(&attendance["status"]),
@@ -123,10 +134,10 @@ pub(super) fn lines(facts: &Value) -> Option<Vec<String>> {
                 }
             } else {
                 let null = Value::Null;
-                let start = starts_by_session
-                    .iter()
-                    .find(|(id, _)| id == &attendance["session_id"])
-                    .map_or(&null, |(_, start)| start);
+                let start = attendance["session_id"]
+                    .as_str()
+                    .and_then(|id| starts_by_session.get(id).copied())
+                    .unwrap_or(&null);
                 lines.push(format!(
                     "{} | {} | {} min",
                     super::printable(start),

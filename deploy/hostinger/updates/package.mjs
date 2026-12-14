@@ -853,11 +853,15 @@ export function createRelease(options) {
     if (storageOnly) {
         // The native gateway handles calendar feeds and the integration
         // worker owns routing, credential validation and response mapping.
+        // The retired recovery route is served directly by the Rust API; keep
+        // its Edge fallback only in the legacy profile.
+        collected.delete("supabase/functions/human-recovery/index.ts");
         collected.delete("supabase/functions/human-login/legacy.ts");
         collected.delete("supabase/functions/website-enquiries/legacy.ts");
         collected.delete("supabase/functions/course-documents/attendance-csv.ts");
         collected.delete("supabase/functions/course-documents/passport.ts");
         collected.delete("supabase/functions/course-documents/pdf.ts");
+        collected.delete("supabase/functions/files/qualification-download.ts");
         for (const service of ["calendar-feed", "company-integration"]) {
             collected.delete(`supabase/functions/${service}/legacy.ts`);
             collected.delete(`supabase/functions/${service}/handler.ts`);

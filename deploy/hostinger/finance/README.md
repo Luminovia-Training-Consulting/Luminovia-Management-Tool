@@ -10,15 +10,14 @@ cd backend
 cargo build --release --locked --features finance-db,calendar-api --bins
 ```
 
-The retired human recovery ingress is opt-in via
-`PORTAL_RUST_RECOVERY_INGRESS=1` in the protected selfhost web configuration;
-Compose defaults it to `0`. It routes only credential-absent POST and OPTIONS
-requests for the exact recovery path to the Rust Unix socket, and only while
-the configured API upstream is the default `api:8000`. Requests carrying
-Authorization, apikey or sb-api-key, Academy's `api-ingress:8001` profile,
-and other methods or paths retain their existing ingress. Keep the switch off
-until an isolated Caddy parity rehearsal confirms the legacy 410 response,
-maintenance/body/cache handling, denied credential cases and header behavior.
+In storage-only mode, Caddy returns the retired human recovery alias's 410
+response locally for the exact `/functions/v1/human-recovery` path, regardless
+of method or supplied credentials. The response does not forward credentials,
+cookies, query values or body data to Rust. Outside storage-only mode, the
+existing `PORTAL_RUST_RECOVERY_INGRESS=1` opt-in behavior remains available for
+credential-free POST and OPTIONS requests while the API upstream is `api:8000`;
+credentialed requests and the Academy `api-ingress:8001` profile retain their
+existing ingress.
 
 The `finance-api` feature is a compatibility alias for `finance-db`.
 The calendar feature also pulls in the scoped database transport. The

@@ -24,7 +24,7 @@ import {
   boundedJson,
   RequestBodyTooLarge,
 } from "../_shared/bounded-body.ts";
-import { qualificationEvidenceBytes } from "./qualification-download.ts";
+import { nativeEvidenceBytes } from "./native-evidence.ts";
 import {
   organisationContractBytes,
   verifiedDownloadBytes,
@@ -1171,38 +1171,44 @@ Deno.serve(withRequestLogging("files", async (request, diagnostic) => {
         return json(400, { error: "invalid_request" });
       }
       const evidence = evidenceReader("certificate", data.evidence_id, actor);
-      const selected = await qualificationEvidenceBytes(data.evidence_id, {
-        selection: async (id) => {
-          const r = await userRpc("qualification_evidence_access", {
-            p_evidence_id: id,
+      const selection = async () => {
+        const r = await userRpc("qualification_evidence_access", {
+          p_evidence_id: data.evidence_id,
+        });
+        return r.error ? null : r.data;
+      };
+      const selected = evidence
+        ? await nativeEvidenceBytes(
+          "certificate",
+          evidence,
+          selection,
+          readCleanObjectStream,
+        )
+        : await (await import("./qualification-download.ts"))
+          .qualificationEvidenceBytes(data.evidence_id, {
+            selection,
+            version: async (id) => {
+              const r = await service.from("document_versions").select(
+                "id,document_id,object_path,status,mime_type,original_name,size_bytes,sha256",
+              ).eq("id", id).maybeSingle();
+              return r.error ? null : r.data;
+            },
+            document: async (id) => {
+              const r = await service.from("documents").select(
+                "owner_id,scope,kind,deleted_at",
+              ).eq("id", id).maybeSingle();
+              return r.error ? null : r.data;
+            },
+            download: readCleanObjectStream,
+            recordDownload: async () => {
+              const audit = await service.from("audit_events").insert({
+                actor_id: actor,
+                action: "qualification.evidence_downloaded",
+                resource_id: data.evidence_id,
+              });
+              return !audit.error;
+            },
           });
-          return r.error ? null : r.data;
-        },
-        version: async (id) => {
-          if (evidence) return evidence.version(id);
-          const r = await service.from("document_versions").select(
-            "id,document_id,object_path,status,mime_type,original_name,size_bytes,sha256",
-          ).eq("id", id).maybeSingle();
-          return r.error ? null : r.data;
-        },
-        document: async (id) => {
-          if (evidence) return evidence.document(id);
-          const r = await service.from("documents").select(
-            "owner_id,scope,kind,deleted_at",
-          ).eq("id", id).maybeSingle();
-          return r.error ? null : r.data;
-        },
-        download: readCleanObjectStream,
-        recordDownload: async () => {
-          if (evidence) return evidence.recordDownload();
-          const audit = await service.from("audit_events").insert({
-            actor_id: actor,
-            action: "qualification.evidence_downloaded",
-            resource_id: data.evidence_id,
-          });
-          return !audit.error;
-        },
-      });
       return new Response(webFileBytes(selected.bytes), {
         headers: {
           ...headers,
@@ -1299,19 +1305,23 @@ Deno.serve(withRequestLogging("files", async (request, diagnostic) => {
         return json(400, { error: "invalid_request" });
       }
       const evidence = evidenceReader("organisation_contract", id, actor);
-      const selected = await organisationContractBytes(
-        id.toLowerCase(),
-        MAX_FILE_SIZE,
-        {
-          selection: async (documentId) => {
-            const r = await userRpc("organisation_contract_download", {
-              p_organisation_id: company,
-              p_document_id: documentId,
-            });
-            return r.error ? null : r.data;
-          },
+      const selection = async () => {
+        const r = await userRpc("organisation_contract_download", {
+          p_organisation_id: company,
+          p_document_id: id.toLowerCase(),
+        });
+        return r.error ? null : r.data;
+      };
+      const selected = evidence
+        ? await nativeEvidenceBytes(
+          "organisation_contract",
+          evidence,
+          selection,
+          readCleanObjectStream,
+        )
+        : await organisationContractBytes(id.toLowerCase(), MAX_FILE_SIZE, {
+          selection,
           version: async (versionId) => {
-            if (evidence) return evidence.version(versionId);
             const r = await service.from("document_versions")
               .select(
                 "id,document_id,object_path,status,mime_type,size_bytes,sha256",
@@ -1320,7 +1330,6 @@ Deno.serve(withRequestLogging("files", async (request, diagnostic) => {
           },
           download: readCleanObjectStream,
           recordDownload: async () => {
-            if (evidence) return evidence.recordDownload();
             const audit = await service.from("audit_events").insert({
               actor_id: actor,
               action: "organisation.contract_downloaded",
@@ -1328,9 +1337,8 @@ Deno.serve(withRequestLogging("files", async (request, diagnostic) => {
             });
             return !audit.error;
           },
-        },
-      );
-      return new Response(selected.bytes, {
+        });
+      return new Response(webFileBytes(selected.bytes), {
         headers: {
           ...headers,
           "Content-Type": "application/pdf",
