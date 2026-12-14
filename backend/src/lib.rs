@@ -15,6 +15,8 @@ pub mod calendar_feed;
 #[cfg(feature = "finance-db")]
 pub mod chat_retention;
 pub mod company_integration;
+#[cfg(all(feature = "finance-db", target_os = "linux"))]
+pub mod company_webhook_queue;
 #[cfg(feature = "finance-db")]
 pub mod company_webhook_round;
 #[cfg(feature = "contract-review")]
@@ -68,6 +70,8 @@ pub mod website_enquiry_http;
 pub mod website_enquiry_listener;
 #[cfg(feature = "finance-db")]
 pub mod website_enquiry_worker;
+#[cfg(all(feature = "finance-db", target_os = "linux"))]
+mod worker_ipc;
 #[cfg(feature = "finance-db")]
 #[path = "activity_tail/worker.rs"]
 pub mod worker_transitions;
