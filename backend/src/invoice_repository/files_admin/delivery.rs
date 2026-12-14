@@ -24,8 +24,12 @@ pub(super) async fn lookup(db: &mut PgConnection, p: Lookup) -> Result<Value> {
     else {
         return Ok(Value::Null);
     };
+    let expected = version.as_deref().unwrap_or(&key);
+    if row.try_get::<&str, _>("id")? != expected {
+        return Err(DENIED);
+    }
     let mut out = json!({
-        "id":row.try_get::<&str,_>("id")?,
+        "id":expected,
         "status":row.try_get::<&str,_>("status")?,
         "original_name":row.try_get::<&str,_>("original_name")?,
         "mime_type":row.try_get::<&str,_>("mime_type")?,

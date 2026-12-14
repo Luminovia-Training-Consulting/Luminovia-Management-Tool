@@ -116,7 +116,7 @@ async fn list(db: &mut PgConnection, previews: bool) -> Result<Value> {
         }
     }
     let rows = if previews {
-        projection::reveal(db, rows, projection::room).await?
+        projection::reveal(rows, projection::room).await?
     } else {
         rows.iter()
             .map(projection::room)

@@ -1,8 +1,5 @@
 //! Independent reads re-authorize the hashed feed capability before and after rendering.
-use super::{
-    Source, router,
-    wire::{self, WireItem},
-};
+use super::{Source, router, wire};
 use axum::Router;
 use jiff::{SignedDuration, Timestamp};
 use sqlx::{PgPool, postgres::PgPoolOptions};
@@ -52,12 +49,6 @@ pub(crate) async fn configured(app: Router) -> Result<Router, &'static str> {
     Ok(app.merge(router(Source::Storage(pool))))
 }
 
-fn timestamp(raw: &str) -> Option<Timestamp> {
-    format!("{}Z", raw.strip_suffix("+00")?.replace(' ', "T"))
-        .parse()
-        .ok()
-}
-
 pub(super) async fn snapshot(pool: &PgPool, hash: &str) -> Option<wire::Snapshot> {
     let mut tx = pool.begin().await.ok()?;
     sqlx::raw_sql("set transaction isolation level repeatable read, read only;set local timezone='UTC';set local datestyle='ISO, YMD';set local statement_timeout='3500ms';set local search_path=pg_catalog;").execute(&mut *tx).await.ok()?;
@@ -71,38 +62,21 @@ pub(super) async fn snapshot(pool: &PgPool, hash: &str) -> Option<wire::Snapshot
             .fetch_one(&mut *tx)
             .await
             .ok()?;
-    let now = timestamp(&clock)?;
+    let now: Timestamp = wire::utc(clock)?.parse().ok()?;
     let from = now.checked_sub(SignedDuration::from_hours(30 * 24)).ok()?;
     let to = now.checked_add(SignedDuration::from_hours(365 * 24)).ok()?;
-    let rows=sqlx::query_as::<_,(String,String,String,String,String,String)>(
- "select id::text,title,starts_at::text,ends_at::text,time_zone,'assignment' from private.feed_teaching
- where ends_at>$1::text::timestamptz and starts_at<$2::text::timestamptz
- union all select id::text,title,starts_at::text,ends_at::text,time_zone,'private' from private.feed_personal
- where ends_at>$1::text::timestamptz and starts_at<$2::text::timestamptz limit $3")
- .bind(from.to_string()).bind(to.to_string()).bind(wire::MAX_ITEMS as i64+1).fetch_all(&mut *tx).await.ok()?;
+    let rows = sqlx::query_as::<_, wire::FeedRow>(
+        "select id::text,title,starts_at::text,ends_at::text,time_zone,false from private.feed_teaching
+         where ends_at>$1::text::timestamptz and starts_at<$2::text::timestamptz
+         union all select id::text,title,starts_at::text,ends_at::text,time_zone,true from private.feed_personal
+         where ends_at>$1::text::timestamptz and starts_at<$2::text::timestamptz limit $3",
+    )
+    .bind(from.to_string())
+    .bind(to.to_string())
+    .bind(wire::MAX_ITEMS as i64 + 1)
+    .fetch_all(&mut *tx)
+    .await
+    .ok()?;
     tx.commit().await.ok()?;
-    if rows.len() > wire::MAX_ITEMS {
-        return None;
-    }
-    let mut items = Vec::with_capacity(rows.len());
-    for (id, title, start, end, time_zone, kind) in rows {
-        let at = timestamp(&start)?;
-        items.push((
-            at,
-            WireItem {
-                id,
-                title,
-                starts_at: at.to_string(),
-                ends_at: timestamp(&end)?.to_string(),
-                time_zone,
-                kind,
-            },
-        ));
-    }
-    items.sort_unstable_by(|a, b| {
-        a.0.cmp(&b.0)
-            .then_with(|| a.1.id.cmp(&b.1.id))
-            .then_with(|| a.1.kind.cmp(&b.1.kind))
-    });
-    wire::from_items(label, items.into_iter().map(|(_, item)| item))
+    wire::from_rows(label, rows)
 }

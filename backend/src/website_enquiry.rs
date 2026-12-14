@@ -41,6 +41,7 @@ pub struct Validated<'a> {
 }
 
 #[derive(Clone, PartialEq)]
+#[cfg_attr(feature = "finance-db", derive(serde::Serialize))]
 pub struct Payload<'a> {
     pub company_name: &'a str,
     pub contact_name: &'a str,

@@ -22,6 +22,7 @@ use axum::{
 };
 use sha2::{Digest, Sha256};
 use tokio::time::{Instant, timeout_at};
+use zeroize::Zeroizing;
 
 const ROUTE: &str = "/functions/v1/calendar-feed";
 const REQUEST_BUDGET: Duration = Duration::from_secs(10);
@@ -50,7 +51,10 @@ async fn calendar_feed(State(client): State<Source>, request: Request) -> Respon
     let Some(token) = parse_token(request.uri().query()) else {
         return unavailable();
     };
-    let hash = token_hash(&token);
+    // Discard the request URI and clear the decoded capability before any
+    // database wait. Only the digest is needed for either authorization.
+    drop(request);
+    let hash = Zeroizing::new(token_hash(&Zeroizing::new(token)));
     let deadline = Instant::now() + REQUEST_BUDGET;
 
     // Both independent reads, decoding and synchronous rendering share one deadline.

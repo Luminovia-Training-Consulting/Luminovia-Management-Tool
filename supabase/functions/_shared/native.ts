@@ -61,6 +61,10 @@ export function nativeEnabled(key: string) {
   return useNative;
 }
 
+export function nativeWorkerEnabled(family: string) {
+  return families.has(family) && nativeEnabled(field(family));
+}
+
 function readSize(bytes: Uint8Array) {
   return new DataView(bytes.buffer, bytes.byteOffset, 4).getUint32(0);
 }
@@ -188,7 +192,7 @@ export async function nativeService<T>(
   if (!families.has(family)) return unavailable;
   let native: boolean;
   try {
-    native = nativeEnabled(field(family));
+    native = nativeWorkerEnabled(family);
   } catch {
     return unavailable;
   }

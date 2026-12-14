@@ -32,12 +32,24 @@ async fn target(
     db: &mut PgConnection,
     document: &str,
     version: &str,
-    lease: Option<&str>,
+    scan: Option<(&str, &str)>,
 ) -> Result<()> {
-    sqlx::query("select set_config('luminovia.file_worker_document',$1,true),
-        set_config('luminovia.file_worker_version',$2,true),set_config('luminovia.file_worker_lease',$3,true)")
-        .bind(id(document)?).bind(id(version)?).bind(lease.map(id).transpose()?.unwrap_or_default())
-        .execute(db).await?;
+    let (lease, verdict) = match scan {
+        Some((lease, verdict)) => (id(lease)?, verdict),
+        None => (String::new(), ""),
+    };
+    sqlx::query(
+        "select set_config('luminovia.file_worker_document',$1,true),
+                set_config('luminovia.file_worker_version',$2,true),
+                set_config('luminovia.file_worker_lease',$3,true),
+                set_config('luminovia.file_worker_verdict',$4,true)",
+    )
+    .bind(id(document)?)
+    .bind(id(version)?)
+    .bind(lease)
+    .bind(verdict)
+    .execute(db)
+    .await?;
     Ok(())
 }
 
@@ -52,13 +64,18 @@ pub(super) async fn begin(db: &mut PgConnection, input: Target) -> Result<Value>
             .fetch_optional(&mut *db)
             .await?;
     let document = document.ok_or(STATE)?;
-    if fenced(db, &document).await? {
-        return Err(STATE);
-    }
-    let busy: bool = sqlx::query_scalar("select exists(select from private.file_worker_lease)")
-        .fetch_one(&mut *db)
-        .await?;
-    if busy {
+    // The global deletion lock and the document lock were acquired in
+    // earlier statements. Observe both guards together after those locks.
+    let guards: Option<(bool, bool, Option<String>)> = sqlx::query_as(
+        "select f.operation_fence,f.storage_fence,l.id::text
+         from private.file_worker_fence_facts f
+         left join private.file_worker_lease l on l.document_id=f.document_id
+         where f.document_id=$1::text::uuid limit 1",
+    )
+    .bind(&document)
+    .fetch_optional(&mut *db)
+    .await?;
+    if !matches!(guards, Some((false, false, None))) {
         return Err(STATE);
     }
     let lease: String = sqlx::query_scalar(
@@ -106,10 +123,9 @@ pub(super) async fn scan(
         db,
         &input.p_document_id,
         &input.p_version_id,
-        Some(&input.p_lease_id),
+        Some((&input.p_lease_id, state)),
     )
     .await?;
-    context(db, "luminovia.file_worker_verdict", state).await?;
     let origin=sqlx::query("select document_id::text,uploader_id::text,kind,academy_intake,course_submission,
         portfolio_sha,scorm_sha,h5p_sha,expense_sha,package_withdrawn from private.file_worker_origin")
         .fetch_optional(&mut *db).await?.ok_or(DENIED)?;
@@ -263,7 +279,7 @@ async fn contract(db: &mut PgConnection, hash: &str, edition: &str) -> Result<()
     .execute(&mut *db)
     .await?;
     let binding = sqlx::query(
-        "select expected_sha256,retained_at is not null retained,shared_with_company
+        "select expected_sha256,retained_at::text,shared_with_company
         from private.file_worker_contract",
     )
     .fetch_optional(&mut *db)
@@ -272,7 +288,7 @@ async fn contract(db: &mut PgConnection, hash: &str, edition: &str) -> Result<()
     if binding.try_get::<&str, _>("expected_sha256")? != hash {
         return Err(STALE);
     }
-    if binding.try_get::<bool, _>("retained")? {
+    if binding.try_get::<Option<&str>, _>("retained_at")?.is_some() {
         return Ok(());
     }
     present(db, "select id from private.file_worker_profile for share").await?;

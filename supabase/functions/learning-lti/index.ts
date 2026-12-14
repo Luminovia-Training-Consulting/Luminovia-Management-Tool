@@ -1,4 +1,5 @@
-import { nativeUser, nativeService } from "../_shared/native.ts";
+import { serviceRpc } from "../_shared/service-rpc.ts";
+import { nativeUser } from "../_shared/native.ts";
 /** Bind LTI launch HTTP handling to the caller's live Supabase Auth session. */
 import {withRequestLogging} from "../_shared/request-logging.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.119.0";
@@ -18,28 +19,19 @@ const signing = await importSigningKey(
 ).catch(() => null);
 
 const serviceUrl = Deno.env.get("LTI_PLATFORM_SERVICE_URL");
-const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
-const service = signing && serviceUrl && serviceKey
-  ? createClient(endpoint, serviceKey, {
-    auth: { persistSession: false, autoRefreshToken: false },
-  })
-  : null;
-const workerRpc=(name:string,args:Record<string,unknown>)=>{
- if(!service)throw new Error("service unavailable");
- return nativeService("launch",name,args,()=>service.rpc(name,args));
-};
+const workerRpc = signing && serviceUrl ? serviceRpc("launch") : null;
 const registrationFor = async (
   client: string,
   deployment: string | null,
 ): Promise<ToolRegistration | null> => {
-  if(!service)return null;
+  if (!workerRpc) return null;
   const result = await workerRpc("lti_service_registration", {
     p_client_id: client,
     p_deployment: deployment,
   });
   return result?.error ? null : result?.data ?? null;
 };
-const advantage = service && serviceUrl
+const advantage = workerRpc && serviceUrl
   ? createLtiAdvantage(serviceUrl, {
     ags: async (deployment, token, action, item, input) => {
       const result = await workerRpc("lti_ags_service", {
@@ -83,7 +75,7 @@ const advantage = service && serviceUrl
   })
   : undefined;
 
-const deepLink = service && serviceUrl && signing
+const deepLink = workerRpc && serviceUrl && signing
   ? createLtiDeepLink(serviceUrl, signing.issuer, origins, {
     registration: registrationFor,
     receive: async (registration, data, item) => {
@@ -98,7 +90,7 @@ const deepLink = service && serviceUrl && signing
   })
   : undefined;
 
-const dynamicRegistration = service && serviceUrl && signing
+const dynamicRegistration = workerRpc && serviceUrl && signing
   ? createDynamicRegistration(
     serviceUrl,
     signing.issuer,

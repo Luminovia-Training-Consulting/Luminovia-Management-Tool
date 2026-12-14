@@ -33,7 +33,7 @@ pub(super) async fn parents(db: &mut PgConnection, keys: &[String]) -> Result<Va
     .bind(keys)
     .fetch_all(&mut *db)
     .await?;
-    let rows = projection::reveal(db, rows, projection::parent).await?;
+    let rows = projection::reveal(rows, projection::parent).await?;
     let mut result = json!({});
     for parent in rows {
         // Omit children without an edge. A removed parent keeps the edge

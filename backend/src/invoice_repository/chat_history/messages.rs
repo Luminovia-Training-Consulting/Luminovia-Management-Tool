@@ -115,7 +115,7 @@ async fn scan(
         .bind(batch)
         .fetch_all(&mut *db)
         .await?;
-        let rows = projection::reveal(db, rows, projection::message).await?;
+        let rows = projection::reveal(rows, projection::message).await?;
         let Some(last) = rows.last() else { break };
         cursor.at = Some(text(&last["created_at"])?.into());
         cursor.key = Some(text(&last["id"])?.into());

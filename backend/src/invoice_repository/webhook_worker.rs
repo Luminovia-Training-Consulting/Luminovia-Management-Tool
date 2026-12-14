@@ -4,10 +4,13 @@ use super::{
     ReadError, arguments, parse_uuid_bytes,
     period::{stamp, utc},
 };
+use hmac::{Hmac, Mac};
 use jiff::{SignedDuration, Timestamp};
 use serde::Deserialize;
 use serde_json::{Value, json};
+use sha2::Sha256;
 use sqlx::{PgConnection, Row, postgres::PgRow};
+use zeroize::Zeroizing;
 type Result<T> = std::result::Result<T, ReadError>;
 const BAD: ReadError = ReadError::BadRequest;
 const INVALID: ReadError = ReadError::Invalid;
@@ -214,6 +217,38 @@ fn ids(id: &str, key: &str) -> Result<()> {
     }
     Ok(())
 }
+// Keep the subscription key inside the trusted worker. The HTTPS relay
+// sends this exact byte sequence and cannot sign a different payload.
+fn signed_delivery(
+    destination: String,
+    event: Value,
+    secret: &str,
+    now: Timestamp,
+) -> Result<Value> {
+    if secret.len() != 64 || !secret.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err(INVALID);
+    }
+    let mut key = Zeroizing::new([0u8; 32]);
+    for (byte, pair) in key.iter_mut().zip(secret.as_bytes().chunks_exact(2)) {
+        *byte = u8::from_str_radix(std::str::from_utf8(pair).map_err(|_| INVALID)?, 16)
+            .map_err(|_| INVALID)?;
+    }
+    let timestamp = now.as_second().to_string();
+    let body = serde_json::to_string(&event).map_err(|_| INVALID)?;
+    let mut mac = Hmac::<Sha256>::new_from_slice(key.as_ref()).map_err(|_| INVALID)?;
+    mac.update(timestamp.as_bytes());
+    mac.update(b".");
+    mac.update(body.as_bytes());
+    let signature = format!("v1={:x}", mac.finalize().into_bytes());
+    Ok(json!({
+        "destination": destination,
+        "body": body,
+        "event_id": event["id"],
+        "timestamp": timestamp,
+        "signature": signature,
+    }))
+}
+
 async fn prepare(db: &mut PgConnection, p: Reference) -> Result<Value> {
     ids(&p.p_id, &p.p_token)?;
     sqlx::query("select set_config('luminovia.webhook_id',$1,true),set_config('luminovia.webhook_lease',$2,true)")
@@ -236,8 +271,11 @@ async fn prepare(db: &mut PgConnection, p: Reference) -> Result<Value> {
     } else {
         event["course_id"] = json!(text(&r, "course")?.ok_or(INVALID)?)
     }
-    Ok(
-        json!({"destination":alias(&r)?,"signing_secret":text(&r,"signing_secret")?.ok_or(INVALID)?,"event":event}),
+    signed_delivery(
+        alias(&r)?,
+        event,
+        text(&r, "signing_secret")?.ok_or(INVALID)?,
+        Timestamp::now(),
     )
 }
 

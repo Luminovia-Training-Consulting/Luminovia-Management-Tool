@@ -103,17 +103,29 @@ async fn reserve(db: &mut PgConnection, q: Reserve) -> Result<Value> {
     .await?;
     let version = result["version_id"].as_str().ok_or(INVALID)?;
     select(db, result["document_id"].as_str().ok_or(INVALID)?, version).await?;
-    sqlx::query(
+    // A successful insert returns the persisted digest. Only idempotent
+    // retries need another snapshot to read a concurrently inserted receipt.
+    let inserted: Option<String> = sqlx::query_scalar(
         "insert into private.billing_upload_write_receipt(version_id,owner_id,expected_sha256)
- values($1::text::uuid,auth.uid(),$2) on conflict(version_id) do nothing",
+         values($1::text::uuid,auth.uid(),$2) on conflict(version_id) do nothing
+         returning expected_sha256",
     )
     .bind(version)
     .bind(&q.p_sha256)
-    .execute(&mut *db)
+    .fetch_optional(&mut *db)
     .await?;
-    let prior:Option<String>=sqlx::query_scalar("select expected_sha256 from private.billing_upload_write_receipt where version_id=$1::text::uuid")
- .bind(version).fetch_optional(db).await?;
-    if prior.as_deref() != Some(&q.p_sha256) {
+    let digest = match inserted {
+        Some(value) => value,
+        None => sqlx::query_scalar(
+            "select expected_sha256 from private.billing_upload_write_receipt
+             where version_id=$1::text::uuid",
+        )
+        .bind(version)
+        .fetch_optional(db)
+        .await?
+        .ok_or(STALE)?,
+    };
+    if digest != q.p_sha256 {
         return Err(STALE);
     }
     Ok(result)

@@ -1,5 +1,5 @@
 //! All seat consumers use the same matching rules. Write callers already
-//! hold the installation and seat revision locks. Use one cursor snapshot
+//! hold the installation and seat revision locks. Stream one statement snapshot
 //! so even a large installation never needs a partial result or a row cap.
 use super::{DENIED, INVALID, Result};
 use sqlx::{PgConnection, Row, postgres::PgRow};
@@ -16,27 +16,25 @@ impl Usage {
 }
 
 pub(crate) async fn signed(db: &mut PgConnection) -> Result<Usage> {
-    sqlx::query(
-        "declare academy_seats no scroll cursor for select kind,seat_limit,token::text as request_key,
+    usage(
+        db,
+        "select kind,seat_limit,token::text as request_key,
         bound,holder_id,holder_email,holder_new,member_id,member_email,member_new
         from private.academy_seat_facts order by token",
+        None,
     )
-    .persistent(false)
-    .execute(&mut *db)
-    .await?;
-    usage(db).await
+    .await
 }
 
 pub(crate) async fn worker(db: &mut PgConnection) -> Result<Usage> {
-    sqlx::query(
-        "declare academy_seats no scroll cursor for select kind,seat_limit,token::text as request_key,
+    usage(
+        db,
+        "select kind,seat_limit,token::text as request_key,
         bound,holder_id,holder_email,holder_new,member_id,member_email,member_new
         from private.identity_seat_facts order by token",
+        None,
     )
-    .persistent(false)
-    .execute(&mut *db)
-    .await?;
-    usage(db).await
+    .await
 }
 
 #[derive(Default)]
@@ -102,25 +100,22 @@ impl Seats {
     }
 }
 
-async fn usage(db: &mut PgConnection) -> Result<Usage> {
+async fn usage(
+    db: &mut PgConnection,
+    query: &'static str,
+    installation: Option<&str>,
+) -> Result<Usage> {
     let mut seats = Seats::default();
-    loop {
-        let rows = sqlx::query("fetch forward 1024 from academy_seats")
-            .persistent(false)
-            .fetch_all(&mut *db)
-            .await?;
-        let last = rows.len() < 1024;
-        for row in rows {
-            seats.add(row)?;
-        }
-        if last {
-            break;
-        }
+    let mut statement = sqlx::query(query);
+    if let Some(id) = installation {
+        statement = statement.bind(id);
     }
-    sqlx::query("close academy_seats")
-        .persistent(false)
-        .execute(db)
-        .await?;
+    // A single stream avoids DECLARE/CLOSE, per-page round trips and
+    // session-local cursor name collisions on pooled connections.
+    let mut rows = statement.fetch(db);
+    while let Some(row) = std::future::poll_fn(|cx| rows.as_mut().poll_next(cx)).await {
+        seats.add(row?)?;
+    }
     seats.finish_request()?;
     Ok(Usage {
         limit: seats.limit.ok_or(DENIED)?,
@@ -136,15 +131,10 @@ pub async fn installation_occupancy(
     db: &mut PgConnection,
     installation: &str,
 ) -> std::result::Result<i64, super::ReadError> {
-    sqlx::query("select set_config('luminovia.operator_installation',$1,true)")
-        .bind(installation)
-        .execute(&mut *db)
-        .await?;
-    sqlx::query("declare academy_seats no scroll cursor for
- with scope as materialized (
+    let seats = usage(db, " with scope as materialized (
    select i.installation_id,(l.terms #>> '{limits,seat_count}')::bigint seat_limit
    from private.installation_identity i join private.installation_verified_licence l using(installation_id)
-   where i.singleton and i.edition<>'internal' and i.installation_id=current_setting('luminovia.operator_installation')::uuid
+   where i.singleton and i.edition<>'internal' and i.installation_id=$1::text::uuid
  ), holders as materialized (
    select u.id,lower(u.email) email,u.created_at from auth.users u join public.profiles p on p.id=u.id and p.active
    where exists(select from scope) and exists(select from public.user_roles r where r.user_id=u.id)
@@ -158,6 +148,6 @@ pub async fn installation_occupancy(
  union all select 'operator_request',null,q.token::text,q.user_id is not null,
    by_id.id is not null,null,by_mail.created_at::text,q.created_at::text
  from requests q left join holders by_id on by_id.id=q.user_id left join holders by_mail on q.user_id is null and by_mail.email=q.email
- order by request_key").persistent(false).execute(&mut *db).await?;
-    Ok(usage(db).await?.occupied)
+ order by request_key", Some(installation)).await?;
+    Ok(seats.occupied)
 }

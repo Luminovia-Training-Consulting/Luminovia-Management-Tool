@@ -92,7 +92,8 @@ pub(super) async fn change(db: &mut PgConnection, input: Change) -> Result<Value
         if previous["can_grant"].as_bool() != Some(true) {
             return Err(DENIED);
         }
-        grant(db, role, &actor.id).await?;
+        let lecturer = assignments.iter().any(|item| item["role"] == "lecturer");
+        grant(db, role, &actor.id, lecturer).await?;
     } else {
         if assignments.len() <= 1 {
             return Err(CONFLICT);
@@ -112,7 +113,7 @@ pub(super) async fn change(db: &mut PgConnection, input: Change) -> Result<Value
     administration::role_state(db, true).await
 }
 
-async fn grant(db: &mut PgConnection, role: Role, actor: &str) -> Result<()> {
+async fn grant(db: &mut PgConnection, role: Role, actor: &str, lecturer: bool) -> Result<()> {
     sqlx::query(crate::invoice_repository::business_activity::CREATED_ACADEMY_ROLE_ASSIGNMENT)
         .execute(&mut *db)
         .await?;
@@ -132,16 +133,8 @@ async fn grant(db: &mut PgConnection, role: Role, actor: &str) -> Result<()> {
             }
         }
         Role::Participant => grant_participant(db, actor).await?,
-        Role::Management => {
-            let lecturer: bool =
-                sqlx::query_scalar("select 'lecturer'=any(roles) from private.academy_role_target")
-                    .fetch_one(&mut *db)
-                    .await?;
-            if lecturer {
-                delegation(db, actor, true).await?;
-            }
-        }
-        Role::Lecturer => {}
+        Role::Management if lecturer => delegation(db, actor, true).await?,
+        Role::Management | Role::Lecturer => {}
     }
     Ok(())
 }

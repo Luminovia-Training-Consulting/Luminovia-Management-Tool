@@ -7,18 +7,20 @@ import {
 } from "../_shared/portal-http-methods.ts";
 import { createPortalHttpHandler } from "./handler.ts";
 
+const nativeAccount = nativeEnabled("PORTAL_RUST_PLATFORM_WORKER");
+
 Deno.serve(withRequestLogging(
   "portal-api",
   createPortalHttpHandler({
     backend: Deno.env.get("SUPABASE_URL") ?? "",
     publicKey: Deno.env.get("SUPABASE_ANON_KEY") ?? "",
-    serviceKey: Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "",
+    serviceKey: nativeAccount ? "" : Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "",
     origins: (Deno.env.get("PORTAL_ALLOWED_ORIGINS") ?? "")
       .split(",").map((origin) => origin.trim()).filter(Boolean),
     nativeCaller: nativeEnabled("PORTAL_RUST_EDGE_USERS")
       ? cmsRequest
       : undefined,
-    nativeAccount: nativeEnabled("PORTAL_RUST_PLATFORM_WORKER")
+    nativeAccount: nativeAccount
       ? async (body) => {
         const result = await workerRequest(
           "platform",

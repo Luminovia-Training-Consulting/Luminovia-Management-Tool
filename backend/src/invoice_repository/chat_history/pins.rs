@@ -16,7 +16,7 @@ pub(super) async fn list(db: &mut PgConnection, p: Room) -> Result<Value> {
     .fetch_all(&mut *db)
     .await?;
     Ok(Value::Array(
-        projection::reveal(db, rows, projection::pin).await?,
+        projection::reveal(rows, projection::pin).await?,
     ))
 }
 pub(super) async fn set(db: &mut PgConnection, p: Change) -> Result<Value> {

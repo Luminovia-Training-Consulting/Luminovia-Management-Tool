@@ -4,7 +4,8 @@
 mod pipeline;
 use super::{
     InvoiceRepository, InvoiceSession, MAX_PAYMENTS, ReadError,
-    records::{cents, instant},
+    period::{midnight, stamp},
+    records::cents,
 };
 use crate::{dashboard::money, forecast_wire::Forecast};
 use jiff::{Timestamp, civil::Date, tz::TimeZone};
@@ -18,7 +19,7 @@ const CLAIMS: &str = "select job_id::text,claim_id::text,course_run_id::text,com
  currency,total_amount::text,revised_total,starts_at::text,gross_total_amount::text,internal_amount::text
  from private.forecast_claim_inputs f where f.starts_at < $2::text::timestamptz
  and f.starts_at >= $1::text::timestamptz
- order by f.starts_at, f.claim_id limit $3";
+ limit $3";
 const PAYMENTS: &str =
     "select paid_at::text,currency,amount::text from private.forecast_payment_inputs
  where paid_at >= $1::text::timestamptz and paid_at < $2::text::timestamptz limit $3";
@@ -42,20 +43,11 @@ fn add(total: &mut i64, value: i64) -> Result<(), ReadError> {
 fn number(n: i64) -> Result<Value, ReadError> {
     money(n).map(Value::Number).map_err(|_| ReadError::Invalid)
 }
-fn local(stamp: &str, zone: &TimeZone) -> Result<Date, ReadError> {
-    Ok(zone
-        .to_datetime(
-            instant(stamp)?
-                .parse::<Timestamp>()
-                .map_err(|_| ReadError::Invalid)?,
-        )
-        .date())
+fn local(value: &str, zone: &TimeZone) -> Result<Date, ReadError> {
+    Ok(zone.to_datetime(stamp(value)?).date())
 }
 fn boundary(date: &str, zone: &TimeZone) -> Result<String, ReadError> {
-    date.parse::<Date>()
-        .and_then(|d| zone.to_ambiguous_timestamp(d.at(0, 0, 0, 0)).later())
-        .map(|z| z.to_string())
-        .map_err(|_| ReadError::Invalid)
+    Ok(midnight(date.parse().map_err(|_| ReadError::Invalid)?, zone)?.to_string())
 }
 impl InvoiceRepository {
     pub async fn forecast(
@@ -126,26 +118,26 @@ fn project(
     let end = until.parse::<Date>().map_err(|_| ReadError::Invalid)?;
     let mut totals = BTreeMap::<(Date, String), Month>::new();
     let mut currencies = BTreeSet::<String>::new();
-    let mut courses = HashSet::new();
+    let mut courses = HashSet::with_capacity(claims.len());
     let mut assignments = 0;
     for row in claims {
         let internal: bool = row.try_get("company_internal")?;
-        let job: String = row.try_get("job_id")?;
+        let job: &str = row.try_get("job_id")?;
         let claim: &str = row.try_get("claim_id")?;
-        let anchor = internal && anchors.get(&job).is_some_and(|(_, first)| first == claim);
+        let anchor = internal && anchors.get(job).is_some_and(|(_, first)| first == claim);
         let day = local(row.try_get("starts_at")?, &zone)?;
         if day < start {
             continue;
         }
-        let run: Option<String> = row.try_get("course_run_id")?;
-        courses.insert((run.is_some(), run.unwrap_or(job)));
+        let run: Option<&str> = row.try_get("course_run_id")?;
+        courses.insert((run.is_some(), run.unwrap_or(job).to_owned()));
         assignments += 1;
         let currency: String = row.try_get("currency")?;
         let m = totals.entry((day.first_of_month(), currency)).or_default();
-        let cost = cents(
-            row.try_get::<Option<&str>, _>("revised_total")?
-                .unwrap_or(row.try_get("total_amount")?),
-        )?;
+        let cost = cents(match row.try_get::<Option<&str>, _>("revised_total")? {
+            Some(total) => total,
+            None => row.try_get("total_amount")?,
+        })?;
         add(&mut m.cost, cost)?;
         m.confirmed += 1;
         m.internal += usize::from(internal);

@@ -99,38 +99,43 @@ pub(super) async fn assign(db: &mut PgConnection, input: Assign) -> Result<Value
             prior.try_get("claim_id")?,
         ));
     }
-    let blocked: bool = sqlx::query_scalar("select blocked from private.academy_staff_profile")
-        .fetch_one(&mut *db)
-        .await?;
-    if blocked {
+    // Read the locked course's first slot and eligibility facts in one
+    // snapshot. An empty schedule, a started course and a missing profile
+    // must all refuse assignment. Keep the existing status precedence.
+    let schedule = sqlx::query(
+        "select p.teacher,p.blocked,t.time_zone,
+            (select starts_at::text from private.academy_staff_slots s
+             order by s.starts_at limit 1) first_start,
+            clock_timestamp()::text observed,
+            exists(select from private.academy_staff_link where released_at is null) assigned,
+            exists(select from private.academy_assignment_other_request) prior_claim,
+            exists(select from private.academy_staff_conflicts) conflicts
+         from private.academy_staff_target t cross join private.academy_staff_profile p",
+    )
+    .fetch_optional(&mut *db)
+    .await?;
+    let Some(schedule) = schedule else {
+        return Ok(status("not_eligible"));
+    };
+    if !schedule.try_get::<bool, _>("teacher")? || schedule.try_get::<bool, _>("blocked")? {
         return Ok(status("not_eligible"));
     }
-    let schedule = sqlx::query(
-        "select exists(select from private.academy_staff_slots) has_slots,
-         exists(select from private.academy_staff_slots where starts_at<=clock_timestamp()) started,
-         exists(select from private.academy_staff_link where released_at is null) assigned,
-         time_zone from private.academy_staff_target",
-    )
-    .fetch_one(&mut *db)
-    .await?;
     if schedule.try_get::<bool, _>("assigned")? {
         return Ok(status("already_assigned"));
     }
-    if !schedule.try_get::<bool, _>("has_slots")? || schedule.try_get::<bool, _>("started")? {
+    let stamp = crate::invoice_repository::period::stamp;
+    let first = schedule
+        .try_get::<Option<&str>, _>("first_start")?
+        .map(stamp)
+        .transpose()?;
+    let observed = stamp(schedule.try_get("observed")?)?;
+    if first.is_none_or(|start| start <= observed) {
         return Ok(status("schedule_required"));
     }
-    let prior_claim: bool =
-        sqlx::query_scalar("select exists(select from private.academy_assignment_other_request)")
-            .fetch_one(&mut *db)
-            .await?;
-    if prior_claim {
+    if schedule.try_get::<bool, _>("prior_claim")? {
         return Ok(status("idempotency_conflict"));
     }
-    let conflicts: bool =
-        sqlx::query_scalar("select exists(select from private.academy_staff_conflicts)")
-            .fetch_one(&mut *db)
-            .await?;
-    if conflicts {
+    if schedule.try_get::<bool, _>("conflicts")? {
         return Ok(status("conflict"));
     }
     crate::invoice_repository::period::arm_stored_zone(db, schedule.try_get("time_zone")?).await?;

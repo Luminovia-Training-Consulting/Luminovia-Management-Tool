@@ -56,7 +56,6 @@ pub(super) fn parent(r: &PgRow) -> Result<Value> {
 }
 
 pub(super) async fn reveal(
-    db: &mut PgConnection,
     rows: Vec<PgRow>,
     fields: fn(&PgRow) -> Result<Value>,
 ) -> Result<Vec<Value>> {
@@ -79,7 +78,7 @@ pub(super) async fn reveal(
         if inputs.is_empty() {
             continue;
         }
-        let clear = chat::decrypt_many(db, inputs).await?;
+        let clear = chat::decrypt_batch(inputs).await?;
         if clear.len() != selected.len() {
             return Err(INVALID);
         }

@@ -1,15 +1,12 @@
-import { nativeService } from "../_shared/native.ts";
+import { serviceRpc } from "../_shared/service-rpc.ts";
 import {withRequestLogging} from "../_shared/request-logging.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.119.0";
 import { createHumanLoginHandler } from "./handler.ts";
 
 const url = Deno.env.get("SUPABASE_URL") ?? "";
 const anon = Deno.env.get("SUPABASE_ANON_KEY") ?? "";
-const service = createClient(url, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "", {
-  auth: { persistSession: false, autoRefreshToken: false },
-});
-const workerRpc = (name:string, args:Record<string,unknown>)=>
-  nativeService("entry",name,args,()=>service.rpc(name,args));
+const workerRpc = serviceRpc("entry");
+if (!workerRpc) throw new Error("service unavailable");
 const allowedOrigins = (Deno.env.get("PORTAL_ALLOWED_ORIGINS") ?? "")
   .split(",").map((item) => item.trim()).filter(Boolean);
 

@@ -107,14 +107,26 @@ export function signedWebhook(event, secret, now = Date.now()) {
   const signature = createHmac("sha256", Buffer.from(secret, "hex"))
     .update(timestamp + "." + body, "utf8")
     .digest("hex");
+  return delivery({ body, event_id: event.id, timestamp, signature: "v1=" + signature });
+}
+
+// Never copy arbitrary worker fields into request headers. Native workers
+// return only a signed body, never the reusable subscription secret.
+function delivery({ body, event_id, timestamp, signature }) {
+  if (
+    typeof body !== "string" || Buffer.byteLength(body) > 65536 ||
+    typeof event_id !== "string" || !/^[0-9a-z_-]{1,128}$/i.test(event_id) ||
+    typeof timestamp !== "string" || !/^[0-9]{1,12}$/.test(timestamp) ||
+    typeof signature !== "string" || !/^v1=[0-9a-f]{64}$/.test(signature)
+  ) throw new Error("webhook_backend_failed");
   return {
     body,
     headers: {
       "Content-Type": "application/json",
       "Content-Length": Buffer.byteLength(body),
-      "X-Luminovia-Event-Id": event.id,
+      "X-Luminovia-Event-Id": event_id,
       "X-Luminovia-Timestamp": timestamp,
-      "X-Luminovia-Signature": "v1=" + signature,
+      "X-Luminovia-Signature": signature,
     },
   };
 }
@@ -306,7 +318,9 @@ export async function dispatchCompanyWebhooks(
               send(
                 url,
                 destination.address,
-                signedWebhook(prepared.event, prepared.signing_secret),
+                config.nativeKeyFile
+                  ? delivery(prepared)
+                  : signedWebhook(prepared.event, prepared.signing_secret),
               ),
             () => ({}),
           );

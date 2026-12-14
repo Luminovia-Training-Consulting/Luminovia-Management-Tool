@@ -117,20 +117,26 @@ pub(super) const PROJECTIONS: &[Projection] = &[
     ),
     Projection::new(
         "filing_delivery",
-        r#"select coalesce(v.id,d.id) as id,d.owner_id,d.scope,d.kind,d.room_id,d.job_id,d.current_version_id,
- coalesce(v.original_name,d.original_name) original_name,coalesce(v.mime_type,d.mime_type) mime_type,
- coalesce(v.size_bytes,d.size_bytes) size_bytes,coalesce(v.status,d.status) status,v.object_path,v.sha256
+        // Preserve the existing view columns. A version request can only
+        // supply that version's facts, never inherit a newer clean status.
+        r#"select item.id,d.owner_id,d.scope,d.kind,d.room_id,d.job_id,d.current_version_id,
+ item.original_name,item.mime_type,item.size_bytes,item.status,item.object_path,item.sha256
  from private.filing_actor a join public.documents d on d.id=a.target
- left join public.document_versions v on v.document_id=d.id and v.id=a.version_key
- where a.route='/rpc/file_delivery_metadata' and (a.version_key is null or v.id is not null)
+ cross join lateral (
+   select d.id,d.original_name,d.mime_type,d.size_bytes,d.status,null::text object_path,null::text sha256
+   where a.version_key is null
+   union all
+   select v.id,v.original_name,v.mime_type,v.size_bytes,v.status,v.object_path,v.sha256
+   from public.document_versions v where v.document_id=d.id and v.id=a.version_key
+ ) item
+ where a.route='/rpc/file_delivery_metadata'
  and d.deleted_at is null and not exists(select from private.learning_file_fences f where f.id=d.id)
  and (exists(select from private.filing_visible x where x.id=d.id)
  or (exists(select from private.filing_shared x where x.id=d.id) and (a.version_key is null or a.version_key=d.current_version_id)))"#,
     ),
     Projection::new(
         "filing_search",
-        r#"select d.*,coalesce(o.tags,'{}'::text[]) personal_tags,
- coalesce(o.folder,'') personal_folder,coalesce(o.version,0) personal_version
+        r#"select d.*,o.tags personal_tags,o.folder personal_folder,o.version personal_version
  from private.filing_visible d left join private.document_organisation o on o.document_id=d.id and o.user_id=auth.uid()
  where current_setting('request.path',true)='/rpc/document_discovery'"#,
     ),

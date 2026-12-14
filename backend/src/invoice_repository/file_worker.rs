@@ -73,16 +73,23 @@ pub async fn execute(
 ) -> Result<Value> {
     let route = path.strip_prefix("/rest/v1/rpc/").unwrap_or(path);
     let db = &mut **tx;
-    sqlx::query("select 1 where current_user='service_role' and current_setting('role',true)='service_role'")
-        .fetch_optional(&mut *db).await?.ok_or(DENIED)?;
     if !FILE_WORKER_ROUTES
         .iter()
         .any(|path| path.strip_prefix("/rest/v1/rpc/") == Some(route))
     {
         return Err(DENIED);
     }
-    sqlx::query("select set_config('luminovia.file_worker_installation',$1,true),set_config('luminovia.file_worker_route',$2,true)")
-        .bind(id(installation)?).bind(route).execute(&mut *db).await?;
+    // Pin the request only for a verified service role, in one round trip.
+    sqlx::query(
+        "select set_config('luminovia.file_worker_installation',$1,true),
+                set_config('luminovia.file_worker_route',$2,true)
+         where current_user='service_role' and current_setting('role',true)='service_role'",
+    )
+    .bind(id(installation)?)
+    .bind(route)
+    .fetch_optional(&mut *db)
+    .await?
+    .ok_or(DENIED)?;
     let licence::Licence {
         edition,
         active,
@@ -182,13 +189,18 @@ pub(super) enum Verdict {
 
 impl Verdict {
     pub(super) fn audit(self, scanner: &str, edition: &str) -> Option<&'static str> {
-        if scanner.contains('\0') || scanner.chars().count() > 1024 {
+        let limit = if matches!(self, Self::Rejected) {
+            200
+        } else {
+            1024
+        };
+        if scanner.contains('\0') || scanner.chars().nth(limit).is_some() {
             return None;
         }
         match self {
             Self::Clean if format_receipt(scanner, edition) => Some("document.format_validated"),
             Self::Clean if scanner.starts_with("ClamAV ") => Some("document.scan_clean"),
-            Self::Rejected if !(8..=200).contains(&scanner.chars().count()) => None,
+            Self::Rejected if scanner == "ClamAV " => None,
             Self::Rejected | Self::ExtendedRejection if scanner.starts_with("ClamAV ") => {
                 Some("document.scan_rejected")
             }

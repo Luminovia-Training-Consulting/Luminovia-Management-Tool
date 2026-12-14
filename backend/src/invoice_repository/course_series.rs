@@ -140,13 +140,26 @@ async fn settings(
     }
     Ok(())
 }
-async fn insert_slot(db: &mut PgConnection, run: &str, slot: calendar::Slot) -> Result<String> {
-    Ok(
-        sqlx::query_scalar(crate::invoice_repository::business_activity::CREATED_CALENDAR_SLOTS)
-            .bind(run)
-            .bind(utc(slot.0))
-            .bind(utc(slot.1))
-            .fetch_one(db)
-            .await?,
-    )
+// Calendar commands can create 12 runs of 60 sessions. Keep each batch
+// inside its single authorized target and journal every inserted session.
+// A copy can attach overrides by start time, never by RETURNING order.
+async fn insert_slots(
+    db: &mut PgConnection,
+    run: &str,
+    slots: &[calendar::Slot],
+) -> Result<Vec<(String, String)>> {
+    if slots.is_empty() {
+        return Ok(Vec::new());
+    }
+    let (starts, ends): (Vec<_>, Vec<_>) = slots.iter().map(|&(a, b)| (utc(a), utc(b))).unzip();
+    let rows = sqlx::query_as(crate::invoice_repository::business_activity::CREATED_CALENDAR_SLOTS)
+        .bind(run)
+        .bind(starts)
+        .bind(ends)
+        .fetch_all(db)
+        .await?;
+    if rows.len() != slots.len() {
+        return Err(CONFLICT);
+    }
+    Ok(rows)
 }

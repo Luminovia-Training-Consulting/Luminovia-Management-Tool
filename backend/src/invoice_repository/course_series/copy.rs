@@ -383,11 +383,40 @@ pub(super) async fn copy(db: &mut PgConnection, p: Input) -> Result<Value> {
         o.schedule != "none" && run.try_get::<Option<bool>, _>(6)?.unwrap_or(false),
     )
     .await?;
+    let mut overrides = std::collections::BTreeMap::new();
+    let mut times = Vec::with_capacity(slots.len());
     for slot in slots {
         let time = |k: &str| text(&slot[k])?.parse::<Timestamp>().map_err(|_| INVALID);
-        let session = insert_slot(db, &destination, (time("starts_at")?, time("ends_at")?)).await?;
+        let start = time("starts_at")?;
+        times.push((start, time("ends_at")?));
         if defaults.is_object() && slot["override"].as_object().is_some_and(|v| !v.is_empty()) {
-            sqlx::query("insert into private.copy_write_overrides(course_session_id,config) values($1::text::uuid,$2::text::jsonb)").bind(session).bind(slot["override"].to_string()).execute(&mut *db).await?;
+            overrides.insert(start, slot["override"].to_string());
+        }
+    }
+    let sessions = insert_slots(db, &destination, &times).await?;
+    if !overrides.is_empty() {
+        let mut ids = Vec::with_capacity(overrides.len());
+        let mut configs = Vec::with_capacity(overrides.len());
+        for (session, starts_at) in sessions {
+            if let Some(config) = overrides.remove(&stamp(&starts_at)?) {
+                ids.push(session);
+                configs.push(config);
+            }
+        }
+        if !overrides.is_empty() {
+            return Err(CONFLICT);
+        }
+        let count = sqlx::query(
+            "insert into private.copy_write_overrides(course_session_id,config)
+            select v.id::uuid,v.config::jsonb from unnest($1::text[],$2::text[]) v(id,config)",
+        )
+        .bind(&ids)
+        .bind(configs)
+        .execute(&mut *db)
+        .await?
+        .rows_affected();
+        if count != ids.len() as u64 {
+            return Err(CONFLICT);
         }
     }
     for task in tasks {

@@ -1,13 +1,12 @@
-//! Decode the calendar snapshot RPC wire format and adapt it to the shared renderer.
+//! Adapt the private calendar reader and compatibility fixtures to the shared renderer.
 //!
 //! This boundary ignores additive RPC fields, preserves the exact ordered facts for
 //! capability rechecks, and rejects malformed payloads before rendering private data.
 
 use luminovia_backend::calendar_feed::{Event, EventKind, Snapshot as RenderSnapshot, render};
-use serde::Deserialize;
 #[cfg(test)]
 use serde::{
-    Deserializer,
+    Deserialize, Deserializer,
     de::{MapAccess, Visitor, value::MapAccessDeserializer},
 };
 #[cfg(test)]
@@ -17,7 +16,7 @@ use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 pub(super) const MAX_ITEMS: usize = 2_000;
 const MAX_LABEL_UTF16: usize = 80;
 
-/// One validated RPC event, including raw timestamp spellings used for exact equality.
+/// One validated event, including raw timestamp spellings used for exact equality.
 #[derive(Clone, PartialEq, Eq)]
 struct Item {
     id: String,
@@ -25,6 +24,7 @@ struct Item {
     title: String,
     starts_at: String,
     ends_at: String,
+    starts_ns: i128,
     starts_ms: i64,
     ends_ms: i64,
     time_zone: String,
@@ -44,14 +44,15 @@ struct WireSnapshot {
     items: Vec<Object<WireItem>>,
 }
 
+#[cfg(test)]
 #[derive(Deserialize)]
-pub(super) struct WireItem {
-    pub(super) id: String,
-    pub(super) kind: String,
-    pub(super) title: String,
-    pub(super) starts_at: String,
-    pub(super) ends_at: String,
-    pub(super) time_zone: String,
+struct WireItem {
+    id: String,
+    kind: String,
+    title: String,
+    starts_at: String,
+    ends_at: String,
+    time_zone: String,
 }
 
 /// Require a JSON object while letting the wrapped struct stream map fields directly.
@@ -93,19 +94,95 @@ where
     }
 }
 
-/// Parse a Postgres RFC3339 instant while retaining its original wire spelling.
-fn instant(raw: &str) -> Option<i64> {
-    // The browser rejects leap seconds. Preserve exact instants before 1970
-    // by flooring fractional milliseconds instead of truncating toward zero.
+// Keep the full precision for ordering even though the renderer takes
+// milliseconds. A pre-epoch partial millisecond rounds towards the past.
+fn nanos(raw: &str) -> Option<i128> {
     if raw.as_bytes().get(17..19) == Some(b"60") {
         return None;
     }
-    let value = OffsetDateTime::parse(raw, &Rfc3339).ok()?;
-    value
-        .unix_timestamp_nanos()
-        .div_euclid(1_000_000)
-        .try_into()
-        .ok()
+    Some(
+        OffsetDateTime::parse(raw, &Rfc3339)
+            .ok()?
+            .unix_timestamp_nanos(),
+    )
+}
+fn millis(value: i128) -> Option<i64> {
+    value.div_euclid(1_000_000).try_into().ok()
+}
+fn instant(raw: &str) -> Option<i64> {
+    millis(nanos(raw)?)
+}
+
+pub(super) type FeedRow = (String, String, String, String, String, bool);
+
+// Direct reads pin DateStyle and UTC in the transaction. Reuse each owned
+// timestamp buffer instead of formatting and reparsing it via a second codec.
+pub(super) fn utc(mut raw: String) -> Option<String> {
+    if raw.as_bytes().get(10) != Some(&b' ') || !raw.ends_with("+00") {
+        return None;
+    }
+    raw.replace_range(10..11, "T");
+    raw.truncate(raw.len() - 3);
+    raw.push('Z');
+    Some(raw)
+}
+
+fn snapshot(
+    label: String,
+    rows: impl ExactSizeIterator<Item = Option<FeedRow>>,
+) -> Option<Snapshot> {
+    if rows.len() > MAX_ITEMS
+        || label.encode_utf16().take(MAX_LABEL_UTF16 + 1).count() > MAX_LABEL_UTF16
+    {
+        return None;
+    }
+    let mut items = Vec::with_capacity(rows.len());
+    for row in rows {
+        let (id, title, starts_at, ends_at, time_zone, personal) = row?;
+        if id.len() != 36 || !id.bytes().all(|byte| b"0123456789abcdef-".contains(&byte)) {
+            return None;
+        }
+        let starts_ns = nanos(&starts_at)?;
+        let starts_ms = millis(starts_ns)?;
+        let ends_ms = instant(&ends_at)?;
+        if ends_ms <= starts_ms {
+            return None;
+        }
+        let kind = if personal {
+            EventKind::Private
+        } else {
+            EventKind::Assignment
+        };
+        items.push(Item {
+            id,
+            title,
+            time_zone,
+            starts_at,
+            ends_at,
+            starts_ns,
+            starts_ms,
+            ends_ms,
+            kind,
+        });
+    }
+    Some(Snapshot { label, items })
+}
+
+pub(super) fn from_rows(label: String, rows: Vec<FeedRow>) -> Option<Snapshot> {
+    let mut feed = snapshot(
+        label,
+        rows.into_iter()
+            .map(|(id, title, start, end, zone, personal)| {
+                Some((id, title, utc(start)?, utc(end)?, zone, personal))
+            }),
+    )?;
+    feed.items.sort_unstable_by(|a, b| {
+        a.starts_ns
+            .cmp(&b.starts_ns)
+            .then_with(|| a.id.cmp(&b.id))
+            .then_with(|| (a.kind == EventKind::Private).cmp(&(b.kind == EventKind::Private)))
+    });
+    Some(feed)
 }
 
 /// Decode one JSON object. Serde rejects missing or wrongly typed required fields;
@@ -115,50 +192,24 @@ pub(super) fn decode(bytes: &[u8]) -> Option<Snapshot> {
     let wire: WireSnapshot = serde_json::from_slice::<Object<WireSnapshot>>(bytes)
         .ok()?
         .0;
-    from_items(wire.label, wire.items.into_iter().map(|item| item.0))
-}
-pub(super) fn from_items(
-    label: String,
-    items: impl ExactSizeIterator<Item = WireItem>,
-) -> Option<Snapshot> {
-    if items.len() > MAX_ITEMS || label.encode_utf16().count() > MAX_LABEL_UTF16 {
-        return None;
-    }
-
-    let items = items
-        .map(|item| {
-            let kind = match item.kind.as_str() {
-                "assignment" => EventKind::Assignment,
-                "private" => EventKind::Private,
+    snapshot(
+        wire.label,
+        wire.items.into_iter().map(|Object(item)| {
+            let personal = match item.kind.as_str() {
+                "assignment" => false,
+                "private" => true,
                 _ => return None,
             };
-            if item.id.len() != 36
-                || !item
-                    .id
-                    .bytes()
-                    .all(|byte| b"0123456789abcdef-".contains(&byte))
-            {
-                return None;
-            }
-            let starts_ms = instant(&item.starts_at)?;
-            let ends_ms = instant(&item.ends_at)?;
-            if ends_ms <= starts_ms {
-                return None;
-            }
-            Some(Item {
-                starts_ms,
-                ends_ms,
-                id: item.id,
-                kind,
-                title: item.title,
-                starts_at: item.starts_at,
-                ends_at: item.ends_at,
-                time_zone: item.time_zone,
-            })
-        })
-        .collect::<Option<Vec<_>>>()?;
-
-    Some(Snapshot { label, items })
+            Some((
+                item.id,
+                item.title,
+                item.starts_at,
+                item.ends_at,
+                item.time_zone,
+                personal,
+            ))
+        }),
+    )
 }
 
 impl Snapshot {

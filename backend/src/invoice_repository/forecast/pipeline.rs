@@ -29,8 +29,7 @@ pub(super) struct Pipeline {
 #[derive(Default)]
 pub(super) struct Inputs {
     now: Timestamp,
-    offers: Vec<PgRow>,
-    filled: Vec<String>,
+    offers: Vec<(PgRow, i64)>,
     slots: Vec<(String, String, String)>,
     requests: Vec<PgRow>,
 }
@@ -59,13 +58,42 @@ impl Inputs {
                 .fetch_all(&mut *tx)
                 .await?,
         )?;
-        let mut ids = Vec::<String>::new();
-        let mut daily_ids = Vec::<String>::new();
-        for row in &offers {
-            ids.push(row.try_get("job_id")?);
-            if row.try_get::<Option<&str>, _>("daily")?.is_some() {
-                daily_ids.push(row.try_get("job_id")?);
+        let ids = offers
+            .iter()
+            .map(|row| row.try_get::<&str, _>("job_id"))
+            .collect::<Result<Vec<_>, _>>()?;
+        let mut taken = HashMap::<String, i64>::new();
+        if !ids.is_empty() {
+            let positions = bounded(
+                sqlx::query_scalar::<_, String>(FILLED)
+                    .bind(ids)
+                    .bind(limit)
+                    .fetch_all(&mut *tx)
+                    .await?,
+            )?;
+            for id in positions {
+                *taken.entry(id).or_default() += 1;
             }
+        }
+        // Confirmed jobs can remain published. Ignore them before reading
+        // sessions so their schedules cannot exhaust the projection limit.
+        let mut available = Vec::with_capacity(offers.len());
+        let mut daily_ids = Vec::new();
+        for row in offers {
+            let id: &str = row.try_get("job_id")?;
+            let vacancies = row
+                .try_get::<i64, _>("capacity")?
+                .checked_sub(taken.get(id).copied().unwrap_or_default())
+                .ok_or(ReadError::Invalid)?;
+            if vacancies <= 0 {
+                continue;
+            }
+            if row.try_get::<Option<&str>, _>("daily")?.is_some()
+                && row.try_get::<Option<&str>, _>("fixed")?.is_none()
+            {
+                daily_ids.push(id.to_owned());
+            }
+            available.push((row, vacancies));
         }
         let slots = if daily_ids.is_empty() {
             vec![]
@@ -73,17 +101,6 @@ impl Inputs {
             bounded(
                 sqlx::query_as(SLOTS)
                     .bind(daily_ids)
-                    .bind(limit)
-                    .fetch_all(&mut *tx)
-                    .await?,
-            )?
-        };
-        let filled = if ids.is_empty() {
-            vec![]
-        } else {
-            bounded(
-                sqlx::query_scalar(FILLED)
-                    .bind(ids)
                     .bind(limit)
                     .fetch_all(&mut *tx)
                     .await?,
@@ -101,8 +118,7 @@ impl Inputs {
         };
         Ok(Self {
             now,
-            offers,
-            filled,
+            offers: available,
             slots,
             requests,
         })
@@ -114,20 +130,12 @@ impl Inputs {
         start: Date,
         end: Date,
     ) -> Result<(), ReadError> {
-        let mut taken = HashMap::<String, i64>::new();
-        for id in self.filled {
-            *taken.entry(id).or_default() += 1;
-        }
         let mut schedules = HashMap::<String, Vec<_>>::new();
         for (job, start, end) in self.slots {
             schedules.entry(job).or_default().push((start, end));
         }
-        for row in self.offers {
+        for (row, slots) in self.offers {
             let id: &str = row.try_get("job_id")?;
-            let slots = row.try_get::<i64, _>("capacity")? - taken.get(id).copied().unwrap_or(0);
-            if slots <= 0 {
-                continue;
-            }
             let month = local(row.try_get("starts_at")?, zone)?.first_of_month();
             let p = &mut totals
                 .entry((month, row.try_get("currency")?))
@@ -181,32 +189,19 @@ impl Inputs {
             if let Some(cost) = cost {
                 add(&mut p.cost, extend(cost)?)?
             } else {
-                p.unknown_cost += slots
+                add(&mut p.unknown_cost, slots)?
             }
             if let Some(margin) = margin {
                 add(&mut p.margin, extend(margin)?)?
             } else {
-                p.unknown_margin += slots
+                add(&mut p.unknown_margin, slots)?
             }
             if let Some(gross) = gross {
                 add(&mut p.gross, extend(gross)?)?
             }
         }
         for row in self.requests {
-            #[derive(serde::Deserialize)]
-            struct Slot {
-                starts_at: String,
-            }
-            let slots: Vec<Slot> =
-                serde_json::from_str(row.try_get("sessions")?).map_err(|_| ReadError::Invalid)?;
-            let mut first = None;
-            for slot in slots {
-                let stamp = slot
-                    .starts_at
-                    .parse::<Timestamp>()
-                    .map_err(|_| ReadError::Invalid)?;
-                first = Some(first.map_or(stamp, |t: Timestamp| t.min(stamp)));
-            }
+            let first = first_session(row.try_get("sessions")?)?;
             let Some(stamp) = first.filter(|s| *s > self.now) else {
                 continue;
             };
@@ -223,6 +218,41 @@ impl Inputs {
         }
         Ok(())
     }
+}
+// A request only contributes to the month of its earliest session.
+// Keep a single timestamp and validate the rest of the array as it
+// arrives, including out-of-order sessions and malformed trailing input.
+fn first_session(json: &str) -> Result<Option<Timestamp>, ReadError> {
+    use serde::de::{Deserializer, Error, SeqAccess, Visitor};
+    #[derive(serde::Deserialize)]
+    struct Slot<'a> {
+        #[serde(borrow)]
+        starts_at: std::borrow::Cow<'a, str>,
+    }
+    struct Earliest;
+    impl<'de> Visitor<'de> for Earliest {
+        type Value = Option<Timestamp>;
+        fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.write_str("an array of course sessions")
+        }
+        fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Self::Value, A::Error> {
+            let mut first = None;
+            while let Some(slot) = seq.next_element::<Slot<'de>>()? {
+                let stamp = slot
+                    .starts_at
+                    .parse::<Timestamp>()
+                    .map_err(A::Error::custom)?;
+                first = Some(first.map_or(stamp, |t: Timestamp| t.min(stamp)));
+            }
+            Ok(first)
+        }
+    }
+    let mut de = serde_json::Deserializer::from_str(json);
+    let first = de
+        .deserialize_seq(Earliest)
+        .map_err(|_| ReadError::Invalid)?;
+    de.end().map_err(|_| ReadError::Invalid)?;
+    Ok(first)
 }
 fn scale(value: i64, n: i128, d: i128) -> Result<i64, ReadError> {
     let product = i128::from(value).checked_mul(n).ok_or(ReadError::Invalid)?;

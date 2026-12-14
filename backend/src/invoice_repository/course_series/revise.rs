@@ -152,27 +152,35 @@ pub(super) async fn revise(db: &mut PgConnection, p: Input) -> Result<Value> {
     }
     for (key, run) in ids.iter().zip(runs) {
         target(db, key).await?;
-        let mut keep = vec![];
-        for row in
-            sqlx::query("select id::text,starts_at::text,ends_at::text from private.calendar_slots")
+        let mut additions = run
+            .slots
+            .iter()
+            .copied()
+            .collect::<std::collections::BTreeSet<_>>();
+        let mut removals = Vec::new();
+        for row in bounded(
+            sqlx::query("select id::text,starts_at::text,ends_at::text from private.calendar_slots limit $1")
+                .bind(LIMIT)
                 .fetch_all(&mut *db)
                 .await?
-        {
+        )? {
             let slot = (stamp(row.try_get(1)?)?, stamp(row.try_get(2)?)?);
-            if run.slots.contains(&slot) {
-                keep.push(slot)
-            } else {
+            if !additions.remove(&slot) {
+                removals.push(row.try_get::<String, _>(0)?);
+            }
+        }
+        if !removals.is_empty() {
+            let count =
                 sqlx::query(crate::invoice_repository::business_activity::DELETED_CALENDAR_SLOTS)
-                    .bind(row.try_get::<String, _>(0)?)
+                    .bind(&removals)
                     .execute(&mut *db)
-                    .await?;
+                    .await?
+                    .rows_affected();
+            if count != removals.len() as u64 {
+                return Err(CONFLICT);
             }
         }
-        for &slot in &run.slots {
-            if !keep.contains(&slot) {
-                insert_slot(db, key, slot).await?;
-            }
-        }
+        insert_slots(db, key, &additions.into_iter().collect::<Vec<_>>()).await?;
         audit(
             db,
             key,

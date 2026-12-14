@@ -169,9 +169,7 @@ pub(super) async fn plan(db: &mut PgConnection, p: Input) -> Result<Value> {
         crate::invoice_repository::job_effects::inserted(db).await?;
 
         target(db, &key).await?;
-        for &slot in &run.slots {
-            insert_slot(db, &key, slot).await?;
-        }
+        insert_slots(db, &key, &run.slots).await?;
         if exam {
             sqlx::query(crate::invoice_repository::business_activity::CREATED_CALENDAR_EXAM)
                 .bind(&key)

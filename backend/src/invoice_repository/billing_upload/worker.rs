@@ -2,7 +2,7 @@
 //! The caller verifies the exact immutable bytes, holds the upload lease,
 //! and passes the installation configured for this worker plus the actor
 //! from the verified session. Commit only on success, roll back on error.
-use super::{BAD, DENIED, INVALID, ReadError, STALE, digest, id, select};
+use super::{BAD, DENIED, INVALID, ReadError, STALE, digest, id};
 use sqlx::{Postgres, Transaction};
 
 pub struct Completion<'a> {
@@ -36,8 +36,6 @@ async fn complete(
     invoice: bool,
 ) -> Result<(), ReadError> {
     let db = &mut **tx;
-    sqlx::query("select 1 where current_user='service_role' and current_setting('role',true)='service_role'")
- .fetch_optional(&mut *db).await?.ok_or(DENIED)?;
     let scanner = input.scanner_version;
     let max = if invoice { 200 } else { 1024 };
     if !digest(input.sha256)
@@ -56,11 +54,31 @@ async fn complete(
     } else {
         "expense_receipt"
     };
-    select(db, &document, &version).await?;
-    sqlx::query("select set_config('luminovia.billing_installation',$1,true),set_config('luminovia.billing_actor',$2,true),
- set_config('luminovia.billing_lease',$3,true),set_config('luminovia.billing_kind',$4,true),
- set_config('luminovia.billing_sha256',$5,true),set_config('luminovia.billing_scanner',$6,true)")
- .bind(id(input.installation)?).bind(&actor).bind(&lease).bind(kind).bind(input.sha256).bind(scanner).execute(&mut *db).await?;
+    // A single statement verifies the worker role and sets every local
+    // scope value before the protected views are read. No scope is
+    // installed if either role check fails.
+    sqlx::query(
+        "select set_config('luminovia.billing_installation',$1,true),
+                set_config('luminovia.billing_actor',$2,true),
+                set_config('luminovia.billing_lease',$3,true),
+                set_config('luminovia.billing_kind',$4,true),
+                set_config('luminovia.billing_sha256',$5,true),
+                set_config('luminovia.billing_scanner',$6,true),
+                set_config('luminovia.billing_document',$7,true),
+                set_config('luminovia.billing_version',$8,true)
+         where current_user='service_role' and current_setting('role',true)='service_role'",
+    )
+    .bind(id(input.installation)?)
+    .bind(&actor)
+    .bind(&lease)
+    .bind(kind)
+    .bind(input.sha256)
+    .bind(scanner)
+    .bind(&document)
+    .bind(&version)
+    .fetch_optional(&mut *db)
+    .await?
+    .ok_or(DENIED)?;
     let owner: String =
         sqlx::query_scalar("select owner_id::text from private.billing_worker_scope")
             .fetch_optional(&mut *db)

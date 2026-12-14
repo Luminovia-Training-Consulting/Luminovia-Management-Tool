@@ -332,9 +332,11 @@ commands! {
         select $1::text::uuid,c.starts::timestamptz,c.ends::timestamptz
         from unnest($2::text[],$3::text[]) c(starts,ends)", "id";
         DELETED_CALENDAR_SLOTS: "deleted",
-            "delete from private.calendar_slots where id=$1::text::uuid", "id";
+            "delete from private.calendar_slots where id=any($1::text[]::uuid[])", "id";
         CREATED_CALENDAR_SLOTS: "created",
-            "insert into private.calendar_slots(course_run_id,starts_at,ends_at) values($1::text::uuid,$2::text::timestamptz,$3::text::timestamptz) returning id::text", "id::uuid", "", "*";
+            "insert into private.calendar_slots(course_run_id,starts_at,ends_at)
+        select $1::text::uuid,c.starts::timestamptz,c.ends::timestamptz
+        from unnest($2::text[],$3::text[]) c(starts,ends) returning id::text,starts_at::text", "id::uuid", "", "*";
         DELETED_REPLAN_COURSES: "deleted",
             "delete from private.replan_courses where id=any($1::text[]::uuid[])", "id";
         CREATED_REPLAN_COURSES: "created",

@@ -6,69 +6,35 @@ struct Submission {
     p_submission_id: String,
     p_payload: Value,
 }
-fn email(s: &str) -> bool {
-    if !(3..=254).contains(&s.len()) || !s.is_ascii() {
-        return false;
-    }
-    let Some((local, domain)) = s.split_once('@') else {
-        return false;
-    };
-    if local.ends_with('\'')
-        || local.split('.').any(|part| {
-            part.is_empty()
-                || !part
-                    .bytes()
-                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'+' | b'-' | b'\''))
-        })
-    {
-        return false;
-    }
-    let Some((labels, tld)) = domain.rsplit_once('.') else {
-        return false;
-    };
-    tld.len() >= 2
-        && tld.bytes().all(|b| b.is_ascii_alphabetic())
-        && labels.split('.').all(|label| {
-            label.starts_with(|c: char| c.is_ascii_alphanumeric())
-                && label
-                    .bytes()
-                    .all(|b| b.is_ascii_alphanumeric() || b == b'-')
-        })
-}
-fn validate(payload: &Value) -> Result<&str> {
-    if payload.as_object().ok_or(Invalid)?.len() != 13 || payload["consent"] != true {
-        return Err(Invalid);
-    }
-    let field = |k: &str| {
-        payload[k]
-            .as_str()
-            .filter(|s| !s.contains('\0'))
-            .ok_or(Invalid)
-    };
-    for (key, n) in [
-        ("company_name", 200),
-        ("contact_name", 120),
-        ("topic", 200),
-        ("message", 12000),
-    ] {
-        if !(1..=n).contains(&field(key)?.trim_matches(' ').chars().count()) {
+// The public HTTP gateway strips the honeypot and sends the id separately.
+// Use the same input policy even for direct calls to the worker socket.
+fn normalized_payload(submission: &Submission) -> Result<Value> {
+    use crate::website_enquiry::{JsonValue, Object, validated_input};
+    let fields = submission.p_payload.as_object().ok_or(Invalid)?;
+    let mut input = Object::new();
+    for (name, value) in fields {
+        if matches!(name.as_str(), "submission_id" | "website") {
             return Err(Invalid);
         }
+        let field = match value {
+            Value::String(s) if !s.contains('\0') => JsonValue::String(s),
+            Value::Bool(v) => JsonValue::Boolean(*v),
+            _ => return Err(Invalid),
+        };
+        input.insert(name.as_str(), field);
     }
-    let phone = field("phone")?;
-    if !email(field("email")?)
-        || phone.chars().count() > 60
-        || phone.chars().any(char::is_control)
-        || field("preferred_dates")?.chars().count() > 1000
-        || field("duration")?.chars().count() > 200
-        || !matches!(field("delivery_type")?, "online" | "onsite" | "flexible")
-        || !matches!(field("locale")?, "de" | "en")
-        || !(1..=120).contains(&field("privacy_notice_version")?.chars().count())
-    {
+    input.insert(
+        "submission_id",
+        JsonValue::String(&submission.p_submission_id),
+    );
+    let valid =
+        validated_input(&input, crate::invoice_repository::period::known_zone).ok_or(Invalid)?;
+    if valid.payload.phone.chars().any(char::is_control) {
         return Err(Invalid);
     }
-    field("time_zone")
+    serde_json::to_value(valid.payload).map_err(|_| Unavailable)
 }
+
 pub async fn receive_website_enquiry(
     tx: &mut Transaction<'_, Postgres>,
     installation: &str,
@@ -80,7 +46,7 @@ pub async fn receive_website_enquiry(
     if !hash(sender) {
         return Err(Invalid);
     }
-    let zone = validate(&p.p_payload)?;
+    let payload = normalized_payload(&p)?;
     let db = &mut **tx;
     scope(
         db,
@@ -90,9 +56,6 @@ pub async fn receive_website_enquiry(
         Some(sender),
     )
     .await?;
-    if !crate::invoice_repository::period::known_zone(zone) {
-        return Err(Invalid);
-    }
     sqlx::query("select pg_advisory_xact_lock(hashtextextended('website-enquiry:'||$1,0))")
         .bind(sender)
         .execute(&mut *db)
@@ -104,8 +67,8 @@ pub async fn receive_website_enquiry(
     .fetch_optional(&mut *db)
     .await?
     {
-        if serde_json::from_str::<Value>(&data).map_err(|_| Unavailable)? != p.p_payload {
-            return Err(Invalid);
+        if serde_json::from_str::<Value>(&data).map_err(|_| Unavailable)? != payload {
+            return Err(WorkerError::Conflict);
         }
         return Ok(Value::String(id));
     }
@@ -134,7 +97,7 @@ pub async fn receive_website_enquiry(
     let id: String = sqlx::query_scalar(crate::admin_activity::ENQUIRY)
         .bind(sender)
         .bind(key)
-        .bind(p.p_payload.to_string())
+        .bind(payload.to_string())
         .fetch_one(&mut *db)
         .await?;
     sqlx::query("insert into private.entry_worker_events(enquiry_id,action) values($1::text::uuid,'received')").bind(&id).execute(&mut *db).await?;

@@ -53,7 +53,7 @@ pub(super) async fn discover(db: &mut PgConnection, p: Search) -> Result<Value> 
  d.message_only,d.personal_tags,d.personal_folder,d.personal_version from private.filing_search d
  where ($1::text is null or lower(d.original_name) like lower($1) escape '!')
  and ($2::text='' or exists(select from unnest(d.personal_tags) tag where lower(tag)=lower($2)))
- and ($3::text is null or lower(d.personal_folder)=lower($3))
+ and ($3::text is null or ($3='' and d.personal_folder is null) or lower(d.personal_folder)=lower($3))
  and ($4::text is null or d.owner_id=$4::text::uuid) and ($5::text='' or d.kind=$5)
  and ($6::text is null or d.job_id=$6::text::uuid)
  and ($7::text is null or (d.created_at,d.id)<($7::text::timestamptz,$8::text::uuid))
@@ -79,9 +79,20 @@ pub(super) async fn discover(db: &mut PgConnection, p: Search) -> Result<Value> 
             let mut item = index::document(row)?;
             item["client_id"] = json!(row.try_get::<Option<&str>, _>("client_id")?);
             item["message_only"] = json!(row.try_get::<bool, _>("message_only")?);
-            item["personal_tags"] = json!(row.try_get::<Vec<String>, _>("personal_tags")?);
-            item["personal_folder"] = json!(row.try_get::<&str, _>("personal_folder")?);
-            item["personal_version"] = json!(row.try_get::<i32, _>("personal_version")?);
+            // An unlabelled document has no row for this user. Materialize
+            // defaults for the returned page only, including version zero.
+            let tags = row
+                .try_get::<Option<Vec<String>>, _>("personal_tags")?
+                .unwrap_or_default();
+            item["personal_tags"] = Value::Array(tags.into_iter().map(Value::String).collect());
+            item["personal_folder"] = json!(
+                row.try_get::<Option<&str>, _>("personal_folder")?
+                    .unwrap_or_default()
+            );
+            item["personal_version"] = json!(
+                row.try_get::<Option<i32>, _>("personal_version")?
+                    .unwrap_or_default()
+            );
             Ok(item)
         })
         .collect::<Result<Vec<_>>>()?;
@@ -91,7 +102,9 @@ pub(super) async fn discover(db: &mut PgConnection, p: Search) -> Result<Value> 
     } else {
         Value::Null
     };
-    Ok(json!({"items":items,"has_more":more,"next_cursor":next}))
+    let mut result = json!({"has_more":more,"next_cursor":next});
+    result["items"] = Value::Array(items);
+    Ok(result)
 }
 
 #[derive(Deserialize)]

@@ -1,4 +1,4 @@
-use super::{BAD, DENIED, Result, target, uuid};
+use super::{BAD, DENIED, INVALID, Result, target, uuid};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sqlx::{PgConnection, Row};
@@ -22,6 +22,7 @@ struct Attendance {
     present: i64,
     absent: i64,
     excused: i64,
+    issued: Option<bool>,
 }
 
 pub(super) async fn participation(db: &mut PgConnection, input: Page) -> Result<Value> {
@@ -58,37 +59,40 @@ pub(super) async fn participation(db: &mut PgConnection, input: Page) -> Result<
         .map(|p| p.try_get::<&str, _>("user_id"))
         .collect::<std::result::Result<Vec<_>, _>>()?;
     let next = if more { users.last().copied() } else { None };
-    let mut attendance: HashMap<String, Attendance> = HashMap::new();
-    let mut completion: HashMap<String, bool> = HashMap::new();
+    // Borrow one key per participant from the page. A course can have
+    // thousands of marks for that same identity.
+    let mut attendance: HashMap<&str, Attendance> = users
+        .iter()
+        .map(|&id| (id, Attendance::default()))
+        .collect();
     if !users.is_empty() {
-        // Stream only the current page's marks. An explicit register mark
-        // takes precedence over the attendance record's legacy state.
-        {
-            let mut rows = sqlx::query("select user_id::text,register_status,state from private.academy_reporting_attendance where user_id=any($1::text[]::uuid[])")
-                .bind(&users).fetch(&mut *db);
-            while let Some(row) = std::future::poll_fn(|cx| rows.as_mut().poll_next(cx)).await {
-                let row = row?;
-                let user: String = row.try_get("user_id")?;
-                let mark = row.try_get::<Option<&str>, _>("register_status")?;
-                let legacy = row.try_get::<&str, _>("state")?;
-                let stats = attendance.entry(user).or_default();
-                match (mark, legacy) {
-                    (Some("present"), _) | (None, "attended") => stats.present += 1,
-                    (Some("absent"), _) | (None, "absent") => stats.absent += 1,
-                    (Some("excused"), _) => stats.excused += 1,
-                    _ => {}
-                }
-            }
-        }
+        // Stream both fact types in a single snapshot. Never join attendance
+        // to completion history: that would multiply all marks per reissue.
         let mut rows = sqlx::query(
-            "select user_id::text,revoked_at is null issued from private.academy_reporting_completion
-             where user_id=any($1::text[]::uuid[])",
+            "select user_id::text,register_status::text,state::text,null::text as revoked_at,false as certificate
+             from private.academy_reporting_attendance where user_id=any($1::text[]::uuid[])
+             union all
+             select user_id::text,null,null,revoked_at::text,true
+             from private.academy_reporting_completion where user_id=any($1::text[]::uuid[])",
         ).bind(&users).fetch(db);
         while let Some(row) = std::future::poll_fn(|cx| rows.as_mut().poll_next(cx)).await {
             let row = row?;
-            let user: String = row.try_get("user_id")?;
-            let issued: bool = row.try_get("issued")?;
-            *completion.entry(user).or_default() |= issued;
+            let user: &str = row.try_get("user_id")?;
+            let stats = attendance.get_mut(user).ok_or(INVALID)?;
+            if row.try_get::<bool, _>("certificate")? {
+                let revoked = row.try_get::<Option<&str>, _>("revoked_at")?;
+                *stats.issued.get_or_insert(false) |= revoked.is_none();
+                continue;
+            }
+            // An explicit register mark takes precedence over legacy state.
+            let mark = row.try_get::<Option<&str>, _>("register_status")?;
+            let legacy = row.try_get::<&str, _>("state")?;
+            match (mark, legacy) {
+                (Some("present"), _) | (None, "attended") => stats.present += 1,
+                (Some("absent"), _) | (None, "absent") => stats.absent += 1,
+                (Some("excused"), _) => stats.excused += 1,
+                _ => {}
+            }
         }
     }
 
@@ -96,8 +100,8 @@ pub(super) async fn participation(db: &mut PgConnection, input: Page) -> Result<
         .iter()
         .zip(users.iter())
         .map(|(person, user)| {
-            let marks = attendance.remove(*user).unwrap_or_default();
-            let certificate = match completion.get(*user) {
+            let marks = attendance.get(*user).ok_or(INVALID)?;
+            let certificate = match marks.issued {
                 Some(true) => "issued",
                 Some(false) => "revoked",
                 None => "not_issued",

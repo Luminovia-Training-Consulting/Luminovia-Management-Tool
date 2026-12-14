@@ -76,7 +76,7 @@ pub(super) async fn audit(db: &mut PgConnection, input: Download) -> Result<Valu
     sqlx::query("select set_config('luminovia.file_worker_actor',$1,true),set_config('luminovia.file_worker_document',$2,true)")
         .bind(&actor).bind(&resource).execute(&mut *db).await?;
     present(db, "select id from private.file_worker_audit_profile").await?;
-    sqlx::query(
+    let receipt = sqlx::query(
         "insert into private.file_worker_admin_audit(actor_id,action,resource_id)
         values($1::text::uuid,'document.file_downloaded',$2::text::uuid)",
     )
@@ -84,6 +84,9 @@ pub(super) async fn audit(db: &mut PgConnection, input: Download) -> Result<Valu
     .bind(resource)
     .execute(db)
     .await?;
+    if receipt.rows_affected() != 1 {
+        return Err(STATE);
+    }
     Ok(Value::Null)
 }
 

@@ -161,10 +161,13 @@ fn publication(capacity: i32) -> Value {
 }
 
 async fn set_capacity(db: &mut PgConnection, capacity: i32) -> Result<()> {
-    sqlx::query("update private.academy_capacity_draft set learner_capacity=$1")
+    let updated = sqlx::query("update private.academy_capacity_draft set learner_capacity=$1")
         .bind(capacity)
         .execute(db)
         .await?;
+    if updated.rows_affected() != 1 {
+        return Err(CONFLICT);
+    }
     Ok(())
 }
 
@@ -274,7 +277,10 @@ pub(super) async fn schedule(db: &mut PgConnection, input: Schedule) -> Result<V
         return Err(CONFLICT);
     }
     let expected = input.p_expected_revision.filter(|v| *v >= 1).ok_or(BAD)?;
-    let wire = input.p_payload.to_string();
+    // Keep retries compatible with the original jsonb text digest. The
+    // validated shape contains strings, nullable IDs and arrays only.
+    let canonical =
+        crate::invoice_repository::canonical::jsonb(&input.p_payload, usize::MAX).ok_or(BAD)?;
     let plan: Plan = serde_json::from_value(input.p_payload).map_err(|_| BAD)?;
     if !(1..=60).contains(&plan.sessions.len())
         || !matches!(plan.delivery_type.as_str(), "online" | "onsite")
@@ -288,10 +294,6 @@ pub(super) async fn schedule(db: &mut PgConnection, input: Schedule) -> Result<V
         .iter()
         .map(Slot::appointment)
         .collect::<Result<Vec<_>>>()?;
-    let canonical: String = sqlx::query_scalar("select ($1::text::jsonb)::text")
-        .bind(wire)
-        .fetch_one(&mut *db)
-        .await?;
     let digest = Sha256::digest(canonical.as_bytes()).to_vec();
     let record = draft(db).await?;
     let current: i32 = record.try_get("schedule_revision")?;
@@ -331,13 +333,18 @@ pub(super) async fn schedule(db: &mut PgConnection, input: Schedule) -> Result<V
     .execute(&mut *db)
     .await?;
     let revision = current.checked_add(1).ok_or(INVALID)?;
-    sqlx::query(
-        "update private.academy_schedule_draft set schedule_revision=$1,last_schedule_digest=$2",
+    let updated = sqlx::query(
+        "update private.academy_schedule_draft set schedule_revision=$1,last_schedule_digest=$2
+         where schedule_revision=$3",
     )
     .bind(revision)
     .bind(digest)
+    .bind(current)
     .execute(&mut *db)
     .await?;
+    if updated.rows_affected() != 1 {
+        return Err(CONFLICT);
+    }
     audit(
         db,
         &actor.id,
