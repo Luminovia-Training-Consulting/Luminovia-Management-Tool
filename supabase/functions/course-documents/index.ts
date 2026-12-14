@@ -1,4 +1,5 @@
-import { nativeUser, nativeService, storageOnly } from "../_shared/native.ts";
+import {courseFilePath} from "../_shared/file-evidence.ts";
+import { nativeEnabled, nativeUser, nativeService, storageOnly } from "../_shared/native.ts";
 import {documentFacts} from "./rust-facts.ts";
 import {withRequestLogging} from "../_shared/request-logging.ts";
 import {createClient} from "npm:@supabase/supabase-js@2.119.0";
@@ -56,6 +57,7 @@ Deno.serve(withRequestLogging("course-documents",
                 : result.data;
         },
         retainedPath: async (version, sha256) => {
+            if (nativeEnabled("PORTAL_RUST_FILES_WORKER")) return courseFilePath(version, sha256);
             const result = await service.from("document_versions")
                 .select("object_path")
                 .eq("id", version).eq("status", "clean").eq("sha256", sha256)

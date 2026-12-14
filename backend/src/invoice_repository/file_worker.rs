@@ -6,6 +6,7 @@ use serde::{Deserialize, de::DeserializeOwned};
 use serde_json::{Value, json};
 use sqlx::{PgConnection, Postgres, Row, Transaction};
 
+mod evidence;
 mod licence;
 mod lifecycle;
 mod paths;
@@ -16,6 +17,8 @@ pub const FILE_WORKER_ROUTES: &[&str] = &[
     "/rest/v1/rpc/start_document_upload_scan",
     "/rest/v1/rpc/complete_document_upload",
     "/rest/v1/rpc/record_document_upload_scan_failure",
+    "/rest/v1/rpc/file_evidence_metadata",
+    "/rest/v1/rpc/record_evidence_download",
     "/rest/v1/rpc/record_document_download",
     "/rest/v1/rpc/record_job_source_download",
     "/rest/v1/rpc/record_admin_file_download",
@@ -114,6 +117,15 @@ pub async fn execute(
                 _ => return Err(BAD),
             };
             lifecycle::scan(db, p.target, scan, &edition, active).await
+        }
+        "file_evidence_metadata" | "record_evidence_download" => {
+            evidence::execute(
+                db,
+                input(body)?,
+                route == "record_evidence_download",
+                readable,
+            )
+            .await
         }
         "record_document_download" => paths::document_download(db, input(body)?).await,
         "record_job_source_download" => paths::source_download(db, input(body)?).await,

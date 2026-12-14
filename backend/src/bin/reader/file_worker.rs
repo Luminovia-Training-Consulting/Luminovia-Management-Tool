@@ -120,7 +120,7 @@ const READS: &[(&str, &str)] = &[
         join public.documents d on d.id=v.document_id
         where (a.route in ('deletion_upload_begin','start_document_upload_scan','complete_document_upload','record_document_upload_scan_failure')
          and a.document_id=d.id)
-         or a.route in ('learning_file_storage_path','course_submission_storage_path')"#,
+         or a.route in ('learning_file_storage_path','course_submission_storage_path','file_evidence_metadata','record_evidence_download')"#,
     ),
     (
         "origin",
@@ -180,6 +180,33 @@ const READS: &[(&str, &str)] = &[
     join private.file_worker_fence_facts f on f.document_id=d.id
     where a.route='course_submission_storage_path' and (a.edition='internal' or a.licensed_read)
     and v.object_path=d.owner_id::text||'/'||d.id::text||'/'||v.id::text"#,
+    ),
+    (
+        "evidence",
+        r#"select a.actor_id,a.route,a.attachment_id,a.kind,a.version_id,v.document_id,d.owner_id,d.scope,d.kind document_kind,
+ v.object_path,v.original_name,v.mime_type,v.size_bytes,v.sha256
+ from private.file_worker_request a
+ join public.document_versions v on v.id=a.version_id and v.status='clean'
+ join public.documents d on d.id=v.document_id and d.deleted_at is null
+ join private.file_worker_fence_facts f on f.document_id=d.id and not f.operation_fence and not f.storage_fence
+ where a.route in ('file_evidence_metadata','record_evidence_download')
+ and (a.edition='internal' or (a.licensed_read and a.kind in ('course','avatar')))
+ and not exists(select from private.file_worker_website_attachments w where w.document_id=d.id)
+ and (
+ (a.kind='avatar' and d.kind='avatar' and d.scope='personal' and d.owner_id=a.attachment_id
+  and exists(select from public.profile_avatars x where x.user_id=a.attachment_id and x.document_version_id=v.id))
+ or (a.kind='certificate' and d.kind='certificate' and d.scope='personal'
+  and exists(select from private.qualification_evidence x where x.id=a.attachment_id and x.document_version_id=v.id
+   and x.user_id=d.owner_id and x.withdrawn_at is null and x.sha256=v.sha256))
+ or (a.kind='contract' and d.kind='contract' and d.scope='personal' and v.id=a.attachment_id)
+ or (a.kind='organisation_contract' and d.kind='organisation_contract' and d.id=a.attachment_id
+  and exists(select from private.organisation_contract_files x where x.document_id=d.id and x.version_id=v.id and x.expected_sha256=v.sha256))
+ or (a.kind='expense' and v.sha256=a.digest and d.kind='expense_receipt'
+  and exists(select from private.expense_receipt_reservations x where x.expense_id=a.attachment_id and x.version_id=v.id and x.expected_sha256=v.sha256))
+ or (a.kind='course' and v.sha256=a.digest and (
+  exists(select from private.course_teaching_outlines x where x.version_id=v.id)
+  or exists(select from private.course_resources x where x.version_id=v.id and x.category='material')
+  or exists(select from private.course_exam_documents x where x.version_id=v.id))))"#,
     ),
     (
         "wiki_path",
@@ -259,6 +286,15 @@ const WRITES:&[(&str,&str,&str,&str,&str)]=&[
      "archived_at is null and exists(select from private.file_worker_contract where organisation_id=organisations.id)
      and not exists(select from private.deletion_operations op where op.target_id=organisations.id and op.kind='organisation')",
      "select,update(id)"),
+    ("evidence_audit","actor_id,action,resource_id,details","public.audit_events",
+     r#"exists(select from private.file_worker_evidence a join public.profiles p on p.id=a.actor_id and p.active
+       where a.route='record_evidence_download' and audit_events.actor_id=a.actor_id
+       and audit_events.resource_id=a.attachment_id
+       and ((a.kind='expense' and audit_events.action='expense.receipt_downloaded'
+         and audit_events.details=jsonb_build_object('version_id',a.version_id))
+         or (audit_events.details='{}'::jsonb and (a.kind,audit_events.action) in
+          (('certificate','qualification.evidence_downloaded'),('contract','contract.review_downloaded'),
+           ('organisation_contract','organisation.contract_downloaded')))))"#,"insert"),
     ("file_audit","actor_id,action,resource_id","public.audit_events",
      r#"action='document.downloaded' and exists(
        select from private.file_worker_request a

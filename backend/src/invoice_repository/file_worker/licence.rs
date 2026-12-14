@@ -50,6 +50,7 @@ pub(super) async fn load(db: &mut PgConnection) -> Result<Licence> {
     if !matches!(
         row.try_get::<&str, _>("route")?,
         "complete_document_upload"
+            | "file_evidence_metadata"
             | "learning_file_storage_path"
             | "course_submission_storage_path"
     ) || row.try_get::<Option<bool>, _>("release_matches")? != Some(true)

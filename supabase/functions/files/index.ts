@@ -1,3 +1,4 @@
+import { evidenceReader } from "../_shared/file-evidence.ts";
 /**
  * Authenticated file gateway: reserve under caller permissions, store immutable
  * quarantine bytes, verify and promote explicitly. Downloads recheck current
@@ -5,7 +6,13 @@
  * exact-version authorization context.
  */
 import { withRequestLogging } from "../_shared/request-logging.ts";
-import { nativeEnabled, nativePublic, nativeService, nativeUser, workerRequest } from "../_shared/native.ts";
+import {
+  nativeEnabled,
+  nativePublic,
+  nativeService,
+  nativeUser,
+  workerRequest,
+} from "../_shared/native.ts";
 import {
   readMatchingFileBytes,
   sha256FileHex,
@@ -187,11 +194,17 @@ Deno.serve(withRequestLogging("files", async (request, diagnostic) => {
   const token = /^Bearer (\S+)$/.exec(
     request.headers.get("authorization") ?? "",
   )?.[1];
-  if (!token || token === secret || token === anon || token.startsWith("sb_secret_")) {
+  if (
+    !token || token === secret || token === anon ||
+    token.startsWith("sb_secret_")
+  ) {
     return json(401, { error: "authentication_required" });
   }
   const user = createClient(url, anon, {
-    global: { fetch: gatewayFetch, headers: { Authorization: `Bearer ${token}` } },
+    global: {
+      fetch: gatewayFetch,
+      headers: { Authorization: `Bearer ${token}` },
+    },
     auth: { persistSession: false, autoRefreshToken: false },
   });
   const userRpc = (
@@ -320,7 +333,10 @@ Deno.serve(withRequestLogging("files", async (request, diagnostic) => {
     if ((scopedIntake && !multipart) || (learningReadAction && multipart)) {
       return json(400, { error: "invalid_request" });
     }
-    if (scopedIntake || learningReadAction || nativeEnabled("PORTAL_RUST_EDGE_USERS")) {
+    if (
+      scopedIntake || learningReadAction ||
+      nativeEnabled("PORTAL_RUST_EDGE_USERS")
+    ) {
       const access = await userRpc("portal_access");
       if (access.error || access.data !== true) {
         throw new Error("access_denied");
@@ -349,9 +365,10 @@ Deno.serve(withRequestLogging("files", async (request, diagnostic) => {
         token,
         "file_delivery_metadata",
         { p_document_id: documentId, p_version_id: versionId },
-        () => user.from("document_versions").select(
-          "id,object_path,status,original_name,mime_type,size_bytes,sha256",
-        ).eq("id", versionId).eq("document_id", documentId).maybeSingle(),
+        () =>
+          user.from("document_versions").select(
+            "id,object_path,status,original_name,mime_type,size_bytes,sha256",
+          ).eq("id", versionId).eq("document_id", documentId).maybeSingle(),
       );
     // Upload flow validates bounded actual bytes/formats before reserving a database-authorized version.
     if (multipart) {
@@ -678,7 +695,8 @@ Deno.serve(withRequestLogging("files", async (request, diagnostic) => {
       }
       const currentDocument = async () =>
         scopedStatus ? (await scopedStatus()).document : visible(doc.id);
-      const requestedVersion = () => fileVersion(doc.id, reservation.version_id);
+      const requestedVersion = () =>
+        fileVersion(doc.id, reservation.version_id);
       const finishClean = async () => {
         // This deletion is monotonic. A committed clean version never writes
         // to the same quarantine path again, even if the response is lost.
@@ -1012,7 +1030,9 @@ Deno.serve(withRequestLogging("files", async (request, diagnostic) => {
         {
           select: async () => {
             if (nativeEnabled("PORTAL_RUST_EDGE_USERS")) {
-              const result = await nativeUser<{ sha256: string; file_name: string }>(
+              const result = await nativeUser<
+                { sha256: string; file_name: string }
+              >(
                 token,
                 "job_source_metadata",
                 { p_job_id: jobId, p_source_id: sourceId },
@@ -1103,6 +1123,7 @@ Deno.serve(withRequestLogging("files", async (request, diagnostic) => {
         !uuid(data.user_id) ||
         (data.version_id !== undefined && !uuid(data.version_id))
       ) return json(400, { error: "invalid_request" });
+      const evidence = evidenceReader("avatar", data.user_id, actor);
       const selected = await selectedAvatarBytes(data.user_id, {
         selection: async (target) => {
           const result = await userRpc("profile_avatar", {
@@ -1112,12 +1133,14 @@ Deno.serve(withRequestLogging("files", async (request, diagnostic) => {
           return result.data;
         },
         version: async (id) => {
+          if (evidence) return evidence.version(id);
           const result = await service.from("document_versions")
             .select("id,document_id,object_path,status,mime_type,size_bytes")
             .eq("id", id).maybeSingle();
           return result.error ? null : result.data;
         },
         document: async (id) => {
+          if (evidence) return evidence.document(id);
           const result = await service.from("documents")
             .select("owner_id,scope,kind,deleted_at").eq("id", id)
             .maybeSingle();
@@ -1147,6 +1170,7 @@ Deno.serve(withRequestLogging("files", async (request, diagnostic) => {
       if (!uuid(data.evidence_id)) {
         return json(400, { error: "invalid_request" });
       }
+      const evidence = evidenceReader("certificate", data.evidence_id, actor);
       const selected = await qualificationEvidenceBytes(data.evidence_id, {
         selection: async (id) => {
           const r = await userRpc("qualification_evidence_access", {
@@ -1155,12 +1179,14 @@ Deno.serve(withRequestLogging("files", async (request, diagnostic) => {
           return r.error ? null : r.data;
         },
         version: async (id) => {
+          if (evidence) return evidence.version(id);
           const r = await service.from("document_versions").select(
             "id,document_id,object_path,status,mime_type,original_name,size_bytes,sha256",
           ).eq("id", id).maybeSingle();
           return r.error ? null : r.data;
         },
         document: async (id) => {
+          if (evidence) return evidence.document(id);
           const r = await service.from("documents").select(
             "owner_id,scope,kind,deleted_at",
           ).eq("id", id).maybeSingle();
@@ -1168,6 +1194,7 @@ Deno.serve(withRequestLogging("files", async (request, diagnostic) => {
         },
         download: readCleanObjectStream,
         recordDownload: async () => {
+          if (evidence) return evidence.recordDownload();
           const audit = await service.from("audit_events").insert({
             actor_id: actor,
             action: "qualification.evidence_downloaded",
@@ -1194,6 +1221,7 @@ Deno.serve(withRequestLogging("files", async (request, diagnostic) => {
       const versionId = version.toLowerCase();
       // Recheck the caller's staff grant, owner, current version and pending
       // state before accessing storage and on both sides of the audit write.
+      const evidence = evidenceReader("contract", versionId, actor);
       const selection = async () => {
         type Candidate = { version_id: string; file_name: string };
         const name = "contract_registration_candidates";
@@ -1217,8 +1245,10 @@ Deno.serve(withRequestLogging("files", async (request, diagnostic) => {
           )
           : [];
         if (candidates.error || matching.length !== 1) return null;
-        const { data: row, error } = await service.from("document_versions")
-          .select("document_id,sha256").eq("id", versionId).maybeSingle();
+        const { data: row, error } = evidence
+          ? { data: await evidence.version(versionId), error: null }
+          : await service.from("document_versions")
+            .select("document_id,sha256").eq("id", versionId).maybeSingle();
         return error || !row ? null : {
           document_id: row.document_id,
           version_id: versionId,
@@ -1234,6 +1264,7 @@ Deno.serve(withRequestLogging("files", async (request, diagnostic) => {
         {
           selection,
           version: async (id) => {
+            if (evidence) return evidence.version(id);
             const r = await service.from("document_versions")
               .select(
                 "id,document_id,object_path,status,mime_type,size_bytes,sha256",
@@ -1243,6 +1274,7 @@ Deno.serve(withRequestLogging("files", async (request, diagnostic) => {
           },
           download: readCleanObjectStream,
           recordDownload: async () => {
+            if (evidence) return evidence.recordDownload();
             const audit = await service.from("audit_events").insert({
               actor_id: actor,
               action: "contract.review_downloaded",
@@ -1266,6 +1298,7 @@ Deno.serve(withRequestLogging("files", async (request, diagnostic) => {
       if (!uuid(company) || !uuid(id) || Object.keys(data).length !== 3) {
         return json(400, { error: "invalid_request" });
       }
+      const evidence = evidenceReader("organisation_contract", id, actor);
       const selected = await organisationContractBytes(
         id.toLowerCase(),
         MAX_FILE_SIZE,
@@ -1278,6 +1311,7 @@ Deno.serve(withRequestLogging("files", async (request, diagnostic) => {
             return r.error ? null : r.data;
           },
           version: async (versionId) => {
+            if (evidence) return evidence.version(versionId);
             const r = await service.from("document_versions")
               .select(
                 "id,document_id,object_path,status,mime_type,size_bytes,sha256",
@@ -1286,6 +1320,7 @@ Deno.serve(withRequestLogging("files", async (request, diagnostic) => {
           },
           download: readCleanObjectStream,
           recordDownload: async () => {
+            if (evidence) return evidence.recordDownload();
             const audit = await service.from("audit_events").insert({
               actor_id: actor,
               action: "organisation.contract_downloaded",
@@ -1383,9 +1418,12 @@ Deno.serve(withRequestLogging("files", async (request, diagnostic) => {
       ) {
         throw new Error("access_denied");
       }
-      const version = await service.from("document_versions").select(
-        "object_path",
-      ).eq("id", id).maybeSingle();
+      const evidence = evidenceReader("expense", expense, actor, grant.sha256);
+      const version = evidence
+        ? { data: await evidence.version(id), error: null }
+        : await service.from("document_versions").select(
+          "object_path",
+        ).eq("id", id).maybeSingle();
       if (version.error || !version.data?.object_path) {
         throw new Error("access_denied");
       }
@@ -1403,6 +1441,7 @@ Deno.serve(withRequestLogging("files", async (request, diagnostic) => {
             current.size_bytes === grant.size_bytes;
         },
         async () => {
+          if (evidence) return evidence.recordDownload();
           const audit = await service.from("audit_events").insert({
             actor_id: actor,
             action: "expense.receipt_downloaded",
@@ -1482,7 +1521,10 @@ Deno.serve(withRequestLogging("files", async (request, diagnostic) => {
     if (!versionId) return json(409, { error: "file_not_clean" });
     const version = await fileVersion(doc.id, versionId);
     if (version.error) return json(503, { error: "download_unavailable" });
-    if (!version.data || version.data.status !== "clean" || !version.data.object_path) {
+    if (
+      !version.data || version.data.status !== "clean" ||
+      !version.data.object_path
+    ) {
       return json(409, { error: "file_not_clean" });
     }
     const file = await standardDownloadBytes(
