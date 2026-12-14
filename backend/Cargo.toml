@@ -111,3 +111,8 @@ required-features = ["finance-db"]
 name = "luminovia-release-check"
 path = "src/bin/luminovia-release-check.rs"
 required-features = ["revamp-tools"]
+
+[[bin]]
+name = "luminovia-website-enquiry"
+path = "src/bin/luminovia-website-enquiry.rs"
+required-features = ["finance-db"]
