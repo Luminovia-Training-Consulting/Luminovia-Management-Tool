@@ -12,37 +12,21 @@
 
 #[cfg(target_os = "linux")]
 mod linux {
+    use serde::{Deserialize, Serialize};
+    use serde_json::Value;
     use std::{
         collections::HashSet,
         fmt,
-        io::{self, Write},
         path::{Path, PathBuf},
         time::Duration,
     };
-
-    use hmac::{Hmac, Mac};
-    use serde::{
-        Deserialize, Serialize,
-        de::{self, MapAccess, SeqAccess, Visitor},
-    };
-    use serde_json::{Map, Number, Value};
-    use sha2::Sha256;
-    use tokio::{
-        io::{AsyncReadExt, AsyncWriteExt},
-        net::UnixStream,
-        time::{Instant, timeout_at},
-    };
+    use tokio::time::Instant;
     use zeroize::Zeroizing;
 
     use crate::{invoice_repository::mail_worker::Lease, mail_notice_round::NotificationQueue};
 
-    const FAMILY: &[u8] = b"mail";
-    const TAG_SIZE: usize = 32;
-    const MAX_REQUEST_BYTES: usize = 8_192;
-    const MAX_RESPONSE_BYTES: usize = 65_536;
     const MAX_BATCH: usize = 20;
     const MAX_REFRESHED: u64 = 100_000;
-    const MAX_CALL_WAIT: Duration = Duration::from_secs(20);
 
     /// Fixed, value-free queue failures. Display text never includes input,
     /// response bytes, socket paths, lease data, or credentials.
@@ -75,6 +59,18 @@ mod linux {
 
     impl std::error::Error for QueueError {}
 
+    fn map_ipc(error: crate::worker_ipc::Error) -> QueueError {
+        match error {
+            crate::worker_ipc::Error::Configuration => QueueError::InvalidConfiguration,
+            crate::worker_ipc::Error::Argument => QueueError::InvalidArgument,
+            crate::worker_ipc::Error::Deadline => QueueError::Deadline,
+            crate::worker_ipc::Error::Unavailable => QueueError::Unavailable,
+            crate::worker_ipc::Error::Peer => QueueError::PeerRejected,
+            crate::worker_ipc::Error::Large => QueueError::RequestTooLarge,
+            crate::worker_ipc::Error::Reply => QueueError::InvalidReply,
+            crate::worker_ipc::Error::Server => QueueError::ServerRejected,
+        }
+    }
     /// Borrowed protected key and independently trusted socket identity.
     /// This type intentionally has no `Debug` implementation.
     pub struct MailNoticeQueue<'a> {
@@ -114,87 +110,37 @@ mod linux {
             A: Serialize,
             F: FnOnce(Value) -> Result<T, QueueError>,
         {
-            let deadline = caller_deadline.min(started + max_wait.min(MAX_CALL_WAIT));
-            if started >= deadline {
-                return Err(QueueError::Deadline);
-            }
-
-            let key = self.key.as_bytes();
-            let path = &self.socket_path;
-            let expected_uid = self.expected_uid;
-            timeout_at(deadline, async move {
-                let request = encode_request(operation, &args)?;
-                ensure_before(deadline)?;
-
-                let mut stream = UnixStream::connect(path)
-                    .await
-                    .map_err(|_| QueueError::Unavailable)?;
-                ensure_before(deadline)?;
-
-                // Check the connected peer before reading its challenge or
-                // transmitting any client bytes.
-                let credentials = stream.peer_cred().map_err(|_| QueueError::Unavailable)?;
-                if credentials.uid() != expected_uid {
-                    return Err(QueueError::PeerRejected);
-                }
-                ensure_before(deadline)?;
-
-                let mut challenge = [0u8; TAG_SIZE];
-                stream
-                    .read_exact(&mut challenge)
-                    .await
-                    .map_err(|_| QueueError::Unavailable)?;
-                ensure_before(deadline)?;
-
-                let request_size =
-                    u32::try_from(request.len()).map_err(|_| QueueError::RequestTooLarge)?;
-                stream
-                    .write_all(&request_size.to_be_bytes())
-                    .await
-                    .map_err(|_| QueueError::Unavailable)?;
-                stream
-                    .write_all(&mac(key, 1, &challenge, &request).finalize().into_bytes())
-                    .await
-                    .map_err(|_| QueueError::Unavailable)?;
-                stream
-                    .write_all(&request)
-                    .await
-                    .map_err(|_| QueueError::Unavailable)?;
-                ensure_before(deadline)?;
-
-                let mut size_bytes = [0u8; 4];
-                stream
-                    .read_exact(&mut size_bytes)
-                    .await
-                    .map_err(|_| QueueError::Unavailable)?;
-                let response_size = u32::from_be_bytes(size_bytes) as usize;
-                if !(1..=MAX_RESPONSE_BYTES).contains(&response_size) {
-                    return Err(QueueError::InvalidReply);
-                }
-
-                let mut response_tag = [0u8; TAG_SIZE];
-                stream
-                    .read_exact(&mut response_tag)
-                    .await
-                    .map_err(|_| QueueError::Unavailable)?;
-                let mut response = Zeroizing::new(vec![0u8; response_size]);
-                stream
-                    .read_exact(&mut response)
-                    .await
-                    .map_err(|_| QueueError::Unavailable)?;
-                ensure_before(deadline)?;
-                mac(key, 2, &challenge, &response)
-                    .verify_slice(&response_tag)
-                    .map_err(|_| QueueError::InvalidReply)?;
-
-                let data = decode_reply(&response)?;
-                ensure_before(deadline)?;
-                let value = decode(data)?;
-                ensure_before(deadline)?;
-                Ok(value)
-            })
-            .await
-            .map_err(|_| QueueError::Deadline)?
+            let client = crate::worker_ipc::Client::new(
+                self.key,
+                &self.socket_path,
+                self.expected_uid,
+                crate::worker_ipc::Family::Mail,
+            )
+            .map_err(map_ipc)?;
+            client
+                .call(
+                    operation,
+                    args,
+                    started,
+                    caller_deadline,
+                    max_wait,
+                    |value| {
+                        decode(value).map_err(|e| match e {
+                            QueueError::InvalidConfiguration => {
+                                crate::worker_ipc::Error::Configuration
+                            }
+                            QueueError::InvalidArgument => crate::worker_ipc::Error::Argument,
+                            QueueError::Deadline => crate::worker_ipc::Error::Deadline,
+                            QueueError::Unavailable => crate::worker_ipc::Error::Unavailable,
+                            QueueError::PeerRejected => crate::worker_ipc::Error::Peer,
+                            QueueError::RequestTooLarge => crate::worker_ipc::Error::Large,
+                            QueueError::InvalidReply => crate::worker_ipc::Error::Reply,
+                            QueueError::ServerRejected => crate::worker_ipc::Error::Server,
+                        })
+                    },
+                )
+                .await
+                .map_err(map_ipc)
         }
     }
 
@@ -336,152 +282,6 @@ mod linux {
         lease_token: String,
     }
 
-    #[derive(Deserialize)]
-    #[serde(deny_unknown_fields)]
-    struct ReplyEnvelope {
-        data: StrictValue,
-        error: StrictValue,
-    }
-
-    struct StrictValue(Value);
-
-    impl<'de> Deserialize<'de> for StrictValue {
-        fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
-        where
-            D: serde::Deserializer<'de>,
-        {
-            deserializer.deserialize_any(StrictVisitor)
-        }
-    }
-
-    struct StrictVisitor;
-
-    impl<'de> Visitor<'de> for StrictVisitor {
-        type Value = StrictValue;
-
-        fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-            formatter.write_str("a JSON value without duplicate object keys")
-        }
-
-        fn visit_unit<E>(self) -> Result<Self::Value, E> {
-            Ok(StrictValue(Value::Null))
-        }
-
-        fn visit_none<E>(self) -> Result<Self::Value, E> {
-            Ok(StrictValue(Value::Null))
-        }
-
-        fn visit_bool<E>(self, value: bool) -> Result<Self::Value, E> {
-            Ok(StrictValue(Value::Bool(value)))
-        }
-
-        fn visit_i64<E>(self, value: i64) -> Result<Self::Value, E> {
-            Ok(StrictValue(Value::Number(Number::from(value))))
-        }
-
-        fn visit_u64<E>(self, value: u64) -> Result<Self::Value, E> {
-            Ok(StrictValue(Value::Number(Number::from(value))))
-        }
-
-        fn visit_f64<E>(self, value: f64) -> Result<Self::Value, E>
-        where
-            E: de::Error,
-        {
-            Number::from_f64(value)
-                .map(Value::Number)
-                .map(StrictValue)
-                .ok_or_else(|| E::custom("invalid JSON number"))
-        }
-
-        fn visit_str<E>(self, value: &str) -> Result<Self::Value, E> {
-            Ok(StrictValue(Value::String(value.to_owned())))
-        }
-
-        fn visit_string<E>(self, value: String) -> Result<Self::Value, E> {
-            Ok(StrictValue(Value::String(value)))
-        }
-
-        fn visit_seq<A>(self, mut sequence: A) -> Result<Self::Value, A::Error>
-        where
-            A: SeqAccess<'de>,
-        {
-            let mut values = Vec::new();
-            while let Some(StrictValue(value)) = sequence.next_element()? {
-                values.push(value);
-            }
-            Ok(StrictValue(Value::Array(values)))
-        }
-
-        fn visit_map<A>(self, mut object: A) -> Result<Self::Value, A::Error>
-        where
-            A: MapAccess<'de>,
-        {
-            let mut values = Map::new();
-            let mut seen = HashSet::new();
-            while let Some(key) = object.next_key::<String>()? {
-                if !seen.insert(key.clone()) {
-                    return Err(de::Error::custom("duplicate JSON object key"));
-                }
-                let StrictValue(value) = object.next_value()?;
-                values.insert(key, value);
-            }
-            Ok(StrictValue(Value::Object(values)))
-        }
-    }
-
-    struct BoundedRequest {
-        bytes: Zeroizing<Vec<u8>>,
-        exceeded: bool,
-    }
-
-    impl Write for BoundedRequest {
-        fn write(&mut self, input: &[u8]) -> io::Result<usize> {
-            if self.bytes.len().saturating_add(input.len()) > MAX_REQUEST_BYTES {
-                self.exceeded = true;
-                return Err(io::ErrorKind::InvalidData.into());
-            }
-            self.bytes.extend_from_slice(input);
-            Ok(input.len())
-        }
-
-        fn flush(&mut self) -> io::Result<()> {
-            Ok(())
-        }
-    }
-
-    fn encode_request<A: Serialize>(
-        operation: &str,
-        args: &A,
-    ) -> Result<Zeroizing<Vec<u8>>, QueueError> {
-        let mut request = BoundedRequest {
-            bytes: Zeroizing::new(Vec::with_capacity(256)),
-            exceeded: false,
-        };
-        request
-            .write_all(operation.as_bytes())
-            .and_then(|_| request.write_all(&[0]))
-            .map_err(|_| QueueError::InvalidArgument)?;
-        if serde_json::to_writer(&mut request, args).is_err() {
-            return Err(if request.exceeded {
-                QueueError::RequestTooLarge
-            } else {
-                QueueError::InvalidArgument
-            });
-        }
-        Ok(request.bytes)
-    }
-
-    fn decode_reply(bytes: &[u8]) -> Result<Value, QueueError> {
-        let mut deserializer = serde_json::Deserializer::from_slice(bytes);
-        let ReplyEnvelope { data, error } =
-            ReplyEnvelope::deserialize(&mut deserializer).map_err(|_| QueueError::InvalidReply)?;
-        deserializer.end().map_err(|_| QueueError::InvalidReply)?;
-        if !error.0.is_null() {
-            return Err(QueueError::ServerRejected);
-        }
-        Ok(data.0)
-    }
-
     fn valid_key(key: &[u8]) -> bool {
         key.len() == 64 && key.iter().all(u8::is_ascii_hexdigit)
     }
@@ -550,39 +350,23 @@ mod linux {
         )
     }
 
-    fn ensure_before(deadline: Instant) -> Result<(), QueueError> {
-        if Instant::now() >= deadline {
-            Err(QueueError::Deadline)
-        } else {
-            Ok(())
-        }
-    }
-
-    fn mac(key: &[u8], domain: u8, challenge: &[u8; TAG_SIZE], payload: &[u8]) -> Hmac<Sha256> {
-        let mut hmac =
-            Hmac::<Sha256>::new_from_slice(key).expect("caller validates 64 ASCII hex bytes");
-        hmac.update(&[domain]);
-        hmac.update(FAMILY);
-        hmac.update(challenge);
-        hmac.update(payload);
-        hmac
-    }
-
     #[cfg(test)]
     mod tests {
         use super::*;
+        use hmac::Mac;
         use std::{
             fs,
             os::unix::fs::DirBuilderExt,
             sync::atomic::{AtomicU64, Ordering},
         };
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
         use tokio::{net::UnixListener, time::timeout};
 
         const FIXTURE_KEY: &str =
             "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1";
         const ID: &str = "19c6e270-e55b-73d1-87d8-4e01f1f75043";
         const TOKEN: &str = "70b40bbe-4059-4ad9-9536-fc88c933a62f";
-        const CHALLENGE: [u8; TAG_SIZE] = [
+        const CHALLENGE: [u8; 32] = [
             0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23,
             24, 25, 26, 27, 28, 29, 30, 31,
         ];
@@ -645,24 +429,36 @@ mod linux {
             let (mut peer, _) = listener.accept().await.unwrap();
             peer.write_all(&CHALLENGE).await.unwrap();
             let size = peer.read_u32().await.unwrap() as usize;
-            assert!((4..=MAX_REQUEST_BYTES).contains(&size));
-            let mut supplied_tag = [0u8; TAG_SIZE];
+            assert!((4..=crate::worker_ipc::Family::Mail.request_limit()).contains(&size));
+            let mut supplied_tag = [0u8; 32];
             peer.read_exact(&mut supplied_tag).await.unwrap();
             let mut request = vec![0u8; size];
             peer.read_exact(&mut request).await.unwrap();
             assert_eq!(hex(&request), exchange.request_hex);
             assert_eq!(hex(&supplied_tag), exchange.request_tag_hex);
-            mac(FIXTURE_KEY.as_bytes(), 1, &CHALLENGE, &request)
-                .verify_slice(&supplied_tag)
-                .unwrap();
+            crate::worker_ipc::mac(
+                FIXTURE_KEY.as_bytes(),
+                crate::worker_ipc::Family::Mail,
+                1,
+                &CHALLENGE,
+                &request,
+            )
+            .verify_slice(&supplied_tag)
+            .unwrap();
 
             if let Some(size) = exchange.declared_size {
                 peer.write_all(&size.to_be_bytes()).await.unwrap();
                 std::future::pending::<()>().await;
             }
-            let mut signature = mac(FIXTURE_KEY.as_bytes(), 2, &CHALLENGE, exchange.response)
-                .finalize()
-                .into_bytes();
+            let mut signature = crate::worker_ipc::mac(
+                FIXTURE_KEY.as_bytes(),
+                crate::worker_ipc::Family::Mail,
+                2,
+                &CHALLENGE,
+                exchange.response,
+            )
+            .finalize()
+            .into_bytes();
             if exchange.tamper_response_tag {
                 signature[0] ^= 0x80;
             }
@@ -790,7 +586,7 @@ mod linux {
         #[test]
         fn strict_envelope_rejects_errors_unknown_fields_and_duplicates() {
             assert_eq!(
-                decode_reply(br#"{"data":1,"error":null}"#).unwrap(),
+                crate::worker_ipc::decode_reply(br#"{"data":1,"error":null}"#).unwrap(),
                 Value::from(1)
             );
             for invalid in [
@@ -800,7 +596,7 @@ mod linux {
                 &br#"{"data":{"x":1,"x":2},"error":null}"#[..],
                 &br#"{"data":1}"#[..],
             ] {
-                assert!(decode_reply(invalid).is_err());
+                assert!(crate::worker_ipc::decode_reply(invalid).is_err());
             }
             assert_eq!(decode_refresh(Value::from(17)), Ok(17));
             assert_eq!(
@@ -904,7 +700,7 @@ mod linux {
                         request_tag_hex: "5f2170755e26c8be9a1e5e0a6fc7e6a7e6890e60d74d6cdcb3c243780fdac60a",
                         response: b"",
                         tamper_response_tag: false,
-                        declared_size: Some((MAX_RESPONSE_BYTES + 1) as u32),
+                        declared_size: Some((crate::worker_ipc::Family::Mail.response_limit() + 1) as u32),
                     },
                 )
                 .await;
@@ -1046,8 +842,12 @@ mod linux {
                 Err(QueueError::Deadline)
             );
             assert!(matches!(
-                encode_request("test", &"x".repeat(MAX_REQUEST_BYTES)),
-                Err(QueueError::RequestTooLarge)
+                crate::worker_ipc::encode_request(
+                    "test",
+                    &"x".repeat(crate::worker_ipc::Family::Mail.request_limit()),
+                    crate::worker_ipc::Family::Mail.request_limit()
+                ),
+                Err(crate::worker_ipc::Error::Large)
             ));
             assert!(
                 timeout(Duration::from_millis(20), listener.accept())
