@@ -1443,5 +1443,94 @@ class InstallationTests(unittest.TestCase):
             self.assertEqual(len(commands), 1)
 
 
+class NativeWebsiteEnquiryTests(unittest.TestCase):
+    @staticmethod
+    def native_fixture(directory, *, enquiry=False):
+        root = Path(directory)
+        stage = root / "stage"
+        stage.mkdir()
+        paths = [u.NativeRelease.PREFIX + "luminovia-" + name for name in u.NativeRelease.BINS]
+        elf = bytearray(64)
+        elf[:7] = b"\x7fELF\x02\x01\x01"
+        elf[16:20] = b"\x03\x00\x3e\x00"
+        files = {}
+        for path in paths:
+            files[path] = bytes(elf)
+        if enquiry:
+            files[u.NativeRelease.WEBSITE_ENQUIRY] = bytes(elf)
+        for path, data in files.items():
+            destination = stage / path
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            destination.write_bytes(data)
+        manifest_files = [{"path": path, "size": len(data), "sha256": sha(data)} for path, data in files.items()]
+        build = {
+            "schemaVersion": 1, "commit": COMMIT, "toolchain": "1.100.1",
+            "target": "x86_64-unknown-linux-gnu", "profile": "release",
+            "features": ["calendar-api", "finance-db"],
+            "binaries": [{key: entry[key] for key in ("path", "size", "sha256")} for entry in manifest_files if entry["path"] in paths],
+            "sourceTree": "e" * 40, "cargoLockSha256": "f" * 64,
+        }
+        if enquiry:
+            entry = next(item for item in manifest_files if item["path"] == u.NativeRelease.WEBSITE_ENQUIRY)
+            build["websiteEnquiry"] = {key: entry[key] for key in ("path", "size", "sha256")}
+        meta = u.NativeRelease.PREFIX + "build.json"
+        build_bytes = json.dumps(build).encode()
+        (stage / meta).parent.mkdir(parents=True, exist_ok=True)
+        (stage / meta).write_bytes(build_bytes)
+        manifest_files.append({"path": meta, "size": len(build_bytes), "sha256": sha(build_bytes)})
+        return stage, {"commit": COMMIT, "files": manifest_files}, build
+
+    def inventory(self, directory, *, enquiry=False):
+        stage, manifest, build = self.native_fixture(directory, enquiry=enquiry)
+        host = u.Updater(instance(directory))
+        release = u.NativeRelease(host, {"PORTAL_RUST_RUNTIME": "1", "PORTAL_RUST_READER_LOGIN": "native_reader"})
+        release.inventory(stage, manifest)
+        return stage, manifest, build, release
+
+    def test_optional_website_enquiry_is_verified_but_not_installed(self):
+        with tempfile.TemporaryDirectory() as directory:
+            _, _, _, release = self.inventory(directory, enquiry=True)
+            self.assertNotIn(u.NativeRelease.WEBSITE_ENQUIRY, [item["path"] for item in release.binaries])
+        with tempfile.TemporaryDirectory() as directory:
+            self.inventory(directory, enquiry=False)
+
+    def test_website_enquiry_manifest_and_record_must_be_a_typed_exact_pair(self):
+        cases = ("missing_record", "missing_file", "wrong_path", "wrong_size", "boolean_size", "wrong_hash", "extra_key", "invalid_elf")
+        for case in cases:
+            with self.subTest(case=case), tempfile.TemporaryDirectory() as directory:
+                stage, manifest, build = self.native_fixture(directory, enquiry=True)
+                if case == "missing_record":
+                    build.pop("websiteEnquiry")
+                elif case == "missing_file":
+                    manifest["files"] = [item for item in manifest["files"] if item["path"] != u.NativeRelease.WEBSITE_ENQUIRY]
+                elif case == "wrong_path":
+                    build["websiteEnquiry"]["path"] = "deploy/hostinger/finance/other"
+                elif case == "wrong_size":
+                    build["websiteEnquiry"]["size"] += 1
+                elif case == "boolean_size":
+                    build["websiteEnquiry"]["size"] = True
+                elif case == "wrong_hash":
+                    build["websiteEnquiry"]["sha256"] = "0" * 64
+                elif case == "extra_key":
+                    build["websiteEnquiry"]["extra"] = True
+                elif case == "invalid_elf":
+                    artifact = stage / u.NativeRelease.WEBSITE_ENQUIRY
+                    artifact.write_bytes(b"not an ELF executable".ljust(64, b"!"))
+                    entry = next(item for item in manifest["files"] if item["path"] == u.NativeRelease.WEBSITE_ENQUIRY)
+                    data = artifact.read_bytes()
+                    entry.update(size=len(data), sha256=sha(data))
+                    build["websiteEnquiry"].update(size=len(data), sha256=sha(data))
+                meta = u.NativeRelease.PREFIX + "build.json"
+                build_bytes = json.dumps(build).encode()
+                (stage / meta).write_bytes(build_bytes)
+                meta_entry = next(item for item in manifest["files"] if item["path"] == meta)
+                meta_entry.update(size=len(build_bytes), sha256=sha(build_bytes))
+                host = u.Updater(instance(directory))
+                release = u.NativeRelease(host, {"PORTAL_RUST_RUNTIME": "1", "PORTAL_RUST_READER_LOGIN": "native_reader"})
+                expected_error = "invalid_native_binary" if case == "invalid_elf" else "website_enquiry"
+                with self.assertRaisesRegex(u.UpdateError, expected_error):
+                    release.inventory(stage, manifest)
+
+
 if __name__ == "__main__":
     unittest.main()
