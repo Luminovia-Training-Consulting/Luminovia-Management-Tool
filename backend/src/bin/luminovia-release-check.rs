@@ -1,0 +1,434 @@
+//! Offline, bounded validation of a CMS release manifest from standard input.
+//! This tool deliberately does not inspect archives, paths, installed state or services.
+
+use serde_json::Value;
+use std::io::{self, Read};
+use std::process::ExitCode;
+
+const MAX_INPUT: usize = 8 * 1024 * 1024;
+const MAX_FILE: u64 = 64 * 1024 * 1024;
+const MAX_TOTAL: u64 = 512 * 1024 * 1024;
+const MAX_PATH: usize = 250;
+const REPOSITORY: &str = "Luminovia-Training-Consulting/Luminovia-Management-Tool";
+const BRANCH: &str = "main";
+const PREFIX_COUNT: u64 = 784;
+const PREFIX_THROUGH: &str = "20261213161000";
+const PREFIX_HASH: &str = "c2024add8f4ad4d00782487dba8aa62aadd6a9ec53df74dedc50f05004b71110";
+// The CLI owns its input budget (the Python API receives an already-parsed value).
+// serde_json also requires valid Unicode and integer JSON numbers; Python's `str`/equality
+// coercions can accept some non-string fields and values such as 1.0 where this cannot.
+type Check<T> = Result<T, &'static str>;
+
+fn object(v: &Value) -> Option<&serde_json::Map<String, Value>> {
+    v.as_object()
+}
+fn str_field<'a>(v: &'a Value, key: &str) -> Option<&'a str> {
+    v.get(key)?.as_str()
+}
+fn is_hex(s: &str, n: usize) -> bool {
+    s.len() == n
+        && s.bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+}
+fn is_hash(v: Option<&Value>) -> bool {
+    v.and_then(Value::as_str).is_some_and(|s| is_hex(s, 64))
+}
+fn is_sha(v: Option<&Value>) -> bool {
+    v.and_then(Value::as_str).is_some_and(|s| is_hex(s, 40))
+}
+fn is_image(s: &str) -> bool {
+    let Some((repo, digest)) = s.split_once("@sha256:") else {
+        return false;
+    };
+    if !is_hex(digest, 64) || repo.is_empty() || !repo.is_ascii() {
+        return false;
+    }
+    let (name, tag) = match repo.rsplit_once(':') {
+        Some((name, tag)) => (name, Some(tag)),
+        None => (repo, None),
+    };
+    let bytes = name.as_bytes();
+    if bytes.is_empty() {
+        return false;
+    }
+    if bytes
+        .iter()
+        .any(|b| !(b.is_ascii_alphanumeric() || b"./_-".contains(b)))
+    {
+        return false;
+    }
+    tag.is_none_or(|tag| {
+        !tag.is_empty()
+            && tag
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
+    })
+}
+fn allowed_path(name: &str) -> bool {
+    if name.is_empty()
+        || name.chars().count() > MAX_PATH
+        || name.encode_utf16().count() > MAX_PATH
+        || name.contains(['\\', '\0'])
+    {
+        return false;
+    }
+    if name.starts_with('/') || name.split('/').any(|p| matches!(p, "" | "." | "..")) {
+        return false;
+    }
+    let parts: Vec<&str> = name.split('/').collect();
+    if parts
+        .iter()
+        .any(|p| matches!(*p, "private" | ".local" | ".git" | "node_modules"))
+    {
+        return false;
+    }
+    if name.starts_with("site/") {
+        if parts.iter().any(|p| p.starts_with(".env")) {
+            return false;
+        }
+        return true;
+    }
+    if parts
+        .iter()
+        .any(|p| p.starts_with(".env") && *p != ".env.example")
+    {
+        return false;
+    }
+    name == "scripts/mail-relay.py"
+        || name.starts_with("supabase/functions/")
+        || name.starts_with("supabase/migrations/")
+        || name.starts_with("deploy/hostinger/")
+}
+fn err<T>(reason: &'static str) -> Check<T> {
+    Err(reason)
+}
+
+fn validate_manifest(v: &Value) -> Check<()> {
+    let Some(root) = object(v) else {
+        return err("invalid_release_manifest");
+    };
+    if root.get("schemaVersion").and_then(Value::as_u64) != Some(1) {
+        return err("invalid_release_manifest");
+    }
+    if str_field(v, "repository") != Some(REPOSITORY) || str_field(v, "branch") != Some(BRANCH) {
+        return err("wrong_release_repository_or_branch");
+    }
+    if !is_sha(v.get("commit")) || !is_hash(v.get("archiveSha256")) {
+        return err("invalid_release_identity");
+    }
+    let Some(files) = v.get("files").and_then(Value::as_array) else {
+        return err("invalid_release_file_list");
+    };
+    if files.is_empty() || files.len() > 4096 {
+        return err("invalid_release_file_list");
+    }
+    let mut by_path = std::collections::BTreeMap::<&str, (&Value, u64)>::new();
+    let mut total = 0u64;
+    for item in files {
+        if object(item).is_none() || !str_field(item, "path").is_some_and(allowed_path) {
+            return err("unsafe_release_path");
+        }
+        let name = str_field(item, "path").unwrap();
+        let size = item.get("size").and_then(Value::as_u64);
+        if by_path.contains_key(name) || size.is_none_or(|n| n > MAX_FILE) {
+            return err("invalid_release_file_size_or_duplicate");
+        }
+        let size = size.unwrap();
+        if !is_hash(item.get("sha256")) {
+            return err("invalid_release_file_hash");
+        }
+        total = total.saturating_add(size);
+        by_path.insert(name, (item, size));
+    }
+    if total > MAX_TOTAL || !by_path.contains_key("site/index.html") {
+        return err("invalid_release_total_size_or_entrypoint");
+    }
+    for required in [
+        "deploy/hostinger/compose.yml",
+        "deploy/hostinger/selfhost/compose.yml",
+        "deploy/hostinger/Caddyfile",
+    ] {
+        if !by_path.contains_key(required) {
+            return err("missing_runtime_configuration");
+        }
+    }
+    let runtime = v.get("runtime");
+    if !runtime.is_some_and(|r| {
+        object(r).is_some() && r.get("postgresMajor").and_then(Value::as_u64) == Some(17)
+    }) {
+        return err("postgres_major_requires_manual_migration");
+    }
+    let Some(images) = runtime
+        .and_then(|r| r.get("images"))
+        .and_then(Value::as_array)
+    else {
+        return err("missing_reviewed_image_inventory");
+    };
+    if images.is_empty() {
+        return err("missing_reviewed_image_inventory");
+    }
+    let mut seen = std::collections::BTreeSet::new();
+    for item in images {
+        let Some(service) = str_field(item, "service") else {
+            return err("invalid_image_inventory");
+        };
+        if service.is_empty()
+            || !service.bytes().enumerate().all(|(i, b)| {
+                if i == 0 {
+                    b.is_ascii_lowercase()
+                } else {
+                    b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-'
+                }
+            })
+        {
+            return err("invalid_image_inventory");
+        }
+        if service == "clamav" {
+            return err("retired_runtime_service");
+        }
+        if !seen.insert(service) || !str_field(item, "image").is_some_and(is_image) {
+            return err("unpinned_or_duplicate_runtime_image");
+        }
+    }
+    if !v
+        .get("publicBuild")
+        .is_some_and(|b| object(b).is_some() && is_hash(b.get("publishableKeySha256")))
+    {
+        return err("missing_public_build_identity");
+    }
+    let Some(migrations) = v.get("migrations").and_then(Value::as_array) else {
+        return err("missing_migration_inventory");
+    };
+    let mut versions = std::collections::BTreeSet::<&str>::new();
+    let mut migration_paths = std::collections::BTreeSet::<&str>::new();
+    for migration in migrations {
+        let Some(version) = str_field(migration, "version") else {
+            return err("invalid_migration_inventory");
+        };
+        if version.len() != 14 || !version.bytes().all(|b| b.is_ascii_digit()) {
+            return err("invalid_migration_inventory");
+        }
+        let Some(path) = str_field(migration, "path") else {
+            return err("invalid_migration_inventory");
+        };
+        let prefix = "supabase/migrations/";
+        let valid = path.strip_prefix(prefix).is_some_and(|tail| {
+            let bytes = tail.as_bytes();
+            bytes.len() > 19
+                && bytes[..14].iter().all(u8::is_ascii_digit)
+                && bytes[14] == b'_'
+                && tail.ends_with(".sql")
+                && bytes[15..bytes.len() - 4]
+                    .iter()
+                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || *b == b'_')
+        });
+        if !by_path.contains_key(path) || !valid {
+            return err("invalid_migration_inventory");
+        }
+        if path.get(prefix.len()..prefix.len() + 14) != Some(version) || !versions.insert(version) {
+            return err("duplicate_or_mismatched_migration");
+        }
+        if str_field(migration, "sha256") != str_field(by_path[path].0, "sha256") {
+            return err("mismatched_migration_hash");
+        }
+        migration_paths.insert(path);
+    }
+    if let Some(installed) = v.get("installedMigrationPrefix") {
+        let valid = installed.as_object().is_some_and(|fields| {
+            fields.len() == 3
+                && fields.get("count").and_then(Value::as_u64) == Some(PREFIX_COUNT)
+                && fields.get("through").and_then(Value::as_str) == Some(PREFIX_THROUGH)
+                && fields.get("sha256").and_then(Value::as_str) == Some(PREFIX_HASH)
+        });
+        if !valid || versions.iter().any(|version| *version <= PREFIX_THROUGH) {
+            return err("invalid_installed_migration_prefix");
+        }
+    }
+    let expected: std::collections::BTreeSet<&str> = by_path
+        .keys()
+        .filter(|p| p.starts_with("supabase/migrations/"))
+        .copied()
+        .collect();
+    if expected != migration_paths {
+        return err("incomplete_migration_inventory");
+    }
+    Ok(())
+}
+
+fn run() -> Check<()> {
+    let mut bytes = Vec::new();
+    // Bound stdin before parsing to cap memory and parser work for this offline probe.
+    io::stdin()
+        .take((MAX_INPUT + 1) as u64)
+        .read_to_end(&mut bytes)
+        .map_err(|_| "invalid_release_manifest")?;
+    if bytes.len() > MAX_INPUT {
+        return err("invalid_release_manifest");
+    }
+    let value: Value = serde_json::from_slice(&bytes).map_err(|_| "invalid_release_manifest")?;
+    validate_manifest(&value)
+}
+fn main() -> ExitCode {
+    match run() {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(reason) => {
+            eprintln!("{reason}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+    fn fixture() -> Value {
+        let files = json!([
+            {"path":"site/index.html","size":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"},
+            {"path":"deploy/hostinger/compose.yml","size":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"},
+            {"path":"deploy/hostinger/selfhost/compose.yml","size":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"},
+            {"path":"deploy/hostinger/Caddyfile","size":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"}
+        ]);
+        json!({"schemaVersion":1,"repository":REPOSITORY,"branch":"main","commit":"a".repeat(40),"archiveSha256":"b".repeat(64),"files":files,"migrations":[],"runtime":{"postgresMajor":17,"images":[{"service":"db","image":format!("supabase/postgres:17.1@sha256:{}","c".repeat(64))}]},"publicBuild":{"publishableKeySha256":"d".repeat(64)}})
+    }
+    fn add_migration(v: &mut Value, version: &str, hash: &str) {
+        let path = format!("supabase/migrations/{version}_fictional_example.sql");
+        v["files"].as_array_mut().unwrap().push(json!({
+            "path":path,"size":0,"sha256":hash
+        }));
+        v["migrations"].as_array_mut().unwrap().push(json!({
+            "version":version,"path":path,"sha256":hash
+        }));
+    }
+    #[test]
+    fn minimal_manifest_and_unicode_boundary() {
+        assert!(validate_manifest(&fixture()).is_ok());
+        let path = format!("site/{}😀", "a".repeat(MAX_PATH - 7));
+        assert!(allowed_path(&path));
+        assert!(!allowed_path(&(path + "a")));
+    }
+    #[test]
+    fn duplicate_and_file_limits() {
+        let mut v = fixture();
+        let f = v["files"][0].clone();
+        v["files"].as_array_mut().unwrap().push(f);
+        assert_eq!(
+            validate_manifest(&v),
+            Err("invalid_release_file_size_or_duplicate")
+        );
+        let mut v = fixture();
+        v["files"][0]["size"] = json!(MAX_FILE + 1);
+        assert_eq!(
+            validate_manifest(&v),
+            Err("invalid_release_file_size_or_duplicate")
+        );
+    }
+    #[test]
+    fn schema_contract_and_prefix() {
+        let mut v = fixture();
+        v["schemaVersion"] = json!(2);
+        assert_eq!(validate_manifest(&v), Err("invalid_release_manifest"));
+        let mut v = fixture();
+        v["installedMigrationPrefix"] =
+            json!({"count":784,"through":PREFIX_THROUGH,"sha256":PREFIX_HASH});
+        assert!(validate_manifest(&v).is_ok());
+        v["installedMigrationPrefix"]["extra"] = json!(true);
+        assert_eq!(
+            validate_manifest(&v),
+            Err("invalid_installed_migration_prefix")
+        );
+    }
+    #[test]
+    fn ascii_path_pin_rules() {
+        for p in [
+            "site/../x",
+            "site/a\\b",
+            "site/.env",
+            "site/.env.example",
+            "site/.env.production",
+            "site/nested/.env.example",
+            "site/private/a",
+            "site//a",
+        ] {
+            assert!(!allowed_path(p), "{p}");
+        }
+        assert!(allowed_path("site/example.env"));
+        assert!(allowed_path("deploy/hostinger/.env.example"));
+        assert!(is_image(&format!(
+            "repo/name:tag@sha256:{}",
+            "e".repeat(64)
+        )));
+        assert!(is_image(&format!("/repo/name@sha256:{}", "e".repeat(64))));
+        assert!(!is_image(&format!(
+            "repo/name:tag@sha256:{}",
+            "E".repeat(64)
+        )));
+    }
+    #[test]
+    fn error_precedence() {
+        let mut v = fixture();
+        v["repository"] = json!("other");
+        v["commit"] = json!("bad");
+        assert_eq!(
+            validate_manifest(&v),
+            Err("wrong_release_repository_or_branch")
+        );
+        let mut v = fixture();
+        v["files"][0]["path"] = json!("site/../x");
+        v["files"][0]["size"] = json!(-1);
+        assert_eq!(validate_manifest(&v), Err("unsafe_release_path"));
+    }
+    #[test]
+    fn migration_hash_inventory_and_prefix_rules() {
+        let hash = "e".repeat(64);
+        let version = "20261213170000";
+        let mut valid = fixture();
+        add_migration(&mut valid, version, &hash);
+        assert!(validate_manifest(&valid).is_ok());
+
+        let mut wrong_hash = valid.clone();
+        wrong_hash["migrations"][0]["sha256"] = json!("f".repeat(64));
+        assert_eq!(
+            validate_manifest(&wrong_hash),
+            Err("mismatched_migration_hash")
+        );
+
+        let mut mismatched_version = valid.clone();
+        mismatched_version["migrations"][0]["version"] = json!("20261213170001");
+        assert_eq!(
+            validate_manifest(&mismatched_version),
+            Err("duplicate_or_mismatched_migration")
+        );
+
+        let mut below_prefix = fixture();
+        add_migration(&mut below_prefix, "20261213160000", &hash);
+        below_prefix["installedMigrationPrefix"] = json!({
+            "count":PREFIX_COUNT,"through":PREFIX_THROUGH,"sha256":PREFIX_HASH
+        });
+        assert_eq!(
+            validate_manifest(&below_prefix),
+            Err("invalid_installed_migration_prefix")
+        );
+
+        let mut incomplete = fixture();
+        incomplete["files"].as_array_mut().unwrap().push(json!({
+            "path":"supabase/migrations/20261213170000_unlisted.sql",
+            "size":0,"sha256":hash
+        }));
+        assert_eq!(
+            validate_manifest(&incomplete),
+            Err("incomplete_migration_inventory")
+        );
+
+        // Prefix validation precedes the final completeness comparison.
+        let mut precedence = below_prefix;
+        precedence["files"].as_array_mut().unwrap().push(json!({
+            "path":"supabase/migrations/20261213170001_unlisted.sql",
+            "size":0,"sha256":hash
+        }));
+        assert_eq!(
+            validate_manifest(&precedence),
+            Err("invalid_installed_migration_prefix")
+        );
+    }
+}
