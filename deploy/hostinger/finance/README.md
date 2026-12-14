@@ -631,3 +631,5 @@ The reader installer uses a shared private course deletion boundary for feedback
 Company request reads scope the selected organisation and exact clean versions. Only the authenticated writer can replace a pending brief or cancel a submitted request. Both operations lock the parent and write a dated revision in the same transaction. The brief revision trigger stays active outside the Rust writer session.
 
 Company request creation accepts explicit session offsets, validates the roster, topics, durations and currency in Rust, and serializes on the actor before resolving the client key. Delivery repeats require membership and a completed schedule. They omit previously shared attachments and validate current teaching content before committing.
+
+Publishing locks the selected company request and verifies gross finance or the matching owned pricing receipt. The Rust course builder now serves direct and requested courses, with one transaction for template, sessions, topic links, price, publication and revision. Replays compare terms, contract flag, commission and deadline against the original publication.

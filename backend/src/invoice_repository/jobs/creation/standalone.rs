@@ -217,16 +217,7 @@ async fn create(
     facts["time_zone"] = json!(zone);
     facts["location"] = json!(location);
     let plan = Plan::new(facts, p, percent, model, false)?;
-    let template:String=sqlx::query_scalar("insert into private.create_job_templates(title,description,owner_organisation_id) values($1,$2,$3::text::uuid) returning id::text")
- .bind(plan.source["title"].as_str().ok_or(BAD)?).bind(plan.source["description"].as_str().ok_or(BAD)?).bind(client.as_ref().map(|_|&org)).fetch_one(&mut *db).await?;
-    let run:String=sqlx::query_scalar("insert into private.create_job_runs(template_id,organisation_id,time_zone,delivery_type,venue,published,own_lecturers_only) values($1::text::uuid,$2::text::uuid,$3,$4,$5,$6,$7) returning id::text")
- .bind(&template).bind(&org).bind(zone).bind(plan.source["delivery_type"].as_str().ok_or(BAD)?).bind(location).bind(client.is_some()&&plan.status=="published").bind(internal).fetch_one(&mut *db).await?;
-    let (starts, ends): (Vec<_>, Vec<_>) = plan.sessions.iter().cloned().unzip();
-    sqlx::query("insert into private.create_job_courses(course_run_id,starts_at,ends_at) select $1::text::uuid,a,b from unnest($2::text[]::timestamptz[],$3::text[]::timestamptz[]) as slots(a,b)")
- .bind(&run).bind(starts).bind(ends).execute(&mut *db).await?;
-    if client.is_some() && !plan.topics.is_empty() {
-        sqlx::query("insert into private.create_job_topics(template_id,topic_id) select $1::text::uuid,unnest($2::text[]::uuid[])").bind(template).bind(&plan.topics).execute(&mut *db).await?;
-    }
+    let run = save_course(db, &plan, &org, client.is_some(), internal).await?;
     let key = plan.save(db, &run, per_position, None).await?;
     if let Some(client) = client {
         plan.receipt(db, access, &client, &key, options, false)
@@ -235,4 +226,70 @@ async fn create(
         audit(db, &key, &format!("job.created.{}", plan.status), json!({})).await?
     }
     Ok(json!(key))
+}
+
+async fn save_course(
+    db: &mut PgConnection,
+    plan: &Plan,
+    org: &str,
+    company: bool,
+    own: bool,
+) -> Result<String> {
+    let template:String=sqlx::query_scalar("insert into private.create_job_templates(title,description,owner_organisation_id) values($1,$2,$3::text::uuid) returning id::text")
+ .bind(plan.source["title"].as_str().ok_or(BAD)?).bind(plan.source["description"].as_str().ok_or(BAD)?).bind(company.then_some(org)).fetch_one(&mut *db).await?;
+    let run:String=sqlx::query_scalar("insert into private.create_job_runs(template_id,organisation_id,time_zone,delivery_type,venue,published,own_lecturers_only) values($1::text::uuid,$2::text::uuid,$3,$4,$5,$6,$7) returning id::text")
+ .bind(&template).bind(org).bind(plan.source["time_zone"].as_str().ok_or(BAD)?).bind(plan.source["delivery_type"].as_str().ok_or(BAD)?).bind(plan.source["location"].as_str().ok_or(BAD)?).bind(company&&plan.status=="published").bind(own).fetch_one(&mut *db).await?;
+    let (starts, ends): (Vec<_>, Vec<_>) = plan.sessions.iter().cloned().unzip();
+    sqlx::query("insert into private.create_job_courses(course_run_id,starts_at,ends_at) select $1::text::uuid,a,b from unnest($2::text[]::timestamptz[],$3::text[]::timestamptz[]) as slots(a,b)")
+ .bind(&run).bind(starts).bind(ends).execute(&mut *db).await?;
+    if company && !plan.topics.is_empty() {
+        sqlx::query("insert into private.create_job_topics(template_id,topic_id) select $1::text::uuid,unnest($2::text[]::uuid[])").bind(template).bind(&plan.topics).execute(&mut *db).await?;
+    }
+
+    Ok(run)
+}
+
+// A submitted company request already has a client key. Materialise its
+// template and order without manufacturing another request or receipt.
+pub(in crate::invoice_repository) async fn publish_request(
+    db: &mut PgConnection,
+    org: &str,
+    mut facts: Value,
+    mut price: Value,
+    internal: bool,
+) -> Result<String> {
+    let access = Access::load(db).await?;
+    let percent = price["platform_percent"].take();
+    if !access.allowed(&price, &percent) {
+        return Err(DENIED);
+    }
+    let name: String = sqlx::query_scalar(
+        "select name from private.create_job_companies where id=$1::text::uuid for share",
+    )
+    .bind(org)
+    .fetch_optional(&mut *db)
+    .await?
+    .ok_or(BAD)?;
+    let own = facts["own_lecturers_only"] == true;
+    if own&&sqlx::query("select lecturer_id from private.create_job_roster where organisation_id=$1::text::uuid limit 1").bind(org).fetch_optional(&mut *db).await?.is_none(){return Err(BAD);}
+    facts["customer_name"] = json!(name);
+    facts["organisation_id"] = json!(org);
+    for field in [
+        "rate_unit",
+        "currency",
+        "gross_amount",
+        "gross_total_amount",
+    ] {
+        price[field] = facts[field].clone();
+    }
+    let model = if internal {
+        price["amount"] = json!(0);
+        price["total_amount"] = json!(0);
+        Model::Internal
+    } else {
+        Model::Gross
+    };
+    let plan = Plan::new(facts, price, percent, model, false)?;
+    let run = save_course(db, &plan, org, true, own).await?;
+    plan.save(db, &run, false, None).await
 }

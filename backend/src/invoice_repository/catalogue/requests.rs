@@ -232,3 +232,133 @@ fn valid_hash(s: &str) -> bool {
         && s.bytes()
             .all(|c| c.is_ascii_digit() || matches!(c, b'a'..=b'f'))
 }
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Publish {
+    p_request_id: String,
+    #[serde(default)]
+    p_platform_percent: Value,
+    #[serde(default = "terms")]
+    p_terms: String,
+    #[serde(default = "contract")]
+    p_requires_contract: bool,
+    p_claim_deadline: Option<String>,
+}
+fn terms() -> String {
+    "Accepted lecturer assignment terms.".into()
+}
+fn contract() -> bool {
+    true
+}
+fn percent(v: &Value) -> Result<Option<i64>> {
+    if v.is_null() {
+        return Ok(None);
+    }
+    let n = crate::dashboard::cents(v.as_number().ok_or(BAD)?).map_err(|_| BAD)?;
+    if !(0..=10000).contains(&n) {
+        return Err(BAD);
+    }
+    Ok(Some(n))
+}
+pub(super) async fn publish(db: &mut PgConnection, mut p: Publish) -> Result<Value> {
+    use crate::invoice_repository::{jobs::creation::publish_request, training::receipts::epoch};
+    let mut request = Request::select(db, &p.p_request_id, true).await?;
+    let r=sqlx::query("select q.organisation_id::text,q.creation_options::text,q.publication_options::text,q.published_platform_percent::text,
+ (select gross from private.pricing_capabilities) from private.request_write_publication q").fetch_optional(&mut *db).await?.ok_or(DENIED)?;
+    let gross: bool = r.try_get(4)?;
+    let creation = r.try_get::<Option<&str>, _>(1)?.map(parse).transpose()?;
+    if !gross {
+        let options = creation.as_ref().ok_or(DENIED)?;
+        if p.p_platform_percent.is_null()
+            || percent(&options["platform_percent"])? != percent(&p.p_platform_percent)?
+            || !options["payload"]["platform_share_per_teaching_day"].is_null()
+            || !options["payload"]["platform_share_fixed_total"].is_null()
+        {
+            return Err(DENIED);
+        }
+    }
+    if request.status == "cancelled"
+        || p.p_terms.trim().is_empty()
+        || p.p_terms.chars().count() > 12000
+        || p.p_terms.contains('\0')
+    {
+        return Err(BAD);
+    }
+    let internal = request.payload["own_lecturers_only"] == true
+        && request.payload["gross_total_amount"].as_f64() == Some(0.0);
+    if internal {
+        p.p_requires_contract = false;
+        p.p_platform_percent = Value::Null;
+    }
+    let rate = percent(&p.p_platform_percent)?;
+    let deadline = p
+        .p_claim_deadline
+        .as_deref()
+        .map(|s| s.parse::<Timestamp>().map_err(|_| BAD))
+        .transpose()?;
+    if deadline.is_some_and(|ts| ts.as_nanosecond() % 1000 != 0) {
+        return Err(BAD);
+    }
+    let epoch = deadline.map(epoch).unwrap_or_else(|| "null".to_owned());
+    let mut options = json!({"terms":p.p_terms,"requires_contract":p.p_requires_contract,"platform_percent":p.p_platform_percent});
+    let mut encoded = options.to_string();
+    encoded.pop();
+    encoded.push_str(&format!(r#","claim_deadline_epoch":{epoch}}}"#));
+    if let Some(key) = request.job {
+        if let Some(raw) = r.try_get::<Option<&str>, _>(2)? {
+            let old = parse(raw)?;
+            if old["terms"] != p.p_terms
+                || old["requires_contract"] != p.p_requires_contract
+                || percent(&old["platform_percent"])? != rate
+                || old["claim_deadline_epoch"].as_f64() != parse(&epoch)?.as_f64()
+                || old.as_object().is_none_or(|o| o.len() != 4)
+            {
+                return Err(STALE);
+            }
+        } else {
+            let previous=sqlx::query("select j.terms,j.requires_contract,j.claim_deadline::text,c.pricing_mode::text from private.request_write_posted j left join private.request_write_commissions c on c.job_id=j.id").fetch_optional(db).await?.ok_or(STALE)?;
+            let prior = r
+                .try_get::<Option<&str>, _>(3)?
+                .map(parse)
+                .transpose()?
+                .unwrap_or(Value::Null);
+            if previous.try_get::<&str, _>(0)? != p.p_terms
+                || previous.try_get::<bool, _>(1)? != p.p_requires_contract
+                || previous
+                    .try_get::<Option<&str>, _>(2)?
+                    .map(stamp)
+                    .transpose()?
+                    != deadline
+                || percent(&prior)? != rate
+                || !internal && previous.try_get::<Option<&str>, _>(3)? != Some("role_split")
+            {
+                return Err(STALE);
+            }
+        }
+        return Ok(json!(key));
+    }
+    if !request.editable() || creation.is_none() && !request.content(db).await? {
+        return Err(BAD);
+    }
+    options["claim_deadline"] = json!(deadline.map(utc));
+    let job = publish_request(
+        db,
+        r.try_get(0)?,
+        request.payload.clone(),
+        options,
+        internal,
+    )
+    .await?;
+    orders::begin(db).await?;
+    let changed=sqlx::query("update private.request_write_publication set status='published',job_id=$1::text::uuid,published_platform_percent=$2::text::numeric,publication_options=$3::text::jsonb where id=$4::text::uuid and status='submitted' and job_id is null")
+ .bind(&job).bind(p.p_platform_percent.as_number().map(ToString::to_string)).bind(encoded).bind(&request.key).execute(&mut *db).await?;
+    if changed.rows_affected() != 1 {
+        return Err(STALE);
+    }
+    request.job = Some(job.clone());
+    request.status = "published".into();
+    request.revision(db, "published").await?;
+    sqlx::query("insert into private.request_write_audit(actor_id,action,resource_id) values(auth.uid(),'client.request_published',$1::text::uuid)").bind(&request.key).execute(db).await?;
+    Ok(json!(job))
+}

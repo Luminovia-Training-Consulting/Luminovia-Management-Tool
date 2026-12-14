@@ -28,7 +28,7 @@ pub(super) fn commands(
     c.install("creator_","(select manager from private.market_actor) and current_setting('request.path',true)='/rpc/training_offer_creator_draft_action'",&[
     ("drafts","id,owner_id,course_run_id,state,revision,payload,job_id,confirmation_hash,updated_at","private.training_offer_creator_drafts","owner_id=auth.uid() and (course_run_id is null or exists(select from private.reader_grants where permission='courses.manage'))","select,insert(id,owner_id,course_run_id,payload),update(state,revision,payload,job_id,confirmation_hash,updated_at)")
     ])?;
-    c.install("create_job_","(select manager from private.market_actor) and current_setting('request.path',true) in ('/rpc/training_offer_creator_draft_action','/rpc/create_job','/rpc/create_capacity_job','/rpc/create_commission_job','/rpc/create_course_run_job','/rpc/create_training_offer_from_preset')",&[
+    c.install("create_job_","(select manager from private.market_actor) and current_setting('request.path',true) in ('/rpc/training_offer_creator_draft_action','/rpc/create_job','/rpc/create_capacity_job','/rpc/create_commission_job','/rpc/publish_client_request','/rpc/create_course_run_job','/rpc/create_training_offer_from_preset')",&[
  ("companies","id,name,time_zone","public.organisations","archived_at is null","select,insert,update(id)"),
  ("templates","id,title,description,owner_organisation_id","public.course_templates","archived_at is null","select,insert,update(id)"),
  ("runs","id,organisation_id,template_id,time_zone,delivery_type,venue,published,own_lecturers_only","public.course_runs","archived_at is null","select,insert,update(id)"),

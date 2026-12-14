@@ -65,6 +65,7 @@ mod linked;
 mod write;
 pub(super) use linked::{Linked, Preset, linked, preset};
 mod standalone;
+pub(in crate::invoice_repository) use standalone::publish_request;
 pub(super) use standalone::{Capacity, Commission, Plain, capacity, commission, plain};
 
 fn string<'a>(p: &'a Value, k: &str, fallback: &'a str, max: usize) -> Result<&'a str> {
