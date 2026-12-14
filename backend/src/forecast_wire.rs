@@ -223,7 +223,10 @@ mod tests {
             &args.report(serde_json::to_vec(&input).unwrap()).unwrap(),
         )
         .unwrap();
-        assert_eq!(reply["months"][0]["priced_lecturer_cost"], 250);
+        assert_eq!(
+            reply["months"][0]["priced_lecturer_cost"].as_f64(),
+            Some(250.0)
+        );
         assert!(reply["months"][0]["accepted_margin_known"].is_null());
 
         input["gross_authorized"] = json!(false);
@@ -248,7 +251,10 @@ mod tests {
             &payments.report(serde_json::to_vec(&input).unwrap()).unwrap(),
         )
         .unwrap();
-        assert_eq!(reply["months"][0]["priced_lecturer_cost"], 250);
+        assert_eq!(
+            reply["months"][0]["priced_lecturer_cost"].as_f64(),
+            Some(250.0)
+        );
         assert!(reply["months"][0]["accepted_margin_known"].is_null());
         assert_eq!(reply["months"][0]["pipeline_gross_known"], 0);
         assert_eq!(reply["months"][0]["pipeline_margin_known"], 0);
