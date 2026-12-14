@@ -653,3 +653,5 @@ Delivery records use scoped Rust reads and commands. The service validates actua
 Account controls use separate scopes for guest and participant display names, staff topic visibility, clean profile pictures and privileged authenticator availability. The avatar selector pins an owned, clean PNG revision under a profile lock. A company can only read another lecturer’s profile picture with consistent assignment ownership and active premium membership.
 
 Qualification history, review, attestation, certificate selection and withdrawal run through Rust. The private file picker never becomes the reviewer’s library. Replays compare existing request fingerprints, changes lock the actor and target profiles and shared topic state. The original verify_lecturer_topic surface uses the same decision handler as attest_qualification.
+
+Company dispatch uses role and membership scoped contact and class records. Explicitly clearing a contact persists the disabled selection. Class creation serializes on the organisation key and notes replay by author and request. The series picker uses POST with the same argument as the existing RPC.

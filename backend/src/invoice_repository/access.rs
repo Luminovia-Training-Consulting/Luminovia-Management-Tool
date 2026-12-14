@@ -118,6 +118,7 @@ fn check_edition(r: &sqlx::postgres::PgRow, path: &str) -> Result<(), ReadError>
         | "/rpc/course_evaluations"
         | "/rpc/course_evaluation_comments" => true,
         "/rpc/save_delivery_preferences"
+        | "/rpc/course_series_classes"
         | "/rpc/save_profile_display_name"
         | "/rpc/profile_avatar"
         | "/rpc/set_profile_avatar"

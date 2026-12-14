@@ -123,11 +123,7 @@ export function CourseSeriesForm({
     enabled: Boolean(organisation) && online && lmsAvailable,
     queryFn: async ({ signal }) => {
       const { data, error } = await db()
-        .rpc(
-          "course_series_classes",
-          { p_organisation_id: organisation },
-          { get: true },
-        )
+        .rpc("course_series_classes", { p_organisation_id: organisation })
         .abortSignal(signal);
       if (error) throw error;
       return courseSeriesClasses.parse(data);

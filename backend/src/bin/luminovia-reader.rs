@@ -24,6 +24,8 @@ mod changes;
 mod channels;
 #[path = "reader/chat.rs"]
 mod chat;
+#[path = "reader/classes.rs"]
+mod classes;
 #[path = "reader/commands.rs"]
 mod commands;
 #[path = "reader/commercial.rs"]
@@ -283,6 +285,7 @@ fn main() -> io::Result<()> {
         .chain(handoffs::PROJECTIONS)
         .chain(creation::PROJECTIONS)
         .chain(catalogue::PROJECTIONS)
+        .chain(classes::PROJECTIONS)
         .chain(account::PROJECTIONS)
         .chain(qualifications::PROJECTIONS)
         .chain(requests::PROJECTIONS)
@@ -360,6 +363,7 @@ fn main() -> io::Result<()> {
     lifecycle::commands(&mut access)?;
     creation::commands(&mut access)?;
     catalogue::commands(&mut access)?;
+    classes::commands(&mut access)?;
     requests::commands(&mut access)?;
     catalogue_courses::commands(&mut access)?;
     changes::commands(&mut access)?;
