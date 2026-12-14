@@ -45,7 +45,7 @@ async fn scope(
  .fetch_optional(&mut *db).await?.ok_or(DENIED)?;
     let r = sqlx::query(
         "select internal,starts_at::text,expires_at::text,grace_until::text,
- statement_timestamp()::text observed,release_matches matching from private.relay_scope",
+ release_matches matching from private.relay_scope",
     )
     .fetch_optional(&mut *db)
     .await?

@@ -8,7 +8,6 @@ import { evidenceReader } from "../_shared/file-evidence.ts";
 import { withRequestLogging } from "../_shared/request-logging.ts";
 import {
   nativeEnabled,
-  nativePublic,
   nativeService,
   nativeUser,
   storageOnly,
@@ -129,46 +128,8 @@ Deno.serve(withRequestLogging("files", async (request, diagnostic) => {
   const requestUrl = new URL(request.url);
   // The storage-only gateway serves public Academy assets on its Rust socket.
   if (!storageOnly && (request.method === "GET" || request.method === "HEAD")) {
-    const { serveAcademyPwaAsset } = await import("./academy-pwa-assets.ts");
-    const publicAsset = await serveAcademyPwaAsset(
-      request.method,
-      requestUrl.searchParams,
-      {
-        project: nativeEnabled("PORTAL_RUST_FILES_WORKER")
-          ? async (query, brand) => {
-            const result = await workerRequest<
-              import("./academy-pwa-assets.ts").Asset
-            >(
-              "files",
-              "academy_public_asset",
-              JSON.stringify({ query, brand }),
-            );
-            if (result.error) throw new Error("asset_unavailable");
-            return result.data;
-          }
-          : undefined,
-        manifest: async () => {
-          const { data, error } = await nativePublic(
-            "academy_pwa_manifest",
-            {},
-            () => service.rpc("academy_pwa_manifest", {}, { get: true }),
-          );
-          if (error) throw error;
-          return data;
-        },
-        image: async (variant, version) => {
-          const name = "read_academy_pwa_icon";
-          const args = { p_variant: variant, p_version: version };
-          const { data, error } = await nativePublic(
-            name,
-            args,
-            () => service.rpc(name, args),
-          );
-          if (error) throw error;
-          return data;
-        },
-      },
-    );
+    const { publicAssetResponse } = await import("./asset-gateway-legacy.ts");
+    const publicAsset = await publicAssetResponse(service, request.method, requestUrl.searchParams);
     if (publicAsset) return publicAsset;
   }
   const origin = request.headers.get("origin") ?? "";

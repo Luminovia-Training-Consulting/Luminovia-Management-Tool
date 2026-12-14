@@ -71,7 +71,7 @@ struct Actor {
 impl Actor {
     async fn read(db: &mut PgConnection) -> Result<Self> {
         let row = sqlx::query(
-            "select id::text,statement_timestamp()::text as observed,expires_at::text,
+            "select id::text,expires_at::text,
              operational,participant,courses,jobs,administrator,admin from private.academy_actor",
         )
         .fetch_optional(db)
@@ -79,7 +79,7 @@ impl Actor {
         .ok_or(DENIED)?;
         Ok(Self {
             id: row.try_get("id")?,
-            active_licence: super::period::stamp(row.try_get("observed")?)?
+            active_licence: jiff::Timestamp::now()
                 < super::period::stamp(row.try_get("expires_at")?)?,
             operational: row.try_get("operational")?,
             participant: row.try_get("participant")?,

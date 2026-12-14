@@ -167,7 +167,8 @@ async fn revoke(db: &mut PgConnection, p: Cancel, academy: bool) -> Result<Value
             .bind(&subscription).fetch_optional(&mut *db).await?.ok_or(DENIED)?;
         setting(db, "key", &key).await?;
     }
-    let revoked=sqlx::query("update private.integration_cancel_hook set revoked_at=statement_timestamp() where revoked_at is null").execute(&mut *db).await?;
+    let action_at = jiff::Timestamp::now().to_string();
+    let revoked=sqlx::query("update private.integration_cancel_hook set revoked_at=$1::text::timestamptz where revoked_at is null").bind(&action_at).execute(&mut *db).await?;
     if revoked.rows_affected() != 1 {
         return Err(DENIED);
     }
@@ -185,8 +186,8 @@ async fn revoke(db: &mut PgConnection, p: Cancel, academy: bool) -> Result<Value
                 .fetch_optional(&mut *db)
                 .await?
                 .ok_or(DENIED)?;
-        let changed=sqlx::query("update private.integration_academy_revoke set revoked_at=statement_timestamp(),version=$1 where version=$2")
-            .bind(version.checked_add(1).ok_or(STALE)?).bind(version).execute(db).await?;
+        let changed=sqlx::query("update private.integration_academy_revoke set revoked_at=$1::text::timestamptz,version=$2 where version=$3")
+            .bind(action_at).bind(version.checked_add(1).ok_or(STALE)?).bind(version).execute(db).await?;
         if changed.rows_affected() != 1 {
             return Err(STALE);
         }

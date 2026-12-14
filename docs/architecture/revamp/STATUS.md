@@ -8,6 +8,13 @@ profile runs application commands in Rust. SQLx handles data access,
 transactions and row locks. PostgreSQL retains access controls and
 integrity constraints.
 
+Keep API, worker and database clocks synchronized. Rust compares licence
+windows, publication deadlines, attendance and catalogue cutoffs against
+the application clock. Lock-sensitive lease checks and deletion guards
+still use database time. The files worker selects PDF rendering parameters
+and the passport snapshot time. Storage-only bundles omit the public
+Academy asset adapter and the Portal HTTP PostgREST transport.
+
 See the [service installation guide](../../../deploy/hostinger/finance/README.md)
 and [host requirements](native-only-preflight.md). Building the binaries
 does not activate this profile or remove installed routines. The sections

@@ -1,6 +1,7 @@
 pub(super) mod write;
 use super::*;
-use crate::invoice_repository::{period::stamp, records::day, settlement::decimal};
+use crate::invoice_repository::{records::day, settlement::decimal};
+use jiff::Timestamp;
 use jiff::tz::TimeZone;
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -22,8 +23,8 @@ pub(super) struct Key {
 }
 
 async fn authorize(db: &mut PgConnection, staff: bool) -> Result<String> {
-    let (finance, personal, name, now): (bool, bool, String, String) = sqlx::query_as(
-        "select finance,personal,time_zone,statement_timestamp()::text from private.expense_actor",
+    let (finance, personal, name): (bool, bool, String) = sqlx::query_as(
+        "select finance,personal,time_zone from private.expense_actor",
     )
     .fetch_optional(&mut *db)
     .await?
@@ -36,7 +37,7 @@ async fn authorize(db: &mut PgConnection, staff: bool) -> Result<String> {
         .execute(db)
         .await?;
     let zone = TimeZone::get(&name).map_err(|_| INVALID)?;
-    Ok(zone.to_datetime(stamp(&now)?).date().to_string())
+    Ok(zone.to_datetime(Timestamp::now()).date().to_string())
 }
 pub(super) async fn options(db: &mut PgConnection, _: Empty) -> Result<Value> {
     authorize(db, false).await?;

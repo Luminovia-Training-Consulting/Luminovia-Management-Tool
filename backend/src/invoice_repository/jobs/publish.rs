@@ -56,11 +56,11 @@ pub(super) async fn read(db: &mut PgConnection, p: Job) -> Result<Value> {
     plan(db, &id(&p.p_job_id)?).await
 }
 async fn plan(db: &mut PgConnection, key: &str) -> Result<Value> {
-    let row=sqlx::query("select status,time_zone,lifecycle_version,state,audience,opens_at::text,selection_ends_at::text,statement_timestamp()::text as observed
+    let now = Timestamp::now();
+    let row=sqlx::query("select status,time_zone,lifecycle_version,state,audience,opens_at::text,selection_ends_at::text
  from private.market_plans where id=$1::text::uuid").bind(key).fetch_optional(&mut *db).await?.ok_or(DENIED)?;
     let state: Option<&str> = row.try_get("state")?;
     let until = time(&row, "selection_ends_at")?;
-    let now = stamp(row.try_get("observed")?)?;
     let rows=sqlx::query("select lecturer_id::text,display_name,cancelled_at is not null as cancelled,accepted
  from private.market_invitations where job_id=$1::text::uuid order by display_name,lecturer_id limit 41").bind(key).fetch_all(db).await?;
     if rows.len() > 40 {

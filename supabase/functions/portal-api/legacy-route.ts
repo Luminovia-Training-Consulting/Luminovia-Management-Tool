@@ -150,3 +150,22 @@ export function legacyRoute(
     error: null,
   };
 }
+
+// This module is excluded from storage-only releases. A native request never
+// retries here, even if the caller disconnects during a mutation.
+export function legacyRpc(
+  transport: typeof fetch,
+  backend: string,
+  rpc: string,
+  headers: Record<string, string>,
+  body: string,
+  signal: AbortSignal,
+) {
+  return transport(`${backend}/rest/v1/rpc/${rpc}`, {
+    method: "POST",
+    headers: { ...headers, "Content-Type": "application/json" },
+    body,
+    redirect: "error",
+    signal,
+  });
+}

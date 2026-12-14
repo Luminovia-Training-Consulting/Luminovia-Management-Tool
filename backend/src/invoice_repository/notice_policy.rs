@@ -115,8 +115,7 @@ async fn matching(db: &mut PgConnection, key: &str, course: bool) -> Result<Vec<
         company_internal,own_lecturers_only,claim_deadline::text,audience_state,audience,selection_ends_at::text,
         time_zone,delivery_type,rate_unit,amount::text,total_amount::text,currency,pricing_mode,
         gross_amount::text,gross_total_amount::text,regular_percent::text,senior_percent::text,platform_percent_override::text,
-        platform_share_fixed_total::text,platform_share_per_teaching_day::text,training_components::text,
-        statement_timestamp()::text as observed from private.np_job where id=$1::text::uuid")
+        platform_share_fixed_total::text,platform_share_per_teaching_day::text,training_components::text from private.np_job where id=$1::text::uuid")
         .bind(key).fetch_optional(&mut *db).await?.ok_or(ReadError::Denied)?;
     if text(&job, "status")? != Some("published") {
         return Ok(vec![]);
@@ -144,7 +143,7 @@ async fn matching(db: &mut PgConnection, key: &str, course: bool) -> Result<Vec<
         .fetch_all(&mut *db)
         .await?,
     )?;
-    let now = stamp(job.try_get("observed")?)?;
+    let now = jiff::Timestamp::now();
     let open = |instant: Timestamp| -> Result<bool> {
         Ok(dates.first > instant.as_microsecond()
             && (text(&job, "claim_deadline")?.is_none()

@@ -55,10 +55,10 @@ async fn load(
  s.starts_at::text,s.ends_at::text,s.time_zone,s.signable,s.latest
  from private.att_lessons s where ($1::text is null or (s.starts_at,s.id)<($1::text::timestamptz,$2::text::uuid))
  and ($3::text is null or s.course_run_id=$3::text::uuid) and ($4::text is null or s.id=$4::text::uuid)
- and ($4::text is not null or s.ends_at<=statement_timestamp())
+ and ($4::text is not null or s.ends_at<=$6::text::timestamptz)
  and (s.signable or exists(select from private.att_lesson_versions v where v.session_id=s.id))
  order by s.starts_at desc,s.id desc limit $5")
- .bind(&cursor.at).bind(&cursor.key).bind(run).bind(key).bind(cursor.limit+1).fetch_all(&mut *db).await?;
+ .bind(&cursor.at).bind(&cursor.key).bind(run).bind(key).bind(cursor.limit+1).bind(jiff::Timestamp::now().to_string()).fetch_all(&mut *db).await?;
     let keys = slots
         .iter()
         .map(|r| text(r, "id").map(str::to_owned))
@@ -138,7 +138,7 @@ pub(super) async fn sign(db: &mut PgConnection, input: Sign) -> Result<Value> {
         .ok_or(DENIED)?;
     let current = sqlx::query(
         "select course_run_id::text,organisation_id::text,starts_at::text,ends_at::text,
- time_zone,blocked,latest,statement_timestamp()::text as observed from private.att_sign_current",
+ time_zone,blocked,latest from private.att_sign_current",
     )
     .fetch_optional(&mut *db)
     .await?
@@ -177,7 +177,7 @@ pub(super) async fn sign(db: &mut PgConnection, input: Sign) -> Result<Value> {
     {
         return Err(STALE);
     }
-    if end > stamp(text(&current, "observed")?)? {
+    if end > jiff::Timestamp::now() {
         return Err(BAD);
     }
     let signed=sqlx::query("insert into private.att_sign_entry

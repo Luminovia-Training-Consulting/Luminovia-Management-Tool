@@ -125,7 +125,7 @@ impl CompanyScope {
                 .ok_or(DENIED)?;
         }
         let row=sqlx::query("select id::text,internal,administrator,accounting,premium_admin,archived_at is not null archived,platform,enabled,activation,
-            webhook_access_epoch::int,version::int,installed_release,statement_timestamp()::text observed,
+            webhook_access_epoch::int,version::int,installed_release,
             transaction_timestamp()::text transaction_at from private.integration_company")
             .fetch_optional(db).await?.ok_or(DENIED)?;
         let internal: bool = row.try_get("internal")?;
@@ -146,7 +146,7 @@ impl CompanyScope {
                 .try_get::<Option<i32>, _>("webhook_access_epoch")?
                 .or(row.try_get("version")?),
             release: row.try_get("installed_release")?,
-            now: stamp(text(&row, "observed")?)?,
+            now: jiff::Timestamp::now(),
             transaction_at: stamp(text(&row, "transaction_at")?)?,
         })
     }

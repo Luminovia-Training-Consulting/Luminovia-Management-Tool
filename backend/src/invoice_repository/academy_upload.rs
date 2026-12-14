@@ -53,7 +53,10 @@ async fn actor(db: &mut PgConnection) -> Result<()> {
 }
 async fn branding(db: &mut PgConnection, expected: i32, icon: bool) -> Result<Value> {
     actor(db).await?;
-    sqlx::query("select id from private.academy_actor where admin and administrator and operational and statement_timestamp()<expires_at").fetch_optional(&mut *db).await?.ok_or(DENIED)?;
+    let expires: String = sqlx::query_scalar("select expires_at::text from private.academy_actor where admin and administrator and operational").fetch_optional(&mut *db).await?.ok_or(DENIED)?;
+    if jiff::Timestamp::now() >= super::period::stamp(&expires)? {
+        return Err(DENIED);
+    }
     if expected < 0 {
         return Err(BAD);
     }

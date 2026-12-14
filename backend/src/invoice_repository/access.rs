@@ -4,7 +4,7 @@ use super::{ReadError, period::stamp};
 use sqlx::{PgConnection, Row};
 
 const ACCESS:&str="select a.operational,a.participant,a.guest,i.edition,i.enabled,i.modules::text,i.starts_at::text,i.expires_at::text,
-    i.grace_until::text,i.licensed_release,i.installed_release,statement_timestamp()::text as observed,
+    i.grace_until::text,i.licensed_release,i.installed_release,
     exists(select from private.reader_roles where role in ('lecturer','senior_lecturer')) as teacher,
     exists(select from private.reader_grants where permission='jobs.manage') as jobs,
     exists(select from private.reader_grants where permission='finance.manage') as finance
@@ -167,7 +167,8 @@ pub(super) async fn authorize(
     {
         return Err(denied);
     }
-    check_edition(&r, path)?;
+    let at = jiff::Timestamp::now();
+    check_edition(&r, path, at)?;
     if !r.try_get::<bool, _>("jobs")?
         && r.try_get::<bool, _>("teacher")?
         && matches!(
@@ -221,11 +222,15 @@ pub(super) async fn authorize(
                 | "/rpc/training_control_center"
         )
     {
-        disclose(db, r.try_get("observed")?).await?;
+        disclose(db, at).await?;
     }
     Ok(())
 }
-fn check_edition(r: &sqlx::postgres::PgRow, path: &str) -> Result<(), ReadError> {
+fn check_edition(
+    r: &sqlx::postgres::PgRow,
+    path: &str,
+    at: jiff::Timestamp,
+) -> Result<(), ReadError> {
     let denied = ReadError::Denied;
     if r.try_get::<&str, _>("edition")? == "internal" {
         return if super::capabilities::requires_lms(path)
@@ -470,7 +475,6 @@ fn check_edition(r: &sqlx::postgres::PgRow, path: &str) -> Result<(), ReadError>
                 .ok_or(ReadError::Denied)?,
         )
     };
-    let at = bound("observed")?;
     if at < bound("starts_at")?
         || (at >= bound("expires_at")? && (!grace_allowed || at >= bound("grace_until")?))
     {
@@ -481,8 +485,8 @@ fn check_edition(r: &sqlx::postgres::PgRow, path: &str) -> Result<(), ReadError>
 
 // Only confirmed, unblocked claims of this actor reach the repository. Scope
 // delayed disclosures to this transaction, never to the physical connection.
-async fn disclose(db: &mut PgConnection, observed: &str) -> Result<(), ReadError> {
-    let now = stamp(observed)?.as_microsecond();
+async fn disclose(db: &mut PgConnection, observed: jiff::Timestamp) -> Result<(), ReadError> {
+    let now = observed.as_microsecond();
     let rows=super::period::bounded(sqlx::query("select id::text,starts_at::text,default_mode,default_hours,mode,lead_hours from private.reader_release_inputs limit $1")
         .bind(super::MAX_PAYMENTS as i64+1).fetch_all(&mut *db).await?)?;
     let mut ids = Vec::new();

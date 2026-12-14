@@ -167,11 +167,7 @@ pub(super) async fn save(db: &mut PgConnection, q: Save) -> Result<Value> {
         return Err(STALE);
     }
     let at: Option<String> = if q.p_archived {
-        Some(
-            sqlx::query_scalar("select statement_timestamp()::text")
-                .fetch_one(&mut *db)
-                .await?,
-        )
+        Some(crate::invoice_repository::period::utc(jiff::Timestamp::now()))
     } else {
         None
     };

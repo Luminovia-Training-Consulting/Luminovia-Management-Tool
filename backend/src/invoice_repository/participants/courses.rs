@@ -96,10 +96,7 @@ async fn load(db: &mut PgConnection, p: Overview, search: Option<String>) -> Res
     }
     let overview = search.is_none();
     let needle = search.unwrap_or_default().trim_matches(' ').to_lowercase();
-    let observed: String = sqlx::query_scalar("select statement_timestamp()::text")
-        .fetch_one(&mut *db)
-        .await?;
-    let now = stamp(&observed)?;
+    let now = Timestamp::now();
     let mut courses = BTreeMap::new();
     let runs=bounded(sqlx::query("select id::text,title,time_zone,status::text,published,offered from private.participant_courses
         where not $1 or status is not null limit $2").bind(overview).bind(LIMIT).fetch_all(&mut *db).await?)?;

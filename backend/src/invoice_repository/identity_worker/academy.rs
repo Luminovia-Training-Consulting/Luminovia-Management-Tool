@@ -8,13 +8,12 @@ pub(super) async fn authorize(
     role: &str,
 ) -> Result<()> {
     let licence = sqlx::query(
-        "select licensed,installed,starts_at::text,expires_at::text,
-        statement_timestamp()::text observed from private.identity_licence",
+        "select licensed,installed,starts_at::text,expires_at::text from private.identity_licence",
     )
     .fetch_optional(&mut *db)
     .await?
     .ok_or(DENIED)?;
-    let observed = clock::stamp(licence.try_get("observed")?)?;
+    let observed = jiff::Timestamp::now();
     if licence.try_get::<Option<&str>, _>("licensed")?
         != Some(licence.try_get::<&str, _>("installed")?)
         || observed < clock::stamp(licence.try_get("starts_at")?)?

@@ -15,12 +15,12 @@ pub(super) struct Confirm {
     p_reason: String,
 }
 pub(super) async fn eligibility(db: &mut PgConnection, key: &str) -> Result<&'static str> {
-    let row=sqlx::query("select status,authorized_publication,claim_deadline::text,first_start::text,allowed,provisional,qualification,statement_timestamp()::text from private.block_eligibility where job_id=$1::text::uuid")
+    let now = Timestamp::now();
+    let row=sqlx::query("select status,authorized_publication,claim_deadline::text,first_start::text,allowed,provisional,qualification from private.block_eligibility where job_id=$1::text::uuid")
  .bind(key).fetch_optional(db).await?;
     let Some(row) = row else {
         return Ok("unavailable");
     };
-    let now = stamp(row.try_get(7)?)?;
     let past = |index: usize| -> Result<bool> {
         Ok(row
             .try_get::<Option<&str>, _>(index)?
@@ -46,8 +46,8 @@ pub(super) async fn eligibility(db: &mut PgConnection, key: &str) -> Result<&'st
     })
 }
 async fn in_progress(db: &mut PgConnection, key: &str) -> Result<bool> {
-    for row in rows(db,"select status,authorized_publication,claim_deadline::text,reserved,last_start::text,last_end::text,statement_timestamp()::text from private.block_prior where job_id=$1::text::uuid limit 50001",key).await?{
- let now=stamp(row.try_get(6)?)?;
+    let now = Timestamp::now();
+    for row in rows(db,"select status,authorized_publication,claim_deadline::text,reserved,last_start::text,last_end::text from private.block_prior where job_id=$1::text::uuid limit 50001",key).await?{
  let at=|i:usize|->Result<Option<Timestamp>>{row.try_get::<Option<&str>,_>(i)?.map(stamp).transpose()};
  if at(5)?.is_some_and(|t|t>now) || (row.try_get::<&str,_>(0)?=="published" && row.try_get::<bool,_>(1)? && row.try_get::<bool,_>(3)? && at(2)?.is_none_or(|t|t>now) && at(4)?.is_some_and(|t|t>now)){return Ok(true)}
  }

@@ -2,6 +2,7 @@
 //! as the request desk. Confirmed staff identities and prices stay private.
 use super::{DENIED, Result, context, uuid};
 use crate::invoice_repository::period::stamp;
+use jiff::Timestamp;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sqlx::{PgConnection, Row, postgres::PgRow};
@@ -71,12 +72,12 @@ async fn editable(db: &mut PgConnection) -> Result<Option<Staffing>> {
     if !(2..=20).contains(&total) || !occupied {
         return Ok(None);
     }
+    let observed = Timestamp::now();
     let source=sqlx::query(
-        "select archived,first_start::text,last_start::text,statement_timestamp()::text as observed,
+        "select archived,first_start::text,last_start::text,
          foreign_offer,restricted_enrolment,completion,quizzes,exam_documents,exam_required,ready
          from private.organisation_schedule_course",
     ).fetch_optional(&mut *db).await?.ok_or(DENIED)?;
-    let observed = stamp(source.try_get("observed")?)?;
     let Some(last) = source.try_get::<Option<&str>, _>("last_start")? else {
         return Ok(None);
     };

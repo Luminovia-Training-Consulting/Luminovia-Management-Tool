@@ -30,7 +30,7 @@ async fn complete(db: &mut PgConnection, job: &str) -> Result<bool> {
         return Err(ReadError::Denied);
     }
     sqlx::query("declare offer_mail_schedule no scroll cursor for
- select j.urgent_reopened_at is not null urgent,j.claim_deadline::text deadline,statement_timestamp()::text as observed,
+ select j.urgent_reopened_at is not null urgent,j.claim_deadline::text deadline,
  schedule.starts_at::text starts_at,schedule.plan is not null planned
  from private.offer_mail_job j left join (
  select s.starts_at,p.id as plan from private.offer_mail_slots s
@@ -49,7 +49,7 @@ async fn complete(db: &mut PgConnection, job: &str) -> Result<bool> {
             let at = if let Some(at) = observed {
                 at
             } else {
-                let at = stamp(row.try_get("observed")?)?;
+                let at = jiff::Timestamp::now();
                 if row.try_get::<bool, _>("urgent")? {
                     valid = false;
                     break;

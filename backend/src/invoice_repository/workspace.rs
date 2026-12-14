@@ -131,6 +131,7 @@ async fn catalogue(db: &mut PgConnection, p: Catalogue) -> Result<Value> {
         return Err(BAD);
     }
     let projection = facts::catalogue(compact);
+    let observed = jiff::Timestamp::now();
     let rows = sqlx::query(projection.query)
         .bind(at)
         .bind(key)
@@ -139,11 +140,6 @@ async fn catalogue(db: &mut PgConnection, p: Catalogue) -> Result<Value> {
         .fetch_all(&mut *db)
         .await?;
     let more = compact && rows.len() > 40;
-    let observed = rows
-        .first()
-        .map(|row| row.try_get::<String, _>("observed"))
-        .transpose()?
-        .unwrap_or_default();
     let courses = rows
         .into_iter()
         .take(if compact { 40 } else { 200 })
@@ -153,7 +149,7 @@ async fn catalogue(db: &mut PgConnection, p: Catalogue) -> Result<Value> {
         .iter()
         .map(|course| course["id"].as_str().ok_or(INVALID))
         .collect::<Result<Vec<_>>>()?;
-    let mut schedules = course_schedules(db, &ids, &observed, !compact).await?;
+    let mut schedules = course_schedules(db, &ids, observed, !compact).await?;
     let mut items = Vec::with_capacity(courses.len());
     for c in courses {
         let schedule = schedules
@@ -198,7 +194,7 @@ struct Schedule {
 async fn course_schedules(
     db: &mut PgConnection,
     ids: &[&str],
-    observed: &str,
+    at: jiff::Timestamp,
     full: bool,
 ) -> Result<HashMap<String, Schedule>> {
     let mut schedules = HashMap::<String, Schedule>::new();
@@ -206,7 +202,6 @@ async fn course_schedules(
         return Ok(schedules);
     }
     let ids: Vec<String> = ids.iter().map(|id| (*id).to_owned()).collect();
-    let at = super::period::stamp(observed)?;
     // Only fetch names for this page. Filtering uses the same projection
     // before pagination, and a matching name never hides co-instructors.
     {

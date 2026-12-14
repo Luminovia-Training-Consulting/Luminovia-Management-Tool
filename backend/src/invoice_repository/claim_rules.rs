@@ -15,7 +15,7 @@ fn flag(row: &PgRow, key: &str) -> Result<bool> {
 fn value<'a>(row: &'a PgRow, key: &str) -> Result<Option<&'a str>> {
     Ok(row.try_get(key)?)
 }
-fn admission(row: &PgRow) -> Result<Option<Timestamp>> {
+fn admission(row: &PgRow, now: Timestamp) -> Result<Option<Timestamp>> {
     if flag(row, "rejected")? || flag(row, "blocked")? {
         return Err(ReadError::Denied);
     }
@@ -27,7 +27,6 @@ fn admission(row: &PgRow) -> Result<Option<Timestamp>> {
     {
         return Err(ReadError::Denied);
     }
-    let now = stamp(row.try_get("checked_at")?)?;
     let mut until = None;
     if !accepted
         && matches!(
@@ -103,10 +102,11 @@ pub(super) async fn check(
         .fetch_optional(&mut *db)
         .await?
         .ok_or(ReadError::Denied)?;
+    let checked_at = Timestamp::now();
     let row=sqlx::query("select occupied,rejected,blocked,accepted,internal_course,own_lecturers_only,direct_staffing,roster,
         status,state,audience,selection_ends_at::text,invited,training,authorized_publication,provisional,
         claim_deadline::text,first_start::text,qualification,self_teacher,manager,approved,prior_active,
-        commissioned,statement_timestamp()::text checked_at from private.claim_rule_facts")
+        commissioned from private.claim_rule_facts")
         .fetch_optional(&mut *db).await?.ok_or(ReadError::Denied)?;
     if flag(&row, "occupied")? {
         return Err(ReadError::Conflict);
@@ -116,7 +116,7 @@ pub(super) async fn check(
     if !allocation && flag(&row, "commissioned")? {
         return Err(ReadError::Conflict);
     }
-    let deadline = admission(&row)?.map(utc).unwrap_or_default();
+    let deadline = admission(&row, checked_at)?.map(utc).unwrap_or_default();
     sqlx::query(
         "select set_config('luminovia.claim_checked','rust-v2',true),
         set_config('luminovia.claim_until',$1,true),set_config('luminovia.claim_ledger',$2,true)",

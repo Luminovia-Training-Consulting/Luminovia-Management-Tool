@@ -1,4 +1,5 @@
 use super::*;
+use crate::invoice_repository::period::utc;
 use std::collections::BTreeMap;
 
 #[derive(Deserialize)]
@@ -37,9 +38,7 @@ pub(super) async fn filtered(db: &mut PgConnection, input: Filter) -> Result<Val
     }
     // Pin the instant across reads. A session ending exactly at that instant
     // counts towards attendance but ratings remain hidden until strictly later.
-    let observed: String = sqlx::query_scalar("select statement_timestamp()::text")
-        .fetch_one(&mut *db)
-        .await?;
+    let observed = utc(jiff::Timestamp::now());
     let (elapsed, completed) = duration_summary(db, &observed).await?;
     let lecturers = if premium {
         lecturer_summary(db, &run, completed).await?

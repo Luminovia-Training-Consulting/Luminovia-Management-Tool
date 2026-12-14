@@ -208,8 +208,9 @@ pub async fn lti_ags_service(
     let result = match action {
         "read" => item(&row),
         "delete" => {
-            if sqlx::query("update private.lw_retire_items set archived_at=statement_timestamp() where archived_at is null")
-                .execute(db).await?.rows_affected()!=1{return Err(MISSING)}
+            let action_at = jiff::Timestamp::now().to_string();
+            if sqlx::query("update private.lw_retire_items set archived_at=$1::text::timestamptz where archived_at is null")
+                .bind(action_at).execute(db).await?.rows_affected()!=1{return Err(MISSING)}
             Ok(Value::Bool(true))
         }
         "update" => write(db, deployment, Some(&row), v).await,

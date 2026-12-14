@@ -154,13 +154,13 @@ struct Total {
 }
 const CLAIMS: &str = "select claim_id::text,lecturer_id::text,lecturer_name,title,customer_name,status::text,amount::text,rate_unit::text,total_amount::text,currency,revised_amount,revised_unit,revised_total,created_at::text from private.earning_claim_inputs where claim_id=any($1::text[]::uuid[]) and ($2 or lecturer_id=auth.uid()) limit 1001";
 pub(super) async fn read(db: &mut PgConnection, args: Input) -> Result<Value> {
-    let me=sqlx::query("select a.finance,a.time_zone,a.display_name,statement_timestamp()::text from private.analytics_actor a").fetch_optional(&mut *db).await?.ok_or(ReadError::Denied)?;
+    let me=sqlx::query("select a.finance,a.time_zone,a.display_name from private.analytics_actor a").fetch_optional(&mut *db).await?.ok_or(ReadError::Denied)?;
     if args.p_all && !me.try_get::<bool, _>(0)? {
         return Err(ReadError::Denied);
     }
     let name: &str = me.try_get(1)?;
     let zone = jiff::tz::TimeZone::get(name).map_err(|_| INVALID)?;
-    let now = stamp(me.try_get(3)?)?;
+    let now = jiff::Timestamp::now();
     let from = date(&args.p_from).ok_or(BAD)?;
     let until = date(&args.p_until).ok_or(BAD)?;
     if until <= from || from.duration_until(until).as_secs() > 93 * 86400 {

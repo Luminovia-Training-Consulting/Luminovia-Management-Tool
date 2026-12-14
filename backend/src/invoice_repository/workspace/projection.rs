@@ -77,7 +77,7 @@ macro_rules! shape {
     };
 }
 macro_rules! course {
-    ($scope:literal) => {shape!(concat!(",now()::text observed from private.ws_course_facts c",$scope);
+    ($scope:literal) => {shape!(concat!(" from private.ws_course_facts c",$scope);
         id:Text,organisation_id:Text,internal:Flag,writable:Flag,manager:Flag,teacher:Flag,
         client:Flag,learner:Flag,standard:Flag,premium:Flag,disclosed:Flag,staff:Flag,
         title:Text,description:Text,syllabus:Text,time_zone:Text,venue:Text,
@@ -89,7 +89,7 @@ pub(super) const ACADEMY: Shape = course!(" where not internal and standard and 
 
 macro_rules! catalogue {
     ($($extra:ident:$kind:ident),*) => {shape!(
-        ",statement_timestamp()::text observed from private.ws_catalogue_facts c
+        " from private.ws_catalogue_facts c
          where ($2::text is null or (c.starts_at is null and ($1::text is not null or c.id>$2::text::uuid))
          or c.starts_at<$1::text::timestamptz or (c.starts_at=$1::text::timestamptz and c.id>$2::text::uuid))
          and ($3='' or strpos(lower(c.title),lower($3))>0 or strpos(lower(c.organisation_name),lower($3))>0

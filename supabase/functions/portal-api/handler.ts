@@ -321,16 +321,9 @@ export function createPortalHttpHandler(deps: PortalHttpDependencies) {
         ? await deps.nativeAccount(body)
         : !accountToken && deps.nativeCaller
         ? await deps.nativeCaller(bearer.slice(7), rpc, body, deadline(45_000))
-        : await transport(`${backend}/rest/v1/rpc/${rpc}`, {
-          method: "POST",
-          headers: {
-            ...upstreamHeaders,
-            "Content-Type": "application/json",
-          },
-          body,
-          redirect: "error",
-          signal: deadline(45_000),
-        });
+        : await (await import("./legacy-route.ts")).legacyRpc(
+          transport, backend, rpc, upstreamHeaders, body, deadline(45_000),
+        );
       if (result.status === 204) {
         diagnostic?.("info", "rpc_completed", { operation, status: 204 });
         return new Response(null, { status: 204, headers });

@@ -71,6 +71,7 @@ RETIRED_EDGE_MODULES = frozenset([
     "supabase/functions/course-documents/pdf.ts",
     "supabase/functions/files/evidence-legacy.ts",
     "supabase/functions/files/academy-pwa-assets.ts",
+    "supabase/functions/files/asset-gateway-legacy.ts",
     "supabase/functions/files/asset-query-legacy.ts",
     "supabase/functions/files/academy-material.ts",
     "supabase/functions/files/pwa-legacy.ts",

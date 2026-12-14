@@ -158,9 +158,10 @@ pub(super) async fn summary(db: &mut PgConnection, input: Page) -> Result<Value>
     page.truncate(50);
     let keys = page.iter().map(|(key, _)| key.clone()).collect::<Vec<_>>();
     let mut totals = BTreeMap::<String, Counts>::new();
+    let observed = jiff::Timestamp::now();
     let marks = sqlx::query(
         "select user_id::text,state,register_status,minutes::bigint,starts_at::text,ends_at::text,
- arrival_at::text,departure_at::text,statement_timestamp()::text as observed
+ arrival_at::text,departure_at::text
  from private.att_marks where user_id=any($1::text[]::uuid[])",
     )
     .bind(keys)
@@ -168,7 +169,7 @@ pub(super) async fn summary(db: &mut PgConnection, input: Page) -> Result<Value>
     .await?;
     for mark in marks {
         let item = totals.entry(text(&mark, "user_id")?.into()).or_default();
-        item.add(&mark, stamp(text(&mark, "observed")?)?)?;
+        item.add(&mark, observed)?;
     }
     let next = page.last().filter(|_| more).map(|p| p.0.clone());
     let items=page.into_iter().map(|(key,name)|{

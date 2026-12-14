@@ -37,8 +37,8 @@ async fn collect(db: &mut PgConnection, p: Range, expenses: bool) -> Result<Valu
         .next_day()
         .map(|d| d.to_string())
         .unwrap_or_else(|| "10000-01-01".into());
-    let (gross, finance, generated): (bool, bool, String) = sqlx::query_as(
-        "select gross,finance,statement_timestamp()::text from private.analytics_actor",
+    let (gross, finance): (bool, bool) = sqlx::query_as(
+        "select gross,finance from private.analytics_actor",
     )
     .fetch_optional(&mut *db)
     .await?
@@ -103,7 +103,7 @@ async fn collect(db: &mut PgConnection, p: Range, expenses: bool) -> Result<Valu
                 reverse.clone(),
             );
             let event = json!({"kind":kind,"id":s(0)?,"reverses_id":reverse,"subject_id":s(2)?,"effective_on":effective.to_string(),
-    "recorded_at":utc(recorded),"currency":currency,"amount":fixed(n)?,"reference":s(7)?});
+            "recorded_at":utc(recorded),"currency":currency,"amount":fixed(n)?,"reference":s(7)?});
             if items.insert(key, event).is_some() {
                 return Err(INVALID);
             }
@@ -111,7 +111,7 @@ async fn collect(db: &mut PgConnection, p: Range, expenses: bool) -> Result<Valu
     }
     let totals=totals.into_iter().map(|((currency,kind),(recorded,reversed))|json!({"kind":kind,"currency":currency,"recorded":decimal(recorded),"reversed":decimal(reversed),"net":decimal(recorded-reversed)})).collect::<Vec<_>>();
     Ok(
-        json!({"schema_version":"luminovia.settlement-journal/1","from":p.p_from,"to":p.p_to,"generated_at":instant(&generated)?,
+        json!({"schema_version":"luminovia.settlement-journal/1","from":p.p_from,"to":p.p_to,"generated_at":utc(jiff::Timestamp::now()),
   "scopes":scopes,"items":items.into_values().collect::<Vec<_>>(),"totals":totals}),
     )
 }

@@ -26,7 +26,7 @@ fn date(row: &PgRow, field: &str) -> Result<Option<Timestamp>> {
 pub(super) async fn load(db: &mut PgConnection) -> Result<Licence> {
     let row = sqlx::query(
         "select edition,route,release_matches,licence_starts_at::text,licence_expires_at::text,
-         licence_grace_until::text,statement_timestamp()::text as observed
+         licence_grace_until::text
          from private.file_worker_installation",
     )
     .fetch_optional(db)
@@ -57,7 +57,7 @@ pub(super) async fn load(db: &mut PgConnection) -> Result<Licence> {
     {
         return Ok(decision);
     }
-    let now = date(&row, "observed")?.ok_or(DENIED)?;
+    let now = jiff::Timestamp::now();
     if date(&row, "licence_starts_at")?.is_some_and(|at| at <= now) {
         decision.active = date(&row, "licence_expires_at")?.is_some_and(|at| now < at);
         decision.readable =

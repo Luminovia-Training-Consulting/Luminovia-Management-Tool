@@ -66,10 +66,9 @@ pub(super) async fn read(db: &mut PgConnection, input: Request) -> Result<Value>
     context(db, &id(&input.p_run_id)?).await?;
     require(db, "select id from private.timed_scope").await?;
     let Some(row)=sqlx::query("select title,visible_from::text,starts_at::text,ends_at::text,pass_percent::integer,version,
- required,published,manager,teacher,client,learner,own_extra,writable,submitted_at::text,enrolled,
- statement_timestamp()::text as observed from private.timed_schedule_facts")
+ required,published,manager,teacher,client,learner,own_extra,writable,submitted_at::text,enrolled from private.timed_schedule_facts")
  .fetch_optional(&mut *db).await? else{return Ok(Value::Null)};
-    let now = stamp(text(&row, "observed")?)?;
+    let now = jiff::Timestamp::now();
     let start = stamp(text(&row, "starts_at")?)?;
     let end = stamp(text(&row, "ends_at")?)?;
     let visible = stamp(text(&row, "visible_from")?)?;

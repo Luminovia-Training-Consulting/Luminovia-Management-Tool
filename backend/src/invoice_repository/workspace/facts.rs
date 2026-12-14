@@ -1,7 +1,7 @@
 //! Course and card presentation is derived here. The reader only returns
 //! fields the current identity may see, including for the full projection.
 use super::*;
-use crate::invoice_repository::{links, period};
+use crate::invoice_repository::links;
 
 pub(in crate::invoice_repository) async fn course(
     db: &mut PgConnection,
@@ -17,10 +17,10 @@ pub(in crate::invoice_repository) async fn course(
         .await?
         .ok_or(DENIED)?;
     let mut course = source.build(&row)?;
-    let observed: &str = row.try_get("observed")?;
+    let observed = jiff::Timestamp::now();
     course["ended"] = json!(
         !course["ends_at"].is_null()
-            && detail::time(&course["ends_at"])? < period::stamp(observed)?
+            && detail::time(&course["ends_at"])? < observed
     );
     if !flag(&course, "disclosed") {
         course["venue"] = json!("");
