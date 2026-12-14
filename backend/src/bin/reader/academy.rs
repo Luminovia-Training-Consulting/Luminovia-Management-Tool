@@ -112,6 +112,7 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  join private.installation_verified_licence licence using(installation_id)
  cross join private.academy_actor a
  where pin.singleton and (
+  (a.administrator and statement_timestamp()<a.expires_at and current_setting('request.path',true) in ('/rpc/reserve_academy_account','/rpc/academy_reserve_invitation_delivery_retry')) or
   (a.admin and current_setting('request.path',true)='/rpc/academy_licence_receipt') or
   (a.administrator and current_setting('request.path',true)='/rpc/academy_set_member_active'
    and statement_timestamp()<a.expires_at and exists(select from private.academy_members)))"#,

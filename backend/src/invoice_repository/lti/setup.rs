@@ -1,5 +1,5 @@
 use super::*;
-fn https(s: &str) -> bool {
+pub(in crate::invoice_repository) fn https(s: &str) -> bool {
     let Some(host) = origin(s) else { return false };
     let name = host.split(':').next().unwrap_or_default();
     name.starts_with(|c: char| c.is_ascii_alphanumeric())
@@ -100,7 +100,7 @@ pub(super) struct Selector {
     p_selector_uri: Value,
 }
 
-fn jwk(v: &Value) -> Result<String> {
+pub(in crate::invoice_repository) fn jwk(v: &Value) -> Result<String> {
     let keys = v.as_object().ok_or(BAD)?;
     let part = |k: &str, min: usize, max: usize| {
         v[k].as_str().is_some_and(|s| {

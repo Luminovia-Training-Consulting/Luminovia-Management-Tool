@@ -4,7 +4,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use sqlx::{PgConnection, Row, postgres::PgRow};
 mod review;
-mod setup;
+pub(super) mod setup;
 mod xapi;
 type Result<T> = std::result::Result<T, ReadError>;
 const INVALID: ReadError = ReadError::Invalid;
@@ -80,7 +80,7 @@ async fn audit(db: &mut PgConnection, run: &str, action: &str, details: Value) -
  .bind(action).bind(run).bind(details.to_string()).execute(db).await?;
     Ok(())
 }
-fn origin(uri: &str) -> Option<String> {
+pub(super) fn origin(uri: &str) -> Option<String> {
     let u = uri.strip_prefix("https://")?.split('/').next()?;
     let (host, port) = u.split_once(':').map_or((u, None), |(h, p)| (h, Some(p)));
     if host.is_empty()

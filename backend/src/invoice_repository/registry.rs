@@ -35,6 +35,9 @@ macro_rules! modules {
  }
 }
 modules! {
+    launches, LAUNCHES_ROUTES,LaunchesRequest,launches;
+    staff_accounts, STAFF_ACCOUNTS_ROUTES,StaffAccountsRequest,staff_accounts;
+    access_files, ACCESS_FILES_ROUTES,AccessFilesRequest,access_files;
     plan, PLAN_ROUTES,PlanRequest,plan;
     staff_api, STAFF_API_ROUTES,StaffApiRequest,staff_api;
     submission, SUBMISSION_ROUTES,SubmissionRequest,submission;

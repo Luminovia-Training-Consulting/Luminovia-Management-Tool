@@ -17,7 +17,7 @@ const SESSION: Projection = Projection::new(
     "placement_session",
     r#"select id from auth.sessions
  where user_id=auth.uid() and id=nullif(auth.jwt()->>'session_id','')::uuid
- and current_setting('request.path',true)='/rpc/lti_deep_link_review'
+ and current_setting('request.path',true) in ('/rpc/lti_deep_link_review','/rpc/prepare_lti_launch','/rpc/prepare_lti_placement','/rpc/consume_lti_launch','/rpc/lti_begin_dynamic_registration')
  and (not_after is null or not_after>clock_timestamp())"#,
 );
 
@@ -33,7 +33,7 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  or (k.route in ('/rpc/course_lti_ags_grades','/rpc/configure_course_lti_ags','/rpc/configure_course_lti_advantage',
  '/rpc/configure_course_lti_deep_link','/rpc/lti_deep_link_review') and exists(
  select from private.lti_course_registrations r where r.run_id=c.id and
- ((k.route<>'/rpc/lti_deep_link_review' and r.id=k.key) or (k.route='/rpc/lti_deep_link_review' and
+ ((k.route<>'/rpc/lti_deep_link_review' and r.id=k.key) or (k.route in ('/rpc/lti_deep_link_review','/rpc/prepare_lti_launch','/rpc/prepare_lti_placement','/rpc/consume_lti_launch','/rpc/lti_begin_dynamic_registration') and
  ((k.intent='withdraw' and exists(select from private.lti_resource_links l where l.id=k.key and l.registration_id=r.id))
  or (k.intent in ('read','publish') and exists(select from private.lti_deep_link_selections s join private.placement_session a on a.id=s.session_id
  where s.id=k.key and s.registration_id=r.id and s.actor=auth.uid() and s.responded and s.expires_at>clock_timestamp())))))))
@@ -41,7 +41,7 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  or (k.route='/rpc/save_course_lti_tool' and c.manager and c.writable
  and not exists(select from private.lti_course_registrations r where r.id=k.key and r.run_id<>c.id))
  or (c.premium and ((k.route='/rpc/course_lti_ags_grades' and (c.manager or c.teacher))
- or (k.route='/rpc/lti_deep_link_review' and (c.manager or c.teacher) and c.writable)
+ or (k.route in ('/rpc/lti_deep_link_review','/rpc/prepare_lti_launch','/rpc/prepare_lti_placement','/rpc/consume_lti_launch','/rpc/lti_begin_dynamic_registration') and (c.manager or c.teacher) and c.writable)
  or (c.manager and k.route in ('/rpc/course_xapi_statements','/rpc/course_xapi_delivery_monitor'))
  or (c.manager and c.writable and k.route in ('/rpc/configure_course_lti_ags','/rpc/configure_course_lti_advantage','/rpc/configure_course_lti_deep_link'))))"#,
     ),
@@ -95,7 +95,7 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  from private.placement_scope c join private.lti_deep_link_selections s on s.id=c.key and s.actor=auth.uid() and s.responded
  join private.placement_session a on a.id=s.session_id join private.lti_course_registrations r on r.id=s.registration_id
  and r.run_id=c.id and r.version=s.registration_version and r.active and r.deep_link_uri is not null and r.tool_public_key is not null
- where c.route='/rpc/lti_deep_link_review' and c.intent in ('read','publish') and s.expires_at>clock_timestamp()"#,
+ where c.route in ('/rpc/lti_deep_link_review','/rpc/prepare_lti_launch','/rpc/prepare_lti_placement','/rpc/consume_lti_launch','/rpc/lti_begin_dynamic_registration') and c.intent in ('read','publish') and s.expires_at>clock_timestamp()"#,
     ),
     Projection::new(
         "placement_delivery",
@@ -117,7 +117,7 @@ pub(super) fn commands(c: &mut Commands<'_, impl Write>) -> io::Result<()> {
     c.install("placement_","exists(select from private.placement_scope where route in ('/rpc/configure_course_lti_advantage','/rpc/configure_course_lti_ags','/rpc/configure_course_lti_deep_link'))",&[
  ("configure","id,run_id,tool_public_key,ags_enabled,nrps_enabled,deep_link_uri,version","private.lti_course_registrations","id=(select key from private.placement_scope) and run_id=(select id from private.placement_scope)","select,update(tool_public_key,ags_enabled,nrps_enabled,deep_link_uri,version)"),
  ])?;
-    c.install("placement_","exists(select from private.placement_scope where route='/rpc/lti_deep_link_review')",&[
+    c.install("placement_","exists(select from private.placement_scope where route in ('/rpc/lti_deep_link_review','/rpc/prepare_lti_launch','/rpc/prepare_lti_placement','/rpc/consume_lti_launch','/rpc/lti_begin_dynamic_registration'))",&[
  ("pin","id","private.lti_course_registrations","id=(select registration_id from private.placement_stage)","select,update(id)"),
  ("withdraw","id,active","private.lti_resource_links","id=(select key from private.placement_scope where intent='withdraw')","select,update(active)"),
  ("resource","id,registration_id,title,target_uri,custom,active","private.lti_resource_links","id=(select id from private.placement_stage) and registration_id=(select registration_id from private.placement_stage)","select"),

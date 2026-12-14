@@ -711,3 +711,5 @@ Encrypted conversations are separately gated by PORTAL_RUST_CHAT=1. Use luminovi
 The invoice endpoints retain the distinct not-ready, review and duplicate conflict codes. Academy branding reads are restricted to GET and HEAD with no query or request body. Workflows, course closeout and template tasks reuse the scoped task writer. Wiki attachments return metadata only.
 
 `PORTAL_RUST_PLANS=1` additionally requires both finance and writer routing. Keep it off pending deletion parity. Planning steps reuse the authenticated Rust handlers in a single transaction. Preview rolls back and apply stores the receipt with the mutations. Worker token operations are private and require a separately authenticated service.
+
+Account administration, LTI launch and file authorization RPCs are authenticated POST operations. LTI service exchanges and private download streams remain isolated. Academy seat conflicts preserve the PT409 detail expected by Accounts.

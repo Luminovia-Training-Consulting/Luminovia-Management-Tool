@@ -5,6 +5,7 @@ pub use pricing::{PRICING_ROUTES, PricingRequest};
 mod academy;
 mod academy_profile;
 mod access;
+mod access_files;
 mod accounting;
 mod api_routes;
 mod archives;
@@ -28,6 +29,7 @@ mod forum;
 mod grading;
 mod import_orders;
 mod integrations;
+mod launches;
 mod learning_files;
 mod lti;
 mod materials;
@@ -47,6 +49,7 @@ mod progress;
 mod readiness;
 mod registry;
 mod search;
+mod staff_accounts;
 mod staff_api;
 mod submission;
 mod targets;
@@ -127,6 +130,7 @@ pub struct InvoiceSession {
 
 #[derive(Debug, PartialEq, Eq, Clone, Copy)]
 pub enum ReadError {
+    AcademySeatLimit,
     InvoiceReviewRequired,
     InvoiceNotReady,
     InvoiceNumberConflict,

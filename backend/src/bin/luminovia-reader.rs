@@ -6,6 +6,8 @@ mod academy;
 mod academy_profile;
 #[path = "reader/access.rs"]
 mod access;
+#[path = "reader/access_files.rs"]
+mod access_files;
 #[path = "reader/account.rs"]
 mod account;
 #[path = "reader/accounting.rs"]
@@ -128,6 +130,8 @@ mod invoice_cases;
 mod jobs;
 #[path = "reader/knowledge.rs"]
 mod knowledge;
+#[path = "reader/launches.rs"]
+mod launches;
 #[path = "reader/learning.rs"]
 mod learning;
 #[path = "reader/learning_files.rs"]
@@ -212,6 +216,8 @@ mod search;
 mod series;
 #[path = "reader/settlement.rs"]
 mod settlement;
+#[path = "reader/staff_accounts.rs"]
+mod staff_accounts;
 #[path = "reader/staff_api.rs"]
 mod staff_api;
 #[path = "reader/submission.rs"]
@@ -488,6 +494,9 @@ fn main() -> io::Result<()> {
         .chain(plan_preferences::PROJECTIONS)
         .chain(plan::PROJECTIONS)
         .chain(staff_api::PROJECTIONS)
+        .chain(access_files::PROJECTIONS)
+        .chain(staff_accounts::PROJECTIONS)
+        .chain(launches::PROJECTIONS)
     {
         if view.name == "reader_identity" {
             identity::factors(&mut out, &login)?;
@@ -527,6 +536,7 @@ fn main() -> io::Result<()> {
                 | "filing_visible"
                 | "filing_evidence"
                 | "comment_teaching_outline"
+                | "access_file_exam"
                 | "notice_course_files"
         ) {
             writeln!(
@@ -580,6 +590,9 @@ fn main() -> io::Result<()> {
     knowledge::commands(&mut access)?;
     classes::commands(&mut access)?;
     creator::commands(&mut access)?;
+    launches::commands(&mut access)?;
+    staff_accounts::commands(&mut access)?;
+    access_files::commands(&mut access)?;
     branding::commands(&mut access)?;
     archives::commands(&mut access)?;
     discussions::commands(&mut access)?;

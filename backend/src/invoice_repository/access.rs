@@ -57,7 +57,13 @@ pub(super) async fn authorize(
     let learner = (academy_delivery
         || matches!(
             path,
-            "/rpc/export_chat_history"
+            "/rpc/prepare_lti_launch"
+                | "/rpc/prepare_lti_placement"
+                | "/rpc/consume_lti_launch"
+                | "/rpc/course_document_access"
+                | "/rpc/course_chat_attachment_access"
+                | "/rpc/learning_portfolio_evidence_access"
+                | "/rpc/export_chat_history"
                 | "/rpc/export_chat_archive"
                 | "/rpc/import_chat_archive"
                 | "/rpc/delete_chat_archive"
@@ -225,7 +231,10 @@ fn check_edition(r: &sqlx::postgres::PgRow, path: &str) -> Result<(), ReadError>
         }
     }
     let grace_allowed = match path {
-        "/rpc/course_chat_rooms"
+        "/rpc/course_document_access"
+        | "/rpc/course_chat_attachment_access"
+        | "/rpc/learning_portfolio_evidence_access"
+        | "/rpc/course_chat_rooms"
         | "/rpc/course_chat_messages"
         | "/rpc/course_chat_protection"
         | "/rpc/course_h5p_download"
@@ -297,7 +306,11 @@ fn check_edition(r: &sqlx::postgres::PgRow, path: &str) -> Result<(), ReadError>
         | "/rpc/course_class_options"
         | "/rpc/course_evaluation_comments"
         | "/rpc/authenticator_settings_available" => true,
-        "/rpc/queue_mail_connection_test"
+        "/rpc/prepare_lti_launch"
+        | "/rpc/prepare_lti_placement"
+        | "/rpc/consume_lti_launch"
+        | "/rpc/lti_begin_dynamic_registration"
+        | "/rpc/queue_mail_connection_test"
         | "/rpc/save_academy_public_brand_links"
         | "/rpc/save_academy_public_branding"
         | "/rpc/set_course_chat_protection"
