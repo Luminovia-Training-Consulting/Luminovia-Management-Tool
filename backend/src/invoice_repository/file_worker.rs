@@ -10,6 +10,9 @@ mod evidence;
 mod licence;
 mod lifecycle;
 mod paths;
+mod upload_input;
+
+pub use upload_input::upload_input;
 
 pub const FILE_WORKER_ROUTES: &[&str] = &[
     "/rest/v1/rpc/deletion_upload_begin",

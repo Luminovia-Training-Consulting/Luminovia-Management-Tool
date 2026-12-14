@@ -134,6 +134,12 @@ impl Worker {
         if self.family == "identity" && name == "normalize_invitation" {
             return Ok(identity_worker::normalize_invitation(body));
         }
+        if self.family == "identity" && name == "role_command" {
+            return Ok(identity_worker::role_command(body));
+        }
+        if self.family == "files" && name == "upload_input" {
+            return Ok(file_worker::upload_input(body));
+        }
         let pool = match &self.store {
             Store::Removal(worker) => return worker.call(tenant, name, body).await,
             Store::Portal(repository) => {

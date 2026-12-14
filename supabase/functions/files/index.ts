@@ -47,20 +47,16 @@ import { readJobSource } from "./job-source.ts";
 import {
   academyAnswerKeyQuery,
   academyAttendanceQuery,
-  academyAttendanceSession,
-  academyChatRoom,
   academyCourseChatQuery,
-  academyMaterialCourse,
   academyMaterialMaxBytes,
   academyMaterialQuery,
   academyStudentExamQuery,
   assignmentSubmissionQuery,
-  courseArchiveRun,
   courseH5pQuery,
   courseScormQuery,
   courseSubmissionQuery,
-  courseSubmissionRun,
-} from "./academy-material.ts";
+} from "./upload-modes.ts";
+import { uploadInput } from "./upload-input.ts";
 import {
   downloadDisposition,
   MAX_FILE_SIZE,
@@ -376,51 +372,28 @@ Deno.serve(withRequestLogging("files", async (request, diagnostic) => {
         request,
         (scopedIntake ? academyMaterialMaxBytes : MAX_FILE_SIZE) + 16384,
       );
-      if (
-        (portfolioUpload || expenseUpload) && (
-          [...form.keys()].some((field) =>
-            field !== "file" && field !== "client_id"
-          ) ||
-          form.getAll("file").length !== 1 ||
-          form.getAll("client_id").length !== 1
-        )
-      ) return json(400, { error: "invalid_request" });
-      const company = form.get("contract_organisation_id");
-      const companyUpload = form.get("kind") === "organisation_contract";
-      if (companyUpload || company !== null) {
-        const allowedFields = [
-          "file",
-          "kind",
-          "client_id",
-          "contract_organisation_id",
-        ];
-        if (
-          !companyUpload || !uuid(company) || query !== "" ||
-          [...form.keys()].some((field) => !allowedFields.includes(field)) ||
-          allowedFields.some((field) => form.getAll(field).length !== 1)
-        ) {
-          return json(400, { error: "invalid_request" });
-        }
-      }
-      const materialRun = academyMaterialCourse(
-        form,
-        academyIntake && !academyChat && !academyAttendance,
-      );
-      const chatRoom = academyChatRoom(form, academyChat);
-      const attendanceSession = academyAttendanceSession(
-        form,
-        academyAttendance,
-      );
-      const submissionRun = courseSubmissionRun(
-        form,
-        submissionIntake,
-        assignmentSubmission,
-      );
-      const archiveRun = courseArchiveRun(form, archiveFormat);
-      const assignmentId = form.get("assignment_id");
-      if (assignmentSubmission ? !uuid(assignmentId) : assignmentId !== null) {
-        return json(400, { error: "invalid_request" });
-      }
+      const projected = await uploadInput(form, query);
+      if (projected.error) return json(503, { error: "upload_failed" });
+      if (!projected.data) return json(400, { error: "invalid_request" });
+      const {
+        company,
+        companyUpload,
+        materialRun,
+        chatRoom,
+        attendanceSession,
+        submissionRun,
+        archiveRun,
+        assignmentId,
+        clientId,
+        scope,
+        kind,
+        roomId,
+        jobId,
+        replaceId,
+        ownerId,
+        messageOnly,
+        courseChat,
+      } = projected.data;
       const protectedUpload = Boolean(
         materialRun || chatRoom || attendanceSession || submissionRun ||
           portfolioUpload || archiveRun,
@@ -434,31 +407,6 @@ Deno.serve(withRequestLogging("files", async (request, diagnostic) => {
       if (
         file.size > (scopedIntake ? academyMaterialMaxBytes : MAX_FILE_SIZE)
       ) return json(413, { error: "file_size" });
-      const clientId = form.get("client_id");
-      if (!uuid(clientId)) return json(400, { error: "invalid_request" });
-      const scope = String(form.get("scope") ?? "personal");
-      const kind = String(
-        form.get("kind") ?? (scope === "room" ? "chat" : "material"),
-      );
-      const roomId = chatRoom ?? (form.get("room_id") || null);
-      const jobId = form.get("job_id") || null;
-      const replaceId = form.get("replace_id") || null;
-      const ownerId = form.get("owner_id") || null;
-      if (
-        (roomId && !uuid(roomId)) || (jobId && !uuid(jobId)) ||
-        (replaceId && !uuid(replaceId)) || (ownerId && !uuid(ownerId))
-      ) return json(400, { error: "invalid_request" });
-      // Owner/scope inputs identify targets only. RPCs enforce current permissions, quotas and idempotency.
-      const messageOnly = form.get("message_only");
-      if (
-        messageOnly !== null &&
-        (messageOnly !== "true" || scope !== "room" || kind !== "chat" ||
-          !roomId || jobId || replaceId || ownerId)
-      ) return json(400, { error: "invalid_request" });
-      const courseChat = form.get("course_chat");
-      if (
-        courseChat !== null && (courseChat !== "true" || messageOnly !== "true")
-      ) return json(400, { error: "invalid_request" });
       const declaredMime = file.type;
       let bytes = new Uint8Array(await file.arrayBuffer());
       form.delete("file");

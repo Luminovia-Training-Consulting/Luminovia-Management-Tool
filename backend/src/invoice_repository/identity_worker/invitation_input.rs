@@ -70,16 +70,7 @@ fn account(input: &Value) -> Option<Value> {
         None => "lecturer",
         Some(v) => string(v)?,
     };
-    if !matches!(
-        role,
-        "admin"
-            | "management"
-            | "senior_lecturer"
-            | "lecturer"
-            | "client"
-            | "participant"
-            | "guest"
-    ) {
+    if !super::roles_input::ROLES.contains(&role) {
         return None;
     }
     let organisation = obj.get("organisation_id").unwrap_or(&Value::Null);

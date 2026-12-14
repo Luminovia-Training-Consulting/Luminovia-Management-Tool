@@ -13,6 +13,7 @@ mod password;
 mod placement;
 mod provision;
 mod reserve;
+mod roles_input;
 pub use academy::{academy_reject_invitation_delivery, finish_academy_account};
 pub use execute::{IDENTITY_WORKER_ROUTES, execute};
 pub use internal::{
@@ -22,6 +23,7 @@ pub use internal::{
 };
 pub use invitation_input::normalize_invitation;
 pub use reserve::reserve_academy_company_invitation;
+pub use roles_input::role_command;
 type Tx<'a> = Transaction<'a, Postgres>;
 type Result<T> = std::result::Result<T, ReadError>;
 const DENIED: ReadError = ReadError::Denied;

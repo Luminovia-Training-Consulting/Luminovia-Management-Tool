@@ -2,7 +2,7 @@
  * Deno account API connecting the handler to native Auth, caller-scoped RPCs,
  * reserved invitations and database-confirmed permanent deletion operations.
  */
-import {nativeService, nativeUser, nativePublic, storageOnly} from "../_shared/native.ts";
+import {nativeService, nativeUser, nativePublic, nativeWorkerEnabled, workerRequest, storageOnly} from "../_shared/native.ts";
 import {nativeInvitations, normalizeInvitation} from "../_shared/invitation-input.ts";
 import {withRequestLogging} from "../_shared/request-logging.ts";
 import {createClient} from "npm:@supabase/supabase-js@2.119.0";
@@ -137,6 +137,15 @@ Deno.serve(withRequestLogging("accounts",
         invitationsEnabled: invitationsAvailable(
             Deno.env.get("PORTAL_INVITES_ENABLED"), appOrigin, origins,
         ),
+        roleCommand: nativeWorkerEnabled("identity")
+            ? async (target: string, input: Record<string, unknown>) => {
+                const result = await workerRequest<{name: string; args: Record<string, unknown>}>(
+                    "identity", "role_command", JSON.stringify({target, input}),
+                );
+                if (result.error) throw new Error("service_unavailable");
+                return result.data;
+            }
+            : undefined,
         normalizeInvitation: nativeInvitations ? normalizeInvitation : undefined,
         authenticateAcademy: async (token) => {
             const user = await caller(token).auth.getUser(token);

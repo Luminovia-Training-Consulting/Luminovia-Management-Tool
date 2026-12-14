@@ -41,6 +41,7 @@ export interface AccountDependencies {
     appOrigin: string;
     invitationsEnabled: boolean;
     normalizeInvitation?: <T>(kind: "account" | "participant", input: unknown) => Promise<T | null>;
+    roleCommand?: (target: string, input: Record<string, unknown>) => Promise<{name: string; args: Record<string, unknown>} | null>;
     authenticate: (token: string) => Promise<boolean>;
     authenticateAcademy?: (token: string) => Promise<boolean>;
     resolveAcademyActor?: (token: string) => Promise<string | null>;
@@ -816,72 +817,21 @@ export function createAccountHandler(deps: AccountDependencies) {
                     return response(400, {error: "invalid_request"});
                 }
                 if (target[2] === "roles") {
-                    if (
-                        Object.keys(payload).some(
-                            (key) => !["roles", "expected_roles", "organisation_id", "participant_placement"].includes(key),
-                        ) ||
-                        (payload.organisation_id !== undefined &&
-                            !uuid(payload.organisation_id)) ||
-                        !Array.isArray(payload.roles) ||
-                        payload.roles.length < 1 ||
-                        payload.roles.length > 7 ||
-                        payload.roles.some((role) => !roles.includes(role as AccountRole))
-                    ) {
-                        return response(400, {error: "invalid_request"});
+                    const command = deps.roleCommand
+                        ? await deps.roleCommand(target[1], payload)
+                        : (await import("./roles-legacy.ts")).roleCommand(target[1], payload);
+                    if (!command) return response(400, {error: "invalid_request"});
+                    const allowed = new Set([
+                        "set_account_roles_checked",
+                        "set_roles_with_participant_company",
+                        "set_account_roles",
+                        "set_account_roles_with_organisation",
+                    ]);
+                    if (!allowed.has(command.name) || !object(command.args) ||
+                        command.args.p_user_id !== target[1]) {
+                        return response(503, {error: "service_unavailable"});
                     }
-                    const placement = payload.participant_placement;
-                    if (
-                        placement !== undefined && (
-                            !payload.roles.includes("participant") ||
-                            !object(placement) ||
-                            Object.keys(placement).some((key) => !["organisation_id", "class_id"].includes(key)) ||
-                            !uuid(placement.organisation_id) ||
-                            (placement.class_id != null && !uuid(placement.class_id))
-                        )
-                    ) return response(400, {error: "invalid_request"});
-
-                    const expectedRoles = payload.expected_roles;
-                    if (expectedRoles !== undefined) {
-                        if (!Array.isArray(expectedRoles) ||
-                            expectedRoles.length > 7 ||
-                            expectedRoles.some((role) => !roles.includes(role as AccountRole))
-                        ) return response(400, {error: "invalid_request"});
-                        return await call("set_account_roles_checked", {
-                            p_user_id: target[1],
-                            p_roles: payload.roles,
-                            p_expected_roles: expectedRoles,
-                            ...(payload.organisation_id === undefined
-                                ? {}
-                                : {p_organisation_id: payload.organisation_id}),
-                            ...(placement === undefined
-                                ? {}
-                                : {
-                                    p_participant_organisation_id: placement.organisation_id,
-                                    p_participant_class_id: placement.class_id ?? null,
-                                }),
-                        });
-                    }
-                    if (placement !== undefined) {
-                        return await call("set_roles_with_participant_company", {
-                            p_user_id: target[1],
-                            p_roles: payload.roles,
-                            p_organisation_id: placement.organisation_id,
-                            p_class_id: placement.class_id ?? null,
-                            p_client_organisation_id: payload.organisation_id ?? null,
-                        });
-                    }
-                    return await call(
-                        payload.organisation_id === undefined
-                            ? "set_account_roles"
-                            : "set_account_roles_with_organisation",
-                        {
-                            p_user_id: target[1],
-                            p_roles: payload.roles,
-                            ...(payload.organisation_id === undefined
-                                ? {}
-                                : {p_organisation_id: payload.organisation_id}),
-                        },
-                    );
+                    return await call(command.name, command.args);
                 }
                 if (
                     Object.keys(payload).some((key) => key !== "active") ||
