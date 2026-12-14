@@ -288,6 +288,8 @@ mod search;
 mod series;
 #[path = "reader/settlement.rs"]
 mod settlement;
+#[path = "reader/slot_write.rs"]
+mod slot_write;
 #[path = "reader/staff_accounts.rs"]
 mod staff_accounts;
 #[path = "reader/staff_api.rs"]
@@ -948,6 +950,7 @@ fn main() -> io::Result<()> {
         chat_write::hooks(&mut out, writer)?;
         chat_effects::install(&mut out, writer)?;
         writers::install(&mut out, writer)?;
+        slot_write::install(&mut out, writer)?;
         activity_facts::install(&mut out, writer)?;
         calendar_effects::install(&mut out, writer)?;
         commerce::install(&mut out, writer)?;

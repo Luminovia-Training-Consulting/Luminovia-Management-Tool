@@ -261,9 +261,10 @@ impl Import {
         crate::invoice_repository::claim_rules::clear(db).await?;
         let claim: &str = claim.try_get("id")?;
         crate::invoice_repository::orders::confirmed(db, claim).await?;
-        sqlx::query("insert into private.import_assignments(claim_id,lecturer_id,starts_at,ends_at)
-            select $1::text::uuid,$2::text::uuid,starts_at,ends_at from private.import_slots where job_id=$3::text::uuid")
-            .bind(claim).bind(teacher).bind(&target.job).execute(&mut *db).await?;
+        let sessions=sqlx::query_as("select starts_at::text,ends_at::text from private.import_slots where job_id=$1::text::uuid limit 50001").bind(&target.job).fetch_all(&mut *db).await?;
+        crate::invoice_repository::slot_write::Target::Import
+            .write(db, claim, teacher, sessions)
+            .await?;
         if existing {
             let updated = sqlx::query(
                 crate::invoice_repository::business_activity::REVIEWED_UPDATED_IMPORT_JOBS,

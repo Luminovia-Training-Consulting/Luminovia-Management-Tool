@@ -72,6 +72,7 @@ mod progress;
 mod publication;
 mod pwa;
 mod readiness;
+pub mod slot_write;
 pub use readiness::course_start_ready;
 mod registry;
 mod schedule_webhooks;

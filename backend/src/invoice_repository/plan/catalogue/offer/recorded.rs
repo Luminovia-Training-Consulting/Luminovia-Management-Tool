@@ -140,7 +140,14 @@ pub(super) async fn save(db: &mut PgConnection, input: Offer<'_>) -> Result<Stri
             .await?;
     crate::invoice_repository::claim_rules::clear(db).await?;
     crate::invoice_repository::orders::recorded::defer(db, &claim).await?;
-    sqlx::query("insert into private.plan_cat_assignments(claim_id,lecturer_id,starts_at,ends_at) select $1::text::uuid,$2::text::uuid,starts_at,ends_at from private.plan_cat_slots").bind(&claim).bind(&person).execute(&mut *db).await?;
+    let sessions = sqlx::query_as(
+        "select starts_at::text,ends_at::text from private.plan_cat_slots limit 50001",
+    )
+    .fetch_all(&mut *db)
+    .await?;
+    crate::invoice_repository::slot_write::Target::Recorded
+        .write(db, &claim, &person, sessions)
+        .await?;
     crate::invoice_repository::authoring::publish_run(db, run).await?;
     use crate::invoice_repository::schedule_webhooks as webhooks;
     let notice = webhooks::visibility(r.try_get("published")?, false, true, false);

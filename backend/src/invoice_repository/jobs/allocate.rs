@@ -258,23 +258,25 @@ impl Command {
         }
         let mut tx = db.begin().await?;
         let claim = self.insert(&mut tx, &job, net, contract.as_deref()).await?;
-        let inserted = sqlx::query(
-            "insert into private.allocate_slots(claim_id,lecturer_id,starts_at,ends_at)
- select $1::text::uuid,$2::text::uuid,starts_at,ends_at from private.allocation_slots",
-        )
-        .bind(&claim)
-        .bind(&self.person)
-        .execute(&mut *tx)
-        .await;
-        match inserted {
-            Err(e) if e.as_database_error().and_then(|e| e.code()).as_deref() == Some("23P01") => {
+        let spans = slots
+            .iter()
+            .map(|s| {
+                Ok((
+                    text(s, "starts_at")?.to_owned(),
+                    text(s, "ends_at")?.to_owned(),
+                ))
+            })
+            .collect::<Result<Vec<_>>>()?;
+        match crate::invoice_repository::slot_write::Target::Allocate
+            .write(&mut tx, &claim, &self.person, spans)
+            .await
+        {
+            Err(ReadError::Conflict) => {
                 tx.rollback().await?;
                 return Ok(status("conflict"));
             }
-            result => {
-                if result?.rows_affected() != slots.len() as u64 {
-                    return Err(STALE);
-                }
+            other => {
+                other?;
             }
         }
         self.record(&mut tx, &claim, &job, net, components).await?;
@@ -324,15 +326,14 @@ pub(super) async fn transfer(
     let claim = cmd
         .insert(db, job, quote.net, quote.contract.as_deref())
         .await?;
-    let n = sqlx::query(
-        "insert into private.allocate_slots(claim_id,lecturer_id,starts_at,ends_at)
- select $1::text::uuid,$2::text::uuid,starts_at,ends_at from private.handoff_dates",
+    let spans = sqlx::query_as(
+        "select starts_at::text,ends_at::text from private.handoff_dates limit 50001",
     )
-    .bind(&claim)
-    .bind(&cmd.person)
-    .execute(&mut *db)
-    .await?
-    .rows_affected();
+    .fetch_all(&mut *db)
+    .await?;
+    let n = crate::invoice_repository::slot_write::Target::Allocate
+        .write(db, &claim, &cmd.person, spans)
+        .await?;
     if n == 0 || Some(n as usize) != quote.terms["sessions"].as_array().map(Vec::len) {
         return Err(STALE);
     }

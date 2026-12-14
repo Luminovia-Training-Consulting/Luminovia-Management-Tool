@@ -181,14 +181,13 @@ pub(super) async fn assign(db: &mut PgConnection, c: &Case, amendment: &str) -> 
         }
         sqlx::query("insert into private.replan_outdated(session_id,amendment_id) select uid,$1::text::uuid from unnest($2::text[]::uuid[]) as input(uid)").bind(amendment).bind(release).execute(&mut *db).await?;
     }
-    let mut starts = Vec::new();
-    let mut ends = Vec::new();
-    for t in desired.into_iter().filter(|s| !keep.contains(s)) {
-        starts.push(time(t.0)?);
-        ends.push(time(t.1)?);
-    }
-    if !starts.is_empty() {
-        sqlx::query("insert into private.replan_slots(claim_id,lecturer_id,starts_at,ends_at) select $1::text::uuid,$2::text::uuid,a::timestamptz,b::timestamptz from unnest($3::text[],$4::text[]) as x(a,b)").bind(&c.claim).bind(&c.teacher).bind(starts).bind(ends).execute(&mut *db).await?;
-    }
+    let slots = desired
+        .into_iter()
+        .filter(|s| !keep.contains(s))
+        .map(|(a, b)| Ok((time(a)?, time(b)?)))
+        .collect::<Result<Vec<_>>>()?;
+    crate::invoice_repository::slot_write::Target::Consent
+        .write(db, &c.claim, &c.teacher, slots)
+        .await?;
     Ok(())
 }

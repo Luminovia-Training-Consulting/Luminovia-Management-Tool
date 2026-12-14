@@ -141,7 +141,22 @@ pub(super) async fn assign(db: &mut PgConnection, input: Assign) -> Result<Value
 
     let mut savepoint = db.begin().await?;
     match create_position(&mut savepoint, &position, &claim).await {
-        Ok(()) => savepoint.commit().await?,
+        Ok(()) => {
+            let slots=sqlx::query_as("select s.starts_at::text,s.ends_at::text from private.academy_staff_target t join private.academy_assign_job_sessions s on s.job_id=t.position_id limit 50001").fetch_all(&mut *savepoint).await?;
+            match crate::invoice_repository::slot_write::Target::Academy
+                .write(&mut savepoint, &claim, &teacher, slots)
+                .await
+            {
+                Err(CONFLICT) => {
+                    savepoint.rollback().await?;
+                    return Ok(status("conflict"));
+                }
+                result => {
+                    result?;
+                    savepoint.commit().await?;
+                }
+            }
+        }
         Err(error)
             if error.as_database_error().and_then(|e| e.code()).as_deref() == Some("23P01") =>
         {
@@ -180,13 +195,6 @@ async fn create_position(
         .bind(claim)
         .execute(&mut *db)
         .await?;
-    sqlx::query(
-        "insert into private.academy_staff_sessions(claim_id,lecturer_id,starts_at,ends_at)
-        select t.claim_id,t.instructor_id,s.starts_at,s.ends_at from private.academy_staff_target t
-        join private.academy_assign_job_sessions s on s.job_id=t.position_id order by s.starts_at",
-    )
-    .execute(db)
-    .await?;
     Ok(())
 }
 

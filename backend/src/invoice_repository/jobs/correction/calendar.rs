@@ -245,8 +245,16 @@ impl Calendar {
                 .bind(&end)
                 .execute(&mut *db)
                 .await?;
-            sqlx::query("insert into private.correct_slots(claim_id,lecturer_id,starts_at,ends_at) values($1::text::uuid,$2::text::uuid,$3::text::timestamptz,$4::text::timestamptz)")
- .bind(text(c,"id")?).bind(text(c,"lecturer_id")?).bind(&start).bind(&end).execute(&mut *db).await?;
+        }
+        if !self.new.is_empty() {
+            let spans = self
+                .new
+                .iter()
+                .map(|&(a, b)| Ok((time(a)?, time(b)?)))
+                .collect::<Result<Vec<_>>>()?;
+            crate::invoice_repository::slot_write::Target::Correction
+                .write(db, text(c, "id")?, text(c, "lecturer_id")?, spans)
+                .await?;
         }
         if let Some(run) = run {
             webhooks::finish_one(
