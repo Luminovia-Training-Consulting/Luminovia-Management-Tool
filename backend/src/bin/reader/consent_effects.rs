@@ -27,13 +27,22 @@ pub(super) fn install(out: &mut impl Write, login: &str) -> io::Result<()> {
     let writer = format!(
         "session_user='{login}'::name and current_user='authenticated' and current_setting('request.method',true)='POST'"
     );
+    let relay = super::participant_hooks::fingerprint(&[
+        luminovia_backend::invoice_repository::mail_worker::DISABLE_GONE,
+    ]);
     let epoch = "((old.version IS DISTINCT FROM new.version) OR ((old.enabled AND old.activation) IS DISTINCT FROM (new.enabled AND new.activation)))";
     let downgrade = r#"(((old.terms -> 'modules'::text) = '["lms"]'::jsonb) AND ((new.terms -> 'modules'::text) = '["lms-standard"]'::jsonb))"#;
     for (name,event,table,func,args,predicate,skip) in [
         ("advance_push_device_consent","BEFORE UPDATE OF active, device_token, p256dh, auth_secret, expires_at",
          "private.push_subscriptions","advance_push_device_consent","","",
-         format!("{writer} and new.user_id=auth.uid() and old.id=new.id and new.id::text=current_setting('luminovia.push_generation',true)
-           and current_setting('request.path',true) in ('/rpc/register_push_device','/rpc/remove_push_device')")),
+         format!("(({writer} and new.user_id=auth.uid() and old.id=new.id and new.id::text=current_setting('luminovia.push_generation',true)
+           and current_setting('request.path',true) in ('/rpc/register_push_device','/rpc/remove_push_device'))
+           or (case when current_user='service_role'::name and current_setting('role',true)='service_role' then
+           obj_description(to_regclass('private.relay_subscriptions'),'pg_class') collate \"C\"='Luminovia Rust push relay v1 '||session_user::text
+           and {relay} and old.id=new.id and old.active and not new.active
+           and current_setting('luminovia.relay_operation',true)='finish_push'
+           and new.consent_generation::text=current_setting('luminovia.relay_advance',true)
+           else false end))")),
         ("advance_company_webhook_access_epoch","BEFORE UPDATE OF enabled, activation, version",
          "private.company_premium_settings","advance_company_webhook_access_epoch","",epoch,
          format!("{writer} and new.organisation_id=old.organisation_id and new.organisation_id::text=current_setting('luminovia.access_epoch',true)

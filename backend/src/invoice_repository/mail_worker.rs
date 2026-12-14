@@ -15,8 +15,8 @@ mod reminders;
 pub use execute::execute;
 mod outbox;
 pub use outbox::{
-    Lease, finish_notification_email, finish_notification_push, lease_notification_emails,
-    lease_notification_push,
+    DISABLE_GONE, Lease, finish_notification_email, finish_notification_push,
+    lease_notification_emails, lease_notification_push,
 };
 type Tx<'a> = Transaction<'a, Postgres>;
 type Result<T> = std::result::Result<T, ReadError>;

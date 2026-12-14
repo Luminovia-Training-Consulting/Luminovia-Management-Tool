@@ -158,14 +158,23 @@ pub(crate) fn service_views(out: &mut impl Write, login: &str) -> io::Result<()>
             "subscriptions",
             "id,active,updated_at,consent_generation",
             "private.push_subscriptions",
-            "(id,consent_generation) in(select subscription_id,subscription_generation from private.relay_push where state='sending') and exists(select from private.relay_scope where operation='finish_push')",
-            "select,update(active,updated_at)",
+            "exists(select from private.relay_scope where operation='finish_push')
+             and exists(select from private.relay_push delivery where delivery.state='sending'
+                and delivery.subscription_id=push_subscriptions.id
+                and (delivery.subscription_generation=push_subscriptions.consent_generation
+                 or (not push_subscriptions.active and push_subscriptions.consent_generation::text=
+                       current_setting('luminovia.relay_advance',true))))",
+            "select,update(active,updated_at,consent_generation)",
         ),
     ] {
         writeln!(out,"create or replace view private.relay_{name} with (security_barrier=true) as select {fields} from {table} where {restriction} with local check option;
  revoke all on private.relay_{name} from public,anon,authenticated,service_role;
  grant {permissions} on private.relay_{name} to service_role;")?;
     }
+    writeln!(
+        out,
+        "comment on view private.relay_subscriptions is 'Luminovia Rust push relay v1 {login}';"
+    )?;
     preparation::views(out)?;
     reminders::views(out)?;
     super::delivery_events::install(out, login, true)?;

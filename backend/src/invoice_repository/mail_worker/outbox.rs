@@ -146,6 +146,37 @@ pub async fn finish_notification_push(
     }
     finish(tx, outcome, error, retry_after, true, true).await
 }
+// The installer binds the consent hook to this exact statement. An old
+// lease must never turn off a renewed subscription, even on provider 410.
+pub const DISABLE_GONE: &str = "update private.relay_subscriptions
+ set active=false,updated_at=now(),consent_generation=$3
+ where id=$1::text::uuid and active and consent_generation=$2 returning consent_generation";
+
+async fn deactivate_gone(db: &mut PgConnection) -> Result<()> {
+    // The view joins the current delivery lease by both ID and generation.
+    let Some((id,generation))=sqlx::query_as::<_,(String,i64)>(
+        "select id::text,consent_generation from private.relay_subscriptions where active for update")
+        .fetch_optional(&mut *db).await? else { return Ok(()); };
+    let next = generation.checked_add(1).ok_or(INVALID)?;
+    sqlx::query("select set_config('luminovia.relay_advance',$1,true)")
+        .bind(next.to_string())
+        .execute(&mut *db)
+        .await?;
+    let actual = sqlx::query_scalar::<_, i64>(DISABLE_GONE)
+        .bind(id)
+        .bind(generation)
+        .bind(next)
+        .fetch_one(&mut *db)
+        .await?;
+    if actual != next {
+        return Err(INVALID);
+    }
+    sqlx::query("select set_config('luminovia.relay_advance','',true)")
+        .execute(db)
+        .await?;
+    Ok(())
+}
+
 async fn finish(
     db: &mut PgConnection,
     outcome: &str,
@@ -195,11 +226,7 @@ async fn finish(
     }
     let state = match outcome {
         "gone" => {
-            sqlx::query(
-                "update private.relay_subscriptions set active=false,updated_at=now() where active",
-            )
-            .execute(&mut *db)
-            .await?;
+            deactivate_gone(db).await?;
             "suppressed"
         }
         "retry" if attempts < 5 => "pending",
