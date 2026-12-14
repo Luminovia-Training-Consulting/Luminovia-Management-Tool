@@ -12,7 +12,7 @@ use sqlx::{PgConnection, Row, postgres::PgRow};
 use std::collections::{BTreeMap, BTreeSet};
 
 mod commercial;
-mod evaluation;
+pub(super) mod evaluation;
 mod feedback;
 mod invoice_cases;
 pub(super) use invoice_cases::resolve;

@@ -290,7 +290,6 @@ pub(super) async fn comments(db: &mut PgConnection, q: Comments) -> Result<Value
 }
 pub(super) async fn save(db: &mut PgConnection, q: Save) -> Result<Value> {
     let expected = q.p_expected_version;
-    let version = expected.checked_add(1).ok_or(BAD)?;
     let comment = q.p_comment.trim_matches([' ', '\t', '\n', '\r']);
     if expected < 0 || !(1..=5).contains(&q.p_score) || comment.chars().count() > 2000 {
         return Err(BAD);
@@ -303,12 +302,43 @@ pub(super) async fn save(db: &mut PgConnection, q: Save) -> Result<Value> {
     if !ctx.can_rate(&t) {
         return Err(DENIED);
     }
+
+    persist(db, &ctx.run, &t, q.p_score, comment, expected).await
+}
+pub(in crate::invoice_repository) async fn dispatch_rating(
+    db: &mut PgConnection,
+    run: &str,
+    class: &str,
+    score: i32,
+    comment: &str,
+    expected: i32,
+) -> Result<Value> {
+    let target = Target {
+        role: "lecturer".into(),
+        kind: "class".into(),
+        label: String::new(),
+        id: class.into(),
+    };
+    let value = persist(db, run, &target, score, comment, expected).await?;
+    sqlx::query("update private.class_vote_own set available_via_dispatch=true where run_id=$1::text::uuid and subject_id=$2::text::uuid returning id")
+        .bind(run).bind(class).fetch_optional(db).await?.ok_or(DENIED)?;
+    Ok(json!({"score":value["score"],"version":value["version"],"comment":value["comment"]}))
+}
+async fn persist(
+    db: &mut PgConnection,
+    run: &str,
+    t: &Target,
+    score: i32,
+    comment: &str,
+    expected: i32,
+) -> Result<Value> {
+    let version = expected.checked_add(1).ok_or(BAD)?;
     let prior=sqlx::query_as::<_,(i32,i32,String)>("select version,score::int,comment from private.evaluation_rating
         where run_id=$1::text::uuid and rater_role=$2 and subject_kind=$3 and subject_id=$4::text::uuid for update")
-        .bind(&ctx.run).bind(&t.role).bind(&t.kind).bind(&t.id).fetch_optional(&mut *db).await?;
+        .bind(run).bind(&t.role).bind(&t.kind).bind(&t.id).fetch_optional(&mut *db).await?;
     if let Some((v, s, c)) = &prior
         && *v == version
-        && *s == q.p_score
+        && *s == score
         && c == comment
     {
         return Ok(t.rated(*s, c, *v));
@@ -324,11 +354,11 @@ pub(super) async fn save(db: &mut PgConnection, q: Save) -> Result<Value> {
          and subject_kind=$3 and subject_id=$4::text::uuid and version=$8 returning id::text,version"
     };
     let mut write = sqlx::query_as::<_, (String, i32)>(sql)
-        .bind(&ctx.run)
+        .bind(run)
         .bind(&t.role)
         .bind(&t.kind)
         .bind(&t.id)
-        .bind(q.p_score)
+        .bind(score)
         .bind(comment);
     if expected != 0 {
         write = write.bind(version).bind(expected)
@@ -347,5 +377,5 @@ pub(super) async fn save(db: &mut PgConnection, q: Save) -> Result<Value> {
     .bind(version)
     .execute(db)
     .await?;
-    Ok(t.rated(q.p_score, comment, version))
+    Ok(t.rated(score, comment, version))
 }

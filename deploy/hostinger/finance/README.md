@@ -655,3 +655,5 @@ Account controls use separate scopes for guest and participant display names, st
 Qualification history, review, attestation, certificate selection and withdrawal run through Rust. The private file picker never becomes the reviewer’s library. Replays compare existing request fingerprints, changes lock the actor and target profiles and shared topic state. The original verify_lecturer_topic surface uses the same decision handler as attest_qualification.
 
 Company dispatch uses role and membership scoped contact and class records. Explicitly clearing a contact persists the disabled selection. Class creation serializes on the organisation key and notes replay by author and request. The series picker uses POST with the same argument as the existing RPC.
+
+Class feedback uses the course evaluation revision protocol. Rust checks the confirmed claim and the last assignment end time before accepting a score. Visible comments from company notes and instructors share one cursor. Course rating and dispatch rating calculations use integer hundredths.

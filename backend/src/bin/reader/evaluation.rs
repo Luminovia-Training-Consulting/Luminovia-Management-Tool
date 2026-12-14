@@ -92,7 +92,7 @@ pub(super) const PROJECTIONS: &[Projection] = &[
 pub(super) fn commands(access: &mut Commands<'_, impl std::io::Write>) -> std::io::Result<()> {
     let defs:&[Definition]=&[
         ("rating","id,user_id,run_id,rater_role,subject_kind,subject_id,version,score,comment","private.course_evaluations",
-            "user_id=auth.uid() and exists(select from private.evaluation_courses c where c.id=run_id and c.verified)",
+            "user_id=auth.uid() and (exists(select from private.evaluation_courses c where c.id=run_id and c.verified) or (current_setting('request.path',true)='/rpc/save_job_class_rating' and rater_role='lecturer' and subject_kind='class' and exists(select from private.class_claims a where a.course_id=course_evaluations.run_id and a.class_id=course_evaluations.subject_id)))",
             "select,insert(user_id,run_id,rater_role,subject_kind,subject_id,score,comment),update(score,comment,version)"),
         ("revision","evaluation_id,version","private.course_evaluation_revisions",
             "exists(select from private.evaluation_rating e where e.id=evaluation_id and e.version=course_evaluation_revisions.version)","insert"),

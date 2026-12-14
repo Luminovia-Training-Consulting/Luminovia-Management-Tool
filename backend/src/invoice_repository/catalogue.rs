@@ -12,6 +12,7 @@ pub(super) mod courses;
 mod premium;
 mod profile;
 mod qualifications;
+mod ratings;
 mod records;
 mod requests;
 type Result<T> = std::result::Result<T, ReadError>;
@@ -21,6 +22,8 @@ const STALE: ReadError = ReadError::Conflict;
 const DENIED: ReadError = ReadError::Denied;
 super::api_routes::api_routes! {
  CATALOGUE_ROUTES,CatalogueRequest,catalogue;
+ Feedback(ratings::Query),"class_feedback",false,ratings::read;
+ Rate(ratings::Save),"save_job_class_rating",true,ratings::rate;
  ClassDirectory(Organisation),"company_class_directory",false,classes::directory;
  ClassSeries(Organisation),"course_series_classes",false,classes::series;
  ClassSave(classes::Save),"save_company_dispatch_class",true,classes::save;
