@@ -9,7 +9,7 @@ import {createHash, randomUUID} from "node:crypto";
 import {readFile, writeFile} from "node:fs/promises";
 import {resolve} from "node:path";
 import {fileURLToPath} from "node:url";
-import {ALLOWED_FILES, compareVersions, composeImages, FILE_TYPE_SOURCE, IMAGE_POLICIES, JOSE_SOURCE, migrationInventory, NODE_VERSION, PG_POLICY, PG_PROOF, REPOSITORY, ROOT, SDK_FILES, sha, stableVersion, validatePgProof,} from "./daily-updates.mjs";
+import {ALLOWED_FILES, assertPgInventory, compareVersions, composeImages, FILE_TYPE_SOURCE, IMAGE_POLICIES, JOSE_SOURCE, NODE_VERSION, PG_POLICY, PG_PROOF, REPOSITORY, ROOT, SDK_FILES, sha, stableVersion, validatePgProof,} from "./daily-updates.mjs";
 
 // Limit one candidate diff to allowed files and their permitted update values.
 export function validateFileChange(
@@ -202,12 +202,7 @@ export function validatePatch(patch, root = ROOT) {
         assert.equal(proof.sourceImage, oldDb);
         assert.equal(proof.targetImage, newDb);
         assert.equal(proof.sourceCommit, patch.baseCommit);
-        const inventory = migrationInventory(root);
-        assert.equal(
-            proof.migrationInventorySha256,
-            sha(JSON.stringify(inventory)),
-            "PostgreSQL proof migration sources differ.",
-        );
+        assertPgInventory(proof, root);
     }
     if (
         patch.files.some(

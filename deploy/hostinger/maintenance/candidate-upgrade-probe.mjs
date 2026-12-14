@@ -6,6 +6,7 @@ import {execFileSync} from "node:child_process";
 import {createHash, randomUUID} from "node:crypto";
 import {closeSync, constants, fstatSync, fsyncSync, lstatSync, openSync, unlinkSync, writeFileSync,} from "node:fs";
 import {createClient} from "@supabase/supabase-js";
+import {requireReplayMode} from "../../../scripts/migration-history.mjs";
 import {readPrivateJson} from "../../../scripts/testing/private-state.mjs";
 import {assertPasswordOnly} from "../../../scripts/testing/password-only.mjs";
 import {setTimeout as delay} from "node:timers/promises";
@@ -510,6 +511,7 @@ export async function createFinancialWitness({
 
 /** Execute one guarded native phase; credentials and snapshots stay in the owned private ledger. */
 export async function runUpgradeProbe(mode) {
+    requireReplayMode();
     assert(["--create", "--verify"].includes(mode));
     const owner = process.env.PORTAL_CANDIDATE_OWNER;
     assert.match(owner ?? "", /^luminovia-portal-test-[a-f0-9]{24}$/);

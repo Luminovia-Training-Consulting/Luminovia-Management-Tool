@@ -4,6 +4,7 @@
 import {pathToFileURL} from "node:url";
 import assert from "node:assert/strict";
 import {createHash} from "node:crypto";
+import {requireReplayMode} from "../../scripts/migration-history.mjs";
 import {repository} from "./backup.mjs";
 import {reviewedMigrationFiles} from "./restore-check.mjs";
 
@@ -158,6 +159,7 @@ export function buildBackfillSQL(pending, history) {
 
 // Apply the reviewed transition only under the required data/backup conditions.
 export async function applyReviewedBackfill(sql, root = repository) {
+    requireReplayMode();
     const files = reviewedMigrationFiles(root);
     const sources = await pinnedSources(files);
     const history = JSON.parse(await sql(historySQL));

@@ -3,7 +3,7 @@
  * allowed paths, exact file/migration hashes, public build values and pinned
  * images; worker artifacts retain locked dependencies and license evidence.
  */
-import {installedHistory, migrationSources} from "../../../scripts/migration-history.mjs";
+import {installedHistory, matchesInstalledInventory, migrationSources, storageOnlyHistory, storageOnlyMode} from "../../../scripts/migration-history.mjs";
 import {execFileSync} from "node:child_process";
 import {createHash} from "node:crypto";
 import {closeSync, constants, existsSync, fchmodSync, fstatSync, fsyncSync, linkSync, lstatSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, readSync, realpathSync, rmSync, writeFileSync,} from "node:fs";
@@ -573,8 +573,23 @@ function serviceImages(text) {
     return result;
 }
 
+// Only older, partial compatibility proofs require the original SQL bytes.
+// A proof of the exact installed inventory can use the pinned metadata.
+function releaseHistory(root, tracked, baseline, storageOnly) {
+    if (storageOnly) return storageOnlyHistory(root, tracked, baseline);
+    if (baseline === undefined) return migrationSources(root, tracked);
+    const file = join(root, PG_PROOF);
+    if (existsSync(file)) {
+        plainFile(file, root);
+        const proof = JSON.parse(readWorkerInput(file).toString("utf8"));
+        if (!matchesInstalledInventory(proof.migrationInventory))
+            return migrationSources(root, tracked);
+    }
+    return installedHistory(root, tracked, baseline);
+}
+
 // Bind the expected service inventory and PostgreSQL proof to exact release migrations.
-function runtimeMetadata(sourceRoot, migrations) {
+function runtimeMetadata(sourceRoot, migrations, installedInventory) {
     const images = [
         ...serviceImages(
             readFileSync(
@@ -641,8 +656,9 @@ function runtimeMetadata(sourceRoot, migrations) {
         // migrations append to its byte-exact history. Fresh image promotion still
         // requires a proof of the complete candidate inventory.
         const proven = proof.migrationInventory;
-        const unchangedPrefix =
-            Array.isArray(proven) &&
+        const unchangedPrefix = installedInventory
+            ? matchesInstalledInventory(proven)
+            : Array.isArray(proven) &&
             proven.length > 0 &&
             proven.length <= inventory.length &&
             proven.every(
@@ -744,6 +760,9 @@ export function createRelease(options) {
     const output = resolve(options.outputDirectory);
     const commit = options.commit;
     const rust = process.env.PORTAL_RUST_PACKAGE === "1";
+    const storageOnly = storageOnlyMode();
+    if (storageOnly && (!rust || options.installedBaseline !== "d9d0bed6"))
+        throw new Error("Storage-only packaging requires native binaries and the verified KVM baseline.");
     if (rust && (options.verifyGit === false || sourceRoot !== realpathSync(".")))
         throw new Error("Native packaging requires the verified checkout.");
     const publicKey = options.publicConfig?.publishableKey;
@@ -796,9 +815,7 @@ export function createRelease(options) {
         true,
     );
     const incremental = options.installedBaseline !== undefined;
-    const history = incremental && !existsSync(join(sourceRoot, PG_PROOF))
-        ? installedHistory(sourceRoot, tracked, options.installedBaseline)
-        : migrationSources(sourceRoot, tracked);
+    const history = releaseHistory(sourceRoot, tracked, options.installedBaseline, storageOnly);
     const prefix = [];
     let installedMigrationPrefix = history.installed;
     if (incremental && !installedMigrationPrefix) {
@@ -1010,7 +1027,9 @@ export function createRelease(options) {
         )
             throw new Error("Invalid migration inventory.");
         // Verify proof inventories against the exact staged bytes entering the tar.
-        const runtime = runtimeMetadata(stage, [...prefix, ...migrations]);
+        if (storageOnly && migrations.length)
+            throw new Error("Unexpected migrations in a storage-only package.");
+        const runtime = runtimeMetadata(stage, [...prefix, ...migrations], history.installed !== undefined);
         const list = join(stage, "release-files.list");
         writeFileSync(list, files.map((file) => file.path).join("\0") + "\0", {
             mode: 0o600,

@@ -12,6 +12,7 @@ import {dirname, isAbsolute, join, relative, resolve} from "node:path";
 import {fileURLToPath} from "node:url";
 import {createConfiguration, writeConfiguration,} from "../selfhost/generate-env.mjs";
 import {assertLocalDocker, cleanEnvironment,} from "../../../scripts/runtime-lib.mjs";
+import {requireReplayMode} from "../../../scripts/migration-history.mjs";
 import {maintenanceMigrations} from "./daily-updates.mjs";
 import {migrationTransaction} from "../../../scripts/migration-transaction.mjs";
 
@@ -353,6 +354,7 @@ function copySource(source, target) {
 
 // Create an owned candidate tree from actual source for the native probe.
 export function stageCandidateSource(sourceRoot, scratch) {
+    requireReplayMode();
     for (const item of [
         "scripts",
         // API fixtures import the production response contract and its schemas.
@@ -641,6 +643,7 @@ export async function checkCandidate({
                                          baselineCommit,
                                          proofOutput,
                                      } = {}) {
+    requireReplayMode();
     assert(
         typeof baselineRoot === "string" && isAbsolute(baselineRoot),
         "An explicit archived baseline checkout is required.",

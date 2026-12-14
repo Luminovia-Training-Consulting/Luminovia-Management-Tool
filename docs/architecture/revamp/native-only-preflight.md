@@ -67,6 +67,8 @@ update. Correct the affected handoff under operator supervision.
 Use a verified build with `PORTAL_RUST_PACKAGE=1` and
 `CMS_INSTALLED_BASELINE=d9d0bed6` before enabling storage-only operation.
 The installed updater must already understand the storage-only contract.
+Set repository variable `PORTAL_RUST_STORAGE_ONLY=1` to enforce the same
+requirement when packaging on GitHub. Existing deployments default to 0.
 The manifest must include the exact installed prefix and zero migration
 files. The updater rejects ordinary SQL additions, reviewed SQL plans and
 packages intended for a fresh installation.

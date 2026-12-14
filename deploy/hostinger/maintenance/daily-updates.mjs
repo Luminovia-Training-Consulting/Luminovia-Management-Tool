@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import {execFileSync} from "node:child_process";
 import {createHash} from "node:crypto";
 import {lstatSync, readFileSync} from "node:fs";
-import {migrationSources} from "../../../scripts/migration-history.mjs";
+import {installedInventorySha256, matchesInstalledInventory, migrationSources, requireReplayMode, storageOnlyHistory, storageOnlyMode} from "../../../scripts/migration-history.mjs";
 import {lstat, mkdir, readdir, readFile, writeFile} from "node:fs/promises";
 import {dirname, resolve} from "node:path";
 import {fileURLToPath} from "node:url";
@@ -705,6 +705,7 @@ export async function exportCandidate(plan, component, status, root = ROOT) {
 
 // Use identical bytes for native staging, proof capture and synchronous promotion.
 export function maintenanceMigrations(root = ROOT) {
+    requireReplayMode();
     const {archived, loose} = migrationSources(root);
     for (const name of loose) {
         if (!/^\d{14}_[a-z0-9_]+\.sql$/.test(name)) continue;
@@ -723,9 +724,28 @@ export function migrationInventory(root = ROOT) {
     }));
 }
 
-// Bind the complete migration inventory to one reproducible digest.
+// Validate the installed baseline before using its compact proof identity.
+// Only an isolated compatibility runner needs to read the original SQL.
+function useInstalledInventory(root) {
+    if (!storageOnlyMode()) return false;
+    storageOnlyHistory(root, undefined, process.env.PORTAL_KVM_BASELINE ?? "d9d0bed6");
+    return true;
+}
+
 export async function migrationInventorySha256(root = ROOT) {
-    return sha(JSON.stringify(await migrationInventory(root)));
+    return useInstalledInventory(root) ? installedInventorySha256 : sha(JSON.stringify(migrationInventory(root)));
+}
+
+export function assertPgInventory(proof, root = ROOT) {
+    const message = "PG proof migration sources differ from the candidate.";
+    if (useInstalledInventory(root)) {
+        assert(matchesInstalledInventory(proof.migrationInventory), message);
+        assert.equal(proof.migrationInventorySha256, installedInventorySha256, message);
+        return;
+    }
+    const inventory = migrationInventory(root);
+    assert.deepEqual(proof.migrationInventory, inventory, message);
+    assert.equal(proof.migrationInventorySha256, sha(JSON.stringify(inventory)), message);
 }
 
 // Validate native PostgreSQL candidate proof, including major version, source and completed acceptance conditions.
@@ -794,11 +814,7 @@ export async function capturePgProof(plan, input, root = ROOT) {
     assert.equal(proof.sourceImage, change.from);
     assert.equal(proof.targetImage, change.to);
     assert.equal(proof.sourceCommit, plan.baseCommit);
-    assert.deepEqual(
-        proof.migrationInventory,
-        await migrationInventory(root),
-        "PG proof migration sources differ from the candidate.",
-    );
+    assertPgInventory(proof, root);
     await save(resolve(root, PG_PROOF), proof);
 }
 

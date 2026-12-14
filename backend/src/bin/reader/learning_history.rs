@@ -33,7 +33,8 @@ struct Hook {
     event: &'static str,
     name: &'static str,
     routine: &'static str,
-    body: &'static str,
+    // Exact PostgreSQL 17 pg_get_functiondef fingerprint under pg_catalog.
+    definition: &'static str,
     guard: &'static str,
 }
 
@@ -48,7 +49,7 @@ const HOOKS: &[Hook] = &[
         event: "BEFORE INSERT OR UPDATE OF status",
         name: "course_enrolment_pin_content_version",
         routine: "pin_course_content_version",
-        body: "begin if new.status in ('enrolled', 'completed') and new.course_content_version is null then select max(revision.version) into new.course_content_version from private.course_content_revisions revision where revision.course_run_id = new.course_run_id; end if; return new; end;",
+        definition: "e936f3669888b7afc429a80915786890e23670372ecb05459a6e275f7c872797",
         guard: r#"((current_setting('luminovia.pin_operation',true)='insert-v1' and (
  starts_with(current_query(),'with changed as (insert into private.enrol_write_registration(') or
  starts_with(current_query(),'insert into private.participant_assign_enrolments(') or
@@ -61,7 +62,7 @@ const HOOKS: &[Hook] = &[
         event: "BEFORE INSERT",
         name: "course_enrolment_pin_completion_policy",
         routine: "pin_course_completion_policy",
-        body: "begin if new.status in ('enrolled', 'completed') then perform 1 from public.course_runs where id = new.course_run_id for no key update; select max(version) into new.course_completion_policy_version from private.course_completion_policies where run_id = new.course_run_id; end if; return new; end;",
+        definition: "0a127655daeee0e35b0de8c53e805f55824807f98058cd3301532826fdb387cf",
         guard: r#"current_setting('luminovia.pin_operation',true)='insert-v1' and (
  starts_with(current_query(),'with changed as (insert into private.enrol_write_registration(') or
  starts_with(current_query(),'insert into private.participant_assign_enrolments(') or
@@ -76,7 +77,7 @@ pub(super) fn install(out: &mut impl Write, login: &str) -> io::Result<()> {
         event,
         name,
         routine,
-        body,
+        definition,
         guard,
     } in HOOKS
     {
@@ -98,7 +99,7 @@ select (case when exists(select from pg_trigger t join pg_proc p on p.oid=t.tgfo
  and t.tgfoid=to_regprocedure('private.{routine}()') and l.lanname='plpgsql'
  and p.prokind='f' and p.provolatile='v' and p.proparallel='u' and not p.proretset and not p.proisstrict
  and p.prorettype='trigger'::regtype and p.prosecdef and p.proconfig=array['search_path=""']::text[]
- and btrim(regexp_replace(p.prosrc,'[[:space:]]+',' ','g'))=$body${body}$body$
+ and encode(sha256(convert_to(pg_get_functiondef(p.oid),'UTF8')),'hex')='{definition}'
  and (pg_get_triggerdef(t.oid)=$expected$CREATE TRIGGER {name} {event} ON {TABLE} FOR EACH ROW EXECUTE FUNCTION private.{routine}()$expected$
  or pg_get_triggerdef(t.oid)=replace(pg_get_triggerdef(probe.oid),'CREATE TRIGGER '||probe.tgname||' ','CREATE TRIGGER {name} ')))
  then '{login}' else '' end)::regrole;

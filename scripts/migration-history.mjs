@@ -104,9 +104,52 @@ function migrationTail(root, hasBaseline) {
   return loose;
 }
 
-// The installed controller verifies this same inventory against its own
-// applied rows. Ordinary KVM releases have no use for the historical SQL.
-// A database-image promotion still needs every original byte for its proof.
+// The controller verifies the version and content inventory against installed
+// rows. Image proofs additionally bind the exact reviewed filenames.
+const installedPrefix = Object.freeze({
+  count: 784,
+  through: lastPrefixVersion,
+  sha256: "c2024add8f4ad4d00782487dba8aa62aadd6a9ec53df74dedc50f05004b71110",
+});
+export const installedInventorySha256 =
+  "0fb36a6501960888456504782d5cae634b06ce7127e0a1099ab7e91bbe2c3f3b";
+
+export function matchesInstalledInventory(entries) {
+  if (
+    !Array.isArray(entries) ||
+    entries.length !== installedPrefix.count ||
+    digest(JSON.stringify(entries)) !== installedInventorySha256
+  )
+    return false;
+  const rows = entries.map(({ path, sha256 }) => ({
+    sha256,
+    version: path.slice("supabase/migrations/".length).slice(0, 14),
+  }));
+  return (
+    rows.at(-1).version === installedPrefix.through &&
+    digest(JSON.stringify(rows)) === installedPrefix.sha256
+  );
+}
+
+export function storageOnlyMode() {
+  const mode = process.env.PORTAL_RUST_STORAGE_ONLY ?? "0";
+  if (mode !== "0" && mode !== "1")
+    throw new Error("Invalid PORTAL_RUST_STORAGE_ONLY value.");
+  return mode === "1";
+}
+
+export function requireReplayMode() {
+  if (storageOnlyMode())
+    throw new Error("Storage-only mode forbids SQL replay. Use a separate isolated rehearsal.");
+}
+
+export function storageOnlyHistory(root, tracked, build) {
+  const history = installedHistory(root, tracked, build);
+  if (history.loose.length)
+    throw new Error("Storage-only releases cannot include SQL migrations.");
+  return history;
+}
+
 export function installedHistory(root, tracked, build) {
   if (build !== "d9d0bed6")
     throw new Error("Unverified installed migration baseline.");
@@ -121,11 +164,7 @@ export function installedHistory(root, tracked, build) {
   return {
     archived: new Map(),
     loose: migrationTail(root, true),
-    installed: {
-      count: 784,
-      through: lastPrefixVersion,
-      sha256: "c2024add8f4ad4d00782487dba8aa62aadd6a9ec53df74dedc50f05004b71110",
-    },
+    installed: { ...installedPrefix },
   };
 }
 
@@ -140,6 +179,7 @@ export function migrationBlobId(bytes) {
 /** Expand all inputs only into a fresh directory owned by a disposable
  * rehearsal. The caller removes the entire workspace on any failure. */
 export async function stageMigrationDirectory(root, directory) {
+  requireReplayMode();
   await writeMigrations(root, directory, migrationSources(root));
 }
 
@@ -169,6 +209,7 @@ async function writeMigrations(root, directory, { archived, loose }) {
  * untouched and use the same staged input for initial creation and db push.
  * The Edge runtime starts separately from the original project directory. */
 export async function withMigrationWorkspace(root, parent, operation) {
+  requireReplayMode();
   const inputs = migrationSources(root);
   if (!inputs.archived.size) return operation(root);
   const { mkdir, mkdtemp, rm, writeFile } = await import("node:fs/promises");

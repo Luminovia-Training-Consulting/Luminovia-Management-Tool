@@ -59,7 +59,7 @@ discovered by the canonical maintenance-test inventory. They use controlled SDK
 fixtures; **the new combined native retained-data run remains required** before
 claiming this witness passed on real Auth, PostgreSQL and Storage.
 
-The current accepted baseline is main
+The historical retained-data fixture used main
 `1de544d872706eebc95a942a1956254ed87ae40d`, with **36** released migration files.
 Their bytes remain unchanged by this witness. The historical native pass on
 `5876224200fc72d5d7fb312f03eb5e58a582d8c1` used the older 26-migration baseline
@@ -77,6 +77,21 @@ Record the exact tested candidate commit, baseline, discovered migration/API-sui
 counts, both equal financial receipts and checked owned cleanup. The 36-migration
 native run is still pending. An unchanged database image is a retained-data/source
 upgrade check, not proof of a PostgreSQL image-version upgrade.
+
+## KVM 1 storage-only mode
+
+A storage-only package requires `PORTAL_RUST_STORAGE_ONLY=1`,
+`PORTAL_RUST_PACKAGE=1` and `PORTAL_KVM_BASELINE=d9d0bed6`. This mode
+targets the installed KVM database. It rejects forward SQL files, migration
+replay and local upgrade fixtures. The updater checks all 784 installed
+source digests through `20261213161000` before applying a release.
+
+Run any PG17 image rehearsal separately on a disposable compatibility runner
+with the original SQL sources and storage-only mode disabled. Capture and
+promotion on a storage-only runner verify the proof against both pinned
+inventories, including the full source paths, without expanding the archive.
+Image digests, the source commit and the retained-data checks remain required.
+A digest alone never authorises an image change.
 
 ## PostgreSQL and automatic recovery
 

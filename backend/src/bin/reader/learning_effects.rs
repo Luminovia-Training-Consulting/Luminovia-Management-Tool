@@ -76,7 +76,8 @@ struct Hook {
     name: &'static str,
     routine: &'static str,
     privileged: bool,
-    body: &'static str,
+    // Exact PostgreSQL 17 pg_get_functiondef fingerprint under pg_catalog.
+    definition: &'static str,
     guard: &'static str,
 }
 
@@ -92,7 +93,7 @@ const HOOKS: &[Hook] = &[
         name: "copy_wiki_revision_attachments",
         routine: "copy_wiki_revision_attachments",
         privileged: true,
-        body: "begin insert into private.wiki_revision_attachments(page_id,revision,version_id,added_by) select new.page_id,new.version,a.version_id,a.added_by from private.wiki_revision_attachments a where a.page_id=new.page_id and a.revision=new.version-1; return new; end",
+        definition: "6956852ed080b19df6b26916ea2891da974eee25d58f7d5816205681dc25e6aa",
         guard: WIKI_GUARD,
     },
     Hook {
@@ -100,7 +101,7 @@ const HOOKS: &[Hook] = &[
         name: "copy_wiki_revision_course_templates",
         routine: "copy_wiki_revision_course_templates",
         privileged: true,
-        body: "begin insert into private.wiki_revision_course_templates(page_id,revision,template_id) select new.page_id,new.version,r.template_id from private.wiki_revision_course_templates r where r.page_id=new.page_id and r.revision=new.version-1; return new; end",
+        definition: "55ffc150902fd65937ada1421d33e71b1b1433e1731fe5e688cf74ecbbc26621",
         guard: WIKI_GUARD,
     },
     Hook {
@@ -108,7 +109,7 @@ const HOOKS: &[Hook] = &[
         name: "course_quiz_answer_drafts_consumed",
         routine: "clear_accepted_quiz_answer_draft",
         privileged: false,
-        body: "begin delete from private.course_quiz_answer_drafts where run_id = new.run_id and quiz_version = new.quiz_version and user_id = new.user_id; return null; end;",
+        definition: "ac046cb3ab8d4c0de92fde7a00c306ea73746ab914c513258f8dea536c62c0e2",
         guard: r#"current_setting('request.path',true) in ('/rpc/course_workspace_action','/rpc/academy_learning_action')
  and current_setting('luminovia.ws_action',true)='quiz_attempt'
  and current_setting('luminovia.quiz_draft_effect',true)='accepted-v1'
@@ -121,7 +122,7 @@ const HOOKS: &[Hook] = &[
         name: "course_quiz_answer_drafts_superseded",
         routine: "clear_superseded_quiz_answer_drafts",
         privileged: false,
-        body: "begin delete from private.course_quiz_answer_drafts where run_id = new.run_id and quiz_version < new.version; return null; end;",
+        definition: "f394cea08b59508480c98c2f3895d45dcabb5ba77e9773c662574e1540987a24",
         guard: r#"(current_setting('request.path',true)='/rpc/course_question_bank_action'
  or (current_setting('request.path',true) in ('/rpc/course_workspace_action','/rpc/academy_learning_action')
  and current_setting('luminovia.ws_action',true)='quiz_config'))
@@ -141,7 +142,7 @@ pub(super) fn install(out: &mut impl Write, login: &str) -> io::Result<()> {
         name,
         routine,
         privileged,
-        body,
+        definition,
         guard,
     } in HOOKS
     {
@@ -157,7 +158,7 @@ select (case when exists(select from pg_trigger t join pg_proc p on p.oid=t.tgfo
  and p.prokind='f' and p.provolatile='v' and p.proparallel='u' and not p.proretset and not p.proisstrict
  and p.prorettype='trigger'::regtype and p.prosecdef={privileged}
  and p.proconfig=array['search_path=""']::text[]
- and btrim(regexp_replace(p.prosrc,'[[:space:]]+',' ','g'))=$body${body}$body$
+ and encode(sha256(convert_to(pg_get_functiondef(p.oid),'UTF8')),'hex')='{definition}'
  and (pg_get_triggerdef(t.oid)=$expected$CREATE TRIGGER {name} AFTER INSERT ON {table} FOR EACH ROW EXECUTE FUNCTION private.{routine}()$expected$
  or pg_get_triggerdef(t.oid)=replace(pg_get_triggerdef(probe.oid),'CREATE TRIGGER {PROBE} ','CREATE TRIGGER {name} ')))
  then '{login}' else '' end)::regrole;
