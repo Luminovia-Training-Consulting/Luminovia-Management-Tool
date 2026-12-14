@@ -10,9 +10,8 @@ use sqlx::{Row, postgres::PgRow};
 const ACCESS: &str = "select r.authorized, exists(select from private.reader_grants where permission='finance.gross.read'),
  m.organisation_id::text, exists(select from private.reader_roles where role in ('lecturer','senior_lecturer'))
  from private.dashboard_reader r left join private.dashboard_memberships m on true limit 1";
-const PLATFORM: &str = "select claim_id::text,job_currency,claim_currency,offer_currency,
- ledger_currency,ledger_total::text,offer_total::text,revised_platform::text,
- ledger_platform::text,offer_platform::text from private.commission_claim_inputs
+const PLATFORM: &str = "select job_currency,claim_currency,
+ ledger_currency,ledger_total::text,revised_platform::text,ledger_platform::text from private.commission_claim_inputs
  where claim_id is not null limit $1";
 // This projection is disjoint from commission_claim_inputs and requires both
 // gross and finance access for internal revenue. Prices belong to jobs, not
@@ -118,16 +117,13 @@ impl InvoiceRepository {
 fn platform(row: PgRow) -> Result<Input, ReadError> {
     let text = |key: &str| row.try_get::<Option<&str>, _>(key);
     let currency = text("ledger_currency")?
-        .or(text("offer_currency")?)
         .or(text("claim_currency")?)
         .or(text("job_currency")?)
         .ok_or(ReadError::Invalid)?;
-    let gross = text("ledger_total")?.or(text("offer_total")?);
-    let platform = text("revised_platform")?
-        .or(text("ledger_platform")?)
-        .or(text("offer_platform")?);
-    let (amount, total) = match (text("claim_id")?, platform, gross) {
-        (Some(_), Some(fee), Some(price)) => (cents(fee)?, cents(price)?),
+    let gross = text("ledger_total")?;
+    let platform = text("revised_platform")?.or(text("ledger_platform")?);
+    let (amount, total) = match (platform, gross) {
+        (Some(fee), Some(price)) => (cents(fee)?, cents(price)?),
         _ => (0, 0),
     };
     Input::platform(currency.into(), amount, total).map_err(|_| ReadError::Invalid)

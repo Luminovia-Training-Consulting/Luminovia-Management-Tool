@@ -137,22 +137,15 @@ where c.status in ('confirmed','cancelled') and (select operational from private
        revision.rate as revised_rate, revision.total as revised_total,
        a.platform_percent as revised_percent,a.platform_total_amount as revised_platform,
        a.lecturer_net_amount as revised_net,a.lecturer_net_total_amount as revised_net_total,
-       run_source.organisation_id as run_organisation_id, fallback.customer_name as job_customer_name,
-       claim_source.lecturer_id as claim_lecturer_id, claim_time.created_at as claimed_at
+       r.organisation_id as run_organisation_id, j.customer_name as job_customer_name,
+       c.lecturer_id as claim_lecturer_id, c.created_at as claimed_at
 from public.jobs j
 left join private.job_commission_offers f on f.job_id=j.id
 left join public.course_runs r on r.id=j.course_run_id
 left join public.organisations o on o.id=coalesce(f.organisation_id,r.organisation_id)
-left join private.claim_revenue_ledger l on l.job_id=f.job_id and exists (
-  select 1 from public.job_claims active where active.id=l.claim_id and active.status='confirmed'
-)
 left join public.job_claims c on c.job_id=j.id and c.status='confirmed'
-  and (f.job_id is null or c.id=l.claim_id)
+left join private.claim_revenue_ledger l on l.claim_id=c.id and l.job_id=j.id
 left join public.profiles p on p.id=coalesce(l.lecturer_id,c.lecturer_id)
-left join lateral(select r.organisation_id where f.organisation_id is null) run_source on true
-left join lateral(select j.customer_name where o.name is null) fallback on true
-left join lateral(select c.lecturer_id where l.lecturer_id is null) claim_source on true
-left join lateral(select c.created_at where l.accepted_at is null) claim_time on true
 left join lateral (
   select accepted->>'amount' as rate, accepted->>'total_amount' as total
   from private.assignment_amendments where claim_id=c.id order by version desc limit 1

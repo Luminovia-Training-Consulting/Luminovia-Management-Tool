@@ -201,8 +201,14 @@ fn render(rows: Vec<PgRow>, slots: Vec<(String, String, String)>) -> Result<Vec<
     for row in rows {
         let required = |key: &str| row.try_get::<&str, _>(key);
         let text = |key: &str| row.try_get::<Option<&str>, _>(key);
+        // A live offer can change after acceptance. Only a locked ledger or
+        // amendment can price a confirmed assignment, even on legacy imports.
+        let assigned = text("claim_id")?.is_some();
         let first = |keys: &[&str]| -> Result<Option<i64>, ReadError> {
             for key in keys {
+                if assigned && key.starts_with("offer_") {
+                    continue;
+                }
                 if let Some(value) = text(key)? {
                     return cents(value).map(Some);
                 }
@@ -210,7 +216,11 @@ fn render(rows: Vec<PgRow>, slots: Vec<(String, String, String)>) -> Result<Vec<
             Ok(None)
         };
         let id = required("job_id")?;
-        let commissioned = text("offer_id")?.is_some();
+        let commissioned = if assigned {
+            text("ledger_currency")?.is_some()
+        } else {
+            text("offer_id")?.is_some()
+        };
         let currency = if commissioned {
             text("ledger_currency")?.or(text("offer_currency")?)
         } else {
