@@ -1432,6 +1432,7 @@ test("the pinned compact history reaches the updater and Academy as the same ori
     assert.deepEqual(manifest.migrations, original.map(({version,name,source})=>({
         version, path: "supabase/migrations/" + version + "_" + name + ".sql", sha256:digest(source),
     })));
+    put(archivePath, readFileSync(join(repositoryRoot, archivePath)));
     const delta = release({installedBaseline: "d9d0bed6", outputDirectory: join(root, "delta")}).manifest;
     assert.deepEqual(delta.installedMigrationPrefix, {
         count: 784, through: "20261213161000",
