@@ -117,13 +117,13 @@ async fn audit(db: &mut PgConnection, action: &str, id: &str, details: Value) ->
 pub(super) async fn save(db: &mut PgConnection, input: Input) -> Result<Value> {
     calendar_effects::profile(db).await?;
     calendar_effects::actor_mutex(db).await?;
-    save_locked(db, input, &mut calendar_effects::Zones::default()).await
+    save_locked(db, input, &mut calendar_effects::Validation::default()).await
 }
 
 pub(super) async fn save_locked(
     db: &mut PgConnection,
     input: Input,
-    zones: &mut calendar_effects::Zones,
+    zones: &mut calendar_effects::Validation,
 ) -> Result<Value> {
     let id = input.p_id.to_ascii_lowercase();
     parse_uuid_bytes(&id).map_err(|_| BAD)?;
@@ -180,7 +180,7 @@ pub(super) async fn save_locked(
         )
     };
     if entry.kind == "unavailable" {
-        calendar_effects::available(db, start, end).await?;
+        zones.available(db, true, start, end).await?;
     }
     let mut cmd = sqlx::query(query)
         .bind(&id)

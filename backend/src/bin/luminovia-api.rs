@@ -1,6 +1,9 @@
 //! Opt-in loopback HTTP transport for the Rust backend.
 //! Optional application routes require explicit operator configuration.
 
+#[cfg(feature = "finance-api")]
+#[path = "common/account_auth.rs"]
+mod account_auth;
 #[cfg(feature = "calendar-api")]
 mod calendar;
 #[cfg(feature = "finance-api")]

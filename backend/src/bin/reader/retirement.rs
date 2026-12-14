@@ -14,25 +14,25 @@ const LIMIT: u64 = 128 * 1024;
 const MAX_BATCH: usize = 32;
 const MAX_WINDOW: u64 = 86400;
 
-fn reject() -> io::Error {
+pub(super) fn reject() -> io::Error {
     io::Error::new(
         io::ErrorKind::InvalidData,
         "RPC retirement refused: incomplete, changed, expired or out-of-scope review",
     )
 }
-fn require(check: bool) -> io::Result<()> {
+pub(super) fn require(check: bool) -> io::Result<()> {
     if check { Ok(()) } else { Err(reject()) }
 }
-fn sha(bytes: &[u8]) -> String {
+pub(super) fn sha(bytes: &[u8]) -> String {
     format!("{:x}", Sha256::digest(bytes))
 }
-fn digest(s: &str) -> bool {
+pub(super) fn digest(s: &str) -> bool {
     s.len() == 64
         && s.bytes()
             .all(|b| b.is_ascii_digit() || matches!(b, b'a'..=b'f'))
         && !s.bytes().all(|b| b == b'0')
 }
-fn read(path: &str) -> io::Result<Vec<u8>> {
+pub(super) fn read(path: &str) -> io::Result<Vec<u8>> {
     require(std::fs::symlink_metadata(path)?.is_file())?;
     let f = File::open(path)?;
     let meta = f.metadata()?;
@@ -42,12 +42,12 @@ fn read(path: &str) -> io::Result<Vec<u8>> {
     require(bytes.len() as u64 == meta.len())?;
     Ok(bytes)
 }
-fn registry() -> String {
+pub(super) fn registry() -> String {
     let mut routes = PortalRequest::paths().copied().collect::<Vec<_>>();
     routes.sort_unstable();
     sha(routes.join("\n").as_bytes())
 }
-fn names_ok(names: &[&str]) -> io::Result<()> {
+pub(super) fn names_ok(names: &[&str]) -> io::Result<()> {
     require((1..=MAX_BATCH).contains(&names.len()) && names.windows(2).all(|p| p[0] < p[1]))?;
     for name in names {
         require(
@@ -112,7 +112,7 @@ struct Review {
 
 // A fixed set of built-in types. Never interpolate pg_get_function_arguments,
 // a regprocedure spelling, arbitrary type names or a signed free-form string.
-fn input_type(oid: u32) -> io::Result<&'static str> {
+pub(super) fn input_type(oid: u32) -> io::Result<&'static str> {
     Ok(match oid {
         16 => "bool",
         20 => "int8",
@@ -249,7 +249,7 @@ select jsonb_build_object(
     ))
 }
 
-const SETTINGS: &str = "set local search_path=pg_catalog,pg_temp;
+pub(super) const SETTINGS: &str = "set local search_path=pg_catalog,pg_temp;
 set local statement_timeout='30s';
 set local lock_timeout='2s';
 set local standard_conforming_strings=on;

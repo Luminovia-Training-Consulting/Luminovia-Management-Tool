@@ -264,6 +264,12 @@ mod receipts;
 mod reconciliation;
 #[path = "reader/release.rs"]
 mod release;
+#[path = "reader/removal.rs"]
+mod removal;
+#[path = "reader/removal_assignment.rs"]
+mod removal_assignment;
+#[path = "reader/removal_storage.rs"]
+mod removal_storage;
 #[path = "reader/replacements.rs"]
 mod replacements;
 #[path = "reader/requests.rs"]
@@ -272,6 +278,8 @@ mod requests;
 mod reservations;
 #[path = "reader/retirement.rs"]
 mod retirement;
+#[path = "reader/retirement_private.rs"]
+mod retirement_private;
 #[path = "reader/roster.rs"]
 mod roster;
 #[path = "reader/search.rs"]
@@ -411,6 +419,45 @@ fn main() -> io::Result<()> {
             )
     };
     let first = args.next();
+    if matches!(first.as_deref(), Some("--removal-worker" | "--removal-pin")) {
+        let usage = || {
+            io::Error::other(
+                "expected --removal-worker REVIEW EXECUTOR or --removal-pin EXECUTOR SOCKET DATABASE",
+            )
+        };
+        let login = args.next().filter(valid).ok_or_else(usage)?;
+        if first.as_deref() == Some("--removal-pin") {
+            let socket = args.next().ok_or_else(usage)?;
+            let database = args
+                .next()
+                .filter(|_| args.next().is_none())
+                .ok_or_else(usage)?;
+            return removal::pin(&login, &socket, &database);
+        }
+        let worker = args
+            .next()
+            .filter(valid)
+            .filter(|_| args.next().is_none())
+            .ok_or_else(usage)?;
+        return removal::install(&mut io::stdout().lock(), &login, &worker);
+    }
+    if first.as_deref() == Some("--private-retirement-catalogue") {
+        let names = args
+            .next()
+            .filter(|_| args.next().is_none())
+            .ok_or_else(|| io::Error::other("Expected sorted private business RPC names"))?;
+        return retirement_private::catalogue(&mut io::stdout().lock(), &names);
+    }
+    if first.as_deref() == Some("--private-retirement-plan") {
+        let (Some(catalogue), Some(review), Some(pin), None) =
+            (args.next(), args.next(), args.next(), args.next())
+        else {
+            return Err(io::Error::other(
+                "Expected catalogue, reviewed manifest and manifest SHA-256",
+            ));
+        };
+        return retirement_private::plan(&mut io::stdout().lock(), &catalogue, &review, &pin);
+    }
     if first.as_deref() == Some("--retirement-catalogue") {
         let names = args
             .next()
@@ -534,6 +581,26 @@ fn main() -> io::Result<()> {
             mail_settings::writer(&mut out, &login)?;
         }
         return writeln!(out, "commit;");
+    }
+    if matches!(
+        first.as_deref(),
+        Some("--removal-storage" | "--removal-account-storage")
+    ) {
+        let login = args
+            .next()
+            .filter(valid)
+            .filter(|login| luminovia_backend::invoice_repository::removal::fence::valid(login))
+            .filter(|_| args.next().is_none())
+            .ok_or_else(|| {
+                io::Error::other(
+                    "Usage: luminovia-reader --removal-storage dedicated_removal_login",
+                )
+            })?;
+        return removal_storage::install(
+            &mut io::stdout().lock(),
+            &login,
+            first.as_deref() == Some("--removal-account-storage"),
+        );
     }
     if first.as_deref() == Some("--chat-keys") {
         if let Some(login) = args.next().filter(valid).filter(|_| args.next().is_none()) {

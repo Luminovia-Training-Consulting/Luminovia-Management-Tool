@@ -209,7 +209,6 @@ public.invitation_requests private.company_participant_memberships x.invitation_
 public.invoices private.invoice_series_credits x.invoice_id=p.id
 public.invoices private.lecturer_expenses x.invoice_id=p.id
 public.invoices public.invoice_items x.invoice_id=p.id
-public.invoices public.payment_records x.invoice_id=p.id
 public.job_claims private.academy_course_instructors x.claim_id=p.id
 public.job_claims private.assignment_change_requests x.claim_id=p.id
 public.job_claims private.assignment_removal_appeals x.claim_id=p.id
@@ -311,4 +310,3 @@ public.organisations public.course_templates x.owner_organisation_id=p.id
 public.organisations public.invitation_requests x.organisation_id=p.id
 public.organisations public.organisation_contacts x.organisation_id=p.id
 public.organisations public.organisation_private_details x.organisation_id=p.id
-public.payment_records private.invoice_series_credits x.payment_id=p.id

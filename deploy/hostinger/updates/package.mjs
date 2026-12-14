@@ -326,6 +326,7 @@ const RUST_OPTIONAL_FILES = [
     "deploy/hostinger/finance/luminovia-worker@.service",
     "deploy/hostinger/finance/luminovia-worker@mail.service.d/isolation.conf",
     "deploy/hostinger/finance/luminovia-worker@webhook.service.d/isolation.conf",
+    "deploy/hostinger/finance/luminovia-worker@removal.service.d/isolation.conf",
     "deploy/hostinger/finance/native-compose.yml",
     "deploy/hostinger/finance/native-database.conf",
     "deploy/hostinger/finance/native-database.md",

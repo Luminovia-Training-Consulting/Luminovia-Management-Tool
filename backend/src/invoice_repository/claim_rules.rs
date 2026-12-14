@@ -97,11 +97,20 @@ pub(super) async fn check(
     .bind(request)
     .execute(&mut *db)
     .await?;
-    let row=sqlx::query("select rejected,blocked,accepted,internal_course,own_lecturers_only,direct_staffing,roster,
+    // Take the job mutex before the membership read, including for recorded
+    // courses. A released or cancelled claim does not occupy a position.
+    sqlx::query("select id from private.claim_rule_locked_job for update")
+        .fetch_optional(&mut *db)
+        .await?
+        .ok_or(ReadError::Denied)?;
+    let row=sqlx::query("select occupied,rejected,blocked,accepted,internal_course,own_lecturers_only,direct_staffing,roster,
         status,state,audience,selection_ends_at::text,invited,training,authorized_publication,provisional,
         claim_deadline::text,first_start::text,qualification,self_teacher,manager,approved,prior_active,
         commissioned,statement_timestamp()::text checked_at from private.claim_rule_facts")
         .fetch_optional(&mut *db).await?.ok_or(ReadError::Denied)?;
+    if flag(&row, "occupied")? {
+        return Err(ReadError::Conflict);
+    }
     // The import and recorded-course commands create zero-fee internal
     // assignments. Only allocation computes a commercial quote and ledger.
     if !allocation && flag(&row, "commissioned")? {
@@ -109,7 +118,7 @@ pub(super) async fn check(
     }
     let deadline = admission(&row)?.map(utc).unwrap_or_default();
     sqlx::query(
-        "select set_config('luminovia.claim_checked','rust-v1',true),
+        "select set_config('luminovia.claim_checked','rust-v2',true),
         set_config('luminovia.claim_until',$1,true),set_config('luminovia.claim_ledger',$2,true)",
     )
     .bind(deadline)

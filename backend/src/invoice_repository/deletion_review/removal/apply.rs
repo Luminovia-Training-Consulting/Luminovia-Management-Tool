@@ -3,6 +3,7 @@ use super::*;
 // SQL three-valued predicates cannot be used as evidence that a referenced
 // row is owned. Even a cascading FK must point into the exact reviewed set.
 pub(super) async fn check_references(db: &mut PgConnection, c: &Catalog, s: &Scope) -> Result<()> {
+    s.preserve_payments(c)?;
     for (parent, predicate) in &s.0 {
         catalog::table(parent)?;
         for fk in c.references(parent) {
@@ -49,21 +50,19 @@ pub(super) async fn run(mut state: Verified, p: &Permit<'_>) -> Result<()> {
         .bind(p.permit())
         .execute(&mut *db)
         .await?;
-    if let Some(pred) = s.selector("public.documents") {
-        let sql = format!(
-            "update public.documents x set current_version_id=null where ({pred}) and current_version_id is not null"
-        );
-        sqlx::query(AssertSqlSafe(sql))
-            .persistent(false)
-            .execute(&mut *db)
-            .await?;
-    }
+    let assignment = assignment::capture(db, op).await?;
     // Freeze exact identities once. Parent links can disappear while processing
     // the reverse-order queue. Never rerun a stored or user-provided selector.
     let mut pending = Vec::new();
     let mut total = 0;
     for (table, predicate) in &s.0 {
         catalog::table(table)?;
+        let expected = op.expected.as_ref().ok_or(CHANGED)?["counts"][table]
+            .as_u64()
+            .ok_or(CHANGED)?;
+        if expected == 0 {
+            continue;
+        }
         let keys = primary_key(db, table).await?;
         let select =
             format!("select row({keys})::text from {table} x where {predicate} limit 50001");
@@ -77,17 +76,29 @@ pub(super) async fn run(mut state: Verified, p: &Permit<'_>) -> Result<()> {
         if total > LIMIT {
             return Err(ReadError::TooLarge);
         }
-        let expected = &op.expected.as_ref().ok_or(CHANGED)?["counts"][table];
-        if expected.as_u64() != Some(ids.len() as u64) {
+        if expected != ids.len() as u64 {
             return Err(CHANGED);
         }
         if !ids.is_empty() {
-            pending.push((table, keys, ids))
+            pending.push((table, keys, ids, view(db, table).await?))
         }
     }
     let target = root(&op.result.kind)?;
-    if !pending.iter().any(|(t, _, _)| t.as_str() == target) {
+    if !pending.iter().any(|(t, _, _, _)| t.as_str() == target) {
         return Err(CHANGED);
+    }
+    for (table, keys, ids, relation) in &pending {
+        if table.as_str() == "public.documents" {
+            bind_keys(db, ids).await?;
+            let sql = format!(
+                "update {relation} x set current_version_id=null where row({keys})::text=any($1::text[]) and current_version_id is not null"
+            );
+            sqlx::query(AssertSqlSafe(sql))
+                .persistent(false)
+                .bind(ids)
+                .execute(&mut *db)
+                .await?;
+        }
     }
     // A write trigger may have changed a reference when breaking a version
     // cycle. Recheck all dependencies before the first physical deletion.
@@ -97,8 +108,9 @@ pub(super) async fn run(mut state: Verified, p: &Permit<'_>) -> Result<()> {
         let n = remaining.len();
         let mut retry = Vec::new();
         for entry in remaining.into_iter().rev() {
-            let (table, keys, ids) = entry;
-            let sql = format!("delete from {table} x where row({keys})::text=any($1::text[])");
+            let (_, keys, ids, relation) = entry;
+            bind_keys(db, ids).await?;
+            let sql = format!("delete from {relation} x where row({keys})::text=any($1::text[])");
             sqlx::query("savepoint removal_relation")
                 .execute(&mut *db)
                 .await?;
@@ -129,7 +141,7 @@ pub(super) async fn run(mut state: Verified, p: &Permit<'_>) -> Result<()> {
         }
         remaining = retry;
     }
-    for (table, keys, ids) in pending {
+    for (table, keys, ids, _) in pending {
         let sql =
             format!("select 1 from {table} x where row({keys})::text=any($1::text[]) limit 1");
         if sqlx::query(AssertSqlSafe(sql))
@@ -143,9 +155,12 @@ pub(super) async fn run(mut state: Verified, p: &Permit<'_>) -> Result<()> {
         }
     }
     manifest::target_absent(db, op).await?;
+    if let Some(claim) = assignment {
+        claim.reconcile(db, op).await?;
+    }
     manifest::storage_absent(db, op).await?;
     preflight::permit(db, p).await?;
-    let result=sqlx::query("update private.deletion_operations set applied=true where id=$1::text::uuid and actor_id=auth.uid() and not applied and status in ('pending','failed')")
+    let result=sqlx::query("update private.removal_operations set applied=true where id=$1::text::uuid and actor_id=auth.uid() and not applied and status in ('pending','failed')")
  .bind(p.operation_id()).execute(db).await?;
     if result.rows_affected() != 1 {
         return Err(CHANGED);
@@ -173,4 +188,42 @@ async fn primary_key(db: &mut PgConnection, table: &str) -> Result<String> {
         .map(|k| format!("x.{k}"))
         .collect::<Vec<_>>()
         .join(","))
+}
+
+async fn bind_keys(db: &mut PgConnection, ids: &[String]) -> Result<()> {
+    let encoded = serde_json::to_string(ids).map_err(|_| INVALID)?;
+    if encoded.len() > BYTES {
+        return Err(ReadError::TooLarge);
+    }
+    sqlx::query("select set_config('private.removal_keys',$1,true)")
+        .bind(encoded)
+        .execute(db)
+        .await?;
+    Ok(())
+}
+async fn view(db: &mut PgConnection, table: &str) -> Result<String> {
+    catalog::table(table)?;
+    let oid=sqlx::query_scalar::<_,i64>("select t.oid::bigint from pg_class t join pg_class v on v.relname='removal_'||t.oid::text
+    and v.relnamespace='private'::regnamespace and v.relkind='v'
+    where t.oid=$1::text::regclass and has_table_privilege(current_user,v.oid,'DELETE')
+    and has_table_privilege(current_user,v.oid,'SELECT')
+    and exists(select from pg_trigger g where g.tgrelid=t.oid and g.tgenabled in ('O','A')
+        and g.tgfoid='private.guard_permanent_deletion()'::regprocedure)
+    and (t.oid<>'public.documents'::regclass or has_column_privilege(current_user,v.oid,'current_version_id','UPDATE'))")
+    .bind(table).fetch_optional(db).await?.ok_or(DENIED)?;
+    Ok(format!("private.removal_{oid}"))
+}
+pub(super) async fn check_access(
+    db: &mut PgConnection,
+    op: &Operation,
+    scope: &Scope,
+) -> Result<()> {
+    let counts = &op.expected.as_ref().ok_or(CHANGED)?["counts"];
+    for (t, _) in &scope.0 {
+        if counts[t].as_u64().ok_or(CHANGED)? > 0 {
+            view(db, t).await?;
+            primary_key(db, t).await?;
+        }
+    }
+    Ok(())
 }

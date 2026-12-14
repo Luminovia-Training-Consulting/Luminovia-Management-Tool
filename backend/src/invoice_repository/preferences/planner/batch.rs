@@ -214,7 +214,7 @@ async fn personal_event(
     db: &mut PgConnection,
     op: &Operation,
     values: &Value,
-    zones: &mut calendar_effects::Zones,
+    zones: &mut calendar_effects::Validation,
 ) -> Result<(String, Option<i32>)> {
     if op.action == "delete" {
         let id = op.id.clone().ok_or(BAD)?;
@@ -240,7 +240,7 @@ async fn personal_event(
     personal::validate(title, description, meeting)?;
     zones.check(db, tz).await?;
     let (a, b) = span(get("starts_at")?, get("ends_at")?)?;
-    personal::reserve(db, &[(a, b)]).await?;
+    zones.available(db, false, a, b).await?;
     let next = op.expected.checked_add(1).ok_or(STALE)?;
     let sql = if op.id.is_some() {
         crate::calendar_effects_sql::EDIT
@@ -270,7 +270,7 @@ async fn apply_one(
     actor: &str,
     request: &str,
     position: usize,
-    zones: &mut calendar_effects::Zones,
+    zones: &mut calendar_effects::Validation,
 ) -> Result<(String, Option<i32>)> {
     let write = matches!(op.action.as_str(), "create" | "update");
     let values = if write {
@@ -406,7 +406,27 @@ pub(in super::super) async fn apply(db: &mut PgConnection, p: Request) -> Result
         };
         sqlx::query(lock).bind(ids).fetch_all(&mut *db).await?;
     }
-    let mut zones = calendar_effects::Zones::default();
+    let mut zones = calendar_effects::Validation::default();
+    if scope == Scope::Personal {
+        calendar_effects::actor_mutex(db).await?;
+    }
+    if scope != Scope::Global && operations.len() > 1 {
+        let mut bounds: Option<(Timestamp, Timestamp)> = None;
+        for op in &operations {
+            if let (Some(a), Some(b)) = (
+                op.changes["starts_at"].as_str(),
+                op.changes["ends_at"].as_str(),
+            ) {
+                let (a, b) = span(a, b)?;
+                bounds = Some(bounds.map_or((a, b), |(x, y)| (x.min(a), y.max(b))));
+            }
+        }
+        if let Some((start, end)) = bounds {
+            zones
+                .preload(db, scope == Scope::Availability, start, end)
+                .await?;
+        }
+    }
     let mut results = Vec::with_capacity(operations.len());
     for (index, op) in operations.iter().enumerate() {
         let (id, version) =

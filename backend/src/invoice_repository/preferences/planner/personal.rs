@@ -58,25 +58,10 @@ pub(super) async fn reserve(
     // Take the same actor lock as the assignment writer for the duration of
     // the transition. Bookings touching at a boundary are allowed.
     calendar_effects::actor_mutex(db).await?;
-    let blocked = sqlx::query_as::<_, (String, String)>(
-        "select starts_at::text,ends_at::text from private.planner_reserved r
- where ends_at>$1::text::timestamptz and starts_at<$2::text::timestamptz order by r.starts_at",
-    )
-    .bind(utc(start))
-    .bind(utc(end))
-    .fetch_all(db)
-    .await?;
-    let mut requested = intervals.to_vec();
-    requested.sort_unstable();
-    let mut cursor = 0;
-    for (a, b) in blocked {
-        let (a, b) = (stamp(&a)?, stamp(&b)?);
-        while cursor < requested.len() && requested[cursor].1 <= a {
-            cursor += 1
-        }
-        if requested.get(cursor).is_some_and(|(first, _)| *first < b) {
-            return Err(STALE);
-        }
+    let mut checks = calendar_effects::Validation::default();
+    checks.preload(db, false, start, end).await?;
+    for &(a, b) in intervals {
+        checks.available(db, false, a, b).await?;
     }
     Ok(())
 }
@@ -102,7 +87,7 @@ pub(in super::super) async fn create(db: &mut PgConnection, c: Create) -> Result
     if !(1..=52).contains(&c.p_occurrences.len()) {
         return Err(BAD);
     }
-    calendar_effects::Zones::default()
+    calendar_effects::Validation::default()
         .check(db, &c.p_time_zone)
         .await?;
     let mut slots = vec![];
@@ -180,7 +165,7 @@ pub(in super::super) async fn import(db: &mut PgConnection, batch: Import) -> Re
     }
     let mut seen = BTreeSet::new();
     let mut pending = Vec::new();
-    let mut zones = calendar_effects::Zones::default();
+    let mut zones = calendar_effects::Validation::default();
     for item in batch.p_events {
         if !(1..=1024).contains(&item.uid.chars().count()) {
             return Err(BAD);

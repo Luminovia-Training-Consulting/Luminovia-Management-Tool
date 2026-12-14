@@ -8,11 +8,14 @@ use crate::deletion_worker::{
 };
 use sqlx::{PgPool, Postgres, Transaction};
 mod apply;
+mod assignment;
 mod manifest;
 mod preflight;
 mod storage;
 
-pub use storage::ObjectStorage;
+pub mod fence;
+pub use preflight::{approve, verify};
+pub use storage::{ObjectStorage, verify_storage};
 
 /// Execution is opt-in per kind even when the preview registry grows. Accounts
 /// require a separate Auth phase. Assignment removal must reconcile lecturer
@@ -25,6 +28,7 @@ fn root(kind: &str) -> Result<&'static str> {
     match kind {
         "course_run"
         | "job"
+        | "assignment"
         | "organisation"
         | "organisation_contact"
         | "course_template"
@@ -119,7 +123,7 @@ impl Worker<'_> {
         let mut tx = self.start(session).await?;
         manifest::operation(&mut tx, id, None).await?;
         let permit = sqlx::query_scalar(
-            "insert into private.deletion_permits(operation_id,actor_id)
+            "insert into private.removal_permits(operation_id,actor_id)
  values($1::text::uuid,auth.uid()) returning id::text",
         )
         .bind(id)
@@ -161,6 +165,7 @@ impl Worker<'_> {
                 uploads = manifest::uploads(&mut tx, &current).await?;
                 if uploads == 0 {
                     manifest::snapshot(&mut tx, &operation, &catalog, &current, &a).await?;
+                    apply::check_access(&mut tx, &operation, &current).await?;
                     apply::check_references(&mut tx, &catalog, &current).await?;
                 }
                 scope = Some(current);
@@ -179,20 +184,29 @@ impl Worker<'_> {
         })
     }
     async fn object(&self, p: &Permit<'_>, item: &DeletionObject) -> Result<()> {
-        let state = self.verified(p).await?;
+        let mut state = self.verified(p).await?;
         if state.uploads > 0 || !state.operation.objects.contains(item) {
             return Err(CHANGED);
         }
         let applied = state.operation.applied;
+        sqlx::query(
+            "insert into private.native_removal_storage_permits(permit_id,bucket,path)
+            values($1::text::uuid,$2,$3)",
+        )
+        .bind(p.permit())
+        .bind(&item.bucket)
+        .bind(&item.path)
+        .execute(&mut *state.tx)
+        .await?;
         state.tx.commit().await?;
         // A committed DB phase must never delete a reappearing key on retry.
         if applied {
-            if !self.storage.absent(item).await? {
+            if !self.storage.absent(p, item).await? {
                 return Err(CHANGED);
             }
             return Ok(());
         }
-        self.storage.remove(item).await
+        self.storage.remove(p, item).await
     }
     async fn finish(&self, p: &Permit<'_>) -> Result<DeletionResult> {
         let mut state = self.verified(p).await?;
@@ -208,14 +222,14 @@ impl Worker<'_> {
         manifest::storage_absent(db, op).await?;
         preflight::permit(db, p).await?;
         let id = p.operation_id();
-        let changed=sqlx::query("update private.deletion_operations set status='completed',completed_at=clock_timestamp(),objects='[]'::jsonb
+        let changed=sqlx::query("update private.removal_operations set status='completed',completed_at=clock_timestamp(),objects='[]'::jsonb
  where id=$1::text::uuid and applied and status in ('pending','failed') and actor_id=auth.uid()").bind(id).execute(&mut *db).await?;
         if changed.rows_affected() != 1 {
             return Err(CHANGED);
         }
-        sqlx::query("delete from private.deletion_permits where operation_id=$1::text::uuid and id<>$2::text::uuid").bind(id).bind(p.permit()).execute(&mut *db).await?;
+        sqlx::query("delete from private.removal_permits where operation_id=$1::text::uuid and id<>$2::text::uuid").bind(id).bind(p.permit()).execute(&mut *db).await?;
         sqlx::query(
-            "delete from private.deletion_plans where id=$1::text::uuid and actor_id=auth.uid()",
+            "delete from private.removal_plans where id=$1::text::uuid and actor_id=auth.uid()",
         )
         .bind(&op.plan)
         .execute(&mut *db)
@@ -268,10 +282,10 @@ impl DeletionServices for Worker<'_> {
     }
     fn object_absent<'a>(
         &'a self,
-        _: &'a Permit<'a>,
+        p: &'a Permit<'a>,
         object: &'a DeletionObject,
     ) -> ServiceFuture<'a, bool> {
-        Box::pin(async move { self.storage.absent(object).await.map_err(error) })
+        Box::pin(async move { self.storage.absent(p, object).await.map_err(error) })
     }
     fn apply<'a>(&'a self, p: &'a Permit<'a>) -> ServiceFuture<'a, ()> {
         Box::pin(async move {

@@ -235,12 +235,14 @@ pub(super) async fn pay(db: &mut PgConnection, p: Payment) -> Result<Value> {
 pub(super) async fn void(db: &mut PgConnection, p: Void) -> Result<Value> {
     finance(db).await?;
     let key = id(&p.p_payment_id)?;
-    let reason = p.p_reason.trim();
+    // Match PostgreSQL trim(text), including exact comparison on a retry.
+    let reason = p.p_reason.trim_matches(' ');
     if reason.is_empty() || reason.contains('\0') || reason.chars().count() > 2000 {
         return Err(BAD);
     }
     let target: String = sqlx::query_scalar(
-        "select invoice_id::text from private.billing_payments where id=$1::text::uuid",
+        "select invoice_id::text,set_config('luminovia.void_payment',id::text,true)
+         from private.billing_payments where id=$1::text::uuid",
     )
     .bind(&key)
     .fetch_optional(&mut *db)

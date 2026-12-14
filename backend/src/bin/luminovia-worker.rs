@@ -1,5 +1,8 @@
 //! Private, per-service IPC. No HTTP, TCP or browser-accessible route.
 #[cfg(unix)]
+#[path = "common/account_auth.rs"]
+mod account_auth;
+#[cfg(unix)]
 mod storage;
 #[cfg(unix)]
 mod worker;

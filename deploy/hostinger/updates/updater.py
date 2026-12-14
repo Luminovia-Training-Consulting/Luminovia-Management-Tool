@@ -504,6 +504,82 @@ class NativeOnly:
         if not ok:
             raise UpdateError("native_only_configuration_mismatch")
 
+    REMOVAL_UNIT = "luminovia-worker@removal.service"
+    REMOVAL_DROPIN = REMOVAL_UNIT + ".d/isolation.conf"
+
+    @classmethod
+    def removal_enabled(cls, env):
+        flag = env.get("PORTAL_RUST_REMOVAL_WORKER", "0")
+        cls.require(flag in ("0", "1") and os.environ.get("PORTAL_RUST_REMOVAL_WORKER", flag) == flag)
+        if flag == "0":
+            # Never change an active issuer to legacy as part of package activation.
+            cls.require(not os.path.lexists("/run/luminovia-edge/removal/removal.sock"))
+            return False
+        # The managed socket guard excludes BYPASSRLS. No exception for this
+        # separately approved executor. The operator owns the private socket.
+        cls.require(env.get("PORTAL_RUST_RUNTIME") == "1" and not NativeRelease.database_socket(env))
+        return True
+
+    def removal_service(self, env, values, db, reader, login, public, key, ident):
+        pin = env.get("PORTAL_RUST_REMOVAL_FENCE_SHA256", "")
+        storage = env.get("PORTAL_RUST_REMOVAL_STORAGE_ORIGIN", "")
+        self.require(login and not login.startswith("supabase_") and login != "luminovia_removal_storage"
+                     and HASH.fullmatch(pin) and pin != "0" * 64
+                     and re.fullmatch(r"https://[a-z0-9][a-z0-9.-]*[a-z0-9]", storage)
+                     and storage != env["PORTAL_APP_ORIGIN"])
+        credentials = "/run/credentials/" + self.REMOVAL_UNIT + "/"
+        roles = {"INVOICE": reader, "DELETION": env.get("PORTAL_RUST_DELETION_LOGIN"), "REMOVAL": login}
+        expected = {
+            **db, "LUMINOVIA_INSTALLATION_ID": ident, "LUMINOVIA_REMOVAL_ENABLED": "1",
+            "LUMINOVIA_FINANCE_SUPABASE_URL": public, "LUMINOVIA_FINANCE_PUBLISHABLE_KEY": key,
+            "LUMINOVIA_REMOVAL_FENCE_SHA256": pin, "LUMINOVIA_REMOVAL_STORAGE_ORIGIN": storage,
+        }
+        defaults = {
+            "LUMINOVIA_WORKER": "removal", "LUMINOVIA_WORKER_KEY_FILE": credentials + "ipc.key",
+            "LUMINOVIA_REMOVAL_STORAGE_TOKEN_FILE": credentials + "storage.jwt",
+            "LUMINOVIA_INVOICE_DB_PASSWORD_FILE": credentials + "reader.password",
+            "LUMINOVIA_DELETION_DB_PASSWORD_FILE": credentials + "review.password",
+            "LUMINOVIA_REMOVAL_DB_PASSWORD_FILE": credentials + "executor.password",
+        }
+        self.require(set(values) == set(expected) | {"LUMINOVIA_" + role + "_DB_LOGIN" for role in roles})
+        self.service(self.REMOVAL_UNIT, values, expected, roles, defaults)
+        self.expected["functions"]["PORTAL_RUST_REMOVAL_WORKER"] = "1"
+
+    def removal_host(self, manifest):
+        # The release delivers a template, never the active unit or approval.
+        filename = "deploy/hostinger/finance/" + self.REMOVAL_DROPIN
+        expected = next((f["sha256"] for f in manifest["files"] if f["path"] == filename), None)
+        dropin = Path("/etc/systemd/system") / self.REMOVAL_DROPIN
+        root = self.ETC / "removal"
+        try:
+            workers = self.ETC / "workers"
+            keys = self.ETC / "edge-keys"
+            for directory in {root, workers, keys, *root.parents, *dropin.parents}:
+                info = directory.lstat()
+                self.require(stat.S_ISDIR(info.st_mode) and info.st_uid == 0 and not info.st_mode & 0o022)
+            self.require(stat.S_IMODE(root.lstat().st_mode) == 0o700)
+            for name in ("reader.password", "review.password", "executor.password", "storage.jwt"):
+                info = (root / name).lstat()
+                self.require(stat.S_ISREG(info.st_mode) and info.st_uid == 0 and info.st_nlink == 1
+                             and stat.S_IMODE(info.st_mode) in (0o400, 0o600)
+                             and 0 < info.st_size <= (16386 if name == "storage.jwt" else 4098))
+            for path in (workers / "removal.key", keys / "removal.key"):
+                info = path.lstat()
+                self.require(stat.S_ISREG(info.st_mode) and info.st_nlink == 1
+                             and not info.st_mode & 0o027 and info.st_size in (64, 65))
+            info = dropin.lstat()
+            self.require(expected and stat.S_ISREG(info.st_mode) and info.st_uid == 0
+                         and not info.st_mode & 0o022 and digest(dropin) == expected)
+            self.files[dropin] = expected
+        except OSError as error:
+            raise UpdateError("native_removal_provisioning_required") from error
+        for service in self.services:
+            if service.startswith("luminovia-worker@"):
+                families = self.host.command(["systemctl", "show", "--property=RestrictAddressFamilies",
+                                              "--value", service], timeout=10).decode().split()
+                allowed = {"AF_UNIX", "AF_INET", "AF_INET6"} if service == self.REMOVAL_UNIT else {"AF_UNIX"}
+                self.require(set(families) == allowed)
+
     @classmethod
     def load(cls, host, env):
         path = host.private / "web.env"
@@ -514,6 +590,8 @@ class NativeOnly:
         switch = web.get("PORTAL_RUST_NATIVE_ONLY", "0")
         cls.require(switch in ("0", "1") and os.environ.get("PORTAL_RUST_NATIVE_ONLY", switch) == switch
                     and env.get("PORTAL_RUST_NATIVE_ONLY", switch) == switch)
+        removal = cls.removal_enabled(env)
+        cls.require(not removal or switch == "1")
         if switch == "0":
             return None
         return cls(host, env)
@@ -604,7 +682,7 @@ class NativeOnly:
             "LUMINOVIA_DASHBOARD_SQLX": "1",
         }, roles, {"LUMINOVIA_API_BIND": "127.0.0.1:18765"})
         installation = None
-        for family in (*NativeRelease.EDGE, "mail", "webhook"):
+        for family in (*NativeRelease.EDGE, "mail", "webhook", "removal"):
             login = env.get("PORTAL_RUST_" + family.upper() + "_LOGIN")
             if env.get("PORTAL_RUST_" + family.upper() + "_WORKER") != "1":
                 self.require(not login)
@@ -614,6 +692,9 @@ class NativeOnly:
             self.require(re.fullmatch(r"[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}", ident)
                          and installation in (None, ident))
             installation = ident
+            if family == "removal":
+                self.removal_service(env, values, db, reader, login, public, key, ident)
+                continue
             if family == "platform":
                 self.require(not login)
                 roles = {"INVOICE": reader, "COMMAND": command}
@@ -630,13 +711,16 @@ class NativeOnly:
         credentials = set()
         for family, login in roles.items():
             prefix = "LUMINOVIA_" + family + "_DB_"
-            secret = values.get(prefix + "PASSWORD_FILE", "")
+            secret = defaults.get(prefix + "PASSWORD_FILE", values.get(prefix + "PASSWORD_FILE", ""))
             self.require(login and self.absolute(secret) and secret not in credentials)
             credentials.add(secret)
-            expected.update({prefix + "LOGIN": login, prefix + "PASSWORD_FILE": secret})
+            expected[prefix + "LOGIN"] = login
+            if prefix + "PASSWORD_FILE" not in defaults:
+                expected[prefix + "PASSWORD_FILE"] = secret
         self.require(all(values.get(k) == v for k, v in expected.items())
                      and all(values.get(k, v) == v for k, v in defaults.items())
-                     and not any(k in values for k in self.REMOTE))
+                     and not any(k in values for k in self.REMOTE)
+                     and all(not k.startswith("LUMINOVIA_REMOVAL_") or k in expected for k in values))
         self.services[unit] = {**expected, **defaults}
 
     def process(self, unit, pid):
@@ -651,7 +735,8 @@ class NativeOnly:
             for item in raw.split(b"\0"):
                 key, _, value = item.partition(b"=")
                 name = os.fsdecode(key)
-                self.require(name not in self.REMOTE)
+                self.require(name not in self.REMOTE
+                             and (not name.startswith("LUMINOVIA_REMOVAL_") or name in expected))
                 if name in expected:
                     self.require(name not in actual)
                     actual[name] = os.fsdecode(value)
@@ -676,6 +761,10 @@ class NativeOnly:
             mounts = {v["target"]: v.get("source") for v in spec.get("volumes", [])
                       if v.get("type") == "bind" and v.get("read_only") is True}
             if service == "functions":
+                self.require(values.get("PORTAL_RUST_REMOVAL_WORKER", "0") ==
+                             expected.get("PORTAL_RUST_REMOVAL_WORKER", "0"))
+                if self.REMOVAL_UNIT in self.services:
+                    self.removal_stack(tree, configuration)
                 self.require(mounts.get("/run/luminovia/edge") == "/run/luminovia-edge"
                              and mounts.get("/run/luminovia/keys") == "/etc/luminovia/edge-keys"
                              and "LUMINOVIA_MAIL_WORKER_KEY_FILE" not in values
@@ -685,6 +774,39 @@ class NativeOnly:
                              and mounts.get("/run/luminovia-mail") == "/run/luminovia-mail"
                              and mounts.get("/run/luminovia-mail-key/ipc.key") == "/etc/luminovia/mail-relay/ipc.key")
 
+    def removal_stack(self, tree, configuration):
+        # The base project passes the gate even without the overlay. Verify
+        # both sides of the actual transport before opening writers.
+        accounts = Path(tree) / "supabase/functions/accounts/index.ts"
+        ipc = Path(tree) / "supabase/functions/_shared/native.ts"
+        self.require("PORTAL_RUST_REMOVAL_WORKER" in accounts.read_text(encoding="utf-8")
+                     and '"removal"' in ipc.read_text(encoding="utf-8"))
+        protected = (self.ETC / "removal", self.ETC / "workers", Path("/run/credentials"))
+        for service, spec in configuration["services"].items():
+            values = spec.get("environment", {})
+            self.require(not any(k.startswith("LUMINOVIA_REMOVAL_") for k in values))
+            for mount in spec.get("volumes", []):
+                if mount.get("type") != "bind":
+                    continue
+                source = Path(mount["source"]).resolve()
+                self.require(not any(source.is_relative_to(p) or p.is_relative_to(source) for p in protected))
+                if service == "functions":
+                    target = PurePosixPath(mount["target"])
+                    self.require(not any(target != p and target.is_relative_to(p) for p in
+                                     (PurePosixPath("/run/luminovia/edge"), PurePosixPath("/run/luminovia/keys"))))
+
+    def removal_mounts(self, container):
+        mounts = json.loads(self.host.command(["docker", "inspect", "--type=container", "--format",
+                                               "{{json .Mounts}}", container]))
+        for target, source in (("/run/luminovia/edge", "/run/luminovia-edge"),
+                               ("/run/luminovia/keys", "/etc/luminovia/edge-keys")):
+            relevant = [m for m in mounts if PurePosixPath(m["Destination"]).is_relative_to(target)]
+            self.require(len(relevant) == 1 and relevant[0]["Destination"] == target
+                         and relevant[0]["Type"] == "bind" and relevant[0]["Source"] == source
+                         and relevant[0]["RW"] is False)
+        socket = Path("/run/luminovia-edge/removal/removal.sock")
+        self.require(not socket.is_symlink() and socket.is_socket())
+
     def running(self):
         # A site-only update does not recreate either container. Check actual
         # switches before accepting one, and again after a full restart.
@@ -693,6 +815,8 @@ class NativeOnly:
             kind = "web" if service == "web" else "backend"
             container = self.host.compose(kind, ["ps", "--quiet", service]).decode().strip()
             self.require(re.fullmatch(r"[a-f0-9]{64}", container))
+            if service == "functions" and self.REMOVAL_UNIT in self.services:
+                self.removal_mounts(container)
             # Request only reviewed settings. No credentials in argv or logs.
             names = " ".join('"' + k + '"' for k in expected)
             template = ('{{range .Config.Env}}{{if eq (index (split . "=") 0) ' + names
@@ -759,6 +883,10 @@ class NativeRelease:
         release = cls(host, env)
         release.strict = host.native_only
         release.inventory(stage, manifest)
+        if "removal" in release.workers:
+            if not release.strict:
+                raise UpdateError("native_removal_strict_profile_required")
+            release.strict.removal_host(manifest)
         if "mail" in release.workers:
             name = "deploy/hostinger/finance/native-mail.yml"
             entry = next((f for f in manifest["files"] if f["path"] == name), None)
@@ -825,6 +953,12 @@ class NativeRelease:
                     self.installers.append(["--" + family + "-worker", dedicated(family)])
                 self.units.append("luminovia-worker@" + family + ".service")
                 self.workers.append(family)
+        # Only supervise this separately provisioned worker. Its approved
+        # fence, Storage policy and executor grants are outside release DDL.
+        if enabled("removal_worker"):
+            dedicated("removal")
+            self.units.append(NativeOnly.REMOVAL_UNIT)
+            self.workers.append("removal")
         self.timers = ["luminovia-" + name + ".timer" for name in self.SCHEDULES if enabled(name)]
         self.units.extend(self.timers)
         self.socket_logins = ()
@@ -982,6 +1116,10 @@ class NativeRelease:
 
     def resume(self):
         self.check_socket()
+        if "removal" in self.workers:
+            # Also validate the restored stack on a fenced rollback. Never
+            # replay, finish or transfer a pending receipt during an update.
+            self.strict.running()
         if self.timers:
             self.host.command(["systemctl", "start", *self.timers], timeout=30)
         self.require_active()
@@ -1140,7 +1278,7 @@ class Updater:
 
     # Match the public build URL and publishable-key digest to this instance's configuration.
     def verify_public_build(self, manifest):
-        env = read_environment(self.private / "selfhost.env")
+        env = read_environment(self.private / "selfhost.env", unique=("PORTAL_RUST_REMOVAL_",))
         expected = env.get("SUPABASE_PUBLISHABLE_KEY", "")
         url = env.get("SUPABASE_PUBLIC_URL", "")
         if not expected.startswith("sb_publishable_") or not url.startswith("https://"):
@@ -1422,6 +1560,9 @@ class Updater:
             configuration = json.loads(self.compose(kind, ["config", "--format", "json"], tree=tree))
             if self.native_only:
                 self.native_only.rendered(tree, kind, configuration)
+            elif kind == "backend":
+                functions = configuration.get("services", {}).get("functions", {}).get("environment", {})
+                NativeOnly.require(functions.get("PORTAL_RUST_REMOVAL_WORKER", "0") == "0")
             elif kind == "web":
                 flag = configuration.get("services", {}).get("web", {}).get("environment", {}).get("PORTAL_RUST_NATIVE_ONLY", "0")
                 NativeOnly.require(flag == "0")

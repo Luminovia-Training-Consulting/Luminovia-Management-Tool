@@ -1,15 +1,15 @@
 //! Read only fixed finance projections. Never forward cookies, client-supplied
 //! API keys, URL parameters, role headers or an arbitrary request body.
-use std::{net::IpAddr, time::Duration};
+use crate::account_auth;
 
 #[cfg(not(feature = "finance-db"))]
 use luminovia_backend::identifiers::UserId;
 use reqwest::{
     Client, StatusCode, Url,
     header::{AUTHORIZATION, HeaderValue},
-    redirect::Policy,
 };
 
+#[cfg(not(feature = "finance-db"))]
 const MAX_INPUT_BYTES: usize = 8 * 1024 * 1024;
 
 #[derive(Clone)]
@@ -17,47 +17,6 @@ pub(super) struct DashboardRepository {
     client: Client,
     endpoint: Url,
     key: HeaderValue,
-}
-
-fn endpoint(base: &str) -> Option<Url> {
-    let (scheme, suffix) = base.split_once("://")?;
-    // Caddy on KVM 1 exposes Supabase under exactly /backend/. Validate
-    // the raw input before URL normalization can hide dot segments.
-    let raw = suffix.strip_suffix('/').unwrap_or(suffix);
-    let authority = raw.strip_suffix("/backend").unwrap_or(raw);
-    if authority.is_empty()
-        || authority.contains(['@', '/', '?', '#', '\\'])
-        || authority
-            .bytes()
-            .any(|b| b.is_ascii_control() || b.is_ascii_whitespace())
-    {
-        return None;
-    }
-    let mut url = Url::parse(base).ok()?;
-    match scheme {
-        "https" => {}
-        "http" => {
-            let host = authority.parse::<axum::http::uri::Authority>().ok()?;
-            let ip = host
-                .host()
-                .trim_matches(['[', ']'])
-                .parse::<IpAddr>()
-                .ok()?;
-            if !ip.is_loopback()
-                || url
-                    .host_str()?
-                    .trim_matches(['[', ']'])
-                    .parse::<IpAddr>()
-                    .ok()?
-                    != ip
-            {
-                return None;
-            }
-        }
-        _ => return None,
-    }
-    url.set_path(if raw == authority { "/" } else { "/backend/" });
-    Some(url)
 }
 
 impl DashboardRepository {
@@ -76,37 +35,16 @@ impl DashboardRepository {
             && token.as_bytes().strip_prefix(b"Bearer ") == Some(self.key.as_bytes())
     }
     pub(super) fn new(base: &str, key: &str) -> Option<Self> {
-        let endpoint = endpoint(base)?;
-        let suffix = key.strip_prefix("sb_publishable_")?;
-        if suffix.is_empty()
-            || !suffix
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || b"-_".contains(&b))
-        {
-            return None;
-        }
-        let mut key = HeaderValue::from_str(key).ok()?;
-        key.set_sensitive(true);
-        let client = Client::builder()
-            .no_proxy()
-            .redirect(Policy::none())
-            .timeout(Duration::from_secs(4))
-            .build()
-            .ok()?;
         Some(Self {
-            client,
-            endpoint,
-            key,
+            endpoint: account_auth::endpoint(base)?,
+            key: account_auth::publishable_key(key)?,
+            client: account_auth::client()?,
         })
     }
 
-    // Paths are constants owned by this adapter. An absolute URL join
-    // would silently drop the self-hosted gateway prefix.
+    #[cfg(not(feature = "finance-db"))]
     fn resource(&self, path: &'static str) -> Url {
-        let mut url = self.endpoint.clone();
-        let prefix = self.endpoint.path().trim_end_matches('/');
-        url.set_path(&format!("{prefix}{path}"));
-        url
+        account_auth::resource(&self.endpoint, path)
     }
 
     #[cfg(not(feature = "finance-db"))]
@@ -132,19 +70,9 @@ impl DashboardRepository {
         &self,
         authorization: HeaderValue,
     ) -> Result<luminovia_backend::invoice_repository::InvoiceSession, StatusCode> {
-        let issuer = self.resource("/auth/v1");
-        // Auth validates the exact bearer. Neither the request body nor
-        // a caller-supplied identity header can populate the SQL context.
-        let (_, body) = self
-            .send(
-                self.client.get(self.resource("/auth/v1/user")),
-                authorization.clone(),
-                false,
-            )
-            .await?;
-        super::direct::verified_session(&authorization, &body, issuer.as_str())
-            .ok_or(StatusCode::UNAUTHORIZED)
+        account_auth::authenticate(&self.client, &self.endpoint, &self.key, authorization).await
     }
+
     #[cfg(feature = "finance-db")]
     pub(super) async fn direct_read(
         &self,
@@ -302,6 +230,7 @@ impl DashboardRepository {
             .await
     }
 
+    #[cfg(not(feature = "finance-db"))]
     async fn send(
         &self,
         request: reqwest::RequestBuilder,

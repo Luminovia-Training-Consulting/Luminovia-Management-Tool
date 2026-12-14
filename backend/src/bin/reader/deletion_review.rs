@@ -1,3 +1,5 @@
+#[path = "deletion_review/execution.rs"]
+pub(super) mod execution;
 use super::Projection;
 #[path = "deletion_review/other.rs"]
 mod other;

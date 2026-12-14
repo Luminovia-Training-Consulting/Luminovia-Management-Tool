@@ -438,6 +438,9 @@ services:
       PORTAL_APP_ORIGIN: ${PORTAL_APP_ORIGIN:?Set PORTAL_APP_ORIGIN}
       PORTAL_ALLOWED_ORIGINS: ${PORTAL_APP_ORIGIN:?Set PORTAL_APP_ORIGIN}
       PORTAL_RUST_FINANCE: ${PORTAL_RUST_FINANCE:-0}
+      # Pass the explicit opt-in even if the private overlay is missing.
+      # Missing worker transport must fail closed after operator cutover.
+      PORTAL_RUST_REMOVAL_WORKER: ${PORTAL_RUST_REMOVAL_WORKER-0}
       LTI_PLATFORM_ISSUER: ${LTI_PLATFORM_ISSUER:-}
       LTI_PLATFORM_SERVICE_URL: ${LTI_PLATFORM_SERVICE_URL:-}
       LTI_PLATFORM_RSA_PRIVATE_JWK: ${LTI_PLATFORM_RSA_PRIVATE_JWK:-}

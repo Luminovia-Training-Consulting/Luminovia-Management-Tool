@@ -24,6 +24,7 @@ const families = new Set([
   "launch",
   "files",
   "platform",
+  "removal",
 ]);
 const valid = (name: string) => /^[a-z_][a-z0-9_]{0,79}$/.test(name);
 const field = (family: string) =>
@@ -89,6 +90,9 @@ export async function workerRequest<T>(
     const layout = Deno.env.get("PORTAL_RUST_SOCKET_LAYOUT") ?? "flat";
     if (layout !== "nested" && layout !== "flat") return unavailable;
     const nested = layout === "nested";
+    if (family === "removal" && (!nested || ![
+      "deletion_preview", "deletion_confirm", "deletion_execution",
+    ].includes(name))) return unavailable;
     const raw = await Deno.readFile(
       (nested ? "/run/luminovia/keys/" + family : path) + ".key",
     );

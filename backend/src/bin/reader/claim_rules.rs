@@ -56,7 +56,8 @@ pub(super) fn install(out: &mut impl Write, login: &str) -> io::Result<()> {
     join public.assignment_sessions s on s.claim_id=c.id
     where prev.organisation_id=b.organisation_id and prev.module_key=b.module_key and prev.job_id<>b.job_id
     and c.lecturer_id=a.person and c.status='confirmed' and s.released_at is null and s.ends_at>statement_timestamp()) prior_active,
- exists(select from private.job_commission_offers o where o.job_id=a.job) commissioned
+ exists(select from private.job_commission_offers o where o.job_id=a.job) commissioned,
+ exists(select from public.job_claims c where c.job_id=a.job and c.status='confirmed') occupied
  from a join public.jobs j on j.id=a.job
  left join public.course_runs r on r.id=j.course_run_id
  left join private.job_publication_plans pub on pub.job_id=a.job
@@ -64,7 +65,14 @@ pub(super) fn install(out: &mut impl Write, login: &str) -> io::Result<()> {
  left join private.training_module_qualifications q on q.organisation_id=b.organisation_id and q.module_key=b.module_key and q.lecturer_id=a.person
  cross join private.market_actor actor;
  revoke all on private.claim_rule_facts from public,anon,service_role,authenticated;
- grant select on private.claim_rule_facts to authenticated;"#
+ grant select on private.claim_rule_facts to authenticated;
+ create or replace view private.claim_rule_locked_job with(security_barrier=true) as
+ select id from public.jobs where id=nullif(current_setting('luminovia.claim_job',true),'')::uuid
+ and current_query() collate "C"='select id from private.claim_rule_locked_job for update'
+ and exists(select from private.claim_rule_facts)
+ with local check option;
+ revoke all on private.claim_rule_locked_job from public,anon,service_role,authenticated;
+ grant select,update(id) on private.claim_rule_locked_job to authenticated;"#
     )?;
     hooks::install(out, login)
 }

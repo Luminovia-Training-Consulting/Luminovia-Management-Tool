@@ -4,10 +4,15 @@ pub(super) async fn operation(
     id: &str,
     permit: Option<&String>,
 ) -> Result<Operation> {
+    // The operation view also requires the authenticated actor and path.
+    sqlx::query("select set_config('luminovia.removal_operation',$1,true)")
+        .bind(id)
+        .execute(&mut *db)
+        .await?;
     let row=sqlx::query("select o.id::text,o.status::text,o.kind,o.target_id::text,o.plan_id::text,o.objects::text,o.applied,
  o.authority,o.authorization_context::text,o.organisation_id::text,p.snapshot::text,(p.snapshot->'scope'=o.scope) scoped,
  exists(select from jsonb_array_elements(o.scope) e where e->>'table'='public.invoices') invoices
- from private.deletion_operations o left join private.deletion_plans p on p.id=o.plan_id and p.actor_id=o.actor_id and p.kind=o.kind and p.target_id=o.target_id
+ from private.removal_operations o left join private.deletion_plans p on p.id=o.plan_id and p.actor_id=o.actor_id and p.kind=o.kind and p.target_id=o.target_id
  where o.id=$1::text::uuid and o.actor_id=auth.uid()
  and ($2::text is null or exists(select from private.deletion_permits d where d.operation_id=o.id and d.actor_id=auth.uid()
  and d.id=$2::text::uuid and d.expires_at>clock_timestamp())) for update of o")
@@ -15,12 +20,6 @@ pub(super) async fn operation(
     let kind: &str = row.try_get("kind")?;
     let table = root(kind)?;
     validate_context(&row, kind)?;
-    // Bind only this caller's locked operation. This setting scopes read views,
-    // never the physical deletion fence or its permit.
-    sqlx::query("select set_config('luminovia.removal_operation',$1,true)")
-        .bind(id)
-        .execute(&mut *db)
-        .await?;
     authority::replay(db, &row).await?;
     if kind == "document" && !row.try_get::<bool, _>("applied")? {
         let actor = authority::authorize(db, kind, row.try_get("target_id")?)
@@ -74,6 +73,17 @@ pub(super) async fn operation(
             return Err(ReadError::TooLarge);
         }
         let snapshot: Value = serde_json::from_str(raw).map_err(|_| INVALID)?;
+        // A previous ownership traversal could claim payments under an
+        // organisation. Reject old unapplied plans before issuing a permit.
+        if !applied
+            && snapshot["scope"]
+                .as_array()
+                .ok_or(CHANGED)?
+                .iter()
+                .any(|entry| entry["table"] == "public.payment_records")
+        {
+            return Err(CHANGED);
+        }
         if snapshot["counts"][table].as_u64() != Some(1)
             || !snapshot["blockers"].as_array().is_some_and(Vec::is_empty)
         {
@@ -200,9 +210,20 @@ pub(super) async fn snapshot(
     // Use exactly the preview dispatch (including restricted row digests,
     // invoice authority, root cardinality and contact reassignment hashes).
     let mut now = super::super::review(db, c, s, &op.result.kind, &op.result.id, actor).await?;
+    // A non-owner can only review an unmarked job material. A matching
+    // already-marked digest would bypass that prerequisite. Force a fresh
+    // comparison with the pre-confirmation null marker in that case.
+    let job_material = op.result.kind == "document"
+        && sqlx::query(
+            "select id from public.documents where id=$1::text::uuid and owner_id is distinct from auth.uid()",
+        )
+        .bind(&op.result.id)
+        .fetch_optional(&mut *db)
+        .await?
+        .is_some();
     // Confirmation marks eligible documents deleted. Reconcile only that one
     // field, and only if the resulting fingerprint exactly matches the review.
-    if now["hashes"]["public.documents"] != expected["hashes"]["public.documents"] {
+    if job_material || now["hashes"]["public.documents"] != expected["hashes"]["public.documents"] {
         let p = s.selector("public.documents").ok_or(CHANGED)?;
         let sql = format!(
             "select (to_jsonb(x)||jsonb_build_object('deleted_at',null))::text from public.documents x where ({p}) limit 50001"

@@ -1,5 +1,5 @@
 //! Exact command guards cover only work performed in the signed calendar
-//! handlers. Keep the two assignment-conflict hooks on every write.
+//! handlers. Other writers retain both calendar conflict hooks.
 use super::commands::Commands;
 use luminovia_backend::calendar_effects_sql::*;
 use std::io::{self, Write};
@@ -44,6 +44,36 @@ const ZONE_HASH: &str = "811e5cb33b7b012778e8eba47e7f00189274f0bca184fcca22b6528
 const BATCH: &str = "/rpc/apply_json_calendar_commands";
 const SAVE: &str = "/rpc/save_lecturer_availability";
 const HOOKS: &[Hook] = &[
+    Hook {
+        table: "personal_events",
+        event: "BEFORE INSERT OR UPDATE",
+        level: "FOR EACH ROW",
+        name: "personal_assignment_conflict",
+        routine: "check_personal_event",
+        digest: "95be4ddebc3ddd576c823d854281ff3a23828a22f56e53cd8f409baf91bfe31f",
+        guard: "new.user_id=auth.uid()",
+        statements: &[
+            (BATCH, ADD),
+            (BATCH, EDIT),
+            ("/rpc/create_my_personal_event_series", SERIES),
+            ("/rpc/import_my_calendar", IMPORT),
+        ],
+    },
+    Hook {
+        table: "lecturer_availability",
+        event: "BEFORE INSERT OR UPDATE OF user_id, kind, starts_at, ends_at",
+        level: "FOR EACH ROW",
+        name: "availability_conflict_guard",
+        routine: "check_availability_window",
+        digest: "22cc288d17d117558b38b6f303699200e1a75cf8dd8f98ab05608d089f7f0580",
+        guard: "new.user_id=auth.uid()",
+        statements: &[
+            (BATCH, AVAILABLE_CREATE),
+            (BATCH, AVAILABLE_EDIT),
+            (SAVE, AVAILABLE_CREATE),
+            (SAVE, AVAILABLE_EDIT),
+        ],
+    },
     Hook {
         table: "personal_events",
         event: "BEFORE UPDATE",

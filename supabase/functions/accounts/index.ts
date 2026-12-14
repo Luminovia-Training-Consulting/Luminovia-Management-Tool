@@ -42,6 +42,68 @@ function deletionError(error: { code?: string } | null): void {
     }
 }
 
+// Pin the issuer for this isolate. An invalid flag or a later configuration
+// change must never turn a native attempt into a second, legacy operation.
+const removalMode = Deno.env.get("PORTAL_RUST_REMOVAL_WORKER") ?? "0";
+const unavailableRemoval = {data: null, error: {code: "08006"}};
+const removalId = (value: unknown): value is string =>
+    typeof value === "string" &&
+    /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);
+
+function receipt(data: unknown, operationId?: string): DeletionResult {
+    const value = data as Partial<DeletionResult> | null;
+    if (!value || typeof value !== "object" || Object.keys(value).length !== 4 ||
+        !removalId(value.operation_id) || !removalId(value.id) ||
+        (operationId !== undefined && value.operation_id !== operationId.toLowerCase()) ||
+        typeof value.kind !== "string" || !/^[a-z_]{1,40}$/.test(value.kind) ||
+        value.kind === "account" ||
+        (value.status !== "pending" && value.status !== "failed" && value.status !== "completed")) {
+        throw new Error("deletion_unavailable");
+    }
+    return {operation_id: value.operation_id, id: value.id, kind: value.kind, status: value.status};
+}
+
+async function removal(
+    token: string,
+    name: "deletion_preview" | "deletion_confirm" | "deletion_execution",
+    args: Record<string, unknown>,
+) {
+    if (removalMode !== "1" || !/^[\w-]+\.[\w-]+\.[\w-]+$/.test(token) ||
+        token === publicKey || token === Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")) {
+        return unavailableRemoval;
+    }
+    // Confirmation accepts an opaque plan ID. The worker must check the
+    // stored target under lock before fencing any unsupported operation.
+    if (name === "deletion_preview" && args.p_kind === "account") {
+        return {data: null, error: {code: "42501"}};
+    }
+    return await nativeService<unknown>(
+        "removal", name, {token, args}, () => Promise.resolve(unavailableRemoval),
+    );
+}
+
+async function reviewRemoval(
+    token: string,
+    name: string,
+    args?: Record<string, unknown>,
+) {
+    if (!args || (name !== "deletion_preview" && name !== "deletion_confirm")) return unavailableRemoval;
+    const result = await removal(token, name, args);
+    if (result.error) return {data: null, error: {code: result.error.code}};
+    if (name === "deletion_confirm") return {data: receipt(result.data), error: null};
+    const plan = result.data as Record<string, unknown> | null;
+    if (!plan || !removalId(plan.plan_id) || !removalId(args.p_id) ||
+        plan.id !== args.p_id.toLowerCase() || plan.kind !== args.p_kind ||
+        typeof plan.label !== "string" || typeof plan.expires_at !== "string" ||
+        !plan.counts || typeof plan.counts !== "object" || Array.isArray(plan.counts) ||
+        !Array.isArray(plan.blockers) || plan.can_confirm !== (plan.blockers.length === 0) ||
+        Object.keys(plan).some((key) => ![
+            "plan_id", "id", "kind", "label", "counts", "blockers", "can_confirm", "expires_at",
+            "contact_reassignment", "course_reference_links",
+        ].includes(key))) return unavailableRemoval;
+    return {data: plan, error: null};
+}
+
 /** Service execution accepts only an opaque permit issued under a current JWT. */
 const deletionArgs = (operationId: string, permitId: string) => ({
     p_operation_id: operationId,
@@ -89,6 +151,7 @@ Deno.serve(withRequestLogging("accounts",
             const legacy = () => caller(token).rpc(name, args);
             // Snapshot, confirmation and execution must use the same permit issuer.
             if (name.startsWith("deletion_") && !["deletion_access","deletion_resources","deletion_operations"].includes(name)) {
+                if (removalMode !== "0") return await reviewRemoval(token, name, args);
                 const {data, error} = await legacy();
                 return {data, error};
             }
@@ -98,8 +161,13 @@ Deno.serve(withRequestLogging("accounts",
             const family = name === "_record_account_access_mail" ? "entry" : "identity";
             return nativeService(family, name, args ?? {}, () => service.rpc(name, args));
         },
-        executeDeletion: (token, operationId) =>
-            executeDeletion(token, operationId, {
+        executeDeletion: async (token, operationId) => {
+            if (removalMode !== "0") {
+                const result = await removal(token, "deletion_execution", {p_operation_id: operationId});
+                deletionError(result.error);
+                return receipt(result.data, operationId);
+            }
+            return await executeDeletion(token, operationId, {
                 authorize: async (jwt, id) => {
                     const result = await caller(jwt).rpc("deletion_execution", {
                         p_operation_id: id,
@@ -159,7 +227,8 @@ Deno.serve(withRequestLogging("accounts",
                     deletionError(result.error);
                     return result.data as DeletionResult;
                 },
-            }),
+            });
+        },
         createAccount: async (account) => {
             const result = await service.auth.admin.createUser({
                 email: account.email,

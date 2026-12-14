@@ -1,4 +1,4 @@
-//! Leave capacity, immutable rows and permanent-deletion fences untouched.
+//! Leave immutable rows and permanent-deletion fences untouched.
 //! Only a previously checked internal writer statement is eligible. A timed
 //! rule expiring between the fact read and the insert is rechecked in PostgreSQL.
 use sha2::{Digest, Sha256};
@@ -6,6 +6,10 @@ use std::io::{self, Write};
 #[path = "../../../business_activity_sql.rs"]
 mod sql;
 const SIGNATURES: &[(&str, &str)] = &[
+    (
+        "check_claim_capacity()",
+        "227a08dca90f6a4b9b246556fb94ed7ab83e94e3bb43adb96399c3daa06a61d5",
+    ),
     (
         "active_company_lecturers(uuid)",
         "98aa25a95ca4a261fa18bbfdaf55e0ae7c37388dc7b41ae9283b30a8263a15b8",
@@ -94,6 +98,12 @@ const SIGNATURES: &[(&str, &str)] = &[
 
 const HOOKS: &[(&str, &str, &str, bool)] = &[
     (
+        "claim_capacity_guard",
+        "BEFORE INSERT OR UPDATE OF status",
+        "check_claim_capacity",
+        false,
+    ),
+    (
         "apply_role_claim_rate",
         "BEFORE INSERT",
         "apply_role_claim_rate",
@@ -178,7 +188,7 @@ pub(super) fn install(out: &mut impl Write, login: &str) -> io::Result<()> {
  then '{login}' else '' end)::regrole;
 create or replace trigger {name} {event} on public.job_claims for each row
  when ((case when session_user='{login}'::name and current_user='authenticated'::name and pg_trigger_depth()=0
- and current_setting('luminovia.claim_checked',true)='rust-v1'
+ and current_setting('luminovia.claim_checked',true)='rust-v2'
  then new.status='confirmed' and new.job_id::text=current_setting('luminovia.claim_job',true)
  and new.lecturer_id::text=current_setting('luminovia.claim_person',true)
  and new.idempotency_key::text=current_setting('luminovia.claim_request',true)

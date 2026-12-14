@@ -17,6 +17,24 @@ impl Scope {
             .collect::<Vec<_>>();
         (!clauses.is_empty()).then(|| clauses.join(" or "))
     }
+    // Payments, including voided ones, are references. A payment preview
+    // has its own unconditional blocker. All other roots must leave them
+    // outside the scope so the normal FK scan sees every booked payment.
+    pub(super) fn preserve_payments(&self, catalog: &Catalog) -> Result<()> {
+        if self.0.iter().any(|(t, _)| t == "public.payment_records") {
+            return Err(CHANGED);
+        }
+        if self.0.iter().any(|(t, _)| t == "public.invoices")
+            && !catalog.references("public.invoices").any(|fk| {
+                fk.child == "public.payment_records"
+                    && !fk.cascade
+                    && fk.join("y") == "x.invoice_id=y.id"
+            })
+        {
+            return Err(CHANGED);
+        }
+        Ok(())
+    }
     pub(super) fn merge(&mut self) {
         let mut seen = BTreeSet::new();
         self.0 = self

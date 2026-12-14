@@ -60,21 +60,35 @@ enum Action {
     Preview(Target),
     Confirm(Confirmation),
 }
-pub struct DeletionReviewRequest(Action);
+pub struct DeletionReviewRequest(Action, Option<String>);
 impl DeletionReviewRequest {
     pub fn parse(path: &str, body: &[u8]) -> Option<Self> {
-        Some(Self(match path.strip_prefix("/rest/v1/rpc/")? {
-            "company_jobs_for_deletion" => {
-                if !body.is_empty() {
-                    arguments::<Empty>(body)?;
+        Some(Self(
+            match path.strip_prefix("/rest/v1/rpc/")? {
+                "company_jobs_for_deletion" => {
+                    if !body.is_empty() {
+                        arguments::<Empty>(body)?;
+                    }
+                    Action::Jobs
                 }
-                Action::Jobs
-            }
-            "preview_course_deletions" => Action::Batch(arguments(body)?),
-            "deletion_preview" => Action::Preview(arguments(body)?),
-            "deletion_confirm" => Action::Confirm(arguments(body)?),
-            _ => return None,
-        }))
+                "preview_course_deletions" => Action::Batch(arguments(body)?),
+                "deletion_preview" => Action::Preview(arguments(body)?),
+                "deletion_confirm" => Action::Confirm(arguments(body)?),
+                _ => return None,
+            },
+            None,
+        ))
+    }
+
+    /// The private worker can only confirm kinds its executor supports.
+    pub fn for_removal(mut self, installation: &str) -> Result<Self> {
+        match &self.0 {
+            Action::Preview(target) if removal::supports(&target.p_kind) => {}
+            Action::Confirm(_) => {}
+            _ => return Err(DENIED),
+        }
+        self.1 = Some(uuid(installation)?);
+        Ok(self)
     }
 }
 
@@ -107,12 +121,24 @@ impl InvoiceRepository {
         } else {
             self.deletion_transaction(&session, path).await?
         };
+        if let Some(installation) = &request.1 {
+            let pinned: bool = sqlx::query_scalar(
+                "select exists(select from private.installation_identity
+                where singleton and edition='internal' and installation_id=$1::text::uuid)",
+            )
+            .bind(installation)
+            .fetch_one(&mut *db)
+            .await?;
+            if !pinned {
+                return Err(DENIED);
+            }
+        }
         let data = match request.0 {
             Action::Jobs => {
                 let rows=sqlx::query_as::<_,(String,String,String,String)>("select id::text,title,organisation_id::text,organisation_name from private.deletion_company_jobs order by created_at desc,id limit 500").fetch_all(&mut *db).await?;
                 Value::Array(rows.into_iter().map(|(id,title,org,name)|json!({"id":id,"title":title,"organisation_id":org,"organisation_name":name,"can_delete":true})).collect())
             }
-            Action::Confirm(input) => confirm::run(&mut db, input).await?,
+            Action::Confirm(input) => confirm::scoped(&mut db, input, request.1.is_some()).await?,
             Action::Preview(input) => {
                 let cat = Catalog::load(&mut db).await?;
                 preview(&mut db, &cat, &input.p_kind, &uuid(&input.p_id)?)
@@ -239,6 +265,9 @@ async fn review(
 ) -> Result<Value> {
     if scope.selector("public.invoices").is_some() && !actor.has("finance.manage") {
         return Err(DENIED);
+    }
+    if kind != "payment" {
+        scope.preserve_payments(cat)?;
     }
     let mut snapshot = if matches!(kind, "account" | "document") {
         snapshot::review_other(db, cat, scope).await?

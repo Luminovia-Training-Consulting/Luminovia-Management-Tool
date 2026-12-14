@@ -59,6 +59,14 @@ pub(super) fn operation(row: &sqlx::postgres::PgRow) -> Result<Value> {
     )
 }
 pub(super) async fn run(db: &mut PgConnection, p: Confirmation) -> Result<Value> {
+    scoped(db, p, false).await
+}
+
+pub(super) async fn scoped(
+    db: &mut PgConnection,
+    p: Confirmation,
+    removal_only: bool,
+) -> Result<Value> {
     if p.p_confirmation != "DELETE" {
         return Err(BAD);
     }
@@ -79,12 +87,16 @@ pub(super) async fn run(db: &mut PgConnection, p: Confirmation) -> Result<Value>
  exists(select from jsonb_array_elements(scope) entry where entry->>'table'='public.invoices') invoices
  from private.deletion_operations where actor_id=auth.uid() and request_id=$1::text::uuid").bind(&request).fetch_optional(&mut *db).await?{
  if row.try_get::<&str,_>("plan_id")?!=plan{return Err(BAD)}
+ if removal_only && !removal::supports(row.try_get("kind")?) {return Err(DENIED)}
  authority::replay(db,&row).await?;
  return operation(&row)
  }
     let (kind,id,raw)=sqlx::query_as::<_,(String,String,String)>("select kind,target_id::text,snapshot::text from private.deletion_plans p
  where p.id=$1::text::uuid and p.actor_id=auth.uid() and p.expires_at>clock_timestamp() and not exists(select from private.deletion_operations o where o.plan_id=p.id) for update")
  .bind(&plan).fetch_optional(&mut *db).await?.ok_or(BAD)?;
+    if removal_only && !removal::supports(&kind) {
+        return Err(DENIED);
+    }
     review_root(&kind)?;
     if raw.len() > BYTES {
         return Err(ReadError::TooLarge);

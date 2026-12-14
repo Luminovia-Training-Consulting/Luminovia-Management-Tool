@@ -12,16 +12,16 @@ use sqlx::{
 };
 use std::{env, time::Duration};
 
-type Reply = Result<Value, &'static str>;
-const ACCESS: &str = "42501";
-const STORAGE: &str = "08006";
+pub(super) type Reply = Result<Value, &'static str>;
+pub(super) const ACCESS: &str = "42501";
+pub(super) const STORAGE: &str = "08006";
 const ROLE:&str="select current_user=session_user and r.rolcanlogin
  and not (r.rolsuper or r.rolinherit or r.rolcreatedb or r.rolcreaterole or r.rolreplication or r.rolbypassrls)
  and r.rolname not in ('authenticated','service_role','authenticator','anon','supabase_admin')
  and not exists(select from pg_catalog.pg_auth_members m where m.roleid=r.oid or (m.member=r.oid
  and (m.roleid<>'service_role'::regrole or m.admin_option or m.inherit_option)))
  and pg_has_role(r.oid,'service_role','SET')=$1 from pg_catalog.pg_roles r where r.rolname=session_user";
-fn code(e: ReadError) -> &'static str {
+pub(super) fn code(e: ReadError) -> &'static str {
     match e {
         ReadError::Denied => ACCESS,
         ReadError::Conflict => "40001",
@@ -32,7 +32,7 @@ fn code(e: ReadError) -> &'static str {
         _ => STORAGE,
     }
 }
-fn db(prefix: &str) -> Result<PgConnectOptions, &'static str> {
+pub(super) fn db(prefix: &str) -> Result<PgConnectOptions, &'static str> {
     crate::storage::options(
         [
             env::var_os("LUMINOVIA_INVOICE_DB_SOCKET"),
@@ -47,6 +47,7 @@ enum Store {
     Queue(PgPool),
     Mail(PgPool, InvoiceRepository),
     Portal(InvoiceRepository),
+    Removal(Box<super::removal::Worker>),
 }
 pub struct Worker {
     store: Store,
@@ -67,6 +68,9 @@ impl Worker {
             return Err("invalid installation");
         }
         let store = match family.as_str() {
+            "removal" => {
+                Store::Removal(Box::new(super::removal::Worker::load(&installation).await?))
+            }
             "platform" => {
                 if env::var_os("LUMINOVIA_INVOICE_DB_LOGIN")
                     == env::var_os("LUMINOVIA_COMMAND_DB_LOGIN")
@@ -123,6 +127,7 @@ impl Worker {
     pub async fn call(&self, name: &str, body: &[u8]) -> Reply {
         let tenant = &self.installation;
         let pool = match &self.store {
+            Store::Removal(worker) => return worker.call(tenant, name, body).await,
             Store::Portal(repository) => {
                 let bytes = match name {
                     "use_account_api_token" => repository.use_account_api_token(tenant, body).await,

@@ -1,4 +1,5 @@
 mod dispatch;
+mod removal;
 mod transport;
 
 use std::{
@@ -21,7 +22,10 @@ pub async fn run() -> Result<(), &'static str> {
     let dir = runtime
         .as_deref()
         .map_or_else(|| Path::new("/run/luminovia"), Path::new);
-    if matches!(worker.family(), "mail" | "webhook") && dir.starts_with("/run/luminovia-edge")
+    let removal = Path::new("/run/luminovia-edge/removal");
+    if (worker.family() == "removal" && dir != removal)
+        || (worker.family() != "removal" && dir.starts_with(removal))
+        || (matches!(worker.family(), "mail" | "webhook") && dir.starts_with("/run/luminovia-edge"))
         || worker.family() != "mail" && dir.starts_with("/run/luminovia-mail")
         || worker.family() != "webhook" && dir.starts_with("/run/luminovia-webhook")
     {
