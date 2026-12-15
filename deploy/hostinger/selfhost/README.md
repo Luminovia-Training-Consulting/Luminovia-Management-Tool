@@ -99,6 +99,10 @@ The Hostinger notification worker sends through the loopback-bound private relay
 
 The repository directory layout must remain intact on the VM. The function binds resolve three levels up to the repository's actual supabase/functions/ directories. Mounts do not include local environment or account files.
 
+For a source checkout, include the override below so the avatar handler can
+load the shared PNG validator. Release packages already include a standalone
+validator or run the native worker and omit this checkout-only override.
+
 Set task-specific absolute shell variables and use explicit project/env paths:
 
     portal_repo=/opt/luminovia-portal/source
@@ -109,6 +113,7 @@ Set task-specific absolute shell variables and use explicit project/env paths:
       --project-directory "$portal_repo/deploy/hostinger/selfhost" \
       --env-file "$portal_env" \
       -f "$portal_repo/deploy/hostinger/selfhost/compose.yml" \
+      -f "$portal_repo/deploy/hostinger/selfhost/compose.override.yml" \
       config --quiet
 
 The separate notification timer reads `portal_notification_env` through its systemd `EnvironmentFile`; the generated setting is disabled. Do not enable the timer until a reviewed relay configuration and notification policy are in place.
