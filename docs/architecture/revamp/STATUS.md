@@ -22,6 +22,13 @@ identifies the original assignment. Revised currency follows the revised
 amount in the confirmation and its document hash. Session lists and
 customer job titles use the unversioned index, avoiding duplicate entries.
 
+Assignment reconciliation and exports resolve lecturer terms by version
+and customer prices independently by creation time in Rust. Tied prices
+use the lowest amendment UUID. Only readers with gross access receive
+price metadata. Invoice lines still use their original amendment IDs.
+Refresh the reader to install `reconcile_base`, `reconcile_versions`,
+`reconcile_prices`, `reconcile_terms` and `reconcile_gross` together.
+
 Direct corrections, change requests, invoice series and invoice submissions
 share this Rust selector. Corrections select up to two distinct confirmed
 claims before reading revisions so multiple revisions of one assignment

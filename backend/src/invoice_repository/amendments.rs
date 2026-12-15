@@ -199,7 +199,11 @@ async fn picked(
 /// The reader permits revision payloads only in statements binding the
 /// selected version. Version enumeration itself never returns signed terms.
 pub fn revision_statements(view: &str) -> &'static [&'static str] {
+    use super::settlement::reconciliation;
     match view {
+        "reconcile_versions" => &[reconciliation::VERSIONS],
+        "reconcile_prices" => &[reconciliation::PRICES],
+        "reconcile_terms" | "reconcile_gross" => &[reconciliation::CLAIMS],
         "analytics_revisions" => &[super::analytics::VERSIONS],
         "analytics_terms" => &[super::analytics::CLAIMS],
         "series_versions" => &[SERIES_VERSIONS, SUBMISSION_VERSIONS],

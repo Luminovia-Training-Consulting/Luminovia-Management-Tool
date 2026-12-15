@@ -218,11 +218,53 @@ impl AssignmentExport {
             .then_some(Self { from, through })
     }
 }
-const CLAIMS:&str="select currency,status::text,total_amount::text,revised,gross_total_amount::text,revised_gross::text,compensation::text,gross,
- id::text,job_id::text,title,customer_name,display_name from private.reconcile_claims
- where id=any($1::text[]::uuid[]) order by title,id limit $2";
+pub(in crate::invoice_repository) const VERSIONS: &str = "select id::text,version from private.reconcile_versions where id=any($1::text[]::uuid[]) limit 50001";
+pub(in crate::invoice_repository) const PRICES: &str = "select id::text,created_at::text,amendment_id::text from private.reconcile_prices where id=any($1::text[]::uuid[]) limit $2";
+pub(in crate::invoice_repository) const CLAIMS:&str="select c.currency,c.status::text,c.total_amount::text,m.revised,c.gross_total_amount::text,p.gross_total_amount::text as revised_gross,c.compensation::text,c.gross,
+ c.id::text,c.job_id::text,c.title,c.customer_name,c.display_name from private.reconcile_base c
+ join unnest($1::text[]::uuid[],$2::integer[],$3::text[]::uuid[]) picked(claim_key,revision_number,price_id) on c.id=picked.claim_key
+ left join private.reconcile_terms m on c.id=m.id and m.version=picked.revision_number
+ left join private.reconcile_gross p on c.id=p.id and p.amendment_id=picked.price_id
+ where (picked.revision_number is null or m.id is not null) and (picked.price_id is null or p.id is not null)
+ order by c.title,c.id limit $4";
+
+// Financial changes and lecturer terms have independent histories.
+// For equal financial timestamps the lowest UUID wins, as before.
+async fn claims(db: &mut PgConnection, ids: &[String]) -> Result<Vec<PgRow>, ReadError> {
+    let versions =
+        super::super::amendments::reduce(db, sqlx::query(VERSIONS).bind(ids), ids.len()).await?;
+    if versions.len() != ids.len() {
+        return Err(ReadError::Denied);
+    }
+    let mut prices = HashMap::<String, (Timestamp, std::cmp::Reverse<String>)>::new();
+    for row in rows(db, PRICES, ids).await? {
+        let id: String = row.try_get(0)?;
+        let key = (stamp(row.try_get(1)?)?, std::cmp::Reverse(row.try_get(2)?));
+        let current = prices.entry(id).or_insert_with(|| key.clone());
+        if key > *current {
+            *current = key
+        }
+    }
+    let (keys, numbers): (Vec<_>, Vec<_>) = versions.into_iter().unzip();
+    let price_ids: Vec<Option<String>> = keys
+        .iter()
+        .map(|id| prices.remove(id).map(|(_, std::cmp::Reverse(id))| id))
+        .collect();
+    if !prices.is_empty() {
+        return Err(ReadError::Invalid);
+    }
+    bounded(
+        sqlx::query(CLAIMS)
+            .bind(keys)
+            .bind(numbers)
+            .bind(price_ids)
+            .bind(LIMIT)
+            .fetch_all(db)
+            .await?,
+    )
+}
 const SELECTED:&str="select distinct claim_id::text from private.reconcile_slots where starts_at<$2::text::timestamptz and ends_at>$1::text::timestamptz
- union all select c.id::text from private.reconcile_claims c where c.created_at>=$1::text::timestamptz and c.created_at<$2::text::timestamptz
+ union all select c.id::text from private.reconcile_base c where c.created_at>=$1::text::timestamptz and c.created_at<$2::text::timestamptz
  and not exists(select from private.reconcile_slots s where s.claim_id=c.id) limit 1001";
 const BILLS:&str="select id::text,claim_id::text,number,status::text,currency,total_amount::text as total,base_amount::text as base,amended,
  exception_approval_id::text,series_approval_id::text
@@ -233,7 +275,7 @@ const ITEMS: &str =
  from private.reconcile_bills where id=any($1::text[]::uuid[]) limit $2";
 const PAYMENTS: &str = "select invoice_id::text,amount::text from private.reconcile_payments where invoice_id=any($1::text[]::uuid[]) limit $2";
 const CUSTOMER:&str="select item.claim_id::text,item.id::text,item.number,item.total_amount::text from private.reconcile_customer item
- join private.reconcile_claims c on c.id=item.claim_id and c.currency=item.currency
+ join private.reconcile_base c on c.id=item.claim_id and c.currency=item.currency
  where item.claim_id=any($1::text[]::uuid[]) order by item.id limit $2";
 
 async fn rows(
@@ -386,7 +428,7 @@ async fn report(db: &mut PgConnection, ids: &[String]) -> Result<Vec<Value>, Rea
     if ids.is_empty() {
         return Ok(vec![]);
     }
-    let claims = rows(db, CLAIMS, ids).await?;
+    let claims = claims(db, ids).await?;
     if claims.len() != ids.len() {
         return Err(ReadError::Denied);
     }

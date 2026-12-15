@@ -28,16 +28,28 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  where r.revoked_at is null and (a.finance or (a.personal and c.lecturer_id=a.id))"#,
     ),
     Projection::new(
-        "reconcile_claims",
+        "reconcile_base",
         r#"select c.id,c.currency,c.status,c.total_amount,c.created_at,c.job_id,j.title,j.customer_name,p.display_name,
- amendment.accepted->>'total_amount' as revised,ledger.gross_total_amount,price.gross_total_amount as revised_gross,
- approval.amount as compensation,a.gross
+ ledger.gross_total_amount,approval.amount as compensation,a.gross
  from public.job_claims c join private.analytics_actor a on a.finance join public.jobs j on j.id=c.job_id join public.profiles p on p.id=c.lecturer_id
- left join lateral(select accepted from private.assignment_amendments where claim_id=c.id order by version desc limit 1) amendment on true
  left join private.claim_revenue_ledger ledger on a.gross and ledger.claim_id=c.id
- left join lateral(select gross_total_amount from private.assignment_financial_amendments
- where claim_id=c.id order by created_at desc,amendment_id limit 1) price on a.gross
  left join private.invoice_exception_approvals approval on approval.claim_id=c.id and approval.revoked_at is null and approval.currency=c.currency"#,
+    ),
+    Projection::new(
+        "reconcile_versions",
+        "select c.id,m.version from private.reconcile_base c left join private.assignment_amendments m on m.claim_id=c.id",
+    ),
+    Projection::new(
+        "reconcile_prices",
+        "select c.id,p.created_at,p.amendment_id from private.reconcile_base c join private.assignment_financial_amendments p on p.claim_id=c.id and c.gross",
+    ),
+    Projection::new(
+        "reconcile_terms",
+        "select c.id,m.version,m.accepted->>'total_amount' as revised from private.reconcile_base c join private.assignment_amendments m on m.claim_id=c.id",
+    ),
+    Projection::new(
+        "reconcile_gross",
+        "select c.id,p.amendment_id,p.gross_total_amount from private.reconcile_base c join private.assignment_financial_amendments p on p.claim_id=c.id and c.gross",
     ),
     Projection::new(
         "reconcile_slots",

@@ -1,7 +1,7 @@
 //! Customer receivables. Reversals are separate ledger events. Use one
 //! repeatable-read snapshot and signed minor units even on overpaid invoices.
 mod position;
-mod reconciliation;
+pub(super) mod reconciliation;
 use super::{
     InvoiceRepository, InvoiceSession, MAX_PAYMENTS, ReadError, parse_uuid_bytes,
     period::bounded,
