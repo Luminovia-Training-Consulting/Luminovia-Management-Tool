@@ -56,6 +56,6 @@ files. For edited modules it saves the previous installation digest in
 bytes before scheduling cleanup. Modules missing from the original inventory
 cannot be identified retrospectively.
 
-When changing a group in `backend/src/bin/maintenance/edge_groups.rs`, review
+When changing a group in `backend/src/bin/common/edge_inputs.rs`, review
 the corresponding controller pin. Hash the sorted ASCII paths joined by LF
 without a final newline using SHA-256. Deploy controller and planner together.

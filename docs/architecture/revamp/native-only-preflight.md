@@ -35,6 +35,30 @@ are unknown. A non-null inventory counts Edge inputs and legacy delivery
 workers and reports whether the Python relay was packaged. A handoff marker
 that conflicts with these files fails with `installation_profile_mismatch`.
 
+To compare the recorded release with actual legacy files under `source`,
+run the read-only residual check under the same account.
+
+```sh
+luminovia-release-check --installed-residuals --root "${CMS_ROOT:?}"
+```
+
+The report groups known paths by feature. It includes old Edge adapters,
+delivery workers, relay inputs and PDF assets. A path shared by a historical
+list and a feature counts once under that feature. The checker holds the
+shared updater lock, rejects symlinks and hard-linked files and reads only
+metadata from the source tree. No names or hashes from the journal appear
+in the result.
+
+* Compare `recordedPresent` with `recordedMissing` to identify incomplete installations.
+* `deferredPresent` counts files kept for a later review. `deferredAbsent` counts
+  deferred entries already absent. `unknownDeferred` counts journal entries
+  outside the catalogue. The checker never opens those paths.
+* `unrecordedPresent` counts additional files at known paths. Without a runtime
+  inventory, these appear under `inventoryUnknownPresent` instead.
+
+Presence alone cannot establish that a service is active or that a file
+is safe to delete. The check neither changes source files nor starts workers.
+
 For releases with notices under `deploy/hostinger/licenses/DejaVu/`,
 the Rust package builder, activation planner and profile probe use the same
 backend path rules. They require the Supabase initialization mounts and

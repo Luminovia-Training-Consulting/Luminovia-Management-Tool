@@ -5,8 +5,17 @@
 //! snapshot with the updater and other writers that honor its advisory lock.
 
 #[cfg(target_os = "linux")]
+#[path = "../common/delivery_inputs.rs"]
+mod delivery_inputs;
+#[cfg(target_os = "linux")]
+#[path = "../common/edge_inputs.rs"]
+mod edge_inputs;
+#[cfg(target_os = "linux")]
 #[path = "../common/native_inputs.rs"]
 mod native_inputs;
+#[cfg(target_os = "linux")]
+#[path = "../common/retired_inputs.rs"]
+mod retired_inputs;
 #[cfg(target_os = "linux")]
 mod linux {
     use super::native_inputs;
@@ -176,7 +185,6 @@ mod linux {
     // Only return reviewed labels and counts. Never echo paths, settings,
     // file hashes or arbitrary fields from the private controller state.
     fn profile(state: &serde_json::Map<String, Value>) -> Result<Value> {
-        const INVALID: &str = "installation_state_invalid";
         let marker = |key: &str, expected: &str| match state.get(key) {
             None => Ok(false),
             Some(Value::String(s)) if s == expected => Ok(true),
@@ -243,10 +251,17 @@ mod linux {
             "nativeComposeRecorded":compose,"inventory":inventory
         }))
     }
-    fn run(root: &Path) -> Result<Value> {
-        inspect(root, false)
+    include!("residual_paths.rs");
+    include!("residuals.rs");
+    enum Mode {
+        Basic,
+        Profile,
+        Residuals,
     }
-    fn inspect(root: &Path, include_profile: bool) -> Result<Value> {
+    fn run(root: &Path) -> Result<Value> {
+        inspect(root, Mode::Basic)
+    }
+    fn inspect(root: &Path, mode: Mode) -> Result<Value> {
         if !root.is_absolute()
             || root
                 .components()
@@ -340,27 +355,35 @@ mod linux {
             return Err("installation_release_mismatch");
         }
         let mut evidence = serde_json::json!({"status":"installed","version":format!("cms-dev-{commit}"),"commit":commit});
-        if include_profile {
+        if !matches!(mode, Mode::Basic) {
             evidence["profile"] = profile(state)?;
+        }
+        if matches!(mode, Mode::Residuals) {
+            evidence["residuals"] = residuals(&current, state)?;
         }
         Ok(evidence)
     }
     pub(super) fn dispatch(args: &[std::ffi::OsString]) -> Option<Result<Value>> {
         let mode = args.first()?;
         let with_profile = mode == "--installed-profile";
-        if !with_profile && mode != "--installed" {
+        let with_residuals = mode == "--installed-residuals";
+        if !with_profile && !with_residuals && mode != "--installed" {
             return None;
         }
         if args.len() != 3 || args[1] != "--root" {
-            return Some(Err(if with_profile {
+            return Some(Err(if with_residuals {
+                "usage: luminovia-release-check --installed-residuals --root ABSOLUTE_PATH"
+            } else if with_profile {
                 "usage: luminovia-release-check --installed-profile --root ABSOLUTE_PATH"
             } else {
                 "usage: luminovia-release-check --installed --root ABSOLUTE_PATH"
             }));
         }
         let root = PathBuf::from(&args[2]);
-        Some(if with_profile {
-            inspect(&root, true)
+        Some(if with_residuals {
+            inspect(&root, Mode::Residuals)
+        } else if with_profile {
+            inspect(&root, Mode::Profile)
         } else {
             run(&root)
         })
@@ -535,8 +558,8 @@ pub(crate) fn dispatch(
 pub(crate) fn dispatch(
     args: &[std::ffi::OsString],
 ) -> Option<std::result::Result<serde_json::Value, &'static str>> {
-    (args
-        .first()
-        .is_some_and(|arg| arg == "--installed" || arg == "--installed-profile"))
+    (args.first().is_some_and(|arg| {
+        arg == "--installed" || arg == "--installed-profile" || arg == "--installed-residuals"
+    }))
     .then_some(Err("installation_evidence_unavailable"))
 }
