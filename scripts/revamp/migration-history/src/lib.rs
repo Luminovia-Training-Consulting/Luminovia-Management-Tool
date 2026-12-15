@@ -7,6 +7,7 @@
 //! In a disposable, private staging area with no concurrent writers:
 //!
 //! ```text
+//! migration-history zip supabase/migrations .local
 //! migration-history pack supabase/migrations history.gz
 //! migration-history verify history.gz TRUSTED_SHA256 [reviewed-forward-directory]
 //! migration-history materialize history.gz TRUSTED_SHA256 stage/supabase/migrations [reviewed-forward-directory]
@@ -45,6 +46,7 @@ const CHECKOUT_PREFIX_LAST: &str = "20261213161000";
 const CHECKOUT_MAX_GZIP: usize = 4 << 20;
 const CHECKOUT_MAX_PAYLOAD: usize = 10 << 20;
 
+mod portable;
 pub mod sources;
 
 pub fn sha256(bytes: &[u8]) -> String {
@@ -123,19 +125,27 @@ pub struct History {
 
 impl History {
     fn append(&mut self, name: String, data: Vec<u8>) -> io::Result<()> {
-        let stem = name.strip_suffix(".sql").ok_or_else(invalid)?;
-        let (version, label) = stem.split_once('_').ok_or_else(invalid)?;
+        let unexpected = || io::Error::new(io::ErrorKind::InvalidData, "Unexpected migration file");
+        let stem = name.strip_suffix(".sql").ok_or_else(unexpected)?;
+        let (version, label) = stem.split_once('_').ok_or_else(unexpected)?;
         if !valid_version(version)
             || label.is_empty()
             || name.len() > 255
             || !label
                 .bytes()
                 .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
-            || self
-                .sources
-                .last()
-                .is_some_and(|(prev, _)| &prev[..14] >= version)
-            || self.sources.len() >= MAX_FILES
+        {
+            return Err(unexpected());
+        }
+        if let Some((prev, _)) = self.sources.last() {
+            if &prev[..14] >= version {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    "duplicate version or migration overlaps earlier history",
+                ));
+            }
+        }
+        if self.sources.len() >= MAX_FILES
             || data.iter().all(u8::is_ascii_whitespace)
             || data.contains(&0)
             || std::str::from_utf8(&data).is_err()
@@ -170,7 +180,10 @@ impl History {
         let mut history = Self::default();
         history.extend(dir)?;
         if history.sources.is_empty() {
-            return Err(invalid());
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "Empty migration history",
+            ));
         }
         Ok(history)
     }

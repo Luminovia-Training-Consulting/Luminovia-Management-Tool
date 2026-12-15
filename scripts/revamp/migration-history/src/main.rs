@@ -9,6 +9,42 @@ fn archive_pin(value: &OsStr) -> io::Result<&str> {
         .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "expected lowercase SHA-256"))
 }
 
+/// Use the checkout pin for a repository tree, including when only the
+/// archive exists. Standalone migration directories carry no implicit prefix.
+fn publish_zip(directory: &Path, output: &Path) -> io::Result<()> {
+    use std::{fs, io::Write};
+    let source = std::path::absolute(directory)?;
+    let base = source
+        .parent()
+        .and_then(Path::parent)
+        .filter(|root| source == root.join("supabase/migrations"));
+    let history = match base {
+        Some(root) => History::from_checkout(root)?,
+        None => History::from_directory(&source)?,
+    };
+    let bytes = history.portable_zip()?;
+    let fingerprint = history.fingerprint();
+    fs::create_dir_all(output)?;
+    let dest = output.canonicalize()?;
+    let protected = base.map(|root| root.join("supabase")).unwrap_or(source);
+    if !output.symlink_metadata()?.is_dir() || dest.starts_with(protected.canonicalize()?) {
+        return Err(io::Error::other("invalid archive destination"));
+    }
+    let filename = format!("migrations-{fingerprint}.zip");
+    let mut staged = tempfile::NamedTempFile::new_in(&dest)?;
+    staged.write_all(&bytes)?;
+    staged.as_file().sync_all()?;
+    staged
+        .persist(dest.join(&filename))
+        .map_err(|err| err.error)?;
+    println!(
+        "{}",
+        serde_json::json!({"count":history.count(), "fingerprint":fingerprint,
+        "path":output.join(filename).to_string_lossy()})
+    );
+    Ok(())
+}
+
 fn main() -> io::Result<()> {
     let args = env::args_os().skip(1).collect::<Vec<_>>();
     if args.first().is_some_and(|cmd| cmd == "check-sources") {
@@ -30,6 +66,9 @@ fn main() -> io::Result<()> {
         return Ok(());
     }
     let (history, pin) = match args.as_slice() {
+        [cmd, directory, output] if cmd == "zip" => {
+            return publish_zip(Path::new(directory), Path::new(output));
+        }
         [cmd, root, dest @ ..] if cmd == "checkout" && dest.len() <= 1 => {
             let history = History::from_checkout(Path::new(root))?;
             if let Some(path) = dest.first() {
@@ -62,7 +101,7 @@ fn main() -> io::Result<()> {
         }
         _ => {
             return Err(io::Error::other(
-                "usage: checkout ROOT [NEW_DIRECTORY] | pack SOURCE ARCHIVE | verify ARCHIVE SHA256 [FORWARD] | materialize ARCHIVE SHA256 NEW_DIRECTORY [FORWARD]",
+                "usage: zip DIRECTORY OUTPUT_DIRECTORY | check-sources [--revision REV] | checkout ROOT [NEW_DIRECTORY] | pack SOURCE ARCHIVE | verify ARCHIVE SHA256 [FORWARD] | materialize ARCHIVE SHA256 NEW_DIRECTORY [FORWARD]",
             ));
         }
     };

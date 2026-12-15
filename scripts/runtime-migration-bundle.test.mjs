@@ -1,13 +1,32 @@
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { execFileSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join, sep } from "node:path";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import test from "node:test";
-import { packMigrations } from "./pack-migrations.mjs";
 import { packedHistory } from "./testing/packed-history.mjs";
 import { archivePath } from "./migration-history.mjs";
 import { readMigrationSourceInventory } from "./migration-source-inventory.mjs";
+
+const cargoManifest = fileURLToPath(new URL("./revamp/migration-history/Cargo.toml", import.meta.url));
+async function packMigrations(directory) {
+  const output = await mkdtemp(join(tmpdir(), "sql-bundle-output-"));
+  try {
+    let result;
+    try {
+      result = execFileSync("cargo", ["run", "--quiet", "--locked", "--manifest-path", cargoManifest,
+        "--", "zip", directory, output], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], maxBuffer: 1024 * 1024 });
+    } catch (error) {
+      throw new Error(String(error.stderr || error.stdout || error.message));
+    }
+    const metadata = JSON.parse(result.trim());
+    const bytes = await readFile(join(output, `migrations-${metadata.fingerprint}.zip`));
+    return { ...metadata, bytes };
+  } finally {
+    await rm(output, { recursive: true, force: true });
+  }
+}
 
 test("the SQL bundle retains exact bytes, version order and API fingerprint", async (t) => {
   const dir = await mkdtemp(join(tmpdir(), "sql-bundle-"));

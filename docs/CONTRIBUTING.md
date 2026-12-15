@@ -55,7 +55,7 @@ Keep released migration filenames and contents intact. Hosted and Academy upgrad
 
 The 784 migration sources through KVM build `d9d0bed6` are one immutable build input in `supabase/migration-history.gz`. Add forward changes only in `supabase/migrations/`. Use the repository tooling for local setup, tests and packaging. Running a raw Supabase reset in the checkout would see only the forward changes. The history contains schema sources, never live records or credentials.
 
-Run `npm run db:pack` to distribute the SQL history as one local ZIP. Its filename in `.local/` includes the API reference fingerprint. The command checks every decompressed entry against the original file before publishing the archive. Extract into an empty directory to recover `supabase/migrations/`. Continue using the ordered sources for replay and upgrades.
+With Rust 1.100.1 and Cargo installed, run `npm run db:pack` to distribute the SQL history as one local ZIP. Its filename in `.local/` includes the API reference fingerprint. The command checks every decompressed entry against the original file before publishing the archive. Extract into an empty directory to recover `supabase/migrations/`. Continue using the ordered sources for replay and upgrades.
 
 Before removing an active SQL object, check catalogue dependencies, triggers, scheduled jobs and application or external callers. Remove verified obsolete objects in a reviewed forward migration. Verify both a fresh replay and an upgrade from a retained-data fixture, including permissions and affected workflows. [SQL baseline roadmap](REVAMP_ROADMAP.md#14-sql-baseline-programme--design-early-activate-late)
 

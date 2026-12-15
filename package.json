@@ -18,7 +18,7 @@
     "test": "vitest run",
     "test:e2e": "playwright test",
     "test:db": "bash scripts/db-test.sh",
-    "db:pack": "node scripts/pack-migrations.mjs",
+    "db:pack": "cargo run --quiet --locked --manifest-path scripts/revamp/migration-history/Cargo.toml -- zip supabase/migrations .local",
     "format:check": "prettier --check src",
     "test:coverage": "vitest run --coverage"
   },

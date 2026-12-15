@@ -150,6 +150,11 @@ jobs:
           node-version-file: ".node-version"
           cache: npm
       - run: npm ci --prefer-offline
+      - name: Prepare native migration tooling
+        run: |
+          rustup toolchain install 1.100.1 --profile minimal --no-self-update
+          cargo +1.100.1 build --locked --manifest-path scripts/revamp/migration-history/Cargo.toml
+          echo "RUSTUP_TOOLCHAIN=1.100.1" >> "$GITHUB_ENV"
       - name: PR runtime, Edge and dependency checks
         if: needs.scope.outputs.profile != 'full'
         run: node scripts/ci-pr-check.mjs guards
