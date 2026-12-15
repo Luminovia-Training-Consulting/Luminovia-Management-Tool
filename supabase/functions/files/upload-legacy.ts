@@ -1,18 +1,10 @@
 import {
-  academyAnswerKeyQuery,
-  academyAttendanceQuery,
   academyAttendanceSession,
   academyChatRoom,
-  academyCourseChatQuery,
   academyMaterialCourse,
-  academyMaterialQuery,
-  academyStudentExamQuery,
-  assignmentSubmissionQuery,
   courseArchiveRun,
-  courseH5pQuery,
-  courseScormQuery,
-  courseSubmissionQuery,
   courseSubmissionRun,
+  uploadMode,
 } from "./academy-material.ts";
 
 const uuid = (value: unknown): value is string =>
@@ -32,26 +24,18 @@ function optionalString(value: FormDataEntryValue | null): string | null {
 
 /** Parse upload target metadata while leaving file byte validation to the gateway. */
 export function legacyUpload(form: FormData, query: string): UploadInput {
-  const examReservation = query === academyStudentExamQuery
-    ? "reserve_academy_student_exam_pdf"
-    : query === academyAnswerKeyQuery
-    ? "reserve_academy_answer_key_pdf"
-    : null;
-  const academyChat = query === academyCourseChatQuery;
-  const academyAttendance = query === academyAttendanceQuery;
-  const academyIntake = academyChat || academyAttendance ||
-    examReservation !== null || query === academyMaterialQuery;
-  const examSubmission = query === "?mode=exam-submission";
-  const assignmentSubmission = query === assignmentSubmissionQuery;
-  const portfolioUpload = query === "?mode=portfolio-evidence";
-  const expenseUpload = query === "?mode=expense-receipt";
-  const archiveFormat = query === courseScormQuery
-    ? "scorm"
-    : query === courseH5pQuery
-    ? "h5p"
-    : null;
-  const submissionIntake = query === courseSubmissionQuery ||
-    examSubmission || assignmentSubmission;
+  const {
+    academyChat,
+    academyAttendance,
+    academyIntake,
+    examReservation,
+    examSubmission,
+    assignmentSubmission,
+    portfolioUpload,
+    expenseUpload,
+    archiveFormat,
+    submissionIntake,
+  } = uploadMode(query);
   if (
     (portfolioUpload || expenseUpload) && (
       [...form.keys()].some((field) =>

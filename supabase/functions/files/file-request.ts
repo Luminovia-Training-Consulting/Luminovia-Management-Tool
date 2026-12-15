@@ -35,7 +35,7 @@ export async function fileRequest(
   download?: unknown,
 ): Promise<FileRequest | null | "unavailable"> {
   if (!storageOnly) {
-    const legacy = await import("./upload-modes.ts");
+    const legacy = await import("./academy-material.ts");
     return legacy.legacyFileRequest(url, multipart);
   }
   // No supported mode contains identifiers or extra query fields.

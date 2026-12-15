@@ -60,7 +60,8 @@ MIGRATION_LOCK_TIMEOUT_MS = 5_000
 MIGRATION_STATEMENT_TIMEOUT_MS = 180_000
 MIGRATION_TRANSACTION_TIMEOUT_MS = 240_000
 MIGRATION_BATCH_TIMEOUT_SECONDS = 900
-# Shared with package.mjs. Keep the list JSON-compatible for the release builder.
+# The offline Rust release planner reads this as a JSON list. Keep historical
+# names for digest-checked cleanup even after deleting a source module.
 RETIRED_EDGE_MODULES = frozenset([
     "supabase/functions/_shared/invitation-rejection-legacy.ts",
     "supabase/functions/_shared/portal-http-methods.ts",

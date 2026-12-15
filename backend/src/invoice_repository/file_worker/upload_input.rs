@@ -1,5 +1,6 @@
 //! Parse transport metadata only. The caller-scoped reservation rechecks
 //! ownership, quota and grants before any object may be stored.
+use super::upload_mode::UploadMode;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
@@ -21,7 +22,7 @@ pub fn upload_input(body: &[u8]) -> Value {
 }
 
 fn project(input: Input) -> Option<Value> {
-    let query = input.query.as_str();
+    let mode = UploadMode::parse(&input.query)?;
     let mut fields = BTreeMap::new();
     for (name, value) in &input.fields {
         if (name == "file") != value.is_none()
@@ -40,20 +41,8 @@ fn project(input: Input) -> Option<Value> {
         return None;
     }
     let client = uuid("client_id")?;
-    let assignment = query == "?mode=assignment-submission";
-    let key = match query {
-        "?mode=academy-material" | "?mode=academy-student-exam" | "?mode=academy-answer-key" => {
-            Some("academy_course_id")
-        }
-        "?mode=academy-course-chat" => Some("academy_room_id"),
-        "?mode=academy-attendance" => Some("academy_session_id"),
-        "?mode=course-submission" | "?mode=exam-submission" | "?mode=assignment-submission" => {
-            Some("course_run_id")
-        }
-        "?mode=scorm-package" => Some("scorm_course_id"),
-        "?mode=h5p-package" => Some("h5p_course_id"),
-        _ => None,
-    };
+    let assignment = mode == UploadMode::AssignmentSubmission;
+    let key = mode.target();
     if let Some(key) = key {
         uuid(key)?;
         if fields.len() != 3 + usize::from(assignment) {
@@ -77,7 +66,11 @@ fn project(input: Input) -> Option<Value> {
     } else if get("assignment_id").is_some() {
         return None;
     }
-    if matches!(query, "?mode=portfolio-evidence" | "?mode=expense-receipt") && fields.len() != 2 {
+    if matches!(
+        mode,
+        UploadMode::PortfolioEvidence | UploadMode::ExpenseReceipt
+    ) && fields.len() != 2
+    {
         return None;
     }
     let scope = get("scope").unwrap_or("personal");
@@ -85,7 +78,7 @@ fn project(input: Input) -> Option<Value> {
     let company = kind == "organisation_contract";
     if company {
         uuid("contract_organisation_id")?;
-        if !query.is_empty() || fields.len() != 4 {
+        if mode != UploadMode::General || fields.len() != 4 {
             return None;
         }
     } else if get("contract_organisation_id").is_some() {
@@ -117,78 +110,78 @@ fn project(input: Input) -> Option<Value> {
     }
     // The operation is selected exclusively by validated modes. The gateway
     // supplies the actual size, detected MIME type and digest after byte checks.
-    let (operation, args, mime, digest) = match query {
-        "?mode=scorm-package" => (
+    let (operation, args, mime, digest) = match mode {
+        UploadMode::ScormPackage => (
             "reserve_course_scorm_package",
             json!({"p_run_id":get("scorm_course_id")}),
             false,
             true,
         ),
-        "?mode=h5p-package" => (
+        UploadMode::H5PPackage => (
             "reserve_course_h5p_package",
             json!({"p_run_id":get("h5p_course_id")}),
             false,
             true,
         ),
-        "?mode=portfolio-evidence" => {
+        UploadMode::PortfolioEvidence => {
             ("reserve_learning_portfolio_evidence", json!({}), true, true)
         }
-        "?mode=expense-receipt" => ("reserve_expense_receipt", json!({}), true, true),
-        "?mode=course-submission" => (
+        UploadMode::ExpenseReceipt => ("reserve_expense_receipt", json!({}), true, true),
+        UploadMode::CourseSubmission => (
             "reserve_course_submission",
             json!({"p_run_id":get("course_run_id")}),
             true,
             true,
         ),
-        "?mode=exam-submission" => (
+        UploadMode::ExamSubmission => (
             "reserve_course_exam_submission",
             json!({"p_run_id":get("course_run_id")}),
             true,
             true,
         ),
-        "?mode=assignment-submission" => (
+        UploadMode::AssignmentSubmission => (
             "reserve_course_assignment_submission",
             json!({"p_run_id":get("course_run_id"),"p_assignment_id":get("assignment_id")}),
             true,
             true,
         ),
-        "?mode=academy-attendance" => (
+        UploadMode::AcademyAttendance => (
             "reserve_academy_attendance_pdf",
             json!({"p_session_id":get("academy_session_id")}),
             false,
             true,
         ),
-        "?mode=academy-course-chat" => (
+        UploadMode::AcademyCourseChat => (
             "reserve_academy_course_chat_file",
             json!({"p_room_id":room}),
             true,
             true,
         ),
-        "?mode=academy-student-exam" => (
+        UploadMode::AcademyStudentExam => (
             "reserve_academy_student_exam_pdf",
             json!({"p_run_id":get("academy_course_id")}),
             false,
             true,
         ),
-        "?mode=academy-answer-key" => (
+        UploadMode::AcademyAnswerKey => (
             "reserve_academy_answer_key_pdf",
             json!({"p_run_id":get("academy_course_id")}),
             false,
             true,
         ),
-        "?mode=academy-material" => (
+        UploadMode::AcademyMaterial => (
             "reserve_academy_course_material",
             json!({"p_run_id":get("academy_course_id")}),
             true,
             true,
         ),
-        _ if company => (
+        UploadMode::General if company => (
             "reserve_organisation_contract",
             json!({"p_organisation_id":get("contract_organisation_id")}),
             false,
             true,
         ),
-        _ if message.is_some() => (
+        UploadMode::General if message.is_some() => (
             if chat.is_some() {
                 "reserve_course_chat_document"
             } else {
@@ -198,7 +191,7 @@ fn project(input: Input) -> Option<Value> {
             true,
             false,
         ),
-        _ => (
+        UploadMode::General => (
             "reserve_document",
             json!({"p_scope":scope,"p_kind":kind,"p_room_id":room,"p_job_id":job,"p_replace_id":replace,"p_owner_id":owner}),
             true,
@@ -255,26 +248,22 @@ fn project(input: Input) -> Option<Value> {
         "reserve_document" | "reserve_message_document" => Value::Null,
         _ => return None,
     };
-    let scan = match query {
-        "?mode=portfolio-evidence" | "?mode=scorm-package" | "?mode=h5p-package" => {
+    let scan = match mode {
+        UploadMode::PortfolioEvidence | UploadMode::ScormPackage | UploadMode::H5PPackage => {
             Some("learning_upload_scan")
         }
         _ if get("course_run_id").is_some() => Some("course_submission_scan"),
         _ if key.is_some() => Some("academy_course_material_scan"),
         _ => None,
     };
-    use crate::upload_policy::{ArchiveFormat, expected_mime};
-    let format = match query {
-        "?mode=scorm-package" => Some(ArchiveFormat::Scorm),
-        "?mode=h5p-package" => Some(ArchiveFormat::H5p),
-        _ => None,
-    };
+    use crate::upload_policy::expected_mime;
+    let format = mode.archive();
     let expected = expected_mime(&input.name, &input.declared, format).ok();
     Some(json!({
         "expectedMime":expected,
         "reservation":{"operation":operation,"args":args,"mime":mime,"digest":digest},
         "lookup":lookup,"scan":scan,
-        "pdf":company || kind == "invoice" || matches!(query,"?mode=academy-student-exam" | "?mode=academy-answer-key" | "?mode=academy-attendance"),
+        "pdf":company || kind == "invoice" || matches!(mode,UploadMode::AcademyStudentExam | UploadMode::AcademyAnswerKey | UploadMode::AcademyAttendance),
         "submissionRun":get("course_run_id"),"clientId":client,"kind":kind
     }))
 }

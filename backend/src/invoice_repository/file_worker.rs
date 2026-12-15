@@ -21,6 +21,7 @@ mod paths;
 mod pdf;
 mod scanner_receipt;
 mod upload_input;
+mod upload_mode;
 
 pub use academy_asset_input::academy_asset_input;
 pub use academy_public_asset::academy_public_asset;

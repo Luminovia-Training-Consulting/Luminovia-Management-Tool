@@ -4,6 +4,7 @@ mod images;
 mod inventory;
 mod owners;
 mod proof;
+mod retirement;
 use serde_json::{Value, json};
 use std::{
     ffi::OsStr,
@@ -24,6 +25,11 @@ pub(super) fn run(profile: &OsStr) -> io::Result<()> {
     let missing = || io::Error::other("invalid native release inputs");
     if !input.get("installed").is_some_and(inventory::baseline) {
         return Err(io::Error::other("unverified installed migration baseline"));
+    }
+    if profile == "storage-edge" {
+        let response = retirement::plan(&Value::Object(input))?;
+        serde_json::to_writer(io::stdout().lock(), &response)?;
+        return Ok(());
     }
     let fragments: Vec<String> =
         serde_json::from_value(input.remove("fragments").ok_or_else(missing)?)?;

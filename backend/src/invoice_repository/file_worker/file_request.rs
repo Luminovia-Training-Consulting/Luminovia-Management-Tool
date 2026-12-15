@@ -1,3 +1,5 @@
+use super::upload_mode::UploadMode;
+use crate::upload_policy::ArchiveFormat;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -25,22 +27,9 @@ pub fn file_request(body: &[u8]) -> Value {
         "?mode=peer-feedback-download" => Some("course_peer_feedback_download"),
         _ => None,
     };
-    let scoped_intake = matches!(
-        query,
-        "?mode=academy-material"
-            | "?mode=academy-student-exam"
-            | "?mode=academy-answer-key"
-            | "?mode=academy-course-chat"
-            | "?mode=academy-attendance"
-            | "?mode=course-submission"
-            | "?mode=exam-submission"
-            | "?mode=assignment-submission"
-            | "?mode=portfolio-evidence"
-            | "?mode=expense-receipt"
-            | "?mode=scorm-package"
-            | "?mode=h5p-package"
-    );
-    if !(query.is_empty() || scoped_intake || learning_read_action.is_some())
+    let mode = UploadMode::parse(query);
+    let scoped_intake = mode.is_some_and(|m| m != UploadMode::General);
+    if (mode.is_none() && learning_read_action.is_none())
         || (scoped_intake && !input.multipart)
         || (learning_read_action.is_some() && input.multipart)
     {
@@ -58,9 +47,9 @@ pub fn file_request(body: &[u8]) -> Value {
     json!({
         "scopedIntake":scoped_intake,
         "learningReadAction":learning_read_action,
-        "archiveFormat":match query {
-            "?mode=scorm-package" => Some("scorm"),
-            "?mode=h5p-package" => Some("h5p"),
+        "archiveFormat":match mode.and_then(UploadMode::archive) {
+            Some(ArchiveFormat::Scorm) => Some("scorm"),
+            Some(ArchiveFormat::H5p) => Some("h5p"),
             _ => None,
         },
         "maxBytes":if scoped_intake {MAX_SCOPED_BYTES} else {MAX_FILE_BYTES}

@@ -455,11 +455,17 @@ function renderRuntime(workspace, cargo, build, inputs, nativeCompose) {
         "--bin", "migration-history"], tool);
     const renderer = join(workspace, "target", RUST_TARGET, "debug", "migration-history");
     plainFile(renderer, workspace);
-    const result = execFileSync(renderer, ["release-runtime", nativeCompose ? "5" : "4"], {
+    const profile = inputs.controller !== undefined ? "storage-edge" : nativeCompose ? "5" : "4";
+    const result = execFileSync(renderer, ["release-runtime", profile], {
         ...tool, stdio: ["pipe", "pipe", "pipe"], timeout: 10000,
         input: JSON.stringify(inputs),
     });
-    const {compose, runtime, owners} = JSON.parse(result.toString("utf8"));
+    const plan = JSON.parse(result.toString("utf8"));
+    if (profile === "storage-edge") {
+        if (!Array.isArray(plan.omit)) throw new Error("Missing Edge retirement plan.");
+        return plan;
+    }
+    const {compose, runtime, owners} = plan;
     if (typeof compose !== "string" || !compose.endsWith("\n") ||
         runtime?.postgresMajor !== 17 || runtime.reviewed !== true || !Array.isArray(runtime.images))
         throw new Error("Missing native runtime inventory.");
@@ -510,8 +516,12 @@ function rustArtifacts(sourceRoot, commit, deliveryOnly, noEdge, nativeCompose, 
         let owners = deliveryOnly
             ? {schemaVersion: 2, deliveryOwner: "native-delivery-v1"}
             : {schemaVersion: 1};
-        if (noEdge) {
+        let omit = [];
+        if (noEdge || inputs.controller !== undefined)
             rustSources(sourceRoot, commit, workspace, COMPOSE_TOOL);
+        if (inputs.controller !== undefined) {
+            ({omit} = renderRuntime(workspace, cargo, build, inputs, nativeCompose));
+        } else if (noEdge) {
             // All native fragments come from the already Git-verified private
             // backend tree. Never reopen the working copy after compilation.
             const fragment = name => readWorkerInput(join(workspace, "backend/src/bin/maintenance", name));
@@ -576,7 +586,7 @@ function rustArtifacts(sourceRoot, commit, deliveryOnly, noEdge, nativeCompose, 
         }) + "\n");
         if (metadata.length > 16384) throw new Error("Oversized Rust build metadata.");
         artifacts.set("deploy/hostinger/rust/build.json", metadata);
-        return {artifacts, runtime};
+        return {artifacts, runtime, omit};
     } finally {
         rmSync(workspace, {recursive: true, force: true});
     }
@@ -1022,22 +1032,6 @@ export function createRelease(options) {
     }
     // Mixed releases retain the PDF bundle and its distribution notices.
     collected.delete("supabase/functions/course-documents/vendor-source.ts");
-    if (storageOnly && !noEdge) {
-        // The standalone updater must recognize precisely the same retired modules.
-        const controller = readWorkerInput(join(sourceRoot, "deploy/hostinger/updates/updater.py")).toString("utf8");
-        const inventory = controller.match(/^RETIRED_EDGE_MODULES = frozenset\((\[[^\]]+\])\)$/m);
-        if (!inventory) throw new Error("Missing native Edge retirement inventory.");
-        const retiredPdfRuntime = new Set([
-            "supabase/functions/course-documents/vendor/pdf-runtime.js",
-            "supabase/functions/course-documents/vendor/pdf-runtime.d.ts",
-        ]);
-        for (const path of JSON.parse(inventory[1])) {
-            if (!/^supabase\/functions\/[a-z_-]+\/[a-z_-]+\.ts$/.test(path) &&
-                !retiredPdfRuntime.has(path))
-                throw new Error("Invalid retired Edge path.");
-            collected.delete(path);
-        }
-    }
     const incremental = options.installedBaseline !== undefined;
     const history = releaseHistory(sourceRoot, tracked, options.installedBaseline, storageOnly);
     const prefix = [];
@@ -1209,9 +1203,21 @@ export function createRelease(options) {
             }
             runtimeInputs.paths = [...collected.keys()].filter(name => !name.startsWith("site/"));
         }
+        if (storageOnly && !noEdge) {
+            // Bind the planner to the controller bytes included in this package.
+            const name = "deploy/hostinger/updates/updater.py";
+            const controller = readWorkerInput(collected.get(name));
+            checkedInputs.set(name, controller);
+            runtimeInputs.controller = new TextDecoder("utf-8", {fatal: true}).decode(controller);
+            runtimeInputs.paths = [...collected.keys()].filter(path => path.startsWith("supabase/functions/"));
+        }
         if (rust) {
             const built = rustArtifacts(sourceRoot, commit, deliveryOnly, noEdge, nativeCompose, runtimeInputs);
             nativeRuntime = built.runtime;
+            for (const path of built.omit) {
+                if (!storageOnly || noEdge || !path.startsWith("supabase/functions/") || !collected.delete(path))
+                    throw new Error("Unexpected native retirement path.");
+            }
             for (const [path, data] of built.artifacts) {
                 if (generated.has(path) || collected.has(path)) throw new Error("Duplicate release path.");
                 generated.set(path, data);
