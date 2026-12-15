@@ -37,8 +37,12 @@ impl Mail {
                 .transpose()
         };
         Ok(Self {
-            email: r.try_get::<bool, _>("email_enabled")?
-                || (version == 1 && r.try_get::<&str, _>("edition")? == "internal"),
+            // The self-service view admits only operational users internally.
+            email: crate::invoice_repository::mail_worker::email_enabled(
+                r.try_get("email_enabled")?,
+                Some(version),
+                r.try_get::<&str, _>("edition")? == "internal",
+            ),
             start: time("quiet_start")?,
             end: time("quiet_end")?,
             zone: r.try_get("time_zone")?,
@@ -69,11 +73,10 @@ pub(super) async fn save(db: &mut PgConnection, p: Update<Settings>) -> Result<V
     if TimeZone::get(&time_zone).is_err() {
         return Err(BAD);
     }
-    let (dedicated,): (bool,) =
-        sqlx::query_as("select edition<>'internal' from private.notice_actor")
-            .fetch_one(&mut *db)
-            .await?;
-    if dedicated {
+    let edition: String = sqlx::query_scalar("select edition::text from private.notice_actor")
+        .fetch_one(&mut *db)
+        .await?;
+    if edition != "internal" {
         sqlx::query("select singleton from private.notice_write_identity for share")
             .fetch_one(&mut *db)
             .await?;

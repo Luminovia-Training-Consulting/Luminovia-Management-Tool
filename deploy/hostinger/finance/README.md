@@ -536,6 +536,20 @@ Renewal keeps the subscription ID. Changes in consent or keys invalidate
 queued messages for the earlier registration. Device responses never expose
 the subscription endpoint, encryption key or secret.
 
+The API and delivery workers share the internal email preference rule.
+Only version 1 may inherit an enabled default from an owner, administrator,
+manager, lecturer, senior lecturer or client role. Explicit category and
+channel opt-outs still apply. Academy requires explicit email consent.
+The internal relay classifies participant-only recipients in Rust. It
+keeps role names out of notification payloads and account responses.
+
+Refresh the reader, command and `--mail-worker` views together before
+starting these binaries. The service-only recipient and reminder views
+append `recipient_roles`. The retry view appends `preference_version`
+and continues to expose only a restricted flag for role eligibility.
+Keep senders stopped during refresh. Older binaries can read the original
+columns. The new binaries require the appended fields.
+
 The installer scopes legacy device consent and optional reminder hooks to
 avoid running them alongside the command writer. The Rust refresh handles
 session, contract, qualification and work reminders. It saves the notices
@@ -544,9 +558,7 @@ sessions continue to use their existing hooks. Delivery workers still
 recheck preferences and authorization before external delivery.
 
 The scheduled mail and push scans share the Rust reminder window with
-self-service refresh. Refresh the command and `--mail-worker` projections
-before starting the new worker. Keep the same dedicated relay login.
-Stop previous senders during the projection refresh. Both mail and push
+self-service refresh. Keep the same dedicated relay login. Both mail and push
 now recheck the effective date and expiry against the same Rust clock.
 A contract qualifies from its effective instant up to its expiry, with
 at most 30 days remaining. The previous `contract_end` column stays null

@@ -35,7 +35,8 @@ pub(super) fn views(out: &mut impl Write) -> io::Result<()> {
  where n.kind='session_reminder' and a.id=n.resource_id and c.lecturer_id=n.user_id and c.status='confirmed'
  and a.released_at is null) reminder_start,
  offer.id is not null published_offer,offer.claim_deadline offer_deadline,
- agreement.effective_from::text contract_start_at,agreement.expires_at::text contract_expires_at
+ agreement.effective_from::text contract_start_at,agreement.expires_at::text contract_expires_at,
+ array(select r.role::text from public.user_roles r where scope.internal and r.user_id=n.user_id) recipient_roles
  from private.relay_message box join public.notifications n on n.id=box.notification_id and n.created_at=box.occurrence_at
  left join public.contracts agreement on n.kind='contract_expiring'
  and agreement.id=n.resource_id and agreement.user_id=n.user_id

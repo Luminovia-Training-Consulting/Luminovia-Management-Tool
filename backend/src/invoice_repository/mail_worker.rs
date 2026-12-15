@@ -25,6 +25,22 @@ const DENIED: ReadError = ReadError::Denied;
 const INVALID: ReadError = ReadError::Invalid;
 const BAD: ReadError = ReadError::BadRequest;
 
+/// Internal installations predate per-account channel choices. Version
+/// one is the only preference snapshot that can inherit a role default.
+/// Academy delivery requires explicit opt-in and never uses this fallback.
+pub(super) fn email_enabled(explicit: bool, version: Option<i32>, operational: bool) -> bool {
+    explicit || (version == Some(1) && operational)
+}
+
+fn operational(roles: &[String]) -> bool {
+    roles.iter().any(|role| {
+        matches!(
+            role.as_str(),
+            "owner" | "admin" | "management" | "lecturer" | "senior_lecturer" | "client"
+        )
+    })
+}
+
 fn after(now: jiff::Timestamp, seconds: i32) -> Result<String> {
     super::period::deadline(now, i64::from(seconds))
 }

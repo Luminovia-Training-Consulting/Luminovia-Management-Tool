@@ -15,7 +15,7 @@ pub(super) async fn enqueue(db: &mut PgConnection, ids: &[String]) -> Result<()>
         return Err(ReadError::Invalid);
     }
     let rows = sqlx::query(
-        "select id::text,email_enabled,version,default_role,verified,active,reminders,push_enabled,
+        "select id::text,email_enabled,version,recipient_roles,verified,active,reminders,push_enabled,
          email_choice::text,push_choice::text from private.relay_due_choices
          where id=any($1::text[]::uuid[])",
     )
@@ -31,7 +31,7 @@ pub(super) async fn enqueue(db: &mut PgConnection, ids: &[String]) -> Result<()>
         }
         let email_enabled: Option<bool> = row.try_get("email_enabled")?;
         let version: Option<i32> = row.try_get("version")?;
-        let default_role: bool = row.try_get("default_role")?;
+        let recipient_roles: Vec<String> = row.try_get("recipient_roles")?;
         let verified: bool = row.try_get("verified")?;
         let active: bool = row.try_get("active")?;
         let reminders = row
@@ -40,11 +40,12 @@ pub(super) async fn enqueue(db: &mut PgConnection, ids: &[String]) -> Result<()>
         let push_enabled: bool = row.try_get("push_enabled")?;
         let email_choice: Option<String> = row.try_get("email_choice")?;
         let push_choice: Option<String> = row.try_get("push_choice")?;
-        let legacy_default = version == Some(1) && default_role;
+        let operational = super::operational(&recipient_roles);
+        let email_allowed = super::email_enabled(email_enabled == Some(true), version, operational);
         let email = active
             && verified
             && reminders
-            && (email_enabled == Some(true) || legacy_default)
+            && email_allowed
             && email_choice.as_deref() != Some("false");
         let push = active && reminders && push_enabled && push_choice.as_deref() != Some("false");
         if email {

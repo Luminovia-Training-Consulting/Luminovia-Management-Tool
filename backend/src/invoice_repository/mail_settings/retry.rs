@@ -88,7 +88,7 @@ pub(super) async fn retry(db: &mut PgConnection, p: Input) -> Result<Value> {
     }
     let recipient = sqlx::query(
         "select opted,implicit,reminders,events,job_updates,chat,release_current,
-        email_choice::text from private.mail_retry_recipient",
+        email_choice::text,preference_version from private.mail_retry_recipient",
     )
     .fetch_optional(&mut *db)
     .await?
@@ -98,7 +98,14 @@ pub(super) async fn retry(db: &mut PgConnection, p: Input) -> Result<Value> {
         .unwrap_or(false);
     let preference = if internal {
         // An explicit channel opt-out overrides the initial default.
-        (opted || recipient.try_get::<bool, _>("implicit")?)
+        // The reader exposes a restricted default flag, never another
+        // account's roles. Recheck the version before applying that flag.
+        let enabled = crate::invoice_repository::mail_worker::email_enabled(
+            opted,
+            recipient.try_get("preference_version")?,
+            recipient.try_get("implicit")?,
+        );
+        enabled
             && recipient.try_get::<Option<&str>, _>("email_choice")? != Some("false")
             && recipient
                 .try_get::<Option<bool>, _>(field)?

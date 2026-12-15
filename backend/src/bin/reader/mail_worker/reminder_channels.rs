@@ -15,7 +15,8 @@ pub(super) fn views(out: &mut impl Write) -> io::Result<()> {
  p.reminders,
  exists(select from private.push_configuration c where c.singleton and c.enabled) push_enabled,
  p.delivery_channels->'email'->'reminders' email_choice,
- p.delivery_channels->'push'->'reminders' push_choice
+ p.delivery_channels->'push'->'reminders' push_choice,
+ array(select r.role::text from public.user_roles r where r.user_id=n.user_id and d.version=1 and d.email_enabled is not true) recipient_roles
  from private.relay_due_rows n
  left join private.delivery_preferences d on d.user_id=n.user_id
  left join private.notification_preferences p on p.user_id=n.user_id;

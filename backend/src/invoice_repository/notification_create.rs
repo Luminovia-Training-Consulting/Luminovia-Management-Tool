@@ -278,9 +278,11 @@ async fn enqueue(
         {
             continue;
         }
-        if yes("email_enabled")?
-            || (r.try_get::<Option<i32>, _>("version")? == Some(1) && yes("operational")?)
-        {
+        if super::mail_worker::email_enabled(
+            yes("email_enabled")?,
+            r.try_get::<Option<i32>, _>("version")?,
+            yes("operational")?,
+        ) {
             mail.push(id.clone());
         }
         push.push(id);

@@ -104,7 +104,7 @@ pub(super) fn allowed(n: &Value, internal: bool, push: bool) -> bool {
     if !push && category == "company_orders" {
         return true;
     }
-    if !push && n["email_enabled"] != true && !(n["version"] == 1 && n["operational"] == true) {
+    if !push && n["email_enabled"] != true {
         return false;
     }
     if n["has_preferences"] != true || !(preference == "always" || n[preference] == true) {

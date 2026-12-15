@@ -134,7 +134,7 @@ async fn enqueue(db: &mut PgConnection, batch: &[String]) -> Result<()> {
     let mail = rows
         .into_iter()
         .filter_map(|(id, enabled, version)| {
-            (enabled == Some(true) || version == Some(1)).then_some(id)
+            super::mail_worker::email_enabled(enabled == Some(true), version, true).then_some(id)
         })
         .collect::<Vec<_>>();
     let mail = super::consent_effects::Source::Publication

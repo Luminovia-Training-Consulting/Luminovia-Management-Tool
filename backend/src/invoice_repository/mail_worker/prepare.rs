@@ -3,15 +3,31 @@ use super::*;
 use jiff::civil::Time;
 use serde_json::Value;
 
-async fn facts(db: &mut PgConnection, now: jiff::Timestamp) -> Result<Option<Value>> {
+async fn facts(
+    db: &mut PgConnection,
+    now: jiff::Timestamp,
+    internal: bool,
+) -> Result<Option<Value>> {
     use super::super::{period::stamp, reminder_sources::contract_due};
     let Some(row)=sqlx::query("select id::text,user_id::text,resource_id::text,kind,locale,email,assignment_change_state,
         time_zone,quiet_start::text,quiet_end::text,email_enabled,version,has_preferences,delivery_channels::text,
         chat,events,invoices,reminders,forum,job_updates,academy_release_commit,release_commit,licence,
-        operational,participant,owner_invoice,unmuted,mail_duplicate,push_duplicate,contract_start_at,contract_expires_at,
+        recipient_roles,owner_invoice,unmuted,mail_duplicate,push_duplicate,contract_start_at,contract_expires_at,
         reminder_start::text,published_offer,offer_deadline::text from private.relay_recipient")
         .fetch_optional(db).await? else{return Ok(None)};
-    let mut n = json!({});
+    // Keep scoped role names local to this worker. Only the two policy
+    // decisions are passed on to recipient filtering.
+    let roles: Vec<String> = row.try_get("recipient_roles")?;
+    let explicit = row.try_get::<Option<bool>, _>("email_enabled")? == Some(true);
+    let enabled = if internal {
+        email_enabled(explicit, row.try_get("version")?, operational(&roles))
+    } else {
+        explicit
+    };
+    let mut n = json!({
+        "email_enabled": enabled,
+        "participant": !roles.is_empty() && roles.iter().all(|role| role == "participant")
+    });
     for key in [
         "id",
         "user_id",
@@ -30,7 +46,6 @@ async fn facts(db: &mut PgConnection, now: jiff::Timestamp) -> Result<Option<Val
         n[key] = json!(row.try_get::<Option<&str>, _>(key)?);
     }
     for key in [
-        "email_enabled",
         "has_preferences",
         "chat",
         "events",
@@ -38,8 +53,6 @@ async fn facts(db: &mut PgConnection, now: jiff::Timestamp) -> Result<Option<Val
         "reminders",
         "forum",
         "job_updates",
-        "operational",
-        "participant",
         "owner_invoice",
         "unmuted",
         "mail_duplicate",
@@ -47,7 +60,6 @@ async fn facts(db: &mut PgConnection, now: jiff::Timestamp) -> Result<Option<Val
     ] {
         n[key] = json!(row.try_get::<Option<bool>, _>(key)?);
     }
-    n["version"] = json!(row.try_get::<Option<i32>, _>("version")?);
     n["delivery_channels"] = match row.try_get::<Option<&str>, _>("delivery_channels")? {
         Some(raw) => serde_json::from_str(raw).map_err(|_| INVALID)?,
         None => Value::Null,
@@ -217,7 +229,7 @@ async fn prepare(
     }
     let attempts = delivery.attempts;
     let now = delivery.now;
-    let n = facts(db, now).await?.unwrap_or(Value::Null);
+    let n = facts(db, now, internal).await?.unwrap_or(Value::Null);
     let mut out = json!({"id":id(key)?,"lease_token":id(token)?});
     if !recipient::allowed(&n, internal, push)
         || !recipient::target(db, reader, &n, &mut out, push).await?
@@ -304,7 +316,7 @@ pub async fn authorize_academy_notification_email(
         return Ok(false);
     }
     let now = delivery.now;
-    let Some(n) = facts(tx, now).await? else {
+    let Some(n) = facts(tx, now, false).await? else {
         return Ok(false);
     };
     let mut out = json!({});
