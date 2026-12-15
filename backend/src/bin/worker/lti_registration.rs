@@ -5,6 +5,7 @@ use axum::{
 };
 use http_body_util::{BodyExt, Limited};
 use hyper::{Request, body::Incoming};
+use luminovia_backend::invoice_repository::launch_worker;
 use serde_json::{Value, json};
 
 fn response(status: u16, body: Value) -> Response {
@@ -44,19 +45,13 @@ pub(super) async fn handle(
     let path = request.uri().path();
     if path == "/functions/v1/learning-lti/registration/configuration" && request.method() == "GET"
     {
-        let body = match serde_json::to_vec(
-            &json!({"kind":"discovery","input":{"issuer":issuer,"base":base}}),
-        ) {
-            Ok(body) => body,
-            Err(_) => return response(503, json!({"error":"temporarily_unavailable"})),
-        };
-        return match worker.call("project_lti_protocol", &body).await {
-            Ok(result) => result
-                .get("value")
-                .cloned()
-                .map(|value| response(200, value))
-                .unwrap_or_else(|| response(503, json!({"error":"temporarily_unavailable"}))),
-            Err(_) => response(503, json!({"error":"temporarily_unavailable"})),
+        let projected = launch_worker::project_protocol_value(
+            "discovery",
+            &json!({"issuer":issuer,"base":base}),
+        );
+        return match projected {
+            Some(value) => response(200, value),
+            None => response(503, json!({"error":"temporarily_unavailable"})),
         };
     }
     if path != "/functions/v1/learning-lti/registration" || request.method() != "POST" {
@@ -91,26 +86,18 @@ pub(super) async fn handle(
         Ok(value) if value.is_object() => value,
         _ => return invalid_client(),
     };
-    let projection = json!({"kind":"registration","input":metadata});
-    let projected = match serde_json::to_vec(&projection) {
-        Ok(body) => body,
-        Err(_) => return invalid_client(),
+    let projected = launch_worker::project_protocol_value("registration", &metadata);
+    let tool = match projected {
+        Some(value) if value.is_object() => value,
+        _ => return invalid_client(),
     };
-    let tool = match worker.call("project_lti_protocol", &projected).await {
-        Ok(value) => match value.get("value") {
-            Some(value) if value.is_object() => value.clone(),
-            _ => return invalid_client(),
-        },
-        Err(code) if code.starts_with("22") || code == "23514" => return invalid_client(),
-        Err(_) => return response(503, json!({"error":"temporarily_unavailable"})),
-    };
-    let completion = json!({"p_token":token,"p_input":tool,"p_response":true});
-    let completion = match serde_json::to_vec(&completion) {
-        Ok(body) => body,
-        Err(_) => return invalid_client(),
-    };
+    let target = tool["target"].clone();
     match worker
-        .call("lti_complete_dynamic_registration", &completion)
+        .register(launch_worker::Register {
+            p_token: token,
+            p_input: tool,
+            p_response: true,
+        })
         .await
     {
         Ok(result) if result.is_object() => {
@@ -123,7 +110,7 @@ pub(super) async fn handle(
                 || reply["client_id"] != result["client_id"]
                 || !configuration["deployment_id"].is_string()
                 || configuration["deployment_id"] != result["id"]
-                || configuration["target_link_uri"] != tool["target"]
+                || configuration["target_link_uri"] != target
                 || !scopes.is_some_and(|s| reply["scope"] == s.join(" "))
             {
                 return response(503, json!({"error":"temporarily_unavailable"}));

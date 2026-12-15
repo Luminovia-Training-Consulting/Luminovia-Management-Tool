@@ -17,14 +17,24 @@ struct Input {
 pub fn upload_input(body: &[u8]) -> Value {
     serde_json::from_slice::<Input>(body)
         .ok()
-        .and_then(project)
+        .and_then(|input| {
+            upload_input_parts(&input.query, &input.name, &input.declared, &input.fields)
+        })
         .unwrap_or(Value::Null)
 }
 
-fn project(input: Input) -> Option<Value> {
-    let mode = UploadMode::parse(&input.query)?;
+/// Native callers that already parsed the bounded multipart stream can use
+/// the same validation and projection without serializing an intermediate
+/// JSON request. The wire adapter above remains the worker IPC entry point.
+pub fn upload_input_parts(
+    query: &str,
+    name: &str,
+    declared: &str,
+    metadata: &[(String, Option<String>)],
+) -> Option<Value> {
+    let mode = UploadMode::parse(query)?;
     let mut fields = BTreeMap::new();
-    for (name, value) in &input.fields {
+    for (name, value) in metadata {
         if (name == "file") != value.is_none()
             || fields.insert(name.as_str(), value.as_deref()).is_some()
         {
@@ -258,7 +268,7 @@ fn project(input: Input) -> Option<Value> {
     };
     use crate::upload_policy::expected_mime;
     let format = mode.archive();
-    let expected = expected_mime(&input.name, &input.declared, format).ok();
+    let expected = expected_mime(name, declared, format).ok();
     Some(json!({
         "expectedMime":expected,
         "reservation":{"operation":operation,"args":args,"mime":mime,"digest":digest},

@@ -59,18 +59,24 @@ fn validate_item(v: &Value, t: &PgRow) -> Result<()> {
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Receive {
-    p_deployment: String,
-    p_version: i32,
-    p_data: String,
-    p_item: Value,
+pub struct Receive {
+    pub p_deployment: String,
+    pub p_version: i32,
+    pub p_data: String,
+    pub p_item: Value,
 }
 pub async fn receive_lti_deep_link(
     tx: &mut Transaction<'_, Postgres>,
     installation: &str,
     body: &[u8],
 ) -> Result<Value> {
-    let s: Receive = arguments(body).ok_or(BAD)?;
+    receive(tx, installation, arguments(body).ok_or(BAD)?).await
+}
+pub async fn receive(
+    tx: &mut Transaction<'_, Postgres>,
+    installation: &str,
+    s: Receive,
+) -> Result<Value> {
     if !proof(&s.p_data) {
         return Err(BAD);
     }
@@ -99,11 +105,11 @@ pub async fn receive_lti_deep_link(
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Register {
+pub struct Register {
     #[serde(default)]
-    p_response: bool,
-    p_token: String,
-    p_input: Value,
+    pub p_response: bool,
+    pub p_token: String,
+    pub p_input: Value,
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -125,7 +131,13 @@ pub async fn lti_complete_dynamic_registration(
     installation: &str,
     body: &[u8],
 ) -> Result<Value> {
-    let s: Register = arguments(body).ok_or(BAD)?;
+    register(tx, installation, arguments(body).ok_or(BAD)?).await
+}
+pub async fn register(
+    tx: &mut Transaction<'_, Postgres>,
+    installation: &str,
+    s: Register,
+) -> Result<Value> {
     if !proof(&s.p_token) || !s.p_input.is_object() || canonical(&s.p_input).len() > 16384 {
         return Err(BAD);
     }

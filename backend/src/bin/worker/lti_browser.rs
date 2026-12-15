@@ -169,7 +169,7 @@ impl Browser {
     }
 
     async fn register(&self, base: &str, bearer: &str, input: &Value) -> Result<Value> {
-        let grant = project("grant", input).ok_or(GRANT)?;
+        let grant = launch_worker::project_protocol_value("grant", input).ok_or(GRANT)?;
         let mut initiation = https(&grant["initiation"])?;
         let result=self.call(bearer,"lti_begin_dynamic_registration",json!({
             "p_run_id":grant["course"],"p_initiation_uri":grant["initiation"],"p_jwks_uri":grant["jwks"],
@@ -238,7 +238,8 @@ impl Browser {
     }
 
     async fn authorize(&self, base: &str, bearer: &str, input: &Value) -> Result<Value> {
-        let p = project("authorization", input).ok_or((400, "lti_authorization"))?;
+        let p = launch_worker::project_protocol_value("authorization", input)
+            .ok_or((400, "lti_authorization"))?;
         let launch=self.call(bearer,"consume_lti_launch",json!({
             "p_login_hint":p["login_hint"],"p_message_hint":p["lti_message_hint"],"p_browser_proof":input["proof"],
             "p_client_id":p["client_id"],"p_redirect_uri":p["redirect_uri"],"p_nonce":p["nonce"],"p_state":p["state"],
@@ -266,13 +267,6 @@ impl Browser {
             .map_err(|_| UNAVAILABLE)?;
         Ok(json!({"redirect":p["redirect_uri"],"state":p["state"],"id_token":token}))
     }
-}
-
-fn project(kind: &str, input: &Value) -> Option<Value> {
-    let bytes = serde_json::to_vec(&json!({"kind":kind,"input":input})).ok()?;
-    launch_worker::project_protocol(&bytes)
-        .get("value")
-        .cloned()
 }
 
 fn https(value: &Value) -> Result<Url> {

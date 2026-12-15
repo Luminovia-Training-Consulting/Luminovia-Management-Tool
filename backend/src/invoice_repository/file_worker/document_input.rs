@@ -5,11 +5,12 @@ use super::{Value, json, parse_uuid_bytes};
 pub fn document_input(body: &[u8]) -> Value {
     serde_json::from_slice::<Value>(body)
         .ok()
-        .and_then(route)
+        .as_ref()
+        .and_then(document_input_value)
         .unwrap_or(Value::Null)
 }
 
-pub(super) fn route(v: Value) -> Option<Value> {
+pub fn document_input_value(v: &Value) -> Option<Value> {
     let obj = v.as_object()?;
     let kind = v["kind"].as_str()?;
     let only = |fields: &[&str]| {

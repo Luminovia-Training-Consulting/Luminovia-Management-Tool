@@ -41,8 +41,22 @@ pub fn file_request(body: &[u8]) -> Value {
             Some(ArchiveFormat::H5p) => Some("h5p"),
             _ => None,
         },
-        "maxBytes":if scoped_intake {MAX_SCOPED_BYTES} else {MAX_FILE_BYTES}
+        "maxBytes":byte_limit(scoped_intake)
     })
+}
+
+fn byte_limit(scoped: bool) -> usize {
+    if scoped {
+        MAX_SCOPED_BYTES
+    } else {
+        MAX_FILE_BYTES
+    }
+}
+
+/// Resolve the allowed multipart mode before consuming the body.
+pub fn multipart_limits(query: &str) -> Option<(usize, Option<ArchiveFormat>)> {
+    let mode = request_mode(query, true)?.0?;
+    Some((byte_limit(mode != UploadMode::General), mode.archive()))
 }
 
 fn request_mode(

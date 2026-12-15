@@ -16,14 +16,19 @@ use sqlx::{PgConnection, Postgres, Row, Transaction, postgres::PgRow};
 mod ags;
 mod assertion;
 mod protocol;
-pub use protocol::project_protocol;
+pub use protocol::{project_protocol, project_protocol_value};
 mod roster;
 mod roster_input;
 pub use roster_input::{parse_roster_query, roster_input};
 mod staging;
-pub use ags::lti_ags_service;
-pub use roster::{lti_course_memberships, lti_resource_memberships};
-pub use staging::{lti_complete_dynamic_registration, receive_lti_deep_link};
+pub use ags::{AgsRequest, execute_ags, lti_ags_service};
+pub use roster::{
+    ResourceMemberships, lti_course_memberships, lti_resource_memberships,
+    lti_resource_memberships_typed,
+};
+pub use staging::{
+    Receive, Register, lti_complete_dynamic_registration, receive, receive_lti_deep_link, register,
+};
 
 #[derive(Debug)]
 pub enum WorkerError {
@@ -113,7 +118,7 @@ async fn tool(db: &mut PgConnection) -> Result<PgRow> {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 #[serde(untagged)]
-enum Registration {
+pub enum Registration {
     Verify {
         p_assertion: String,
         p_audience: String,
@@ -128,7 +133,13 @@ pub async fn lti_service_registration(
     installation: &str,
     body: &[u8],
 ) -> Result<Value> {
-    let request: Registration = arguments(body).ok_or(BAD)?;
+    registration(tx, installation, arguments(body).ok_or(BAD)?).await
+}
+pub async fn registration(
+    tx: &mut Transaction<'_, Postgres>,
+    installation: &str,
+    request: Registration,
+) -> Result<Value> {
     match request {
         Registration::Verify {
             p_assertion,
@@ -161,21 +172,27 @@ async fn lookup(
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Issue {
-    p_deployment: String,
-    p_version: i32,
-    p_assertion_id: String,
-    p_assertion_expiry: String,
-    p_scopes: Vec<String>,
+pub struct Issue {
+    pub p_deployment: String,
+    pub p_version: i32,
+    pub p_assertion_id: String,
+    pub p_assertion_expiry: String,
+    pub p_scopes: Vec<String>,
     #[serde(default)]
-    p_token_response: bool,
+    pub p_token_response: bool,
 }
 pub async fn lti_issue_service_token(
     tx: &mut Transaction<'_, Postgres>,
     installation: &str,
     body: &[u8],
 ) -> Result<Value> {
-    let s: Issue = arguments(body).ok_or(BAD)?;
+    issue(tx, installation, arguments(body).ok_or(BAD)?).await
+}
+pub async fn issue(
+    tx: &mut Transaction<'_, Postgres>,
+    installation: &str,
+    s: Issue,
+) -> Result<Value> {
     let db = &mut **tx;
     let now = scope(db, installation, "issue", Some(&s.p_deployment), None, None).await?;
     let expiry = date(&s.p_assertion_expiry)?;

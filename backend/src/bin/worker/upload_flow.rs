@@ -14,7 +14,7 @@ use hyper::body::Incoming;
 use luminovia_backend::{
     invoice_repository::file_worker,
     upload_lease::{UploadLeaseDependencies, UploadLeaseError, UploadWrites, with_upload_lease},
-    upload_policy::{ArchiveFormat, validate_file},
+    upload_policy::validate_file,
 };
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -132,30 +132,15 @@ async fn process(
         .await
         .map_err(|_| FAILED)?
         .ok_or((401, "authentication_required"))?;
-    let mode = file_worker::file_request(
-        &serde_json::to_vec(&json!({"query":query,"multipart":true})).map_err(|_| BAD)?,
-    );
-    let limit = mode["maxBytes"].as_u64().ok_or(BAD)? as usize;
+    let (limit, archive) = file_worker::multipart_limits(query).ok_or(BAD)?;
     let form = super::upload_form::parse(body, content_type, limit).await?;
     let size = form.bytes.len();
-    let plan = file_worker::upload_input(
-        &serde_json::to_vec(
-            &json!({"query":query,"name":form.name,"declared":form.mime,"fields":form.fields}),
-        )
-        .map_err(|_| BAD)?,
-    );
-    if !plan.is_object() {
-        return Err(BAD);
-    }
+    let plan =
+        file_worker::upload_input_parts(query, &form.name, &form.mime, &form.fields).ok_or(BAD)?;
     let avatar = plan["kind"] == "avatar";
     if size == 0 || size > limit || (avatar && size >= 1_000_000) {
         return Err((413, "file_size"));
     }
-    let archive = match mode["archiveFormat"].as_str() {
-        Some("scorm") => Some(ArchiveFormat::Scorm),
-        Some("h5p") => Some(ArchiveFormat::H5p),
-        _ => None,
-    };
     let invalid = (415, "unsupported_type");
     let expected = plan["expectedMime"].as_str().ok_or(invalid)?;
     if plan["pdf"] == true && expected != "application/pdf" {

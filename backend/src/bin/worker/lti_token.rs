@@ -3,6 +3,7 @@ use super::{dispatch::Worker, lti_http::uuid};
 use axum::response::Response;
 use http_body_util::BodyExt;
 use hyper::{Request, body::Incoming, header::CONTENT_TYPE};
+use luminovia_backend::invoice_repository::launch_worker;
 use serde_json::{Value, json};
 use std::str;
 
@@ -66,20 +67,10 @@ pub(super) async fn handle(worker: &Worker, base: &str, request: Request<Incomin
     };
 
     // The form, assertion and request headers do not enter this projection.
-    let plan_request = json!({
-        "kind":"service_grant",
-        "input":{
-            "grant":grant,
-            "assertion_type":assertion_type,
-            "scope":raw_scope,
-            "grades":true
-        }
-    });
-    let plan = match call(worker, "project_lti_protocol", &plan_request).await {
-        Ok(value) => value,
-        Err(()) => return reply(503, json!({"error":"service_unavailable"})),
-    };
-    let Some(plan) = plan.get("value") else {
+    let Some(plan) = launch_worker::project_protocol_value(
+        "service_grant",
+        &json!({"grant":grant,"assertion_type":assertion_type,"scope":raw_scope,"grades":true}),
+    ) else {
         return invalid_request();
     };
     if let Some(error) = plan.get("error").and_then(Value::as_str) {
@@ -112,12 +103,12 @@ pub(super) async fn handle(worker: &Worker, base: &str, request: Request<Incomin
         return invalid_client();
     }
     let audience = format!("{base}/token");
-    let verified = call(
-        worker,
-        "lti_service_registration",
-        &json!({"p_assertion":assertion,"p_audience":audience}),
-    )
-    .await;
+    let verified = worker
+        .registration(launch_worker::Registration::Verify {
+            p_assertion: assertion.to_owned(),
+            p_audience: audience,
+        })
+        .await;
     let Ok(verified) = verified else {
         return invalid_client();
     };
@@ -145,19 +136,17 @@ pub(super) async fn handle(worker: &Worker, base: &str, request: Request<Incomin
     {
         return invalid_client();
     }
-    let token = call(
-        worker,
-        "lti_issue_service_token",
-        &json!({
-            "p_deployment":deployment,
-            "p_version":version,
-            "p_assertion_id":assertion_id,
-            "p_assertion_expiry":expiry,
-            "p_scopes":scopes,
-            "p_token_response":true
-        }),
-    )
-    .await;
+    let scope = scopes.join(" ");
+    let token = worker
+        .issue(launch_worker::Issue {
+            p_deployment: deployment.to_owned(),
+            p_version: version as i32,
+            p_assertion_id: assertion_id.to_owned(),
+            p_assertion_expiry: expiry.to_owned(),
+            p_scopes: scopes,
+            p_token_response: true,
+        })
+        .await;
     let Ok(token) = token else {
         return invalid_client();
     };
@@ -170,7 +159,7 @@ pub(super) async fn handle(worker: &Worker, base: &str, request: Request<Incomin
     let Some(expires_in) = token.get("expires_in").and_then(Value::as_u64) else {
         return reply(503, json!({"error":"service_unavailable"}));
     };
-    let scope = scopes.join(" ");
+
     if token_type != "Bearer"
         || !hex_token(access_token)
         || !(1..=300).contains(&expires_in)
@@ -187,11 +176,6 @@ pub(super) async fn handle(worker: &Worker, base: &str, request: Request<Incomin
             "scope":scope
         }),
     )
-}
-
-async fn call(worker: &Worker, name: &str, body: &Value) -> Result<Value, ()> {
-    let bytes = serde_json::to_vec(body).map_err(|_| ())?;
-    worker.call(name, &bytes).await.map_err(|_| ())
 }
 
 async fn read_body(mut body: Incoming) -> FormRead {

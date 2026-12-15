@@ -15,7 +15,7 @@ impl DownloadPlan {
         let envelope: Value = input(body)?;
         let facts = &envelope["facts"];
         let request = &envelope["request"];
-        let command = document_input::route(request.clone()).ok_or(DENIED)?;
+        let command = document_input::document_input_value(request).ok_or(DENIED)?;
         if command["delivery"] != "storage" {
             return Err(DENIED);
         }

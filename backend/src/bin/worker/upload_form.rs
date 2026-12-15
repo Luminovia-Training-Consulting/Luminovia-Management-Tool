@@ -1,14 +1,13 @@
 use http_body_util::BodyExt;
 use hyper::body::Incoming;
 use multer::Multipart;
-use serde_json::{Value, json};
 use std::collections::BTreeSet;
 
 pub(super) struct Form {
     pub bytes: Vec<u8>,
     pub name: String,
     pub mime: String,
-    pub fields: Value,
+    pub fields: Vec<(String, Option<String>)>,
 }
 
 pub(super) async fn parse(
@@ -74,7 +73,7 @@ pub(super) async fn parse(
         bytes,
         name: name.ok_or((400, "invalid_request"))?,
         mime: mime.unwrap_or_default(),
-        fields: json!(fields),
+        fields,
     })
 }
 

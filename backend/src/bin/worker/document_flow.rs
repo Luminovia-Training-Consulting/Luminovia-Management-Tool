@@ -57,10 +57,7 @@ async fn flow(
         Ok(None) => return Err(Failure(401, "authentication_required")),
         Err(()) => return Err(Failure(503, "document_unavailable")),
     };
-    let command = service
-        .document_input(&body)
-        .await
-        .map_err(|_| Failure(503, "document_unavailable"))?
+    let command = luminovia_backend::invoice_repository::file_worker::document_input_value(&body)
         .ok_or(Failure(400, "invalid_request"))?;
     let command: Command =
         serde_json::from_value(command).map_err(|_| Failure(503, "document_unavailable"))?;

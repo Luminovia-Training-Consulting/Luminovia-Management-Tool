@@ -57,6 +57,23 @@ pub struct Worker {
     installation: String,
     family: String,
 }
+
+// Each typed LTI command uses a fresh launch transaction. In particular,
+// verifying an assertion cannot carry its session settings into token issuance.
+macro_rules! launch_commands {
+    ($($method:ident($input:ident) => $handler:ident,)+) => {
+        $(
+            pub(super) async fn $method(&self, request: launch_worker::$input) -> Reply {
+                let mut tx = self.queue("launch").await?;
+                let reply = launch_worker::$handler(&mut tx, &self.installation, request)
+                    .await
+                    .map_err(|error| error.code());
+                Self::finish(tx, reply).await
+            }
+        )+
+    };
+}
+
 impl Worker {
     pub fn family(&self) -> &str {
         &self.family
@@ -154,42 +171,104 @@ impl Worker {
                 Err(_) => Ok(serde_json::json!({"status":400,"body":{"error":"invalid_request"}})),
             };
         }
-        self.dispatch(name, body, None, None).await
+        self.dispatch(name, body).await
+    }
+    async fn begin(
+        &self,
+        pool: &PgPool,
+    ) -> Result<sqlx::Transaction<'static, sqlx::Postgres>, &'static str> {
+        let mut tx = pool.begin().await.map_err(|_| STORAGE)?;
+        // A single simple-protocol message, with no request data. Establish
+        // isolation before any read and keep all settings transaction-local.
+        macro_rules! setup {
+            ($mode:literal) => {
+                concat!(
+                    $mode,
+                    "set local statement_timeout='5s';",
+                    "set local lock_timeout='2s';",
+                    "set local datestyle='ISO, YMD';",
+                    "set local time zone 'UTC';",
+                    "set local search_path=pg_catalog;"
+                )
+            };
+        }
+        let settings = match self.family.as_str() {
+            "identity" => setup!("set transaction isolation level serializable, read write;"),
+            "webhook" => setup!("set transaction isolation level read committed, read write;"),
+            "entry" | "integration" | "launch" | "files" | "mail" => setup!(
+                "set transaction isolation level read committed, read write;set local role service_role;"
+            ),
+            _ => return Err(ACCESS),
+        };
+        sqlx::Executor::execute(&mut *tx, settings)
+            .await
+            .map_err(|_| STORAGE)?;
+        Ok(tx)
+    }
+    async fn queue(
+        &self,
+        family: &str,
+    ) -> Result<sqlx::Transaction<'static, sqlx::Postgres>, &'static str> {
+        let Store::Queue(pool) = &self.store else {
+            return Err(ACCESS);
+        };
+        if self.family != family {
+            return Err(ACCESS);
+        }
+        self.begin(pool).await
+    }
+    async fn finish(tx: sqlx::Transaction<'static, sqlx::Postgres>, result: Reply) -> Reply {
+        let value = result?;
+        tx.commit().await.map_err(|e| code(e.into()))?;
+        Ok(value)
     }
 
     pub(super) async fn reserve_login(&self, identifier: String, password_length: usize) -> Reply {
-        if self.family != "entry" {
-            return Err(ACCESS);
-        }
-        self.dispatch(
-            "reserve_human_login",
-            &[],
-            None,
-            Some((identifier, password_length)),
+        let mut tx = self.queue("entry").await?;
+        let reply = entry_worker::reserve_human_login_fields(
+            &mut tx,
+            &self.installation,
+            identifier,
+            password_length,
         )
         .await
+        .map_err(|e| e.code());
+        Self::finish(tx, reply).await
+    }
+    pub(super) async fn profile_active(&self, user_id: String) -> Reply {
+        let mut tx = self.queue("entry").await?;
+        let reply =
+            entry_worker::human_login_profile_active_user(&mut tx, &self.installation, &user_id)
+                .await
+                .map(Value::Bool)
+                .map_err(|e| e.code());
+        Self::finish(tx, reply).await
+    }
+    launch_commands! {
+        ags(AgsRequest) => execute_ags,
+        resource_memberships(ResourceMemberships) => lti_resource_memberships_typed,
+        registration(Registration) => registration,
+        issue(Issue) => issue,
+        register(Register) => register,
+        receive(Receive) => receive,
     }
 
     pub(super) async fn company(&self, request: integration_worker::http::Envelope) -> Reply {
         if self.family != "integration" {
             return Err(ACCESS);
         }
-        match integration_worker::http::prepare(request) {
-            Ok(command) => {
-                self.dispatch("company_integration_http", &[], Some(command), None)
-                    .await
-            }
-            Err(response) => Ok(response),
-        }
+        let command = match integration_worker::http::prepare(request) {
+            Ok(command) => command,
+            Err(response) => return Ok(response),
+        };
+        let mut tx = self.queue("integration").await?;
+        let reply = integration_worker::http::execute(&mut tx, &self.installation, command)
+            .await
+            .map_err(code);
+        Self::finish(tx, reply).await
     }
 
-    async fn dispatch(
-        &self,
-        name: &str,
-        body: &[u8],
-        company: Option<integration_worker::http::Prepared>,
-        login: Option<(String, usize)>,
-    ) -> Reply {
+    async fn dispatch(&self, name: &str, body: &[u8]) -> Reply {
         let tenant = &self.installation;
         // Pure request projections never acquire a database connection.
         match (self.family.as_str(), name) {
@@ -264,35 +343,7 @@ impl Worker {
             }
             Store::Queue(pool) | Store::Mail(pool, _) => pool,
         };
-        let mut tx = pool.begin().await.map_err(|_| STORAGE)?;
-        let identity = self.family == "identity";
-        let mode = if identity {
-            "set transaction isolation level serializable, read write"
-        } else {
-            "set transaction isolation level read committed, read write"
-        };
-        sqlx::query(mode)
-            .execute(&mut *tx)
-            .await
-            .map_err(|_| STORAGE)?;
-        if !identity && self.family != "webhook" {
-            sqlx::query("set local role service_role")
-                .execute(&mut *tx)
-                .await
-                .map_err(|_| STORAGE)?;
-        }
-        for q in [
-            "set local statement_timeout='5s'",
-            "set local lock_timeout='2s'",
-            "set local datestyle='ISO, YMD'",
-            "set local time zone 'UTC'",
-            "set local search_path=pg_catalog",
-        ] {
-            sqlx::query(q)
-                .execute(&mut *tx)
-                .await
-                .map_err(|_| STORAGE)?;
-        }
+        let mut tx = self.begin(pool).await?;
         let route = format!("/rest/v1/rpc/{name}");
         let path = route.as_str();
         macro_rules! invoke {
@@ -315,23 +366,7 @@ impl Worker {
                     .map_err(code)
             }
             "entry" => {
-                if let Some((identifier, password_length)) = login {
-                    entry_worker::reserve_human_login_fields(
-                        &mut tx,
-                        tenant,
-                        identifier,
-                        password_length,
-                    )
-                    .await
-                    .map_err(|error| error.code())
-                } else {
-                    invoke!(entry_worker:human_login_profile_active,reserve_human_login,reserve_login_attempt,receive_website_enquiry,receive_website_form,_record_account_access_mail)
-                }
-            }
-            "integration" => {
-                integration_worker::http::execute(&mut tx, tenant, company.ok_or(ACCESS)?)
-                    .await
-                    .map_err(code)
+                invoke!(entry_worker:human_login_profile_active,reserve_human_login,reserve_login_attempt,receive_website_enquiry,receive_website_form,_record_account_access_mail)
             }
             "launch" => {
                 invoke!(launch_worker:lti_ags_service,lti_complete_dynamic_registration,lti_issue_service_token,lti_resource_memberships,lti_service_registration,receive_lti_deep_link,lti_course_memberships)
@@ -362,8 +397,7 @@ impl Worker {
                     .map_err(code)
             }
             _ => Err(ACCESS),
-        }?;
-        tx.commit().await.map_err(|e| code(e.into()))?;
-        Ok(result)
+        };
+        Self::finish(tx, result).await
     }
 }

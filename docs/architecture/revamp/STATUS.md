@@ -308,6 +308,14 @@ Logo and icon publication accepts validated PNG bytes without embedding
 the image in JSON. The private socket still accepts its existing wire
 format. Both paths use the same validation and authorization rules.
 
+Native LTI handlers now pass registration, assertion verification, token
+issuance, deep linking, grades and membership requests into the launch
+worker as Rust types. Each command opens its own scoped transaction.
+Protocol projections take parsed fields directly and require no database
+connection. Native uploads check the multipart mode and byte limit before
+reading the stream. Document requests reuse parsed metadata for both
+authorization and storage grant validation.
+
 Deploy the Rust API and workers from the same commit as the Edge adapters.
 A native worker failure ends the request. Replaying a write through the
 legacy RPC path could duplicate an enrolment or consume a second login attempt.

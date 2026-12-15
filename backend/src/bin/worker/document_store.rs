@@ -218,15 +218,6 @@ impl super::document_http::Service {
             .map_err(|_| ())
     }
 
-    pub(super) async fn document_input(&self, body: &Value) -> Result<Option<Value>, ()> {
-        let result = self
-            .worker
-            .call("document_input", &serde_json::to_vec(body).map_err(|_| ())?)
-            .await
-            .map_err(|_| ())?;
-        Ok((!result.is_null()).then_some(result))
-    }
-
     pub(super) async fn document_download(
         &self,
         request: &Value,

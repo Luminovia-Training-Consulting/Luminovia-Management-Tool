@@ -8,6 +8,7 @@ use axum::{
 };
 use http_body_util::BodyExt;
 use hyper::{Request, body::Incoming};
+use luminovia_backend::invoice_repository::launch_worker;
 use reqwest::Url;
 use serde_json::{Value, json};
 
@@ -86,12 +87,12 @@ pub(super) async fn handle(
 
     // The platform issuer is the JWT audience. The launch worker performs
     // signature, expiry, registration and deployment-key verification.
-    let verified = call(
-        worker,
-        "lti_service_registration",
-        &json!({"p_assertion":credential,"p_audience":issuer}),
-    )
-    .await;
+    let verified = worker
+        .registration(launch_worker::Registration::Verify {
+            p_assertion: credential.to_owned(),
+            p_audience: issuer.to_owned(),
+        })
+        .await;
     let Ok(verified) = verified else {
         return reply(403);
     };
@@ -123,17 +124,8 @@ pub(super) async fn handle(
         "data":claims.get(DATA_VALUE_CLAIM),
         "items":claims.get(CONTENT_ITEMS_CLAIM)
     });
-    let projected = match call(
-        worker,
-        "project_lti_protocol",
-        &json!({"kind":"deep_link_response","input":fields}),
-    )
-    .await
-    {
-        Ok(value) => value,
-        Err(_) => return service_unavailable(),
-    };
-    let Some(selection) = projected.get("value") else {
+    let Some(selection) = launch_worker::project_protocol_value("deep_link_response", &fields)
+    else {
         return reply(400);
     };
     if selection.get("authorized").and_then(Value::as_bool) != Some(true) {
@@ -148,17 +140,14 @@ pub(super) async fn handle(
     if !lower_hex_64(data) {
         return reply(403);
     }
-    let received = match call(
-        worker,
-        "receive_lti_deep_link",
-        &json!({
-            "p_deployment":deployment,
-            "p_version":version,
-            "p_data":data,
-            "p_item":item
-        }),
-    )
-    .await
+    let received = match worker
+        .receive(launch_worker::Receive {
+            p_deployment: deployment.to_owned(),
+            p_version: version as i32,
+            p_data: data.to_owned(),
+            p_item: item.clone(),
+        })
+        .await
     {
         Ok(value) => value,
         Err(_) => return reply(403),
@@ -201,11 +190,6 @@ async fn read_body(mut body: Incoming) -> ReadBody {
         }
     }
     ReadBody::Bytes(bytes)
-}
-
-async fn call(worker: &Worker, name: &str, body: &Value) -> Result<Value, ()> {
-    let bytes = serde_json::to_vec(body).map_err(|_| ())?;
-    worker.call(name, &bytes).await.map_err(|_| ())
 }
 
 fn bounded(value: &str, limit: usize) -> bool {

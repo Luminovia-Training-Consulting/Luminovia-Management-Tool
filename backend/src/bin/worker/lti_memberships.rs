@@ -46,19 +46,15 @@ pub(super) async fn handle(
     else {
         return super::lti_http::json(400, json!({"error":"invalid_request"}));
     };
-    let body = json!({
-        "p_deployment":deployment,
-        "p_token":credential,
-        "p_role":fields.role,
-        "p_after":fields.after,
-        "p_limit":fields.limit,
-        "p_link":fields.rlid,
-        "p_page":true
-    });
-    let Ok(body) = serde_json::to_vec(&body) else {
-        return super::lti_http::json(503, json!({"error":"service_unavailable"}));
+    let request = luminovia_backend::invoice_repository::launch_worker::ResourceMemberships {
+        deployment: deployment.to_owned(),
+        token: credential.to_owned(),
+        role: fields.role.map(str::to_owned),
+        after: fields.after.map(str::to_owned),
+        limit: fields.limit,
+        link: fields.rlid.map(str::to_owned),
     };
-    let roster = match worker.call("lti_resource_memberships", &body).await {
+    let roster = match worker.resource_memberships(request).await {
         Ok(Value::Null) => {
             return super::lti_http::json(403, json!({"error":"invalid_resource_link"}));
         }

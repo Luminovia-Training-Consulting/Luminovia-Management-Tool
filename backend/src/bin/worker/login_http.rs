@@ -217,19 +217,8 @@ async fn handle(
             response_headers,
         );
     }
-    let active = serde_json::to_vec(&json!({"p_user_id":session.user_id}));
-    let is_active = match active {
-        Ok(body) => match worker.call("human_login_profile_active", &body).await {
-            Ok(Value::Bool(active)) => active,
-            Err(_) => {
-                return json_response(
-                    StatusCode::SERVICE_UNAVAILABLE,
-                    json!({"error":"login_unavailable"}),
-                    response_headers,
-                );
-            }
-            _ => false,
-        },
+    let is_active = match worker.profile_active(session.user_id).await {
+        Ok(Value::Bool(active)) => active,
         Err(_) => {
             return json_response(
                 StatusCode::SERVICE_UNAVAILABLE,
@@ -237,6 +226,7 @@ async fn handle(
                 response_headers,
             );
         }
+        _ => false,
     };
     if !is_active {
         return json_response(

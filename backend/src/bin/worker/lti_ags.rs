@@ -139,26 +139,17 @@ pub(super) async fn handle(worker: &Worker, base: &str, request: Request<Incomin
         }
     }
 
-    let mut request_body = json!({
-        "p_deployment":deployment,
-        "p_token":token,
-        "p_action":action,
-        "p_item":item,
-        "p_input":input,
-    });
-
-    if let Some(query) = query.as_ref() {
-        request_body["p_query"] = json!(query);
-        request_body["p_page"] = json!(true);
-    }
-    if let Some(canonical) = p_canonical {
-        request_body["p_canonical"] = json!(canonical);
-    }
-    let encoded = match serde_json::to_vec(&request_body) {
-        Ok(body) => body,
-        Err(_) => return error(503, "temporarily_unavailable"),
+    let command = luminovia_backend::invoice_repository::launch_worker::AgsRequest {
+        p_deployment: deployment,
+        p_token: token,
+        p_action: action.to_owned(),
+        p_item: item,
+        p_input: input,
+        p_page: query.is_some(),
+        p_query: query,
+        p_canonical,
     };
-    let result = match worker.call("lti_ags_service", &encoded).await {
+    let result = match worker.ags(command).await {
         Ok(value) => value,
         Err("42501") => return error(401, "invalid_token"),
         Err("PT404") => return error(404, "not_found"),

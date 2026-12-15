@@ -13,16 +13,16 @@ fn score_ratio(n: f64, d: f64) -> String {
 const MISSING: WorkerError = WorkerError::Missing;
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Request {
-    p_deployment: String,
-    p_token: String,
-    p_action: String,
-    p_item: Option<String>,
-    p_input: Value,
-    p_query: Option<Vec<(String, String)>>,
-    p_canonical: Option<String>,
+pub struct AgsRequest {
+    pub p_deployment: String,
+    pub p_token: String,
+    pub p_action: String,
+    pub p_item: Option<String>,
+    pub p_input: Value,
+    pub p_query: Option<Vec<(String, String)>>,
+    pub p_canonical: Option<String>,
     #[serde(default)]
-    p_page: bool,
+    pub p_page: bool,
 }
 fn string<'a>(v: &'a Value, k: &str) -> Result<Option<&'a str>> {
     match &v[k] {
@@ -100,7 +100,14 @@ pub async fn lti_ags_service(
     installation: &str,
     body: &[u8],
 ) -> Result<Value> {
-    let mut s: Request = arguments(body).ok_or(BAD)?;
+    execute_ags(tx, installation, arguments(body).ok_or(BAD)?).await
+}
+
+pub async fn execute_ags(
+    tx: &mut Transaction<'_, Postgres>,
+    installation: &str,
+    mut s: AgsRequest,
+) -> Result<Value> {
     let action = s.p_action.as_str();
     if let Some(pairs) = s.p_query.as_ref() {
         if !matches!(action, "list" | "results")
@@ -139,7 +146,9 @@ pub async fn lti_ags_service(
             let next = if records.len() > limit {
                 records.truncate(limit);
                 let key = if action == "results" { "userId" } else { "id" };
-                let cursor = records.last().ok_or(INVALID)?[key].as_str().ok_or(INVALID)?;
+                let cursor = records.last().ok_or(INVALID)?[key]
+                    .as_str()
+                    .ok_or(INVALID)?;
                 Value::String(id(cursor)?)
             } else {
                 Value::Null

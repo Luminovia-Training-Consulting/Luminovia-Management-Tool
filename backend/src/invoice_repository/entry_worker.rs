@@ -85,11 +85,22 @@ pub async fn human_login_profile_active(
     body: &[u8],
 ) -> Result<Value> {
     let p: Profile = arguments(body).ok_or(Invalid)?;
+    Ok(Value::Bool(
+        human_login_profile_active_user(tx, installation, &p.p_user_id).await?,
+    ))
+}
+
+/// Typed profile activity query for the native login HTTP adapter.
+pub async fn human_login_profile_active_user(
+    tx: &mut Transaction<'_, Postgres>,
+    installation: &str,
+    user_id: &str,
+) -> Result<bool> {
     let internal = scope(
         tx,
         installation,
         "human_login_profile_active",
-        Some(&p.p_user_id),
+        Some(user_id),
         None,
     )
     .await?;
@@ -98,13 +109,11 @@ pub async fn human_login_profile_active(
             .fetch_optional(&mut **tx)
             .await?
     else {
-        return Ok(Value::Bool(false));
+        return Ok(false);
     };
-    Ok(Value::Bool(
-        row.try_get("active")?
-            && (internal
-                || row.try_get::<bool, _>("confirmed")? && row.try_get::<bool, _>("has_email")?),
-    ))
+    Ok(row.try_get("active")?
+        && (internal
+            || row.try_get::<bool, _>("confirmed")? && row.try_get::<bool, _>("has_email")?))
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]

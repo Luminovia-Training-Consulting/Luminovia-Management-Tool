@@ -13,6 +13,17 @@ struct Members {
     #[serde(default)]
     p_page: bool,
 }
+
+/// Owned request fields for the native HTTP adapter. The private IPC route
+/// continues to use its JSON envelope and the same membership implementation.
+pub struct ResourceMemberships {
+    pub deployment: String,
+    pub token: String,
+    pub role: Option<String>,
+    pub after: Option<String>,
+    pub limit: u16,
+    pub link: Option<String>,
+}
 pub async fn lti_course_memberships(
     tx: &mut Transaction<'_, Postgres>,
     installation: &str,
@@ -30,6 +41,27 @@ pub async fn lti_resource_memberships(
     body: &[u8],
 ) -> Result<Value> {
     memberships(tx, installation, arguments(body).ok_or(BAD)?).await
+}
+
+pub async fn lti_resource_memberships_typed(
+    tx: &mut Transaction<'_, Postgres>,
+    installation: &str,
+    request: ResourceMemberships,
+) -> Result<Value> {
+    memberships(
+        tx,
+        installation,
+        Members {
+            p_deployment: request.deployment,
+            p_token: request.token,
+            p_role: request.role,
+            p_after: request.after,
+            p_limit: usize::from(request.limit),
+            p_link: request.link,
+            p_page: true,
+        },
+    )
+    .await
 }
 async fn memberships(db: &mut PgConnection, installation: &str, s: Members) -> Result<Value> {
     let role = s.p_role.as_deref();

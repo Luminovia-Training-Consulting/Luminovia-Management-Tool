@@ -27,11 +27,11 @@ pub use academy_asset_input::academy_asset_input;
 pub use academy_public_asset::academy_public_asset;
 pub(super) use academy_public_asset::academy_public_asset_value;
 pub use document_download::DownloadPlan;
-pub use document_input::document_input;
-pub use file_request::{file_download_request, file_request};
+pub use document_input::{document_input, document_input_value};
+pub use file_request::{file_download_request, file_request, multipart_limits};
 pub use pdf::{PdfError, render_pdf, render_pdf_bytes, render_pdf_value};
 pub use scanner_receipt::{scanner_receipt, scanner_version_valid};
-pub use upload_input::upload_input;
+pub use upload_input::{upload_input, upload_input_parts};
 
 /// The Edge process passes only deployment settings, never request fields.
 /// No host is returned: the transport must use its own configured address.

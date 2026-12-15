@@ -42,9 +42,8 @@ fn service_grant(input: &Value) -> Option<Value> {
     }
     let grades = input["grades"].as_bool()?;
     let raw = input["scope"].as_str()?;
-    let requested = raw.trim_matches(|c: char| {
-        c == '\u{feff}' || (c.is_whitespace() && c != '\u{85}')
-    });
+    let requested =
+        raw.trim_matches(|c: char| c == '\u{feff}' || (c.is_whitespace() && c != '\u{85}'));
     let mut scopes = Vec::new();
     for scope in requested.split(' ').filter(|s| !s.is_empty()) {
         if !super::allowed(scope, true, grades) {
@@ -67,15 +66,21 @@ pub fn project_protocol(body: &[u8]) -> Value {
     let Some(input) = payload.get("input") else {
         return Value::Null;
     };
-    let result = match payload["kind"].as_str() {
-        Some("service_grant") => service_grant(input),
-        Some("deep_link_response") => selection::response(input),
-        Some("selection") => selection::project(input),
-        Some("registration") => registration::project(input),
-        Some("discovery") => registration::discovery(input),
-        Some("authorization") => authorization::project(input),
-        Some("grant") => grant::project(input),
+    project_protocol_value(payload["kind"].as_str().unwrap_or_default(), input)
+        .map_or(Value::Null, |value| json!({"value":value}))
+}
+
+/// Direct typed projection for the native HTTP adapter; the byte wrapper above
+/// remains the compatibility boundary for existing worker IPC callers.
+pub fn project_protocol_value(kind: &str, input: &Value) -> Option<Value> {
+    match kind {
+        "service_grant" => service_grant(input),
+        "deep_link_response" => selection::response(input),
+        "selection" => selection::project(input),
+        "registration" => registration::project(input),
+        "discovery" => registration::discovery(input),
+        "authorization" => authorization::project(input),
+        "grant" => grant::project(input),
         _ => None,
-    };
-    result.map_or(Value::Null, |value| json!({"value":value}))
+    }
 }
