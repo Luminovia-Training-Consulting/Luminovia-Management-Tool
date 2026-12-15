@@ -142,15 +142,44 @@ impl Run {
             slots,
         }
     }
-    fn priority(&self, other: &Run) -> u8 {
-        if self.class.is_some() && self.class == other.class {
-            2
-        } else if self.room.is_some() && self.room == other.room
-            || self.location.is_some() && self.location == other.location
+}
+
+#[derive(Hash, Eq, PartialEq)]
+enum Resource {
+    Class(String),
+    Room(String),
+    Location(String),
+}
+fn resources(
+    class: Option<String>,
+    room: Option<String>,
+    location: Option<String>,
+) -> impl Iterator<Item = Resource> {
+    class
+        .map(Resource::Class)
+        .into_iter()
+        .chain(room.map(Resource::Room))
+        .chain(location.map(Resource::Location))
+}
+
+type Booking = (Slot, Option<(usize, usize)>);
+
+// In start order, an earlier interval overlaps iff the furthest end is
+// strictly later. Any shorter still-active interval already met the longest
+// one when it started. Keep the original indices for stable error reporting.
+fn mark_conflicts(bookings: &mut [Booking], level: u8, priorities: &mut [Vec<u8>]) {
+    bookings.sort_unstable_by_key(|b| b.0.0);
+    let mut longest: Option<Booking> = None;
+    for &current in bookings.iter() {
+        if let Some(previous) = longest
+            && overlap(previous.0, current.0)
         {
-            1
-        } else {
-            0
+            for (i, j) in [previous.1, current.1].into_iter().flatten() {
+                priorities[i][j] = priorities[i][j].max(level);
+            }
+        }
+        if longest.is_none_or(|b| b.0.1 < current.0.1) {
+            longest = Some(current);
         }
     }
 }
@@ -162,7 +191,20 @@ pub(super) async fn conflicts(
     runs: &[Run],
     replaced: &[String],
 ) -> Result<Vec<Value>> {
-    let mut recorded = Vec::new();
+    let mut groups = std::collections::HashMap::<Resource, Vec<Booking>>::new();
+    let mut priorities: Vec<_> = runs.iter().map(|r| vec![0; r.slots.len()]).collect();
+    for (i, run) in runs.iter().enumerate() {
+        let mut bookings: Vec<_> = run
+            .slots
+            .iter()
+            .enumerate()
+            .map(|(j, &slot)| (slot, Some((i, j))))
+            .collect();
+        mark_conflicts(&mut bookings, 3, &mut priorities);
+        for key in resources(run.class.clone(), run.room.clone(), run.location.clone()) {
+            groups.entry(key).or_default().extend_from_slice(&bookings);
+        }
+    }
     let first = runs
         .iter()
         .flat_map(|r| &r.slots)
@@ -175,30 +217,52 @@ pub(super) async fn conflicts(
         .map(|s| s.1)
         .max()
         .ok_or(BAD)?;
-    for row in bounded(sqlx::query("select class_id::text,delivery_type,venue,defaults::text,config::text,starts_at::text,ends_at::text from private.calendar_recorded where not(id=any($1::text::uuid[])) and starts_at<$2::text::timestamptz and ends_at>$3::text::timestamptz limit $4")
- .bind(format!("{{{}}}",replaced.join(","))).bind(utc(last)).bind(utc(first)).bind(LIMIT).fetch_all(db).await?)?{
- let mut config=decode(row.try_get::<Option<String>,_>(3)?.unwrap_or_else(||"null".into()))?;
- if let Some(override_data)=row.try_get::<Option<String>,_>(4)?{
- if let (Some(base),Some(add))=(config.as_object_mut(),decode(override_data)?.as_object()){base.extend(add.clone());}
- }
- recorded.push(Run::new(row.try_get(0)?,row.try_get(1)?,row.try_get(2)?,&config,vec![(stamp(row.try_get(5)?)?,stamp(row.try_get(6)?)?)]));
- }
-    let mut problems = vec![];
-    for (i, r) in runs.iter().enumerate() {
-        for (j, &slot) in r.slots.iter().enumerate() {
-            let mut priority = 0;
-            for (k, other) in runs.iter().chain(&recorded).enumerate() {
-                let level = if k == i { 3 } else { r.priority(other) };
-                if level > priority
-                    && other
-                        .slots
-                        .iter()
-                        .enumerate()
-                        .any(|(l, &s)| (k != i || l != j) && overlap(slot, s))
-                {
-                    priority = level
+    if !groups.is_empty() {
+        let rows = bounded(sqlx::query(
+            "select class_id::text,delivery_type,venue,defaults::text,config::text,starts_at::text,ends_at::text
+             from private.calendar_recorded where not(id=any($1::text[]::uuid[]))
+             and starts_at<$2::text::timestamptz and ends_at>$3::text::timestamptz limit $4")
+            .bind(replaced).bind(utc(last)).bind(utc(first)).bind(LIMIT).fetch_all(db).await?)?;
+        for row in rows {
+            let mut config = row
+                .try_get::<Option<String>, _>(3)?
+                .map(decode)
+                .transpose()?
+                .unwrap_or(Value::Null);
+            if let Some(data) = row.try_get::<Option<String>, _>(4)? {
+                if let (Some(base), Value::Object(add)) = (config.as_object_mut(), decode(data)?) {
+                    base.extend(add);
                 }
             }
+            let slot = (stamp(row.try_get(5)?)?, stamp(row.try_get(6)?)?);
+            if slot.1 <= slot.0 {
+                return Err(INVALID);
+            }
+            let other = Run::new(
+                row.try_get(0)?,
+                row.try_get(1)?,
+                row.try_get(2)?,
+                &config,
+                Vec::new(),
+            );
+            for key in resources(other.class, other.room, other.location) {
+                if let Some(bookings) = groups.get_mut(&key) {
+                    bookings.push((slot, None));
+                }
+            }
+        }
+    }
+    for (key, mut bookings) in groups {
+        let level = if matches!(key, Resource::Class(_)) {
+            2
+        } else {
+            1
+        };
+        mark_conflicts(&mut bookings, level, &mut priorities);
+    }
+    let mut problems = vec![];
+    for (i, sessions) in priorities.into_iter().enumerate() {
+        for (j, priority) in sessions.into_iter().enumerate() {
             if priority != 0 {
                 problems.push(json!({"run_no":i+1,"session_no":j+1,"reason":(["","room","class","session"][priority as usize])}))
             }

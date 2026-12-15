@@ -256,15 +256,40 @@ async fn topics(db: &mut PgConnection, items: Option<&Value>) -> Result<Vec<Stri
             field("label_en", 200)?,
         ));
     }
+    if labels.is_empty() {
+        return Ok(Vec::new());
+    }
     labels.sort_unstable();
-    let mut ids = Vec::with_capacity(list.len());
-    for (kind, de, en) in labels {
-        let found=sqlx::query_scalar::<_,String>(r#"select id::text from private.plan_cat_topics
- where kind collate "C"=$1 and label_de collate "C"=$2 and label_en collate "C"=$3 order by id limit 2 for share"#).bind(kind).bind(de).bind(en).fetch_all(&mut *db).await?;
-        if found.len() != 1 || ids.contains(&found[0]) {
+    if labels.windows(2).any(|pair| pair[0] == pair[1]) {
+        return Err(BAD);
+    }
+    let kinds: Vec<_> = labels.iter().map(|x| x.0).collect();
+    let de: Vec<_> = labels.iter().map(|x| x.1).collect();
+    let en: Vec<_> = labels.iter().map(|x| x.2).collect();
+    // Preserve the sorted request order while locking matching rows once.
+    // A repeated or missing ordinal indicates an ambiguous or unknown label.
+    let rows: Vec<(i64, String)> = sqlx::query_as(
+        r#"select r.ord,t.id::text
+           from unnest($1::text[],$2::text[],$3::text[]) with ordinality as r(kind,de,en,ord)
+           join private.plan_cat_topics t on t.kind collate "C"=r.kind
+             and t.label_de collate "C"=r.de and t.label_en collate "C"=r.en
+           order by r.ord,t.id limit 51 for share of t"#,
+    )
+    .bind(kinds)
+    .bind(de)
+    .bind(en)
+    .fetch_all(db)
+    .await?;
+    if rows.len() != labels.len() {
+        return Err(BAD);
+    }
+    let mut ids = Vec::with_capacity(labels.len());
+    let mut seen = std::collections::BTreeSet::new();
+    for (position, (ord, id)) in rows.iter().enumerate() {
+        if *ord != position as i64 + 1 || !seen.insert(id) {
             return Err(BAD);
         }
-        ids.push(found.into_iter().next().ok_or(BAD)?);
+        ids.push(id.clone());
     }
     Ok(ids)
 }
