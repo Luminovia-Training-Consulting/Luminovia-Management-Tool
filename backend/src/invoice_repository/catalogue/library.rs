@@ -105,21 +105,22 @@ pub(super) async fn read(db: &mut PgConnection, q: Query) -> Result<Value> {
                 time::OffsetDateTime::parse(at, &time::format_description::well_known::Rfc3339)
                     .map_err(|_| BAD)?;
             }
-            let runs=sqlx::query("select r.id::text,r.created_at::text,r.time_zone,first_slot.starts_at::text
- from private.library_linked_runs r left join lateral (
- select s.starts_at from private.library_linked_sessions s where s.course_run_id=r.id order by s.starts_at limit 1
- ) first_slot on true
+            let runs=sqlx::query("select r.id::text,r.created_at::text,r.time_zone
+ from private.library_linked_runs r
  where r.template_id=$1::text::uuid and ($2::text is null or r.created_at<$2::text::timestamptz or
  (r.created_at=$2::text::timestamptz and r.id>$3::text::uuid)) order by r.created_at desc,r.id limit 250")
- .bind(id(&template)?).bind(before_at).bind(before_id.as_deref().map(id).transpose()?).fetch_all(db).await?;
+ .bind(id(&template)?).bind(before_at).bind(before_id.as_deref().map(id).transpose()?).fetch_all(&mut *db).await?;
+            let ids = runs
+                .iter()
+                .map(|r| text(r, "id"))
+                .collect::<Result<Vec<_>>>()?;
+            let first=crate::invoice_repository::period::earliest(db,
+                "select course_run_id::text as claim_id,starts_at::text from private.library_linked_sessions where course_run_id=any($1::text[]::uuid[])",ids).await?;
             for r in runs {
-                let first = r
-                    .try_get::<Option<&str>, _>("starts_at")?
-                    .map(instant)
-                    .transpose()?;
                 let sessions: Vec<_> = first
+                    .get(text(&r, "id")?)
+                    .map(|at| json!({"starts_at":crate::invoice_repository::period::utc(*at)}))
                     .into_iter()
-                    .map(|at| json!({"starts_at":at}))
                     .collect();
                 list.push(json!({"id":text(&r,"id")?,"created_at":instant(text(&r,"created_at")?)?,"time_zone":text(&r,"time_zone")?,"course_sessions":sessions}));
             }

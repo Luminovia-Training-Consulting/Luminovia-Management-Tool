@@ -305,21 +305,23 @@ async fn quiz(db: &mut PgConnection, c: &Value) -> Result<Value> {
     let participant = flag(c, "learner") && !staff;
     let pooled = !q["draw_count"].is_null();
     let (draft, request, positions) = if participant {
-        let row=sqlx::query(
-            "select d.request_id::text draft_id,d.revision,d.answers::text,p.request_id::text,p.positions::int[]
-             from (values (1)) seed(n) left join private.ws_draft d on true
-             left join private.ws_draw p on $1",
-        ).bind(pooled).fetch_one(&mut *db).await?;
-        let draft = match row.try_get::<Option<&str>, _>("draft_id")? {
-            Some(id) => json!({"request_id":id,"revision":row.try_get::<i32,_>("revision")?,
-                "answers":decode(row.try_get("answers")?)?}),
+        let (request, positions) = super::active_draw(db, &q).await?.unzip();
+        let row = sqlx::query(
+            "select request_id::text,revision,answers::text from private.ws_draft
+            where not $1 or request_id=$2::text::uuid",
+        )
+        .bind(pooled)
+        .bind(request.as_deref())
+        .fetch_optional(&mut *db)
+        .await?;
+        let draft = match row {
+            Some(row) => {
+                json!({"request_id":row.try_get::<&str,_>("request_id")?,"revision":row.try_get::<i32,_>("revision")?,
+                "answers":decode(row.try_get("answers")?)?})
+            }
             None => Value::Null,
         };
-        (
-            draft,
-            row.try_get::<Option<String>, _>("request_id")?,
-            row.try_get::<Option<Vec<i32>>, _>("positions")?,
-        )
+        (draft, request, positions)
     } else {
         (Value::Null, None, None)
     };
@@ -336,7 +338,13 @@ async fn quiz(db: &mut PgConnection, c: &Value) -> Result<Value> {
         out["questions"] = json!([]);
         return Ok(out);
     }
-    let prompts = projection::PROMPTS.rows(db).await?;
+    let prompts = sqlx::query(super::PROMPT_QUERY)
+        .bind(request.as_deref())
+        .fetch_all(db)
+        .await?
+        .iter()
+        .map(|row| projection::PROMPTS.build(row))
+        .collect::<Result<Vec<_>>>()?;
     if prompts.len() > layout::MAX_QUESTIONS {
         return Err(INVALID);
     }

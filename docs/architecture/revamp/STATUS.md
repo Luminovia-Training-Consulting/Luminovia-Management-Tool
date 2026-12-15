@@ -13,6 +13,25 @@ predecessor, the requested export and the licence referenced by a handover.
 Review and summary use a single decision. Deploy the customer CLI with
 the matching luminovia-academy binary.
 
+Publication, withdrawal, attendance and planner commands stream the
+scoped timestamps into Rust. The course preparation overview keeps the
+first 250 runs by start and UUID, with unscheduled courses first. Linked
+template courses retain their creation cursor and load the first start
+for the selected page. Exam exports rank released grade revisions in
+Rust after paging eligible learners.
+
+Refresh the reader and writer before API activation. The workspace uses
+`ws_pending_draws` and `ws_prompt_facts_v2` for pooled quizzes. Display
+and scoring bind the next attempt number. The question query binds its
+draw ID and the learner draft must match. Retire `ws_prompt_facts` and
+`ws_draw` together after the previous API stops.
+
+Matching notices supply the first start and last end from the authorized
+job schedule inside the transaction. The writer verifies that the bounds
+belong to the same job and cover its schedule. The exact statement guard
+on `np_calendar_edges` exposes only the order of anonymous calendar events.
+Refresh it together with the notice producer.
+
 Readiness and start planning share a Rust schedule window for each run.
 The checklist orders undated courses first and returns at most 250 rows.
 Planning requires the original start between yesterday and seven days

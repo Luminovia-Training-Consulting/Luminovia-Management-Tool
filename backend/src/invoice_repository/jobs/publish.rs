@@ -212,9 +212,10 @@ async fn schedule(
     let first = if let Some(slots) = &checked {
         slots.times.first().ok_or(BAD)?.0
     } else {
-        let start:String=sqlx::query_scalar("select starts_at::text from private.publication_slots s where job_id=$1::text::uuid order by s.starts_at limit 1")
-            .bind(key).fetch_optional(&mut *db).await?.ok_or(BAD)?;
-        stamp(&start)?
+        crate::invoice_repository::period::first_session_start(
+            db,
+            sqlx::query("select starts_at::text from private.publication_slots s where job_id=$1::text::uuid").bind(key),
+        ).await?.ok_or(BAD)?
     };
     let deadline = time(job, "claim_deadline")?.unwrap_or(first);
     let last = deadline.min(first);

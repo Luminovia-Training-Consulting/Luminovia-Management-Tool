@@ -28,10 +28,17 @@ pub(in super::super) struct First {
 }
 
 pub(in super::super) async fn first(db: &mut PgConnection, p: First) -> Result<Value> {
-    let start=sqlx::query_scalar::<_,String>("select starts_at::text from private.planner_slots s
-        where s.lecturer_id=$1::text::uuid and s.job_id=$2::text::uuid order by s.starts_at,s.id limit 1")
-        .bind(key(&p.p_actor)?).bind(key(&p.p_job_id)?).fetch_optional(db).await?;
-    Ok(json!(start.as_deref().map(instant).transpose()?))
+    let start = crate::invoice_repository::period::first_session_start(
+        db,
+        sqlx::query(
+            "select starts_at::text from private.planner_slots s
+        where s.lecturer_id=$1::text::uuid and s.job_id=$2::text::uuid",
+        )
+        .bind(key(&p.p_actor)?)
+        .bind(key(&p.p_job_id)?),
+    )
+    .await?;
+    Ok(json!(start.map(utc)))
 }
 
 pub(in super::super) async fn page(db: &mut PgConnection, p: Page) -> Result<Value> {

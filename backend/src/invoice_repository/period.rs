@@ -26,12 +26,9 @@ pub(super) async fn future_session_start(
     db: &mut sqlx::PgConnection,
     query: Query<'_, Postgres, PgArguments>,
 ) -> Result<Timestamp, ReadError> {
-    let start: String = query
-        .fetch_optional(db)
+    let start = first_session_start(db, query)
         .await?
-        .ok_or(ReadError::BadRequest)?
-        .try_get(0)?;
-    let start = stamp(&start)?;
+        .ok_or(ReadError::BadRequest)?;
     if start <= Timestamp::now() {
         return Err(ReadError::BadRequest);
     }
@@ -224,18 +221,34 @@ pub(super) fn deadline(at: Timestamp, seconds: i64) -> Result<String, ReadError>
     shift(at, seconds).map(utc)
 }
 
-/// Consume only authorized session boundaries. Callers decide whether
-/// equality closes the course and what an empty schedule means.
-pub(super) async fn final_end(
+/// Reduce authorized timestamps without materializing a schedule. The caller
+/// decides what an empty schedule means and whether equality closes a window.
+async fn session_boundary(
     db: &mut sqlx::PgConnection,
-    query: sqlx::query::Query<'_, sqlx::Postgres, sqlx::postgres::PgArguments>,
+    query: Query<'_, Postgres, PgArguments>,
+    pick: fn(Timestamp, Timestamp) -> Timestamp,
 ) -> Result<Option<Timestamp>, ReadError> {
     let mut rows = query.fetch(db);
-    let mut latest = None;
+    let mut boundary = None;
     while let Some(row) = std::future::poll_fn(|cx| rows.as_mut().poll_next(cx)).await {
-        latest = latest.max(Some(stamp(row?.try_get(0)?)?));
+        let at = stamp(row?.try_get(0)?)?;
+        boundary = Some(boundary.map_or(at, |prior| pick(prior, at)));
     }
-    Ok(latest)
+    Ok(boundary)
+}
+
+pub(super) async fn first_session_start(
+    db: &mut sqlx::PgConnection,
+    query: Query<'_, Postgres, PgArguments>,
+) -> Result<Option<Timestamp>, ReadError> {
+    session_boundary(db, query, Timestamp::min).await
+}
+
+pub(super) async fn final_end(
+    db: &mut sqlx::PgConnection,
+    query: Query<'_, Postgres, PgArguments>,
+) -> Result<Option<Timestamp>, ReadError> {
+    session_boundary(db, query, Timestamp::max).await
 }
 
 /// Keep a single start per claim, independent of the order and timezone

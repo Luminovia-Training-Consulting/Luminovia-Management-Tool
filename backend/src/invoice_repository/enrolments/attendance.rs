@@ -48,12 +48,16 @@ pub(super) async fn roster(db: &mut PgConnection, q: Course) -> Result<Value> {
     Ok(Value::Array(rows))
 }
 async fn deadline(db: &mut PgConnection) -> Result<Option<Timestamp>> {
-    let first:Option<String>=sqlx::query_scalar("select starts_at::text from private.enrol_slots s where starts_at is not null order by s.starts_at limit 1")
- .fetch_optional(db).await?;
+    let first = crate::invoice_repository::period::first_session_start(
+        db,
+        sqlx::query(
+            "select starts_at::text from private.enrol_slots s where starts_at is not null",
+        ),
+    )
+    .await?;
     first
         .map(|s| {
-            stamp(&s)?
-                .checked_sub(SignedDuration::from_hours(7 * 24))
+            s.checked_sub(SignedDuration::from_hours(7 * 24))
                 .map_err(|_| INVALID)
         })
         .transpose()

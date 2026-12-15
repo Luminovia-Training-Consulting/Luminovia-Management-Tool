@@ -1,7 +1,6 @@
 //! Course administration and self-service withdrawal within a single run.
 use super::{
-    InvoiceRepository, InvoiceSession, ReadError, arguments, parse_uuid_bytes, period::stamp,
-    records::instant,
+    InvoiceRepository, InvoiceSession, ReadError, arguments, parse_uuid_bytes, records::instant,
 };
 use serde::Deserialize;
 use serde_json::{Value, json};

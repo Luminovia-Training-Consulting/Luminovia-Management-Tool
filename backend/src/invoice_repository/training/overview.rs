@@ -74,15 +74,66 @@ impl Request {
  and (not exists(select from private.training_slots s where s.run_id=r.id)
  or exists(select from private.training_slots s where s.run_id=r.id and s.ends_at>=$3::text::timestamptz)) limit 1")
  .bind(job).bind(now.to_string()).bind(cutoff.to_string()).fetch_all(db).await?,
- Self::Overview(past)=>sqlx::query("select r.id::text,r.title,r.organisation_id::text,r.organisation_name,r.time_zone
- from private.readiness_runs r
- left join lateral(select starts_at from private.training_slots s where s.run_id=r.id order by s.starts_at limit 1) first_slot on true
- where first_slot.starts_at is null or exists(select from private.training_slots s where s.run_id=r.id and s.ends_at>=$1::text::timestamptz)
- order by first_slot.starts_at nulls first,r.id limit 250").bind(if *past{cutoff}else{now}.to_string()).fetch_all(db).await?
+ Self::Overview(past)=>overview_rows(db,if *past {cutoff} else {now}).await?
  };
         Ok(rows)
     }
 }
+// Keep only the best 250 rows. Unscheduled courses come first and
+// the course UUID breaks equal-start ties. Fetch metadata after ranking.
+async fn overview_rows(db: &mut PgConnection, cutoff: Timestamp) -> Result<Vec<PgRow>, ReadError> {
+    const PAGE: usize = 250;
+    let mut selected = std::collections::BTreeSet::new();
+    let mut rows=sqlx::query("select r.id::text,s.starts_at::text
+        from private.readiness_runs r left join private.training_slots s on s.run_id=r.id
+        where not exists(select from private.training_slots x where x.run_id=r.id)
+        or exists(select from private.training_slots x where x.run_id=r.id and x.ends_at>=$1::text::timestamptz)
+        order by r.id").bind(utc(cutoff)).fetch(&mut *db);
+    let mut current: Option<(Option<Timestamp>, String)> = None;
+    while let Some(row) = std::future::poll_fn(|cx| rows.as_mut().poll_next(cx)).await {
+        let row = row?;
+        let key: &str = row.try_get("id")?;
+        let start = row
+            .try_get::<Option<&str>, _>("starts_at")?
+            .map(crate::invoice_repository::period::stamp)
+            .transpose()?;
+        if let Some((first, id)) = &mut current
+            && id.as_str() == key
+        {
+            if let Some(at) = start {
+                *first = Some(first.map_or(at, |old| old.min(at)));
+            }
+            continue;
+        }
+        if let Some(entry) = current.replace((start, key.to_owned())) {
+            selected.insert(entry);
+            if selected.len() > PAGE {
+                selected.pop_last();
+            }
+        }
+    }
+    drop(rows);
+    if let Some(entry) = current {
+        selected.insert(entry);
+    }
+    if selected.is_empty() {
+        return Ok(Vec::new());
+    }
+    let ids = selected
+        .into_iter()
+        .take(PAGE)
+        .map(|(_, id)| id)
+        .collect::<Vec<_>>();
+    Ok(sqlx::query(
+        "select r.id::text,r.title,r.organisation_id::text,r.organisation_name,r.time_zone
+        from unnest($1::text[]::uuid[]) with ordinality picked(id,pos)
+        join private.readiness_runs r on r.id=picked.id order by picked.pos",
+    )
+    .bind(ids)
+    .fetch_all(db)
+    .await?)
+}
+
 fn progress(c: &Course, checks: &[Check]) -> Value {
     let applicable = checks.iter().filter(|x| x.applicable).count();
     let done = applicable - checks.iter().filter(|x| x.pending()).count();

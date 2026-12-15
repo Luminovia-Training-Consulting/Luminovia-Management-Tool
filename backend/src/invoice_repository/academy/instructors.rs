@@ -241,7 +241,7 @@ pub(super) async fn release(db: &mut PgConnection, input: Release) -> Result<Val
     let released = jiff::Timestamp::now();
     crate::invoice_repository::period::future_session_start(
         &mut *db,
-        sqlx::query("select starts_at::text from private.academy_staff_sessions s where starts_at is not null order by s.starts_at limit 1"),
+        sqlx::query("select starts_at::text from private.academy_staff_sessions s where starts_at is not null"),
     ).await?;
     let released = released.to_string();
     sqlx::query(crate::invoice_repository::business_activity::REVIEWED_UPDATED_ACADEMY_STAFF_CLAIM)

@@ -96,11 +96,15 @@ async fn audit(db: &mut PgConnection, action: &str, key: &str, data: Value) -> R
         .await?;
     Ok(())
 }
-// Retrieve just the first fact through the timestamp index. Both publication
-// paths evaluate the time boundary in Rust.
 async fn first_slot(db: &mut PgConnection, key: &str) -> Result<Option<Timestamp>> {
-    sqlx::query_scalar::<_,String>("select starts_at::text from private.lifecycle_slots s where job_id=$1::text::uuid order by s.starts_at limit 1")
-    .bind(key).fetch_optional(db).await?.as_deref().map(stamp).transpose()
+    super::super::period::first_session_start(
+        db,
+        sqlx::query(
+            "select starts_at::text from private.lifecycle_slots s where job_id=$1::text::uuid",
+        )
+        .bind(key),
+    )
+    .await
 }
 async fn renew(db: &mut PgConnection, key: &str, teachers: BTreeSet<String>) -> Result<()> {
     let mut missing = Vec::new();

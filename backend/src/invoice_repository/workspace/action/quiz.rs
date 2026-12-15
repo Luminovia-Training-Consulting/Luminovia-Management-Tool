@@ -86,12 +86,7 @@ pub(super) async fn submit(db: &mut PgConnection, c: &Change<'_>) -> Result<Valu
     let questions = if q["draw_count"].is_null() {
         list.as_array().ok_or(INVALID)?.iter().collect::<Vec<_>>()
     } else {
-        let (draw, positions) = sqlx::query_as::<_, (String, Vec<i32>)>(
-            "select request_id::text,positions::int[] from private.ws_draw",
-        )
-        .fetch_optional(&mut *db)
-        .await?
-        .ok_or(STALE)?;
+        let (draw, positions) = super::super::active_draw(db, &q).await?.ok_or(STALE)?;
         if draw != request {
             return Err(STALE);
         }

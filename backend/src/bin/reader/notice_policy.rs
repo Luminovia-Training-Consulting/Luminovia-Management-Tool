@@ -143,13 +143,18 @@ pub(super) fn install(out: &mut impl Write, login: &str) -> io::Result<()> {
         with slots as materialized (
           select starts_at,ends_at from private.np_slots
           where exists(select from private.np_job where kind<>'course_offer_published')
-        ), bounds as (
-          select (select starts_at from slots order by starts_at limit 1) lo,
-                 (select ends_at from slots order by ends_at desc limit 1) hi
+        ), requested as (
+          select nullif(current_setting('luminovia.notice_start',true),'')::timestamptz lo,
+                 nullif(current_setting('luminovia.notice_end',true),'')::timestamptz hi
+        ), bounds as materialized (
+          select lo,hi from requested
+          where exists(select from slots where starts_at=lo)
+            and exists(select from slots where ends_at=hi)
+            and not exists(select from slots where starts_at<lo or ends_at>hi)
         ), people as materialized (
           select id from private.np_people where job_updates
         ), spans as (
-          select null::uuid user_id,starts_at,ends_at from slots
+          select null::uuid user_id,starts_at,ends_at from slots cross join bounds
           union all
           select a.lecturer_id,a.starts_at,a.ends_at from public.assignment_sessions a
           join people p on p.id=a.lecturer_id cross join bounds b

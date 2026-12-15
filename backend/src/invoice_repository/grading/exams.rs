@@ -62,7 +62,7 @@ pub(super) async fn export(db: &mut PgConnection, q: Page) -> Result<Value> {
     .ok_or(DENIED)?;
     let max = maximum(&parse(&questions)?)?;
     // Limit people, then choose the last review released by the cutoff for each person.
-    let mut page=super::super::ordered_rows::first(db,sqlx::query(
+    let mut scores=sqlx::query(
         "select s.learner_id::text,s.display_name,s.submitted_at::text,g.revision::int,g.points::text,g.released_at::text
          from (select learner_id,display_name,submitted_at,exam_revision from private.grading_submissions s
                where s.exam_revision=$1 and ($2::text is null or s.learner_id>$2::text::uuid)
@@ -70,8 +70,18 @@ pub(super) async fn export(db: &mut PgConnection, q: Page) -> Result<Value> {
                    and r.learner_id=s.learner_id and r.released_at<=$3::text::timestamptz)
                order by s.learner_id limit 101) s
          join private.grading_scores g on g.learner_id=s.learner_id and g.exam_revision=s.exam_revision
-         where g.released_at<=$3::text::timestamptz order by s.learner_id,g.revision desc")
-        .bind(q.p_revision).bind(after).bind(&cutoff)).await?;
+         where g.released_at<=$3::text::timestamptz ")
+        .bind(q.p_revision).bind(after).bind(&cutoff).fetch(db);
+    let mut latest = std::collections::BTreeMap::<String, (i32, PgRow)>::new();
+    while let Some(row) = std::future::poll_fn(|cx| scores.as_mut().poll_next(cx)).await {
+        let row = row?;
+        let key: &str = row.try_get("learner_id")?;
+        let revision = int(&row, "revision")?;
+        if latest.get(key).is_none_or(|(prior, _)| revision > *prior) {
+            latest.insert(key.to_owned(), (revision, row));
+        }
+    }
+    let mut page = latest.into_values().map(|(_, row)| row).collect::<Vec<_>>();
     let more = page.len() > 100;
     page.truncate(100);
     let mut rows = Vec::new();

@@ -14,6 +14,33 @@ type Result<T> = std::result::Result<T, ReadError>;
 const INVALID: ReadError = ReadError::Invalid;
 const BAD: ReadError = ReadError::BadRequest;
 const DENIED: ReadError = ReadError::Denied;
+pub(super) const DRAW_QUERY: &str = "select request_id::text,positions::int[] from private.ws_pending_draws where attempt_number=$1 limit 2";
+pub(super) const PROMPT_QUERY: &str = projection::PROMPTS.query;
+
+// The same attempt must drive the visible questions, draft and scoring.
+// Never fall back to an older or future unconsumed pool draw.
+async fn active_draw(db: &mut PgConnection, quiz: &Value) -> Result<Option<(String, Vec<i32>)>> {
+    if quiz["draw_count"].is_null() {
+        return Ok(None);
+    }
+    let attempts = quiz["attempts"].as_i64().ok_or(INVALID)?;
+    let max = quiz["max_attempts"].as_i64().ok_or(INVALID)?;
+    if !(1..=10).contains(&max) || !(0..=10).contains(&attempts) {
+        return Err(INVALID);
+    }
+    if attempts >= max {
+        return Ok(None);
+    }
+    let mut draws = sqlx::query_as::<_, (String, Vec<i32>)>(DRAW_QUERY)
+        .bind((attempts + 1) as i32)
+        .fetch_all(db)
+        .await?;
+    if draws.len() > 1 {
+        return Err(INVALID);
+    }
+    Ok(draws.pop())
+}
+
 super::api_routes::api_routes! {
  WORKSPACE_ROUTES,WorkspaceRequest,workspace;
  Catalogue(Catalogue),"my_course_workspaces",false,catalogue;

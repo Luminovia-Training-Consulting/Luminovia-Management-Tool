@@ -257,6 +257,8 @@ pub fn revision_statements(view: &str) -> &'static [&'static str] {
         "passport_attestations" => &[super::edge_users::PASSPORT_EVENTS],
         "analytics_job_times" => &[super::analytics::JOBS, super::vacancies::ANALYTICS_TIMES],
         "control_job_times" => &[super::control::JOBS, super::vacancies::CONTROL_TIMES],
+        "ws_pending_draws" => &[super::workspace::DRAW_QUERY, super::workspace::PROMPT_QUERY],
+        "ws_prompt_facts_v2" => &[super::workspace::PROMPT_QUERY],
         "forecast_active_sessions" => &[
             forecast::SCHEDULE,
             super::revenue::ANCHORS,

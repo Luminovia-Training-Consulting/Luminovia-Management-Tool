@@ -35,7 +35,7 @@ pub(super) fn close_previous_shapes(out: &mut impl Write, writer: bool) -> io::R
                    'change_source','change_source_v3','series_claims','series_claims_v2','analytics_claim_amounts','commission_claim_inputs','earning_claim_inputs','grading_work','paths_attempts','reservation_latest','learning_grades','learning_submissions','materials_sources','passport_entries','learning_pin_heads','staff_finance_claims','forecast_claim_inputs','reconcile_claims','correction_assignments','correction_assignments_v2','target_catalogue_labels',
                    'discovery_contracts','discovery_owned','discovery_confirmation','discovery_confirmation_fee',
                    'discovery_confirmation_place','academy_staff_conflicts','academy_publish_facts','academy_staff_chat_references','training_settings','timed_preparation','assessment_papers','assessment_files',
-                   'staff_finance_base','forecast_versions','forecast_base','forecast_claim_starts','forecast_offer_inputs','control_jobs','analytics_jobs',
+                   'ws_prompt_facts','ws_draw','staff_finance_base','forecast_versions','forecast_base','forecast_claim_starts','forecast_offer_inputs','control_jobs','analytics_jobs',
                    'start_run_index','learning_runs','academy_archive_start','target_catalogue_fields_v2','paths_runs','reader_release_inputs','organisation_course_jobs',
                    'assessment_quiz_shape','library_offers','intake_jobs','intake_courses','release_claims','release_items','swap_assignments'{optional})
  order by c.relname \gexec"

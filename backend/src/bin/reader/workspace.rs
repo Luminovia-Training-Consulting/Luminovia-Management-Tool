@@ -270,11 +270,10 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  where c.premium and (c.staff or v.published)"#,
     ),
     Projection::new(
-        "ws_draw",
-        r#"select d.request_id,d.positions from private.course_quiz_pool_draws d join private.reader_ws_quiz q
+        "ws_pending_draws",
+        r#"select d.request_id,d.positions,d.attempt_number from private.course_quiz_pool_draws d join private.reader_ws_quiz q
  on d.run_id=q.run_id and d.quiz_version=q.version where q.learner and d.user_id=auth.uid()
- and not exists(select from private.course_quiz_attempts a where a.user_id=auth.uid() and a.request_id=d.request_id)
- order by d.attempt_number desc limit 1"#,
+ and not exists(select from private.course_quiz_attempts a where a.user_id=auth.uid() and a.request_id=d.request_id)"#,
     ),
     Projection::new(
         "ws_quiz_settings",
@@ -291,12 +290,12 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  on d.run_id=q.run_id and d.quiz_version=q.version where q.learner and not q.staff and d.user_id=auth.uid()"#,
     ),
     Projection::new(
-        "ws_prompt_facts",
+        "ws_prompt_facts_v2",
         r#"select item.body->'prompt' prompt,item.body->'options' options,
  staff.correct,staff.question_id,staff.revision,h.attribution h5p_attribution,
- item.ord as position
+ item.ord as position,d.request_id as draw_id
  from private.reader_ws_quiz q cross join lateral jsonb_array_elements(q.questions) with ordinality item(body,ord)
- left join private.ws_draw d on true
+ left join private.ws_pending_draws d on q.learner and not q.staff and q.draw_count is not null
  left join private.course_quiz_bank_sources s on s.run_id=q.run_id and s.quiz_version=q.version and s.position=item.ord-1
  left join private.lms_h5p_question_imports h on h.question_id=s.question_id
  left join lateral (select item.body->'correct' correct,s.question_id,s.question_revision revision

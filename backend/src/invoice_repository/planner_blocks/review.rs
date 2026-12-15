@@ -344,15 +344,15 @@ async fn lifecycle(db: &mut PgConnection, key: &str, action: &str, values: Value
     Ok(())
 }
 async fn publish(db: &mut PgConnection, key: &str, data: &Value, provisional: bool) -> Result<()> {
-    let starts:Option<String>=sqlx::query_scalar(
-        "select starts_at::text from private.block_slots s where job_id=$1::text::uuid order by s.starts_at limit 1"
-    ).bind(key).fetch_optional(&mut *db).await?;
-    if !ready(
-        data,
-        provisional,
-        starts.as_deref().map(stamp).transpose()?,
-        Timestamp::now(),
-    ) {
+    let starts = crate::invoice_repository::period::first_session_start(
+        db,
+        sqlx::query(
+            "select starts_at::text from private.block_slots s where job_id=$1::text::uuid",
+        )
+        .bind(key),
+    )
+    .await?;
+    if !ready(data, provisional, starts, Timestamp::now()) {
         return Err(BAD);
     }
     let fee_cents =

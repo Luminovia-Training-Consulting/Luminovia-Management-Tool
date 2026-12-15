@@ -251,7 +251,7 @@ async fn matching(db: &mut PgConnection, key: &str, course: bool) -> Result<Vec<
             .iter()
             .map(|(id, _, _)| id.as_str())
             .collect::<Vec<_>>();
-        let unavailable = busy(db, &ids).await?;
+        let unavailable = busy(db, &ids, &dates).await?;
         candidates.retain(|(id, _, _)| !unavailable.contains(id));
     }
     if candidates.is_empty() {
@@ -350,9 +350,19 @@ async fn matching(db: &mut PgConnection, key: &str, course: bool) -> Result<Vec<
 }
 // A null person denotes a lesson. Sort closures before openings at equal
 // times, so appointments immediately before or after class remain valid.
-pub const CALENDAR_EDGES: &str = "select user_id::text,opening from private.np_calendar_edges where user_id is null or user_id=any($1::text[]::uuid[]) order by boundary_at,opening";
+pub const CALENDAR_EDGES: &str = "select user_id::text,opening from private.np_calendar_edges where (user_id is null or user_id=any($1::text[]::uuid[])) order by boundary_at,opening";
 
-async fn busy(db: &mut PgConnection, users: &[&str]) -> Result<BTreeSet<String>> {
+async fn busy(db: &mut PgConnection, users: &[&str], dates: &Dates) -> Result<BTreeSet<String>> {
+    // Bind only the envelope already computed from this job, local to the
+    // transaction. The writer checks both endpoints against its scoped slots.
+    let at = |us| {
+        Timestamp::from_microsecond(us)
+            .map(|t| t.to_string())
+            .map_err(|_| ReadError::Invalid)
+    };
+    sqlx::query("select set_config('luminovia.notice_start',$1,true),set_config('luminovia.notice_end',$2,true)")
+        .bind(at(dates.first)?).bind(at(dates.last)?).execute(&mut *db).await?;
+
     let mut result = BTreeSet::new();
     let mut pending = BTreeMap::<String, u64>::new();
     let mut active_slots = 0_u64;

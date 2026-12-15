@@ -116,8 +116,9 @@ impl Decision {
     async fn future(&self, db: &mut PgConnection) -> Result<Timestamp> {
         crate::invoice_repository::period::future_session_start(
             db,
-            sqlx::query("select starts_at::text from private.decision_sessions s order by s.starts_at limit 1"),
-        ).await
+            sqlx::query("select starts_at::text from private.decision_sessions s"),
+        )
+        .await
     }
     async fn cancel(&self, db: &mut PgConnection, first: Timestamp, why: &str) -> Result<bool> {
         if self.emergency {

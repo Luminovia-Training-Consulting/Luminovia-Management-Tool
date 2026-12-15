@@ -161,6 +161,6 @@ pub(super) const QUIZ: Shape = shape!(",a.score::int,a.passed,a.created_at::text
     left join private.ws_quiz_attempt_facts a on true limit 11";
     version:Integer,published:Flag,pass_percent:Integer,max_attempts:Integer,draw_count:Integer
 );
-pub(super) const PROMPTS: Shape = shape!(" from private.ws_prompt_facts limit 21";
+pub(super) const PROMPTS: Shape = shape!(" from private.ws_prompt_facts_v2 where draw_id is not distinct from $1::text::uuid limit 21";
     prompt:Document,options:Document,correct:Document,question_id:Text,revision:Integer,h5p_attribution:Document,position:Integer
 );
