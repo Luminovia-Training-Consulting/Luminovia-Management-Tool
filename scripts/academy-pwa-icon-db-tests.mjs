@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { generateKeyPairSync, randomUUID } from "node:crypto";
 import { deflateSync } from "node:zlib";
 import { crc32 } from "../supabase/functions/files/avatar.ts";
-import { configureAcademyCourseAccess, prepareAcademyInstallation } from "./academy-installation.mjs";
+import { configureAcademyCourseAccess, prepareAcademyInstallation } from "./testing/academy-installation.mjs";
 import { signAcademyLicence } from "./academy-licence.mjs";
 import { quoteSql as q, withTestDatabase } from "./testing/database.mjs";
 

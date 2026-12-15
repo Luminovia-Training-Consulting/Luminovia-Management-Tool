@@ -1,0 +1,266 @@
+/** Disposable historical schema fixtures only. Production installation
+ * commands use the signed operator over a private Unix socket. */
+import { verifyAcademyLicence } from "../academy-licence.mjs";
+import { verifyAcademyLicenceRenewal } from "../academy-install-browser.mjs";
+import {
+  licenceFields,
+  licenceTables,
+  installationInventory,
+} from "../academy-installation-facts.mjs";
+import {
+  academyBrandColor,
+  academyBrandName,
+  academyBrandShortName,
+} from "../../src/features/branding/academy-branding-schema.ts";
+export {
+  readAcademyInstallationStatus,
+  readStagedAcademyDocumentBrand,
+  academyDatabaseComposeArguments,
+} from "../academy-installation.mjs";
+const sqlText = (value) => "'" + String(value).replaceAll("'", "''") + "'";
+const authIdPattern = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+
+function validatedBrand(brand) {
+  if (!brand) return undefined;
+  const name = academyBrandName.parse(brand.name);
+  const shortName = academyBrandShortName.parse(brand.short_name);
+  const color = academyBrandColor.parse(brand.theme_color);
+  return { name, short_name: shortName, theme_color: color };
+}
+
+function pinPdfBrand(terms, brand) {
+  if (!brand) return "";
+  const {
+    name,
+    short_name: shortName,
+    theme_color: color,
+  } = validatedBrand(brand);
+  return `select private.pin_academy_pdf_release_brand(
+    ${sqlText(terms.installation_id)}::uuid, ${sqlText(terms.release_commit)},
+    ${sqlText(name)}, ${sqlText(shortName)}, ${sqlText(color)});`;
+}
+
+/** Forward only verified terms and confirm that the database accepted the same installation. */
+export async function prepareAcademyInstallation(
+  {
+    envelope,
+    publicKey,
+    expected,
+    now,
+    firstAdministrator,
+    firstProfile,
+    releasePdfBrand,
+  },
+  executeSql,
+) {
+  const { state, terms } = verifyAcademyLicence(
+    envelope,
+    publicKey,
+    expected,
+    now,
+  );
+  if (state !== "active") throw new Error("academy_licence_is_not_active");
+  if (
+    firstAdministrator !== undefined &&
+    (typeof firstAdministrator !== "string" ||
+      !authIdPattern.test(firstAdministrator))
+  )
+    throw new Error("academy_first_administrator_id_invalid");
+  if (
+    process.env.PORTAL_RUST_STORAGE_ONLY === "1" ||
+    typeof executeSql !== "function"
+  )
+    throw new Error("academy_native_operator_required");
+  const adminId = firstAdministrator?.toLowerCase();
+  if (firstProfile !== undefined)
+    throw new Error("academy_profile_requires_native_handover");
+  let current;
+  {
+    const receipt = adminId
+      ? ` || jsonb_build_object('first_administrator', private.bootstrap_academy_first_administrator(
+        ${sqlText(terms.installation_id)}::uuid, ${sqlText(terms.release_commit)}, ${sqlText(adminId)}::uuid))`
+      : "";
+    const result = await executeSql(`
+    begin;
+    select private.provision_customer_installation(${sqlText(terms.installation_id)}::uuid,${sqlText(terms.edition)});
+    select private.apply_verified_installation_licence(${sqlText(JSON.stringify(terms))}::jsonb);
+    ${pinPdfBrand(terms, releasePdfBrand)}
+    select jsonb_build_object(${licenceFields})${receipt}
+    ${licenceTables}
+    where identity.singleton;
+    commit;
+  `);
+    const row = JSON.parse(result.trim());
+    if (Object.hasOwn(row, "database_time")) {
+      const inventory = installationInventory(
+        result.trim() + "\nabsent\ninventory-end",
+        terms,
+        false,
+      );
+      current = {
+        installation_id: row.installation_id,
+        edition: row.edition,
+        licence_status: inventory.licence_status,
+        customer_ready: false,
+        lms_available: false,
+        marketplace_available: false,
+        company_premium_switch_available: false,
+        ...(row.access_release === row.release_commit &&
+        terms.modules[0] === "lms-standard"
+          ? { academy_standard_only: true }
+          : {}),
+        ...(row.first_administrator === undefined
+          ? {}
+          : { first_administrator: row.first_administrator }),
+      };
+    } else {
+      const {
+        installation_id,
+        edition,
+        licence_status,
+        customer_ready,
+        first_administrator,
+      } = row;
+      current = {
+        installation_id,
+        edition,
+        licence_status,
+        customer_ready,
+        ...(first_administrator === undefined ? {} : { first_administrator }),
+      };
+    }
+  }
+  if (
+    current.installation_id !== terms.installation_id ||
+    current.edition !== terms.edition ||
+    current.licence_status !== "active" ||
+    typeof current.customer_ready !== "boolean" ||
+    (adminId !== undefined && current.first_administrator !== adminId)
+  )
+    throw new Error("academy_installation_confirmation_failed");
+  return current;
+}
+
+/** Update only the pinned licence. A precise successor is safe to resume on retry. */
+export async function renewAcademyInstallationLicence(input, executeSql) {
+  const { previous, state, terms } = verifyAcademyLicenceRenewal(input);
+  if (
+    process.env.PORTAL_RUST_STORAGE_ONLY === "1" ||
+    typeof executeSql !== "function"
+  )
+    throw new Error("academy_native_operator_required");
+  const installation = sqlText(terms.installation_id);
+  const edition = sqlText(terms.edition);
+  const newTerms = sqlText(JSON.stringify(terms));
+  if (state !== "active") {
+    const result = await executeSql(`
+      begin read only;
+      select exists (
+        select 1
+        from private.installation_identity identity
+        join private.installation_verified_licence licence using (installation_id)
+        where identity.installation_id = ${installation}::uuid
+          and identity.edition = ${edition}
+          and licence.terms = ${newTerms}::jsonb
+      );
+      commit;
+    `);
+    if (result.trim() !== "t")
+      throw new Error("academy_install_renewal_inactive");
+    return;
+  }
+  const previousTerms = sqlText(JSON.stringify(previous));
+  const result = await executeSql(`
+    begin;
+    do $renewal$
+    declare current_terms jsonb;
+    begin
+      perform 1 from private.installation_identity
+      where installation_id = ${installation}::uuid and edition = ${edition}
+      for update;
+      if not found then
+        raise exception 'Academy licence renewal target differs' using errcode = '22023';
+      end if;
+      select terms into current_terms from private.installation_verified_licence
+      where installation_id = ${installation}::uuid;
+      if current_terms = ${newTerms}::jsonb then
+        return;
+      end if;
+      if current_terms is distinct from ${previousTerms}::jsonb then
+        raise exception 'Academy licence changed concurrently' using errcode = '40001';
+      end if;
+      if clock_timestamp() < ${sqlText(terms.starts_at)}::timestamptz
+        or clock_timestamp() >= ${sqlText(terms.expires_at)}::timestamptz then
+        raise exception 'Academy licence renewal is inactive' using errcode = '22023';
+      end if;
+      perform private.apply_verified_installation_licence(${newTerms}::jsonb);
+    end
+    $renewal$;
+    select coalesce(terms = ${newTerms}::jsonb, false)
+    from private.installation_verified_licence
+    where installation_id = ${installation}::uuid;
+    commit;
+  `);
+  if (result.trim() !== "t")
+    throw new Error("academy_install_renewal_database_receipt");
+}
+
+/** Open or close only the course profile for a prepared, exact licensed release.
+ * An expired signed licence remains sufficient to close its own profile.
+ */
+export async function configureAcademyCourseAccess(
+  { envelope, publicKey, expected, now, enabled, releasePdfBrand },
+  executeSql,
+) {
+  const { state, terms } = verifyAcademyLicence(
+    envelope,
+    publicKey,
+    expected,
+    now,
+  );
+  if (
+    process.env.PORTAL_RUST_STORAGE_ONLY === "1" ||
+    typeof executeSql !== "function"
+  )
+    throw new Error("academy_native_operator_required");
+  if (typeof enabled !== "boolean")
+    throw new Error("academy_course_access_option_invalid");
+  if (enabled && state !== "active")
+    throw new Error("academy_licence_is_not_active");
+  let current;
+  {
+    const installation = sqlText(terms.installation_id);
+    const release = sqlText(terms.release_commit);
+    const result = await executeSql(`
+    begin;
+    ${enabled ? pinPdfBrand(terms, releasePdfBrand) : ""}
+    select private.configure_academy_course_access(${installation}::uuid, ${release}, ${enabled})
+    from private.installation_identity
+    where installation_id = ${installation}::uuid and edition = ${sqlText(terms.edition)};
+    select jsonb_build_object(
+      'installation_id', identity.installation_id,
+      'edition', identity.edition,
+      'access_release', access.release_commit
+    )
+    from private.installation_identity identity
+    left join private.academy_course_access access using (installation_id)
+    where identity.singleton;
+    commit;
+  `);
+    const stored = JSON.parse(result.trim());
+    current = {
+      installation_id: stored.installation_id,
+      edition: stored.edition,
+      release_commit: terms.release_commit,
+      enabled: stored.access_release === terms.release_commit,
+    };
+  }
+  if (
+    current.installation_id !== terms.installation_id ||
+    current.edition !== terms.edition ||
+    current.release_commit !== terms.release_commit ||
+    current.enabled !== enabled
+  )
+    throw new Error("academy_course_access_confirmation_failed");
+  return current;
+}

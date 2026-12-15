@@ -6,6 +6,7 @@ use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 mod access;
 mod administrator;
 mod first_profile;
+pub(super) mod inventory;
 mod licence;
 mod status;
 mod verify;

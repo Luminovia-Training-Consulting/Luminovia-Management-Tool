@@ -39,6 +39,11 @@ The operator uses its own UTC clock for installation pinning, initial profile
 admission, status and licence windows. It compares the stored validity dates
 with the persisted terms and checks activation again before committing a
 prepare or enable command. Expired licences can still disable access.
+Every installation profile requires a pinned native operator for these
+writes. Only a historical schema fixture retains the psql mutation adapter.
+The read-only compatibility transport sends timestamp and capacity facts
+to `--read-inventory`. Direct and snapshot reads share the ledger digest
+and licence-window rules. Legacy schema replay remains a separate command.
 Storage-only health checks compare the installed ledger with the release pin
 without unpacking a local SQL archive. The operator validates container
 ownership and ingress before database access and computes the Academy

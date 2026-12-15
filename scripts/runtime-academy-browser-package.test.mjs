@@ -52,7 +52,7 @@ import {
   academyDatabaseComposeArguments,
   readStagedAcademyDocumentBrand,
   renewAcademyInstallationLicence,
-} from "./academy-installation.mjs";
+} from "./testing/academy-installation.mjs";
 import {
   describeAcademyRuntime,
   initializeAcademyRuntime,

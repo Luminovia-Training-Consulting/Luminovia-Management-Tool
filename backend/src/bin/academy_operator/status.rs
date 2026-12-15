@@ -77,48 +77,29 @@ async fn ledger(db: &mut PgConnection, inventory: bool) -> Result<(Value, Option
         "select version from supabase_migrations.schema_migrations order by version"
     };
     let mut rows = sqlx::query(query).fetch(&mut *db);
-    let mut count = 0usize;
-    let mut last: Option<String> = None;
-    let mut digest = Some(Sha256::new());
+    let mut ledger = inventory::ledger::Ledger::default();
     let mut baseline = inventory.then(storage_baseline::Baseline::default);
     while let Some(row) = std::future::poll_fn(|cx| rows.as_mut().poll_next(cx)).await {
         let row = row?;
-        let version: String = row.try_get("version")?;
-        require(
-            version.len() == 14
-                && version.bytes().all(|c| c.is_ascii_digit())
-                && last.as_ref().is_none_or(|v| v < &version),
-        )?;
-        if inventory {
-            if let Some(source) = row.try_get::<Option<&str>, _>("source")? {
-                let source_hash = format!("{:x}", Sha256::digest(source.as_bytes()));
-                if let Some(hash) = &mut digest {
-                    if count != 0 {
-                        hash.update(b"\n");
-                    }
-                    hash.update(version.as_bytes());
-                    hash.update(b":");
-                    hash.update(&source_hash);
-                }
-                if let Some(current) = &mut baseline {
-                    if current.push(&version, &source_hash).is_err() {
-                        baseline = None;
-                    }
-                }
-            } else {
-                digest = None;
+        let version: &str = row.try_get("version")?;
+        let hash = if inventory {
+            row.try_get::<Option<&str>, _>("source")?
+                .map(|s| format!("{:x}", Sha256::digest(s.as_bytes())))
+        } else {
+            None
+        };
+        ledger.push(version, hash.as_deref()).ok_or("ledger")?;
+        if let Some(current) = &mut baseline {
+            if hash
+                .as_deref()
+                .is_none_or(|value| current.push(version, value).is_err())
+            {
                 baseline = None;
             }
         }
-        count = count.checked_add(1).ok_or("count")?;
-        last = Some(version);
-    }
-    let mut result = json!({"count":count,"last_version":last});
-    if inventory {
-        result["sha256"] = json!(digest.map(|value| format!("{:x}", value.finalize())));
     }
     let storage_baseline = if inventory {
-        Some(if count == 0 {
+        Some(if ledger.empty() {
             "missing_ledger"
         } else if baseline.is_some_and(|value| value.matches()) {
             "verified"
@@ -128,7 +109,7 @@ async fn ledger(db: &mut PgConnection, inventory: bool) -> Result<(Value, Option
     } else {
         None
     };
-    Ok((result, storage_baseline))
+    Ok((ledger.receipt(inventory), storage_baseline))
 }
 
 async fn storage(db: &mut PgConnection) -> Result<i64> {

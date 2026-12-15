@@ -11,7 +11,7 @@ import {
 import {
   configureAcademyCourseAccess,
   prepareAcademyInstallation,
-} from "./academy-installation.mjs";
+} from "./testing/academy-installation.mjs";
 import { signAcademyLicence } from "./academy-licence.mjs";
 import { quoteSql as q, withTestDatabase } from "./testing/database.mjs";
 

@@ -204,12 +204,19 @@ finishes before connecting to PostgreSQL. The installation script still runs
 under Node, while the operator no longer starts a Node subprocess. The signing
 key stays with the vendor.
 
-Setting just `PORTAL_ACADEMY_OPERATOR_BIN` selects the native operator
-for those same application commands, including Compose health checks,
-while an older installation still needs schema provisioning. Use the same
-verified socket configuration in either mode. A configured operator cannot
-fall back to SQL on a missing socket or an invalid executable. Only the
-storage-only flag also disables historical schema replay.
+All application writes require an explicit `PORTAL_ACADEMY_OPERATOR_BIN`
+and a verified Unix socket, including on installations that retain schema
+replay. Set these before preparation, first administrator setup, licence
+renewal or changing course access. A missing binary or socket stops the
+command before any application write. Only disposable historical fixtures
+under `scripts/testing` use the previous mutation interface.
+
+Without the storage-only flag and without a configured operator, status
+and monitoring can still read older installations through psql. The
+offline Rust command `--read-inventory` accepts a single JSON header and a
+bounded snapshot (16 MiB). It checks the release identity and counts
+reservations once per anonymous token. The same Rust ledger implementation
+checks version order and fingerprints for direct and historical reads.
 
 Offline licence verification, customer registry decisions, runtime handoff
 verification, health reporting and public HTTP checks require Rust. Install
@@ -254,12 +261,22 @@ command. Use the preparation command below without `--migrate`.
 
 ### Preparing a database in compatibility mode
 
-Wait for the Auth user table, Storage bucket and object tables, and Realtime publication. Apply the migrations from the clean Git checkout matching the licence and staged browser receipt.
+Only use `--migrate` for installations that still use schema replay.
+Keep ingress stopped. Wait for the Auth user table, Storage bucket and
+object tables, and Realtime publication. Use the clean Git checkout
+matching the licence and staged browser receipt. The migration command
+targets Compose alone. The following subshell clears the alternate libpq
+target for that command only. Prepare with the operator and socket above.
 
 ```sh
 export PORTAL_ACADEMY_RUNTIME_ROOT="$runtime_root"
-node scripts/academy-installation.mjs "$signed_licence" "$licence_public_key" \
-  "$installation_id" "$edition" "$release_commit" --migrate
+export PORTAL_ACADEMY_OPERATOR_BIN="$verified_absolute_operator_path"
+export PGHOST="$runtime_root/data/operator-socket" PGDATABASE=postgres PGUSER=postgres PGPORT=5432
+(
+  unset PGHOST PGDATABASE PGSERVICE
+  node scripts/academy-installation.mjs "$signed_licence" "$licence_public_key" \
+    "$installation_id" "$edition" "$release_commit" --migrate
+)
 node scripts/academy-installation.mjs "$signed_licence" "$licence_public_key" \
   "$installation_id" "$edition" "$release_commit"
 ```

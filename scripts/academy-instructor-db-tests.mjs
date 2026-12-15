@@ -7,7 +7,7 @@ import { z } from "zod";
 import { academyOpenApi } from "../src/features/developer-api/academy-contract.ts";
 import { portalHttpAliasPrefix } from "../src/features/developer-api/portal-http-contract.ts";
 import { signAcademyLicence } from "./academy-licence.mjs";
-import { prepareAcademyInstallation } from "./academy-installation.mjs";
+import { prepareAcademyInstallation } from "./testing/academy-installation.mjs";
 import { quoteSql as q, withTestDatabase } from "./testing/database.mjs";
 
 const gate = (name, method = "POST", headers = {}) =>

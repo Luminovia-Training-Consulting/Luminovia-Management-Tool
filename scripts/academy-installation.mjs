@@ -20,9 +20,11 @@ import {
   installationInventory,
   licenceFields,
   licenceTables,
-  preparedReceipt,
 } from "./academy-installation-facts.mjs";
-import { requireAcademyOperator, verifyAcademyLicence } from "./academy-licence.mjs";
+import {
+  requireAcademyOperator,
+  verifyAcademyLicence,
+} from "./academy-licence.mjs";
 import { readAcademyOperatorInput } from "./academy-staging-plan.mjs";
 
 import {
@@ -90,16 +92,10 @@ function validatedBrand(brand) {
   return { name, short_name: shortName, theme_color: color };
 }
 
-function pinPdfBrand(terms, brand) {
-  if (!brand) return "";
-  const {
-    name,
-    short_name: shortName,
-    theme_color: color,
-  } = validatedBrand(brand);
-  return `select private.pin_academy_pdf_release_brand(
-    ${sqlText(terms.installation_id)}::uuid, ${sqlText(terms.release_commit)},
-    ${sqlText(name)}, ${sqlText(shortName)}, ${sqlText(color)});`;
+function writeOperator(transport) {
+  const operator = operatorFor(transport);
+  if (!operator) throw new Error("academy_native_operator_required");
+  return operator;
 }
 
 /** Forward only verified terms and confirm that the database accepted the same installation. */
@@ -113,7 +109,7 @@ export async function prepareAcademyInstallation(
     firstProfile,
     releasePdfBrand,
   },
-  executeSql,
+  transport,
 ) {
   const { state, terms } = verifyAcademyLicence(
     envelope,
@@ -128,38 +124,20 @@ export async function prepareAcademyInstallation(
       !authIdPattern.test(firstAdministrator))
   )
     throw new Error("academy_first_administrator_id_invalid");
-  const native = operatorFor(executeSql);
+  const native = writeOperator(transport);
   const adminId = firstAdministrator?.toLowerCase();
   if (
     firstProfile !== undefined &&
-    (!native || !adminId || typeof firstProfile !== "string")
+    (!adminId || typeof firstProfile !== "string")
   )
     throw new Error("academy_profile_requires_native_handover");
-  let current;
-  if (native) {
-    current = native(terms, envelope, publicKey, {
-      action: "prepare",
-      first_administrator: adminId,
-      first_profile: firstProfile,
-      brand: validatedBrand(releasePdfBrand),
-    });
-  } else {
-    const receipt = adminId
-      ? ` || jsonb_build_object('first_administrator', private.bootstrap_academy_first_administrator(
-        ${sqlText(terms.installation_id)}::uuid, ${sqlText(terms.release_commit)}, ${sqlText(adminId)}::uuid))`
-      : "";
-    const result = await executeSql(`
-    begin;
-    select private.provision_customer_installation(${sqlText(terms.installation_id)}::uuid,${sqlText(terms.edition)});
-    select private.apply_verified_installation_licence(${sqlText(JSON.stringify(terms))}::jsonb);
-    ${pinPdfBrand(terms, releasePdfBrand)}
-    select jsonb_build_object(${licenceFields})${receipt}
-    ${licenceTables}
-    where identity.singleton;
-    commit;
-  `);
-    current = preparedReceipt(JSON.parse(result.trim()), terms);
-  }
+  const current = native(terms, envelope, publicKey, {
+    action: "prepare",
+    first_administrator: adminId,
+    first_profile: firstProfile,
+    brand: validatedBrand(releasePdfBrand),
+  });
+
   if (
     current.installation_id !== terms.installation_id ||
     current.edition !== terms.edition ||
@@ -172,71 +150,14 @@ export async function prepareAcademyInstallation(
 }
 
 /** Update only the pinned licence. A precise successor is safe to resume on retry. */
-export async function renewAcademyInstallationLicence(input, executeSql) {
-  const { previous, state, terms } = verifyAcademyLicenceRenewal(input);
-  const native = operatorFor(executeSql);
-  if (native) {
-    const current = native(terms, input.envelope, input.publicKey, {
-      action: state === "active" ? "renew" : "renew_check",
-      previous_envelope: input.previousEnvelope,
-    });
-    if (current.renewed !== true)
-      throw new Error("academy_install_renewal_database_receipt");
-    return;
-  }
-  const installation = sqlText(terms.installation_id);
-  const edition = sqlText(terms.edition);
-  const newTerms = sqlText(JSON.stringify(terms));
-  if (state !== "active") {
-    const result = await executeSql(`
-      begin read only;
-      select exists (
-        select 1
-        from private.installation_identity identity
-        join private.installation_verified_licence licence using (installation_id)
-        where identity.installation_id = ${installation}::uuid
-          and identity.edition = ${edition}
-          and licence.terms = ${newTerms}::jsonb
-      );
-      commit;
-    `);
-    if (result.trim() !== "t")
-      throw new Error("academy_install_renewal_inactive");
-    return;
-  }
-  const previousTerms = sqlText(JSON.stringify(previous));
-  const result = await executeSql(`
-    begin;
-    do $renewal$
-    declare current_terms jsonb;
-    begin
-      perform 1 from private.installation_identity
-      where installation_id = ${installation}::uuid and edition = ${edition}
-      for update;
-      if not found then
-        raise exception 'Academy licence renewal target differs' using errcode = '22023';
-      end if;
-      select terms into current_terms from private.installation_verified_licence
-      where installation_id = ${installation}::uuid;
-      if current_terms = ${newTerms}::jsonb then
-        return;
-      end if;
-      if current_terms is distinct from ${previousTerms}::jsonb then
-        raise exception 'Academy licence changed concurrently' using errcode = '40001';
-      end if;
-      if clock_timestamp() < ${sqlText(terms.starts_at)}::timestamptz
-        or clock_timestamp() >= ${sqlText(terms.expires_at)}::timestamptz then
-        raise exception 'Academy licence renewal is inactive' using errcode = '22023';
-      end if;
-      perform private.apply_verified_installation_licence(${newTerms}::jsonb);
-    end
-    $renewal$;
-    select coalesce(terms = ${newTerms}::jsonb, false)
-    from private.installation_verified_licence
-    where installation_id = ${installation}::uuid;
-    commit;
-  `);
-  if (result.trim() !== "t")
+export async function renewAcademyInstallationLicence(input, transport) {
+  const { state, terms } = verifyAcademyLicenceRenewal(input);
+  const native = writeOperator(transport);
+  const current = native(terms, input.envelope, input.publicKey, {
+    action: state === "active" ? "renew" : "renew_check",
+    previous_envelope: input.previousEnvelope,
+  });
+  if (current.renewed !== true)
     throw new Error("academy_install_renewal_database_receipt");
 }
 
@@ -301,7 +222,7 @@ export async function readAcademyInstallationStatus(
  */
 export async function configureAcademyCourseAccess(
   { envelope, publicKey, expected, now, enabled, releasePdfBrand },
-  executeSql,
+  transport,
 ) {
   const { state, terms } = verifyAcademyLicence(
     envelope,
@@ -309,45 +230,17 @@ export async function configureAcademyCourseAccess(
     expected,
     now,
   );
-  const native = operatorFor(executeSql);
+  const native = writeOperator(transport);
   if (typeof enabled !== "boolean")
     throw new Error("academy_course_access_option_invalid");
   if (enabled && state !== "active")
     throw new Error("academy_licence_is_not_active");
-  let current;
-  if (native) {
-    current = native(terms, envelope, publicKey, {
-      action: "access",
-      enabled,
-      brand: enabled ? validatedBrand(releasePdfBrand) : undefined,
-    });
-  } else {
-    const installation = sqlText(terms.installation_id);
-    const release = sqlText(terms.release_commit);
-    const result = await executeSql(`
-    begin;
-    ${enabled ? pinPdfBrand(terms, releasePdfBrand) : ""}
-    select private.configure_academy_course_access(${installation}::uuid, ${release}, ${enabled})
-    from private.installation_identity
-    where installation_id = ${installation}::uuid and edition = ${sqlText(terms.edition)};
-    select jsonb_build_object(
-      'installation_id', identity.installation_id,
-      'edition', identity.edition,
-      'access_release', access.release_commit
-    )
-    from private.installation_identity identity
-    left join private.academy_course_access access using (installation_id)
-    where identity.singleton;
-    commit;
-  `);
-    const stored = JSON.parse(result.trim());
-    current = {
-      installation_id: stored.installation_id,
-      edition: stored.edition,
-      release_commit: terms.release_commit,
-      enabled: stored.access_release === terms.release_commit,
-    };
-  }
+  const current = native(terms, envelope, publicKey, {
+    action: "access",
+    enabled,
+    brand: enabled ? validatedBrand(releasePdfBrand) : undefined,
+  });
+
   if (
     current.installation_id !== terms.installation_id ||
     current.edition !== terms.edition ||
@@ -537,7 +430,12 @@ function nativeTransport(timeout, compose, strictInventory = false) {
   const transport = Object.freeze({});
   nativeOperators.set(
     transport,
-    localOperator(process.env.PORTAL_ACADEMY_OPERATOR_BIN, timeout, compose, strictInventory),
+    localOperator(
+      process.env.PORTAL_ACADEMY_OPERATOR_BIN,
+      timeout,
+      compose,
+      strictInventory,
+    ),
   );
   return transport;
 }
@@ -636,7 +534,9 @@ function localOperator(binary, timeout, compose, strictInventory) {
           if (strictInventory) {
             const ledger = clean.migration_ledger;
             if (
-              !["verified", "ledger_mismatch", "missing_ledger"].includes(storage_baseline) ||
+              !["verified", "ledger_mismatch", "missing_ledger"].includes(
+                storage_baseline,
+              ) ||
               (storage_baseline === "verified" &&
                 (!ledger?.count || !ledger.last_version || !ledger.sha256))
             )
@@ -694,18 +594,24 @@ function localOperator(binary, timeout, compose, strictInventory) {
   };
 }
 
-async function operatorSql(
+async function databaseTransport(
   expected,
   timeout = 30000,
   root = process.env.PORTAL_ACADEMY_RUNTIME_ROOT,
-  migration = false,
+  operation = "write",
 ) {
   const compose = root ? await composeTarget(root, expected) : undefined;
-  if (migration) {
+  if (operation === "migrate") {
     if (compose?.required || nativeRequired())
       throw new Error("academy_migration_requires_storage_schema");
   } else if (useNativeOperator(compose)) {
-    return nativeTransport(timeout, compose?.command);
+    return nativeTransport(
+      timeout,
+      compose?.command,
+      compose?.required || nativeRequired(),
+    );
+  } else if (operation !== "status") {
+    throw new Error("academy_native_operator_required");
   }
   const privateLibpq =
     process.env.PGSERVICE || (process.env.PGHOST && process.env.PGDATABASE);
@@ -733,8 +639,8 @@ async function operatorSql(
 }
 
 export async function renewAcademyLicenceInRuntime(root, input) {
-  const executeSql = await operatorSql(input.expected, 30000, root);
-  await renewAcademyInstallationLicence(input, executeSql);
+  const transport = await databaseTransport(input.expected, 30000, root);
+  await renewAcademyInstallationLicence(input, transport);
 }
 
 async function migrateAcademyInstallation(input) {
@@ -782,11 +688,11 @@ async function migrateAcademyInstallation(input) {
     ])
   )
     throw new Error("academy_migration_release_checkout");
-  const executeSql = await operatorSql(
+  const executeSql = await databaseTransport(
     input.expected,
     10 * 60 * 1000,
     process.env.PORTAL_ACADEMY_RUNTIME_ROOT,
-    true,
+    "migrate",
   );
   const { academyMigrationsScript, loadAcademyMigrations } =
     await import("./academy-migrations.mjs");
@@ -862,10 +768,10 @@ if (
     } else if (status) {
       result = await readAcademyInstallationStatus(
         input,
-        await operatorSql(input.expected),
+        await databaseTransport(input.expected, 30000, undefined, "status"),
       );
     } else {
-      const executeSql = await operatorSql(input.expected);
+      const transport = await databaseTransport(input.expected);
       const root =
         process.env.PORTAL_ACADEMY_RUNTIME_ROOT ??
         process.env.PORTAL_ACADEMY_STAGED_BROWSER_ROOT;
@@ -876,7 +782,7 @@ if (
       result = courseAccess
         ? await configureAcademyCourseAccess(
             { ...input, enabled: value === "on", releasePdfBrand },
-            executeSql,
+            transport,
           )
         : await prepareAcademyInstallation(
             {
@@ -887,7 +793,7 @@ if (
                 : undefined,
               releasePdfBrand,
             },
-            executeSql,
+            transport,
           );
     }
     console.log(JSON.stringify(result));

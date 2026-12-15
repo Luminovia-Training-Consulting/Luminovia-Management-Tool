@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { generateKeyPairSync, randomUUID } from "node:crypto";
 import { academyTimetableSchema } from "../src/features/learning/academy-timetable-schema.ts";
-import { prepareAcademyInstallation } from "./academy-installation.mjs";
+import { prepareAcademyInstallation } from "./testing/academy-installation.mjs";
 import { signAcademyLicence } from "./academy-licence.mjs";
 import { quoteSql as q, withTestDatabase } from "./testing/database.mjs";
 

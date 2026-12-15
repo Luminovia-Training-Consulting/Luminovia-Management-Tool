@@ -4,7 +4,7 @@ import { execFileSync } from "node:child_process";
 import { createHash, generateKeyPairSync, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { createClient } from "@supabase/supabase-js";
-import { prepareAcademyInstallation } from "./academy-installation.mjs";
+import { prepareAcademyInstallation } from "./testing/academy-installation.mjs";
 import { signAcademyLicence } from "./academy-licence.mjs";
 import { quoteSql as q } from "./testing/database.mjs";
 import { rehearseCourseHandover } from "./testing/academy-handover-course.mjs";

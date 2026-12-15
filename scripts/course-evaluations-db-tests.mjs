@@ -1,7 +1,7 @@
 /** Replay actual migrations and prove role-separated completed-course evaluations. */
 import assert from "node:assert/strict";
 import {generateKeyPairSync, randomUUID} from "node:crypto";
-import {configureAcademyCourseAccess, prepareAcademyInstallation} from "./academy-installation.mjs";
+import {configureAcademyCourseAccess, prepareAcademyInstallation} from "./testing/academy-installation.mjs";
 import {signAcademyLicence} from "./academy-licence.mjs";
 import {quoteSql as q, withTestDatabase} from "./testing/database.mjs";
 

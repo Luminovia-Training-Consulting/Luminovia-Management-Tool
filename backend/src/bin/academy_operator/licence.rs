@@ -32,7 +32,7 @@ pub(super) fn now() -> Result<OffsetDateTime> {
     )?)
 }
 
-fn state(
+pub(super) fn state(
     starts: OffsetDateTime,
     expires: OffsetDateTime,
     until: OffsetDateTime,

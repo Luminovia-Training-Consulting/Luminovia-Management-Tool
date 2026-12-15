@@ -46,6 +46,14 @@ async fn main() {
             println!("{report}");
             return;
         }
+        if mode == "--read-inventory" {
+            let Some(receipt) = academy_operator::inventory::read() else {
+                eprintln!("academy_status_target_mismatch");
+                std::process::exit(1)
+            };
+            println!("{receipt}");
+            return;
+        }
         if mode == "--validate-terms" {
             let Ok(window) = academy_operator::inspect_terms() else {
                 eprintln!("academy_licence_terms");

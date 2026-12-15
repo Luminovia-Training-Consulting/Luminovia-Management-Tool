@@ -4,7 +4,7 @@ import {
   configureAcademyCourseAccess,
   prepareAcademyInstallation,
   readAcademyInstallationStatus,
-} from "./academy-installation.mjs";
+} from "./testing/academy-installation.mjs";
 import { signAcademyLicence } from "./academy-licence.mjs";
 import {
   academyMigrationInventory,
