@@ -48,11 +48,11 @@ pub(super) async fn ordinary(db: &mut PgConnection, p: File) -> Result<Value> {
 }
 
 async fn open(db: &mut PgConnection) -> Result<bool> {
-    let times:Option<(String,String,Option<i32>)>=sqlx::query_as("select starts_at::text,ends_at::text,extra::int from private.assessment_timed where required and published_at is null").fetch_optional(db).await?;
-    let Some((start, end, extra)) = times else {
+    let times:Option<(String,String)>=sqlx::query_as("select starts_at::text,ends_at::text from private.assessment_clock where required and published_at is null").fetch_optional(&mut *db).await?;
+    let Some((start, end)) = times else {
         return Ok(false);
     };
-    let allowance = extra.unwrap_or(0);
+    let allowance = super::super::assessments::timed_extra(db).await?;
     if !(0..=480).contains(&allowance) {
         return Err(DENIED);
     }

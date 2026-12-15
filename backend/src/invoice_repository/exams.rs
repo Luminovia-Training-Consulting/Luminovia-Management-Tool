@@ -59,7 +59,10 @@ pub(super) const OWN: &str = "select revision,extra_minutes from private.timed_o
 pub(super) const ROSTER: &str = "select participant_id::text,revision,extra_minutes,manager,enrolled from private.timed_allowance_versions";
 
 // A newer zero-minute allowance revokes the previous extension.
-async fn current_allowance(db: &mut PgConnection, query: &'static str) -> Result<(i32, i32)> {
+pub(super) async fn current_allowance(
+    db: &mut PgConnection,
+    query: &'static str,
+) -> Result<(i32, i32)> {
     let mut rows = sqlx::query_as::<_, (i32, i32)>(query).fetch(db);
     let mut current = (0, 0);
     while let Some(row) = std::future::poll_fn(|cx| rows.as_mut().poll_next(cx)).await {

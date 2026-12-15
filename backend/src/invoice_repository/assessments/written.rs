@@ -230,8 +230,7 @@ async fn extra(
     if !subject(db, &target, true).await? {
         return Err(DENIED);
     }
-    let prior:Option<(i32,i32)>=sqlx::query_as("select revision,extra_minutes::int from private.assessment_text_extra where exam_revision=$1 and learner_id=$2::text::uuid")
- .bind(e.revision).bind(&target).fetch_optional(&mut *db).await?;
+    let prior = super::exam::prior(db, e.revision, &target).await?;
     let next = expected.checked_add(1).ok_or(INVALID)?;
     if let Some((revision, old)) = prior
         && old == minutes

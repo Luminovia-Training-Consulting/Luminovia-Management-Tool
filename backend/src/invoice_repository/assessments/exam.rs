@@ -66,39 +66,76 @@ impl Allowances {
         )
     }
 }
+type Head = (i32, i32, bool);
+type ByPerson = std::collections::HashMap<String, Head>;
+#[derive(Default)]
+struct Times {
+    base: ByPerson,
+    overrides: std::collections::HashMap<i32, ByPerson>,
+}
+
+pub(in crate::invoice_repository) const HISTORY:&str="select learner_id::text,own,exam_revision,revision,extra_minutes from private.assessment_time_history
+ where (exam_revision is null or exam_revision=any($1::integer[])) and ($2::text[] is null or learner_id=any($2::text[]::uuid[]))";
+
+async fn times(db: &mut PgConnection, exams: &[i32], people: Option<&[String]>) -> Result<Times> {
+    let mut result = Times::default();
+    let mut count = 0;
+    let mut rows = sqlx::query_as::<_, (String, bool, Option<i32>, i32, i32)>(HISTORY)
+        .bind(exams)
+        .bind(people)
+        .fetch(db);
+    while let Some(row) = std::future::poll_fn(|cx| rows.as_mut().poll_next(cx)).await {
+        let (person, own, exam, revision, minutes) = row?;
+        let map = match exam {
+            None => &mut result.base,
+            Some(key) => result.overrides.entry(key).or_default(),
+        };
+        let head = map.entry(person).or_insert_with(|| {
+            count += 1;
+            (0, 0, false)
+        });
+        if count > MAX_PAYMENTS {
+            return Err(ReadError::TooLarge);
+        }
+        if revision > head.0 {
+            *head = (revision, minutes, own)
+        }
+    }
+    Ok(result)
+}
 async fn deadlines(
     db: &mut PgConnection,
     revisions: &[i32],
 ) -> Result<std::collections::HashMap<i32, (i32, i32)>> {
+    let heads = times(db, revisions, None).await?;
     let mut defaults = Allowances::default();
-    {
-        let mut people=sqlx::query_as::<_,(i32,bool)>("select extra::int,user_id=auth.uid() from private.assessment_text_people where extra is not null").fetch(&mut *db);
-        while let Some(row) = std::future::poll_fn(|cx| people.as_mut().poll_next(cx)).await {
-            let (minutes, mine) = row?;
-            defaults.add(minutes, mine);
-        }
+    for &(_, minutes, mine) in heads.base.values() {
+        defaults.add(minutes, mine);
     }
     let mut result = revisions
         .iter()
         .map(|&r| (r, defaults.times()))
         .collect::<std::collections::HashMap<_, _>>();
-    let mut overrides=sqlx::query_as::<_,(i32,Option<i32>,i32,bool)>(
-        "select t.exam_revision,u.extra::int,t.extra_minutes::int,u.user_id=auth.uid()
-        from private.assessment_text_extra t join private.assessment_text_people u on u.user_id=t.learner_id
-        where t.exam_revision=any($1::int[]) and t.extra_minutes is not null order by t.exam_revision")
-        .bind(revisions).fetch(db);
-    let mut current = None;
-    let mut active = Allowances::default();
-    while let Some(row) = std::future::poll_fn(|cx| overrides.as_mut().poll_next(cx)).await {
-        let (revision, base, minutes, mine) = row?;
-        if current != Some(revision) {
-            active.clone_from(&defaults);
-            current = Some(revision);
+    for (revision, people) in heads.overrides {
+        let mut active = defaults.clone();
+        for (person, (_, minutes, mine)) in people {
+            active.replace(heads.base.get(&person).map(|h| h.1), minutes, mine)?;
         }
-        active.replace(base, minutes, mine)?;
         result.insert(revision, active.times());
     }
     Ok(result)
+}
+pub(super) async fn prior(
+    db: &mut PgConnection,
+    exam: i32,
+    person: &str,
+) -> Result<Option<(i32, i32)>> {
+    let heads = times(db, &[exam], Some(&[person.to_owned()])).await?;
+    Ok(heads
+        .overrides
+        .get(&exam)
+        .and_then(|people| people.get(person))
+        .map(|h| (h.0, h.1)))
 }
 pub(super) async fn papers(db: &mut PgConnection, staff: bool) -> Result<Vec<Paper>> {
     let rows=bounded(sqlx::query("select v.revision,v.title,v.opens_at::text,v.closes_at::text,v.pass_percent::int,v.second_reviewer_required,
@@ -266,18 +303,19 @@ async fn submissions(
     Ok((Value::Array(list), rows.len() > 25))
 }
 async fn options(db: &mut PgConnection, revision: i32, offset: i32) -> Result<Value> {
-    let rows=sqlx::query("select p.user_id::text,p.display_name,p.extra::int,t.revision,t.extra_minutes::int
- from private.assessment_text_people p left join private.assessment_text_extra t on t.learner_id=p.user_id and t.exam_revision=$1
- where p.eligible and p.status='enrolled' order by p.display_name,p.user_id limit 26 offset $2")
- .bind(revision).bind(offset).fetch_all(db).await?;
+    let rows=sqlx::query_as::<_,(String,String)>("select user_id::text,display_name from private.assessment_text_roster where eligible and status='enrolled' order by display_name,user_id limit 26 offset $1")
+ .bind(offset).fetch_all(&mut *db).await?;
+    let keys = rows
+        .iter()
+        .take(25)
+        .map(|(id, _)| id.clone())
+        .collect::<Vec<_>>();
+    let heads = times(db, &[revision], Some(&keys)).await?;
     let mut list = Vec::new();
-    for row in rows.iter().take(25) {
-        let minutes = row
-            .try_get::<Option<i32>, _>("extra_minutes")?
-            .or(row.try_get("extra")?)
-            .unwrap_or_default();
-        list.push(json!({"learner_id":row.try_get::<&str,_>("user_id")?,"name":row.try_get::<&str,_>("display_name")?,
- "revision":row.try_get::<Option<i32>,_>("revision")?.unwrap_or_default(),"extra_minutes":minutes}));
+    for (id, name) in rows.iter().take(25) {
+        let specific = heads.overrides.get(&revision).and_then(|p| p.get(id));
+        let minutes = specific.or_else(|| heads.base.get(id)).map_or(0, |h| h.1);
+        list.push(json!({"learner_id":id,"name":name,"revision":specific.map_or(0,|h|h.0),"extra_minutes":minutes}));
     }
     Ok(json!({"rows":list,"has_more":rows.len()>25}))
 }

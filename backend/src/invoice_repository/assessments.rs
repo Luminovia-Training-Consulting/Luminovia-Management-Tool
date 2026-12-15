@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 use sqlx::{PgConnection, Row};
 use std::collections::BTreeSet;
 pub(super) mod bank;
-mod exam;
+pub(super) mod exam;
 mod grade;
 pub(super) mod layout;
 mod quiz;
@@ -22,6 +22,12 @@ const BAD: ReadError = ReadError::BadRequest;
 const DENIED: ReadError = ReadError::Denied;
 const CONFLICT: ReadError = ReadError::Conflict;
 const LIMIT: i64 = MAX_PAYMENTS as i64 + 1;
+
+pub(super) const OWN_TIME: &str =
+    "select revision,extra_minutes from private.assessment_own_allowances";
+pub(super) async fn timed_extra(db: &mut PgConnection) -> Result<i32> {
+    Ok(super::exams::current_allowance(db, OWN_TIME).await?.1)
+}
 
 super::api_routes::api_routes! {
  ASSESSMENTS_ROUTES,AssessmentsRequest,assessments;
@@ -257,10 +263,11 @@ async fn submit(db: &mut PgConnection, p: Submission) -> Result<Value> {
     .fetch_optional(&mut *db)
     .await?
     .ok_or(DENIED)?;
-    let (start,end,extra):(String,String,Option<i32>)=sqlx::query_as("select starts_at::text,ends_at::text,extra::int from private.assessment_timed where required and published_at is null")
+    let (start,end):(String,String)=sqlx::query_as("select starts_at::text,ends_at::text from private.assessment_clock where required and published_at is null")
  .fetch_optional(&mut *db).await?.ok_or(DENIED)?;
+    let extra = timed_extra(db).await?;
     let start = stamp(&start)?;
-    let end = deadline(stamp(&end)?, extra.unwrap_or(0))?;
+    let end = deadline(stamp(&end)?, extra)?;
     if !(start..end).contains(&jiff::Timestamp::now()) {
         return Err(DENIED);
     }

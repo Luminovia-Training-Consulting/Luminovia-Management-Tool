@@ -42,11 +42,15 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  join private.assessment_course a on a.learner and a.id=t.run_id where t.user_id=auth.uid()"#,
     ),
     Projection::new(
-        "assessment_timed",
-        r#"select x.starts_at,x.ends_at,x.published_at,s.required,
- (select extra_minutes from private.course_exam_time_revisions where run_id=x.run_id and participant_id=auth.uid() order by revision desc limit 1) extra
+        "assessment_clock",
+        r#"select x.run_id,x.starts_at,x.ends_at,x.published_at,s.required
  from private.course_timed_exams x join private.course_exam_settings s using(run_id)
  join private.assessment_course a on a.id=x.run_id and a.learner"#,
+    ),
+    Projection::new(
+        "assessment_own_allowances",
+        "select t.revision,t.extra_minutes from private.course_exam_time_revisions t
+ join private.assessment_clock a on a.run_id=t.run_id where t.participant_id=auth.uid()",
     ),
     Projection::new(
         "assessment_files",
@@ -79,19 +83,22 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  where i.is_exam and i.withdrawn_at is null and v.uploaded_by=auth.uid() and d.owner_id=auth.uid() and d.status='clean' and v.sha256=i.expected_sha256"#,
     ),
     Projection::new(
-        "assessment_text_people",
+        "assessment_text_roster",
         r#"select e.user_id,p.display_name,e.status,
  p.active and exists(select from public.user_roles u where u.user_id=p.id and u.role='participant') and
- exists(select from private.company_participant_memberships m where m.user_id=p.id and m.organisation_id=a.organisation_id and m.status='active') eligible,
- (select extra_minutes from private.course_exam_time_revisions where run_id=a.id and participant_id=p.id order by revision desc limit 1) extra
+ exists(select from private.company_participant_memberships m where m.user_id=p.id and m.organisation_id=a.organisation_id and m.status='active') eligible
  from private.assessment_course a join public.course_enrolments e on e.course_run_id=a.id and e.status in ('enrolled','completed')
  join public.profiles p on p.id=e.user_id where a.staff or e.user_id=auth.uid()"#,
     ),
     Projection::new(
-        "assessment_text_extra",
-        r#"select distinct on(t.exam_revision,t.learner_id) t.exam_revision,t.learner_id,t.revision,t.extra_minutes
+        "assessment_time_history",
+        r#"select t.participant_id learner_id,t.participant_id=auth.uid() own,null::integer exam_revision,t.revision,t.extra_minutes
+ from private.course_exam_time_revisions t join private.assessment_course a on a.id=t.run_id
+ join private.assessment_text_roster p on p.user_id=t.participant_id
+ union all
+ select t.learner_id,t.learner_id=auth.uid(),t.exam_revision,t.revision,t.extra_minutes
  from private.course_text_exam_time_revisions t join private.assessment_course a on a.id=t.run_id
- where a.staff or t.learner_id=auth.uid() order by t.exam_revision,t.learner_id,t.revision desc"#,
+ join private.assessment_text_roster p on p.user_id=t.learner_id"#,
     ),
     Projection::new(
         "assessment_text_exams",
@@ -103,12 +110,12 @@ pub(super) const PROJECTIONS: &[Projection] = &[
     Projection::new(
         "assessment_text_attempts",
         r#"select t.exam_revision,t.learner_id,t.revision,t.answers,t.submitted_at,p.display_name,
- exists(select from private.assessment_text_people u where u.user_id=t.learner_id and u.eligible) eligible
+ exists(select from private.assessment_text_roster u where u.user_id=t.learner_id and u.eligible) eligible
  from private.course_text_exam_attempts t join private.assessment_course a on a.id=t.run_id
  join public.profiles p on p.id=t.learner_id join private.assessment_text_exams v on v.revision=t.exam_revision
  where (a.learner and t.learner_id=auth.uid() and statement_timestamp()>=v.opens_at)
  or (a.staff and t.learner_id<>auth.uid() and t.submitted_at is not null and
- (a.manager or exists(select from private.assessment_text_people u where u.user_id=t.learner_id and u.eligible)))"#,
+ (a.manager or exists(select from private.assessment_text_roster u where u.user_id=t.learner_id and u.eligible)))"#,
     ),
     Projection::new(
         "assessment_text_review",
@@ -162,7 +169,7 @@ fn written(c: &mut Commands<'_, impl std::io::Write>) -> std::io::Result<()> {
  "run_id in(select id from private.assessment_course where manager or (teacher and edition='internal'))","select,insert,update(published_at)"),
  ("attempt","run_id,exam_revision,learner_id,revision,answers,submitted_at","private.course_text_exam_attempts",
  "learner_id=auth.uid() and run_id in(select id from private.assessment_course where learner)","select,insert,update(revision,answers,submitted_at)"),
- ("subjects","id","public.profiles","id in(select user_id from private.assessment_text_people where eligible) and (select staff from private.assessment_course)","select,update(id)"),
+ ("subjects","id","public.profiles","id in(select user_id from private.assessment_text_roster where eligible) and (select staff from private.assessment_course)","select,update(id)"),
  ("participant","user_id","public.user_roles","user_id in(select id from private.assess_text_subjects) and role='participant'","select,update(user_id)"),
  ("member","user_id","private.company_participant_memberships","user_id in(select id from private.assess_text_subjects) and status='active' and organisation_id in(select organisation_id from private.assessment_course)","select,update(user_id)"),
  ("course","user_id,status","public.course_enrolments","user_id in(select id from private.assess_text_subjects) and course_run_id in(select id from private.assessment_course) and status in ('enrolled','completed')","select,update(user_id)"),

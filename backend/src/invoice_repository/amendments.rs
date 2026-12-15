@@ -208,6 +208,8 @@ pub fn revision_statements(view: &str) -> &'static [&'static str] {
     use super::{earnings, preferences::statement};
     use super::{forecast, staff, summary};
     match view {
+        "assessment_own_allowances" => &[super::assessments::OWN_TIME],
+        "assessment_time_history" => &[super::assessments::exam::HISTORY],
         "progress_review_facts" => &[status::REVIEW_KEYS, status::REVIEW_STATE],
         "learning_pin_numbers" => &[assessment::PINS],
         "learning_pinned_decisions" => &[assessment::DECISIONS],

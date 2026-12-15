@@ -8,6 +8,14 @@ profile runs application commands in Rust. SQLx handles data access,
 transactions and row locks. PostgreSQL retains access controls and
 integrity constraints.
 
+PDF submission and upload preflight use the same Rust allowance selector
+as timed exam scheduling. Written exam deadlines, learner lists and edits
+use one latest revision per learner and paper. An explicit zero for a paper
+overrides the general extension. The learner page is selected before joining
+allowances so older revisions cannot repeat a person or consume page slots.
+Refresh reader and writer before API activation for `assessment_clock`,
+`assessment_own_allowances`, `assessment_text_roster` and `assessment_time_history`.
+
 The timed exam schedule selects the latest allowance for each learner
 before deciding when grading can start. Only managers see individual
 allowances for enrolled participants. The signing path takes the session
