@@ -12,6 +12,10 @@ pub(super) struct Input {
 
 pub(super) fn parse(body: &[u8]) -> Option<Input> {
     let value: Value = serde_json::from_slice(body).ok()?;
+    parse_value(&value)
+}
+
+pub(super) fn parse_value(value: &Value) -> Option<Input> {
     let object = value.as_object()?;
     if object.keys().any(|key| {
         !matches!(

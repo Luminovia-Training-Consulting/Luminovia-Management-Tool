@@ -80,9 +80,43 @@ fn logo(s: &str) -> Result<Vec<u8>> {
     }
     png(image, 262144, None)
 }
+/// Only constructors that validate every PNG can create a native upload.
+/// Legacy service messages go through the same validator after decoding.
+pub struct BrandUpload(Asset);
+
+impl BrandUpload {
+    pub fn logo(bytes: Vec<u8>) -> Result<Self> {
+        Ok(Self(Asset::Logo {
+            png: png(bytes, 262144, None)?,
+            scanner: crate::file_verification::FILE_VALIDATION_RECEIPT.to_owned(),
+        }))
+    }
+
+    pub fn icons(small: Vec<u8>, large: Vec<u8>, mask: Vec<u8>) -> Result<Self> {
+        Ok(Self(Asset::Icons {
+            small: png(small, 262144, Some(192))?,
+            large: png(large, 1000000, Some(512))?,
+            mask: png(mask, 1000000, Some(512))?,
+            scanners: std::array::from_fn(|_| {
+                crate::file_verification::FILE_VALIDATION_RECEIPT.to_owned()
+            }),
+        }))
+    }
+}
+
 impl InvoiceRepository {
+    pub async fn publish_brand_upload(
+        &self,
+        tenant: &str,
+        actor: &str,
+        expected: i32,
+        upload: BrandUpload,
+    ) -> Result<Value> {
+        self.publish_asset(tenant, actor, expected, upload.0).await
+    }
+
     /// Service transport only. Never dispatch a caller's signed or anonymous RPC here.
-    pub async fn publish_academy_scanned_logo(&self, tenant: &str, body: &[u8]) -> Result<Vec<u8>> {
+    pub async fn publish_academy_scanned_logo(&self, tenant: &str, body: &[u8]) -> Result<Value> {
         let p: Logo = arguments(body).ok_or(BAD)?;
         receipt(&p.p_scanner)?;
         let asset = Asset::Logo {
@@ -97,7 +131,7 @@ impl InvoiceRepository {
         &self,
         tenant: &str,
         body: &[u8],
-    ) -> Result<Vec<u8>> {
+    ) -> Result<Value> {
         let p: Icons = arguments(body).ok_or(BAD)?;
         for scanner in &p.p_scanners {
             receipt(scanner)?;
@@ -117,7 +151,7 @@ impl InvoiceRepository {
         actor: &str,
         expected: i32,
         asset: Asset,
-    ) -> Result<Vec<u8>> {
+    ) -> Result<Value> {
         parse_uuid_bytes(actor).map_err(|_| BAD)?;
         if expected < 0 {
             return Err(BAD);
@@ -185,8 +219,7 @@ impl InvoiceRepository {
             .bind(json!({"version":version,"using_release_default":false}).to_string())
             .execute(&mut *tx)
             .await?;
-        let data = serde_json::to_vec(&response).map_err(|_| INVALID)?;
         tx.commit().await?;
-        Ok(data)
+        Ok(response)
     }
 }

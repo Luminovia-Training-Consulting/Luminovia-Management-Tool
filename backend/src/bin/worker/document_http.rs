@@ -188,9 +188,8 @@ async fn handle_http(service: &Service, request: Request<Incoming>) -> Response 
         _ => return error(StatusCode::BAD_REQUEST, "invalid_request", Some(cors)),
     };
     let mut response = if files {
-        let plan = serde_json::to_vec(&json!({"query":query,"multipart":false,"download":body}))
-            .unwrap_or_default();
-        if luminovia_backend::invoice_repository::file_worker::file_request(&plan).is_null() {
+        if !luminovia_backend::invoice_repository::file_worker::file_download_request(&query, &body)
+        {
             return error(StatusCode::BAD_REQUEST, "invalid_request", Some(cors));
         }
         match service.authenticate(&token).await {

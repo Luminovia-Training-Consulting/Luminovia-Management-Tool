@@ -256,8 +256,8 @@ pub(super) async fn deliver_company(
 }
 
 pub(super) fn normalized(kind: &str, input: &Value) -> Option<Value> {
-    let payload = serde_json::to_vec(&json!({"kind":kind,"input":input})).ok()?;
-    let value =
-        luminovia_backend::invoice_repository::identity_worker::normalize_invitation(&payload);
+    let value = luminovia_backend::invoice_repository::identity_worker::normalize_invitation_value(
+        &json!({"kind":kind,"input":input}),
+    );
     (!value.is_null()).then_some(value)
 }

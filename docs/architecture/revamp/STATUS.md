@@ -301,6 +301,13 @@ not switch the independent wildcard host to the new service.
 
 ## Native worker contracts
 
+Native HTTP handlers pass login reservations, invitation metadata, LTI
+roster queries, download requests and PDF input directly to Rust services.
+Login reservations receive the identifier and UTF-16 password length only.
+Logo and icon publication accepts validated PNG bytes without embedding
+the image in JSON. The private socket still accepts its existing wire
+format. Both paths use the same validation and authorization rules.
+
 Deploy the Rust API and workers from the same commit as the Edge adapters.
 A native worker failure ends the request. Replaying a write through the
 legacy RPC path could duplicate an enrolment or consume a second login attempt.

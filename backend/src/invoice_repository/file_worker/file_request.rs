@@ -20,21 +20,10 @@ pub fn file_request(body: &[u8]) -> Value {
     let Ok(input) = serde_json::from_slice::<Input>(body) else {
         return Value::Null;
     };
-    let query = input.query.as_str();
-    let learning_read_action = match query {
-        "?mode=scorm-download" => Some("course_scorm_download"),
-        "?mode=h5p-download" => Some("course_h5p_download"),
-        "?mode=peer-feedback-download" => Some("course_peer_feedback_download"),
-        _ => None,
-    };
-    let mode = UploadMode::parse(query);
-    let scoped_intake = mode.is_some_and(|m| m != UploadMode::General);
-    if (mode.is_none() && learning_read_action.is_none())
-        || (scoped_intake && !input.multipart)
-        || (learning_read_action.is_some() && input.multipart)
-    {
+    let Some((mode, learning_read_action)) = request_mode(&input.query, input.multipart) else {
         return Value::Null;
-    }
+    };
+    let scoped_intake = mode.is_some_and(|m| m != UploadMode::General);
     // Validate the bounded download command alongside the existing mode
     // projection so callers pay for one worker request. Authorization and
     // resource grants remain in the authenticated handlers/RPCs.
@@ -54,6 +43,32 @@ pub fn file_request(body: &[u8]) -> Value {
         },
         "maxBytes":if scoped_intake {MAX_SCOPED_BYTES} else {MAX_FILE_BYTES}
     })
+}
+
+fn request_mode(
+    query: &str,
+    multipart: bool,
+) -> Option<(Option<UploadMode>, Option<&'static str>)> {
+    let learning_read_action = match query {
+        "?mode=scorm-download" => Some("course_scorm_download"),
+        "?mode=h5p-download" => Some("course_h5p_download"),
+        "?mode=peer-feedback-download" => Some("course_peer_feedback_download"),
+        _ => None,
+    };
+    let mode = UploadMode::parse(query);
+    let scoped_intake = mode.is_some_and(|m| m != UploadMode::General);
+    if (mode.is_none() && learning_read_action.is_none())
+        || (scoped_intake && !multipart)
+        || (learning_read_action.is_some() && multipart)
+    {
+        return None;
+    }
+    Some((mode, learning_read_action))
+}
+
+/// Native downloads cannot select a scoped multipart upload.
+pub fn file_download_request(query: &str, download: &Value) -> bool {
+    request_mode(query, false).is_some_and(|(_, action)| valid_download(download, action))
 }
 
 fn valid_download(value: &Value, learning_action: Option<&str>) -> bool {

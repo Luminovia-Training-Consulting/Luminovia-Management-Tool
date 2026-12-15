@@ -28,9 +28,9 @@ pub use academy_public_asset::academy_public_asset;
 pub(super) use academy_public_asset::academy_public_asset_value;
 pub use document_download::DownloadPlan;
 pub use document_input::document_input;
-pub use file_request::file_request;
-pub use pdf::{PdfError, render_pdf, render_pdf_bytes};
-pub use scanner_receipt::scanner_receipt;
+pub use file_request::{file_download_request, file_request};
+pub use pdf::{PdfError, render_pdf, render_pdf_bytes, render_pdf_value};
+pub use scanner_receipt::{scanner_receipt, scanner_version_valid};
 pub use upload_input::upload_input;
 
 /// The Edge process passes only deployment settings, never request fields.

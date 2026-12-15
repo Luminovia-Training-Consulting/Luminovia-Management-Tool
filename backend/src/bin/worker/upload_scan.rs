@@ -58,9 +58,7 @@ pub(super) async fn scan(bytes: &[u8]) -> Result<(bool, String), ()> {
         write_all(&mut s, b"zVERSION\0").await?;
         let v = reply(&mut s).await?;
         if v.len() > 512
-            || luminovia_backend::invoice_repository::file_worker::scanner_receipt(
-                &serde_json::to_vec(&serde_json::json!({"version":v})).map_err(|_| ())?,
-            ) != true
+            || !luminovia_backend::invoice_repository::file_worker::scanner_version_valid(&v)
         {
             return Err(());
         }

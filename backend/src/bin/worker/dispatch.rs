@@ -127,6 +127,21 @@ impl Worker {
             family,
         })
     }
+    pub(super) async fn publish_brand(
+        &self,
+        actor: &str,
+        version: i32,
+        upload: luminovia_backend::invoice_repository::BrandUpload,
+    ) -> Reply {
+        let Store::Portal(repository) = &self.store else {
+            return Err(ACCESS);
+        };
+        repository
+            .publish_brand_upload(&self.installation, actor, version, upload)
+            .await
+            .map_err(code)
+    }
+
     pub async fn call(&self, name: &str, body: &[u8]) -> Reply {
         if self.family == "integration" {
             // The socket adapter always sends the HTTP envelope. Never accept
@@ -139,7 +154,20 @@ impl Worker {
                 Err(_) => Ok(serde_json::json!({"status":400,"body":{"error":"invalid_request"}})),
             };
         }
-        self.dispatch(name, body, None).await
+        self.dispatch(name, body, None, None).await
+    }
+
+    pub(super) async fn reserve_login(&self, identifier: String, password_length: usize) -> Reply {
+        if self.family != "entry" {
+            return Err(ACCESS);
+        }
+        self.dispatch(
+            "reserve_human_login",
+            &[],
+            None,
+            Some((identifier, password_length)),
+        )
+        .await
     }
 
     pub(super) async fn company(&self, request: integration_worker::http::Envelope) -> Reply {
@@ -148,7 +176,7 @@ impl Worker {
         }
         match integration_worker::http::prepare(request) {
             Ok(command) => {
-                self.dispatch("company_integration_http", &[], Some(command))
+                self.dispatch("company_integration_http", &[], Some(command), None)
                     .await
             }
             Err(response) => Ok(response),
@@ -160,6 +188,7 @@ impl Worker {
         name: &str,
         body: &[u8],
         company: Option<integration_worker::http::Prepared>,
+        login: Option<(String, usize)>,
     ) -> Reply {
         let tenant = &self.installation;
         // Pure request projections never acquire a database connection.
@@ -219,7 +248,7 @@ impl Worker {
         let pool = match &self.store {
             Store::Removal(worker) => return worker.call(tenant, name, body).await,
             Store::Portal(repository) => {
-                let bytes = match name {
+                return match name {
                     "use_account_api_token" => repository.use_account_api_token(tenant, body).await,
                     "publish_academy_scanned_logo" => {
                         repository.publish_academy_scanned_logo(tenant, body).await
@@ -231,8 +260,7 @@ impl Worker {
                     }
                     _ => return Err(ACCESS),
                 }
-                .map_err(code)?;
-                return serde_json::from_slice(&bytes).map_err(|_| STORAGE);
+                .map_err(code);
             }
             Store::Queue(pool) | Store::Mail(pool, _) => pool,
         };
@@ -287,7 +315,18 @@ impl Worker {
                     .map_err(code)
             }
             "entry" => {
-                invoke!(entry_worker:human_login_profile_active,reserve_human_login,reserve_login_attempt,receive_website_enquiry,receive_website_form,_record_account_access_mail)
+                if let Some((identifier, password_length)) = login {
+                    entry_worker::reserve_human_login_fields(
+                        &mut tx,
+                        tenant,
+                        identifier,
+                        password_length,
+                    )
+                    .await
+                    .map_err(|error| error.code())
+                } else {
+                    invoke!(entry_worker:human_login_profile_active,reserve_human_login,reserve_login_attempt,receive_website_enquiry,receive_website_form,_record_account_access_mail)
+                }
             }
             "integration" => {
                 integration_worker::http::execute(&mut tx, tenant, company.ok_or(ACCESS)?)

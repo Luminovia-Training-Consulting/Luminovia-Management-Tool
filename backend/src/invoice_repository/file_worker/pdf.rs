@@ -35,6 +35,19 @@ pub fn render_pdf_bytes(body: &[u8]) -> Result<Vec<u8>, PdfError> {
     let Some(input) = input::parse(body) else {
         return Err(PdfError::Unavailable);
     };
+    render_input(input)
+}
+
+/// Render already-decoded JSON for native callers while keeping the raw-byte
+/// entry point for the private worker wire adapter.
+pub fn render_pdf_value(value: &Value) -> Result<Vec<u8>, PdfError> {
+    let Some(input) = input::parse_value(value) else {
+        return Err(PdfError::Unavailable);
+    };
+    render_input(input)
+}
+
+fn render_input(input: input::Input) -> Result<Vec<u8>, PdfError> {
     let Some(face) = SHAPING_FACE
         .get_or_init(|| rustybuzz::Face::from_slice(FONT_BYTES, 0))
         .as_ref()

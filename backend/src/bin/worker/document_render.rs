@@ -13,15 +13,14 @@ impl super::document_http::Service {
             return Err(503);
         }
         let payload = render_facts(kind, facts, brand, locale)?;
-        let body = serde_json::to_vec(&payload).map_err(|_| 503u16)?;
         let permit = super::dispatch::PDF_SLOTS
             .acquire()
             .await
             .map_err(|_| 503u16)?;
         tokio::task::spawn_blocking(move || {
-            use luminovia_backend::invoice_repository::file_worker::{PdfError, render_pdf_bytes};
+            use luminovia_backend::invoice_repository::file_worker::{PdfError, render_pdf_value};
             let _permit = permit;
-            render_pdf_bytes(&body).map_err(|error| match error {
+            render_pdf_value(&payload).map_err(|error| match error {
                 PdfError::UnsupportedGlyph => 422u16,
                 PdfError::Unavailable => 503u16,
             })

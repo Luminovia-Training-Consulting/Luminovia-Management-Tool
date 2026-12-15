@@ -22,12 +22,10 @@ pub(super) async fn handle(
             .map(|(k, v)| (k.clone(), v.clone()))
             .collect(),
     );
-    let envelope = json!({"input":metadata});
-    let Ok(payload) = serde_json::to_vec(&envelope) else {
-        return (400, json!({"error":"invalid_request"}));
-    };
     let projected =
-        luminovia_backend::invoice_repository::identity_worker::account_creation_input(&payload);
+        luminovia_backend::invoice_repository::identity_worker::account_creation_input_value(
+            json!({"input":metadata}),
+        );
     if projected.is_null() {
         return (400, json!({"error":"invalid_request"}));
     }

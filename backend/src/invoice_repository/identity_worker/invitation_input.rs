@@ -193,6 +193,12 @@ pub fn normalize_invitation(body: &[u8]) -> Value {
     let Ok(value) = serde_json::from_slice::<Value>(body) else {
         return Value::Null;
     };
+    normalize_invitation_value(&value)
+}
+
+/// Typed adapter for native worker callers. The byte entry point remains for
+/// existing IPC consumers, while policy is shared without a JSON round trip.
+pub fn normalize_invitation_value(value: &Value) -> Value {
     let Some(obj) = value.as_object() else {
         return Value::Null;
     };
@@ -217,9 +223,12 @@ pub fn normalize_invitation(body: &[u8]) -> Value {
 /// placement belongs to the reservation, never to the Auth account payload.
 pub fn account_creation_input(body: &[u8]) -> Value {
     serde_json::from_slice::<Value>(body)
-        .ok()
-        .and_then(creation)
+        .map(account_creation_input_value)
         .unwrap_or(Value::Null)
+}
+
+pub fn account_creation_input_value(input: Value) -> Value {
+    creation(input).unwrap_or(Value::Null)
 }
 
 fn creation(mut envelope: Value) -> Option<Value> {

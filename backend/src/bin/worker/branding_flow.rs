@@ -55,29 +55,24 @@ async fn publish(
     body: Incoming,
 ) -> Result<Value, Failure> {
     let actor = authorize(service, token, logo, version).await?;
-    let mut payload = super::branding_input::parse(body, content_type, logo).await?;
+    let upload = super::branding_input::parse(body, content_type, logo).await?;
     if authorize(service, token, logo, version).await? != actor {
         return Err((403, "access_denied"));
     }
-    payload["p_actor"] = json!(actor);
-    payload["p_expected_version"] = json!(version);
-    let name = if logo {
-        "publish_academy_scanned_logo"
-    } else {
-        "publish_academy_scanned_pwa_icon"
-    };
-    let bytes = serde_json::to_vec(&payload).map_err(|_| UNAVAILABLE)?;
-    drop(payload);
-    service.worker.call(name, &bytes).await.map_err(|code| {
-        failure(
-            match code {
-                "PT409" => 409,
-                "42501" => 403,
-                _ => 503,
-            },
-            logo,
-        )
-    })
+    service
+        .worker
+        .publish_brand(&actor, version, upload)
+        .await
+        .map_err(|code| {
+            failure(
+                match code {
+                    "PT409" => 409,
+                    "42501" => 403,
+                    _ => 503,
+                },
+                logo,
+            )
+        })
 }
 pub(super) async fn handle(
     service: &Service,

@@ -15,11 +15,12 @@ struct Input {
 pub fn scanner_receipt(body: &[u8]) -> Value {
     let valid = serde_json::from_slice::<Input>(body)
         .ok()
-        .is_some_and(|input| valid_version(&input.version));
+        .is_some_and(|input| scanner_version_valid(&input.version));
     Value::Bool(valid)
 }
 
-fn valid_version(value: &str) -> bool {
+/// Shared typed policy for the worker and the existing JSON wire adapter.
+pub fn scanner_version_valid(value: &str) -> bool {
     let mut parts = value.split('/');
     let (Some(engine), Some(revision), Some(date), None) =
         (parts.next(), parts.next(), parts.next(), parts.next())

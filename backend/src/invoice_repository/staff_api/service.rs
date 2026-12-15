@@ -21,10 +21,9 @@ const LIFECYCLE: [&str; 3] = ["status", "published", "archived"];
 impl InvoiceRepository {
     /// Invoke only after the service credential has been verified by the edge
     /// adapter. Never register this method in signed-user RPC dispatch.
-    pub async fn use_account_api_token(&self, tenant: &str, body: &[u8]) -> Result<Vec<u8>> {
+    pub async fn use_account_api_token(&self, tenant: &str, body: &[u8]) -> Result<Value> {
         let p: Envelope = arguments(body).ok_or(BAD)?;
-        let result = self.account_token_request(tenant, p).await?;
-        serde_json::to_vec(&result).map_err(|_| INVALID)
+        self.account_token_request(tenant, p).await
     }
 
     /// The native portal already decoded and validated the arguments. Pass

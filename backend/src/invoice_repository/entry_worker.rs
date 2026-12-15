@@ -9,7 +9,7 @@ use sqlx::{PgConnection, Postgres, Row, Transaction};
 mod enquiry;
 mod login;
 pub use enquiry::{receive_website_enquiry, receive_website_form};
-pub use login::reserve_human_login;
+pub use login::{reserve_human_login, reserve_human_login_fields};
 #[derive(Debug)]
 pub enum WorkerError {
     Denied,
@@ -119,6 +119,14 @@ pub async fn reserve_login_attempt(
 ) -> Result<Value> {
     let p: Attempt = arguments(body).ok_or(Invalid)?;
     let digest = p.p_identifier_hash.as_deref().filter(|s| hash(s));
+    reserve_login_attempt_hash(tx, installation, digest).await
+}
+
+async fn reserve_login_attempt_hash(
+    tx: &mut Transaction<'_, Postgres>,
+    installation: &str,
+    digest: Option<&str>,
+) -> Result<Value> {
     scope(tx, installation, "reserve_login_attempt", None, digest).await?;
     let Some(digest) = digest else {
         return Ok(Value::Bool(false));

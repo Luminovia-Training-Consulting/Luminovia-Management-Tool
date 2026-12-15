@@ -19,7 +19,7 @@ mod protocol;
 pub use protocol::project_protocol;
 mod roster;
 mod roster_input;
-pub use roster_input::roster_input;
+pub use roster_input::{parse_roster_query, roster_input};
 mod staging;
 pub use ags::lti_ags_service;
 pub use roster::{lti_course_memberships, lti_resource_memberships};

@@ -41,17 +41,10 @@ pub(super) async fn handle(
     let pairs = form_urlencoded::parse(query.as_bytes())
         .map(|(key, value)| (key.into_owned(), value.into_owned()))
         .collect::<Vec<_>>();
-    let input = json!({"query":pairs});
-    let Ok(input) = serde_json::to_vec(&input) else {
-        return super::lti_http::json(503, json!({"error":"service_unavailable"}));
-    };
-    let parsed = match worker.call("roster_input", &input).await {
-        Ok(Value::Null) => return super::lti_http::json(400, json!({"error":"invalid_request"})),
-        Ok(value) => value,
-        Err(_) => return super::lti_http::json(503, json!({"error":"service_unavailable"})),
-    };
-    let Some(fields) = valid_roster_input(&parsed) else {
-        return super::lti_http::json(503, json!({"error":"service_unavailable"}));
+    let Some(fields) =
+        luminovia_backend::invoice_repository::launch_worker::parse_roster_query(&pairs)
+    else {
+        return super::lti_http::json(400, json!({"error":"invalid_request"}));
     };
     let body = json!({
         "p_deployment":deployment,
@@ -83,7 +76,7 @@ pub(super) async fn handle(
     let Some(members) = roster.get("members").and_then(Value::as_array) else {
         return super::lti_http::json(503, json!({"error":"service_unavailable"}));
     };
-    let limit = fields.limit;
+    let limit = fields.limit as usize;
     let cursor = roster.get("next_after");
     if members.len() > limit
         || cursor.is_none()
@@ -149,46 +142,6 @@ pub(super) async fn handle(
         }
     }
     response
-}
-
-struct RosterInput<'a> {
-    role_name: Option<&'a str>,
-    role: Option<&'a str>,
-    after: Option<&'a str>,
-    limit: usize,
-    rlid: Option<&'a str>,
-}
-
-fn valid_roster_input(value: &Value) -> Option<RosterInput<'_>> {
-    let object = value.as_object()?;
-    if object.len() != 5 {
-        return None;
-    }
-    let optional = |key| match object.get(key)? {
-        Value::Null => Some(None),
-        Value::String(value) => Some(Some(value.as_str())),
-        _ => None,
-    };
-    let role_name = optional("roleName")?;
-    let role = optional("role")?;
-    let after = optional("after")?;
-    let rlid = optional("rlid")?;
-    let limit = object.get("limit")?.as_u64()?.try_into().ok()?;
-    if role_name.is_some_and(|value| value.len() > 500)
-        || role.is_some_and(|value| !matches!(value, "Instructor" | "Learner"))
-        || after.is_some_and(|value| !valid_uuid(value))
-        || rlid.is_some_and(|value| !valid_uuid(value))
-        || !(1..=200).contains(&limit)
-    {
-        return None;
-    }
-    Some(RosterInput {
-        role_name,
-        role,
-        after,
-        limit,
-        rlid,
-    })
 }
 
 fn endpoint(base: &str, deployment: &str) -> Option<Url> {

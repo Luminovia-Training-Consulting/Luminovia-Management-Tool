@@ -1,4 +1,4 @@
-use super::{Result, WorkerError, reserve_login_attempt};
+use super::{Result, WorkerError};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -38,13 +38,23 @@ pub async fn reserve_human_login(
     body: &[u8],
 ) -> Result<Value> {
     let login: Login = super::arguments(body).ok_or(WorkerError::Invalid)?;
-    if !(1..=128).contains(&login.password_length) {
+    reserve_human_login_fields(tx, installation, login.identifier, login.password_length).await
+}
+
+/// Typed entry point for the native HTTP adapter. The password itself never
+/// crosses the worker transaction boundary.
+pub async fn reserve_human_login_fields(
+    tx: &mut Transaction<'_, Postgres>,
+    installation: &str,
+    identifier: String,
+    password_length: usize,
+) -> Result<Value> {
+    if !(1..=128).contains(&password_length) {
         return Err(WorkerError::Invalid);
     }
 
     // JavaScript String.trim() treats BOM as whitespace; Rust's trim does not.
-    let identifier = login
-        .identifier
+    let identifier = identifier
         .trim_matches(|c: char| c.is_whitespace() || c == '\u{feff}')
         .to_lowercase();
     if identifier.encode_utf16().count() > 254 || !valid_email(&identifier) {
@@ -52,9 +62,7 @@ pub async fn reserve_human_login(
     }
 
     let digest = format!("{:x}", Sha256::digest(identifier.as_bytes()));
-    let reserve_body = serde_json::to_vec(&json!({"p_identifier_hash": digest}))
-        .map_err(|_| WorkerError::Unavailable)?;
-    let reserved = reserve_login_attempt(tx, installation, &reserve_body).await?;
+    let reserved = super::reserve_login_attempt_hash(tx, installation, Some(&digest)).await?;
     if reserved.as_bool() != Some(true) {
         return Ok(json!({"status": "rate_limited"}));
     }

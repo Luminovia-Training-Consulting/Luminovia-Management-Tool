@@ -147,16 +147,7 @@ async fn handle(
             response_headers,
         );
     }
-    let reserve =
-        serde_json::to_vec(&json!({"identifier":identifier,"password_length":password_length}));
-    let Ok(reserve) = reserve else {
-        return json_response(
-            StatusCode::SERVICE_UNAVAILABLE,
-            json!({"error":"login_unavailable"}),
-            response_headers,
-        );
-    };
-    let reserved = match worker.call("reserve_human_login", &reserve).await {
+    let reserved = match worker.reserve_login(identifier, password_length).await {
         Ok(value) => value,
         Err(_) => {
             return json_response(
