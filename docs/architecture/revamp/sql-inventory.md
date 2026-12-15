@@ -89,7 +89,7 @@ The 772-migration catalogue has 2,732 application routines. The
 of ten invoice/access routines, with identical active definitions reported
 for the 770- and 772-migration fixtures. Eight are classified SQL_KEEP and two
 SPLIT; this cohort is expressly partial. The routine classification validator
-(`scripts/revamp/check-routine-classification.mjs`) enforces complete unique
+(`backend/examples/routine_classification.rs`) enforces complete unique
 signature coverage against a supplied catalogue and flags `UNKNOWN`, but
 validator success would establish coverage/format, not the correctness of the
 judgments.
@@ -304,7 +304,7 @@ The raw 772-source catalogue matches the SHA-256 recorded in
 `reviewed-routine-cohort.json`. All 14 of its identities had identical
 routine and grant records in the 776-source export. For this comparison
 only, a copy of that subset was bound to the new catalogue digest.
-Running `check-routine-classification.mjs` with `--direct-wrapper-candidates`
+Running `routine_classification` with `--direct-wrapper-candidates`
 and `--unreviewed-owner "Terra B"` yielded 11 SQL_KEEP and three SPLIT
 records with 2,720 outside that subset. Reviews tied to other fixtures are counted
 separately. The historical files retain their original hashes.

@@ -403,6 +403,54 @@ mod tests {
     }
 
     #[test]
+    fn mixed_wrapper_cohort_is_sorted_and_preserves_review_status() {
+        let mut objects = Vec::new();
+        for (name, signature, args) in [
+            (
+                "named_timestamp",
+                "p_when timestamp with time zone",
+                "p_when",
+            ),
+            ("gamma", "p_id uuid", "p_id"),
+            ("beta", "p_value integer, p_label text", "p_value, p_label"),
+            ("delta", "p_id uuid", "p_id"),
+            ("alpha", "", ""),
+            ("missing_private", "", ""),
+            ("overloaded", "p_id uuid", "p_id"),
+        ] {
+            let [mut public, mut private] = pair(signature);
+            public["name"] = json!(name);
+            private["name"] = json!(name);
+            public["data"]["definition"] = json!(format!("AS $$ SELECT private.{name}({args}) $$"));
+            objects.push(public);
+            if name == "overloaded" {
+                private["detail"] = json!("p_id text");
+            }
+            if name != "missing_private" {
+                objects.push(private);
+            }
+        }
+        let catalogue = json!({"objects": objects, "grants":[]});
+        let review = json!({"records":[
+            {"schema":"public","name":"alpha","identity_args":"","classification":"SQL_KEEP"},
+            {"schema":"public","name":"delta","identity_args":"p_id uuid","classification":"UNKNOWN"}
+        ]});
+        let report = preview(&catalogue, &review, "pin").unwrap();
+        let candidates = report["candidates"].as_array().unwrap();
+        let names: Vec<_> = candidates
+            .iter()
+            .map(|row| row["name"].as_str().unwrap())
+            .collect();
+        assert_eq!(
+            names,
+            ["alpha", "beta", "delta", "gamma", "named_timestamp"]
+        );
+        assert_eq!(candidates[0]["classification"], "SQL_KEEP");
+        assert_eq!(candidates[1]["review_status"], "unreviewed_absent");
+        assert_eq!(candidates[2]["classification"], "UNKNOWN");
+    }
+
+    #[test]
     fn preview_joins_exact_signatures_preserving_review_and_acl_without_sql() {
         let [uuid, p_uuid] = pair("p_id uuid");
         let [text, p_text] = pair("p_id text");

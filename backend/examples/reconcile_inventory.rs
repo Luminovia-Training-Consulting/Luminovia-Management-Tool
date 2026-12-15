@@ -1,4 +1,4 @@
-//! Offline equivalent of scripts/revamp/reconcile-inventory.mjs.
+//! Offline inventory reconciliation.
 //! Compare literal RPC names with public catalogue identities. The caller
 //! supplies source and catalogue exports from the intended revisions.
 

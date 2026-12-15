@@ -113,7 +113,7 @@ node scripts/revamp/source-inventory.mjs --revision 01a7b2f512d329649772b5e13e0a
 psql -XqAt -f scripts/revamp/catalogue.sql > catalogue.json
 psql -XqAt -f scripts/revamp/catalogue-dependencies.sql > catalogue-dependencies.json
 psql -XqAt -f scripts/revamp/catalogue-routine-access.sql > catalogue-routine-access.json
-node scripts/revamp/reconcile-inventory.mjs --source source.json --catalogue catalogue.json > reconciled.json
+cargo run --locked --manifest-path backend/Cargo.toml --features revamp-tools --example reconcile_inventory -- --source source.json --catalogue catalogue.json > reconciled.json
 ```
 
 Catalogue digests bind this exact fixture, including engine configuration, roles
@@ -129,7 +129,7 @@ to this catalogue. Run the existing validator in discovery mode to list all
 unresolved signatures with an assigned owner.
 
 ```sh
-node scripts/revamp/check-routine-classification.mjs \
+cargo run --locked --manifest-path backend/Cargo.toml --features revamp-tools --example routine_classification -- \
   --catalogue catalogue.json \
   --classifications docs/architecture/revamp/reviewed-runtime-cohort.json \
   --unreviewed-owner 'P1-13 data and security review' > routine-review-queue.json

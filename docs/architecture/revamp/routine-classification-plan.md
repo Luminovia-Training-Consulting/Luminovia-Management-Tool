@@ -11,7 +11,7 @@ below is applied to an identified catalogue export and checked against source
 and runtime behavior.
 
 The classification vocabulary and coverage contract are implemented by
-[`check-routine-classification.mjs`](../../../scripts/revamp/check-routine-classification.mjs):
+[`routine_classification`](../../../backend/examples/routine_classification.rs):
 `SQL_KEEP`, `RUST_MOVE`, `SPLIT`, `RETIRE_CANDIDATE`, and `UNKNOWN`. Every
 active overload in `public` and `private` must have one record keyed by schema,
 name, and complete identity arguments. The validator binds the records to the
@@ -139,7 +139,7 @@ forwarders when supplied the exact catalogue and its bound classification
 records.
 
 ```sh
-node scripts/revamp/check-routine-classification.mjs --catalogue catalogue.json --classifications classifications.json --unreviewed-owner "Terra B" --direct-wrapper-candidates
+cargo run --locked --manifest-path backend/Cargo.toml --features revamp-tools --example routine_classification -- --catalogue catalogue.json --classifications classifications.json --unreviewed-owner "Terra B" --direct-wrapper-candidates
 ```
 
 The preview accepts a narrow unquoted SQL invoker shape with an empty

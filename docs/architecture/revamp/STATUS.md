@@ -469,7 +469,7 @@ parser accepts the hyphenated wire representation with either hexadecimal case
 and formats the same bytes in lowercase. The Windows build passed twenty Rust
 unit tests, rustfmt, and Clippy with warnings denied.
 
-The offline [reconciliation tool](../../../scripts/revamp/reconcile-inventory.mjs)
+The offline [reconciliation tool](../../../backend/examples/reconcile_inventory.rs)
 joins static RPC call candidates to exact public routine names. It preserves
 unresolved names, dynamic calls, separate overloads, and other source records.
 Windows fixture checks covered deterministic output, duplicate routine identity
@@ -478,7 +478,7 @@ from the same reference tree and intended fixture replay. Runtime argument
 resolution, actor visibility, and external consumers require separate evidence.
 
 ```sh
-node scripts/revamp/reconcile-inventory.mjs --source source.json --catalogue catalogue.json
+cargo run --locked --manifest-path backend/Cargo.toml --features revamp-tools --example reconcile_inventory -- --source source.json --catalogue catalogue.json
 ```
 
 ## Opt-in Rust HTTP service
@@ -547,7 +547,7 @@ record their Git blob IDs and SHA-256 separately from the historical reference.
 The refreshed source scan found 746 syntactic call candidates and 12 Edge entry
 points. The two financial parity probes still match all 39,669 cases.
 
-The [routine classification validator](../../../scripts/revamp/check-routine-classification.mjs)
+The [routine classification validator](../../../backend/examples/routine_classification.rs)
 checks complete, unique classification coverage for the supplied `public` and
 `private` routine catalogue, including overloads and extension members. It
 binds the classifications to the exact catalogue SHA-256 and lists all
@@ -555,7 +555,7 @@ binds the classifications to the exact catalogue SHA-256 and lists all
 presence. Classification and evidence accuracy still require review.
 
 ```sh
-node scripts/revamp/check-routine-classification.mjs --catalogue catalogue.json --classifications classifications.json
+cargo run --locked --manifest-path backend/Cargo.toml --features revamp-tools --example routine_classification -- --catalogue catalogue.json --classifications classifications.json
 ```
 
 ## Isolated PostgreSQL replay
