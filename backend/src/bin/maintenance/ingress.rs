@@ -633,6 +633,45 @@ dial_timeout 2s
 response_header_timeout 65s
 }
 }
+@nativeDeletionsInvalid {
+expression `("{$PORTAL_RUST_DELETIONS_INGRESS:0}" != "0" && "{$PORTAL_RUST_DELETIONS_INGRESS:0}" != "1") || ("{$PORTAL_RUST_DELETIONS_INGRESS:0}" == "1" && "{$PORTAL_RUST_STORAGE_ONLY:0}" != "1")`
+path /functions/v1/accounts/v1/deletions /functions/v1/accounts/v1/deletions/*
+}
+respond @nativeDeletionsInvalid 503
+@nativeDeletionsMalformed {
+expression `"{$PORTAL_RUST_DELETIONS_INGRESS:0}" == "1" && "{$PORTAL_RUST_STORAGE_ONLY:0}" == "1" && !{http.request.orig_uri}.matches("^/backend/functions/v1/accounts/v1/deletions/(access|operations|resources|preview|confirm|operations/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})([?].*)?$")`
+path /functions/v1/accounts/v1/deletions /functions/v1/accounts/v1/deletions/*
+}
+respond @nativeDeletionsMalformed 404
+@nativeDeletionsMethod {
+expression `"{$PORTAL_RUST_DELETIONS_INGRESS:0}" == "1" && "{$PORTAL_RUST_STORAGE_ONLY:0}" == "1" && {http.request.method} != "GET" && {http.request.method} != "POST" && {http.request.method} != "DELETE" && {http.request.method} != "OPTIONS"`
+path /functions/v1/accounts/v1/deletions /functions/v1/accounts/v1/deletions/*
+}
+respond @nativeDeletionsMethod 405
+@nativeDeletions {
+expression `"{$PORTAL_RUST_DELETIONS_INGRESS:0}" == "1" && "{$PORTAL_RUST_STORAGE_ONLY:0}" == "1" && {http.request.orig_uri}.matches("^/backend/functions/v1/accounts/v1/deletions/(access|operations|resources|preview|confirm|operations/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})([?].*)?$")`
+method GET POST DELETE OPTIONS
+path /functions/v1/accounts/v1/deletions /functions/v1/accounts/v1/deletions/*
+}
+reverse_proxy @nativeDeletions unix//srv/.deletions.sock {
+header_up -Cookie
+header_up -Referer
+header_up -apikey
+header_up -sb-api-key
+header_up -Forwarded
+header_up -X-Forwarded-For
+header_up -X-Forwarded-Host
+header_up -X-Forwarded-Proto
+header_up -X-Real-IP
+header_up -Proxy-Authorization
+header_up -X-API-Key
+header_up -X-Supabase-Api-Key
+header_up -X-Auth-Token
+transport http {
+dial_timeout 2s
+response_header_timeout 55s
+}
+}
 @nativeAccountUser {
 expression `"{$PORTAL_RUST_PORTAL_INGRESS:0}" == "1" && "{$PORTAL_RUST_STORAGE_ONLY:0}" == "1" && {http.request.orig_uri}.matches("^/backend/functions/v1/accounts/v1/(me|roles|users|users/[0-9a-fA-F-]+/(roles|status|organisations/[0-9a-fA-F-]+))([?].*)?$")`
 method GET PATCH PUT DELETE OPTIONS
@@ -796,6 +835,7 @@ fn validate(raw: &str) -> Result<(), &'static str> {
                 || line.contains("@nativeLti")
                 || line.contains("@nativeMailAdmin")
                 || line.contains("@nativePortal")
+                || line.contains("@nativeDeletions")
                 || line.contains("@nativeAccountCreate")
                 || line.contains("@nativeAccountUser")
                 || line.contains("@nativeAccountInvites")

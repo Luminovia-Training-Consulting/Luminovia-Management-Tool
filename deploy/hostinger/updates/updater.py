@@ -743,8 +743,9 @@ class NativeOnly:
     DOCUMENTS = "PORTAL_RUST_DOCUMENTS_INGRESS"
     ACCOUNT_INVITES = "PORTAL_RUST_ACCOUNT_INVITES_INGRESS"
     ACCOUNT_CREATE = "PORTAL_RUST_ACCOUNT_CREATE_INGRESS"
+    DELETIONS = "PORTAL_RUST_DELETIONS_INGRESS"
     MAIL_ADMIN = "PORTAL_RUST_MAIL_ADMIN_INGRESS"
-    INGRESS = (WEBSITE, PORTAL, LOGIN, INVITE, ACCOUNT_INVITES, ACCOUNT_CREATE, INTEGRATION, LTI, LTI_FULL, DOCUMENTS, MAIL_ADMIN)
+    INGRESS = (WEBSITE, PORTAL, LOGIN, INVITE, ACCOUNT_INVITES, ACCOUNT_CREATE, DELETIONS, INTEGRATION, LTI, LTI_FULL, DOCUMENTS, MAIL_ADMIN)
     HTTP = "LUMINOVIA_INTEGRATION_HTTP"
     LTI_HTTP = "LUMINOVIA_LTI_HTTP"
     LTI_SERVICE_URL = "LUMINOVIA_LTI_SERVICE_URL"
@@ -864,7 +865,7 @@ class NativeOnly:
         path = host.private / "web.env"
         # Leave older Compose-only syntax alone when the switch is absent.
         web = {}
-        if path.is_file() and re.search(r"(?m)^\s*(?:export\s+)?PORTAL_RUST_(?:NATIVE_ONLY|STORAGE_ONLY|WEBSITE_INGRESS|PORTAL_INGRESS|LOGIN_INGRESS|INVITE_INGRESS|ACCOUNT_INVITES_INGRESS|ACCOUNT_CREATE_INGRESS|MAIL_ADMIN_INGRESS|INTEGRATION_INGRESS|LTI_INGRESS|LTI_FULL_INGRESS|DOCUMENTS_INGRESS)\b", path.read_text(encoding="utf-8")):
+        if path.is_file() and re.search(r"(?m)^\s*(?:export\s+)?PORTAL_RUST_(?:NATIVE_ONLY|STORAGE_ONLY|WEBSITE_INGRESS|PORTAL_INGRESS|LOGIN_INGRESS|INVITE_INGRESS|ACCOUNT_INVITES_INGRESS|ACCOUNT_CREATE_INGRESS|DELETIONS_INGRESS|MAIL_ADMIN_INGRESS|INTEGRATION_INGRESS|LTI_INGRESS|LTI_FULL_INGRESS|DOCUMENTS_INGRESS)\b", path.read_text(encoding="utf-8")):
             web = read_environment(path, unique=("PORTAL_RUST_NATIVE_ONLY", cls.STORAGE, *cls.INGRESS))
         switch = web.get("PORTAL_RUST_NATIVE_ONLY", "0")
         cls.require(switch in ("0", "1") and os.environ.get("PORTAL_RUST_NATIVE_ONLY", switch) == switch
@@ -890,6 +891,9 @@ class NativeOnly:
         if env.get(cls.ACCOUNT_CREATE) == "1":
             cls.require(env.get(cls.ACCOUNT_INVITES) == "1" and env.get(cls.INVITE) == "1"
                         and env.get("PORTAL_RUST_ENTRY_WORKER") == "1" and storage == "1")
+        if env.get(cls.DELETIONS) == "1":
+            cls.require(storage == "1" and env.get("PORTAL_RUST_REMOVAL_WORKER") == "1"
+                        and env.get(RemovalAccounts.FLAG) == "1")
         if env.get(cls.WEBSITE) == "1":
             cls.require(storage == "1")
             for settings in (env, web, os.environ):
@@ -982,6 +986,12 @@ class NativeOnly:
                          and env.get("PORTAL_RUST_ENTRY_WORKER") == "1")
             routes[self.ACCOUNT_CREATE] = "1"
             self.approval(self.ETC / "invite-http/creation.approved")
+        self.deletions = env.get(self.DELETIONS, "0") == "1"
+        if self.deletions:
+            self.require(self.storage_only and env.get("PORTAL_RUST_REMOVAL_WORKER") == "1"
+                         and RemovalAccounts.enabled(env))
+            routes[self.DELETIONS] = "1"
+            self.approval(self.ETC / "deletions-http/ingress.approved")
         self.documents = env.get(self.DOCUMENTS, "0") == "1"
         if self.documents:
             self.require(self.storage_only)
@@ -1017,6 +1027,8 @@ class NativeOnly:
             edge[self.ACCOUNT_INVITES] = "1"
         if self.account_create:
             edge[self.ACCOUNT_CREATE] = "1"
+        if self.deletions:
+            edge[self.DELETIONS] = "1"
         if self.documents:
             edge[self.DOCUMENTS] = "1"
         if self.mail_admin:
@@ -1074,6 +1086,8 @@ class NativeOnly:
             self.require(invites in ("true", "false"))
             self.invite_settings(origin, invites, env.get("SERVICE_ROLE_KEY", ""))
             self.expected["functions"]["PORTAL_INVITES_ENABLED"] = invites
+        if self.deletions:
+            self.deletions_settings(origin)
         if self.storage_only:
             self.expected["db"] = {self.STORAGE: "1"}
         if env.get("PORTAL_RUST_RESERVED_PROFILES") == "1":
@@ -1352,6 +1366,24 @@ class NativeOnly:
                                     LUMINOVIA_INVITE_ENTRY_KEY_FILE="/run/credentials/luminovia-invite-http.service/entry.key")
         self.services["luminovia-invite-http.service"] = expected_service
 
+    def deletions_settings(self, origin):
+        path = self.ETC / "workers/deletions-http.env"
+        values = self.settings(path)
+        self.require(not path.lstat().st_mode & 0o077
+                     and set(values) == {"LUMINOVIA_DELETIONS_ORIGIN"}
+                     and values["LUMINOVIA_DELETIONS_ORIGIN"] == origin)
+        key_path = self.ETC / "workers/removal.key"
+        info = key_path.lstat()
+        self.require(stat.S_ISREG(info.st_mode) and info.st_uid == 0 and info.st_nlink == 1
+                     and not info.st_mode & 0o027
+                     and info.st_size in (64, 65))
+        self.files[key_path] = digest(key_path)
+        self.services["luminovia-deletions-http.service"] = {
+            "LUMINOVIA_WORKER": "deletions-http",
+            "LUMINOVIA_DELETIONS_ORIGIN": origin,
+            "LUMINOVIA_DELETIONS_KEY_FILE": "/run/credentials/luminovia-deletions-http.service/removal.key",
+        }
+
     def service(self, unit, values, expected, roles, defaults):
         credentials = set()
         for family, login in roles.items():
@@ -1387,7 +1419,7 @@ class NativeOnly:
                 self.require(not name.startswith("LUMINOVIA_LOGIN_") or name in expected)
                 self.require(not name.startswith(("LUMINOVIA_PORTAL_", "LUMINOVIA_MAIL_ADMIN_",
                                                    "LUMINOVIA_INVITE_", "LUMINOVIA_LTI_",
-                                                   "LUMINOVIA_DOCUMENTS_")) or name in expected)
+                                                   "LUMINOVIA_DOCUMENTS_", "LUMINOVIA_DELETIONS_")) or name in expected)
                 if name in expected:
                     self.require(name not in actual)
                     actual[name] = os.fsdecode(value)
@@ -1426,6 +1458,9 @@ class NativeOnly:
                 self.require("{$PORTAL_RUST_ACCOUNT_CREATE_INGRESS:0}" in caddy
                              and "accounts/v1/users" in caddy
                              and "unix//srv/.invite-lecturer.sock" in caddy)
+            if self.deletions:
+                self.require("{$PORTAL_RUST_DELETIONS_INGRESS:0}" in caddy
+                             and "unix//srv/.deletions.sock" in caddy)
             if self.website:
                 self.require("{$PORTAL_RUST_WEBSITE_INGRESS:0}" in caddy and "unix//srv/.website-enquiry.sock" in caddy)
             if self.storage_only:
@@ -1613,6 +1648,9 @@ class NativeRelease:
     INVITE_PROXY_SOCKET = "luminovia-invite-proxy.socket"
     INVITE_PROXY_SERVICE = "luminovia-invite-proxy.service"
     INVITE_CREATION_DROPIN = "luminovia-invite-http.service.d/creation.conf"
+    DELETIONS_HTTP_UNIT = "luminovia-deletions-http.service"
+    DELETIONS_PROXY_SOCKET = "luminovia-deletions-proxy.socket"
+    DELETIONS_PROXY_SERVICE = "luminovia-deletions-proxy.service"
     DOCUMENTS_PROXY_SOCKET = "luminovia-documents-proxy.socket"
     DOCUMENTS_PROXY_SERVICE = "luminovia-documents-proxy.service"
     DOCUMENTS_DROPIN = "luminovia-worker@files.service.d/documents.conf"
@@ -1708,6 +1746,12 @@ class NativeRelease:
                 raise UpdateError("native_invite_requires_storage_identity_worker")
             release.proxy_units(stage, manifest, (cls.INVITE_HTTP_UNIT, cls.INVITE_PROXY_SERVICE,
                                                    cls.INVITE_PROXY_SOCKET))
+        if release.deletions_ingress:
+            if (not release.strict or not release.strict.storage_only
+                    or not release.strict.accounts or "removal" not in release.workers):
+                raise UpdateError("native_deletions_requires_storage_removal_account")
+            release.proxy_units(stage, manifest, (cls.DELETIONS_HTTP_UNIT, cls.DELETIONS_PROXY_SERVICE,
+                                                   cls.DELETIONS_PROXY_SOCKET))
         if release.account_create_ingress:
             if (not release.strict or not release.strict.storage_only or not release.account_invites_ingress
                     or "entry" not in release.workers):
@@ -1798,6 +1842,7 @@ class NativeRelease:
         self.invite_ingress = enabled("invite_ingress")
         self.account_invites_ingress = enabled("account_invites_ingress")
         self.account_create_ingress = enabled("account_create_ingress")
+        self.deletions_ingress = enabled("deletions_ingress")
         self.documents_ingress = enabled("documents_ingress")
         self.website_ingress = enabled("website_ingress")
         self.deliveries = {name for name, flag in (("notices", "notice_delivery"), ("webhook", "webhook_delivery"),
@@ -1846,6 +1891,8 @@ class NativeRelease:
             self.units.append(self.LOGIN_SOCKET)
         if self.invite_ingress:
             self.units.extend((self.INVITE_HTTP_UNIT, self.INVITE_PROXY_SOCKET))
+        if self.deletions_ingress:
+            self.units.extend((self.DELETIONS_HTTP_UNIT, self.DELETIONS_PROXY_SOCKET))
         if self.documents_ingress:
             self.units.append(self.DOCUMENTS_PROXY_SOCKET)
         # Only supervise this separately provisioned worker. Its approved
@@ -2116,6 +2163,20 @@ class NativeRelease:
         except (OSError, KeyError) as error:
             raise UpdateError("native_invite_proxy_not_ready") from error
 
+    def verify_deletions_sockets(self):
+        try:
+            proxy = (self.host.www / ".deletions.sock").lstat()
+            ingress = Path("/run/luminovia-deletions-http/http.sock").lstat()
+            account = pwd.getpwnam("luminovia-deletions-http")
+            group = grp.getgrnam("luminovia-deletions-http")
+            if (not all(stat.S_ISSOCK(info.st_mode) and info.st_nlink == 1 for info in (proxy, ingress))
+                    or proxy.st_uid != 0 or stat.S_IMODE(proxy.st_mode) != 0o600
+                    or ingress.st_uid != account.pw_uid or ingress.st_gid != group.gr_gid
+                    or stat.S_IMODE(ingress.st_mode) != 0o660):
+                raise UpdateError("native_deletions_proxy_not_ready")
+        except (OSError, KeyError) as error:
+            raise UpdateError("native_deletions_proxy_not_ready") from error
+
     def verify_website_sockets(self):
         try:
             proxy = (self.host.www / ".website-enquiry.sock").lstat()
@@ -2155,6 +2216,8 @@ class NativeRelease:
             units.append(self.INVITE_PROXY_SERVICE)
         if self.documents_ingress:
             units.append(self.DOCUMENTS_PROXY_SERVICE)
+        if self.deletions_ingress:
+            units.append(self.DELETIONS_PROXY_SERVICE)
         units.extend(timer.removesuffix(".timer") + ".service" for timer in self.timers)
         self.host.command(["systemctl", "stop", *units], timeout=90)
 
@@ -2202,6 +2265,8 @@ class NativeRelease:
             binary = self.host.source / self.WEBSITE_ENQUIRY
         elif unit == self.INVITE_HTTP_UNIT:
             binary = self.host.source / self.PREFIX / "luminovia-worker"
+        elif unit == self.DELETIONS_HTTP_UNIT:
+            binary = self.host.source / self.PREFIX / "luminovia-worker"
         else:
             binary = self.host.source / self.PREFIX / ("luminovia-" + name)
         if not re.fullmatch(r"[1-9][0-9]*", pid) or not binary.samefile("/proc/" + pid + "/exe"):
@@ -2218,6 +2283,8 @@ class NativeRelease:
             self.verify_proxy_sockets("files", ".documents.sock")
         if self.invite_ingress and unit == self.INVITE_HTTP_UNIT:
             self.verify_invite_sockets()
+        if self.deletions_ingress and unit == self.DELETIONS_HTTP_UNIT:
+            self.verify_deletions_sockets()
         if unit == self.WEBSITE_ENQUIRY_UNIT:
             self.verify_website_sockets()
         if unit == NativeOnly.REMOVAL_UNIT:
@@ -2252,6 +2319,8 @@ class NativeRelease:
             sockets.extend((Path("/run/luminovia-edge/files/http.sock"), self.host.www / ".documents.sock"))
         if self.invite_ingress:
             sockets.extend((Path("/run/luminovia-invite-http/http.sock"), self.host.www / ".invite-lecturer.sock"))
+        if self.deletions_ingress:
+            sockets.extend((Path("/run/luminovia-deletions-http/http.sock"), self.host.www / ".deletions.sock"))
         if self.website_ingress:
             sockets.extend((
                 Path("/run/luminovia-website-enquiry/http.sock"),
@@ -2269,6 +2338,8 @@ class NativeRelease:
                         self.verify_process("luminovia-worker@" + family + ".service", "worker")
                     if self.invite_ingress:
                         self.verify_process(self.INVITE_HTTP_UNIT, "worker")
+                    if self.deletions_ingress:
+                        self.verify_process(self.DELETIONS_HTTP_UNIT, "worker")
                     if self.website_ingress:
                         self.verify_process(self.WEBSITE_ENQUIRY_UNIT, "website-enquiry")
                     return
@@ -2401,6 +2472,8 @@ commit;
             self.verify_process("luminovia-worker@entry.service", "worker")
         if self.invite_ingress:
             self.verify_process(self.INVITE_HTTP_UNIT, "worker")
+        if self.deletions_ingress:
+            self.verify_process(self.DELETIONS_HTTP_UNIT, "worker")
         if self.website_ingress:
             self.verify_process(self.WEBSITE_ENQUIRY_UNIT, "website-enquiry")
         if "removal" in self.workers:

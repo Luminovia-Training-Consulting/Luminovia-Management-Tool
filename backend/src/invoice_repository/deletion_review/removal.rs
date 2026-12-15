@@ -29,6 +29,75 @@ pub fn supports(kind: &str) -> bool {
     root(kind).is_ok()
 }
 
+/// Submit one of the fixed account-removal operations to the isolated removal
+/// coordinator. The caller session remains the bearer authority; the HMAC key
+/// authenticates only this Unix IPC request.
+#[cfg(target_os = "linux")]
+pub async fn account_operation(
+    key: &zeroize::Zeroizing<String>,
+    token: &str,
+    name: &'static str,
+    args: &Value,
+) -> std::result::Result<Value, u16> {
+    use crate::worker_ipc::{Client, Error, Family};
+    use std::{os::unix::fs::MetadataExt, path::Path, time::Duration};
+    use tokio::time::Instant;
+    const MAX_TOKEN_BYTES: usize = 16 * 1024;
+
+    if !matches!(
+        name,
+        "deletion_preview" | "deletion_confirm" | "deletion_execution"
+    ) || !args.is_object()
+        || token.len() > MAX_TOKEN_BYTES
+        || !valid_user_token(token)
+        || [
+            "SUPABASE_ANON_KEY",
+            "SUPABASE_SERVICE_ROLE_KEY",
+            "SERVICE_ROLE_KEY",
+            "LUMINOVIA_FINANCE_PUBLISHABLE_KEY",
+        ]
+        .iter()
+        .any(|name| std::env::var(name).is_ok_and(|credential| credential == token))
+    {
+        return Err(401);
+    }
+
+    let dir = Path::new("/run/luminovia-edge/removal");
+    let metadata = std::fs::symlink_metadata(dir).map_err(|_| 503u16)?;
+    if !metadata.is_dir() || metadata.mode() & 0o027 != 0 {
+        return Err(503);
+    }
+    let path = dir.join("removal.sock");
+    let client = Client::new(key, &path, metadata.uid(), Family::Removal).map_err(|_| 503u16)?;
+    let envelope = serde_json::json!({"token":token,"args":args,"accounts":true});
+    let started = Instant::now();
+    let wait = Duration::from_secs(12);
+    match client
+        .call(name, &envelope, started, started + wait, wait, Ok)
+        .await
+    {
+        Ok(value) => Ok(value),
+        Err(Error::Declined(status)) => Err(status),
+        Err(_) => Err(503),
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn valid_user_token(token: &str) -> bool {
+    let mut parts = token.split('.');
+    let [Some(header), Some(payload), Some(signature)] = [parts.next(), parts.next(), parts.next()]
+    else {
+        return false;
+    };
+    parts.next().is_none()
+        && [header, payload, signature].iter().all(|part| {
+            !part.is_empty()
+                && part
+                    .bytes()
+                    .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
+        })
+}
+
 fn root(kind: &str) -> Result<&'static str> {
     match kind {
         "account" if auth::ready() => review_root(kind),

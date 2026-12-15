@@ -403,6 +403,11 @@ Deno.serve({onError}, async (req: Request) => {
         service_name === "calendar-feed" &&
         pathname === "/calendar-feed" &&
         req.method === "GET";
+    // A confirmed removal has a single issuing worker, including retries.
+    if ((Deno.env.get("PORTAL_RUST_DELETIONS_INGRESS") ?? "0") !== "0" &&
+        /^\/accounts\/v1\/deletions(?:\/|$)/.test(pathname.replace(/\/{2,}/g, "/"))) {
+        return Response.json({error:"deletion_unavailable"},{status:503,headers:{"cache-control":"no-store"}});
+    }
     if ((Deno.env.get("PORTAL_RUST_ACCOUNT_CREATE_INGRESS") ?? "0") !== "0" &&
         req.method === "POST" && /^\/accounts\/v1\/users\/?$/.test(pathname.replace(/\/{2,}/g, "/"))) {
         return Response.json({error:"service_unavailable"},{status:503,headers:{"cache-control":"no-store"}});

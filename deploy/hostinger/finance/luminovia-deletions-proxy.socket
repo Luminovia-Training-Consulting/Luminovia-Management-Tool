@@ -1,0 +1,14 @@
+[Unit]
+Description=Private Caddy socket for direct account deletion requests
+Requires=luminovia-deletions-http.service
+After=luminovia-deletions-http.service
+ConditionPathExists=/etc/luminovia/deletions-http/ingress.approved
+ConditionPathIsDirectory=/opt/luminovia-portal/www
+
+[Socket]
+ListenStream=/opt/luminovia-portal/www/.deletions.sock
+SocketMode=0600
+RemoveOnStop=yes
+
+[Install]
+WantedBy=sockets.target

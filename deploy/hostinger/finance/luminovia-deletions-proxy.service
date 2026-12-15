@@ -1,0 +1,17 @@
+[Unit]
+Description=Forward the private deletions socket to its HTTP worker
+Requires=luminovia-deletions-http.service
+After=luminovia-deletions-http.service
+ConditionPathExists=/etc/luminovia/deletions-http/ingress.approved
+
+[Service]
+ExecStart=/usr/lib/systemd/systemd-socket-proxyd --connections-max=32 /run/luminovia-deletions-http/http.sock
+DynamicUser=yes
+SupplementaryGroups=luminovia-deletions-http
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+RestrictAddressFamilies=AF_UNIX
+CapabilityBoundingSet=

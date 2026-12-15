@@ -3,6 +3,9 @@ mod account_create;
 mod account_invite;
 mod company_http;
 mod company_invite;
+mod deletion_flow;
+mod deletion_http;
+mod deletion_service;
 mod dispatch;
 mod document_flow;
 mod document_http;
@@ -41,6 +44,9 @@ use tokio::{net::UnixListener, sync::Semaphore, task::JoinSet, time::timeout};
 pub async fn run() -> Result<(), &'static str> {
     const SOCKET: &str = "invalid private socket";
     let family = env::var("LUMINOVIA_WORKER").map_err(|_| "missing worker family")?;
+    if family == "deletions-http" {
+        return deletion_service::run().await;
+    }
     if family == "invite-http" {
         return run_invitations().await;
     }

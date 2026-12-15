@@ -27,6 +27,7 @@ pub(crate) enum Family {
     Entry,
     Identity,
     Mail,
+    Removal,
     Webhook,
 }
 
@@ -36,6 +37,7 @@ impl Family {
             Self::Entry => b"entry",
             Self::Identity => b"identity",
             Self::Mail => b"mail",
+            Self::Removal => b"removal",
             Self::Webhook => b"webhook",
         }
     }
@@ -43,17 +45,19 @@ impl Family {
         match self {
             Self::Mail => 8192,
             Self::Entry | Self::Identity | Self::Webhook => 16384,
+            Self::Removal => 32 * 1024,
         }
     }
     pub(crate) fn response_limit(self) -> usize {
         match self {
             Self::Entry | Self::Identity | Self::Mail => 65536,
+            Self::Removal => 8 * 1024 * 1024,
             Self::Webhook => 131072,
         }
     }
     fn call_limit(self) -> Duration {
         match self {
-            Self::Entry | Self::Identity => Duration::from_secs(12),
+            Self::Entry | Self::Identity | Self::Removal => Duration::from_secs(12),
             Self::Mail => Duration::from_secs(20),
             Self::Webhook => Duration::from_secs(10),
         }

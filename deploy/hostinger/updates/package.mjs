@@ -362,6 +362,9 @@ const RUST_OPTIONAL_FILES = [
     "deploy/hostinger/finance/luminovia-invite-http.service.d/creation.conf",
     "deploy/hostinger/finance/luminovia-invite-proxy.service",
     "deploy/hostinger/finance/luminovia-invite-proxy.socket",
+    "deploy/hostinger/finance/luminovia-deletions-http.service",
+    "deploy/hostinger/finance/luminovia-deletions-proxy.service",
+    "deploy/hostinger/finance/luminovia-deletions-proxy.socket",
     "deploy/hostinger/finance/luminovia-worker@entry.service.d/login.conf",
     "deploy/hostinger/finance/luminovia-documents-proxy.service",
     "deploy/hostinger/finance/luminovia-documents-proxy.socket",
@@ -844,6 +847,12 @@ export function createRelease(options) {
     if (accountCreateIngress === "1" && (accountInvitesIngress !== "1" || inviteIngress !== "1" ||
         process.env.PORTAL_RUST_ENTRY_WORKER !== "1" || !storageOnly))
         throw new Error("Native account creation ingress requires account invitation ingress, invite ingress, the entry worker and storage-only mode.");
+    const deletionsIngress = process.env.PORTAL_RUST_DELETIONS_INGRESS ?? "0";
+    if (!["0", "1"].includes(deletionsIngress))
+        throw new Error("PORTAL_RUST_DELETIONS_INGRESS must be 0 or 1.");
+    if (deletionsIngress === "1" && (!storageOnly || process.env.PORTAL_RUST_REMOVAL_WORKER !== "1" ||
+        process.env.PORTAL_RUST_REMOVAL_ACCOUNT !== "1"))
+        throw new Error("Native deletions ingress requires storage-only mode, the removal worker and removal account support.");
     const deliverySetting = process.env.PORTAL_RUST_DELIVERY_ONLY ?? "0";
     if (deliverySetting !== "0" && deliverySetting !== "1")
         throw new Error("PORTAL_RUST_DELIVERY_ONLY must be 0 or 1.");
