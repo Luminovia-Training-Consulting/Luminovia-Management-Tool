@@ -1,6 +1,7 @@
 //! Package only the approved KVM services. This build tool never starts a
 //! candidate service or loads its code. The packager rechecks each digest
 //! against the bytes it retains for the archive.
+mod services;
 use migration_history::sha256;
 use serde_json::{Value, json};
 use std::{
@@ -44,7 +45,13 @@ pub(super) fn targets() -> io::Result<()> {
         {"features":FEATURES,"names":names},
         {"features":["revamp-tools"],"names":[CHECK]}
     ]);
-    serde_json::to_writer(io::stdout().lock(), &groups)?;
+    let input = read_request()?;
+    let standalone = input["nativeCompose"].as_bool().ok_or_else(invalid)?;
+    let services = services::paths(standalone);
+    serde_json::to_writer(
+        io::stdout().lock(),
+        &json!({"groups":groups,"services":services}),
+    )?;
     Ok(())
 }
 
@@ -78,13 +85,17 @@ fn digest(input: &Value, key: &str, len: usize) -> io::Result<String> {
         .ok_or_else(invalid)
 }
 
-pub(super) fn manifest() -> io::Result<()> {
+fn read_request() -> io::Result<Value> {
     let mut bytes = Vec::new();
     io::stdin().lock().take(4097).read_to_end(&mut bytes)?;
     if bytes.len() > 4096 {
         return Err(invalid());
     }
-    let input: Value = serde_json::from_slice(&bytes)?;
+    Ok(serde_json::from_slice(&bytes)?)
+}
+
+pub(super) fn manifest() -> io::Result<()> {
+    let input = read_request()?;
     if input["target"] != TARGET || input["toolchain"] != TOOLCHAIN {
         return Err(invalid());
     }

@@ -306,79 +306,29 @@ function workerArtifacts(sourceRoot, tracked) {
 // build directory, Cargo options, or artifacts from another Actions run.
 const RUST_TOOLCHAIN = "1.100.1";
 const RUST_TARGET = "x86_64-unknown-linux-gnu";
-const RUST_OPTIONAL_FILES = [
-    "deploy/hostinger/finance/managed-runtime.conf",
-    "deploy/hostinger/finance/luminovia-maintenance.service",
-    "deploy/hostinger/finance/luminovia-maintenance.timer",
-    "deploy/hostinger/finance/luminovia-publication.service",
-    "deploy/hostinger/finance/luminovia-publication.timer",
-    "deploy/hostinger/finance/luminovia-alerts.service",
-    "deploy/hostinger/finance/luminovia-alerts.timer",
-    "deploy/hostinger/finance/luminovia-auth-events.service",
-    "deploy/hostinger/finance/luminovia-auth-events.timer",
-    "deploy/hostinger/finance/course-start-alerts.md",
-    "deploy/hostinger/finance/luminovia-finance.service",
-    "deploy/hostinger/finance/luminovia-finance-proxy.service",
-    "deploy/hostinger/finance/luminovia-finance-proxy.socket",
-    "deploy/hostinger/finance/luminovia-website-enquiry.service",
-    "deploy/hostinger/finance/luminovia-website-enquiry.service.d/managed-runtime.conf",
-    "deploy/hostinger/finance/luminovia-notices.service",
-    "deploy/hostinger/finance/luminovia-notices.timer",
-    "deploy/hostinger/finance/luminovia-notices.service.d/managed-runtime.conf",
-    "deploy/hostinger/finance/luminovia-push.service",
-    "deploy/hostinger/finance/luminovia-push.timer",
-    "deploy/hostinger/finance/luminovia-push.service.d/managed-runtime.conf",
-    "deploy/hostinger/finance/luminovia-webhook.service",
-    "deploy/hostinger/finance/luminovia-webhook.service.d/managed-runtime.conf",
-    "deploy/hostinger/finance/luminovia-website-proxy.service",
-    "deploy/hostinger/finance/luminovia-website-proxy.socket",
-    "deploy/hostinger/finance/luminovia-integration-proxy.service",
-    "deploy/hostinger/finance/luminovia-integration-proxy.socket",
-    "deploy/hostinger/finance/luminovia-lti-proxy.service",
-    "deploy/hostinger/finance/luminovia-lti-proxy.socket",
-    "deploy/hostinger/finance/luminovia-worker@launch.service.d/lti.conf",
-    "deploy/hostinger/finance/luminovia-login-proxy.service",
-    "deploy/hostinger/finance/luminovia-login-proxy.socket",
-    "deploy/hostinger/finance/luminovia-invite-http.service",
-    "deploy/hostinger/finance/luminovia-invite-http.service.d/creation.conf",
-    "deploy/hostinger/finance/luminovia-invite-proxy.service",
-    "deploy/hostinger/finance/luminovia-invite-proxy.socket",
-    "deploy/hostinger/finance/luminovia-deletions-http.service",
-    "deploy/hostinger/finance/luminovia-deletions-proxy.service",
-    "deploy/hostinger/finance/luminovia-deletions-proxy.socket",
-    "deploy/hostinger/finance/luminovia-worker@entry.service.d/login.conf",
-    "deploy/hostinger/finance/luminovia-branding-proxy.service",
-    "deploy/hostinger/finance/luminovia-branding-proxy.socket",
-    "deploy/hostinger/finance/luminovia-worker@platform.service.d/branding.conf",
-    "deploy/hostinger/finance/luminovia-documents-proxy.service",
-    "deploy/hostinger/finance/luminovia-documents-proxy.socket",
-    "deploy/hostinger/finance/luminovia-worker@files.service.d/documents.conf",
-    "deploy/hostinger/finance/luminovia-worker@.service",
-    "deploy/hostinger/finance/luminovia-worker@mail.service.d/isolation.conf",
-    "deploy/hostinger/finance/luminovia-worker@webhook.service.d/isolation.conf",
-    "deploy/hostinger/finance/luminovia-worker@removal.service.d/isolation.conf",
-    "deploy/hostinger/finance/luminovia-worker@removal.service.d/account.conf",
-    "deploy/hostinger/finance/native-removal-auth.yml",
-    "deploy/hostinger/finance/native-compose.yml",
-    "deploy/hostinger/finance/native-database.conf",
-    "deploy/hostinger/finance/native-database.md",
-    "deploy/hostinger/finance/native-database.py",
-    "deploy/hostinger/finance/native-database.yml",
-    "deploy/hostinger/finance/native-mail.yml",
-    "deploy/hostinger/finance/native-mail-admin.yml",
-    "deploy/hostinger/finance/luminovia-finance.service.d/mail-admin.conf",
-];
 
-// Use only regular files in this commit's backend tree. Even ignored Cargo
-// configuration, generated sources and previous target outputs stay outside.
-function rustSources(sourceRoot, commit, workspace, crate = "backend") {
-    const git = (...args) => execFileSync("/usr/bin/git", ["--no-replace-objects", ...args], {
+function releaseGit(sourceRoot, workspace, ...args) {
+    return execFileSync("/usr/bin/git", ["--no-replace-objects", "--literal-pathspecs", ...args], {
         cwd: sourceRoot,
         env: {PATH: "/usr/bin:/bin", GIT_CONFIG_NOSYSTEM: "1", HOME: workspace},
         encoding: "utf8",
         stdio: ["ignore", "pipe", "pipe"],
         maxBuffer: 4 * 1024 * 1024,
     });
+}
+
+function verifiedBlob(sourceRoot, input, oid) {
+    plainFile(input, sourceRoot);
+    const data = readWorkerInput(input);
+    const blob = createHash("sha1").update("blob " + data.length + "\0").update(data).digest("hex");
+    if (blob !== oid) throw new Error("Rust input does not match the release tree.");
+    return data;
+}
+
+// Use only regular files in this commit's backend tree. Even ignored Cargo
+// configuration, generated sources and previous target outputs stay outside.
+function rustSources(sourceRoot, commit, workspace, crate = "backend") {
+    const git = (...args) => releaseGit(sourceRoot, workspace, ...args);
     const sourceTree = git("rev-parse", "--verify", commit + ":" + crate).trim();
     if (!SHA.test(sourceTree)) throw new Error("Missing backend source tree.");
     const entries = git("ls-tree", "-r", "-z", sourceTree, "--",
@@ -391,13 +341,9 @@ function rustSources(sourceRoot, commit, workspace, crate = "backend") {
         if (!match) throw new Error("Unexpected backend source entry.");
         const [, oid, name] = match;
         safePath("deploy/hostinger/rust/" + name);
-        const input = join(sourceRoot, crate, name);
-        plainFile(input, sourceRoot);
-        const data = readWorkerInput(input);
+        const data = verifiedBlob(sourceRoot, join(sourceRoot, crate, name), oid);
         bytes += data.length;
-        const blob = createHash("sha1").update("blob " + data.length + "\0").update(data).digest("hex");
-        if (blob !== oid || bytes > MAX_FILE_BYTES)
-            throw new Error("Rust source does not match the release tree.");
+        if (bytes > MAX_FILE_BYTES) throw new Error("Oversized Rust source tree.");
         if (name === "Cargo.lock") cargoLockSha256 = hash(data);
         const output = join(workspace, crate, name);
         mkdirSync(dirname(output), {recursive: true, mode: 0o700});
@@ -411,21 +357,57 @@ function rustSources(sourceRoot, commit, workspace, crate = "backend") {
 
 // The renderer is a build tool only. Never invoke a candidate server binary.
 // Compile the exact tool checkout with its own lockfile in the isolated build.
-function renderRuntime(workspace, cargo, build, inputs, nativeCompose) {
+function preparePlanner(workspace, cargo, build) {
     const cwd = join(workspace, COMPOSE_TOOL);
     const tool = {...build, cwd, env: {...build.env, CARGO_PROFILE_DEV_DEBUG: "0"}};
     execFileSync(cargo, ["fetch", "--locked", "--target", RUST_TARGET], tool);
     execFileSync(cargo, ["build", "--frozen", "--target", RUST_TARGET,
         "--bin", "migration-history"], tool);
-    const renderer = join(workspace, "target", RUST_TARGET, "debug", "migration-history");
-    plainFile(renderer, workspace);
+    const planner = join(workspace, "target", RUST_TARGET, "debug", "migration-history");
+    plainFile(planner, workspace);
+    const digest = hash(readWorkerInput(planner));
+    return (command, input, ...args) => {
+        plainFile(planner, workspace);
+        if (hash(readWorkerInput(planner)) !== digest)
+            throw new Error("Release planner changed during compilation.");
+        return JSON.parse(execFileSync(planner, [command, ...args], {
+            ...build, cwd: workspace, stdio: ["pipe", "pipe", "pipe"],
+            timeout: 60000, input: JSON.stringify(input ?? {}),
+        }).toString("utf8"));
+    };
+}
+
+// Stage only regular, non-executable Git blobs selected by the native planner.
+// Retain their verified bytes across compilation, just like generated files.
+function serviceInputs(sourceRoot, workspace, commit, names, artifacts, inputs) {
+    const paths = new Set(names);
+    for (const name of names) {
+        safePath(name);
+        if (!name.startsWith("deploy/hostinger/finance/") || artifacts.has(name))
+            throw new Error("Unexpected native service path.");
+    }
+    if (!paths.size || paths.size !== names.length)
+        throw new Error("Invalid native service inventory.");
+    const entries = releaseGit(sourceRoot, workspace, "ls-tree", "-r", "-z", commit, "--", ...names);
+    let total = 0;
+    for (const row of entries.split("\0")) {
+        if (!row) continue;
+        const match = /^100644 blob ([a-f0-9]{40})\t(.+)$/.exec(row);
+        if (!match || !paths.delete(match[2])) throw new Error("Invalid native service input.");
+        const [, oid, name] = match;
+        const data = verifiedBlob(sourceRoot, join(sourceRoot, name), oid);
+        total += data.length;
+        if (total > MAX_FILE_BYTES) throw new Error("Oversized service inputs.");
+        artifacts.set(name, data);
+        inputs.paths?.push(name);
+    }
+    if (paths.size) throw new Error("Incomplete native service inventory.");
+}
+
+function renderRuntime(run, inputs, nativeCompose) {
     const profile = inputs.migrations !== undefined ? "mixed" :
         inputs.controller !== undefined ? "storage-edge" : nativeCompose ? "5" : "4";
-    const result = execFileSync(renderer, ["release-runtime", profile], {
-        ...tool, stdio: ["pipe", "pipe", "pipe"], timeout: 10000,
-        input: JSON.stringify(inputs),
-    });
-    const plan = JSON.parse(result.toString("utf8"));
+    const plan = run("release-runtime", inputs, profile);
     const {compose, runtime, owners} = plan;
     if (runtime?.postgresMajor !== 17 || runtime.reviewed !== true || !Array.isArray(runtime.images))
         throw new Error("Missing native runtime inventory.");
@@ -439,7 +421,9 @@ function renderRuntime(workspace, cargo, build, inputs, nativeCompose) {
         throw new Error("Missing rendered Compose input.");
     if (owners?.schemaVersion !== (nativeCompose ? 5 : 4))
         throw new Error("Unverified native package ownership.");
-    return {compose: Buffer.from(compose), runtime, owners};
+    if (!plan.assets || Object.keys(plan.assets).length !== (nativeCompose ? 4 : 2))
+        throw new Error("Missing compiled native assets.");
+    return plan;
 }
 
 const COMPOSE_TOOL = "scripts/revamp/migration-history";
@@ -480,64 +464,25 @@ function rustArtifacts(sourceRoot, commit, deliveryOnly, noEdge, nativeCompose, 
         if (!version.includes("release: " + RUST_TOOLCHAIN) || !version.includes("host: " + RUST_TARGET))
             throw new Error("Incompatible KVM1 Rust compiler.");
         const artifacts = new Map();
-        let runtime;
-        let owners;
-        let omit = [];
         rustSources(sourceRoot, commit, workspace, COMPOSE_TOOL);
-        if (inputs.migrations !== undefined) {
-            ({runtime, owners} = renderRuntime(workspace, cargo, build, inputs, nativeCompose));
-        } else if (inputs.controller !== undefined) {
-            ({omit, runtime, owners} = renderRuntime(workspace, cargo, build, inputs, nativeCompose));
-        } else if (noEdge) {
-            // All native fragments come from the already Git-verified private
-            // backend tree. Never reopen the working copy after compilation.
-            const fragment = name => readWorkerInput(join(workspace, "backend/src/bin/maintenance", name));
-            const text = name => new TextDecoder("utf-8", {fatal: true}).decode(fragment(name));
-            // The Rust worker embeds the reviewed font. Use the same isolated
-            // Git inputs for both its digest and the two public notices.
-            const pdfAsset = name => readWorkerInput(join(workspace, "backend/src/assets", name));
-            inputs.pdfFontSha256 = hash(pdfAsset("DejaVuSans.ttf"));
-            for (const name of ["LICENSE-DejaVu.txt", "README.md"]) {
-                const destination = "deploy/hostinger/licenses/DejaVu/" + name;
-                const bytes = pdfAsset(name);
-                if (!bytes.length) throw new Error("Missing PDF font notice.");
-                if (name === "LICENSE-DejaVu.txt") inputs.pdfLicenseSha256 = hash(bytes);
-                artifacts.set(destination, bytes);
-                inputs.paths.push(destination);
+        const plan = preparePlanner(workspace, cargo, build);
+        const {groups, services} = plan("release-targets", {nativeCompose});
+        serviceInputs(sourceRoot, workspace, commit, services, artifacts, inputs);
+        const {runtime, owners, omit = [], compose, assets} =
+            renderRuntime(plan, inputs, nativeCompose);
+        if (noEdge) {
+            artifacts.set(COMPOSE_FILE, Buffer.from(compose));
+            for (const [path, content] of Object.entries(assets)) {
+                safePath(path);
+                if (!path.startsWith("deploy/hostinger/") || artifacts.has(path) ||
+                    typeof content !== "string" || !content.length)
+                    throw new Error("Invalid compiled native asset.");
+                artifacts.set(path, Buffer.from(content));
             }
-            inputs.fragments.push(text("native-relay.yml"));
-            if (nativeCompose) {
-                inputs.fragments.push(text("native-health.yml"));
-                for (const [destination, name] of [
-                    ["deploy/hostinger/selfhost/compose.native.yml", "native-gateway.yml"],
-                    ["deploy/hostinger/finance/native-mail-admin.yml", "native-mail-admin.yml"],
-                ]) {
-                    artifacts.set(destination, fragment(name));
-                    inputs.paths.push(destination);
-                }
-            }
-            const plan = renderRuntime(workspace, cargo, build, inputs, nativeCompose);
-            artifacts.set(COMPOSE_FILE, plan.compose);
-            runtime = plan.runtime;
-            owners = plan.owners;
         }
         execFileSync(cargo, ["fetch", "--locked", "--target", RUST_TARGET], build);
-        // Only the isolated build tool runs here. Candidate services and
-        // the release checker are inputs, never executed by the packager.
-        const planner = join(workspace, "target", RUST_TARGET, "debug", "migration-history");
-        plainFile(planner, workspace);
-        const plannerDigest = hash(readWorkerInput(planner));
-        const plan = (command, input) => {
-            plainFile(planner, workspace);
-            if (hash(readWorkerInput(planner)) !== plannerDigest)
-                throw new Error("Release planner changed during compilation.");
-            return JSON.parse(execFileSync(planner, [command], {
-                ...build, cwd: workspace, stdio: ["pipe", "pipe", "pipe"],
-                timeout: 60000, input: JSON.stringify(input ?? {}),
-            }).toString("utf8"));
-        };
         const targets = new Set();
-        for (const {features, names} of plan("release-targets")) {
+        for (const {features, names} of groups) {
             for (const name of names) {
                 if (!/^luminovia-[a-z-]+$/.test(name) || targets.has(name))
                     throw new Error("Invalid native build target.");
@@ -1024,7 +969,7 @@ export function createRelease(options) {
         safePath(file);
         collected.set(file, path);
     }
-    for (const file of rust ? [...OPTIONAL_FILES, ...RUST_OPTIONAL_FILES] : OPTIONAL_FILES) {
+    for (const file of OPTIONAL_FILES) {
         if (!existsSync(join(sourceRoot, file))) continue;
         plainFile(join(sourceRoot, file), sourceRoot);
         safePath(file);
@@ -1115,7 +1060,7 @@ export function createRelease(options) {
         }
         const generated = deliveryOnly ? new Map() : workerArtifacts(sourceRoot, tracked);
         let nativeRuntime;
-        const runtimeInputs = {fragments: [], installed: history.installed, switches};
+        const runtimeInputs = {installed: history.installed, switches};
         if (rust) {
             // Bind the Rust decision to the exact web and proof bytes staged below.
             const reviewedBytes = (name) => {
@@ -1127,6 +1072,7 @@ export function createRelease(options) {
                 return bytes;
             };
             const reviewed = name => new TextDecoder("utf-8", {fatal: true}).decode(reviewedBytes(name));
+            runtimeInputs.backend = reviewed(COMPOSE_FILE);
             runtimeInputs.web = reviewed("deploy/hostinger/compose.yml");
             runtimeInputs.provenance = JSON.parse(reviewed("deploy/hostinger/selfhost/postgres-upgrade-provenance.json"));
             if (collected.has(PG_PROOF)) {
@@ -1135,7 +1081,6 @@ export function createRelease(options) {
                 runtimeInputs.inventoryWire = JSON.stringify(runtimeInputs.proof.migrationInventory);
             }
             if (!storageOnly) {
-                runtimeInputs.backend = reviewed(COMPOSE_FILE);
                 // The verified prefix is immutable. Bind loose files to the
                 // exact bytes that enter the archive after the isolated build.
                 const rows = [];
@@ -1163,20 +1108,16 @@ export function createRelease(options) {
                     runtimeInputs.bootstrap[name.slice(dbRoot.length)] = hash(checkedInputs.get(name));
                 }
                 if (!noEdge) {
-                    runtimeInputs.backend = reviewed(COMPOSE_FILE);
                     runtimeInputs.controller = reviewed("deploy/hostinger/updates/updater.py");
                     runtimeInputs.deliveryOnly = deliveryOnly;
                     runtimeInputs.paths = [...collected.keys(), ...generated.keys()].filter(path => !path.startsWith("site/"));
                 } else {
                     // A rendered replacement will be staged under this name.
-                    runtimeInputs.fragments.push(reviewed(COMPOSE_FILE));
                     checkedInputs.delete(COMPOSE_FILE);
                     collected.delete(COMPOSE_FILE);
                     if (nativeCompose) {
-                        collected.delete("deploy/hostinger/finance/native-compose.yml");
                         // Replaced below with the exact bytes compiled into the verifier.
                         collected.delete("deploy/hostinger/selfhost/compose.native.yml");
-                        collected.delete("deploy/hostinger/finance/native-mail-admin.yml");
                     }
                     runtimeInputs.paths = [...collected.keys()].filter(name => !name.startsWith("site/"));
                 }

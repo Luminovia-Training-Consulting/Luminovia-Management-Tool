@@ -245,7 +245,13 @@ unregistered path is forwarded to PostgreSQL to compensate for a mismatch.
 
 ### Native package evidence
 
-The isolated Rust build tool selects Cargo feature groups with `release-targets`.
+The isolated Rust build tool selects Cargo feature groups and service files
+with `release-targets`. Each selected service file must be a regular Git blob
+from the release commit. The builder keeps the verified bytes through staging.
+The standalone profile omits the transitional Compose and mail overlays.
+The Rust planner embeds the relay, health, gateway and mail templates from
+the same backend sources as the installed verifier. It also checks the
+embedded PDF font and licence digests before emitting distribution notices.
 It builds the release checker separately from the services. After compilation,
 `release-artifacts` validates the executable headers and writes the file inventory
 and `build.json` metadata using the same ownership declarations as `release-runtime`.

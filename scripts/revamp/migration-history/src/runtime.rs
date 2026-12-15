@@ -79,13 +79,11 @@ pub(super) fn run(profile: &OsStr) -> io::Result<()> {
         plan["runtime"] = runtime;
         plan
     } else {
-        let fragments: Vec<String> =
-            serde_json::from_value(input.remove("fragments").ok_or_else(missing)?)?;
-        let backend = super::compose::render(profile, &fragments)?;
+        let (backend, assets) = owners::render(&input, profile)?;
         let standalone = profile == "5";
-        let owners = owners::verified(&input, standalone)?;
+        let owners = owners::declarations(if standalone { 5 } else { 4 })?;
         let runtime = metadata(&input, &backend, standalone, None)?;
-        json!({"compose":backend,"runtime":runtime,"owners":owners})
+        json!({"compose":backend,"runtime":runtime,"owners":owners,"assets":assets})
     };
     serde_json::to_writer(io::stdout().lock(), &response)?;
     Ok(())

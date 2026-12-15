@@ -13,26 +13,71 @@ mod native_inputs;
 use native_inputs::BOOTSTRAP;
 const CATALOGUE_HASH: &str = "3c79fc6127c23a54554265a4fc993d6bd97d2bc2e837988f609e38b6e2f72478";
 
-pub(super) fn verified(
+// Use the very same Git inputs as the installed verifier. The surrounding
+// packager supplies only the base Compose text and the static path inventory.
+const RELAY: &str = include_str!("../../../../../backend/src/bin/maintenance/native-relay.yml");
+const HEALTH: &str = include_str!("../../../../../backend/src/bin/maintenance/native-health.yml");
+const GATEWAY: &str = include_str!("../../../../../backend/src/bin/maintenance/native-gateway.yml");
+const MAIL: &str = include_str!("../../../../../backend/src/bin/maintenance/native-mail-admin.yml");
+const FONT_BYTES: &[u8] = include_bytes!("../../../../../backend/src/assets/DejaVuSans.ttf");
+const LICENCE_TEXT: &str = include_str!("../../../../../backend/src/assets/LICENSE-DejaVu.txt");
+const NOTICE: &str = include_str!("../../../../../backend/src/assets/README.md");
+
+pub(super) fn render(
     input: &serde_json::Map<String, Value>,
-    standalone: bool,
-) -> io::Result<Value> {
+    profile: &std::ffi::OsStr,
+) -> io::Result<(String, std::collections::BTreeMap<String, &'static str>)> {
     let invalid = || io::Error::other("unexpected backend input in native package");
-    if input.get("pdfFontSha256").and_then(Value::as_str) != Some(FONT)
-        || input.get("pdfLicenseSha256").and_then(Value::as_str) != Some(LICENSE)
+    if ["pdfFontSha256", "pdfLicenseSha256", "fragments"]
+        .iter()
+        .any(|key| input.contains_key(*key))
+    {
+        return Err(invalid());
+    }
+    if migration_history::sha256(FONT_BYTES) != FONT
+        || migration_history::sha256(LICENCE_TEXT.as_bytes()) != LICENSE
+        || NOTICE.trim().is_empty()
     {
         return Err(io::Error::other("unreviewed native PDF font or licence"));
+    }
+    let source = input
+        .get("backend")
+        .and_then(Value::as_str)
+        .ok_or_else(invalid)?;
+    let mut fragments = vec![source.to_owned(), RELAY.to_owned()];
+    let standalone = profile == "5";
+    let mut files = std::collections::BTreeMap::from([
+        (
+            format!("{}LICENSE-DejaVu.txt", native_inputs::NOTICES),
+            LICENCE_TEXT,
+        ),
+        (format!("{}README.md", native_inputs::NOTICES), NOTICE),
+    ]);
+    if standalone {
+        fragments.push(HEALTH.to_owned());
+        files.insert(
+            "deploy/hostinger/selfhost/compose.native.yml".into(),
+            GATEWAY,
+        );
+        files.insert(
+            "deploy/hostinger/finance/native-mail-admin.yml".into(),
+            MAIL,
+        );
     }
     let paths = input
         .get("paths")
         .and_then(Value::as_array)
         .ok_or_else(invalid)?;
     native_inputs::validate(
-        paths.iter().map(|p| p.as_str().unwrap_or_default()),
+        paths
+            .iter()
+            .map(|p| p.as_str().unwrap_or_default())
+            .chain(files.keys().map(String::as_str))
+            .chain(std::iter::once("deploy/hostinger/selfhost/compose.yml")),
         Some(standalone),
     )
     .map_err(io::Error::other)?;
-    declarations(if standalone { 5 } else { 4 })
+    Ok((crate::compose::render(profile, &fragments)?, files))
 }
 
 pub(crate) fn declarations(schema: u64) -> io::Result<Value> {
