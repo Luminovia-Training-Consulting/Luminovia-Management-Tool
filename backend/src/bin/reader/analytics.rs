@@ -44,14 +44,19 @@ pub(super) const PROJECTIONS: &[Projection] = &[
     // The Rust reader obtains the first instant from the same authorized slots
     // it uses to measure attendance.
     Projection::new(
-        "analytics_claim_amounts",
+        "analytics_revisions",
+        r#"select a.id,a.lecturer_id,a.organisation_id,am.version
+ from private.analytics_claim_scope a
+ left join private.assignment_amendments am on a.net and am.claim_id=a.id"#,
+    ),
+    Projection::new(
+        "analytics_terms",
         r#"select a.id,a.lecturer_id,c.currency,a.job_id,a.company_internal,a.organisation_id,
- net.total_amount,
+ net.total_amount,am.version,
  am.accepted->>'total_amount' as revised_total,price.gross_total_amount,internal.amount as internal_amount
  from private.analytics_claim_scope a join public.job_claims c on c.id=a.id
  left join lateral (select c.total_amount where a.net) net on true
- left join lateral (select accepted from private.assignment_amendments
-    where a.net and claim_id=a.id order by version desc limit 1) am on true
+ left join private.assignment_amendments am on a.net and am.claim_id=a.id
  left join private.claim_revenue_ledger price on price.claim_id=a.id and a.gross
  left join private.internal_course_revenue internal on a.company_internal and internal.job_id=a.job_id and a.margin"#,
     ),

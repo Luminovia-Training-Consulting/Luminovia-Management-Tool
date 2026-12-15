@@ -118,7 +118,10 @@ the opening boundary contributes time only. Missing or duplicate claim rows
 in the same read snapshot fail the report rather than silently changing
 totals. The internal revenue anchor still covers other lecturers and periods.
 
-Refresh the reader before the API to provide `analytics_claim_amounts`,
+Analytics reads revision numbers only where net amounts are visible.
+Rust selects a single version per assignment and checks the result against
+the session IDs. Both queries apply the same lecturer and organisation filters.
+Refresh the reader before the API to provide `analytics_revisions`, `analytics_terms`,
 `ws_catalogue_runs` and `ws_detail_facts`. The workspace catalogue now reads
 only the fields used for cards, details and teacher lookup. After old APIs
 stop, `--retire-aggregates` can remove the superseded `analytics_claims`,

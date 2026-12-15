@@ -42,7 +42,7 @@ pub(super) async fn latest(db: &mut PgConnection, scope: ScopeFor<'_>) -> Result
     reduce(db, query, 250).await
 }
 
-async fn reduce(
+pub(super) async fn reduce(
     db: &mut PgConnection,
     query: sqlx::query::Query<'_, sqlx::Postgres, sqlx::postgres::PgArguments>,
     max_claims: usize,
@@ -200,6 +200,8 @@ async fn picked(
 /// selected version. Version enumeration itself never returns signed terms.
 pub fn revision_statements(view: &str) -> &'static [&'static str] {
     match view {
+        "analytics_revisions" => &[super::analytics::VERSIONS],
+        "analytics_terms" => &[super::analytics::CLAIMS],
         "series_versions" => &[SERIES_VERSIONS, SUBMISSION_VERSIONS],
         "series_terms" => &[SERIES, SUBMISSION],
         "correction_versions" => &[CORRECTION_VERSIONS],

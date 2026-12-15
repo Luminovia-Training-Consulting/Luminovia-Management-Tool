@@ -88,12 +88,17 @@ const SESSIONS:&str="select id::text,starts_at::text,ends_at::text from private.
  and ($3::text::uuid is null or lecturer_id=$3::text::uuid) and ($4::text::uuid is null or organisation_id=$4::text::uuid) limit $5";
 // The session scan already sees every start inside the report window.
 // Ask only whether a prior authorized slot exists, never load old schedules.
-const CLAIMS:&str="select c.id::text,c.job_id::text,c.currency,c.company_internal,c.total_amount::text,
+pub(super) const VERSIONS: &str = "select id::text,version from private.analytics_revisions
+ where id=any($1::text[]::uuid[]) and ($2::text::uuid is null or lecturer_id=$2::text::uuid)
+ and ($3::text::uuid is null or organisation_id=$3::text::uuid) limit 50001";
+pub(super) const CLAIMS:&str="select c.id::text,c.job_id::text,c.currency,c.company_internal,c.total_amount::text,
  c.revised_total,c.gross_total_amount::text,c.internal_amount::text,
  exists(select from private.analytics_sessions s where s.id=c.id and s.starts_at<$4::text::timestamptz) as earlier
- from private.analytics_claim_amounts c
- where c.id=any($1::text[]::uuid[]) and ($2::text::uuid is null or c.lecturer_id=$2::text::uuid)
- and ($3::text::uuid is null or c.organisation_id=$3::text::uuid) limit $5";
+ from private.analytics_terms c
+ join unnest($1::text[]::uuid[],$5::integer[]) picked(claim_key,revision_number)
+ on c.id=picked.claim_key and c.version is not distinct from picked.revision_number
+ where ($2::text::uuid is null or c.lecturer_id=$2::text::uuid)
+ and ($3::text::uuid is null or c.organisation_id=$3::text::uuid) limit $6";
 const JOBS: &str = "select id::text as job_id,starts_at::text,capacity::bigint,claim_deadline::text from private.analytics_jobs
  where starts_at >= $1::text::timestamptz and starts_at < $2::text::timestamptz
  and ($3::text::uuid is null or organisation_id=$3::text::uuid)";
@@ -221,11 +226,19 @@ impl InvoiceRepository {
         starts.retain(|_, first| *first >= begin && *first < end);
         if !starts.is_empty() {
             let ids = starts.keys().map(String::as_str).collect::<Vec<_>>();
+            let revisions = super::amendments::reduce(
+                &mut tx,
+                sqlx::query(VERSIONS).bind(&ids).bind(&owner).bind(&org),
+                ids.len(),
+            )
+            .await?;
+            let (keys, numbers): (Vec<_>, Vec<_>) = revisions.into_iter().unzip();
             let query = sqlx::query(CLAIMS)
-                .bind(ids)
+                .bind(keys)
                 .bind(&owner)
                 .bind(&org)
-                .bind(&start);
+                .bind(&start)
+                .bind(numbers);
             bounded_rows(&mut tx, query, |row| {
                 let key: &str = row.try_get("id")?;
                 let first = starts.remove(key).ok_or(ReadError::Invalid)?;
