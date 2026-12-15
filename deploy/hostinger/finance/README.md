@@ -670,10 +670,9 @@ old clients compatible during cutover. The Rust command locks the offer,
 retains unchanged session IDs, saves the new revision once and records
 the response for retries. Copying a commissioned job requires gross access.
 
-Regenerate all managed Caddy path groups from the compiled Rust registry
-with `node scripts/revamp/sync-rust-routes.mjs` after adding handlers.
-Run this from the repository root with Cargo available. The command only
-updates the checked-in Caddyfile. See [gateway coverage](../../../docs/architecture/revamp/native-only-preflight.md#gateway-coverage).
+After adding handlers, regenerate the Caddyfile, native API reference and
+native Envoy clusters together. Run the [Rust gateway generation command](../../../docs/architecture/revamp/native-only-preflight.md#gateway-coverage)
+from the repository root.
 Reads stay in the finance matcher and mutations in the pricing matcher.
 This also covers the full offer list, recommended jobs, confirmed assignment
 titles and building block references.
@@ -931,7 +930,7 @@ Realtime and REST enabled. Unmatched public function requests return 404.
 The updater omits the five Edge dispatcher sources. It removes installed
 copies only when their previous hashes are known and still match. Retain
 the mixed-host sources in the universal release. Regenerate native gateway
-files with `node scripts/revamp/sync-rust-routes.mjs` after changes.
+files with the [Rust gateway generation command](../../../docs/architecture/revamp/native-only-preflight.md#gateway-coverage) after changes.
 
 After every recipient runs the updated controller and has completed both
 native handoffs, the release workflow can set `PORTAL_RUST_NO_EDGE=1`

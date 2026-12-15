@@ -1,5 +1,5 @@
 //! Single inventory for authenticated Rust POST methods, also consumed by
-//! scripts/revamp/sync-rust-routes.mjs. Never route arbitrary RPC names.
+//! luminovia-maintenance --sync-storage-routes. Never route arbitrary RPC names.
 use super::{InvoiceRepository, InvoiceSession, ReadError};
 use std::{collections::HashMap, sync::OnceLock};
 

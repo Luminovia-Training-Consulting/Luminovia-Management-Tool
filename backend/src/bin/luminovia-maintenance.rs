@@ -43,6 +43,8 @@ async fn main() -> std::process::ExitCode {
         [arg] if arg == "--verify-native-relay" => maintenance::ingress::verify_relay(),
         [arg] if arg == "--verify-native-compose" => maintenance::ingress::verify_native_compose(),
         [arg] if arg == "--render-native-clusters" => maintenance::ingress::native_clusters(),
+        #[cfg(all(unix, feature = "revamp-tools"))]
+        [arg] if arg == "--sync-storage-routes" => maintenance::ingress::sync_routes::run(),
         [arg] if arg == "--render-storage-reference" => maintenance::ingress::reference(),
         [arg] if arg == "--render-storage-routes" => maintenance::ingress::render(),
         [arg] if arg == "--verify-storage-routes" => maintenance::ingress::verify(),

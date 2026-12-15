@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 #[cfg(feature = "finance-db")]
 mod registry;
 #[cfg(feature = "finance-db")]
-pub use registry::valid_contract;
+pub use registry::{covered_by, valid_contract};
 #[cfg(feature = "finance-db")]
 mod wire;
 #[cfg(feature = "finance-db")]

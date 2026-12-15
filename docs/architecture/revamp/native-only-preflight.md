@@ -128,14 +128,21 @@ RPCs return 404 and direct table mutations return 405 before the proxy.
 Existing Caddy configuration checks still apply to the rest of the file.
 
 When adding an endpoint, declare its transaction mode in the Rust request
-module. Regenerate the explicit gateway paths with
-`node scripts/revamp/sync-rust-routes.mjs` from the repository root.
-This uses Cargo with the locked backend dependencies. The compiled
-`luminovia-maintenance --render-storage-routes` reads the existing file
-from stdin and emits a complete validated candidate. The wrapper replaces
-the original only when its contents change and rejects concurrent edits.
-Commit the generated Caddyfile with the handler. Generation requires no
-database connection and leaves the host switches unchanged.
+module. From the repository root on Unix, regenerate all three managed
+files in a single Cargo invocation.
+
+```sh
+(cd backend && cargo run --locked --features finance-db,calendar-api,revamp-tools --bin luminovia-maintenance -- --sync-storage-routes)
+```
+
+The development command renders the Caddyfile, native API reference and
+native Envoy cluster configuration before replacing any file. It checks the
+source files for concurrent edits and skips unchanged outputs. Each changed
+file is replaced by a rename in its own directory. Review the full diff and
+commit the generated files with the handler. Generation requires no database
+connection and leaves host switches unchanged. The packaged service omits
+the development command. Its read-only `--render-storage-routes` mode still
+accepts a Caddyfile on stdin and prints a validated candidate.
 
 Both route generation and storage-only packaging check the GET, PUT,
 PATCH and DELETE aliases from the Edge HTTP facade against the native

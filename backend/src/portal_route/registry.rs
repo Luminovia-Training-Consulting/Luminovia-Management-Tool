@@ -145,15 +145,20 @@ pub(super) fn load(tokens: &'static [(&'static str, TokenRoute)]) -> Option<Regi
 }
 
 pub fn valid_contract() -> bool {
+    let paths = crate::invoice_repository::routes::all();
+    covered_by(|path| paths.binary_search(&path).is_ok())
+}
+
+/// The portal facade forwards each alias to an authenticated RPC POST.
+/// PUT target and version tables are subsets of methods, enforced in decode.
+pub fn covered_by(mut registered: impl FnMut(&str) -> bool) -> bool {
     let Some(t) = TABLES.as_ref() else {
         return false;
     };
-    let paths = crate::invoice_repository::routes::all();
     !t.methods.is_empty()
         && !t.actions.is_empty()
-        && t.methods.keys().chain(t.actions.keys()).all(|name| {
-            paths
-                .binary_search(&format!("/rest/v1/rpc/{name}").as_str())
-                .is_ok()
-        })
+        && t.methods
+            .keys()
+            .chain(t.actions.keys())
+            .all(|name| registered(&format!("/rest/v1/rpc/{name}")))
 }
