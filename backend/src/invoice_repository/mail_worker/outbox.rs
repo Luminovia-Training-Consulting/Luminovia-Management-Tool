@@ -85,7 +85,15 @@ async fn lease(
         } else {
             crate::worker_transitions::EXPIRED
         };
-        sqlx::query(stop).bind(uncertain).execute(&mut *db).await?;
+        let mut write = sqlx::query(stop).bind(&uncertain).bind(&at);
+        if push {
+            let events = uncertain
+                .iter()
+                .map(|_| super::super::request_keys::fresh())
+                .collect::<Result<Vec<_>>>()?;
+            write = write.bind(events);
+        }
+        write.execute(&mut *db).await?;
     }
     let candidates = if push {
         "select id::text,attempts::int from private.relay_push where state='pending' and available_at<=$2::text::timestamptz and attempts<5 order by available_at,id limit $1 for update skip locked"
@@ -241,14 +249,30 @@ async fn finish(
     } else {
         crate::worker_transitions::FINISHED
     };
-    let changed = sqlx::query(update)
+    let mut write = sqlx::query(update)
         .bind(state)
         .bind(delay)
         .bind(outcome)
         .bind(error)
-        .bind((state != "pending").then(|| super::super::period::utc(delivery.now)))
-        .execute(db)
-        .await?;
+        .bind((state != "pending").then(|| super::super::period::utc(delivery.now)));
+    let action = match state {
+        "pending" => None,
+        "accepted" | "failed" | "suppressed" | "uncertain" => {
+            let channel = if push { "push" } else { "mail" };
+            Some(format!("{channel}.delivery_{state}"))
+        }
+        _ => return Err(INVALID),
+    };
+    if push {
+        write = write.bind(
+            action
+                .as_ref()
+                .map(|_| super::super::request_keys::fresh())
+                .transpose()?,
+        );
+    }
+    write = write.bind(action);
+    let changed = write.execute(db).await?;
     if changed.rows_affected() != 1 {
         return Err(INVALID);
     }

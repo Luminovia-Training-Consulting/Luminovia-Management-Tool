@@ -230,7 +230,13 @@ async fn prepare(
         } else {
             crate::worker_transitions::SUPPRESSED
         };
-        sqlx::query(suppress).execute(db).await?;
+        let mut write = sqlx::query(suppress).bind(super::super::period::utc(now));
+        if push {
+            write = write.bind(super::super::request_keys::fresh()?);
+        }
+        if write.execute(db).await?.rows_affected() != 1 {
+            return Err(INVALID);
+        }
         return Ok(None);
     }
     if let Some(until) = quiet(now, &n)? {

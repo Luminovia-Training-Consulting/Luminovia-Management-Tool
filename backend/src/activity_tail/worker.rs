@@ -51,21 +51,32 @@ pub const DELIVERED:&str="with changed as (update private.identity_dispatch set 
  select actor_id,'account.invitation.'||status,id from changed join private.identity_dispatch_origin using(id) where status in ('sent','failed')) select 1 from changed";
 
 macro_rules! email {
-    ($q:literal) => {
-        concat!("with changed as (",$q," returning id,state), recorded as (",
-        "insert into private.relay_transitions(action,resource_id) ",
-        "select 'mail.delivery_'||state,id from changed where state in ('accepted','failed','suppressed','uncertain')) ",
-        "select 1 from changed")
+    ($q:literal, $action:literal) => {
+        concat!(
+            "with changed as (",
+            $q,
+            " returning id), recorded as (",
+            "insert into private.relay_transitions(action,resource_id) ",
+            "select ",
+            $action,
+            ",id from changed where ",
+            $action,
+            " is not null) ",
+            "select 1 from changed"
+        )
     };
 }
 pub const EXPIRED: &str = email!(
-    "update private.relay_email set state='uncertain',lease_until=null,error_code='send_lease_expired',finished_at=now(),available_at=now() where id=any($1::text[]::uuid[]) and state='sending'"
+    "update private.relay_email set state='uncertain',lease_until=null,error_code='send_lease_expired',finished_at=$2::text::timestamptz,available_at=$2::text::timestamptz where id=any($1::text[]::uuid[]) and state='sending'",
+    "'mail.delivery_uncertain'::text"
 );
 pub const SUPPRESSED: &str = email!(
-    "update private.relay_email set state='suppressed',finished_at=now(),lease_until=null,error_code='recipient_or_preferences_changed' where state='leased'"
+    "update private.relay_email set state='suppressed',finished_at=$1::text::timestamptz,lease_until=null,error_code='recipient_or_preferences_changed' where state='leased'",
+    "'mail.delivery_suppressed'::text"
 );
 pub const FINISHED: &str = email!(
-    "update private.relay_email set state=$1,available_at=coalesce($2::text::timestamptz,available_at),lease_until=null,last_outcome=$3,error_code=$4,finished_at=$5::text::timestamptz where state='sending'"
+    "update private.relay_email set state=$1,available_at=coalesce($2::text::timestamptz,available_at),lease_until=null,last_outcome=$3,error_code=$4,finished_at=$5::text::timestamptz where state='sending'",
+    "$6::text"
 );
 pub const CONNECTION:&str="with changed as (insert into private.relay_audit(actor_id,settings_version,action,details) values($1::text::uuid,$2,$3,$4::text::jsonb) returning 1)
  insert into private.relay_transitions(actor_id,action) select $1::text::uuid,'mail.'||$3 from changed";

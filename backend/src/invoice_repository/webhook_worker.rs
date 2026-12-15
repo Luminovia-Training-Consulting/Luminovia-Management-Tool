@@ -299,11 +299,21 @@ async fn finish(db: &mut PgConnection, p: Finish) -> Result<Value> {
         "retry" => "failed",
         value => value,
     };
+    let now = Timestamp::now();
+    let action = (state != "pending").then(|| format!("webhook.delivery_{state}"));
     sqlx::query(super::delivery_activity::WEBHOOK)
         .bind(p.p_id)
         .bind(p.p_token)
         .bind(state)
-        .bind(after(Timestamp::now(), 60_i64 << attempts)?)
+        .bind(after(now, 60_i64 << attempts)?)
+        .bind(
+            action
+                .as_ref()
+                .map(|_| super::request_keys::fresh())
+                .transpose()?,
+        )
+        .bind(action)
+        .bind(utc(now))
         .execute(db)
         .await?;
     Ok(Value::Null)
