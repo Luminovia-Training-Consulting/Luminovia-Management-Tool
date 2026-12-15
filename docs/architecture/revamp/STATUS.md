@@ -85,6 +85,14 @@ and web bind-mount recreation. Missing support or contradictory output
 stops the update before downtime. Ship the controller and maintenance
 binary together. Mixed profiles retain migration-aware host planning.
 
+Storage-only runtime image decisions use the verified sandboxed candidate's
+`--plan-runtime-images` action before service restart. Rust receives only the
+installed, candidate and declared service/image pairs, plus the reviewed and
+removal-account flags. It returns whether runtime and database images change
+and the names of changed services. The host checks that response against its
+own rendered Compose inventory before acting on it. Mixed installations retain
+the existing host-side image planning path.
+
 The [deployment monitor](../../../deploy/hostinger/maintenance/deployment-monitor.md)
 in schemas 4 and 5 reads installation and GitHub release evidence directly
 in Rust. The previously installed systemd unit can reach it through a

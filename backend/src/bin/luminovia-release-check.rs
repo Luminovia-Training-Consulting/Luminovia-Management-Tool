@@ -21,8 +21,11 @@ const MAX_TOTAL: u64 = 512 * 1024 * 1024;
 const MAX_PATH: usize = 250;
 const REPOSITORY: &str = "Luminovia-Training-Consulting/Luminovia-Management-Tool";
 const BRANCH: &str = "main";
+#[path = "common/release_image.rs"]
+mod release_image;
 #[path = "common/storage_pin.rs"]
 mod storage_pin;
+use release_image::is_image;
 use storage_pin::{PREFIX_COUNT, PREFIX_HASH, PREFIX_THROUGH};
 // The CLI owns its input budget (the Python API receives an already-parsed value).
 // serde_json also requires valid Unicode and integer JSON numbers; Python's `str`/equality
@@ -46,41 +49,10 @@ fn is_hash(v: Option<&Value>) -> bool {
 fn is_sha(v: Option<&Value>) -> bool {
     v.and_then(Value::as_str).is_some_and(|s| is_hex(s, 40))
 }
-fn is_image(s: &str) -> bool {
-    let Some((repo, digest)) = s.split_once("@sha256:") else {
-        return false;
-    };
-    if !is_hex(digest, 64) || repo.is_empty() || !repo.is_ascii() {
-        return false;
-    }
-    let (name, tag) = match repo.rsplit_once(':') {
-        Some((name, tag)) => (name, Some(tag)),
-        None => (repo, None),
-    };
-    let bytes = name.as_bytes();
-    if bytes.is_empty() {
-        return false;
-    }
-    if bytes
-        .iter()
-        .any(|b| !(b.is_ascii_alphanumeric() || b"./_-".contains(b)))
-    {
-        return false;
-    }
-    tag.is_none_or(|tag| {
-        !tag.is_empty()
-            && tag
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
-    })
-}
 fn allowed_path(name: &str) -> bool {
     // UTF-16 length is always at least the Unicode scalar count, so it
     // enforces both path-length bounds in one traversal.
-    if name.is_empty()
-        || name.encode_utf16().count() > MAX_PATH
-        || name.contains(['\\', '\0'])
-    {
+    if name.is_empty() || name.encode_utf16().count() > MAX_PATH || name.contains(['\\', '\0']) {
         return false;
     }
     if name.starts_with('/') || name.split('/').any(|p| matches!(p, "" | "." | "..")) {

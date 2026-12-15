@@ -1,5 +1,5 @@
-pub(crate) mod activation;
 pub(crate) mod academy;
+pub(crate) mod activation;
 pub(crate) mod alerts;
 pub(crate) mod auth_events;
 pub(crate) mod baseline;
@@ -13,6 +13,7 @@ pub(crate) mod publication;
 pub(crate) mod push;
 #[cfg(unix)]
 pub(crate) mod relay_env;
+pub(crate) mod runtime_images;
 #[cfg(target_os = "linux")]
 pub(crate) mod setup;
 pub(crate) use provision::emit;

@@ -3194,23 +3194,53 @@ class Updater:
         return images
 
     # Match rendered images to the release contract; keep PostgreSQL major upgrades outside automatic deployment.
-    def verify_runtime(self, tree, manifest):
+    def verify_runtime(self, tree, manifest, *, native=None):
         images = self.rendered_images(tree)
-        declared = {item["service"]: item["image"] for item in manifest["runtime"]["images"]}
-        if self.native_only and self.native_only.accounts:
-            # Bind the optional service to the exact reviewed GNU image.
+        runtime = manifest["runtime"]
+        declared = {item["service"]: item["image"] for item in runtime["images"]}
+        accounts = bool(self.native_only and self.native_only.accounts)
+        expected = declared.copy()
+        if accounts:
+            # The host independently binds the optional service to the reviewed image.
             NativeOnly.require(RemovalAccounts.SERVICE not in declared and "api-gw" in declared)
-            declared[RemovalAccounts.SERVICE] = declared["api-gw"]
-        if images != declared:
+            expected[RemovalAccounts.SERVICE] = declared["api-gw"]
+        if images != expected:
             raise UpdateError("runtime_image_manifest_mismatch")
         if not re.fullmatch(r"supabase/postgres:17\.[^@]+@sha256:[a-f0-9]{64}", images.get("db", "")):
             raise UpdateError("postgres_major_requires_manual_migration")
         current = self.rendered_images(self.source)
-        changed = images != current
-        self.changed_image_services = {service for service in images if images[service] != current.get(service)}
-        if changed and manifest["runtime"].get("reviewed") is not True:
+        reviewed = runtime.get("reviewed") is True
+        if images != current and not reviewed:
             raise UpdateError("runtime_change_requires_reviewed_bundle")
-        return changed, images.get("db") != current.get("db")
+        if not (self.native_only and self.native_only.storage_only):
+            return images != current, images["db"] != current.get("db")
+
+        # Only send immutable public image references. Compose configuration
+        # can contain secrets and must never cross the sandbox boundary.
+        if not native:
+            raise UpdateError("invalid_storage_verifier")
+        payload = json.dumps({
+            "declared": list(declared.items()), "candidate": list(images.items()),
+            "installed": list(current.items()), "reviewed": reviewed,
+            "removal_accounts": accounts,
+        }, separators=(",", ":"))
+        if len(payload) > 1024 * 1024:
+            raise UpdateError("invalid_runtime_image_inventory")
+        result = native.verify_storage_facts(tree, payload, "--plan-runtime-images")
+        plan = re.fullmatch(rb"runtime-images-v1 ([01]) ([01]) ([a-z0-9,-]*)\n", result)
+        if not plan:
+            raise UpdateError("invalid_native_runtime_plan")
+        changed, database = plan[1] == b"1", plan[2] == b"1"
+        services = plan[3].decode("ascii").split(",") if plan[3] else []
+        # Never use candidate-provided names as command arguments. Require
+        # exact coverage of additions, replacements AND removals, so neither
+        # a full restart nor the database preflight can be silently skipped.
+        delta = sorted(name for name in current.keys() | images.keys()
+                       if current.get(name) != images.get(name))
+        if services != delta or changed != bool(delta) or database != ("db" in delta):
+            raise UpdateError("inconsistent_native_runtime_plan")
+        self.changed_image_services = services
+        return changed, database
 
     def direct_edge_modules(self):
         # The same release may also serve mixed installations. Omit an adapter
@@ -3697,7 +3727,10 @@ class Updater:
             if recovering and pending:
                 raise UpdateError("forward_recovery_requires_applied_migrations")
             facts = self.release_facts(manifest)
-            runtime_changed, database_changed = self.verify_runtime(stage, manifest)
+            if self.native_only and self.native_only.storage_only:
+                runtime_changed, database_changed = self.verify_runtime(stage, manifest, native=native)
+            else:
+                runtime_changed, database_changed = self.verify_runtime(stage, manifest)
             if (self.www / "current").exists() and not (self.www / "current").is_symlink():
                 raise UpdateError("static_current_must_be_release_symlink")
             mode, controller_changed, recreate_web, runtime_files = self.activation_plan(
@@ -3783,6 +3816,10 @@ class Updater:
                 if item["path"] in LEGACY_DELIVERY_FILES or item["path"] in LEGACY_RELAY_INPUTS
             }
             omitted = self.direct_edge_modules()
+            if self.native_only and self.native_only.storage_only:
+                self.state["lastChangedImageServices"] = self.changed_image_services
+            else:
+                self.state.pop("lastChangedImageServices", None)
             if native and native.native_compose:
                 self.state["nativeComposeOwner"] = "native-compose-v1"
             if native and native.native_relay:
