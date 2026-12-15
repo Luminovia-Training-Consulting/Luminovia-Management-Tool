@@ -225,3 +225,14 @@ const HOOKS: &[Hook] = &[
         statements: &[sql::CREATED_PATH_WRITE_STEPS],
     },
 ];
+
+pub(crate) fn trigger_pins() -> impl Iterator<Item = (String, String, String, String)> {
+    HOOKS.iter().map(|h| {
+        (
+            h.table.to_owned(),
+            h.name.to_owned(),
+            h.function.to_owned(),
+            h.digest.to_owned(),
+        )
+    })
+}

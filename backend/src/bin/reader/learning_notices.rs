@@ -3,7 +3,7 @@
 use super::{Projection, commands::Commands};
 #[path = "learning_notices/hooks.rs"]
 mod hooks;
-pub(super) use hooks::install;
+pub(super) use hooks::{install, trigger_pins};
 
 pub(super) const PROJECTIONS: &[Projection] = &[
     Projection::new(

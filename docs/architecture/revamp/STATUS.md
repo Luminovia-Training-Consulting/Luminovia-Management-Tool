@@ -8,6 +8,15 @@ profile runs application commands in Rust. SQLx handles data access,
 transactions and row locks. PostgreSQL retains access controls and
 integrity constraints.
 
+The course mail failure list and retry command share a Rust policy for
+failed state, occurrence, Academy notice types and the three-retry cap.
+The list loads receipts for up to 80 deliveries in one statement. The
+writer locks the delivery before reading its retry history and accepts
+an exact replay even after the delivery leaves the failed state. It also
+checks visibility and recipient preferences before queueing a new retry.
+Refresh the reader before switching the API to supply the occurrence
+flag on `oversight_failures`.
+
 Rust selects the original client brief by numeric revision ID, the latest
 editing draft, the matching PDF and the current written review. Course
 repeats and lecturer room succession share the same timestamp and ID

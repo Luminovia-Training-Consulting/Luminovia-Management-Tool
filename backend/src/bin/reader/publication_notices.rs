@@ -32,41 +32,65 @@ pub(super) fn install(out: &mut impl Write, login: &str) -> io::Result<()> {
     guards(out, login)
 }
 
-fn guards(out: &mut impl Write, login: &str) -> io::Result<()> {
-    const MUTATIONS: &str = r#"(starts_with(current_query(),'with changed as (insert into private.create_job_jobs(')
+type Hook = (
+    &'static str,
+    &'static str,
+    &'static str,
+    &'static str,
+    &'static str,
+    &'static str,
+    &'static str,
+);
+const MUTATIONS: &str = r#"(starts_with(current_query(),'with changed as (insert into private.create_job_jobs(')
       or starts_with(current_query(),'insert into private.create_job_jobs(')
       or starts_with(current_query(),'update private.create_job_jobs set status=')
       or starts_with(current_query(),'update private.lifecycle_offer set status='))"#;
-    const MATCH: &str = "e357deacaf39e3ae04551edd68206d316bd349743253a1a646085ca82c582a7e";
-    for (name, table, events, function, digest, initial, scope) in [
-        (
-            "notify_published_job",
-            "jobs",
-            "INSERT OR UPDATE",
-            "notify_matching_job",
-            MATCH,
-            "",
-            MUTATIONS,
-        ),
-        (
-            "notify_changed_job_requirements",
-            "job_requirements",
-            "INSERT OR DELETE OR UPDATE",
-            "notify_matching_job",
-            MATCH,
-            "",
-            "(starts_with(current_query(),'insert into private.create_job_requirements(') or starts_with(current_query(),'with changed as (insert into private.create_job_requirements('))",
-        ),
-        (
-            "notify_course_offer_mail",
-            "jobs",
-            "INSERT OR UPDATE",
-            "queue_course_offer_publication_mail",
-            "1e08c0a5bca4dc31da02ef7dfc4b284665a3b8feb3445f51155f1ffc818f3d28",
-            "(new.status = 'published'::text)",
-            MUTATIONS,
-        ),
-    ] {
+const MATCH: &str = "e357deacaf39e3ae04551edd68206d316bd349743253a1a646085ca82c582a7e";
+const HOOKS: &[Hook] = &[
+    (
+        "notify_published_job",
+        "jobs",
+        "INSERT OR UPDATE",
+        "notify_matching_job",
+        MATCH,
+        "",
+        MUTATIONS,
+    ),
+    (
+        "notify_changed_job_requirements",
+        "job_requirements",
+        "INSERT OR DELETE OR UPDATE",
+        "notify_matching_job",
+        MATCH,
+        "",
+        "(starts_with(current_query(),'insert into private.create_job_requirements(') or starts_with(current_query(),'with changed as (insert into private.create_job_requirements('))",
+    ),
+    (
+        "notify_course_offer_mail",
+        "jobs",
+        "INSERT OR UPDATE",
+        "queue_course_offer_publication_mail",
+        "1e08c0a5bca4dc31da02ef7dfc4b284665a3b8feb3445f51155f1ffc818f3d28",
+        "(new.status = 'published'::text)",
+        MUTATIONS,
+    ),
+];
+
+pub(super) fn trigger_pins() -> impl Iterator<Item = (String, String, String, String)> {
+    HOOKS
+        .iter()
+        .map(|&(name, table, _, function, digest, _, _)| {
+            (
+                format!("public.{table}"),
+                name.to_owned(),
+                function.to_owned(),
+                digest.to_owned(),
+            )
+        })
+}
+
+fn guards(out: &mut impl Write, login: &str) -> io::Result<()> {
+    for &(name, table, events, function, digest, initial, scope) in HOOKS {
         let scope = super::writers::activity_guard(scope);
         let shape = format!(
             "CREATE CONSTRAINT TRIGGER {name} AFTER {events} ON public.{table} DEFERRABLE INITIALLY DEFERRED FOR EACH ROW"

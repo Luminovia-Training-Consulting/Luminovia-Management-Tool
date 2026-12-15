@@ -9,6 +9,26 @@ use serde_json::{Value, json};
 use sqlx::{PgConnection, Row};
 mod retry;
 mod transport;
+
+// Both the failure list and the locked write use the same course-mail policy.
+// The write additionally checks live preferences, visibility and the release.
+pub(super) fn course_retry_allowed(
+    state: &str,
+    same_occurrence: bool,
+    retries: usize,
+    internal: bool,
+    kind: &str,
+) -> bool {
+    state == "failed"
+        && same_occurrence
+        && retries < 3
+        && (internal
+            || matches!(
+                kind,
+                "academy_course_enrolled" | "course_resource_shared" | "course_attendance_updated"
+            ))
+}
+
 type Result<T> = std::result::Result<T, ReadError>;
 const INVALID: ReadError = ReadError::Invalid;
 const BAD: ReadError = ReadError::BadRequest;

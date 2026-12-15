@@ -145,7 +145,9 @@ objects, and captures above 16 MiB or 32,768 bindings.
 The report covers non-internal table and view triggers in public, private,
 auth and storage. It excludes event triggers. Its registry uses the same
 function fingerprints as the installers for job effects, course webhooks,
-claims and commission, capacity, calendar, learning history and activity.
+claims and commission, capacity, calendar, learning history, activity,
+course and publication notices, attendance synchronization, completion
+branding, course template ownership and topic validation.
 The snapshot digest includes the database identity and registry. Compare
 snapshots only for the same installation and reader revision.
 

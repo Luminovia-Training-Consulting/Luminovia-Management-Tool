@@ -83,7 +83,8 @@ pub(super) const PROJECTIONS: &[Projection] = &[
     Projection::new(
         "oversight_failures",
         r#"select d.id,d.state,d.created_at,d.finished_at,d.error_code,n.kind,p.active,u.email_confirmed_at is not null as confirmed,
- case when p.active and u.email_confirmed_at is not null then u.email end as recipient
+ case when p.active and u.email_confirmed_at is not null then u.email end as recipient,
+ n.created_at=d.occurrence_at as same_occurrence
  from private.notification_email_outbox d join public.notifications n on n.id=d.notification_id
  join public.profiles p on p.id=n.user_id left join auth.users u on u.id=p.id
  where d.state in ('failed','uncertain') and d.finished_at is not null and (select mail from private.oversight_actor)

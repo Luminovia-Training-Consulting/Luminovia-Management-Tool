@@ -135,6 +135,7 @@ const GROUPS: &[(&str, &str, &[Hook])] = &[
 pub(super) fn trigger_pins() -> Vec<(String, String, String, String)> {
     let mut pins = job_effects::trigger_pins();
     pins.extend(course_hooks::trigger_pins());
+    pins.extend(taxonomy::trigger_pins());
     pins.extend(academy_capacity::trigger_pins());
     pins.extend(single_capacity::trigger_pins());
     pins.extend(business_activity::trigger_pins());

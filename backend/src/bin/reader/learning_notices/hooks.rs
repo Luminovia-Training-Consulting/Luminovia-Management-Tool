@@ -178,3 +178,14 @@ comment on trigger {name} on {table} is 'Luminovia Rust learning notices v1';"#
     }
     Ok(())
 }
+
+pub(crate) fn trigger_pins() -> impl Iterator<Item = (String, String, String, String)> {
+    HOOKS.iter().map(|h| {
+        (
+            h.table.to_owned(),
+            h.name.to_owned(),
+            h.routine.to_owned(),
+            h.definition.to_owned(),
+        )
+    })
+}

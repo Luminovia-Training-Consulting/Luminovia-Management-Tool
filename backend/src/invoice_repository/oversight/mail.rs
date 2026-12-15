@@ -110,7 +110,7 @@ async fn academy(db: &mut PgConnection, out: &mut Vec<Failure>) -> Result<()> {
 }
 pub(super) async fn failures(db: &mut PgConnection, _: Empty) -> Result<Value> {
     let actor = sqlx::query(
-        "select edition,users,roles,gross,admin,management from private.oversight_actor where mail",
+        "select edition,users,roles,gross,admin,management,writable from private.oversight_actor where mail",
     )
     .fetch_optional(&mut *db)
     .await?
@@ -127,24 +127,38 @@ pub(super) async fn failures(db: &mut PgConnection, _: Empty) -> Result<Value> {
     } else {
         academy(db, &mut out).await?
     }
-    let rows=sqlx::query("select id::text,state::text,created_at::text,finished_at::text,error_code,active,confirmed,recipient
- from private.oversight_failures f order by f.finished_at desc,f.id limit 80").fetch_all(&mut *db).await?;
-    let ids = rows
-        .iter()
-        .map(|r| text(r, "id"))
-        .collect::<Result<Vec<_>>>()?;
-    let mut tries = HashMap::new();
-    let retries:Vec<String>=sqlx::query_scalar("select outbox_id::text from private.oversight_retries where outbox_id=any($1::text[]::uuid[])").bind(&ids).fetch_all(db).await?;
-    for key in retries {
-        *tries.entry(key).or_insert(0) += 1;
-    }
-    for row in rows {
+    let writable = flag(&actor, "writable")?;
+    let is_internal = text(&actor, "edition")? == "internal";
+    // Limit deliveries first, then read their retry keys in the same snapshot.
+    // A failed delivery can have several receipts, but occupies one list row.
+    let mut rows = sqlx::query(
+        "select f.id::text,f.state::text,f.created_at::text,f.finished_at::text,
+         f.error_code,f.active,f.confirmed,f.recipient,f.kind,f.same_occurrence,
+         r.outbox_id::text as receipt
+         from (select * from private.oversight_failures order by finished_at desc,id limit 80) f
+         left join private.oversight_retries r on r.outbox_id=f.id",
+    )
+    .fetch(db);
+    let mut deliveries = HashMap::new();
+    while let Some(row) = std::future::poll_fn(|cx| rows.as_mut().poll_next(cx)).await {
+        let row = row?;
         let key = text(&row, "id")?;
+        let receipt = row.try_get::<Option<&str>, _>("receipt")?.is_some();
+        let (_, tries) = deliveries.entry(key).or_insert((row, 0usize));
+        *tries += usize::from(receipt);
+    }
+    for (key, (row, tries)) in deliveries {
         let state = text(&row, "state")?;
-        let retry = state == "failed"
+        let retry = writable
             && flag(&row, "active")?
             && flag(&row, "confirmed")?
-            && tries.get(&key).copied().unwrap_or(0) < 3;
+            && crate::invoice_repository::mail_settings::course_retry_allowed(
+                &state,
+                row.try_get::<Option<bool>, _>("same_occurrence")? == Some(true),
+                tries,
+                is_internal,
+                row.try_get("kind")?,
+            );
         let failed = text(&row, "finished_at")?;
         out.push((Reverse(stamp(&failed)?),key.clone(),json!({"id":key,"kind":"course","status":state,
  "recipient":optional(&row,"recipient")?,"created_at":at(&row,"created_at")?,"failed_at":instant(&failed)?,"error_code":optional(&row,"error_code")?,"retry_allowed":retry})));

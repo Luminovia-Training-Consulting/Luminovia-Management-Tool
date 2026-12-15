@@ -1,4 +1,6 @@
 use super::*;
+use crate::invoice_repository::period::{calendar_precision, stamp};
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Input {
@@ -39,41 +41,66 @@ pub(super) async fn retry(db: &mut PgConnection, p: Input) -> Result<Value> {
     let internal = admin(db).await?;
     let key = id(&p.p_delivery_id)?;
     let request = id(&p.p_request_id)?;
-    let failed = utc(p.p_failed_at.parse().map_err(|_| BAD)?);
+    let failed = calendar_precision(p.p_failed_at.parse().map_err(|_| BAD)?)?;
     sqlx::query("select set_config('luminovia.mail_delivery',$1,true)")
         .bind(&key)
         .execute(&mut *db)
         .await?;
-    let row=sqlx::query("select state::text,finished_at is not distinct from $1::text::timestamptz as matches,attempts::int,error_code from private.mail_retry_item for update").bind(&failed).fetch_optional(&mut *db).await?.ok_or(DENIED)?;
-    let notice = sqlx::query(
-        "select id::text,user_id::text,kind,same_occurrence from private.mail_retry_notice",
+    let row = sqlx::query(
+        "select state::text,finished_at::text,attempts::int,error_code
+         from private.mail_retry_item for update",
     )
     .fetch_optional(&mut *db)
     .await?
     .ok_or(DENIED)?;
-    let previous:Option<bool>=sqlx::query_scalar("select actor_id is not distinct from auth.uid() and failed_at is not distinct from $1::text::timestamptz from private.mail_retry_history where request_id=$2::text::uuid").bind(&failed).bind(&request).fetch_optional(&mut *db).await?;
-    if let Some(matches) = previous {
-        return if matches {
-            Ok(json!(key))
-        } else {
-            Err(CONFLICT)
-        };
+
+    // Read after locking the delivery so a concurrent retry has committed
+    // its receipt before this statement takes its snapshot. The left join
+    // retains the original notice even when no retry has been recorded.
+    let mut history = sqlx::query(
+        "select n.id::text,n.user_id::text,n.kind,n.same_occurrence,
+                h.request_id::text,h.failed_at::text,h.actor_id=auth.uid() as own
+         from private.mail_retry_notice n
+         left join private.mail_retry_history h on h.outbox_id=n.outbox_id",
+    )
+    .fetch(&mut *db);
+    let mut notice = None;
+    let mut retries = 0usize;
+    while let Some(record) = std::future::poll_fn(|cx| history.as_mut().poll_next(cx)).await {
+        let record = record?;
+        if let Some(previous) = record.try_get::<Option<&str>, _>("request_id")? {
+            // Replaying the same operation must work even at the retry limit
+            // and after the delivery has moved out of the failed state.
+            if previous == request {
+                return if record.try_get::<Option<bool>, _>("own")? == Some(true)
+                    && stamp(record.try_get("failed_at")?)? == failed
+                {
+                    Ok(json!(key))
+                } else {
+                    Err(CONFLICT)
+                };
+            }
+            retries += 1;
+        }
+        notice.get_or_insert(record);
     }
-    if row.try_get::<&str, _>("state")? != "failed"
-        || !row.try_get::<bool, _>("matches")?
-        || !notice.try_get::<bool, _>("same_occurrence")?
+    drop(history);
+    let notice = notice.ok_or(DENIED)?;
+    let kind = notice.try_get::<&str, _>("kind")?;
+    if !course_retry_allowed(
+        row.try_get("state")?,
+        notice.try_get::<Option<bool>, _>("same_occurrence")? == Some(true),
+        retries,
+        internal,
+        kind,
+    ) || row
+        .try_get::<Option<&str>, _>("finished_at")?
+        .map(stamp)
+        .transpose()?
+        != Some(failed)
     {
         return Err(CONFLICT);
     }
-    let retries = sqlx::query(
-        "select outbox_id from private.mail_retry_history where outbox_id is not null limit 3",
-    )
-    .fetch_all(&mut *db)
-    .await?;
-    if retries.len() >= 3 {
-        return Err(CONFLICT);
-    }
-    let kind = notice.try_get::<&str, _>("kind")?;
     let (category, field) = crate::invoice_repository::mail_worker::recipient::categories(kind);
     if internal {
         if !matches!(category, "chat" | "courses" | "events" | "reminders")
@@ -111,17 +138,13 @@ pub(super) async fn retry(db: &mut PgConnection, p: Input) -> Result<Value> {
                 .try_get::<Option<bool>, _>(field)?
                 .unwrap_or_default()
     } else {
-        matches!(
-            kind,
-            "academy_course_enrolled" | "course_resource_shared" | "course_attendance_updated"
-        ) && opted
-            && recipient.try_get::<bool, _>("release_current")?
+        opted && recipient.try_get::<bool, _>("release_current")?
     };
     if !preference || !current(db, notice.try_get("user_id")?, notice.try_get("id")?).await? {
         return Err(CONFLICT);
     }
     sqlx::query("insert into private.mail_retry_record(outbox_id,failed_at,actor_id,request_id,attempt_count,error_code) values($1::text::uuid,$2::text::timestamptz,auth.uid(),$3::text::uuid,$4,$5)")
- .bind(&key).bind(failed).bind(request).bind(row.try_get::<i32,_>("attempts")?).bind(row.try_get::<Option<&str>,_>("error_code")?).execute(&mut *db).await?;
+ .bind(&key).bind(utc(failed)).bind(request).bind(row.try_get::<i32,_>("attempts")?).bind(row.try_get::<Option<&str>,_>("error_code")?).execute(&mut *db).await?;
     let changed=sqlx::query("update private.mail_retry_item set state='pending',attempts=0,available_at=$1::text::timestamptz,lease_token=null,lease_until=null,last_outcome=null,error_code=null,finished_at=null,academy_authorized_at=null where state='failed'").bind(jiff::Timestamp::now().to_string()).execute(&mut *db).await?;
     if changed.rows_affected() != 1 {
         return Err(CONFLICT);

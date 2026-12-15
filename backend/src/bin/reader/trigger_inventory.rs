@@ -28,6 +28,9 @@ fn registry() -> io::Result<(Pins, String)> {
     entries.extend(calendar_effects::trigger_pins());
     entries.extend(learning_effects::trigger_pins());
     entries.extend(learning_history::trigger_pins());
+    entries.extend(super::learning_notices::trigger_pins());
+    entries.extend(super::learning_remaining::trigger_pins());
+    entries.extend(super::publication_notices::trigger_pins());
     entries.sort_unstable();
     entries.dedup();
     let fingerprint = retirement::sha(&serde_json::to_vec(&entries)?);
