@@ -62,7 +62,7 @@ pub mod mail_worker;
 mod materials;
 mod messaging;
 mod nested;
-mod notice_policy;
+pub mod notice_policy;
 mod notification_create;
 mod offer_mail;
 mod organisations;

@@ -67,6 +67,13 @@ the run, then a shared class, then a shared room or venue. The response
 keeps the caller's run and session order. Catalogue imports resolve up to
 50 topic labels in a single locked lookup and reject ambiguous labels.
 
+The Rust notice policy selects one scoped preference per optional event.
+Forum replies use forum consent. Course questions and answers use chat
+consent. Preparation changes, resource sharing and published quizzes use job
+updates. The writer installer derives its learning event lists from the same
+Rust mapping. Refresh with both reader and writer logins before upgrading
+the API. A reader-only refresh preserves the previous writer grants.
+
 Academy publication and chat release use at most three anonymous rows per
 decision. A separate target marker distinguishes a course with no links from
 a course that the writer can no longer access. Rust requires a session and

@@ -1,5 +1,6 @@
 //! The native policy may examine only the actual recipient pool of the active
 //! command. These views are unavailable to API roles outside the writer session.
+use luminovia_backend::invoice_repository::notice_policy::LearningPreference;
 use std::io::{self, Write};
 
 pub(super) fn install(out: &mut impl Write, login: &str) -> io::Result<()> {
@@ -36,16 +37,11 @@ pub(super) fn install(out: &mut impl Write, login: &str) -> io::Result<()> {
               and (not m.muted or m.explicit_mention)"#,
         ),
         (
-            "optional",
-            r#"select user_id,enabled from private.np_chat
-          union all select p.user_id,p.forum from private.np_context a
+            "forum",
+            r#"select p.user_id,p.forum as enabled from private.np_context a
             join private.forum_recipients r on r.thread_id=a.resource_id
             join private.notification_preferences p on p.user_id=r.user_id
-            where a.origin='forum' and a.kind='forum_reply'
-          union all select p.user_id,case when a.kind in ('course_question','course_answer') then p.chat else p.job_updates end
-            from private.np_context a join private.learning_notice_recipients r on r.resource_id=a.resource_id and r.kind=a.kind
-            join private.notification_preferences p on p.user_id=r.user_id
-            where a.origin='learning' and a.kind in ('course_question','course_answer','course_preparation_updated','course_resource_shared','course_quiz_published')"#,
+            where a.origin='forum' and a.kind='forum_reply'"#,
         ),
         (
             "job",
@@ -139,15 +135,35 @@ pub(super) fn install(out: &mut impl Write, login: &str) -> io::Result<()> {
         ),
     ];
     for (name, query) in views {
-        writeln!(
-            out,
-            "create or replace view private.np_{name} with(security_barrier=true) as
+        install_view(out, login, name, query)?;
+    }
+    for preference in LearningPreference::ALL {
+        let column = preference.column();
+        let kinds = kind_list(preference.kinds().iter().copied());
+        let query = format!("select p.user_id,p.{column} as enabled
+            from private.np_context a join private.learning_notice_recipients r on r.resource_id=a.resource_id and r.kind=a.kind
+            join private.notification_preferences p on p.user_id=r.user_id
+            where a.origin='learning' and a.kind in ({kinds})");
+        install_view(out, login, &format!("learning_{column}"), &query)?;
+    }
+    hooks(out, login)
+}
+
+fn install_view(out: &mut impl Write, login: &str, name: &str, query: &str) -> io::Result<()> {
+    writeln!(
+        out,
+        "create or replace view private.np_{name} with(security_barrier=true) as
         select * from ({query}) facts where session_user='{login}'::name;
         revoke all on private.np_{name} from public,anon,authenticated,service_role;
         grant select on private.np_{name} to authenticated;"
-        )?;
-    }
-    hooks(out, login)
+    )
+}
+
+fn kind_list(kinds: impl Iterator<Item = &'static str>) -> String {
+    kinds
+        .map(|kind| format!("'{kind}'"))
+        .collect::<Vec<_>>()
+        .join(",")
 }
 
 // A skipped BEFORE trigger must not be able to turn an opted-out insert into
@@ -157,11 +173,18 @@ fn hooks(out: &mut impl Write, login: &str) -> io::Result<()> {
     let jobs="((current_setting('luminovia.filter_origin',true) in ('lifecycle','release') and new.kind='job_reopened')
       or (current_setting('luminovia.filter_origin',true)='published'
           and new.kind in ('job_matching','job_reopened') and new.resource_id::text=current_setting('luminovia.published_job',true)))";
-    let optional=format!("({jobs}
+    let learning = kind_list(
+        LearningPreference::ALL
+            .into_iter()
+            .flat_map(|p| p.kinds().iter().copied()),
+    );
+    let optional = format!(
+        "({jobs}
       or (current_setting('luminovia.filter_origin',true)='chat' and new.kind='chat_message')
       or (current_setting('luminovia.filter_origin',true)='forum' and new.kind='forum_reply')
       or (current_setting('luminovia.filter_origin',true)='learning' and new.kind in
-        ('course_question','course_answer','course_preparation_updated','course_resource_shared','course_quiz_published')))");
+        ({learning})))"
+    );
     for (name,func,condition,reminders) in [
         ("filter_optional_notification","filter_optional_notification",optional.as_str(),
         "(current_setting('request.path',true)='/rpc/refresh_my_notifications' and new.user_id=auth.uid()

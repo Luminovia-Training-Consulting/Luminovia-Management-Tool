@@ -9,14 +9,16 @@ use std::io::{self, Write};
 /// interchangeable with today's raw fields. The host stops the previous
 /// binaries before this transaction. Retire only the grants on known views,
 /// retaining dependency objects. Never execute SQL from stored definitions.
-pub(super) fn close_previous_shapes(out: &mut impl Write) -> io::Result<()> {
+pub(super) fn close_previous_shapes(out: &mut impl Write, writer: bool) -> io::Result<()> {
+    // Do not revoke writer-only grants on a reader-only refresh.
+    let optional = if writer { ",'np_optional'" } else { "" };
     writeln!(
         out,
         r"select format('revoke all on private.%I from public,anon,authenticated,service_role', c.relname)
  from pg_catalog.pg_class c
  where c.relnamespace='private'::regnamespace and c.relkind='v'
  and c.relname in ('change_source','series_claims','correction_assignments','target_catalogue_labels',
-                   'academy_staff_conflicts','academy_publish_facts','academy_staff_chat_references')
+                   'academy_staff_conflicts','academy_publish_facts','academy_staff_chat_references'{optional})
  order by c.relname \gexec"
     )
 }

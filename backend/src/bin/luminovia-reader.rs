@@ -568,7 +568,7 @@ fn main() -> io::Result<()> {
         )?;
         writeln!(
             out,
-            "drop view if exists private.workflow_template_count,private.plan_ops_template_count,private.reservation_rate,private.academy_capacity_facts,private.academy_staff_conflicts,private.academy_publish_facts,private.academy_staff_chat_references,private.upload_package_status restrict; commit;"
+            "drop view if exists private.workflow_template_count,private.plan_ops_template_count,private.reservation_rate,private.academy_capacity_facts,private.academy_staff_conflicts,private.academy_publish_facts,private.academy_staff_chat_references,private.np_optional,private.upload_package_status restrict; commit;"
         )?;
         return Ok(());
     }
@@ -903,7 +903,7 @@ fn main() -> io::Result<()> {
         learning_history::PROJECTIONS,
     ];
     let ordered = ordering::ordered(groups)?;
-    projection_refresh::close_previous_shapes(&mut out)?;
+    projection_refresh::close_previous_shapes(&mut out, writer.is_some())?;
     for &view in &ordered {
         if view.name == "reader_identity" {
             identity::factors(&mut out, &login)?;

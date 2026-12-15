@@ -15,19 +15,64 @@ use std::collections::{BTreeMap, BTreeSet};
 
 type Result<T> = std::result::Result<T, ReadError>;
 
+/// The same mapping drives recipient selection, the scoped reader grants
+/// and the optional-notice trigger boundary. A reader never fetches both
+/// preference fields to decide which one to honor.
+#[derive(Clone, Copy)]
+pub enum LearningPreference {
+    Chat,
+    JobUpdates,
+}
+
+impl LearningPreference {
+    pub const ALL: [Self; 2] = [Self::Chat, Self::JobUpdates];
+
+    pub fn kinds(self) -> &'static [&'static str] {
+        match self {
+            Self::Chat => &["course_question", "course_answer"],
+            Self::JobUpdates => &[
+                "course_preparation_updated",
+                "course_resource_shared",
+                "course_quiz_published",
+            ],
+        }
+    }
+
+    pub fn column(self) -> &'static str {
+        match self {
+            Self::Chat => "chat",
+            Self::JobUpdates => "job_updates",
+        }
+    }
+
+    fn for_kind(kind: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|p| p.kinds().contains(&kind))
+    }
+}
+
 pub(super) fn optional(kind: &str) -> bool {
     matches!(
         kind,
-        "chat_message"
-            | "forum_reply"
-            | "course_question"
-            | "course_answer"
-            | "course_preparation_updated"
-            | "course_resource_shared"
-            | "course_quiz_published"
-            | "job_matching"
-            | "job_reopened"
-    )
+        "chat_message" | "forum_reply" | "job_matching" | "job_reopened"
+    ) || LearningPreference::for_kind(kind).is_some()
+}
+
+fn preference_query(origin: &str, kind: &str) -> Result<&'static str> {
+    match (origin, kind) {
+        ("forum", "forum_reply") => {
+            Ok("select user_id::text,enabled from private.np_forum order by user_id limit 50001")
+        }
+        ("learning", kind) => match LearningPreference::for_kind(kind) {
+            Some(LearningPreference::Chat) => Ok(
+                "select user_id::text,enabled from private.np_learning_chat order by user_id limit 50001",
+            ),
+            Some(LearningPreference::JobUpdates) => Ok(
+                "select user_id::text,enabled from private.np_learning_job_updates order by user_id limit 50001",
+            ),
+            None => Err(ReadError::Invalid),
+        },
+        _ => Err(ReadError::Invalid),
+    }
 }
 
 /// Chat opt-in applies to every recipient. Only a newly recorded,
@@ -85,11 +130,15 @@ async fn select(
                 (enabled == Some(true) && include).then_some(id)
             })
             .collect()
-    } else if optional(kind) {
-        bounded(sqlx::query_as::<_,(String,Option<bool>)>("select user_id::text,enabled from private.np_optional order by user_id limit 50001")
-            .fetch_all(&mut *db).await?)?.into_iter().filter_map(|(id,enabled)|(enabled==Some(true)).then_some(id)).collect()
     } else {
-        return Err(ReadError::Invalid);
+        let query = preference_query(origin, kind)?;
+        let rows = sqlx::query_as::<_, (String, Option<bool>)>(query)
+            .fetch_all(&mut *db)
+            .await?;
+        bounded(rows)?
+            .into_iter()
+            .filter_map(|(id, enabled)| (enabled == Some(true)).then_some(id))
+            .collect()
     };
     sqlx::query("select set_config('luminovia.filter_stage','insert',true),set_config('luminovia.filter_selected',$1,true)")
         .bind(selected.join(",")).execute(db).await?;
