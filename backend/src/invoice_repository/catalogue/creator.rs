@@ -62,6 +62,7 @@ pub(super) async fn copy(db: &mut PgConnection, p: Copy) -> Result<Value> {
     )
     .bind(&source)
     .bind(title)
+    .bind(crate::invoice_repository::request_keys::fresh()?)
     .fetch_one(&mut *db)
     .await?;
     let selected: Vec<String> = sqlx::query_scalar("select topic_id::text from private.creator_copy_topics where template_id=$1::text::uuid limit 50001").bind(&source).fetch_all(&mut *db).await?;

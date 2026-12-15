@@ -43,6 +43,9 @@ async fn insert(
     client: Option<&str>,
     doc: &document::Document,
 ) -> Result<String> {
+    let client = client
+        .map(str::to_owned)
+        .map_or_else(crate::invoice_repository::request_keys::fresh, Ok)?;
     let key: String =
         sqlx::query_scalar(crate::invoice_repository::business_activity::CREATED_FORUM_NEW_POST)
             .bind(thread)

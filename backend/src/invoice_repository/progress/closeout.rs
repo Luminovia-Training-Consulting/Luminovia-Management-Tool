@@ -254,6 +254,7 @@ async fn task(
     .bind(due)
     .bind(zone)
     .bind(payload.to_string())
+    .bind(crate::invoice_repository::request_keys::fresh()?)
     .fetch_one(&mut *db)
     .await?;
     sqlx::query("select set_config('luminovia.progress_task',$1,true)")

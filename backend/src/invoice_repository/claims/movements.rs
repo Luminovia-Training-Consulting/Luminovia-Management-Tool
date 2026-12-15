@@ -245,6 +245,9 @@ async fn cash(
         &commerce::source::PAYMENT
     };
     let event = commerce::Event::begin(db, source, prior.is_some()).await?;
+    // The generated reversal time must never enter the replay fingerprint.
+    // Refund reversals keep the original nullable timestamp contract.
+    let at = at.or_else(|| (!refund).then(|| utc(Timestamp::now())));
     let entry: String = sqlx::query_scalar(event.query())
         .bind(key)
         .bind(decimal(n))

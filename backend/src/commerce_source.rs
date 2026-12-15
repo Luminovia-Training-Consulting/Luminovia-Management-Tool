@@ -27,7 +27,7 @@ pub const CREDIT: Source = Source {
 pub const PAYMENT: Source = Source {
     name: "payment",
     table: "private.accounting_customer_payments",
-    query: "insert into private.receivable_payments(invoice_id,amount,paid_at,reference,reverses_id,recorded_by) values($1::text::uuid,$2::text::numeric,coalesce($3::text::timestamptz,clock_timestamp()),$4,$5::text::uuid,auth.uid()) returning id::text",
+    query: "insert into private.receivable_payments(invoice_id,amount,paid_at,reference,reverses_id,recorded_by) values($1::text::uuid,$2::text::numeric,$3::text::timestamptz,$4,$5::text::uuid,auth.uid()) returning id::text",
     record: "payment.recorded",
     reverse: Some("payment.reversed"),
     route: "/rpc/record_customer_invoice_payment",

@@ -302,7 +302,7 @@ commands! {
     ("private", "work_tasks", "id", "operations_task") {
         CREATED_PROGRESS_MAKE_TASK: "created",
             "insert into private.progress_make_task(creator_id,assignee_id,scope,title,description,state,due_at,time_zone,source_message_id,client_id,request_payload)
- values(auth.uid(),$1::text::uuid,'operations',$2,$3,'open',$4::text::timestamptz,$5,null,gen_random_uuid(),$6::text::jsonb)
+ values(auth.uid(),$1::text::uuid,'operations',$2,$3,'open',$4::text::timestamptz,$5,null,$7::text::uuid,$6::text::jsonb)
  returning id::text", "id::uuid", "", "*";
         CREATED_WORK_EDIT_TASKS: "created",
             "insert into private.work_edit_tasks(creator_id,assignee_id,scope,title,description,state,due_at,time_zone,source_message_id,client_id,request_payload) values(auth.uid(),$1::text::uuid,$2,$3,$4,$5,$6::text::timestamptz,$7,$8::text::uuid,$9::text::uuid,$10::text::jsonb) returning id::text,scope", "id::uuid", "where scope='operations'", "id";
@@ -363,7 +363,7 @@ commands! {
     ("public", "course_templates", "id", "all") {
         CREATED_CREATOR_COPY_TEMPLATES: "created",
             "insert into private.creator_copy_templates(id,title,description,syllabus,prerequisites,building_block_id,building_block_source_id,owner_organisation_id,exam_required)
- select gen_random_uuid(),$2,description,syllabus,prerequisites,building_block_id,building_block_source_id,owner_organisation_id,exam_required from private.creator_copy_templates where id=$1::text::uuid returning id::text", "id::uuid", "", "*";
+ select $3::text::uuid,$2,description,syllabus,prerequisites,building_block_id,building_block_source_id,owner_organisation_id,exam_required from private.creator_copy_templates where id=$1::text::uuid returning id::text", "id::uuid", "", "*";
         CREATED_COPY_WRITE_TEMPLATES: "created",
             "insert into private.copy_write_templates(title,owner_organisation_id) values($1,$2::text::uuid) returning id::text", "id::uuid", "", "*";
         CREATED_COPY_WRITE_TEMPLATES_2: "created",
@@ -391,7 +391,7 @@ commands! {
         CREATED_FORUM_NEW_POST: "created",
             "insert into private.forum_new_post
         (thread_id,author_id,client_id,content,content_text,request_hash)
-        values($1::text::uuid,auth.uid(),coalesce($2::text::uuid,gen_random_uuid()),
+        values($1::text::uuid,auth.uid(),$2::text::uuid,
         $3::text::jsonb,$4,$5) returning id::text", "id::uuid", "", "*";
         UPDATED_FORUM_EDIT_POST: "updated",
             "update private.forum_edit_post set
@@ -524,7 +524,7 @@ commands! {
     ("public", "topics", "id", "all") {
         CREATED_KNOWLEDGE_WRITE_TOPICS: "created",
             "insert into private.knowledge_write_topics(id,label_de,label_en,kind,parent_id,aliases,description_de,description_en)
- values(gen_random_uuid(),$1,$2,$3,$4::text::uuid,$5,$6,$7) returning id::text", "id::uuid", "", "*";
+ values($8::text::uuid,$1,$2,$3,$4::text::uuid,$5,$6,$7) returning id::text", "id::uuid", "", "*";
     }
     ("public", "user_roles", "user_id", "all") {
         CREATED_ACADEMY_MANAGE_MANAGEMENT_ROLE: "created",

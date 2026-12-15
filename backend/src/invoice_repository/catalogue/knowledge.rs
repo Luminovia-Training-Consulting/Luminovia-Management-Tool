@@ -305,6 +305,7 @@ pub(super) async fn edit(db: &mut PgConnection, p: Topic) -> Result<Value> {
         .bind(list)
         .bind(german)
         .bind(english)
+        .bind(crate::invoice_repository::request_keys::fresh()?)
         .fetch_one(&mut *db)
         .await?;
         (k, "taxonomy.created")
