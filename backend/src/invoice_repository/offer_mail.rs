@@ -29,57 +29,49 @@ async fn complete(db: &mut PgConnection, job: &str) -> Result<bool> {
     if scope.as_deref() != Some(job) {
         return Err(ReadError::Denied);
     }
-    sqlx::query("declare offer_mail_schedule no scroll cursor for
- select j.urgent_reopened_at is not null urgent,j.claim_deadline::text deadline,
+    let mut rows = sqlx::query(
+        "select j.urgent_reopened_at is not null urgent,j.claim_deadline::text deadline,
  schedule.starts_at::text starts_at,schedule.plan is not null planned
  from private.offer_mail_job j left join (
  select s.starts_at,p.id as plan from private.offer_mail_slots s
  full join private.offer_mail_plan p on (p.id,p.starts_at,p.ends_at)=(s.course_session_id,s.starts_at,s.ends_at)
- ) schedule on true")
- .persistent(false).execute(&mut *db).await?;
+ ) schedule on true",
+    )
+    .fetch(&mut *db);
     let mut observed = None;
     let mut valid = true;
-    while valid {
-        let rows = sqlx::query("fetch forward 512 from offer_mail_schedule")
-            .persistent(false)
-            .fetch_all(&mut *db)
-            .await?;
-        let last = rows.len() < 512;
-        for row in rows {
-            let at = if let Some(at) = observed {
-                at
-            } else {
-                let at = jiff::Timestamp::now();
-                if row.try_get::<bool, _>("urgent")? {
-                    valid = false;
-                    break;
-                }
-                if let Some(deadline) = row.try_get::<Option<&str>, _>("deadline")?
-                    && !future(deadline, at)?
-                {
-                    valid = false;
-                    break;
-                }
-                observed = Some(at);
-                at
-            };
-            let Some(start) = row.try_get::<Option<&str>, _>("starts_at")? else {
-                valid = false;
-                break;
-            };
-            if !row.try_get::<bool, _>("planned")? || !future(start, at)? {
-                valid = false;
-                break;
-            }
+    while let Some(row) = std::future::poll_fn(|cx| rows.as_mut().poll_next(cx)).await {
+        let row = row?;
+        // Keep draining the stream after rejection so the connection can be
+        // reused by the publication transaction.
+        if !valid {
+            continue;
         }
-        if last {
-            break;
+        let at = if let Some(at) = observed {
+            at
+        } else {
+            let at = jiff::Timestamp::now();
+            if row.try_get::<bool, _>("urgent")? {
+                valid = false;
+                continue;
+            }
+            if let Some(deadline) = row.try_get::<Option<&str>, _>("deadline")?
+                && !future(deadline, at)?
+            {
+                valid = false;
+                continue;
+            }
+            observed = Some(at);
+            at
+        };
+        let Some(start) = row.try_get::<Option<&str>, _>("starts_at")? else {
+            valid = false;
+            continue;
+        };
+        if !row.try_get::<bool, _>("planned")? || !future(start, at)? {
+            valid = false;
         }
     }
-    sqlx::query("close offer_mail_schedule")
-        .persistent(false)
-        .execute(db)
-        .await?;
     Ok(valid && observed.is_some())
 }
 

@@ -20,6 +20,7 @@ pub(super) async fn children(
         .await?,
     )?;
     let comments=checked(sqlx::query_scalar::<_,String>("select id::text from private.resource_comments where job_id=any($1::text[]::uuid[]) order by id limit 50001").bind(jobs).fetch_all(&mut *db).await?)?;
+    let mut versions = Scope::submission_versions(db, &docs).await?;
     for (kind, items) in [
         ("assignment", claims),
         ("chat_room", rooms),
@@ -27,7 +28,12 @@ pub(super) async fn children(
         ("resource_comment", &comments),
     ] {
         for id in items {
-            let mut part = Scope::child(db, c, kind, id).await?;
+            let keys = if kind == "document" {
+                versions.remove(id).unwrap_or_default()
+            } else {
+                Vec::new()
+            };
+            let mut part = Scope::child(c, kind, id, keys)?;
             if admin_job {
                 part.academic();
                 part.0.retain(|(t, _)| {
@@ -83,11 +89,28 @@ pub(super) async fn run(db: &mut PgConnection, c: &Catalog, a: &Actor, id: &str)
             true,
         )
         .await?;
-        let sessions=array(&group(db,"select id::text from public.assignment_sessions where claim_id=any($1::text[]::uuid[]) order by id limit 50001",&claims).await?);
-        let messages=array(&group(db,"select id::text from public.messages where room_id=any($1::text[]::uuid[]) order by id limit 50001",&rooms).await?);
-        let w=array(&group(db,"select id::text from private.assignment_withdrawals where claim_id=any($1::text[]::uuid[]) order by id limit 50001",&claims).await?);
-        let subs=array(&ids(db,"select id::text from private.job_substitutions where job_id=$1::text::uuid and original_claim_id in(select id from public.job_claims where job_id=$1::text::uuid) and (accepted_claim_id is null or accepted_claim_id in(select id from public.job_claims where job_id=$1::text::uuid)) order by id limit 50001",&id).await?);
-        let repl=array(&group(db,"select id::text from private.replacement_offers where original_claim_id=any($1::text[]::uuid[]) and (replacement_claim_id is null or replacement_claim_id=any($1::text[]::uuid[])) order by id limit 50001",&claims).await?);
+        let query = "(select 0 kind,id::text id from public.assignment_sessions where claim_id=any($1::text[]::uuid[]) limit 50001)
+          union all (select 1,id::text from public.messages where room_id=any($2::text[]::uuid[]) limit 50001)
+          union all (select 2,id::text from private.assignment_withdrawals where claim_id=any($1::text[]::uuid[]) limit 50001)
+          union all (select 3,id::text from private.job_substitutions where job_id=$3::text::uuid and original_claim_id in(select id from public.job_claims where job_id=$3::text::uuid) and (accepted_claim_id is null or accepted_claim_id in(select id from public.job_claims where job_id=$3::text::uuid)) limit 50001)
+          union all (select 4,id::text from private.replacement_offers where original_claim_id=any($1::text[]::uuid[]) and (replacement_claim_id is null or replacement_claim_id=any($1::text[]::uuid[])) limit 50001)
+        ";
+        let mut rows = sqlx::query_as::<_, (i32, String)>(query)
+            .bind(&claims)
+            .bind(&rooms)
+            .bind(&id)
+            .fetch(&mut *db);
+        let mut groups = KeyGroups::<5>::new();
+        while let Some(row) = std::future::poll_fn(|cx| rows.as_mut().poll_next(cx)).await {
+            groups.push(row?)?;
+        }
+        drop(rows);
+        let [sessions, messages, w, subs, repl] = groups.sorted();
+        let sessions = array(&sessions);
+        let messages = array(&messages);
+        let w = array(&w);
+        let subs = array(&subs);
+        let repl = array(&repl);
         let cl = array(&claims);
         s.add(
             "private.claim_revenue_ledger",

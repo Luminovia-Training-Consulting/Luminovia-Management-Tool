@@ -72,7 +72,8 @@ impl Scope {
         let mut s = match kind {
             "account" => other::account(db, c, &id).await?,
             "document" => {
-                let mut doc = Self::child(db, c, kind, &id).await?;
+                let mut versions = Self::submission_versions(db, std::slice::from_ref(&id)).await?;
+                let mut doc = Self::child(c, kind, &id, versions.remove(&id).unwrap_or_default())?;
                 other::document(db, &mut doc, &id).await?;
                 doc
             }
@@ -245,10 +246,36 @@ impl Scope {
         }
         Ok(s)
     }
-    async fn child(db: &mut PgConnection, c: &Catalog, kind: &str, id: &str) -> Result<Self> {
+    async fn submission_versions(
+        db: &mut PgConnection,
+        docs: &[String],
+    ) -> Result<BTreeMap<String, Vec<String>>> {
+        let mut groups = BTreeMap::<String, Vec<String>>::new();
+        if docs.is_empty() {
+            return Ok(groups);
+        }
+        // Keep the independent per-document limit while fetching all submission keys together.
+        let mut rows = sqlx::query_as::<_, (String, String)>(
+            "select v.document_id::text, s.version_id::text
+             from private.course_submissions s join public.document_versions v on v.id=s.version_id
+             where v.document_id=any($1::text[]::uuid[])",
+        )
+        .bind(docs)
+        .fetch(db);
+        while let Some(row) = std::future::poll_fn(|cx| rows.as_mut().poll_next(cx)).await {
+            let (document, version) = row?;
+            let versions = groups.entry(uuid(&document)?).or_default();
+            if versions.len() >= LIMIT {
+                return Err(ReadError::TooLarge);
+            }
+            versions.push(uuid(&version)?);
+        }
+        Ok(groups)
+    }
+    fn child(c: &Catalog, kind: &str, id: &str, mut versions: Vec<String>) -> Result<Self> {
         let mut s = Self::base(c, kind, id)?;
         if kind == "document" {
-            let versions=ids(db,"select s.version_id::text from private.course_submissions s join public.document_versions v on v.id=s.version_id where v.document_id=$1::text::uuid order by s.version_id limit 50001",id).await?;
+            versions.sort_unstable();
             if !versions.is_empty() {
                 let pos =
                     s.0.iter()
@@ -373,4 +400,28 @@ async fn ids(db: &mut PgConnection, sql: &'static str, id: &str) -> Result<Vec<S
 }
 fn array(ids: &[String]) -> String {
     format!("'{{{}}}'::uuid[]", ids.join(","))
+}
+
+// Each UNION arm returns a group index and at most LIMIT + 1 UUIDs.
+// An overflowing arm invalidates the entire plan. Canonical UUID text sorts
+// in the same order as PostgreSQL UUID bytes, independent of DB collation.
+struct KeyGroups<const N: usize>([Vec<String>; N]);
+impl<const N: usize> KeyGroups<N> {
+    fn new() -> Self {
+        Self(std::array::from_fn(|_| Vec::new()))
+    }
+    fn push(&mut self, (group, raw): (i32, String)) -> Result<()> {
+        let ids = self.0.get_mut(group as usize).ok_or(INVALID)?;
+        if ids.len() >= LIMIT {
+            return Err(ReadError::TooLarge);
+        }
+        ids.push(uuid(&raw)?);
+        Ok(())
+    }
+    fn sorted(mut self) -> [Vec<String>; N] {
+        for ids in &mut self.0 {
+            ids.sort_unstable();
+        }
+        self.0
+    }
 }

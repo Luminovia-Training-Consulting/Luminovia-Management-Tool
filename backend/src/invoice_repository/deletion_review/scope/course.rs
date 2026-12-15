@@ -29,10 +29,27 @@ pub(super) async fn run(db: &mut PgConnection, c: &Catalog, a: &Actor, id: &str)
                 s.0.extend(Scope::base(c, "job", job)?.0)
             }
         }
-        let claims=ids(db,"select c.id::text from public.job_claims c join public.jobs j on j.id=c.job_id where j.course_run_id=$1::text::uuid order by c.id limit 50001",id).await?;
-        let rooms=ids(db,"select id::text from public.chat_rooms r where
- (kind='lecturer_course' and job_id in(select id from public.jobs where course_run_id=$1::text::uuid) and (course_run_id is null or course_run_id=$1::text::uuid))
- or (kind='participant_course' and course_run_id=$1::text::uuid and job_id is null) order by id limit 50001",id).await?;
+        let mut rows = sqlx::query_as::<_, (i32, String)>(
+            "select 0 as kind, id::text from (
+                 select c.id from public.job_claims c join public.jobs j on j.id=c.job_id
+                 where j.course_run_id=$1::text::uuid limit 50001
+             ) claims
+             union all
+             select 1 as kind, id::text from (
+                 select r.id from public.chat_rooms r where
+                  (kind='lecturer_course' and job_id in(select id from public.jobs where course_run_id=$1::text::uuid) and (course_run_id is null or course_run_id=$1::text::uuid))
+                  or (kind='participant_course' and course_run_id=$1::text::uuid and job_id is null)
+                 limit 50001
+             ) rooms",
+        )
+        .bind(id)
+        .fetch(&mut *db);
+        let mut groups = KeyGroups::<2>::new();
+        while let Some(row) = std::future::poll_fn(|cx| rows.as_mut().poll_next(cx)).await {
+            groups.push(row?)?;
+        }
+        drop(rows);
+        let [claims, rooms] = groups.sorted();
         job::children(db, c, &mut s, &jobs, &claims, &rooms, false).await?;
         if !jobs.is_empty() {
             s.add(

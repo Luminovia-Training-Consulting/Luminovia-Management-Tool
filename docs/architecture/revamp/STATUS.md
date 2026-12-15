@@ -43,6 +43,11 @@ Deletion previews resolve table permissions once per snapshot. Rust groups up to
 eight UUID lookups and twelve reference checks per statement, streams row
 fingerprints and preserves the existing digest order. Restricted tables still
 expose only their review digests. Confirmation rebuilds the snapshot under lock.
+Course and job previews stream related keys in groups with independent limits.
+A single lookup maps submissions to all documents for each job or course.
+The mail worker streams schedule facts and Rust checks publication eligibility.
+Storage accounting streams byte counts and checks owner and installation limits
+without exposing object names.
 
 The Rust calendar checks requested sessions in start order for each run,
 class, room and venue. Sessions that meet at an endpoint do not conflict.
