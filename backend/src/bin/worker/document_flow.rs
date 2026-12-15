@@ -10,7 +10,7 @@ use axum::{
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-const MAX_STORED: usize = 100 * 1024 * 1024;
+use luminovia_backend::upload_policy::MAX_FILE_SIZE as MAX_STORED;
 const MAX_PDF: usize = 5 * 1024 * 1024;
 
 #[derive(Deserialize)]

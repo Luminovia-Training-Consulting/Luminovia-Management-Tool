@@ -1,6 +1,20 @@
 use sha2::{Digest, Sha256};
 
-const MAX_DOCUMENT_BYTES: usize = 100 * 1024 * 1024;
+use luminovia_backend::upload_policy::MAX_FILE_SIZE as MAX_DOCUMENT_BYTES;
+
+pub(super) enum CleanError {
+    Storage(u16),
+    Integrity,
+}
+
+impl CleanError {
+    pub(super) fn status(self) -> u16 {
+        match self {
+            Self::Storage(code) => code,
+            Self::Integrity => 409,
+        }
+    }
+}
 
 enum ObjectRead {
     Download,
@@ -17,20 +31,14 @@ impl super::document_http::Service {
         exact_size: Option<usize>,
         expected_sha256: &str,
     ) -> Result<Vec<u8>, ()> {
-        const UNAVAILABLE: () = ();
-        if !valid_digest(expected_sha256) {
-            return Err(());
-        }
-        let bytes = self
-            .clean(object_path, exact_size.unwrap_or(MAX_DOCUMENT_BYTES))
-            .await
-            .map_err(|_| ())?;
-        if exact_size.is_some_and(|size| bytes.len() != size)
-            || !digest_matches(&bytes, expected_sha256)
-        {
-            return Err(UNAVAILABLE);
-        }
-        Ok(bytes)
+        self.checked_clean(
+            object_path,
+            exact_size.unwrap_or(MAX_DOCUMENT_BYTES),
+            exact_size.is_some(),
+            Some(expected_sha256),
+        )
+        .await
+        .map_err(|_| ())
     }
 
     pub(super) async fn exists(&self, path: &str) -> Result<bool, u16> {
@@ -51,27 +59,52 @@ impl super::document_http::Service {
         }
     }
     pub(super) async fn clean(&self, path: &str, maximum: usize) -> Result<Vec<u8>, u16> {
-        let mut bytes = Vec::with_capacity(maximum.min(64 * 1024));
-        self.stream_object(ObjectRead::Download, path, maximum, |chunk| {
-            bytes.extend_from_slice(chunk)
-        })
-        .await?
-        .ok_or(404u16)?;
-        Ok(bytes)
+        self.checked_clean(path, maximum, false, None)
+            .await
+            .map_err(CleanError::status)
     }
 
-    pub(super) async fn quarantine(
+    // Keep the response private until the bounded stream ends and both
+    // declared length and digest have been checked. Some historic records
+    // provide only a size cap, or have no stored checksum.
+    pub(super) async fn checked_clean(
         &self,
         path: &str,
         maximum: usize,
-    ) -> Result<Option<Vec<u8>>, u16> {
+        exact: bool,
+        expected: Option<&str>,
+    ) -> Result<Vec<u8>, CleanError> {
+        if expected.is_some_and(|sha| !valid_digest(sha)) {
+            return Err(CleanError::Integrity);
+        }
+        let mut digest = expected.map(|sha| (Sha256::new(), sha));
         let mut bytes = Vec::with_capacity(maximum.min(64 * 1024));
         let size = self
-            .stream_object(ObjectRead::Quarantine, path, maximum, |chunk| {
-                bytes.extend_from_slice(chunk)
+            .stream_object(ObjectRead::Download, path, maximum, |chunk| {
+                if let Some((hasher, _)) = &mut digest {
+                    hasher.update(chunk);
+                }
+                bytes.extend_from_slice(chunk);
             })
-            .await?;
-        Ok(size.map(|_| bytes))
+            .await
+            .map_err(CleanError::Storage)?
+            .ok_or(CleanError::Storage(404))?;
+        if (exact && size != maximum)
+            || digest.is_some_and(|(hasher, sha)| !matches_hash(&hasher.finalize(), sha))
+        {
+            return Err(CleanError::Integrity);
+        }
+        Ok(bytes)
+    }
+
+    pub(super) async fn quarantine_matches(
+        &self,
+        path: &str,
+        size: usize,
+        expected: &str,
+    ) -> Result<bool, u16> {
+        self.object_matches(ObjectRead::Quarantine, path, size, expected)
+            .await
     }
 
     // A retry only needs proof of identical contents. Never allocate a
@@ -82,14 +115,23 @@ impl super::document_http::Service {
         size: usize,
         expected: &str,
     ) -> Result<bool, u16> {
+        self.object_matches(ObjectRead::VerifyExisting, path, size, expected)
+            .await
+    }
+
+    async fn object_matches(
+        &self,
+        mode: ObjectRead,
+        path: &str,
+        size: usize,
+        expected: &str,
+    ) -> Result<bool, u16> {
         if !valid_digest(expected) {
             return Err(409);
         }
         let mut digest = Sha256::new();
         let Some(actual) = self
-            .stream_object(ObjectRead::VerifyExisting, path, size, |chunk| {
-                digest.update(chunk)
-            })
+            .stream_object(mode, path, size, |chunk| digest.update(chunk))
             .await?
         else {
             return Ok(false);
@@ -150,10 +192,6 @@ impl super::document_http::Service {
 }
 fn valid_digest(value: &str) -> bool {
     value.len() == 64 && value.bytes().all(|byte| byte.is_ascii_hexdigit())
-}
-
-pub(super) fn digest_matches(bytes: &[u8], expected: &str) -> bool {
-    matches_hash(&Sha256::digest(bytes), expected)
 }
 
 fn matches_hash(digest: &sha2::digest::Output<Sha256>, expected: &str) -> bool {

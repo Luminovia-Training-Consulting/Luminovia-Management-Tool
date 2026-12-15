@@ -1,11 +1,11 @@
 //! Standard caller-authorized clean-file download, with audit and a final
 //! version/access check before the bytes leave the service.
-use super::document_store::digest_matches;
 use super::{document_session::uuid, file_download_http::Service};
+use luminovia_backend::upload_policy::canonical_sha256 as valid_digest;
 use serde_json::{Value, json};
 use unicode_normalization::UnicodeNormalization;
 
-const MAX_FILE_SIZE: usize = 100 * 1024 * 1024;
+use luminovia_backend::upload_policy::MAX_FILE_SIZE;
 
 pub(super) async fn handle(
     service: &Service,
@@ -95,18 +95,19 @@ pub(super) async fn handle(
         .filter(|mime| !mime.is_empty())
         .ok_or((503, "download_unavailable"))?;
 
-    let bytes = service.clean(object_path, size).await.map_err(|status| {
-        if status == 409 {
-            (409, "file_not_clean")
-        } else if status == 404 {
-            (404, "file_not_found")
-        } else {
-            (503, "download_unavailable")
-        }
-    })?;
-    if bytes.len() != size || sha256.is_some_and(|expected| !digest_matches(&bytes, expected)) {
-        return Err((409, "file_not_clean"));
-    }
+    let bytes = service
+        .checked_clean(object_path, size, true, sha256)
+        .await
+        .map_err(|error| {
+            let status = error.status();
+            if status == 409 {
+                (409, "file_not_clean")
+            } else if status == 404 {
+                (404, "file_not_found")
+            } else {
+                (503, "download_unavailable")
+            }
+        })?;
 
     // The visibility query is repeated after the Storage read because the
     // caller may have lost resource access while the download was in flight.
@@ -189,13 +190,6 @@ fn same_version(before: &Value, after: &Value) -> bool {
         ]
         .iter()
         .all(|key| before.get(*key) == after.get(*key))
-}
-
-fn valid_digest(value: &str) -> bool {
-    value.len() == 64
-        && value
-            .bytes()
-            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
 }
 
 pub(super) fn download_disposition(input: &str) -> String {

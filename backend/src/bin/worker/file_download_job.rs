@@ -1,6 +1,5 @@
 //! Caller scoped job source downloads. The metadata RPC establishes the
 //! authorized source and is rechecked around storage reads and the audit.
-use super::document_store::digest_matches;
 use super::file_download_standard::download_disposition;
 use serde_json::{Value, json};
 
@@ -54,13 +53,17 @@ pub(super) async fn handle(
         return Ok((Vec::new(), String::new(), String::new()));
     }
 
-    let bytes = match service.clean(&path, source.limit).await {
+    let bytes = match service
+        .checked_clean(&path, source.limit, false, Some(&source.sha256))
+        .await
+        .map_err(super::document_store::CleanError::status)
+    {
         Ok(bytes) => bytes,
         Err(404) => return Err((404, "file_not_found")),
         Err(409) => return Err((409, "file_not_clean")),
         Err(_) => return Err((503, "download_unavailable")),
     };
-    if bytes.is_empty() || !digest_matches(&bytes, &source.sha256) {
+    if bytes.is_empty() {
         return Err((409, "file_not_clean"));
     }
     if !matches_source(

@@ -320,25 +320,25 @@ impl Version<'_> {
             return self.finish().await;
         }
         let size = bytes.len();
-        let read = || self.service.quarantine(self.path, size);
-        let map = |e| if e == 409 { CONFLICT } else { FAILED };
-        let stored = match read().await.map_err(map)? {
-            Some(data) => {
-                drop(bytes);
-                data
-            }
-            None => {
-                let ack = writes.begin().map_err(|_| DELETION)?;
-                self.service
-                    .upload(false, self.path, self.mime, bytes.into())
-                    .await
-                    .map_err(|_| FAILED)?;
-                ack.acknowledge();
-                read().await.map_err(map)?.ok_or(FAILED)?
-            }
+        // The validated upload and its SHA-256 originate in the same
+        // blocking task. Reuse those immutable bytes only after proving
+        // the quarantine object has exactly that size and digest.
+        let stored = bytes::Bytes::from(bytes);
+        let read = || {
+            self.service
+                .quarantine_matches(self.path, size, self.digest)
         };
-        if stored.len() != size || !super::document_store::digest_matches(&stored, self.digest) {
-            return Err(CONFLICT);
+        let map = |e| if e == 409 { CONFLICT } else { FAILED };
+        if !read().await.map_err(map)? {
+            let ack = writes.begin().map_err(|_| DELETION)?;
+            self.service
+                .upload(false, self.path, self.mime, stored.clone())
+                .await
+                .map_err(|_| FAILED)?;
+            ack.acknowledge();
+            if !read().await.map_err(map)? {
+                return Err(FAILED);
+            }
         }
         self.record(lease, "start", None, invoice).await?;
         let verdict = super::upload_scan::scan(&stored).await;
@@ -384,7 +384,7 @@ impl Version<'_> {
         } else {
             let ack = writes.begin().map_err(|_| DELETION)?;
             self.service
-                .upload(true, self.path, self.mime, stored.into())
+                .upload(true, self.path, self.mime, stored)
                 .await
                 .map_err(|_| FAILED)?;
             ack.acknowledge();

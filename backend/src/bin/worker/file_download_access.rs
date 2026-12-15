@@ -1,8 +1,9 @@
 //! Caller-scoped authorization and integrity checks for legacy file downloads.
+use super::document_store::CleanError;
 use super::file_download_http::Service;
 use super::file_download_standard::download_disposition as disposition;
+use luminovia_backend::upload_policy::canonical_sha256 as digest;
 use serde_json::{Value, json};
-use sha2::{Digest, Sha256};
 
 const MAX_BYTES: usize = 10 * 1024 * 1024;
 type Failure = (u16, &'static str);
@@ -246,38 +247,21 @@ async fn verified(
     size: usize,
     sha: &str,
 ) -> Result<Vec<u8>, Failure> {
-    let bytes = service
-        .clean(path, size)
+    service
+        .checked_clean(path, size, true, Some(sha))
         .await
-        .map_err(|_| (503, "download_unavailable"))?;
-    let digest = format!("{:x}", Sha256::digest(&bytes));
-    if bytes.len() != size || digest != sha {
-        return Err((503, "download_integrity_failed"));
-    }
-    Ok(bytes)
+        .map_err(|error| match error {
+            CleanError::Integrity => (503, "download_integrity_failed"),
+            CleanError::Storage(_) => (503, "download_unavailable"),
+        })
 }
 
 fn uuid(value: Option<&str>) -> bool {
-    value.is_some_and(|v| {
-        v.len() == 36
-            && v.bytes().enumerate().all(|(i, b)| {
-                if matches!(i, 8 | 13 | 18 | 23) {
-                    b == b'-'
-                } else {
-                    b.is_ascii_hexdigit()
-                }
-            })
-    })
+    value.is_some_and(super::document_session::uuid)
 }
 fn lower(value: &str) -> String {
     value.to_ascii_lowercase()
 }
 fn integer(value: &Value, min: u64, max: u64) -> bool {
     value.as_u64().is_some_and(|n| n >= min && n <= max)
-}
-fn digest(value: &str) -> bool {
-    value.len() == 64
-        && value
-            .bytes()
-            .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
 }
