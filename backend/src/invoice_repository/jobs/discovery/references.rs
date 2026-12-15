@@ -1,5 +1,4 @@
 use super::*;
-use crate::invoice_repository::contracts::coverage;
 use std::collections::HashSet;
 mod confirmation;
 pub(in crate::invoice_repository::jobs) use confirmation::{
@@ -149,26 +148,14 @@ pub(in crate::invoice_repository::jobs) async fn recommended(
         return Ok(json!([]));
     }
     let busy = ranking::occupied(db).await?;
-    let contracts=bounded(sqlx::query("select id::text,parent_contract_id::text,effective_from::text,expires_at::text,status,revoked_at is not null as revoked from private.discovery_contracts order by version desc limit $1").bind(LIMIT).fetch_all(&mut *db).await?)?;
     let mut entries = HashMap::new();
     for (key, j) in load(db, None, true, true).await? {
         if !j.open(actor.now)? || ranking::conflicts(&busy, &j.times) {
             continue;
         }
-        let end = j.times.iter().map(|s| s.1).max().ok_or(INVALID)?;
-        if j.flag("requires_contract")?
-            && coverage(
-                &contracts,
-                j.times[0].0.as_microsecond(),
-                end.as_microsecond(),
-            )?
-            .is_none()
-        {
-            continue;
-        }
         entries.insert(key, j);
     }
-    let matching = dashboard::recommendations(db, &entries, false).await?;
+    let matching = dashboard::recommendations(db, &entries, dashboard::Mode::Recommended).await?;
     if matching.is_empty() {
         return Ok(json!([]));
     }

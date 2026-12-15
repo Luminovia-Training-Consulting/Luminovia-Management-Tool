@@ -237,24 +237,28 @@ async fn matching(db: &mut PgConnection, key: &str, course: bool) -> Result<Vec<
     if candidates.is_empty() {
         return Ok(vec![]);
     }
-    let mut topics = BTreeMap::new();
-    let mut active = BTreeSet::new();
-    for (id,parent,archived) in bounded(sqlx::query_as::<_,(String,Option<String>,bool)>("select id::text,parent_id::text,archived_at is not null from private.notice_taxonomy limit 50001")
-        .fetch_all(&mut *db).await?)?{
-        if !archived{active.insert(id.clone());}
-        topics.insert(id,parent);
-    }
-    let index = Areas::new(&topics);
-    let required = bounded(
+    let required_topics = bounded(
         sqlx::query_scalar::<_, String>(
             "select topic_id::text from private.np_subjects limit 50001",
         )
         .fetch_all(&mut *db)
         .await?,
-    )?
-    .into_iter()
-    .map(|t| index.get(&t))
-    .collect::<BTreeSet<_>>();
+    )?;
+    let mut topics = BTreeMap::new();
+    let mut active = BTreeSet::new();
+    if !required_topics.is_empty() {
+        for (id,parent,archived) in bounded(sqlx::query_as::<_,(String,Option<String>,bool)>("select id::text,parent_id::text,archived_at is not null from private.notice_taxonomy limit 50001")
+            .fetch_all(&mut *db).await?)? {
+            if !archived {active.insert(id.clone());}
+            topics.insert(id,parent);
+        }
+    }
+    let index = Areas::new(&topics);
+    let required = required_topics
+        .into_iter()
+        .map(|t| index.get(&t))
+        .collect::<BTreeSet<_>>();
+    let requires_contract = !course && flag(&job, "requires_contract")?;
     let mut selected = Vec::new();
     for chunk in candidates.chunks(256) {
         let ids = chunk
@@ -266,26 +270,32 @@ async fn matching(db: &mut PgConnection, key: &str, course: bool) -> Result<Vec<
         } else {
             busy(db, &ids, &dates).await?
         };
-        let mut contracts = BTreeMap::<String, Vec<PgRow>>::new();
-        if !course && flag(&job, "requires_contract")? {
-            for c in bounded(sqlx::query("select id::text,user_id::text,parent_contract_id::text,status::text,
-                effective_from::text,expires_at::text,revoked_at is not null revoked from private.np_contracts
-                where user_id=any($1::text[]::uuid[]) order by user_id,version desc limit 50001")
-                .bind(&ids).fetch_all(&mut *db).await?)?{
-                contracts.entry(c.try_get("user_id")?).or_default().push(c);
-            }
-        }
-        let mut credentials = BTreeMap::<String, BTreeMap<String, PgRow>>::new();
-        for row in bounded(sqlx::query("select user_id::text,topic_id::text,verified,valid_until::text,evidence from private.np_credentials
-            where user_id=any($1::text[]::uuid[]) limit 50001").bind(&ids).fetch_all(&mut *db).await?)?{
-            credentials.entry(row.try_get("user_id")?).or_default().insert(row.try_get("topic_id")?,row);
-        }
+        let mut available = Vec::new();
+        let mut needs_contract = Vec::new();
         for (person, id) in chunk.iter().zip(ids) {
             if unavailable.contains(id) {
                 continue;
             }
-            if !course
-                && flag(&job, "requires_contract")?
+            let exempt = flag(person, "exempt")?;
+            if requires_contract && !exempt {
+                needs_contract.push(id);
+            }
+            available.push((person, id, exempt));
+        }
+        let mut contracts = BTreeMap::<String, Vec<PgRow>>::new();
+        if !needs_contract.is_empty() {
+            for c in bounded(sqlx::query("select id::text,user_id::text,parent_contract_id::text,status::text,
+                effective_from::text,expires_at::text,revoked_at is not null revoked from private.np_contracts
+                where user_id=any($1::text[]::uuid[]) order by user_id,version desc limit 50001")
+                .bind(&needs_contract).fetch_all(&mut *db).await?)?{
+                contracts.entry(c.try_get("user_id")?).or_default().push(c);
+            }
+        }
+        let mut eligible = Vec::new();
+        let mut needs_credentials = Vec::new();
+        for (person, id, exempt) in available {
+            if requires_contract
+                && !exempt
                 && coverage(
                     contracts.get(id).map(Vec::as_slice).unwrap_or_default(),
                     dates.first,
@@ -295,6 +305,24 @@ async fn matching(db: &mut PgConnection, key: &str, course: bool) -> Result<Vec<
             {
                 continue;
             }
+            if !exempt
+                && (!required.is_empty()
+                    || person
+                        .try_get::<Option<Vec<String>>, _>("qualifications")?
+                        .is_some_and(|q| !q.is_empty()))
+            {
+                needs_credentials.push(id);
+            }
+            eligible.push((person, id));
+        }
+        let mut credentials = BTreeMap::<String, BTreeMap<String, PgRow>>::new();
+        if !needs_credentials.is_empty() {
+            for row in bounded(sqlx::query("select user_id::text,topic_id::text,verified,valid_until::text,evidence from private.np_credentials
+                where user_id=any($1::text[]::uuid[]) limit 50001").bind(&needs_credentials).fetch_all(&mut *db).await?)?{
+                credentials.entry(row.try_get("user_id")?).or_default().insert(row.try_get("topic_id")?,row);
+            }
+        }
+        for (person, id) in eligible {
             let credentials = credentials.remove(id).unwrap_or_default();
             let areas = credentials
                 .keys()
