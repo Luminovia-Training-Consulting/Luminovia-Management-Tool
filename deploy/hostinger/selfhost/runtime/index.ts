@@ -517,7 +517,7 @@ Deno.serve({onError}, async (req: Request) => {
                 context: {supervisor: {requestAbsentTimeoutMs}},
                 noModuleCache,
                 staticPatterns:
-                    service_name === "course-documents"
+                    !storageOnly && service_name === "course-documents"
                         ? ["/home/deno/functions/course-documents/assets/DejaVuSans.ttf"]
                         : [],
                 importMapPath,

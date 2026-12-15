@@ -879,16 +879,21 @@ export function createRelease(options) {
         collected,
         true,
     );
-    // The pinned PDF bundle and its notices ship with the worker. Its
-    // build-only imports belong to the checkout.
+    // The mixed profile needs the pinned PDF bundle. Keep its notices in
+    // both profiles, and exclude build-only imports from all releases.
     collected.delete("supabase/functions/course-documents/vendor-source.ts");
     if (storageOnly) {
         // The standalone updater must recognize precisely the same retired modules.
         const controller = readWorkerInput(join(sourceRoot, "deploy/hostinger/updates/updater.py")).toString("utf8");
         const inventory = controller.match(/^RETIRED_EDGE_MODULES = frozenset\((\[[^\]]+\])\)$/m);
         if (!inventory) throw new Error("Missing native Edge retirement inventory.");
+        const retiredPdfRuntime = new Set([
+            "supabase/functions/course-documents/vendor/pdf-runtime.js",
+            "supabase/functions/course-documents/vendor/pdf-runtime.d.ts",
+        ]);
         for (const path of JSON.parse(inventory[1])) {
-            if (!/^supabase\/functions\/[a-z_-]+\/[a-z_-]+\.ts$/.test(path))
+            if (!/^supabase\/functions\/[a-z_-]+\/[a-z_-]+\.ts$/.test(path) &&
+                !retiredPdfRuntime.has(path))
                 throw new Error("Invalid retired Edge path.");
             collected.delete(path);
         }

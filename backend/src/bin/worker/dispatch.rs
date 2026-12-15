@@ -165,6 +165,19 @@ impl Worker {
             ("files", "document_input") => return Ok(file_worker::document_input(body)),
             ("files", "upload_input") => return Ok(file_worker::upload_input(body)),
             ("files", "validate_avatar") => return Ok(file_worker::validate_avatar(body)),
+            ("files", "render_pdf") => {
+                // Keep CPU-bound font shaping off the async executor. A timed-out
+                // request holds its permit until the blocking work really ends.
+                static PDF_SLOTS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(2);
+                let permit = PDF_SLOTS.acquire().await.map_err(|_| STORAGE)?;
+                let input = body.to_owned();
+                return tokio::task::spawn_blocking(move || {
+                    let _permit = permit;
+                    file_worker::render_pdf(&input)
+                })
+                .await
+                .map_err(|_| STORAGE);
+            }
             ("files", "scanner_policy") => return Ok(file_worker::scanner_policy(body)),
             ("files", "scanner_receipt") => return Ok(file_worker::scanner_receipt(body)),
             ("files", "file_request") => return Ok(file_worker::file_request(body)),

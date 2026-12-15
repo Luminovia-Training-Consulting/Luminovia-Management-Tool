@@ -945,7 +945,7 @@ remain in place. The compatibility profile still ships the legacy adapters.
 
 The files worker now selects the authorization operation and parameters for
 course documents in storage-only mode. The Edge handler still authenticates,
-reads storage, renders output and rechecks access before release. LTI AGS
+reads storage, invokes the private renderer and rechecks access before release. LTI AGS
 line item URLs come from the configured platform endpoint and matched route.
 Rust verifies item identity and parses time values. The identity worker
 classifies explicit Auth invitation refusals using status and code only.
@@ -987,3 +987,24 @@ for avatars, logos and app icons. The publisher checks the bytes again before
 writing. The storage-only package omits the JavaScript PNG parser. The file
 adapter streams course source PDFs with the grant's byte limit and verifies
 the digest before audit and final authorization.
+
+### File policy and document output
+
+The files worker classifies the twelve scoped upload modes and three LMS
+download modes. It checks multipart requirements and returns the byte limit
+before the adapter reads a file. The scanner target comes from deployment
+settings. Rust validates the scanner policy and the UTC definition timestamp.
+A failed policy lookup or stale scanner receipt blocks promotion.
+
+In storage-only mode, the private `render_pdf` operation produces assignment
+confirmations, earnings statements, attendance reports, completion records
+and qualification passports. It accepts authorized text lines and presentation
+metadata only. Krilla and Rustybuzz use the embedded DejaVu Sans font.
+The worker permits two concurrent renders, with a 500-page and 5 MiB output
+limit per PDF. The private request envelope remains limited to 4 MiB.
+A missing glyph returns the existing HTTP 422 error. Files are released only
+after the handler rechecks the caller and the original document facts.
+
+The mixed deployment retains the Deno PDF implementation. Storage-only
+releases omit the renderer and its vendor bundle. On older installations,
+an unrecorded JavaScript file may remain on disk without being loaded.

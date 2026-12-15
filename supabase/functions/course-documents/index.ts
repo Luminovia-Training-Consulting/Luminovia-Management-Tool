@@ -3,6 +3,7 @@ import {documentFacts} from "./rust-facts.ts";
 import {withRequestLogging} from "../_shared/request-logging.ts";
 import {createClient} from "npm:@supabase/supabase-js@2.119.0";
 import {createCourseDocumentHandler, type DocumentCommand, type DownloadPlan} from "./handler.ts";
+import {renderNativePdf} from "./native-pdf.ts";
 
 const url = Deno.env.get("SUPABASE_URL") ?? "",
     key = Deno.env.get("SUPABASE_ANON_KEY") ?? "";
@@ -78,6 +79,7 @@ Deno.serve(withRequestLogging("course-documents",
             return result.data;
         },
         render: async (kind, facts) => {
+            if (storageOnly) return await renderNativePdf(kind, facts);
             // Attachment downloads and CSV requests do not need the PDF runtime.
             const {renderPackagedFactPdf} = await import("./pdf-render.ts");
             return await renderPackagedFactPdf(kind, facts);

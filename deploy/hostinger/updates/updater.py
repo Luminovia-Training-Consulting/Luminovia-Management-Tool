@@ -70,6 +70,9 @@ RETIRED_EDGE_MODULES = frozenset([
     "supabase/functions/course-documents/legacy.ts",
     "supabase/functions/course-documents/passport.ts",
     "supabase/functions/course-documents/pdf.ts",
+    "supabase/functions/course-documents/pdf-render.ts",
+    "supabase/functions/course-documents/vendor/pdf-runtime.js",
+    "supabase/functions/course-documents/vendor/pdf-runtime.d.ts",
     "supabase/functions/files/evidence-legacy.ts",
     "supabase/functions/files/avatar.ts",
     "supabase/functions/files/academy-pwa-assets.ts",
@@ -3070,7 +3073,11 @@ class Updater:
             omitted = self.direct_edge_modules()
             self.state["installedEdgeHashes"] = {
                 item["path"]: item["sha256"] for item in manifest["files"]
-                if item["path"] not in omitted and item["path"].startswith("supabase/functions/") and item["path"].endswith(".ts")
+                if item["path"] not in omitted and item["path"].startswith("supabase/functions/")
+                and (item["path"].endswith(".ts") or item["path"] in {
+                    "supabase/functions/course-documents/vendor/pdf-runtime.js",
+                    "supabase/functions/course-documents/vendor/pdf-runtime.d.ts",
+                })
             }
             self.state.update(
                 {"status": "updated", "currentCommit": commit, "previousCommit": self.state.get("currentCommit"), "lastSuccessAt": now(), "failedCommit": None, "failureCode": None, "manualRecoveryRequired": False, "forwardRetryAvailable": False, "bootstrapApproved": False, "appliedMigrationVersions": [item[0] for item in pending], "lastUpdateMode": mode, "lastAttemptMode": mode, "backupCreatedForCurrentUpdate": mode == "full", "installedRuntimeFiles": runtime_files, "networkRetryAttempts": 0, "nextNetworkRetryAt": None})
