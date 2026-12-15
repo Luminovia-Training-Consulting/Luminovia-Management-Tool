@@ -35,7 +35,7 @@ async fn window(
     let mut dates = Dates::new();
     let slots=bounded(sqlx::query("select s.claim_id::text,s.starts_at::text,s.ends_at::text from private.earning_session_inputs s
  where s.superseded is null and s.claim_id in (
- select x.claim_id from private.earning_session_inputs x join private.earning_claim_inputs c on c.claim_id=x.claim_id
+ select x.claim_id from private.earning_session_inputs x join private.earning_base c on c.claim_id=x.claim_id
  where x.superseded is null and x.starts_at >= $1::text::timestamptz and x.starts_at < $2::text::timestamptz and ($3 or c.lecturer_id=auth.uid())) limit $4")
  .bind(utc(from)).bind(utc(until)).bind(all).bind(LIMIT).fetch_all(db).await?)?;
     for row in slots {
@@ -152,9 +152,17 @@ struct Total {
     invoiced: i128,
     paid: i128,
 }
-const CLAIMS: &str = "select claim_id::text,lecturer_id::text,lecturer_name,title,customer_name,status::text,amount::text,rate_unit::text,total_amount::text,currency,revised_amount,revised_unit,revised_total,created_at::text from private.earning_claim_inputs where claim_id=any($1::text[]::uuid[]) and ($2 or lecturer_id=auth.uid()) limit 1001";
+pub(in crate::invoice_repository) const VERSIONS: &str = "select claim_id::text,version from private.earning_versions where claim_id=any($1::text[]::uuid[]) and ($2 or lecturer_id=auth.uid()) limit 50001";
+pub(in crate::invoice_repository) const CLAIMS: &str = "select claim_id::text,lecturer_id::text,lecturer_name,title,customer_name,status::text,amount::text,rate_unit::text,total_amount::text,currency,revised_amount,revised_unit,revised_total,created_at::text from private.earning_base
+ join unnest($1::text[]::uuid[],$3::integer[]) picked(k,rev) on claim_id=picked.k
+ left join private.earning_terms m on claim_id=m.amended_claim and m.version=picked.rev
+ where (picked.rev is null or m.version is not null) and ($2 or lecturer_id=auth.uid()) limit 1001";
 pub(super) async fn read(db: &mut PgConnection, args: Input) -> Result<Value> {
-    let me=sqlx::query("select a.finance,a.time_zone,a.display_name from private.analytics_actor a").fetch_optional(&mut *db).await?.ok_or(ReadError::Denied)?;
+    let me =
+        sqlx::query("select a.finance,a.time_zone,a.display_name from private.analytics_actor a")
+            .fetch_optional(&mut *db)
+            .await?
+            .ok_or(ReadError::Denied)?;
     if args.p_all && !me.try_get::<bool, _>(0)? {
         return Err(ReadError::Denied);
     }
@@ -177,12 +185,26 @@ pub(super) async fn read(db: &mut PgConnection, args: Input) -> Result<Value> {
     let mut ledger = payments(db, &keys).await?;
     let mut entries = BTreeMap::new();
     let mut totals = BTreeMap::<String, Total>::new();
-    for row in sqlx::query(CLAIMS)
-        .bind(&keys)
+    let heads = super::super::amendments::reduce(
+        db,
+        sqlx::query(VERSIONS).bind(&keys).bind(args.p_all),
+        keys.len(),
+    )
+    .await?;
+    if heads.len() != keys.len() {
+        return Err(INVALID);
+    }
+    let (ids, versions): (Vec<_>, Vec<_>) = heads.into_iter().unzip();
+    let claims = sqlx::query(CLAIMS)
+        .bind(ids)
         .bind(args.p_all)
+        .bind(versions)
         .fetch_all(&mut *db)
-        .await?
-    {
+        .await?;
+    if claims.len() != keys.len() {
+        return Err(INVALID);
+    }
+    for row in claims {
         let text = |i: usize| row.try_get::<&str, _>(i);
         let revised = |i: usize| row.try_get::<Option<&str>, _>(i);
         let id = text(0)?;

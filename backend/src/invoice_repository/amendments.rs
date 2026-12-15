@@ -203,8 +203,12 @@ pub fn revision_statements(view: &str) -> &'static [&'static str] {
     use super::learning::assessment;
     use super::materials::catalogue;
     use super::settlement::reconciliation;
+    use super::{earnings, preferences::statement};
     use super::{forecast, staff, summary};
     match view {
+        "earning_versions" => &[earnings::VERSIONS, statement::VERSIONS],
+        "earning_terms" => &[earnings::CLAIMS, statement::CLAIMS],
+        "earning_reviews" => &[earnings::REVIEWS, earnings::CLAIMS],
         "grading_attempt_history" => &[attempt_history::GRADE_KEYS, attempt_history::GRADES],
         "paths_attempt_history" => &[attempt_history::PATH_KEYS, attempt_history::PATHS],
         "learning_grade_history" => &[assessment::GRADE_VERSIONS, assessment::GRADES],

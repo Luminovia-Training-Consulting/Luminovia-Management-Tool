@@ -14,7 +14,7 @@ pub(super) mod inbox;
 mod invitations;
 mod planner;
 pub(super) mod series;
-mod statement;
+pub(super) mod statement;
 type Result<T> = std::result::Result<T, ReadError>;
 const BAD: ReadError = ReadError::BadRequest;
 const STALE: ReadError = ReadError::Conflict;

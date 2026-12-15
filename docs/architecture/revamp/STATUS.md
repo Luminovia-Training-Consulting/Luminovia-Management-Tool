@@ -8,6 +8,13 @@ profile runs application commands in Rust. SQLx handles data access,
 transactions and row locks. PostgreSQL retains access controls and
 integrity constraints.
 
+The earnings snapshot, export and dated statement share the same Rust
+amendment selector. Only confirmed assignments use amendments. Cancellation
+records retain their original terms. Review requests are resolved by request
+time and then UUID before the resolution note is fetched. Refresh the reader
+before API activation for `earning_base`, `earning_versions`, `earning_terms`
+and `earning_reviews`.
+
 Weighted grading and competency decisions use the latest assignment
 attempt and its latest non-draft review. Rust selects both before checking
 release status, so an unreviewed resubmission supersedes old evidence.

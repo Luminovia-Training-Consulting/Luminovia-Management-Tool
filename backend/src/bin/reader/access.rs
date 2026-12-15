@@ -104,15 +104,13 @@ where (select operational from private.reader_identity) and (i.user_id=auth.uid(
  or exists(select from private.reader_grants where permission='finance.manage'))"#,
     ),
     Projection::new(
-        "earning_claim_inputs",
+        "earning_base",
         r#"select c.id as claim_id, c.job_id, c.lecturer_id, p.display_name as lecturer_name,
        j.title, customer.customer_name, c.created_at, c.status, c.amount,
-       c.rate_unit, c.total_amount, c.currency, amendment.amount as revised_amount,
-       amendment.rate_unit as revised_unit, amendment.total_amount as revised_total,
+       c.rate_unit, c.total_amount, c.currency,
        i.id as invoice_id, i.status as invoice_status, i.total_amount as invoice_total,
        i.series_approval_id is not null as series, a.gross_amount,
        i.exception_approval_id is not null as exceptional,
-       review.status as review_status, review.resolution_note,
        i.series_approval_id, i.exception_approval_id
 from public.job_claims c
 join public.jobs j on j.id=c.job_id and not j.company_internal
@@ -121,20 +119,25 @@ left join public.jobs customer on customer.id=j.id and exists(select from privat
 left join public.invoice_items item on item.claim_id=c.id and item.active and not item.interim
 left join public.invoices i on i.id=item.invoice_id
 left join private.invoice_series_approvals a on a.id=i.series_approval_id
-left join lateral (
-  select accepted->>'amount' as amount, accepted->>'rate_unit' as rate_unit,
-         accepted->>'total_amount' as total_amount
-  from private.assignment_amendments where claim_id=c.id and c.status='confirmed'
-  order by version desc limit 1
-) amendment on true
-left join lateral (
-  select status, resolution_note from private.invoice_review_requests
-  where claim_id=c.id and requested_by=c.lecturer_id
-  order by requested_at desc,id desc limit 1
-) review on true
 where c.status in ('confirmed','cancelled') and (select operational from private.reader_identity)
   and (exists(select from private.reader_grants where permission='finance.manage')
        or (exists(select from private.reader_roles where role in ('lecturer','senior_lecturer')) and c.lecturer_id=(select auth.uid())))"#,
+    ),
+    Projection::new(
+        "earning_versions",
+        "select c.claim_id,c.lecturer_id,m.version from private.earning_base c
+ left join private.assignment_amendments m on m.claim_id=c.claim_id and c.status='confirmed'",
+    ),
+    Projection::new(
+        "earning_terms",
+        "select c.claim_id as amended_claim,m.version,m.accepted->>'amount' as revised_amount,
+ m.accepted->>'rate_unit' as revised_unit,m.accepted->>'total_amount' as revised_total
+ from private.earning_base c join private.assignment_amendments m on m.claim_id=c.claim_id and c.status='confirmed'",
+    ),
+    Projection::new(
+        "earning_reviews",
+        "select c.claim_id as reviewed_claim,r.id as review_id,r.requested_at,r.status as review_status,r.resolution_note
+ from private.earning_base c join private.invoice_review_requests r on r.claim_id=c.claim_id and r.requested_by=c.lecturer_id",
     ),
     Projection::new(
         "earning_session_inputs",
