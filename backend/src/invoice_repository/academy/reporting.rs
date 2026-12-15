@@ -34,8 +34,7 @@ pub(super) async fn participation(db: &mut PgConnection, input: Page) -> Result<
         .fetch_optional(&mut *db)
         .await?
         .ok_or(DENIED)?;
-    let session_count =
-        super::session_count(db, "select 1 from private.academy_reporting_sessions").await?;
+    let mut session_count = 0u64;
     let mut people = sqlx::query(
         "select p.user_id::text,p.status,p.display_name,p.luminovia_user_id::text
          from private.academy_reporting_people p
@@ -58,21 +57,28 @@ pub(super) async fn participation(db: &mut PgConnection, input: Page) -> Result<
         .iter()
         .map(|&id| (id, Attendance::default()))
         .collect();
-    if !users.is_empty() {
-        // Stream both fact types in a single snapshot. Never join attendance
+    {
+        // Count anonymous session markers even on an empty page.
+        // Stream all three fact types in a single snapshot. Never join attendance
         // to completion history: that would multiply all marks per reissue.
         let mut rows = sqlx::query(
             "select user_id::text,register_status::text,state::text,null::text as revoked_at,false as certificate
              from private.academy_reporting_attendance where user_id=any($1::text[]::uuid[])
              union all
              select user_id::text,null,null,revoked_at::text,true
-             from private.academy_reporting_completion where user_id=any($1::text[]::uuid[])",
+             from private.academy_reporting_completion where user_id=any($1::text[]::uuid[])
+             union all
+             select null::text,null,null,null,null::boolean from private.academy_reporting_sessions",
         ).bind(&users).fetch(db);
         while let Some(row) = std::future::poll_fn(|cx| rows.as_mut().poll_next(cx)).await {
             let row = row?;
+            let Some(certificate) = row.try_get::<Option<bool>, _>("certificate")? else {
+                session_count = session_count.checked_add(1).ok_or(INVALID)?;
+                continue;
+            };
             let user: &str = row.try_get("user_id")?;
             let stats = attendance.get_mut(user).ok_or(INVALID)?;
-            if row.try_get::<bool, _>("certificate")? {
+            if certificate {
                 let revoked = row.try_get::<Option<&str>, _>("revoked_at")?;
                 *stats.issued.get_or_insert(false) |= revoked.is_none();
                 continue;

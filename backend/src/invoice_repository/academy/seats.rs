@@ -3,6 +3,7 @@
 //! so even a large installation never needs a partial result or a row cap.
 use super::{DENIED, INVALID, Result};
 use sqlx::{PgConnection, Row, postgres::PgRow};
+use std::collections::HashMap;
 
 pub(crate) struct Usage {
     pub(crate) limit: i64,
@@ -20,7 +21,7 @@ pub(crate) async fn signed(db: &mut PgConnection) -> Result<Usage> {
         db,
         "select kind,seat_limit,token::text as request_key,
         bound,holder_id,holder_email,holder_new,member_id,member_email,member_new
-        from private.academy_seat_facts order by token",
+        from private.academy_seat_facts",
         None,
     )
     .await
@@ -31,7 +32,7 @@ pub(crate) async fn worker(db: &mut PgConnection) -> Result<Usage> {
         db,
         "select kind,seat_limit,token::text as request_key,
         bound,holder_id,holder_email,holder_new,member_id,member_email,member_new
-        from private.identity_seat_facts order by token",
+        from private.identity_seat_facts",
         None,
     )
     .await
@@ -42,19 +43,13 @@ struct Seats {
     limit: Option<i64>,
     occupied: i64,
     reserved: bool,
-    request: Option<String>,
-    matched: bool,
+    // Only outstanding requests need identity state. Active holders stream
+    // through a counter and can arrive in any order, without a global sort.
+    requests: HashMap<[u8; 16], bool>,
 }
 impl Seats {
     fn occupy(&mut self) -> Result<()> {
         self.occupied = self.occupied.checked_add(1).ok_or(INVALID)?;
-        Ok(())
-    }
-    fn finish_request(&mut self) -> Result<()> {
-        if self.request.take().is_some() && !self.matched {
-            self.occupy()?;
-        }
-        self.matched = false;
         Ok(())
     }
     fn add(&mut self, row: PgRow) -> Result<()> {
@@ -64,11 +59,9 @@ impl Seats {
             }
             "holder" => self.occupy()?,
             kind @ ("request" | "operator_request") => {
-                let key: &str = row.try_get("request_key")?;
-                if self.request.as_deref() != Some(key) {
-                    self.finish_request()?;
-                    self.request = Some(key.to_owned());
-                }
+                let key = crate::identifiers::parse_uuid_bytes(row.try_get("request_key")?)
+                    .map_err(|_| INVALID)?;
+                let matched = self.requests.entry(key).or_default();
                 // A stored user ID takes precedence over any email match.
                 // A reactivation target may be inactive and absent from the
                 // occupied holders, so check it independently.
@@ -77,7 +70,7 @@ impl Seats {
                         .map(|v| v == Some(true))
                 };
                 if row.try_get::<bool, _>("bound")? {
-                    self.matched |= yes("holder_id")?;
+                    *matched |= yes("holder_id")?;
                     self.reserved |= yes("member_id")?;
                 } else if kind == "operator_request" {
                     // The local operator receives only timestamps for matching
@@ -87,10 +80,10 @@ impl Seats {
                         row.try_get::<Option<&str>, _>("requested")?,
                     ) {
                         let parse = super::super::period::stamp;
-                        self.matched |= parse(created)? >= parse(requested)?;
+                        *matched |= parse(created)? >= parse(requested)?;
                     }
                 } else {
-                    self.matched |= yes("holder_email")? && yes("holder_new")?;
+                    *matched |= yes("holder_email")? && yes("holder_new")?;
                     self.reserved |= yes("member_email")? && yes("member_new")?;
                 }
             }
@@ -116,10 +109,15 @@ async fn usage(
     while let Some(row) = std::future::poll_fn(|cx| rows.as_mut().poll_next(cx)).await {
         seats.add(row?)?;
     }
-    seats.finish_request()?;
+    let pending = seats
+        .requests
+        .into_values()
+        .filter(|matched| !matched)
+        .count();
+    let pending = i64::try_from(pending).map_err(|_| INVALID)?;
     Ok(Usage {
         limit: seats.limit.ok_or(DENIED)?,
-        occupied: seats.occupied,
+        occupied: seats.occupied.checked_add(pending).ok_or(INVALID)?,
         reserved: seats.reserved,
     })
 }
@@ -148,6 +146,6 @@ pub async fn installation_occupancy(
  union all select 'operator_request',null,q.token::text,q.user_id is not null,
    by_id.id is not null,null,by_mail.created_at::text,q.created_at::text
  from requests q left join holders by_id on by_id.id=q.user_id left join holders by_mail on q.user_id is null and by_mail.email=q.email
- order by request_key", Some(installation)).await?;
+", Some(installation)).await?;
     Ok(seats.occupied)
 }

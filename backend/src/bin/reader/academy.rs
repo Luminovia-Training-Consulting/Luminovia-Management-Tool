@@ -28,8 +28,8 @@ macro_rules! seat_facts {
     u.id=q.user_id,lower(u.email)=q.email,u.created_at>=q.created_at
  from requests q cross join scope s
  left join holders by_id on by_id.id=q.user_id
- left join holders by_mail on by_mail.email=q.email
- left join auth.users u on u.id=s.member_id"#)
+ left join holders by_mail on q.user_id is null and by_mail.email=q.email
+ left join auth.users u on u.id=s.member_id and (q.user_id is null or u.id=q.user_id)"#)
     }
 }
 pub(super) use seat_facts;

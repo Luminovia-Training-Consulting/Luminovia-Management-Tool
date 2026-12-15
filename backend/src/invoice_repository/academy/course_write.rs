@@ -304,19 +304,29 @@ pub(super) async fn schedule(db: &mut PgConnection, input: Schedule) -> Result<V
         }
         return Err(CONFLICT);
     }
-    let existing =
-        sqlx::query_scalar::<_, String>("select id::text from private.academy_schedule_slots")
-            .fetch_all(&mut *db)
-            .await?
-            .into_iter()
-            .collect::<HashSet<_>>();
-    let mut keep = HashSet::new();
-    if appointments
+    // Slot::appointment has already canonicalised each UUID. Read only the
+    // referenced slots from the locked course. New schedules need no lookup.
+    let requested: Vec<_> = appointments
         .iter()
         .filter_map(|s| s.id.as_deref())
-        .any(|id| !existing.contains(id) || !keep.insert(id))
-    {
-        return Err(BAD);
+        .collect();
+    if !requested.is_empty() {
+        let mut missing: HashSet<_> = requested.iter().copied().collect();
+        if missing.len() != requested.len() {
+            return Err(BAD);
+        }
+        let existing = sqlx::query_scalar::<_, String>(
+            "select id::text from private.academy_schedule_slots where id=any($1::text[]::uuid[])",
+        )
+        .bind(&requested)
+        .fetch_all(&mut *db)
+        .await?;
+        for slot in existing {
+            missing.remove(slot.as_str());
+        }
+        if !missing.is_empty() {
+            return Err(BAD);
+        }
     }
     appointments.sort_unstable_by_key(|s| s.start);
     if appointments.windows(2).any(|s| s[0].end > s[1].start) {
