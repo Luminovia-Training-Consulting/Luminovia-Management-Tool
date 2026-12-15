@@ -95,11 +95,29 @@ async fn recipient(db: &mut PgConnection, actor: Option<&str>) -> Result<Option<
     )
     .fetch_optional(&mut *db)
     .await?;
-    let contact=match preferred{
- Some(None)=>None,
- target=>sqlx::query_scalar::<_,Option<String>>("select email from private.order_contacts c where $1::text is null or c.id=$1::text::uuid order by c.created_at desc,c.id desc limit 1")
- .bind(target.flatten()).fetch_optional(&mut *db).await?.flatten().map(|x|x.to_lowercase())
- };
+    // Explicitly clearing the contact disables the implicit default.
+    let target = match preferred {
+        Some(configured) => configured,
+        None => {
+            super::ordered_rows::newest_id(
+                db,
+                sqlx::query("select id::text,created_at::text from private.order_contacts"),
+            )
+            .await?
+        }
+    };
+    let contact = if let Some(id) = target {
+        sqlx::query_scalar::<_, Option<String>>(
+            "select email from private.order_contacts where id=$1::text::uuid",
+        )
+        .bind(id)
+        .fetch_optional(&mut *db)
+        .await?
+        .flatten()
+        .map(|email| email.to_lowercase())
+    } else {
+        None
+    };
     let mut choice = None;
     for r in bounded(sqlx::query("select a.user_id::text,a.created_at::text,e.email::text from private.order_accounts a join private.order_addresses e on e.id=a.user_id limit 50001").fetch_all(db).await?)?{
  let who:String=r.try_get("user_id")?;

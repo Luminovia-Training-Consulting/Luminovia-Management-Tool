@@ -103,6 +103,17 @@ pub(super) fn room_title(row: &sqlx::postgres::PgRow) -> Result<&str> {
     Ok(title.unwrap_or_default())
 }
 
+// A personal clear makes physical history unavailable. Never fall back to
+// hidden activity, even when there are no remaining visible messages.
+fn last_activity(row: &sqlx::postgres::PgRow) -> Result<Option<&str>> {
+    let key = if row.try_get::<bool, _>("personal_history_cleared")? {
+        "visible_at"
+    } else {
+        "physical_at"
+    };
+    Ok(row.try_get(key)?)
+}
+
 async fn list(db: &mut PgConnection, previews: bool) -> Result<Value> {
     // Consume encrypted room previews in small batches. The decryptor uses
     // its own restricted key pool, never this streaming connection.
@@ -111,9 +122,9 @@ async fn list(db: &mut PgConnection, previews: bool) -> Result<Value> {
         // Release activation installs the reader before starting the API.
         // Consume its private ordering facts directly without a catalog probe.
         let mut stream = sqlx::query(
-            "select room_id::text,kind,job_id::text,owner_id::text,title,last_message_at::text,
+            "select room_id::text,kind,job_id::text,owner_id::text,title,physical_at::text,visible_at::text,
              muted,marked,personal_history_cleared,id::text,ciphertext,job_title,peer_title,
-             empty_room_created_at::text from private.history_room_list limit 50001",
+             empty_room_created_at::text from private.history_room_activity limit 50001",
         )
         .fetch(&mut *db);
         loop {
@@ -134,8 +145,7 @@ async fn list(db: &mut PgConnection, previews: bool) -> Result<Value> {
             // Keep the sort key private, separate from the public timestamp.
             let mut keys = Vec::with_capacity(batch.len());
             for row in &batch {
-                let activity = row
-                    .try_get::<Option<&str>, _>("last_message_at")?
+                let activity = last_activity(row)?
                     .or(row.try_get("empty_room_created_at")?)
                     .ok_or(INVALID)?;
                 let instant = match activity {

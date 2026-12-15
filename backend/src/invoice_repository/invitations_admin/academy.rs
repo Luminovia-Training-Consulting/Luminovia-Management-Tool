@@ -171,32 +171,24 @@ impl InvoiceRepository {
         Ok(stamp(row.try_get("created_at")?)? < cutoff)
     }
 
-    // A threshold is reached exactly when the Nth most recent event falls
-    // inside its window. Retain only threshold timestamps and pending state.
+    // Count each time window against one instant. Older pending requests
+    // still block the destination without contributing to either counter.
     pub(in crate::invoice_repository) async fn invitation_limits(
         db: &mut PgConnection,
         worker: bool,
     ) -> Result<(bool, bool)> {
-        use super::super::period::reached;
+        use super::super::period::stamp;
         const INVITE_WINDOW: i64 = 15 * 60;
-        #[derive(Default)]
-        struct Threshold<const N: usize> {
-            seen: usize,
-            nth: Option<String>,
-        }
-        impl<const N: usize> Threshold<N> {
-            fn observe(&mut self, raw: &str) {
-                if self.seen < N {
-                    self.seen += 1;
-                    if self.seen == N {
-                        self.nth = Some(raw.to_owned());
-                    }
-                }
-            }
-        }
+        let observed = jiff::Timestamp::now();
+        let hourly_cutoff = observed
+            .checked_sub(jiff::SignedDuration::from_secs(3600))
+            .map_err(|_| INVALID)?;
+        let invite_cutoff = observed
+            .checked_sub(jiff::SignedDuration::from_secs(INVITE_WINDOW))
+            .map_err(|_| INVALID)?;
         macro_rules! facts {
             ($source:literal) => {
-                concat!("select own,destination,local_installation,mode::text,status::text,created_at::text from ",$source," a order by a.created_at desc nulls last")
+                concat!("select own,destination,local_installation,mode::text,status::text,created_at::text from ",$source," a")
             };
         }
         let sql = if worker {
@@ -204,10 +196,10 @@ impl InvoiceRepository {
         } else {
             facts!("private.invite_academy_activity")
         };
-        let mut requests = Threshold::<30>::default();
-        let mut local = Threshold::<20>::default();
-        let mut actor = Threshold::<5>::default();
-        let mut address = Threshold::<1>::default();
+        let mut requests = 0usize;
+        let mut local = 0usize;
+        let mut actor = 0usize;
+        let mut address = false;
         let mut pending = false;
         let mut rows = sqlx::query(sql).fetch(db);
         while let Some(row) = std::future::poll_fn(|cx| rows.as_mut().poll_next(cx)).await {
@@ -222,32 +214,29 @@ impl InvoiceRepository {
                     row.try_get::<Option<&str>, _>("status")?,
                     Some("reserved" | "cleanup")
                 );
-            let Some(at) = row.try_get::<Option<&str>, _>("created_at")? else {
+            let Some(raw) = row.try_get::<Option<&str>, _>("created_at")? else {
                 continue;
             };
+            let at = stamp(raw)?;
             let own = yes("own")?;
-            if own {
-                requests.observe(at);
+            if own && at > hourly_cutoff {
+                requests += 1;
             }
-            if row.try_get::<Option<&str>, _>("mode")? == Some("invite") {
+            if row.try_get::<Option<&str>, _>("mode")? == Some("invite") && at > invite_cutoff {
                 if own {
-                    actor.observe(at);
+                    actor += 1;
                 }
                 if destination {
-                    address.observe(at);
+                    address = true;
                 }
                 if yes("local_installation")? {
-                    local.observe(at);
+                    local += 1;
                 }
             }
         }
-        let observed = jiff::Timestamp::now();
-        if reached(observed, requests.nth.as_deref(), 3600)? {
+        if requests >= 30 {
             return Err(ReadError::RateLimited);
         }
-        let blocked = reached(observed, local.nth.as_deref(), INVITE_WINDOW)?
-            || reached(observed, actor.nth.as_deref(), INVITE_WINDOW)?
-            || reached(observed, address.nth.as_deref(), INVITE_WINDOW)?;
-        Ok((pending, blocked))
+        Ok((pending, local >= 20 || actor >= 5 || address))
     }
 }

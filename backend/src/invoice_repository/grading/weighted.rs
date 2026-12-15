@@ -8,7 +8,17 @@ pub(super) struct Page {
 }
 
 pub(super) async fn policy(db: &mut PgConnection) -> Result<Value> {
-    let row=super::super::ordered_rows::latest(db,sqlx::query("select version::int,threshold::int,missing_required,separate_reviewer,items::text,categories::text,created_at::text from private.grading_policy"),"version").await?;
+    let version = super::super::ordered_rows::number(
+        db,
+        sqlx::query("select version::int from private.grading_policy"),
+    )
+    .await?;
+    let row = if let Some(version) = version {
+        sqlx::query("select version::int,threshold::int,missing_required,separate_reviewer,items::text,categories::text,created_at::text from private.grading_policy where version=$1")
+            .bind(version).fetch_optional(&mut *db).await?
+    } else {
+        None
+    };
     let Some(r) = row else { return Ok(Value::Null) };
     Ok(
         json!({"version":int(&r,"version")?,"threshold":int(&r,"threshold")?,"missing_required":text(&r,"missing_required")?,
@@ -39,7 +49,17 @@ pub(super) async fn exemptions(db: &mut PgConnection, version: i32) -> Result<Va
     Ok(out)
 }
 pub(super) async fn draft(db: &mut PgConnection) -> Result<Value> {
-    let row=super::super::ordered_rows::latest(db,sqlx::query("select revision::int,policy_version::int,prior_release::int,fingerprint,reviewed_at::text,own_review,reason from private.grading_reviews"),"revision").await?;
+    let revision = super::super::ordered_rows::number(
+        db,
+        sqlx::query("select revision::int from private.grading_reviews"),
+    )
+    .await?;
+    let row = if let Some(revision) = revision {
+        sqlx::query("select revision::int,policy_version::int,prior_release::int,fingerprint,reviewed_at::text,own_review,reason from private.grading_reviews where revision=$1")
+            .bind(revision).fetch_optional(&mut *db).await?
+    } else {
+        None
+    };
     let Some(r) = row else { return Ok(Value::Null) };
     Ok(
         json!({"revision":int(&r,"revision")?,"policy_version":int(&r,"policy_version")?,"prior_release":int(&r,"prior_release")?,

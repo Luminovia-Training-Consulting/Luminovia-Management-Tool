@@ -8,6 +8,19 @@ profile runs application commands in Rust. SQLx handles data access,
 transactions and row locks. PostgreSQL retains access controls and
 integrity constraints.
 
+The inbox compares cancellation timestamps and event IDs in Rust before
+loading the current reason and appeal eligibility. Chat ordering uses the
+visible message after a personal clear and the room creation time only for
+an empty room. Refresh reader projections before API activation for
+`notice_claim_facts`, `notice_removal_keys`, `notice_removal_details` and
+`history_room_activity`. The old list and claim shapes are excluded from
+the active grants.
+
+Rust also selects the default contact and timed exam upload by timestamp
+and UUID. Grade policies, competency frameworks and assignment reviews
+read revision keys before fetching the selected text. Both invitation paths
+count the hourly and fifteen-minute windows in a single unordered pass.
+
 Coursework and grading share Rust revision selection. The assignment list
 pages attempts before attaching reviews. Eligibility considers the newest
 attempt and its latest non-draft review. Grade exports page people before

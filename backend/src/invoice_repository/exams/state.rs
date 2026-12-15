@@ -145,10 +145,19 @@ pub(super) async fn read(db: &mut PgConnection, input: Request) -> Result<Value>
     };
     let mut draft = Value::Null;
     if paper == Some(true) && submitted.is_none() {
-        let item:Option<(String,String)>=sqlx::query_as("select version_id::text,name from private.timed_draft d order by d.created_at desc,d.version_id desc limit 1")
- .fetch_optional(&mut *db).await?;
-        if let Some((key, name)) = item {
-            draft = json!({"version_id":key,"name":name})
+        let current = super::super::ordered_rows::newest_id(
+            db,
+            sqlx::query("select version_id::text,created_at::text from private.timed_draft"),
+        )
+        .await?;
+        if let Some(key) = current {
+            let name: String = sqlx::query_scalar(
+                "select name from private.timed_draft where version_id=$1::text::uuid",
+            )
+            .bind(&key)
+            .fetch_one(&mut *db)
+            .await?;
+            draft = json!({"version_id":key,"name":name});
         }
     }
     let deadline = if grader {

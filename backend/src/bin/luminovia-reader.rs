@@ -629,6 +629,8 @@ fn emit(mut args: impl Iterator<Item = String>, mut out: impl Write) -> io::Resu
              private.start_runs,private.start_meeting_candidate,
              private.notice_grades,
              private.assessment_text_review,
+             private.notice_claims,
+             private.history_room_list,
              private.analytics_claims,private.analytics_claim_amounts,private.commission_claim_inputs,private.earning_claim_inputs,private.grading_work,private.paths_attempts,private.reservation_latest,private.learning_grades,private.learning_submissions,private.materials_sources,private.passport_entries,private.learning_pin_heads,private.staff_finance_claims,private.forecast_claim_inputs,private.reconcile_claims,private.ws_catalogue_facts,private.ws_details restrict;"
         )?;
         writeln!(

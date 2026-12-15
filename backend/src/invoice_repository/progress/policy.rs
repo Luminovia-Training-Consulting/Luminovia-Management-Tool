@@ -14,17 +14,23 @@ pub(super) struct Change {
 }
 
 async fn framework(db: &mut PgConnection) -> Result<Value> {
-    let row = crate::invoice_repository::ordered_rows::latest(
+    let revision = crate::invoice_repository::ordered_rows::number(
         db,
-        sqlx::query("select revision,content::text from private.progress_framework"),
-        "revision",
+        sqlx::query("select revision from private.progress_framework"),
     )
     .await?;
-    match row {
-        Some(row) => match row.try_get::<Option<&str>, _>("content")? {
-            Some(body) => framework_record(row.try_get("revision")?, body),
-            None => Ok(Value::Null),
-        },
+    let Some(revision) = revision else {
+        return Ok(Value::Null);
+    };
+    let body: Option<String> = sqlx::query_scalar(
+        "select content::text from private.progress_framework where revision=$1",
+    )
+    .bind(revision)
+    .fetch_optional(db)
+    .await?
+    .flatten();
+    match body {
+        Some(body) => framework_record(revision, &body),
         None => Ok(Value::Null),
     }
 }
@@ -45,22 +51,32 @@ pub(super) fn framework_record(revision: i32, body: &str) -> Result<Value> {
     )
 }
 async fn policy(db: &mut PgConnection, version: Option<i32>) -> Result<Value> {
-    let row = super::super::ordered_rows::latest(
-        db,
-        sqlx::query(policy_fields!(
-            "select",
-            "from private.progress_policies p
- where $1::integer is null or p.version=$1"
-        ))
-        .bind(version),
-        "version",
-    )
+    let latest = match version {
+        Some(version) => Some(version),
+        None => {
+            super::super::ordered_rows::number(
+                db,
+                sqlx::query("select version from private.progress_policies"),
+            )
+            .await?
+        }
+    };
+    let Some(latest) = latest else {
+        return Ok(Value::Null);
+    };
+    let row = sqlx::query(policy_fields!(
+        "select",
+        "from private.progress_policies p where p.version=$1"
+    ))
+    .bind(latest)
+    .fetch_optional(db)
     .await?;
     row.as_ref()
         .map(policy_record)
         .transpose()
         .map(|r| r.unwrap_or(Value::Null))
 }
+
 pub(super) async fn read(db: &mut PgConnection, input: Key) -> Result<Value> {
     let ctx = context(db, &id(&input.p_run_id)?, None).await?;
     let manage = ctx.try_get::<bool, _>("manager")? && ctx.try_get::<bool, _>("writable")?;

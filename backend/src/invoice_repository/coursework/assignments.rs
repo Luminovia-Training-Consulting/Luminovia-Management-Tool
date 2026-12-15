@@ -161,12 +161,38 @@ async fn attempts(db: &mut PgConnection, s: &Scope, offset: i32) -> Result<Value
         .collect::<Result<Vec<_>>>()?;
     let mut reviews = BTreeMap::<String, PgRow>::new();
     if !ids.is_empty() {
-        let current=super::super::ordered_rows::first(db,sqlx::query(
-            "select attempt_id::text,version,state,scores::text,feedback,private_note from private.coursework_reviews
-             where attempt_id=any($1::text[]::uuid[]) order by attempt_id,version desc"
-        ).bind(ids)).await?;
-        for review in current {
-            reviews.insert(review.try_get("attempt_id")?, review);
+        let current = super::super::ordered_rows::first(
+            db,
+            sqlx::query(
+                "select attempt_id::text,version from private.coursework_reviews
+             where attempt_id=any($1::text[]::uuid[]) order by attempt_id,version desc",
+            )
+            .bind(ids),
+        )
+        .await?;
+        if !current.is_empty() {
+            let attempts: Vec<String> = current
+                .iter()
+                .map(|r| r.try_get("attempt_id"))
+                .collect::<std::result::Result<_, _>>()?;
+            let versions: Vec<i32> = current
+                .iter()
+                .map(|r| r.try_get("version"))
+                .collect::<std::result::Result<_, _>>()?;
+            let payloads = sqlx::query("select attempt_id::text,version,state,scores::text,feedback,private_note from private.coursework_reviews
+                where (attempt_id,version) in (select * from unnest($1::text[]::uuid[],$2::int[]))")
+                .bind(attempts).bind(versions).fetch_all(&mut *db).await?;
+            for review in payloads {
+                if reviews
+                    .insert(review.try_get("attempt_id")?, review)
+                    .is_some()
+                {
+                    return Err(INVALID);
+                }
+            }
+            if reviews.len() != current.len() {
+                return Err(STALE);
+            }
         }
     }
     let mut items = Vec::new();

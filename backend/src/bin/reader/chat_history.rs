@@ -50,10 +50,10 @@ pub(super) const PROJECTIONS: &[Projection] = &[
     // A personal clear also hides the physical activity time from sorting.
     // The compact list needs a visibility lookup only after such a clear.
     Projection::new(
-        "history_room_list",
+        "history_room_activity",
         r#"select r.id room_id,r.kind,r.job_id,r.owner_id,
  case when r.kind<>'dm' then r.title::text end title,
- case when me.personal_history_cleared then latest.created_at else physical.created_at end last_message_at,
+ physical.created_at physical_at,case when me.personal_history_cleared then latest.created_at end visible_at,
  me.muted,me.manual_unread_at is not null marked,me.personal_history_cleared,
  latest.id,case when latest.deleted_at is null and current_setting('request.path',true)='/rpc/chat_rooms_with_manual_unread' then latest.body end ciphertext,
  case when r.kind<>'dm' and nullif(r.title,'') is null then j.title end job_title,

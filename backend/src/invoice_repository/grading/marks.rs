@@ -102,9 +102,15 @@ pub(super) async fn page(db: &mut PgConnection, q: Page) -> Result<Value> {
     let mut learners = Vec::new();
     let mut total = 0i64;
     if ctx.staff {
-        if let Some(r)=super::super::ordered_rows::latest(&mut *db,sqlx::query("select version::int,scheme,bands::text,created_at::text from private.grading_policies"),"version").await?{
- policy=json!({"version":int(&r,"version")?,"scheme":text(&r,"scheme")?,"bands":parse(&text(&r,"bands")?)?,"created_at":time(&r,"created_at")?});
- }
+        let version = super::super::ordered_rows::number(
+            &mut *db,
+            sqlx::query("select version::int from private.grading_policies"),
+        )
+        .await?;
+        if let Some(version) = version {
+            let r=sqlx::query("select version::int,scheme,bands::text,created_at::text from private.grading_policies where version=$1").bind(version).fetch_optional(&mut *db).await?.ok_or(INVALID)?;
+            policy = json!({"version":int(&r,"version")?,"scheme":text(&r,"scheme")?,"bands":parse(&text(&r,"bands")?)?,"created_at":time(&r,"created_at")?});
+        }
         {
             let mut rows = sqlx::query("select 1 from private.grading_people").fetch(&mut *db);
             while let Some(row) = std::future::poll_fn(|cx| rows.as_mut().poll_next(cx)).await {

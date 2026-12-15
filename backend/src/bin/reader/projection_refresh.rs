@@ -21,7 +21,9 @@ pub(super) fn close_previous_shapes(out: &mut impl Write, writer: bool) -> io::R
         r"select format('revoke all on private.%I from public,anon,authenticated,service_role', c.relname)
  from pg_catalog.pg_class c
  where c.relnamespace='private'::regnamespace and c.relkind='v'
- and c.relname in ('assessment_text_review',
+ and c.relname in ('history_room_list',
+                   'notice_claims',
+                   'assessment_text_review',
                    'notice_grades',
                    'start_runs','start_meeting_candidate',
                    'learning_file_current','learning_file_framework',

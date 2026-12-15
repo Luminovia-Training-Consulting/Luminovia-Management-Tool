@@ -256,6 +256,7 @@ pub(super) async fn mark(db: &mut PgConnection, p: Mark) -> Result<Value> {
     Ok(json!(seen))
 }
 mod general;
+pub(in crate::invoice_repository) use general::REMOVALS;
 mod learning;
 mod offers;
 pub(in crate::invoice_repository) mod replacement;

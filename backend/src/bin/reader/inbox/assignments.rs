@@ -18,21 +18,32 @@ pub(crate) const ASSIGNMENTS: &[Projection] = &[
  join private.reader_unblocked_jobs u on u.id=n.resource_id where n.kind in ('job_matching','job_reopened','job_waitlist_available')"#,
     ),
     Projection::new(
-        "notice_claims",
+        "notice_claim_facts",
         r#"select c.id,c.job_id,j.title,c.status,
  exists(select from private.reader_visible_jobs v where v.id=c.job_id) as visible,
  exists(select from public.claim_events ev where ev.claim_id=c.id and ev.event_type='substituted_out') as replaced,
- e.reason,e.actor_id<>auth.uid() as appealable,a.claim_id as appeal,a.decision,a.decision_reason
+ a.claim_id as appeal,a.decision,a.decision_reason
  from public.job_claims c join public.jobs j on j.id=c.job_id
- left join lateral(select ev.details->>'reason' as reason,ev.actor_id from public.audit_events ev
- where ev.resource_id=c.id and ev.action='claim.cancelled' and nullif(btrim(ev.details->>'reason'),'') is not null
- order by ev.created_at desc,ev.id desc limit 1) e on c.status='cancelled'
  left join private.assignment_removal_appeals a on a.claim_id=c.id where c.lecturer_id=auth.uid()"#,
+    ),
+    Projection::new(
+        "notice_removal_keys",
+        r#"select e.resource_id claim_id,e.id,e.created_at from public.audit_events e
+ join public.job_claims c on c.id=e.resource_id
+ where c.lecturer_id=auth.uid() and c.status='cancelled' and e.action='claim.cancelled'
+ and nullif(btrim(e.details->>'reason'),'') is not null"#,
+    ),
+    Projection::new(
+        "notice_removal_details",
+        r#"select k.claim_id,k.id,e.details->>'reason' reason,e.actor_id<>auth.uid() appealable
+ from private.notice_removal_keys k join public.audit_events e on e.id=k.id
+ where not exists(select from private.notice_removal_keys newer
+ where newer.claim_id=k.claim_id and (newer.created_at,newer.id)>(k.created_at,k.id))"#,
     ),
     Projection::new(
         "notice_sessions",
         r#"select s.id,c.job_id,c.title from public.assignment_sessions s
- join private.notice_claims c on c.id=s.claim_id and c.visible where c.status='confirmed' and s.released_at is null"#,
+ join private.notice_claim_facts c on c.id=s.claim_id and c.visible where c.status='confirmed' and s.released_at is null"#,
     ),
     Projection::new(
         "notice_appeals",

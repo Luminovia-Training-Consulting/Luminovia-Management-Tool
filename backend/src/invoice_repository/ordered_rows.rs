@@ -61,3 +61,25 @@ pub(super) async fn number(
     }
     Ok(result)
 }
+
+/// Select a key by creation time, breaking ties by UUID. The query
+/// supplies only IDs and times. Fetch personal content for the winner.
+pub(super) async fn newest_id(
+    db: &mut PgConnection,
+    query: Query<'_, Postgres, PgArguments>,
+) -> Result<Option<String>, ReadError> {
+    let mut keys = query.fetch(db);
+    let mut latest = None;
+    while let Some(row) = std::future::poll_fn(|cx| keys.as_mut().poll_next(cx)).await {
+        let row = row?;
+        let key: String = row.try_get(0)?;
+        let at = match row.try_get::<Option<&str>, _>(1)? {
+            None => i128::MAX,
+            Some("infinity") => i128::MAX - 1,
+            Some("-infinity") => i128::MIN,
+            Some(s) => super::period::stamp(s)?.as_nanosecond(),
+        };
+        latest = latest.max(Some((at, key)));
+    }
+    Ok(latest.map(|(_, key)| key))
+}

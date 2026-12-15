@@ -18,7 +18,7 @@ pub(super) fn room(r: &PgRow) -> Result<Value> {
         "title":room_title(r)?,
         "job_id":r.try_get::<Option<&str>,_>("job_id")?,
         "owner_id":r.try_get::<Option<&str>,_>("owner_id")?,
-        "last_message_at":time(r,"last_message_at")?,
+        "last_message_at":last_activity(r)?.map(instant).transpose()?,
         "muted":r.try_get::<bool,_>("muted")?,
         "marked":r.try_get::<bool,_>("marked")?,
         "personal_history_cleared":r.try_get::<bool,_>("personal_history_cleared")?

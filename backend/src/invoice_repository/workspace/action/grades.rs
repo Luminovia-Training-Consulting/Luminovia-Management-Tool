@@ -42,20 +42,21 @@ pub(super) async fn execute(db: &mut PgConnection, c: &Change<'_>) -> Result<Val
         return Err(BAD);
     }
     serial(db, format!("course-gradebook:{}", c.run)).await?;
-    let policy: Option<(i32, String, String)> = crate::invoice_repository::ordered_rows::latest(
+    let policy_revision = crate::invoice_repository::ordered_rows::number(
         &mut *db,
-        sqlx::query("select version,scheme,bands::text from private.ws_edit_policies"),
-        "version",
+        sqlx::query("select version from private.ws_edit_policies"),
     )
-    .await?
-    .map(|r| {
-        Ok::<_, sqlx::Error>((
-            r.try_get("version")?,
-            r.try_get("scheme")?,
-            r.try_get("bands")?,
-        ))
-    })
-    .transpose()?;
+    .await?;
+    let policy: Option<(i32, String, String)> = if let Some(version) = policy_revision {
+        sqlx::query_as(
+            "select version,scheme,bands::text from private.ws_edit_policies where version=$1",
+        )
+        .bind(version)
+        .fetch_optional(&mut *db)
+        .await?
+    } else {
+        None
+    };
     if policy.as_ref().map_or(0, |p| p.0) != c.expected {
         return Err(STALE);
     }

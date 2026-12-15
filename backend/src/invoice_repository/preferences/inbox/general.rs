@@ -2,6 +2,66 @@ use super::*;
 use jiff::tz::TimeZone;
 use sqlx::postgres::PgRow;
 use std::collections::HashMap;
+// The exact query is also registered in the reader, so only the current
+// cancellation can supply a reason. Never transfer historical audit payloads.
+pub(in crate::invoice_repository) const REMOVALS: &str =
+    "select r.claim_id::text,r.reason,r.appealable from private.notice_removal_details r
+     join unnest($1::text[]::uuid[],$2::text[]::uuid[]) chosen(claim_id,id) using(claim_id,id)";
+
+async fn removals(
+    db: &mut PgConnection,
+    notices: &[Notice],
+) -> Result<HashMap<String, (String, bool)>> {
+    let ids = selected(notices, &["claim_cancelled"]);
+    let mut result = HashMap::new();
+    if ids.is_empty() {
+        return Ok(result);
+    }
+    let mut latest = HashMap::<String, (jiff::Timestamp, String)>::new();
+    {
+        let mut keys=sqlx::query("select claim_id::text,created_at::text,id::text from private.notice_removal_keys where claim_id=any($1::text[]::uuid[])")
+            .bind(ids).fetch(&mut *db);
+        while let Some(row) = std::future::poll_fn(|cx| keys.as_mut().poll_next(cx)).await {
+            let row = row?;
+            let next = (
+                stamp(row.try_get("created_at")?)?,
+                row.try_get::<String, _>("id")?,
+            );
+            let slot = latest
+                .entry(row.try_get("claim_id")?)
+                .or_insert_with(|| next.clone());
+            if next > *slot {
+                *slot = next;
+            }
+        }
+    }
+    if latest.is_empty() {
+        return Ok(result);
+    }
+    let (claims, events): (Vec<_>, Vec<_>) = latest
+        .into_iter()
+        .map(|(claim, (_, event))| (claim, event))
+        .unzip();
+    for row in sqlx::query(REMOVALS)
+        .bind(&claims)
+        .bind(events)
+        .fetch_all(db)
+        .await?
+    {
+        let detail = (
+            row.try_get("reason")?,
+            row.try_get::<Option<bool>, _>("appealable")?
+                .unwrap_or(false),
+        );
+        if result.insert(row.try_get("claim_id")?, detail).is_some() {
+            return Err(ReadError::Invalid);
+        }
+    }
+    if result.len() != claims.len() {
+        return Err(ReadError::Conflict);
+    }
+    Ok(result)
+}
 pub(super) async fn resolve(
     db: &mut PgConnection,
     scope: &Scope,
@@ -86,16 +146,17 @@ pub(super) async fn resolve(
             }
         }
     );
+    let cancellations = removals(db, rows).await?;
     group!(
         ["claim_confirmed", "claim_cancelled"],
-        "select id::text,job_id::text,title,visible,replaced,reason,appealable,appeal::text,decision,decision_reason from private.notice_claims",
+        "select id::text,job_id::text,title,visible,replaced,appeal::text,decision,decision_reason from private.notice_claim_facts",
         |n, k, r| {
             let title: &str = r.try_get("title")?;
             if n.kind == "claim_cancelled"
-                && let Some(reason) = r.try_get::<Option<&str>, _>("reason")?
+                && let Some((reason, appealable)) = cancellations.get(k)
             {
                 let mut item = json!({"href":null,"title":title,"assignment_removed":true,"removal_reason":reason});
-                if r.try_get::<Option<bool>, _>("appealable")? == Some(true) {
+                if *appealable {
                     item["appeal_claim_id"] = json!(k);
                     item["appeal_status"] = json!(match (
                         r.try_get::<Option<String>, _>("appeal")?,
