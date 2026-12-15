@@ -48,10 +48,10 @@ impl Validation {
     ) -> Result<()> {
         let query = if confirmed_only {
             "select starts_at::text,ends_at::text from private.calendar_confirmed c
-           where c.starts_at<$2::text::timestamptz and c.ends_at>$1::text::timestamptz order by c.starts_at limit 50001"
+           where c.starts_at<$2::text::timestamptz and c.ends_at>$1::text::timestamptz limit 50001"
         } else {
             "select starts_at::text,ends_at::text from private.planner_reserved r
-           where r.starts_at<$2::text::timestamptz and r.ends_at>$1::text::timestamptz order by r.starts_at limit 50001"
+           where r.starts_at<$2::text::timestamptz and r.ends_at>$1::text::timestamptz limit 50001"
         };
         let rows = sqlx::query_as::<_, (String, String)>(query)
             .bind(utc(start))
@@ -61,11 +61,21 @@ impl Validation {
         if rows.len() > 50000 {
             return Ok(());
         } // Fall back to an indexed probe for each span.
+        let mut rows = rows
+            .into_iter()
+            .map(|(a, b)| {
+                Ok((
+                    super::super::period::stamp(&a)?,
+                    super::super::period::stamp(&b)?,
+                ))
+            })
+            .collect::<Result<Vec<_>>>()?;
+        rows.sort_unstable_by_key(|(start, end)| (*start, *end));
         let mut spans = Vec::with_capacity(rows.len());
         let mut until = start;
         for (a, b) in rows {
-            until = until.max(super::super::period::stamp(&b)?);
-            spans.push((super::super::period::stamp(&a)?, until));
+            until = until.max(b);
+            spans.push((a, until));
         }
         self.busy = Some(Busy {
             confirmed_only,

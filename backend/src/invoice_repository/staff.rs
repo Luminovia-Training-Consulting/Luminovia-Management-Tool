@@ -72,16 +72,16 @@ impl StaffRequest {
 const SESSIONS: &str = "select claim_id::text,starts_at::text,ends_at::text from private.staff_finance_sessions
  where lecturer_id=$1::text::uuid and starts_at<$3::text::timestamptz and ends_at>$2::text::timestamptz limit $4";
 pub(super) const VERSIONS: &str =
-    "select v.claim_id::text,v.version from private.forecast_versions v
- join private.staff_finance_base c on c.claim_id=v.claim_id
+    "select v.claim_id::text,v.version from private.forecast_versions_v2 v
+ join private.staff_finance_base_v2 c on c.claim_id=v.claim_id
  where c.claim_id=any($1::text[]::uuid[]) and c.lecturer_id=$2::text::uuid limit 50001";
 pub(super) const PLATFORM_VERSIONS: &str =
     "select claim_id::text,version from private.staff_platform_versions
  where claim_id=any($1::text[]::uuid[]) and lecturer_id=$2::text::uuid limit 50001";
 pub(super) const CLAIMS: &str = "select c.claim_id::text,c.job_id::text,c.company_internal,c.currency,c.total_amount::text,
- m.revised_total,c.starts_at::text,c.gross_total_amount::text,c.internal_amount::text,c.title,c.visible,
+ m.revised_total,c.gross_total_amount::text,c.internal_amount::text,c.title,c.visible,
  c.ledger_currency,c.platform_total_amount::text,p.platform_total_amount::text as revised_platform
- from private.staff_finance_base c
+ from private.staff_finance_base_v2 c
  join unnest($1::text[]::uuid[],$4::integer[],$5::integer[]) picked(id,rev,price) on picked.id=c.claim_id
  left join private.forecast_terms m on m.claim_id=c.claim_id and m.version=picked.rev
  left join private.staff_platform_terms p on p.claim_id=c.claim_id and p.version=picked.price and p.lecturer_id=c.lecturer_id
@@ -119,6 +119,7 @@ struct Snapshot {
     assignments: bool,
     cursor: Option<Cursor>,
     schedule: report::Schedule,
+    starts: std::collections::HashMap<String, Timestamp>,
     claims: Vec<PgRow>,
     anchors: Anchors,
     bills: Bills,
@@ -230,6 +231,12 @@ impl InvoiceRepository {
                 schedule.extend_end(&id, stamp(&stop)?)?;
             }
         }
+        let starts = super::period::earliest(
+            &mut tx,
+            super::revenue::STARTS,
+            ids.iter().map(|id| &id[..]).collect(),
+        )
+        .await?;
         let expected = ids.len();
         let claims = if ids.is_empty() {
             vec![]
@@ -326,6 +333,7 @@ impl InvoiceRepository {
             assignments,
             cursor,
             schedule,
+            starts,
             claims,
             anchors,
             bills,

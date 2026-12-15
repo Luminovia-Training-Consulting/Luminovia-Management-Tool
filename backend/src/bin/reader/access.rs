@@ -10,14 +10,10 @@ macro_rules! forecast_claims {
             r#"
 from public.job_claims c
 join public.jobs j on j.id=c.job_id
-cross join lateral (
-  select starts_at from public.assignment_sessions
-  where claim_id=c.id and released_at is null order by starts_at limit 1
-) s
 "#,
             $joins,
             r#"
-where c.status='confirmed' and (select authorized from private.dashboard_reader)
+where c.status='confirmed' and exists(select from public.assignment_sessions active where active.claim_id=c.id and active.released_at is null) and (select authorized from private.dashboard_reader)
   and exists(select from private.reader_grants where permission='finance.manage')"#
         )
     };
@@ -214,13 +210,19 @@ from public.job_sessions s join public.jobs j on j.id=s.job_id
 where not j.company_internal and exists(select from private.reader_grants where permission='finance.gross.read')"#,
     ),
     Projection::new(
-        "forecast_claim_starts",
-        forecast_claims!("j.company_internal,s.starts_at", ""),
+        "forecast_confirmed",
+        forecast_claims!("j.company_internal", ""),
     ),
     Projection::new(
-        "forecast_base",
+        "forecast_active_sessions",
+        r#"select f.claim_id,f.job_id,f.company_internal,s.starts_at
+ from private.forecast_confirmed f join public.assignment_sessions s on s.claim_id=f.claim_id
+ where s.released_at is null"#,
+    ),
+    Projection::new(
+        "forecast_base_v2",
         forecast_claims!(
-            "j.course_run_id,j.company_internal,c.currency,c.total_amount,s.starts_at,l.gross_total_amount,i.amount as internal_amount",
+            "j.course_run_id,j.company_internal,c.currency,c.total_amount,l.gross_total_amount,i.amount as internal_amount",
             r#"left join private.claim_revenue_ledger l on l.claim_id=c.id
   and exists(select from private.reader_grants where permission='finance.gross.read')
 left join private.internal_course_revenue i on i.job_id=c.job_id and j.company_internal
@@ -234,13 +236,12 @@ where voided_at is null and (select authorized from private.dashboard_reader)
   and exists(select from private.reader_grants where permission='finance.manage')"#,
     ),
     Projection::new(
-        "forecast_offer_inputs",
+        "forecast_offer_inputs_v2",
         r#"select j.id as job_id, j.capacity, j.currency, j.rate_unit, j.total_amount, j.time_zone,
-       j.claim_deadline, first_slot.starts_at, f.pricing_mode, f.gross_amount as offer_rate,
+       j.claim_deadline, f.pricing_mode, f.gross_amount as offer_rate,
        f.gross_total_amount as offer_total, f.platform_share_fixed_total as fixed,
        f.platform_share_per_teaching_day as daily, f.platform_percent_override, f.regular_percent
 from public.jobs j
-cross join lateral (select starts_at from public.job_sessions where job_id=j.id order by starts_at limit 1) first_slot
 left join private.job_commission_offers f on f.job_id=j.id
 where j.status='published' and (select authorized from private.dashboard_reader)
   and exists(select from private.reader_grants where permission='finance.manage')"#,
@@ -288,21 +289,21 @@ from public.job_claims c join public.assignment_sessions s on s.claim_id=c.id an
 where c.status='confirmed' and s.released_at is null and exists(select from private.staff_finance_reader)"#,
     ),
     Projection::new(
-        "forecast_versions",
-        r#"select f.claim_id,f.company_internal,f.starts_at,m.version
- from private.forecast_claim_starts f left join private.assignment_amendments m on m.claim_id=f.claim_id"#,
+        "forecast_versions_v2",
+        r#"select f.claim_id,f.company_internal,m.version
+ from private.forecast_confirmed f left join private.assignment_amendments m on m.claim_id=f.claim_id"#,
     ),
     Projection::new(
         "forecast_terms",
         r#"select f.claim_id,m.version,m.accepted->>'total_amount' as revised_total
- from private.forecast_claim_starts f join private.assignment_amendments m on m.claim_id=f.claim_id"#,
+ from private.forecast_confirmed f join private.assignment_amendments m on m.claim_id=f.claim_id"#,
     ),
     Projection::new(
-        "staff_finance_base",
+        "staff_finance_base_v2",
         r#"select c.lecturer_id,f.claim_id,f.job_id,f.company_internal,f.currency,f.total_amount,
- f.starts_at,f.gross_total_amount,f.internal_amount,j.title,exists(select from private.reader_visible_jobs vj where vj.id=f.job_id) as visible,
+ f.gross_total_amount,f.internal_amount,j.title,exists(select from private.reader_visible_jobs vj where vj.id=f.job_id) as visible,
  l.currency as ledger_currency,l.platform_total_amount
-from private.forecast_base f join public.job_claims c on c.id=f.claim_id
+from private.forecast_base_v2 f join public.job_claims c on c.id=f.claim_id
 join public.jobs j on j.id=f.job_id
 left join private.claim_revenue_ledger l on l.claim_id=c.id and exists(select from private.reader_grants where permission='finance.gross.read')
 where exists(select from private.staff_finance_reader)"#,
@@ -310,14 +311,14 @@ where exists(select from private.staff_finance_reader)"#,
     Projection::new(
         "staff_platform_versions",
         r#"select c.claim_id,c.lecturer_id,v.version
- from private.staff_finance_base c
+ from private.staff_finance_base_v2 c
  join private.assignment_financial_amendments m on m.claim_id=c.claim_id and m.currency=c.ledger_currency
  join private.assignment_amendments v on v.id=m.amendment_id and v.claim_id=c.claim_id"#,
     ),
     Projection::new(
         "staff_platform_terms",
         r#"select c.claim_id,c.lecturer_id,v.version,m.platform_total_amount
- from private.staff_finance_base c
+ from private.staff_finance_base_v2 c
  join private.assignment_financial_amendments m on m.claim_id=c.claim_id and m.currency=c.ledger_currency
  join private.assignment_amendments v on v.id=m.amendment_id and v.claim_id=c.claim_id"#,
     ),

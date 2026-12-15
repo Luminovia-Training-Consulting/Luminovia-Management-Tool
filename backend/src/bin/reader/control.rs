@@ -17,10 +17,14 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  and not exists(select from public.invoice_items i where i.claim_id=c.id and i.active)"#,
     ),
     Projection::new(
-        "control_jobs",
-        r#"select j.id,j.title,j.customer_name,j.capacity,s.starts_at from public.jobs j
- cross join lateral(select starts_at from public.job_sessions where job_id=j.id order by starts_at limit 1) s
+        "control_jobs_v2",
+        r#"select j.id,j.title,j.customer_name,j.capacity from public.jobs j
  where j.status='published' and exists(select from private.control_actor where jobs)"#,
+    ),
+    Projection::new(
+        "control_job_times",
+        r#"select s.job_id,s.starts_at from public.job_sessions s
+ join private.control_jobs_v2 j on j.id=s.job_id"#,
     ),
     Projection::new(
         "control_taken",

@@ -357,17 +357,28 @@ processing, launch requests and course notices.
 
 Dashboard, forecast, lecturer reports and financial analytics now share
 one Rust rule for assigning internal job revenue. Earliest active start wins,
-with the claim UUID breaking ties. The dashboard reduces its full bounded
-set without depending on database row order. Filtered reports look across
-lecturers and reporting periods for just the internal jobs in scope.
-This lookup reads no amounts or amendment history. Repeated claim IDs
-in amount projections reject the report to prevent charging a fee twice.
-A missing job price stays unknown, and an individual ledger entry still
-takes priority over the job price.
+with the claim UUID breaking ties. For each internal job in scope, Rust
+streams the active sessions across all lecturers and periods. A claim
+starting in December and continuing in January belongs to December.
+Later sessions still contribute teaching time in the relevant period.
+Each confirmed claim retains its fee. Duplicate claim IDs in amount
+projections reject the report. An individual ledger price takes priority
+over the job price. A missing price stays unknown.
 
-Install the matching reader before updating the API. It adds
-`forecast_claim_starts` with the same dashboard and finance permission
-checks as `forecast_base`. Neither projection changes stored values.
+Refresh the reader and writer before activating the API. The new views
+are `forecast_confirmed`, `forecast_active_sessions`, `forecast_base_v2`,
+`forecast_versions_v2`, `staff_finance_base_v2` and
+`forecast_offer_inputs_v2`. Active session reads are restricted to the
+forecast, staff and revenue queries. No stored prices are modified.
+
+Published jobs use the same Rust vacancy calculation for forecasts,
+operational queues and analytics. Each scope reads its own schedule.
+`analytics_jobs_v2` and `analytics_job_times` require analytics access.
+`control_jobs_v2` and `control_job_times` require job management access.
+A session in the requested period makes a job a candidate. Rust checks
+the actual first session, then subtracts every confirmed position.
+Retire the preceding views with `--retire-aggregates` after updating
+dependent views and stopping all old API instances.
 
 Financial analytics derives each booking instant in Rust from the authorized
 sessions already used to calculate teaching time. A prior-session existence

@@ -12,6 +12,10 @@ use sqlx::{
 };
 use std::collections::HashMap;
 
+pub(super) const ANALYTICS_TIMES: &str = "select job_id::text as claim_id,starts_at::text from private.analytics_job_times where job_id=any($1::text[]::uuid[])";
+
+pub(super) const CONTROL_TIMES: &str = "select job_id::text as claim_id,starts_at::text from private.control_job_times where job_id=any($1::text[]::uuid[])";
+
 pub(super) struct Offer {
     pub row: PgRow,
     pub start: Timestamp,
@@ -38,39 +42,63 @@ pub(super) async fn available(
     db: &mut PgConnection,
     query: Query<'_, Postgres, PgArguments>,
     scope: Scope,
+    lower: Timestamp,
+    upper: Timestamp,
 ) -> Result<Vec<Offer>, ReadError> {
     // Bound accepted rows after checking the deadline. Old, closed offers
     // must not exhaust the report limit or trigger a schedule lookup.
-    let mut offers = Vec::new();
-    let mut index = HashMap::<String, usize>::new();
+    let mut candidates = Vec::new();
     let mut rows = query.fetch(&mut *db);
     while let Some(row) = std::future::poll_fn(|cx| rows.as_mut().poll_next(cx)).await {
         let row = row?;
-        let cutoff = match scope {
-            Scope::Control => None,
-            Scope::Forecast(now) | Scope::Analytics(now) => {
-                if !before_deadline(row.try_get("claim_deadline")?, now)? {
-                    continue;
-                }
-                Some(now)
-            }
-        };
-        let start = stamp(row.try_get("starts_at")?)?;
-        if cutoff.is_some_and(|now| start <= now) {
+        if let Scope::Forecast(now) | Scope::Analytics(now) = scope
+            && !before_deadline(row.try_get("claim_deadline")?, now)?
+        {
             continue;
         }
-        if offers.len() == MAX_PAYMENTS {
+        if candidates.len() == MAX_PAYMENTS {
             return Err(ReadError::TooLarge);
         }
+        candidates.push(row);
+    }
+    drop(rows);
+    // Each query is scoped by the caller's own grant. A later slot in the
+    // requested month cannot move an earlier job into this forecast.
+    let schedule = match scope {
+        Scope::Forecast(_) => {
+            "select job_id::text as claim_id,starts_at::text from private.forecast_schedule where job_id=any($1::text[]::uuid[])"
+        }
+        Scope::Analytics(_) => ANALYTICS_TIMES,
+        Scope::Control => CONTROL_TIMES,
+    };
+    let ids = candidates
+        .iter()
+        .map(|row| row.try_get::<&str, _>("job_id"))
+        .collect::<Result<Vec<_>, _>>()?;
+    let starts = super::period::earliest(db, schedule, ids).await?;
+    let mut offers = Vec::new();
+    let mut index = HashMap::<String, usize>::new();
+    for row in candidates {
+        let id: &str = row.try_get("job_id")?;
+        let Some(&start) = starts.get(id) else {
+            continue;
+        };
+        if start < lower || start >= upper {
+            continue;
+        }
+        if let Scope::Forecast(now) | Scope::Analytics(now) = scope
+            && start <= now
+        {
+            continue;
+        }
         let free = row.try_get("capacity")?;
-        if index.insert(row.try_get("job_id")?, offers.len()).is_some() {
+        if index.insert(id.to_owned(), offers.len()).is_some() {
             return Err(ReadError::Invalid);
         }
         offers.push(Offer { row, start, free });
     }
-    drop(rows);
     if offers.is_empty() {
-        return Ok(Vec::new());
+        return Ok(offers);
     }
     let ids = index.keys().map(String::as_str).collect::<Vec<_>>();
     let sql = match scope {

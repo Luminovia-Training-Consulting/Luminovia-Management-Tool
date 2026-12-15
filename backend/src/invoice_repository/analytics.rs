@@ -99,8 +99,8 @@ pub(super) const CLAIMS:&str="select c.id::text,c.job_id::text,c.currency,c.comp
  on c.id=picked.claim_key and c.version is not distinct from picked.revision_number
  where ($2::text::uuid is null or c.lecturer_id=$2::text::uuid)
  and ($3::text::uuid is null or c.organisation_id=$3::text::uuid) limit $6";
-const JOBS: &str = "select id::text as job_id,starts_at::text,capacity::bigint,claim_deadline::text from private.analytics_jobs
- where starts_at >= $1::text::timestamptz and starts_at < $2::text::timestamptz
+pub(super) const JOBS: &str = "select id::text as job_id,capacity::bigint,claim_deadline::text from private.analytics_jobs_v2
+ where id in(select job_id from private.analytics_job_times where starts_at >= $1::text::timestamptz and starts_at < $2::text::timestamptz)
  and ($3::text::uuid is null or organisation_id=$3::text::uuid)";
 const PAYMENTS: &str = "select paid_at::text,currency,amount::text from private.analytics_payments
  where paid_at >= $1::text::timestamptz and paid_at < $2::text::timestamptz
@@ -265,6 +265,8 @@ impl InvoiceRepository {
                     .bind(&stop)
                     .bind(&org),
                 vacancies::Scope::Analytics(now),
+                begin,
+                end,
             )
             .await?;
         }

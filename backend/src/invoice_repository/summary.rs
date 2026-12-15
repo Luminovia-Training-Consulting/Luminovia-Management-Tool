@@ -18,11 +18,11 @@ pub(super) const PLATFORM: &str = "select job_currency,claim_currency,
 // This projection is disjoint from commission_base and requires both
 // gross and finance access for internal revenue. Prices belong to jobs, not
 // sessions. Use the same first-claim order as the dated finance reports.
-pub(super) const VERSIONS: &str = "select claim_id::text,version from private.forecast_versions where company_internal limit 50001";
+pub(super) const VERSIONS: &str = "select claim_id::text,version from private.forecast_versions_v2 where company_internal limit 50001";
 pub(super) const INTERNAL: &str =
-    "select job_id::text,f.claim_id::text,starts_at::text,currency,internal_amount::text,
+    "select job_id::text,f.claim_id::text,company_internal,currency,internal_amount::text,
  gross_total_amount::text,total_amount::text,revised_total
- from private.forecast_base f
+ from private.forecast_base_v2 f
  join unnest($2::text[]::uuid[],$3::integer[]) picked(id,rev) on picked.id=f.claim_id
  left join private.forecast_terms m on m.claim_id=f.claim_id and m.version=picked.rev
  where company_internal and (picked.rev is null or m.version is not null)
@@ -109,6 +109,8 @@ impl InvoiceRepository {
         } else {
             vec![]
         };
+        super::revenue::validate_claims(&internal)?;
+        let anchors = super::revenue::Anchors::load(&mut tx, &internal).await?;
         tx.commit().await?;
         tokio::task::spawn_blocking(move || {
             let mut inputs = Vec::with_capacity(rows.len() + internal.len());
@@ -119,7 +121,6 @@ impl InvoiceRepository {
                     inputs.push(input)
                 }
             }
-            let anchors = super::revenue::Anchors::complete(&internal)?;
             for row in &internal {
                 let mut price = row.try_get::<Option<&str>, _>("gross_total_amount")?;
                 if price.is_none() {

@@ -1,12 +1,12 @@
 //! A job price is booked once, even when its claims cross report windows
 //! or lecturers. Amounts on individual ledger rows always take precedence.
-use super::{
-    ReadError,
-    period::{bounded_rows, stamp},
-};
+use super::{ReadError, period::stamp};
 use jiff::Timestamp;
 use sqlx::{PgConnection, Row, postgres::PgRow};
 use std::collections::{BTreeSet, HashMap, HashSet};
+
+pub(super) const ANCHORS: &str = "select job_id::text,starts_at::text,claim_id::text from private.forecast_active_sessions where company_internal and job_id=any($1::text[]::uuid[])";
+pub(super) const STARTS: &str = "select claim_id::text,starts_at::text from private.forecast_active_sessions where claim_id=any($1::text[]::uuid[])";
 
 #[derive(PartialEq, Eq, PartialOrd, Ord)]
 struct Start(Timestamp, String);
@@ -43,16 +43,6 @@ impl Anchors {
         self.0.get(job).map(|first| first.1 == claim)
     }
 
-    // The undated dashboard already holds the complete, bounded claim set.
-    pub(super) fn complete(rows: &[PgRow]) -> Result<Self, ReadError> {
-        let mut anchors = Self::default();
-        validate_claims(rows)?;
-        for row in rows {
-            anchors.observe(row)?;
-        }
-        Ok(anchors)
-    }
-
     // Dated and lecturer-specific reports must also consider earlier claims
     // outside their filters. Fetch only start facts for the affected jobs.
     pub(super) async fn load<'a>(
@@ -67,12 +57,14 @@ impl Anchors {
         }
         let mut anchors = Self::default();
         if !jobs.is_empty() {
-            let query = sqlx::query(
-                "select job_id::text,starts_at::text,claim_id::text from private.forecast_claim_starts
-                 where company_internal and job_id=any($1::text[]::uuid[]) limit $2",
-            )
-                .bind(jobs.into_iter().collect::<Vec<_>>());
-            bounded_rows(db, query, |row| anchors.observe(&row)).await?;
+            // Stream all active slots. Limit the retained jobs, not the
+            // number of teaching days for a legitimate long-running course.
+            let mut rows = sqlx::query(ANCHORS)
+                .bind(jobs.into_iter().collect::<Vec<_>>())
+                .fetch(db);
+            while let Some(row) = std::future::poll_fn(|cx| rows.as_mut().poll_next(cx)).await {
+                anchors.observe(&row?)?;
+            }
         }
         Ok(anchors)
     }

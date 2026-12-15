@@ -61,15 +61,18 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  left join private.internal_course_revenue internal on a.company_internal and internal.job_id=a.job_id and a.margin"#,
     ),
     Projection::new(
-        "analytics_jobs",
-        r#"select j.id,j.capacity,j.claim_deadline,slot.starts_at,
+        "analytics_jobs_v2",
+        r#"select j.id,j.capacity,j.claim_deadline,
  coalesce(r.organisation_id,f.organisation_id,req.organisation_id) as organisation_id
  from public.jobs j cross join private.analytics_actor a
- cross join lateral (select s.starts_at from public.job_sessions s where s.job_id=j.id order by s.starts_at limit 1) slot
  left join public.course_runs r on r.id=j.course_run_id
  left join private.job_commission_offers f on f.job_id=j.id
  left join private.client_course_requests req on req.job_id=j.id
  where j.status='published' and a.jobs"#,
+    ),
+    Projection::new(
+        "analytics_job_times",
+        "select s.job_id,s.starts_at from public.job_sessions s join private.analytics_jobs_v2 j on j.id=s.job_id",
     ),
     Projection::new(
         "analytics_taken",

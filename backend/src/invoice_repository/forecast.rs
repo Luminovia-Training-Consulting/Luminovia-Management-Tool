@@ -18,16 +18,21 @@ use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 const ACCESS: &str = "select authorized, a.gross, a.time_zone
  from private.dashboard_reader cross join private.analytics_actor a";
-pub(super) const VERSIONS: &str = "select claim_id::text,version from private.forecast_versions
- where starts_at < $2::text::timestamptz and starts_at >= $1::text::timestamptz limit $3";
-pub(super) const CLAIMS: &str = "select job_id::text,f.claim_id::text,course_run_id::text,company_internal,
- currency,total_amount::text,revised_total,starts_at::text,gross_total_amount::text,internal_amount::text
- from private.forecast_base f
- join unnest($4::text[]::uuid[],$5::integer[]) picked(id,rev) on picked.id=f.claim_id
+// The date index narrows candidates only. Compare the first active slot
+// across the full assignment before loading any amendment or amount.
+pub(super) const SCHEDULE: &str =
+    "select claim_id::text,starts_at::text from private.forecast_active_sessions
+ where claim_id in (select claim_id from private.forecast_active_sessions
+ where starts_at >= $1::text::timestamptz and starts_at < $2::text::timestamptz)";
+pub(super) const VERSIONS: &str = "select claim_id::text,version from private.forecast_versions_v2
+ where claim_id=any($1::text[]::uuid[]) limit $2";
+pub(super) const CLAIMS: &str =
+    "select job_id::text,f.claim_id::text,course_run_id::text,company_internal,
+ currency,total_amount::text,revised_total,gross_total_amount::text,internal_amount::text
+ from private.forecast_base_v2 f
+ join unnest($1::text[]::uuid[],$2::integer[]) picked(id,rev) on picked.id=f.claim_id
  left join private.forecast_terms m on m.claim_id=f.claim_id and m.version=picked.rev
- where (picked.rev is null or m.version is not null) and f.starts_at < $2::text::timestamptz
- and f.starts_at >= $1::text::timestamptz
- limit $3";
+ where picked.rev is null or m.version is not null limit $3";
 const PAYMENTS: &str =
     "select paid_at::text,currency,amount::text from private.forecast_payment_inputs
  where paid_at >= $1::text::timestamptz and paid_at < $2::text::timestamptz limit $3";
@@ -73,17 +78,37 @@ impl InvoiceRepository {
         let (from, until, projection, _) = args.period();
         let start = boundary(from, &zone)?;
         let end = boundary(until, &zone)?;
+        let lower = start.parse::<Timestamp>().map_err(|_| ReadError::Invalid)?;
+        let upper = end.parse::<Timestamp>().map_err(|_| ReadError::Invalid)?;
         let query = |sql| {
             sqlx::query(sql)
                 .bind(&start)
                 .bind(&end)
                 .bind(MAX_PAYMENTS as i64 + 1)
         };
-        let versions = super::amendments::reduce(&mut tx, query(VERSIONS), MAX_PAYMENTS).await?;
+        let mut starts =
+            super::period::claim_starts(&mut tx, sqlx::query(SCHEDULE).bind(&start).bind(&end))
+                .await?;
+        starts.retain(|_, at| *at >= lower && *at < upper);
+        if starts.len() > MAX_PAYMENTS {
+            return Err(ReadError::TooLarge);
+        }
+        let versions = super::amendments::reduce(
+            &mut tx,
+            sqlx::query(VERSIONS)
+                .bind(starts.keys().map(String::as_str).collect::<Vec<_>>())
+                .bind(MAX_PAYMENTS as i64 + 1),
+            MAX_PAYMENTS,
+        )
+        .await?;
+        if versions.len() != starts.len() {
+            return Err(ReadError::Invalid);
+        }
         let (keys, numbers): (Vec<_>, Vec<_>) = versions.into_iter().unzip();
-        let claims = query(CLAIMS)
+        let claims = sqlx::query(CLAIMS)
             .bind(&keys)
             .bind(numbers)
+            .bind(MAX_PAYMENTS as i64 + 1)
             .fetch_all(&mut *tx)
             .await?;
         if claims.len() != keys.len() {
@@ -109,13 +134,21 @@ impl InvoiceRepository {
             return Err(ReadError::TooLarge);
         }
         let offers = if projection == Projection::Full {
-            pipeline::Inputs::read(&mut tx, &start, &end, gross).await?
+            pipeline::Inputs::read(&mut tx, lower, upper, gross).await?
         } else {
             pipeline::Inputs::default()
         };
         tx.commit().await?;
         tokio::task::spawn_blocking(move || {
-            project(args, name, zone, gross, (claims, anchors), payments, offers)
+            project(
+                args,
+                name,
+                zone,
+                gross,
+                (claims, anchors, starts),
+                payments,
+                offers,
+            )
         })
         .await
         .map_err(|_| ReadError::Unavailable)?
@@ -126,7 +159,11 @@ fn project(
     name: String,
     zone: TimeZone,
     gross: bool,
-    (claims, anchors): (Vec<PgRow>, super::revenue::Anchors),
+    (claims, anchors, starts): (
+        Vec<PgRow>,
+        super::revenue::Anchors,
+        std::collections::HashMap<String, Timestamp>,
+    ),
     payments: Vec<PgRow>,
     offers: pipeline::Inputs,
 ) -> Result<Vec<u8>, ReadError> {
@@ -143,7 +180,9 @@ fn project(
         let job: &str = row.try_get("job_id")?;
         let claim: &str = row.try_get("claim_id")?;
         let anchor = anchors.owns(job, claim);
-        let day = local(row.try_get("starts_at")?, &zone)?;
+        let day = zone
+            .to_datetime(*starts.get(claim).ok_or(ReadError::Invalid)?)
+            .date();
         if day < start {
             continue;
         }

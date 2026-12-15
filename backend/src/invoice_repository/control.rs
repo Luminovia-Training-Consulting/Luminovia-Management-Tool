@@ -11,6 +11,8 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use sqlx::{PgConnection, Row, postgres::PgRow};
 use std::collections::BTreeMap;
+pub(super) const JOBS: &str="select id::text as job_id,title,customer_name,capacity::bigint from private.control_jobs_v2
+                where id in (select job_id from private.control_job_times where starts_at>=$1::text::timestamptz and starts_at<$2::text::timestamptz) limit $3";
 const DISPLAY: usize = 200;
 const LIMIT: i64 = MAX_PAYMENTS as i64 + 1;
 #[derive(Deserialize)]
@@ -62,14 +64,25 @@ impl Window {
     }
 
     async fn jobs(&self, db: &mut PgConnection) -> Result<Vec<Value>, ReadError> {
+        let from = self
+            .start
+            .parse::<Timestamp>()
+            .map_err(|_| ReadError::Invalid)?;
+        let until = self
+            .end
+            .parse::<Timestamp>()
+            .map_err(|_| ReadError::Invalid)?;
         let jobs = vacancies::available(
             db,
-            sqlx::query("select id::text as job_id,title,customer_name,starts_at::text,capacity::bigint
-                from private.control_jobs
-                where starts_at>=$1::text::timestamptz and starts_at<$2::text::timestamptz limit $3")
-                .bind(&self.start).bind(&self.end).bind(LIMIT),
+            sqlx::query(JOBS)
+                .bind(&self.start)
+                .bind(&self.end)
+                .bind(LIMIT),
             vacancies::Scope::Control,
-        ).await?;
+            from,
+            until,
+        )
+        .await?;
         // Rank only jobs with remaining capacity. Canonical UUIDs break ties.
         let mut ranked = BTreeMap::new();
         for offer in jobs {
@@ -85,10 +98,10 @@ impl Window {
             .map(|offer| {
                 let row = &offer.row;
                 Ok(json!({
-                    "id": text(row, 0)?,
-                    "title": text(row, 1)?,
-                    "customer_name": text(row, 2)?,
-                    "starts_at": instant(text(row, 3)?)?,
+                    "id": text(row,0)?,
+                    "title": text(row,1)?,
+                    "customer_name": text(row,2)?,
+                    "starts_at": super::period::utc(offer.start),
                     "open_positions": offer.free,
                 }))
             })

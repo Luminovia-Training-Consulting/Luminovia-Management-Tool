@@ -246,7 +246,7 @@ pub(super) fn render(mut s: Snapshot) -> Result<Vec<u8>, ReadError> {
         let currency: &str = row.try_get("currency")?;
         let internal: bool = row.try_get("company_internal")?;
         let anchor = s.anchors.owns(job, id);
-        let start = stamp(row.try_get("starts_at")?)?;
+        let start = *s.starts.get(id).ok_or(ReadError::Invalid)?;
         let in_period = start >= s.begin && start < s.end;
         if !s.assignments && !in_period {
             continue;

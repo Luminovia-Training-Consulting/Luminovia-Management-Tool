@@ -256,6 +256,11 @@ pub(super) async fn claim_starts(
         if let Some(first) = starts.get_mut(claim) {
             *first = (*first).min(start);
         } else {
+            // Bound distinct keys without charging each day of a long
+            // assignment against the number of reportable claims.
+            if starts.len() == MAX_PAYMENTS {
+                return Err(ReadError::TooLarge);
+            }
             starts.insert(claim.to_owned(), start);
         }
     }

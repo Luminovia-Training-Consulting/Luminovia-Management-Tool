@@ -12,10 +12,10 @@ use sqlx::{PgConnection, Row, postgres::PgRow};
 use std::collections::{BTreeMap, HashMap};
 
 const OFFERS: &str = "select job_id::text,capacity::bigint,currency,rate_unit::text,total_amount::text,
- time_zone,starts_at::text,pricing_mode,offer_rate::text,offer_total::text,fixed::text,daily::text,
- platform_percent_override::text,regular_percent::text,claim_deadline::text from private.forecast_offer_inputs
- where starts_at >= $1::text::timestamptz and starts_at < $2::text::timestamptz
- and starts_at > $3::text::timestamptz";
+ time_zone,pricing_mode,offer_rate::text,offer_total::text,fixed::text,daily::text,
+ platform_percent_override::text,regular_percent::text,claim_deadline::text from private.forecast_offer_inputs_v2
+ where job_id in(select job_id from private.forecast_schedule where starts_at >= $1::text::timestamptz and starts_at < $2::text::timestamptz
+ and starts_at > $3::text::timestamptz)";
 const REQUESTS: &str =
     "select currency,amount,sessions::text from private.forecast_request_inputs limit $1";
 const SLOTS: &str =
@@ -41,8 +41,8 @@ pub(super) struct Inputs {
 impl Inputs {
     pub async fn read(
         tx: &mut PgConnection,
-        start: &str,
-        end: &str,
+        start: Timestamp,
+        end: Timestamp,
         gross: bool,
     ) -> Result<Self, ReadError> {
         let limit = MAX_PAYMENTS as i64 + 1;
@@ -50,10 +50,12 @@ impl Inputs {
         let offers = vacancies::available(
             tx,
             sqlx::query(OFFERS)
-                .bind(start)
-                .bind(end)
+                .bind(start.to_string())
+                .bind(end.to_string())
                 .bind(now.to_string()),
             vacancies::Scope::Forecast(now),
+            start,
+            end,
         )
         .await?;
         // Confirmed jobs can remain published. Ignore them before reading
