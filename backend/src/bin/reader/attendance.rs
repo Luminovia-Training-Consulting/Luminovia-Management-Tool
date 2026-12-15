@@ -26,12 +26,14 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  (a.route='/rpc/course_lesson_log_list' and ((x.scope='own' and a.teacher) or (x.scope='management' and a.manager)
  or (x.scope='customer' and exists(select from private.reader_roles where role='client')))))"#,
     ),
+    // signable is the actor/claim eligibility bit. Rust applies the end
+    // instant. The insert view still independently rejects early signatures.
     Projection::new(
         "att_lessons",
         r#"select s.id,r.id course_run_id,r.organisation_id,j.title,p.display_name lecturer_name,s.starts_at,s.ends_at,j.time_zone,
  a.own and c.lecturer_id=a.id own,a.management,
  a.customer and exists(select from private.reader_lms_clients x where x.organisation_id=r.organisation_id) customer,
- a.own and c.lecturer_id=a.id and c.status='confirmed' and s.released_at is null and s.ends_at<=statement_timestamp()
+ a.own and c.lecturer_id=a.id and c.status='confirmed' and s.released_at is null
  and r.archived_at is null and not exists(select from private.company_lecturer_blocks b
  where b.organisation_id=r.organisation_id and b.lecturer_id=c.lecturer_id and b.blocked) signable,
  coalesce((select v.revision from private.course_lesson_log_versions v where v.session_id=s.id order by v.revision desc limit 1),0) latest

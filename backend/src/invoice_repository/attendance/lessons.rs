@@ -51,6 +51,10 @@ async fn load(
     key: Option<String>,
 ) -> Result<Vec<Value>> {
     let detail = key.is_some();
+    // PostgreSQL persists microseconds. Use one cutoff for pagination and
+    // the detail decision, even if a session ends while fetching history.
+    let now =
+        Timestamp::from_microsecond(Timestamp::now().as_microsecond()).map_err(|_| INVALID)?;
     let slots=sqlx::query("select s.id::text,s.course_run_id::text,s.title,s.lecturer_name,
  s.starts_at::text,s.ends_at::text,s.time_zone,s.signable,s.latest
  from private.att_lessons s where ($1::text is null or (s.starts_at,s.id)<($1::text::timestamptz,$2::text::uuid))
@@ -58,11 +62,14 @@ async fn load(
  and ($4::text is not null or s.ends_at<=$6::text::timestamptz)
  and (s.signable or exists(select from private.att_lesson_versions v where v.session_id=s.id))
  order by s.starts_at desc,s.id desc limit $5")
- .bind(&cursor.at).bind(&cursor.key).bind(run).bind(key).bind(cursor.limit+1).bind(jiff::Timestamp::now().to_string()).fetch_all(&mut *db).await?;
+ .bind(&cursor.at).bind(&cursor.key).bind(run).bind(key).bind(cursor.limit+1).bind(utc(now)).fetch_all(&mut *db).await?;
     let keys = slots
         .iter()
         .map(|r| text(r, "id").map(str::to_owned))
         .collect::<Result<Vec<_>>>()?;
+    if keys.is_empty() {
+        return Ok(Vec::new());
+    }
     let versions=sqlx::query("select k.id::text,item.revision,item.lecturer_name,item.scheduled_start::text,item.scheduled_end::text,item.time_zone,item.topic,item.description,item.signed_at::text from unnest($1::text[]::uuid[]) k(id)
  cross join lateral (select revision,lecturer_name,scheduled_start,scheduled_end,time_zone,topic,description,signed_at
  from private.att_lesson_versions v where v.session_id=k.id order by v.revision desc limit $2) item
@@ -79,13 +86,17 @@ async fn load(
         let key = text(&s, "id")?;
         let mut versions = grouped.remove(key).unwrap_or_default().into_iter();
         let signed = versions.next();
-        let sign = s.try_get::<bool, _>("signable")?;
+        let end = stamp(text(&s, "ends_at")?)?;
+        let sign = end <= now && s.try_get::<bool, _>("signable")?;
         if !sign && signed.is_none() {
+            if detail && end > now {
+                return Err(DENIED);
+            }
             return Err(INVALID);
         }
         items.push(json!({"session_id":key,"course_run_id":text(&s,"course_run_id")?,"title":text(&s,"title")?,
  "lecturer_name":text(&s,"lecturer_name")?,"scheduled_start":utc(stamp(text(&s,"starts_at")?)?),
- "scheduled_end":utc(stamp(text(&s,"ends_at")?)?),"time_zone":text(&s,"time_zone")?,
+ "scheduled_end":utc(end),"time_zone":text(&s,"time_zone")?,
  "can_sign":sign,"expected_revision":sign.then_some(s.try_get::<i32,_>("latest")?),
  "signed":signed,"history":versions.collect::<Vec<_>>()}));
     }

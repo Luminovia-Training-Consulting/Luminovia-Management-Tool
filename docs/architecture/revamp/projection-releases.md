@@ -64,3 +64,13 @@ a matching submission or review route and the exact compiled line statement.
 Existing writers and nested changes retain their original checks. The
 immutable snapshot, amendment, internal billing and deletion guards stay in
 place. No application update removes those guards.
+
+
+## Lesson signature timing
+
+Refresh the reader with the matching API while requests are fenced. The
+`att_lessons.signable` column records eligibility for the actor, claim and
+course. Rust uses a single microsecond cutoff for list pagination and detail
+responses. It withholds unsigned future sessions and checks the end time
+again after taking the claim and session locks when signing. The write view
+independently rejects an early insert. The column layout is unchanged.
