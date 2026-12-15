@@ -9,6 +9,8 @@ struct Asset {
     path: PathBuf,
     device: u64,
     inode: u64,
+    length: u64,
+    changed: (i64, i64),
     mime: &'static str,
 }
 
@@ -62,7 +64,12 @@ impl Assets {
             .open(&asset.path)
             .await?;
         let metadata = file.metadata().await?;
-        if !metadata.is_file() || metadata.dev() != asset.device || metadata.ino() != asset.inode {
+        if !metadata.is_file()
+            || metadata.dev() != asset.device
+            || metadata.ino() != asset.inode
+            || metadata.len() != asset.length
+            || (metadata.ctime(), metadata.ctime_nsec()) != asset.changed
+        {
             return Err(io::Error::new(
                 io::ErrorKind::PermissionDenied,
                 "asset changed",
@@ -84,11 +91,16 @@ fn register(
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
         Err(error) => return Err(error),
     };
+    index(path, route, &metadata, files);
+    Ok(())
+}
+
+fn index(path: PathBuf, route: &str, metadata: &fs::Metadata, files: &mut HashMap<String, Asset>) {
     if !metadata.file_type().is_file() {
-        return Ok(());
+        return;
     }
     let Some(mime) = super::policy::mime(&path) else {
-        return Ok(());
+        return;
     };
     files.insert(
         route.to_owned(),
@@ -96,10 +108,11 @@ fn register(
             path,
             device: metadata.dev(),
             inode: metadata.ino(),
+            length: metadata.len(),
+            changed: (metadata.ctime(), metadata.ctime_nsec()),
             mime,
         },
     );
-    Ok(())
 }
 
 fn register_tree(
@@ -127,7 +140,7 @@ fn register_tree(
                 continue;
             };
             if !route.contains('\\') {
-                register(root, &child_relative, route, files)?;
+                index(child, route, &metadata, files);
             }
         }
     }

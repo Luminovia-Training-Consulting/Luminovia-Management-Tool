@@ -19,7 +19,7 @@ const host = "d0000000-0000-4000-8000-000000000000." + suffix;
 const sample = "console.log('fixture');";
 const largeSize = 32 * 1024 * 1024;
 
-/** Run the actual content origin with isolated public static test assets and a private memory probe. */
+/** Run the reference Node fixture with isolated public static test assets and a private memory probe. */
 async function fixture(t) {
   const root = await mkdtemp(join(tmpdir(), "luminovia-h5p-serve-"));
   let child;
@@ -32,7 +32,7 @@ async function fixture(t) {
     await rm(root, { recursive: true, force: true });
   });
   await copyFile(
-    new URL("../deploy/lms-content/h5p/serve.mjs", import.meta.url),
+    new URL("./testing/fixtures/h5p-origin.mjs", import.meta.url),
     join(root, "serve.mjs"),
   );
   await mkdir(join(root, "player"));

@@ -6,6 +6,7 @@ import {readFile, mkdir} from "node:fs/promises";
 import {request} from "node:http";
 import {createServer} from "node:https";
 import {join} from "node:path";
+import {fileURLToPath} from "node:url";
 import {createInterface} from "node:readline";
 
 const suffix = "launch.h5p-content.test";
@@ -63,11 +64,14 @@ export async function prepareH5pBrowserRuntime(directory) {
         host,
         sample,
         certificatePin,
-        /** Bind the actual shipped content process to an OS-allocated local port. */
-        async start(entry, origin, signal) {
-            player = spawn(process.execPath, [entry], {
+        /** Bind the isolated content process to an OS-allocated local port. */
+        async start(assets, origin, signal) {
+            const binary = process.env.LUMINOVIA_H5P_BINARY;
+            const fixture = fileURLToPath(new URL("./fixtures/h5p-origin.mjs", import.meta.url));
+            player = spawn(binary || process.execPath, binary ? [] : [fixture], {
                 env: {
                     PORTAL_TEST_MODE: "1",
+                    LUMINOVIA_H5P_ROOT: assets,
                     LUMINOVIA_H5P_PORT: "0",
                     LUMINOVIA_H5P_PORTAL_ORIGIN: origin,
                     LUMINOVIA_H5P_CONTENT_HOST_SUFFIX: suffix,

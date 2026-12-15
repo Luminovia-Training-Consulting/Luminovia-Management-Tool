@@ -546,7 +546,7 @@ try {
         await step("Build isolated H5P player and verified browser sample", process.execPath, [
             `${player}/build.mjs`,
         ], {LUMINOVIA_H5P_BUILD_TEST_SAMPLE: h5p.sample});
-        await h5p.start(join(scratch, player, "dist", "serve.mjs"), env.E2E_BASE_URL, cancellation.signal);
+        await h5p.start(join(scratch, player, "dist"), env.E2E_BASE_URL, cancellation.signal);
         // Projects run sequentially against one Auth service. Give each one
         // the same aggregate budget CI uses for a single browser project.
         await browserStage(

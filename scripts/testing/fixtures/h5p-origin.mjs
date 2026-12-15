@@ -1,11 +1,11 @@
-/** Serve the isolated, cookie-free H5P runtime behind wildcard HTTPS. */
+/** Browser fixture only. Deployment uses luminovia-h5p. */
 import { createServer } from "node:http";
 import { open, opendir } from "node:fs/promises";
 import { dirname, extname, join } from "node:path";
 import { pipeline } from "node:stream/promises";
 import { fileURLToPath } from "node:url";
 
-const root = dirname(fileURLToPath(import.meta.url));
+const root = process.env.LUMINOVIA_H5P_ROOT ?? dirname(fileURLToPath(import.meta.url));
 const port = Number(process.env.LUMINOVIA_H5P_PORT ?? "6212");
 const portal = new URL(process.env.LUMINOVIA_H5P_PORTAL_ORIGIN ?? "");
 const suffix = process.env.LUMINOVIA_H5P_CONTENT_HOST_SUFFIX ?? "";

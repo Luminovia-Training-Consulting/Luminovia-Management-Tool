@@ -1,6 +1,7 @@
 /** Exercise the shipped isolated player in real Chromium using the official H5P examples. */
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
+import { fileURLToPath } from "node:url";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
@@ -104,15 +105,13 @@ try {
   });
   const testPort = await listen(proxy);
   const portalOrigin = "https://" + portalHost + ":" + testPort;
+  const binary = process.env.LUMINOVIA_H5P_BINARY;
   player = spawn(
-    process.execPath,
-    [
-      new URL("../deploy/lms-content/h5p/dist/serve.mjs", import.meta.url)
-        .pathname,
-    ],
+    binary || process.execPath,
+    binary ? [] : [fileURLToPath(new URL("./testing/fixtures/h5p-origin.mjs", import.meta.url))],
     {
       env: {
-        ...process.env,
+        LUMINOVIA_H5P_ROOT: fileURLToPath(new URL("../deploy/lms-content/h5p/dist/", import.meta.url)),
         LUMINOVIA_H5P_PORT: String(playerPort),
         LUMINOVIA_H5P_PORTAL_ORIGIN: portalOrigin,
         LUMINOVIA_H5P_CONTENT_HOST_SUFFIX: suffix,
