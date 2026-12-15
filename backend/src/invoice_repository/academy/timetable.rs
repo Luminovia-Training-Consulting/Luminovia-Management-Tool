@@ -41,9 +41,9 @@ pub(super) async fn read(db: &mut PgConnection, input: Window) -> Result<Value> 
         .map(|stamp| stamp.to_string());
     let cursor_id = input.p_after_id.as_deref().map(uuid).transpose()?;
 
-    use crate::invoice_repository::period::{midnight, stamp, utc};
+    use crate::invoice_repository::period::{midnight, utc};
     use jiff::tz::TimeZone;
-    use std::collections::BTreeMap;
+    use std::collections::HashMap;
     // Offset-independent bounds retain use of the timestamp index. Continue
     // keyset scanning until we have the first visible row of the next page.
     let after = until.tomorrow().map_err(|_| BAD)?;
@@ -55,12 +55,13 @@ pub(super) async fn read(db: &mut PgConnection, input: Window) -> Result<Value> 
         after.tomorrow().map_err(|_| BAD)?,
         &TimeZone::UTC,
     )?);
-    let mut zones = BTreeMap::new();
+    let mut zones = HashMap::new();
     let mut items = Vec::with_capacity(100);
     let mut last = cursor;
     let mut id = cursor_id;
+    let mut page_next = None;
     loop {
-        let rows = sqlx::query(
+        let mut rows = sqlx::query(
             "select s.session_id::text,s.course_run_id::text,s.course_title,
          s.starts_at::text starts_at,s.ends_at::text ends_at,s.time_zone,s.venue,s.delivery_type
          from private.academy_timetable_slots s
@@ -72,13 +73,21 @@ pub(super) async fn read(db: &mut PgConnection, input: Window) -> Result<Value> 
         .bind(&high)
         .bind(&last)
         .bind(&id)
-        .fetch_all(&mut *db)
-        .await?;
-        let full = rows.len() == 128;
-        for row in rows {
+        .fetch(&mut *db);
+        let mut scanned = 0;
+        while let Some(row) = std::future::poll_fn(|cx| rows.as_mut().poll_next(cx)).await {
+            let row = row?;
+            scanned += 1;
+            // Drain the bounded result batch after finding the lookahead row,
+            // so the connection is ready for its next use.
+            if page_next.is_some() {
+                continue;
+            }
             let session_id = row.try_get::<&str, _>("session_id")?;
-            let start = stamp(row.try_get("starts_at")?)?;
-            let end = stamp(row.try_get("ends_at")?)?;
+            let starts_at = crate::invoice_repository::records::instant(row.try_get("starts_at")?)?;
+            let ends_at = crate::invoice_repository::records::instant(row.try_get("ends_at")?)?;
+            let start = starts_at.parse::<Timestamp>().map_err(|_| super::INVALID)?;
+            let end = ends_at.parse::<Timestamp>().map_err(|_| super::INVALID)?;
             last = Some(utc(start));
             id = Some(session_id.to_owned());
             let name = row.try_get::<&str, _>("time_zone")?;
@@ -97,23 +106,26 @@ pub(super) async fn read(db: &mut PgConnection, input: Window) -> Result<Value> 
             }
             if items.len() == 100 {
                 let prev: &Value = &items[99];
-                let next = json!({"start":prev["starts_at"],"id":prev["session_id"]});
-                return Ok(json!({"rows":items,"next":next}));
+                page_next = Some(json!({"start":prev["starts_at"],"id":prev["session_id"]}));
+                continue;
             }
             let day = zone.to_datetime(start).date().max(from);
             items.push(json!({
                 "session_id":session_id,
                 "course_run_id":row.try_get::<&str,_>("course_run_id")?,
                 "course_title":row.try_get::<&str,_>("course_title")?,
-                "starts_at":crate::invoice_repository::records::instant(row.try_get::<&str,_>("starts_at")?)?,
-                "ends_at":crate::invoice_repository::records::instant(row.try_get::<&str,_>("ends_at")?)?,
+                "starts_at":starts_at,
+                "ends_at":ends_at,
                 "time_zone":name,
                 "venue":row.try_get::<Option<&str>,_>("venue")?,
                 "delivery_type":row.try_get::<&str,_>("delivery_type")?,
                 "local_day":day.to_string(),
             }));
         }
-        if !full {
+        if let Some(next) = page_next {
+            return Ok(json!({"rows":items,"next":next}));
+        }
+        if scanned < 128 {
             break;
         }
     }

@@ -21,6 +21,24 @@ Earlier compatibility profiles still use adapters. The standalone
 [relay setup command](../../../deploy/hostinger/selfhost/README.md#create-configuration-once)
 is part of the Rust maintenance binary.
 
+Schema 5 removes the Deno service definition and the SQL scheduler fallback
+from the packaged database health check. The Rust preflight validates the
+readiness command. Rust timers own retention on installations that completed
+the handoff.
+
+The [Academy operator](../../../deploy/academy/README.md#rust-only-installation-commands)
+validates Ed25519 licence envelopes and reports seat and storage capacity.
+Storage-only health checks compare the installed ledger with the release pin
+without unpacking a local SQL archive. The API and identity worker count
+each pending reservation once in Rust using statement-local tokens.
+The database restricts which matches they can see. No contact details or
+account creation times are returned by those two seat projections.
+
+The native [forecast](../../../backend/src/invoice_repository/forecast.rs)
+groups commitments and payments by month in Rust. Its pipeline module
+handles optional scenarios. The older SQL inventory below describes the
+historical comparison target.
+
 The Rust calendar checks requested sessions in start order for each run,
 class, room and venue. Sessions that meet at an endpoint do not conflict.
 If several conflicts apply, the response prioritizes a collision within
