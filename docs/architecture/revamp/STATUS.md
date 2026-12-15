@@ -20,6 +20,21 @@ and [host requirements](native-only-preflight.md). Building the binaries
 does not activate this profile or remove installed routines. The sections
 below describe earlier migration stages.
 
+## Supabase client boundaries
+
+In storage-only Edge packages the full Supabase JavaScript client is
+excluded. The remaining transport adapters use the dedicated Auth and
+Storage SDKs. Their requests are restricted to the configured gateway and
+service path, and redirects are rejected. Shared SDK versions and integrity
+hashes for both release profiles are listed in
+`supabase/functions/_shared/deno.lock` for the runtime inventory.
+
+Rust resolves the signed-in actor for ordinary file delivery. Academy
+branding and Academy account creation use Supabase Auth for the session
+and their dedicated Rust authorization checks, including during setup.
+The mixed installation profile still packages the PostgREST adapters.
+These changes do not switch deployment profiles or remove installed SQL.
+
 ## H5P runtime
 
 The isolated [H5P runtime](../../../deploy/lms-content/h5p/README.md) has a

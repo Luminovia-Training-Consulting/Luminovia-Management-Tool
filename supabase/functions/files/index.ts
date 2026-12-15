@@ -31,7 +31,8 @@ import {
   verifiedDownloadBytes,
 } from "./organisation-contract-download.ts";
 import { withUploadLease } from "./deletion-lease.ts";
-import { createClient } from "npm:@supabase/supabase-js@2.119.0";
+import { storageClient } from "../_shared/storage.ts";
+import { userVerifier } from "../_shared/auth-user.ts";
 import { fileVerification } from "./file-validation-receipt.ts";
 import { MAX_AVATAR_SIZE, validateAvatar } from "./avatar-validation.ts";
 import { uploadAcademyPwaIcon } from "./academy-pwa-icon.ts";
@@ -53,27 +54,19 @@ import {
 const url = Deno.env.get("SUPABASE_URL") ?? "";
 const anon = Deno.env.get("SUPABASE_ANON_KEY") ?? "";
 const secret = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
-// Storage, Auth and RLS queries continue to use the configured Supabase
-// gateway. Neither caller nor service credentials may follow a redirect.
-const gatewayOrigin = new URL(url).origin;
-function gatewayFetch(input: string | URL | Request, init?: RequestInit) {
-  const target = new URL(input instanceof Request ? input.url : input);
-  if (target.origin !== gatewayOrigin || target.username || target.password) {
-    throw new Error("invalid file gateway");
-  }
-  return fetch(input, { ...init, redirect: "error" });
-}
-
-// The administration client operates only after explicit caller-scoped permission checks.
-const service = createClient(url, secret, {
-  global: { fetch: gatewayFetch },
-  auth: { persistSession: false, autoRefreshToken: false },
-});
+const storage = storageClient(url, secret);
+const verifyUser = userVerifier(url, anon);
+const legacyClients = storageOnly ? undefined : await import("../_shared/rpc-client-legacy.ts");
+const legacyService = legacyClients?.serviceClient(name => Deno.env.get(name));
+const legacyServiceRequired = () => {
+  if (!legacyService) throw new Error("legacy client unavailable");
+  return legacyService;
+};
 const workerRpc = (
   family: "files" | "platform",
   name: string,
   args: Record<string, unknown>,
-) => nativeService(family, name, args, () => service.rpc(name, args));
+) => nativeService(family, name, args, () => legacyServiceRequired().rpc(name, args));
 const filesRpc = (name: string, args: Record<string, unknown>) =>
   workerRpc("files", name, args);
 const origins = (Deno.env.get("PORTAL_ALLOWED_ORIGINS") ?? "").split(",").map(
@@ -105,7 +98,7 @@ async function readCleanObjectStream(
   path: string,
 ): Promise<ReadableStream<Uint8Array> | null> {
   try {
-    const result = await service.storage.from("portal-clean").download(path)
+    const result = await storage.from("portal-clean").download(path)
       .asStream();
     return result.error ? null : result.data;
   } catch {
@@ -119,7 +112,7 @@ Deno.serve(withRequestLogging("files", async (request, diagnostic) => {
   // The storage-only gateway serves public Academy assets on its Rust socket.
   if (!storageOnly && (request.method === "GET" || request.method === "HEAD")) {
     const { publicAssetResponse } = await import("./asset-gateway-legacy.ts");
-    const publicAsset = await publicAssetResponse(service, request.method, requestUrl.searchParams);
+    const publicAsset = await publicAssetResponse(legacyServiceRequired(), request.method, requestUrl.searchParams);
     if (publicAsset) return publicAsset;
   }
   const origin = request.headers.get("origin") ?? "";
@@ -161,22 +154,22 @@ Deno.serve(withRequestLogging("files", async (request, diagnostic) => {
   ) {
     return json(401, { error: "authentication_required" });
   }
-  const user = createClient(url, anon, {
-    global: {
-      fetch: gatewayFetch,
-      headers: { Authorization: `Bearer ${token}` },
-    },
-    auth: { persistSession: false, autoRefreshToken: false },
-  });
+  const user = legacyClients?.callerClient(url, anon, token);
+  const legacyUser = () => {
+    if (!user) throw new Error("legacy client unavailable");
+    return user;
+  };
   const userRpc = (
     name: string,
     args: Record<string, unknown> = {},
     options?: { get?: boolean },
-  ) => nativeUser(token, name, args, () => user.rpc(name, args, options));
+  ) => nativeUser(token, name, args, () => legacyUser().rpc(name, args, options));
   try {
+    // Branding can be configured before a course release is active. Its
+    // own versioned write authorization still runs before each publication.
     const mode = requestUrl.searchParams.get("mode");
     const combined = storageOnly && mode !== "academy-logo" && mode !== "academy-pwa-icon";
-    const auth = combined ? null : await user.auth.getUser(token);
+    const auth = combined ? null : await verifyUser(token);
     const actor = combined
       ? await nativePortalActor(token)
       : auth?.error ? null : auth?.data.user?.id;
@@ -187,10 +180,10 @@ Deno.serve(withRequestLogging("files", async (request, diagnostic) => {
       port: Deno.env.get("PORTAL_CLAMAV_PORT"),
     });
     const legacyEvidence = async () =>
-      (await import("./evidence-legacy.ts")).legacyEvidence(service, actor);
+      (await import("./evidence-legacy.ts")).legacyEvidence(legacyServiceRequired(), actor);
     const requireProfile = async () => {
       const profile = await (await import("./evidence-legacy.ts"))
-        .legacyProfileActive(user, actor);
+        .legacyProfileActive(legacyUser(), actor);
       if (profile.error || !profile.data?.active) {
         throw new Error("access_denied");
       }
@@ -217,7 +210,7 @@ Deno.serve(withRequestLogging("files", async (request, diagnostic) => {
       }
       return version;
     };
-    if (requestUrl.searchParams.get("mode") === "academy-pwa-icon") {
+    if (mode === "academy-pwa-icon") {
       return await uploadAcademyPwaIcon(request, {
         version: () => assetVersion("academy-pwa-icon"),
         check: (version) =>
@@ -235,7 +228,7 @@ Deno.serve(withRequestLogging("files", async (request, diagnostic) => {
           }),
       }, json);
     }
-    if (requestUrl.searchParams.get("mode") === "academy-logo") {
+    if (mode === "academy-logo") {
       const version = await assetVersion("academy-logo");
       if (version === null) return json(400, { error: "invalid_request" });
       if (
@@ -312,7 +305,7 @@ Deno.serve(withRequestLogging("files", async (request, diagnostic) => {
         { p_document_id: id },
         () =>
           import("./evidence-legacy.ts").then(({ legacyVisibleDocument }) =>
-            legacyVisibleDocument(user, id)
+            legacyVisibleDocument(legacyUser(), id)
           ),
       );
       if (r.error || !r.data) throw new Error("access_denied");
@@ -333,7 +326,7 @@ Deno.serve(withRequestLogging("files", async (request, diagnostic) => {
         { p_document_id: documentId, p_version_id: versionId },
         () =>
           import("./evidence-legacy.ts").then(({ legacyVersionMetadata }) =>
-            legacyVersionMetadata(user, documentId, versionId)
+            legacyVersionMetadata(legacyUser(), documentId, versionId)
           ),
       );
     // Upload flow validates bounded actual bytes/formats before reserving a database-authorized version.
@@ -447,7 +440,7 @@ Deno.serve(withRequestLogging("files", async (request, diagnostic) => {
         // This deletion is monotonic. A committed clean version never writes
         // to the same quarantine path again, even if the response is lost.
         try {
-          const removed = await service.storage.from("portal-quarantine")
+          const removed = await storage.from("portal-quarantine")
             .remove([reservation.object_path]);
           if (removed.error) diagnostic("warn", "quarantine_cleanup_pending");
         } catch {
@@ -559,7 +552,7 @@ Deno.serve(withRequestLogging("files", async (request, diagnostic) => {
           if (settled) return settled;
         }
         // Quarantine is not a download area; upsert:false protects reserved object bytes.
-        const quarantineExisting = await service.storage.from(
+        const quarantineExisting = await storage.from(
           "portal-quarantine",
         ).info(reservation.object_path);
         if (quarantineExisting.error) {
@@ -568,7 +561,7 @@ Deno.serve(withRequestLogging("files", async (request, diagnostic) => {
             quarantineExisting.error.code !== "NoSuchKey"
           ) return json(503, { error: "upload_failed" });
           const acknowledgeQuarantine = writes.begin();
-          const upload = await service.storage.from("portal-quarantine").upload(
+          const upload = await storage.from("portal-quarantine").upload(
             reservation.object_path,
             bytes,
             { contentType: mime, upsert: false, cacheControl: "0" },
@@ -582,7 +575,7 @@ Deno.serve(withRequestLogging("files", async (request, diagnostic) => {
         // Release the original buffer before materializing the immutable stored copy.
         bytes = new Uint8Array();
         // The stored bytes must match the original input before format validation.
-        const stored = await service.storage.from("portal-quarantine").download(
+        const stored = await storage.from("portal-quarantine").download(
           reservation.object_path,
         ).asStream();
         if (stored.error || !stored.data) {
@@ -662,7 +655,7 @@ Deno.serve(withRequestLogging("files", async (request, diagnostic) => {
           }
         }
         // Recheck access after validating the stored bytes and promote that exact immutable version.
-        const cleanExisting = await service.storage.from("portal-clean").info(
+        const cleanExisting = await storage.from("portal-clean").info(
           reservation.object_path,
         );
         if (cleanExisting.error) {
@@ -671,7 +664,7 @@ Deno.serve(withRequestLogging("files", async (request, diagnostic) => {
             cleanExisting.error.code !== "NoSuchKey"
           ) return json(503, { error: "upload_failed" });
           const acknowledgeClean = writes.begin();
-          const clean = await service.storage.from("portal-clean").upload(
+          const clean = await storage.from("portal-clean").upload(
             reservation.object_path,
             storedBytes,
             { contentType: mime, upsert: false, cacheControl: "0" },
@@ -679,7 +672,7 @@ Deno.serve(withRequestLogging("files", async (request, diagnostic) => {
           if (clean.error) return json(503, { error: "upload_failed" });
           acknowledgeClean();
         } else {
-          const existingBytes = await service.storage.from("portal-clean")
+          const existingBytes = await storage.from("portal-clean")
             .download(reservation.object_path).asStream();
           if (existingBytes.error || !existingBytes.data) {
             return json(503, { error: "upload_failed" });
@@ -700,7 +693,7 @@ Deno.serve(withRequestLogging("files", async (request, diagnostic) => {
               error.message === "access_denied"
             ) {
               const acknowledgeRemoval = writes.begin();
-              const removed = await service.storage.from("portal-clean").remove(
+              const removed = await storage.from("portal-clean").remove(
                 [reservation.object_path],
               );
               // A failed remote deletion may still finish after this request.
@@ -766,7 +759,7 @@ Deno.serve(withRequestLogging("files", async (request, diagnostic) => {
       if (!uuid(jobId) || !uuid(sourceId)) {
         return json(400, { error: "invalid_request" });
       }
-      const storage = service.storage.from("portal-clean");
+      const bucket = storage.from("portal-clean");
       const result = await readJobSource(
         data.action === "job_source_available",
         {
@@ -791,7 +784,7 @@ Deno.serve(withRequestLogging("files", async (request, diagnostic) => {
             const permissions = await userRpc("get_my_permissions");
             if (permissions.error) return null;
             return (await import("./evidence-legacy.ts")).legacyJobSource(
-              user,
+              legacyUser(),
               actor,
               jobId,
               sourceId,
@@ -801,7 +794,7 @@ Deno.serve(withRequestLogging("files", async (request, diagnostic) => {
             );
           },
           exists: async (path) => {
-            const result = await storage.info(path);
+            const result = await bucket.info(path);
             return !result.error && Boolean(result.data);
           },
           download: readCleanObjectStream,
@@ -859,7 +852,7 @@ Deno.serve(withRequestLogging("files", async (request, diagnostic) => {
         document: async (id) =>
           (evidence ?? await legacyEvidence()).document(id),
         download: async (path) => {
-          const result = await service.storage.from("portal-clean").download(
+          const result = await storage.from("portal-clean").download(
             path,
           );
           return result.error || !result.data
@@ -955,8 +948,8 @@ Deno.serve(withRequestLogging("files", async (request, diagnostic) => {
         }
         const { reviewContract } = await import("./evidence-legacy.ts");
         return reviewContract(
-          user,
-          service,
+          legacyUser(),
+          legacyServiceRequired(),
           actor,
           token,
           owner,
@@ -1197,7 +1190,7 @@ Deno.serve(withRequestLogging("files", async (request, diagnostic) => {
     }
     const file = await standardDownloadBytes(
       version.data,
-      (path) => service.storage.from("portal-clean").download(path).asStream(),
+      (path) => storage.from("portal-clean").download(path).asStream(),
     );
     const current = await visible(doc.id);
     if (file.status !== 200) return json(file.status, { error: file.error });
