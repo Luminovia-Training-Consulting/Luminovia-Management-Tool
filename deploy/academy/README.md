@@ -208,6 +208,13 @@ Staging first checks the target, then binds the verified browser manifest,
 licence state and limits to that target. The operator verifies the archive
 and signature locally. An offline plan does not enable access.
 
+The host preflight sends the captured command results, capacity measurements
+and listener observations to `--academy-host` in one JSON request (up to
+2 MiB, with up to 16 KiB for capacity). It omits credentials, raw Docker
+metadata and private filesystem paths. Rust returns the individual checks
+and ordered failures. An unsupported platform or a failed private runtime
+check stops further probes.
+
 The capacity check uses the tighter host/container limits and groups runtime,
 data, backup and Docker by filesystem device before comparing required bytes
 to the smallest available reading on each device.

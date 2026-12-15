@@ -27,7 +27,9 @@ luminovia-academy binary.
 
 The deletion preview reads course reference facts in one snapshot.
 Rust classifies grading history, claim history and whether a weighted
-policy is unused before preparing the deletion scope. Database locks
+policy is unused before preparing the deletion scope. For linked invoices
+Rust checks submission state, review and payment history, series approval
+and unrelated claims before including an ID in the preview. Database locks
 and reference checks still apply.
 
 Publication, withdrawal, attendance and planner commands stream the

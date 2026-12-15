@@ -1,6 +1,7 @@
 mod capacity;
 mod database;
 mod exchange;
+mod host;
 mod ingress;
 mod rate;
 mod staging;
@@ -19,7 +20,7 @@ pub(crate) fn run(args: &[OsString]) -> Result<(), &'static str> {
     let [cmd] = args else {
         return Err(invalid);
     };
-    let limit = if cmd == "--academy-ingress" {
+    let limit = if cmd == "--academy-ingress" || cmd == "--academy-host" {
         2 * 1024 * 1024
     } else if cmd == "--academy-rate" {
         32768
@@ -43,6 +44,8 @@ pub(crate) fn run(args: &[OsString]) -> Result<(), &'static str> {
         staging::plan(&serde_json::from_slice(&bytes).map_err(|_| invalid)?)?
     } else if cmd == "--academy-target" {
         target::plan(&serde_json::from_slice(&bytes).map_err(|_| invalid)?)?
+    } else if cmd == "--academy-host" {
+        host::plan(&serde_json::from_slice(&bytes).map_err(|_| invalid)?)?
     } else if cmd == "--academy-ingress" {
         ingress::plan(&serde_json::from_slice(&bytes).map_err(|_| invalid)?)?
     } else if cmd == "--academy-rate" {

@@ -201,11 +201,45 @@ async fn group(db: &mut PgConnection, sql: &'static str, keys: &[String]) -> Res
     .collect()
 }
 async fn invoices(db: &mut PgConnection, s: &mut Scope, claims: &[String]) -> Result<()> {
-    let invoices=group(db,"select i.id::text from public.invoices i where i.status='submitted' and i.reviewed_at is null and i.reviewed_by is null and i.series_approval_id is null
- and exists(select from public.invoice_items t where t.invoice_id=i.id and t.claim_id=any($1::text[]::uuid[]))
- and not exists(select from public.invoice_items t where t.invoice_id=i.id and not(t.claim_id=any($1::text[]::uuid[])))
- and not exists(select from public.payment_records p where p.invoice_id=i.id)
- and not exists(select from public.audit_events a where a.resource_id=i.id and a.action='invoice.reviewed') order by i.id limit 50001",claims).await?;
+    if claims.is_empty() {
+        return Ok(());
+    }
+    // Read only references for invoices touching this deletion. Retain one
+    // snapshot for all blockers and apply the bound to eligible IDs only.
+    let mut candidates = sqlx::query(
+        "select i.id::text,i.status::text,i.reviewed_at is not null reviewed,
+         i.reviewed_by is not null reviewer,i.series_approval_id is not null series,
+         exists(select from public.invoice_items t where t.invoice_id=i.id
+             and not(t.claim_id=any($1::text[]::uuid[]))) outside_scope,
+         exists(select from public.payment_records p where p.invoice_id=i.id) paid,
+         exists(select from public.audit_events a where a.resource_id=i.id
+             and a.action='invoice.reviewed') audited
+         from public.invoices i where exists(select from public.invoice_items t
+             where t.invoice_id=i.id and t.claim_id=any($1::text[]::uuid[]))",
+    )
+    .bind(claims)
+    .fetch(&mut *db);
+    let mut invoices = Vec::new();
+    while let Some(row) = std::future::poll_fn(|cx| candidates.as_mut().poll_next(cx)).await {
+        let row = row?;
+        let flag = |name: &str| row.try_get::<bool, _>(name);
+        if row.try_get::<Option<&str>, _>("status")? != Some("submitted")
+            || flag("reviewed")?
+            || flag("reviewer")?
+            || flag("series")?
+            || flag("outside_scope")?
+            || flag("paid")?
+            || flag("audited")?
+        {
+            continue;
+        }
+        if invoices.len() == LIMIT {
+            return Err(ReadError::TooLarge);
+        }
+        invoices.push(uuid(row.try_get("id")?)?);
+    }
+    drop(candidates);
+    invoices.sort_unstable();
     if invoices.is_empty() {
         return Ok(());
     }

@@ -30,6 +30,7 @@ async fn main() -> std::process::ExitCode {
             if arg == "--describe-academy-runtime"
                 || arg == "--plan-academy-staging"
                 || arg == "--academy-capacity"
+                || arg == "--academy-host"
                 || arg == "--academy-target"
                 || arg == "--academy-ingress"
                 || arg == "--academy-exchange"

@@ -102,35 +102,18 @@ export async function checkAcademyHost(
     readOsRelease = () => readFile("/etc/os-release", "utf8"),
   } = {},
 ) {
-  const failures = [];
-  const results = {};
-  const check = (name, ok, details = {}) => {
-    results[name] = { ok, ...details };
-    if (!ok) failures.push(name);
-  };
-  const finish = () => ({
-    version: 1,
-    status: failures.length ? "blocked" : "verified",
-    checks: results,
-    failures,
-  });
+  // Only collect observations here. Keep runtime.env, Docker metadata and
+  // private paths out of the report protocol.
+  const facts = { platform, architecture, private_runtime: false };
+  const finish = () => academyPlan("--academy-host", facts);
+  if (platform !== "linux" || !["x64", "arm64"].includes(architecture))
+    return finish();
 
-  const platformSupported = platform === "linux";
-  const expectedArchitecture = { x64: "x86_64", arm64: "aarch64" }[
-    architecture
-  ];
-  check("linux", platformSupported);
-  check("architecture", Boolean(expectedArchitecture), { architecture });
-  if (!platformSupported || !expectedArchitecture) return finish();
-
-  let distribution = null;
   try {
-    const os = parseEnv(await readOsRelease());
-    if (/^[a-z][a-z0-9_-]*$/.test(os.ID ?? "")) distribution = os.ID;
+    facts.distribution = parseEnv(await readOsRelease()).ID ?? null;
   } catch {
-    // The operator needs a recognizable installation host.
+    facts.distribution = null;
   }
-  check("os_distribution", distribution !== null, { id: distribution });
   const paths = isAbsolute(root)
     ? ["", "data", "backups", "browser"].map((name) => join(root, name))
     : [];
@@ -139,7 +122,6 @@ export async function checkAcademyHost(
     resolve(root) !== root ||
     !paths.every(isPrivateDirectory)
   ) {
-    check("private_runtime", false);
     return finish();
   }
   let address;
@@ -161,10 +143,9 @@ export async function checkAcademyHost(
     });
     address = env.ACADEMY_BIND_ADDRESS;
   } catch {
-    check("private_runtime", false);
     return finish();
   }
-  check("private_runtime", true);
+  facts.private_runtime = true;
 
   let pinnedNode = "";
   try {
@@ -172,53 +153,44 @@ export async function checkAcademyHost(
   } catch {
     // A missing pin blocks install with the same result as a mismatch.
   }
-  check("node_version", nodeVersion === pinnedNode);
+  facts.node_version = nodeVersion;
+  facts.pinned_node = pinnedNode;
   const revision = run("git", ["rev-parse", "--verify", "HEAD"]);
   const trackedChanges = run("git", ["diff", "--quiet", "HEAD", "--"]);
-  check(
-    "reviewed_checkout",
-    revision.status === 0 &&
-      revision.stdout.trim() === plan.release.source_revision &&
-      trackedChanges.status === 0,
-  );
+  facts.revision = revision.status === 0 ? revision.stdout.trim() : null;
+  facts.expected_revision = plan.release.source_revision;
+  facts.clean = trackedChanges.status === 0;
   const python = run("python3", [
     "-c",
     "import sys; sys.exit(sys.version_info < (3, 12))",
   ]);
-  check("python_3_12", python.status === 0);
-  check("flock", run("flock", ["--version"]).status === 0);
-  check("age", run("age", ["--version"]).status === 0);
+  facts.python = python.status === 0;
+  facts.flock = run("flock", ["--version"]).status === 0;
+  facts.age = run("age", ["--version"]).status === 0;
 
   const info = readDocker(
     run("docker", [...docker, "info", "--format", "{{json .}}"]),
   );
-  check("local_rootful_docker", Boolean(info));
-  check(
-    "compose_configuration",
+  facts.docker_arch = info ? String(info.Architecture ?? "") : null;
+  facts.compose =
     Boolean(info) &&
-      run("docker", [
-        ...docker,
-        "compose",
-        "--env-file",
-        join(root, "runtime.env"),
-        "-f",
-        "deploy/hostinger/selfhost/compose.yml",
-        "-f",
-        "deploy/academy/compose.override.yml",
-        "--profile",
-        "ingress",
-        "--profile",
-        "notification-mail",
-        "config",
-        "--quiet",
-      ]).status === 0,
-  );
+    run("docker", [
+      ...docker,
+      "compose",
+      "--env-file",
+      join(root, "runtime.env"),
+      "-f",
+      "deploy/hostinger/selfhost/compose.yml",
+      "-f",
+      "deploy/academy/compose.override.yml",
+      "--profile",
+      "ingress",
+      "--profile",
+      "notification-mail",
+      "config",
+      "--quiet",
+    ]).status === 0;
   if (info) {
-    check(
-      "docker_architecture",
-      info.Architecture === expectedArchitecture ||
-        info.Architecture === architecture,
-    );
     let disks;
     try {
       disks = [
@@ -233,34 +205,25 @@ export async function checkAcademyHost(
     } catch {
       disks = null;
     }
-    const capacity = academyPlan("--academy-capacity", {
+    facts.capacity = {
       cores: [info.NCPU, cpu()],
       memory: [info.MemTotal, memory()],
       quota: String(plan.licensed_limits.storage_bytes),
       disks,
-    });
-    for (const name of ["cpu", "ram", "disk"]) {
-      const { ok, ...details } = capacity[name];
-      check(name, ok === true, details);
-    }
+    };
   }
   const listeners = run("ss", [
     "-Hln",
     "-t",
     "( sport = :80 or sport = :443 )",
   ]);
-  const { bindable, ports, busy } = academyPlan("--academy-ingress", {
+  facts.ingress = {
     address: address ?? "",
     local: Object.values(localAddresses())
       .flat()
       .map((entry) => entry?.address)
       .filter((value) => typeof value === "string"),
     listeners: listeners.status === 0 ? listeners.stdout : null,
-  });
-  check("ingress_bind_address", bindable);
-  check("ingress_ports", bindable && listeners.status === 0 && !busy.length, {
-    ports,
-    busy,
-  });
+  };
   return finish();
 }

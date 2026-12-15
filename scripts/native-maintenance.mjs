@@ -16,6 +16,7 @@ export function academyPlan(command, facts) {
       "--describe-academy-runtime",
       "--plan-academy-staging",
       "--academy-capacity",
+      "--academy-host",
       "--academy-target",
       "--academy-rate",
       "--academy-exchange",
@@ -25,7 +26,7 @@ export function academyPlan(command, facts) {
     throw new Error("academy_plan_invalid");
   const input = JSON.stringify(facts);
   const limit =
-    command === "--academy-ingress"
+    command === "--academy-ingress" || command === "--academy-host"
       ? 2 * 1024 * 1024
       : command === "--academy-rate"
         ? 32768
