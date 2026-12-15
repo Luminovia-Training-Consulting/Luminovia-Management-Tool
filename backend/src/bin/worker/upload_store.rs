@@ -71,44 +71,6 @@ impl super::document_http::Service {
         }
     }
 
-    pub(super) async fn quarantine(
-        &self,
-        path: &str,
-        limit: usize,
-    ) -> Result<Option<Vec<u8>>, u16> {
-        if limit == 0 || limit > 100 * 1024 * 1024 {
-            return Err(503);
-        }
-        let url = self.object_url("portal-quarantine", path, false)?;
-        let mut resp = self
-            .client
-            .get(url)
-            .timeout(std::time::Duration::from_secs(28))
-            .header("apikey", self.secret.as_str())
-            .bearer_auth(self.secret.as_str())
-            .send()
-            .await
-            .map_err(|_| 503u16)?;
-        if resp.status() == reqwest::StatusCode::NOT_FOUND {
-            missing(resp).await?;
-            return Ok(None);
-        }
-        if resp.status() != reqwest::StatusCode::OK {
-            return Err(503);
-        }
-        if resp.content_length().is_some_and(|n| n > limit as u64) {
-            return Err(409);
-        }
-        let mut data = Vec::with_capacity(limit.min(64 * 1024));
-        while let Some(chunk) = resp.chunk().await.map_err(|_| 503u16)? {
-            if data.len().saturating_add(chunk.len()) > limit {
-                return Err(409);
-            }
-            data.extend_from_slice(&chunk);
-        }
-        Ok(Some(data))
-    }
-
     pub(super) async fn remove_upload(&self, clean: bool, path: &str) -> Result<(), u16> {
         let url = self.object_url(
             if clean {

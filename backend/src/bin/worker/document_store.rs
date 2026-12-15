@@ -2,6 +2,12 @@ use sha2::{Digest, Sha256};
 
 const MAX_DOCUMENT_BYTES: usize = 100 * 1024 * 1024;
 
+enum ObjectRead {
+    Download,
+    VerifyExisting,
+    Quarantine,
+}
+
 /// Download one authorized object from the private clean bucket and verify it
 /// before exposing bytes to the PDF/document response layer.
 impl super::document_http::Service {
@@ -44,12 +50,71 @@ impl super::document_http::Service {
             _ => Err(503),
         }
     }
-    pub(super) async fn clean(&self, object_path: &str, maximum: usize) -> Result<Vec<u8>, u16> {
-        const UNAVAILABLE: u16 = 503;
-        if maximum == 0 || maximum > MAX_DOCUMENT_BYTES {
+    pub(super) async fn clean(&self, path: &str, maximum: usize) -> Result<Vec<u8>, u16> {
+        let mut bytes = Vec::with_capacity(maximum.min(64 * 1024));
+        self.stream_object(ObjectRead::Download, path, maximum, |chunk| {
+            bytes.extend_from_slice(chunk)
+        })
+        .await?
+        .ok_or(404u16)?;
+        Ok(bytes)
+    }
+
+    pub(super) async fn quarantine(
+        &self,
+        path: &str,
+        maximum: usize,
+    ) -> Result<Option<Vec<u8>>, u16> {
+        let mut bytes = Vec::with_capacity(maximum.min(64 * 1024));
+        let size = self
+            .stream_object(ObjectRead::Quarantine, path, maximum, |chunk| {
+                bytes.extend_from_slice(chunk)
+            })
+            .await?;
+        Ok(size.map(|_| bytes))
+    }
+
+    // A retry only needs proof of identical contents. Never allocate a
+    // second file-sized buffer or trust an unverified 404 as permission to write.
+    pub(super) async fn clean_matches(
+        &self,
+        path: &str,
+        size: usize,
+        expected: &str,
+    ) -> Result<bool, u16> {
+        if !valid_digest(expected) {
+            return Err(409);
+        }
+        let mut digest = Sha256::new();
+        let Some(actual) = self
+            .stream_object(ObjectRead::VerifyExisting, path, size, |chunk| {
+                digest.update(chunk)
+            })
+            .await?
+        else {
+            return Ok(false);
+        };
+        if actual != size || !matches_hash(&digest.finalize(), expected) {
+            return Err(409);
+        }
+        Ok(true)
+    }
+
+    async fn stream_object(
+        &self,
+        mode: ObjectRead,
+        path: &str,
+        maximum: usize,
+        mut receive: impl FnMut(&[u8]),
+    ) -> Result<Option<usize>, u16> {
+        if !(1..=MAX_DOCUMENT_BYTES).contains(&maximum) {
             return Err(503);
         }
-        let url = self.object_url("portal-clean", object_path, false)?;
+        let bucket = match mode {
+            ObjectRead::Download | ObjectRead::VerifyExisting => "portal-clean",
+            ObjectRead::Quarantine => "portal-quarantine",
+        };
+        let url = self.object_url(bucket, path, false)?;
         let credential = self.secret.as_str();
         let mut response = self
             .client
@@ -59,27 +124,28 @@ impl super::document_http::Service {
             .bearer_auth(credential)
             .send()
             .await
-            .map_err(|_| UNAVAILABLE)?;
-        if response.status() == reqwest::StatusCode::NOT_FOUND {
-            return Err(404);
-        }
-        if response.status() != reqwest::StatusCode::OK {
-            return Err(UNAVAILABLE);
+            .map_err(|_| 503u16)?;
+        match response.status().as_u16() {
+            200 => (),
+            404 if matches!(mode, ObjectRead::Download) => return Err(404),
+            404 => return super::upload_store::missing(response).await.map(|_| None),
+            _ => return Err(503),
         }
         if response
             .content_length()
-            .is_some_and(|length| length > maximum as u64)
+            .is_some_and(|len| len > maximum as u64)
         {
             return Err(409);
         }
-        let mut bytes = Vec::with_capacity(maximum.min(64 * 1024));
-        while let Some(chunk) = response.chunk().await.map_err(|_| UNAVAILABLE)? {
-            if bytes.len().saturating_add(chunk.len()) > maximum {
+        let mut size = 0usize;
+        while let Some(chunk) = response.chunk().await.map_err(|_| 503u16)? {
+            if chunk.len() > maximum - size {
                 return Err(409);
             }
-            bytes.extend_from_slice(&chunk);
+            size += chunk.len();
+            receive(&chunk);
         }
-        Ok(bytes)
+        Ok(Some(size))
     }
 }
 fn valid_digest(value: &str) -> bool {
@@ -87,7 +153,10 @@ fn valid_digest(value: &str) -> bool {
 }
 
 pub(super) fn digest_matches(bytes: &[u8], expected: &str) -> bool {
-    let digest = Sha256::digest(bytes);
+    matches_hash(&Sha256::digest(bytes), expected)
+}
+
+fn matches_hash(digest: &sha2::digest::Output<Sha256>, expected: &str) -> bool {
     const HEX: &[u8; 16] = b"0123456789abcdef";
     let mut encoded = [0u8; 64];
     for (index, byte) in digest.iter().enumerate() {

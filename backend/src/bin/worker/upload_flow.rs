@@ -374,14 +374,13 @@ impl Version<'_> {
         {
             return Err(DENIED);
         }
-        if self.service.exists(self.path).await.map_err(|_| FAILED)? {
+        if self
+            .service
+            .clean_matches(self.path, size, self.digest)
+            .await
+            .map_err(map)?
+        {
             drop(stored);
-            let existing = self.service.clean(self.path, size).await.map_err(map)?;
-            if existing.len() != size
-                || !super::document_store::digest_matches(&existing, self.digest)
-            {
-                return Err(CONFLICT);
-            }
         } else {
             let ack = writes.begin().map_err(|_| DELETION)?;
             self.service
