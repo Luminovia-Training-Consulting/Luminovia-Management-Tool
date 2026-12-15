@@ -1,4 +1,5 @@
 /** Read-only host admission for one already verified Academy staging plan. */
+import { academyPlan } from "./native-maintenance.mjs";
 import { spawnSync } from "node:child_process";
 import { readFile } from "node:fs/promises";
 import {
@@ -18,9 +19,6 @@ import { describeAcademyRuntime } from "./academy-runtime-config.mjs";
 
 const repository = fileURLToPath(new URL("..", import.meta.url));
 const docker = ["--host", "unix:///var/run/docker.sock"];
-const gib = 1024n ** 3n;
-const minMemory = (7n * gib) / 2n;
-const minCpu = 2;
 const ingressPorts = [80, 443];
 
 function command(name, args) {
@@ -256,51 +254,29 @@ export async function checkAcademyHost(
       info.Architecture === expectedArchitecture ||
         info.Architecture === architecture,
     );
-    const cores = Math.min(info.NCPU, cpu());
-    check("cpu", cores >= minCpu, { available: cores, minimum: minCpu });
-    const ram = BigInt(Math.min(info.MemTotal, memory()));
-    check("ram", ram >= minMemory, {
-      available_bytes: String(ram),
-      required_bytes: String(minMemory),
-    });
-
-    // Shared volumes have one pool of free blocks. Reserve capacity for
-    // Storage and one separate full backup without counting free space twice.
-    const quota = BigInt(plan.licensed_limits.storage_bytes);
-    const pools = new Map();
+    let disks;
     try {
-      for (const [path, name, required] of [
-        [root, "runtime", 2n * gib],
-        [join(root, "data"), "data", quota],
-        [join(root, "backups"), "backup", quota + 2n * gib],
-        [info.DockerRootDir, "docker", 6n * gib],
-      ]) {
+      disks = [
+        root,
+        join(root, "data"),
+        join(root, "backups"),
+        info.DockerRootDir,
+      ].map((path) => {
         const { device, available } = disk(path);
-        const pool = pools.get(device) ?? {
-          areas: [],
-          available,
-          required: 0n,
-        };
-        pool.areas.push(name);
-        if (available < pool.available) pool.available = available;
-        pool.required += required;
-        pools.set(device, pool);
-      }
-      const filesystems = [...pools.values()].map(
-        ({ areas, available, required }) => ({
-          areas,
-          available_bytes: String(available),
-          required_bytes: String(required),
-          sufficient: available >= required,
-        }),
-      );
-      check(
-        "disk",
-        filesystems.every((pool) => pool.sufficient),
-        { filesystems },
-      );
+        return [String(device), String(available)];
+      });
     } catch {
-      check("disk", false);
+      disks = null;
+    }
+    const capacity = academyPlan("--academy-capacity", {
+      cores: [info.NCPU, cpu()],
+      memory: [info.MemTotal, memory()],
+      quota: String(plan.licensed_limits.storage_bytes),
+      disks,
+    });
+    for (const name of ["cpu", "ram", "disk"]) {
+      const { ok, ...details } = capacity[name];
+      check(name, ok === true, details);
     }
   }
   const bindable =

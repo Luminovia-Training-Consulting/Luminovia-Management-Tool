@@ -6,16 +6,50 @@ const backend = fileURLToPath(new URL("../backend/", import.meta.url));
 
 // Operators can pin the release binary. Source checkouts use the locked crate.
 export function maintenance(args) {
+  return invoke(args, false);
+}
+
+// Capture only explicitly read-only plans. No runtime.env or signing material.
+export function academyPlan(command, facts) {
+  if (
+    ![
+      "--describe-academy-runtime",
+      "--plan-academy-staging",
+      "--academy-capacity",
+    ].includes(command)
+  )
+    throw new Error("academy_plan_invalid");
+  const input = JSON.stringify(facts);
+  if (!input || Buffer.byteLength(input) > 16384)
+    throw new Error("academy_plan_invalid");
+  const result = invoke([command], true, input);
+  if (result.error || result.status !== 0) {
+    const reason = result.stderr?.trim().split("\n").at(-1);
+    throw new Error(
+      /^academy_(runtime|staging)_[a-z_]+$/.test(reason)
+        ? reason
+        : "academy_plan_invalid",
+    );
+  }
+  try {
+    return JSON.parse(result.stdout);
+  } catch {
+    throw new Error("academy_plan_invalid");
+  }
+}
+
+function invoke(args, plan, input) {
   const binary = process.env.LUMINOVIA_MAINTENANCE_BINARY;
   const options = {
-    stdio: ["ignore", "ignore", "pipe"],
+    stdio: [input ? "pipe" : "ignore", plan ? "pipe" : "ignore", "pipe"],
+    input,
     encoding: "utf8",
     maxBuffer: 1024 * 1024,
   };
   if (binary !== undefined) {
     if (!binary.startsWith("/") || resolve(binary) !== binary)
       throw new Error("invalid maintenance binary path");
-    return spawnSync(binary, args, options);
+    return spawnSync(binary, args, plan ? { ...options, env: {} } : options);
   }
   return spawnSync(
     "cargo",

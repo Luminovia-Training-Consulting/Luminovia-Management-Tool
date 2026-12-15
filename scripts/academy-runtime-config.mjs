@@ -10,15 +10,12 @@ import { isIP } from "node:net";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { isDeepStrictEqual } from "node:util";
-import { maintenance } from "./native-maintenance.mjs";
-import { z } from "zod";
-import { academyDomainLabels } from "../src/features/branding/academy-customer-draft-schema.ts";
+import { academyPlan, maintenance } from "./native-maintenance.mjs";
 import {
   readRuntimeHandoffFile,
   verifyAcademyRuntimeHandoff,
 } from "./academy-runtime-handoff.mjs";
 
-const editions = z.enum(["customer-self-hosted", "customer-managed"]);
 /** Derive the exact customer runtime identity without touching the filesystem. */
 export function describeAcademyRuntime({
   root,
@@ -26,45 +23,15 @@ export function describeAcademyRuntime({
   edition,
   portalOrigin,
 }) {
-  if (
-    typeof root !== "string" ||
-    !/^\/[A-Za-z0-9/_-]+$/.test(root) ||
-    resolve(root) !== root
-  )
-    throw new Error("academy_runtime_path");
-  if (
-    !z.uuid().safeParse(installationId).success ||
-    installationId !== installationId.toLowerCase() ||
-    !editions.safeParse(edition).success
-  )
-    throw new Error("academy_runtime_identity");
-  const portal = URL.parse(portalOrigin);
-  if (
-    !portal ||
-    portal.protocol !== "https:" ||
-    portal.pathname !== "/" ||
-    portal.username ||
-    portal.password ||
-    portal.port ||
-    portal.search ||
-    portal.hash ||
-    !academyDomainLabels.test(portal.hostname) ||
-    portal.hostname.length > 253
-  )
+  if (typeof root !== "string") throw new Error("academy_runtime_path");
+  if (typeof portalOrigin !== "string")
     throw new Error("academy_runtime_origin");
-  const project = "academy-" + installationId.replaceAll("-", "");
-  return {
-    version: 1,
-    installation_id: installationId,
+  return academyPlan("--describe-academy-runtime", [
+    root,
+    portalOrigin,
+    installationId,
     edition,
-    portal_origin: portal.origin,
-    api_base_url: portal.origin + "/backend",
-    compose_project: project,
-    backend_network: project + "-backend",
-    data_directory: join(root, "data"),
-    backup_directory: join(root, "backups"),
-    browser_directory: join(root, "browser"),
-  };
+  ]);
 }
 
 /** Reserve fresh private paths and generate the independent runtime settings. */

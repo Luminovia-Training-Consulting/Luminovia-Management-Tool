@@ -1,4 +1,5 @@
 /** Verify one customer release and emit its offline, non-secret infrastructure handoff. */
+import { academyPlan } from "./native-maintenance.mjs";
 import { createHash } from "node:crypto";
 import { constants } from "node:fs";
 import { open } from "node:fs/promises";
@@ -94,85 +95,6 @@ const publicConfigSchema = z.strictObject({
     ),
 });
 
-function httpsBase(value, rootOnly = false) {
-  if (!/^https:\/\/[A-Za-z0-9._:/-]+$/.test(value))
-    throw new Error("academy_staging_https_url");
-  const url = new URL(value);
-  if (
-    !dnsName.safeParse(url.hostname).success ||
-    url.hostname === "cms.luminovia.org" ||
-    !/^\/(?:[A-Za-z0-9_-]+\/)*[A-Za-z0-9_-]*$/.test(url.pathname) ||
-    (rootOnly && url.pathname !== "/") ||
-    (value !== url.href && value + "/" !== url.href)
-  )
-    throw new Error("academy_staging_https_url");
-  return url.href.replace(/\/$/, "");
-}
-
-const inside = (candidate, root) =>
-  candidate === root || candidate.startsWith(root + "/");
-
-function infrastructurePlan(config) {
-  const site = httpsBase(config.portal_origin, true);
-  const api = httpsBase(config.api_base_url);
-  if (
-    site === api ||
-    [config.compose_project, config.backend_network].some((name) =>
-      [
-        "luminovia-supabase",
-        "luminovia-portal",
-        "luminovia-portal-backend",
-      ].includes(name),
-    ) ||
-    inside(config.backup_directory, config.data_directory) ||
-    inside(config.data_directory, config.backup_directory) ||
-    [config.data_directory, config.backup_directory].some((path) =>
-      ["/opt/luminovia-portal", "/var/backups/luminovia-complete"].some(
-        (reserved) => inside(path, reserved) || inside(reserved, path),
-      ),
-    )
-  )
-    throw new Error("academy_staging_target_collision");
-  if (
-    config.smtp.mode === "provider" &&
-    (config.smtp.port === 465) !== (config.smtp.security === "implicit_tls")
-  )
-    throw new Error("academy_staging_smtp_policy");
-  const redirects = [site + "/auth/callback", site + "/auth/password"];
-  const verifyPath =
-    new URL(api).pathname.replace(/\/$/, "") + "/auth/v1/verify";
-  const storageNamespace =
-    "academy-" + config.installation_id.replaceAll("-", "");
-  return {
-    site,
-    api,
-    redirects,
-    verifyPath,
-    environment: {
-      PORTAL_APP_ORIGIN: site,
-      PORTAL_ALLOWED_ORIGINS: site,
-      PORTAL_MAIL_TEMPLATE_ORIGIN: site,
-      PORTAL_BACKEND_NETWORK: config.backend_network,
-      PORTAL_DATA_DIR: config.data_directory,
-      PORTAL_INVITES_ENABLED: "false",
-      PORTAL_WEBSITE_ENQUIRIES_ENABLED: "false",
-      SUPABASE_PUBLIC_URL: api,
-      API_EXTERNAL_URL: api + "/auth/v1",
-      SITE_URL: site,
-      ADDITIONAL_REDIRECT_URLS: redirects.join(","),
-      MAILER_URLPATHS_INVITE: verifyPath,
-      MAILER_URLPATHS_CONFIRMATION: verifyPath,
-      MAILER_URLPATHS_RECOVERY: verifyPath,
-      MAILER_URLPATHS_EMAIL_CHANGE: verifyPath,
-      SMTP_ADMIN_EMAIL: config.smtp.sender_email,
-      SMTP_SENDER_NAME: config.smtp.sender_name,
-      GLOBAL_S3_BUCKET: storageNamespace + "-files",
-      STORAGE_TENANT_ID: storageNamespace,
-      REGION: config.data_region,
-    },
-  };
-}
-
 /** Do not follow symlinks or read unbounded input from a pipe or growing file. */
 export async function readAcademyOperatorInput(path, limit = smallFileBytes) {
   if (!isAbsolute(path ?? ""))
@@ -246,10 +168,22 @@ export async function planAcademyStaging({
   verifyInactiveRenewal = false,
 }) {
   const target = configSchema.parse(config);
-  const infra = infrastructurePlan(target);
   const browser = publicConfigSchema.parse(publicConfig);
-  if (httpsBase(browser.VITE_SUPABASE_URL) !== infra.api)
-    throw new Error("academy_staging_public_url_mismatch");
+  const { mode, port, security, sender_email, sender_name } = target.smtp;
+  const infra = academyPlan("--plan-academy-staging", {
+    public_url: browser.VITE_SUPABASE_URL,
+    config: {
+      installation_id: target.installation_id,
+      portal_origin: target.portal_origin,
+      api_base_url: target.api_base_url,
+      compose_project: target.compose_project,
+      backend_network: target.backend_network,
+      data_directory: target.data_directory,
+      backup_directory: target.backup_directory,
+      data_region: target.data_region,
+      smtp: { mode, port, security, sender_email, sender_name },
+    },
+  });
   validatePublicConfig(infra.api, browser.VITE_SUPABASE_PUBLISHABLE_KEY, true);
   const expected = {
     installation_id: target.installation_id,

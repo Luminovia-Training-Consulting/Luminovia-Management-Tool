@@ -1,3 +1,4 @@
+pub(crate) mod academy;
 pub(crate) mod alerts;
 pub(crate) mod auth_events;
 pub(crate) mod baseline;

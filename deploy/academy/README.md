@@ -144,6 +144,23 @@ This worker uses only the local gateway and authenticated private SMTP relay. It
 
 Set the option back to `false` and stop `notification-mail` to deactivate the worker. Include this profile when stopping the entire project for recovery.
 
+### Offline planning prerequisites
+
+Use the release-matched `luminovia-maintenance` binary for customer drafts,
+runtime setup, staging, host preflight and public checks. Set
+`LUMINOVIA_MAINTENANCE_BINARY` to its verified absolute path **before**
+switching operator scripts. A source checkout without that setting uses
+Cargo with the locked backend crate. A configured binary that fails is
+never replaced by a JavaScript decision.
+
+The read-only commands `--describe-academy-runtime`, `--plan-academy-staging`
+and `--academy-capacity` each read one JSON document up to 16 KiB on stdin
+and emit one JSON result. They require no database connection. The scripts
+supply runtime identity, infrastructure settings or measurements separately.
+The capacity check uses the tighter host/container limits and groups runtime,
+data, backup and Docker by filesystem device before comparing required bytes
+to the smallest available reading on each device.
+
 ### Rust-only installation commands
 
 For an installation already provisioned with the required storage schema, set

@@ -33,8 +33,13 @@ pub(super) fn verify(input: &Value) -> Option<Value> {
         .installation_id
         .parse::<luminovia_backend::identifiers::UserId>()
         .ok()?;
+    let signature_bytes = URL_SAFE_NO_PAD.decode(&envelope.signature).ok()?;
+    // Node's legacy verifier also round-trips base64url before accepting it;
+    // reject alternate encodings even if the decoder accepts them.
     if envelope.version != 1
         || envelope.signature.len() != 86
+        || !envelope.signature.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+        || URL_SAFE_NO_PAD.encode(&signature_bytes) != envelope.signature
         || id.to_string() != t.installation_id
         || !matches!(
             t.edition.as_str(),
@@ -56,8 +61,7 @@ pub(super) fn verify(input: &Value) -> Option<Value> {
         return None;
     }
     let key = VerifyingKey::from_public_key_der(&URL_SAFE_NO_PAD.decode(encoded).ok()?).ok()?;
-    let signature =
-        Signature::from_slice(&URL_SAFE_NO_PAD.decode(&envelope.signature).ok()?).ok()?;
+    let signature = Signature::from_slice(&signature_bytes).ok()?;
     let contents = format!(
         "Luminovia Academy Runtime Handoff v1\n{}",
         serde_json::to_string(t).ok()?
