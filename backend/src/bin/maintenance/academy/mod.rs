@@ -1,5 +1,6 @@
 mod capacity;
 mod database;
+mod exchange;
 mod ingress;
 mod rate;
 mod staging;
@@ -62,6 +63,8 @@ pub(crate) fn run(args: &[OsString]) -> Result<(), &'static str> {
     } else if cmd == "--academy-rate" {
         rate::plan(&serde_json::from_slice(&bytes).map_err(|_| invalid)?)
             .ok_or("academy_install_renewal_policy_mismatch")?
+    } else if cmd == "--academy-exchange" {
+        exchange::plan(serde_json::from_slice(&bytes).map_err(|_| invalid)?)?
     } else if cmd == "--academy-capacity" {
         capacity::plan(&bytes).ok_or(invalid)?
     } else {

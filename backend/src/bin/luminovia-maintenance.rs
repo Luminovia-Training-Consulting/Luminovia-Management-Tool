@@ -21,6 +21,7 @@ async fn main() -> std::process::ExitCode {
                 || arg == "--academy-capacity"
                 || arg == "--academy-target"
                 || arg == "--academy-ingress"
+                || arg == "--academy-exchange"
                 || arg == "--academy-rate" =>
         {
             maintenance::academy::run(&args)
@@ -88,7 +89,7 @@ async fn main() -> std::process::ExitCode {
                 .map_err(|_| "cannot emit publication views")
         }
         _ => Err(
-            "expected --academy-target, --academy-ingress, --academy-rate, --plan-academy-staging, --academy-capacity, --generate-env --help, --generate-academy-env ROOT ORIGIN ID EDITION BIND, --describe-academy-runtime, --configure-mail-relay FILE [--apply], --xapi-deliver ARCHIVE, --xapi-dispatch COURSES CHECKPOINT, --verify-native-relay, --verify-native-compose, --render-native-clusters, --emit-push-views, --configure-web-push, --render-storage-reference, --render-storage-routes, --verify-storage-routes, --verify-storage-history, --verify-schedule-owners INSTALLATION, --tick, --emit-views, --alerts-tick, --emit-alerts-views, --publication-tick, --emit-publication-views, --refresh-publication-views, --auth-events-tick, --emit-auth-events-views or --emit-auth-events-handoff",
+            "expected --academy-target, --academy-ingress, --academy-rate, --academy-exchange, --plan-academy-staging, --academy-capacity, --generate-env --help, --generate-academy-env ROOT ORIGIN ID EDITION BIND, --describe-academy-runtime, --configure-mail-relay FILE [--apply], --xapi-deliver ARCHIVE, --xapi-dispatch COURSES CHECKPOINT, --verify-native-relay, --verify-native-compose, --render-native-clusters, --emit-push-views, --configure-web-push, --render-storage-reference, --render-storage-routes, --verify-storage-routes, --verify-storage-history, --verify-schedule-owners INSTALLATION, --tick, --emit-views, --alerts-tick, --emit-alerts-views, --publication-tick, --emit-publication-views, --refresh-publication-views, --auth-events-tick, --emit-auth-events-views or --emit-auth-events-handoff",
         ),
     };
     if let Err(message) = result {

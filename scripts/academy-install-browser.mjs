@@ -26,7 +26,7 @@ import {
 } from "node:fs";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { isDeepStrictEqual, parseEnv } from "node:util";
+import { parseEnv } from "node:util";
 import {
   verifyAcademyLicence,
   verifyAcademyLicenceRenewal,
@@ -330,29 +330,20 @@ export async function installAcademyBrowser(
             await readAcademyOperatorInput(join(browserRoot, "release.json")),
           ),
         );
+        const decision = academyPlan("--academy-exchange", {
+          previous,
+          receipt,
+          ...(renewal
+            ? { previous_digest: sha256(previousLicence) }
+            : { replace_revision: replaceRevision }),
+        });
         if (
-          previous.version !== 1 ||
-          previous.state !== "browser-staged" ||
-          previous.release?.installation_id !== plan.release.installation_id ||
-          previous.release?.edition !== plan.release.edition ||
-          previous.release?.source_revision !==
-            (renewal ? expected.release_commit : replaceRevision)
+          decision?.action !== (renewal ? "renew" : "replace") ||
+          (renewal &&
+            (typeof decision.currentCandidate !== "boolean" ||
+              typeof decision.alreadyStaged !== "boolean"))
         )
-          throw new Error("academy_install_replacement_revision");
-        if (
-          renewal &&
-          (!isDeepStrictEqual(previous.release, {
-            ...receipt.release,
-            licence_state: previous.release.licence_state,
-          }) ||
-            (previous.brand_manifest_sha256 !== undefined &&
-              previous.brand_manifest_sha256 !==
-                receipt.brand_manifest_sha256) ||
-            (previous.licence &&
-              previous.licence.sha256 !== sha256(previousLicence) &&
-              previous.licence.sha256 !== receipt.licence.sha256))
-        )
-          throw new Error("academy_install_renewal_receipt_mismatch");
+          throw new Error("academy_plan_invalid");
 
         await checkIngress(root, config.compose_project);
         if (renewal) {
@@ -370,8 +361,7 @@ export async function installAcademyBrowser(
           const installedPolicy = await readAcademyOperatorInput(
             join(browserRoot, "api-ingress.yml"),
           );
-          const currentCandidate =
-            previous.licence?.sha256 === receipt.licence.sha256;
+          const { currentCandidate, alreadyStaged } = decision;
           const ingress = Buffer.from(
             academyPlan("--academy-rate", {
               mode: "renew",
@@ -383,10 +373,6 @@ export async function installAcademyBrowser(
             }).policy,
             "base64",
           );
-          const alreadyStaged = isDeepStrictEqual(previous, {
-            ...receipt,
-            release: previous.release,
-          });
           writePublicBrowserFile(join(staged, "api-ingress.yml"), ingress);
           // The DB compares its actual licence before applying the successor.
           // An inactive successor can only finish a prior commit, without a DB write.

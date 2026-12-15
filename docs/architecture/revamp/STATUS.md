@@ -44,6 +44,15 @@ without unpacking a local SQL archive. The operator validates container
 ownership and ingress before database access and computes the Academy
 health report. Docker inspection and backup file access stay in the
 local monitor. The replay policy loads only without a native operator.
+
+The Academy browser installer uses the matching Rust maintenance binary.
+After signature verification, `--plan-academy-staging` binds the browser
+release to its target, checks licence eligibility and builds the offline
+plan. Under the maintenance lock, `--academy-exchange` checks the installed
+receipt before replacement or renewal and identifies retries of an already
+staged renewal. Only receipts and digests enter the exchange command.
+The operator still manages the filesystem and checks the live licence
+before swapping directories.
 The API and identity worker count
 each pending reservation once in Rust using statement-local tokens.
 The database restricts which matches they can see. No contact details or
@@ -1054,10 +1063,9 @@ still require the **expanded release** at the installed source path. Never
 substitute a compact Git checkout there. Backup verification still needs to
 match applied versions and the original source bytes.
 
-The repository still ships loose history. Full Docker startup, backup,
-CI and remaining direct file consumers must
-support the same inputs before removing those files. Packing the original
-source does not retire any PostgreSQL functions.
+Git stores the historical prefix in `supabase/migration-history.gz`.
+Consumers requiring individual SQL files use expanded release inputs.
+Packing source does not retire any PostgreSQL functions.
 
 ### Native Edge boundaries and update inventory
 
@@ -1067,13 +1075,17 @@ the queue operation checks administrator access. The native LTI score writer
 validates subject and timestamp before persistence.
 
 Storage-only packages omit the legacy invitation parsers and file evidence
-queries. The standalone updater's `RETIRED_EDGE_MODULES` list also drives
-package exclusions. A successful update records the verified Edge hashes
+queries. For mixed storage-only packages the Rust `release-runtime`
+planner reads `RETIRED_EDGE_MODULES` from the exact standalone updater bytes
+staged in the release. It checks paths and required entrypoints before
+returning the exclusions. The installed controller remains self-contained. A successful update records the verified Edge hashes
 in local update state. A subsequent full storage-only update removes an absent
 listed module only when its path and digest match the previous installation.
 Untracked or locally edited files and files from a pre-inventory installation
 remain in place. The compatibility profile still ships the legacy adapters.
 
+Rust uses one upload mode definition for request admission, archive type
+and reservation fields. Unknown queries cannot reserve general documents.
 The files worker now selects the authorization operation and parameters for
 course documents in storage-only mode. The Edge handler still authenticates,
 reads storage, invokes the private renderer and rechecks access before release. LTI AGS

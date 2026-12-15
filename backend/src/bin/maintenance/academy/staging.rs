@@ -57,7 +57,12 @@ pub(super) fn plan(input: &Value) -> Result<Value, &'static str> {
     if smtp["mode"] == "provider" && (smtp["port"] == 465) != (smtp["security"] == "implicit_tls") {
         return Err("academy_staging_smtp_policy");
     }
-    environment(c, smtp, site, api, api_path).ok_or("academy_staging_target_collision")
+    let infra =
+        environment(c, smtp, site, api, api_path).ok_or("academy_staging_target_collision")?;
+    match input.get("verified") {
+        None => Ok(infra),
+        Some(facts) => release(c, facts, infra),
+    }
 }
 
 fn environment(
@@ -103,4 +108,82 @@ fn environment(
       "MAILER_URLPATHS_INVITE":verify,"MAILER_URLPATHS_CONFIRMATION":verify,"MAILER_URLPATHS_RECOVERY":verify,"MAILER_URLPATHS_EMAIL_CHANGE":verify,
       "SMTP_ADMIN_EMAIL":smtp.get("sender_email")?,"SMTP_SENDER_NAME":smtp.get("sender_name")?,"GLOBAL_S3_BUCKET":format!("academy-{id}-files"),"STORAGE_TENANT_ID":format!("academy-{id}"),"REGION":c.get("data_region")?});
     Some(json!({"site":site,"api":api,"redirects":redirects,"verifyPath":verify,"environment":env}))
+}
+
+// The operator checks signatures and browser bytes locally. Only public
+// metadata reaches this planner. An inactive renewal can finish an already
+// committed exchange, never grant a new licence.
+fn release(c: &Value, facts: &Value, infra: Value) -> Result<Value, &'static str> {
+    match facts["licence_state"].as_str() {
+        Some("active") => (),
+        Some("grace" | "expired") if facts["renewal"] == true => (),
+        _ => return Err("academy_staging_inactive_licence"),
+    }
+    if facts["backend"] != infra["api"] {
+        return Err("academy_staging_signed_backend_mismatch");
+    }
+    let invalid = "academy_plan_invalid";
+    if facts["installation_id"] != c["installation_id"]
+        || facts["edition"] != c["edition"]
+        || facts["source_revision"] != c["release_commit"]
+        || !facts["limits"].is_object()
+    {
+        return Err(invalid);
+    }
+    let select = |source: &Value, keys: &[&str]| -> Result<Value, &'static str> {
+        let mut output = json!({});
+        for key in keys {
+            output[*key] = source
+                .get(*key)
+                .filter(|v| !v.is_null())
+                .ok_or(invalid)?
+                .clone();
+        }
+        Ok(output)
+    };
+    let release = select(
+        facts,
+        &[
+            "installation_id",
+            "edition",
+            "source_revision",
+            "package_lock_sha256",
+            "archive_sha256",
+            "licence_state",
+            "browser_public_key_sha256",
+        ],
+    )?;
+    let infrastructure = select(
+        c,
+        &[
+            "compose_project",
+            "backend_network",
+            "data_directory",
+            "backup_directory",
+            "backup_retention_days",
+            "data_region",
+            "time_zone",
+            "tls",
+            "smtp",
+        ],
+    )?;
+    let site = infra["site"].as_str().ok_or(invalid)?;
+    let standard = facts["first_module"].as_str().ok_or(invalid)? == "lms-standard";
+    let plan = json!({
+        "version":1,"kind":"academy-staging-plan","state":"offline-preflight-verified","customer_ready":false,
+        "release":release,"licensed_limits":facts["limits"],"infrastructure":infrastructure,
+        "browser":{"origin":site,"api_base_url":infra["api"],"name":facts["name"],"language":facts["language"]},
+        "auth":{"allowed_origins":[site],"redirect_urls":infra["redirects"],"mail_verify_path":infra["verifyPath"],
+        "mail_template_urls":[format!("{site}/mail-templates/invite.html"),format!("{site}/mail-templates/recovery.html")]},
+        "environment":infra["environment"],
+        "pending":[
+          "isolated runtime and persistent volume setup",
+          "gateway public key, DNS, TLS and Auth callback checks",
+          "branded Auth templates and SMTP acceptance",
+          "reviewed migrations, licensed database and first administrator",
+          "Storage, file validation, realtime, quota and health acceptance",
+          "independent encrypted backup, restore and retained-data upgrade"
+        ]
+    });
+    Ok(json!({"plan":plan,"standard":standard}))
 }

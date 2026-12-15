@@ -9,7 +9,6 @@ import { parseEnv } from "node:util";
 import { z } from "zod";
 import { checkAcademyHost } from "./academy-host-preflight.mjs";
 import { verifyAcademyBrowserRelease } from "./academy-browser-package.mjs";
-import { verifyAcademyLicence } from "./academy-licence.mjs";
 import { validatePublicConfig } from "./public-config.ts";
 
 const controlCharacters = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u;
@@ -169,21 +168,11 @@ export async function planAcademyStaging({
 }) {
   const target = configSchema.parse(config);
   const browser = publicConfigSchema.parse(publicConfig);
-  const { mode, port, security, sender_email, sender_name } = target.smtp;
-  const infra = academyPlan("--plan-academy-staging", {
+  const staging = {
     public_url: browser.VITE_SUPABASE_URL,
-    config: {
-      installation_id: target.installation_id,
-      portal_origin: target.portal_origin,
-      api_base_url: target.api_base_url,
-      compose_project: target.compose_project,
-      backend_network: target.backend_network,
-      data_directory: target.data_directory,
-      backup_directory: target.backup_directory,
-      data_region: target.data_region,
-      smtp: { mode, port, security, sender_email, sender_name },
-    },
-  });
+    config: target,
+  };
+  const infra = academyPlan("--plan-academy-staging", staging);
   validatePublicConfig(infra.api, browser.VITE_SUPABASE_PUBLISHABLE_KEY, true);
   const expected = {
     installation_id: target.installation_id,
@@ -191,39 +180,21 @@ export async function planAcademyStaging({
     release_commit: target.release_commit,
   };
   const verifiedAt = now ?? Date.now();
-  const { manifest, licenceState, files } = await verifyAcademyBrowserRelease({
-    directory,
-    signature,
-    licence,
-    licencePublicKey,
-    releasePublicKey,
-    expected,
-    now: verifiedAt,
-    includeFiles: true,
-  });
-  // The installer may verify historical bytes for a recovery. Publishing
-  // them still requires an exact, already committed database licence.
-  if (
-    licenceState !== "active" &&
-    !(verifyInactiveRenewal && ["grace", "expired"].includes(licenceState))
-  )
-    throw new Error("academy_staging_inactive_licence");
-  if (manifest.backend !== infra.api)
-    throw new Error("academy_staging_signed_backend_mismatch");
+  const { manifest, licenceState, files, limits, firstModule } =
+    await verifyAcademyBrowserRelease({
+      directory,
+      signature,
+      licence,
+      licencePublicKey,
+      releasePublicKey,
+      expected,
+      now: verifiedAt,
+      includeFiles: true,
+    });
   matchBrowserKey(files, browser.VITE_SUPABASE_PUBLISHABLE_KEY);
-  const { terms } = verifyAcademyLicence(
-    licence,
-    licencePublicKey,
-    expected,
-    verifiedAt,
-  );
-
-  const plan = {
-    version: 1,
-    kind: "academy-staging-plan",
-    state: "offline-preflight-verified",
-    customer_ready: false,
-    release: {
+  const { plan, standard } = academyPlan("--plan-academy-staging", {
+    ...staging,
+    verified: {
       installation_id: manifest.installationId,
       edition: manifest.edition,
       source_revision: manifest.sourceRevision,
@@ -231,47 +202,20 @@ export async function planAcademyStaging({
       archive_sha256: manifest.archive.sha256,
       licence_state: licenceState,
       browser_public_key_sha256: sha256(browser.VITE_SUPABASE_PUBLISHABLE_KEY),
-    },
-    licensed_limits: terms.limits,
-    infrastructure: {
-      compose_project: target.compose_project,
-      backend_network: target.backend_network,
-      data_directory: target.data_directory,
-      backup_directory: target.backup_directory,
-      backup_retention_days: target.backup_retention_days,
-      data_region: target.data_region,
-      time_zone: target.time_zone,
-      tls: target.tls,
-      smtp: target.smtp,
-    },
-    browser: {
-      origin: infra.site,
-      api_base_url: infra.api,
+      backend: manifest.backend,
       name: manifest.name,
       language: manifest.defaultLanguage,
+      limits,
+      first_module: firstModule,
+      renewal: verifyInactiveRenewal,
     },
-    auth: {
-      allowed_origins: [infra.site],
-      redirect_urls: infra.redirects,
-      mail_verify_path: infra.verifyPath,
-      mail_template_urls: [
-        infra.site + "/mail-templates/invite.html",
-        infra.site + "/mail-templates/recovery.html",
-      ],
-    },
-    environment: infra.environment,
-    pending: [
-      "isolated runtime and persistent volume setup",
-      "gateway public key, DNS, TLS and Auth callback checks",
-      "branded Auth templates and SMTP acceptance",
-      "reviewed migrations, licensed database and first administrator",
-      "Storage, file validation, realtime, quota and health acceptance",
-      "independent encrypted backup, restore and retained-data upgrade",
-    ],
-  };
-  return includeFiles
-    ? { plan, files, standard: terms.modules[0] === "lms-standard" }
-    : plan;
+  });
+  if (
+    plan?.state !== "offline-preflight-verified" ||
+    typeof standard !== "boolean"
+  )
+    throw new Error("academy_plan_invalid");
+  return includeFiles ? { plan, files, standard } : plan;
 }
 
 if (

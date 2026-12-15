@@ -18,6 +18,7 @@ export function academyPlan(command, facts) {
       "--academy-capacity",
       "--academy-target",
       "--academy-rate",
+      "--academy-exchange",
       "--academy-ingress",
     ].includes(command)
   )

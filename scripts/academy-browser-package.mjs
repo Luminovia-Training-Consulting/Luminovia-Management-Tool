@@ -791,7 +791,9 @@ export async function verifyAcademyBrowserRelease({
   return {
     manifest,
     licenceState: state,
-    ...(includeFiles === true ? { files } : {}),
+    ...(includeFiles === true
+      ? { files, limits: terms.limits, firstModule: terms.modules[0] }
+      : {}),
   };
 }
 

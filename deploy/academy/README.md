@@ -157,6 +157,10 @@ The read-only commands `--describe-academy-runtime`, `--plan-academy-staging`
 and `--academy-capacity` each read one JSON document up to 16 KiB on stdin
 and emit one JSON result. They require no database connection. The scripts
 supply runtime identity, infrastructure settings or measurements separately.
+Staging first checks the target, then binds the verified browser manifest,
+licence state and limits to that target. The operator verifies the archive
+and signature locally. An offline plan does not enable access.
+
 The capacity check uses the tighter host/container limits and groups runtime,
 data, backup and Docker by filesystem device before comparing required bytes
 to the smallest available reading on each device.
@@ -169,7 +173,13 @@ key where applicable. It never needs a database password or service key.
 escaped listener listing. `--academy-rate` accepts up to 32 KiB of JSON
 including a base64-encoded ingress policy of at most 16 KiB. Renewal checks
 the installed burst and refill counts against the signed limit before
-replacing those two values. Keep the matching scripts and binary together.
+replacing those two values.
+
+While holding the browser lock, the installer sends up to 16 KiB to
+`--academy-exchange`. This includes the installed and proposed receipts
+and either the expected prior revision or the prior licence digest. A retry
+that matches the staged receipt still checks the live licence before
+returning. Keep the matching scripts and binary together.
 
 ### Rust-only installation commands
 
