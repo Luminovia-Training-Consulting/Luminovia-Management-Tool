@@ -23,7 +23,6 @@ import {
   academyPathsOverlap as overlaps,
   academyReservedRoots as reservedRoots,
 } from "../src/features/branding/academy-customer-draft-schema.ts";
-import { describeAcademyRuntime } from "./academy-runtime-config.mjs";
 import {
   readRuntimeHandoffFile,
   signAcademyRuntimeHandoff,
@@ -75,24 +74,6 @@ const registrySchema = z.strictObject({
   fulfilments: z.array(fulfilmentReceiptSchema).optional(),
 });
 
-/** A random request ID fixes the installation UUID across previews and retry. */
-function draftBindings(drafts) {
-  const bindings = decideRegistry("drafts", {
-    drafts: drafts.map((draft) => JSON.stringify(draft)),
-  });
-  if (
-    !Array.isArray(bindings) ||
-    bindings.length !== drafts.length ||
-    bindings.some(
-      (binding) =>
-        !z.uuid().safeParse(binding?.installation_id).success ||
-        !digestSchema.safeParse(binding?.approval_sha256).success,
-    )
-  )
-    throw new Error("Invalid Academy draft bindings.");
-  return bindings;
-}
-
 function parseDraft(input) {
   const result = draftSchema.safeParse(input);
   if (!result.success) {
@@ -109,34 +90,25 @@ function parseDraft(input) {
 /** Canonical private input and exact downstream targets, with no generated secrets. */
 export function planCustomerAcademyDraft(input) {
   const draft = parseDraft(input);
-  const binding = draftBindings([draft])[0];
-  const id = binding.installation_id;
-  let runtime;
-  try {
-    runtime = describeAcademyRuntime({
-      root: draft.target.runtime_directory,
-      installationId: id,
-      edition: draft.target.edition,
-      portalOrigin: draft.target.portal_origin,
-    });
-  } catch {
+  const plan = decideRegistry("draft-plan", {
+    drafts: [JSON.stringify(draft)],
+  });
+  if (plan?.error === "invalid_target")
     throw new Error(
       "Invalid draft fields: target.portal_origin, target.runtime_directory",
     );
-  }
+  const id = plan?.runtime?.installation_id;
+  if (
+    !z.uuid().safeParse(id).success ||
+    plan.unsigned_licence_selection?.installation_id !== id ||
+    !digestSchema.safeParse(plan.approval_sha256).success
+  )
+    throw new Error("Invalid Academy draft plan.");
   return {
     draft,
-    runtime,
-    unsigned_licence_selection: {
-      installation_id: id,
-      edition: draft.target.edition,
-      release_commit: draft.licence.release_commit,
-      modules: [
-        draft.licence.lms_package === "standard" ? "lms-standard" : "lms",
-      ],
-      limits: draft.licence.limits,
-    },
-    approval_sha256: binding.approval_sha256,
+    runtime: plan.runtime,
+    unsigned_licence_selection: plan.unsigned_licence_selection,
+    approval_sha256: plan.approval_sha256,
   };
 }
 
@@ -199,43 +171,45 @@ async function readRegistry(root, candidate) {
   try {
     record = await readPrivateJson(join(root, registryFile), maxRegistryBytes);
   } catch (error) {
-    if (error?.code === "ENOENT") return { version: 1, drafts: [] };
+    if (error?.code === "ENOENT") {
+      const registry = { version: 1, drafts: [] };
+      return candidate ? { registry, existing: undefined } : registry;
+    }
     throw error;
   }
   const parsed = registrySchema.safeParse(record);
   if (!parsed.success)
     throw new Error("The private draft registry does not match its schema.");
   const { data } = parsed;
-  // Check new domains and host roots in the same Rust pass as stored
-  // bindings. Retries reuse their original binding and must match its hash.
-  const drafts = data.drafts.map((receipt) => receipt.draft);
+  // Check the candidate and every persisted binding together under the same lock.
+  const decision = decideRegistry("verify-drafts", {
+    drafts: data.drafts.map(({ draft, installation_id, approval_sha256 }) => ({
+      wire: JSON.stringify(draft),
+      installation_id,
+      approval_sha256,
+    })),
+    candidate: candidate && {
+      wire: JSON.stringify(candidate.draft),
+      installation_id: candidate.runtime.installation_id,
+      approval_sha256: candidate.approval_sha256,
+    },
+  });
+  if (decision?.conflict)
+    throw new Error("This request already has a different approved draft.");
+  const index = decision?.existing_index;
   if (
-    candidate &&
-    !drafts.some((item) => item.request_id === candidate.request_id)
-  )
-    drafts.push(candidate);
-  const bindings = draftBindings(drafts);
-  if (
-    data.drafts.some(
-      (receipt, index) =>
-        receipt.installation_id !== bindings[index].installation_id ||
-        receipt.approval_sha256 !== bindings[index].approval_sha256,
-    )
+    decision?.conflict !== false ||
+    (index !== null && (!Number.isInteger(index) || !data.drafts[index]))
   )
     throw new Error(
       "The private draft registry has conflicting or modified receipts.",
     );
-  return data;
-}
-
-function existingReceipt(registry, plan) {
-  const { draft } = plan;
-  const existing = registry.drafts.find(
-    (item) => item.draft.request_id === draft.request_id,
-  );
-  if (existing && existing.approval_sha256 !== plan.approval_sha256)
-    throw new Error("This request already has a different approved draft.");
-  return existing;
+  return candidate
+    ? {
+        registry: data,
+        existing: index === null ? undefined : data.drafts[index],
+      }
+    : data;
 }
 
 /** Accept the authenticated portal receipt through the operator's private pipe. */
@@ -275,7 +249,7 @@ async function loadPlan(root, sourcePath) {
 
 export async function previewCustomerAcademyDraft(root, sourcePath) {
   const plan = await loadPlan(root, sourcePath);
-  const receipt = existingReceipt(await readRegistry(root, plan.draft), plan);
+  const { existing: receipt } = await readRegistry(root, plan);
   return { ...plan, status: receipt ? "approved-draft" : "preview" };
 }
 
@@ -351,8 +325,7 @@ export async function approveCustomerAcademyDraft(root, sourcePath, approval) {
   if (approval !== "APPROVE " + plan.approval_sha256)
     throw new Error("Approval does not match this draft. Preview it again.");
   return withRegistryLock(root, async () => {
-    const registry = await readRegistry(root, plan.draft);
-    const existing = existingReceipt(registry, plan);
+    const { registry, existing } = await readRegistry(root, plan);
     if (existing) return { receipt: existing, created: false };
     const receipt = {
       version: 1,
@@ -376,19 +349,13 @@ async function loadLicenceRequest(root, source) {
 }
 
 function prepareLicenceAction(registry, request) {
-  const { actions, drafts, latest, previousByAction, termsByAction } =
-    indexLicenceActions(registry);
+  const { drafts, existing, previous, termsByAction } = indexLicenceActions(
+    registry,
+    request,
+  );
   const draft = drafts.get(request.draft_request_id);
   if (!draft)
     throw new Error("This licence request needs an approved academy draft.");
-  const existing = actions.get(request.action_id);
-  if (existing && !isDeepStrictEqual(existing.request, request))
-    throw new Error(
-      "This licence action already has different approved terms.",
-    );
-  const previous = existing
-    ? previousByAction.get(request.action_id)
-    : latest.get(request.draft_request_id);
   return {
     ...planLicenceAction(draft, request, previous),
     request,
@@ -398,45 +365,37 @@ function prepareLicenceAction(registry, request) {
   };
 }
 
-function licenceSummary(receipt) {
-  const { request, installation_id, approval_sha256, tier } = receipt;
-  const {
-    action_id,
-    draft_request_id,
-    action,
-    release_commit,
-    limits,
-    issued_at,
-    starts_at,
-    expires_at,
-    grace_until,
-  } = request;
-  return {
-    action_id,
-    draft_request_id,
-    action,
-    tier,
-    installation_id,
-    release_commit,
-    limits,
-    issued_at,
-    starts_at,
-    expires_at,
-    grace_until,
-    ...(receipt.recorded_at && {
-      recorded_at: receipt.recorded_at,
-      licence_sha256: receipt.licence_sha256,
-    }),
-    approval: "ISSUE " + approval_sha256,
-  };
+function licenceSummaries(receipts) {
+  const summaries = decideRegistry("licence-summary", {
+    entries: receipts.map(
+      ({
+        request,
+        installation_id,
+        approval_sha256,
+        tier,
+        recorded_at,
+        licence_sha256,
+      }) => ({
+        request,
+        installation_id,
+        approval_sha256,
+        tier,
+        recorded_at,
+        licence_sha256,
+      }),
+    ),
+  });
+  if (!Array.isArray(summaries) || summaries.length !== receipts.length)
+    throw new Error("Invalid Academy licence summary.");
+  return summaries;
 }
 
 async function previewLicence(root, source) {
   const request = await loadLicenceRequest(root, source);
   const plan = prepareLicenceAction(await readRegistry(root), request);
-  return licenceSummary(
+  return licenceSummaries([
     plan.existing ?? { ...plan, installation_id: plan.terms.installation_id },
-  );
+  ])[0];
 }
 
 async function issueLicence(root, source, approval, keyPath, existingPath) {
@@ -486,7 +445,7 @@ async function issueLicence(root, source, approval, keyPath, existingPath) {
         throw new Error(
           "Use the original trusted issuer for this already recorded licence.",
         );
-      return { ...licenceSummary(plan.existing), created: false };
+      return { ...licenceSummaries([plan.existing])[0], created: false };
     }
     const receipt = {
       request,
@@ -501,7 +460,7 @@ async function issueLicence(root, source, approval, keyPath, existingPath) {
       ...registry,
       licences: [...(registry.licences ?? []), receipt],
     });
-    return { ...licenceSummary(receipt), created: true };
+    return { ...licenceSummaries([receipt])[0], created: true };
   });
 }
 
@@ -511,9 +470,10 @@ async function licenceHistory(root, draftId) {
   const { drafts, actions } = indexLicenceActions(registry);
   if (!drafts.has(draftId))
     throw new Error("The approved academy draft could not be found.");
-  return Array.from(actions.values())
-    .filter((receipt) => receipt.request.draft_request_id === draftId)
-    .map(licenceSummary);
+  const history = Array.from(actions.values()).filter(
+    (receipt) => receipt.request.draft_request_id === draftId,
+  );
+  return licenceSummaries(history);
 }
 
 async function exportLicence(root, actionId) {
@@ -661,22 +621,24 @@ async function verifyFulfilmentArtifacts(
   };
 }
 
-function fulfilmentSummary(draft, record) {
+function handoverDraft({ installation_id, draft }) {
   return {
-    request_id: draft.draft.request_id,
-    installation_id: draft.installation_id,
-    purpose: draft.draft.purpose,
-    approved_release: draft.draft.licence.release_commit,
-    licence_action_id: record.request.licence_action_id,
-    handoff_sha256: record.handoff_sha256,
-    licence_sha256: record.licence_sha256,
-    ...(record.confirmed_at
-      ? { status: "handover-confirmed", confirmed_at: record.confirmed_at }
-      : {
-          status: "handover-review",
-          approval: "CONFIRM " + record.approval_sha256,
-        }),
+    installation_id,
+    draft: {
+      request_id: draft.request_id,
+      purpose: draft.purpose,
+      target: { edition: draft.target.edition },
+      licence: { release_commit: draft.licence.release_commit },
+    },
   };
+}
+
+function fulfilmentSummary(draft, record) {
+  return decideRegistry("readiness", {
+    operation: "summary",
+    draft: handoverDraft(draft),
+    record,
+  });
 }
 
 async function fulfilmentStatus(root, draftId, handoffKey, licenceKey) {
@@ -689,34 +651,21 @@ async function fulfilmentStatus(root, draftId, handoffKey, licenceKey) {
     handoffKey,
     licenceKey,
   );
-  const materialsReady =
-    artifacts.handoff_sha256 &&
-    artifacts.licence_exported &&
-    artifacts.licence_state === "active" &&
-    licence.request.release_commit === draft.draft.licence.release_commit;
-  let status = "draft-approved";
-  if (licence || artifacts.handoff_sha256) status = "preparing-handover";
-  if (materialsReady) status = "ready-for-handover";
-  if (confirmed) status = "handover-confirmed";
-  return {
-    status,
-    request_id: draftId,
-    installation_id: draft.installation_id,
-    purpose: draft.draft.purpose,
-    edition: draft.draft.target.edition,
-    approved_release: draft.draft.licence.release_commit,
-    handoff_exported: Boolean(artifacts.handoff_sha256),
-    current_licence: licence
+  return decideRegistry("readiness", {
+    operation: "status",
+    draft: handoverDraft(draft),
+    licence: licence
       ? {
-          action_id: licence.request.action_id,
-          release_commit: licence.request.release_commit,
+          request: {
+            action_id: licence.request.action_id,
+            release_commit: licence.request.release_commit,
+          },
           tier: licence.tier,
-          state: artifacts.licence_state,
-          exported: artifacts.licence_exported,
         }
       : null,
-    handover: confirmed ? fulfilmentSummary(draft, confirmed) : null,
-  };
+    artifacts,
+    confirmed: confirmed ?? null,
+  });
 }
 
 async function fulfilmentAction(

@@ -89,16 +89,16 @@ export function planLicenceAction(receipt, input, previous) {
 }
 
 /** Verify append-only history, including receipts written by earlier operators. */
-export function indexLicenceActions(registry) {
+export function indexLicenceActions(registry, candidate) {
   const drafts = new Map(
     registry.drafts.map((receipt) => [receipt.draft.request_id, receipt]),
   );
   const latest = new Map();
   const actions = new Map();
-  const previousByAction = new Map();
   const termsByAction = new Map();
   const rows = registry.licences ?? [];
-  const plans = decideRegistry("history", {
+  const result = decideRegistry("history", {
+    candidate,
     drafts: registry.drafts.map(projectDraft),
     licences: rows.map(
       ({
@@ -118,15 +118,35 @@ export function indexLicenceActions(registry) {
       }),
     ),
   });
+  const plans = candidate ? result?.plans : result;
+  if (candidate && result?.conflict)
+    throw new Error(
+      "This licence action already has different approved terms.",
+    );
+  if (
+    candidate &&
+    (result?.conflict !== false ||
+      ![result.existing_index, result.previous_index].every(
+        (i) => i === null || (Number.isInteger(i) && rows[i]),
+      ))
+  )
+    throw new Error("Invalid Academy registry conflict decision.");
   if (!Array.isArray(plans) || plans.length !== rows.length)
     throw new Error("Incomplete Academy licence history.");
   for (const [index, receipt] of rows.entries()) {
-    const previous = latest.get(receipt.request.draft_request_id);
     const plan = readPlan(plans[index]);
     actions.set(receipt.request.action_id, receipt);
     termsByAction.set(receipt.request.action_id, plan.terms);
-    if (previous) previousByAction.set(receipt.request.action_id, previous);
     latest.set(receipt.request.draft_request_id, receipt);
   }
-  return { drafts, latest, actions, previousByAction, termsByAction };
+  return {
+    drafts,
+    latest,
+    actions,
+    termsByAction,
+    ...(candidate && {
+      existing: rows[result.existing_index],
+      previous: rows[result.previous_index],
+    }),
+  };
 }

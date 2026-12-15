@@ -17,6 +17,8 @@ x-mail-key: &mail-key
 services:
   mail-relay:
     image: *mail-image
+    # Credential files are provisioned for this container identity.
+    user: "10001:10001"
     entrypoint: ["/app/luminovia-worker"]
     command: ["--mail-relay"]
     group_add: ["${ACADEMY_MAIL_WORKER_GID:?Set the dedicated mail worker group}"]
@@ -41,6 +43,8 @@ services:
       test: ["CMD", "/app/luminovia-worker", "--mail-relay-health"]
   notification-mail:
     image: *mail-image
+    # The key and SMTP password are private files owned by UID 10001.
+    user: "10001:10001"
     entrypoint: ["/app/luminovia-notices"]
     command: ["--run", "--watch-academy"]
     group_add: ["${ACADEMY_MAIL_WORKER_GID:?Set the dedicated mail worker group}"]

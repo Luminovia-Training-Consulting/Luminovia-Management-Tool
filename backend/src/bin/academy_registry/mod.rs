@@ -2,6 +2,8 @@
 //! and signing keys. No paths, subprocesses or database access here.
 mod drafts;
 mod fulfilment;
+mod licence_summary;
+mod readiness;
 mod runtime;
 mod transition;
 use luminovia_backend::upload_policy::canonical_sha256;
@@ -60,6 +62,10 @@ fn history(input: &Value) -> Option<Value> {
     let mut latest = HashMap::new();
     let mut actions = HashSet::new();
     let mut plans = Vec::new();
+    let candidate = input.get("candidate");
+    let mut previous = None;
+    let mut existing = None;
+    let mut conflict = false;
     for row in input["licences"].as_array()? {
         let wire = row["request"].as_str()?;
         let request: Value = serde_json::from_str(wire).ok()?;
@@ -77,25 +83,38 @@ fn history(input: &Value) -> Option<Value> {
         {
             return None;
         }
+        if let Some(next) = candidate {
+            if next["action_id"] == request["action_id"] {
+                conflict = next != &request;
+                existing = Some(plans.len());
+            } else if existing.is_none() && next["draft_request_id"] == request["draft_request_id"]
+            {
+                previous = Some(plans.len());
+            }
+        }
         latest.insert(
             key.to_owned(),
             json!({"request":request,"tier":row["tier"],"licence_sha256":row["licence_sha256"]}),
         );
         plans.push(plan);
     }
+    if candidate.is_some() {
+        return Some(
+            json!({"plans": plans, "conflict":conflict, "existing_index":existing, "previous_index":previous}),
+        );
+    }
     Some(Value::Array(plans))
 }
 
 fn evaluate(input: Value) -> Option<Value> {
     let mode = input["action"].as_str()?;
-    if mode == "runtime" {
-        return runtime::verify(&input);
-    }
-    if mode == "drafts" {
-        return drafts::plan(&input);
-    }
-    if mode == "history" {
-        return history(&input);
+    match mode {
+        "runtime" => return runtime::verify(&input),
+        "drafts" | "draft-plan" | "verify-drafts" => return drafts::plan(&input),
+        "history" => return history(&input),
+        "licence-summary" => return licence_summary::plan(&input),
+        "readiness" => return readiness::plan(&input),
+        _ => {}
     }
     if mode == "confirmed" {
         let mut unique = HashSet::new();

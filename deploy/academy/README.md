@@ -4,6 +4,8 @@ This is the isolated setup for a customer-operated academy and for a dedicated m
 
 ## Review a private customer academy draft
 
+Install the matching `luminovia-academy` binary and operator scripts from the same revision. The offline Rust operator computes draft targets and licence selection, checks registry conflicts and evaluates handover readiness. The CLI continues to hold the registry lock during writes and keeps private signing keys out of the decision payload. An older binary that does not understand these actions rejects the request. Upgrade the operator before retrying.
+
 In the internal portal, an active administrator or owner can open **Administration → White Label** and turn on **Open White Label setup**. Select the company and provide the email of its active company account, the academy brand, target, and licence terms. Choose **Save settings** to store the configuration in the portal. The server checks the account and company membership on every save. The selected email is the initial administrator identity for the separate customer academy. The installation operator provisions that approved address as a separate Auth identity. The internal portal makes no role changes.
 
 An authorised operator can read the saved revision through the internal `academy_customer_setup` RPC with `p_organisation_id` alone. Pipe that authenticated JSON response directly into the review command to avoid writing an input file. Keep the transport and output private. Repeat the read for approval. A new revision requires reviewing its own approval digest.
