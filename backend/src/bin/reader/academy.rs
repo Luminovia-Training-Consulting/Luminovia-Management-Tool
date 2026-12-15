@@ -267,7 +267,7 @@ pub(super) const PROJECTIONS: &[Projection] = &[
     ),
     Projection::new(
         "academy_staff_boundaries",
-        // Only the fixed ordering query can read this projection. Restrict
+        // Only the pinned staffing query can read this projection. Restrict
         // private windows to the span of the locked course. The caller gets
         // neither timestamps nor the kind, source ID or title of a busy slot.
         r#"with slots as materialized (

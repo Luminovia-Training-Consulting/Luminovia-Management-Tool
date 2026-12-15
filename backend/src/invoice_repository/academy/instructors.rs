@@ -99,44 +99,28 @@ pub(super) async fn assign(db: &mut PgConnection, input: Assign) -> Result<Value
             prior.try_get("claim_id")?,
         ));
     }
-    // Read the locked course's first slot and eligibility facts in one
-    // snapshot. An empty schedule, a started course and a missing profile
-    // must all refuse assignment. Keep the existing status precedence.
-    let schedule = sqlx::query(
-        "select p.teacher,p.blocked,t.time_zone,
-            (select starts_at::text from private.academy_staff_slots s
-             order by s.starts_at limit 1) first_start,
-            exists(select from private.academy_staff_link where released_at is null) assigned,
-            exists(select from private.academy_assignment_other_request) prior_claim
-         from private.academy_staff_target t cross join private.academy_staff_profile p",
-    )
-    .fetch_optional(&mut *db)
-    .await?;
-    let Some(schedule) = schedule else {
+    // One snapshot covers staffing and the calendar sweep. Preserve the
+    // status precedence even when there are no scheduled meetings.
+    let Some(check) = crate::invoice_repository::slot_write::academy_check(db).await? else {
         return Ok(status("not_eligible"));
     };
-    if !schedule.try_get::<bool, _>("teacher")? || schedule.try_get::<bool, _>("blocked")? {
+    if !check.teacher || check.blocked {
         return Ok(status("not_eligible"));
     }
-    if schedule.try_get::<bool, _>("assigned")? {
+    if check.assigned {
         return Ok(status("already_assigned"));
     }
-    let stamp = crate::invoice_repository::period::stamp;
-    let first = schedule
-        .try_get::<Option<&str>, _>("first_start")?
-        .map(stamp)
-        .transpose()?;
     let observed = jiff::Timestamp::now();
-    if first.is_none_or(|start| start <= observed) {
+    if check.first.is_none_or(|start| start <= observed) {
         return Ok(status("schedule_required"));
     }
-    if schedule.try_get::<bool, _>("prior_claim")? {
+    if check.prior_claim {
         return Ok(status("idempotency_conflict"));
     }
-    if crate::invoice_repository::slot_write::academy_conflict(db).await? {
+    if check.conflict {
         return Ok(status("conflict"));
     }
-    crate::invoice_repository::period::arm_stored_zone(db, schedule.try_get("time_zone")?).await?;
+    crate::invoice_repository::period::arm_stored_zone(db, &check.zone).await?;
     let position = crate::invoice_repository::request_keys::fresh()?;
     let claim = crate::invoice_repository::request_keys::fresh()?;
     target(db, "luminovia.academy_position", &position).await?;

@@ -8,6 +8,18 @@ profile runs application commands in Rust. SQLx handles data access,
 transactions and row locks. PostgreSQL retains access controls and
 integrity constraints.
 
+Publication review, candidate selection and invitation scheduling use one
+bounded Rust schedule loader. Targeted invitations reuse the ordered
+sessions throughout the locked command. Publishing an already staffed
+draft checks material, deadlines and the internal roster without running
+another candidate search. Fully staffed previews skip that search as well.
+
+Academy assignment uses a single guarded statement for eligibility and
+the calendar sweep. Rust gets course opening times and ordered anonymous
+busy edges. It checks the course start and treats adjacent bookings as
+non-overlapping. Refresh `academy_staff_boundaries` with the reader before
+restarting the API because the exact permitted statement has changed.
+
 Delivery records and personal statements share the Rust invoice ranking.
 Non-interim items take precedence, followed by newest creation time and
 lowest invoice UUID. Each path retains its existing visibility and status

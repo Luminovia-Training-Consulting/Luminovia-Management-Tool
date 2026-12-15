@@ -5,9 +5,10 @@ use super::{
     super::{
         MAX_PAYMENTS,
         contracts::Prerequisites,
-        exchange::publication::{Dates, Staffing},
+        exchange::publication::{self, Dates, Staffing},
         period::bounded,
         pricing::{money, quote::Offer},
+        scheduled::OrderedSlots,
     },
     *,
 };
@@ -148,10 +149,12 @@ pub(super) async fn people(
  .bind(org).bind(key).bind(search).bind(LIMIT).bind(selected).fetch_all(db).await?)
 }
 
-pub(super) async fn validate(db: &mut PgConnection, key: &str, ids: &[String]) -> Result<()> {
-    if ids.is_empty() {
-        return Ok(());
-    }
+pub(super) async fn validate(
+    db: &mut PgConnection,
+    key: &str,
+    ids: &[String],
+) -> Result<OrderedSlots> {
+    let slots = publication::schedule(db, key).await?;
     let result = search(
         db,
         Search {
@@ -159,13 +162,13 @@ pub(super) async fn validate(db: &mut PgConnection, key: &str, ids: &[String]) -
             p_search: String::new(),
         },
         Purpose::Invite,
-        Some(ids),
+        Some((ids, &slots)),
     )
     .await?;
     if result.as_array().is_none_or(|v| v.len() != ids.len()) {
         return Err(BAD);
     }
-    Ok(())
+    Ok(slots)
 }
 enum Purpose {
     Manual,
@@ -211,7 +214,7 @@ async fn search(
     db: &mut PgConnection,
     p: Search,
     purpose: Purpose,
-    selected: Option<&[String]>,
+    selection: Option<(&[String], &OrderedSlots)>,
 ) -> Result<Value> {
     let key = id(&p.p_job_id)?;
     let reopen = matches!(purpose, Purpose::Reopen);
@@ -240,19 +243,16 @@ async fn search(
         return Err(DENIED);
     }
     let now = Timestamp::now();
-    let slots = bounded(
-        sqlx::query(
-            "select id::text,starts_at::text,ends_at::text,mode,overrides_enabled,override_mode
- from private.publication_slots where job_id=$1::text::uuid limit $2",
-        )
-        .bind(&key)
-        .bind(LIMIT)
-        .fetch_all(&mut *db)
-        .await?,
-    )?;
-    let crate::invoice_repository::scheduled::OrderedSlots { rows: slots, times } =
-        crate::invoice_repository::scheduled::OrderedSlots::new(slots)?;
-    let dates = Dates::new(&times);
+    let loaded;
+    let (selected, schedule) = match selection {
+        Some((ids, slots)) => (Some(ids), slots),
+        None => {
+            loaded = publication::schedule(db, &key).await?;
+            (None, &loaded)
+        }
+    };
+    let OrderedSlots { rows: slots, times } = schedule;
+    let dates = Dates::new(times);
     let mut staff = Staffing::load(db, &key).await?;
     let internal = job.try_get::<bool, _>("company_internal")?;
     let company = internal || job.try_get::<Option<bool>, _>("own_lecturers_only")? == Some(true);
@@ -276,7 +276,7 @@ async fn search(
     }
     let offer = dates
         .as_ref()
-        .map(|_| Offer::from_times(&job, &slots, &times))
+        .map(|_| Offer::from_times(&job, slots, times))
         .transpose()?;
     let selection = if draft && !reopen {
         Default::default()
@@ -364,7 +364,7 @@ async fn search(
                 continue;
             }
             let tags = if eligible {
-                reasons(&job, person, &times, &mut zones)?
+                reasons(&job, person, times, &mut zones)?
             } else {
                 vec![]
             };

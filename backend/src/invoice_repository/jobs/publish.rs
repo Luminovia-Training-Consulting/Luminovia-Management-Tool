@@ -126,6 +126,7 @@ async fn publish_now(
     worker: &str,
     version: i32,
     job: &PgRow,
+    checked: Option<&crate::invoice_repository::scheduled::OrderedSlots>,
 ) -> Result<()> {
     let claims: Vec<String> = sqlx::query_scalar(
         "select status from private.publication_claims where job_id=$1::text::uuid limit 50001",
@@ -143,16 +144,7 @@ async fn publish_now(
         if job.try_get::<Option<&str>, _>("course_run_id")?.is_none() {
             return Err(BAD);
         }
-        let preview = publication::preview(
-            db,
-            publication::Request {
-                p_job_id: key.into(),
-            },
-        )
-        .await?;
-        if preview["ready"] != true {
-            return Err(BAD);
-        }
+        publication::staffed_start(db, key, checked).await?;
     }
     let status = if staffed >= job.try_get::<i32, _>("capacity")? as usize {
         "filled"
@@ -210,13 +202,23 @@ async fn schedule(
     s.lecturer_ids.dedup();
     let opens = when(s.opens_at.as_deref())?;
     let cutoff = when(s.selection_ends_at.as_deref())?;
-    let first:String=sqlx::query_scalar("select starts_at::text from private.publication_slots where job_id=$1::text::uuid order by starts_at asc limit 1")
- .bind(key).fetch_optional(&mut *db).await?.ok_or(BAD)?;
-    let first = stamp(&first)?;
+    // A selected audience already requires the entire locked schedule.
+    // Keep the index-only lookup for plans without candidate validation.
+    let checked = if s.lecturer_ids.is_empty() {
+        None
+    } else {
+        Some(candidates::validate(db, key, &s.lecturer_ids).await?)
+    };
+    let first = if let Some(slots) = &checked {
+        slots.times.first().ok_or(BAD)?.0
+    } else {
+        let start:String=sqlx::query_scalar("select starts_at::text from private.publication_slots s where job_id=$1::text::uuid order by s.starts_at limit 1")
+            .bind(key).fetch_optional(&mut *db).await?.ok_or(BAD)?;
+        stamp(&start)?
+    };
     let deadline = time(job, "claim_deadline")?.unwrap_or(first);
     let last = deadline.min(first);
     let market = s.audience == "marketplace";
-    candidates::validate(db, key, &s.lecturer_ids).await?;
     let now = Timestamp::now();
     let at = opens.unwrap_or(now);
     if opens.is_some_and(|t| t <= now)
@@ -263,7 +265,7 @@ async fn schedule(
             .bind(if market { "released" } else { "active" })
             .execute(&mut *db)
             .await?;
-        publish_now(db, key, &worker, version, job).await?;
+        publish_now(db, key, &worker, version, job, checked.as_ref()).await?;
     }
     Ok(())
 }

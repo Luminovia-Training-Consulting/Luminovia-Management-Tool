@@ -4,6 +4,7 @@ use super::{
     super::{
         contracts::{Prerequisites, coverage},
         pricing::quote::Offer,
+        scheduled::OrderedSlots,
     },
     *,
 };
@@ -219,20 +220,98 @@ impl Dates {
         Ok(false)
     }
 }
-pub(in crate::invoice_repository) async fn preview(
+pub(in crate::invoice_repository) async fn schedule(
     db: &mut PgConnection,
-    args: Request,
-) -> Result<Value> {
-    parse_uuid_bytes(&args.p_job_id).map_err(|_| BAD)?;
-    let id = args.p_job_id.to_ascii_lowercase();
-    let job=sqlx::query("select lifecycle_version::bigint,company_internal,own_lecturers_only,active_company::text,organisation_id::text,capacity::int,
+    key: &str,
+) -> Result<OrderedSlots> {
+    let rows = sqlx::query(
+        "select id::text,starts_at::text,ends_at::text,mode,overrides_enabled,override_mode
+        from private.publication_slots where job_id=$1::text::uuid limit $2",
+    )
+    .bind(key)
+    .bind(LIMIT)
+    .fetch_all(db)
+    .await?;
+    OrderedSlots::new(rows)
+}
+
+async fn draft(db: &mut PgConnection, id: &str) -> Result<PgRow> {
+    sqlx::query("select lifecycle_version::bigint,company_internal,own_lecturers_only,active_company::text,organisation_id::text,capacity::int,
         archived_at is not null as archived,claim_deadline::text,creation_origin::text,description,template_description,syllabus,
         building_block_id is not null or building_block_source_id is not null as block,
         time_zone,rate_unit::text,delivery_type::text,amount::text,total_amount::text,currency,pricing_mode::text,
         gross_amount::text,gross_total_amount::text,regular_percent::text,senior_percent::text,platform_percent_override::text,
         platform_share_fixed_total::text,platform_share_per_teaching_day::text,training_components::text
         from private.publication_drafts where id=$1::text::uuid")
-        .bind(&id).fetch_optional(&mut *db).await?.ok_or(BAD)?;
+        .bind(id).fetch_optional(db).await?.ok_or(BAD)
+}
+
+fn window_open(job: &PgRow, now: Timestamp) -> Result<bool> {
+    Ok(!job.try_get::<bool, _>("archived")?
+        && string(job, "claim_deadline")?
+            .map(stamp)
+            .transpose()?
+            .is_none_or(|t| t > now))
+}
+
+async fn roster_ready(db: &mut PgConnection, job: &PgRow) -> Result<bool> {
+    if !job.try_get::<bool, _>("company_internal")? {
+        return Ok(true);
+    }
+    let Some(org) = string(job, "organisation_id")? else {
+        return Ok(false);
+    };
+    if string(job, "active_company")?.is_none() {
+        return Ok(false);
+    }
+    let member = sqlx::query(
+        "select p.id from private.publication_people p
+        join private.publication_roster r on r.lecturer_id=p.id
+        where r.organisation_id=$1::text::uuid limit 1",
+    )
+    .bind(org)
+    .fetch_optional(db)
+    .await?;
+    Ok(member.is_some())
+}
+
+// A staffed publication only consumes readiness. Do not fetch other teachers'
+// contracts, calendar windows or compensation to build an unused preview.
+pub(in crate::invoice_repository) async fn staffed_start(
+    db: &mut PgConnection,
+    key: &str,
+    checked: Option<&OrderedSlots>,
+) -> Result<Timestamp> {
+    let job = draft(db, key).await?;
+    if !content(db, &job, key).await? {
+        return Err(BAD);
+    }
+    if !roster_ready(db, &job).await? {
+        return Err(BAD);
+    }
+    let loaded;
+    let slots = match checked {
+        Some(slots) => slots,
+        None => {
+            loaded = schedule(db, key).await?;
+            &loaded
+        }
+    };
+    let first = slots.times.first().ok_or(BAD)?.0;
+    let now = Timestamp::now();
+    if first <= now || !window_open(&job, now)? {
+        return Err(BAD);
+    }
+    Ok(first)
+}
+
+pub(in crate::invoice_repository) async fn preview(
+    db: &mut PgConnection,
+    args: Request,
+) -> Result<Value> {
+    parse_uuid_bytes(&args.p_job_id).map_err(|_| BAD)?;
+    let id = args.p_job_id.to_ascii_lowercase();
+    let job = draft(db, &id).await?;
     let internal = job.try_get::<bool, _>("company_internal")?;
     let company = internal || job.try_get::<bool, _>("own_lecturers_only")?;
     let material = content(db, &job, &id).await?;
@@ -241,34 +320,20 @@ pub(in crate::invoice_repository) async fn preview(
     let now = Timestamp::now();
     let mut ready = false;
     let mut eligible = false;
-    if !job.try_get::<bool, _>("archived")?
-        && string(&job, "claim_deadline")?
-            .map(stamp)
-            .transpose()?
-            .is_none_or(|t| t > now)
-    {
-        let slots = bounded(
-            sqlx::query(
-                "select id::text,starts_at::text,ends_at::text,mode,overrides_enabled,override_mode
-            from private.publication_slots where job_id=$1::text::uuid limit $2",
-            )
-            .bind(&id)
-            .bind(LIMIT)
-            .fetch_all(&mut *db)
-            .await?,
-        )?;
-        let crate::invoice_repository::scheduled::OrderedSlots { rows: slots, times } =
-            crate::invoice_repository::scheduled::OrderedSlots::new(slots)?;
+    if window_open(&job, now)? {
+        let OrderedSlots { rows: slots, times } = schedule(db, &id).await?;
         if let Some(dates) = Dates::new(&times).filter(|s| s.first > now.as_microsecond()) {
-            let people=bounded(sqlx::query("select p.id::text,senior,mode::text,percent::text,daily_rate::text,currency,cv,exempt,
+            if full {
+                ready = material && roster_ready(db, &job).await?;
+            } else {
+                let people=bounded(sqlx::query("select p.id::text,senior,mode::text,percent::text,daily_rate::text,currency,cv,exempt,
                 r.lecturer_id is not null as member from private.publication_people p left join private.publication_roster r
                 on r.lecturer_id=p.id and r.organisation_id=$1::text::uuid limit $2")
                 .bind(string(&job,"organisation_id")?).bind(LIMIT).fetch_all(&mut *db).await?)?;
-            ready = material
-                && (!internal
-                    || (string(&job, "active_company")?.is_some()
-                        && people.iter().any(|p| p.try_get("member").unwrap_or(false))));
-            if !full {
+                ready = material
+                    && (!internal
+                        || (string(&job, "active_company")?.is_some()
+                            && people.iter().any(|p| p.try_get("member").unwrap_or(false))));
                 staff.restrictions(db, &id).await?;
                 let offer = Offer::from_times(&job, &slots, &times)?;
                 eligible = dates.eligible(db, &people, &staff, company, &offer).await?;

@@ -161,18 +161,12 @@ async fn transition(
         }
     }
     let staffed = action == "published" && status == "draft" && run.is_some() && confirmed > 0;
-    if staffed {
-        let preview = publication::preview(
-            db,
-            publication::Request {
-                p_job_id: key.into(),
-            },
-        )
-        .await?;
-        if preview["ready"] != true {
-            return Err(BAD);
-        }
-    } else if action == "reopen" {
+    let reviewed_start = if staffed {
+        Some(publication::staffed_start(db, key, None).await?)
+    } else {
+        None
+    };
+    if action == "reopen" {
         if status == "published"
             || confirmed >= capacity
             || cancelled.is_empty()
@@ -180,7 +174,7 @@ async fn transition(
         {
             return Err(BAD);
         }
-    } else if confirmed > 0 || (!claims.is_empty() && action != "archived") {
+    } else if !staffed && (confirmed > 0 || (!claims.is_empty() && action != "archived")) {
         return Err(BAD);
     }
     let patch = &p.p_payload;
@@ -197,6 +191,8 @@ async fn transition(
             return Err(BAD);
         }
         Some(Timestamp::from_microsecond(slots[0].0).map_err(|_| BAD)?)
+    } else if reviewed_start.is_some() {
+        reviewed_start
     } else {
         first_slot(db, key).await?
     };

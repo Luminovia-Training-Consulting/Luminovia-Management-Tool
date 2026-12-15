@@ -123,30 +123,67 @@ impl Target {
 pub const LOCK: &str = "select id from private.slot_writer_profile for share";
 pub const BUSY: &str = "select starts_at::text,ends_at::text from private.slot_writer_busy b where b.ends_at>$1::text::timestamptz and b.starts_at<$2::text::timestamptz limit 50001";
 
-// Closing events sort before opening events at the same instant. The exact
-// statement is pinned in the reader so no calendar timestamps are returned.
-pub const ACADEMY_BOUNDARIES: &str =
-    "select course_slot,opening from private.academy_staff_boundaries order by boundary_at,opening";
+// The exact query is pinned in the reader. Only course openings have a
+// visible timestamp. Personal edges reveal their ordering, never their times.
+// Close before opening at equal instants to allow back-to-back bookings.
+pub const ACADEMY_BOUNDARIES: &str = "with staff as materialized (
+    select p.teacher,p.blocked,t.time_zone,
+    exists(select from private.academy_staff_link where released_at is null) assigned,
+    exists(select from private.academy_assignment_other_request) prior_claim
+    from private.academy_staff_target t cross join private.academy_staff_profile p
+ )
+ select s.teacher,s.blocked,s.time_zone,s.assigned,s.prior_claim,b.course_slot,b.opening,
+ case when b.course_slot and b.opening then b.boundary_at::text end lesson_start
+ from staff s left join private.academy_staff_boundaries b on s.teacher and not s.blocked and not s.assigned
+ order by b.boundary_at,b.opening";
 
-pub(super) async fn academy_conflict(db: &mut PgConnection) -> Result<bool> {
-    let mut rows = sqlx::query_as::<_, (bool, bool)>(ACADEMY_BOUNDARIES).fetch(db);
+pub(super) struct AcademyCheck {
+    pub teacher: bool,
+    pub blocked: bool,
+    pub zone: String,
+    pub assigned: bool,
+    pub prior_claim: bool,
+    pub first: Option<jiff::Timestamp>,
+    pub conflict: bool,
+}
+
+pub(super) async fn academy_check(db: &mut PgConnection) -> Result<Option<AcademyCheck>> {
+    use sqlx::Row;
+    let mut rows = sqlx::query(ACADEMY_BOUNDARIES).fetch(db);
     let mut course = 0_u64;
     let mut busy = 0_u64;
-    let mut seen_course = false;
-    let mut conflict = false;
+    let mut check = None;
     while let Some(row) = std::future::poll_fn(|cx| rows.as_mut().poll_next(cx)).await {
-        let (lesson, opening) = row?;
-        seen_course |= lesson;
+        let row = row?;
+        if check.is_none() {
+            check = Some(AcademyCheck {
+                teacher: row.try_get("teacher")?,
+                blocked: row.try_get("blocked")?,
+                zone: row.try_get("time_zone")?,
+                assigned: row.try_get("assigned")?,
+                prior_claim: row.try_get("prior_claim")?,
+                first: None,
+                conflict: false,
+            });
+        }
+        let state = check.as_mut().ok_or(ReadError::Invalid)?;
+        let Some(lesson) = row.try_get::<Option<bool>, _>("course_slot")? else {
+            continue;
+        };
+        let opening: bool = row.try_get("opening")?;
+        if lesson && opening && state.first.is_none() {
+            state.first = Some(stamp(row.try_get("lesson_start")?)?);
+        }
         let count = if lesson { &mut course } else { &mut busy };
         *count = if opening {
             count.checked_add(1).ok_or(ReadError::TooLarge)?
         } else {
             count.checked_sub(1).ok_or(ReadError::Invalid)?
         };
-        conflict |= course > 0 && busy > 0;
+        state.conflict |= course > 0 && busy > 0;
     }
-    if !seen_course || course != 0 || busy != 0 {
+    if course != 0 || busy != 0 {
         return Err(ReadError::Invalid);
     }
-    Ok(conflict)
+    Ok(check)
 }
