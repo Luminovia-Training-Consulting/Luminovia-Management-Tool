@@ -96,3 +96,36 @@ export function requestedTool(
     ],
   };
 }
+
+export function registrationResponse(
+  tool: ToolConfiguration,
+  confirmed: { id: string; client_id: string; scopes: string[] },
+  toolConfiguration: string,
+) {
+  return {
+    client_id: confirmed.client_id,
+    client_name: tool.title,
+    application_type: "web",
+    response_types: ["id_token"],
+    grant_types: ["implicit", "client_credentials"],
+    initiate_login_uri: tool.login,
+    redirect_uris: [tool.redirect],
+    jwks_uri: tool.jwks,
+    token_endpoint_auth_method: "private_key_jwt",
+    scope: confirmed.scopes.join(" "),
+    [toolConfiguration]: {
+      domain: new URL(tool.target).host,
+      target_link_uri: tool.target,
+      deployment_id: confirmed.id,
+      claims: ["iss", "sub"],
+      ...(tool.picker
+        ? {
+          messages: [{
+            type: "LtiDeepLinkingRequest",
+            target_link_uri: tool.picker,
+          }],
+        }
+        : {}),
+    },
+  };
+}

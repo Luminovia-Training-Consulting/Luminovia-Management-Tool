@@ -45,7 +45,7 @@ function https(value: unknown) {
     : null;
 }
 
-type Registration = { id: string; client_id: string; scopes: string[] };
+type Registration = { id: string; client_id: string; scopes: string[]; response?: Json };
 type Completion = (
   token: string,
   tool: ToolConfiguration,
@@ -192,32 +192,19 @@ export function createDynamicRegistration(
         if (!tool) return json({ error: "invalid_client_metadata" }, 400);
         const confirmed = await complete(token, tool);
         if (!confirmed) return json({ error: "invalid_client_metadata" }, 400);
-        return json({
-          client_id: confirmed.client_id,
-          client_name: tool.title,
-          application_type: "web",
-          response_types: ["id_token"],
-          grant_types: ["implicit", "client_credentials"],
-          initiate_login_uri: tool.login,
-          redirect_uris: [tool.redirect],
-          jwks_uri: tool.jwks,
-          token_endpoint_auth_method: "private_key_jwt",
-          scope: confirmed.scopes.join(" "),
-          [toolConfiguration]: {
-            domain: new URL(tool.target).host,
-            target_link_uri: tool.target,
-            deployment_id: confirmed.id,
-            claims: ["iss", "sub"],
-            ...(tool.picker
-              ? {
-                messages: [{
-                  type: "LtiDeepLinkingRequest",
-                  target_link_uri: tool.picker,
-                }],
-              }
-              : {}),
-          },
-        }, 201);
+        if (!nativeProtocol) {
+          const legacy = await import("./registration-legacy.ts");
+          return json(legacy.registrationResponse(tool, confirmed, toolConfiguration), 201);
+        }
+        const reply = confirmed.response;
+        const configuration = reply?.[toolConfiguration];
+        if (
+          !reply || reply.client_id !== confirmed.client_id ||
+          !object(configuration) || configuration.deployment_id !== confirmed.id ||
+          configuration.target_link_uri !== tool.target ||
+          reply.scope !== confirmed.scopes.join(" ")
+        ) throw new ProtocolUnavailable();
+        return json(reply, 201);
       } catch (error) {
         if (error instanceof ProtocolUnavailable) {
           return json({ error: "temporarily_unavailable" }, 503);

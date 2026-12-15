@@ -118,6 +118,7 @@ const dynamicRegistration = workerRpc && serviceUrl && signing
       const result = await workerRpc("lti_complete_dynamic_registration", {
         p_token: token,
         p_input: tool,
+        ...(nativeRoster ? { p_response: true } : {}),
       });
       return result.error ? null : result.data;
     },

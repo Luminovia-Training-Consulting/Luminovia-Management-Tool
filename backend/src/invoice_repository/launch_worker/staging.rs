@@ -100,6 +100,8 @@ pub async fn receive_lti_deep_link(
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Register {
+    #[serde(default)]
+    p_response: bool,
     p_token: String,
     p_input: Value,
 }
@@ -134,10 +136,11 @@ pub async fn lti_complete_dynamic_registration(
     }
     let db = &mut **tx;
     scope(db, installation, "register", None, Some(&s.p_token), None).await?;
-    let internal: bool = sqlx::query_scalar("select edition='internal' from private.lw_course")
+    let edition: String = sqlx::query_scalar("select edition::text from private.lw_course")
         .fetch_optional(&mut *db)
         .await?
         .ok_or(DENIED)?;
+    let internal = edition == "internal";
     lock(db, "select id from private.lw_run for no key update").await?;
     if internal {
         lock(db, "select singleton from private.lw_platform for share").await?;
@@ -188,8 +191,8 @@ pub async fn lti_complete_dynamic_registration(
  tool_public_key,nrps_enabled,ags_enabled,deep_link_uri,registration_scopes)
  select $9::text::uuid,run_id,$1,$10::text,$2,$3,$4,false,verification_key,$5,$6,$7,$8
  from private.lw_manager returning id::text,client_id")
-        .bind(title).bind(input.login).bind(input.redirect).bind(input.target).bind(scopes.iter().any(|s|s==ROSTER))
-        .bind(scopes.iter().any(|s|s.starts_with(AGS))).bind(input.picker).bind(&scopes).bind(crate::invoice_repository::request_keys::fresh()?).bind(crate::invoice_repository::request_keys::fresh()?).fetch_optional(&mut *db).await?.ok_or(DENIED)?;
+        .bind(title).bind(&input.login).bind(&input.redirect).bind(&input.target).bind(scopes.iter().any(|s|s==ROSTER))
+        .bind(scopes.iter().any(|s|s.starts_with(AGS))).bind(input.picker.as_deref()).bind(&scopes).bind(crate::invoice_repository::request_keys::fresh()?).bind(crate::invoice_repository::request_keys::fresh()?).fetch_optional(&mut *db).await?.ok_or(DENIED)?;
     let deployment = text(&row, "id")?;
     if sqlx::query(crate::admin_activity::STAGED)
         .bind(json!({"registration":deployment,"active":false}).to_string())
@@ -208,5 +211,40 @@ pub async fn lti_complete_dynamic_registration(
     {
         return Err(DENIED);
     }
-    Ok(json!({"id":deployment,"client_id":text(&row,"client_id")?,"scopes":scopes}))
+    // Construct the public response from the accepted grant, never the
+    // requested scopes. The issuer, registration token and key stay private.
+    let client = text(&row, "client_id")?;
+    if !s.p_response {
+        return Ok(json!({"id": deployment, "client_id": client, "scopes": scopes}));
+    }
+    let domain = reqwest::Url::parse(&input.target)
+        .map_err(|_| BAD)?
+        .origin()
+        .ascii_serialization();
+    let mut configuration = json!({
+        "domain": domain.strip_prefix("https://").ok_or(BAD)?,
+        "target_link_uri": input.target,
+        "deployment_id": deployment,
+        "claims": ["iss", "sub"],
+    });
+    if let Some(picker) = input.picker {
+        configuration["messages"] = json!([{
+            "type": "LtiDeepLinkingRequest",
+            "target_link_uri": picker,
+        }]);
+    }
+    let response = json!({
+        "client_id": client,
+        "client_name": title,
+        "application_type": "web",
+        "response_types": ["id_token"],
+        "grant_types": ["implicit", "client_credentials"],
+        "initiate_login_uri": input.login,
+        "redirect_uris": [input.redirect],
+        "jwks_uri": input.jwks,
+        "token_endpoint_auth_method": "private_key_jwt",
+        "scope": scopes.join(" "),
+        "https://purl.imsglobal.org/spec/lti-tool-configuration": configuration,
+    });
+    Ok(json!({"id": deployment, "client_id": client, "scopes": scopes, "response": response}))
 }
