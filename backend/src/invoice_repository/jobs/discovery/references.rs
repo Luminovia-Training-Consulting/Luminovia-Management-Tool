@@ -58,9 +58,19 @@ pub(in crate::invoice_repository::jobs) async fn source(
     {
         return Err(DENIED);
     }
-    Ok(
-        json!({"file_name":row.try_get::<&str,_>("file_name")?,"sha256":row.try_get::<&str,_>("sha256")?}),
-    )
+    let digest = row.try_get::<&str, _>("sha256")?;
+    if digest.len() != 64
+        || !digest
+            .bytes()
+            .all(|b| b.is_ascii_digit() || matches!(b, b'a'..=b'f'))
+    {
+        return Err(DENIED);
+    }
+    Ok(json!({
+        "file_name":row.try_get::<&str,_>("file_name")?,
+        "sha256":digest,
+        "max_bytes":10 * 1024 * 1024
+    }))
 }
 
 pub(in crate::invoice_repository::jobs) async fn block(

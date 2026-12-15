@@ -125,7 +125,7 @@ fn participant(input: &Value) -> Option<Value> {
     }
     Some(result)
 }
-fn lecturer(input: &Value) -> Option<Value> {
+pub(in crate::invoice_repository) fn lecturer(input: &Value) -> Option<Value> {
     let obj = object(input)?;
     if !allowed_keys(obj, &["email", "display_name", "idempotency_key"]) {
         return None;

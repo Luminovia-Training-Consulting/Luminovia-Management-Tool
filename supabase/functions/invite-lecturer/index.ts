@@ -2,10 +2,10 @@
  * Deno lecturer-invitation entry point. Authorization/reservation use the actual user JWT; only delivery/completion use server-side Auth administration privileges.
  */
 import {nativeService, nativeUser, storageOnly} from "../_shared/native.ts";
-import {nativeInvitations, normalizeInvitation, nativeInvitationRejection} from "../_shared/invitation-input.ts";
+import {nativeInvitationRejection} from "../_shared/invitation-input.ts";
 import {withRequestLogging} from "../_shared/request-logging.ts";
 import {createClient} from 'npm:@supabase/supabase-js@2.119.0';
-import {createHandler, type InviteBody} from './handler.ts';
+import {createHandler, type InvitationPlan} from './handler.ts';
 
 const url = Deno.env.get('SUPABASE_URL') ?? '';
 const anon = Deno.env.get('SUPABASE_ANON_KEY') ?? '';
@@ -17,12 +17,26 @@ const appOrigin = Deno.env.get('PORTAL_APP_ORIGIN') ?? '';
 const origins = (Deno.env.get('PORTAL_ALLOWED_ORIGINS') ?? '').split(',').map(x => x.trim()).filter(Boolean);
 const enabled = Deno.env.get('PORTAL_INVITES_ENABLED') === 'true' && origins.includes(appOrigin);
 
+const legacyReservation = storageOnly ? {} :
+    (await import("./invitation-legacy.ts")).legacyReservation(client);
 Deno.serve(withRequestLogging("invite-lecturer", createHandler({
     enabled, allowedOrigins: origins, appOrigin,
     invitationRejected: nativeInvitationRejection,
-    normalizeInvitation: nativeInvitations
-        ? (input) => normalizeInvitation<InviteBody>("lecturer", input)
-        : undefined,
+    prepare: storageOnly ? async (token, input) => {
+        if (!input || typeof input !== "object" || Array.isArray(input) ||
+            !Object.entries(input).every(([key, value]) =>
+                ["email", "display_name", "idempotency_key"].includes(key) && typeof value === "string")) {
+            return {http: 400, body: {error: "invalid_request"}};
+        }
+        const {data, error} = await nativeUser<InvitationPlan>(token, "reserve_invitation", {p_invitation: input}, () => {
+            throw new Error("native invitation required");
+        });
+        if (error || !data || ![200, 400, 409, 429].includes(data.http) || !data.body) {
+            throw new Error("invitation_unavailable");
+        }
+        return data;
+    } : undefined,
+    ...legacyReservation,
     authorize: async (token) => {
         const user = client(token);
         // In storage-only mode Rust authenticates this bearer before resolving permissions.
@@ -32,15 +46,6 @@ Deno.serve(withRequestLogging("invite-lecturer", createHandler({
         }
         const permissions = await nativeUser(token, 'get_my_permissions', {}, () => user.rpc('get_my_permissions'));
         return !permissions.error && Array.isArray(permissions.data) && permissions.data.includes('users.manage');
-    },
-    reserve: async (token, body) => {
-        const args = {p_email: body.email, p_idempotency_key: body.idempotency_key};
-        // The legacy two-argument wrapper fixes the role and defers the name to completion.
-        const {data, error} = await nativeUser(token, 'reserve_account_invitation', {
-            ...args, p_role: 'lecturer', p_display_name: '', p_organisation_id: null,
-        }, () => client(token).rpc('reserve_invitation', args));
-        if (error) throw error;
-        return data;
     },
     send: async (body, redirectTo) => {
         const {data, error} = await service.auth.admin.inviteUserByEmail(body.email, {redirectTo});

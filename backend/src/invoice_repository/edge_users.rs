@@ -19,14 +19,48 @@ super::api_routes::api_routes! {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Invite {
+struct LegacyInvite {
     p_email: String,
     p_idempotency_key: String,
 }
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct NormalizedInvite {
+    p_invitation: Value,
+}
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum Invite {
+    Legacy(LegacyInvite),
+    Normalized(NormalizedInvite),
+}
+
 async fn invite(db: &mut PgConnection, p: Invite) -> Result<Value> {
-    // Historical wrapper for reserve_account_invitation. Both the actual
-    // reservation and all path-bound permissions belong to the canonical call.
-    let input=serde_json::to_vec(&json!({"p_email":p.p_email,"p_display_name":"","p_role":"lecturer","p_organisation_id":null,"p_idempotency_key":p.p_idempotency_key})).map_err(|_|INVALID)?;
+    let delivery = match &p {
+        Invite::Legacy(_) => None,
+        Invite::Normalized(input) => {
+            let Some(normalized) = super::identity_worker::lecturer_input(&input.p_invitation)
+            else {
+                return Ok(json!({"http":400,"body":{"error":"invalid_request"}}));
+            };
+            Some(normalized)
+        }
+    };
+    let (email, key) = match (&p, &delivery) {
+        (Invite::Legacy(input), _) => (input.p_email.as_str(), input.p_idempotency_key.as_str()),
+        (_, Some(input)) => (
+            input["email"].as_str().ok_or(INVALID)?,
+            input["idempotency_key"].as_str().ok_or(INVALID)?,
+        ),
+        _ => return Err(INVALID),
+    };
+    // Existing lecturer reservations defer the name to completion. Keep that
+    // fingerprint so an in-flight retry across the upgrade remains idempotent.
+    let input = serde_json::to_vec(&json!({
+        "p_email":email, "p_display_name":"", "p_role":"lecturer",
+        "p_organisation_id":null, "p_idempotency_key":key
+    }))
+    .map_err(|_| INVALID)?;
     let request = InvitationsAdminRequest::parse("/rest/v1/rpc/reserve_account_invitation", &input)
         .ok_or(INVALID)?;
     let actor:String=sqlx::query_scalar("select auth.uid()::text where current_setting('request.path',true)='/rpc/reserve_invitation'").fetch_optional(&mut *db).await?.ok_or(ReadError::Denied)?;
@@ -38,6 +72,21 @@ async fn invite(db: &mut PgConnection, p: Invite) -> Result<Value> {
     sqlx::query("select set_config('request.path','/rpc/reserve_invitation',true)")
         .execute(db)
         .await?;
+    if let Some(delivery) = delivery {
+        if result["status"] == "reserved" {
+            result["invitation_id"]
+                .as_str()
+                .filter(|id| !id.is_empty())
+                .ok_or(INVALID)?;
+            return Ok(json!({"http":200,"body":result,"delivery":delivery}));
+        }
+        let http = match result["status"].as_str() {
+            Some("throttled") => 429,
+            Some("idempotency_conflict") => 409,
+            _ => 200,
+        };
+        return Ok(json!({"http":http,"body":result}));
+    }
     Ok(result)
 }
 

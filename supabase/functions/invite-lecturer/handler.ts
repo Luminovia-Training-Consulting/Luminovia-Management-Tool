@@ -13,15 +13,21 @@ export type InviteBody = {
 };
 // Durable reservation result; only reserved permits delivery.
 type Reservation = { status: string; invitation_id?: string };
+export type InvitationPlan = {
+    http: number;
+    body: Reservation | {error: string};
+    delivery?: InviteBody;
+};
 // Testable boundary for actual caller permissions, reservation, delivery and durable completion.
 export type InviteDependencies = {
     enabled: boolean;
+    prepare?: (token: string, input: unknown) => Promise<InvitationPlan>;
     normalizeInvitation?: (input: unknown) => Promise<InviteBody | null>;
     invitationRejected?: (error: unknown) => Promise<boolean>;
     allowedOrigins: readonly string[];
     appOrigin: string;
     authorize: (token: string) => Promise<boolean>;
-    reserve: (token: string, body: InviteBody) => Promise<Reservation>;
+    reserve?: (token: string, body: InviteBody) => Promise<Reservation>;
     send: (body: InviteBody, redirectTo: string) => Promise<string>;
     rejectDelivery?: (id: string, definite: boolean) => Promise<void>;
     complete: (
@@ -72,21 +78,17 @@ export function createHandler(deps: InviteDependencies) {
                     return respond(413, {error: "request_too_large"});
                 return respond(400, {error: "invalid_request"});
             }
-            const body = deps.normalizeInvitation ? await deps.normalizeInvitation(parsed)
-                : (await import("./invitation-legacy.ts")).parseBody(parsed);
-            if (!body) return respond(400, {error: "invalid_request"});
-            const reservation = await deps.reserve(token, body);
-            if (reservation.status !== "reserved")
-                return respond(
-                    reservation.status === "throttled"
-                        ? 429
-                        : reservation.status === "idempotency_conflict"
-                            ? 409
-                            : 200,
-                    reservation,
-                );
-            if (!reservation.invitation_id)
+            const plan = deps.prepare
+                ? await deps.prepare(token, parsed)
+                : await (await import("./invitation-legacy.ts")).prepareLegacy(deps, token, parsed);
+            const reservation = plan.body;
+            if (!("status" in reservation) || reservation.status !== "reserved") {
+                return respond(plan.http, reservation);
+            }
+            if (plan.http !== 200 || !reservation.invitation_id || !plan.delivery) {
                 throw new Error("Reservation unavailable");
+            }
+            const body = plan.delivery;
             let userId: string;
             try {
                 userId = await deps.send(

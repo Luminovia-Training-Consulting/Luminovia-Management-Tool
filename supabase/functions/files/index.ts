@@ -808,7 +808,7 @@ Deno.serve(withRequestLogging("files", async (request, diagnostic) => {
           select: async () => {
             if (nativeEnabled("PORTAL_RUST_EDGE_USERS")) {
               const result = await nativeUser<
-                { sha256: string; file_name: string }
+                { sha256: string; file_name: string; max_bytes?: number }
               >(
                 token,
                 "job_source_metadata",
@@ -839,10 +839,7 @@ Deno.serve(withRequestLogging("files", async (request, diagnostic) => {
             const result = await storage.info(path);
             return !result.error && Boolean(result.data);
           },
-          download: async (path) => {
-            const result = await storage.download(path);
-            return result.error ? null : result.data;
-          },
+          download: readCleanObjectStream,
           recordDownload: async () => {
             if (nativeEnabled("PORTAL_RUST_FILES_WORKER")) {
               const result = await workerRequest<boolean>(

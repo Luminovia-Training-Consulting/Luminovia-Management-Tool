@@ -23,6 +23,7 @@ pub use internal::{
     complete_account_invitation as complete_invitation, complete_invitation_delivery_failure,
     finish_company_participant_invitation,
 };
+pub(super) use invitation_input::lecturer as lecturer_input;
 pub use invitation_input::{account_creation_input, normalize_invitation};
 pub use invitation_rejection::invitation_rejection;
 pub use mail_test_input::mail_test_input;
