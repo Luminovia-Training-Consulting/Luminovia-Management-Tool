@@ -84,19 +84,40 @@ impl Course {
         if !self.active || self.restricted || !self.phase.upcoming || self.foreign {
             return false;
         }
-        let capacity = self
-            .offers
-            .values()
-            .map(|s| i64::from(s.capacity))
-            .sum::<i64>();
-        (2..=20).contains(&capacity)
-            && self.offers.values().any(|s| s.staff > 0)
+        let mut group = GroupCapacity::default();
+        for offer in self.offers.values() {
+            group.include(offer.capacity, offer.staff);
+        }
+        group.editable()
             && self.offers.values().all(|s| {
                 !s.external
                     && !s.invalid
                     && s.times == self.slots
                     && staffing_allows_change(s.capacity, s.staff, &s.status, self.phase.started)
             })
+    }
+}
+// Keep the request desk and company action availability on the same
+// capacity policy. Invalid and overfilled positions cannot enable edits.
+pub(in crate::invoice_repository) const MAX_GROUP: usize = 20;
+#[derive(Default)]
+pub(in crate::invoice_repository) struct GroupCapacity {
+    capacity: usize,
+    occupied: bool,
+    invalid: bool,
+}
+impl GroupCapacity {
+    pub(in crate::invoice_repository) fn include(&mut self, capacity: i32, staff: usize) {
+        let capacity = usize::try_from(capacity).unwrap_or_default();
+        self.invalid |= capacity == 0 || staff > capacity;
+        self.capacity = self.capacity.saturating_add(capacity);
+        self.occupied |= staff != 0;
+    }
+    pub(in crate::invoice_repository) fn single(&self) -> bool {
+        !self.invalid && self.capacity == 1
+    }
+    pub(in crate::invoice_repository) fn editable(&self) -> bool {
+        !self.invalid && self.occupied && (2..=MAX_GROUP).contains(&self.capacity)
     }
 }
 pub(in crate::invoice_repository) fn staffing_allows_change(

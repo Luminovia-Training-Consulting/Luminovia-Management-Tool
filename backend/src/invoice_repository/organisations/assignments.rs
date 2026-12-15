@@ -40,9 +40,10 @@ async fn editable(db: &mut PgConnection, observed: Timestamp) -> Result<Option<S
             "select j.id::text,j.status::text,j.capacity::integer,j.requested,j.request_kind_matches,j.request_run_matches,
              c.job_id::text confirmation
              from (select id,status,capacity,requested,request_kind_matches,request_run_matches
-                   from private.organisation_offer_facts limit 21) j
+                   from private.organisation_offer_facts limit $1) j
              left join private.organisation_confirmed_slots c on c.job_id=j.id",
         )
+        .bind((changes::MAX_GROUP + 1) as i64)
         .fetch(&mut *db);
         while let Some(row) = std::future::poll_fn(|cx| stream.as_mut().poll_next(cx)).await {
             let row = row?;
@@ -57,19 +58,17 @@ async fn editable(db: &mut PgConnection, observed: Timestamp) -> Result<Option<S
             }
         }
     }
-    if jobs.len() > 20 {
+    if jobs.len() > changes::MAX_GROUP {
         return Ok(None);
     }
-    let mut total = 0_i64;
-    let mut occupied = false;
+    let mut group = changes::GroupCapacity::default();
     for job in &jobs {
-        total += i64::from(job.try_get::<i32, _>("capacity")?);
-        occupied |= confirmations(&counts, job)? != 0;
+        group.include(job.try_get("capacity")?, confirmations(&counts, job)?);
     }
-    if jobs.len() <= 1 && total <= 1 {
+    if group.single() {
         return Ok(Some(counts));
     }
-    if !(2..=20).contains(&total) || !occupied {
+    if !group.editable() {
         return Ok(None);
     }
     let source = sqlx::query(
@@ -94,16 +93,18 @@ async fn editable(db: &mut PgConnection, observed: Timestamp) -> Result<Option<S
         }
     }
     let mut phase = changes::SchedulePhase::default();
-    // A one-to-one schedule requires one matching token per course slot
-    // for every job. Reject duplicates, missing rows and foreign references.
-    let mut course = std::collections::HashSet::new();
-    let mut offers = std::collections::HashMap::new();
-    for job in &jobs {
-        offers.insert(
-            job.try_get::<&str, _>("id")?,
-            std::collections::HashSet::new(),
-        );
+    // Each distinct session needs the course bit and exactly one bit for
+    // every offer. Keep one map independent of database row order.
+    const COURSE: u32 = 1;
+    const _: () = assert!(changes::MAX_GROUP < u32::BITS as usize);
+    let mut expected = COURSE;
+    let mut offers = HashMap::with_capacity(jobs.len());
+    for (index, job) in jobs.iter().enumerate() {
+        let bit = 1_u32 << (index + 1);
+        expected |= bit;
+        offers.insert(job.try_get::<&str, _>("id")?, bit);
     }
+    let mut coverage = HashMap::<[u8; 16], u32>::new();
     let mut slots = sqlx::query(
         "select job_id::text,slot::text,starts_at::text from private.organisation_schedule_slots",
     )
@@ -114,24 +115,28 @@ async fn editable(db: &mut PgConnection, observed: Timestamp) -> Result<Option<S
             return Ok(None);
         };
         let slot = crate::invoice_repository::parse_uuid_bytes(slot).map_err(|_| DENIED)?;
-        match row.try_get::<Option<&str>, _>("job_id")? {
+        let bit = match row.try_get::<Option<&str>, _>("job_id")? {
             Some(job) => {
-                let Some(ids) = offers.get_mut(job) else {
+                let Some(&bit) = offers.get(job) else {
                     return Ok(None);
                 };
-                if !ids.insert(slot) || ids.len() > 50_000 {
-                    return Ok(None);
-                }
+                bit
             }
             None => {
-                if !course.insert(slot) || course.len() > 50_000 {
-                    return Ok(None);
-                }
                 phase.observe(stamp(row.try_get("starts_at")?)?, observed);
+                COURSE
             }
+        };
+        let seen = coverage.entry(slot).or_default();
+        if *seen & bit != 0 {
+            return Ok(None);
+        }
+        *seen |= bit;
+        if coverage.len() > crate::invoice_repository::MAX_PAYMENTS {
+            return Ok(None);
         }
     }
-    if !phase.upcoming || !offers.values().all(|ids| ids == &course) {
+    if !phase.upcoming || coverage.values().any(|bits| *bits != expected) {
         return Ok(None);
     }
     for job in &jobs {

@@ -279,7 +279,10 @@ one Rust rule for client requests. A job without a client request passes
 this check. A linked request must match both the course-job kind and the
 current run. Missing values fail closed. Only scoped comparison flags
 are transferred. The company list and change desk also share the same
-staffing and publication status check for grouped offers.
+staffing and publication status check for grouped offers. Invalid or
+overfilled positions block the group. The company reader records a single
+bit mask per session to detect duplicate and missing links across up to
+20 offers. It retains only the scoped session IDs and coverage flags.
 
 Install the matching reader before switching the API. It provides
 `change_offer_facts`, `change_source_v4` and `organisation_offer_facts`.
