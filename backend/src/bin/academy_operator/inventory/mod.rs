@@ -1,6 +1,7 @@
 //! Read-only historical snapshot. A bounded JSON header is followed by the
 //! original psql lines. No credentials, source statements or signed terms.
 pub(super) mod ledger;
+pub(crate) mod plan;
 mod quota;
 use super::{OffsetDateTime, Rfc3339, licence};
 use serde::Deserialize;

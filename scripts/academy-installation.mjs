@@ -16,12 +16,7 @@ import {
   verifyAcademyLicenceRenewal,
 } from "./academy-install-browser.mjs";
 import {
-  capacityFacts,
-  installationInventory,
-  licenceFields,
-  licenceTables,
-} from "./academy-installation-facts.mjs";
-import {
+  offlineAcademyOperator,
   requireAcademyOperator,
   verifyAcademyLicence,
 } from "./academy-licence.mjs";
@@ -33,7 +28,6 @@ import {
   academyBrandShortName,
 } from "../src/features/branding/academy-branding-schema.ts";
 
-const sqlText = (value) => "'" + String(value).replaceAll("'", "''") + "'";
 const authIdPattern = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
 function requirePrivateAcademyRuntime(root, allowRoot = false) {
@@ -161,6 +155,117 @@ export async function renewAcademyInstallationLicence(input, transport) {
     throw new Error("academy_install_renewal_database_receipt");
 }
 
+export const inventoryBytes = 16 * 1024 * 1024;
+const invalid = () => {
+  throw new Error("academy_status_target_mismatch");
+};
+
+function inventoryCommand(mode, input) {
+  const result = spawnSync(offlineAcademyOperator(), [mode], {
+    env: {},
+    encoding: "utf8",
+    timeout: 15000,
+    maxBuffer: 16384,
+    input,
+  });
+  if (result.error || result.status !== 0) invalid();
+  return JSON.parse(result.stdout);
+}
+
+// Only the historical read-only transport uses a generated statement.
+// Live installations send signed commands directly over the private socket.
+export function inventoryPlan(terms, exact = false, operational = false) {
+  const plan = inventoryCommand(
+    "--inventory-plan",
+    JSON.stringify({ terms, exact, operational }),
+  );
+  if (typeof plan?.sql !== "string" || !plan.sql.trim()) invalid();
+  return plan;
+}
+
+export function installationInventory(output, terms, operational) {
+  if (Buffer.byteLength(output) > inventoryBytes || !output.trim()) invalid();
+  const text = output.trim();
+  const end = text.indexOf("\n");
+  const row = JSON.parse(end < 0 ? text : text.slice(0, end));
+  const target = {
+    installation_id: terms.installation_id,
+    edition: terms.edition,
+    release_commit: terms.release_commit,
+  };
+  if (!Object.hasOwn(row, "database_time")) {
+    if (end >= 0) invalid();
+    return cleanReceipt(row, target, operational);
+  }
+  // Raw snapshots have a separate, bounded line protocol. Only the Rust
+  // operator reduces timestamps, reservation facts and ledger fingerprints.
+  const receipt = inventoryCommand(
+    "--read-inventory",
+    JSON.stringify({ ...target, operational }) + "\n" + text,
+  );
+  const clean = cleanReceipt(receipt, target, operational);
+  return {
+    ...clean,
+    licence_expires_at: receipt.licence_expires_at,
+    licence_grace_until: receipt.licence_grace_until,
+  };
+}
+
+function cleanReceipt(row, target, operational) {
+  if (
+    row.installation_id !== target.installation_id ||
+    row.edition !== target.edition ||
+    row.release_commit !== target.release_commit
+  )
+    invalid();
+  if (
+    !["active", "grace", "expired", "scheduled"].includes(row.licence_status) ||
+    (row.course_access_status !== null &&
+      row.course_access_status !== row.licence_status)
+  )
+    invalid();
+  const ledger = row.migration_ledger;
+  if (
+    ledger !== null &&
+    (!Number.isSafeInteger(ledger.count) ||
+      ledger.count < 0 ||
+      (ledger.last_version !== null && !/^\d{14}$/.test(ledger.last_version)) ||
+      (operational &&
+        ledger.sha256 !== null &&
+        !/^[a-f0-9]{64}$/.test(ledger.sha256)))
+  )
+    invalid();
+  if (
+    operational &&
+    ![
+      row.quota_usage?.occupied_seats,
+      row.quota_usage?.used_storage_bytes,
+    ].every((n) => Number.isSafeInteger(n) && n >= 0)
+  )
+    invalid();
+  return {
+    ...target,
+    licence_status: row.licence_status,
+    course_access_status: row.course_access_status,
+    migration_ledger:
+      ledger === null
+        ? null
+        : {
+            count: ledger.count,
+            last_version: ledger.last_version,
+            ...(operational ? { sha256: ledger.sha256 } : {}),
+          },
+    ...(operational
+      ? {
+          quota_usage: {
+            occupied_seats: row.quota_usage.occupied_seats,
+            used_storage_bytes: row.quota_usage.used_storage_bytes,
+          },
+        }
+      : {}),
+  };
+}
+
 /** Return an operator's current release and licence inventory without taking write locks. */
 export async function readAcademyInstallationStatus(
   {
@@ -184,36 +289,8 @@ export async function readAcademyInstallationStatus(
           : "status",
     });
   }
-  const installation = sqlText(terms.installation_id);
-  // Return fingerprints only. No migration statement crosses the process
-  // boundary. Older inventories without a statements column support --status.
-  const hash = operationalInventory
-    ? ", encode(sha256(convert_to(statements[1], 'UTF8')), 'hex')"
-    : "";
-  const output = await executeSql(String.raw`
-    begin read only;
-    set transaction isolation level repeatable read;
-    select jsonb_build_object(${licenceFields})
-    ${licenceTables}
-    where identity.singleton and identity.installation_id = ${installation}::uuid
-      and identity.edition = ${sqlText(terms.edition)}
-      and licence.terms->>'release_commit' = ${sqlText(terms.release_commit)}
-      ${requireExactLicence ? `and licence.terms = ${sqlText(JSON.stringify(terms))}::jsonb` : ""};
-    \if :ROW_COUNT
-    select to_regclass('supabase_migrations.schema_migrations') is not null
-      as academy_has_ledger \gset
-    \if :academy_has_ledger
-    select 'ledger';
-    select json_build_array(version${hash}) from supabase_migrations.schema_migrations order by version;
-    select 'ledger-end';
-    \else
-    select 'absent';
-    \endif
-    ${operationalInventory ? capacityFacts(installation) + "\n    select 'capacity-end';" : ""}
-    select 'inventory-end';
-    \endif
-    commit;
-  `);
+  const plan = inventoryPlan(terms, requireExactLicence, operationalInventory);
+  const output = await executeSql(plan.sql);
   return installationInventory(output, terms, operationalInventory);
 }
 
@@ -685,7 +762,8 @@ async function migrateAcademyInstallation(input) {
       "scripts/academy-install-browser.mjs",
       "backend/src/bin/luminovia-maintenance.rs",
       "backend/src/bin/maintenance/academy",
-      "scripts/academy-installation-facts.mjs",
+      "backend/src/bin/luminovia-academy.rs",
+      "backend/src/bin/academy_operator",
       "scripts/academy-migrations.mjs",
     ])
   )

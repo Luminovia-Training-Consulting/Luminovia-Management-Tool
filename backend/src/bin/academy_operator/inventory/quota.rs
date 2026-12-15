@@ -2,7 +2,7 @@ use serde_json::{Value, json};
 use std::collections::HashMap;
 use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 
-/// Parse the anonymous quota fact stream emitted by capacityFacts.
+/// Parse the anonymous quota fact stream emitted by the historical inventory plan.
 pub(super) fn read<'a>(lines: &mut impl Iterator<Item = &'a str>) -> Option<Value> {
     let mut seats = 0u64;
     let mut bytes = 0u128;

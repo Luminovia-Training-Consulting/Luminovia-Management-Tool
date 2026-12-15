@@ -67,6 +67,14 @@ async fn main() {
             println!("{report}");
             return;
         }
+        if mode == "--inventory-plan" {
+            let Some(plan) = academy_operator::inventory::plan::build() else {
+                eprintln!("academy_status_target_mismatch");
+                std::process::exit(1)
+            };
+            println!("{plan}");
+            return;
+        }
         if mode == "--read-inventory" {
             let Some(receipt) = academy_operator::inventory::read() else {
                 eprintln!("academy_status_target_mismatch");

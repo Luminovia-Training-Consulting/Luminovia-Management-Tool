@@ -7,8 +7,7 @@ import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { parseArgs, parseEnv } from "node:util";
 import { z } from "zod";
-import { academyHealthInventory } from "./academy-installation.mjs";
-import { inventoryBytes } from "./academy-installation-facts.mjs";
+import { academyHealthInventory, inventoryBytes } from "./academy-installation.mjs";
 import {
   requireAcademyOperator,
   offlineAcademyOperator,

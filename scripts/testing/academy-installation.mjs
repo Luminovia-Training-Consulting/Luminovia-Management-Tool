@@ -3,10 +3,9 @@
 import { verifyAcademyLicence } from "../academy-licence.mjs";
 import { verifyAcademyLicenceRenewal } from "../academy-install-browser.mjs";
 import {
-  licenceFields,
-  licenceTables,
+  inventoryPlan,
   installationInventory,
-} from "../academy-installation-facts.mjs";
+} from "../academy-installation.mjs";
 import {
   academyBrandColor,
   academyBrandName,
@@ -76,6 +75,7 @@ export async function prepareAcademyInstallation(
     throw new Error("academy_profile_requires_native_handover");
   let current;
   {
+    const { licenceFields, licenceTables } = inventoryPlan(terms);
     const receipt = adminId
       ? ` || jsonb_build_object('first_administrator', private.bootstrap_academy_first_administrator(
         ${sqlText(terms.installation_id)}::uuid, ${sqlText(terms.release_commit)}, ${sqlText(adminId)}::uuid))`

@@ -260,7 +260,11 @@ under `scripts/testing` use the previous mutation interface.
 
 Without the storage-only flag and without a configured operator, status
 and monitoring can still read older installations through psql. The
-offline Rust command `--read-inventory` accepts a single JSON header and a
+offline Rust command `--inventory-plan` validates the terms and prepares
+the read-only snapshot query for this compatibility path. The operator
+does not connect to a database in this mode. Keep the generated plan
+private because an exact read includes the verified terms.
+The `--read-inventory` command accepts a single JSON header and a
 bounded snapshot (16 MiB). It checks the release identity and counts
 reservations once per anonymous token. The same Rust ledger implementation
 checks version order and fingerprints for direct and historical reads.
