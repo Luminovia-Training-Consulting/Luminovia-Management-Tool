@@ -3,6 +3,7 @@
 use super::{
     super::{
         canonical::canonical,
+        contracts::Prerequisites,
         exchange::publication::{Dates, Staffing},
         period::{bounded, stamp, utc},
         pricing::{money, quote::Offer},
@@ -172,7 +173,7 @@ impl Source {
         for row in eligible {
             let who = text(&row, "id")?;
             let contract = contracts.remove(who);
-            let state = if !flag(&row, "exempt")? && (!flag(&row, "cv")? || contract.is_none()) {
+            let state = if !Prerequisites::person(&row)?.satisfied(contract.is_some()) {
                 "prerequisite_missing"
             } else if busy.contains(who) {
                 "conflict"

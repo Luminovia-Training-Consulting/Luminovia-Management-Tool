@@ -1,4 +1,4 @@
-use super::super::super::contracts::Versions;
+use super::super::super::contracts::{Prerequisites, Versions, current_versions};
 use super::*;
 pub(super) async fn resolve(
     db: &mut PgConnection,
@@ -52,17 +52,14 @@ pub(in crate::invoice_repository) async fn eligible(
     ids: &BTreeSet<String>,
 ) -> Result<BTreeSet<String>> {
     let mut allowed = BTreeSet::new();
-    let (exempt, cv): (bool, bool) = sqlx::query_as("select exempt,cv from private.notice_teacher")
-        .fetch_one(&mut *db)
-        .await?;
-    if !exempt && !cv {
+    if ids.is_empty() {
         return Ok(allowed);
     }
-    let agreements = if exempt {
-        vec![]
-    } else {
-        sqlx::query("select id::text,parent_contract_id::text,version as contract_version,effective_from::text,expires_at::text,status,revoked_at is not null as revoked
- from private.notice_agreements").fetch_all(&mut *db).await?
+    let requirements = Prerequisites::current(db).await?;
+    let agreements = match requirements {
+        Prerequisites::MissingCv => return Ok(allowed),
+        Prerequisites::Exempt => Vec::new(),
+        Prerequisites::CheckContract => current_versions(db).await?,
     };
     let mut groups = BTreeMap::<String, Vec<(Timestamp, Timestamp)>>::new();
     for row in sqlx::query(
@@ -108,7 +105,7 @@ pub(in crate::invoice_repository) async fn eligible(
             continue;
         }
         let end = slots.iter().map(|(_, b)| *b).max().ok_or(INVALID)?;
-        if !exempt
+        if requirements == Prerequisites::CheckContract
             && versions
                 .covering(first.as_microsecond(), end.as_microsecond())?
                 .is_none()

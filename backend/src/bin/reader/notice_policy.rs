@@ -7,7 +7,7 @@ pub(super) fn install(out: &mut impl Write, login: &str) -> io::Result<()> {
     let views = [
         (
             "selected",
-            r#"select distinct person.user_id,
+            r#"select person.user_id,
            current_setting('luminovia.filter_kind',true) as kind,
            nullif(current_setting('luminovia.filter_resource',true),'')::uuid as resource_id
           from unnest(string_to_array(current_setting('luminovia.filter_selected',true),',')::uuid[]) person(user_id)
@@ -98,7 +98,11 @@ pub(super) fn install(out: &mut impl Write, login: &str) -> io::Result<()> {
             and b.organisation_id in(select organisation_id from companies)) as blocked,
           exists(select from private.job_publication_invitees i where i.lecturer_id=p.id and i.job_id=j.id and i.cancelled_at is null) as invited,
           c.mode,c.percent,c.daily_rate,c.currency,j.teaching_language,m.teaching_languages as languages,
-          q.teaching_languages as required,q.qualification_topics::text[] as qualifications,q.document_evidence_required as evidence
+          q.teaching_languages as required,q.qualification_topics::text[] as qualifications,q.document_evidence_required as evidence,
+          (n.job_updates and j.kind<>'course_offer_published' and exists(
+            select from public.documents d join public.document_versions v on v.document_id=d.id and v.id=d.current_version_id
+            where d.owner_id=p.id and d.kind='cv' and d.scope='personal' and d.deleted_at is null
+              and d.status='clean' and v.status='clean')) as cv
           from private.np_job j cross join public.profiles p
           join private.notification_preferences n on n.user_id=p.id
           left join private.lecturer_compensation c on c.user_id=p.id and n.job_updates and j.kind<>'course_offer_published'
@@ -122,8 +126,8 @@ pub(super) fn install(out: &mut impl Write, login: &str) -> io::Result<()> {
         (
             "contracts",
             r#"select id,user_id,parent_contract_id,version,status,effective_from,expires_at,revoked_at
-          from public.contracts where user_id in(select id from private.np_people where job_updates)
-          and exists(select from private.np_job where requires_contract and kind<>'course_offer_published')"#,
+          from public.contracts where user_id in(select id from private.np_people where job_updates and cv and not exempt)
+          and exists(select from private.np_job where kind<>'course_offer_published')"#,
         ),
     ];
     for (name, query) in views {

@@ -3,7 +3,7 @@
 //! have separate semantics. Never reuse this as an authorization decision.
 use super::{
     ReadError,
-    contracts::coverage,
+    contracts::{Prerequisites, coverage},
     exchange::publication::Dates,
     period::bounded,
     pricing::quote::Offer,
@@ -60,15 +60,15 @@ pub(super) fn optional(kind: &str) -> bool {
 fn preference_query(origin: &str, kind: &str) -> Result<&'static str> {
     match (origin, kind) {
         ("forum", "forum_reply") => {
-            Ok("select user_id::text,enabled from private.np_forum order by user_id limit 50001")
+            Ok("select user_id::text,enabled from private.np_forum limit 50001")
         }
         ("learning", kind) => match LearningPreference::for_kind(kind) {
-            Some(LearningPreference::Chat) => Ok(
-                "select user_id::text,enabled from private.np_learning_chat order by user_id limit 50001",
-            ),
-            Some(LearningPreference::JobUpdates) => Ok(
-                "select user_id::text,enabled from private.np_learning_job_updates order by user_id limit 50001",
-            ),
+            Some(LearningPreference::Chat) => {
+                Ok("select user_id::text,enabled from private.np_learning_chat limit 50001")
+            }
+            Some(LearningPreference::JobUpdates) => {
+                Ok("select user_id::text,enabled from private.np_learning_job_updates limit 50001")
+            }
             None => Err(ReadError::Invalid),
         },
         _ => Err(ReadError::Invalid),
@@ -106,14 +106,14 @@ async fn select(
         set_config('luminovia.filter_resource',$3::text::uuid::text,true),set_config('luminovia.filter_targets',$4,true),
         set_config('luminovia.filter_selected','',true),set_config('luminovia.filter_stage','select',true)")
         .bind(origin).bind(kind).bind(resource).bind(targets.join(",")).execute(&mut *db).await?;
-    let selected = if matches!(
+    let mut selected = if matches!(
         kind,
         "job_reopened" | "job_matching" | "course_offer_published"
     ) {
         matching(db, resource, kind == "course_offer_published").await?
     } else if origin == "chat" && kind == "chat_message" {
         let members=bounded(sqlx::query_as::<_,(String,Option<bool>,bool,Option<bool>)>(
-          "select user_id::text,enabled,muted,explicit_mention from private.np_chat order by user_id limit 50001")
+          "select user_id::text,enabled,muted,explicit_mention from private.np_chat limit 50001")
           .fetch_all(&mut *db).await?)?;
         let mentions = mentions.map(|ids| {
             ids.iter()
@@ -140,6 +140,10 @@ async fn select(
             .filter_map(|(id, enabled)| (enabled == Some(true)).then_some(id))
             .collect()
     };
+    // A user may qualify through several paths. Lock and deliver once in
+    // canonical UUID order, including for chat, learning and forum events.
+    selected.sort_unstable();
+    selected.dedup();
     sqlx::query("select set_config('luminovia.filter_stage','insert',true),set_config('luminovia.filter_selected',$1,true)")
         .bind(selected.join(",")).execute(db).await?;
     Ok(selected)
@@ -157,7 +161,7 @@ fn flag(row: &PgRow, name: &str) -> Result<bool> {
     Ok(row.try_get::<Option<bool>, _>(name)? == Some(true))
 }
 async fn matching(db: &mut PgConnection, key: &str, course: bool) -> Result<Vec<String>> {
-    let job=sqlx::query("select id::text,status::text,created_by::text,capacity::integer,requires_contract,course_run_id::text,
+    let job=sqlx::query("select id::text,status::text,created_by::text,capacity::integer,course_run_id::text,
         company_internal,own_lecturers_only,claim_deadline::text,audience_state,audience,selection_ends_at::text,
         time_zone,delivery_type,rate_unit,amount::text,total_amount::text,currency,pricing_mode,
         gross_amount::text,gross_total_amount::text,regular_percent::text,senior_percent::text,platform_percent_override::text,
@@ -218,20 +222,37 @@ async fn matching(db: &mut PgConnection, key: &str, course: bool) -> Result<Vec<
     };
     let mut candidates = Vec::new();
     for row in bounded(sqlx::query("select id::text,job_updates,member,direct,invited,blocked,
-       senior,mode,percent::text,daily_rate::text,currency,exempt,teaching_language,languages,required,qualifications,evidence
-       from private.np_people order by id limit 50001").fetch_all(&mut *db).await?)?{
+       senior,mode,percent::text,daily_rate::text,currency,exempt,cv,teaching_language,languages,required,qualifications,evidence
+       from private.np_people limit 50001").fetch_all(&mut *db).await?)?{
         let user:&str=row.try_get("id")?;
         let accepted=confirmed.contains(user);
         if !flag(&row,"job_updates")? || flag(&row,"blocked")?
             || (company && !flag(&row,"member")? && (course || !flag(&row,"direct")?))
             || (!accepted && !selection.allows(flag(&row,"invited")?))
             || (!course && (accepted || text(&job,"created_by")?==Some(user))) {continue}
+        let requirements=if course {None} else {Some(Prerequisites::person(&row)?)};
+        if requirements==Some(Prerequisites::MissingCv){continue}
         if let Some(o)=&offer && o.for_teacher(&row)?.is_none(){continue}
-        candidates.push(row)
+        candidates.push((user.to_owned(),row,requirements))
     }
     if candidates.is_empty() {
         return Ok(vec![]);
     }
+    // Only the order of anonymous lesson and person edges crosses this
+    // boundary. Stream the guarded calendar once for all candidate pages.
+    if !course {
+        let ids = candidates
+            .iter()
+            .map(|(id, _, _)| id.as_str())
+            .collect::<Vec<_>>();
+        let unavailable = busy(db, &ids).await?;
+        candidates.retain(|(id, _, _)| !unavailable.contains(id));
+    }
+    if candidates.is_empty() {
+        return Ok(vec![]);
+    }
+    // Preserve stable contract and credential batch boundaries.
+    candidates.sort_unstable_by(|a, b| a.0.cmp(&b.0));
     let required_topics = bounded(
         sqlx::query_scalar::<_, String>(
             "select topic_id::text from private.np_subjects limit 50001",
@@ -253,30 +274,14 @@ async fn matching(db: &mut PgConnection, key: &str, course: bool) -> Result<Vec<
         .into_iter()
         .map(|t| index.get(&t))
         .collect::<BTreeSet<_>>();
-    let requires_contract = !course && flag(&job, "requires_contract")?;
     let mut selected = Vec::new();
     for chunk in candidates.chunks(256) {
-        let ids = chunk
+        let needs_contract = chunk
             .iter()
-            .map(|r| r.try_get::<&str, _>("id"))
-            .collect::<std::result::Result<Vec<_>, _>>()?;
-        let unavailable = if course {
-            BTreeSet::new()
-        } else {
-            busy(db, &ids).await?
-        };
-        let mut available = Vec::new();
-        let mut needs_contract = Vec::new();
-        for (person, id) in chunk.iter().zip(ids) {
-            if unavailable.contains(id) {
-                continue;
-            }
-            let exempt = flag(person, "exempt")?;
-            if requires_contract && !exempt {
-                needs_contract.push(id);
-            }
-            available.push((person, id, exempt));
-        }
+            .filter_map(|(id, _, requirements)| {
+                (*requirements == Some(Prerequisites::CheckContract)).then_some(id.as_str())
+            })
+            .collect::<Vec<_>>();
         let mut contracts = BTreeMap::<String, Vec<PgRow>>::new();
         if !needs_contract.is_empty() {
             for c in bounded(sqlx::query("select id::text,user_id::text,parent_contract_id::text,version as contract_version,status::text,
@@ -288,9 +293,9 @@ async fn matching(db: &mut PgConnection, key: &str, course: bool) -> Result<Vec<
         }
         let mut eligible = Vec::new();
         let mut needs_credentials = Vec::new();
-        for (person, id, exempt) in available {
-            if requires_contract
-                && !exempt
+        for (id, person, requirements) in chunk {
+            let id = id.as_str();
+            if *requirements == Some(Prerequisites::CheckContract)
                 && coverage(
                     contracts.get(id).map(Vec::as_slice).unwrap_or_default(),
                     dates.first,
@@ -300,7 +305,7 @@ async fn matching(db: &mut PgConnection, key: &str, course: bool) -> Result<Vec<
             {
                 continue;
             }
-            if !exempt
+            if !flag(person, "exempt")?
                 && (!required.is_empty()
                     || person
                         .try_get::<Option<Vec<String>>, _>("qualifications")?

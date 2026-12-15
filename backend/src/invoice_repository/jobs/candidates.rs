@@ -4,6 +4,7 @@
 use super::{
     super::{
         MAX_PAYMENTS,
+        contracts::Prerequisites,
         exchange::publication::{Dates, Staffing},
         period::bounded,
         pricing::{money, quote::Offer},
@@ -336,9 +337,7 @@ async fn search(
                 "conflict"
             } else if quote.is_none() {
                 "quote_unavailable"
-            } else if !person.try_get::<bool, _>("exempt")?
-                && (!person.try_get::<bool, _>("cv")? || !contracts.contains_key(&id))
-            {
+            } else if !Prerequisites::person(&person)?.satisfied(contracts.contains_key(&id)) {
                 if replacement {
                     "prerequisite_missing"
                 } else {

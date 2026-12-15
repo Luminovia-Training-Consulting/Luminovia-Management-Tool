@@ -147,6 +147,15 @@ pub(in crate::invoice_repository::jobs) async fn recommended(
     if !actor.row.try_get::<bool, _>("teacher")? {
         return Ok(json!([]));
     }
+    use crate::invoice_repository::contracts::Prerequisites;
+    let requirements = if actor.row.try_get::<bool, _>("admin")? {
+        Prerequisites::Exempt
+    } else {
+        Prerequisites::current(db).await?
+    };
+    if requirements == Prerequisites::MissingCv {
+        return Ok(json!([]));
+    }
     let busy = ranking::occupied(db).await?;
     let mut entries = HashMap::new();
     for (key, j) in load(db, None, true, true).await? {
@@ -155,7 +164,9 @@ pub(in crate::invoice_repository::jobs) async fn recommended(
         }
         entries.insert(key, j);
     }
-    let matching = dashboard::recommendations(db, &entries, dashboard::Mode::Recommended).await?;
+    let matching =
+        dashboard::recommendations(db, &entries, dashboard::Mode::Recommended(requirements))
+            .await?;
     if matching.is_empty() {
         return Ok(json!([]));
     }

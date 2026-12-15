@@ -1,10 +1,11 @@
 use super::*;
+use crate::invoice_repository::contracts::{Prerequisites, Versions, current_versions};
 use crate::invoice_repository::subject::Profile;
 use std::collections::HashSet;
 
 pub(super) enum Mode {
     Dashboard,
-    Recommended,
+    Recommended(Prerequisites),
 }
 
 pub(super) async fn recommendations(
@@ -36,18 +37,15 @@ pub(super) async fn recommendations(
         if !profile.matches(&key, &row, end)? {
             continue;
         }
-        if matches!(mode, Mode::Recommended)
-            && job.flag("requires_contract")?
-            && !row.try_get::<bool, _>("exempt")?
-        {
+        if matches!(mode, Mode::Recommended(Prerequisites::CheckContract)) {
             pending.push((key, job.times[0].0.as_microsecond(), end.as_microsecond()));
         } else {
             matched.insert(key);
         }
     }
     if !pending.is_empty() {
-        let contracts=bounded(sqlx::query("select id::text,parent_contract_id::text,version as contract_version,effective_from::text,expires_at::text,status,revoked_at is not null as revoked from private.discovery_contracts limit $1").bind(LIMIT).fetch_all(db).await?)?;
-        let mut versions = crate::invoice_repository::contracts::Versions::new(&contracts)?;
+        let contracts = current_versions(db).await?;
+        let mut versions = Versions::new(&contracts)?;
         for (key, first, last) in pending {
             if versions.covering(first, last)?.is_some() {
                 matched.insert(key);
@@ -63,26 +61,69 @@ async fn assignment_overview(
     db: &mut PgConnection,
     now: Timestamp,
 ) -> Result<(usize, usize, Vec<Value>)> {
+    use crate::identifiers::parse_uuid_bytes;
+    const DISPLAY: usize = 5;
+    // A confirmed assignment without a future session still counts. Keep
+    // fee history and titles out of the scan, including for past assignments.
+    let mut assignments = HashSet::new();
+    let mut seen = HashMap::<[u8; 16], usize>::new();
+    let mut count = 0usize;
+    let mut selected = std::collections::BTreeMap::new();
+    let mut rows = sqlx::query(
+        "select s.id::text,s.starts_at::text,s.ends_at::text,a.id::text,a.job_id::text
+        from private.discovery_owned_index a left join private.discovery_owned_slots s
+          on s.claim_id=a.id and s.ends_at>$1::text::timestamptz
+        order by s.starts_at,s.id limit $2",
+    )
+    .bind(utc(now))
+    .bind(2 * LIMIT - 1)
+    .fetch(&mut *db);
+    while let Some(row) = std::future::poll_fn(|cx| rows.as_mut().poll_next(cx)).await {
+        let row = row?;
+        assignments.insert(parse_uuid_bytes(row.try_get(3)?).map_err(|_| INVALID)?);
+        if assignments.len() >= LIMIT as usize {
+            return Err(ReadError::TooLarge);
+        }
+        if row.try_get::<Option<&str>, _>(0)?.is_none() {
+            continue;
+        }
+        count += 1;
+        if count >= LIMIT as usize {
+            return Err(ReadError::TooLarge);
+        }
+        let job = parse_uuid_bytes(row.try_get(4)?).map_err(|_| INVALID)?;
+        let position = seen.entry(job).or_default();
+        let rank = (*position, count);
+        *position += 1;
+        if selected.len() < DISPLAY
+            || selected
+                .last_key_value()
+                .is_some_and(|(worst, _)| rank < *worst)
+        {
+            selected.insert(rank, row);
+            if selected.len() > DISPLAY {
+                selected.pop_last();
+            }
+        }
+    }
+    drop(rows);
+    if selected.is_empty() {
+        return Ok((assignments.len(), count, Vec::new()));
+    }
+    let mut ordered: Vec<_> = selected.into_iter().collect();
+    ordered.sort_unstable_by_key(|((_, sequence), _)| *sequence);
+    let ids = ordered
+        .iter()
+        .map(|(_, r)| r.try_get::<&str, _>(3))
+        .collect::<std::result::Result<Vec<_>, _>>()?;
     let mut claims = HashMap::<String, PgRow>::new();
-    for row in bounded(sqlx::query("select id::text,job_id::text,title,company_internal,total_amount::text,currency,revised,revised_currency from private.discovery_owned limit $1").bind(LIMIT).fetch_all(&mut *db).await?)?{
- claims.insert(row.try_get(0)?,row);
- }
-    let mut seen = HashMap::<&str, usize>::new();
-    let mut ordered = Vec::new();
-    for row in bounded(sqlx::query("select id::text,starts_at::text,ends_at::text,claim_id::text from private.discovery_owned_slots s where s.ends_at>$1::text::timestamptz order by s.starts_at,s.id limit $2").bind(utc(now)).bind(LIMIT).fetch_all(db).await?)?{
- let claim=claims.get(row.try_get::<&str,_>(3)?).ok_or(INVALID)?;
- let position=seen.entry(claim.try_get(1)?).or_default();
- ordered.push((*position,ordered.len(),row,claim));
- *position+=1;
- }
-    let count = ordered.len();
-    if count > 5 {
-        ordered.select_nth_unstable_by_key(5, |p| (p.0, p.1));
-        ordered.truncate(5);
-        ordered.sort_unstable_by_key(|p| p.1);
+    for row in sqlx::query("select id::text,job_id::text,title,company_internal,total_amount::text,currency,revised,revised_currency
+        from private.discovery_owned where id=any($1::text[]::uuid[]) limit 6").bind(ids).fetch_all(db).await? {
+        if claims.insert(row.try_get(0)?,row).is_some(){return Err(INVALID);}
     }
     let mut items = Vec::with_capacity(ordered.len());
-    for (_, _, row, claim) in ordered {
+    for (_, row) in ordered {
+        let claim = claims.get(row.try_get::<&str, _>(3)?).ok_or(INVALID)?;
         let internal: bool = claim.try_get(3)?;
         let fee = if internal {
             Value::Null
@@ -98,7 +139,7 @@ async fn assignment_overview(
         items.push(json!({"id":row.try_get::<&str,_>(0)?,"starts_at":instant(row.try_get(1)?)?,"ends_at":instant(row.try_get(2)?)?,
  "accepted_fee":fee,"job":{"id":claim.try_get::<&str,_>(1)?,"title":claim.try_get::<&str,_>(2)?,"company_internal":internal}}))
     }
-    Ok((claims.len(), count, items))
+    Ok((assignments.len(), count, items))
 }
 
 pub(in crate::invoice_repository::jobs) async fn dashboard(

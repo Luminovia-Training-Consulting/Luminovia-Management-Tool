@@ -1,4 +1,4 @@
-use super::super::super::contracts::coverage;
+use super::super::super::contracts::{Prerequisites, coverage};
 use super::{Failure, Import, PgConnection, Result, Row, id, stamp};
 
 const BLOCKED: Failure = Failure::Ineligible("ineligible");
@@ -18,7 +18,8 @@ async fn credentials(
     .bind(teacher)
     .fetch_one(&mut *db)
     .await?;
-    if !cv && !exempt {
+    let requirements = Prerequisites::new(exempt, cv);
+    if requirements == Prerequisites::MissingCv {
         return Err(MISSING);
     }
     let rows=sqlx::query("select id::text,parent_contract_id::text,version as contract_version,effective_from::text,expires_at::text,status,revoked_at is not null as revoked
@@ -28,7 +29,7 @@ async fn credentials(
         return Err(MISSING);
     }
     let contract = coverage(&rows, first, last)?;
-    if contract.is_none() && !exempt {
+    if !requirements.satisfied(contract.is_some()) {
         return Err(MISSING);
     }
     Ok(contract)

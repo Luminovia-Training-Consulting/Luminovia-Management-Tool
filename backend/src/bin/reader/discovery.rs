@@ -72,17 +72,21 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  and e.event_type in ('cancelled','substituted_out','emergency_day_released')"#,
     ),
     Projection::new(
+        "discovery_owned_index",
+        r#"select c.id,c.job_id from public.job_claims c
+ where c.lecturer_id=auth.uid() and c.status='confirmed' and exists(select from private.market_actor where teacher or manager)"#,
+    ),
+    Projection::new(
         "discovery_owned",
         r#"select c.id,c.job_id,j.company_internal,j.title,c.total_amount,c.currency,
  am.accepted->>'total_amount' revised,am.accepted->>'currency' revised_currency
- from public.job_claims c join public.jobs j on j.id=c.job_id
- left join lateral(select accepted from private.assignment_amendments where claim_id=c.id order by version desc limit 1) am on true
- where c.lecturer_id=auth.uid() and c.status='confirmed' and exists(select from private.market_actor where teacher or manager)"#,
+ from private.discovery_owned_index a join public.job_claims c on c.id=a.id join public.jobs j on j.id=c.job_id
+ left join lateral(select accepted from private.assignment_amendments where claim_id=c.id order by version desc limit 1) am on true"#,
     ),
     Projection::new(
         "discovery_owned_slots",
         r#"select s.id,s.starts_at,s.ends_at,s.claim_id from public.assignment_sessions s
- join private.discovery_owned a on a.id=s.claim_id where s.released_at is null"#,
+ join private.discovery_owned_index a on a.id=s.claim_id where s.released_at is null"#,
     ),
     Projection::new(
         "discovery_navigation",
@@ -137,11 +141,6 @@ pub(super) const PROJECTIONS: &[Projection] = &[
     Projection::new(
         "discovery_favourites",
         r#"select kind,resource_id from private.personal_favourites where user_id=auth.uid() and kind in ('topic','organisation')"#,
-    ),
-    Projection::new(
-        "discovery_contracts",
-        r#"select id,version,status,parent_contract_id,revoked_at,effective_from,expires_at
- from public.contracts where user_id=auth.uid()"#,
     ),
     Projection::new(
         "discovery_confirmation",

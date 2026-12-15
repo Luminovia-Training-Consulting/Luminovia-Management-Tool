@@ -1,7 +1,10 @@
 //! Course publication review. Determine eligibility independently of mail
 //! preferences, qualification hints and the identity of the draft author.
 use super::{
-    super::{contracts::coverage, pricing::quote::Offer},
+    super::{
+        contracts::{Prerequisites, coverage},
+        pricing::quote::Offer,
+    },
     *,
 };
 use jiff::Timestamp;
@@ -197,11 +200,11 @@ impl Dates {
                 {
                     continue;
                 }
-                let exempt = p.try_get::<bool, _>("exempt")?;
-                if (!exempt && !p.try_get::<bool, _>("cv")?) || offer.for_teacher(p)?.is_none() {
+                let requirements = Prerequisites::person(p)?;
+                if requirements == Prerequisites::MissingCv || offer.for_teacher(p)?.is_none() {
                     continue;
                 }
-                if exempt {
+                if requirements == Prerequisites::Exempt {
                     candidates.push(id.to_owned())
                 } else {
                     ordinary.push(id.to_owned())

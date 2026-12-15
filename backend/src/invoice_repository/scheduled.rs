@@ -87,16 +87,20 @@ impl<'a> Audience<'a> {
     /// Publication uses the same uninterrupted contract chain as the manual
     /// preview. An explicit invitation never depends on ranking hints.
     pub fn can_take(&self, person: &PgRow, contracts: &[PgRow]) -> Result<bool, ReadError> {
-        if !person.try_get::<bool, _>("exempt")?
-            && (!person.try_get::<bool, _>("cv")?
-                || super::contracts::coverage(
+        use super::contracts::{Prerequisites, coverage};
+        match Prerequisites::person(person)? {
+            Prerequisites::MissingCv => return Ok(false),
+            Prerequisites::CheckContract
+                if coverage(
                     contracts,
                     self.start.as_microsecond(),
                     self.end.as_microsecond(),
                 )?
-                .is_none())
-        {
-            return Ok(false);
+                .is_none() =>
+            {
+                return Ok(false);
+            }
+            _ => {}
         }
         Ok(self.offer.for_teacher(person)?.is_some())
     }

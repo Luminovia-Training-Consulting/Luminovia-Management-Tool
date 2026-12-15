@@ -14,6 +14,22 @@ validated chain and derive their first and last session from raw times.
 Chat retention retries only fenced subgroups in chronological order, with
 a cap of 16 failed bulk attempts per page before individual retries.
 
+Rust applies the same CV and full-block contract prerequisites to ordinary
+lecturer bookings, targeted job notices and personal recommendations. An
+account exemption still bypasses both requirements. Topic preferences
+affect recommendations only. Browsing, general course announcements and
+dashboard visibility remain independent. Job notices stream confidential
+calendar boundaries once per recipient pool, before batching contract and
+credential lookups. Event timestamps never leave the guarded query.
+
+Refresh the reader and writer before API activation. The writer adds the
+current CV flag to `np_people` and restricts `np_contracts` to opted-in
+non-exempt recipients with a clean CV for actionable jobs. The reader
+retires the duplicate `discovery_contracts` grant in favor of the existing
+account-scoped `notice_agreements`. Its new `discovery_owned_index` keeps
+dashboard counts separate from fee reads. Rust retains five sessions for
+display and requests terms only for their assignments.
+
 Offer schedules now use one Rust ordering by start time and session UUID.
 The marketplace, replacement board, assignments, publication, email and
 pricing paths keep delivery overrides attached to those sessions. Scheduled

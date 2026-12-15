@@ -2,7 +2,7 @@
 //! exceptions. Lock order is profile, teacher, job. Never trust a browser fee.
 use super::{
     super::{
-        contracts::coverage,
+        contracts::{Prerequisites, coverage},
         exchange::publication::Dates,
         period::{bounded, stamp},
         pricing::quote::Offer,
@@ -222,8 +222,7 @@ impl Command {
  from private.allocation_contracts limit 50001").fetch_all(&mut *db).await?)?;
             let contract = coverage(&versions, dates.first, dates.last)?;
             if !self.override_missing
-                && !flag(&person, "exempt")?
-                && (contract.is_none() || !flag(&person, "cv")?)
+                && !Prerequisites::person(&person)?.satisfied(contract.is_some())
             {
                 return Ok(status("prerequisite_missing"));
             }

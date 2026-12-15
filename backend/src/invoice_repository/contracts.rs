@@ -3,6 +3,51 @@ use super::{ReadError, period::stamp};
 use sqlx::{Row, postgres::PgRow};
 use std::collections::HashMap;
 
+/// Personal prerequisites for an actionable offer. The job's legacy
+/// requires_contract flag describes terms, not permission to accept.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Prerequisites {
+    Exempt,
+    MissingCv,
+    CheckContract,
+}
+
+impl Prerequisites {
+    pub(super) fn new(exempt: bool, cv: bool) -> Self {
+        if exempt {
+            Self::Exempt
+        } else if cv {
+            Self::CheckContract
+        } else {
+            Self::MissingCv
+        }
+    }
+    pub(super) fn person(person: &PgRow) -> Result<Self, ReadError> {
+        Ok(Self::new(person.try_get("exempt")?, person.try_get("cv")?))
+    }
+    pub(super) fn satisfied(self, covered: bool) -> bool {
+        self == Self::Exempt || (self == Self::CheckContract && covered)
+    }
+    pub(super) async fn current(db: &mut sqlx::PgConnection) -> Result<Self, ReadError> {
+        let (exempt, cv) = sqlx::query_as("select exempt,cv from private.notice_teacher")
+            .fetch_one(db)
+            .await?;
+        Ok(Self::new(exempt, cv))
+    }
+}
+
+pub(super) async fn current_versions(db: &mut sqlx::PgConnection) -> Result<Vec<PgRow>, ReadError> {
+    super::period::bounded(
+        sqlx::query(
+            "select id::text,parent_contract_id::text,version as contract_version,
+        effective_from::text,expires_at::text,status,revoked_at is not null as revoked
+        from private.notice_agreements limit 50001",
+        )
+        .fetch_all(db)
+        .await?,
+    )
+}
+
 enum Link<'a> {
     Parent(Option<&'a str>),
     Checked(bool),
