@@ -5,7 +5,7 @@ use axum::{
     http::{HeaderMap, HeaderValue, StatusCode, header},
     response::{IntoResponse, Response},
 };
-use serde_json::{Value, json};
+use serde_json::json;
 
 const DOCUMENT: &str = include_str!(concat!(
     env!("CARGO_MANIFEST_DIR"),
@@ -52,18 +52,12 @@ pub(super) async fn dispatch(
         _ => return Err((StatusCode::SERVICE_UNAVAILABLE, "service_unavailable")),
     }
     drop(session);
-    let bytes = gateway
+    if !gateway
         .repository
-        .public_installation_capabilities()
+        .is_internal_installation()
         .await
-        .map_err(|_| (StatusCode::SERVICE_UNAVAILABLE, "service_unavailable"))?;
-    let capabilities: Value = serde_json::from_slice(&bytes)
-        .map_err(|_| (StatusCode::SERVICE_UNAVAILABLE, "service_unavailable"))?;
-    let edition = capabilities
-        .get("edition")
-        .and_then(Value::as_str)
-        .ok_or((StatusCode::SERVICE_UNAVAILABLE, "service_unavailable"))?;
-    if edition != "internal" {
+        .map_err(|_| (StatusCode::SERVICE_UNAVAILABLE, "service_unavailable"))?
+    {
         return Ok((StatusCode::NOT_FOUND, Json(json!({"error":"not_found"}))).into_response());
     }
     Ok((

@@ -67,11 +67,13 @@ legacy RPC path could duplicate an enrolment or consume a second login attempt.
 | Retired recovery alias | Storage-only Caddy returns 410 locally | Existing profiles keep the old ingress |
 | Calendar subscriptions | Rust calendar reader handles the public feed through Caddy | Direct Edge calls in storage-only mode return 503 |
 
-After editing the reviewed account or portal JSON in `backend/src/contracts`, run
-`node scripts/revamp/generate-portal-registry.mjs` and commit the generated Rust
-table and the two mixed-host compatibility modules. The Rust server, API explorer
-and documentation use the backend contracts. Storage-only packaging compares the source and table
-before building the release. GET route metadata can be reused for 30 seconds.
+The native gateway embeds `backend/src/contracts/portal.json` directly.
+The Rust loader rejects duplicate keys and unsupported methods and preserves
+the ordered action methods for OPTIONS. The maintenance binary checks the
+registered paths against the native RPC inventory before cutover. After
+editing either contract, run `node scripts/revamp/generate-portal-registry.mjs`
+to refresh the two compatibility modules for mixed hosts.
+GET route metadata can be reused for 30 seconds.
 This cache excludes token routes, credentials, permissions and response data.
 
 The storage-only archive excludes the legacy handlers for these branches.

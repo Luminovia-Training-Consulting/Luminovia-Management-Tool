@@ -180,7 +180,7 @@ impl InvoiceRepository {
     /// Restricted health and boot probe. The service login has only one
     /// database role. Use empty claims and a constant path, with no route,
     /// SQL, account or query parameters supplied by the anonymous caller.
-    pub async fn public_installation_capabilities(&self) -> Result<Vec<u8>> {
+    async fn public_installation(&self) -> Result<Installation> {
         let mut tx = self.reader.begin().await?;
         sqlx::query("set transaction isolation level repeatable read, read only")
             .execute(&mut *tx)
@@ -203,8 +203,14 @@ impl InvoiceRepository {
             .fetch_optional(&mut *tx)
             .await?
             .ok_or(DENIED)?;
-        let output = capabilities(&mut tx, Empty {}).await?;
+        let output = Installation::load(&mut tx).await?;
         tx.commit().await?;
-        serde_json::to_vec(&output).map_err(|_| INVALID)
+        Ok(output)
+    }
+    pub async fn public_installation_capabilities(&self) -> Result<Vec<u8>> {
+        serde_json::to_vec(&self.public_installation().await?.public_fields()).map_err(|_| INVALID)
+    }
+    pub async fn is_internal_installation(&self) -> Result<bool> {
+        Ok(self.public_installation().await?.internal())
     }
 }

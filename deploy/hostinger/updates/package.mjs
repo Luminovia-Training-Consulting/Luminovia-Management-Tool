@@ -3,7 +3,7 @@
  * allowed paths, exact file/migration hashes, public build values and pinned
  * images; worker artifacts retain locked dependencies and license evidence.
  */
-import {compatibilityContracts, portalRegistrySource} from "../../../scripts/revamp/generate-portal-registry.mjs";
+import {compatibilityContracts} from "../../../scripts/revamp/generate-portal-registry.mjs";
 import {requirePortalRoutes} from "../../../scripts/revamp/portal-routes.mjs";
 import {installedHistory, matchesInstalledInventory, migrationSources, storageOnlyHistory, storageOnlyMode} from "../../../scripts/migration-history.mjs";
 import {execFileSync} from "node:child_process";
@@ -912,10 +912,6 @@ export function createRelease(options) {
         const gateway = join(sourceRoot, "deploy/hostinger/Caddyfile");
         plainFile(gateway, sourceRoot);
         requirePortalRoutes(readWorkerInput(gateway));
-        const registry = join(sourceRoot, "backend/src/portal_route/generated.rs");
-        plainFile(registry, sourceRoot);
-        if (readWorkerInput(registry).toString("utf8") !== portalRegistrySource())
-            throw new Error("Refresh the native portal registry with node scripts/revamp/generate-portal-registry.mjs");
     }
     if (!noEdge) {
         for (const [relative, expected] of compatibilityContracts()) {

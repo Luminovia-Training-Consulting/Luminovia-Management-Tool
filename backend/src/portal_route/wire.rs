@@ -1,16 +1,5 @@
-use super::generated::{ACTIONS, OPERATIONS, TARGETS, VERSIONS};
 use super::*;
 use serde_json::{Value, json};
-use std::sync::LazyLock;
-
-static OPERATIONS_MAP: LazyLock<BTreeMap<&'static str, Method>> =
-    LazyLock::new(|| OPERATIONS.iter().copied().collect());
-static ACTIONS_MAP: LazyLock<BTreeMap<&'static str, ActionMethods<'static>>> =
-    LazyLock::new(|| ACTIONS.iter().copied().collect());
-static TARGETS_MAP: LazyLock<BTreeMap<&'static str, &'static str>> =
-    LazyLock::new(|| TARGETS.iter().copied().collect());
-static VERSIONS_MAP: LazyLock<BTreeMap<&'static str, &'static str>> =
-    LazyLock::new(|| VERSIONS.iter().copied().collect());
 static TOKEN_ROUTES: &[(&str, TokenRoute)] = &[
     (
         "token_planning_targets",
@@ -28,7 +17,7 @@ static TOKEN_ROUTES: &[(&str, TokenRoute)] = &[
     ),
 ];
 
-fn method(value: &str) -> Method {
+pub(super) fn method(value: &str) -> Method {
     match value {
         "GET" => Method::Get,
         "PUT" => Method::Put,
@@ -115,12 +104,12 @@ pub fn resolve(body: &[u8]) -> Value {
 }
 
 pub fn registered<'a>(path: &'a str, verb: &str, origin: bool) -> Outcome<'a> {
-    let registries = Registries {
-        tokens: TOKEN_ROUTES,
-        actions: &ACTIONS_MAP,
-        operations: &OPERATIONS_MAP,
-        put_targets: &TARGETS_MAP,
-        put_versions: &VERSIONS_MAP,
+    let Some(registries) = super::registry::load(TOKEN_ROUTES) else {
+        return Outcome::Denied {
+            error: ErrorCode::NotFound,
+            operation: None,
+            allow: Vec::new(),
+        };
     };
     dispatch(path, method(verb), origin, registries)
 }

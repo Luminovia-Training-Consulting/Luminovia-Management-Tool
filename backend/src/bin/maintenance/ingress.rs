@@ -19,6 +19,9 @@ const BOOTSTRAP: &[&str] = &[
 ];
 const MAIL: &str = "/rest/v1/rpc/mail_delivery_failures";
 fn expected() -> Result<BTreeMap<&'static str, BTreeSet<&'static str>>, &'static str> {
+    if !luminovia_backend::portal_route::valid_contract() {
+        return Err(BAD);
+    }
     let mut groups = BTreeMap::<_, BTreeSet<_>>::new();
     for &path in routes::all() {
         groups
@@ -909,7 +912,7 @@ path /rest/v1/rpc /rest/v1/rpc/* /functions/v1/calendar-feed /functions/v1/calen
 respond @strictUnavailable 404
 @noEdgeFunctions {
 expression `"{$PORTAL_RUST_NO_EDGE:0}" == "1"`
-path /functions/v1/*
+path /functions/v1 /functions/v1/*
 }
 respond @noEdgeFunctions 404
 @storageMutation {

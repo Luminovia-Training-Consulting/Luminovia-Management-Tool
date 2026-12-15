@@ -41,6 +41,9 @@ pub(super) async fn configured_routes(
     ),
     &'static str,
 > {
+    if !luminovia_backend::portal_route::valid_contract() {
+        return Err("invalid portal route contract");
+    }
     let enabled = base.is_some() && key.is_some();
     let router = routes(base, key)?;
     let names = [

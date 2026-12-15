@@ -7,7 +7,9 @@
 use std::collections::BTreeMap;
 
 #[cfg(feature = "finance-db")]
-mod generated;
+mod registry;
+#[cfg(feature = "finance-db")]
+pub use registry::valid_contract;
 #[cfg(feature = "finance-db")]
 mod wire;
 #[cfg(feature = "finance-db")]
@@ -33,8 +35,9 @@ pub enum JsonValue<'a> {
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[cfg_attr(feature = "finance-db", derive(serde::Deserialize), serde(untagged))]
 pub enum ActionValue<'a> {
-    String(&'a str),
+    String(#[cfg_attr(feature = "finance-db", serde(borrow))] &'a str),
     Boolean(bool),
 }
 
