@@ -9,6 +9,7 @@ import { withRequestLogging } from "../_shared/request-logging.ts";
 import {
   nativeEnabled,
   nativeService,
+  nativePortalActor,
   nativeUser,
   storageOnly,
   workerRequest,
@@ -184,11 +185,13 @@ Deno.serve(withRequestLogging("files", async (request, diagnostic) => {
     options?: { get?: boolean },
   ) => nativeUser(token, name, args, () => user.rpc(name, args, options));
   try {
-    const auth = await user.auth.getUser(token);
-    if (auth.error || !auth.data.user) {
-      return json(401, { error: "authentication_required" });
-    }
-    const actor = auth.data.user.id;
+    const mode = requestUrl.searchParams.get("mode");
+    const combined = storageOnly && mode !== "academy-logo" && mode !== "academy-pwa-icon";
+    const auth = combined ? null : await user.auth.getUser(token);
+    const actor = combined
+      ? await nativePortalActor(token)
+      : auth?.error ? null : auth?.data.user?.id;
+    if (!actor) return json(401, { error: "authentication_required" });
     const verifyPortalFile = fileVerification({
       mode: Deno.env.get("PORTAL_FILE_MALWARE_SCAN"),
       hostname: Deno.env.get("PORTAL_CLAMAV_HOST"),
@@ -327,15 +330,17 @@ Deno.serve(withRequestLogging("files", async (request, diagnostic) => {
     if ((scopedIntake && !multipart) || (learningReadAction && multipart)) {
       return json(400, { error: "invalid_request" });
     }
-    if (
-      scopedIntake || learningReadAction ||
-      nativeEnabled("PORTAL_RUST_EDGE_USERS")
-    ) {
-      const access = await userRpc("portal_access");
-      if (access.error || access.data !== true) {
-        throw new Error("access_denied");
-      }
-    } else await requireProfile();
+    if (!combined) {
+      if (
+        scopedIntake || learningReadAction ||
+        nativeEnabled("PORTAL_RUST_EDGE_USERS")
+      ) {
+        const access = await userRpc("portal_access");
+        if (access.error || access.data !== true) {
+          throw new Error("access_denied");
+        }
+      } else await requireProfile();
+    }
     const visible = async (id: string) => {
       const r = await nativeUser<Document>(
         token,

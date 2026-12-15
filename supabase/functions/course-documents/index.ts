@@ -1,4 +1,4 @@
-import { nativeEnabled, nativeUser, nativeService, storageOnly, workerRequest } from "../_shared/native.ts";
+import { nativeEnabled, nativeUser, nativeService, nativePortalActor, storageOnly, workerRequest } from "../_shared/native.ts";
 import {documentFacts} from "./rust-facts.ts";
 import {withRequestLogging} from "../_shared/request-logging.ts";
 import {createClient} from "npm:@supabase/supabase-js@2.119.0";
@@ -48,6 +48,7 @@ Deno.serve(withRequestLogging("course-documents",
             .map((item) => item.trim())
             .filter(Boolean),
         authenticate: async (token) => {
+            if (storageOnly) return (await nativePortalActor(token)) ?? false;
             const user = caller(token);
             const result = await user.auth.getUser(token);
             if (result.error || !result.data.user) return false;

@@ -14,13 +14,20 @@ const CAPABILITIES: &str = "/rpc/installation_capabilities";
 
 super::api_routes::api_routes! {
  PORTAL_ROUTES,PortalAccessRequest,portal;
- Access(Empty),"portal_access",false,access;
+ Access(Access),"portal_access",false,access;
  Grants(Empty),"get_my_permissions",false,permissions;
  Installation(Empty),"installation_capabilities",false,capabilities;
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Empty {}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Access {
+    #[serde(default)]
+    p_include_actor: bool,
+}
 
 pub(super) fn bootstrap(path: &str) -> bool {
     matches!(path, ACCESS | GRANTS | CAPABILITIES)
@@ -82,9 +89,23 @@ pub(super) async fn authorize(
     Ok(true)
 }
 
-async fn access(db: &mut PgConnection, _: Empty) -> Result<Value> {
-    let present:bool=sqlx::query_scalar("select exists(select from private.reader_identity where id=auth.uid() and (operational or participant or guest))").fetch_one(db).await?;
-    Ok(Value::Bool(present))
+async fn access(db: &mut PgConnection, input: Access) -> Result<Value> {
+    let actor: Option<(String, bool, bool, bool)> = sqlx::query_as(
+        "select id::text,operational,participant,guest from private.reader_identity where id=auth.uid()",
+    )
+    .fetch_optional(db)
+    .await?;
+    let admitted = actor
+        .as_ref()
+        .is_some_and(|(_, operational, participant, guest)| *operational || *participant || *guest);
+    if input.p_include_actor {
+        return Ok(if admitted {
+            json!(actor.map(|(id, ..)| id))
+        } else {
+            Value::Null
+        });
+    }
+    Ok(Value::Bool(admitted))
 }
 async fn permissions(db: &mut PgConnection, _: Empty) -> Result<Value> {
     let permissions = sqlx::query_scalar::<_, String>(

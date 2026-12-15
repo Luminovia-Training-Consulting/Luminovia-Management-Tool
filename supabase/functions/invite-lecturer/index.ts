@@ -1,7 +1,7 @@
 /**
  * Deno lecturer-invitation entry point. Authorization/reservation use the actual user JWT; only delivery/completion use server-side Auth administration privileges.
  */
-import {nativeService, nativeUser} from "../_shared/native.ts";
+import {nativeService, nativeUser, storageOnly} from "../_shared/native.ts";
 import {nativeInvitations, normalizeInvitation, nativeInvitationRejection} from "../_shared/invitation-input.ts";
 import {withRequestLogging} from "../_shared/request-logging.ts";
 import {createClient} from 'npm:@supabase/supabase-js@2.119.0';
@@ -25,8 +25,11 @@ Deno.serve(withRequestLogging("invite-lecturer", createHandler({
         : undefined,
     authorize: async (token) => {
         const user = client(token);
-        const {data, error} = await user.auth.getUser(token);
-        if (error || !data.user) return false;
+        // In storage-only mode Rust authenticates this bearer before resolving permissions.
+        if (!storageOnly) {
+            const {data, error} = await user.auth.getUser(token);
+            if (error || !data.user) return false;
+        }
         const permissions = await nativeUser(token, 'get_my_permissions', {}, () => user.rpc('get_my_permissions'));
         return !permissions.error && Array.isArray(permissions.data) && permissions.data.includes('users.manage');
     },

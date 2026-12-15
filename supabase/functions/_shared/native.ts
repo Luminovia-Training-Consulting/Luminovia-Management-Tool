@@ -293,3 +293,19 @@ export function nativeUser<T>(
 ) {
   return cms<T>(token, name, args, legacy);
 }
+
+/** Only Rust may resolve the bearer to an admitted actor. Never trust a
+ * decoded client claim or fall back to a second identity provider on error. */
+export async function nativePortalActor(token: string): Promise<string | null> {
+  if (!storageOnly) throw new Error("storage-only actor lookup required");
+  const { data, error } = await cms<unknown>(
+    token,
+    "portal_access",
+    { p_include_actor: true },
+    async () => unavailable,
+  );
+  return !error && typeof data === "string" &&
+      /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(data)
+    ? data
+    : null;
+}

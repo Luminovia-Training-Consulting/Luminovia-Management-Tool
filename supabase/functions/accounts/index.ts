@@ -2,7 +2,7 @@
  * Deno account API connecting the handler to native Auth, caller-scoped RPCs,
  * reserved invitations and database-confirmed permanent deletion operations.
  */
-import {nativeService, nativeUser, nativePublic, nativeWorkerEnabled, workerRequest, storageOnly} from "../_shared/native.ts";
+import {nativeService, nativeUser, nativePublic, nativeWorkerEnabled, nativePortalActor, workerRequest, storageOnly} from "../_shared/native.ts";
 import {nativeInvitations, normalizeInvitation, nativeInvitationRejection, accountCreationInput} from "../_shared/invitation-input.ts";
 import {withRequestLogging} from "../_shared/request-logging.ts";
 import {createClient} from "npm:@supabase/supabase-js@2.119.0";
@@ -150,6 +150,7 @@ Deno.serve(withRequestLogging("accounts",
             return !user.error && Boolean(user.data.user);
         },
         resolveAcademyActor: async (token) => {
+            if (storageOnly) return nativePortalActor(token);
             const client = caller(token);
             const user = await client.auth.getUser(token);
             if (user.error || !user.data.user) return null;
@@ -160,8 +161,10 @@ Deno.serve(withRequestLogging("accounts",
         },
         authenticate: async (token) => {
             const client = caller(token);
-            const user = await client.auth.getUser(token);
-            if (user.error || !user.data.user) return false;
+            if (!storageOnly) {
+                const user = await client.auth.getUser(token);
+                if (user.error || !user.data.user) return false;
+            }
             const active = await nativeUser(token, "account_me", {}, () => client.rpc("account_me"));
             return !active.error;
         },
