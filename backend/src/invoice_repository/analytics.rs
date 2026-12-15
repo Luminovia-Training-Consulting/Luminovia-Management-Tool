@@ -138,12 +138,16 @@ impl InvoiceRepository {
             )
             .await?;
         let limit = MAX_PAYMENTS as i64 + 1;
-        let actor: Option<(String, bool, bool, bool, bool)> = sqlx::query_as(
-            "select time_zone,personal,jobs,finance,gross from private.analytics_actor",
+        let requested_org = request.0.as_ref().and_then(|period| period.org.as_deref());
+        let actor: Option<(String, bool, bool, bool, bool, Option<String>)> = sqlx::query_as(
+            "select time_zone,personal,jobs,finance,gross,
+             (select time_zone from private.analytics_organisations where membership=$1::text::uuid)
+             from private.analytics_actor",
         )
+        .bind(requested_org)
         .fetch_optional(&mut *tx)
         .await?;
-        let Some((mut name, personal, jobs, finance, gross)) = actor else {
+        let Some((mut name, personal, jobs, finance, gross, organisation_zone)) = actor else {
             if request.0.is_some() {
                 return Err(ReadError::Denied);
             }
@@ -172,8 +176,7 @@ impl InvoiceRepository {
             Scope::Personal if !personal => return Err(ReadError::Denied),
             Scope::Staff if !jobs && !finance => return Err(ReadError::Denied),
             Scope::Company => {
-                name=sqlx::query_scalar("select time_zone from private.analytics_organisations where membership=$1::text::uuid")
- .bind(org.as_deref().ok_or(ReadError::Denied)?).fetch_optional(&mut *tx).await?.ok_or(ReadError::Denied)?;
+                name = organisation_zone.ok_or(ReadError::Denied)?;
             }
             _ => {}
         }

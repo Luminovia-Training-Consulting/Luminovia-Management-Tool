@@ -103,12 +103,7 @@ async fn describe(db: &mut PgConnection, p: &PgRow, a: &PgRow, term: &str) -> Re
         }
         if writable {
             let mut classes = Vec::new();
-            for r in sqlx::query(
-                "select id::text,name from private.paths_classes order by lower(name),id",
-            )
-            .fetch_all(&mut *db)
-            .await?
-            {
+            for r in sorted_classes(db).await? {
                 classes.push(json!({"id":text(&r,"id")?,"name":text(&r,"name")?}));
             }
             detail["classes"] = Value::Array(classes);
@@ -136,4 +131,11 @@ async fn describe(db: &mut PgConnection, p: &PgRow, a: &PgRow, term: &str) -> Re
         detail["roster"] = Value::Array(roster);
     }
     Ok(detail)
+}
+
+pub(super) async fn sorted_classes(db: &mut PgConnection) -> Result<Vec<PgRow>> {
+    let rows = sqlx::query("select id::text,name from private.paths_classes")
+        .fetch_all(db)
+        .await?;
+    crate::invoice_repository::text_case::named(rows)
 }

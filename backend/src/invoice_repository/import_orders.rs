@@ -142,7 +142,12 @@ impl Input {
             return Err(ReadError::ExistingCourse);
         }
         package::validate(&mut payload)?;
-        let topics = package::topics(db, payload["course"].get("topics")).await?;
+        let topics = package::topics(
+            db,
+            payload["course"].get("topics"),
+            package::TopicScope::Company,
+        )
+        .await?;
         let saved = if payload["offer"].is_null() {
             let mut course = payload["course"].take();
             course.as_object_mut().ok_or(BAD)?.remove("topics");

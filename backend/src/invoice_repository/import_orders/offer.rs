@@ -100,7 +100,7 @@ pub(super) async fn submit(
         extras["claim_deadline"] = json!(instant(&offer["claim_deadline"], false)?);
     }
     let ids = if offer.get("topics").is_some() {
-        topics(db, offer.get("topics")).await?
+        topics(db, offer.get("topics"), super::package::TopicScope::Company).await?
     } else {
         course_topics
     };

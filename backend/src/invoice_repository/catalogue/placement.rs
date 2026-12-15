@@ -40,8 +40,9 @@ async fn load(db: &mut PgConnection, key: &str) -> Result<Placement> {
     })
 }
 async fn list(db: &mut PgConnection, org: &str) -> Result<Vec<Value>> {
-    let rows=bounded(sqlx::query("select c.id::text,c.name from private.placement_classes c where organisation_id=$1::text::uuid order by lower(c.name),c.id limit 50001")
- .bind(org).fetch_all(db).await?)?;
+    let rows=bounded(sqlx::query("select c.id::text,c.name from private.placement_classes c where organisation_id=$1::text::uuid limit 50001")
+ .bind(org).fetch_all(&mut *db).await?)?;
+    let rows = crate::invoice_repository::text_case::named(rows)?;
     rows.iter()
         .map(|r| Ok(json!({"id":text(r,"id")?,"name":text(r,"name")?})))
         .collect()

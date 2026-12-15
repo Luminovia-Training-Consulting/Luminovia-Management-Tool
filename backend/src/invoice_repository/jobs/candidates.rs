@@ -49,7 +49,12 @@ pub(super) fn role_version(base: i32, person: &PgRow) -> Result<i32> {
     Ok(revision * 1_000_000 + base * 10 + if person.try_get("senior")? { 2 } else { 1 })
 }
 
-fn reasons(job: &PgRow, p: &PgRow, times: &[(Timestamp, Timestamp)]) -> Result<Vec<&'static str>> {
+fn reasons(
+    job: &PgRow,
+    p: &PgRow,
+    times: &[(Timestamp, Timestamp)],
+    zones: &mut std::collections::HashMap<String, TimeZone>,
+) -> Result<Vec<&'static str>> {
     let mut tags = Vec::new();
     if p.try_get("subject")? {
         tags.push("subject")
@@ -72,7 +77,13 @@ fn reasons(job: &PgRow, p: &PgRow, times: &[(Timestamp, Timestamp)]) -> Result<V
     let mut weekdays = !days.is_empty();
     let mut fits_hours = hours.is_some();
     if weekdays || fits_hours {
-        let zone = TimeZone::get(p.try_get("time_zone")?).map_err(|_| INVALID)?;
+        let name: &str = p.try_get("time_zone")?;
+        let zone = match zones.get(name) {
+            Some(zone) => zone,
+            None => zones
+                .entry(name.to_owned())
+                .or_insert(TimeZone::get(name).map_err(|_| INVALID)?),
+        };
         for &(a, b) in times {
             let start = zone.to_datetime(a);
             if weekdays {
@@ -296,6 +307,9 @@ async fn search(
         None
     };
     let mut results = Vec::new();
+    // Candidate batches commonly share a time zone. Cache its parsed form so
+    // schedule checks do not repeatedly parse the same locale identifier.
+    let mut zones = std::collections::HashMap::<String, TimeZone>::new();
     for group in people.chunks(256) {
         let ids = group
             .iter()
@@ -356,7 +370,7 @@ async fn search(
                 continue;
             }
             let tags = if eligible {
-                reasons(&job, person, &times)?
+                reasons(&job, person, &times, &mut zones)?
             } else {
                 vec![]
             };

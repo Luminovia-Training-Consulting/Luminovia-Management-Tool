@@ -49,7 +49,8 @@ pub(super) async fn premium_list(db: &mut PgConnection, _: account::Empty) -> Re
 pub(super) async fn series(db: &mut PgConnection, p: Organisation) -> Result<Value> {
     let key = id(&p.p_organisation_id)?;
     sqlx::query("select id from private.class_organisations where id=$1::text::uuid and (courses or (edition='internal' and member))").bind(&key).fetch_optional(&mut *db).await?.ok_or(DENIED)?;
-    let rows=bounded(sqlx::query("select id::text,name from private.class_series where organisation_id=$1::text::uuid order by lower(name),id limit 50001").bind(key).fetch_all(db).await?)?;
+    let rows=bounded(sqlx::query("select id::text,name from private.class_series where organisation_id=$1::text::uuid limit 50001").bind(key).fetch_all(&mut *db).await?)?;
+    let rows = crate::invoice_repository::text_case::named(rows)?;
     Ok(Value::Array(
         rows.iter()
             .map(|r| Ok(json!({"id":text(r,"id")?,"name":text(r,"name")?})))
@@ -66,9 +67,12 @@ async fn read(db: &mut PgConnection, key: &str) -> Result<Value> {
         .fetch_optional(&mut *db)
         .await?
         .ok_or(DENIED)?;
-    let classes=bounded(sqlx::query("select id::text,name,meeting_url from private.class_entries where organisation_id=$1::text::uuid order by lower(name),id limit 50001")
- .bind(key).fetch_all(&mut *db).await?)?.iter().map(|r|Ok(json!({"id":text(r,"id")?,"name":text(r,"name")?,"meeting_url":r.try_get::<Option<&str>,_>("meeting_url")?}))).collect::<Result<Vec<_>>>()?;
-    let rows=bounded(sqlx::query("select id::text,name,email,phone from private.class_contacts where organisation_id=$1::text::uuid order by lower(name),id limit 50001").bind(key).fetch_all(db).await?)?;
+    let class_rows=bounded(sqlx::query("select id::text,name,meeting_url from private.class_entries where organisation_id=$1::text::uuid limit 50001")
+ .bind(key).fetch_all(&mut *db).await?)?;
+    let class_rows = crate::invoice_repository::text_case::named(class_rows)?;
+    let classes=class_rows.iter().map(|r|Ok(json!({"id":text(r,"id")?,"name":text(r,"name")?,"meeting_url":r.try_get::<Option<&str>,_>("meeting_url")?}))).collect::<Result<Vec<_>>>()?;
+    let rows=bounded(sqlx::query("select id::text,name,email,phone from private.class_contacts where organisation_id=$1::text::uuid limit 50001").bind(key).fetch_all(&mut *db).await?)?;
+    let rows = crate::invoice_repository::text_case::named(rows)?;
     let mut contacts = Vec::with_capacity(rows.len());
     let mut options = Vec::new();
     for r in &rows {

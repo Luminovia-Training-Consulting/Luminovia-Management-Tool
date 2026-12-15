@@ -78,12 +78,10 @@ pub(super) async fn classes(db: &mut PgConnection, q: Key) -> Result<Value> {
         }
     }
     let mut output = Vec::new();
-    let classes: Vec<(String, String)> =
-        sqlx::query_as("select id::text,name from private.paths_classes order by lower(name),id")
-            .fetch_all(db)
-            .await?;
-    for (id, name) in classes {
-        if let Some(c) = totals.remove(&id) {
+    for row in directory::sorted_classes(db).await? {
+        let id: &str = row.try_get("id")?;
+        if let Some(c) = totals.remove(id) {
+            let name: &str = row.try_get("name")?;
             output.push(json!({"class_id":id,"class_name":name,"participants":c.learners,"participants_completed":c.finished,"module_slots":c.slots,"modules_completed":c.completed}));
         }
     }

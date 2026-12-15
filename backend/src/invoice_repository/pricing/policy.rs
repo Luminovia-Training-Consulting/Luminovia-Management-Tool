@@ -34,18 +34,20 @@ pub(super) async fn access(db: &mut PgConnection) -> Result<Value> {
 pub(super) async fn offer(db: &mut PgConnection, id: &str) -> Result<Value> {
     let row=sqlx::query("select gross,pricing_mode,policy_version,regular_percent::text,senior_percent::text,platform_percent_override::text,
         platform_share_fixed_total::text,platform_share_per_teaching_day::text as daily,gross_amount::text as offer_rate,
-        gross_total_amount::text as offer_total,company_internal,time_zone,rate_unit from private.pricing_visible_policy where id=$1::text::uuid")
+        gross_total_amount::text as offer_total,company_internal,time_zone,rate_unit,
+        v.id::text visible_id,a.allowed admin_allowed
+        from private.pricing_admin a left join private.pricing_visible_policy v on v.id=$1::text::uuid")
         .bind(id).fetch_optional(&mut *db).await?;
     let Some(row) = row else {
-        let gross = sqlx::query_scalar::<_, bool>("select allowed from private.pricing_admin")
-            .fetch_one(db)
-            .await?;
-        return if gross {
+        return Err(ReadError::Denied);
+    };
+    if row.try_get::<Option<&str>, _>("visible_id")?.is_none() {
+        return if row.try_get::<bool, _>("admin_allowed")? {
             Ok(Value::Null)
         } else {
             Err(ReadError::Denied)
         };
-    };
+    }
     if row.try_get::<Option<&str>, _>("pricing_mode")? != Some("role_split") {
         return Ok(Value::Null);
     }

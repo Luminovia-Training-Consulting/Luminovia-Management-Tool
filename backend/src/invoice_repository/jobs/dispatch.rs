@@ -111,8 +111,10 @@ pub(super) async fn options(db: &mut PgConnection, p: Options) -> Result<Value> 
     {
         return Err(DENIED);
     }
-    let classes=bounded(sqlx::query("select id::text,name,meeting_url from private.dispatch_classes where organisation_id=$1::text::uuid order by lower(name),id limit 50001")
- .bind(&org).fetch_all(&mut *db).await?)?.iter().map(class).collect::<Result<Vec<_>>>()?;
+    let rows=bounded(sqlx::query("select id::text,name,meeting_url from private.dispatch_classes where organisation_id=$1::text::uuid limit 50001")
+ .bind(&org).fetch_all(&mut *db).await?)?;
+    let rows = crate::invoice_repository::text_case::named(rows)?;
+    let classes = rows.iter().map(class).collect::<Result<Vec<_>>>()?;
     Ok(json!({"classes":classes,"contact":contact(db,&key,&s,Some(&org),false).await?}))
 }
 fn class(row: &PgRow) -> Result<Value> {

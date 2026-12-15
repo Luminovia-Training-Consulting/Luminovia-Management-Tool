@@ -199,7 +199,16 @@ pub(super) async fn batch_lock(db: &mut PgConnection, company: &str, p: &Value) 
         json!({"key":"item","kind":kind,"organisation_id":company,"title":title,"sessions":sessions}),
     )
 }
-pub(super) async fn topics(db: &mut PgConnection, items: Option<&Value>) -> Result<Vec<String>> {
+pub(in crate::invoice_repository) enum TopicScope {
+    Company,
+    Catalogue,
+}
+
+pub(in crate::invoice_repository) async fn topics(
+    db: &mut PgConnection,
+    items: Option<&Value>,
+    scope: TopicScope,
+) -> Result<Vec<String>> {
     let Some(items) = items else {
         return Ok(vec![]);
     };
@@ -224,14 +233,50 @@ pub(super) async fn topics(db: &mut PgConnection, items: Option<&Value>) -> Resu
         ));
     }
     labels.sort_unstable();
-    let mut ids = Vec::with_capacity(list.len());
-    for (kind, de, en) in labels {
-        let found=sqlx::query_scalar::<_,String>(r#"select id::text from private.order_import_topics
- where kind collate "C"=$1 and label_de collate "C"=$2 and label_en collate "C"=$3 order by id limit 2 for share"#).bind(kind).bind(de).bind(en).fetch_all(&mut *db).await?;
-        if found.len() != 1 || ids.contains(&found[0]) {
+    if labels.is_empty() {
+        return Ok(Vec::new());
+    }
+    if labels.windows(2).any(|w| w[0] == w[1]) {
+        return Err(BAD);
+    }
+    let mut kinds = Vec::with_capacity(labels.len());
+    let mut de = Vec::with_capacity(labels.len());
+    let mut en = Vec::with_capacity(labels.len());
+    for &(kind, german, english) in &labels {
+        kinds.push(kind);
+        de.push(german);
+        en.push(english);
+    }
+    // One extra row detects overflow. Consecutive ordinals prove every
+    // requested topic matched exactly once, including the last entry.
+    macro_rules! lookup {
+        ($view:literal) => {
+            concat!(r#"select i.ord,t.id::text
+                from unnest($1::text[],$2::text[],$3::text[]) with ordinality as i(kind,de,en,ord)
+                join private."#, $view, r#" t on t.kind collate "C"=i.kind
+                and t.label_de collate "C"=i.de and t.label_en collate "C"=i.en
+                order by i.ord,t.id limit 51 for share of t"#)
+        }
+    }
+    let statement = match scope {
+        TopicScope::Company => lookup!("order_import_topics"),
+        TopicScope::Catalogue => lookup!("plan_cat_topics"),
+    };
+    let found = sqlx::query_as::<_, (i64, String)>(statement)
+        .bind(kinds)
+        .bind(de)
+        .bind(en)
+        .fetch_all(db)
+        .await?;
+    if found.len() != labels.len() {
+        return Err(BAD);
+    }
+    let mut ids = Vec::with_capacity(found.len());
+    for (ord, id) in found {
+        if ord != ids.len() as i64 + 1 || ids.contains(&id) {
             return Err(BAD);
         }
-        ids.push(found.into_iter().next().ok_or(BAD)?);
+        ids.push(id);
     }
     Ok(ids)
 }

@@ -72,3 +72,24 @@ impl Case {
         }
     }
 }
+
+/// Sort complete, bounded directories by display name. Unlike search cursors,
+/// these lists are never paginated by PostgreSQL. Fold each label exactly once.
+pub(super) fn named(
+    rows: Vec<sqlx::postgres::PgRow>,
+) -> Result<Vec<sqlx::postgres::PgRow>, ReadError> {
+    use sqlx::Row;
+    if rows.len() < 2 {
+        return Ok(rows);
+    }
+    let mut keyed = rows
+        .into_iter()
+        .map(|row| {
+            let name = row.try_get::<&str, _>("name")?.to_lowercase();
+            let id = super::parse_uuid_bytes(row.try_get("id")?).map_err(|_| ReadError::Invalid)?;
+            Ok(((name, id), row))
+        })
+        .collect::<Result<Vec<_>, ReadError>>()?;
+    keyed.sort_unstable_by(|a, b| a.0.cmp(&b.0));
+    Ok(keyed.into_iter().map(|(_, row)| row).collect())
+}
