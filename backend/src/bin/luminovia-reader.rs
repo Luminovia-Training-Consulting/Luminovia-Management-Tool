@@ -568,7 +568,7 @@ fn main() -> io::Result<()> {
         )?;
         writeln!(
             out,
-            "drop view if exists private.workflow_template_count,private.plan_ops_template_count,private.reservation_rate,private.academy_capacity_facts,private.upload_package_status restrict; commit;"
+            "drop view if exists private.workflow_template_count,private.plan_ops_template_count,private.reservation_rate,private.academy_capacity_facts,private.academy_staff_conflicts,private.upload_package_status restrict; commit;"
         )?;
         return Ok(());
     }
@@ -907,6 +907,15 @@ fn main() -> io::Result<()> {
     for &view in &ordered {
         if view.name == "reader_identity" {
             identity::factors(&mut out, &login)?;
+        }
+        if view.name == "academy_staff_boundaries" {
+            let query = luminovia_backend::invoice_repository::slot_write::ACADEMY_BOUNDARIES;
+            view.emit_rows(
+                &mut out,
+                &login,
+                &view.rows.replace("__ORDERED_BOUNDARIES__", query),
+            )?;
+            continue;
         }
         if view.name == "placement_session" {
             lti::session(&mut out, &login)?;

@@ -263,15 +263,33 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  where current_setting('request.path',true)='/rpc/academy_assign_course_instructor'"#,
     ),
     Projection::new(
-        "academy_staff_conflicts",
-        r#"select s.id from private.academy_staff_target t cross join private.academy_staff_slots s
- where exists(select from public.assignment_sessions a
-   where a.lecturer_id=t.instructor_id and a.released_at is null
-   and tstzrange(a.starts_at,a.ends_at,'[)') && tstzrange(s.starts_at,s.ends_at,'[)'))
- or exists(select from public.personal_events e where e.user_id=t.instructor_id
-   and tstzrange(e.starts_at,e.ends_at,'[)') && tstzrange(s.starts_at,s.ends_at,'[)'))
- or exists(select from public.lecturer_availability a where a.user_id=t.instructor_id and a.kind='unavailable'
-   and tstzrange(a.starts_at,a.ends_at,'[)') && tstzrange(s.starts_at,s.ends_at,'[)'))"#,
+        "academy_staff_boundaries",
+        // Only the fixed ordering query can read this projection. Restrict
+        // private windows to the span of the locked course. The caller gets
+        // neither timestamps nor the kind, source ID or title of a busy slot.
+        r#"with slots as materialized (
+ select starts_at,ends_at from private.academy_staff_slots
+ ), bounds as (
+ select (select starts_at from slots order by starts_at limit 1) lo,
+        (select ends_at from slots order by ends_at desc limit 1) hi
+ ), windows as (
+ select true course_slot,starts_at,ends_at from slots
+ union all
+ select false,a.starts_at,a.ends_at from private.academy_staff_target t
+ join public.assignment_sessions a on a.lecturer_id=t.instructor_id cross join bounds b
+ where a.released_at is null and a.starts_at<b.hi and a.ends_at>b.lo
+ union all
+ select false,e.starts_at,e.ends_at from private.academy_staff_target t
+ join public.personal_events e on e.user_id=t.instructor_id cross join bounds b
+ where e.starts_at<b.hi and e.ends_at>b.lo
+ union all
+ select false,a.starts_at,a.ends_at from private.academy_staff_target t
+ join public.lecturer_availability a on a.user_id=t.instructor_id cross join bounds b
+ where a.kind='unavailable' and a.starts_at<b.hi and a.ends_at>b.lo
+ )
+ select w.course_slot,e.opening,e.boundary_at from windows w
+ cross join lateral (values (true,w.starts_at),(false,w.ends_at)) e(opening,boundary_at)
+ where w.starts_at<>w.ends_at and current_query() collate "C"=$boundary$__ORDERED_BOUNDARIES__$boundary$"#,
     ),
     Projection::new(
         "academy_assignment_previous",

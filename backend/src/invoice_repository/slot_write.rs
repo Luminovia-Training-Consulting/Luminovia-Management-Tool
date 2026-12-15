@@ -122,3 +122,31 @@ impl Target {
 }
 pub const LOCK: &str = "select id from private.slot_writer_profile for share";
 pub const BUSY: &str = "select starts_at::text,ends_at::text from private.slot_writer_busy b where b.ends_at>$1::text::timestamptz and b.starts_at<$2::text::timestamptz limit 50001";
+
+// Closing events sort before opening events at the same instant. The exact
+// statement is pinned in the reader so no calendar timestamps are returned.
+pub const ACADEMY_BOUNDARIES: &str =
+    "select course_slot,opening from private.academy_staff_boundaries order by boundary_at,opening";
+
+pub(super) async fn academy_conflict(db: &mut PgConnection) -> Result<bool> {
+    let mut rows = sqlx::query_as::<_, (bool, bool)>(ACADEMY_BOUNDARIES).fetch(db);
+    let mut course = 0_u64;
+    let mut busy = 0_u64;
+    let mut seen_course = false;
+    let mut conflict = false;
+    while let Some(row) = std::future::poll_fn(|cx| rows.as_mut().poll_next(cx)).await {
+        let (lesson, opening) = row?;
+        seen_course |= lesson;
+        let count = if lesson { &mut course } else { &mut busy };
+        *count = if opening {
+            count.checked_add(1).ok_or(ReadError::TooLarge)?
+        } else {
+            count.checked_sub(1).ok_or(ReadError::Invalid)?
+        };
+        conflict |= course > 0 && busy > 0;
+    }
+    if !seen_course || course != 0 || busy != 0 {
+        return Err(ReadError::Invalid);
+    }
+    Ok(conflict)
+}

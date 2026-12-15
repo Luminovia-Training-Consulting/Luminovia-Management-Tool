@@ -107,8 +107,7 @@ pub(super) async fn assign(db: &mut PgConnection, input: Assign) -> Result<Value
             (select starts_at::text from private.academy_staff_slots s
              order by s.starts_at limit 1) first_start,
             exists(select from private.academy_staff_link where released_at is null) assigned,
-            exists(select from private.academy_assignment_other_request) prior_claim,
-            exists(select from private.academy_staff_conflicts) conflicts
+            exists(select from private.academy_assignment_other_request) prior_claim
          from private.academy_staff_target t cross join private.academy_staff_profile p",
     )
     .fetch_optional(&mut *db)
@@ -134,7 +133,7 @@ pub(super) async fn assign(db: &mut PgConnection, input: Assign) -> Result<Value
     if schedule.try_get::<bool, _>("prior_claim")? {
         return Ok(status("idempotency_conflict"));
     }
-    if schedule.try_get::<bool, _>("conflicts")? {
+    if crate::invoice_repository::slot_write::academy_conflict(db).await? {
         return Ok(status("conflict"));
     }
     crate::invoice_repository::period::arm_stored_zone(db, schedule.try_get("time_zone")?).await?;
