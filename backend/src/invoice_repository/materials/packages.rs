@@ -301,14 +301,14 @@ async fn apply(db: &mut PgConnection, input: ActionInput, h5p: bool) -> Result<V
         check(*v == json!({}) && p.published)?;
         let q = if h5p {
             sqlx::query(
-                "update private.materials_do_practice set withdrawn_at=now() where version_id=$1::text::uuid",
+                "update private.materials_do_practice set withdrawn_at=$2::text::timestamptz where version_id=$1::text::uuid",
             )
         } else {
             sqlx::query(
-                "update private.materials_do_publish set withdrawn_at=now() where version_id=$1::text::uuid",
+                "update private.materials_do_publish set withdrawn_at=$2::text::timestamptz where version_id=$1::text::uuid",
             )
         };
-        q.bind(&key).execute(&mut *db).await?;
+        q.bind(&key).bind(jiff::Timestamp::now().to_string()).execute(&mut *db).await?;
     } else {
         let title = str_key(v, "title")?.trim_matches(' ');
         check((1..=200).contains(&title.chars().count()) && str_key(v, "sha256")? == p.hash)?;
@@ -333,15 +333,15 @@ async fn apply(db: &mut PgConnection, input: ActionInput, h5p: bool) -> Result<V
             return Ok(json!(true));
         }
         if h5p {
-            sqlx::query("update private.materials_do_practice set title=$2,practice=$3,published_at=now() where version_id=$1::text::uuid")
- .bind(&key).bind(title).bind(practice).execute(&mut *db).await?;
+            sqlx::query("update private.materials_do_practice set title=$2,practice=$3,published_at=$4::text::timestamptz where version_id=$1::text::uuid")
+ .bind(&key).bind(title).bind(practice).bind(jiff::Timestamp::now().to_string()).execute(&mut *db).await?;
         } else {
             let count=sqlx::query("select 1 from private.materials_do_publish where published_at is not null and withdrawn_at is null limit 20").fetch_all(&mut *db).await?.len();
             if count >= 20 {
                 return Err(CONFLICT);
             }
-            sqlx::query("update private.materials_do_publish set title=$2,lessons=$3::text::jsonb,published_at=now(),playback=$4 where version_id=$1::text::uuid")
- .bind(&key).bind(title).bind(v["lessons"].to_string()).bind(if runtime{"runtime"}else{"static"}).execute(&mut *db).await?;
+            sqlx::query("update private.materials_do_publish set title=$2,lessons=$3::text::jsonb,published_at=$5::text::timestamptz,playback=$4 where version_id=$1::text::uuid")
+ .bind(&key).bind(title).bind(v["lessons"].to_string()).bind(if runtime{"runtime"}else{"static"}).bind(jiff::Timestamp::now().to_string()).execute(&mut *db).await?;
         }
     }
     let prefix = if h5p { "h5p" } else { "scorm" };

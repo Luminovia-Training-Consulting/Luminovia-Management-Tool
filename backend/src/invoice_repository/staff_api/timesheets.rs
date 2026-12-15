@@ -108,7 +108,9 @@ pub(super) async fn read(db: &mut PgConnection, p: Period) -> Result<Value> {
     }
     let tz = TimeZone::get(&zone).map_err(|_| INVALID)?;
     let start = utc(midnight(from, &tz)?);
-    let end = utc(midnight(until, &tz)?);
+    let until_at = midnight(until, &tz)?;
+    let end = utc(until_at);
+    let session_cutoff = utc(until_at.min(jiff::Timestamp::now()));
     let rows = sqlx::query(
         "select id::text,session_id::text,lecturer_id::text,starts_at::text,ends_at::text,break_minutes,
          note,state,version,reviewed_by::text,reviewed_at::text,review_note,created_at::text,updated_at::text,
@@ -126,9 +128,9 @@ pub(super) async fn read(db: &mut PgConnection, p: Period) -> Result<Value> {
     let slots = sqlx::query(
         "select id::text,claim_id::text,job_id::text,title,starts_at::text,ends_at::text,time_zone,invoiced
          from private.staff_time_sessions s
-         where s.starts_at<$1::text::timestamptz and s.ends_at>$2::text::timestamptz and s.starts_at<now()
+         where s.starts_at<$1::text::timestamptz and s.ends_at>$2::text::timestamptz
          order by s.starts_at,s.id limit 501"
-    ).bind(end).bind(start).fetch_all(db).await?;
+    ).bind(session_cutoff).bind(start).fetch_all(db).await?;
     if slots.len() > 500 {
         return Err(ReadError::TooLarge);
     }

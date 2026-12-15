@@ -287,9 +287,10 @@ async fn finish(db: &mut PgConnection, p: Finish) -> Result<Value> {
     ) {
         return Err(BAD);
     }
+    let observed = utc(Timestamp::now());
     let Some(attempts)=sqlx::query_scalar::<_,i32>("select attempts from private.webhook_queue
-        where id=$1::text::uuid and lease_token=$2::text::uuid and state='pending' and available_at>statement_timestamp() for update")
-        .bind(&p.p_id).bind(&p.p_token).fetch_optional(&mut *db).await? else{return Ok(Value::Null)};
+        where id=$1::text::uuid and lease_token=$2::text::uuid and state='pending' and available_at>$3::text::timestamptz for update")
+        .bind(&p.p_id).bind(&p.p_token).bind(observed).fetch_optional(&mut *db).await? else{return Ok(Value::Null)};
     if !(1..=5).contains(&attempts) {
         return Err(INVALID);
     }
