@@ -1,21 +1,22 @@
 //! Weight totals after grouping. Submitted requests and published offers round separately.
 use super::{Date, MAX_PAYMENTS, Month, ReadError, TimeZone, Timestamp, add, cents, local};
-use crate::{invoice_repository::commission::daily, platform_split::Budget};
+use crate::{
+    invoice_repository::{commission::daily, vacancies},
+    platform_split::Budget,
+};
 use sqlx::{PgConnection, Row, postgres::PgRow};
 use std::collections::{BTreeMap, HashMap};
 
 const OFFERS: &str = "select job_id::text,capacity::bigint,currency,rate_unit::text,total_amount::text,
  time_zone,starts_at::text,pricing_mode,offer_rate::text,offer_total::text,fixed::text,daily::text,
- platform_percent_override::text,regular_percent::text from private.forecast_offer_inputs
+ platform_percent_override::text,regular_percent::text,claim_deadline::text from private.forecast_offer_inputs
  where starts_at >= $1::text::timestamptz and starts_at < $2::text::timestamptz
- and starts_at > $3::text::timestamptz and (claim_deadline is null or claim_deadline > $3::text::timestamptz)
- limit $4";
+ and starts_at > $3::text::timestamptz";
 const REQUESTS: &str =
     "select currency,amount,sessions::text from private.forecast_request_inputs limit $1";
 const SLOTS: &str =
     "select job_id::text,starts_at::text,ends_at::text from private.forecast_schedule
  where job_id=any($1::text[]::uuid[]) limit $2";
-const FILLED: &str = "select job_id::text from private.forecast_positions where job_id=any($1::text[]::uuid[]) limit $2";
 
 #[derive(Default)]
 pub(super) struct Pipeline {
@@ -49,51 +50,26 @@ impl Inputs {
     ) -> Result<Self, ReadError> {
         let limit = MAX_PAYMENTS as i64 + 1;
         let now = Timestamp::now();
-        let offers = bounded(
+        let offers = vacancies::available(
+            tx,
             sqlx::query(OFFERS)
                 .bind(start)
                 .bind(end)
-                .bind(now.to_string())
-                .bind(limit)
-                .fetch_all(&mut *tx)
-                .await?,
-        )?;
-        let ids = offers
-            .iter()
-            .map(|row| row.try_get::<&str, _>("job_id"))
-            .collect::<Result<Vec<_>, _>>()?;
-        let mut taken = HashMap::<String, i64>::new();
-        if !ids.is_empty() {
-            let positions = bounded(
-                sqlx::query_scalar::<_, String>(FILLED)
-                    .bind(ids)
-                    .bind(limit)
-                    .fetch_all(&mut *tx)
-                    .await?,
-            )?;
-            for id in positions {
-                *taken.entry(id).or_default() += 1;
-            }
-        }
+                .bind(now.to_string()),
+            vacancies::Scope::Forecast,
+            now,
+        )
+        .await?;
         // Confirmed jobs can remain published. Ignore them before reading
         // sessions so their schedules cannot exhaust the projection limit.
-        let mut available = Vec::with_capacity(offers.len());
         let mut daily_ids = Vec::new();
-        for row in offers {
+        for (row, _) in &offers {
             let id: &str = row.try_get("job_id")?;
-            let vacancies = row
-                .try_get::<i64, _>("capacity")?
-                .checked_sub(taken.get(id).copied().unwrap_or_default())
-                .ok_or(ReadError::Invalid)?;
-            if vacancies <= 0 {
-                continue;
-            }
             if row.try_get::<Option<&str>, _>("daily")?.is_some()
                 && row.try_get::<Option<&str>, _>("fixed")?.is_none()
             {
                 daily_ids.push(id.to_owned());
             }
-            available.push((row, vacancies));
         }
         let slots = if daily_ids.is_empty() {
             vec![]
@@ -118,7 +94,7 @@ impl Inputs {
         };
         Ok(Self {
             now,
-            offers: available,
+            offers,
             slots,
             requests,
         })

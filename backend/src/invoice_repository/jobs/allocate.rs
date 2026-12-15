@@ -188,11 +188,11 @@ impl Command {
         let deadline = if self.replacement {
             None
         } else {
-            instant_field(&job, "claim_deadline")?
+            job.try_get::<Option<&str>,_>("claim_deadline")?
         };
         if !draft && state != "published" && !(market && matches!(state, "draft" | "filled"))
             || flag(&job, "archived")?
-            || deadline.is_some_and(|t| t <= now)
+            || !super::super::vacancies::before_deadline(deadline,now)?
         {
             return Ok(status("unavailable"));
         }
@@ -251,7 +251,7 @@ impl Command {
         };
         let now = Timestamp::now();
         if dates.first <= now.as_microsecond()
-            || deadline.is_some_and(|t| t <= now)
+            || !super::super::vacancies::before_deadline(deadline,now)?
             || restricted(&job, &person, now)?
         {
             return Ok(status("unavailable"));

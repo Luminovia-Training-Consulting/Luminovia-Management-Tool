@@ -10,7 +10,7 @@ use crate::{
 };
 use serde_json::{Value, json};
 use sqlx::Row;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
 
 #[derive(Default)]
 struct Balance {
@@ -147,18 +147,13 @@ impl Calendar {
 }
 pub(super) fn render(ctx: Context, f: Facts) -> Result<Vec<u8>, ReadError> {
     let mut cal = Calendar::new(&ctx)?;
-    let mut first = HashMap::<String, Timestamp>::with_capacity(f.sessions.len());
-    for (id, start, end) in f.sessions {
+    for (_id, start, end) in f.sessions {
         let start = stamp(&start)?;
-        first
-            .entry(id)
-            .and_modify(|at| *at = (*at).min(start))
-            .or_insert(start);
         cal.session(&ctx, start, stamp(&end)?)?;
     }
     for row in f.claims {
         let id: &str = row.try_get("id")?;
-        let at = first.remove(id).ok_or(ReadError::Invalid)?;
+        let at = stamp(row.try_get("first_start")?)?;
         let period = usize::from(at >= ctx.now);
         let month = cal.month(&ctx, at)?;
         month.assignments[period] += 1;
@@ -195,13 +190,13 @@ pub(super) fn render(ctx: Context, f: Facts) -> Result<Vec<u8>, ReadError> {
             }
         }
     }
-    let mut taken = HashMap::<String, i64>::with_capacity(f.occupied.len());
-    for job in f.occupied {
-        *taken.entry(job).or_default() += 1;
-    }
-    for (job, start, capacity) in f.jobs {
-        let free = (capacity - taken.get(&job).copied().unwrap_or_default()).max(0);
-        cal.month(&ctx, stamp(&start)?)?.positions += free;
+    for (row, vacancies) in f.jobs {
+        let start: &str = row.try_get("starts_at")?;
+        let month = cal.month(&ctx, stamp(start)?)?;
+        month.positions = month
+            .positions
+            .checked_add(vacancies)
+            .ok_or(ReadError::Invalid)?;
     }
     for (at, code, amount) in f.payments {
         cal.cash(&ctx, stamp(&at)?, &code, &amount, false, false)?;

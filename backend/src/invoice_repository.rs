@@ -155,6 +155,7 @@ mod period;
 pub use analytics::AnalyticsRequest;
 mod commission;
 mod forecast;
+mod vacancies;
 mod staff;
 mod summary;
 pub use commission::CommissionRequest;

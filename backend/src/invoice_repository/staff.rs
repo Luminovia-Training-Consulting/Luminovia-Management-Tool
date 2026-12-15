@@ -103,21 +103,33 @@ pub(super) async fn anchors(
     if jobs.is_empty() {
         return Ok(first);
     }
-    let rows: Vec<(String, String, String)> = bounded(
-        sqlx::query_as(
-            "select job_id::text,starts_at::text,claim_id::text from private.forecast_claim_inputs
+    let mut rows = sqlx::query(
+        "select job_id::text,starts_at::text,claim_id::text from private.forecast_claim_inputs
          where company_internal and job_id=any($1::text[]::uuid[]) limit $2",
-        )
-        .bind(jobs.into_iter().collect::<Vec<_>>())
-        .bind(limit)
-        .fetch_all(db)
-        .await?,
-    )?;
-    for (job, start, claim) in rows {
+    )
+    .bind(jobs.into_iter().collect::<Vec<_>>())
+    .bind(limit)
+    .fetch(db);
+    let mut count = 0usize;
+    while let Some(row) = std::future::poll_fn(|cx| rows.as_mut().poll_next(cx)).await {
+        let row = row?;
+        count += 1;
+        if count > MAX_PAYMENTS {
+            return Err(ReadError::TooLarge);
+        }
+        let job: String = row.try_get("job_id")?;
+        let start: String = row.try_get("starts_at")?;
+        let claim: String = row.try_get("claim_id")?;
         let candidate = (stamp(&start)?, claim);
-        let current = first.entry(job).or_insert_with(|| candidate.clone());
-        if candidate < *current {
-            *current = candidate;
+        match first.entry(job) {
+            std::collections::hash_map::Entry::Vacant(entry) => {
+                entry.insert(candidate);
+            }
+            std::collections::hash_map::Entry::Occupied(mut entry) => {
+                if candidate < *entry.get() {
+                    entry.insert(candidate);
+                }
+            }
         }
     }
     Ok(first)

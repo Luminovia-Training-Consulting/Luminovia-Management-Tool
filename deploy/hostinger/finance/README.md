@@ -189,11 +189,24 @@ authorized records by local calendar month. LMS totals cover the complete filter
 Assessment metrics are restricted to staff and teaching scopes and suppress
 each population with fewer than three learners. Company responses omit assessments.
 
+Analytics books the full confirmed amount once, in the period containing the
+first unreleased session. Later sessions contribute their elapsed time within
+the selected period. A session crossing midnight or a reporting boundary
+does not create another assignment. Internal course revenue follows the
+earliest confirmed claim across teachers, with the claim ID breaking ties.
+
 ### Forecast
 
 The forecast private views are restricted to the dedicated session login with an active
 finance manager. Gross access is checked separately. Keep this schema out of
 the exposed PostgREST schema list. No write permission is required.
+
+Forecast and analytics share the Rust vacancy calculation. An offer stops
+counting at the first session start or claim deadline, whichever comes first.
+A missing deadline or positive infinity leaves the session start as the
+cutoff. Confirmed positions reduce capacity even while a job is still
+published. Each report uses its own authorized views. Expired offers are
+discarded while streaming, before the position and daily schedule lookups.
 
 Rust groups confirmed assignments and payments by the profile time zone.
 A course price on an internal job belongs to its earliest active assignment.

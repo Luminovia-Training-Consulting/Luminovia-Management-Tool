@@ -19,7 +19,7 @@ pub(super) async fn resolve(
  teaching_language,languages,required,qualifications,evidence,exempt from private.notice_offers where id=any($1::text[]::uuid[])")
  .bind(ids).fetch_all(&mut *db).await?{
  if row.try_get::<&str,_>("status")?!="published"||row.try_get::<bool,_>("urgent")?{continue}
- if let Some(deadline)=row.try_get::<Option<&str>,_>("claim_deadline")?&&deadline!="infinity"&&(deadline=="-infinity"||stamp(deadline)?<=s.at){continue}
+ if !crate::invoice_repository::vacancies::before_deadline(row.try_get("claim_deadline")?,s.at)?{continue}
  offers.insert(row.try_get("id")?,row);
  }
     if offers.is_empty() {

@@ -2,12 +2,13 @@
 mod project;
 use super::{
     InvoiceRepository, InvoiceSession, MAX_PAYMENTS, ReadError, parse_uuid_bytes,
-    period::{bounded, date, midnight},
+    period::{bounded, date, midnight, stamp},
+    vacancies,
 };
 use jiff::{Timestamp, civil::Date, tz::TimeZone};
 use serde::Deserialize;
 use serde_json::json;
-use sqlx::postgres::PgRow;
+use sqlx::{Row, postgres::PgRow};
 use std::collections::HashSet;
 
 #[derive(Clone, Copy, PartialEq, Deserialize)]
@@ -83,8 +84,7 @@ struct Facts {
     sessions: Vec<Session>,
     claims: Vec<PgRow>,
     anchors: super::staff::Anchors,
-    jobs: Vec<(String, String, i64)>,
-    occupied: Vec<String>,
+    jobs: Vec<(PgRow, i64)>,
     payments: Vec<Cash>,
     repayments: Vec<Cash>,
     receipts: Vec<(String, String, String, Option<String>)>,
@@ -93,17 +93,18 @@ struct Facts {
 const SESSIONS:&str="select id::text,starts_at::text,ends_at::text from private.analytics_sessions
  where starts_at < $2::text::timestamptz and ends_at > $1::text::timestamptz
  and ($3::text::uuid is null or lecturer_id=$3::text::uuid) and ($4::text::uuid is null or organisation_id=$4::text::uuid) limit $5";
-// A claim with an earlier active slot contributes elapsed time only. The
-// existence predicate restricts the row set without reading unbounded history.
+// Fetch one original start per authorized claim, even when the report
+// begins mid-course. Rust books the full claim only in its starting period.
 const CLAIMS:&str="select c.id::text,c.job_id::text,c.currency,c.company_internal,c.total_amount::text,
- c.revised_total,c.gross_total_amount::text,c.internal_amount::text from private.analytics_claims c
- where c.id=any($1::text[]::uuid[]) and ($3::text::uuid is null or c.lecturer_id=$3::text::uuid)
- and ($4::text::uuid is null or c.organisation_id=$4::text::uuid) and not exists(select from private.analytics_sessions s
- where s.id=c.id and s.starts_at<$2::text::timestamptz) limit $5";
-const JOBS: &str = "select id::text,starts_at::text,capacity::bigint from private.analytics_jobs
+ c.revised_total,c.gross_total_amount::text,c.internal_amount::text,slot.starts_at::text as first_start
+ from private.analytics_claims c
+ cross join lateral (select s.starts_at from private.analytics_sessions s
+ where s.id=c.id order by s.starts_at limit 1) slot
+ where c.id=any($1::text[]::uuid[]) and ($2::text::uuid is null or c.lecturer_id=$2::text::uuid)
+ and ($3::text::uuid is null or c.organisation_id=$3::text::uuid) limit $4";
+const JOBS: &str = "select id::text as job_id,starts_at::text,capacity::bigint,claim_deadline::text from private.analytics_jobs
  where starts_at >= $1::text::timestamptz and starts_at < $2::text::timestamptz
- and ($3::text::uuid is null or organisation_id=$3::text::uuid)
- and (claim_deadline is null or claim_deadline > $4::text::timestamptz) limit $5";
+ and ($3::text::uuid is null or organisation_id=$3::text::uuid)";
 const PAYMENTS: &str = "select paid_at::text,currency,amount::text from private.analytics_payments
  where paid_at >= $1::text::timestamptz and paid_at < $2::text::timestamptz
  and ($3::text::uuid is null or user_id=$3::text::uuid) limit $4";
@@ -219,35 +220,39 @@ impl InvoiceRepository {
             .map(|(id, ..)| id.as_str())
             .collect::<HashSet<_>>();
         if !ids.is_empty() {
-            facts.claims = bounded(
-                sqlx::query(CLAIMS)
-                    .bind(ids.into_iter().collect::<Vec<_>>())
-                    .bind(&start)
-                    .bind(&owner)
-                    .bind(&org)
-                    .bind(limit)
-                    .fetch_all(&mut *tx)
-                    .await?,
-            )?;
+            let mut rows = sqlx::query(CLAIMS)
+                .bind(ids.into_iter().collect::<Vec<_>>())
+                .bind(&owner)
+                .bind(&org)
+                .bind(limit)
+                .fetch(&mut *tx);
+            let mut seen = HashSet::new();
+            while let Some(row) = std::future::poll_fn(|cx| rows.as_mut().poll_next(cx)).await {
+                let row = row?;
+                if !seen.insert(row.try_get::<String, _>("id")?) {
+                    return Err(ReadError::Invalid);
+                }
+                let first = stamp(row.try_get("first_start")?)?;
+                if first >= begin && first < end {
+                    facts.claims.push(row);
+                }
+            }
+            drop(rows);
             if ctx.margin() {
                 facts.anchors = super::staff::anchors(&mut tx, &facts.claims, limit).await?;
             }
         }
         if ctx.jobs && now < end {
-            facts.jobs = bounded(
-                sqlx::query_as(JOBS)
+            facts.jobs = vacancies::available(
+                &mut tx,
+                sqlx::query(JOBS)
                     .bind(begin.max(now).to_string())
                     .bind(&stop)
-                    .bind(&org)
-                    .bind(now.to_string())
-                    .bind(limit)
-                    .fetch_all(&mut *tx)
-                    .await?,
-            )?;
-            let ids: Vec<_> = facts.jobs.iter().map(|(id, ..)| id.as_str()).collect();
-            if !ids.is_empty() {
-                facts.occupied=bounded(sqlx::query_scalar("select job_id::text from private.analytics_taken where job_id=any($1::text[]::uuid[]) limit $2").bind(ids).bind(limit).fetch_all(&mut *tx).await?)?;
-            }
+                    .bind(&org),
+                vacancies::Scope::Analytics,
+                now,
+            )
+            .await?;
         }
         if ctx.lecturer_cash && begin <= now {
             facts.payments = bounded(
