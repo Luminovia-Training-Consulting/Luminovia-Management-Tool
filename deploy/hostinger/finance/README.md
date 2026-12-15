@@ -17,6 +17,22 @@ portal operations. Keep their requests on the Rust ingress when the opt-in is
 enabled. Do not route token endpoints through the legacy Edge handler. Verify
 the origin and installation ID match before enabling the flag.
 
+The same switch sends the following account operations straight to Rust.
+The user bearer is verified through Supabase Auth and each operation applies
+its own installation, role and membership checks.
+
+| Method | Path under `/backend/functions/v1/accounts/v1` |
+| --- | --- |
+| GET, PATCH | `/me` |
+| GET | `/roles`, `/users` |
+| PUT | `/users/{id}/roles` |
+| PATCH | `/users/{id}/status` |
+| PUT, DELETE | `/users/{id}/organisations/{organisationId}` |
+
+The user list accepts one each of `q`, `limit` and `offset`. The limit is
+1–100 and the offset is 0–100000. Account creation, Academy, invitation and
+deletion flows still need the accounts Edge function. Keep it installed.
+
 The managed deployment uses the [native-only preflight](../../../docs/architecture/revamp/native-only-preflight.md).
 This section also covers an isolated loopback rehearsal. Starting the standalone
 unit leaves gateway routing unchanged. Use a compatible Linux builder and

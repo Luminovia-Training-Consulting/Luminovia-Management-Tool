@@ -1,5 +1,6 @@
 //! Browser and session API aliases use exactly the same authenticated router,
 //! limits and scoped database connections as the native POST endpoints.
+mod accounts;
 mod decision;
 mod input;
 mod response;
@@ -61,11 +62,8 @@ pub(crate) fn configured(
 type Failure = (StatusCode, &'static str);
 
 async fn ingress(State(gateway): State<Arc<Gateway>>, request: Request, next: Next) -> Response {
-    if !request
-        .uri()
-        .path()
-        .starts_with("/functions/v1/portal-api/")
-    {
+    let path = request.uri().path();
+    if !path.starts_with("/functions/v1/portal-api/") && !path.starts_with(accounts::PREFIX) {
         return next.run(request).await;
     }
     let mut headers = HeaderMap::new();
@@ -117,6 +115,9 @@ async fn dispatch(
         );
     }
     let uri = request.uri().clone();
+    if uri.path().starts_with(accounts::PREFIX) {
+        return accounts::dispatch(request, next, headers).await;
+    }
     let Some(route) = decision::resolve(
         uri.path(),
         request.method().as_str(),
@@ -175,6 +176,18 @@ async fn dispatch(
         .and_then(Result::ok)
         .ok_or((StatusCode::SERVICE_UNAVAILABLE, "service_unavailable"));
     }
+    let response = forward(next, operation, auth, body, read).await?;
+    Ok(response::translate(response).await)
+}
+
+// Both alias families use the same bearer authentication and scoped RPC router.
+async fn forward(
+    next: Next,
+    operation: &str,
+    auth: HeaderValue,
+    body: Vec<u8>,
+    read: bool,
+) -> Result<Response, Failure> {
     let rpc = axum::http::Request::post(format!("/rest/v1/rpc/{operation}"))
         .header(header::AUTHORIZATION, auth)
         .header(header::CONTENT_TYPE, "application/json")
@@ -188,5 +201,5 @@ async fn dispatch(
             .await
             .map_err(|_| (StatusCode::SERVICE_UNAVAILABLE, "service_unavailable"))?
     };
-    Ok(response::translate(response).await)
+    Ok(response)
 }

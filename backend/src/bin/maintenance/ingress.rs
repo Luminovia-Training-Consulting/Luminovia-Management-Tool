@@ -400,6 +400,30 @@ transport http {
 dial_timeout 2s
 response_header_timeout 12s
 }
+}
+@nativeAccountUser {
+expression `"{$PORTAL_RUST_PORTAL_INGRESS:0}" == "1" && "{$PORTAL_RUST_STORAGE_ONLY:0}" == "1" && {http.request.orig_uri}.matches("^/backend/functions/v1/accounts/v1/(me|roles|users|users/[0-9a-fA-F-]+/(roles|status|organisations/[0-9a-fA-F-]+))([?].*)?$")`
+method GET PATCH PUT DELETE OPTIONS
+path /functions/v1/accounts/v1/*
+}
+reverse_proxy @nativeAccountUser unix//srv/.platform-finance.sock {
+header_up -Cookie
+header_up -Referer
+header_up -apikey
+header_up -sb-api-key
+header_up -Forwarded
+header_up -X-Forwarded-For
+header_up -X-Forwarded-Host
+header_up -X-Forwarded-Proto
+header_up -X-Real-IP
+header_up -Proxy-Authorization
+header_up -X-API-Key
+header_up -X-Supabase-Api-Key
+header_up -X-Auth-Token
+transport http {
+dial_timeout 2s
+response_header_timeout 12s
+}
 }"#;
 
 const ACADEMY_OVERLAY: &str = r#"(academy_pwa_asset) {
@@ -537,6 +561,7 @@ fn validate(raw: &str) -> Result<(), &'static str> {
                 || line.contains("@nativeLogin")
                 || line.contains("@nativeMailAdmin")
                 || line.contains("@nativePortal")
+                || line.contains("@nativeAccountUser")
                 || line.contains("@storageRecovery")
                 || line.contains("@publicApi")
             {
