@@ -40,3 +40,33 @@ The worker's direct route does not bypass caller authorization, installation
 scope, invitation reservation, or identity completion checks. Remove the
 approval marker and stop the socket before rotating the credential or
 reverting the route.
+
+## Account and Academy invitations
+
+The existing invite HTTP service can also take over the following POST
+requests and their preflights under /backend/functions/v1/accounts/v1.
+
+- invitations and invitations/{id}/retry
+- company-participant-invitations
+- academy/users, academy/company-invitations and academy/invitations/{id}/retry
+
+Keep the lecturer ingress and storage-only profile active. Configure
+LUMINOVIA_INVITE_ACCOUNTS_HTTP=1 and set LUMINOVIA_INVITE_PUBLISHABLE_KEY
+to the installation's SUPABASE_PUBLISHABLE_KEY in the root-only invite-http.env
+file. Keep the existing identity IPC credential and Auth service credential.
+Restart the worker and confirm its fixed local TLS connection can reach
+Supabase Auth and the portal RPC routes. Browser requests must originate from
+the configured portal. API clients may omit Origin and still need a user token.
+
+After provisioning, install /etc/luminovia/invite-http/accounts.approved
+as a root-owned regular file without group or world write access. Set
+PORTAL_RUST_ACCOUNT_INVITES_INGRESS=1 in web.env and selfhost.env and recreate
+both services together. The Edge runtime refuses these routes while the flag
+is set. Other accounts endpoints still require the accounts function.
+
+The caller's session authorizes the reservation. Retry uses the stored role
+and organisation. A company request returns a generic acknowledgement to
+avoid disclosing account existence. Academy password creation keeps the
+password in the Auth adapter. Only a confirmed cleanup decision can remove a
+newly provisioned identity. Mail failure after successful creation leaves the
+account intact.

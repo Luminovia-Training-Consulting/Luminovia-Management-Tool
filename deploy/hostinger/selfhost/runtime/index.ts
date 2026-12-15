@@ -403,6 +403,11 @@ Deno.serve({onError}, async (req: Request) => {
         service_name === "calendar-feed" &&
         pathname === "/calendar-feed" &&
         req.method === "GET";
+    // Never dispatch an invitation twice during a native handover.
+    if ((Deno.env.get("PORTAL_RUST_ACCOUNT_INVITES_INGRESS") ?? "0") !== "0" &&
+        /^\/accounts\/v1\/(?:invitations|company-participant-invitations|academy\/(?:users|company-invitations|invitations))(?:\/|$)/.test(pathname.replace(/\/{2,}/g, "/"))) {
+        return Response.json({error:"service_unavailable"},{status:503,headers:{"cache-control":"no-store"}});
+    }
     // A native tool request must never be processed again by an Edge worker.
     if ((Deno.env.get("PORTAL_RUST_LTI_INGRESS") ?? "0") !== "0" &&
         /^\/learning-lti\/(?:token|memberships|ags)(?:\/|$)/i.test(pathname)) {

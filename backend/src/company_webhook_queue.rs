@@ -35,7 +35,7 @@ impl From<IpcError> for QueueError {
             IpcError::Peer => Self::PeerRejected,
             IpcError::Large => Self::RequestTooLarge,
             IpcError::Reply => Self::InvalidReply,
-            IpcError::Server => Self::ServerRejected,
+            IpcError::Declined(_) | IpcError::Server => Self::ServerRejected,
         }
     }
 }

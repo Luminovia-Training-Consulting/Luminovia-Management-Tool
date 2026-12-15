@@ -26,12 +26,15 @@ pub(super) async fn serve(
     auth: Arc<InviteAuth>,
     delivery: Arc<Semaphore>,
     enabled: bool,
+    accounts: bool,
 ) {
     let service = service_fn(move |request| {
         let store = store.clone();
         let auth = auth.clone();
         let delivery = delivery.clone();
-        async move { Ok::<_, io::Error>(handle(request, store, auth, delivery, enabled).await) }
+        async move {
+            Ok::<_, io::Error>(handle(request, store, auth, delivery, enabled, accounts).await)
+        }
     });
     let mut connection = http1::Builder::new();
     connection.keep_alive(false);
@@ -46,24 +49,39 @@ async fn handle(
     auth: Arc<InviteAuth>,
     delivery: Arc<Semaphore>,
     enabled: bool,
+    accounts: bool,
 ) -> Response<Full<Bytes>> {
+    let account_path = accounts
+        .then(|| {
+            request
+                .uri()
+                .path()
+                .strip_prefix("/functions/v1/accounts/v1/")
+        })
+        .flatten()
+        .map(str::to_owned);
     if request.uri().authority().is_some()
         || request.uri().scheme().is_some()
-        || request.uri().path() != ROUTE
+        || (account_path.is_none() && request.uri().path() != ROUTE)
     {
         return reply(StatusCode::NOT_FOUND, json!({"error":"not_found"}), None);
     }
     let headers = request.headers();
     let origin = single_header(headers, "origin");
     let allowed_origin = origin.filter(|value| *value == store.origin());
-    if allowed_origin.is_none() {
+    if allowed_origin.is_none() && (account_path.is_none() || headers.contains_key("origin")) {
         return reply(
             StatusCode::FORBIDDEN,
             json!({"error":"origin_not_allowed"}),
             None,
         );
     }
-    let mut response_headers = cors_headers(allowed_origin.unwrap_or_default());
+    let mut response_headers = allowed_origin.map(cors_headers).unwrap_or_default();
+    response_headers.insert(
+        header::REFERRER_POLICY,
+        HeaderValue::from_static("no-referrer"),
+    );
+    response_headers.insert(header::VARY, HeaderValue::from_static("Origin"));
     match request.method().as_str() {
         "OPTIONS" => return response(StatusCode::NO_CONTENT, Bytes::new(), response_headers),
         "POST" => {}
@@ -76,7 +94,7 @@ async fn handle(
             );
         }
     }
-    if !enabled {
+    if !enabled && account_path.is_none() {
         return json_response(
             StatusCode::SERVICE_UNAVAILABLE,
             json!({"error":"invitations_disabled"}),
@@ -96,6 +114,42 @@ async fn handle(
             );
         }
     };
+    if let Some(path) = account_path {
+        let media = single_header(headers, "content-type")
+            .and_then(|v| v.split(';').next())
+            .is_some_and(|v| v.trim().eq_ignore_ascii_case("application/json"));
+        let fail = |code, error: &str| {
+            json_response(code, json!({"error":error}), response_headers.clone())
+        };
+        if !media {
+            return fail(StatusCode::UNSUPPORTED_MEDIA_TYPE, "json_required");
+        }
+        if bearer.len() > 16384 || bearer.starts_with("sb_secret_") {
+            return fail(StatusCode::UNAUTHORIZED, "authentication_required");
+        }
+        let bytes = match Limited::new(request.into_body(), 16384).collect().await {
+            Ok(data) => data.to_bytes(),
+            Err(_) => return fail(StatusCode::PAYLOAD_TOO_LARGE, "request_too_large"),
+        };
+        let Ok(input) = serde_json::from_slice::<Value>(&bytes) else {
+            return fail(StatusCode::BAD_REQUEST, "invalid_request");
+        };
+        let Ok(permit) = delivery.try_acquire_owned() else {
+            return fail(StatusCode::SERVICE_UNAVAILABLE, "service_unavailable");
+        };
+        let task = tokio::spawn(async move {
+            let _slot = permit;
+            dispatch_account(&store, &auth, &bearer, &input, &path, enabled).await
+        });
+        let Ok((code, data)) = task.await else {
+            return fail(StatusCode::SERVICE_UNAVAILABLE, "service_unavailable");
+        };
+        return json_response(
+            StatusCode::from_u16(code).unwrap_or(StatusCode::SERVICE_UNAVAILABLE),
+            data,
+            response_headers,
+        );
+    }
     let permissions = match store.permissions(&bearer).await {
         Ok(permissions) => permissions,
         Err(401 | 403) => {
@@ -288,4 +342,56 @@ fn response(status: StatusCode, body: Bytes, mut headers: HeaderMap) -> Response
     *response.status_mut() = status;
     *response.headers_mut() = std::mem::take(&mut headers);
     response
+}
+
+async fn dispatch_account(
+    store: &InviteStore,
+    auth: &InviteAuth,
+    token: &str,
+    input: &Value,
+    path: &str,
+    enabled: bool,
+) -> (u16, Value) {
+    let parts = path.split('/').collect::<Vec<_>>();
+    match parts.as_slice() {
+        ["academy", kind @ ("users" | "company-invitations")] => {
+            return super::academy_invite::handle(
+                store,
+                auth,
+                token,
+                input,
+                *kind == "company-invitations",
+                None,
+                enabled,
+            )
+            .await;
+        }
+        ["academy", "invitations", id, "retry"] => {
+            return super::academy_invite::handle(
+                store,
+                auth,
+                token,
+                input,
+                false,
+                Some(id),
+                enabled,
+            )
+            .await;
+        }
+        ["invitations"] | ["company-participant-invitations"] | ["invitations", _, "retry"] => {}
+        _ => return (404, json!({"error":"not_found"})),
+    }
+    match store.rpc(token, "account_me", &json!({})).await {
+        Ok(v) if v.is_object() => {}
+        Err(401 | 403) | Ok(_) => return (401, json!({"error":"authentication_required"})),
+        Err(_) => return (503, json!({"error":"service_unavailable"})),
+    }
+    if !enabled {
+        return (503, json!({"error":"invitations_disabled"}));
+    }
+    if path == "company-participant-invitations" {
+        super::company_invite::handle(store, auth, token, input).await
+    } else {
+        super::account_invite::handle(store, auth, token, input, parts.get(1).copied()).await
+    }
 }

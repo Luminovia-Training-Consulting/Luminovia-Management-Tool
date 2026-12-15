@@ -831,6 +831,12 @@ export function createRelease(options) {
         throw new Error("PORTAL_RUST_DOCUMENTS_INGRESS must be 0 or 1.");
     if (documentsIngress === "1" && !storageOnly)
         throw new Error("Native documents ingress requires storage-only mode.");
+    const accountInvitesIngress = process.env.PORTAL_RUST_ACCOUNT_INVITES_INGRESS ?? "0";
+    const inviteIngress = process.env.PORTAL_RUST_INVITE_INGRESS ?? "0";
+    if (!["0", "1"].includes(accountInvitesIngress))
+        throw new Error("PORTAL_RUST_ACCOUNT_INVITES_INGRESS must be 0 or 1.");
+    if (accountInvitesIngress === "1" && (inviteIngress !== "1" || !storageOnly))
+        throw new Error("Native account invitation ingress requires invite ingress and storage-only mode.");
     const deliverySetting = process.env.PORTAL_RUST_DELIVERY_ONLY ?? "0";
     if (deliverySetting !== "0" && deliverySetting !== "1")
         throw new Error("PORTAL_RUST_DELIVERY_ONLY must be 0 or 1.");

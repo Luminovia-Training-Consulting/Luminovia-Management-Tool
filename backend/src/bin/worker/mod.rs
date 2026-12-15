@@ -1,4 +1,7 @@
+mod academy_invite;
+mod account_invite;
 mod company_http;
+mod company_invite;
 mod dispatch;
 mod document_flow;
 mod document_http;
@@ -217,7 +220,12 @@ async fn run_invitations() -> Result<(), &'static str> {
         _ => return Err(ERROR),
     };
     let store = Arc::new(invite_store::InviteStore::load()?);
-    let auth = Arc::new(invite_auth::InviteAuth::load()?);
+    let accounts = switch(
+        "invite-http",
+        "invite-http",
+        "LUMINOVIA_INVITE_ACCOUNTS_HTTP",
+    )?;
+    let auth = Arc::new(invite_auth::InviteAuth::load(accounts)?);
     let delivery = Arc::new(Semaphore::new(LIMIT as usize));
     let listener = Bound::bind(dir.join("http.sock"))?;
     let mut tasks = JoinSet::new();
@@ -230,8 +238,8 @@ async fn run_invitations() -> Result<(), &'static str> {
             Some(_) = tasks.join_next(), if !tasks.is_empty() => {},
             connection = listener.listener.accept(), if tasks.len() < 12 => {
                 let Ok((stream, _)) = connection else { break Err(ERROR) };
-                let request = invite_http::serve(stream, store.clone(), auth.clone(), delivery.clone(), enabled);
-                tasks.spawn(timeout(Duration::from_secs(44), request));
+                let request = invite_http::serve(stream, store.clone(), auth.clone(), delivery.clone(), enabled,accounts);
+                tasks.spawn(timeout(Duration::from_secs(if accounts {63}else{44}), request));
             }
         }
     };

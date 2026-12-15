@@ -68,6 +68,7 @@ pub(crate) enum Error {
     Large,
     Reply,
     Server,
+    Declined(u16),
 }
 
 pub(crate) struct Client<'a> {
@@ -312,8 +313,15 @@ pub(crate) fn decode_reply(bytes: &[u8]) -> Result<Value, Error> {
     if m.len() != 2 || !m.contains_key("data") || !m.contains_key("error") {
         return Err(Error::Reply);
     }
-    if !m.remove("error").unwrap().is_null() {
-        return Err(Error::Server);
+    let error = m.remove("error").unwrap();
+    if !error.is_null() {
+        return Err(match error.get("code").and_then(Value::as_str) {
+            Some("42501") => Error::Declined(403),
+            Some("22023") => Error::Declined(400),
+            Some("40001" | "PT409") => Error::Declined(409),
+            Some("PT429") => Error::Declined(429),
+            _ => Error::Server,
+        });
     }
     Ok(m.remove("data").unwrap())
 }

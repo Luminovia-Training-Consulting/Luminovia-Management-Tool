@@ -70,6 +70,25 @@ pub(super) async fn post_bounded(
         .send()
         .await
         .map_err(|_| 503u16)?;
+    if response.status().as_u16() == 409
+        && matches!(
+            url.path().rsplit('/').next(),
+            Some("reserve_academy_account" | "academy_reserve_invitation_delivery_retry")
+        )
+    {
+        let mut response = response;
+        let mut bytes = Vec::new();
+        while let Some(chunk) = response.chunk().await.map_err(|_| 503u16)? {
+            if bytes.len().saturating_add(chunk.len()) > 4096 {
+                return Err(409);
+            }
+            bytes.extend_from_slice(&chunk);
+        }
+        let limit = serde_json::from_slice::<Value>(&bytes)
+            .is_ok_and(|v| v["code"] == "PT409" && v["details"] == "academy_seat_limit");
+        // Internal marker only. Academy maps both failures to HTTP 409.
+        return Err(if limit { 460 } else { 409 });
+    }
     if !response.status().is_success() {
         return Err(
             if matches!(response.status().as_u16(), 401 | 403 | 400 | 409 | 429) {

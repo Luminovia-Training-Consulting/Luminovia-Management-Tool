@@ -68,7 +68,9 @@ mod linux {
             crate::worker_ipc::Error::Peer => QueueError::PeerRejected,
             crate::worker_ipc::Error::Large => QueueError::RequestTooLarge,
             crate::worker_ipc::Error::Reply => QueueError::InvalidReply,
-            crate::worker_ipc::Error::Server => QueueError::ServerRejected,
+            crate::worker_ipc::Error::Declined(_) | crate::worker_ipc::Error::Server => {
+                QueueError::ServerRejected
+            }
         }
     }
     /// Borrowed protected key and independently trusted socket identity.

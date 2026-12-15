@@ -29,6 +29,46 @@ pub use invitation_rejection::{definite_rejection, invitation_rejection};
 pub use mail_test_input::mail_test_input;
 pub use reserve::reserve_academy_company_invitation;
 pub use roles_input::role_command;
+
+/// Fixed accounts invitation operations through the authenticated identity
+/// socket. Account HTTP requests cannot choose a worker family or socket path.
+#[cfg(target_os = "linux")]
+pub async fn accounts_invitation_operation(
+    key: &zeroize::Zeroizing<String>,
+    name: &'static str,
+    args: &Value,
+) -> std::result::Result<Value, u16> {
+    use crate::worker_ipc::{Client, Family};
+    use std::{os::unix::fs::MetadataExt, path::Path, time::Duration};
+    use tokio::time::Instant;
+    const ERROR: u16 = 503;
+    let op = match name {
+        "claim_company_participant_invitation"
+        | "finish_company_participant_invitation"
+        | "reserve_academy_company_invitation"
+        | "finish_academy_account"
+        | "academy_reject_invitation_delivery"
+        | "complete_invitation_delivery_failure" => name,
+        "complete_invitation" | "complete_account_invitation" => "complete_invitation",
+        _ => return Err(ERROR),
+    };
+    let dir = Path::new("/run/luminovia-edge/identity");
+    let meta = std::fs::symlink_metadata(dir).map_err(|_| ERROR)?;
+    if !meta.is_dir() || meta.mode() & 0o027 != 0 {
+        return Err(ERROR);
+    }
+    let path = dir.join("identity.sock");
+    let client = Client::new(key, &path, meta.uid(), Family::Identity).map_err(|_| ERROR)?;
+    let start = Instant::now();
+    let wait = Duration::from_secs(12);
+    client
+        .call(op, args, start, start + wait, wait, Ok)
+        .await
+        .map_err(|err| match err {
+            crate::worker_ipc::Error::Declined(status) => status,
+            _ => ERROR,
+        })
+}
 type Tx<'a> = Transaction<'a, Postgres>;
 type Result<T> = std::result::Result<T, ReadError>;
 const DENIED: ReadError = ReadError::Denied;
@@ -198,28 +238,15 @@ pub async fn finish_lecturer_invitation(
     delivered: bool,
     args: &serde_json::Value,
 ) -> std::result::Result<(), &'static str> {
-    use crate::worker_ipc::{Client, Error, Family};
-    use std::{os::unix::fs::MetadataExt, path::Path, time::Duration};
-    use tokio::time::Instant;
-    const ERROR: &str = "unavailable invitation completion";
-    let dir = Path::new("/run/luminovia-edge/identity");
-    let meta = std::fs::symlink_metadata(dir).map_err(|_| ERROR)?;
-    if !meta.is_dir() || meta.mode() & 0o027 != 0 {
-        return Err(ERROR);
-    }
-    let path = dir.join("identity.sock");
-    let client = Client::new(key, &path, meta.uid(), Family::Identity).map_err(|_| ERROR)?;
     let op = if delivered {
         "complete_invitation"
     } else {
         "complete_invitation_delivery_failure"
     };
-    let start = Instant::now();
-    let wait = Duration::from_secs(12);
-    client
-        .call(op, args, start, start + wait, wait, |result| {
-            result.is_null().then_some(()).ok_or(Error::Reply)
-        })
+    let data = accounts_invitation_operation(key, op, args)
         .await
-        .map_err(|_| ERROR)
+        .map_err(|_| "unavailable invitation completion")?;
+    data.is_null()
+        .then_some(())
+        .ok_or("invalid invitation completion")
 }

@@ -537,6 +537,40 @@ dial_timeout 2s
 response_header_timeout 12s
 }
 }
+@nativeAccountInvitesInvalid {
+expression `("{$PORTAL_RUST_ACCOUNT_INVITES_INGRESS:0}" != "0" && "{$PORTAL_RUST_ACCOUNT_INVITES_INGRESS:0}" != "1") || ("{$PORTAL_RUST_ACCOUNT_INVITES_INGRESS:0}" == "1" && ("{$PORTAL_RUST_INVITE_INGRESS:0}" != "1" || "{$PORTAL_RUST_STORAGE_ONLY:0}" != "1"))`
+path /functions/v1/accounts/v1/invitations /functions/v1/accounts/v1/invitations/* /functions/v1/accounts/v1/company-participant-invitations /functions/v1/accounts/v1/company-participant-invitations/* /functions/v1/accounts/v1/academy/users /functions/v1/accounts/v1/academy/users/* /functions/v1/accounts/v1/academy/company-invitations /functions/v1/accounts/v1/academy/company-invitations/* /functions/v1/accounts/v1/academy/invitations /functions/v1/accounts/v1/academy/invitations/*
+}
+respond @nativeAccountInvitesInvalid 503
+@nativeAccountInvitesMalformed {
+expression `"{$PORTAL_RUST_ACCOUNT_INVITES_INGRESS:0}" == "1" && "{$PORTAL_RUST_INVITE_INGRESS:0}" == "1" && "{$PORTAL_RUST_STORAGE_ONLY:0}" == "1" && !{http.request.orig_uri}.matches("^/backend/functions/v1/accounts/v1/(invitations|invitations/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}/retry|company-participant-invitations|academy/users|academy/company-invitations|academy/invitations/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}/retry)([?].*)?$")`
+path /functions/v1/accounts/v1/invitations /functions/v1/accounts/v1/invitations/* /functions/v1/accounts/v1/company-participant-invitations /functions/v1/accounts/v1/company-participant-invitations/* /functions/v1/accounts/v1/academy/users /functions/v1/accounts/v1/academy/users/* /functions/v1/accounts/v1/academy/company-invitations /functions/v1/accounts/v1/academy/company-invitations/* /functions/v1/accounts/v1/academy/invitations /functions/v1/accounts/v1/academy/invitations/*
+}
+respond @nativeAccountInvitesMalformed 404
+@nativeAccountInvites {
+expression `"{$PORTAL_RUST_ACCOUNT_INVITES_INGRESS:0}" == "1" && "{$PORTAL_RUST_INVITE_INGRESS:0}" == "1" && "{$PORTAL_RUST_STORAGE_ONLY:0}" == "1" && {http.request.orig_uri}.matches("^/backend/functions/v1/accounts/v1/(invitations|invitations/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}/retry|company-participant-invitations|academy/users|academy/company-invitations|academy/invitations/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}/retry)([?].*)?$")`
+method POST OPTIONS
+path /functions/v1/accounts/v1/invitations /functions/v1/accounts/v1/invitations/* /functions/v1/accounts/v1/company-participant-invitations /functions/v1/accounts/v1/company-participant-invitations/* /functions/v1/accounts/v1/academy/users /functions/v1/accounts/v1/academy/users/* /functions/v1/accounts/v1/academy/company-invitations /functions/v1/accounts/v1/academy/company-invitations/* /functions/v1/accounts/v1/academy/invitations /functions/v1/accounts/v1/academy/invitations/*
+}
+reverse_proxy @nativeAccountInvites unix//srv/.invite-lecturer.sock {
+header_up -Cookie
+header_up -Referer
+header_up -apikey
+header_up -sb-api-key
+header_up -Forwarded
+header_up -X-Forwarded-For
+header_up -X-Forwarded-Host
+header_up -X-Forwarded-Proto
+header_up -X-Real-IP
+header_up -Proxy-Authorization
+header_up -X-API-Key
+header_up -X-Supabase-Api-Key
+header_up -X-Auth-Token
+transport http {
+dial_timeout 2s
+response_header_timeout 65s
+}
+}
 @nativeAccountUser {
 expression `"{$PORTAL_RUST_PORTAL_INGRESS:0}" == "1" && "{$PORTAL_RUST_STORAGE_ONLY:0}" == "1" && {http.request.orig_uri}.matches("^/backend/functions/v1/accounts/v1/(me|roles|users|users/[0-9a-fA-F-]+/(roles|status|organisations/[0-9a-fA-F-]+))([?].*)?$")`
 method GET PATCH PUT DELETE OPTIONS
@@ -701,6 +735,7 @@ fn validate(raw: &str) -> Result<(), &'static str> {
                 || line.contains("@nativeMailAdmin")
                 || line.contains("@nativePortal")
                 || line.contains("@nativeAccountUser")
+                || line.contains("@nativeAccountInvites")
                 || line.contains("@storageRecovery")
                 || line.contains("@publicApi")
             {

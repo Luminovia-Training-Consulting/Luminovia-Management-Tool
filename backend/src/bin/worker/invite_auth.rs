@@ -18,6 +18,7 @@ const MAX_REPLY: usize = 64 * 1024;
 
 pub(super) struct InviteAuth {
     endpoint: Url,
+    public: Option<HeaderValue>,
     key: HeaderValue,
     client: Client,
 }
@@ -42,7 +43,7 @@ struct AuthError {
 }
 
 impl InviteAuth {
-    pub(super) fn load() -> Result<Self, &'static str> {
+    pub(super) fn load(accounts: bool) -> Result<Self, &'static str> {
         let origin = env::var("LUMINOVIA_INVITE_ORIGIN").map_err(|_| CONFIG)?;
         let (mut endpoint, client) = super::site::connect(&origin)?;
         let path = env::var_os("LUMINOVIA_INVITE_SERVICE_ROLE_KEY_FILE").ok_or(CONFIG)?;
@@ -53,8 +54,23 @@ impl InviteAuth {
             .append_pair("redirect_to", &format!("{origin}/auth/callback"));
         let mut key = HeaderValue::from_str(key.as_str()).map_err(|_| CONFIG)?;
         key.set_sensitive(true);
+        let public = if accounts {
+            let value = env::var("LUMINOVIA_INVITE_PUBLISHABLE_KEY").map_err(|_| CONFIG)?;
+            let raw = value.strip_prefix("sb_publishable_").ok_or(CONFIG)?;
+            if raw.is_empty()
+                || !raw
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
+            {
+                return Err(CONFIG);
+            }
+            Some(HeaderValue::from_str(&value).map_err(|_| CONFIG)?)
+        } else {
+            None
+        };
         Ok(Self {
             endpoint,
+            public,
             key,
             client,
         })
@@ -193,4 +209,110 @@ pub(super) fn uuid(value: &str) -> bool {
                 byte.is_ascii_hexdigit()
             }
         })
+}
+
+impl InviteAuth {
+    fn endpoint_for(&self, path: &str) -> Url {
+        let mut url = self.endpoint.clone();
+        url.set_query(None);
+        url.set_path(path);
+        url
+    }
+
+    pub(super) async fn verify(&self, token: &str) -> bool {
+        let Some(public) = &self.public else {
+            return false;
+        };
+        let Ok(response) = self
+            .client
+            .get(self.endpoint_for("/backend/auth/v1/user"))
+            .header("apikey", public.clone())
+            .bearer_auth(token)
+            .send()
+            .await
+        else {
+            return false;
+        };
+        if !response.status().is_success() {
+            return false;
+        }
+        bounded_body(response)
+            .await
+            .ok()
+            .and_then(|b| serde_json::from_slice::<User>(&b).ok())
+            .is_some_and(|user| uuid(&user.id))
+    }
+
+    pub(super) async fn create(&self, email: &str, password: &str) -> Result<String, ()> {
+        if self.public.is_none() || !valid_email(email) {
+            return Err(());
+        }
+        #[derive(serde::Serialize)]
+        struct Creation<'a> {
+            email: &'a str,
+            password: &'a str,
+            email_confirm: bool,
+            app_metadata: serde_json::Value,
+        }
+        let response = self
+            .client
+            .post(self.endpoint_for("/backend/auth/v1/admin/users"))
+            .header("apikey", self.key.clone())
+            .header(reqwest::header::AUTHORIZATION, bearer(&self.key)?)
+            .json(&Creation {
+                email,
+                password,
+                email_confirm: true,
+                app_metadata: serde_json::json!({"portal_temporary_password":true}),
+            })
+            .send()
+            .await
+            .map_err(|_| ())?;
+        if !response.status().is_success() {
+            return Err(());
+        }
+        let bytes = bounded_body(response).await.map_err(|_| ())?;
+        let user: User = serde_json::from_slice(&bytes).map_err(|_| ())?;
+        uuid(&user.id)
+            .then(|| user.id.to_ascii_lowercase())
+            .ok_or(())
+    }
+
+    pub(super) async fn remove(&self, id: &str) -> Result<(), ()> {
+        if self.public.is_none() || !uuid(id) {
+            return Err(());
+        }
+        let response = self
+            .client
+            .delete(self.endpoint_for(&format!("/backend/auth/v1/admin/users/{id}")))
+            .header("apikey", self.key.clone())
+            .header(reqwest::header::AUTHORIZATION, bearer(&self.key)?)
+            .json(&serde_json::json!({"should_soft_delete":false}))
+            .send()
+            .await
+            .map_err(|_| ())?;
+        response.status().is_success().then_some(()).ok_or(())
+    }
+
+    pub(super) async fn access_mail(&self, email: &str) -> bool {
+        let Some(public) = &self.public else {
+            return false;
+        };
+        if !valid_email(email) {
+            return false;
+        }
+        let mut url = self.endpoint_for("/backend/auth/v1/recover");
+        let target = format!(
+            "{}/auth/callback?setup=1",
+            url.origin().ascii_serialization()
+        );
+        url.query_pairs_mut().append_pair("redirect_to", &target);
+        self.client
+            .post(url)
+            .header("apikey", public.clone())
+            .json(&serde_json::json!({"email":email}))
+            .send()
+            .await
+            .is_ok_and(|r| r.status().is_success())
+    }
 }
