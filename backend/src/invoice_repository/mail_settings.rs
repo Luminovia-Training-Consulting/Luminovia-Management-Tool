@@ -22,12 +22,13 @@ super::api_routes::api_routes! {
 }
 
 async fn admin(db: &mut PgConnection) -> Result<bool> {
-    let internal: bool = sqlx::query_scalar(
-        "select edition='internal' from private.oversight_actor where mail and writable",
+    let internal = sqlx::query_scalar::<_, String>(
+        "select edition::text from private.oversight_actor where mail and writable",
     )
     .fetch_optional(&mut *db)
     .await?
-    .ok_or(DENIED)?;
+    .ok_or(DENIED)?
+        == "internal";
     if !internal {
         sqlx::query("select singleton from private.mail_admin_installation for share")
             .fetch_optional(&mut *db)

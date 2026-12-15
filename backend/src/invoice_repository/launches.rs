@@ -56,10 +56,12 @@ async fn require(db: &mut PgConnection, sql: &'static str) -> Result<()> {
     Ok(())
 }
 async fn lock(db: &mut PgConnection, dynamic: bool) -> Result<()> {
-    let internal: bool = sqlx::query_scalar("select edition='internal' from private.launch_scope")
-        .fetch_optional(&mut *db)
-        .await?
-        .ok_or(DENIED)?;
+    let internal =
+        sqlx::query_scalar::<_, String>("select edition::text from private.launch_scope")
+            .fetch_optional(&mut *db)
+            .await?
+            .ok_or(DENIED)?
+            == "internal";
     if !internal {
         require(
             db,

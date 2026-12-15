@@ -72,14 +72,14 @@ async fn authorize(db: &mut PgConnection, installation: &str, k: Key<'_>) -> Res
         set_config('luminovia.ciw_used','',true),set_config('TimeZone','UTC',true)")
         .bind(installation).bind(k.id).bind(proof).bind(k.purpose).bind(k.course.unwrap_or_default())
         .bind(k.person.unwrap_or_default()).execute(&mut *db).await?;
-    let Some(internal) = sqlx::query_scalar::<_, bool>(
-        "select edition='internal' from private.ciw_identity for share",
-    )
-    .fetch_optional(&mut *db)
-    .await?
+    let Some(edition) =
+        sqlx::query_scalar::<_, String>("select edition::text from private.ciw_identity for share")
+            .fetch_optional(&mut *db)
+            .await?
     else {
         return Ok(Access::Denied);
     };
+    let internal = edition == "internal";
     // Rotation locks the organisation first. Take the key lock in the same order.
     if !lock(db, "select id from private.ciw_company for share").await? {
         return Ok(Access::Denied);
@@ -92,14 +92,9 @@ async fn authorize(db: &mut PgConnection, installation: &str, k: Key<'_>) -> Res
     else {
         return Ok(Access::Denied);
     };
-    let Some(now) =
-        sqlx::query_scalar::<_, String>("select clock_timestamp()::text from private.ciw_key")
-            .fetch_optional(&mut *db)
-            .await?
-    else {
-        return Ok(Access::Denied);
-    };
-    let now = stamp(&now)?;
+    // Sample after acquiring the key lock. Both the guarded update and the
+    // subsequent scope read recheck key validity without a clock-only query.
+    let now = super::period::calendar_precision(jiff::Timestamp::now())?;
     let start = row
         .try_get::<Option<&str>, _>("window_started_at")?
         .map(stamp)
@@ -116,13 +111,14 @@ async fn authorize(db: &mut PgConnection, installation: &str, k: Key<'_>) -> Res
     if count < 0 {
         return Err(ReadError::Invalid);
     }
+    let used = utc(now);
     let updated=sqlx::query("update private.ciw_key set window_started_at=$1::text::timestamptz,window_requests=$2,last_used_at=$3::text::timestamptz")
-        .bind(utc(start)).bind(count+1).bind(utc(now)).execute(&mut *db).await?;
+        .bind(utc(start)).bind(count+1).bind(&used).execute(&mut *db).await?;
     if updated.rows_affected() != 1 {
         return Ok(Access::Denied);
     }
     sqlx::query("select set_config('luminovia.ciw_used',$1,true)")
-        .bind(utc(now))
+        .bind(used)
         .execute(db)
         .await?;
     Ok(Access::Granted { internal })

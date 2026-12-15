@@ -65,12 +65,13 @@ async fn scope(
         where current_user='service_role' and current_setting('role',true)='service_role'")
         .bind(installation).bind(op).bind(target.unwrap_or_default()).bind(digest.unwrap_or_default())
         .fetch_optional(&mut *db).await?.ok_or(Denied)?;
-    sqlx::query_scalar(
-        "select edition='internal' from private.entry_worker_scope where operation=$1",
+    sqlx::query_scalar::<_, String>(
+        "select edition::text from private.entry_worker_scope where operation=$1",
     )
     .bind(op)
     .fetch_optional(db)
     .await?
+    .map(|edition| edition == "internal")
     .ok_or(Denied)
 }
 #[derive(Deserialize)]
