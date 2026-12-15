@@ -79,6 +79,36 @@ pub(super) async fn newest_id(
     Ok(latest.map(|(_, key)| key))
 }
 
+/// Keep one candidate and break equal timestamps by stable UUID.
+pub(super) async fn earliest_row(
+    db: &mut PgConnection,
+    query: Query<'_, Postgres, PgArguments>,
+) -> Result<Option<PgRow>, ReadError> {
+    let mut rows = query.fetch(db);
+    let mut first: Option<((i128, String), PgRow)> = None;
+    while let Some(row) = std::future::poll_fn(|cx| rows.as_mut().poll_next(cx)).await {
+        let row = row?;
+        let key = (
+            creation_time(row.try_get("created_at")?)?,
+            row.try_get("id")?,
+        );
+        if first.as_ref().is_none_or(|(old, _)| key < *old) {
+            first = Some((key, row));
+        }
+    }
+    Ok(first.map(|(_, row)| row))
+}
+
+pub(super) async fn successor(
+    db: &mut PgConnection,
+    query: Query<'_, Postgres, PgArguments>,
+) -> Result<Option<String>, ReadError> {
+    Ok(earliest_row(db, query)
+        .await?
+        .map(|row| row.try_get("lecturer_id"))
+        .transpose()?)
+}
+
 fn creation_time(value: Option<&str>) -> Result<i128, ReadError> {
     Ok(match value {
         None => i128::MAX,

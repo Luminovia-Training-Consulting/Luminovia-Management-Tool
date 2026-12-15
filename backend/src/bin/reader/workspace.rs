@@ -165,9 +165,9 @@ pub(super) const PROJECTIONS: &[Projection] = &[
         r#"select x.id,x.created_at from private.course_completion_records x join private.reader_ws_detail c on x.run_id=c.id where c.premium and x.user_id=auth.uid() and x.revoked_at is null"#,
     ),
     Projection::new(
-        "ws_repeat",
-        r#"select x.id,x.payload->'sessions' sessions from private.client_course_requests x join public.jobs j on j.id=x.job_id
- join private.reader_ws_detail c on j.course_run_id=c.id and c.organisation_id=x.organisation_id where c.premium and c.internal and c.client order by x.created_at limit 1"#,
+        "ws_repeat_candidates",
+        r#"select x.id,x.created_at,x.payload->'sessions' sessions from private.client_course_requests x join public.jobs j on j.id=x.job_id
+ join private.reader_ws_detail c on j.course_run_id=c.id and c.organisation_id=x.organisation_id where c.premium and c.internal and c.client"#,
     ),
     Projection::new(
         "reader_ws_files",

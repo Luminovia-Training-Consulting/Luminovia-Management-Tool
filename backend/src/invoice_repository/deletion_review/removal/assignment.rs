@@ -81,13 +81,9 @@ impl Assignment {
                 if owner.as_ref() != Some(&self.lecturer) {
                     continue;
                 }
-                let next = sqlx::query_scalar::<_, String>(
-                    "select lecturer_id::text from private.removal_assignment_successors
-                    where room_id=$1::text::uuid order by created_at,id limit 1",
-                )
-                .bind(&room)
-                .fetch_optional(&mut *db)
-                .await?;
+                let next = crate::invoice_repository::ordered_rows::successor(db,sqlx::query(
+                    "select lecturer_id::text,created_at::text,id::text from private.removal_assignment_successors where room_id=$1::text::uuid",
+                ).bind(&room)).await?;
                 one(sqlx::query(
                     "update private.removal_assignment_owners set owner_id=$1::text::uuid
                     where id=$2::text::uuid and owner_id=$3::text::uuid",

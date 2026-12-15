@@ -108,7 +108,7 @@ pub(super) async fn load(db: &mut PgConnection, p: Detail) -> Result<Value> {
             out["attendance_history"] = Value::Array(projection::AUDIT.rows(db).await?);
         }
         out["completion"] = projection::COMPLETION.one(db).await?;
-        out["repeat_request"] = projection::REPEAT.one(db).await?;
+        out["repeat_request"] = projection::repeat(db).await?;
         out["quiz"] = quiz(db, &c).await?;
         if !flag(&c, "staff") && !flag(&c, "client") {
             use crate::invoice_repository::exams::window;

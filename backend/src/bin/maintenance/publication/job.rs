@@ -212,14 +212,19 @@ async fn validate(db: &mut PgConnection, id: &str, job: &PgRow) -> Attempt<&'sta
             }
         }
     }
-    let first = sqlx::query_scalar::<_, String>(
-        "select starts_at::text from portal_publication.slots s order by s.starts_at limit 1",
-    )
-    .fetch_optional(db)
-    .await?
-    .ok_or(Blocked("22023"))?;
+    // Refresh after binding the publishing actor and locking the request.
+    // The earlier audience check ran under the scheduler's identity.
+    let mut slots =
+        sqlx::query_scalar::<_, String>("select starts_at::text from portal_publication.slots")
+            .fetch(db);
+    let mut first: Option<jiff::Timestamp> = None;
+    while let Some(row) = std::future::poll_fn(|cx| slots.as_mut().poll_next(cx)).await {
+        let start = timestamp(&row?)?;
+        first = Some(first.map_or(start, |old| old.min(start)));
+    }
+    drop(slots);
+    let start = first.ok_or(Blocked("22023"))?;
     let now = jiff::Timestamp::now();
-    let start = timestamp(&first)?;
     if start <= now {
         return Err(Blocked("22023"));
     }

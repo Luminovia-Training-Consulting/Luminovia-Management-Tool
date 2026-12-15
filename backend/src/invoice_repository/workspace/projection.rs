@@ -144,7 +144,20 @@ pub(super) const AUDIT: Shape = shape!(" from private.ws_audit a order by a.crea
     id:Text,user_id:Text,session_id:Text,reason:Text,old_state:Document,new_state:Document,created_at:Time
 );
 pub(super) const COMPLETION: Shape = shape!(" from private.ws_completion";id:Text,created_at:Time);
-pub(super) const REPEAT: Shape = shape!(" from private.ws_repeat";id:Text,sessions:Document);
+pub(super) async fn repeat(db: &mut PgConnection) -> Result<Value> {
+    let Some(row) =
+        crate::invoice_repository::ordered_rows::earliest_row(db, sqlx::query(super::REPEAT_QUERY))
+            .await?
+    else {
+        return Ok(Value::Null);
+    };
+    let sessions: Option<&str> = row.try_get("sessions")?;
+    let sessions = sessions
+        .map(serde_json::from_str::<Value>)
+        .transpose()
+        .map_err(|_| INVALID)?;
+    Ok(json!({"id":row.try_get::<&str,_>("id")?, "sessions":sessions}))
+}
 pub(super) const EXAMS: Shape = shape!(" from private.ws_exam_files d order by d.created_at,d.id";
     id:Text,name:Text,version_id:Text,version:Integer,audience:Text,can_remove:Flag
 );

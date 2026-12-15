@@ -264,12 +264,16 @@ async fn audit(db: &mut PgConnection, key: &str, action: &str, details: Value) -
         .await?;
     Ok(())
 }
-async fn lock(db: &mut PgConnection, key: &str, version: i32) -> Result<Snapshot> {
-    let pending = sqlx::query_as::<_, (String, String)>(
-        "select id::text,lecturer_id::text from private.correct_claims order by id limit 1",
+async fn first_correct_claim(db: &mut PgConnection) -> Result<Option<(String, String)>> {
+    let rows = sqlx::query_as::<_, (String, String)>(
+        "select id::text,lecturer_id::text from private.correct_claims",
     )
-    .fetch_optional(&mut *db)
+    .fetch_all(&mut *db)
     .await?;
+    Ok(rows.into_iter().min_by(|a, b| a.0.cmp(&b.0)))
+}
+async fn lock(db: &mut PgConnection, key: &str, version: i32) -> Result<Snapshot> {
+    let pending = first_correct_claim(db).await?;
     if let Some((_, who)) = &pending {
         sqlx::query(
             "select id from private.correct_people where id=$1::text::uuid and active for share",
@@ -296,7 +300,18 @@ async fn lock(db: &mut PgConnection, key: &str, version: i32) -> Result<Snapshot
     if actual != version {
         return Err(STALE);
     }
-    let current=sqlx::query_as::<_,(String,String)>("select id::text,lecturer_id::text from private.correct_claims order by id limit 1 for update").fetch_optional(&mut *db).await?;
+    let current = first_correct_claim(db).await?;
+    if let Some((id, lecturer)) = &current {
+        let locked = sqlx::query_scalar::<_, String>(
+            "select lecturer_id::text from private.correct_claims where id=$1::text::uuid for update",
+        )
+        .bind(id)
+        .fetch_optional(&mut *db)
+        .await?;
+        if locked.as_deref() != Some(lecturer.as_str()) {
+            return Err(STALE);
+        }
+    }
     if pending != current {
         return Err(STALE);
     }

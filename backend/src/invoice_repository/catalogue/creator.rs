@@ -243,8 +243,24 @@ async fn start(db: &mut PgConnection, key: &str, v: &Value) -> Result<Value> {
     if v["version"] != version {
         return Err(STALE);
     }
-    if let Some(old)=sqlx::query_scalar::<_,String>("select id::text from private.creator_edit_drafts where enquiry_id=$1::text::uuid and enquiry_version=$2 and state='editing' order by updated_at desc,id limit 1")
- .bind(&source).bind(version).fetch_optional(&mut *db).await?{return response(db,&old).await}
+    let mut candidates=sqlx::query("select id::text,updated_at::text from private.creator_edit_drafts where enquiry_id=$1::text::uuid and enquiry_version=$2 and state='editing'")
+        .bind(&source).bind(version).fetch(&mut *db);
+    let mut old: Option<(jiff::Timestamp, String)> = None;
+    while let Some(row) = std::future::poll_fn(|cx| candidates.as_mut().poll_next(cx)).await {
+        let row = row?;
+        let at = crate::invoice_repository::period::stamp(row.try_get("updated_at")?)?;
+        let id: String = row.try_get("id")?;
+        if old
+            .as_ref()
+            .is_none_or(|(best, key)| at > *best || at == *best && id < *key)
+        {
+            old = Some((at, id));
+        }
+    }
+    drop(candidates);
+    if let Some((_, old)) = old {
+        return response(db, &old).await;
+    }
     let p: Value = serde_json::from_str(text(&row, "payload")?).map_err(|_| INVALID)?;
     let payload = json!({"run":{"template_id":"","organisation_id":org,"time_zone":p["time_zone"],"delivery_type":if p["delivery_type"]=="onsite"{"onsite"}else{"online"},
  "venue":"","archived":false,"sessions":[{"starts_at":"","ends_at":""}]},

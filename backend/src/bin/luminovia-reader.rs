@@ -640,7 +640,7 @@ fn emit(mut args: impl Iterator<Item = String>, mut out: impl Write) -> io::Resu
              private.correction_assignment_terms,private.evidence_records,private.block_prior,private.block_eligibility,private.claim_rule_facts,
              private.notice_claims,
              private.history_room_list,
-             private.ws_prompt_facts,private.ws_draw,private.staff_finance_base,private.forecast_versions,private.forecast_base,private.forecast_claim_starts,private.forecast_offer_inputs,private.control_jobs,private.analytics_jobs,
+             private.ws_repeat,private.ws_prompt_facts,private.ws_draw,private.staff_finance_base,private.forecast_versions,private.forecast_base,private.forecast_claim_starts,private.forecast_offer_inputs,private.control_jobs,private.analytics_jobs,
              private.start_run_index,private.learning_runs,private.academy_archive_start,private.target_catalogue_fields_v2,private.paths_runs,private.reader_release_inputs,private.organisation_course_jobs,
              private.assessment_quiz_shape,private.library_offers,private.intake_jobs,private.intake_courses,private.release_items,private.swap_assignments,private.release_claims,
              private.analytics_claims,private.analytics_claim_amounts,private.commission_claim_inputs,private.earning_claim_inputs,private.grading_work,private.paths_attempts,private.reservation_latest,private.learning_grades,private.learning_submissions,private.materials_sources,private.passport_entries,private.learning_pin_heads,private.staff_finance_claims,private.forecast_claim_inputs,private.reconcile_claims,private.ws_catalogue_facts,private.ws_details restrict;"

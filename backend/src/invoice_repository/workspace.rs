@@ -14,6 +14,8 @@ type Result<T> = std::result::Result<T, ReadError>;
 const INVALID: ReadError = ReadError::Invalid;
 const BAD: ReadError = ReadError::BadRequest;
 const DENIED: ReadError = ReadError::Denied;
+pub(super) const REPEAT_QUERY: &str =
+    "select id::text,created_at::text,sessions::text from private.ws_repeat_candidates";
 pub(super) const DRAW_QUERY: &str = "select request_id::text,positions::int[] from private.ws_pending_draws where attempt_number=$1 limit 2";
 pub(super) const PROMPT_QUERY: &str = projection::PROMPTS.query;
 

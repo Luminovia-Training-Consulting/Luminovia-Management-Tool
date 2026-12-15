@@ -221,7 +221,21 @@ async fn submit(db: &mut PgConnection, args: Input, brief: Option<Brief>) -> Res
             if request.version == 0 {
                 request.store(db, value).await?;
             } else {
-                let first:String=sqlx::query_scalar("select snapshot::text from private.request_history where event='brief_saved' order by id limit 1").fetch_optional(&mut *db).await?.ok_or(STALE)?;
+                let mut history =
+                    sqlx::query("select id from private.request_history where event='brief_saved'")
+                        .fetch(&mut *db);
+                let mut earliest: Option<i64> = None;
+                while let Some(row) =
+                    std::future::poll_fn(|cx| history.as_mut().poll_next(cx)).await
+                {
+                    let id: i64 = row?.try_get("id")?;
+                    if earliest.as_ref().is_none_or(|old| id < *old) {
+                        earliest = Some(id);
+                    }
+                }
+                drop(history);
+                let first:String=sqlx::query_scalar("select snapshot::text from private.request_history where event='brief_saved' and id=$1")
+                    .bind(earliest.ok_or(STALE)?).fetch_optional(&mut *db).await?.ok_or(STALE)?;
                 let revision = parse(&first)?;
                 if revision["brief_version"] != 1 || revision["brief"] != value {
                     return Err(STALE);

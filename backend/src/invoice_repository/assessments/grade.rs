@@ -57,9 +57,23 @@ async fn review(
     }
     sqlx::query("select learner_id from private.assess_text_submitted where exam_revision=$1 and learner_id=$2::text::uuid for share")
  .bind(e.revision).bind(&target).fetch_optional(&mut *db).await?.ok_or(if import{CONFLICT}else{DENIED})?;
-    let head:Option<(i32,String,String,bool,Option<bool>)>=sqlx::query_as("select revision,points::text,feedback,released_at is not null,assessed_by=auth.uid()
- from private.assess_text_review where exam_revision=$1 and learner_id=$2::text::uuid order by revision desc limit 1 for update")
- .bind(e.revision).bind(&target).fetch_optional(&mut *db).await?;
+    let latest = crate::invoice_repository::ordered_rows::number(
+        db,
+        sqlx::query(
+            "select revision from private.assess_text_review
+ where exam_revision=$1 and learner_id=$2::text::uuid for update",
+        )
+        .bind(e.revision)
+        .bind(&target),
+    )
+    .await?;
+    let head: Option<(i32, String, String, bool, Option<bool>)> = if let Some(revision) = latest {
+        sqlx::query_as("select revision,points::text,feedback,released_at is not null,assessed_by=auth.uid()
+            from private.assess_text_review where exam_revision=$1 and learner_id=$2::text::uuid and revision=$3 for update")
+            .bind(e.revision).bind(&target).bind(revision).fetch_optional(&mut *db).await?
+    } else {
+        None
+    };
     let (revision, old_points, old_feedback, released, mine) = head.unwrap_or_default();
     if action == "release" {
         keys(v, &["learner_id"])?;

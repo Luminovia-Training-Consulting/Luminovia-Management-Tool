@@ -8,6 +8,15 @@ profile runs application commands in Rust. SQLx handles data access,
 transactions and row locks. PostgreSQL retains access controls and
 integrity constraints.
 
+Rust selects the original client brief by numeric revision ID, the latest
+editing draft, the matching PDF and the current written review. Course
+repeats and lecturer room succession share the same timestamp and ID
+ordering. Job correction rechecks the lecturer under the claim lock.
+Refresh the reader projections before switching binaries. Only the
+workspace repeat query can read the scoped request candidates. The old
+ws_repeat projection is revoked on refresh and retired with the other
+superseded projections.
+
 The Rust registry verifies licence history and selects the original
 predecessor, the requested export and the licence referenced by a handover.
 Review and summary use a single decision. Deploy the customer CLI with
