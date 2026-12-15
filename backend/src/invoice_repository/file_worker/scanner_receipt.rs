@@ -37,7 +37,7 @@ fn valid_version(value: &str) -> bool {
 }
 
 fn valid_engine(value: &str) -> bool {
-    let Some(version) = value.strip_prefix("ClamAV ") else {
+    let Some(version) = value.strip_prefix(crate::file_verification::SCANNER_PREFIX) else {
         return false;
     };
     let core = match version.split_once(['-', '+']) {

@@ -60,10 +60,8 @@ async fn load(
             && field("document_status")? == Some("clean")
             && field("mime_type")? == Some("application/zip")
             && field("sha256")? == Some(hash.as_str())
-            && field("scanner_version")?.is_some_and(|v| {
-                v.starts_with("ClamAV ")
-                    || v == "Luminovia file format validation v1"
-                    || (!a.internal && v == "Academy file validation v1 (no malware scan)")
+            && field("scanner_version")?.is_some_and(|receipt| {
+                crate::file_verification::accepted_file_receipt(receipt, &a.edition)
             });
         let progress = if h5p && field("progress")?.is_some() {
             json!({"completed":field("completed_at")?.is_some(),"score":field("score")?.map(decode).transpose()?})
@@ -308,7 +306,10 @@ async fn apply(db: &mut PgConnection, input: ActionInput, h5p: bool) -> Result<V
                 "update private.materials_do_publish set withdrawn_at=$2::text::timestamptz where version_id=$1::text::uuid",
             )
         };
-        q.bind(&key).bind(jiff::Timestamp::now().to_string()).execute(&mut *db).await?;
+        q.bind(&key)
+            .bind(jiff::Timestamp::now().to_string())
+            .execute(&mut *db)
+            .await?;
     } else {
         let title = str_key(v, "title")?.trim_matches(' ');
         check((1..=200).contains(&title.chars().count()) && str_key(v, "sha256")? == p.hash)?;

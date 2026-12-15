@@ -14,7 +14,6 @@ pub struct Completion<'a> {
     pub sha256: &'a str,
     pub scanner_version: &'a str,
 }
-const FORMAT_ONLY: &str = "Luminovia file format validation v1";
 pub async fn complete_invoice_upload(
     tx: &mut Transaction<'_, Postgres>,
     input: Completion<'_>,
@@ -41,7 +40,7 @@ async fn complete(
     if !digest(input.sha256)
         || !(1..=max).contains(&scanner.chars().count())
         || scanner.contains('\0')
-        || (!invoice && scanner != FORMAT_ONLY && !scanner.starts_with("ClamAV "))
+        || (!invoice && !crate::file_verification::accepted_file_receipt(scanner, "internal"))
     {
         return Err(BAD);
     }
@@ -129,7 +128,7 @@ async fn complete(
     if updated.rows_affected() != 1 {
         return Err(STALE);
     }
-    let action = if scanner == FORMAT_ONLY {
+    let action = if scanner == crate::file_verification::FILE_VALIDATION_RECEIPT {
         "document.format_validated"
     } else {
         "document.scan_clean"

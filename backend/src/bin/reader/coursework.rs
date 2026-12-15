@@ -100,8 +100,8 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  join public.documents d on d.id=v.document_id and d.current_version_id=v.id and v.uploaded_by=d.owner_id
  cross join private.coursework_scope s where d.kind='portfolio_evidence' and d.status='clean' and d.deleted_at is null
  and v.mime_type in ('application/pdf','text/plain') and not exists(select from private.learning_file_fences f where f.id=d.id)
- and (v.scanner_version like 'ClamAV %' or v.scanner_version='Luminovia file format validation v1'
- or (s.edition in ('customer-managed','customer-self-hosted') and v.scanner_version='Academy file validation v1 (no malware scan)'))"#,
+ and (__FILE_RECEIPT__
+ or (s.edition in ('customer-managed','customer-self-hosted') and __ACADEMY_RECEIPT__))"#,
     ),
     Projection::new(
         "coursework_entries",

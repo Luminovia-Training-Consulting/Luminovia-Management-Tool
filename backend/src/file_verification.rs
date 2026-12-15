@@ -4,7 +4,8 @@ use std::future::Future;
 
 pub const FILE_VALIDATION_RECEIPT: &str = "Luminovia file format validation v1";
 
-const ACADEMY_FORMAT: &str = "Academy file validation v1 (no malware scan)";
+pub const SCANNER_PREFIX: &str = "ClamAV ";
+pub const ACADEMY_FORMAT: &str = "Academy file validation v1 (no malware scan)";
 
 pub(crate) fn format_receipt(version: &str, edition: &str) -> bool {
     version == FILE_VALIDATION_RECEIPT
@@ -15,7 +16,7 @@ pub(crate) fn format_receipt(version: &str, edition: &str) -> bool {
 /// For versions already marked clean. Historical format-only receipts
 /// from customer installations do not confer access in the internal edition.
 pub fn accepted_file_receipt(version: &str, edition: &str) -> bool {
-    version.starts_with("ClamAV ") || format_receipt(version, edition)
+    version.starts_with(SCANNER_PREFIX) || format_receipt(version, edition)
 }
 
 #[derive(Clone, Copy)]

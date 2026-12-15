@@ -1,6 +1,8 @@
 //! Trusted-service file lifecycle. Call through the private worker transport,
 //! commit only on success, and keep each remote write under its upload lease.
-use crate::file_verification::{FILE_VALIDATION_RECEIPT, accepted_file_receipt, format_receipt};
+use crate::file_verification::{
+    FILE_VALIDATION_RECEIPT, SCANNER_PREFIX, accepted_file_receipt, format_receipt,
+};
 use crate::identifiers::parse_uuid_bytes;
 use serde::{Deserialize, de::DeserializeOwned};
 use serde_json::{Value, json};
@@ -273,9 +275,9 @@ impl Verdict {
         }
         match self {
             Self::Clean if format_receipt(scanner, edition) => Some("document.format_validated"),
-            Self::Clean if scanner.starts_with("ClamAV ") => Some("document.scan_clean"),
-            Self::Rejected if scanner == "ClamAV " => None,
-            Self::Rejected | Self::ExtendedRejection if scanner.starts_with("ClamAV ") => {
+            Self::Clean if scanner.starts_with(SCANNER_PREFIX) => Some("document.scan_clean"),
+            Self::Rejected if scanner == SCANNER_PREFIX => None,
+            Self::Rejected | Self::ExtendedRejection if scanner.starts_with(SCANNER_PREFIX) => {
                 Some("document.scan_rejected")
             }
             _ => None,

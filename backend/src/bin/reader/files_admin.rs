@@ -175,8 +175,8 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  and not exists(select from private.accounting_customer_credit_notes x where x.document_id=d.id)
  and not exists(select from private.company_invoice_intakes x where x.document_id=d.id and x.status='pending')
  and (c.internal or (v.uploaded_by=auth.uid() and v.version=1
- and (v.scanner_version like 'ClamAV %' or v.scanner_version='Luminovia file format validation v1'
- or (c.edition in ('customer-managed','customer-self-hosted') and v.scanner_version='Academy file validation v1 (no malware scan)'))
+ and (__FILE_RECEIPT__
+ or (c.edition in ('customer-managed','customer-self-hosted') and __ACADEMY_RECEIPT__))
  and exists(select from private.academy_course_material_intake x
  where x.run_id=c.id and x.session_id=c.session_key and x.version_id=v.id and x.purpose='attendance_evidence'
  and x.expected_sha256=v.sha256 and x.release_commit=c.installed_release)))"#,

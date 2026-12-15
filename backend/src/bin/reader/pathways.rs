@@ -192,8 +192,8 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  join public.document_versions v on v.id=u.version_id join public.documents d on d.id=v.document_id and d.current_version_id=v.id
  cross join private.paths_actor a where d.owner_id=v.uploaded_by and d.kind='portfolio_evidence' and d.status='clean'
  and v.status='clean' and v.sha256=u.expected_sha256 and d.deleted_at is null
- and (v.scanner_version like 'ClamAV %' or v.scanner_version='Luminovia file format validation v1'
- or (v.scanner_version='Academy file validation v1 (no malware scan)' and a.edition in ('customer-managed','customer-self-hosted')))
+ and (__FILE_RECEIPT__
+ or (__ACADEMY_RECEIPT__ and a.edition in ('customer-managed','customer-self-hosted')))
  and not exists(select from private.deletion_operations op where (op.kind='document' and op.target_id=d.id)
  or (op.status<>'completed' and ((op.kind='account' and op.target_id in(d.owner_id,d.uploaded_by))
  or (op.kind='job' and op.target_id=d.job_id) or (op.kind='chat_room' and op.target_id=d.room_id))))

@@ -135,8 +135,8 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  join public.document_versions v on v.id=x.version_id and v.sha256=x.expected_sha256 and v.status='clean' and v.version=1
  join public.documents d on d.id=v.document_id and d.current_version_id=v.id and d.status='clean' and d.deleted_at is null
  where t.route='/rpc/course_session_register' and (t.edition<>'internal' or not t.premium)
- and (v.scanner_version like 'ClamAV %' or v.scanner_version='Luminovia file format validation v1'
- or (t.edition in ('customer-managed','customer-self-hosted') and v.scanner_version='Academy file validation v1 (no malware scan)'))
+ and (__FILE_RECEIPT__
+ or (t.edition in ('customer-managed','customer-self-hosted') and __ACADEMY_RECEIPT__))
  and v.mime_type='application/pdf' and d.mime_type='application/pdf' and d.scope='personal' and d.kind='material'
  and d.owner_id=v.uploaded_by and d.uploaded_by=v.uploaded_by
  and not exists(select from private.deletion_operations op where (op.kind='document' and op.target_id=d.id)

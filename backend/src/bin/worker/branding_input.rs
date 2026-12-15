@@ -1,9 +1,9 @@
 use http_body_util::BodyExt;
 use hyper::body::Incoming;
+use luminovia_backend::file_verification::FILE_VALIDATION_RECEIPT;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 
-const RECEIPT: &str = "Luminovia file format validation v1";
 const LOGO_LIMIT: usize = 256 * 1024;
 const ICON_LIMIT: usize = 1_000_000;
 
@@ -38,7 +38,10 @@ pub(super) async fn parse(
         if verdict.is_none() {
             return Err((415, "invalid_logo"));
         }
-        return Ok(json!({"p_png_hex": hex(&bytes), "p_scanner": RECEIPT}));
+        return Ok(json!({
+            "p_png_hex": hex(&bytes),
+            "p_scanner": FILE_VALIDATION_RECEIPT
+        }));
     }
     if !content_type
         .split(';')
@@ -99,7 +102,11 @@ pub(super) async fn parse(
         "p_icon_192_base64": results["icon_192"],
         "p_icon_512_base64": results["icon_512"],
         "p_maskable_512_base64": results["maskable_512"],
-        "p_scanners": [RECEIPT, RECEIPT, RECEIPT]
+        "p_scanners": [
+            FILE_VALIDATION_RECEIPT,
+            FILE_VALIDATION_RECEIPT,
+            FILE_VALIDATION_RECEIPT
+        ]
     }))
 }
 

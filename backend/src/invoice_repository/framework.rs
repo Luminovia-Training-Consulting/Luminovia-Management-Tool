@@ -171,7 +171,9 @@ fn accepted(row: &PgRow) -> Result<bool> {
     let receipt = row
         .try_get::<Option<&str>, _>("scanner_version")?
         .unwrap_or_default();
-    Ok(receipt.starts_with("ClamAV ") || receipt == "Luminovia file format validation v1")
+    Ok(crate::file_verification::accepted_file_receipt(
+        receipt, "internal",
+    ))
 }
 struct Decision<'a> {
     approved: bool,

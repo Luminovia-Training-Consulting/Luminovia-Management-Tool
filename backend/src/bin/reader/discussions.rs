@@ -75,8 +75,7 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  join public.document_versions v on v.id=d.current_version_id and v.document_id=d.id
  where d.deleted_at is null and d.scope='room' and d.kind='chat' and d.message_only and d.status='clean'
  and v.version=1 and v.status='clean' and v.sha256 is not null and not exists(select from private.learning_file_fences f where f.id=d.id)
- and (m.internal or (v.sha256 ~ '^[0-9a-f]{64}$' and (v.scanner_version like 'ClamAV %'
- or v.scanner_version='Luminovia file format validation v1' or (v.scanner_version='Academy file validation v1 (no malware scan)'
+ and (m.internal or (v.sha256 ~ '^[0-9a-f]{64}$' and (__FILE_RECEIPT__ or (__ACADEMY_RECEIPT__
  and exists(select from private.reader_installation where edition in ('customer-managed','customer-self-hosted'))))
  and d.uploaded_by=m.sender_id and d.owner_id=m.sender_id and v.uploaded_by=m.sender_id
  and exists(select from private.academy_course_material_intake x where x.version_id=v.id and x.purpose='course_chat'
@@ -121,8 +120,8 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  and not exists(select from private.learning_file_fences f where f.id=d.id)
  and d.status='clean' and v.status='clean' and v.sha256 is not null
  and (r.internal or (v.uploaded_by=auth.uid() and v.sha256 ~ '^[0-9a-f]{64}$'
- and (v.scanner_version like 'ClamAV %' or v.scanner_version='Luminovia file format validation v1'
- or (r.edition in ('customer-managed','customer-self-hosted') and v.scanner_version='Academy file validation v1 (no malware scan)'))
+ and (__FILE_RECEIPT__
+ or (r.edition in ('customer-managed','customer-self-hosted') and __ACADEMY_RECEIPT__))
  and exists(select from private.academy_course_material_intake x where x.version_id=v.id and x.room_id=r.id
  and x.run_id=r.course_run_id and x.purpose='course_chat' and x.expected_sha256=v.sha256 and x.release_commit=r.installed_release)))"#,
     ),

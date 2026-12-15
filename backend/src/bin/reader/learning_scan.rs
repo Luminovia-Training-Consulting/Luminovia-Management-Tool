@@ -34,6 +34,6 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  and (not a.client or (f.shared_with_company and v.uploaded_by=auth.uid()))
  and d.kind='organisation_contract' and d.deleted_at is null and not exists(select from private.learning_file_fences x where x.id=d.id)
  and ((d.status<>'clean' and o.archived_at is null) or (f.retained_at is not null and d.status='clean' and v.status='clean' and v.mime_type='application/pdf'
- and v.version=1 and v.sha256=f.expected_sha256 and (v.scanner_version like 'ClamAV %' or v.scanner_version='Luminovia file format validation v1')))"#,
+ and v.version=1 and v.sha256=f.expected_sha256 and (__FILE_RECEIPT__)))"#,
     ),
 ];

@@ -23,10 +23,7 @@ fn grant(r: sqlx::postgres::PgRow, key: &str, kind: &str) -> Result<Value> {
         .try_get::<Option<&str>, _>("scanner_version")?
         .ok_or(DENIED)?;
     let edition = r.try_get::<&str, _>("edition")?;
-    let validated = receipt.starts_with("ClamAV ")
-        || receipt == "Luminovia file format validation v1"
-        || matches!(edition, "customer-managed" | "customer-self-hosted")
-            && receipt == "Academy file validation v1 (no malware scan)";
+    let validated = crate::file_verification::accepted_file_receipt(receipt, edition);
     let hash = r.try_get::<Option<&str>, _>("sha256")?.ok_or(DENIED)?;
     if !validated
         || r.try_get::<&str, _>("kind")? != kind

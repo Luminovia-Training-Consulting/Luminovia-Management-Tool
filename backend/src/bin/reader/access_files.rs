@@ -44,8 +44,8 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  join public.documents d on d.id=v.document_id and d.current_version_id=v.id and d.owner_id=e.owner_id and d.kind='portfolio_evidence'
  and d.status='clean' and d.deleted_at is null
  where a.route='/rpc/learning_portfolio_evidence_access' and not exists(select from private.learning_file_fences f where f.id=d.id)
- and (v.scanner_version like 'ClamAV %' or v.scanner_version='Luminovia file format validation v1'
- or (v.scanner_version='Academy file validation v1 (no malware scan)' and a.edition in ('customer-managed','customer-self-hosted')))
+ and (__FILE_RECEIPT__
+ or (__ACADEMY_RECEIPT__ and a.edition in ('customer-managed','customer-self-hosted')))
  and ((a.kind='own' and e.id=a.target and e.owner_id=a.id)
  or (a.kind='shared' and exists(select from private.learning_portfolio_shares s
  join private.paths_instructor t on t.run=s.course_id
@@ -69,8 +69,7 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  ((a.internal and c.client) or (exists(select from public.chat_members cm where cm.room_id=room.id and cm.user_id=a.id and cm.removed_at is null)
  and (c.manager or c.teacher or (c.learner and ((a.internal and a.participant) or
  (not a.internal and exists(select from auth.users u where u.id=a.id and u.email_confirmed_at is not null))))))))))
- and (a.internal or (v.sha256 ~ '^[0-9a-f]{64}$' and (v.scanner_version like 'ClamAV %'
- or v.scanner_version='Luminovia file format validation v1' or (v.scanner_version='Academy file validation v1 (no malware scan)'
+ and (a.internal or (v.sha256 ~ '^[0-9a-f]{64}$' and (__FILE_RECEIPT__ or (__ACADEMY_RECEIPT__
  and a.edition in ('customer-managed','customer-self-hosted')))
  and d.uploaded_by=m.sender_id and d.owner_id=m.sender_id and v.uploaded_by=m.sender_id
  and exists(select from private.academy_course_material_intake x where x.version_id=v.id and x.purpose='course_chat'
@@ -159,8 +158,8 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  join public.document_versions v on v.id=x.version_id and v.sha256=x.expected_sha256 and v.status='clean' and v.version=1
  join public.documents d on d.id=v.document_id and d.current_version_id=v.id and d.status='clean' and d.deleted_at is null
  where a.route='/rpc/course_document_access' and a.kind='attendance_evidence' and not a.internal and (c.manager or c.teacher or c.client)
- and (v.scanner_version like 'ClamAV %' or v.scanner_version='Luminovia file format validation v1'
- or (a.edition in ('customer-managed','customer-self-hosted') and v.scanner_version='Academy file validation v1 (no malware scan)'))
+ and (__FILE_RECEIPT__
+ or (a.edition in ('customer-managed','customer-self-hosted') and __ACADEMY_RECEIPT__))
  and v.mime_type='application/pdf' and d.mime_type='application/pdf' and d.scope='personal' and d.kind='material'
  and d.owner_id=v.uploaded_by and d.uploaded_by=v.uploaded_by and not exists(select from private.learning_file_fences f where f.id=d.id)"#,
     ),

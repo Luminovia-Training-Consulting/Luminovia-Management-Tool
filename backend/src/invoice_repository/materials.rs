@@ -70,7 +70,7 @@ fn check(ok: bool) -> Result<()> {
 struct Access {
     run: String,
     actor: String,
-    internal: bool,
+    edition: String,
     staff: bool,
     manager: bool,
     learner: bool,
@@ -88,7 +88,7 @@ async fn access(db: &mut PgConnection, run: &str) -> Result<Access> {
     Ok(Access {
         run,
         actor: r.try_get("actor")?,
-        internal: r.try_get::<&str, _>("edition")? == "internal",
+        edition: r.try_get("edition")?,
         staff: r.try_get("staff")?,
         manager: r.try_get("manager")?,
         learner: r.try_get("learner")?,
@@ -101,7 +101,7 @@ async fn lock(db: &mut PgConnection, run: &str, runtime: bool) -> Result<Access>
     if !a.writable || (runtime && !a.premium) {
         return Err(DENIED);
     }
-    if !a.internal {
+    if a.edition != "internal" {
         sqlx::query("select singleton from private.materials_lock_installation for share")
             .fetch_optional(&mut *db)
             .await?
@@ -111,7 +111,7 @@ async fn lock(db: &mut PgConnection, run: &str, runtime: bool) -> Result<Access>
         .fetch_optional(&mut *db)
         .await?
         .ok_or(DENIED)?;
-    if a.internal {
+    if a.edition == "internal" {
         sqlx::query("select enabled from private.materials_lock_platform for share")
             .fetch_optional(&mut *db)
             .await?
@@ -121,7 +121,7 @@ async fn lock(db: &mut PgConnection, run: &str, runtime: bool) -> Result<Access>
         .fetch_optional(&mut *db)
         .await?
         .ok_or(DENIED)?;
-    if runtime && a.internal {
+    if runtime && a.edition == "internal" {
         sqlx::query("select organisation_id from private.materials_lock_premium for share")
             .fetch_optional(&mut *db)
             .await?
