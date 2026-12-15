@@ -17,7 +17,8 @@ import {
   verifyAcademyRuntimeHandoff,
 } from "./academy-runtime-handoff.mjs";
 import { planAcademyStaging } from "./academy-staging-plan.mjs";
-import { publicAddress } from "./notification-push-worker.mjs";
+import { execFile } from "node:child_process";
+import { nativeRegistry } from "./academy-registry-operator.mjs";
 
 const reservedOrigins = new Set([
   "https://cms.luminovia.org",
@@ -117,6 +118,37 @@ function cacheDirective(response, directive) {
     .some((value) => value.trim() === directive);
 }
 
+// Only the public key and release metadata cross this boundary. In particular,
+// never pass the staging configuration, environment or signed licence.
+function checkNative(input) {
+  return new Promise((resolve, reject) => {
+    const child = execFile(
+      process.env.PORTAL_ACADEMY_OPERATOR_BIN,
+      ["--check-public"],
+      {
+        env: {},
+        maxBuffer: 1024,
+        timeout: 300000,
+        killSignal: "SIGKILL",
+      },
+      (error, stdout, stderr) => {
+        if (
+          error ||
+          stderr ||
+          stdout !== String(input.addresses.length) + "\n"
+        ) {
+          const reason = /^academy_public_([a-z_]{1,40})\n$/.exec(stderr)?.[1];
+          reject(new PublicCheckFailure(reason ?? "transport"));
+          return;
+        }
+        resolve();
+      },
+    );
+    child.stdin.on("error", () => reject(new PublicCheckFailure("transport")));
+    child.stdin.end(JSON.stringify(input));
+  });
+}
+
 export async function checkAcademyPublic(
   { handoff, handoffPublicKey, ...inputs },
   { resolveAddresses = resolvePublicAddresses, request = readEndpoint } = {},
@@ -160,12 +192,12 @@ export async function checkAcademyPublic(
   } catch {
     throw new PublicCheckFailure("dns");
   }
-  requireEvidence(
-    addresses.length > 0 &&
-      addresses.length <= 8 &&
-      addresses.every(publicAddress),
-    "addresses",
-  );
+  const native = nativeRegistry();
+  requireEvidence(addresses.length > 0 && addresses.length <= 8, "addresses");
+  if (!native) {
+    const { publicAddress } = await import("./notification-push-worker.mjs");
+    requireEvidence(addresses.every(publicAddress), "addresses");
+  }
 
   const shell = Buffer.from(files.get("index.html")).toString("utf8");
   const entryAssets = Array.from(
@@ -259,7 +291,19 @@ export async function checkAcademyPublic(
       requireEvidence((await get(path)).status === 404, "restricted_route");
   };
   try {
-    await Promise.all(addresses.map(checkAddress));
+    if (native) {
+      await checkNative({
+        host: hostname,
+        addresses,
+        probes,
+        installation_id: target.installation_id,
+        edition: target.edition,
+        tls: plan.infrastructure.tls,
+        key: inputs.publicConfig.VITE_SUPABASE_PUBLISHABLE_KEY,
+      });
+    } else {
+      await Promise.all(addresses.map(checkAddress));
+    }
   } catch (error) {
     if (error instanceof PublicCheckFailure) throw error;
     throw new PublicCheckFailure("transport");

@@ -1,14 +1,25 @@
-//! Offline operator only. No listener, HTTP parameters, DSN or credential
+//! Local operator. Only --check-public performs public HTTP probes. No listener, HTTP parameters, DSN or credential
 //! arguments. A single signed command and its receipt travel over private pipes.
 mod academy_export;
 mod academy_health;
 mod academy_operator;
+mod academy_public;
 mod academy_registry;
 
 #[tokio::main(flavor = "current_thread")]
 async fn main() {
     let args = std::env::args_os().skip(1).collect::<Vec<_>>();
     if let [mode] = args.as_slice() {
+        if mode == "--check-public" {
+            match academy_public::run().await {
+                Ok(count) => println!("{count}"),
+                Err(reason) => {
+                    eprintln!("academy_public_{reason}");
+                    std::process::exit(1)
+                }
+            }
+            return;
+        }
         if mode == "--registry-plan" {
             let Some(result) = academy_registry::run() else {
                 eprintln!("academy_registry_rejected");

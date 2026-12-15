@@ -24,6 +24,8 @@ Run the [signed staging plan](README.md#prepare-the-runtime-and-signed-browser) 
 
 ## Public domain and exact release
 
+For native checks, set `PORTAL_ACADEMY_OPERATOR_BIN` to the trusted absolute path of the matching `luminovia-academy` binary. Storage-only mode requires this setting. The CLI verifies the signed inputs and resolves A and AAAA records. Only the explicit `--check-public` mode sends HTTP requests. It pins each connection to a validated public address, requires trusted TLS for HTTPS and streams signed files through SHA-256. It does not follow redirects or use proxy settings. Allow direct access to port 443 and, for ACME redirect verification, port 80. The operator requires the system trust store. Any failed address invalidates the whole check.
+
 After the approved DNS change and ingress activation, run this command from an independent machine with public Internet access and up-to-date trusted roots. Use absolute paths for the original [signed runtime handoff](RUNTIME-HANDOFF.md), target JSON and licensing inputs. Protect the handoff, target JSON and signed licence with mode `0600`. The public environment file contains only the two values intended for the browser. The trust keys come from the previously verified issuer and release signer.
 
 ```sh
