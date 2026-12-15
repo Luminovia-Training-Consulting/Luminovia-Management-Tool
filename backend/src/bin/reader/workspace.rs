@@ -207,14 +207,25 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  and not exists(select from private.course_exam_documents e where e.version_id=v.id)))"#,
     ),
     Projection::new(
+        "ws_exam_revisions",
+        r#"select allowance.revision
+ from private.reader_ws_detail c
+ join private.course_exam_settings s on s.run_id=c.id and s.required
+ join private.course_timed_exams t on t.run_id=c.id and t.published_at is null
+ join private.course_exam_time_revisions allowance on allowance.run_id=c.id and allowance.participant_id=auth.uid()
+ where c.learner and c.premium and t.starts_at<=statement_timestamp()"#,
+    ),
+    Projection::new(
         "ws_exam_window",
         r#"select c.id,auth.uid() actor,t.version,t.ends_at,allowance.revision,allowance.extra_minutes::integer
  from private.reader_ws_detail c
  join private.course_exam_settings s on s.run_id=c.id and s.required
  join private.course_timed_exams t on t.run_id=c.id and t.published_at is null
- join lateral(select revision,extra_minutes from private.course_exam_time_revisions
- where run_id=c.id and participant_id=auth.uid() order by revision desc limit 1) allowance on true
- where c.learner and c.premium and allowance.extra_minutes>0 and t.starts_at<=statement_timestamp()"#,
+ join private.course_exam_time_revisions allowance on allowance.run_id=c.id and allowance.participant_id=auth.uid()
+ where allowance.revision=nullif(current_setting('luminovia.exam_revision',true),'')::integer
+ and not exists(select from private.course_exam_time_revisions newer where newer.run_id=c.id
+ and newer.participant_id=auth.uid() and newer.revision>allowance.revision)
+ and c.learner and c.premium and allowance.extra_minutes>0 and t.starts_at<=statement_timestamp()"#,
     ),
     Projection::new(
         "ws_exam_files",

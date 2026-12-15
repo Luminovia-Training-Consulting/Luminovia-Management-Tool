@@ -108,6 +108,17 @@ pub(super) const PROJECTIONS: &[Projection] = &[
     ),
     // Include in the installer's optional website attachment exclusion list.
     Projection::new(
+        "access_file_exam_revisions",
+        r#"select allowance.revision
+ from private.access_file_keys a
+ join private.course_exam_documents e on e.id=a.target and e.removed_at is null and e.audience='students'
+ join private.learning_file_context c on c.id=e.run_id
+ join private.course_exam_settings s on s.run_id=c.id and s.required
+ join private.course_timed_exams t on t.run_id=c.id and t.published_at is null
+ join private.course_exam_time_revisions allowance on allowance.run_id=c.id and allowance.participant_id=a.id
+ where c.learner and c.premium and t.starts_at<=statement_timestamp() and a.route='/rpc/course_document_access' and a.kind='exam'"#,
+    ),
+    Projection::new(
         "access_file_exam_window",
         r#"select c.id,a.id actor,t.version,t.ends_at,allowance.revision,allowance.extra_minutes::integer
  from private.access_file_keys a
@@ -115,9 +126,11 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  join private.learning_file_context c on c.id=e.run_id
  join private.course_exam_settings s on s.run_id=c.id and s.required
  join private.course_timed_exams t on t.run_id=c.id and t.published_at is null
- join lateral(select revision,extra_minutes from private.course_exam_time_revisions
- where run_id=c.id and participant_id=a.id order by revision desc limit 1) allowance on true
- where c.learner and c.premium and allowance.extra_minutes>0 and t.starts_at<=statement_timestamp() and a.route='/rpc/course_document_access' and a.kind='exam'"#,
+ join private.course_exam_time_revisions allowance on allowance.run_id=c.id and allowance.participant_id=a.id
+ where allowance.revision=nullif(current_setting('luminovia.exam_revision',true),'')::integer
+ and not exists(select from private.course_exam_time_revisions newer where newer.run_id=c.id
+ and newer.participant_id=a.id and newer.revision>allowance.revision)
+ and c.learner and c.premium and allowance.extra_minutes>0 and t.starts_at<=statement_timestamp() and a.route='/rpc/course_document_access' and a.kind='exam'"#,
     ),
     Projection::new(
         "access_file_exam",

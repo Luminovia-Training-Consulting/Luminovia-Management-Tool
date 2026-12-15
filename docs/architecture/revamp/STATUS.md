@@ -8,6 +8,12 @@ profile runs application commands in Rust. SQLx handles data access,
 transactions and row locks. PostgreSQL retains access controls and
 integrity constraints.
 
+Course workspaces and exam file downloads select a learner's current
+time allowance in Rust, including zero-minute revocations. The selected
+revision and deadline are transaction-local. Reads reject a newer revision
+before serving extended access. Refresh the reader before the API to provide
+`ws_exam_revisions` and `access_file_exam_revisions`.
+
 The file scanner resolves extension, attempt, review and timed exam
 allowance identifiers in Rust before calculating admission. It binds them
 to the current transaction. Subsequent reads and writes reject changed
