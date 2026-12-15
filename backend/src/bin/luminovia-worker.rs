@@ -7,8 +7,17 @@ mod storage;
 #[cfg(unix)]
 mod worker;
 #[cfg(unix)]
+mod relay;
+#[cfg(unix)]
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> std::process::ExitCode {
+    let args = std::env::args_os().skip(1).collect::<Vec<_>>();
+    if args.len() == 1 && args[0] == "--mail-relay" {
+        return relay::serve().await;
+    }
+    if args.len() == 1 && args[0] == "--mail-relay-health" {
+        return relay::health().await;
+    }
     match worker::run().await {
         Ok(()) => std::process::ExitCode::SUCCESS,
         Err(message) => {
