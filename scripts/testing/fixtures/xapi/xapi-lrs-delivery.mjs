@@ -1,12 +1,9 @@
+// Reference behavior for the JavaScript fixture harness only. Production uses luminovia-maintenance.
 /** Delivers an explicitly requested course archive to a configured xAPI 1.0.3 LRS. */
-import { open } from "node:fs/promises";
-import { resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
-import { fileURLToPath } from "node:url";
-import { courseXapiArchiveSchema } from "../src/features/learning/xapi-schema.ts";
+import { courseXapiArchiveSchema } from "../../../../src/features/learning/xapi-schema.ts";
 
 const retryable = new Set([408, 429, 500, 502, 503, 504]);
-const maxBytes = 4 * 1024 * 1024;
 
 /** Validate an operator-supplied xAPI service URL before sending credentials. */
 export function xapiServiceUrl(value) {
@@ -91,38 +88,4 @@ export async function deliverXapiArchive(archive, configuration) {
     }
   }
   return { submitted, retries, pending: 0, failure: null };
-}
-
-if (
-  process.argv[1] &&
-  resolve(process.argv[1]) === fileURLToPath(import.meta.url)
-) {
-  try {
-    const file = process.argv[2];
-    if (!file || process.argv.length !== 3)
-      throw new Error("Pass exactly one exported course archive filename");
-    const handle = await open(file, "r");
-    let archive;
-    try {
-      const stats = await handle.stat();
-      if (!stats.isFile() || stats.size > maxBytes)
-        throw new Error("The archive must be a file up to 4 MiB");
-      const bytes = Buffer.alloc(maxBytes + 1);
-      const { bytesRead } = await handle.read(bytes, 0, bytes.length, 0);
-      if (bytesRead > maxBytes) throw new Error("The archive exceeds 4 MiB");
-      archive = JSON.parse(bytes.subarray(0, bytesRead).toString("utf8"));
-    } finally {
-      await handle.close();
-    }
-    const report = await deliverXapiArchive(archive, {
-      endpoint: process.env.LMS_XAPI_LRS_ENDPOINT,
-      username: process.env.LMS_XAPI_LRS_USERNAME,
-      password: process.env.LMS_XAPI_LRS_PASSWORD,
-    });
-    console.log(JSON.stringify(report));
-    if (report.failure !== null) process.exitCode = 1;
-  } catch {
-    console.error("Could not validate the xAPI archive or LRS configuration.");
-    process.exitCode = 1;
-  }
 }

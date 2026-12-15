@@ -1,8 +1,8 @@
+// Reference behavior for the JavaScript fixture harness only. Production uses luminovia-maintenance.
 /** Advance per-course delivery checkpoints using the existing role-scoped xAPI export. */
 import { createHash, randomUUID } from "node:crypto";
 import { readFile, rename, rm, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
-import { fileURLToPath } from "node:url";
 import { createClient } from "@supabase/supabase-js";
 import { z } from "zod";
 import { deliverXapiArchive, xapiServiceUrl } from "./xapi-lrs-delivery.mjs";
@@ -353,27 +353,4 @@ export async function runXapiDispatchCli(
     }
   }
   return reports;
-}
-
-if (
-  process.argv[1] &&
-  resolve(process.argv[1]) === fileURLToPath(import.meta.url)
-) {
-  try {
-    if (process.argv.length !== 4)
-      throw new Error("Pass a course list and a delivery checkpoint");
-    const report = await runXapiDispatchCli(process.argv[2], process.argv[3]);
-    console.log(JSON.stringify(report));
-    if (
-      report.some(
-        ({ failure, monitor_failed }) => failure !== null || monitor_failed,
-      )
-    )
-      process.exitCode = 1;
-  } catch {
-    console.error(
-      "Could not load xAPI dispatch configuration, checkpoint or portal session. Check the original source and LRS for this checkpoint.",
-    );
-    process.exitCode = 1;
-  }
 }

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { createServer } from "node:http";
 import { test } from "node:test";
-import { deliverXapiArchive } from "./xapi-lrs-delivery.mjs";
+import { deliverXapiArchive } from "./testing/fixtures/xapi/xapi-lrs-delivery.mjs";
 
 const statement = {
   id: randomUUID(),

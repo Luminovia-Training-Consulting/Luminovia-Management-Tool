@@ -9,7 +9,7 @@ import { test } from "node:test";
 import {
   dispatchCourseArchives,
   runXapiDispatchCli,
-} from "./xapi-lrs-dispatch.mjs";
+} from "./testing/fixtures/xapi/xapi-lrs-dispatch.mjs";
 
 const course = "0af5df12-b77d-4ad4-bdea-7d53193756ab";
 const other = "510aef19-43f3-46eb-ba20-1009466e98b0";

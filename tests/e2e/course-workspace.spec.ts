@@ -12,7 +12,7 @@ import {actor, adminLogin, api, checked, login,} from "./helpers/accounts-suppor
 import {fillWorkbookCell} from "./helpers/spreadsheet";
 import {accountingTestPdf} from "../../scripts/testing/accounting-pdf.mjs";
 import {scormFixtureZip} from "../../scripts/testing/scorm-fixture.ts";
-import {runXapiDispatchCli} from "../../scripts/xapi-lrs-dispatch.mjs";
+import {runXapiDispatchCli} from "../../scripts/testing/fixtures/xapi/xapi-lrs-dispatch.mjs";
 
 test.skip(
     process.env.PORTAL_TEST_MODE !== "1",
