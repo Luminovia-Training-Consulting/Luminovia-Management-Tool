@@ -13,6 +13,25 @@ pub(super) struct Apply {
     p_participant_organisation_id: Option<String>,
     p_participant_class_id: Option<String>,
 }
+impl CatalogueRequest {
+    pub(in crate::invoice_repository) fn checked_roles(
+        user: String,
+        roles: Vec<String>,
+        expected: Vec<String>,
+        company: Option<String>,
+        placement: Option<String>,
+        class: Option<String>,
+    ) -> Self {
+        Self(Action::GrantRoles(Apply {
+            p_user_id: user,
+            p_roles: roles,
+            p_expected_roles: expected,
+            p_organisation_id: company,
+            p_participant_organisation_id: placement,
+            p_participant_class_id: class,
+        }))
+    }
+}
 fn normalize(mut v: Vec<String>) -> Result<Vec<String>> {
     if v.len() > 7
         || v.iter().any(|r| {

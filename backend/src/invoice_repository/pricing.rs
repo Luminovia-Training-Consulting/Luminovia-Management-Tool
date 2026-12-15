@@ -454,10 +454,11 @@ pub(super) async fn apply_preset(
     }
     Ok(())
 }
-pub(super) async fn in_plan(db: &mut PgConnection, path: &str, body: &[u8]) -> Result<Value> {
-    match PricingRequest::parse(path, body).ok_or(BAD)?.0 {
-        Action::Access => policy::access(db).await,
-        Action::Defaults(input) => {
+pub(super) async fn in_plan(db: &mut PgConnection, path: &str, args: Value) -> Result<Value> {
+    match path {
+        ACCESS if args.as_object().is_some_and(|map| map.is_empty()) => policy::access(db).await,
+        DEFAULTS => {
+            let input = super::nested::decode(args).ok_or(BAD)?;
             if sqlx::query_scalar::<_, bool>("select allowed from private.pricing_writer")
                 .fetch_optional(&mut *db)
                 .await?

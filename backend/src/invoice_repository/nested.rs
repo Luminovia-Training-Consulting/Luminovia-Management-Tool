@@ -6,31 +6,48 @@ use serde_json::Value;
 use sqlx::PgConnection;
 type Result<T> = std::result::Result<T, ReadError>;
 const BAD: ReadError = ReadError::BadRequest;
+// Only internal handlers can use this entrypoint. Like wire requests, nested
+// commands must have named arguments, never positional arrays.
+pub(super) trait FromCommand: Sized {
+    fn from_command(route: &str, args: Value) -> Option<Self>;
+}
+pub(super) fn decode<T: serde::de::DeserializeOwned>(args: Value) -> Option<T> {
+    if !args.is_object() {
+        return None;
+    }
+    serde_json::from_value(args).ok()
+}
 pub(super) async fn call(db: &mut PgConnection, name: &'static str, args: Value) -> Result<Value> {
     let path = format!("/rpc/{name}");
     let route = format!("/rest/v1{path}");
-    let bytes = serde_json::to_vec(&args).map_err(|_| BAD)?;
-    let (actor, parent): (String, String) =
-        sqlx::query_as("select auth.uid()::text,current_setting('request.path')")
-            .fetch_one(&mut *db)
-            .await?;
-    sqlx::query("select set_config('request.path',$1,true)")
-        .bind(&path)
-        .execute(&mut *db)
-        .await?;
-    access::authorize(db, &actor, &path, false).await?;
-    let result = Box::pin(dispatch(db, name, &route, &bytes)).await?;
-    sqlx::query("select set_config('request.path',$1,true)")
+    let (actor, parent, _): (String, String, String) = sqlx::query_as(
+        "with caller as materialized (
+           select auth.uid()::text as actor,current_setting('request.path') as path
+         ) select actor,path,set_config('request.path',$1,true) from caller",
+    )
+    .bind(&path)
+    .fetch_one(&mut *db)
+    .await?;
+    let result = async {
+        access::authorize(db, &actor, &path, false).await?;
+        Box::pin(dispatch(db, name, &route, args)).await
+    }
+    .await;
+    // Restore the outer scope even after a Rust validation error. If SQL
+    // aborted the transaction, preserve the original error for the caller.
+    let restored = sqlx::query("select set_config('request.path',$1,true)")
         .bind(parent)
         .execute(db)
-        .await?;
-    Ok(result)
+        .await;
+    let value = result?;
+    restored?;
+    Ok(value)
 }
-async fn dispatch(db: &mut PgConnection, name: &str, route: &str, bytes: &[u8]) -> Result<Value> {
+async fn dispatch(db: &mut PgConnection, name: &str, route: &str, args: Value) -> Result<Value> {
     macro_rules! invoke {
         ($($module:ident:$paths:ident:$request:ident),* $(,)?)=>{
             $(if super::$module::$paths.contains(&route){
-                let request=super::$module::$request::parse(route,bytes).ok_or(BAD)?;
+                let request=super::$module::$request::from_command(route,args).ok_or(BAD)?;
                 return Box::pin(request.invoke(db)).await
             })*
         }
@@ -52,10 +69,10 @@ async fn dispatch(db: &mut PgConnection, name: &str, route: &str, bytes: &[u8]) 
         }
     match name {
         "commission_access" | "configure_compensation_policy" => {
-            pricing::in_plan(db, route, bytes).await
+            pricing::in_plan(db, route, args).await
         }
         "training_delivery_view" | "save_training_delivery" | "save_training_venue" => {
-            delivery_view::in_plan(db, name, bytes).await
+            delivery_view::in_plan(db, name, args).await
         }
         _ => Err(BAD),
     }

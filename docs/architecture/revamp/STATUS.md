@@ -8,6 +8,13 @@ profile runs application commands in Rust. SQLx handles data access,
 transactions and row locks. PostgreSQL retains access controls and
 integrity constraints.
 
+Course planning and file reports now pass named arguments directly to
+Rust handlers. The route registry supplies both the external and internal
+request types. Each nested operation captures the parent path and switches
+scope in one round trip, checks target authorization and restores the
+parent scope even on validation failure. All writes stay in the original
+transaction.
+
 Company scheduling, group changes and assignment corrections now share
 one Rust rule for client requests. A job without a client request passes
 this check. A linked request must match both the course-job kind and the

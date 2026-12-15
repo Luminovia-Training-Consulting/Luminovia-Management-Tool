@@ -135,11 +135,9 @@ async fn update(
     if user != a.id && !a.manages(&user, &prior) {
         return Err(DENIED);
     }
-    let payload = json!({"p_user_id":user,"p_roles":roles,"p_expected_roles":prior,"p_organisation_id":company,"p_participant_organisation_id":placement,"p_participant_class_id":class});
-    let body = serde_json::to_vec(&payload).map_err(|_| INVALID)?;
-    let command =
-        catalogue::CatalogueRequest::parse("/rest/v1/rpc/set_account_roles_checked", &body)
-            .ok_or(BAD)?;
+    let command = catalogue::CatalogueRequest::checked_roles(
+        user, roles, prior, company, placement, class,
+    );
     // The checked writer and its database views require this exact path. Its
     // transaction ends immediately after this call, with no subsequent work.
     sqlx::query("select set_config('request.path','/rpc/set_account_roles_checked',true)")

@@ -25,6 +25,14 @@ macro_rules! api_routes{
                 match self.0{$(Action::$name(input)=>$handler(db,input).await,)+}
             }
         }
+        impl super::nested::FromCommand for $request {
+            fn from_command(path:&str,args:serde_json::Value)->Option<Self>{
+                Some(Self(match path.strip_prefix("/rest/v1/rpc/")?{
+                    $($route=>Action::$name(super::nested::decode(args)?),)+
+                    _=>return None,
+                }))
+            }
+        }
         impl InvoiceRepository{
             pub async fn $execute(&self,session:InvoiceSession,req:$request)->Result<Vec<u8>>{
                 let (path,write,fresh)=match &req.0{
