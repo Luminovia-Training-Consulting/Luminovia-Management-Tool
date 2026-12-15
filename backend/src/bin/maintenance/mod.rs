@@ -7,6 +7,8 @@ pub(crate) mod ownership;
 mod provision;
 pub(crate) mod publication;
 pub(crate) mod push;
+#[cfg(unix)]
+pub(crate) mod relay_env;
 pub(crate) use provision::emit;
 
 use jiff::{SignedDuration, Timestamp};

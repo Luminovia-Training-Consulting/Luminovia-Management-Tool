@@ -26,7 +26,6 @@ const SKIP_SOURCE =
     /(?:^|\/)(?:tests?|__tests__|fixtures|node_modules|\.git|\.local|private)(?:\/|$)|(?:_test\.ts|\.test\.[cm]?[jt]sx?)$/;
 const LEGACY_RUNTIME_INPUTS = new Set([
     "scripts/mail-relay.py",
-    "deploy/hostinger/selfhost/migrate-mail-relay-env.mjs",
     "deploy/hostinger/supabase/upstream/volumes/functions/deno.jsonc",
 ]);
 const REQUIRED_FILES = [

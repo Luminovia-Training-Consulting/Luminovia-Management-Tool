@@ -29,7 +29,6 @@ const deploymentMonitorFiles = [
 const newRuntimeFiles = [
     "deploy/hostinger/updates/luminovia-update.service",
     "deploy/hostinger/updates/luminovia-update.timer",
-    "deploy/hostinger/selfhost/migrate-mail-relay-env.mjs",
     "deploy/hostinger/maintenance/pg_preflight.py",
     "deploy/hostinger/maintenance/atomic_recovery.py",
     "deploy/hostinger/maintenance/configure-os-daily.sh",

@@ -1,6 +1,9 @@
-# Self-hosted development setup on the purchased Hostinger KVM1
+# Self-hosted CMS on Hostinger KVM 1
 
-This is the user's selected development/setup configuration for the existing KVM1 (4 GB RAM, one CPU, 50 GB disk). No upgrade is assumed. It is not production-capacity acceptance, and this disk does not provide the future 100 GB document target.
+KVM 1 serves the single production installation at `https://cms.luminovia.org`.
+Treat its accounts, files and database as live. Use isolated candidates for
+installation rehearsals. The host has 4 GB RAM, one CPU and 50 GB disk.
+Production use does not establish capacity for 100 GB of documents.
 
 All backend services and actual document bytes run on the Hostinger VM. This composition uses the official production Supabase Docker distribution as its base, rather than exposing the Supabase CLI development stack. Supabase Cloud is not part of this deployment.
 
@@ -10,7 +13,7 @@ Base release: self-hosted/v0.8.4, commit 189adda99d1b56da55fc5a6ee3f849354aaea92
 
 The vendor snapshot is retained as historical provenance. The active PostgreSQL image is the separately reviewed patch `supabase/postgres:17.12.0.000@sha256:8630950b489ecc70563300180287a98c192a4a48f5ae00b4febdaeea1abe85de`; actual engine 17.12, candidate restore and subsequent CMS acceptance are recorded in [postgres-upgrade-provenance.json](postgres-upgrade-provenance.json). The earlier 17.6 image is only a historical approved backup/restore source.
 
-This composition retains PostgreSQL, Auth, PostgREST, Realtime, Storage, Edge Runtime and Envoy; it omits Studio, postgres-meta, Supavisor, imgproxy, Analytics/Vector and external S3 services. A pinned, app-owned private SMTP relay serves Auth and the host notification worker; its upstream SMTP/optional IMAP credentials are stored in Supabase Vault and remain unset until an administrator configures them. Mailpit remains the capture sink for local and isolated candidate Auth mail, never for real
+The mixed configuration retains PostgreSQL, Auth, PostgREST, Realtime, Storage, Edge Runtime and Envoy; it omits Studio, postgres-meta, Supavisor, imgproxy, Analytics/Vector and external S3 services. A pinned, app-owned private SMTP relay serves Auth and the host notification worker; its upstream SMTP/optional IMAP credentials are stored in Supabase Vault and remain unset until an administrator configures them. Mailpit remains the capture sink for local and isolated candidate Auth mail, never for real
 recipients.
 
 The local Envoy files preserve upstream API-key translation, JWT enforcement and function-owned CORS. Removed routes include Studio, metadata/SQL, GraphQL and Realtime administration. Only the reviewed application Edge functions (`files`, `invite-lecturer`, `accounts`, `course-documents`, `calendar-feed`, `website-enquiries`, `mail-admin`) are routed; slash boundaries allow account API subpaths while similarly named/unknown paths return 404. `mail-admin` requires JWT verification and a live SQL
@@ -46,14 +49,21 @@ Review the [privileged authenticator rollout and recovery rehearsal](PRIVILEGED-
 
 The generated environment keeps Auth enrollment/verification and its security emails disabled unless explicitly requested. To stage only the native Authenticator transport, append `--enable-authenticator`; to also enable Authenticator enrolled/removed notices, pass both `--enable-authenticator` and `--enable-authenticator-security-notices`. Notices without the transport are rejected before any files are written. This only configures GoTrue; it does not enable the separate PostgreSQL privileged-role policy or assert that any account has enrolled a factor. Keep the database policy disabled until the application, API, SMTP delivery, account recovery and lockout-safe enforcement path have passed their own acceptance. The notices use Auth's configured SMTP path, so verify its provider configuration and the exact templates before enabling them outside an isolated candidate.
 
-For an installation that already has a private server environment, first inspect the dry run, then use the additive migration only after the normal backup/change review:
+For an existing Linux installation, use the Rust maintenance binary from the
+matching release. Inspect the proposed change first. The first command reads
+the environment without writing credentials or printing secret values.
 
-    node deploy/hostinger/selfhost/migrate-mail-relay-env.mjs \
-      --env-file /opt/luminovia-portal/private/selfhost.env
-    sudo node deploy/hostinger/selfhost/migrate-mail-relay-env.mjs \
-      --env-file /opt/luminovia-portal/private/selfhost.env --apply
+    sudo /opt/luminovia-portal/finance/luminovia-maintenance --configure-mail-relay /opt/luminovia-portal/private/selfhost.env
+    sudo /opt/luminovia-portal/finance/luminovia-maintenance --configure-mail-relay /opt/luminovia-portal/private/selfhost.env --apply
 
-`--apply` requires root, writes a 0600 `.pre-mail-relay` copy before atomically updating the SMTP endpoint, and creates the disabled `.notification.env`. A conflicting existing backup or worker configuration fails without exposing either credential value. It does not import prior provider credentials into Vault; an administrator must configure and test the upstream under Administration > Mail before Auth email delivery is enabled. Do not run the apply command against a production installation without its separately authorized upgrade and recovery procedure.
+The private directory and files must belong to root and exclude group and
+other access. Use the absolute path without symlinks. The command locks the
+directory, validates existing credentials and atomically replaces the server
+file only when changes are needed. It creates a missing notification environment
+with mail disabled and preserves compatible existing settings, including the
+delivery switch. Conflicting settings stop the operation. No additional copy
+of the credentials is created. Configure and verify the upstream provider
+under Administration > Mail before enabling Auth email delivery.
 
 All server variable names are listed in .env.example. The safe generator implements the key formats from official generate-keys.sh and add-new-auth-keys.sh without their credential-bearing terminal output. It generates:
 
@@ -126,11 +136,20 @@ PORTAL_DATA_DIR is an absolute root-owned persistent-data directory outside the 
 
 The Compose dependency chain waits for PostgreSQL, Auth, PostgREST, Storage and the API gateway; Auth waits for the internal relay process. The relay connects to PostgREST only when forwarding mail or consuming a version-bound connection check. Candidate Auth mail is directed to Mailpit instead of the provider relay. Edge Functions use the reviewed router plus the current application source. No fictional fixtures or development account files are seeded automatically.
 
-Before applying application migrations, verify Auth and Storage have completed their own migrations: auth.users, storage.buckets and storage.objects must exist. Verify the supabase_realtime publication exists. The existing app document/chat migrations conditionally skip missing external-service schemas/publications, so SQL success alone would not prove integration if applied prematurely.
+For managed production updates, follow the [native-only preflight](../../../docs/architecture/revamp/native-only-preflight.md).
+The storage-only release requires the verified installed baseline `d9d0bed6`.
+Preserve its migration ledger. Do not replay historical application SQL,
+bootstrap a second operator or run local seed, reset or mutation tools on this host.
+Supabase Auth and Storage still own their service schemas. Check `auth.users`,
+`storage.buckets`, `storage.objects`, private bucket policies and the
+`supabase_realtime` publication before enabling traffic.
 
-Apply every current repository SQL migration in filename order with psql ON_ERROR_STOP, and maintain an exact version/hash ledger. Never run the project's local seed/reset/API mutation harness against this instance. Inspect RLS/grants, private buckets and publication membership after migration. The new private document capacity configuration should use the root task's development quotas, rather than assuming the future 100 GB target fits the purchased disk.
-
-Bootstrap only the reviewed initial operator through the server-side Auth admin API and audited database roles. Verify the operator can sign in with the configured password and that the database grants only intended capabilities. Keep public secret/service keys out of browser configuration.
+Native schema 4 releases omit the Edge runtime application code and use the Rust
+mail relay. Confirm the selected profile and installed binaries on the host.
+Changing the source tree alone does not switch the active installation. Use
+the [routine inventory](../../../docs/architecture/revamp/rpc-retirement.md)
+to distinguish remaining database dependencies from retired entry points.
+Keep service keys out of browser configuration.
 
 ## Verification and limits
 
@@ -140,7 +159,7 @@ Run the offline check:
 
 It verifies actual HMAC/ECDSA signatures and opaque-key checksums, /backend mail URL resolution, public-secret separation, exclusive 0600 writes, Compose bind sources and the no-public-backend-port/Auth configuration. It does not start containers or contact Supabase Cloud.
 
-Historical hosted acceptance on this development instance included TOTP/AAL2 before the product changed to password-only authentication. That record does not verify the current no-MFA configuration or current release. Re-run the current hosted acceptance after its forward migration and reviewed release. Earlier evidence, including private invitations, RLS rejection, format validation, complete job claims, file persistence and WSS revocation, remains historical and is documented
+Historical hosted acceptance on this instance included TOTP/AAL2 before the product changed to password-only authentication. That record does not verify the current no-MFA configuration or current release. Re-run the current hosted acceptance after its forward migration and reviewed release. Earlier evidence, including private invitations, RLS rejection, format validation, complete job claims, file persistence and WSS revocation, remains historical and is documented
 in [HOSTINGER_DEVELOPMENT](../README.md).
 
 The real off-site database plus object backup passed an isolated restore with exact roles/membership grantors/options, RLS, counts, quotas and private object SHA-256. A separate candidate restore into 17.12 also matched all eleven migration SQL sources. Neither drill overwrote the VPS. Backup/restore helpers accept only reviewed immutable 17.6/17.12 images and default recovery to the backup's own image. Secrets and Vault encryption material require their separate protected recovery source.

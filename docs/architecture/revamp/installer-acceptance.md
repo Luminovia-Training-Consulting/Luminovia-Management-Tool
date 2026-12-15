@@ -66,15 +66,14 @@ mounted at `/tmp` to keep its original narrowly scoped read permissions.
 
 ## What the self-host source does establish
 
-The self-host README describes a development/setup profile for the purchased
+The self-host README identifies the production CMS on the purchased
 Hostinger KVM1 (4 GiB RAM, 1 CPU, 50 GB disk), based on upstream
 `self-hosted/v0.8.4`, with Supabase Cloud excluded. Its compose file pins
 PostgreSQL 17.12 and the remaining service images by digest, applies explicit
 container memory limits, keeps backend ports internal, and uses persistent
 host mounts for PostgreSQL and Storage. This is source/configuration evidence,
 not proof that all images fit on this cloud runner or that the installer works
-on the KVM1. The README itself disclaims production, 100 GB document capacity,
-large-file throughput, and full deployment acceptance.
+on the KVM1. Production use does not establish 100 GB document capacity, large-file throughput or full installer acceptance.
 
 The existing offline updater tests use temporary/fake hosts; the prior record
 reports 85 passing tests. That evidence covers updater policy and filesystem

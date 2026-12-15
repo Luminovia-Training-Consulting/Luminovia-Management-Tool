@@ -5,7 +5,7 @@ import {tmpdir} from "node:os";
 import {join} from "node:path";
 import test from "node:test";
 import {inspect} from "node:util";
-import {migrateMailRelayEnvironment} from "../deploy/hostinger/selfhost/migrate-mail-relay-env.mjs";
+import {migrateMailRelayEnvironment} from "./testing/fixtures/legacy-relay-env.mjs";
 import {readPrivateFixture} from "./testing/read-private-fixture.mjs";
 
 function withPrivateEnvironment(run) {

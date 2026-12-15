@@ -1,4 +1,4 @@
-#!/usr/bin/env node
+// Historical environment format fixture. Never shipped as a host tool.
 /** Add relay credentials to an existing private self-host env without replacing retained database/Auth secrets. */
 import assert from "node:assert/strict";
 import {randomBytes} from "node:crypto";
@@ -205,45 +205,4 @@ export function migrateMailRelayEnvironment(envFile, {apply = false, requireRoot
         throw error;
     }
     return {changed: true, serverPath: path, notificationPath, backupPath: backup};
-}
-
-/** Make existing-install mutation explicit; dry-run is the default and never prints generated values. */
-if (process.argv[1] && resolve(process.argv[1]) === new URL(import.meta.url).pathname) {
-    const args = process.argv.slice(2);
-    if (args.length === 1 && args[0] === "--help") {
-        console.log("Usage: node migrate-mail-relay-env.mjs --env-file PRIVATE_SERVER_ENV [--apply]");
-    } else {
-        let envFile = "";
-        let apply = false;
-        for (let index = 0; index < args.length; index++) {
-            if (args[index] === "--env-file" && !envFile && args[index + 1]) {
-                envFile = args[++index];
-            } else if (args[index] === "--apply" && !apply) {
-                apply = true;
-            } else {
-                throw new Error("Invalid mail relay migration arguments.");
-            }
-        }
-        assert(envFile, "A private server environment path is required.");
-        try {
-            const result = migrateMailRelayEnvironment(envFile, {apply});
-            console.log(
-                result.changed
-                    ? apply
-                        ? result.backupPath
-                            ? "Private relay configuration added; the original server environment was preserved in a 0600 backup."
-                            : "Disabled worker configuration added; the existing server environment was unchanged."
-                        : "Dry run: relay credentials and a disabled worker file would be generated; no files were written or secret values printed."
-                    : "Private relay configuration is already present; no files changed.",
-            );
-            if (apply) {
-                console.log(result.serverPath);
-                console.log(result.notificationPath);
-                if (result.backupPath) console.log(result.backupPath);
-            }
-        } catch (error) {
-            console.error(error instanceof Error ? error.message : "Mail relay migration failed.");
-            process.exitCode = 1;
-        }
-    }
 }

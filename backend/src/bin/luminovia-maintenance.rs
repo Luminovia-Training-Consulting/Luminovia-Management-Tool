@@ -10,6 +10,14 @@ async fn main() -> std::process::ExitCode {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
     let result = match &args[..] {
         #[cfg(unix)]
+        [arg, file] if arg == "--configure-mail-relay" => {
+            maintenance::relay_env::run(file.as_ref(), false)
+        }
+        #[cfg(unix)]
+        [arg, file, apply] if arg == "--configure-mail-relay" && apply == "--apply" => {
+            maintenance::relay_env::run(file.as_ref(), true)
+        }
+        #[cfg(unix)]
         [arg, file] if arg == "--xapi-deliver" => xapi::deliver(file.as_ref())
             .await
             .map_err(|_| "xAPI delivery incomplete"),
@@ -60,7 +68,7 @@ async fn main() -> std::process::ExitCode {
                 .map_err(|_| "cannot emit publication views")
         }
         _ => Err(
-            "expected --xapi-deliver ARCHIVE, --xapi-dispatch COURSES CHECKPOINT, --render-native-clusters, --emit-push-views, --configure-web-push, --render-storage-reference, --render-storage-routes, --verify-storage-routes, --verify-storage-history, --verify-schedule-owners INSTALLATION, --tick, --emit-views, --alerts-tick, --emit-alerts-views, --publication-tick, --emit-publication-views, --refresh-publication-views, --auth-events-tick, --emit-auth-events-views or --emit-auth-events-handoff",
+            "expected --configure-mail-relay FILE [--apply], --xapi-deliver ARCHIVE, --xapi-dispatch COURSES CHECKPOINT, --render-native-clusters, --emit-push-views, --configure-web-push, --render-storage-reference, --render-storage-routes, --verify-storage-routes, --verify-storage-history, --verify-schedule-owners INSTALLATION, --tick, --emit-views, --alerts-tick, --emit-alerts-views, --publication-tick, --emit-publication-views, --refresh-publication-views, --auth-events-tick, --emit-auth-events-views or --emit-auth-events-handoff",
         ),
     };
     if let Err(message) = result {
