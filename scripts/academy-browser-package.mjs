@@ -10,7 +10,6 @@ import {
   createPublicKey,
   KeyObject,
   sign,
-  verify,
 } from "node:crypto";
 import {
   closeSync,
@@ -37,7 +36,7 @@ import {
   ZipReader,
   ZipWriter,
 } from "@zip.js/zip.js";
-import { z } from "zod";
+import { decideRegistry } from "./academy-registry-operator.mjs";
 import {
   academyOpenApi,
   projectAcademyExplorer,
@@ -88,36 +87,15 @@ const allowedDirectories = new Set(["assets", "api", "brand", "icons"]);
 const sha256 = (bytes) => createHash("sha256").update(bytes).digest("hex");
 const utf8 = new TextDecoder("utf-8", { fatal: true });
 const text = (value) => utf8.decode(value);
-const digestSchema = z.string().regex(/^[a-f0-9]{64}$/);
-const editionSchema = z.enum(["customer-self-hosted", "customer-managed"]);
-const manifestSchema = z.strictObject({
-  version: z.literal(1),
-  kind: z.literal("customer-academy-browser"),
-  sourceRevision: z.string().regex(/^[a-f0-9]{40}$/),
-  packageLockSha256: digestSchema,
-  edition: editionSchema,
-  installationId: z.uuid(),
-  customerReady: z.literal(false),
-  name: z.string().min(1).max(72),
-  shortName: z.string().min(1).max(20),
-  defaultLanguage: z.enum(["de", "en"]),
-  themeColor: z.string().regex(/^#[a-fA-F0-9]{6}$/),
-  backend: z.url(),
-  archive: z.strictObject({
-    name: z.literal(packageName),
-    sha256: digestSchema,
-  }),
-  files: z
-    .array(
-      z.strictObject({
-        path: z.string().max(160),
-        sha256: digestSchema,
-        bytes: z.number().int().min(1).max(maxFileBytes),
-      }),
-    )
-    .min(1)
-    .max(maxFiles),
-});
+// Use the typed Rust field order when emitting a new manifest. When
+// reading a signed release, always hash the original file bytes instead.
+function parseManifest(input, source = JSON.stringify(input)) {
+  const { wire } = decideRegistry("browser-manifest", { wire: source });
+  const manifest = JSON.parse(wire);
+  if (!isDeepStrictEqual(input, manifest))
+    throw new Error("Invalid customer browser package metadata.");
+  return manifest;
+}
 
 function approvedPath(path) {
   return (
@@ -581,7 +559,7 @@ export async function writeAcademyBrowserPackage({
   for (const { path } of records)
     await writer.add("browser/" + path, new Uint8ArrayReader(files.get(path)));
   const archive = await writer.close();
-  const manifest = manifestSchema.parse({
+  const manifest = parseManifest({
     version: 1,
     kind: "customer-academy-browser",
     customerReady: false,
@@ -612,7 +590,9 @@ function readAcademyManifest(directory) {
     "Unexpected files in the package directory.",
   );
   const bytes = readRegular(join(directory, manifestName), maxFileBytes);
-  return { manifest: manifestSchema.parse(JSON.parse(text(bytes))), bytes };
+  // Preserve duplicate fields for the strict Rust decoder to reject.
+  const source = text(bytes);
+  return { manifest: parseManifest(JSON.parse(source), source), bytes };
 }
 
 /** Verify the archive against the previously read manifest without extracting any file. */
@@ -772,16 +752,16 @@ export async function verifyAcademyBrowserRelease({
     throw new Error("academy_browser_release_binding");
   if (typeof signature !== "string" || !/^[A-Za-z0-9_-]{86}$/.test(signature))
     throw new Error("academy_browser_release_signature");
-  const decoded = Buffer.from(signature, "base64url");
-  if (
-    decoded.toString("base64url") !== signature ||
-    !verify(
-      null,
-      releaseMessage(bytes, licence),
-      releaseKey(releasePublicKey, "public"),
-      decoded,
-    )
-  )
+  const publicKey = releaseKey(releasePublicKey, "public");
+  const proof = decideRegistry("browser-release", {
+    manifest_sha256: sha256(bytes),
+    licence_sha256: sha256(licence),
+    signature,
+    public_key: publicKey
+      .export({ type: "spki", format: "der" })
+      .toString("base64url"),
+  });
+  if (proof?.verified !== true)
     throw new Error("academy_browser_release_signature");
   const files = await verifyAcademyArchive(
     directory,

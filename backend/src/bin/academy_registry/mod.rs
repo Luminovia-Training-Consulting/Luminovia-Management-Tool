@@ -1,16 +1,29 @@
 //! Offline private registry decisions. The caller retains its registry lock
 //! and signing keys. No paths, subprocesses or database access here.
+mod browser_inventory;
 mod drafts;
 mod fulfilment;
 mod licence_summary;
 mod readiness;
 mod runtime;
+mod signature;
 mod transition;
 use luminovia_backend::upload_policy::canonical_sha256;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::collections::{HashMap, HashSet};
 use std::io::{self, Read};
+
+fn installation(id: &str) -> bool {
+    if !luminovia_backend::identifiers::canonical_uuid(id) {
+        return false;
+    }
+    let bytes = id.as_bytes();
+    matches!(
+        id,
+        "00000000-0000-0000-0000-000000000000" | "ffffffff-ffff-ffff-ffff-ffffffffffff"
+    ) || (matches!(bytes[14], b'1'..=b'8') && matches!(bytes[19], b'8' | b'9' | b'a' | b'b'))
+}
 
 fn approval(draft: &Value, domain: &str, wire: &str) -> Option<Value> {
     let parent = draft["approval_sha256"].as_str()?;
@@ -109,6 +122,8 @@ fn history(input: &Value) -> Option<Value> {
 fn evaluate(input: Value) -> Option<Value> {
     let mode = input["action"].as_str()?;
     match mode {
+        "browser-manifest" => return browser_inventory::plan(&input),
+        "browser-release" => return Some(json!({"verified":signature::release(&input).is_some()})),
         "runtime" => return runtime::verify(&input),
         "runtime-target" => return runtime::prepare(input),
         "drafts" | "draft-plan" | "verify-drafts" => return drafts::plan(&input),

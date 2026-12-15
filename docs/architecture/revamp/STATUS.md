@@ -101,6 +101,13 @@ client have been retired. The operator validates terms before signing and
 verifies the resulting signature independently. Node retains private-key
 handling and local file coordination.
 
+The Rust Academy operator validates browser manifests, bounded inventories
+and detached Ed25519 signatures. The operator receives the digest of the
+original manifest bytes, the licence digest, signature and public key for
+release verification. Node retains archive I/O, pre-open path checks,
+browser content checks and private signing. A reserialized manifest is
+never substituted for signed bytes.
+
 The Academy browser installer uses the matching Rust maintenance binary.
 After signature verification, `--plan-academy-staging` binds the browser
 release to its target, checks licence eligibility and builds the offline

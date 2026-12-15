@@ -66,6 +66,14 @@ node scripts/academy-runtime-config.mjs "$runtime_root" "$installation_id" \
 
 The command creates a private directory with empty `data`, `backups` and `browser` paths, an `installation.json` containing the public installation identity, and three separate environment files. Only `runtime.env.public.env` goes to the browser build. Keep `runtime.env` and `runtime.env.notification.env` private. The API uses the same HTTPS host under `/backend`. Every instance receives independent credentials, Compose and storage namespaces.
 
+For browser builds, package checks and signed releases, set
+`PORTAL_ACADEMY_OPERATOR_BIN` to the absolute path of the matching
+`luminovia-academy` executable. The operator must support the
+`browser-manifest` and `browser-release` registry actions. Storage-only
+installations require this pin. A source checkout in compatibility mode
+can build the locked operator offline with the Rust toolchain and a
+populated Cargo cache. Update the operator before updating the scripts.
+
 Build and sign the matching brand and edition using `node scripts/academy-browser-package.mjs`. Obtain the signed licence, detached browser signature and two trusted public keys through the agreed delivery channels. Keep both signing keys with their respective issuers. Store the exact source commit in the independently reviewed target JSON.
 
 After setup, a confirmed local administrator opens **Academy administration → Public links** to set the academy's support, privacy policy, legal notice and terms URLs. Use publicly intended HTTPS addresses. Blank fields hide the corresponding links. These settings appear before sign-in and in the academy footer. Editing requires an active licence.
