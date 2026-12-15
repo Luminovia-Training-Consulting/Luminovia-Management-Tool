@@ -264,7 +264,7 @@ pub(super) const PROJECTIONS: &[Projection] = &[
     ),
     Projection::new(
         "ws_quiz_attempt_facts",
-        r#"select a.score,a.passed,a.created_at from private.reader_ws_quiz q
+        r#"select a.score,a.passed,a.created_at,a.id from private.reader_ws_quiz q
  join private.course_quiz_attempts a on a.run_id=q.run_id and a.quiz_version=q.version and a.user_id=auth.uid()"#,
     ),
     Projection::new(
@@ -315,11 +315,11 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  and current_query() collate "C"=$score$select questions::text from private.ws_scoring$score$"#,
     ),
     Projection::new(
-        "ws_best",
-        r#"select a.id attempt_id,a.score source_score,a.passed source_passed,a.quiz_version
+        "ws_grade_attempts",
+        r#"select a.id,a.score,a.passed,a.quiz_version,a.created_at
  from private.ws_writer w join private.reader_ws_quiz q on q.run_id=w.id and q.published
  join private.course_quiz_attempts a on a.user_id=w.subject and a.quiz_version=q.version and a.run_id=w.id
- where w.staff and w.operation='gradebook_publish' order by a.score desc,a.created_at desc,a.id limit 1"#,
+ where w.staff and w.operation='gradebook_publish'"#,
     ),
 ];
 pub(super) fn commands(c: &mut Commands<'_, impl std::io::Write>) -> std::io::Result<()> {

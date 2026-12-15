@@ -1,6 +1,25 @@
 //! Change case facts. Limit access by claim and requester before pagination.
 //! Scheduled groups expose consent state, never another instructor's fee.
 use super::Projection;
+
+// Both projections scope the course alias r independently. Return only
+// presence flags, never learner identities, attempts or uploaded files.
+macro_rules! schedule_facts {
+    () => {
+        r#" exists(select from public.course_enrolments e where e.course_run_id=r.id and e.status='completed') completed,
+ exists(select from public.course_enrolments e where e.course_run_id=r.id and e.status='enrolled') active,
+ exists(select from private.company_premium_settings s join public.organisations o on o.id=s.organisation_id
+ where o.id=r.organisation_id and o.archived_at is null and s.enabled and s.activation) premium,
+ exists(select from private.course_completion_records s where s.run_id=r.id) certificates,
+ exists(select from private.course_quiz_attempts s where s.run_id=r.id) attempts,
+ exists(select from private.course_exam_documents s where s.run_id=r.id) documents,
+ exists(select from private.course_exam_settings s where s.run_id=r.id and s.required) exam,
+ exists(select from private.course_readiness_settings s where s.course_run_id=r.id and s.confirmed_at is not null) ready
+"#
+    };
+}
+pub(super) use schedule_facts;
+
 pub(super) const PROJECTIONS: &[Projection] = &[
     Projection::new(
         "change_actor",
@@ -49,18 +68,13 @@ pub(super) const PROJECTIONS: &[Projection] = &[
     ),
     Projection::new(
         "change_courses",
-        r#"select r.id,r.archived_at,
+        concat!(
+            r#"select r.id,r.archived_at,
  exists(select from public.course_enrolments e where e.course_run_id=r.id) enrolled,
- exists(select from public.course_enrolments e where e.course_run_id=r.id and e.status='completed') completed,
- exists(select from public.course_enrolments e where e.course_run_id=r.id and e.status='enrolled') active,
- exists(select from private.company_premium_settings s join public.organisations o on o.id=s.organisation_id
- where o.id=r.organisation_id and o.archived_at is null and s.enabled and s.activation) premium,
- exists(select from private.course_completion_records s where s.run_id=r.id) certificates,
- exists(select from private.course_quiz_attempts s where s.run_id=r.id) attempts,
- exists(select from private.course_exam_documents s where s.run_id=r.id) documents,
- exists(select from private.course_exam_settings s where s.run_id=r.id and s.required) exam,
- exists(select from private.course_readiness_settings s where s.course_run_id=r.id and s.confirmed_at is not null) ready
- from public.course_runs r where exists(select from private.change_claims c where c.course_run_id=r.id)"#,
+"#,
+            schedule_facts!(),
+            r#" from public.course_runs r where exists(select from private.change_claims c where c.course_run_id=r.id)"#
+        ),
     ),
     Projection::new(
         "change_offers",

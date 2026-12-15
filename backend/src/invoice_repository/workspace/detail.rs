@@ -267,7 +267,7 @@ pub(super) async fn quiz_state(db: &mut PgConnection) -> Result<Value> {
     let mut settings = projection::QUIZ.build(first)?;
     let mut count = 0;
     let mut passed = false;
-    let mut last_score = None;
+    let mut latest = None;
     for row in rows {
         let score: Option<i32> = row.try_get("score")?;
         let success: Option<bool> = row.try_get("passed")?;
@@ -275,7 +275,12 @@ pub(super) async fn quiz_state(db: &mut PgConnection) -> Result<Value> {
             (Some(value), Some(ok)) => {
                 count += 1;
                 passed |= ok;
-                last_score.get_or_insert(value);
+                // Learners see their latest score even if an earlier attempt
+                // earned a higher mark or already met the pass threshold.
+                let rank = crate::invoice_repository::grading::quiz::recency(&row)?;
+                if latest.is_none_or(|(current, _)| rank > current) {
+                    latest = Some((rank, value));
+                }
             }
             (None, None) => (),
             _ => return Err(INVALID),
@@ -283,7 +288,7 @@ pub(super) async fn quiz_state(db: &mut PgConnection) -> Result<Value> {
     }
     settings["attempts"] = json!(count);
     settings["passed"] = json!(passed);
-    settings["last_score"] = json!(last_score);
+    settings["last_score"] = json!(latest.map(|(_, score)| score));
     Ok(settings)
 }
 

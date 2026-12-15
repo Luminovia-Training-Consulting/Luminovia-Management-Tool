@@ -107,24 +107,18 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  ) c on true"#,
     ),
     Projection::new(
-        "organisation_schedule_course",
-        r#"select r.id,r.archived,
- null::bigint job_count,null::integer max_capacity,null::bigint total_capacity,null::boolean staffed,
- null::boolean started,null::boolean upcoming,
+        "organisation_schedule_facts",
+        concat!(
+            r#"select r.id,r.archived,
  exists(select from public.course_sessions s join public.job_sessions offer on offer.course_session_id=s.id
    join public.jobs job on job.id=offer.job_id where s.course_run_id=r.id and job.course_run_id is distinct from r.id) foreign_offer,
- exists(select from public.course_enrolments e where e.course_run_id=r.id and (e.status='completed' or (
-   e.status='enrolled' and not exists(select from private.company_premium_settings p
-     join public.organisations o on o.id=p.organisation_id and o.archived_at is null
-     where p.organisation_id=r.organisation_id and p.enabled and p.activation)))) restricted_enrolment,
- exists(select from private.course_completion_records c where c.run_id=r.id) completion,
- exists(select from private.course_quiz_attempts q where q.run_id=r.id) quizzes,
- exists(select from private.course_exam_documents d where d.run_id=r.id) exam_documents,
- exists(select from private.course_exam_settings e where e.run_id=r.id and e.required) exam_required,
- exists(select from private.course_readiness_settings s where s.course_run_id=r.id and s.confirmed_at is not null) ready,
+"#,
+            super::changes::schedule_facts!(),
+            r#",
  (select s.starts_at from public.course_sessions s where s.course_run_id=r.id order by s.starts_at limit 1) first_start,
  (select s.starts_at from public.course_sessions s where s.course_run_id=r.id order by s.starts_at desc limit 1) last_start
- from private.organisation_company_course r"#,
+ from private.organisation_company_course r"#
+        ),
     ),
     Projection::new(
         "organisation_schedule_jobs",

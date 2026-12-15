@@ -156,8 +156,8 @@ pub(super) const ROSTER: Shape = shape!(" from private.ws_roster";
 pub(super) const REGISTER: Shape = shape!(" from private.ws_register";
     user_id:Text,session_id:Text,state:Text,minutes:Integer,version:Integer
 );
-pub(super) const QUIZ: Shape = shape!(",a.score::int,a.passed from private.ws_quiz_settings q
-    left join private.ws_quiz_attempt_facts a on true order by a.created_at desc limit 11";
+pub(super) const QUIZ: Shape = shape!(",a.score::int,a.passed,a.created_at::text,a.id::text from private.ws_quiz_settings q
+    left join private.ws_quiz_attempt_facts a on true limit 11";
     version:Integer,published:Flag,pass_percent:Integer,max_attempts:Integer,draw_count:Integer
 );
 pub(super) const PROMPTS: Shape = shape!(" from private.ws_prompt_facts limit 21";

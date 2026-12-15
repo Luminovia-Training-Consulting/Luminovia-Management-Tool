@@ -74,8 +74,8 @@ async fn editable(db: &mut PgConnection, observed: Timestamp) -> Result<Option<S
     }
     let source = sqlx::query(
         "select archived,first_start::text,last_start::text,
-         foreign_offer,restricted_enrolment,completion,quizzes,exam_documents,exam_required,ready
-         from private.organisation_schedule_course",
+         foreign_offer,completed,active,premium,certificates,attempts,documents,exam,ready
+         from private.organisation_schedule_facts",
     )
     .fetch_optional(&mut *db)
     .await?
@@ -86,19 +86,13 @@ async fn editable(db: &mut PgConnection, observed: Timestamp) -> Result<Option<S
     if stamp(last)? <= observed {
         return Ok(None);
     }
-    for blocked in [
-        "archived",
-        "foreign_offer",
-        "restricted_enrolment",
-        "completion",
-        "quizzes",
-        "exam_documents",
-        "exam_required",
-        "ready",
-    ] {
-        if flag(&source, blocked)? {
-            return Ok(None);
-        }
+    if flag(&source, "archived")?
+        || flag(&source, "foreign_offer")?
+        || flag(&source, "certificates")?
+        || flag(&source, "ready")?
+        || crate::invoice_repository::jobs::changes::restricted(&source)?
+    {
+        return Ok(None);
     }
     let started = stamp(source.try_get("first_start")?)? <= observed;
     for job in &jobs {
@@ -153,31 +147,18 @@ pub(super) async fn read(db: &mut PgConnection, input: Course) -> Result<Value> 
     context(db, "luminovia.organisation_target", &key).await?;
     // Refresh the reader after rolling out the API. Detect the installed
     // projection in the existing membership read, without an extra round trip.
-    let (archived, has_start): (bool, bool) = sqlx::query_as(
-        "select archived,exists(select from pg_catalog.pg_attribute
-         where attrelid='private.organisation_course_jobs'::regclass
-         and attname='first_active_start' and not attisdropped)
-         from private.organisation_company_course",
+    let archived: bool =
+        sqlx::query_scalar("select archived from private.organisation_company_course")
+            .fetch_optional(&mut *db)
+            .await?
+            .ok_or(DENIED)?;
+    let rows = sqlx::query(
+        "select j.id::text,j.title,j.status::text,j.capacity::integer,j.actor_jobs,
+         j.company_match,j.actor_claim,j.first_active_start::text
+         from private.organisation_course_jobs j order by j.created_at desc,j.id",
     )
-    .fetch_optional(&mut *db)
-    .await?
-    .ok_or(DENIED)?;
-    macro_rules! positions {
-        ($timing:literal) => {
-            concat!(
-                "select j.id::text,j.title,j.status::text,j.capacity::integer,j.actor_jobs,
-                 j.company_match,j.actor_claim,",
-                $timing,
-                " from private.organisation_course_jobs j order by j.created_at desc,j.id"
-            )
-        };
-    }
-    let query = if has_start {
-        positions!("j.first_active_start::text")
-    } else {
-        positions!("j.slots,j.started")
-    };
-    let rows = sqlx::query(query).fetch_all(&mut *db).await?;
+    .fetch_all(&mut *db)
+    .await?;
     let observed = Timestamp::now();
     let visible = rows
         .iter()
@@ -189,14 +170,11 @@ pub(super) async fn read(db: &mut PgConnection, input: Course) -> Result<Value> 
                 && !flag(row, "actor_jobs")?
                 && !optional_flag(row, "actor_claim")?
                 && optional_flag(row, "company_match")?
-                && if has_start {
-                    row.try_get::<Option<&str>, _>("first_active_start")?
-                        .map(stamp)
-                        .transpose()?
-                        .is_some_and(|start| start > observed)
-                } else {
-                    optional_flag(row, "slots")? && !optional_flag(row, "started")?
-                };
+                && row
+                    .try_get::<Option<&str>, _>("first_active_start")?
+                    .map(stamp)
+                    .transpose()?
+                    .is_some_and(|start| start > observed);
             Ok((row, allowed))
         })
         .collect::<Result<Vec<_>>>()?;

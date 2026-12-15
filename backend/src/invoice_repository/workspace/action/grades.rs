@@ -1,4 +1,5 @@
 use super::*;
+use crate::invoice_repository::grading::quiz;
 use sqlx::Row;
 use std::collections::{BTreeMap, HashSet};
 fn bands(p: &Value) -> Result<Value> {
@@ -77,25 +78,22 @@ pub(super) async fn execute(db: &mut PgConnection, c: &Change<'_>) -> Result<Val
         .await?;
     lock(db, "select user_id from private.ws_lock_enrolled for share").await?;
     let publish = c.kind == "gradebook_publish";
-    let best =
-        if publish {
-            let chosen = key(&p["attempt_id"])?;
-            serial(db, format!("quiz-attempt:{}:{user}", c.run)).await?;
-            sqlx::query("select version from private.ws_edit_quiz for share")
-                .fetch_optional(&mut *db)
-                .await?;
-            let best = sqlx::query(
-            "select attempt_id::text,quiz_version,source_score,source_passed from private.ws_best",
-        ).fetch_optional(&mut *db).await?.ok_or(STALE)?;
-            if best.try_get::<&str, _>("attempt_id")? != chosen {
-                return Err(STALE);
-            }
-            Some(best)
-        } else {
-            None
-        };
+    let best = if publish {
+        let chosen = key(&p["attempt_id"])?;
+        serial(db, format!("quiz-attempt:{}:{user}", c.run)).await?;
+        sqlx::query("select version from private.ws_edit_quiz for share")
+            .fetch_optional(&mut *db)
+            .await?;
+        let best = quiz::Source::Publication.best(db).await?.ok_or(STALE)?;
+        if best.try_get::<&str, _>("id")? != chosen {
+            return Err(STALE);
+        }
+        Some(best)
+    } else {
+        None
+    };
     let prior = sqlx::query(
-        "select revision,attempt_id::text,quiz_version,source_score,source_passed from private.ws_edit_grades order by revision desc limit 1",
+        "select revision,attempt_id::text as id,quiz_version,source_score as score,source_passed as passed from private.ws_edit_grades order by revision desc limit 1",
     ).fetch_optional(&mut *db).await?;
     let prior_revision = prior
         .as_ref()
@@ -115,10 +113,10 @@ pub(super) async fn execute(db: &mut PgConnection, c: &Change<'_>) -> Result<Val
     };
     let basis = best.or(prior).ok_or(BAD)?;
     let revision = i32::try_from(expected + 1).map_err(|_| BAD)?;
-    let score: i32 = basis.try_get("source_score")?;
-    let attempt: &str = basis.try_get("attempt_id")?;
+    let score: i32 = basis.try_get("score")?;
+    let attempt: &str = basis.try_get("id")?;
     let quiz_version: i32 = basis.try_get("quiz_version")?;
-    let passed: bool = basis.try_get("source_passed")?;
+    let passed: bool = basis.try_get("passed")?;
     let thresholds = decode(bands_json)?;
     let (percent, label) = mark(
         &scheme,
@@ -159,12 +157,12 @@ fn mark<'a>(
         };
         return Ok((Some(number), None));
     }
+    let Some(correction) = correction else {
+        return Ok((None, Some(quiz::label(thresholds, score)?.ok_or(BAD)?)));
+    };
     for band in thresholds.as_array().ok_or(INVALID)? {
         let label = string(&band["label"])?;
-        if match correction {
-            Some(s) => label == s,
-            None => integer(&band["minimum"])? <= score,
-        } {
+        if label == correction {
             return Ok((None, Some(label)));
         }
     }

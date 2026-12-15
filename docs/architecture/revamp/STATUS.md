@@ -8,6 +8,28 @@ profile runs application commands in Rust. SQLx handles data access,
 transactions and row locks. PostgreSQL retains access controls and
 integrity constraints.
 
+The company assignment list and change desk share the Rust restriction
+for changes to a group schedule. Completed enrolments, active enrolments
+without premium access, quiz attempts, exam documents and required exams
+block changes. Both readers use the same set of anonymous course facts
+under their own access scopes. Install the matching reader before the API.
+The API now needs `organisation_schedule_facts` and `first_active_start`
+on `organisation_course_jobs`. The old `organisation_schedule_course` view
+can be retired after the transition with `--retire-aggregates`.
+
+Gradebook previews, publication and competency evidence use the same Rust
+ranking for the current published quiz. Higher scores win, then later
+submissions, then smaller UUIDs. The learner workspace reports the latest
+score regardless of the best score. Both use the same timestamp tie-break.
+The reader scopes attempts by course, subject and operation. Answers are
+excluded. Grade publication still rechecks the submitted attempt under lock.
+Preview and publication select the highest qualifying grade band even
+when older stored bands are out of order.
+
+Install the matching reader before the API to provide `ws_grade_attempts`
+and the attempt ID on `ws_quiz_attempt_facts`. Retire `ws_best` with
+`--retire-aggregates` only after all older API instances have stopped.
+
 For completion status and certificate issuance, Rust decides whether
 the current published quiz has a successful attempt. A quiz with no attempts
 keeps the requirement open. Absence of a published quiz waives it. The

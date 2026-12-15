@@ -96,6 +96,16 @@ impl Course {
 fn times(r: &PgRow) -> Result<Times> {
     Ok((stamp(text(r, "starts_at")?)?, stamp(text(r, "ends_at")?)?))
 }
+// Use the same change prerequisites for the company UI and the request
+// desk. Completion records and readiness also block standalone changes.
+pub(in crate::invoice_repository) fn restricted(course: &PgRow) -> Result<bool> {
+    Ok(flag(course, "completed")?
+        || (flag(course, "active")? && !flag(course, "premium")?)
+        || flag(course, "attempts")?
+        || flag(course, "documents")?
+        || flag(course, "exam")?)
+}
+
 pub(super) async fn load(
     db: &mut PgConnection,
     ids: Vec<String>,
@@ -104,12 +114,24 @@ pub(super) async fn load(
     if ids.is_empty() {
         return Ok(result);
     }
-    for r in bounded(sqlx::query("select id::text,archived_at is null live,enrolled,active,completed,premium,certificates,attempts,documents,exam,ready from private.change_courses where id=any($1::text[]::uuid[]) limit 50001").bind(&ids).fetch_all(&mut *db).await?)?{
- let complete=flag(&r,"certificates")?||flag(&r,"ready")?;
- let c=Course{active:flag(&r,"live")?&&!complete,enrolled:flag(&r,"enrolled")?,
- restricted:flag(&r,"completed")?||(flag(&r,"active")?&&!flag(&r,"premium")?)||flag(&r,"attempts")?||flag(&r,"documents")?||flag(&r,"exam")?,..Default::default()};
- result.insert(text(&r,"id")?.to_owned(),c);
- }
+    let courses = sqlx::query(
+        "select id::text,archived_at is null live,enrolled,active,completed,premium,
+          certificates,attempts,documents,exam,ready from private.change_courses
+          where id=any($1::text[]::uuid[]) limit 50001",
+    )
+    .bind(&ids)
+    .fetch_all(&mut *db)
+    .await?;
+    for row in bounded(courses)? {
+        let complete = flag(&row, "certificates")? || flag(&row, "ready")?;
+        let course = Course {
+            active: flag(&row, "live")? && !complete,
+            enrolled: flag(&row, "enrolled")?,
+            restricted: restricted(&row)?,
+            ..Default::default()
+        };
+        result.insert(text(&row, "id")?.to_owned(), course);
+    }
     let now = Timestamp::now();
     for r in bounded(sqlx::query("select course_run_id::text,id::text,starts_at::text,ends_at::text,attendance,history,evidence,delivery,foreign_job from private.change_slots where course_run_id=any($1::text[]::uuid[]) limit 50001").bind(&ids).fetch_all(&mut *db).await?)?{
  let c=result.get_mut(text(&r,"course_run_id")?).ok_or(STALE)?;

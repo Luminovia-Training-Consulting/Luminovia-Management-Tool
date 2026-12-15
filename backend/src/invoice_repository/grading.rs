@@ -11,6 +11,7 @@ mod command;
 mod evidence;
 mod exams;
 mod marks;
+pub(super) mod quiz;
 pub(super) mod score;
 mod snapshot;
 mod weighted;

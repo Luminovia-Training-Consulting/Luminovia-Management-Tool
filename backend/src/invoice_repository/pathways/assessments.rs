@@ -151,7 +151,11 @@ pub(super) async fn decide(
     competency::find(&pinned["content"], "competencies", &skill)?;
     competency::find(&pinned["content"], "levels", &level)?;
     let quiz: Option<String> = if include {
-        Some(sqlx::query_scalar("select id::text from private.paths_quiz q order by score desc,created_at desc,q.id limit 1").fetch_optional(&mut *db).await?.ok_or(BAD)?)
+        let attempt = crate::invoice_repository::grading::quiz::Source::Competency
+            .best(db)
+            .await?
+            .ok_or(BAD)?;
+        Some(text(&attempt, "id")?)
     } else {
         None
     };

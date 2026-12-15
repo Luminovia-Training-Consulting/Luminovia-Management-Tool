@@ -30,15 +30,7 @@ pub(super) fn mark(scheme: &str, bands: &Value, score: i32) -> Result<Value> {
     if scheme == "percentage" {
         return Ok(json!({"grade_percent":score,"grade_label":null}));
     }
-    let mut minimum = None;
-    let mut label = Value::Null;
-    for band in array(bands)? {
-        let threshold = band["minimum"].as_i64().ok_or(INVALID)?;
-        if threshold <= i64::from(score) && minimum.is_none_or(|m| threshold > m) {
-            minimum = Some(threshold);
-            label = band["label"].clone();
-        }
-    }
+    let label = quiz::label(bands, score)?;
     Ok(json!({"grade_percent":null,"grade_label":label}))
 }
 fn grade(r: &PgRow, staff: bool) -> Result<Value> {
@@ -65,10 +57,8 @@ async fn latest(
     }
     Ok(latest)
 }
-// Assessor-only projection. Keep just one candidate per learner as rows
-// arrive. Highest score wins, then newest submission, then lowest UUID.
-async fn attempts(db: &mut PgConnection, users: &[String]) -> Result<HashMap<String, PgRow>> {
-    let mut best = HashMap::new();
+async fn attempts(db: &mut PgConnection, users: &[String]) -> Result<HashMap<String, quiz::Best>> {
+    let mut best = HashMap::<String, quiz::Best>::with_capacity(users.len());
     if !users.is_empty() {
         let mut rows = sqlx::query(
             "select user_id::text,id::text,quiz_version::int,score::int,passed,created_at::text
@@ -79,20 +69,10 @@ async fn attempts(db: &mut PgConnection, users: &[String]) -> Result<HashMap<Str
         while let Some(row) = std::future::poll_fn(|cx| rows.as_mut().poll_next(cx)).await {
             let row = row?;
             let user = text(&row, "user_id")?;
-            let rank = (
-                int(&row, "score")?,
-                crate::invoice_repository::period::stamp(row.try_get("created_at")?)?,
-                std::cmp::Reverse(text(&row, "id")?),
-            );
-            if best.get(&user).is_none_or(|(current, _)| current < &rank) {
-                best.insert(user, (rank, row));
-            }
+            best.entry(user).or_default().consider(row)?;
         }
     }
-    Ok(best
-        .into_iter()
-        .map(|(user, (_, row))| (user, row))
-        .collect())
+    Ok(best)
 }
 
 fn render_attempt(row: &PgRow, policy: &Value) -> Result<(Value, Value)> {
@@ -141,6 +121,7 @@ pub(super) async fn page(db: &mut PgConnection, q: Page) -> Result<Value> {
         for (user, name, status) in people {
             let (attempt, preview) = best
                 .remove(&user)
+                .and_then(quiz::Best::winner)
                 .as_ref()
                 .map(|row| render_attempt(row, &policy))
                 .transpose()?
