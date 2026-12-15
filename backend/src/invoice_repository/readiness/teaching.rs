@@ -11,17 +11,17 @@ pub(super) async fn prepare(db: &mut PgConnection, p: Preparation) -> Result<Val
     let claim = id(&p.p_claim_id)?;
     let update = match p.p_item.as_str() {
         "materials_ready" => {
-            "update private.start_teach_checks set materials_ready=$2,version=$4,updated_at=now()
+            "update private.start_teach_checks set materials_ready=$2,version=$4,updated_at=$5::text::timestamptz
              where claim_id=$1::text::uuid and version=$3
              returning materials_ready,location_ready,contact_ready,version"
         }
         "location_ready" => {
-            "update private.start_teach_checks set location_ready=$2,version=$4,updated_at=now()
+            "update private.start_teach_checks set location_ready=$2,version=$4,updated_at=$5::text::timestamptz
              where claim_id=$1::text::uuid and version=$3
              returning materials_ready,location_ready,contact_ready,version"
         }
         "contact_ready" => {
-            "update private.start_teach_checks set contact_ready=$2,version=$4,updated_at=now()
+            "update private.start_teach_checks set contact_ready=$2,version=$4,updated_at=$5::text::timestamptz
              where claim_id=$1::text::uuid and version=$3
              returning materials_ready,location_ready,contact_ready,version"
         }
@@ -46,7 +46,7 @@ pub(super) async fn prepare(db: &mut PgConnection, p: Preparation) -> Result<Val
         .bind(claim)
         .bind(p.p_done)
         .bind(version)
-        .bind(version.checked_add(1).ok_or(STALE)?)
+        .bind(version.checked_add(1).ok_or(STALE)?).bind(jiff::Timestamp::now().to_string())
         .fetch_optional(db)
         .await?
         .ok_or(STALE)?;

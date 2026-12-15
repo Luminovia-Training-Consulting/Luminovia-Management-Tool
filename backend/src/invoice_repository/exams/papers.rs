@@ -137,8 +137,8 @@ pub(super) async fn remove(db: &mut PgConnection, input: Remove) -> Result<Value
     if audience == "exam_staff" && !editor.grader() {
         return Err(DENIED);
     }
-    let changes=sqlx::query("update private.timed_pdf_links set removed_at=now() where id=$1::text::uuid and removed_at is null")
- .bind(&key).execute(&mut *db).await?;
+    let changes=sqlx::query("update private.timed_pdf_links set removed_at=$2::text::timestamptz where id=$1::text::uuid and removed_at is null")
+ .bind(&key).bind(jiff::Timestamp::now().to_string()).execute(&mut *db).await?;
     if changes.rows_affected() != 1 {
         return Err(DENIED);
     }

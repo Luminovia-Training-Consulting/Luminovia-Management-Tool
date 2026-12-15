@@ -226,9 +226,9 @@ pub(super) async fn save(db: &mut PgConnection, p: Input) -> Result<Value> {
     }
     let changed=sqlx::query("update private.mail_save_settings set version=$1,
  smtp_enabled=$2,smtp_host=$3,smtp_port=$4,smtp_security=$5,smtp_sender_email=$6,smtp_sender_name=$7,
- imap_enabled=$8,imap_host=$9,imap_port=$10,imap_security=$11,updated_by=auth.uid(),updated_at=now() where version=$12")
+ imap_enabled=$8,imap_host=$9,imap_port=$10,imap_security=$11,updated_by=auth.uid(),updated_at=$13::text::timestamptz where version=$12")
  .bind(next).bind(smtp.enabled).bind(&smtp.host).bind(smtp.port).bind(smtp.security).bind(&smtp.sender_email).bind(smtp.sender_name)
- .bind(imap.enabled).bind(&imap.host).bind(imap.port).bind(imap.security).bind(version).execute(&mut *db).await?;
+ .bind(imap.enabled).bind(&imap.host).bind(imap.port).bind(imap.security).bind(version).bind(jiff::Timestamp::now().to_string()).execute(&mut *db).await?;
     if changed.rows_affected() != 1 {
         return Err(CONFLICT);
     }

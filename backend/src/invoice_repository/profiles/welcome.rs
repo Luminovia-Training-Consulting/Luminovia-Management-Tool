@@ -46,8 +46,8 @@ pub(super) async fn save(db: &mut PgConnection, q: Save) -> Result<Value> {
         sqlx::query("insert into private.profiles_write_welcome(user_id,step,status,version) values(auth.uid(),$1,$2,1) on conflict(user_id) do nothing")
  .bind(q.p_step).bind(q.p_status).execute(&mut *db).await?
     } else {
-        sqlx::query("update private.profiles_write_welcome set step=$1,status=$2,version=$3,updated_at=now() where user_id=auth.uid() and version=$4")
- .bind(q.p_step).bind(q.p_status).bind(q.p_expected_version+1).bind(q.p_expected_version).execute(&mut *db).await?
+        sqlx::query("update private.profiles_write_welcome set step=$1,status=$2,version=$3,updated_at=$5::text::timestamptz where user_id=auth.uid() and version=$4")
+ .bind(q.p_step).bind(q.p_status).bind(q.p_expected_version.checked_add(1).ok_or(ReadError::Conflict)?).bind(q.p_expected_version).bind(jiff::Timestamp::now().to_string()).execute(&mut *db).await?
     };
     if result.rows_affected() != 1 {
         return Err(ReadError::Conflict);

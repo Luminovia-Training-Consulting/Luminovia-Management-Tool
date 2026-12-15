@@ -149,8 +149,8 @@ async fn save(db: &mut PgConnection, run: &str, d: &Draft, v: &Value, restore: b
         sqlx::query("insert into private.materials_edit_draft(course_run_id,base_version,version,content,updated_by)
  values($1::text::uuid,$2,1,$3::text::jsonb,auth.uid())").bind(run).bind(d.published).bind(text).execute(db).await?;
     } else {
-        sqlx::query("update private.materials_edit_draft set base_version=$1,version=$2,content=$3::text::jsonb,updated_by=auth.uid(),updated_at=now() where version=$4 returning version")
- .bind(d.published).bind(d.version+1).bind(text).bind(d.version).fetch_optional(db).await?.ok_or(CONFLICT)?;
+        sqlx::query("update private.materials_edit_draft set base_version=$1,version=$2,content=$3::text::jsonb,updated_by=auth.uid(),updated_at=$5::text::timestamptz where version=$4 returning version")
+ .bind(d.published).bind(d.version.checked_add(1).ok_or(CONFLICT)?).bind(text).bind(d.version).bind(jiff::Timestamp::now().to_string()).fetch_optional(db).await?.ok_or(CONFLICT)?;
     }
     Ok(())
 }

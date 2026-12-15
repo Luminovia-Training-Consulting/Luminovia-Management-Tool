@@ -319,7 +319,7 @@ impl Mark {
             sqlx::query_scalar(
                 "update private.att_write_mark set state=$1,minutes=$2,register_status=$3,
  arrival_at=$4::text::timestamptz,departure_at=$5::text::timestamptz,staff_note=$6,
- version=$7,updated_at=now() where version=$8 returning version",
+ version=$7,updated_at=$9::text::timestamptz where version=$8 returning version",
             )
             .bind(state)
             .bind(duration)
@@ -328,7 +328,7 @@ impl Mark {
             .bind(departure)
             .bind(note)
             .bind(previous.checked_add(1).ok_or(STALE)?)
-            .bind(previous)
+            .bind(previous).bind(jiff::Timestamp::now().to_string())
             .fetch_optional(&mut *db)
             .await?
             .ok_or(STALE)?

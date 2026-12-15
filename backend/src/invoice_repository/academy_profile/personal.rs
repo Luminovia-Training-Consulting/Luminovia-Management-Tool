@@ -108,10 +108,10 @@ pub(super) async fn appearance(db: &mut PgConnection, input: Appearance) -> Resu
         .ok_or(CONFLICT)?;
     let choice = theme.unwrap_or(row.try_get("theme")?);
     sqlx::query(
-        "update private.academy_personal_write_ui set theme=$1,version=$2,updated_at=now()",
+        "update private.academy_personal_write_ui set theme=$1,version=$2,updated_at=$3::text::timestamptz",
     )
     .bind(choice)
-    .bind(version)
+    .bind(version).bind(jiff::Timestamp::now().to_string())
     .execute(&mut *db)
     .await?;
     if let Some(language) = language {
