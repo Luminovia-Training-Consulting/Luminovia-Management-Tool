@@ -86,8 +86,18 @@ catalogues. Plain package verification and signing can read the original
 empty 1.1.0 catalogue. New builds always require the current contract. Mixed versions reject the input
 before publication. The parent browser build passes its verified operator
 path to Vite, which uses that operator for client generation; Vite does not
-discover or substitute a different binary. The Vite trace remains private to
-the build machine.
+discover or substitute a different binary. The native `--browser-inventory`
+command receives one bounded JSON request on stdin with paths to the private
+Vite module trace, browser output directory, locked `node_modules` tree and
+staged `package-lock.json`, together with the source revision and edition.
+Keep the trace, browser output and staged lock in the private temporary build
+directory. The operator reads installed packages from the source checkout.
+Only the generated SBOM and notices enter the archive as inventory evidence.
+Rust sorts dependency and shipped-file paths deterministically. Earlier
+TypeScript inventory generation used English locale collation for dependency
+names and JavaScript's default sort for file names, so rebuilt SBOM and notice
+bytes may change and the resulting package must be signed again. The Vite
+trace and staging inputs remain private to the build machine.
 
 Build and sign the matching brand and edition using `node scripts/academy-browser-package.mjs`. Obtain the signed licence, detached browser signature and two trusted public keys through the agreed delivery channels. Keep both signing keys with their respective issuers. Store the exact source commit in the independently reviewed target JSON.
 
