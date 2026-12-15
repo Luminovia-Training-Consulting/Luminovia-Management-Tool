@@ -25,16 +25,15 @@ async fn authorize(
     logo: bool,
     version: i32,
 ) -> Result<String, Failure> {
-    let mut url = service.root.clone();
     let rpc = if logo {
         "check_academy_logo_write"
     } else {
         "check_academy_pwa_icon_write"
     };
-    url.set_path(&format!("/backend/rest/v1/rpc/{rpc}"));
     let result = super::site::post_bounded(
         &service.client,
-        &url,
+        &service.root,
+        rpc,
         token,
         &json!({"p_expected_version":version,"p_include_actor":true}),
         128,

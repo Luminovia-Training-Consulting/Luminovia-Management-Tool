@@ -77,16 +77,21 @@ impl super::document_http::Service {
         if !RPCS.contains(&name) || !args.is_object() {
             return Err(400);
         }
-        let mut url = self.root.clone();
-        url.set_path(&format!("/backend/rest/v1/rpc/{name}"));
         let finance = matches!(name, "assignment_confirmation" | "finance_statement");
         let limit = if finance && args["p_render_lines"] != true {
             2
         } else {
             4
         };
-        let result =
-            super::site::post_bounded(&self.client, &url, token, args, limit * 1024 * 1024).await?;
+        let result = super::site::post_bounded(
+            &self.client,
+            &self.root,
+            name,
+            token,
+            args,
+            limit * 1024 * 1024,
+        )
+        .await?;
         if finance {
             let sheet = &result["data"];
             let matches = if name == "assignment_confirmation" {

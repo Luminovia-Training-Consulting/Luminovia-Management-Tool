@@ -12,12 +12,12 @@ pub(super) async fn handle(
     input: &Value,
 ) -> (u16, Value) {
     match (path, method) {
-        ("access", "GET") => match service.rpc(token, "deletion_access", &json!({})).await {
+        ("access", "GET") => match service.read(token, "deletion_access", &json!({})).await {
             Ok(data) => (200, data),
             Err(status) => mapped(status),
         },
         ("operations", "GET") => {
-            match service.rpc(token, "deletion_operations", &json!({})).await {
+            match service.read(token, "deletion_operations", &json!({})).await {
                 Ok(data) => (200, data),
                 Err(status) => mapped(status),
             }
@@ -64,7 +64,7 @@ async fn resources(service: &Service, token: &str, query: &str) -> (u16, Value) 
         "p_cursor":cursor,
         "p_limit":limit as i32
     });
-    match service.rpc(token, "deletion_resources", &args).await {
+    match service.read(token, "deletion_resources", &args).await {
         Ok(data) => (200, data),
         Err(status) => mapped(status),
     }

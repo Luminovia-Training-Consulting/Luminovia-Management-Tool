@@ -3,7 +3,12 @@
 The dedicated `deletions-http` worker exposes the storage-only account removal
 flow through Caddy's private `.deletions.sock`. It uses a separate worker
 credential and can reach only the removal worker's private IPC group/socket.
-Its fixed HTTPS client is restricted to loopback TLS.
+The HTTP adapter needs only Unix sockets. The removal coordinator verifies
+the caller with Supabase Auth and uses the same authenticated Rust reader
+as the portal for account access, deletion permissions, resources and
+operation history. The account check returns only an authentication flag.
+Upgrade the coordinator and HTTP adapter together before restricting the
+unit to AF_UNIX. The configured origin remains necessary for browser CORS.
 
 ## Provisioning and rollout
 

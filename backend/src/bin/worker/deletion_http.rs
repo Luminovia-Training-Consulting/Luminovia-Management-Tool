@@ -8,7 +8,7 @@ use hyper::{
     service::service_fn,
 };
 use hyper_util::rt::TokioIo;
-use reqwest::{Client, Url};
+use reqwest::Url;
 use serde_json::{Value, json};
 use std::{io, sync::Arc};
 use tokio::net::UnixStream;
@@ -20,7 +20,6 @@ const MAX_TOKEN: usize = 16 * 1024;
 
 pub(super) struct Service {
     pub(super) root: Url,
-    pub(super) client: Client,
     pub(super) key: Zeroizing<String>,
 }
 
@@ -111,8 +110,8 @@ async fn handle(service: &Service, request: Request<Incoming>) -> Response<Full<
         }
     };
 
-    match service.rpc(&token, "account_me", &json!({})).await {
-        Ok(value) if value.is_object() => {}
+    match service.read(&token, "account_me", &json!({})).await {
+        Ok(value) if value.get("authenticated") == Some(&Value::Bool(true)) => {}
         Err(401 | 403) | Ok(_) => {
             return json_response(
                 StatusCode::UNAUTHORIZED,

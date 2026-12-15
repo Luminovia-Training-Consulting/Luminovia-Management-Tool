@@ -101,9 +101,7 @@ impl Browser {
         args: Value,
         denied: Failure,
     ) -> Result<Value> {
-        let mut url = self.root.clone();
-        url.set_path(&format!("/backend/rest/v1/rpc/{operation}"));
-        let data = site::post_user(&self.client, &url, bearer, &args)
+        let data = site::post_user(&self.client, &self.root, operation, bearer, &args)
             .await
             .map_err(|code| if code == 503 { UNAVAILABLE } else { denied })?;
         if data.is_null() {

@@ -22,14 +22,13 @@ pub(super) async fn run() -> Result<(), &'static str> {
     if !meta.is_dir() || meta.permissions().mode() & 0o027 != 0 {
         return Err(CONFIG);
     }
-    let (root, client) =
-        site::connect(&env::var("LUMINOVIA_DELETIONS_ORIGIN").map_err(|_| CONFIG)?)?;
+    let root = site::origin_url(&env::var("LUMINOVIA_DELETIONS_ORIGIN").map_err(|_| CONFIG)?)?;
     let path = env::var_os("LUMINOVIA_DELETIONS_KEY_FILE").ok_or(CONFIG)?;
     let key = private_key(Path::new(&path))?;
     if key.len() != 64 || !key.bytes().all(|b| b.is_ascii_hexdigit()) {
         return Err(CONFIG);
     }
-    let service = Arc::new(Service { root, client, key });
+    let service = Arc::new(Service { root, key });
     let listener = Bound::bind(dir.join("http.sock"))?;
     let mut tasks = JoinSet::new();
     let mut term = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
@@ -51,17 +50,22 @@ pub(super) async fn run() -> Result<(), &'static str> {
 }
 
 impl Service {
-    pub(super) async fn rpc(&self, token: &str, name: &str, args: &Value) -> Result<Value, u16> {
-        if !matches!(
-            name,
-            "account_me" | "deletion_access" | "deletion_resources" | "deletion_operations"
-        ) || !args.is_object()
+    pub(super) async fn read(
+        &self,
+        token: &str,
+        name: &'static str,
+        args: &Value,
+    ) -> Result<Value, u16> {
+        #[cfg(target_os = "linux")]
         {
-            return Err(400);
+            use luminovia_backend::invoice_repository::removal;
+            if removal::account_read_path(name).is_none() || !args.is_object() {
+                return Err(400);
+            }
+            removal::account_operation(&self.key, token, name, args).await
         }
-        let mut endpoint = self.root.clone();
-        endpoint.set_path(&format!("/backend/rest/v1/rpc/{name}"));
-        site::post_user(&self.client, &endpoint, token, args).await
+        #[cfg(not(target_os = "linux"))]
+        Err(503)
     }
 
     pub(super) async fn removal(

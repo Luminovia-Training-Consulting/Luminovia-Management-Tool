@@ -6,7 +6,9 @@ use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use luminovia_backend::{
     deletion_worker::DeletionStatus,
     identifiers::UserId,
-    invoice_repository::{DeletionReviewRequest, InvoiceRepository, ReadError, removal},
+    invoice_repository::{
+        DeletionReviewRequest, InvoiceRepository, PortalRequest, ReadError, removal,
+    },
 };
 use reqwest::{Client, StatusCode, Url, header::HeaderValue};
 use serde::Deserialize;
@@ -103,12 +105,14 @@ fn request(name: &str, body: &[u8]) -> Result<Plan, &'static str> {
         "deletion_preview" => "/rest/v1/rpc/deletion_preview",
         "deletion_confirm" => "/rest/v1/rpc/deletion_confirm",
         "deletion_execution" => "/rest/v1/rpc/deletion_execution",
-        _ => return Err(ACCESS),
+        _ => removal::account_read_path(name).ok_or(ACCESS)?,
     };
     let envelope: Envelope<'_> = serde_json::from_slice(body).map_err(|_| BAD)?;
     // Confirmation and retry expose only opaque IDs. Both ends must agree
     // on enabling account removal before accepting even an opaque request.
-    if envelope.accounts != removal::supports("account") {
+    if envelope.accounts != removal::supports("account")
+        || (!envelope.accounts && removal::account_read_path(name).is_some())
+    {
         return Err(ACCESS);
     }
     jwt_payload(envelope.token).ok_or(ACCESS)?;
@@ -264,6 +268,30 @@ impl Worker {
                     StatusCode::TOO_MANY_REQUESTS => "PT429",
                     _ => STORAGE,
                 })?;
+        if let Some(path) = removal::account_read_path(name) {
+            // Use only the authenticated reader. The executor's elevated
+            // connection and its credentials are never used for discovery.
+            let args = serde_json::to_vec(&request.args).map_err(|_| BAD)?;
+            let read = PortalRequest::parse(path, &args).ok_or(BAD)?;
+            let bytes = read
+                .execute(&self.repository, session)
+                .await
+                .map_err(|e| match e {
+                    ReadError::AuthenticatorRequired | ReadError::PasswordSetup => ACCESS,
+                    other => code(other),
+                })?;
+            if bytes.len() > 1024 * 1024 {
+                return Err(STORAGE);
+            }
+            let data: Value = serde_json::from_slice(&bytes).map_err(|_| STORAGE)?;
+            if name == "account_me" {
+                if !data.is_object() {
+                    return Err(ACCESS);
+                }
+                return Ok(json!({"authenticated": true}));
+            }
+            return Ok(data);
+        }
         if name == "deletion_execution" {
             let args: Execution = serde_json::from_value(request.args).map_err(|_| BAD)?;
             let id = args

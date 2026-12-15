@@ -29,6 +29,18 @@ pub fn supports(kind: &str) -> bool {
     root(kind).is_ok()
 }
 
+/// The HTTP adapter and the isolated worker share a closed list of reads.
+/// No path or database role can be selected by the HTTP caller.
+pub fn account_read_path(name: &str) -> Option<&'static str> {
+    Some(match name {
+        "account_me" => "/rest/v1/rpc/account_me",
+        "deletion_access" => "/rest/v1/rpc/deletion_access",
+        "deletion_resources" => "/rest/v1/rpc/deletion_resources",
+        "deletion_operations" => "/rest/v1/rpc/deletion_operations",
+        _ => return None,
+    })
+}
+
 /// Submit one of the fixed account-removal operations to the isolated removal
 /// coordinator. The caller session remains the bearer authority; the HMAC key
 /// authenticates only this Unix IPC request.
@@ -44,10 +56,12 @@ pub async fn account_operation(
     use tokio::time::Instant;
     const MAX_TOKEN_BYTES: usize = 16 * 1024;
 
-    if !matches!(
-        name,
-        "deletion_preview" | "deletion_confirm" | "deletion_execution"
-    ) || !args.is_object()
+    if (account_read_path(name).is_none()
+        && !matches!(
+            name,
+            "deletion_preview" | "deletion_confirm" | "deletion_execution"
+        ))
+        || !args.is_object()
         || token.len() > MAX_TOKEN_BYTES
         || !valid_user_token(token)
         || [

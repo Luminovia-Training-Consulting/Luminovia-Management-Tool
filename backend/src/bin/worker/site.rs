@@ -5,7 +5,7 @@ use std::{
     time::Duration,
 };
 
-pub(super) fn connect(origin: &str) -> Result<(Url, Client), &'static str> {
+pub(super) fn origin_url(origin: &str) -> Result<Url, &'static str> {
     let url = Url::parse(origin).map_err(|_| "invalid worker site configuration")?;
     let host = url.host_str().ok_or("invalid worker site configuration")?;
     if url.scheme() != "https"
@@ -20,6 +20,11 @@ pub(super) fn connect(origin: &str) -> Result<(Url, Client), &'static str> {
     {
         return Err("invalid worker site");
     }
+    Ok(url)
+}
+pub(super) fn connect(origin: &str) -> Result<(Url, Client), &'static str> {
+    let url = origin_url(origin)?;
+    let host = url.host_str().ok_or("invalid worker site configuration")?;
     let client = Client::builder()
         .no_proxy()
         .redirect(reqwest::redirect::Policy::none())
@@ -37,16 +42,18 @@ use zeroize::Zeroizing;
 const MAX_HTTP_RESPONSE: usize = 1024 * 1024;
 pub(super) async fn post_user(
     client: &Client,
-    url: &Url,
+    root: &Url,
+    operation: &str,
     bearer: &str,
     body: &Value,
 ) -> Result<Value, u16> {
-    post_bounded(client, url, bearer, body, MAX_HTTP_RESPONSE).await
+    post_bounded(client, root, operation, bearer, body, MAX_HTTP_RESPONSE).await
 }
 
 pub(super) async fn post_bounded(
     client: &Client,
-    url: &Url,
+    root: &Url,
+    operation: &str,
     bearer: &str,
     body: &Value,
     limit: usize,
@@ -63,17 +70,33 @@ pub(super) async fn post_bounded(
     let mut authorization =
         HeaderValue::from_str(&format!("Bearer {bearer}")).map_err(|_| 401u16)?;
     authorization.set_sensitive(true);
+    // Callers restrict their own operation sets. Additionally require a
+    // compiled Rust handler before constructing a same-origin user request.
+    let path = format!("/rest/v1/rpc/{operation}");
+    if luminovia_backend::invoice_repository::routes::all()
+        .binary_search(&path.as_str())
+        .is_err()
+    {
+        return Err(503);
+    }
+    let mut url = root.clone();
+    url.set_path(&format!("/backend{path}"));
+    let payload = serde_json::to_vec(body).map_err(|_| 503u16)?;
+    if payload.len() > 16 * 1024 {
+        return Err(400);
+    }
     let response = client
-        .post(url.clone())
+        .post(url)
         .header("authorization", authorization)
-        .json(body)
+        .header(reqwest::header::CONTENT_TYPE, "application/json")
+        .body(payload)
         .send()
         .await
         .map_err(|_| 503u16)?;
     if response.status().as_u16() == 409
         && matches!(
-            url.path().rsplit('/').next(),
-            Some("reserve_academy_account" | "academy_reserve_invitation_delivery_retry")
+            operation,
+            "reserve_academy_account" | "academy_reserve_invitation_delivery_retry"
         )
     {
         let mut response = response;
