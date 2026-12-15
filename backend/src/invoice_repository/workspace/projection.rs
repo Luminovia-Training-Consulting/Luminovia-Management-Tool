@@ -102,7 +102,7 @@ pub(super) const SYLLABUS: Shape = navigation!(id:Text,title:Text,time_zone:Text
 
 macro_rules! catalogue {
     ($($extra:ident:$kind:ident),*) => {shape!(
-        " from private.ws_catalogue_facts c
+        " from private.ws_catalogue_runs c
          where ($2::text is null or (c.starts_at is null and ($1::text is not null or c.id>$2::text::uuid))
          or c.starts_at<$1::text::timestamptz or (c.starts_at=$1::text::timestamptz and c.id>$2::text::uuid))
          and ($3='' or strpos(lower(c.title),$3)>0 or strpos(lower(c.organisation_name),$3)>0
@@ -117,7 +117,7 @@ pub(super) const CARDS: Shape = catalogue!();
 pub(super) const CATALOGUE: Shape =
     catalogue!(learner:Flag,description:Text,syllabus:Text,venue:Text,delivery_type:Text);
 
-pub(super) const DETAILS: Shape = shape!(" from private.ws_details";
+pub(super) const DETAILS: Shape = shape!(" from private.ws_detail_facts";
     learner_status:Text,inherited:Flag,settings_version:Integer,url:Text,
     link_version:Integer,company_platform:Flag,training_block_job_id:Text,exam_version:Integer,visible_from:Time
 );

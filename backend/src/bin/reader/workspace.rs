@@ -45,15 +45,16 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  (select s.ends_at from public.course_sessions s where s.course_run_id=r.id order by s.ends_at desc limit 1) ends_at) schedule"#,
     ),
     Projection::new(
-        "ws_catalogue_facts",
-        r#"select c.*,null::text[] instructor_names
+        "ws_catalogue_runs",
+        r#"select c.id,c.title,c.time_zone,c.organisation_name,c.starts_at,c.ends_at,c.premium,
+ c.learner,c.description,c.syllabus,c.venue,c.delivery_type,c.internal
  from private.ws_course_facts c where current_setting('request.path',true)='/rpc/my_course_workspaces'"#,
     ),
     // One display name per active profile. The person identifier and
     // claims stay private, even when several people share a name.
     Projection::new(
         "ws_catalogue_teachers",
-        r#"select c.id course_id,p.display_name from private.ws_catalogue_facts c
+        r#"select c.id course_id,p.display_name from private.ws_catalogue_runs c
  join public.profiles p on p.active and exists(
  select from public.job_claims claim join public.jobs j on j.id=claim.job_id
  where claim.lecturer_id=p.id and j.course_run_id=c.id and claim.status='confirmed' and (c.internal or
@@ -72,8 +73,8 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  and current_setting('request.path',true) in ('/rpc/course_workspace','/rpc/course_workspace_action','/rpc/academy_learning_action')"#,
     ),
     Projection::new(
-        "ws_details",
-        r#"select c.id,now() snapshot,
+        "ws_detail_facts",
+        r#"select c.id,
  (select status from public.course_enrolments e where c.learner and e.course_run_id=c.id
  and e.user_id=auth.uid() and status in('enrolled','completed')) learner_status,
  c.disclosed and (c.manager or c.client or exists(select from public.jobs j join private.reader_customer_jobs x on x.id=j.id where j.course_run_id=c.id)) inherited,
@@ -82,7 +83,7 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  and ((c.manager and exists(select from private.reader_grants where permission='jobs.manage'))
  or (c.teacher and exists(select from private.reader_visible_jobs v join public.job_claims j on j.job_id=v.id
  where v.id=b.job_id and j.lecturer_id=auth.uid() and j.status='confirmed'))) limit 1) training_block_job_id,
- es.version exam_version, false visible,t.visible_from
+ es.version exam_version,t.visible_from
  from private.reader_ws_detail c join public.course_runs r on r.id=c.id
  left join private.course_workspace_settings s on s.run_id=c.id and c.premium
  left join private.course_meeting_links link on link.course_run_id=c.id and c.disclosed and c.premium
@@ -95,7 +96,7 @@ pub(super) const PROJECTIONS: &[Projection] = &[
         "ws_contact_facts",
         r#"select p.id,p.name,p.email,p.phone,(p.id=s.contact_id) selected,
  o.archived_at is null active,d.organisation_id is not null configured,p.id=d.contact_id preferred
- from private.reader_ws_detail c join private.ws_details w using(id)
+ from private.reader_ws_detail c join private.ws_detail_facts w using(id)
  join public.organisation_contacts p on p.organisation_id=c.organisation_id and p.archived_at is null
  join public.organisations o on o.id=p.organisation_id
  left join private.course_workspace_settings s on s.run_id=c.id left join private.company_dispatch_settings d on d.organisation_id=o.id

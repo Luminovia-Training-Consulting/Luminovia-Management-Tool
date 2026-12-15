@@ -172,9 +172,8 @@ impl Calendar {
     }
 }
 pub(super) fn render(ctx: Context, f: Facts, mut cal: Calendar) -> Result<Vec<u8>, ReadError> {
-    for row in f.claims {
+    for (at, row) in f.claims {
         let id: &str = row.try_get("id")?;
-        let at = stamp(row.try_get("first_start")?)?;
         let period = usize::from(at >= ctx.now);
         let month = cal.month(&ctx, at)?;
         month.assignments[period] += 1;

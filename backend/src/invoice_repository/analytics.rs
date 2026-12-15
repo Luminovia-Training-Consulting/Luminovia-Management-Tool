@@ -9,7 +9,7 @@ use jiff::{Timestamp, civil::Date, tz::TimeZone};
 use serde::Deserialize;
 use serde_json::json;
 use sqlx::{Row, postgres::PgRow};
-use std::collections::HashSet;
+use std::collections::HashMap;
 
 #[derive(Clone, Copy, PartialEq, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -79,22 +79,21 @@ impl Context {
 }
 #[derive(Default)]
 struct Facts {
-    claims: Vec<PgRow>,
+    claims: Vec<(Timestamp, PgRow)>,
     anchors: super::staff::Anchors,
     jobs: Vec<(PgRow, i64)>,
 }
 const SESSIONS:&str="select id::text,starts_at::text,ends_at::text from private.analytics_sessions
  where starts_at < $2::text::timestamptz and ends_at > $1::text::timestamptz
  and ($3::text::uuid is null or lecturer_id=$3::text::uuid) and ($4::text::uuid is null or organisation_id=$4::text::uuid) limit $5";
-// Fetch one original start per authorized claim, even when the report
-// begins mid-course. Rust books the full claim only in its starting period.
+// The session scan already sees every start inside the report window.
+// Ask only whether a prior authorized slot exists, never load old schedules.
 const CLAIMS:&str="select c.id::text,c.job_id::text,c.currency,c.company_internal,c.total_amount::text,
- c.revised_total,c.gross_total_amount::text,c.internal_amount::text,slot.starts_at::text as first_start
- from private.analytics_claims c
- cross join lateral (select s.starts_at from private.analytics_sessions s
- where s.id=c.id order by s.starts_at limit 1) slot
+ c.revised_total,c.gross_total_amount::text,c.internal_amount::text,
+ exists(select from private.analytics_sessions s where s.id=c.id and s.starts_at<$4::text::timestamptz) as earlier
+ from private.analytics_claim_amounts c
  where c.id=any($1::text[]::uuid[]) and ($2::text::uuid is null or c.lecturer_id=$2::text::uuid)
- and ($3::text::uuid is null or c.organisation_id=$3::text::uuid) limit $4";
+ and ($3::text::uuid is null or c.organisation_id=$3::text::uuid) limit $5";
 const JOBS: &str = "select id::text as job_id,starts_at::text,capacity::bigint,claim_deadline::text from private.analytics_jobs
  where starts_at >= $1::text::timestamptz and starts_at < $2::text::timestamptz
  and ($3::text::uuid is null or organisation_id=$3::text::uuid)";
@@ -198,7 +197,7 @@ impl InvoiceRepository {
         let start = begin.to_string();
         let stop = end.to_string();
         let mut calendar = project::Calendar::new(&ctx)?;
-        let mut ids = HashSet::<String>::new();
+        let mut starts = HashMap::<String, Timestamp>::new();
         bounded_rows(
             &mut tx,
             sqlx::query(SESSIONS)
@@ -208,38 +207,41 @@ impl InvoiceRepository {
                 .bind(&org),
             |row| {
                 let key: &str = row.try_get("id")?;
-                if !ids.contains(key) {
-                    ids.insert(key.to_owned());
+                let at = stamp(row.try_get("starts_at")?)?;
+                if let Some(first) = starts.get_mut(key) {
+                    *first = (*first).min(at);
+                } else {
+                    starts.insert(key.to_owned(), at);
                 }
-                calendar.session(
-                    &ctx,
-                    stamp(row.try_get("starts_at")?)?,
-                    stamp(row.try_get("ends_at")?)?,
-                )
+                calendar.session(&ctx, at, stamp(row.try_get("ends_at")?)?)
             },
         )
         .await?;
-        if !ids.is_empty() {
-            let mut rows = sqlx::query(CLAIMS)
-                .bind(ids.into_iter().collect::<Vec<_>>())
+        // Straddling slots already prove this claim belongs to an earlier period.
+        starts.retain(|_, first| *first >= begin && *first < end);
+        if !starts.is_empty() {
+            let ids = starts.keys().map(String::as_str).collect::<Vec<_>>();
+            let query = sqlx::query(CLAIMS)
+                .bind(ids)
                 .bind(&owner)
                 .bind(&org)
-                .bind(limit)
-                .fetch(&mut *tx);
-            let mut seen = HashSet::new();
-            while let Some(row) = std::future::poll_fn(|cx| rows.as_mut().poll_next(cx)).await {
-                let row = row?;
-                if !seen.insert(row.try_get::<String, _>("id")?) {
-                    return Err(ReadError::Invalid);
+                .bind(&start);
+            bounded_rows(&mut tx, query, |row| {
+                let key: &str = row.try_get("id")?;
+                let first = starts.remove(key).ok_or(ReadError::Invalid)?;
+                if !row.try_get::<bool, _>("earlier")? {
+                    facts.claims.push((first, row));
                 }
-                let first = stamp(row.try_get("first_start")?)?;
-                if first >= begin && first < end {
-                    facts.claims.push(row);
-                }
+                Ok(())
+            })
+            .await?;
+            if !starts.is_empty() {
+                return Err(ReadError::Invalid);
             }
-            drop(rows);
             if ctx.margin() {
-                facts.anchors = super::staff::anchors(&mut tx, &facts.claims, limit).await?;
+                facts.anchors =
+                    super::staff::anchors(&mut tx, facts.claims.iter().map(|(_, row)| row), limit)
+                        .await?;
             }
         }
         if ctx.jobs && now < end {

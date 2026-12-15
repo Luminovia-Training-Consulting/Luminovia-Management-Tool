@@ -8,6 +8,19 @@ profile runs application commands in Rust. SQLx handles data access,
 transactions and row locks. PostgreSQL retains access controls and
 integrity constraints.
 
+Financial analytics derives each booking instant in Rust from the authorized
+sessions already used to calculate teaching time. A prior-session existence
+check prevents counting a previous period's claim again. A session crossing
+the opening boundary contributes time only. Missing or duplicate claim rows
+in the same read snapshot fail the report rather than silently changing
+totals. The internal revenue anchor still covers other lecturers and periods.
+
+Refresh the reader before the API to provide `analytics_claim_amounts`,
+`ws_catalogue_runs` and `ws_detail_facts`. The workspace catalogue now reads
+only the fields used for cards, details and teacher lookup. After old APIs
+stop, `--retire-aggregates` can remove the superseded `analytics_claims`,
+`ws_catalogue_facts` and `ws_details` views with RESTRICT.
+
 Course planning and file reports now pass named arguments directly to
 Rust handlers. The route registry supplies both the external and internal
 request types. Each nested operation captures the parent path and switches

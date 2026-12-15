@@ -88,9 +88,9 @@ pub(super) fn internal_revenue(first: Option<bool>, amount: Option<&str>) -> Opt
     amount.map(|raw| if first { raw } else { "0" })
 }
 
-pub(super) async fn anchors(
+pub(super) async fn anchors<'a>(
     db: &mut sqlx::PgConnection,
-    claims: &[PgRow],
+    claims: impl IntoIterator<Item = &'a PgRow>,
     limit: i64,
 ) -> Result<Anchors, ReadError> {
     let mut jobs = std::collections::BTreeSet::new();

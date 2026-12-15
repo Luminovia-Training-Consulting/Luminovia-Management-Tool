@@ -598,7 +598,8 @@ fn main() -> io::Result<()> {
             "drop view if exists private.ws_catalogue_courses,private.ws_course_scope,
              private.ws_contacts,private.ws_sessions,private.progress_closeout_people,
              private.progress_quiz,private.ws_best,private.organisation_schedule_course,
-             private.change_offers,private.change_source_v2,private.organisation_schedule_jobs restrict;"
+             private.change_offers,private.change_source_v2,private.organisation_schedule_jobs,
+             private.analytics_claims,private.ws_catalogue_facts,private.ws_details restrict;"
         )?;
         writeln!(
             out,

@@ -41,13 +41,12 @@ pub(super) const PROJECTIONS: &[Projection] = &[
         r#"select c.id,c.lecturer_id,c.organisation_id,s.starts_at,s.ends_at
  from private.analytics_claim_scope c join public.assignment_sessions s on s.claim_id=c.id where s.released_at is null"#,
     ),
-    // Retain the former starts_at column type and position for in-place upgrades.
     // The Rust reader obtains the first instant from the same authorized slots
     // it uses to measure attendance.
     Projection::new(
-        "analytics_claims",
+        "analytics_claim_amounts",
         r#"select a.id,a.lecturer_id,c.currency,a.job_id,a.company_internal,a.organisation_id,
- null::timestamptz as starts_at,net.total_amount,
+ net.total_amount,
  am.accepted->>'total_amount' as revised_total,price.gross_total_amount,internal.amount as internal_amount
  from private.analytics_claim_scope a join public.job_claims c on c.id=a.id
  left join lateral (select c.total_amount where a.net) net on true
