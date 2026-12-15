@@ -20,22 +20,26 @@ pub(super) const PROJECTIONS: &[Projection] = &[
     ),
     Projection::new(
         "block_native",
-        r#"select r.organisation_id,r.id run_id,j.id job_id,t.title,j.title job_title,coalesce(s.starts_at,x.starts_at) starts_at,coalesce(s.ends_at,x.ends_at) ends_at
+        r#"select r.organisation_id,r.id run_id,j.id job_id,t.title,j.title job_title,slot.starts_at,slot.ends_at
  from public.course_runs r join public.course_templates t on t.id=r.template_id
- left join public.jobs j on j.course_run_id=r.id left join public.job_sessions s on s.job_id=j.id
- left join public.course_sessions x on x.course_run_id=r.id and j.id is null
- where (select manager from private.block_actor) and (s.id is not null or x.id is not null)
+ left join public.jobs j on j.course_run_id=r.id
+ cross join lateral (
+   select s.starts_at,s.ends_at from public.job_sessions s where s.job_id=j.id
+   union all
+   select x.starts_at,x.ends_at from public.course_sessions x where j.id is null and x.course_run_id=r.id
+ ) slot
+ where (select manager from private.block_actor)
  and not exists(select from private.training_block_imports b where b.course_run_id=r.id)"#,
     ),
     Projection::new(
         "block_offers",
-        r#"select b.job_id,nullif(b.reviewed->>'code','') code,b.source->>'department' department,j.status,b.provisional
+        r#"select b.job_id,b.reviewed->>'code' code,b.source->>'department' department,j.status,b.provisional
  from private.training_block_imports b join public.jobs j on j.id=b.job_id join private.reader_visible_jobs v on v.id=j.id
  where j.status in('published','filled') and exists(select from private.block_actor)"#,
     ),
     Projection::new(
         "block_jobs",
-        r#"select b.job_id,b.version,j.status,j.title,nullif(b.reviewed->>'code','') code,b.source->>'department' department,
+        r#"select b.job_id,b.version,j.status,j.title,b.reviewed->>'code' code,b.source->>'department' department,
  j.description,j.terms,b.provisional,j.total_amount,j.currency,j.rate_unit,r.response,j.delivery_type,j.location
  from private.training_block_imports b join public.jobs j on j.id=b.job_id cross join private.block_actor a
  left join private.training_block_responses r on r.job_id=j.id and r.lecturer_id=a.id

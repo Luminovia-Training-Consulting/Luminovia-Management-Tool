@@ -97,7 +97,7 @@ async fn load(
         items.push(json!({"session_id":key,"course_run_id":text(&s,"course_run_id")?,"title":text(&s,"title")?,
  "lecturer_name":text(&s,"lecturer_name")?,"scheduled_start":utc(stamp(text(&s,"starts_at")?)?),
  "scheduled_end":utc(end),"time_zone":text(&s,"time_zone")?,
- "can_sign":sign,"expected_revision":sign.then_some(s.try_get::<i32,_>("latest")?),
+ "can_sign":sign,"expected_revision":sign.then_some(s.try_get::<Option<i32>,_>("latest")?.unwrap_or(0)),
  "signed":signed,"history":versions.collect::<Vec<_>>()}));
     }
     Ok(items)
@@ -182,7 +182,7 @@ pub(super) async fn sign(db: &mut PgConnection, input: Sign) -> Result<Value> {
     if current.try_get::<bool, _>("blocked")? {
         return Err(DENIED);
     }
-    if current.try_get::<i32, _>("latest")? != expected
+    if current.try_get::<Option<i32>, _>("latest")?.unwrap_or(0) != expected
         || stamp(text(&current, "starts_at")?)? != start
         || stamp(text(&current, "ends_at")?)? != end
     {

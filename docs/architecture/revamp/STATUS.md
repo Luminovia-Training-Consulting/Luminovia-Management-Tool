@@ -8,6 +8,19 @@ profile runs application commands in Rust. SQLx handles data access,
 transactions and row locks. PostgreSQL retains access controls and
 integrity constraints.
 
+Training block imports select stored rows by organisation, source and the
+external IDs in the request. Rust matches complete ordered session lists.
+Identical schedules count once per job or unassigned run. A matching title
+requires review and a different title produces a parallel-course warning.
+A fully recognised package skips the native candidate scan. The 50,000-row
+limit still applies to candidate sessions when a scan is required.
+
+Deploy the updated Rust API before refreshing the attendance and training
+block reader views. It accepts both the previous zero revision and an absent
+revision for an unsigned lesson. The new views leave that default and the
+public display of empty course codes to Rust. The API response shapes and
+the database grants stay unchanged.
+
 Keep API, worker and database clocks synchronized. Rust compares licence
 windows, publication deadlines, attendance and catalogue cutoffs against
 the application clock. Lock-sensitive lease checks and deletion guards

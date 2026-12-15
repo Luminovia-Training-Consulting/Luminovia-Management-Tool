@@ -36,7 +36,7 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  a.own and c.lecturer_id=a.id and c.status='confirmed' and s.released_at is null
  and r.archived_at is null and not exists(select from private.company_lecturer_blocks b
  where b.organisation_id=r.organisation_id and b.lecturer_id=c.lecturer_id and b.blocked) signable,
- coalesce((select v.revision from private.course_lesson_log_versions v where v.session_id=s.id order by v.revision desc limit 1),0) latest
+ (select v.revision from private.course_lesson_log_versions v where v.session_id=s.id order by v.revision desc limit 1) latest
  from public.assignment_sessions s join public.job_claims c on c.id=s.claim_id
  join public.jobs j on j.id=c.job_id join public.course_runs r on r.id=j.course_run_id
  join public.profiles p on p.id=c.lecturer_id cross join private.att_lesson_actor a
@@ -53,7 +53,7 @@ pub(super) const PROJECTIONS: &[Projection] = &[
         "att_sign_current",
         r#"select s.id,s.claim_id,r.id course_run_id,r.organisation_id,s.starts_at,s.ends_at,j.time_zone,
  exists(select from private.company_lecturer_blocks b where b.organisation_id=r.organisation_id and b.lecturer_id=a.id and b.blocked) blocked,
- coalesce((select v.revision from private.course_lesson_log_versions v where v.session_id=s.id order by v.revision desc limit 1),0) latest
+ (select v.revision from private.course_lesson_log_versions v where v.session_id=s.id order by v.revision desc limit 1) latest
  from private.att_keys a join public.assignment_sessions s on s.id=a.session_key and s.released_at is null
  join public.job_claims c on c.id=s.claim_id and c.lecturer_id=a.id and c.status='confirmed'
  join public.jobs j on j.id=c.job_id join public.course_runs r on r.id=j.course_run_id and r.archived_at is null

@@ -23,20 +23,74 @@ fn normal(title: &str) -> String {
         .join(" ")
         .to_lowercase()
 }
-struct Native {
-    title: String,
-    job_title: Option<String>,
-    times: Times,
+#[derive(Default)]
+struct Matches {
+    count: usize,
+    titles: HashSet<String>,
 }
-async fn candidates(db: &mut PgConnection, org: &str) -> Result<Vec<Native>> {
-    let mut map = BTreeMap::new();
-    for row in rows(db,"select run_id::text,job_id::text,title,job_title,starts_at::text,ends_at::text from private.block_native where organisation_id=$1::text::uuid order by starts_at,ends_at limit 50001",org).await?{
- let key:(String,Option<String>)=(row.try_get(0)?,row.try_get(1)?);
- let candidate=map.entry(key).or_insert(Native{title:normal(row.try_get(2)?),job_title:row.try_get::<Option<&str>,_>(3)?.map(normal),times:Vec::new()});
- candidate.times.push((stamp(row.try_get(4)?)?,stamp(row.try_get(5)?)?));
- }
-    Ok(map.into_values().collect())
+
+// Keep only the schedules under review. Multiple jobs with identical sessions
+// are distinct candidates, even when their titles also match.
+fn record(index: &mut HashMap<&Times, Matches>, times: &Times, first: &PgRow) -> Result<()> {
+    if let Some(matches) = index.get_mut(times) {
+        matches.count += 1;
+        matches.titles.insert(normal(first.try_get("title")?));
+        if let Some(title) = first.try_get::<Option<&str>, _>("job_title")? {
+            matches.titles.insert(normal(title));
+        }
+    }
+    Ok(())
 }
+
+async fn candidates(
+    db: &mut PgConnection,
+    org: &str,
+    index: &mut HashMap<&Times, Matches>,
+) -> Result<()> {
+    if index.is_empty() {
+        return Ok(());
+    }
+    // Never prefilter individual slots by time. Dropping extra sessions would
+    // turn a partial overlap into a false duplicate. Group by the whole job.
+    let mut stream = sqlx::query(
+        "select run_id::text,job_id::text,title,job_title,starts_at::text,ends_at::text
+         from private.block_native n where organisation_id=$1::text::uuid
+         order by n.run_id,n.job_id,n.starts_at,n.ends_at limit $2",
+    )
+    .bind(org)
+    .bind(super::super::MAX_PAYMENTS as i64 + 1)
+    .fetch(db);
+    let mut first: Option<PgRow> = None;
+    let mut slots = Times::new();
+    let mut seen = 0;
+    while let Some(row) = std::future::poll_fn(|cx| stream.as_mut().poll_next(cx)).await {
+        let row = row?;
+        seen += 1;
+        if seen > super::super::MAX_PAYMENTS {
+            return Err(ReadError::TooLarge);
+        }
+        if let Some(head) = &first {
+            if head.try_get::<&str, _>("run_id")? != row.try_get::<&str, _>("run_id")?
+                || head.try_get::<Option<&str>, _>("job_id")?
+                    != row.try_get::<Option<&str>, _>("job_id")?
+            {
+                record(index, &slots, head)?;
+                slots.clear();
+                first = None;
+            }
+        }
+        slots.push((
+            stamp(row.try_get("starts_at")?)?,
+            stamp(row.try_get("ends_at")?)?,
+        ));
+        first.get_or_insert(row);
+    }
+    if let Some(head) = first {
+        record(index, &slots, &head)?;
+    }
+    Ok(())
+}
+
 async fn inspect(
     db: &mut PgConnection,
     org: &str,
@@ -46,18 +100,37 @@ async fn inspect(
     let source = text(p, "source_key")?;
     let mut prior = HashMap::new();
     let mut internal = HashMap::new();
-    let imports=bounded(sqlx::query("select external_id,job_id::text,source::text from private.block_originals where organisation_id=$1::text::uuid and source_key=$2 limit 50001").bind(org).bind(source).fetch_all(&mut *db).await?)?;
+    let ids = times.keys().collect::<Vec<_>>();
+    let imports = bounded(sqlx::query(
+        "select external_id,job_id::text,source::text from private.block_originals
+         where organisation_id=$1::text::uuid and source_key=$2 and external_id=any($3::text[]) limit 50001",
+    ).bind(org).bind(source).bind(ids).fetch_all(&mut *db).await?)?;
     for row in imports {
         prior.insert(
             row.try_get::<String, _>(0)?,
             (row.try_get::<String, _>(1)?, decode(row.try_get(2)?)?),
         );
     }
-    let previous=bounded(sqlx::query("select external_id,source::text from private.block_schedule where organisation_id=$1::text::uuid and source_key=$2 limit 50001").bind(org).bind(source).fetch_all(&mut *db).await?)?;
-    for row in previous {
-        internal.insert(row.try_get::<String, _>(0)?, decode(row.try_get(1)?)?);
+    let planning_ids = array(p, "internal_schedule")?
+        .iter()
+        .map(|r| text(r, "external_id"))
+        .collect::<Result<Vec<_>>>()?;
+    if !planning_ids.is_empty() {
+        let previous = bounded(sqlx::query(
+            "select external_id,source::text from private.block_schedule
+             where organisation_id=$1::text::uuid and source_key=$2 and external_id=any($3::text[]) limit 50001",
+        ).bind(org).bind(source).bind(planning_ids).fetch_all(&mut *db).await?)?;
+        for row in previous {
+            internal.insert(row.try_get::<String, _>(0)?, decode(row.try_get(1)?)?);
+        }
     }
-    let native = candidates(db, org).await?;
+    let mut native = HashMap::new();
+    for (key, slots) in times {
+        if !prior.contains_key(key) {
+            native.entry(slots).or_default();
+        }
+    }
+    candidates(db, org, &mut native).await?;
     let mut blocks = BTreeMap::new();
     for item in array(p, "jobs")? {
         let key = text(item, "external_id")?;
@@ -84,12 +157,9 @@ async fn inspect(
             }
         } else {
             let title = normal(text(item, "title")?);
-            let mut same = false;
-            for candidate in native.iter().filter(|n| n.times == *slots) {
-                count += 1;
-                same |= candidate.title == title || candidate.job_title.as_ref() == Some(&title);
-            }
-            if same {
+            let matches = native.get(slots).ok_or(INVALID)?;
+            count = matches.count;
+            if matches.titles.contains(&title) {
                 warning = Some("existing_title_and_sessions");
                 "review_existing"
             } else {
@@ -163,11 +233,13 @@ pub(super) async fn import(db: &mut PgConnection, p: Import) -> Result<Value> {
         return Err(STALE);
     }
     let mut imported = 0;
+    let new_ids = decisions
+        .iter()
+        .filter(|b| b["decision"] == "new")
+        .map(|b| text(b, "external_id"))
+        .collect::<Result<HashSet<_>>>()?;
     for item in array(package, "jobs")? {
-        if decisions
-            .iter()
-            .any(|b| b["external_id"] == item["external_id"] && b["decision"] == "new")
-        {
+        if new_ids.contains(text(item, "external_id")?) {
             insert(
                 db,
                 &org,

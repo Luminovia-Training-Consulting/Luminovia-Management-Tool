@@ -56,8 +56,26 @@ async fn sessions(
     if keys.is_empty() {
         return Ok(result);
     }
-    let times=bounded(sqlx::query("select job_id::text,starts_at::text,ends_at::text from private.block_slots s where job_id=any($1::text[]::uuid[]) order by s.starts_at,s.id limit 50001").bind(keys).fetch_all(db).await?)?;
-    for row in times {
+    // Summaries only need the time bounds and duration. Keep the chronological
+    // order for details, where the actual sessions are returned to the caller.
+    let query = if detail {
+        "select job_id::text,starts_at::text,ends_at::text from private.block_slots s
+         where job_id=any($1::text[]::uuid[]) order by s.starts_at,s.id limit $2"
+    } else {
+        "select job_id::text,starts_at::text,ends_at::text from private.block_slots s
+         where job_id=any($1::text[]::uuid[]) limit $2"
+    };
+    let mut times = sqlx::query(query)
+        .bind(keys)
+        .bind(super::super::MAX_PAYMENTS as i64 + 1)
+        .fetch(db);
+    let mut seen = 0;
+    while let Some(row) = std::future::poll_fn(|cx| times.as_mut().poll_next(cx)).await {
+        let row = row?;
+        seen += 1;
+        if seen > super::super::MAX_PAYMENTS {
+            return Err(ReadError::TooLarge);
+        }
         result
             .entry(row.try_get(0)?)
             .or_default()
@@ -67,10 +85,18 @@ async fn sessions(
 }
 // Only serialize fields shared by public offers and staff listings. A new
 // column on an underlying view must never silently appear in an offer.
-fn summary(row: &PgRow) -> Result<Value> {
+fn summary(row: &PgRow, staff_list: bool) -> Result<Value> {
+    let code = row.try_get::<Option<&str>, _>("code")?;
+    // An explicitly empty staff review clears the source code. Only a
+    // missing review permits the staff list to fall back to the original.
+    let code = if !staff_list {
+        code.filter(|s| !s.is_empty())
+    } else {
+        code
+    };
     Ok(json!({
         "job_id": row.try_get::<&str,_>("job_id")?,
-        "code": row.try_get::<Option<&str>,_>("code")?,
+        "code": code,
         "department": row.try_get::<Option<&str>,_>("department")?,
         "status": row.try_get::<&str,_>("status")?,
         "provisional": row.try_get::<bool,_>("provisional")?,
@@ -85,7 +111,7 @@ async fn list(db: &mut PgConnection, rows: Vec<PgRow>, staff: bool) -> Result<Va
     let mut items = Vec::with_capacity(rows.len());
     for (r, key) in rows.iter().zip(keys) {
         let slots = times.remove(&key).unwrap_or_default();
-        let mut item = summary(r)?;
+        let mut item = summary(r, staff)?;
         if staff {
             item["external_id"] = json!(r.try_get::<&str, _>("external_id")?);
             item["title"] = json!(
@@ -174,7 +200,7 @@ pub(super) async fn detail(db: &mut PgConnection, key: &str) -> Result<Value> {
     let Some(row) = entry else {
         return Ok(Value::Null);
     };
-    let mut value = summary(&row)?;
+    let mut value = summary(&row, false)?;
     for name in [
         "title",
         "description",
