@@ -1,7 +1,7 @@
 //! Structured defaults and per-session exceptions share one revision. Patch
 //! only the named sessions, including when overrides are temporarily disabled.
 use super::{
-    BTreeMap, Deserialize, PgConnection, ReadError, Row, Value,
+    BTreeMap, Deserialize, PgConnection, ReadError, Value,
     delivery_view::delivery,
     json, parse_uuid_bytes,
     readiness::delivery::{complete, effective, secure_url},
@@ -113,13 +113,8 @@ pub(in crate::invoice_repository) async fn apply(
     if expected < 0 || plan.overrides.len() > 60 {
         return Err(BAD);
     }
-    let row=sqlx::query("select published,company_platform from private.delivery_runs where id=$1::text::uuid and manager")
-        .bind(id).fetch_optional(&mut *db).await?.ok_or(ReadError::Denied)?;
-    let check = will_publish || row.try_get::<bool, _>("published")?;
-    let company = row
-        .try_get::<Option<bool>, _>("company_platform")?
-        .unwrap_or_default();
-    let before = delivery(db, id).await?;
+    let (before, published, company) = super::delivery_view::for_plan(db, id).await?;
+    let check = will_publish || published;
     if before["can_edit"] != true || before["revision"] != expected {
         return Err(ReadError::Conflict);
     }

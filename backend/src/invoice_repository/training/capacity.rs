@@ -62,11 +62,20 @@ fn weeks(ctx: &Context) -> Result<Vec<Week>, ReadError> {
 pub(super) async fn read(db: &mut PgConnection, ctx: &Context) -> Result<Value, ReadError> {
     let mut weeks = weeks(ctx)?;
     let mut absences = vec![];
+    let mut available = super::HashSet::new();
+    let (mut begin, mut until) = (ctx.end, ctx.begin);
     for row in ctx.window(db, READ_SHARES).await? {
         let who: &str = row.try_get(1)?;
         let start = stamp(row.try_get(3)?)?;
         let end = stamp(row.try_get(4)?)?;
         let kind: &str = row.try_get(5)?;
+        if kind == "available" {
+            if !available.contains(who) {
+                available.insert(who.to_owned());
+            }
+            begin = begin.min(start.max(ctx.begin));
+            until = until.max(end.min(ctx.end));
+        }
         if kind == "unavailable" && end > ctx.now && absences.len() < 100 {
             absences.push(json!({"id":row.try_get::<&str,_>(0)?,"name":row.try_get::<&str,_>(2)?,"starts_at":utc(start),"ends_at":utc(end)}));
         }
@@ -84,8 +93,20 @@ pub(super) async fn read(db: &mut PgConnection, ctx: &Context) -> Result<Value, 
             );
         }
     }
-    if weeks.iter().any(|w| !w.people.is_empty()) {
-        for row in ctx.window(db, READ_BOOKED).await? {
+    if !available.is_empty() {
+        let teachers: Vec<_> = available.into_iter().collect();
+        // Only bookings for teachers with availability can change a reported
+        // capacity total; absence collection above remains independent.
+        let rows = super::bounded(
+            sqlx::query(READ_BOOKED)
+                .bind(begin.to_string())
+                .bind(until.to_string())
+                .bind(&teachers)
+                .bind(super::LIMIT)
+                .fetch_all(&mut *db)
+                .await?,
+        )?;
+        for row in rows {
             let who: &str = row.try_get(0)?;
             let start = stamp(row.try_get(1)?)?;
             let end = stamp(row.try_get(2)?)?;
@@ -113,4 +134,5 @@ const READ_SHARES:&str="select id::text,user_id::text,display_name,starts_at::te
  from private.training_shares s where starts_at<$2::text::timestamptz and ends_at>$1::text::timestamptz order by s.starts_at,s.id limit $3";
 const READ_BOOKED: &str =
     "select lecturer_id::text,starts_at::text,ends_at::text from private.training_booked
- where starts_at<$2::text::timestamptz and ends_at>$1::text::timestamptz limit $3";
+ where starts_at<$2::text::timestamptz and ends_at>$1::text::timestamptz
+ and lecturer_id=any($3::text[]::uuid[]) limit $4";

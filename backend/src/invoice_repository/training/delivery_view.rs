@@ -164,30 +164,47 @@ impl Audience {
  "meeting_id":show("meeting_id"),"meeting_access":show("meeting_access"),"teaching_instructions":visible.then_some(&config["teaching_instructions"])})
     }
 }
-const RUN:&str="select organisation_id::text,delivery_type,manager,learner,revision,defaults::text,overrides_enabled,company_platform,offered,enrolled
+const RUN:&str="select organisation_id::text,delivery_type,manager,learner,revision,defaults::text,overrides_enabled,company_platform,offered,enrolled,published
  from private.delivery_runs where id=$1::text::uuid";
 const SLOTS:&str="select id::text,starts_at::text,ends_at::text,instructor,config::text from private.delivery_slots s
  where run_id=$1::text::uuid order by s.starts_at,s.id limit $2";
 pub(super) async fn delivery(db: &mut PgConnection, id: &str) -> Result<Value, ReadError> {
+    render(db, id, false).await.map(|(value, _, _)| value)
+}
+pub(super) async fn for_plan(
+    db: &mut PgConnection,
+    id: &str,
+) -> Result<(Value, bool, bool), ReadError> {
+    render(db, id, true).await
+}
+async fn render(
+    db: &mut PgConnection,
+    id: &str,
+    require_manager: bool,
+) -> Result<(Value, bool, bool), ReadError> {
     let r = sqlx::query(RUN)
         .bind(id)
         .fetch_optional(&mut *db)
         .await?
         .ok_or(ReadError::Denied)?;
     let manager: bool = r.try_get("manager")?;
+    if require_manager && !manager {
+        return Err(ReadError::Denied);
+    }
     let learner = r.try_get::<Option<bool>, _>("learner")?.unwrap_or_default();
+    let published = r.try_get("published")?;
+    let company = r
+        .try_get::<Option<bool>, _>("company_platform")?
+        .unwrap_or_default();
     let defaults = r
         .try_get::<Option<&str>, _>("defaults")?
         .map(parse)
         .transpose()?;
     if defaults.is_none() && !manager {
-        return Ok(Value::Null);
+        return Ok((Value::Null, published, company));
     }
     let enabled = r
         .try_get::<Option<bool>, _>("overrides_enabled")?
-        .unwrap_or_default();
-    let company = r
-        .try_get::<Option<bool>, _>("company_platform")?
         .unwrap_or_default();
     let mut locked = r.try_get::<bool, _>("offered")? || r.try_get::<bool, _>("enrolled")?;
     let now = Timestamp::now();
@@ -236,11 +253,13 @@ pub(super) async fn delivery(db: &mut PgConnection, id: &str) -> Result<Value, R
         .result()
         .or_else(|| base["mode"].as_str())
         .unwrap_or(delivery_type);
-    Ok(
+    Ok((
         json!({"organisation_id":if manager{r.try_get::<Option<&str>,_>("organisation_id")?}else{None},
  "revision":r.try_get::<Option<i32>,_>("revision")?.unwrap_or_default(),"mode":mode,"can_edit":manager&&!locked,
  "overrides_enabled":enabled,"defaults":manager.then_some(&base),"sessions":sessions}),
-    )
+        published,
+        company,
+    ))
 }
 impl InvoiceRepository {
     pub async fn delivery(

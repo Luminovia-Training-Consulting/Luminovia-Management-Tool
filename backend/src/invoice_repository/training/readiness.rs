@@ -73,12 +73,18 @@ impl Checks {
         else {
             return Ok(false);
         };
-        let mut by_time = HashMap::<SlotKey, Vec<_>>::new();
+        let mut by_time = HashMap::<SlotKey, HashMap<Option<&str>, Vec<&str>>>::new();
         for booking in &c.bookings {
-            by_time
-                .entry((booking.start, booking.end))
-                .or_default()
-                .push(booking);
+            let time = (booking.start, booking.end);
+            if let Some(keys) = self.links.get(&(booking.job.clone(), time)) {
+                let assignments = by_time.entry(time).or_default();
+                for key in keys {
+                    assignments
+                        .entry(key.as_deref())
+                        .or_default()
+                        .push(&booking.teacher);
+                }
+            }
         }
         let mut times = vec![];
         let mut people = vec![];
@@ -86,11 +92,11 @@ impl Checks {
             times.push(format!("{id}:{}:{}", slot.raw_start, slot.raw_end));
             let time = (slot.start, slot.end);
             let mut assigned = BTreeSet::new();
-            for b in by_time.get(&time).into_iter().flatten() {
-                if let Some(keys) = self.links.get(&(b.job.clone(), time))
-                    && (keys.contains(&None) || keys.contains(&Some(id.clone())))
-                {
-                    assigned.insert(b.teacher.as_str());
+            if let Some(assignments) = by_time.get(&time) {
+                for session in [None, Some(id.as_str())] {
+                    if let Some(teachers) = assignments.get(&session) {
+                        assigned.extend(teachers.iter().copied());
+                    }
                 }
             }
             if assigned.is_empty() {
