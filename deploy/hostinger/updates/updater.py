@@ -42,7 +42,11 @@ HASH = re.compile(r"[a-f0-9]{64}\Z")
 IMAGE = re.compile(r"[A-Za-z0-9./_-]+(?::[A-Za-z0-9._-]+)?@sha256:[a-f0-9]{64}\Z")
 EDGE_RUNTIME = frozenset("deploy/hostinger/selfhost/runtime/" + name for name in (
     "edge-runtime.d.ts", "index.ts", "memory-pressure.ts", "safe-log.ts", "worker-dispatch.mjs",
-))
+)) | frozenset({
+    "deploy/hostinger/supabase/upstream/volumes/functions/deno.jsonc",
+    "supabase/functions/_shared/deno.lock",
+    "supabase/functions/course-documents/deno.lock",
+})
 WRITERS = ["auth", "rest", "realtime", "storage", "api-gw", "functions"]
 MAX_ARCHIVE = 64 * 1024 * 1024
 MAX_UNPACKED = 512 * 1024 * 1024
@@ -1785,6 +1789,10 @@ class NativeRelease:
     def prepare(cls, host, env, stage, manifest, recovering):
         cls.database_socket(env)
         host.native_only = NativeOnly.load(host, env)
+        if host.state.get("nativeFunctionOwner") == "native-functions-v1" and (
+            not host.native_only or not host.native_only.no_edge
+        ):
+            raise UpdateError("native_function_handoff_required")
         cls.mail_relay(env)
         required = env.get("PORTAL_RUST_RUNTIME", "0")
         if required not in ("0", "1"):
@@ -1914,6 +1922,7 @@ class NativeRelease:
                 raise UpdateError("invalid_native_option")
             return value == "1"
 
+        self.function_only = False
         self.delivery_only = False
         self.integration_ingress = enabled("integration_ingress")
         self.lti_ingress = enabled("lti_ingress")
@@ -2072,6 +2081,9 @@ class NativeRelease:
         # Schema 3 is irreversible on a mixed host. An older controller
         # rejects it before copying the application or stopping any writers.
         no_edge = build["schemaVersion"] == 3
+        if not no_edge and self.host.state.get("nativeFunctionOwner") == "native-functions-v1":
+            raise UpdateError("native_function_handoff_required")
+        self.function_only = no_edge
         self.delivery_only = no_edge or build["schemaVersion"] == 2
         incoming = {item["path"] for item in manifest["files"]}
         if no_edge:
@@ -3647,6 +3659,8 @@ class Updater:
                 if item["path"] in LEGACY_DELIVERY_FILES
             }
             omitted = self.direct_edge_modules()
+            if native and native.function_only:
+                self.state["nativeFunctionOwner"] = "native-functions-v1"
             self.state["installedEdgeHashes"] = {
                 item["path"]: item["sha256"] for item in manifest["files"]
                 if item["path"] not in omitted and (item["path"] in EDGE_RUNTIME or (item["path"].startswith("supabase/functions/")

@@ -926,3 +926,9 @@ and `PORTAL_RUST_DELIVERY_ONLY=1`. This produces schema 3 without Deno
 configuration, dispatchers or executable Supabase function sources. A
 mixed host rejects this package. Keep the workflow flag unset while
 any recipient still depends on those files.
+
+The updater records `nativeFunctionOwner=native-functions-v1` on the
+first successful schema 3 publication. Subsequent updates require the
+same profile and schema. Enabling the profile alone still allows the
+last mixed package during the handoff. The updater retires tracked
+Deno configuration and lockfiles only when their installed hashes match.
