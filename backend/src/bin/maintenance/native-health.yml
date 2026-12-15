@@ -1,0 +1,6 @@
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - |-
+          test "$${PORTAL_RUST_STORAGE_ONLY-0}" = 1 || exit 1
+          pg_isready -U postgres -h localhost

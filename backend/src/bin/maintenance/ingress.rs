@@ -136,6 +136,17 @@ pub(crate) fn verify_native_compose() -> Result<(), &'static str> {
     verify_relay_text(&raw)?;
     let (_, body) = raw.split_once("\nservices:\n").ok_or(BAD)?;
     let (services, _) = body.split_once("\nnetworks:\n").ok_or(BAD)?;
+    let (_, db_tail) = services.split_once("\n  db:\n").ok_or(BAD)?;
+    let (db, _) = db_tail.split_once("\n  auth:\n").ok_or(BAD)?;
+    let health = include_str!("native-health.yml");
+    if db.matches("\n    healthcheck:\n").count() != 1
+        || !db.contains(&format!("\n{health}      interval:"))
+        || db.contains("psql")
+        || db.contains("private.ensure_")
+        || db.contains("maintenance.schedule")
+    {
+        return Err(BAD);
+    }
     let services: Vec<_> = services
         .lines()
         .filter_map(|line| {

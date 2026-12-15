@@ -3,7 +3,7 @@
  * allowed paths, exact file/migration hashes, public build values and pinned
  * images; worker artifacts retain locked dependencies and license evidence.
  */
-import {withoutEdge} from "./native-compose.mjs";
+import {nativeComposePlan} from "./native-compose.mjs";
 import {compatibilityContracts} from "../../../scripts/revamp/generate-portal-registry.mjs";
 import {requirePortalRoutes} from "../../../scripts/revamp/portal-routes.mjs";
 import {installedHistory, matchesInstalledInventory, migrationSources, storageOnlyHistory, storageOnlyMode} from "../../../scripts/migration-history.mjs";
@@ -1163,10 +1163,16 @@ export function createRelease(options) {
                 readWorkerInput(collected.get(compose)).toString("utf8"),
                 readWorkerInput(fragment).toString("utf8"),
             );
-            generated.set(compose, nativeCompose
-                ? Buffer.from(withoutEdge(rendered.toString("utf8"))) : rendered);
             collected.delete(compose);
+            generated.set(compose, rendered);
             if (nativeCompose) {
+                const health = "backend/src/bin/maintenance/native-health.yml";
+                if (!tracked.has(health)) throw new Error("Untracked native database healthcheck.");
+                const check = join(sourceRoot, health);
+                plainFile(check, sourceRoot);
+                generated.set(compose, Buffer.from(nativeComposePlan(
+                    rendered.toString("utf8"), readWorkerInput(check).toString("utf8"),
+                )));
                 collected.delete("deploy/hostinger/finance/native-compose.yml");
                 for (const [destination, fragmentName] of [
                     ["deploy/hostinger/selfhost/compose.native.yml", "native-gateway.yml"],

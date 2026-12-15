@@ -956,6 +956,16 @@ legacy overlay may be retired. Existing Docker volumes are left intact.
 After a successful handoff the controller records
 `nativeComposeOwner=native-compose-v1` and requires schema 5 on later releases.
 
+Schema 5 packages remove the legacy SQL scheduler fallback from the database
+health check. Keep `PORTAL_RUST_STORAGE_ONLY=1` in the private
+`selfhost.env`; Compose passes it into the database container, where the
+health check uses it to accept the storage-only runtime without running legacy
+schedule bootstrap SQL. The Rust maintenance timers own retention after this
+handoff; provision and enable the approved timer units as described in
+[`luminovia-maintenance.md`](luminovia-maintenance.md). The handoff does not
+waive the required native preflight or the isolated PostgreSQL image preflight
+for database image changes.
+
 Schema 4 also replaces the Python mail relay with the same pinned
 `luminovia-worker` executable used by the host, mounted read-only into a
 separate distroless container. Its `--mail-relay` mode uses the mail IPC

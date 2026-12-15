@@ -1,5 +1,7 @@
+import {createHash} from "node:crypto";
+
 /** Remove the reviewed Deno functions service from the native self-host compose plan. */
-export function withoutEdge(source) {
+export function nativeComposePlan(source, health) {
     if (typeof source !== "string") throw new Error("Invalid self-host compose input.");
     const startMarker = "  # Portal Edge handlers use user JWTs for business permissions and separate server-only keys.\n  functions:\n";
     const endMarker = "  # Private API-key/routing boundary forwards only approved application services.\n  api-gw:\n";
@@ -20,6 +22,26 @@ export function withoutEdge(source) {
     if (/^  functions:\s*$/m.test(result) || result.includes("/home/deno/functions/") ||
         result.includes("deno-cache") || /supabase\/edge-runtime/.test(result)) {
         throw new Error("Deno functions references remain in native compose.");
+    }
+    return withoutLegacyScheduler(result, health);
+}
+
+/** Replace exactly the reviewed scheduler block, preserving the readiness intervals. */
+function withoutLegacyScheduler(source, health) {
+    const db = source.indexOf("\n  db:\n");
+    const first = source.indexOf("    healthcheck:\n", db);
+    const end = source.indexOf("      interval:", first);
+    const command = source.slice(first, end);
+    if (db < 0 || first < db || end <= first ||
+        createHash("sha256").update(command).digest("hex") !== "10a884020e03cb458e89b58088dc3911d4e13ea6480df9894ad8fc4a7d98072e" ||
+        !health.startsWith("    healthcheck:\n") || !health.endsWith("\n") ||
+        !health.includes("pg_isready -U postgres -h localhost\n") ||
+        !health.includes("PORTAL_RUST_STORAGE_ONLY") || /^  [^ ]/m.test(health)) {
+        throw new Error("Unexpected database scheduler healthcheck boundary.");
+    }
+    const result = source.slice(0, first) + health + source.slice(end);
+    if (/private\.ensure_|maintenance\.schedule|\bpsql\b/.test(result)) {
+        throw new Error("Legacy scheduler healthcheck code remains.");
     }
     return result;
 }
