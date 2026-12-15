@@ -1,6 +1,9 @@
 //! Feature gates for the portal RPC surface. Room, company and course scope
 //! are always checked independently by the corresponding repositories.
 pub(super) fn requires_lms(path: &str) -> bool {
+    if course_chat(path) {
+        return true;
+    }
     matches!(
         path,
         "/rpc/accept_company_participant_invitation"
@@ -15,8 +18,6 @@ pub(super) fn requires_lms(path: &str) -> bool {
             | "/rpc/company_participant_profile"
             | "/rpc/company_participants"
             | "/rpc/company_premium_settings"
-            | "/rpc/course_chat_upload_status"
-            | "/rpc/reserve_course_chat_document"
             | "/rpc/reserve_learning_portfolio_evidence"
             | "/rpc/reserve_class_participant_invitation"
             | "/rpc/reserve_company_participant_invitation"
@@ -37,13 +38,9 @@ pub(super) fn requires_lms(path: &str) -> bool {
             | "/rpc/course_assignment_action"
             | "/rpc/course_assignments"
             | "/rpc/course_attendance_summary"
-            | "/rpc/course_chat_messages"
-            | "/rpc/course_chat_protection"
-            | "/rpc/course_chat_rooms"
             | "/rpc/course_class_options"
             | "/rpc/course_closeout"
             | "/rpc/confirm_course_closeout"
-            | "/rpc/academy_ensure_course_chat"
             | "/rpc/mark_course_exam_prepared"
             | "/rpc/course_h5p_download"
             | "/rpc/course_scorm_download"
@@ -53,7 +50,6 @@ pub(super) fn requires_lms(path: &str) -> bool {
             | "/rpc/course_peer_feedback_attachment"
             | "/rpc/set_course_closeout_followup_state"
             | "/rpc/course_document_access"
-            | "/rpc/course_chat_attachment_access"
             | "/rpc/learning_portfolio_evidence_access"
             | "/rpc/retained_course_file_access"
             | "/rpc/prepare_lti_launch"
@@ -113,7 +109,6 @@ pub(super) fn requires_lms(path: &str) -> bool {
             | "/rpc/enrol_learning_program"
             | "/rpc/import_course_exam_grades"
             | "/rpc/import_course_session_attendance"
-            | "/rpc/inspect_company_course_chat"
             | "/rpc/inspect_retained_course_attendance"
             | "/rpc/inspect_retained_course_files"
             | "/rpc/learning_analytics_report"
@@ -147,13 +142,10 @@ pub(super) fn requires_lms(path: &str) -> bool {
             | "/rpc/save_job_class_rating"
             | "/rpc/save_learning_program"
             | "/rpc/search_course_materials"
-            | "/rpc/send_course_chat_attachment"
-            | "/rpc/send_course_chat_message"
             | "/rpc/set_company_lms_activation"
             | "/rpc/set_company_participant_class"
             | "/rpc/set_company_participant_reference"
             | "/rpc/set_company_premium"
-            | "/rpc/set_course_chat_protection"
             | "/rpc/set_course_class"
             | "/rpc/set_course_exam_extra_time"
             | "/rpc/set_course_exam_required"
@@ -168,7 +160,37 @@ pub(super) fn requires_lms(path: &str) -> bool {
             | "/rpc/withdraw_course_submission"
     )
 }
+
+// Match the exact one-module licence accepted by the Academy installer.
+// Missing or unknown modules must never imply Premium.
+pub(super) fn full_licence(modules: &serde_json::Value) -> bool {
+    matches!(modules.as_array().map(Vec::as_slice), Some([module]) if module == "lms")
+}
+
+// Group chat is a single Premium capability across room creation, reads,
+// moderation, delivery and attachment access.
+fn course_chat(path: &str) -> bool {
+    matches!(
+        path,
+        "/rpc/course_chat_upload_status"
+            | "/rpc/reserve_course_chat_document"
+            | "/rpc/course_chat_messages"
+            | "/rpc/course_chat_protection"
+            | "/rpc/course_chat_rooms"
+            | "/rpc/academy_ensure_course_chat"
+            | "/rpc/course_chat_attachment_access"
+            | "/rpc/inspect_company_course_chat"
+            | "/rpc/send_course_chat_attachment"
+            | "/rpc/send_course_chat_message"
+            | "/rpc/set_course_chat_protection"
+            | "/rpc/reserve_academy_course_chat_file"
+    )
+}
+
 pub(super) fn requires_full_licence(path: &str) -> bool {
+    if course_chat(path) {
+        return true;
+    }
     matches!(
         path,
         "/rpc/academy_student_exam_pdf_options"
@@ -177,8 +199,6 @@ pub(super) fn requires_full_licence(path: &str) -> bool {
             | "/rpc/course_attendance_summary"
             | "/rpc/reserve_academy_answer_key_pdf"
             | "/rpc/reserve_academy_attendance_pdf"
-            | "/rpc/reserve_academy_course_chat_file"
-            | "/rpc/course_chat_upload_status"
             | "/rpc/reserve_course_assignment_submission"
             | "/rpc/reserve_course_exam_submission"
             | "/rpc/reserve_course_submission"

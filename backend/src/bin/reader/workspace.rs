@@ -18,7 +18,7 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  where e.user_id=auth.uid() and e.course_run_id=r.id and e.status in ('enrolled','completed')) learner,
  enabled.standard,enabled.standard and ((i.edition='internal' and exists(select from private.company_premium_settings p
  where p.organisation_id=r.organisation_id and p.enabled and p.activation))
- or (i.edition<>'internal' and i.modules is distinct from '["lms-standard"]'::jsonb)) premium,
+ or (i.edition<>'internal' and coalesce(i.modules='["lms"]'::jsonb,false))) premium,
  exists(select from private.reader_customer_runs v where v.id=r.id) disclosed
  from public.course_runs r cross join private.reader_installation i
  cross join lateral (select exists(select from public.organisations o where o.id=r.organisation_id and o.archived_at is null

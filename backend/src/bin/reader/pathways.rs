@@ -17,7 +17,7 @@ pub(super) const PROJECTIONS: &[Projection] = &[
         "paths_orgs",
         r#"select o.id,o.name,
  a.staff or exists(select from private.reader_lms_clients x where x.organisation_id=o.id) as manager,
- ((i.edition='internal' and exists(select from private.company_premium_settings s where s.organisation_id=o.id and s.enabled and s.activation)) or (i.edition<>'internal' and not exists(select from private.installation_verified_licence l join private.academy_course_access x using(installation_id) where x.release_commit=l.terms->>'release_commit' and l.terms->'modules'='["lms-standard"]'::jsonb))) as grades
+ ((i.edition='internal' and exists(select from private.company_premium_settings s where s.organisation_id=o.id and s.enabled and s.activation)) or (i.edition<>'internal' and coalesce(i.licensed_release=i.installed_release and i.modules='["lms"]'::jsonb,false))) as grades
  from public.organisations o cross join private.paths_actor a cross join private.reader_installation i
  where o.archived_at is null and (i.edition<>'internal' or i.enabled)
  and (a.staff or exists(select from private.reader_lms_clients x where x.organisation_id=o.id)
@@ -118,8 +118,7 @@ pub(super) const PROJECTIONS: &[Projection] = &[
     Projection::new(
         "paths_course_access",
         r#"select a.*,
- (i.edition='internal' or not exists(select from private.installation_verified_licence l join private.academy_course_access x using(installation_id)
- where l.terms->>'release_commit'=x.release_commit and l.terms->'modules'='["lms-standard"]'::jsonb)) as premium,
+ (i.edition='internal' or coalesce(i.licensed_release=i.installed_release and i.modules='["lms"]'::jsonb,false)) as premium,
  nullif(current_setting('luminovia.path_course',true),'')::uuid as course
  from private.paths_actor a cross join private.reader_installation i"#,
     ),

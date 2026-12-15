@@ -249,7 +249,10 @@ fn check_edition(
             .map(serde_json::from_str::<serde_json::Value>)
             .transpose()
             .map_err(|_| ReadError::Denied)?;
-        if modules == Some(serde_json::json!(["lms-standard"])) {
+        if !modules
+            .as_ref()
+            .is_some_and(super::capabilities::full_licence)
+        {
             return Err(denied);
         }
     }

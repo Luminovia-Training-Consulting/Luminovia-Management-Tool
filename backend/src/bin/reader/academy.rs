@@ -368,20 +368,22 @@ pub(super) const PROJECTIONS: &[Projection] = &[
         r#"select s.id from private.academy_reporting_course r
  join public.course_sessions s on s.course_run_id=r.id"#,
     ),
+    // All write views depend on this scope. Keep the legacy premium column
+    // for older readers, but never expose an unlicensed row to a writer.
     Projection::new(
         "academy_chat_course",
         r#"select r.id,o.id organisation_id,t.title,a.id actor_id,i.edition,
- case when i.edition='internal' then i.enabled and exists(select from private.company_premium_settings p
-     where p.organisation_id=o.id and p.enabled and p.activation)
- else not exists(select from private.installation_verified_licence v join private.academy_course_access x using(installation_id)
-    where x.release_commit=v.terms->>'release_commit' and v.terms->'modules'='["lms-standard"]'::jsonb) end premium
+ true as premium
  from public.course_runs r join public.organisations o on o.id=r.organisation_id and o.archived_at is null
  join public.course_templates t on t.id=r.template_id cross join private.reader_identity a
  cross join private.reader_installation i
  where r.archived_at is null and r.id=nullif(current_setting('luminovia.academy_course',true),'')::uuid
  and a.operational and exists(select from private.reader_grants where permission='courses.manage')
  and current_setting('request.path',true)='/rpc/academy_ensure_course_chat'
- and (i.edition='internal' or (i.licensed_release=i.installed_release
+ and ((i.edition='internal' and i.enabled and exists(select from private.company_premium_settings p
+     where p.organisation_id=o.id and p.enabled and p.activation))
+   or (i.edition<>'internal' and i.licensed_release=i.installed_release
+     and i.modules='["lms"]'::jsonb
      and statement_timestamp()>=i.starts_at and statement_timestamp()<i.expires_at))"#,
     ),
     Projection::new(

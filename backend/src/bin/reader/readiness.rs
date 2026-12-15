@@ -140,7 +140,7 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  and exists(select from public.jobs j join public.job_claims c on c.job_id=j.id where j.course_run_id=r.id and c.lecturer_id=a.id and c.status='confirmed'
  and (a.internal or exists(select from private.academy_course_instructors x where x.course_id=r.id and x.claim_id=c.id and x.instructor_id=a.id and x.released_at is null)))))
  and ((a.internal and i.enabled and exists(select from private.company_premium_settings s where s.organisation_id=o.id and s.enabled and s.activation))
- or (not a.internal and i.starts_at<=statement_timestamp() and statement_timestamp()<i.expires_at and i.installed_release=i.licensed_release and exists(select from private.installation_verified_licence l join private.installation_identity d using(installation_id) where d.singleton and l.terms->'modules' is distinct from '["lms-standard"]'::jsonb)))
+ or (not a.internal and i.starts_at<=statement_timestamp() and statement_timestamp()<i.expires_at and i.installed_release=i.licensed_release and i.modules='["lms"]'::jsonb))
  and current_setting('request.path',true) in('/rpc/set_course_meeting_link','/rpc/set_course_company_platform')"#,
     ),
     Projection::new(

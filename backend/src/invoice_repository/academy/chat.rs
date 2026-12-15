@@ -21,6 +21,11 @@ pub(super) async fn open(db: &mut PgConnection, input: CourseRoom) -> Result<Val
         .fetch_optional(&mut *db)
         .await?
         .ok_or(DENIED)?;
+    // Check before looking up the room. Creating the first room and reopening
+    // an existing one require the same entitlement.
+    if scope.try_get::<Option<bool>, _>("premium")? != Some(true) {
+        return Err(DENIED);
+    }
     let internal = scope.try_get::<&str, _>("edition")? == "internal";
     if internal {
         lock(
@@ -72,12 +77,6 @@ pub(super) async fn open(db: &mut PgConnection, input: CourseRoom) -> Result<Val
             .fetch_optional(&mut *db)
             .await?;
     if let Some(room) = current {
-        if !scope
-            .try_get::<Option<bool>, _>("premium")?
-            .unwrap_or(false)
-        {
-            return Err(DENIED);
-        }
         let member: bool = sqlx::query_scalar(
             "select exists(select from private.academy_chat_open_members where user_id=auth.uid() and removed_at is null)",
         ).fetch_one(&mut *db).await?;

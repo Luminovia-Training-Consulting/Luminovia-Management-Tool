@@ -136,7 +136,7 @@ fn allowed(r: &PgRow, now: Timestamp) -> Result<bool> {
         ) {
             let modules = serde_json::from_str::<Value>(text(r, "parts")?.ok_or(INVALID)?)
                 .map_err(|_| INVALID)?;
-            if modules == json!(["lms-standard"]) {
+            if !super::capabilities::full_licence(&modules) {
                 return Ok(false);
             }
         }
