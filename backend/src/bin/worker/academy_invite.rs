@@ -299,7 +299,7 @@ fn from_value(value: &Value) -> Option<Invitation> {
         organisation_id: value["organisation_id"].as_str().map(str::to_owned),
     })
 }
-fn valid_password(value: &Value) -> bool {
+pub(super) fn valid_password(value: &Value) -> bool {
     value.as_str().is_some_and(|s| {
         (8..=128).contains(&s.encode_utf16().count())
             && s.chars().any(|c| c.is_ascii_uppercase())

@@ -70,3 +70,24 @@ avoid disclosing account existence. Academy password creation keeps the
 password in the Auth adapter. Only a confirmed cleanup decision can remove a
 newly provisioned identity. Mail failure after successful creation leaves the
 account intact.
+
+## Direct password-based account creation
+
+POST /backend/functions/v1/accounts/v1/users uses the same service when the
+account invitation profile and the entry worker are enabled. GET remains
+with the account read handler. Install luminovia-invite-http.service.d/creation.conf
+under /etc/systemd/system as root (0644). The drop-in grants access to the
+entry socket and loads the entry credential to record delivery outcomes.
+Set LUMINOVIA_INVITE_CREATE_HTTP=1 in invite-http.env. Reload systemd and
+restart the invitation service. Place a root-owned creation.approved marker
+without group or world write access in /etc/luminovia/invite-http. Set
+PORTAL_RUST_ACCOUNT_CREATE_INGRESS=1 in web.env and selfhost.env together.
+
+The pinned GoTrue version accepts an explicit UUID in its admin create
+request. The service derives it from the server-issued reservation. Only the
+Auth adapter receives the temporary password. If the reply is lost, the
+service checks that exact UUID, email and protected app metadata. A repeat
+with the same request key can resume a matching pending creation without
+another Auth POST. Unverifiable cases stay pending for operator review.
+Never remove a user based on an email match or a timeout. An access-mail
+failure after account creation leaves the account in place.

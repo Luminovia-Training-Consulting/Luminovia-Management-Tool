@@ -1,4 +1,5 @@
 mod academy_invite;
+mod account_create;
 mod account_invite;
 mod company_http;
 mod company_invite;
@@ -219,12 +220,17 @@ async fn run_invitations() -> Result<(), &'static str> {
         Ok("false") => false,
         _ => return Err(ERROR),
     };
-    let store = Arc::new(invite_store::InviteStore::load()?);
+
     let accounts = switch(
         "invite-http",
         "invite-http",
         "LUMINOVIA_INVITE_ACCOUNTS_HTTP",
     )?;
+    let create = switch("invite-http", "invite-http", "LUMINOVIA_INVITE_CREATE_HTTP")?;
+    if create && !accounts {
+        return Err(ERROR);
+    }
+    let store = Arc::new(invite_store::InviteStore::load(create)?);
     let auth = Arc::new(invite_auth::InviteAuth::load(accounts)?);
     let delivery = Arc::new(Semaphore::new(LIMIT as usize));
     let listener = Bound::bind(dir.join("http.sock"))?;

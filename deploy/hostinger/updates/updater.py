@@ -742,8 +742,9 @@ class NativeOnly:
     INVITE = "PORTAL_RUST_INVITE_INGRESS"
     DOCUMENTS = "PORTAL_RUST_DOCUMENTS_INGRESS"
     ACCOUNT_INVITES = "PORTAL_RUST_ACCOUNT_INVITES_INGRESS"
+    ACCOUNT_CREATE = "PORTAL_RUST_ACCOUNT_CREATE_INGRESS"
     MAIL_ADMIN = "PORTAL_RUST_MAIL_ADMIN_INGRESS"
-    INGRESS = (WEBSITE, PORTAL, LOGIN, INVITE, ACCOUNT_INVITES, INTEGRATION, LTI, LTI_FULL, DOCUMENTS, MAIL_ADMIN)
+    INGRESS = (WEBSITE, PORTAL, LOGIN, INVITE, ACCOUNT_INVITES, ACCOUNT_CREATE, INTEGRATION, LTI, LTI_FULL, DOCUMENTS, MAIL_ADMIN)
     HTTP = "LUMINOVIA_INTEGRATION_HTTP"
     LTI_HTTP = "LUMINOVIA_LTI_HTTP"
     LTI_SERVICE_URL = "LUMINOVIA_LTI_SERVICE_URL"
@@ -863,7 +864,7 @@ class NativeOnly:
         path = host.private / "web.env"
         # Leave older Compose-only syntax alone when the switch is absent.
         web = {}
-        if path.is_file() and re.search(r"(?m)^\s*(?:export\s+)?PORTAL_RUST_(?:NATIVE_ONLY|STORAGE_ONLY|WEBSITE_INGRESS|PORTAL_INGRESS|LOGIN_INGRESS|INVITE_INGRESS|ACCOUNT_INVITES_INGRESS|MAIL_ADMIN_INGRESS|INTEGRATION_INGRESS|LTI_INGRESS|LTI_FULL_INGRESS|DOCUMENTS_INGRESS)\b", path.read_text(encoding="utf-8")):
+        if path.is_file() and re.search(r"(?m)^\s*(?:export\s+)?PORTAL_RUST_(?:NATIVE_ONLY|STORAGE_ONLY|WEBSITE_INGRESS|PORTAL_INGRESS|LOGIN_INGRESS|INVITE_INGRESS|ACCOUNT_INVITES_INGRESS|ACCOUNT_CREATE_INGRESS|MAIL_ADMIN_INGRESS|INTEGRATION_INGRESS|LTI_INGRESS|LTI_FULL_INGRESS|DOCUMENTS_INGRESS)\b", path.read_text(encoding="utf-8")):
             web = read_environment(path, unique=("PORTAL_RUST_NATIVE_ONLY", cls.STORAGE, *cls.INGRESS))
         switch = web.get("PORTAL_RUST_NATIVE_ONLY", "0")
         cls.require(switch in ("0", "1") and os.environ.get("PORTAL_RUST_NATIVE_ONLY", switch) == switch
@@ -886,6 +887,9 @@ class NativeOnly:
             cls.require(env.get("PORTAL_RUST_MAIL_WORKER") == "1")
         if env.get(cls.ACCOUNT_INVITES) == "1":
             cls.require(env.get(cls.INVITE) == "1" and storage == "1")
+        if env.get(cls.ACCOUNT_CREATE) == "1":
+            cls.require(env.get(cls.ACCOUNT_INVITES) == "1" and env.get(cls.INVITE) == "1"
+                        and env.get("PORTAL_RUST_ENTRY_WORKER") == "1" and storage == "1")
         if env.get(cls.WEBSITE) == "1":
             cls.require(storage == "1")
             for settings in (env, web, os.environ):
@@ -972,6 +976,12 @@ class NativeOnly:
             self.require(self.invite and self.storage_only)
             routes[self.ACCOUNT_INVITES] = "1"
             self.approval(self.ETC / "invite-http/accounts.approved")
+        self.account_create = env.get(self.ACCOUNT_CREATE, "0") == "1"
+        if self.account_create:
+            self.require(self.account_invites and self.invite and self.storage_only
+                         and env.get("PORTAL_RUST_ENTRY_WORKER") == "1")
+            routes[self.ACCOUNT_CREATE] = "1"
+            self.approval(self.ETC / "invite-http/creation.approved")
         self.documents = env.get(self.DOCUMENTS, "0") == "1"
         if self.documents:
             self.require(self.storage_only)
@@ -1005,6 +1015,8 @@ class NativeOnly:
             edge[self.INVITE] = "1"
         if self.account_invites:
             edge[self.ACCOUNT_INVITES] = "1"
+        if self.account_create:
+            edge[self.ACCOUNT_CREATE] = "1"
         if self.documents:
             edge[self.DOCUMENTS] = "1"
         if self.mail_admin:
@@ -1298,6 +1310,8 @@ class NativeOnly:
         expected_environment = {"LUMINOVIA_INVITE_ORIGIN", "PORTAL_INVITES_ENABLED"}
         if self.account_invites:
             expected_environment.update({"LUMINOVIA_INVITE_ACCOUNTS_HTTP", "LUMINOVIA_INVITE_PUBLISHABLE_KEY"})
+        if self.account_create:
+            expected_environment.add("LUMINOVIA_INVITE_CREATE_HTTP")
         self.require(not (self.ETC / "workers/invite-http.env").lstat().st_mode & 0o077
                      and set(environment) == expected_environment
                      and environment["LUMINOVIA_INVITE_ORIGIN"] == origin
@@ -1305,6 +1319,8 @@ class NativeOnly:
         if self.account_invites:
             self.require(environment["LUMINOVIA_INVITE_ACCOUNTS_HTTP"] == "1"
                          and environment["LUMINOVIA_INVITE_PUBLISHABLE_KEY"] == self.expected["functions"]["LUMINOVIA_FINANCE_PUBLISHABLE_KEY"])
+        if self.account_create:
+            self.require(environment["LUMINOVIA_INVITE_CREATE_HTTP"] == "1")
         for path, minimum, maximum in (
             (directory / "service-role.key", 1, 8192),
             (self.ETC / "workers/identity.key", 64, 65),
@@ -1326,6 +1342,14 @@ class NativeOnly:
         if self.account_invites:
             expected_service.update(LUMINOVIA_INVITE_ACCOUNTS_HTTP="1",
                                     LUMINOVIA_INVITE_PUBLISHABLE_KEY=self.expected["functions"]["LUMINOVIA_FINANCE_PUBLISHABLE_KEY"])
+        if self.account_create:
+            key_path = self.ETC / "workers/entry.key"
+            info = key_path.lstat()
+            self.require(stat.S_ISREG(info.st_mode) and info.st_uid == 0 and info.st_nlink == 1
+                         and stat.S_IMODE(info.st_mode) in (0o400, 0o600) and info.st_size in (64, 65))
+            self.files[key_path] = digest(key_path)
+            expected_service.update(LUMINOVIA_INVITE_CREATE_HTTP="1",
+                                    LUMINOVIA_INVITE_ENTRY_KEY_FILE="/run/credentials/luminovia-invite-http.service/entry.key")
         self.services["luminovia-invite-http.service"] = expected_service
 
     def service(self, unit, values, expected, roles, defaults):
@@ -1397,6 +1421,10 @@ class NativeOnly:
                 self.require("{$PORTAL_RUST_ACCOUNT_INVITES_INGRESS:0}" in caddy
                              and "accounts/v1/invitations" in caddy
                              and "company-participant-invitations" in caddy
+                             and "unix//srv/.invite-lecturer.sock" in caddy)
+            if self.account_create:
+                self.require("{$PORTAL_RUST_ACCOUNT_CREATE_INGRESS:0}" in caddy
+                             and "accounts/v1/users" in caddy
                              and "unix//srv/.invite-lecturer.sock" in caddy)
             if self.website:
                 self.require("{$PORTAL_RUST_WEBSITE_INGRESS:0}" in caddy and "unix//srv/.website-enquiry.sock" in caddy)
@@ -1584,6 +1612,7 @@ class NativeRelease:
     INVITE_HTTP_UNIT = "luminovia-invite-http.service"
     INVITE_PROXY_SOCKET = "luminovia-invite-proxy.socket"
     INVITE_PROXY_SERVICE = "luminovia-invite-proxy.service"
+    INVITE_CREATION_DROPIN = "luminovia-invite-http.service.d/creation.conf"
     DOCUMENTS_PROXY_SOCKET = "luminovia-documents-proxy.socket"
     DOCUMENTS_PROXY_SERVICE = "luminovia-documents-proxy.service"
     DOCUMENTS_DROPIN = "luminovia-worker@files.service.d/documents.conf"
@@ -1679,6 +1708,11 @@ class NativeRelease:
                 raise UpdateError("native_invite_requires_storage_identity_worker")
             release.proxy_units(stage, manifest, (cls.INVITE_HTTP_UNIT, cls.INVITE_PROXY_SERVICE,
                                                    cls.INVITE_PROXY_SOCKET))
+        if release.account_create_ingress:
+            if (not release.strict or not release.strict.storage_only or not release.account_invites_ingress
+                    or "entry" not in release.workers):
+                raise UpdateError("native_account_create_requires_invite_and_entry_workers")
+            release.proxy_units(stage, manifest, (cls.INVITE_CREATION_DROPIN,))
         if release.documents_ingress:
             if not release.strict or not release.strict.storage_only or "files" not in release.workers:
                 raise UpdateError("native_documents_requires_storage_files_worker")
@@ -1762,6 +1796,8 @@ class NativeRelease:
             raise UpdateError("native_lti_full_requires_lti_ingress")
         self.login_ingress = enabled("login_ingress")
         self.invite_ingress = enabled("invite_ingress")
+        self.account_invites_ingress = enabled("account_invites_ingress")
+        self.account_create_ingress = enabled("account_create_ingress")
         self.documents_ingress = enabled("documents_ingress")
         self.website_ingress = enabled("website_ingress")
         self.deliveries = {name for name, flag in (("notices", "notice_delivery"), ("webhook", "webhook_delivery"),
@@ -2029,18 +2065,23 @@ class NativeRelease:
                         or digest(path) != paths.get(name)):
                     raise UpdateError("native_proxy_unit_mismatch")
             self.strict.files[installed] = paths[name]
-            if unit in (self.LOGIN_DROPIN, self.MAIL_ADMIN_DROPIN, self.LTI_DROPIN, self.DOCUMENTS_DROPIN):
+            if unit in (self.LOGIN_DROPIN, self.MAIL_ADMIN_DROPIN, self.LTI_DROPIN, self.DOCUMENTS_DROPIN,
+                        self.INVITE_CREATION_DROPIN):
                 if unit == self.MAIL_ADMIN_DROPIN:
                     unit = self.API
                 elif unit == self.LTI_DROPIN:
                     unit = "luminovia-worker@launch.service"
                 elif unit == self.DOCUMENTS_DROPIN:
                     unit = "luminovia-worker@files.service"
+                elif unit == self.INVITE_CREATION_DROPIN:
+                    unit = self.INVITE_HTTP_UNIT
                 else:
                     unit = "luminovia-worker@entry.service"
                 properties = (("DropInPaths", str(installed)), ("NeedDaemonReload", "no"))
             else:
-                properties = (("FragmentPath", str(installed)), ("DropInPaths", ""), ("NeedDaemonReload", "no"))
+                dropin = (str(installed.parent / self.INVITE_CREATION_DROPIN)
+                          if unit == self.INVITE_HTTP_UNIT and self.account_create_ingress else "")
+                properties = (("FragmentPath", str(installed)), ("DropInPaths", dropin), ("NeedDaemonReload", "no"))
             for key, expected in properties:
                 actual = self.host.command(["systemctl", "show", unit, "-p", key, "--value"], timeout=10)
                 if actual.decode().strip() != expected:

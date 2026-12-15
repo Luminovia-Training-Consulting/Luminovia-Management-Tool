@@ -571,6 +571,68 @@ dial_timeout 2s
 response_header_timeout 65s
 }
 }
+@nativeAccountCreateInvalid {
+expression `("{$PORTAL_RUST_ACCOUNT_CREATE_INGRESS:0}" != "0" && "{$PORTAL_RUST_ACCOUNT_CREATE_INGRESS:0}" != "1") || ("{$PORTAL_RUST_ACCOUNT_CREATE_INGRESS:0}" == "1" && ("{$PORTAL_RUST_ACCOUNT_INVITES_INGRESS:0}" != "1" || "{$PORTAL_RUST_INVITE_INGRESS:0}" != "1" || "{$PORTAL_RUST_STORAGE_ONLY:0}" != "1"))`
+path /functions/v1/accounts/v1/users
+method POST
+}
+respond @nativeAccountCreateInvalid 503
+@nativeAccountCreatePreflightInvalid {
+expression `("{$PORTAL_RUST_ACCOUNT_CREATE_INGRESS:0}" != "0" && "{$PORTAL_RUST_ACCOUNT_CREATE_INGRESS:0}" != "1") || ("{$PORTAL_RUST_ACCOUNT_CREATE_INGRESS:0}" == "1" && ("{$PORTAL_RUST_ACCOUNT_INVITES_INGRESS:0}" != "1" || "{$PORTAL_RUST_INVITE_INGRESS:0}" != "1" || "{$PORTAL_RUST_STORAGE_ONLY:0}" != "1"))`
+path /functions/v1/accounts/v1/users
+method OPTIONS
+header Access-Control-Request-Method POST
+}
+respond @nativeAccountCreatePreflightInvalid 503
+@nativeAccountCreate {
+expression `"{$PORTAL_RUST_ACCOUNT_CREATE_INGRESS:0}" == "1" && "{$PORTAL_RUST_ACCOUNT_INVITES_INGRESS:0}" == "1" && "{$PORTAL_RUST_INVITE_INGRESS:0}" == "1" && "{$PORTAL_RUST_STORAGE_ONLY:0}" == "1" && {http.request.orig_uri}.matches("^/backend/functions/v1/accounts/v1/users([?].*)?$")`
+method POST
+path /functions/v1/accounts/v1/users
+}
+@nativeAccountCreatePreflight {
+expression `"{$PORTAL_RUST_ACCOUNT_CREATE_INGRESS:0}" == "1" && "{$PORTAL_RUST_ACCOUNT_INVITES_INGRESS:0}" == "1" && "{$PORTAL_RUST_INVITE_INGRESS:0}" == "1" && "{$PORTAL_RUST_STORAGE_ONLY:0}" == "1" && {http.request.orig_uri}.matches("^/backend/functions/v1/accounts/v1/users([?].*)?$")`
+method OPTIONS
+header Access-Control-Request-Method POST
+path /functions/v1/accounts/v1/users
+}
+reverse_proxy @nativeAccountCreate unix//srv/.invite-lecturer.sock {
+header_up -Cookie
+header_up -Referer
+header_up -apikey
+header_up -sb-api-key
+header_up -Forwarded
+header_up -X-Forwarded-For
+header_up -X-Forwarded-Host
+header_up -X-Forwarded-Proto
+header_up -X-Real-IP
+header_up -Proxy-Authorization
+header_up -X-API-Key
+header_up -X-Supabase-Api-Key
+header_up -X-Auth-Token
+transport http {
+dial_timeout 2s
+response_header_timeout 65s
+}
+}
+reverse_proxy @nativeAccountCreatePreflight unix//srv/.invite-lecturer.sock {
+header_up -Cookie
+header_up -Referer
+header_up -apikey
+header_up -sb-api-key
+header_up -Forwarded
+header_up -X-Forwarded-For
+header_up -X-Forwarded-Host
+header_up -X-Forwarded-Proto
+header_up -X-Real-IP
+header_up -Proxy-Authorization
+header_up -X-API-Key
+header_up -X-Supabase-Api-Key
+header_up -X-Auth-Token
+transport http {
+dial_timeout 2s
+response_header_timeout 65s
+}
+}
 @nativeAccountUser {
 expression `"{$PORTAL_RUST_PORTAL_INGRESS:0}" == "1" && "{$PORTAL_RUST_STORAGE_ONLY:0}" == "1" && {http.request.orig_uri}.matches("^/backend/functions/v1/accounts/v1/(me|roles|users|users/[0-9a-fA-F-]+/(roles|status|organisations/[0-9a-fA-F-]+))([?].*)?$")`
 method GET PATCH PUT DELETE OPTIONS
@@ -734,6 +796,7 @@ fn validate(raw: &str) -> Result<(), &'static str> {
                 || line.contains("@nativeLti")
                 || line.contains("@nativeMailAdmin")
                 || line.contains("@nativePortal")
+                || line.contains("@nativeAccountCreate")
                 || line.contains("@nativeAccountUser")
                 || line.contains("@nativeAccountInvites")
                 || line.contains("@storageRecovery")

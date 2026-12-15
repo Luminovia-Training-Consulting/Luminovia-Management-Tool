@@ -183,3 +183,43 @@ pub async fn _record_account_access_mail(
     }
     Ok(Value::Null)
 }
+
+/// Record account-access email delivery through the fixed private entry socket.
+/// The caller controls only the creation ID and outcome; family, operation and
+/// socket location are fixed here.
+#[cfg(target_os = "linux")]
+pub async fn record_creation_mail(
+    key: &zeroize::Zeroizing<String>,
+    creation_id: &str,
+    requested: bool,
+) -> std::result::Result<(), &'static str> {
+    use crate::worker_ipc::{Client, Error, Family};
+    use std::{os::unix::fs::MetadataExt, path::Path, time::Duration};
+    use tokio::time::Instant;
+    const ERROR: &str = "unavailable account mail receipt";
+    parse_uuid_bytes(creation_id).map_err(|_| ERROR)?;
+    let dir = Path::new("/run/luminovia-edge/entry");
+    let metadata = std::fs::symlink_metadata(dir).map_err(|_| ERROR)?;
+    if !metadata.is_dir() || metadata.mode() & 0o027 != 0 {
+        return Err(ERROR);
+    }
+    let path = dir.join("entry.sock");
+    let client = Client::new(key, &path, metadata.uid(), Family::Entry).map_err(|_| ERROR)?;
+    let args = json!({
+        "p_creation_id":creation_id,
+        "p_requested":requested
+    });
+    let started = Instant::now();
+    let wait = Duration::from_secs(12);
+    client
+        .call(
+            "_record_account_access_mail",
+            &args,
+            started,
+            started + wait,
+            wait,
+            |result| result.is_null().then_some(()).ok_or(Error::Reply),
+        )
+        .await
+        .map_err(|_| ERROR)
+}

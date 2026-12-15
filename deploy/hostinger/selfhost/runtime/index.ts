@@ -403,6 +403,10 @@ Deno.serve({onError}, async (req: Request) => {
         service_name === "calendar-feed" &&
         pathname === "/calendar-feed" &&
         req.method === "GET";
+    if ((Deno.env.get("PORTAL_RUST_ACCOUNT_CREATE_INGRESS") ?? "0") !== "0" &&
+        req.method === "POST" && /^\/accounts\/v1\/users\/?$/.test(pathname.replace(/\/{2,}/g, "/"))) {
+        return Response.json({error:"service_unavailable"},{status:503,headers:{"cache-control":"no-store"}});
+    }
     // Never dispatch an invitation twice during a native handover.
     if ((Deno.env.get("PORTAL_RUST_ACCOUNT_INVITES_INGRESS") ?? "0") !== "0" &&
         /^\/accounts\/v1\/(?:invitations|company-participant-invitations|academy\/(?:users|company-invitations|invitations))(?:\/|$)/.test(pathname.replace(/\/{2,}/g, "/"))) {

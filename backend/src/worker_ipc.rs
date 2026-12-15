@@ -24,6 +24,7 @@ use zeroize::Zeroizing;
 
 #[derive(Clone, Copy)]
 pub(crate) enum Family {
+    Entry,
     Identity,
     Mail,
     Webhook,
@@ -32,6 +33,7 @@ pub(crate) enum Family {
 impl Family {
     fn bytes(self) -> &'static [u8] {
         match self {
+            Self::Entry => b"entry",
             Self::Identity => b"identity",
             Self::Mail => b"mail",
             Self::Webhook => b"webhook",
@@ -40,18 +42,18 @@ impl Family {
     pub(crate) fn request_limit(self) -> usize {
         match self {
             Self::Mail => 8192,
-            Self::Identity | Self::Webhook => 16384,
+            Self::Entry | Self::Identity | Self::Webhook => 16384,
         }
     }
     pub(crate) fn response_limit(self) -> usize {
         match self {
-            Self::Identity | Self::Mail => 65536,
+            Self::Entry | Self::Identity | Self::Mail => 65536,
             Self::Webhook => 131072,
         }
     }
     fn call_limit(self) -> Duration {
         match self {
-            Self::Identity => Duration::from_secs(12),
+            Self::Entry | Self::Identity => Duration::from_secs(12),
             Self::Mail => Duration::from_secs(20),
             Self::Webhook => Duration::from_secs(10),
         }

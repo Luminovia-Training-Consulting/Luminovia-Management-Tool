@@ -359,6 +359,7 @@ const RUST_OPTIONAL_FILES = [
     "deploy/hostinger/finance/luminovia-login-proxy.service",
     "deploy/hostinger/finance/luminovia-login-proxy.socket",
     "deploy/hostinger/finance/luminovia-invite-http.service",
+    "deploy/hostinger/finance/luminovia-invite-http.service.d/creation.conf",
     "deploy/hostinger/finance/luminovia-invite-proxy.service",
     "deploy/hostinger/finance/luminovia-invite-proxy.socket",
     "deploy/hostinger/finance/luminovia-worker@entry.service.d/login.conf",
@@ -837,6 +838,12 @@ export function createRelease(options) {
         throw new Error("PORTAL_RUST_ACCOUNT_INVITES_INGRESS must be 0 or 1.");
     if (accountInvitesIngress === "1" && (inviteIngress !== "1" || !storageOnly))
         throw new Error("Native account invitation ingress requires invite ingress and storage-only mode.");
+    const accountCreateIngress = process.env.PORTAL_RUST_ACCOUNT_CREATE_INGRESS ?? "0";
+    if (!["0", "1"].includes(accountCreateIngress))
+        throw new Error("PORTAL_RUST_ACCOUNT_CREATE_INGRESS must be 0 or 1.");
+    if (accountCreateIngress === "1" && (accountInvitesIngress !== "1" || inviteIngress !== "1" ||
+        process.env.PORTAL_RUST_ENTRY_WORKER !== "1" || !storageOnly))
+        throw new Error("Native account creation ingress requires account invitation ingress, invite ingress, the entry worker and storage-only mode.");
     const deliverySetting = process.env.PORTAL_RUST_DELIVERY_ONLY ?? "0";
     if (deliverySetting !== "0" && deliverySetting !== "1")
         throw new Error("PORTAL_RUST_DELIVERY_ONLY must be 0 or 1.");

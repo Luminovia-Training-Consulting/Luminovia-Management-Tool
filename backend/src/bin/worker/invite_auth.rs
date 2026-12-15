@@ -244,38 +244,132 @@ impl InviteAuth {
     }
 
     pub(super) async fn create(&self, email: &str, password: &str) -> Result<String, ()> {
-        if self.public.is_none() || !valid_email(email) {
-            return Err(());
+        self.provision(email, password, None).await.map_err(|_| ())
+    }
+
+    /// GoTrue v2.197 accepts a caller-selected user UUID. Derive it from
+    /// the server reservation, never from the user's idempotency key.
+    fn reserved_id(creation: &str) -> String {
+        use sha2::{Digest, Sha256};
+        let digest = Sha256::digest(format!("luminovia:account:v1:{creation}").as_bytes());
+        let mut bytes = [0u8; 16];
+        bytes.copy_from_slice(&digest[..16]);
+        bytes[6] = (bytes[6] & 15) | 64;
+        bytes[8] = (bytes[8] & 63) | 128;
+        let hex = format!("{:032x}", u128::from_be_bytes(bytes));
+        format!(
+            "{}-{}-{}-{}-{}",
+            &hex[..8],
+            &hex[8..12],
+            &hex[12..16],
+            &hex[16..20],
+            &hex[20..]
+        )
+    }
+
+    pub(super) async fn reserved_user(&self, creation: &str, email: &str) -> Option<String> {
+        if self.public.is_none() || !uuid(creation) {
+            return None;
+        }
+        let id = Self::reserved_id(creation);
+        let response = self
+            .client
+            .get(self.endpoint_for(&format!("/backend/auth/v1/admin/users/{id}")))
+            .header("apikey", self.key.clone())
+            .header(reqwest::header::AUTHORIZATION, bearer(&self.key).ok()?)
+            .send()
+            .await
+            .ok()?;
+        if !response.status().is_success() {
+            return None;
+        }
+        Self::confirmed_user(response, email, Some(creation)).await
+    }
+
+    async fn confirmed_user(
+        response: reqwest::Response,
+        email: &str,
+        creation: Option<&str>,
+    ) -> Option<String> {
+        #[derive(Deserialize)]
+        struct Created {
+            id: String,
+            email: String,
+            app_metadata: serde_json::Value,
+        }
+        let bytes = Zeroizing::new(bounded_body(response).await.ok()?);
+        let user: Created = serde_json::from_slice(&bytes).ok()?;
+        if !uuid(&user.id)
+            || !user.email.eq_ignore_ascii_case(email)
+            || user.app_metadata["portal_temporary_password"] != true
+        {
+            return None;
+        }
+        if let Some(key) = creation {
+            if user.id != Self::reserved_id(key) || user.app_metadata["portal_creation_id"] != key {
+                return None;
+            }
+        }
+        Some(user.id.to_ascii_lowercase())
+    }
+
+    pub(super) async fn provision(
+        &self,
+        email: &str,
+        password: &str,
+        creation: Option<&str>,
+    ) -> Result<String, InviteError> {
+        if self.public.is_none() || !valid_email(email) || creation.is_some_and(|id| !uuid(id)) {
+            return Err(InviteError::Rejected);
         }
         #[derive(serde::Serialize)]
         struct Creation<'a> {
+            #[serde(skip_serializing_if = "Option::is_none")]
+            id: Option<String>,
             email: &'a str,
             password: &'a str,
             email_confirm: bool,
             app_metadata: serde_json::Value,
         }
+        let mut metadata = serde_json::json!({"portal_temporary_password":true});
+        if let Some(key) = creation {
+            metadata["portal_creation_id"] = serde_json::json!(key);
+        }
         let response = self
             .client
             .post(self.endpoint_for("/backend/auth/v1/admin/users"))
             .header("apikey", self.key.clone())
-            .header(reqwest::header::AUTHORIZATION, bearer(&self.key)?)
+            .header(
+                reqwest::header::AUTHORIZATION,
+                bearer(&self.key).map_err(|_| InviteError::Uncertain)?,
+            )
             .json(&Creation {
+                id: creation.map(Self::reserved_id),
                 email,
                 password,
                 email_confirm: true,
-                app_metadata: serde_json::json!({"portal_temporary_password":true}),
+                app_metadata: metadata,
             })
             .send()
-            .await
-            .map_err(|_| ())?;
-        if !response.status().is_success() {
-            return Err(());
+            .await;
+        if let Ok(response) = response {
+            if response.status().is_success() {
+                if let Some(id) = Self::confirmed_user(response, email, creation).await {
+                    return Ok(id);
+                }
+            } else if matches!(
+                response.status().as_u16(),
+                400 | 401 | 403 | 409 | 422 | 429
+            ) {
+                return Err(InviteError::Rejected);
+            }
         }
-        let bytes = bounded_body(response).await.map_err(|_| ())?;
-        let user: User = serde_json::from_slice(&bytes).map_err(|_| ())?;
-        uuid(&user.id)
-            .then(|| user.id.to_ascii_lowercase())
-            .ok_or(())
+        if let Some(key) = creation {
+            if let Some(id) = self.reserved_user(key, email).await {
+                return Ok(id);
+            }
+        }
+        Err(InviteError::Uncertain)
     }
 
     pub(super) async fn remove(&self, id: &str) -> Result<(), ()> {

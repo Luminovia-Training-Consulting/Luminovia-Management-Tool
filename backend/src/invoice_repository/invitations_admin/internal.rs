@@ -90,7 +90,7 @@ async fn creation(
       from private.invite_creation
       where request_id=$1::text::uuid for update",
 ).bind(&req.key).fetch_optional(&mut *db).await?{
- if !t.matches(&r,false)? || r.try_get::<&str,_>("email")?!=req.email || (org.is_some() && (r.try_get::<Option<String>,_>("participant_organisation_id")?!=org || r.try_get::<Option<String>,_>("participant_class_id")?!=class)){return Err(CONFLICT)}
+ if !t.matches(&r,false)? || r.try_get::<&str,_>("email")?!=req.email || r.try_get::<Option<String>,_>("participant_organisation_id")?!=org || r.try_get::<Option<String>,_>("participant_class_id")?!=class{return Err(CONFLICT)}
  let status=match r.try_get::<&str,_>("status")?{"created"=>"created","reserved"=>"in_progress",_=>"failed"};
  return Ok(json!({"status":status,"creation_id":r.try_get::<&str,_>("id")?,"user_id":r.try_get::<Option<&str>,_>("auth_user_id")?}))
  }

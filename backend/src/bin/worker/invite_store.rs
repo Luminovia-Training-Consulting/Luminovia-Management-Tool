@@ -8,6 +8,8 @@ use zeroize::Zeroizing;
 const MAX_RPC_REQUEST: usize = 16 * 1024;
 const RPC_NAMES: &[&str] = &[
     "account_me",
+    "reserve_account_creation",
+    "reserve_participant_account_creation",
     "portal_access",
     "reserve_account_invitation",
     "reserve_invitation_delivery_retry",
@@ -24,10 +26,11 @@ pub(super) struct InviteStore {
     rpc: Url,
     client: Client,
     identity_key: Zeroizing<String>,
+    entry_key: Option<Zeroizing<String>>,
 }
 
 impl InviteStore {
-    pub(super) fn load() -> Result<Self, &'static str> {
+    pub(super) fn load(create: bool) -> Result<Self, &'static str> {
         const INVALID: &str = "invalid invite configuration";
         let origin = std::env::var("LUMINOVIA_INVITE_ORIGIN")
             .map_err(|_| "invite configuration unavailable")?;
@@ -43,7 +46,21 @@ impl InviteStore {
         if identity_key.len() != 64 || !identity_key.bytes().all(|b| b.is_ascii_hexdigit()) {
             return Err(INVALID);
         }
+        let entry_key = if create {
+            let path = std::env::var_os("LUMINOVIA_INVITE_ENTRY_KEY_FILE").ok_or(INVALID)?;
+            let key = super::invite_auth::private_key(Path::new(&path))?;
+            if key.len() != 64
+                || !key.bytes().all(|b| b.is_ascii_hexdigit())
+                || key.as_str() == identity_key.as_str()
+            {
+                return Err(INVALID);
+            }
+            Some(key)
+        } else {
+            None
+        };
         Ok(Self {
+            entry_key,
             origin,
             permissions,
             reservation,
@@ -51,6 +68,23 @@ impl InviteStore {
             client,
             identity_key,
         })
+    }
+
+    pub(super) fn creation_enabled(&self) -> bool {
+        self.entry_key.is_some()
+    }
+
+    pub(super) async fn record_mail(&self, creation_id: &str, requested: bool) -> Result<(), u16> {
+        #[cfg(target_os = "linux")]
+        return luminovia_backend::invoice_repository::entry_worker::record_creation_mail(
+            self.entry_key.as_ref().ok_or(503u16)?,
+            creation_id,
+            requested,
+        )
+        .await
+        .map_err(|_| 503u16);
+        #[cfg(not(target_os = "linux"))]
+        Err(503)
     }
 
     pub(super) fn origin(&self) -> &str {

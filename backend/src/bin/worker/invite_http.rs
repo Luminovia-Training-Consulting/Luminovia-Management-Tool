@@ -378,6 +378,7 @@ async fn dispatch_account(
             )
             .await;
         }
+        ["users"] if store.creation_enabled() => {}
         ["invitations"] | ["company-participant-invitations"] | ["invitations", _, "retry"] => {}
         _ => return (404, json!({"error":"not_found"})),
     }
@@ -385,6 +386,9 @@ async fn dispatch_account(
         Ok(v) if v.is_object() => {}
         Err(401 | 403) | Ok(_) => return (401, json!({"error":"authentication_required"})),
         Err(_) => return (503, json!({"error":"service_unavailable"})),
+    }
+    if path == "users" {
+        return super::account_create::handle(store, auth, token, input).await;
     }
     if !enabled {
         return (503, json!({"error":"invitations_disabled"}));

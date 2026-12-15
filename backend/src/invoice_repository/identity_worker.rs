@@ -43,7 +43,8 @@ pub async fn accounts_invitation_operation(
     use tokio::time::Instant;
     const ERROR: u16 = 503;
     let op = match name {
-        "claim_company_participant_invitation"
+        "complete_account_creation"
+        | "claim_company_participant_invitation"
         | "finish_company_participant_invitation"
         | "reserve_academy_company_invitation"
         | "finish_academy_account"
