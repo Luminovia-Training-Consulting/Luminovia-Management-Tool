@@ -1,6 +1,9 @@
 mod academy_invite;
 mod account_create;
 mod account_invite;
+mod branding_flow;
+mod branding_http;
+mod branding_input;
 mod company_http;
 mod company_invite;
 mod deletion_flow;
@@ -66,6 +69,7 @@ pub async fn run() -> Result<(), &'static str> {
     }
     let secret = env::var_os("LUMINOVIA_WORKER_KEY_FILE").ok_or("missing worker key")?;
     let worker = dispatch::Worker::load(family).await?;
+    let branding = switch(worker.family(), "platform", "LUMINOVIA_BRANDING_HTTP")?;
     let documents = switch(worker.family(), "files", "LUMINOVIA_DOCUMENTS_HTTP")?;
     let integration = switch(worker.family(), "integration", "LUMINOVIA_INTEGRATION_HTTP")?;
     let login = switch(worker.family(), "entry", "LUMINOVIA_LOGIN_HTTP")?;
@@ -91,7 +95,7 @@ pub async fn run() -> Result<(), &'static str> {
     {
         return Err(SOCKET);
     }
-    if (login || integration || lti || documents)
+    if (login || integration || lti || documents || branding)
         && dir != Path::new("/run/luminovia-edge").join(worker.family())
     {
         return Err(SOCKET);
@@ -113,16 +117,20 @@ pub async fn run() -> Result<(), &'static str> {
         .then(login_auth::Auth::load)
         .transpose()?
         .map(Arc::new);
+    let branding_service = branding
+        .then(|| branding_http::Service::load(worker.clone()))
+        .transpose()?
+        .map(Arc::new);
     let documents_service = documents
         .then(|| document_http::Service::load(worker.clone()))
         .transpose()?
         .map(Arc::new);
     let listener = Bound::bind(socket)?;
-    let http = (login || integration || lti || documents)
+    let http = (login || integration || lti || documents || branding)
         .then(|| Bound::bind(dir.join("http.sock")))
         .transpose()?;
     // Keep room for private IPC even if password exchanges are waiting on Auth.
-    let public_capacity = Arc::new(Semaphore::new(if documents {
+    let public_capacity = Arc::new(Semaphore::new(if documents || branding {
         1
     } else if login || lti {
         4
@@ -147,7 +155,7 @@ pub async fn run() -> Result<(), &'static str> {
                     let _=timeout(Duration::from_secs(12),auth.serve(stream)).await;
                 });
             }
-            connection=async { match &http { Some(socket) => socket.listener.accept().await, None => std::future::pending().await } }, if !documents || (public_capacity.available_permits()>0 && limit.available_permits()>0) =>{
+            connection=async { match &http { Some(socket) => socket.listener.accept().await, None => std::future::pending().await } }, if !(documents || branding) || (public_capacity.available_permits()>0 && limit.available_permits()>0) =>{
                 let (stream,_) = connection.map_err(|_| SOCKET)?;
                 let Ok(slot)=public_capacity.clone().try_acquire_owned() else {continue};
                 let Ok(permit)=limit.clone().try_acquire_owned() else {continue};
@@ -155,8 +163,13 @@ pub async fn run() -> Result<(), &'static str> {
                 let auth = auth.clone();
                 let base=lti_base.clone();
                 let documents=documents_service.clone();
+                let branding=branding_service.clone();
                 tasks.spawn(async move {
                     let _permits=(slot,permit);
+                    if let Some(service)=branding {
+                        let _=timeout(Duration::from_secs(45), branding_http::serve(stream,service)).await;
+                        return;
+                    }
                     if let Some(service)=documents {
                         let _=timeout(Duration::from_secs(210), document_http::serve(stream,service)).await;
                         return;

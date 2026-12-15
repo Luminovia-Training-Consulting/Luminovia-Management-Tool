@@ -1,0 +1,14 @@
+[Unit]
+Description=Private Caddy socket for the academy branding gateway
+Requires=luminovia-worker@platform.service
+After=luminovia-worker@platform.service
+ConditionPathExists=/etc/luminovia/documents/branding.approved
+ConditionPathIsDirectory=/opt/luminovia-portal/www
+
+[Socket]
+ListenStream=/opt/luminovia-portal/www/.branding.sock
+SocketMode=0600
+RemoveOnStop=yes
+
+[Install]
+WantedBy=sockets.target

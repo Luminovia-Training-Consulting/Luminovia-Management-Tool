@@ -36,23 +36,27 @@ fn id(s: &str) -> Result<String> {
 #[serde(deny_unknown_fields)]
 struct Version {
     p_expected_version: i32,
+    #[serde(default)]
+    p_include_actor: bool,
 }
-async fn actor(db: &mut PgConnection) -> Result<()> {
+async fn actor(db: &mut PgConnection) -> Result<String> {
     sqlx::query("select singleton from private.academy_upload_lock_installation for share")
         .fetch_optional(&mut *db)
         .await?
         .ok_or(DENIED)?;
-    sqlx::query("select id from private.academy_upload_lock_profile for share")
-        .fetch_optional(&mut *db)
-        .await?
-        .ok_or(DENIED)?;
+    let profile =
+        sqlx::query_scalar("select id::text from private.academy_upload_lock_profile for share")
+            .fetch_optional(&mut *db)
+            .await?
+            .ok_or(DENIED)?;
     sqlx::query("select role from private.academy_upload_lock_roles order by role for share")
         .execute(db)
         .await?;
-    Ok(())
+    Ok(profile)
 }
-async fn branding(db: &mut PgConnection, expected: i32, icon: bool) -> Result<Value> {
-    actor(db).await?;
+async fn branding(db: &mut PgConnection, input: Version, icon: bool) -> Result<Value> {
+    let profile = actor(db).await?;
+    let expected = input.p_expected_version;
     let expires: String = sqlx::query_scalar("select expires_at::text from private.academy_actor where admin and administrator and operational").fetch_optional(&mut *db).await?.ok_or(DENIED)?;
     if jiff::Timestamp::now() >= super::period::stamp(&expires)? {
         return Err(DENIED);
@@ -69,13 +73,17 @@ async fn branding(db: &mut PgConnection, expected: i32, icon: bool) -> Result<Va
     if current != Some(expected) {
         return Err(STALE);
     }
-    Ok(Value::Null)
+    Ok(if input.p_include_actor {
+        Value::String(profile)
+    } else {
+        Value::Null
+    })
 }
 async fn logo(db: &mut PgConnection, p: Version) -> Result<Value> {
-    branding(db, p.p_expected_version, false).await
+    branding(db, p, false).await
 }
 async fn icon(db: &mut PgConnection, p: Version) -> Result<Value> {
-    branding(db, p.p_expected_version, true).await
+    branding(db, p, true).await
 }
 
 async fn select(db: &mut PgConnection, target: &str) -> Result<()> {

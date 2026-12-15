@@ -44,6 +44,7 @@ for (const [service, flag] of [
     ["human-login", "LOGIN"],
     ["learning-lti", "LTI_FULL"],
     ["course-documents", "DOCUMENTS"],
+    ["files", "BRANDING"],
     ["invite-lecturer", "INVITE"],
     ["mail-admin", "MAIL_ADMIN"],
 ]) {
@@ -411,7 +412,7 @@ Deno.serve({onError}, async (req: Request) => {
         req.method === "GET";
     if (storageOnly && service_name === "files" && req.method === "POST" &&
         Deno.env.get("PORTAL_RUST_UPLOADS_INGRESS") === "1" &&
-        !["?mode=academy-logo", "?mode=academy-pwa-icon"].includes(url.search) &&
+        !["academy-logo", "academy-pwa-icon"].includes(url.searchParams.get("mode") ?? "") &&
         req.headers.get("content-type")?.split(";",1)[0].trim().toLowerCase() === "multipart/form-data") {
         return Response.json({error:"upload_failed"},{status:503,headers:{"cache-control":"no-store"}});
     }

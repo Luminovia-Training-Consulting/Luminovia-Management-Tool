@@ -1,0 +1,17 @@
+[Unit]
+Description=Forward the private branding socket to the platform worker HTTP listener
+Requires=luminovia-worker@platform.service
+After=luminovia-worker@platform.service
+ConditionPathExists=/etc/luminovia/documents/branding.approved
+
+[Service]
+ExecStart=/usr/lib/systemd/systemd-socket-proxyd --connections-max=32 /run/luminovia-edge/platform/http.sock
+DynamicUser=yes
+SupplementaryGroups=luminovia-platform
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+RestrictAddressFamilies=AF_UNIX
+CapabilityBoundingSet=

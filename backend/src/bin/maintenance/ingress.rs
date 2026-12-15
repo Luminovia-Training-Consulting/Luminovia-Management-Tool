@@ -397,6 +397,57 @@ dial_timeout 2s
 response_header_timeout 70s
 }
 }
+@nativeBrandingInvalid {
+expression `("{$PORTAL_RUST_BRANDING_INGRESS:0}" != "0" && "{$PORTAL_RUST_BRANDING_INGRESS:0}" != "1") || ("{$PORTAL_RUST_BRANDING_INGRESS:0}" == "1" && !("{$PORTAL_RUST_STORAGE_ONLY:0}" == "1" && "{$PORTAL_RUST_DOCUMENTS_INGRESS:0}" == "1" && "{$PORTAL_RUST_UPLOADS_INGRESS:0}" == "1"))`
+path /functions/v1/files
+}
+respond @nativeBrandingInvalid 503
+@nativeBranding {
+expression `"{$PORTAL_RUST_BRANDING_INGRESS:0}" == "1" && "{$PORTAL_RUST_STORAGE_ONLY:0}" == "1" && "{$PORTAL_RUST_DOCUMENTS_INGRESS:0}" == "1" && "{$PORTAL_RUST_UPLOADS_INGRESS:0}" == "1" && ({query.mode} == "academy-logo" || {query.mode} == "academy-pwa-icon") && {http.request.orig_uri}.matches("^/backend/functions/v1/files[?].*$")`
+method POST
+path /functions/v1/files
+}
+reverse_proxy @nativeBranding unix//srv/.branding.sock {
+header_up -Cookie
+header_up -apikey
+header_up -sb-api-key
+header_up -Forwarded
+header_up -X-Forwarded-For
+header_up -X-Forwarded-Host
+header_up -X-Forwarded-Proto
+header_up -X-Real-IP
+header_up -Proxy-Authorization
+header_up -X-API-Key
+header_up -X-Supabase-Api-Key
+header_up -X-Auth-Token
+transport http {
+dial_timeout 2s
+response_header_timeout 50s
+}
+}
+@nativeFilesPreflight {
+expression `"{$PORTAL_RUST_BRANDING_INGRESS:0}" == "1" && "{$PORTAL_RUST_STORAGE_ONLY:0}" == "1" && "{$PORTAL_RUST_DOCUMENTS_INGRESS:0}" == "1" && "{$PORTAL_RUST_UPLOADS_INGRESS:0}" == "1"`
+method OPTIONS
+path /functions/v1/files
+}
+reverse_proxy @nativeFilesPreflight unix//srv/.documents.sock {
+header_up -Cookie
+header_up -apikey
+header_up -sb-api-key
+header_up -Forwarded
+header_up -X-Forwarded-For
+header_up -X-Forwarded-Host
+header_up -X-Forwarded-Proto
+header_up -X-Real-IP
+header_up -Proxy-Authorization
+header_up -X-API-Key
+header_up -X-Supabase-Api-Key
+header_up -X-Auth-Token
+transport http {
+dial_timeout 2s
+response_header_timeout 8s
+}
+}
 @nativeUploadsInvalid {
 expression `("{$PORTAL_RUST_UPLOADS_INGRESS:0}" != "0" && "{$PORTAL_RUST_UPLOADS_INGRESS:0}" != "1") || ("{$PORTAL_RUST_UPLOADS_INGRESS:0}" == "1" && ("{$PORTAL_RUST_DOCUMENTS_INGRESS:0}" != "1" || "{$PORTAL_RUST_STORAGE_ONLY:0}" != "1"))`
 path /functions/v1/files
@@ -405,7 +456,7 @@ respond @nativeUploadsInvalid 503
 @nativeUploadsModeInvalid {
 method POST
 header_regexp Content-Type (?i)^multipart/form-data(;.*)?$
-expression `"{$PORTAL_RUST_UPLOADS_INGRESS:0}" == "1" && "{$PORTAL_RUST_DOCUMENTS_INGRESS:0}" == "1" && "{$PORTAL_RUST_STORAGE_ONLY:0}" == "1" && {http.request.orig_uri}.matches("^/backend/functions/v1/files[?]mode=(academy-logo|academy-pwa-icon)$") == false && !{http.request.orig_uri}.matches("^/backend/functions/v1/files(?:[?]mode=(assignment-submission|course-submission|scorm-package|h5p-package|academy-material|academy-student-exam|academy-course-chat|academy-attendance|academy-answer-key|exam-submission|portfolio-evidence|expense-receipt))?$")`
+expression `"{$PORTAL_RUST_UPLOADS_INGRESS:0}" == "1" && "{$PORTAL_RUST_DOCUMENTS_INGRESS:0}" == "1" && "{$PORTAL_RUST_STORAGE_ONLY:0}" == "1" && !({query.mode} == "academy-logo" || {query.mode} == "academy-pwa-icon") && !{http.request.orig_uri}.matches("^/backend/functions/v1/files(?:[?]mode=(assignment-submission|course-submission|scorm-package|h5p-package|academy-material|academy-student-exam|academy-course-chat|academy-attendance|academy-answer-key|exam-submission|portfolio-evidence|expense-receipt))?$")`
 path /functions/v1/files
 }
 respond @nativeUploadsModeInvalid 400
@@ -917,6 +968,8 @@ fn validate(raw: &str) -> Result<(), &'static str> {
                 || line.contains("@nativeInvite")
                 || line.contains("@nativeDocuments")
                 || line.contains("@nativeUploads")
+                || line.contains("@nativeBranding")
+                || line.contains("@nativeFilesPreflight")
                 || line.contains("@nativeLti")
                 || line.contains("@nativeMailAdmin")
                 || line.contains("@nativePortal")

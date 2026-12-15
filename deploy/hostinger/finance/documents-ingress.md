@@ -49,5 +49,5 @@ worker. Recreate both containers together.
 One upload per worker is admitted at a time. Retry HTTP 429 with the same
 client ID and bytes. A scan failure leaves the object in quarantine. A write
 with no definitive response retains the deletion barrier until reconciled.
-The academy logo and PWA icon publishers and CORS preflight still need the
-files Edge handler. Keep that handler and its scanner configured.
+Without branding ingress, the logo and PWA icon publishers and CORS preflight need the
+files Edge handler. See [academy branding](branding-ingress.md) for the final handover.

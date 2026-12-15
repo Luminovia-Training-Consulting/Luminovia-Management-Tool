@@ -366,6 +366,9 @@ const RUST_OPTIONAL_FILES = [
     "deploy/hostinger/finance/luminovia-deletions-proxy.service",
     "deploy/hostinger/finance/luminovia-deletions-proxy.socket",
     "deploy/hostinger/finance/luminovia-worker@entry.service.d/login.conf",
+    "deploy/hostinger/finance/luminovia-branding-proxy.service",
+    "deploy/hostinger/finance/luminovia-branding-proxy.socket",
+    "deploy/hostinger/finance/luminovia-worker@platform.service.d/branding.conf",
     "deploy/hostinger/finance/luminovia-documents-proxy.service",
     "deploy/hostinger/finance/luminovia-documents-proxy.socket",
     "deploy/hostinger/finance/luminovia-worker@files.service.d/documents.conf",
@@ -835,6 +838,10 @@ export function createRelease(options) {
         throw new Error("PORTAL_RUST_DOCUMENTS_INGRESS must be 0 or 1.");
     if (documentsIngress === "1" && !storageOnly)
         throw new Error("Native documents ingress requires storage-only mode.");
+    const brandingIngress = process.env.PORTAL_RUST_BRANDING_INGRESS ?? "0";
+    if (!["0", "1"].includes(brandingIngress)) throw new Error("PORTAL_RUST_BRANDING_INGRESS must be 0 or 1.");
+    if (brandingIngress === "1" && (documentsIngress !== "1" || (process.env.PORTAL_RUST_UPLOADS_INGRESS ?? "0") !== "1" || !storageOnly))
+        throw new Error("Native branding ingress requires documents, uploads, and storage-only mode.");
     const accountInvitesIngress = process.env.PORTAL_RUST_ACCOUNT_INVITES_INGRESS ?? "0";
     const inviteIngress = process.env.PORTAL_RUST_INVITE_INGRESS ?? "0";
     if (!["0", "1"].includes(accountInvitesIngress))

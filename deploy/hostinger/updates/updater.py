@@ -743,11 +743,12 @@ class NativeOnly:
     INVITE = "PORTAL_RUST_INVITE_INGRESS"
     DOCUMENTS = "PORTAL_RUST_DOCUMENTS_INGRESS"
     UPLOADS = "PORTAL_RUST_UPLOADS_INGRESS"
+    BRANDING = "PORTAL_RUST_BRANDING_INGRESS"
     ACCOUNT_INVITES = "PORTAL_RUST_ACCOUNT_INVITES_INGRESS"
     ACCOUNT_CREATE = "PORTAL_RUST_ACCOUNT_CREATE_INGRESS"
     DELETIONS = "PORTAL_RUST_DELETIONS_INGRESS"
     MAIL_ADMIN = "PORTAL_RUST_MAIL_ADMIN_INGRESS"
-    INGRESS = (WEBSITE, PORTAL, LOGIN, INVITE, ACCOUNT_INVITES, ACCOUNT_CREATE, DELETIONS, INTEGRATION, LTI, LTI_FULL, DOCUMENTS, UPLOADS, MAIL_ADMIN)
+    INGRESS = (WEBSITE, PORTAL, LOGIN, INVITE, ACCOUNT_INVITES, ACCOUNT_CREATE, DELETIONS, INTEGRATION, LTI, LTI_FULL, DOCUMENTS, UPLOADS, BRANDING, MAIL_ADMIN)
     HTTP = "LUMINOVIA_INTEGRATION_HTTP"
     LTI_HTTP = "LUMINOVIA_LTI_HTTP"
     LTI_SERVICE_URL = "LUMINOVIA_LTI_SERVICE_URL"
@@ -853,10 +854,12 @@ class NativeOnly:
                     allowed = {"AF_UNIX", "AF_INET"}
                 if self.lti_full and service == "luminovia-worker@launch.service":
                     allowed = {"AF_UNIX", "AF_INET"}
-                if self.documents and service == "luminovia-worker@files.service":
+                if ((self.documents and service == "luminovia-worker@files.service")
+                        or (self.branding and service == "luminovia-worker@platform.service")):
                     allowed = {"AF_UNIX", "AF_INET"}
                 self.require(set(families) == allowed)
-                if self.documents and service == "luminovia-worker@files.service":
+                if ((self.documents and service == "luminovia-worker@files.service")
+                        or (self.branding and service == "luminovia-worker@platform.service")):
                     denied = self.host.command(["systemctl", "show", "--property=IPAddressDeny", "--value", service], timeout=10).decode().split()
                     allowed = self.host.command(["systemctl", "show", "--property=IPAddressAllow", "--value", service], timeout=10).decode().split()
                     self.require((denied == ["any"] or set(denied) == {"0.0.0.0/0", "::/0"})
@@ -867,7 +870,7 @@ class NativeOnly:
         path = host.private / "web.env"
         # Leave older Compose-only syntax alone when the switch is absent.
         web = {}
-        if path.is_file() and re.search(r"(?m)^\s*(?:export\s+)?PORTAL_RUST_(?:NATIVE_ONLY|STORAGE_ONLY|WEBSITE_INGRESS|PORTAL_INGRESS|LOGIN_INGRESS|INVITE_INGRESS|ACCOUNT_INVITES_INGRESS|ACCOUNT_CREATE_INGRESS|DELETIONS_INGRESS|MAIL_ADMIN_INGRESS|INTEGRATION_INGRESS|LTI_INGRESS|LTI_FULL_INGRESS|DOCUMENTS_INGRESS|UPLOADS_INGRESS)\b", path.read_text(encoding="utf-8")):
+        if path.is_file() and re.search(r"(?m)^\s*(?:export\s+)?PORTAL_RUST_(?:NATIVE_ONLY|STORAGE_ONLY|WEBSITE_INGRESS|PORTAL_INGRESS|LOGIN_INGRESS|INVITE_INGRESS|ACCOUNT_INVITES_INGRESS|ACCOUNT_CREATE_INGRESS|DELETIONS_INGRESS|MAIL_ADMIN_INGRESS|INTEGRATION_INGRESS|LTI_INGRESS|LTI_FULL_INGRESS|DOCUMENTS_INGRESS|UPLOADS_INGRESS|BRANDING_INGRESS)\b", path.read_text(encoding="utf-8")):
             web = read_environment(path, unique=("PORTAL_RUST_NATIVE_ONLY", cls.STORAGE, *cls.INGRESS))
         switch = web.get("PORTAL_RUST_NATIVE_ONLY", "0")
         cls.require(switch in ("0", "1") and os.environ.get("PORTAL_RUST_NATIVE_ONLY", switch) == switch
@@ -999,6 +1002,12 @@ class NativeOnly:
             self.require(self.storage_only)
             routes[self.DOCUMENTS] = "1"
             self.approval(self.ETC / "documents/ingress.approved")
+        self.branding = env.get(self.BRANDING, "0") == "1"
+        if self.branding:
+            self.require(self.storage_only and self.documents and env.get(self.UPLOADS) == "1"
+                         and env.get("PORTAL_RUST_PLATFORM_WORKER") == "1")
+            routes[self.BRANDING] = "1"
+            self.approval(self.ETC / "documents/branding.approved")
         self.uploads = env.get(self.UPLOADS, "0") == "1"
         if self.uploads:
             self.require(self.storage_only and self.documents and env.get("PORTAL_RUST_FILES_WORKER") == "1")
@@ -1038,6 +1047,8 @@ class NativeOnly:
             edge[self.DELETIONS] = "1"
         if self.documents:
             edge[self.DOCUMENTS] = "1"
+        if self.branding:
+            edge[self.BRANDING] = "1"
         if self.uploads:
             edge[self.UPLOADS] = "1"
         if self.mail_admin:
@@ -1233,6 +1244,11 @@ class NativeOnly:
                              and self.DOCUMENTS_SERVICE_KEY_FILE not in values)
             self.require("LTI_PLATFORM_ISSUER" not in values
                          and "LTI_PLATFORM_RSA_PRIVATE_JWK" not in values)
+            if family == "platform" and self.branding:
+                self.require(values.get("LUMINOVIA_BRANDING_HTTP") == "1" and values.get("LUMINOVIA_BRANDING_ORIGIN") == origin)
+                expected.update(LUMINOVIA_BRANDING_HTTP="1", LUMINOVIA_BRANDING_ORIGIN=origin)
+            elif family == "platform":
+                self.require("LUMINOVIA_BRANDING_HTTP" not in values and "LUMINOVIA_BRANDING_ORIGIN" not in values)
             if family == "entry" and self.login:
                 expected.update(LUMINOVIA_LOGIN_HTTP="1", LUMINOVIA_LOGIN_ORIGIN=origin,
                                 LUMINOVIA_LOGIN_PUBLISHABLE_KEY=key)
@@ -1431,7 +1447,7 @@ class NativeOnly:
                 self.require(not name.startswith("LUMINOVIA_LOGIN_") or name in expected)
                 self.require(not name.startswith(("LUMINOVIA_PORTAL_", "LUMINOVIA_MAIL_ADMIN_",
                                                    "LUMINOVIA_INVITE_", "LUMINOVIA_LTI_",
-                                                   "LUMINOVIA_DOCUMENTS_", "LUMINOVIA_UPLOAD_", "LUMINOVIA_DELETIONS_")) or name in expected)
+                                                   "LUMINOVIA_DOCUMENTS_", "LUMINOVIA_UPLOAD_", "LUMINOVIA_BRANDING_", "LUMINOVIA_DELETIONS_")) or name in expected)
                 if name in expected:
                     self.require(name not in actual)
                     actual[name] = os.fsdecode(value)
@@ -1453,6 +1469,8 @@ class NativeOnly:
                              and "reverse_proxy @nativeUploads unix//srv/.documents.sock" in caddy)
             if self.documents:
                 self.require("{$PORTAL_RUST_DOCUMENTS_INGRESS:0}" in caddy and "unix//srv/.documents.sock" in caddy)
+            if self.branding:
+                self.require("{$PORTAL_RUST_BRANDING_INGRESS:0}" in caddy and "unix//srv/.branding.sock" in caddy)
             if self.lti_full:
                 self.require("{$PORTAL_RUST_LTI_FULL_INGRESS:0}" in caddy
                              and "reverse_proxy @nativeLtiFull unix//srv/.learning-lti.sock" in caddy)
@@ -1674,6 +1692,9 @@ class NativeRelease:
     DOCUMENTS_PROXY_SOCKET = "luminovia-documents-proxy.socket"
     DOCUMENTS_PROXY_SERVICE = "luminovia-documents-proxy.service"
     DOCUMENTS_DROPIN = "luminovia-worker@files.service.d/documents.conf"
+    BRANDING_PROXY_SOCKET = "luminovia-branding-proxy.socket"
+    BRANDING_PROXY_SERVICE = "luminovia-branding-proxy.service"
+    BRANDING_DROPIN = "luminovia-worker@platform.service.d/branding.conf"
     BINS = ("academy", "api", "maintenance", "reader", "worker")
     EDGE = ("entry", "files", "identity", "integration", "launch", "platform")
     API = "luminovia-finance.service"
@@ -1777,6 +1798,10 @@ class NativeRelease:
                     or "entry" not in release.workers):
                 raise UpdateError("native_account_create_requires_invite_and_entry_workers")
             release.proxy_units(stage, manifest, (cls.INVITE_CREATION_DROPIN,))
+        if release.branding_ingress:
+            if not release.strict or not release.strict.storage_only or not release.documents_ingress or "platform" not in release.workers:
+                raise UpdateError("native_branding_requires_storage_platform")
+            release.proxy_units(stage, manifest, (cls.BRANDING_PROXY_SERVICE, cls.BRANDING_PROXY_SOCKET, cls.BRANDING_DROPIN))
         if release.documents_ingress:
             if not release.strict or not release.strict.storage_only or "files" not in release.workers:
                 raise UpdateError("native_documents_requires_storage_files_worker")
@@ -1864,6 +1889,9 @@ class NativeRelease:
         self.account_create_ingress = enabled("account_create_ingress")
         self.deletions_ingress = enabled("deletions_ingress")
         self.documents_ingress = enabled("documents_ingress")
+        self.branding_ingress = enabled("branding_ingress")
+        if self.branding_ingress and not (self.documents_ingress and enabled("uploads_ingress")):
+            raise UpdateError("native_branding_requires_documents_uploads")
         self.website_ingress = enabled("website_ingress")
         self.deliveries = {name for name, flag in (("notices", "notice_delivery"), ("webhook", "webhook_delivery"),
                                                    ("push", "push_delivery"))
@@ -1915,6 +1943,8 @@ class NativeRelease:
             self.units.extend((self.DELETIONS_HTTP_UNIT, self.DELETIONS_PROXY_SOCKET))
         if self.documents_ingress:
             self.units.append(self.DOCUMENTS_PROXY_SOCKET)
+        if self.branding_ingress:
+            self.units.append(self.BRANDING_PROXY_SOCKET)
         # Only supervise this separately provisioned worker. Its approved
         # fence, Storage policy and executor grants are outside release DDL.
         if removal:
@@ -2132,7 +2162,7 @@ class NativeRelease:
                         or digest(path) != paths.get(name)):
                     raise UpdateError("native_proxy_unit_mismatch")
             self.strict.files[installed] = paths[name]
-            if unit in (self.LOGIN_DROPIN, self.MAIL_ADMIN_DROPIN, self.LTI_DROPIN, self.DOCUMENTS_DROPIN,
+            if unit in (self.LOGIN_DROPIN, self.MAIL_ADMIN_DROPIN, self.LTI_DROPIN, self.DOCUMENTS_DROPIN, self.BRANDING_DROPIN,
                         self.INVITE_CREATION_DROPIN):
                 if unit == self.MAIL_ADMIN_DROPIN:
                     unit = self.API
@@ -2140,6 +2170,8 @@ class NativeRelease:
                     unit = "luminovia-worker@launch.service"
                 elif unit == self.DOCUMENTS_DROPIN:
                     unit = "luminovia-worker@files.service"
+                elif unit == self.BRANDING_DROPIN:
+                    unit = "luminovia-worker@platform.service"
                 elif unit == self.INVITE_CREATION_DROPIN:
                     unit = self.INVITE_HTTP_UNIT
                 else:
@@ -2236,6 +2268,8 @@ class NativeRelease:
             units.append(self.INVITE_PROXY_SERVICE)
         if self.documents_ingress:
             units.append(self.DOCUMENTS_PROXY_SERVICE)
+        if self.branding_ingress:
+            units.append(self.BRANDING_PROXY_SERVICE)
         if self.deletions_ingress:
             units.append(self.DELETIONS_PROXY_SERVICE)
         units.extend(timer.removesuffix(".timer") + ".service" for timer in self.timers)
@@ -2301,6 +2335,8 @@ class NativeRelease:
             self.verify_proxy_sockets("entry", ".human-login.sock")
         if self.documents_ingress and unit == "luminovia-worker@files.service":
             self.verify_proxy_sockets("files", ".documents.sock")
+        if self.branding_ingress and unit == "luminovia-worker@platform.service":
+            self.verify_proxy_sockets("platform", ".branding.sock")
         if self.invite_ingress and unit == self.INVITE_HTTP_UNIT:
             self.verify_invite_sockets()
         if self.deletions_ingress and unit == self.DELETIONS_HTTP_UNIT:
@@ -2337,6 +2373,8 @@ class NativeRelease:
             sockets.extend((Path("/run/luminovia-edge/entry/http.sock"), self.host.www / ".human-login.sock"))
         if self.documents_ingress:
             sockets.extend((Path("/run/luminovia-edge/files/http.sock"), self.host.www / ".documents.sock"))
+        if self.branding_ingress:
+            sockets.extend((Path("/run/luminovia-edge/platform/http.sock"), self.host.www / ".branding.sock"))
         if self.invite_ingress:
             sockets.extend((Path("/run/luminovia-invite-http/http.sock"), self.host.www / ".invite-lecturer.sock"))
         if self.deletions_ingress:
@@ -2488,6 +2526,8 @@ commit;
             self.verify_process("luminovia-worker@launch.service", "worker")
         if self.documents_ingress:
             self.verify_process("luminovia-worker@files.service", "worker")
+        if self.branding_ingress:
+            self.verify_process("luminovia-worker@platform.service", "worker")
         if self.login_ingress:
             self.verify_process("luminovia-worker@entry.service", "worker")
         if self.invite_ingress:
@@ -3016,6 +3056,14 @@ class Updater:
             if self.native_only.lti:
                 modules.update("supabase/functions/learning-lti/" + name
                                for name in ("advantage-edge.ts", "advantage.ts", "ags.ts"))
+            if self.native_only.branding:
+                modules.update("supabase/functions/files/" + name for name in (
+                    "academy-logo.ts", "academy-pwa-icon.ts", "avatar-download.ts",
+                    "avatar-validation.ts", "clamav.ts", "deletion-lease.ts",
+                    "download-release.ts", "file-request.ts", "file-validation-receipt.ts",
+                    "index.ts", "job-source.ts", "native-evidence.ts",
+                    "organisation-contract-download.ts", "standard-download.ts",
+                    "upload-input.ts", "validation.ts"))
             if self.native_only.documents:
                 modules.update("supabase/functions/course-documents/" + name for name in (
                     "brand.ts", "handler.ts", "index.ts", "native-pdf.ts", "rust-facts.ts"))

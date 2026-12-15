@@ -274,7 +274,7 @@ fn read_secret(path: &Path) -> Result<Zeroizing<String>, &'static str> {
     Ok(value)
 }
 
-fn single_header(headers: &HeaderMap, name: &'static str) -> Option<String> {
+pub(super) fn single_header(headers: &HeaderMap, name: &'static str) -> Option<String> {
     let mut values = headers.get_all(name).iter();
     let value = values.next()?;
     if values.next().is_some() {
@@ -283,7 +283,7 @@ fn single_header(headers: &HeaderMap, name: &'static str) -> Option<String> {
     value.to_str().ok().map(str::to_owned)
 }
 
-fn cors_headers(origin: &str) -> HeaderMap {
+pub(super) fn cors_headers(origin: &str) -> HeaderMap {
     let mut headers = HeaderMap::new();
     if let Ok(value) = HeaderValue::from_str(origin) {
         headers.insert(header::ACCESS_CONTROL_ALLOW_ORIGIN, value);
@@ -304,7 +304,7 @@ fn cors_headers(origin: &str) -> HeaderMap {
     headers
 }
 
-fn secure_headers(headers: &mut HeaderMap, origin: Option<&str>) {
+pub(super) fn secure_headers(headers: &mut HeaderMap, origin: Option<&str>) {
     headers.insert(
         header::CACHE_CONTROL,
         HeaderValue::from_static("no-store, private"),
@@ -324,7 +324,7 @@ fn secure_headers(headers: &mut HeaderMap, origin: Option<&str>) {
     }
 }
 
-fn error(status: StatusCode, reason: &str, headers: Option<HeaderMap>) -> Response {
+pub(super) fn error(status: StatusCode, reason: &str, headers: Option<HeaderMap>) -> Response {
     use axum::response::IntoResponse;
     let mut response = (status, axum::Json(json!({"error":reason}))).into_response();
     secure_headers(response.headers_mut(), None);
@@ -338,7 +338,7 @@ fn error(status: StatusCode, reason: &str, headers: Option<HeaderMap>) -> Respon
     response
 }
 
-fn response(status: StatusCode, body: Body, mut headers: HeaderMap) -> Response {
+pub(super) fn response(status: StatusCode, body: Body, mut headers: HeaderMap) -> Response {
     let mut response = Response::new(body);
     *response.status_mut() = status;
     secure_headers(&mut headers, None);
