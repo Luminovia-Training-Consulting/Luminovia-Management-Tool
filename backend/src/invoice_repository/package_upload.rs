@@ -2,7 +2,7 @@
 //! a specific run, and (where applicable) its published assignment revision.
 use super::{
     InvoiceRepository, InvoiceSession, ReadError, arguments, coursework, parse_uuid_bytes,
-    period::stamp, reservations,
+    reservations,
 };
 use serde::Deserialize;
 use serde_json::{Value, json};

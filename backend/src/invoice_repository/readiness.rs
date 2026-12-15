@@ -163,7 +163,7 @@ pub async fn course_start_ready(db: &mut PgConnection, key: &str, now: Timestamp
         from portal_alerts.target t join portal_alerts.training_exam_settings e on e.run_id=t.id
         left join portal_alerts.start_settings s on s.course_run_id=t.id where t.id=$1::text::uuid")
         .bind(key).fetch_one(&mut *db).await?;
-    let paper = crate::invoice_repository::exam_papers::alert(db, key).await?;
+    let paper = super::exam_papers::Scope::Alert.available(db, key).await?;
     let exam = ExamDecision::read(&row, paper)?;
     let settings = facts::settings(&row, Facts::Alerts)?;
     if !exam.ready()

@@ -62,7 +62,8 @@ pub(super) async fn read(db: &mut PgConnection, input: Request) -> Result<Value>
         Some(v) if v == "navigation" => true,
         _ => return Err(BAD),
     };
-    context(db, &id(&input.p_run_id)?).await?;
+    let run = id(&input.p_run_id)?;
+    context(db, &run).await?;
     require(db, "select id from private.timed_scope").await?;
     let Some(row)=sqlx::query("select title,visible_from::text,starts_at::text,ends_at::text,pass_percent::integer,version,
  required,published,manager,teacher,client,learner,writable,submitted_at::text,enrolled from private.timed_schedule_base")
@@ -135,10 +136,9 @@ pub(super) async fn read(db: &mut PgConnection, input: Request) -> Result<Value>
     }
     let paper = if learner && open {
         Some(
-            sqlx::query("select id from private.timed_student_paper limit 1")
-                .fetch_optional(&mut *db)
-                .await?
-                .is_some(),
+            super::super::exam_papers::Scope::Student
+                .available(db, &run)
+                .await?,
         )
     } else {
         None

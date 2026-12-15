@@ -47,20 +47,6 @@ pub(super) async fn ordinary(db: &mut PgConnection, p: File) -> Result<Value> {
     reserve(db, p, None, false).await
 }
 
-async fn open(db: &mut PgConnection) -> Result<bool> {
-    let times:Option<(String,String)>=sqlx::query_as("select starts_at::text,ends_at::text from private.assessment_clock where required and published_at is null").fetch_optional(&mut *db).await?;
-    let Some((start, end)) = times else {
-        return Ok(false);
-    };
-    let allowance = super::super::assessments::timed_extra(db).await?;
-    if !(0..=480).contains(&allowance) {
-        return Err(DENIED);
-    }
-    let deadline = super::super::exams::extend(stamp(&end)?, allowance)?;
-    let at = jiff::Timestamp::now();
-    Ok(stamp(&start)? <= at && at < deadline)
-}
-
 async fn eligible(
     db: &mut PgConnection,
     run: &str,
@@ -71,7 +57,9 @@ async fn eligible(
         return coursework::upload_allowed(db, run, key).await;
     }
     if exam {
-        return open(db).await;
+        return Ok(super::super::assessments::submission_window(db)
+            .await?
+            .is_some_and(|window| window.contains(&jiff::Timestamp::now())));
     }
     Ok(
         sqlx::query("select id from private.coursework_actor where intake")
@@ -90,12 +78,24 @@ async fn reserve(
     let run = id(&p.p_run_id)?;
     let client = id(&p.p_client_id)?;
     lock(db, &run, &client, true).await?;
-    if !eligible(db, &run, assignment.as_deref(), exam).await? {
-        return Err(DENIED);
-    }
-    if exam {
-        require(db,"select id from private.assessment_papers where not exists(select from private.upload_exam_submitted) limit 1").await?;
-    }
+    let window = if exam {
+        let window = super::super::assessments::submission_window(db)
+            .await?
+            .ok_or(DENIED)?;
+        if !window.contains(&jiff::Timestamp::now())
+            || !super::super::exam_papers::Scope::Submission
+                .available(db, &run)
+                .await?
+        {
+            return Err(DENIED);
+        }
+        Some(window)
+    } else {
+        if !eligible(db, &run, assignment.as_deref(), false).await? {
+            return Err(DENIED);
+        }
+        None
+    };
     let revision = if let Some(key) = &assignment {
         Some(sqlx::query_scalar::<_,i32>("select published_version from private.coursework_definitions where id=$1::text::uuid and version=published_version").bind(key).fetch_optional(&mut *db).await?.ok_or(DENIED)?)
     } else {
@@ -116,6 +116,13 @@ async fn reserve(
     sqlx::query("select pg_advisory_xact_lock(hashtextextended('documents:'||auth.uid()::text,0))")
         .execute(&mut *db)
         .await?;
+    // Waiting on allocator locks can carry the request past its deadline.
+    if window
+        .as_ref()
+        .is_some_and(|w| !w.contains(&jiff::Timestamp::now()))
+    {
+        return Err(DENIED);
+    }
     let replay = sqlx::query(
         "select id::text,document_id::text,object_path,status::text,original_name,mime_type,
  size_bytes::bigint,expected_sha256,assignment_id::text,assignment_version::int,is_exam
@@ -147,6 +154,9 @@ async fn reserve(
         &client,
     )
     .await?;
+    if window.is_some_and(|w| !w.contains(&jiff::Timestamp::now())) {
+        return Err(DENIED);
+    }
     let version = result["version_id"].as_str().ok_or(INVALID)?;
     context(db, &run, version, &client).await?;
     sqlx::query(crate::invoice_repository::business_activity::CREATED_UPLOAD_NEW_SUBMISSION)

@@ -25,8 +25,24 @@ const LIMIT: i64 = MAX_PAYMENTS as i64 + 1;
 
 pub(super) const OWN_TIME: &str =
     "select revision,extra_minutes from private.assessment_own_allowances";
-pub(super) async fn timed_extra(db: &mut PgConnection) -> Result<i32> {
-    Ok(super::exams::current_allowance(db, OWN_TIME).await?.1)
+// Reserve, poll and submit use the same half-open interval. A missing
+// schedule stays invisible to polling and is denied for writes.
+pub(super) async fn submission_window(
+    db: &mut PgConnection,
+) -> Result<Option<std::ops::Range<Timestamp>>> {
+    let times:Option<(String,String,bool,bool)>=sqlx::query_as(
+        "select starts_at::text,ends_at::text,required,published_at is not null from private.assessment_clock")
+        .fetch_optional(&mut *db).await?;
+    let Some((start, end, true, false)) = times else {
+        return Ok(None);
+    };
+    let minutes = super::exams::current_allowance(db, OWN_TIME).await?.1;
+    if !(0..=480).contains(&minutes) {
+        return Err(DENIED);
+    }
+    Ok(Some(
+        stamp(&start)?..super::exams::extend(stamp(&end)?, minutes)?,
+    ))
 }
 
 super::api_routes::api_routes! {
@@ -263,18 +279,14 @@ async fn submit(db: &mut PgConnection, p: Submission) -> Result<Value> {
     .fetch_optional(&mut *db)
     .await?
     .ok_or(DENIED)?;
-    let (start,end):(String,String)=sqlx::query_as("select starts_at::text,ends_at::text from private.assessment_clock where required and published_at is null")
- .fetch_optional(&mut *db).await?.ok_or(DENIED)?;
-    let extra = timed_extra(db).await?;
-    let start = stamp(&start)?;
-    let end = deadline(stamp(&end)?, extra)?;
-    if !(start..end).contains(&jiff::Timestamp::now()) {
+    let window = submission_window(db).await?.ok_or(DENIED)?;
+    if !window.contains(&Timestamp::now())
+        || !super::exam_papers::Scope::Submission
+            .available(db, &a.run)
+            .await?
+    {
         return Err(DENIED);
     }
-    sqlx::query("select id from private.assessment_papers limit 1")
-        .fetch_optional(&mut *db)
-        .await?
-        .ok_or(DENIED)?;
     sqlx::query("select id from private.assess_exam_doc where id in(select document_id from private.assessment_upload where id=$1::text::uuid) for share")
  .bind(&key).fetch_optional(&mut *db).await?.ok_or(DENIED)?;
     sqlx::query("select id from private.assess_exam_file where id=$1::text::uuid for share")
@@ -283,7 +295,7 @@ async fn submit(db: &mut PgConnection, p: Submission) -> Result<Value> {
         .await?
         .ok_or(DENIED)?;
     let at = jiff::Timestamp::now();
-    if !(start..end).contains(&at) {
+    if !window.contains(&at) {
         return Err(DENIED);
     }
     sqlx::query("insert into private.assess_exam_results(run_id,participant_id,submitted_version_id,submitted_at)

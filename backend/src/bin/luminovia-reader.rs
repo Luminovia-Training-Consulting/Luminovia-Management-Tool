@@ -419,7 +419,9 @@ impl Projection {
             "revoke all on private.{name} from public, anon, service_role, authenticated;"
         )?;
         // These intermediates are only consumed through narrower views.
-        if name.starts_with("reader_chat_")
+        if name == "timed_student_paper"
+            || name == "upload_exam_submitted"
+            || name.starts_with("reader_chat_")
             || name.starts_with("reader_ws_")
             || name.starts_with("reader_deletion_")
             || matches!(
@@ -632,6 +634,8 @@ fn emit(mut args: impl Iterator<Item = String>, mut out: impl Write) -> io::Resu
              private.start_runs,private.start_meeting_candidate,
              private.notice_grades,
              private.assessment_text_review,
+             private.training_settings,private.timed_preparation,
+             private.assessment_papers,private.assessment_files,
              private.notice_claims,
              private.history_room_list,
              private.analytics_claims,private.analytics_claim_amounts,private.commission_claim_inputs,private.earning_claim_inputs,private.grading_work,private.paths_attempts,private.reservation_latest,private.learning_grades,private.learning_submissions,private.materials_sources,private.passport_entries,private.learning_pin_heads,private.staff_finance_claims,private.forecast_claim_inputs,private.reconcile_claims,private.ws_catalogue_facts,private.ws_details restrict;"

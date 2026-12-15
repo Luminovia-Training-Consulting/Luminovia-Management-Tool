@@ -53,34 +53,24 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  join private.assessment_clock a on a.run_id=t.run_id where t.participant_id=auth.uid()",
     ),
     Projection::new(
-        "assessment_files",
-        r#"select v.id,d.id as document_id from public.document_versions v
- join public.documents d on d.id=v.document_id and d.deleted_at is null
- where v.status='clean' and v.sha256 is not null and current_setting('request.path',true) in ('/rpc/submit_course_exam','/rpc/reserve_course_exam_submission')
- and exists(select from private.assessment_course a where a.learner and
- (exists(select from private.course_submissions i where i.run_id=a.id and i.version_id=v.id and i.is_exam and i.withdrawn_at is null
- and v.uploaded_by=auth.uid() and d.owner_id=auth.uid() and d.current_version_id=v.id and d.status='clean' and v.sha256=i.expected_sha256)
- or exists(select from private.course_exam_documents p where p.run_id=a.id and p.version_id=v.id and p.audience='students' and p.removed_at is null)))
- and not exists(select from private.deletion_operations op where (op.kind='document' and op.target_id=d.id)
- or (op.status<>'completed' and ((op.kind='account' and op.target_id in(d.owner_id,d.uploaded_by))
- or (op.kind='job' and op.target_id=d.job_id) or (op.kind='chat_room' and op.target_id=d.room_id))))
- and not exists(select from public.document_versions dv join private.deletion_storage_fences fence
- on fence.path=dv.object_path and fence.bucket in ('portal-clean','portal-quarantine') where dv.document_id=d.id)"#,
+        "assessment_paper_versions",
+        concat!(paper_rows!("private.assessment_course"),
+        " and r.learner and d.deleted_at is null
+          and current_setting('request.path',true) in ('/rpc/submit_course_exam','/rpc/reserve_course_exam_submission')
+          and not exists(select from private.learning_file_fences f where f.id=d.id)
+          and not exists(select from private.upload_exam_submitted u where u.run_id=r.id)"),
     ),
-    Projection::new(
-        "assessment_papers",
-        r#"select p.id from private.course_exam_documents p join private.assessment_course a on a.id=p.run_id and a.learner
- join private.assessment_files f on f.id=p.version_id join public.document_versions v on v.id=p.version_id
- where p.removed_at is null and p.audience='students' and not exists(select from public.document_versions other
- join private.course_exam_documents next on next.version_id=other.id and next.run_id=p.run_id and next.audience='students'
- where other.document_id=v.document_id and other.version>v.version)"#,
-    ),
+    // Only the learner's own current submission may be locked. Paper
+    // versions are separate and never authorize a submission file.
     Projection::new(
         "assessment_upload",
-        r#"select f.id,f.document_id from private.assessment_files f join private.course_submissions i on i.version_id=f.id
- join private.assessment_course a on a.id=i.run_id and a.learner join public.document_versions v on v.id=f.id
- join public.documents d on d.id=v.document_id and d.current_version_id=v.id
- where i.is_exam and i.withdrawn_at is null and v.uploaded_by=auth.uid() and d.owner_id=auth.uid() and d.status='clean' and v.sha256=i.expected_sha256"#,
+        r#"select v.id,d.id document_id from private.assessment_course a
+ join private.course_submissions i on i.run_id=a.id and i.is_exam and i.withdrawn_at is null
+ join public.document_versions v on v.id=i.version_id and v.uploaded_by=auth.uid()
+ join public.documents d on d.id=v.document_id and d.current_version_id=v.id and d.owner_id=auth.uid()
+ where a.learner and current_setting('request.path',true)='/rpc/submit_course_exam'
+ and d.status='clean' and d.deleted_at is null and v.status='clean' and v.sha256 is not null and v.sha256=i.expected_sha256
+ and not exists(select from private.learning_file_fences f where f.id=d.id)"#,
     ),
     Projection::new(
         "assessment_text_roster",

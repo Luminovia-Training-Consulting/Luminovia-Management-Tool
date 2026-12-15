@@ -15,6 +15,8 @@ macro_rules! papers {
     };
 }
 pub(super) const TRAINING: &str = papers!("private.training_paper_versions");
+pub(super) const STATE: &str = papers!("private.timed_student_versions");
+pub(super) const SUBMISSION: &str = papers!("private.assessment_paper_versions");
 const ALERT: &str = papers!("portal_alerts.training_paper_versions");
 // Keep the manager's settings and every candidate in one snapshot under
 // the course lock. The left join preserves authorized runs with no paper.
@@ -55,15 +57,31 @@ pub(super) fn available(rows: Vec<PgRow>, run: &str) -> Result<bool, ReadError> 
     }
     Ok(papers.ready_runs().any(|id| id == run))
 }
-pub(super) async fn alert(db: &mut PgConnection, run: &str) -> Result<bool, ReadError> {
-    let rows = bounded(
-        sqlx::query(ALERT)
-            .bind(&[run][..])
-            .bind(MAX_PAYMENTS as i64 + 1)
-            .fetch_all(db)
-            .await?,
-    )?;
-    available(rows, run)
+pub(super) enum Scope {
+    Alert,
+    Student,
+    Submission,
+}
+impl Scope {
+    pub(super) async fn available(
+        self,
+        db: &mut PgConnection,
+        run: &str,
+    ) -> Result<bool, ReadError> {
+        let source = match self {
+            Self::Alert => ALERT,
+            Self::Student => STATE,
+            Self::Submission => SUBMISSION,
+        };
+        let rows = bounded(
+            sqlx::query(source)
+                .bind(&[run][..])
+                .bind(MAX_PAYMENTS as i64 + 1)
+                .fetch_all(db)
+                .await?,
+        )?;
+        available(rows, run)
+    }
 }
 pub(super) fn prepared(row: &PgRow, paper: bool) -> Result<bool, ReadError> {
     Ok(row.try_get::<bool, _>("written")?

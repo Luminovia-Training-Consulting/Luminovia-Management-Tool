@@ -16,6 +16,21 @@ with a digest is available. The read projections supply version identifiers
 and file status without object paths, filenames, hashes or document bodies.
 Download authorization remains separate.
 
+The learner exam screen, reservation and final submission also use the Rust
+paper selector. Only enrolled learners with the appropriate course access can
+submit. Pending deletion fences and already submitted exams block new
+reservations. The deadline includes the latest personal extension and is
+exclusive. The allocator checks it again after waiting for quota locks.
+Existing successful submissions retain their idempotent response.
+
+Refresh `timed_student_versions` and `assessment_paper_versions` with the reader.
+These views require the exact learner queries. The draft metadata guard and
+the prior-submission marker are internal to the projections. Once old API
+instances are stopped and all writer views refreshed, the optional
+`--retire-aggregates` operation can remove the superseded private views
+`training_settings`, `timed_preparation`, `assessment_papers` and
+`assessment_files` with dependency checks.
+
 Refresh the reader with the old API and alert worker stopped. This installs
 `training_exam_settings`, `training_paper_versions`, `timed_preparation_v2`
 and `timed_paper_versions`. A pre-existing alert scope receives matching

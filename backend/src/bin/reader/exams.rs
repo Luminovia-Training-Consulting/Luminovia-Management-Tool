@@ -82,10 +82,20 @@ pub(super) const PROJECTIONS: &[Projection] = &[
  where c.manager or c.teacher or (c.client and t.published_at is not null and r.score is not null and active.eligible)"#,
     ),
     Projection::new(
+        "timed_student_versions",
+        concat!(
+            paper_rows!("private.timed_scope"),
+            " and r.learner and r.route='/rpc/course_exam_state' and d.deleted_at is null
+          and not exists(select from private.learning_file_fences f where f.id=d.id)"
+        ),
+    ),
+    // A separate storage guard prevents draft metadata from being disclosed
+    // outside a live paper. This intermediate has no direct reader grant.
+    Projection::new(
         "timed_student_paper",
         r#"select x.id from private.timed_scope c
  join private.course_exam_documents x on x.run_id=c.id and x.audience='students' and x.removed_at is null
- join public.document_versions v on v.id=x.version_id and v.status='clean' and v.sha256 is not null
+ join public.document_versions v on v.id=x.version_id and v.status='clean' and v.sha256 is not null and v.mime_type='application/pdf'
  join public.documents d on d.id=v.document_id and d.deleted_at is null
  where c.learner and c.route='/rpc/course_exam_state' and not exists(select from private.learning_file_fences f where f.id=d.id)
  and not exists(select from public.document_versions next_version join private.course_exam_documents later
